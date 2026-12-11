@@ -413,11 +413,27 @@ export const DESKTOP_CHANNELS = Object.freeze({
     section: 'folders',
     // Exclusive by default (`exists` when the name is taken). `replace: true` (only the literal `true`)
     // publishes atomically over an existing file, so an export re-run can overwrite its own output.
-    request: (input: unknown): { readonly grantId: string; readonly path: string; readonly bytes: Uint8Array; readonly replace?: true } | undefined => {
-      if (!hasExactKeys(input, ['grantId', 'path', 'bytes'], ['replace'])) return undefined;
+    // `createParents: true` (only the literal `true`) first makes the path's missing folders inside the
+    // grant, so an export can land in a new subfolder; without it the parent folder must already exist.
+    request: (input: unknown): {
+      readonly grantId: string;
+      readonly path: string;
+      readonly bytes: Uint8Array;
+      readonly replace?: true;
+      readonly createParents?: true;
+    } | undefined => {
+      if (!hasExactKeys(input, ['grantId', 'path', 'bytes'], ['replace', 'createParents'])) return undefined;
       if (!isGrantId(input.grantId) || !isSafeRelativePath(input.path) || !isBytes(input.bytes)) return undefined;
-      if (!Object.prototype.hasOwnProperty.call(input, 'replace')) return { grantId: input.grantId, path: input.path, bytes: input.bytes };
-      return input.replace === true ? { grantId: input.grantId, path: input.path, bytes: input.bytes, replace: true } : undefined;
+      const hasReplace = Object.prototype.hasOwnProperty.call(input, 'replace');
+      const hasCreateParents = Object.prototype.hasOwnProperty.call(input, 'createParents');
+      if ((hasReplace && input.replace !== true) || (hasCreateParents && input.createParents !== true)) return undefined;
+      return {
+        grantId: input.grantId,
+        path: input.path,
+        bytes: input.bytes,
+        ...(hasReplace ? { replace: true as const } : {}),
+        ...(hasCreateParents ? { createParents: true as const } : {}),
+      };
     },
     response: nothing,
   },

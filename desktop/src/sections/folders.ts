@@ -6,7 +6,8 @@
 // - `read`: size-capped, opened with `O_NOFOLLOW | O_NONBLOCK`; FIFOs, sockets and devices are refused.
 // - `write`: always via an exclusive temp file beside the target, published with `link` (never overwrites;
 //   `exists`) or, with the request's `replace: true`, `rename`. A failed write never leaves a part under
-//   the name. There is no delete.
+//   the name. With `createParents: true` the path's missing folders are made first, inside the grant
+//   only (`ensureParents`). There is no delete.
 // - A grant whose folder was moved, deleted or replaced answers `gone` (not `not-found`, which stays for a
 //   missing file or an unknown grant id) on every channel that reaches the folder, so the UI can offer
 //   "pick the folder again". The root is never re-created.
@@ -293,6 +294,76 @@ async function writeExclusiveDirect(resolved: ResolvedPath, bytes: Uint8Array): 
   }
 }
 
+/** True when `child` is `root` or inside it (both real, absolute paths). */
+function insideOrEqual(child: string, root: string): boolean {
+  if (child === root) return true;
+  return child.startsWith(root.endsWith(nodePath.sep) ? root : root + nodePath.sep);
+}
+
+/**
+ * Makes the missing folders of `relative`'s parent inside the grant, for `folders.write` with
+ * `createParents: true`. Two phases, so a refused path makes nothing: first every existing component is
+ * checked (its realpath must be a folder inside the root: a symlinked folder pointing outside is
+ * `denied`, a component that is a file or anything else is `bad-request`); only then is the missing tail
+ * made, one non-recursive `mkdir` at a time, each new folder checked to be a real folder whose parent
+ * still resolves where it did. Folders it made are left if the write later fails (there is no delete).
+ */
+export async function ensureParents(grant: FolderGrantRecord, relative: string): Promise<void> {
+  if (!isSafeRelativePath(relative)) throw new FolderError('bad-request');
+  const root = await liveRoot(grant);
+  const folders = relative.split('/').slice(0, -1);
+  let current = root;
+  let index = 0;
+  for (; index < folders.length; index += 1) {
+    const candidate = nodePath.join(current, folders[index]!);
+    let real: string;
+    try {
+      real = await nodeFs.realpath(candidate);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT') throw new FolderError(code === 'ENOTDIR' ? 'bad-request' : 'failed');
+      // Missing (or a dangling symlink, refused below before anything is made).
+      try {
+        if ((await nodeFs.lstat(candidate)).isSymbolicLink()) throw new FolderError('denied');
+      } catch (lstatError) {
+        if (lstatError instanceof FolderError) throw lstatError;
+        if ((lstatError as NodeJS.ErrnoException).code !== 'ENOENT') throw new FolderError('failed');
+      }
+      break;
+    }
+    if (!insideOrEqual(real, root)) throw new FolderError('denied');
+    let stat;
+    try {
+      stat = await nodeFs.stat(real);
+    } catch {
+      throw new FolderError('failed');
+    }
+    if (!stat.isDirectory()) throw new FolderError('bad-request');
+    current = real;
+  }
+  for (; index < folders.length; index += 1) {
+    const parent = current;
+    const next = nodePath.join(parent, folders[index]!);
+    try {
+      await nodeFs.mkdir(next, { mode: 0o755 });
+    } catch (error) {
+      // EEXIST: made concurrently; accepted only if it is a real folder (checked below).
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw new FolderError('failed');
+    }
+    let stat;
+    let parentNow: string;
+    try {
+      stat = await nodeFs.lstat(next);
+      parentNow = await nodeFs.realpath(parent);
+    } catch {
+      throw new FolderError('failed');
+    }
+    if (stat.isSymbolicLink() || parentNow !== parent || !insideOrEqual(parentNow, root)) throw new FolderError('denied');
+    if (!stat.isDirectory()) throw new FolderError('bad-request');
+    current = next;
+  }
+}
+
 /** Resolves when the grant's root is still the granted folder; otherwise `gone`. */
 export async function rootOrGone(grant: FolderGrantRecord): Promise<void> {
   try {
@@ -393,6 +464,7 @@ export function createFoldersSection(deps: FoldersDeps): FoldersSection {
       'folders.entries': request => onGrant(request.grantId, grant => listEntries(grant, request.maxDepth, request.maxFiles)),
       'folders.read': request => onGrant(request.grantId, grant => readInside(grant, request.path, deps.maxReadBytes)),
       'folders.write': request => onGrant(request.grantId, async (grant) => {
+        if (request.createParents === true) await ensureParents(grant, request.path);
         await writeInside(grant, request.path, request.bytes, request.replace === true ? { replace: true } : {});
         return null;
       }),

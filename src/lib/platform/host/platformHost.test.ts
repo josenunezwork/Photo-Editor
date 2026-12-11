@@ -380,6 +380,14 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
       { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, replace: undefined },
       { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, replace: true, overwrite: true },
       { grantId: GRANT, path: '../b.jpg', bytes: BYTES, replace: true },
+      { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, createParents: false },
+      { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, createParents: 'true' },
+      { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, createParents: 1 },
+      { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, createParents: null },
+      { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, createParents: undefined },
+      { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, createParents: true, replace: false },
+      { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, createParents: true, mkdir: true },
+      { grantId: GRANT, path: '../out/b.jpg', bytes: BYTES, createParents: true },
     ],
     goodReply: null,
     badReplies: [{ written: 3 }],
@@ -600,6 +608,18 @@ describe('channel parsers', () => {
     const plain = parseRequest('folders.write', { grantId: GRANT, path: 'a.jpg', bytes: BYTES });
     expect(plain).toEqual({ ok: true, value: { grantId: GRANT, path: 'a.jpg', bytes: BYTES } });
     expect(plain.ok && Object.prototype.hasOwnProperty.call(plain.value, 'replace')).toBe(false);
+  });
+
+  it('folders.write carries createParents only as the literal true, alone or with replace', () => {
+    expect(parseRequest('folders.write', { grantId: GRANT, path: 'a/b/c.png', bytes: BYTES, createParents: true }))
+      .toEqual({ ok: true, value: { grantId: GRANT, path: 'a/b/c.png', bytes: BYTES, createParents: true } });
+    const both = parseRequest('folders.write', { grantId: GRANT, path: 'a/b/c.png', bytes: BYTES, createParents: true, replace: true });
+    expect(both).toEqual({ ok: true, value: { grantId: GRANT, path: 'a/b/c.png', bytes: BYTES, replace: true, createParents: true } });
+    const replaceOnly = parseRequest('folders.write', { grantId: GRANT, path: 'a.jpg', bytes: BYTES, replace: true });
+    expect(replaceOnly.ok && Object.prototype.hasOwnProperty.call(replaceOnly.value, 'createParents')).toBe(false);
+    for (const createParents of [false, 'true', 1, null, undefined, {}]) {
+      expect(parseRequest('folders.write', { grantId: GRANT, path: 'a/b/c.png', bytes: BYTES, createParents }).ok).toBe(false);
+    }
   });
 
   it('carries the gone code for a grant whose folder vanished', () => {
