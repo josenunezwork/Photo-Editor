@@ -445,7 +445,10 @@ export function ProjectBatchExportReviewDialog({
         : null;
   const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && templateProblem === null;
   const previewNames = useMemo(
-    () => planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, namingUniverse, nameTokenValues),
+    // Look and size values go to the planner only for a template, so the fixed patterns call it exactly as before.
+    () => nameTokenValues
+      ? planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, namingUniverse, nameTokenValues)
+      : planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, namingUniverse),
     [activeDocuments, namingSettings, projectName, resume, namingUniverse, nameTokenValues],
   );
   const [alsoWriteOpen, setAlsoWriteOpen] = useState(false);
