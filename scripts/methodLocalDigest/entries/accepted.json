@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 44,
+  "epoch": 45,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -9,7 +9,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSubject.ts",
-      "row": "24220a385ecc26567c83cc1ec47f33b66c0af9befd4bb20434f12c597dbf6c53",
+      "row": "d1df0770ccfeffc8a1f4a4df01634403d32c8f46f73c8a2e2d9081b7bd0127b6",
       "accepted": "d1df0770ccfeffc8a1f4a4df01634403d32c8f46f73c8a2e2d9081b7bd0127b6"
     },
     {
@@ -184,8 +184,13 @@
     },
     {
       "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "row": "47e7249ed88999210044fba30796a1b5868020d0fd3026260bf30f3e3bab2af7",
-      "accepted": "ee7dd4881a7897b54bda82454d924f3b7d64c9df7e4cab85f35a6bba2c85a9fe"
+      "row": "ee9ac828d76c25e45588bce67fc6cfc7425180595ac190cabf8c5831fe5010b9",
+      "accepted": "ee9ac828d76c25e45588bce67fc6cfc7425180595ac190cabf8c5831fe5010b9"
+    },
+    {
+      "file": "src/lib/automation/generalImage/groundCompositeFrame.ts",
+      "row": "e233ba6a17f91e235b6cf9e3e9eb6ad7e648cda38b28ee6f8de10b644d5a81c5",
+      "accepted": "e233ba6a17f91e235b6cf9e3e9eb6ad7e648cda38b28ee6f8de10b644d5a81c5"
     },
     {
       "file": "src/lib/automation/generalImage/matteExpr.ts",
@@ -349,7 +354,7 @@
     },
     {
       "file": "src/lib/automation/project/jobs/database.ts",
-      "row": "967dab0ef84a32e82e588e54a2baef96a9e022605444d3c9d8bd9d784dcf3c42",
+      "row": "6d3a9ee9a30305489eb795320fbce4deeb99e7ac2d36b1ba8854699fe5abe934",
       "accepted": "6d3a9ee9a30305489eb795320fbce4deeb99e7ac2d36b1ba8854699fe5abe934"
     },
     {
@@ -389,7 +394,7 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-      "row": "81bf13ade636f6d86f96a3dbbfd09af2d1c48959e97249c0a753a9cd22c6c887",
+      "row": "62ae647650a406fc72de827f1b0a2ee86a6d0db66c84e93acf382a9820b57dc4",
       "accepted": "62ae647650a406fc72de827f1b0a2ee86a6d0db66c84e93acf382a9820b57dc4"
     },
     {
@@ -419,7 +424,7 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodStorage.ts",
-      "row": "2f23841fdc1959172eee3d555f2721cd53e99c2ba72637e36ca2d4f7e589ab12",
+      "row": "27fcf95813bd0d4aed5c3e4ee04494e40f5c7c7dc540d7b6d1d301ca5b8391f7",
       "accepted": "27fcf95813bd0d4aed5c3e4ee04494e40f5c7c7dc540d7b6d1d301ca5b8391f7"
     },
     {
@@ -759,7 +764,7 @@
     },
     {
       "file": "src/lib/selection/subjectBackgroundFill.ts",
-      "row": "e7df81398fd0c86d90dd7a69df9ab61d3b49e49bab01582e100a5de81a2f2e04",
+      "row": "c5d73ca3f8c523613a3ffaa104e384c3354cf5bd2076f03a1968ebc926302777",
       "accepted": "c5d73ca3f8c523613a3ffaa104e384c3354cf5bd2076f03a1968ebc926302777"
     },
     {
@@ -809,7 +814,7 @@
     },
     {
       "file": "src/lib/marketplace/busySceneCutout.ts",
-      "row": "ec1d60d216687a1429e7ee407ebc96ddedb88c7662a93877760b3fe74fac92b0",
+      "row": "1e186370b7a7935a60ff5a45e54c6449c00421b82d2867a543e0b60140ad1c26",
       "accepted": "1e186370b7a7935a60ff5a45e54c6449c00421b82d2867a543e0b60140ad1c26"
     },
     {
@@ -949,8 +954,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/sources/opSource.ts",
-      "row": "14b315f89c2c52bdb868e1aa601a6224571088254f402df5f43d49777f0dcd4b",
-      "accepted": "14b315f89c2c52bdb868e1aa601a6224571088254f402df5f43d49777f0dcd4b"
+      "row": "6309380d1dca3fac3145732233027a5105e7bc128a853870fb393666ac8d7cd6",
+      "accepted": "6309380d1dca3fac3145732233027a5105e7bc128a853870fb393666ac8d7cd6"
     },
     {
       "file": "src/lib/automation/generalImage/sources/assetSource.ts",
@@ -984,8 +989,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/criticCoverageKernel.ts",
-      "row": "4992f61e878970d25aaff640fe936372dd7157c16f92d8863685619e78762c20",
-      "accepted": "d8153827bc464ad4904bfe9ebdea11d47b316d7ce5db35c69072a39ba4e7cf72"
+      "row": "3bc13c45ceb3ed0725e5005c7192f174d592f92b4e9107c42584bb612899b8f0",
+      "accepted": "3bc13c45ceb3ed0725e5005c7192f174d592f92b4e9107c42584bb612899b8f0"
     },
     {
       "file": "src/lib/automation/generalImage/sceneModelBuilder.ts",
@@ -1084,8 +1089,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/operationDeviceSkill.ts",
-      "row": "003255233db498b1f10dec825ea6104fbc7024e4592198b25022c313a4f5031f",
-      "accepted": "003255233db498b1f10dec825ea6104fbc7024e4592198b25022c313a4f5031f"
+      "row": "6a3e74de8282cd1c2e3d3f34e0ad74a93ecb80ce11ae3cc01a024609a9285ba9",
+      "accepted": "6a3e74de8282cd1c2e3d3f34e0ad74a93ecb80ce11ae3cc01a024609a9285ba9"
     },
     {
       "file": "src/lib/automation/generalImage/compressionRepair.ts",
@@ -1099,8 +1104,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/localFrameRunner.ts",
-      "row": "5a621711be2b4257d77c6f0a11c3554fb703717d545d8bc6e29ee7fb3b78b1bd",
-      "accepted": "5a621711be2b4257d77c6f0a11c3554fb703717d545d8bc6e29ee7fb3b78b1bd"
+      "row": "3b2dc8626f345421c84439d34d5a686326dad7160d3789e0ee897386d096e92f",
+      "accepted": "3b2dc8626f345421c84439d34d5a686326dad7160d3789e0ee897386d096e92f"
     },
     {
       "file": "src/lib/automation/generalImage/assetPlacement.ts",
@@ -1141,10 +1146,6 @@
       "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
       "row": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6",
       "accepted": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6"
-    },
-    {
-      "file": "src/lib/automation/generalImage/groundCompositeFrame.ts",
-      "accepted": "e233ba6a17f91e235b6cf9e3e9eb6ad7e648cda38b28ee6f8de10b644d5a81c5"
     }
   ]
 }

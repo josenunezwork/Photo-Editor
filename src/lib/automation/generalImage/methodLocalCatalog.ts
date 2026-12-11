@@ -246,7 +246,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/measuredVerificationGeometry.ts',
 ] as const;
 // Saved Looks bind source decoding and rendering so proof from different input pixels cannot qualify an output.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '11d81806ad05ba4da33cd2578c194861220c0c3d72328d5d29bf62589b1446d1';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'cf35177b84135fff223ead4219673e603c2327818f593a45ff65eb95bc8960a1';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

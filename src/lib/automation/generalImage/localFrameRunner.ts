@@ -134,8 +134,23 @@ export function localFrameProductMatte(facts: LocalPhotoFrameFacts, sourceSize: 
 
 const MAX_LOCAL_FRAME_ENLARGEMENT = 4;
 
+/** Why `executeLocalPhotoFrame` returned null: one plain sentence per refusal return, in check order. */
+export const LOCAL_FRAME_REFUSALS = Object.freeze({
+  'output-size': 'the requested output size is outside the supported canvas limits.',
+  'empty-matte': 'the subject matte is empty (no pixel reaches the 12% coverage needed to count as subject).',
+  'margin-too-large': 'the requested margin leaves no room for the subject (half the frame or more).',
+  'no-placement': 'the subject cannot be placed in the requested frame at the requested margin.',
+  'transform-out-of-range': 'the frame placement falls outside the photo or the allowed scale range.',
+  'no-padding-colour': 'there is no backdrop colour to pad the reframed photo with.',
+  'margins-unmeasured': 'the placed subject\'s margins could not be measured in the output.',
+  'placement-off-target': 'the placed subject misses the requested position or fill by more than 3 pixels.',
+} as const);
+export type LocalFrameRefusalCode = keyof typeof LOCAL_FRAME_REFUSALS;
+export type LocalFrameRefusalListener = (code: LocalFrameRefusalCode, detail: string) => void;
+
 export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: RgbaImage, native: Size, facts: LocalPhotoFrameFacts,
-  options?: Readonly<{ sourceGrid?: boolean; literalPixelMargins?: boolean }>) {
+  options?: Readonly<{ sourceGrid?: boolean; literalPixelMargins?: boolean; onRefusal?: LocalFrameRefusalListener }>) {
+  const refuse = (code: LocalFrameRefusalCode, detail = '') => { options?.onRefusal?.(code, detail); return null; };
   const { working, refractiveTrimap, sourceAlphaCutout } = facts;
   const sourceSize = { width: sourceImage.width, height: sourceImage.height };
   const aspect = request.ratio ?? (request.square ? { width: 1, height: 1 } : null);
@@ -143,10 +158,10 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
   const requestedSize = request.size ?? (!aspect ? { width: native.width, height: native.height }
     : { width: units * aspect.width, height: units * aspect.height });
   const output = options?.sourceGrid ? sourceSize : generalImageFramePreviewSize(requestedSize);
-  if (!output) return null;
+  if (!output) return refuse('output-size', `width ${requestedSize.width}, height ${requestedSize.height}`);
   const { matte, renderedMatte, separated, primary, border, sweep, backdrop } = measureLocalFrameSubject(facts, sourceSize);
   const box = wholeProductBounds(matte, sourceSize);
-  if (!box) return null;
+  if (!box) return refuse('empty-matte', `width ${sourceSize.width}, height ${sourceSize.height}`);
   const limitingEdge = output.width / box.width <= output.height / box.height ? requestedSize.width : requestedSize.height;
   const pixelMargin = explicitGeneralImageFramePixelMargin(request);
   let margin = request.margin ?? (pixelMargin === null ? 0.075 : pixelMargin / limitingEdge);
@@ -158,9 +173,9 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
     const fullScale = Math.min(output.width / box.width, output.height / box.height);
     margin = (1 - innerScale / fullScale) / 2;
   }
-  if (margin >= 0.5) return null;
+  if (margin >= 0.5) return refuse('margin-too-large', `margin ${margin.toFixed(3)}`);
   const placement = request.frame ? planLocalMethodLayout(box, sourceSize, output, margin) : null;
-  if (request.frame && !placement) return null;
+  if (request.frame && !placement) return refuse('no-placement', `margin ${margin.toFixed(3)}`);
   const idealScale = placement?.scale ?? Math.min(output.width / sourceSize.width, output.height / sourceSize.height);
   const centerX = placement ? (output.width / 2 - placement.translateX) / idealScale : sourceSize.width / 2;
   const centerY = placement ? (output.height / 2 - placement.translateY) / idealScale : sourceSize.height / 2;
@@ -192,10 +207,10 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
     }
   }
   const transform = parseGeneralImageFrameTransform({ source: sourceSize, output, centerX: snappedCenterX, centerY: snappedCenterY, scale, rotation: 0 }, options?.sourceGrid);
-  if (!transform) return null;
+  if (!transform) return refuse('transform-out-of-range', `scale ${scale}`);
   const padding = !request.background && border ? [Math.round(border.mean[0]!), Math.round(border.mean[1]!), Math.round(border.mean[2]!)] as const
     : !request.background && !sourceAlphaCutout ? (sweep ?? estimateStudioSweepField(working))?.borderRgb ?? null : null;
-  if (!request.background && !sourceAlphaCutout && !padding) return null;
+  if (!request.background && !sourceAlphaCutout && !padding) return refuse('no-padding-colour');
   const frame: GeneralImageRetainedFrame = Object.freeze({ transform, requestedSize: Object.freeze(requestedSize),
     // A typed background patch replays its Source on the native grid and needs no encoded frame mask.
     subjectMask: request.background && !options?.sourceGrid
@@ -210,11 +225,13 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
   if (request.frame) {
     const margins = measureGeneralImageFramingMargins(matte, transform);
     const { leftMargin, topMargin, rightMargin, bottomMargin } = margins;
-    if (leftMargin === undefined || topMargin === undefined || rightMargin === undefined || bottomMargin === undefined) return null;
+    if (leftMargin === undefined || topMargin === undefined || rightMargin === undefined || bottomMargin === undefined) return refuse('margins-unmeasured');
     const effectiveMargin = (1 - (1 - 2 * margin) * scale / idealScale) / 2;
     const verified = measureLocalMethodPlacement({ x: leftMargin, y: topMargin, width: output.width - leftMargin - rightMargin, height: output.height - topMargin - bottomMargin }, output, effectiveMargin);
     const tolerance = 3 / Math.min(output.width, output.height);
-    if (verified.positionError > tolerance || verified.fillError > tolerance) return null;
+    if (verified.positionError > tolerance || verified.fillError > tolerance) {
+      return refuse('placement-off-target', `position ${verified.positionError.toFixed(4)} fill ${verified.fillError.toFixed(4)} tolerance ${tolerance.toFixed(4)}`);
+    }
   }
   const rgba = renderLocalPhotoFrame(sourceImage, output, frame, options?.sourceGrid ? renderedMatte : undefined);
   const measured = ['output-size'];

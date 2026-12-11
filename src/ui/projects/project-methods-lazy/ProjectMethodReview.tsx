@@ -314,7 +314,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   // Numbers only; survives the pixel cache's eviction and re-measures a new candidate digest.
   const resultMetrics = useRef(new ProjectMethodResultMetrics());
   const [metricsRevision, setMetricsRevision] = useState(0);
-  // One measure worker for the review's life, made on the idle pass's first row; null once it cannot run.
+  // One measure worker for the review's life, made on the first row measured; null once it cannot run.
   const measureWorker = useRef<ResultMeasureClient | null | undefined>(undefined);
   const resultMeasurer = useCallback((): ResultMeasureClient | null => {
     if (measureWorker.current === undefined) {
@@ -769,7 +769,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (!stillInReview()) return;
       let comparison: ReturnType<typeof prepareMethodComparison> | null = null;
       const matchingRecord = record && (!next.candidateDigest || record.payloadDigest === next.candidateDigest) ? record : null;
-      if (matchingRecord && resultMetrics.current.fill(next, matchingRecord.candidate.preview)) setMetricsRevision(revision => revision + 1);
+      // The tile keeps the preview, so the worker measures a copy; the page measures when no worker runs.
+      const filled = matchingRecord ? resultMetrics.current.fillVisible(next, matchingRecord.candidate.preview, resultMeasurer()) : false;
+      if (filled === true) setMetricsRevision(revision => revision + 1);
+      else if (filled) void filled.then(stored => { if (stored && comparisonLifetime.current === lifetime) setMetricsRevision(revision => revision + 1); });
       if (matchingRecord && previews.get(next.ordinal)?.key !== comparisonKey(next)) {
         try { comparison = prepareMethodComparison(matchingRecord.candidate, 360, matchingRecord.receipt.measurements?.sourceBounds); }
         catch { /* A display failure does not invalidate the saved candidate. */ }
@@ -791,7 +794,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       const operationId = undone?.undoneOperationId;
       if (operationId) setUndoneChecks(current => new Map(current).set(next.ordinal, { operationId, refusal }));
     })();
-  }, [actions, busy, jobId, rows, previews, projectId, scope, settlingPhotos, targets, terminal, undoneCheckCurrent, visibilityRevision]);
+  }, [actions, busy, jobId, rows, previews, projectId, resultMeasurer, scope, settlingPhotos, targets, terminal, undoneCheckCurrent, visibilityRevision]);
   const mostDifferentStates = (['changed', 'kept'] as const).filter(state => storefrontSections[state]?.mostDifferent).join();
   const pinnedRow = referencePin ? rows.find(row => row.ordinal === referencePin.ordinal) : undefined;
   if (referencePin && rows.length && (pinnedRow?.candidateDigest !== referencePin.digest || (pinnedRow.state !== 'changed' && pinnedRow.state !== 'kept'))) {

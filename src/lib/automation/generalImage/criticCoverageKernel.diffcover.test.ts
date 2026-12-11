@@ -239,7 +239,9 @@ describe('without hotspots the output is main\'s', () => {
     });
     // sha256 of the same JSON on main (c78d42f33), re-pinned by es-coverkernel: its remainder merge changed only cells
     // where main left changes uncovered (6 of 54 such cells now fully covered, every crop <= 512 px; the rest identical).
-    expect(createHash('sha256').update(JSON.stringify(lines)).digest('hex')).toBe('915c8cec1ee4ec6faf5b3f8d8d82a4c3c4a81dfae5c0fc377dace17f1c9b2acf');
+    // Re-pinned by es-coversplit: its tall-remainder split changed only limits 3 and 4 of one scene, where the merge had
+    // left two changes uncovered (now fully covered by two 452 x 304 tiles, every crop <= 512 px; the rest identical).
+    expect(createHash('sha256').update(JSON.stringify(lines)).digest('hex')).toBe('c0bbd2bc86c74d3fd80b676e6705305b9ef62c742581e2955e987b7bf794c260');
   });
 
   it('the crop-local difference window picks main\'s full-frame window for every crop without a hotspot', () => {

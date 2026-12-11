@@ -15,10 +15,11 @@ const FACE_ROWS = [
   'Can you make the front panel perfectly rectangular for the listing?',
   'Remove the corner logo and make the front face rectangular',
   'Straighten the verticals and make the front face rectangular',
+  // A perspective fix whose purpose clause names a face shape (ag-facedeadon).
+  'Correct the perspective so the front face is dead-on and perfectly rectangular, like a flat orthographic product drawing',
 ];
 // Other 'unsupported-scope' rows and ordinary area edits keep today's route.
 const OTHER_ROWS = [
-  'Correct the perspective so the front face is dead-on and perfectly rectangular, like a flat orthographic product drawing',
   'Straighten the verticals and remove the corner badge',
   'Straighten the verticals and brighten the photo while preserving the label.',
   'make this red', 'remove this', 'brighten this area', 'blur the background here', 'straighten the verticals',
