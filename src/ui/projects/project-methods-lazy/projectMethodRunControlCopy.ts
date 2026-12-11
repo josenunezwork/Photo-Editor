@@ -25,7 +25,8 @@ export const PROJECT_METHOD_RUN_CONTROL_COPY = {
   pausing: 'Pausing…',
   paused: PROJECT_RUN_STATUS_COPY.paused,
   resume: 'Resume',
-  checkingSources: 'Checking remaining photos…',
+  checkingSources: (done: number, total: number) =>
+    total <= 10 ? 'Checking remaining photos…' : `Checking ${done} of ${total} remaining photos…`,
   /** After the live progress line once one photo has been in a worker for a while. */
   stillWorking: (photo: string) => `Still working on ${photo}…`,
   resuming: 'Resuming…',

@@ -1521,7 +1521,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const pendingRunStatus = runControl.pending ? {
     cancel: CONTROL_COPY.cancelling,
     pause: CONTROL_COPY.pausing,
-    checking: CONTROL_COPY.checkingSources,
+    checking: CONTROL_COPY.checkingSources(runControl.checking?.done ?? 0, runControl.checking?.total ?? 0),
     resume: CONTROL_COPY.resuming,
   }[runControl.pending] : null;
   const holdNote = storageHeld ? CONTROL_COPY.storageHold : null;
