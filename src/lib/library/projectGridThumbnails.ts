@@ -1,5 +1,6 @@
 import type { LibraryDocumentRef } from './types';
 import { replaceProjectDocumentThumbnail } from './libraryDb';
+import { readLinkedFile } from './linkedSource';
 import { projectDocumentToFile } from './projectDocuments';
 import { renderProjectThumbnailInWorker } from './projectThumbnailWorkerClient';
 import {
@@ -8,12 +9,20 @@ import {
   writeCachedProjectThumbnail,
 } from './projectThumbnailCache';
 
+/** A handle without `queryPermission` is not read: its grant cannot be confirmed without asking. */
+async function grantedOnly(handle: FileSystemFileHandle): Promise<boolean> {
+  return !!handle.queryPermission && await handle.queryPermission({ mode: 'read' }) === 'granted';
+}
+
 /** Only already-granted local files are read; browsing must never prompt or contact a provider. */
 export async function projectPhotoPreviewFile(ref: LibraryDocumentRef): Promise<File | null> {
   if (ref.source.kind === 'handle') {
-    const handle = ref.source.handle;
-    if (!handle.queryPermission || await handle.queryPermission({ mode: 'read' }) !== 'granted') return null;
-    const file = await handle.getFile();
+    const read = await readLinkedFile(ref.source, { prompt: false, permission: grantedOnly });
+    if (!read.ok) {
+      if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
+      return null;
+    }
+    const { file } = read;
     if (/^image\/(jpeg|png|webp)$/u.test(file.type)) return file;
     return (await import('./bulkIngest')).localProjectFilePreview(file);
   }

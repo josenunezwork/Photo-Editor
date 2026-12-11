@@ -9,6 +9,7 @@ import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexe
 import type { SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
 import type { ProjectSampleSubject } from './projectPhotoPrepSubject';
 import type { PhotoMeasurements } from './photoMeasurements';
+import { readLinkedFile } from './linkedSource';
 import { estimateBrowserStorage } from './storageUsage';
 import type { LibraryDocumentRef, LibraryProject } from './types';
 
@@ -122,6 +123,11 @@ function matchesFileRevision(file: File, witness: MethodSampleWitness): boolean 
   return witness.revision === `file:${file.lastModified}:${file.size}`;
 }
 
+/** A handle without `queryPermission` counts as not granted, so the witness is not trusted. */
+async function queryGranted(handle: FileSystemFileHandle): Promise<boolean> {
+  return await handle.queryPermission?.({ mode: 'read' }) === 'granted';
+}
+
 async function verifyHandleUnchanged(ref: LibraryDocumentRef, witness: MethodSampleWitness,
   checkedFiles?: ReadonlyMap<LibraryDocumentRef, ProjectPhotoFileCheck>): Promise<boolean> {
   if (ref.source.kind !== 'handle') return true;
@@ -130,10 +136,10 @@ async function verifyHandleUnchanged(ref: LibraryDocumentRef, witness: MethodSam
     return checked !== undefined && matchesFileRevision(checked.file, witness)
       && checked.digest === witness.originalByteDigest;
   }
-  const { handle } = ref.source;
   try {
-    if (await handle.queryPermission?.({ mode: 'read' }) !== 'granted') return false;
-    const file = await handle.getFile();
+    const read = await readLinkedFile(ref.source, { prompt: false, permission: queryGranted });
+    if (!read.ok) return false;
+    const { file } = read;
     // File size and timestamp short-circuit obvious replacements. The original-file hash also catches same-size rewrites.
     if (!matchesFileRevision(file, witness)) return false;
     return await sha256Bytes(new Uint8Array(await file.arrayBuffer())) === witness.originalByteDigest;

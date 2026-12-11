@@ -1,9 +1,15 @@
 import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { BRAND_MARK_LEARN_MAX_EDGE, type BrandMarkRaster } from '@/lib/marketplace/brandMarks';
+import { readLinkedFile } from './linkedSource';
 import { loadProjectDocumentFittedComposite, type ProjectSnapshotResourceCache } from './projectDocuments';
 import type { LibraryDocumentRef } from './types';
 
 const MAX_LEARN_HANDLE_PIXELS = 64_000_000;
+
+/** A handle without `queryPermission` counts as not granted. */
+async function queryGranted(handle: FileSystemFileHandle): Promise<boolean> {
+  return await handle.queryPermission?.({ mode: 'read' }) === 'granted';
+}
 
 /** An OffscreenCanvas context where available (workers), else a DOM canvas; `null` with neither. */
 function readback2dContext(width: number, height: number): OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null {
@@ -57,8 +63,10 @@ export async function decodeProjectPhotoForBrandMarks(ref: Pick<LibraryDocumentR
   }
   if (ref.source.kind === 'handle') {
     try {
-      if (!verifiedFile && await ref.source.handle.queryPermission?.({ mode: 'read' }) !== 'granted') return null;
-      const file = verifiedFile ?? await ref.source.handle.getFile();
+      // A file the caller already verified skips the check, as it always has.
+      const read = await readLinkedFile(ref.source, { prompt: false, permission: verifiedFile ? null : queryGranted, opened: verifiedFile });
+      if (!read.ok) return null;
+      const { file } = read;
       const probed = await probeImageMetadataDimensionsFast(file).catch(() => null);
       if (probed && probed.width * probed.height > MAX_LEARN_HANDLE_PIXELS) return null;
       return await decodeHandleBitmapToRgba(file, BRAND_MARK_LEARN_MAX_EDGE);
