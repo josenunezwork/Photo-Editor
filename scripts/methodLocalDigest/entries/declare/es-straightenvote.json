@@ -1,0 +1,6 @@
+{
+  "lane": "es-straightenvote",
+  "files": ["src/tools/autoStraighten.ts"],
+  "kind": "equivalent",
+  "reason": "proposeStraighten speed cut only (exact): voting applies the unchanged per-step gate inward from each end of an edge's step range and votes every step between (the gate passes on one run of steps: concave/monotonic cosine, >1e-3 change per step near the thresholds), with the same Float32 additions in the same edge order; scoreLines picks its three lines from one pass over each step's votes by keeping the first 31 window sums in (value desc, bin asc) order, which provably contains all three greedy picks with the same tie-breaks; supportingOrientation reads only the axis's partition (edges outside it fail the gate at every step, as voting already relies on) against a bin mask instead of lines.some. Every threshold, gate, prior, step range, bin and tie-break is unchanged: src/tools/autoStraighten.voting.test.ts deep-equals main's proposeStraighten (copied as oracle) and its abstention counts on tilted lines -15..15 degrees in 0.25 degree steps, bands 6-10 px apart, equal-peak stripes, soft ramps, lines past the window, clutter, flat, noise, <20 edges, 8x8, 512x512 and transparent samples for every axis argument; vote planes byte-equal main on all 12 engspeed1 captures, and the serialised tier-0 scene model deep-equals main on all 12."
+}
