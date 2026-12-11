@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9a96e5816b412a151fb6a1ec413c28c3560f0887",
-  "editorRevision": "9a96e5816b412a151fb6a1ec413c28c3560f0887",
+  "qualifiedBase": "cfdcb639df824cb32d53bf86efca0b8359f4b3f8",
+  "editorRevision": "cfdcb639df824cb32d53bf86efca0b8359f4b3f8",
   "files": [
     {
       "path": "index.html",
@@ -17256,8 +17256,8 @@
     },
     {
       "path": "src/ui/projects/ProjectLifecycleArea.tsx",
-      "sha256": "19688fdc22faf777cd7a87ddc5c30699c914b9caf4f13077335b2f9a014c90ad",
-      "bytes": 6230
+      "sha256": "e2a059201a9d7cd0a14aed2fa2569258d8ff532c57d95710bd8daebe79629ca8",
+      "bytes": 7911
     },
     {
       "path": "src/ui/projects/ProjectOpenSessionActions.tsx",
@@ -18546,8 +18546,8 @@
     },
     {
       "path": "src/ui/projects/projectLifecycleCopy.ts",
-      "sha256": "50f377ff40e9366ef34fe9701d96972d53db622ebd817f48141d0db55d3354d6",
-      "bytes": 1313
+      "sha256": "b6af9314bfa5123b6344b4e15507347d4b4742e6a1acb030b4cbd976ee3e7f8f",
+      "bytes": 1476
     },
     {
       "path": "src/ui/projects/projectLinkedCopy.ts",
