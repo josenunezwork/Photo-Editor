@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fcb92047eb5859bcfadcc6c8c6979a4041465fba",
-  "editorRevision": "fcb92047eb5859bcfadcc6c8c6979a4041465fba",
+  "qualifiedBase": "a3639eac57f1e5a66f48afb7b60ba89c61536f43",
+  "editorRevision": "a3639eac57f1e5a66f48afb7b60ba89c61536f43",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "e815a6aaf102c88603e4925ebd869b4b40fdbcb3191cb52e8b00c71398658255",
-      "bytes": 193228
+      "sha256": "e3d8efe6e283ce2c4a1a5f70002ebca6e491b13e98db921130f9ba63e8416282",
+      "bytes": 193257
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -14591,8 +14591,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts",
-      "sha256": "4a214d7c6ca849da32d43c97d22c763d39b4cd926155766226a36c7f1f7057ad",
-      "bytes": 6818
+      "sha256": "fcadc9fb8d6d8c530fc86127c530198a7330a363295a49680317da2ac1cd77ec",
+      "bytes": 8706
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilterActions.ts",
