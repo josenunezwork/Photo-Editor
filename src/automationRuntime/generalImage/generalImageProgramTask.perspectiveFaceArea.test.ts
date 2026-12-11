@@ -57,22 +57,49 @@ describe('a face-geometry request over a marked area reaches the planner', () =>
     ['area', { areaEdit: true }],
     ['canonical region', { canonicalRegionKey: 'region-1' }],
     ['user mask', { assets: [source, maskAsset()] }],
-  ] as const)('%s: planned, with the perspective reframe left off the menu', async (_label, extra) => {
+  ] as const)('%s: planned, with the perspective reframe on the menu', async (_label, extra) => {
     expect(readPerspectiveStraightenRequest(face)).toBe('unsupported-scope');
     expect(readsPerspectiveFaceGeometry(face)).toBe(true);
     const scenes = await planScenes(face, extra as Partial<GeneralImageTaskInput>);
     console.log(`[perspective-face-area] ${_label} plans=${scenes.length} perspective=${String(scenes[0]?.perspective)}`);
+    expect(scenes).toHaveLength(1);
+    // The runner runs a reframe-only perspective program under a write fence, so the menu offers it.
+    expect(scenes[0]!.perspective).toBe(true);
+    expect(scenes[0]).not.toHaveProperty('perspectiveCompound');
+  });
+
+  it('the R03 goal reworded as a face row reaches the planner with the reframe offered', async () => {
+    const scenes = await planScenes('Make the front face perfectly rectangular', { areaEdit: true });
+    expect(scenes.map(scene => scene.perspective)).toEqual([true]);
+  });
+
+  it('keeps a non-face unsupported-scope row over an area off the perspective menu', async () => {
+    const goal = 'Straighten the perspective and remove the price tag';
+    expect(readPerspectiveStraightenRequest(goal)).toBe('unsupported-scope');
+    expect(readsPerspectiveFaceGeometry(goal)).toBe(false);
+    // Unchanged: local geometry refuses it before the planner, so no scene is built.
+    expect(await planScenes(goal, { assets: [source, maskAsset()] })).toEqual([]);
+    // A non-perspective row over the same mask reaches the planner without the reframe on the menu.
+    const plain = 'Remove the price tag';
+    expect(readPerspectiveStraightenRequest(plain)).toBeNull();
+    const scenes = await planScenes(plain, { assets: [source, maskAsset()] });
+    console.log(`[perspective-face-area] non-perspective mask plans=${scenes.length}`);
     expect(scenes.length).toBeGreaterThan(0);
-    // The runner refuses a perspective reframe under any write fence (layerProgramRunner executeLayerProgram), so the
-    // menu must not offer one: the planner would pick it and every draft would be refused.
     for (const scene of scenes) expect(scene).not.toHaveProperty('perspective');
+  });
+
+  it('keeps an unscoped face row on today\'s menu (planner-bound, perspective offered as before)', async () => {
+    const scenes = await planScenes(face);
+    console.log(`[perspective-face-area] unscoped face plans=${scenes.length}`);
+    expect(scenes.length).toBeGreaterThan(0);
+    for (const scene of scenes) expect(scene.perspective).toBe(true);
   });
 
   it('keeps R03 over an area at the selection refusal (never reaches the planner)', async () => {
     expect(await planScenes(r03, { areaEdit: true })).toEqual([]);
   });
 
-  it('the runner refuses a whole-frame perspective reframe under an area (why the menu stays off)', async () => {
+  it('the runner runs a whole-frame reframe-only perspective program under an area (why the menu offers it)', async () => {
     const data = photo();
     const program: LayerProgram = Object.freeze({
       programId: 'p', sourceSha256: '0'.repeat(64), steerEpoch: 0, intent: [], queries: [], pre: [],
@@ -85,7 +112,22 @@ describe('a face-geometry request over a marked area reaches the planner', () =>
       resolveMatte: () => { throw new Error('unused'); }, runSource: () => { throw new Error('unused'); },
       writePermissionMask: { alpha, size: { width: W, height: H } }, signal: new AbortController().signal,
     });
-    await expect(run).rejects.toBeInstanceOf(SourceUnavailableError);
-    await expect(run).rejects.toThrow(PERSPECTIVE_STRAIGHTEN_COPY.scope);
+    // Was: rejects with PERSPECTIVE_STRAIGHTEN_COPY.scope. Now the scope check passes; a flat synthetic door may still
+    // meet the reframe's own line-search refusal, which is not the scope refusal.
+    const outcome = await run.then(() => 'ran', (error: unknown) => error);
+    if (outcome !== 'ran') {
+      expect(outcome).toBeInstanceOf(SourceUnavailableError);
+      expect((outcome as Error).message).not.toBe(PERSPECTIVE_STRAIGHTEN_COPY.scope);
+    }
+    // One post layer under the same area keeps the scope refusal.
+    const withLayer = executeLayerProgram({
+      program: { ...program, post: [{ id: 'tone', kind: 'adjust', where: { part: 'whole-photo' },
+        node: { type: 'exposure', params: { exposure: 0.2, blackLevel: 0 } } }] } as unknown as LayerProgram,
+      workingSource: { width: W, height: H, data }, target: 'preview', cache: createLayerRenderCache(),
+      atlas: { workingSize: { width: W, height: H }, nativeSize: { width: W, height: H }, getMask: () => null, isReliable: () => false, listPicks: () => [], listParts: () => [] },
+      resolveMatte: () => { throw new Error('unused'); }, runSource: () => { throw new Error('unused'); },
+      writePermissionMask: { alpha, size: { width: W, height: H } }, signal: new AbortController().signal,
+    });
+    await expect(withLayer).rejects.toThrow(PERSPECTIVE_STRAIGHTEN_COPY.scope);
   });
 });
