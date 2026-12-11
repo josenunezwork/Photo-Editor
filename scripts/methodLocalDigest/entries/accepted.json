@@ -10,7 +10,7 @@
     {
       "file": "src/lib/automation/generalImage/methodLocalSubject.ts",
       "row": "24220a385ecc26567c83cc1ec47f33b66c0af9befd4bb20434f12c597dbf6c53",
-      "accepted": "24220a385ecc26567c83cc1ec47f33b66c0af9befd4bb20434f12c597dbf6c53"
+      "accepted": "d1df0770ccfeffc8a1f4a4df01634403d32c8f46f73c8a2e2d9081b7bd0127b6"
     },
     {
       "file": "src/lib/automation/generalImage/methodBrandMarks.ts",
@@ -810,7 +810,7 @@
     {
       "file": "src/lib/marketplace/busySceneCutout.ts",
       "row": "ec1d60d216687a1429e7ee407ebc96ddedb88c7662a93877760b3fe74fac92b0",
-      "accepted": "ec1d60d216687a1429e7ee407ebc96ddedb88c7662a93877760b3fe74fac92b0"
+      "accepted": "1e186370b7a7935a60ff5a45e54c6449c00421b82d2867a543e0b60140ad1c26"
     },
     {
       "file": "src/lib/marketplace/subject.ts",

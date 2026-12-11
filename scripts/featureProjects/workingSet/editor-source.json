@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a2f067c4a0a0d1368baa40ca8226c58e4ef1b2d1",
-  "editorRevision": "a2f067c4a0a0d1368baa40ca8226c58e4ef1b2d1",
+  "qualifiedBase": "8195bfac740ec35a325be54e8373e02619f4d5f4",
+  "editorRevision": "8195bfac740ec35a325be54e8373e02619f4d5f4",
   "files": [
     {
       "path": "index.html",
@@ -5941,8 +5941,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSubject.ts",
-      "sha256": "24220a385ecc26567c83cc1ec47f33b66c0af9befd4bb20434f12c597dbf6c53",
-      "bytes": 101218
+      "sha256": "d1df0770ccfeffc8a1f4a4df01634403d32c8f46f73c8a2e2d9081b7bd0127b6",
+      "bytes": 101274
     },
     {
       "path": "src/lib/automation/generalImage/methodModelCopy.ts",
@@ -9446,8 +9446,8 @@
     },
     {
       "path": "src/lib/marketplace/busySceneCutout.ts",
-      "sha256": "ec1d60d216687a1429e7ee407ebc96ddedb88c7662a93877760b3fe74fac92b0",
-      "bytes": 75354
+      "sha256": "1e186370b7a7935a60ff5a45e54c6449c00421b82d2867a543e0b60140ad1c26",
+      "bytes": 75845
     },
     {
       "path": "src/lib/marketplace/checker.ts",

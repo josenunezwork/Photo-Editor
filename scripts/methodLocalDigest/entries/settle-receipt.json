@@ -1,14 +1,15 @@
 {
-  "base": "a775ae9d3aeb3c6501564b435c7f6ebc9839360f3e1bb876f364edf1fa6fb5f2",
-  "accepted": "fbb4d0e3f72886e23f4b57d3850d15764831b76868badab28e084909da77965e",
+  "base": "fbb4d0e3f72886e23f4b57d3850d15764831b76868badab28e084909da77965e",
+  "accepted": "22e5b1b21199e98d11f45d4f09b55717eba6ebffc44a18d76be59b82fed4bae9",
   "declarations": [
     {
-      "lane": "w-fixclosure",
+      "lane": "e-busycontrast",
       "files": [
-        "src/lib/automation/generalImage/groundCompositeFrame.ts"
+        "src/lib/automation/generalImage/methodLocalSubject.ts",
+        "src/lib/marketplace/busySceneCutout.ts"
       ],
       "kind": "equivalent",
-      "reason": "Newly listed, bytes unchanged: groundCompositeFrameRefusal decides whether layerProgramRunner holds a ground-composite under a reframe, reachable on the catalogue role-program route (op patches plus frame reframes), so it belongs on the list. No saved Look renders or holds differently."
+      "reason": "deriveClassicalSubject passes its contrastSubjectCutout(working) result to segmentBusySceneSubject, which reuses it only for the same raster object with no model alpha and no hint, where the recomputation is a pure function of identical inputs. busySceneCutout.contrastReuse.test.ts freezes segment and deriveClassicalSubject digests recorded on main for 6 synthetic scenes (4 busy) and they hold; busySceneCutout.fast.test.ts frozen digests hold; 82 photos from two named development folders give identical deriveClassicalSubject digests before and after. Every other caller passes no candidate and keeps today's path."
     }
   ],
   "legacyIdentity": []
