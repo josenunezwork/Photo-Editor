@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { gzipSync } from 'node:zlib';
 
 import { MANUAL_CHUNK_SOURCE_PINS } from '../vite.config';
 import {
@@ -44,7 +44,7 @@ const { evaluateSegmentationLazyArtifact } = await import('./check-segmentation-
 // Rather than five tight constant aggregate byte caps that tripped on single-digit
 // kB changes without reflecting user-visible latency, this script guards what a
 // person actually feels on a mid-range laptop (Profile (b): 4x CPU, 20 Mbps down /
-// 5 Mbps up / 40 ms RTT, Node gzipSync with decimal kB = 1,000 B):
+// 5 Mbps up / 40 ms RTT, gzip level 6 with decimal kB = 1,000 B):
 //   • Start-up (`entry` and `boot`): generous hard ceilings derived from sub-second
 //     cold usable Project Hub, paired with per-change growth alarms against the
 //     git merge base unless justified in `scripts/bundle-growth-allowances.json`.
@@ -64,6 +64,30 @@ const MB = 1_000_000;
 export const BUNDLE_BASELINE_PATH = 'scripts/bundle-baseline.json';
 export const BUNDLE_GROWTH_ALLOWANCES_PATH = 'scripts/bundle-growth-allowances.json';
 export const DEFAULT_SOURCE_DIFF_TOP_N = 15;
+// Every gzip figure in this file comes from measureGzipBytes: pako 2.1.0, a
+// pure-JS port of stock zlib, at level 6 (zlib's default), so one dist measures
+// the same bytes on every Node. node:zlib differed by Node build (Node 24 ships
+// Chromium's zlib 1.3.2.1 fork, Node 26 stock zlib 1.2.12: precache 2,500.05 vs
+// 2,502.20 kB on one dist), so a branch could be green on one Node and red on
+// the other. pako matches stock zlib byte for byte; fflate was 2-3% larger on
+// JS text. Baselines record GZIP_MEASURER_ID in runtime.zlib; older pins hold a
+// real zlib version string and still load.
+export const GZIP_MEASURER_ID = 'pako-2.1.0/level-6';
+export const gzipMeasureStats = { calls: 0 };
+// pako comes from ag-psd's exact `"pako": "2.1.0"` dependency, resolved through
+// ag-psd so hoisting cannot swap the version. Declaring it at the root would
+// change package-lock.json, whose hash pins the qualified test runtime.
+const requireFromAgPsd = createRequire(createRequire(import.meta.url).resolve('ag-psd/package.json'));
+const pakoGzip = (requireFromAgPsd('pako') as {
+  readonly gzip: (data: Uint8Array, options: { readonly level: number }) => Uint8Array;
+}).gzip;
+
+/** Gzip byte size of `bytes` at level 6, identical on every Node runtime. */
+export function measureGzipBytes(bytes: Uint8Array): number {
+  gzipMeasureStats.calls += 1;
+  return pakoGzip(bytes, { level: 6 }).byteLength;
+}
+
 // Vite embeds `git rev-parse --short HEAD` (`__BUILD_SHA__`), which perturbs
 // content-hash strings across chunks by ~1-15 B gzip per chunk (~120 B total)
 // after a commit lands even with identical `src/`. Keep 0 B exact matching on
@@ -2248,12 +2272,13 @@ export function buildBundleBaseline(params: {
 /**
  * Verifies that the committed `scripts/bundle-baseline.json` pin matches the
  * current build output:
- * - Same revision & same Node+zlib runtime: 0 B exact match.
+ * - Same revision & same gzip measurer (GZIP_MEASURER_ID on any Node, or
+ *   the same Node+zlib for older node:zlib pins): 0 B exact match.
  * - Different commit revision (e.g., after committing the pin itself, which
  *   rotates Vite's embedded `__BUILD_SHA__` and shifts gzip entropy of chunk
  *   hash strings by a few bytes): exact chunk set, <= 64 B per chunk, <= 512 B
  *   per group total.
- * - Different Node or zlib runtime: exact chunk set, <= 128 B per chunk,
+ * - Different measurer (or Node+zlib runtime): exact chunk set, <= 128 B per chunk,
  *   <= 1,024 B per group total.
  */
 export function verifyBundleBaselinePin(
@@ -2265,8 +2290,10 @@ export function verifyBundleBaselinePin(
       `Bundle baseline pin is for mode "${pinned.mode}", cannot verify against "${current.mode}" build.`,
     ];
   }
-  const sameRuntime = current.runtime.node === pinned.runtime.node
-    && current.runtime.zlib === pinned.runtime.zlib;
+  // Pure-JS measuring (GZIP_MEASURER_ID) gives the same bytes on every Node,
+  // so the Node version only matters for pins measured with node:zlib.
+  const sameRuntime = current.runtime.zlib === pinned.runtime.zlib
+    && (current.runtime.zlib === GZIP_MEASURER_ID || current.runtime.node === pinned.runtime.node);
   const sameRevision = current.editorRevision === pinned.editorRevision;
   const totalTolerance = !sameRuntime
     ? BASELINE_PIN_CROSS_RUNTIME_TOTAL_TOLERANCE_BYTES
@@ -3122,7 +3149,7 @@ export function readBundleReport(dist: string): BundleReport {
       for (const entry of readdirSync(current, { withFileTypes: true })) {
         const name = `${prefix}${entry.name}`;
         if (entry.isDirectory()) visit(resolve(current, entry.name), `${name}/`);
-        else if (entry.isFile() && entry.name.endsWith('.js')) chunks[name] = gzipSync(readFileSync(resolve(current, entry.name))).length;
+        else if (entry.isFile() && entry.name.endsWith('.js')) chunks[name] = measureGzipBytes(readFileSync(resolve(current, entry.name)));
       }
     };
     visit(directory);
@@ -3354,7 +3381,7 @@ export function readPrecacheStorageTotals(
 
     const buffer = readFileSync(realAbsolute);
     totalRawBytes += buffer.byteLength;
-    totalGzipBytes += gzipSync(buffer).byteLength;
+    totalGzipBytes += measureGzipBytes(buffer);
     const dotIndex = relativePath.lastIndexOf('.');
     const ext = dotIndex >= 0 ? relativePath.slice(dotIndex).toLowerCase() : '(other)';
     countsByExt[ext] = (countsByExt[ext] ?? 0) + 1;
@@ -3538,7 +3565,7 @@ function readWasmReport(dist: string): WasmReport {
         const bytes = readFileSync(absolute);
         files[relative(dist, absolute).replace(/\\/g, '/')] = {
           rawBytes: bytes.byteLength,
-          gzipBytes: gzipSync(bytes).byteLength,
+          gzipBytes: measureGzipBytes(bytes),
           sha256: createHash('sha256').update(bytes).digest('hex'),
         };
       }
@@ -3809,7 +3836,7 @@ export function formatBundleGuardReport(params: {
     : `unresolvable (ref: ${params.comparison.baseRef})`;
 
   lines.push(`Bundle guard report — mode: ${params.mode} | dist: ${params.distDisplay} | base: ${baseLabel}`);
-  lines.push(`Runtime: Node ${process.version} / zlib ${process.versions.zlib}`);
+  lines.push(`Runtime: Node ${process.version} / gzip ${GZIP_MEASURER_ID}`);
   lines.push('');
 
   if (params.comparison.status === 'missing-at-base') {
@@ -4118,7 +4145,7 @@ function run(): void {
     mode: artifactMode,
     editorRevision: headRevision,
     nodeVersion: process.version,
-    zlibVersion: process.versions.zlib,
+    zlibVersion: GZIP_MEASURER_ID,
     totals,
     chunksByStem: attribution.chunksByStem,
     sourcesByGroup: attribution.sourcesByGroup,
