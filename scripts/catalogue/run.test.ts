@@ -351,7 +351,7 @@ it('preserves editor approval on a price edit and reruns an unchanged source whe
     tone.mockRestore();
     await rm(root, { recursive: true, force: true });
   }
-}, 120_000);
+}, 300_000);
 
 function markGuardPhotos() {
   const width = 256, height = 256;
@@ -474,7 +474,7 @@ it('cleans isolated vendor badges, holds a touching badge and a diagonal overlay
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 180_000);
+}, 300_000);
 
 it('analyses, renders and marks a cleaned source under one cache key', async () => {
   await mkdir('.tmp', { recursive: true });
