@@ -1,5 +1,6 @@
 import { isAskInputPending, noteAskUserInput, shouldYieldAskSlice } from '@/lib/shell/askIdleScheduler';
 import { loadProjectStrict } from './libraryDb';
+import { readLinkedFile } from './linkedSource';
 import { subscribeLibraryChanges } from './libraryNotifications';
 import type { ProjectPhotoPrepRequest, ProjectPhotoPrepResponse } from './projectPhotoPrep.worker';
 import {
@@ -169,9 +170,18 @@ export function startProjectIdlePrep(initial: LibraryProject, options: ProjectId
         const thumbnailRef = viewPhoto && projectPhotoPrepKey(project.id, viewPhoto) === projectPhotoPrepKey(project.id, ref)
           ? viewPhoto : ref;
         const thumbnail = ref.source.kind === 'handle' && !readCachedProjectThumbnail(thumbnailRef, 320);
+        // A worker has no platform host: read a folder File here, query-only (never a prompt, never a write).
+        // A denied, missing or host-less read skips the photo with no worker work and no write.
+        let folderFile = null as File | null;
+        if (ref.source.kind === 'folder') {
+          const read = await readLinkedFile(ref.source, { prompt: false }).catch(() => null);
+          signal.throwIfAborted();
+          if (!read?.ok) return;
+          folderFile = read.file;
+        }
         worker ??= options.workerFactory?.() ?? new Worker(new URL('./projectPhotoPrep.worker.ts', import.meta.url), { type: 'module' });
         workerKind = 'photo';
-        const outcome = await workerRequest<unknown>(worker, { ref, thumbnail }, signal);
+        const outcome = await workerRequest<unknown>(worker, folderFile ? { ref, thumbnail, folderFile } : { ref, thumbnail }, signal);
         const result = outcome.status === 'reply' ? normalizePrepReply(outcome.data) : null;
         if (result?.kind === 'ok' && !signal.aborted) {
           const saved = await writeProjectPhotoPrep(project, ref, result.preparation, signal);

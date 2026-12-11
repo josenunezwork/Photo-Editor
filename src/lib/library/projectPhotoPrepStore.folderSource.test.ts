@@ -10,7 +10,7 @@ const folderRef: LibraryDocumentRef = { id: 'photo-folder', title: 'Photo', widt
   addedAt: 1, sourceByteHash: hash, storageBytes: 10, source: { kind: 'folder', grantId: 'b'.repeat(32), path: 'shoots/photo.png' } };
 const project: LibraryProject = { id: 'project-folder', name: 'Project', createdAt: 1, updatedAt: 2, documents: [folderRef] };
 const witness = { id: folderRef.id, sourceIdentity: folderRef.id, width: 8, height: 8, revision: 'file:5:10',
-  decoder: 'browser-srgb-file-v1', orientation: 1, profile: 'srgb', pixelDigest: 'c'.repeat(64), originalByteDigest: hash };
+  decoder: 'browser-srgb-file-v1', orientation: 1, profile: 'srgb', pixelDigest: 'c'.repeat(64), originalByteDigest: hash, originalProfile: null };
 
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
@@ -19,12 +19,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('desktop folder photos in the prep cache', () => {
-  // Pins main's behaviour: a folder photo has no prep key, so idle prep never writes or reads one and the
-  // store's file-revision check is never reached for it. Giving folder photos a key needs the scheduler to read
-  // the File on the host and post it to the prep worker first (a worker has no platform host).
-  it('has no prep key and is never written or read', async () => {
-    expect(projectPhotoPrepKey(project.id, folderRef)).toBeNull();
-    expect(await writeProjectPhotoPrep(project, folderRef, { witness } as never)).toBe(false);
+  // Flipped deliberately (desk-folder-prepcache): a folder photo with a source hash has a key that binds its bytes and
+  // place, its witness is stored, and a read verifies grant + path (key), byte length and the full sha256 through the
+  // host. With no host (the web) the read cannot prove the bytes, so the row is not served.
+  it('has a prep key bound to bytes and place; the row is written and served only when the host proves the bytes', async () => {
+    expect(projectPhotoPrepKey(project.id, folderRef)).toBe(
+      `v1:${JSON.stringify([project.id, folderRef.id, 8, 8, `folder:${hash}:10`, 'b'.repeat(32), 'shoots/photo.png'])}`);
+    expect(await writeProjectPhotoPrep(project, folderRef, { witness } as never)).toBe(true);
     expect(await readValidPhotoPrep(project, folderRef.id)).toBeNull();
   });
 

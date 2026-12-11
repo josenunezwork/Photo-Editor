@@ -1,0 +1,6 @@
+{
+  "lane": "desk-folder-prepcache",
+  "files": ["src/lib/library/projectPhotoPrep.worker.ts", "src/lib/library/projectPhotoPrepStore.ts"],
+  "kind": "equivalent",
+  "reason": "Snapshot and handle photos take the same code as before (keys, witnesses, rows and the exact canonical-JSON compare are unchanged; projectPhotoPrep.folderCache.test.ts pins main's key strings and reads rows written in main's shape). Folder photos now get prep rows: the worker decodes the posted folder File through the same readProjectMethodPixels decoder and deriveClassicalSubject, and a cached classical matte is served only when the stored witness equals the live verified witness in every field but the read-time lastModified (same byte length, same sha256, same pixelDigest, enforced again by the mattes pixelDigest check), so a Look reads the same matte it would compute. No saved Look output or hold can differ."
+}

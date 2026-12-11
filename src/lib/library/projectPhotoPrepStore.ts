@@ -72,15 +72,42 @@ interface PrepMetadataRow extends PreparedPhotoMetadata {
   readonly implementationDigest: string;
 }
 
+const SHA256_HEX = /^[0-9a-f]{64}$/u;
+
 export function projectPhotoPrepKey(projectId: string, ref: LibraryDocumentRef): string | null {
+  if (ref.source.kind === 'folder') {
+    // A folder File's lastModified is its read time, so the key binds the bytes (hash) and the place (grant + path).
+    return SHA256_HEX.test(ref.sourceByteHash ?? '')
+      ? `v1:${JSON.stringify([projectId, ref.id, ref.width, ref.height, `folder:${ref.sourceByteHash}:${ref.storageBytes ?? ''}`,
+        ref.source.grantId, ref.source.path])}`
+      : null;
+  }
   const content = ref.source.kind === 'snapshot'
     ? `snap:${ref.source.tileDocumentId}:${ref.revisionAtAdd ?? 0}`
     // Linked Library rows have a source hash, while storageBytes describes locally stored tiles.
-    : ref.source.kind === 'handle' && /^[0-9a-f]{64}$/u.test(ref.sourceByteHash ?? '')
+    : ref.source.kind === 'handle' && SHA256_HEX.test(ref.sourceByteHash ?? '')
       ? `handle:${ref.sourceByteHash}:${ref.storageBytes ?? ''}`
       : null;
   return content === null ? null : `v1:${JSON.stringify([projectId, ref.id, ref.width, ref.height, content])}`;
 }
+
+/** A folder photo's key is the only one with seven parts (snapshot and handle keys have five). */
+function isFolderPrepKey(prepKey: string): boolean {
+  try {
+    const parts: unknown = JSON.parse(prepKey.slice(3));
+    return prepKey.startsWith('v1:') && Array.isArray(parts) && parts.length === 7
+      && typeof parts[4] === 'string' && parts[4].startsWith('folder:');
+  } catch { return false; }
+}
+
+/** The byte length a linked witness revision `file:<lastModified>:<size>` recorded; same parse as projectMethodSourceReader's linkedWitnessFileSize. */
+function witnessFileSize(revision: string): string | null {
+  return /^file:-?\d+:(\d+)$/u.exec(revision)?.[1] ?? null;
+}
+
+let folderPrepChecks = 0;
+/** How many folder prep witnesses were checked against live bytes: guard tests prove the folder branch runs. */
+export function projectPhotoPrepFolderCheckCount(): number { return folderPrepChecks; }
 
 const database = createIndexedDbEnvelope({
   databaseName: DATABASE,
@@ -110,6 +137,11 @@ function witnessMatches(ref: LibraryDocumentRef, witness: MethodSampleWitness): 
       && witness.decoder === 'library-snapshot-composite-v1'
       && witness.originalByteDigest === witness.pixelDigest;
   }
+  if (ref.source.kind === 'folder') {
+    // No digest or no recorded size: the live bytes could never be proven, so the row is never served.
+    return witness.decoder === 'browser-srgb-file-v1' && typeof witness.originalByteDigest === 'string'
+      && witness.originalByteDigest === ref.sourceByteHash && witnessFileSize(witness.revision) !== null;
+  }
   return ref.source.kind === 'handle' && witness.decoder === 'browser-srgb-file-v1'
     && witness.originalByteDigest === ref.sourceByteHash;
 }
@@ -128,8 +160,27 @@ async function queryGranted(handle: FileSystemFileHandle): Promise<boolean> {
   return await handle.queryPermission?.({ mode: 'read' }) === 'granted';
 }
 
+/**
+ * A folder file is re-read query-only (never a prompt, never a write). Its revision timestamp is read time, so the
+ * proof is the recorded byte length plus the full sha256; grant and path are already bound by the prep key.
+ */
+async function verifyFolderUnchanged(ref: LibraryDocumentRef, witness: MethodSampleWitness,
+  checkedFiles?: ReadonlyMap<LibraryDocumentRef, ProjectPhotoFileCheck>): Promise<boolean> {
+  folderPrepChecks++;
+  const size = witnessFileSize(witness.revision);
+  if (size === null || typeof witness.originalByteDigest !== 'string') return false;
+  const checked = checkedFiles?.get(ref);
+  if (checked?.digest) return `${checked.file.size}` === size && checked.digest === witness.originalByteDigest;
+  try {
+    const read = await readLinkedFile(ref.source, { prompt: false });
+    if (!read.ok || `${read.file.size}` !== size) return false;
+    return await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) === witness.originalByteDigest;
+  } catch { return false; }
+}
+
 async function verifyHandleUnchanged(ref: LibraryDocumentRef, witness: MethodSampleWitness,
   checkedFiles?: ReadonlyMap<LibraryDocumentRef, ProjectPhotoFileCheck>): Promise<boolean> {
+  if (ref.source.kind === 'folder') return verifyFolderUnchanged(ref, witness, checkedFiles);
   if (ref.source.kind !== 'handle') return true;
   if (checkedFiles) {
     const checked = checkedFiles.get(ref);
@@ -298,6 +349,19 @@ export interface ProjectPhotoPrepLocator {
   readonly projectCreatedAt: number;
 }
 
+/**
+ * Folder rule for a verified live witness: every field equal except a file revision, which may differ only in its
+ * read-time lastModified (same recorded byte length). A witness without a byte digest never matches.
+ */
+function sameFolderPrepWitness(stored: MethodSampleWitness, live: MethodSampleWitness): boolean {
+  if (typeof stored.originalByteDigest !== 'string') return false;
+  const size = witnessFileSize(stored.revision);
+  const sameSize = size !== null && witnessFileSize(live.revision) === size;
+  const keys = Object.keys(stored) as (keyof MethodSampleWitness)[];
+  return keys.length === Object.keys(live).length
+    && keys.every(key => live[key] === stored[key] || key === 'revision' && sameSize);
+}
+
 /** Apply already verified the live source witness. Reuse that proof without reopening a linked file in the worker. */
 export async function readVerifiedPhotoPrepClassical(
   { prepKey, projectCreatedAt }: ProjectPhotoPrepLocator,
@@ -313,7 +377,9 @@ export async function readVerifiedPhotoPrepClassical(
         || mattes?.pixelDigest !== verified.pixelDigest) return undefined;
       const witness = parseMethodSampleWitness(row.witness);
       const budget = GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET;
-      return witness && canonicalStableJson(witness, budget) === canonicalStableJson(verified, budget) ? mattes.classical : undefined;
+      if (!witness) return undefined;
+      if (isFolderPrepKey(prepKey)) return sameFolderPrepWitness(witness, verified) ? mattes.classical : undefined;
+      return canonicalStableJson(witness, budget) === canonicalStableJson(verified, budget) ? mattes.classical : undefined;
     });
   } catch { return undefined; }
 }
