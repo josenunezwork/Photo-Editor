@@ -46,7 +46,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, HardDrive, History, ImagePlus, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, HardDrive, History, ImagePlus, Images, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -59,6 +59,7 @@ import {
   supportsFileSystemAccess,
   getHandleFromDataTransferItem,
 } from '@/lib/platform/fsAccess';
+import { canImportFromPhotos, importFromPhotos, type PersonEvent } from '@/lib/platform/photosLibraryImport';
 import type { IngestSource } from '@/lib/library/bulkIngest';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
 import { sharedMenuMarks } from './projectMenuMarks';
@@ -115,7 +116,8 @@ import { loadFixes } from './projectMethodFixes';
 import { useProjectFixKinds, useProjectFixedPhotoIds, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { ProjectGridShortcutsButton, ProjectGridViewControls } from './ProjectGridViewControls';
-import { ProjectAddMenu } from './ProjectAddMenu';
+import { ProjectAddMenu, type ProjectAddAction } from './ProjectAddMenu';
+import { PHOTOS_IMPORT_COPY, photosImportNotice } from '@/ui/hub/startSectionCopy';
 import {
   PROJECT_HEADER_GHOST_ICON as HEADER_GHOST_ICON, PROJECT_HEADER_PRIMARY as HEADER_PRIMARY,
   PROJECT_HEADER_SECONDARY as HEADER_SECONDARY, PROJECT_TOOLBAR_GHOST as TOOLBAR_GHOST,
@@ -1927,6 +1929,35 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
   }, [actions, beginIngest, importResults, isCurrentIngest, releaseIngest, reportFolderScanProgress, runIngest]);
 
+  // "Import from Photos…" (desktop app only): the system Photos picker, then the same snapshot ingest
+  // Add Photos… runs for picked files. The import is reserved before the picker opens, so a drop meanwhile
+  // gets the busy notice; `trigger` must be the person's own event (the picker refuses anything else).
+  const handleImportFromPhotos = useCallback(async (trigger: PersonEvent) => {
+    if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) {
+      actions?.showToast(PROJECT_INGEST_BUSY, 'info');
+      return;
+    }
+    const owner = beginIngest('files');
+    if (!owner) return;
+    let taken = false;
+    try {
+      const result = await importFromPhotos(trigger, {
+        drop: (files) => {
+          if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return false;
+          taken = true;
+          void runIngest(owner, files.map((file) => ({ file })));
+          return true;
+        },
+      });
+      // A pick that a Stop overtook says nothing more: the stop already reported itself.
+      const notice = owner.controller.signal.aborted ? null : photosImportNotice(result.status, PROJECT_INGEST_BUSY);
+      if (notice) actions?.showToast(notice, result.status === 'not-taken' ? 'info' : 'error');
+    } finally {
+      if (!taken) releaseIngest(owner);
+    }
+  }, [actions, beginIngest, cardIngest, isCurrentIngest, project.id, releaseIngest, runIngest]);
+  const offerPhotosImport = canImportFromPhotos();
+
   // Whole-pane drop: resolve a re-grantable handle per item synchronously (the
   // DataTransfer is neutered once the handler returns), then ingest handle sources
   // on Chromium or plain-File snapshot sources on Safari/Firefox.
@@ -2268,7 +2299,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       onSelect: () => { if (archiveExportTriggerRef.current) handleExportProject(archiveExportTriggerRef.current); },
     },
   ];
-  const addMenuItems: ProjectOptionsAction[] = [
+  const addMenuItems: ProjectAddAction[] = [
     {
       key: 'add-photos', label: FIRST_RUN_EMPTY_COPY.addPhotos,
       ariaLabel: refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null),
@@ -2281,6 +2312,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       detail: ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : addFolderTooltip(),
       refused: ingestBusy, dataAttribute: 'data-project-ingest-add-folder', onSelect: () => void handleAddFolder(),
     }] : [refusedAddFolder]),
+    ...(offerPhotosImport ? [{
+      key: 'import-photos', label: PHOTOS_IMPORT_COPY.label,
+      ariaLabel: refusedProjectControlName(PHOTOS_IMPORT_COPY.label, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null),
+      detail: ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PHOTOS_IMPORT_COPY.tooltip,
+      refused: ingestBusy, dataAttribute: 'data-project-import-photos', onSelect: (trigger: PersonEvent) => void handleImportFromPhotos(trigger),
+    }] : []),
   ];
   if (continueInOptions) projectOptionActions.unshift({
     key: 'continue-project', label: PROJECT_CONTEXT_RETURN_COPY.continue, dataAttribute: 'data-project-continue',
@@ -2582,6 +2619,21 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   >
                     <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
                     {PROJECT_DETAIL_COPY.addFolder}
+                  </button>
+                </Tooltip>
+              ) : null}
+              {offerPhotosImport ? (
+                <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PHOTOS_IMPORT_COPY.tooltip} side="bottom">
+                  <button
+                    aria-disabled={ingestBusy || undefined}
+                    aria-label={refusedProjectControlName(PHOTOS_IMPORT_COPY.label, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
+                    className={HEADER_SECONDARY}
+                    data-project-import-photos="true"
+                    onClick={(event) => { if (!ingestBusy) void handleImportFromPhotos(event.nativeEvent); }}
+                    type="button"
+                  >
+                    <Images aria-hidden="true" className="h-3.5 w-3.5" />
+                    {PHOTOS_IMPORT_COPY.label}
                   </button>
                 </Tooltip>
               ) : null}
