@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7200be6a67214421e36f8f0d59a8f8f886140a41",
-  "editorRevision": "7200be6a67214421e36f8f0d59a8f8f886140a41",
+  "qualifiedBase": "298fad2d9e4e890fefa7762aca0f7bcfa2b34e27",
+  "editorRevision": "298fad2d9e4e890fefa7762aca0f7bcfa2b34e27",
   "files": [
     {
       "path": "index.html",
@@ -3116,8 +3116,13 @@
     },
     {
       "path": "src/engine/gl/gradientFill.ts",
-      "sha256": "1a1c89190e3e2f4c5375847a58a0513485645376e9bd46e654100bcda2737d47",
-      "bytes": 8815
+      "sha256": "fcbb9cd476d253f90387c4c3944173ab52ef4b7c81f5f2f84796ef6aaad9e797",
+      "bytes": 8727
+    },
+    {
+      "path": "src/engine/gl/gradientFillShape.ts",
+      "sha256": "c950dcb3f0aed4deaebfa55b1ae3b1b70117a6392a2163727b61a015c751f561",
+      "bytes": 498
     },
     {
       "path": "src/engine/gl/idleProgramWarmup.ts",
@@ -11306,8 +11311,8 @@
     },
     {
       "path": "src/tools/paint/gradientRamp.ts",
-      "sha256": "fae90613987744283b2c1fb3b5e45dd25645119bfe117ad231a3ecba7b51426c",
-      "bytes": 4447
+      "sha256": "c561eb76df37fd161dac6b3343da3c7d7627701c1e62b988646791021f8b1e27",
+      "bytes": 4495
     },
     {
       "path": "src/tools/paint/heal.ts",
@@ -19241,8 +19246,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "3014f644a822fbee623040291a78ebbc6d5965b7b156615d80aa24f9f495b408",
-      "bytes": 158336
+      "sha256": "6e97e03cb066d42a731f782a590d8460cd987f60a698dedb04c497b58109a45c",
+      "bytes": 159206
     }
   ]
 }
