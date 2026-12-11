@@ -843,6 +843,24 @@ interface CohortCatalogueOptions {
     readonly ghostSuppression: boolean; readonly toneHarmonisation: boolean };
 }
 
+/** How long one cleanup step (a child or decoder close, the batch-lock release) may take before it is reported. */
+const CLEANUP_STAGE_MS = 20_000;
+
+/**
+ * Runs one named cleanup step under a deadline. A step that does not settle in time is logged by name and rejects, so
+ * the caller moves on (and still releases the batch lock) instead of waiting on a promise nothing will resolve.
+ */
+function cleanupStage(stage: string, run: () => Promise<void>, log: (line: string) => void, timeoutMs = CLEANUP_STAGE_MS): Promise<void> {
+  return new Promise<void>((accept, reject) => {
+    const timer = setTimeout(() => {
+      const error = new Error(`Catalogue cleanup: ${stage} did not settle within ${timeoutMs / 1000} s`);
+      log(error.message + '.');
+      reject(error);
+    }, timeoutMs);
+    Promise.resolve().then(run).then(accept, reject).finally(() => clearTimeout(timer));
+  });
+}
+
 export function runCatalogue(options: CohortCatalogueOptions): Promise<string>;
 export function runCatalogue(options: Options, log?: (line: string) => void): Promise<Manifest | null>;
 export function runCatalogue(options: RoleCatalogueOptions, log?: (line: string) => void): Promise<RoleBatchResult | null>;
@@ -1480,11 +1498,13 @@ export async function runCatalogue(
     primaryFailure = true;
     throw error;
   } finally {
-    const closed = await Promise.allSettled([...sessions.map(session => Promise.resolve().then(() => session.close())),
-      ...qualifiers.map(qualifier => Promise.resolve().then(() => qualifier.close())),
-      Promise.resolve().then(() => markGuard.close())]);
+    // Each close is time-boxed and named, so one that never settles is reported and the batch lock is still released.
+    const closed = await Promise.allSettled([
+      ...sessions.map((session, index) => cleanupStage(`editor session ${index + 1} close`, () => session.close(), log)),
+      ...qualifiers.map((qualifier, index) => cleanupStage(`qualify worker ${index + 1} close`, () => qualifier.close(), log)),
+      cleanupStage('mark guard close', () => markGuard.close(), log)]);
     const cleanupErrors = closed.flatMap(result => result.status === 'rejected' ? [result.reason as unknown] : []);
-    try { await release(); } catch (error) { cleanupErrors.push(error); }
+    try { await cleanupStage('batch lock release', release, log); } catch (error) { cleanupErrors.push(error); }
     if (cleanupErrors.length) {
       if (primaryFailure) log('Catalogue cleanup failed: ' + cleanupErrors.map(message).join('; '));
       else cleanupFailure = new AggregateError(cleanupErrors, 'Catalogue cleanup failed');
