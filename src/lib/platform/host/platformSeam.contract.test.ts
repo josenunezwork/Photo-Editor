@@ -21,6 +21,8 @@ export interface SeamFile {
 const HOST_DIR = 'src/lib/platform/host/';
 const CONTRACT = 'src/lib/platform/host/desktopBridgeContract';
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
+// The seam guards production code; a unit test may install a host to exercise a capability.
+const TEST_FILE = /\.test\.[cm]?[jt]sx?$/u;
 
 const PLATFORM_NAMES: readonly { readonly label: string; readonly pattern: RegExp }[] = [
   { label: 'the bridge global', pattern: /\bgimpshopDesktop\b/u },
@@ -56,7 +58,7 @@ export function scanPlatformSeam(files: readonly SeamFile[]): string[] {
   const violations: string[] = [];
   for (const file of files) {
     if (file.path.startsWith('src/')) {
-      if (file.path.startsWith(HOST_DIR) || !CODE_FILE.test(file.path)) continue;
+      if (file.path.startsWith(HOST_DIR) || !CODE_FILE.test(file.path) || TEST_FILE.test(file.path)) continue;
       for (const { label, pattern } of PLATFORM_NAMES) {
         if (pattern.test(file.text)) violations.push(`${file.path}: names ${label} outside the platform host`);
       }
@@ -114,6 +116,7 @@ describe('platform seam drift check', () => {
     { path: 'src/lib/platform/runFinishNotice.ts', text: "import { getPlatformHost } from '@/lib/platform/host/platformHost';" },
     { path: 'src/ui/FolderList.tsx', text: "import type { DesktopFolderEntry } from '@/lib/platform/host/desktopBridgeContract';" },
     { path: 'src/engine/presets.ts', text: "const KEY = 'gimpshop:customPresets';\nwindow.dispatchEvent(new CustomEvent('gimpshop:open-automation-jobs'));" },
+    { path: 'src/lib/platform/runWakeLock.host.test.ts', text: "import { installPlatformHost, webPlatformHost } from './host/platformHost';\ninstallPlatformHost(webPlatformHost);" },
     { path: 'desktop/src/ipcRouter.ts', text: "import { parseRequest } from '../../src/lib/platform/host/desktopBridgeContract';\nimport { app } from 'electron';" },
     { path: 'desktop/src/sections/folders.ts', text: "import { DESKTOP_MAX_FILES } from '../../../src/lib/platform/host/desktopBridgeContract.ts';" },
   ];
@@ -141,6 +144,7 @@ describe('platform seam drift check', () => {
     ['a runtime import of the contract', { path: 'src/ui/Menu.tsx', text: "import { parseRequest } from '@/lib/platform/host/desktopBridgeContract';" }],
     ['a multi-line runtime import of the contract', { path: 'src/ui/Menu.tsx', text: "import {\n  parseRequest,\n} from '../lib/platform/host/desktopBridgeContract';" }],
     ['a re-export of the contract', { path: 'src/lib/x.ts', text: "export { parseRequest } from './platform/host/desktopBridgeContract';" }],
+    ['a production file naming installPlatformHost beside a test', { path: 'src/lib/platform/runWakeLock.ts', text: 'installPlatformHost(fakeHost);' }],
     ['a desktop import of src/ui', { path: 'desktop/src/main.ts', text: "import { App } from '../../src/ui/App';" }],
     ['a desktop alias import of src', { path: 'desktop/src/main.ts', text: "import { x } from '@/lib/platform/fsAccess';" }],
     ['a desktop tsx file', { path: 'desktop/x.tsx', text: '' }],
