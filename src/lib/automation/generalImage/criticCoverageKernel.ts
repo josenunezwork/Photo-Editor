@@ -258,10 +258,13 @@ export function generalImageSubjectRim(source: Uint8Array, width: number, height
 }
 /** Counts for the null-subject rim memo: `computed` Sobel passes, `memoHits` reuses of a verified-equal source. */
 export const subjectRimStats = { computed: 0, memoHits: 0 };
-type NullRimEntry = { width: number; height: number; snapshot: Uint8Array; rim: Uint8Array };
-// The `before` raster of a review is the same working source on every review turn of a task, so its null-subject rim
-// is kept per source buffer. A hit needs the same width/height and a byte-equal snapshot: a mutated buffer misses.
-const nullRimMemo = new WeakMap<Uint8Array, NullRimEntry>();
+/** Counts for the control crop's luma edge-energy plane of `before`: `computed` builds, `memoHits` reuses (rule 12). */
+export const controlEnergyStats = { computed: 0, memoHits: 0 };
+type SourceMemoEntry = { width: number; height: number; snapshot: Uint8Array; rim: Uint8Array | null; energy: Float32Array | null };
+// The `before` raster of a review is the same working source on every review turn of a task, so planes derived only
+// from it (the null-subject rim, the control crop's edge energy) are kept per source buffer. A hit needs the same
+// width/height and a byte-equal snapshot: a mutated buffer misses and drops every plane of the old bytes.
+const sourceMemo = new WeakMap<Uint8Array, SourceMemoEntry>();
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   const words = a.length >>> 2;
@@ -274,13 +277,43 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
 }
+function sourceMemoEntry(source: Uint8Array, width: number, height: number): SourceMemoEntry {
+  const cached = sourceMemo.get(source);
+  if (cached && cached.width === width && cached.height === height && sameBytes(cached.snapshot, source)) return cached;
+  const entry: SourceMemoEntry = { width, height, snapshot: source.slice(), rim: null, energy: null };
+  sourceMemo.set(source, entry);
+  return entry;
+}
 function nullSubjectRim(source: Uint8Array, width: number, height: number): Uint8Array {
-  const cached = nullRimMemo.get(source);
-  if (cached && cached.width === width && cached.height === height && sameBytes(cached.snapshot, source)) { subjectRimStats.memoHits++; return cached.rim; }
-  const rim = computeNullSubjectRim(source, width, height);
+  const entry = sourceMemoEntry(source, width, height);
+  if (entry.rim) { subjectRimStats.memoHits++; return entry.rim; }
   subjectRimStats.computed++;
-  nullRimMemo.set(source, { width, height, snapshot: source.slice(), rim });
-  return rim;
+  return (entry.rim = computeNullSubjectRim(source, width, height));
+}
+/**
+ * Per pixel of `before`, the control crop's edge energy `|lum - lum(x+1)| + |lum - lum(y+1)|` (Rec. 601 luma) on
+ * interior pixels and 0 on the frame border, stored as the same Float32 value the control-crop pass used to write.
+ * Memoised per verified source buffer; callers must not write to it.
+ */
+function controlEdgeEnergy(before: Uint8Array, width: number, height: number): Float32Array {
+  const entry = sourceMemoEntry(before, width, height);
+  if (entry.energy) { controlEnergyStats.memoHits++; return entry.energy; }
+  controlEnergyStats.computed++;
+  const energy = new Float32Array(width * height);
+  for (let y = 1; y < height - 1; y += 1) {
+    const row = y * width;
+    for (let x = 1; x < width - 1; x += 1) {
+      const i = row + x;
+      const o = i * 4;
+      const ox = (i + 1) * 4;
+      const oy = (i + width) * 4;
+      const lum = 0.299 * before[o]! + 0.587 * before[o + 1]! + 0.114 * before[o + 2]!;
+      const lx = 0.299 * before[ox]! + 0.587 * before[ox + 1]! + 0.114 * before[ox + 2]!;
+      const ly = 0.299 * before[oy]! + 0.587 * before[oy + 1]! + 0.114 * before[oy + 2]!;
+      energy[i] = Math.abs(lum - lx) + Math.abs(lum - ly);
+    }
+  }
+  return (entry.energy = energy);
 }
 function computeNullSubjectRim(source: Uint8Array, width: number, height: number): Uint8Array {
   const N = width * height;
@@ -1262,27 +1295,8 @@ function findControlCrop(
   const winH = Math.min(height, Math.min(RANK_CONTROL_SIZE, Math.max(RANK_MIN_CROP_SIDE, Math.floor(height / 2))));
   if (winW < 16 || winH < 16) return null;
 
-  const N = width * height;
-  const blocked = new Uint8Array(N);
-  const edgeEnergy = new Float32Array(N);
-  for (let y = 0; y < height; y += 1) {
-    const row = y * width;
-    for (let x = 0; x < width; x += 1) {
-      const i = row + x;
-      if (insideAnyMatte[i] || delta[i]! > 2) {
-        blocked[i] = 1;
-      } else if (x > 0 && y > 0 && x < width - 1 && y < height - 1) {
-        const o = i * 4;
-        const ox = (i + 1) * 4;
-        const oy = (i + width) * 4;
-        const lum = 0.299 * before[o]! + 0.587 * before[o + 1]! + 0.114 * before[o + 2]!;
-        const lx = 0.299 * before[ox]! + 0.587 * before[ox + 1]! + 0.114 * before[ox + 2]!;
-        const ly = 0.299 * before[oy]! + 0.587 * before[oy + 1]! + 0.114 * before[oy + 2]!;
-        edgeEnergy[i] = Math.abs(lum - lx) + Math.abs(lum - ly);
-      }
-    }
-  }
-
+  // Blocked pixels (inside a matte, or changed) count 0 energy; the rest read the memoised plane of `before`.
+  const edgeEnergy = controlEdgeEnergy(before, width, height);
   const stride = width + 1;
   const blockedInt = new Int32Array((width + 1) * (height + 1));
   const energyInt = new Float64Array((width + 1) * (height + 1));
@@ -1292,8 +1306,8 @@ function findControlCrop(
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
       const i = row + x;
-      bRow += blocked[i]!;
-      eRow += edgeEnergy[i]!;
+      if (insideAnyMatte[i] || delta[i]! > 2) bRow += 1;
+      else eRow += edgeEnergy[i]!;
       blockedInt[(y + 1) * stride + x + 1] = blockedInt[y * stride + x + 1]! + bRow;
       energyInt[(y + 1) * stride + x + 1] = energyInt[y * stride + x + 1]! + eRow;
     }
