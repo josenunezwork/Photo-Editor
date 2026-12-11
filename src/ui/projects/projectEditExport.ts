@@ -1,5 +1,5 @@
 import { photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
-import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { LibraryDocumentFolderSource, LibraryDocumentHandleSource, LibraryDocumentRef } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -19,25 +19,53 @@ export async function readProjectExportOriginal(handle: FileSystemFileHandle): P
   throw 'error' in read ? read.error : new Error(COPY.exportReadDenied);
 }
 
+/** The file Export "Originals" reads: a browser file handle or a desktop folder-grant file. */
+export type ProjectExportOriginalSource = LibraryDocumentHandleSource | LibraryDocumentFolderSource;
+
+/**
+ * `projectExportOriginalHandle`'s folder-aware twin: the current linked source (handle or
+ * folder file), else the retained `originalHandle` or `originalFolder` while the photo was
+ * never replaced (epoch 0). A ref holding both retained links reads the handle, as before.
+ */
+export function projectExportOriginalSource(ref: LibraryDocumentRef): ProjectExportOriginalSource | undefined {
+  if (ref.source.kind === 'handle' || ref.source.kind === 'folder') return ref.source;
+  if (photoReplacementEpoch(ref) !== 0) return undefined;
+  if (ref.originalHandle) return { kind: 'handle', handle: ref.originalHandle };
+  return ref.originalFolder ? { kind: 'folder', grantId: ref.originalFolder.grantId, path: ref.originalFolder.path } : undefined;
+}
+
+/**
+ * Reads an Export "Originals" source. A handle reads exactly as `readProjectExportOriginal`.
+ * A folder file the shell refused or whose grant is gone raises the same copy as a denied
+ * handle; a file gone from its folder rejects with the reader's DOMException.
+ */
+export async function readProjectExportOriginalSource(source: ProjectExportOriginalSource): Promise<File> {
+  if (source.kind === 'handle') return readProjectExportOriginal(source.handle);
+  const read = await readLinkedFile(source, { prompt: true });
+  if (read.ok) return read.file;
+  if (read.reason === 'missing') throw read.error;
+  throw new Error(COPY.exportReadDenied);
+}
+
 /**
  * True when a project photo has both an exportable original and a distinct
  * edited appearance: an active retained original file, or an unsaved edit in an
- * open tab. A replaced photo's retained `originalHandle` points at the
- * pre-replace file, so Export "Originals" uses the current head's source
+ * open tab. A replaced photo's retained `originalHandle` or `originalFolder` points
+ * at the pre-replace file, so Export "Originals" uses the current head's source
  * instead of that superseded handle.
  */
 export function projectDocumentHasEdits(
   ref: LibraryDocumentRef,
   session: ReturnType<typeof projectEditorSession> | null = null,
 ): boolean {
-  const hasActiveOriginalHandle = Boolean(ref.originalHandle) && photoReplacementEpoch(ref) === 0;
-  return hasActiveOriginalHandle || (session !== null && projectSessionHasUnsavedEdit(ref, session));
+  const hasActiveOriginal = Boolean(ref.originalHandle || ref.originalFolder) && photoReplacementEpoch(ref) === 0;
+  return hasActiveOriginal || (session !== null && projectSessionHasUnsavedEdit(ref, session));
 }
 
 export async function projectEditExportFile(projectId: string, ref: LibraryDocumentRef, choice: 'edited' | 'originals', actions: CanvasActions, original: (ref: LibraryDocumentRef) => Promise<File | null>): Promise<File | null> {
   if (choice === 'originals') {
-    const handle = projectExportOriginalHandle(ref);
-    return handle ? readProjectExportOriginal(handle) : original(ref);
+    const source = projectExportOriginalSource(ref);
+    return source ? readProjectExportOriginalSource(source) : original(ref);
   }
   const tabs = useDocumentTabsStore.getState();
   const session = projectEditorSession(projectId, ref.id, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);
