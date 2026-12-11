@@ -1,4 +1,5 @@
 import { matchColor } from '@/lib/matchColor';
+import { loadFiltersWasm } from '@/lib/pixelOps/filtersWasm';
 import { WHOLE_LAYER_FILTERS, type WholeLayerFilterSpec } from './wholeLayerFilterRegistry';
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
 import type {
@@ -72,8 +73,49 @@ function isMatchColorRequest(value: unknown): value is WholeLayerMatchColorReque
     && hasValidIdentity(candidate.identity);
 }
 
+/**
+ * Methods whose kernel asks `filtersWasm.ts` for a tolerance op. Such an op fixes its path (WASM or
+ * JS) at its first call in this thread, and in a worker the module can only load asynchronously, so
+ * without a wait the first call always finds it unloaded and the whole worker runs JS. For these
+ * methods the first request awaits the load once (fetched on that first use, never at start), then
+ * runs as before; a failed load resolves false and the kernel runs its JS path.
+ */
+const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set(['retinexImage']);
+
+/** True once the filters module load has been attempted and settled; later requests run synchronously. */
+let filtersLoadSettled = false;
+/**
+ * The tail of the messages waiting on the first load, or null when none waits. Every message that
+ * arrives meanwhile is chained behind it so replies keep their arrival order. The host admits one job
+ * per worker, so in practice this holds only the request that started the load.
+ */
+let pendingTail: Promise<void> | null = null;
+
+function enqueueAfter(start: Promise<unknown>, raw: unknown): void {
+  const tail = start.then(() => { handleMessage(raw); }, () => { handleMessage(raw); });
+  pendingTail = tail;
+  void tail.finally(() => { if (pendingTail === tail) pendingTail = null; });
+}
+
 scope.addEventListener('message', (event: MessageEvent) => {
   const raw: unknown = event.data;
+  if (pendingTail) {
+    enqueueAfter(pendingTail, raw);
+    return;
+  }
+  if (!filtersLoadSettled && isRunRequest(raw) && WASM_PRELOAD_METHODS.has(raw.method)) {
+    // loadFiltersWasm resolves false on every failure; settle the flag either way before the kernel runs.
+    const load = loadFiltersWasm().then(
+      () => { filtersLoadSettled = true; },
+      () => { filtersLoadSettled = true; },
+    );
+    enqueueAfter(load, raw);
+    return;
+  }
+  handleMessage(raw);
+});
+
+function handleMessage(raw: unknown): void {
   if (isMatchColorRequest(raw)) {
     const fail = (reason: WholeLayerFilterWorkerFailure['reason']): void => {
       scope.postMessage({ kind: 'failed', identity: raw.identity, reason }, []);
@@ -157,4 +199,4 @@ scope.addEventListener('message', (event: MessageEvent) => {
     { kind: 'ok', identity: request.identity, width: result.width, height: result.height, pixels },
     [pixels],
   );
-});
+}
