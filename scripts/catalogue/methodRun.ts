@@ -22,7 +22,7 @@ import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketpla
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, reportMethodExecutionError, type CatalogueFramingFallback } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
-import { methodRunSamWorkers } from './samWorkerPlan';
+import { methodRunSamWorkers, SAM_METHOD_WORKERS_PER_CHILD } from './samWorkerPlan';
 import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, shareMethodSegmenters, SHARED_SAM_MAX_WORKERS, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { shareObjectModels } from './sharedObjectModel';
 import { runOrderedMethodBatch } from './methodBatch';
@@ -756,8 +756,9 @@ export async function runMethodFiles(options: MethodRunOptions) {
   const workers: MethodWorkerSlot[] = [];
   // The run's subject support, kept open so its first workers ask its one SAM 3.1 child (started on the first request).
   const shared: { subject?: Awaited<ReturnType<typeof openCatalogueSubjectSupport>> } = {};
-  // Up to SHARED_SAM_MAX_WORKERS workers share one child; a larger count (the automatic one from `methodRunSamWorkers`,
-  // as many children as fit up to SAM_METHOD_MAX_WORKERS workers, or an explicit one) starts one more per group.
+  // Up to SAM_METHOD_WORKERS_PER_CHILD workers share one child, the ratio `methodRunSamWorkers` plans with; a larger
+  // count (the automatic one, as many children as fit up to SAM_METHOD_MAX_WORKERS workers, or an explicit --jobs, which
+  // groups by the same ratio) starts one more per group.
   let segmenters = null as ReturnType<typeof shareMethodSegmenters> | undefined | null;
   // The same groups share one object model (IS-Net) each, started on the group's first object-model photo. A run of
   // one worker keeps its own, as do in-process runs and GIMPSHOP_SHARED_OBJECT_MODEL=off.
@@ -766,7 +767,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
     return await runMethodFilesWithWorkers(options, requestedJobs, count => {
       if (segmenters === null) {
         const port = shared.subject?.support.segmenter;
-        segmenters = port ? shareMethodSegmenters(port, () => openCatalogueSubjectSupport({ method: options.method })) : undefined;
+        segmenters = port ? shareMethodSegmenters(port, () => openCatalogueSubjectSupport({ method: options.method }), SAM_METHOD_WORKERS_PER_CHILD) : undefined;
       }
       if (objectModels === null) {
         objectModels = methodRunSharesObjectModel({ workers: count, inProcess: Boolean(options.execute), objectModel: Boolean(shared.subject?.support.objectModel), env: process.env })

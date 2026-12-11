@@ -1,0 +1,6 @@
+{
+  "lane": "w-samcoremlratio",
+  "files": ["scripts/catalogue/methodRun.ts"],
+  "kind": "equivalent",
+  "reason": "methodRun.ts passes SAM_METHOD_WORKERS_PER_CHILD (4, equal to the old default SHARED_SAM_MAX_WORKERS) as the third argument of shareMethodSegmenters; only which worker shares which SAM 3.1 child is named, the grouping is unchanged, and no pixel, matte, hold or saved-Look identity depends on it."
+}
