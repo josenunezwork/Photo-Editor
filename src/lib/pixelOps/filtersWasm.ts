@@ -9,14 +9,14 @@
  * cap, allocation failure, trap) returns null so the JS path runs instead.
  *
  * Same input, same bytes, all session: resize, retinex, NLM, Kuwahara, TV denoise, anisotropic
- * diffusion, XDoG and bilateral are latched (most are only within a tolerance of JS), so each of them latches its path at its first call of the
+ * diffusion, XDoG, bilateral and Match Color are latched (most are only within a tolerance of JS), so each of them latches its path at its first call of the
  * session (WASM if ready then, else JS for the rest of the session) instead of
  * switching when a background load lands. Under Node (CLI, vitest) the module is
  * read and instantiated synchronously at the first call, so batch runs use WASM
  * from the first image; a browser host that wants the fast path for these ops
  * awaits `loadFiltersWasm()` before their first use. A retired instance is
  * rebuilt synchronously from the compiled module so a large call never flips the
- * next one to JS. Median is bit-identical and switches as soon as it is ready.
+ * next one to JS. Median and SLIC are bit-identical and switch as soon as the module is ready.
  */
 
 /** Larger images run in JS: retinex scratch at this size is about 2.4 GB of the 4 GB wasm32 address space. */
@@ -43,10 +43,12 @@ interface FiltersExports {
   xdog_rgba(src: number, dst: number, w: number, h: number, k1: number, n1: number, k2: number, n2: number,
     sharpen: number, epsilon: number, phi: number, luma: number): number;
   bilateral_rgba(src: number, dst: number, w: number, h: number, radius: number, spatial: number, range: number): number;
+  slic_rgba(src: number, dst: number, w: number, h: number, step: number, compactness: number, iterations: number): number;
+  match_color_rgba(src: number, dst: number, w: number, h: number, reference: number, rw: number, rh: number): number;
 }
 
 const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba', 'nlm_rgba', 'kuwahara_rgba', 'tv_rgba',
-  'anisotropic_rgba', 'xdog_rgba', 'bilateral_rgba'] as const;
+  'anisotropic_rgba', 'xdog_rgba', 'bilateral_rgba', 'slic_rgba', 'match_color_rgba'] as const;
 
 type ModuleSource = () => Promise<BufferSource>;
 
@@ -58,7 +60,7 @@ let disabled = false;
 let sourceOverride = null as ModuleSource | null;
 let calls = 0;
 /** Ops within a tolerance of JS (not bit-identical): their path, fixed at their first call of the session. */
-type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic' | 'xdog' | 'bilateral';
+type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic' | 'xdog' | 'bilateral' | 'matchColor';
 let latched = {} as Partial<Record<LatchedOp, boolean>>;
 
 const moduleUrl = () => new URL('../../../native/filters-wasm/filters.wasm', import.meta.url);
@@ -456,6 +458,47 @@ export function bilateralWasm(
     new Float64Array(ex.memory.buffer, ps, spatial.length).set(spatial);
     new Float64Array(ex.memory.buffer, pr, range.length).set(range);
     const code = ex.bilateral_rgba(src, dst, width, height, radius, ps, pr);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/** Largest SLIC iteration count the WASM path takes (matches SLIC_MAX_ITERATIONS in lib.rs). */
+const SLIC_MAX_ITERATIONS = 1000;
+
+/**
+ * WASM `slicMosaic` body (grid step already floored and clamped >= 4, iterations floored >= 1). Same labels and bytes
+ * as JS, so not latched. Returns null to run the JS path (also for a non-finite compactness, a non-integer step or an
+ * iteration count past the cap).
+ */
+export function slicMosaicWasm(
+  data: Uint8ClampedArray, width: number, height: number, step: number, compactness: number, iterations: number,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || data.length !== width * height * 4) return null;
+  if (!Number.isInteger(step) || step < 4 || step > 0xffff_ffff || !Number.isFinite(compactness)) return null;
+  if (!Number.isInteger(iterations) || iterations < 1 || iterations > SLIC_MAX_ITERATIONS) return null;
+  return run(null, (ex) => runRgba(ex, data, (src, dst) => ex.slic_rgba(src, dst, width, height, step, compactness, iterations)));
+}
+
+/**
+ * WASM `matchColor` body: recolours `data` so its l-alpha-beta statistics match `reference`. Within 1/255 of JS (libm
+ * log10/pow), latched per session. Returns null to run the JS path.
+ */
+export function matchColorWasm(
+  data: Uint8ClampedArray, width: number, height: number, reference: Uint8ClampedArray, referenceWidth: number, referenceHeight: number,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || data.length !== width * height * 4) return null;
+  if (!withinCap(referenceWidth, referenceHeight) || reference.length !== referenceWidth * referenceHeight * 4) return null;
+  const len = data.length, refLen = reference.length;
+  return run('matchColor', (ex) => {
+    const lengths = [len, len, refLen];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const [src, dst, ref] = ptrs as [number, number, number];
+    new Uint8Array(ex.memory.buffer, src, len).set(data);
+    new Uint8Array(ex.memory.buffer, ref, refLen).set(reference);
+    const code = ex.match_color_rgba(src, dst, width, height, ref, referenceWidth, referenceHeight);
     const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
     freeAll(ex, ptrs, lengths);
     return out;

@@ -117,7 +117,8 @@ describe('whole-layer worker: filters WASM preload on first Retinex', () => {
     expect(maxDiff).toBeLessThanOrEqual(2);
   });
 
-  it('loads nothing before the first Retinex: other filters and match-color run synchronously, byte-identical', async () => {
+  // Match Color (kind `match-color`) preloads since w-slicmatchwasm: slicMatch.wasm.test.ts covers it.
+  it('loads nothing before the first Retinex: other filters run synchronously, byte-identical', async () => {
     let loads = 0;
     await freshWorker(async () => { loads += 1; return WASM_BYTES; });
 
@@ -129,12 +130,7 @@ describe('whole-layer worker: filters WASM preload on first Retinex', () => {
     const expected = WHOLE_LAYER_FILTERS.equalizeImage.process({ width: 8, height: 6, data: px.slice() });
     expect(new Uint8ClampedArray(posted[0].message.pixels as ArrayBuffer)).toEqual(new Uint8ClampedArray(expected.data));
 
-    const target = new Uint8ClampedArray([100, 100, 100, 255, 110, 110, 110, 255]);
-    const reference = new Uint8ClampedArray([200, 120, 60, 255, 220, 140, 80, 255]);
-    deliver({
-      kind: 'match-color', identity: identity(2), width: 2, height: 1, pixels: target.buffer,
-      referenceWidth: 2, referenceHeight: 1, referencePixels: reference.buffer,
-    });
+    deliver(run('equalizeImage', px, 8, 6, 2));
     expect(posted).toHaveLength(2);
     expect(posted[1].message.kind).toBe('ok');
 

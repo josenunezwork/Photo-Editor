@@ -10,6 +10,8 @@
 //! - `anisotropic_rgba` = `anisotropicDiffusion` (src/lib/pixelOps/anisotropic.ts), within 1/255.
 //! - `xdog_rgba`     = `xdog` (src/lib/pixelOps/xdog.ts), within 1/255 (tanh is libm, not fdlibm).
 //! - `bilateral_rgba` = `bilateral` (src/lib/pixelOps/bilateral.ts), same bytes.
+//! - `slic_rgba`     = `slicMosaic` (src/lib/pixelOps/slic.ts), same labels and bytes.
+//! - `match_color_rgba` = `matchColor` (src/lib/matchColor.ts), within 1/255 (log10 and pow are libm, not fdlibm).
 //!
 //! Protocol: the host calls `alloc(len)` for every buffer it passes, copies the input in, calls the op, reads the
 //! output buffer, then drops the instance (a fresh instance per call, so linear memory never outlives one image).
@@ -2177,4 +2179,424 @@ fn bilateral_block<const MASKED: bool>(data: &[u8], out: &mut [u8], w: usize, x:
             out[o + 2] = u8_clamped(sums[6 + half][l] / sum_w);
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// SLIC superpixel mosaic (slicMosaic, src/lib/pixelOps/slic.ts): same labels and same bytes. The distance is JS's
+// f64 expression in JS's order, `(dr*dr + dg*dg + db*db) + ((dx*dx + dy*dy) * ratio) * ratio`, compared with a strict
+// `<` over centres in index order, so ties go to the lower centre as in JS. Per-centre sums are integer-valued f64,
+// exact in any order. Two pixels per f64x2 lane pair; an alpha-0 pixel starts every iteration at -inf, so it is never
+// claimed (JS `continue`s on it).
+
+const SLIC_MAX_ITERATIONS: u32 = 1000;
+
+/// JS `Math.round` for non-negative finite values, exact also just below .5 (where floor(v + 0.5) rounds up).
+#[inline]
+fn js_round_exact(v: f64) -> f64 {
+    let f = v.floor();
+    if v - f >= 0.5 { f + 1.0 } else { f }
+}
+
+#[no_mangle]
+pub extern "C" fn slic_rgba(src: *const u8, dst: *mut u8, w: u32, h: u32, step: u32, compactness: f64, iterations: u32) -> u32 {
+    if step < 4 || iterations < 1 || iterations > SLIC_MAX_ITERATIONS || !compactness.is_finite() {
+        return 3;
+    }
+    match slic(src, dst, w as usize, h as usize, step as usize, compactness, iterations as usize) {
+        Some(()) => 0,
+        None => 1,
+    }
+}
+
+/// Byte offset of the first alpha>0 pixel in the S x S cell centred on (cx, cy), own pixel first (slic.ts firstVisible).
+fn slic_first_visible(data: &[u8], w: usize, h: usize, cx: usize, cy: usize, s: usize) -> Option<usize> {
+    let own = (cy * w + cx) * 4;
+    if data[own + 3] != 0 {
+        return Some(own);
+    }
+    let x0 = cx.saturating_sub(s >> 1);
+    let y0 = cy.saturating_sub(s >> 1);
+    let x1 = w.min(x0 + s);
+    let y1 = h.min(y0 + s);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let i = (y * w + x) * 4;
+            if data[i + 3] != 0 {
+                return Some(i);
+            }
+        }
+    }
+    None
+}
+
+fn slic(src: *const u8, dst: *mut u8, w: usize, h: usize, s: usize, m: f64, iterations: usize) -> Option<()> {
+    let n = w.checked_mul(h)?;
+    let data = unsafe { core::slice::from_raw_parts(src, n * 4) };
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, n * 4) };
+    out.copy_from_slice(data);
+    if w < 2 || h < 2 {
+        return Some(());
+    }
+    let ratio = m / s as f64;
+    let (mut cr, mut cg, mut cb, mut cx, mut cy) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut gy = s / 2;
+    while gy < h {
+        let mut gx = s / 2;
+        while gx < w {
+            if let Some(seed) = slic_first_visible(data, w, h, gx, gy, s) {
+                cr.push(data[seed] as f64);
+                cg.push(data[seed + 1] as f64);
+                cb.push(data[seed + 2] as f64);
+                cx.push(gx as f64);
+                cy.push(gy as f64);
+            }
+            gx += s;
+        }
+        gy += s;
+    }
+    let k = cr.len();
+    if k == 0 {
+        return Some(());
+    }
+    // Planar channels as f32 (bytes are exact in f32, and promote to f64 exactly), one spare slot for the pair loads.
+    let mut pr = try_vec(n + 2, 0f32)?;
+    let mut pg = try_vec(n + 2, 0f32)?;
+    let mut pb = try_vec(n + 2, 0f32)?;
+    let mut init = try_vec(n + 2, f64::NEG_INFINITY)?;
+    for i in 0..n {
+        pr[i] = data[i * 4] as f32;
+        pg[i] = data[i * 4 + 1] as f32;
+        pb[i] = data[i * 4 + 2] as f32;
+        if data[i * 4 + 3] != 0 {
+            init[i] = f64::INFINITY;
+        }
+    }
+    let mut dist = try_vec(n + 2, 0f64)?;
+    let mut labels = try_vec(n + 2, -1f64)?;
+    let mut dxx = try_vec(4 * s + 4, 0f64)?;
+    let (mut sr, mut sg, mut sb, mut sx, mut sy, mut cnt) =
+        (try_vec(k, 0f64)?, try_vec(k, 0f64)?, try_vec(k, 0f64)?, try_vec(k, 0f64)?, try_vec(k, 0f64)?, try_vec(k, 0f64)?);
+    let sf = s as f64;
+    let ratio2 = f64x2_splat(ratio);
+    for _ in 0..iterations {
+        dist.copy_from_slice(&init);
+        for c in 0..k {
+            let (ctx, cty) = (cx[c], cy[c]);
+            let x0 = (ctx - sf).floor().max(0.0) as usize;
+            let x1 = ((ctx + sf).ceil() as usize).min(w - 1);
+            let y0 = (cty - sf).floor().max(0.0) as usize;
+            let y1 = ((cty + sf).ceil() as usize).min(h - 1);
+            if x0 > x1 || y0 > y1 {
+                continue;
+            }
+            for x in x0..=x1 {
+                let dx = x as f64 - ctx;
+                dxx[x - x0] = dx * dx;
+            }
+            let (vr, vg, vb) = (f64x2_splat(cr[c]), f64x2_splat(cg[c]), f64x2_splat(cb[c]));
+            let label = f64x2_splat(c as f64);
+            let span = x1 - x0 + 1;
+            for y in y0..=y1 {
+                let dy = y as f64 - cty;
+                let dyy = dy * dy;
+                let vdyy = f64x2_splat(dyy);
+                let row = y * w + x0;
+                let mut j = 0;
+                unsafe {
+                    while j + 2 <= span {
+                        let idx = row + j;
+                        let r = f64x2_promote_low_f32x4(v128_load64_zero(pr.as_ptr().add(idx) as *const u64));
+                        let g = f64x2_promote_low_f32x4(v128_load64_zero(pg.as_ptr().add(idx) as *const u64));
+                        let b = f64x2_promote_low_f32x4(v128_load64_zero(pb.as_ptr().add(idx) as *const u64));
+                        let dr = f64x2_sub(r, vr);
+                        let dg = f64x2_sub(g, vg);
+                        let db = f64x2_sub(b, vb);
+                        let dc2 = f64x2_add(f64x2_add(f64x2_mul(dr, dr), f64x2_mul(dg, dg)), f64x2_mul(db, db));
+                        let xx = v128_load(dxx.as_ptr().add(j) as *const v128);
+                        let ds2 = f64x2_mul(f64x2_mul(f64x2_add(xx, vdyy), ratio2), ratio2);
+                        let d = f64x2_add(dc2, ds2);
+                        let dp = dist.as_mut_ptr().add(idx) as *mut v128;
+                        let lp = labels.as_mut_ptr().add(idx) as *mut v128;
+                        let cur = v128_load(dp);
+                        let take = f64x2_lt(d, cur);
+                        v128_store(dp, v128_bitselect(d, cur, take));
+                        v128_store(lp, v128_bitselect(label, v128_load(lp), take));
+                        j += 2;
+                    }
+                }
+                while j < span {
+                    let idx = row + j;
+                    let dr = pr[idx] as f64 - cr[c];
+                    let dg = pg[idx] as f64 - cg[c];
+                    let db = pb[idx] as f64 - cb[c];
+                    let d = (dr * dr + dg * dg + db * db) + (dxx[j] + dyy) * ratio * ratio;
+                    if d < dist[idx] {
+                        dist[idx] = d;
+                        labels[idx] = c as f64;
+                    }
+                    j += 1;
+                }
+            }
+        }
+        for v in [&mut sr, &mut sg, &mut sb, &mut sx, &mut sy, &mut cnt] {
+            v.fill(0.0);
+        }
+        for y in 0..h {
+            for x in 0..w {
+                let idx = y * w + x;
+                let l = labels[idx];
+                if l < 0.0 {
+                    continue;
+                }
+                let c = l as usize;
+                sr[c] += pr[idx] as f64;
+                sg[c] += pg[idx] as f64;
+                sb[c] += pb[idx] as f64;
+                sx[c] += x as f64;
+                sy[c] += y as f64;
+                cnt[c] += 1.0;
+            }
+        }
+        for c in 0..k {
+            if cnt[c] > 0.0 {
+                cr[c] = sr[c] / cnt[c];
+                cg[c] = sg[c] / cnt[c];
+                cb[c] = sb[c] / cnt[c];
+                cx[c] = sx[c] / cnt[c];
+                cy[c] = sy[c] / cnt[c];
+            }
+        }
+    }
+    for idx in 0..n {
+        let l = labels[idx];
+        if l < 0.0 {
+            continue;
+        }
+        let c = l as usize;
+        out[idx * 4] = js_round_exact(cr[c]) as u8;
+        out[idx * 4 + 1] = js_round_exact(cg[c]) as u8;
+        out[idx * 4 + 2] = js_round_exact(cb[c]) as u8;
+    }
+    Some(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Match Color (matchColor, src/lib/matchColor.ts): Reinhard l-alpha-beta statistics transfer. Same expressions and
+// accumulation order as JS's cached strategy, with log10 and 10^x computed two pixels at a time by the f64x2 `ln` and
+// `exp` below (a few ulp from V8's fdlibm log10 and pow), so within 1/255. The target's l-alpha-beta triples are kept
+// for the transfer instead of being derived a second time (pure, so the same values); the reference is streamed (its
+// triples derived twice), as JS does above its scratch budget.
+
+const MC_EPS: f64 = 1e-4;
+const MC_SQRT3: f64 = 1.7320508075688772;
+const MC_SQRT6: f64 = 2.449489742783178;
+const MC_SQRT2: f64 = core::f64::consts::SQRT_2;
+const LN2_HI: f64 = 6.93147180369123816490e-01;
+const LN2_LO: f64 = 1.90821492927058770002e-10;
+
+/// Natural log of two positive normal f64 (the l-alpha-beta arguments are in [1e-4, 1.0001]): x = m 2^e with m in
+/// [sqrt(1/2), sqrt(2)), ln(m) = 2 atanh(s), s = (m - 1)/(m + 1), |s| < 0.1716, series to s^25 (below 1e-17).
+#[inline(always)]
+fn ln_f64x2(x: v128) -> v128 {
+    let mant = v128_or(v128_and(x, i64x2_splat(0x000F_FFFF_FFFF_FFFF)), i64x2_splat(0x3FF0_0000_0000_0000));
+    let mut e = i64x2_sub(u64x2_shr(x, 52), i64x2_splat(1023));
+    let big = f64x2_gt(mant, f64x2_splat(MC_SQRT2));
+    let m = v128_bitselect(f64x2_mul(mant, f64x2_splat(0.5)), mant, big);
+    e = i64x2_sub(e, big);
+    let ef = f64x2_convert_low_i32x4(i32x4_shuffle::<0, 2, 0, 2>(e, e));
+    let f = f64x2_sub(m, f64x2_splat(1.0));
+    let s = f64x2_div(f, f64x2_add(m, f64x2_splat(1.0)));
+    let z = f64x2_mul(s, s);
+    let mut p = f64x2_splat(1.0 / 25.0);
+    for k in (0..12).rev() {
+        p = f64x2_add(f64x2_mul(p, z), f64x2_splat(1.0 / (2 * k + 1) as f64));
+    }
+    let lo = f64x2_add(f64x2_mul(f64x2_mul(s, f64x2_splat(2.0)), p), f64x2_mul(ef, f64x2_splat(LN2_LO)));
+    f64x2_add(f64x2_mul(ef, f64x2_splat(LN2_HI)), lo)
+}
+
+/// e^x for two f64 with |x / ln 2| <= 1000: x = n ln2 + r, |r| <= ln2/2, Taylor to r^14 (below 1e-17), times 2^n built
+/// in the exponent bits (two steps, so a subnormal or overflowing 2^n stays exact). Callers check the range.
+#[inline(always)]
+fn exp_f64x2(x: v128) -> v128 {
+    let shifter = f64x2_splat(6755399441055744.0); // 1.5 * 2^52: t + shifter holds round(t) in its low bits.
+    let nb = f64x2_add(f64x2_mul(x, f64x2_splat(core::f64::consts::LOG2_E)), shifter);
+    let n = f64x2_sub(nb, shifter);
+    let r = f64x2_sub(f64x2_sub(x, f64x2_mul(n, f64x2_splat(LN2_HI))), f64x2_mul(n, f64x2_splat(LN2_LO)));
+    let mut p = f64x2_splat(1.0 / 87178291200.0); // 1/14!
+    let mut fact = 87178291200.0;
+    for k in (0..14).rev() {
+        fact /= (k + 1) as f64;
+        p = f64x2_add(f64x2_mul(p, r), f64x2_splat(1.0 / fact));
+    }
+    let ki = i64x2_sub(nb, shifter);
+    let half = i64x2_shr(ki, 1);
+    let rest = i64x2_sub(ki, half);
+    let s1 = i64x2_shl(i64x2_add(half, i64x2_splat(1023)), 52);
+    let s2 = i64x2_shl(i64x2_add(rest, i64x2_splat(1023)), 52);
+    f64x2_mul(f64x2_mul(p, s1), s2)
+}
+
+/// 10^x - EPS for two lanes, libm for a lane outside exp_f64x2's range (JS then gives 0, Infinity or NaN bytes).
+#[inline(always)]
+fn mc_pow10(x: v128) -> v128 {
+    let lim = f64x2_splat(250.0);
+    let ok = v128_and(f64x2_lt(x, lim), f64x2_gt(x, f64x2_neg(lim)));
+    let v = if i64x2_all_true(ok) {
+        exp_f64x2(f64x2_mul(x, f64x2_splat(core::f64::consts::LN_10)))
+    } else {
+        let [a, b]: [f64; 2] = unsafe { core::mem::transmute(x) };
+        f64x2(10f64.powf(a), 10f64.powf(b))
+    };
+    f64x2_sub(v, f64x2_splat(MC_EPS))
+}
+
+/// l, alpha, beta of the pixels at byte offsets o0 and o1.
+#[inline(always)]
+fn mc_lab2(data: &[u8], o0: usize, o1: usize) -> (v128, v128, v128) {
+    let inv = f64x2_splat(255.0);
+    let r = f64x2_div(f64x2(data[o0] as f64, data[o1] as f64), inv);
+    let g = f64x2_div(f64x2(data[o0 + 1] as f64, data[o1 + 1] as f64), inv);
+    let b = f64x2_div(f64x2(data[o0 + 2] as f64, data[o1 + 2] as f64), inv);
+    let lin = |cr: f64, cg: f64, cb: f64| {
+        let v = f64x2_add(f64x2_add(f64x2_add(f64x2_mul(f64x2_splat(cr), r), f64x2_mul(f64x2_splat(cg), g)), f64x2_mul(f64x2_splat(cb), b)), f64x2_splat(MC_EPS));
+        f64x2_mul(ln_f64x2(v), f64x2_splat(core::f64::consts::LOG10_E))
+    };
+    let ll = lin(0.3811, 0.5783, 0.0402);
+    let lm = lin(0.1967, 0.7244, 0.0782);
+    let ls = lin(0.0241, 0.1288, 0.8444);
+    let l = f64x2_div(f64x2_add(f64x2_add(ll, lm), ls), f64x2_splat(MC_SQRT3));
+    let a = f64x2_div(f64x2_sub(f64x2_add(ll, lm), f64x2_mul(f64x2_splat(2.0), ls)), f64x2_splat(MC_SQRT6));
+    let bb = f64x2_div(f64x2_sub(ll, lm), f64x2_splat(MC_SQRT2));
+    (l, a, bb)
+}
+
+#[inline(always)]
+fn lanes(v: v128) -> [f64; 2] {
+    unsafe { core::mem::transmute(v) }
+}
+
+/// Mean and std of each l-alpha-beta channel, alpha-weighted, unweighted when the image is fully transparent. When
+/// `cache` (planar l, alpha, beta) is given it is filled; else the variance pass derives the triples again. Sums run
+/// pixel by pixel in JS's order.
+fn mc_stats(data: &[u8], n: usize, mut cache: Option<(&mut [f64], &mut [f64], &mut [f64])>) -> ([f64; 3], [f64; 3]) {
+    let (mut wsum, mut sl, mut sa, mut sb, mut ul, mut ua, mut ub) = (0f64, 0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
+    let mut i = 0;
+    while i < n {
+        let j = if i + 1 < n { i + 1 } else { i };
+        let (l, a, b) = mc_lab2(data, i * 4, j * 4);
+        let (l, a, b) = (lanes(l), lanes(a), lanes(b));
+        for (lane, p) in [i, j].into_iter().enumerate().take(j - i + 1) {
+            if let Some((cl, ca, cb)) = cache.as_mut() {
+                cl[p] = l[lane];
+                ca[p] = a[lane];
+                cb[p] = b[lane];
+            }
+            let wt = data[p * 4 + 3] as f64 / 255.0;
+            wsum += wt;
+            sl += l[lane] * wt;
+            sa += a[lane] * wt;
+            sb += b[lane] * wt;
+            ul += l[lane];
+            ua += a[lane];
+            ub += b[lane];
+        }
+        i += 2;
+    }
+    let unweighted = wsum <= MC_EPS;
+    if unweighted {
+        wsum = n as f64;
+        (sl, sa, sb) = (ul, ua, ub);
+    }
+    let (ml, ma, mb) = (sl / wsum, sa / wsum, sb / wsum);
+    let (mut vl, mut va, mut vb) = (0f64, 0f64, 0f64);
+    let mut i = 0;
+    while i < n {
+        let j = if i + 1 < n { i + 1 } else { i };
+        let (l, a, b) = match cache.as_ref() {
+            Some((cl, ca, cb)) => ([cl[i], cl[j]], [ca[i], ca[j]], [cb[i], cb[j]]),
+            None => {
+                let (l, a, b) = mc_lab2(data, i * 4, j * 4);
+                (lanes(l), lanes(a), lanes(b))
+            }
+        };
+        for (lane, p) in [i, j].into_iter().enumerate().take(j - i + 1) {
+            let wt = if unweighted { 1.0 } else { data[p * 4 + 3] as f64 / 255.0 };
+            let (dl, da, db) = (l[lane] - ml, a[lane] - ma, b[lane] - mb);
+            vl += wt * (dl * dl);
+            va += wt * (da * da);
+            vb += wt * (db * db);
+        }
+        i += 2;
+    }
+    ([ml, ma, mb], [(vl / wsum).sqrt(), (va / wsum).sqrt(), (vb / wsum).sqrt()])
+}
+
+/// matchColor's clampByte: Math.round(v * 255) clamped to 0..255 (NaN to 0, as Uint8ClampedArray stores it).
+#[inline(always)]
+fn mc_byte(v: f64) -> u8 {
+    let x = v * 255.0;
+    if !(x > 0.0) {
+        return 0;
+    }
+    let r = js_round_exact(x);
+    if r > 255.0 { 255 } else { r as u8 }
+}
+
+#[no_mangle]
+pub extern "C" fn match_color_rgba(src: *const u8, dst: *mut u8, w: u32, h: u32, reference: *const u8, rw: u32, rh: u32) -> u32 {
+    match match_color(src, dst, w as usize, h as usize, reference, rw as usize, rh as usize) {
+        Some(()) => 0,
+        None => 1,
+    }
+}
+
+fn match_color(src: *const u8, dst: *mut u8, w: usize, h: usize, reference: *const u8, rw: usize, rh: usize) -> Option<()> {
+    let n = w.checked_mul(h)?;
+    let rn = rw.checked_mul(rh)?;
+    let data = unsafe { core::slice::from_raw_parts(src, n * 4) };
+    let refd = unsafe { core::slice::from_raw_parts(reference, rn * 4) };
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, n * 4) };
+    out.copy_from_slice(data);
+    if n == 0 || rn == 0 {
+        return Some(());
+    }
+    let (mut cl, mut ca, mut cb) = (try_vec(n + 1, 0f64)?, try_vec(n + 1, 0f64)?, try_vec(n + 1, 0f64)?);
+    let (src_mean, src_std) = mc_stats(data, n, Some((&mut cl, &mut ca, &mut cb)));
+    let (ref_mean, ref_std) = mc_stats(refd, rn, None);
+    let scale = |c: usize| if src_std[c] > MC_EPS { ref_std[c] / src_std[c] } else { 1.0 };
+    let (k0, k1, k2) = (f64x2_splat(scale(0)), f64x2_splat(scale(1)), f64x2_splat(scale(2)));
+    let (sm0, sm1, sm2) = (f64x2_splat(src_mean[0]), f64x2_splat(src_mean[1]), f64x2_splat(src_mean[2]));
+    let (rm0, rm1, rm2) = (f64x2_splat(ref_mean[0]), f64x2_splat(ref_mean[1]), f64x2_splat(ref_mean[2]));
+    let (s3, s6, s2) = (f64x2_splat(MC_SQRT3), f64x2_splat(MC_SQRT6), f64x2_splat(MC_SQRT2));
+    let c = |v: f64| f64x2_splat(v);
+    let mut i = 0;
+    while i < n {
+        let (l, a, b) = unsafe {
+            (
+                v128_load(cl.as_ptr().add(i) as *const v128),
+                v128_load(ca.as_ptr().add(i) as *const v128),
+                v128_load(cb.as_ptr().add(i) as *const v128),
+            )
+        };
+        let nl = f64x2_add(f64x2_mul(f64x2_sub(l, sm0), k0), rm0);
+        let na = f64x2_add(f64x2_mul(f64x2_sub(a, sm1), k1), rm1);
+        let nb = f64x2_add(f64x2_mul(f64x2_sub(b, sm2), k2), rm2);
+        let (l3, a6, b2) = (f64x2_div(nl, s3), f64x2_div(na, s6), f64x2_div(nb, s2));
+        let lv = mc_pow10(f64x2_add(f64x2_add(l3, a6), b2));
+        let mv = mc_pow10(f64x2_sub(f64x2_add(l3, a6), b2));
+        let sv = mc_pow10(f64x2_sub(l3, f64x2_div(f64x2_mul(c(2.0), na), s6)));
+        let ro = f64x2_add(f64x2_sub(f64x2_mul(c(4.4679), lv), f64x2_mul(c(3.5873), mv)), f64x2_mul(c(0.1193), sv));
+        let go = f64x2_sub(f64x2_add(f64x2_mul(c(-1.2186), lv), f64x2_mul(c(2.3809), mv)), f64x2_mul(c(0.1624), sv));
+        let bo = f64x2_add(f64x2_sub(f64x2_mul(c(0.0497), lv), f64x2_mul(c(0.2439), mv)), f64x2_mul(c(1.2045), sv));
+        let (ro, go, bo) = (lanes(ro), lanes(go), lanes(bo));
+        for lane in 0..2.min(n - i) {
+            let o = (i + lane) * 4;
+            out[o] = mc_byte(ro[lane]);
+            out[o + 1] = mc_byte(go[lane]);
+            out[o + 2] = mc_byte(bo[lane]);
+        }
+        i += 2;
+    }
+    Some(())
 }

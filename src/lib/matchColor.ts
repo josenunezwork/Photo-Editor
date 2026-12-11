@@ -1,5 +1,6 @@
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { CubeLut3D } from '@/lib/pixelOps/lutCube';
+import { matchColorWasm } from '@/lib/pixelOps/filtersWasm';
 import { DOCUMENT_LUT_MAX_SIZE } from '@/model/LutAsset';
 
 /**
@@ -235,6 +236,13 @@ export function matchColor(
   const outData = new Uint8ClampedArray(data);
   const out: ColorImage = { width, height, data: outData };
   if (width < 1 || height < 1) return out;
+
+  // WASM path (the same statistics and transfer, libm log10/pow, so within 1/255; see slicMatch.wasm.test.ts) when
+  // loaded and the scratch bound is the default; latched per session. The LUT export below stays on JS.
+  if (maxStatsScratchBytes === MAX_STATS_SCRATCH_BYTES) {
+    const fast = matchColorWasm(data, width, height, reference.data, reference.width, reference.height);
+    if (fast) return { width, height, data: fast };
+  }
 
   const src = labStats(data, width, height, maxStatsScratchBytes);
   const ref = labStats(reference.data, reference.width, reference.height, maxStatsScratchBytes);
