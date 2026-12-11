@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 41,
+  "epoch": 42,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -539,7 +539,7 @@
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
-      "row": "62579edc5729b6ca8ab48e3d5f455b82d6e132e572e1b09b59a7a58f7df8775c",
+      "row": "b1ee00af7712814ae088a816acad54e344640d69405c323ad01d5a3a74a98574",
       "accepted": "b1ee00af7712814ae088a816acad54e344640d69405c323ad01d5a3a74a98574"
     },
     {
@@ -1009,8 +1009,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/studioShadowRaster.ts",
-      "row": "2ce933e69b77b3fcb80968f12a5d3006beca1f867c4bb01b8eacf88c63c65784",
-      "accepted": "2ce933e69b77b3fcb80968f12a5d3006beca1f867c4bb01b8eacf88c63c65784"
+      "row": "573464f8605c36128b73f415d5fa7447b2e35a87bf614fac63608eae997ad47a",
+      "accepted": "573464f8605c36128b73f415d5fa7447b2e35a87bf614fac63608eae997ad47a"
     },
     {
       "file": "src/lib/automation/generalImage/recolorLayer.ts",

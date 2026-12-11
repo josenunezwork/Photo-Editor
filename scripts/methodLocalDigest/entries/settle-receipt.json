@@ -1,14 +1,14 @@
 {
-  "base": "6bd8d2f8257420b3bb2cab8beef89c9b0e616289adbc9a15366133854fa19be7",
-  "accepted": "83f84390624dabf8cfd3fd1e1717804c4e3f71ae4a1fcf81167e29ce80e298fe",
+  "base": "83f84390624dabf8cfd3fd1e1717804c4e3f71ae4a1fcf81167e29ce80e298fe",
+  "accepted": "e078669a6de58fc2591052fc4d8c43bdf2cbd709314e03e78f74ca5d8d7fd705",
   "declarations": [
     {
-      "lane": "p-teachprewarm",
+      "lane": "e-shadowcontact",
       "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
+        "src/lib/automation/generalImage/studioShadowRaster.ts"
       ],
-      "kind": "equivalent",
-      "reason": "One added re-export line (prewarmProjectMethodSampleTrials from the sample-trial client); no function body in projectMethodFlow.ts changed, so no saved Look can produce different output or holds."
+      "kind": "identity-change",
+      "reason": "Studio shadow on clipped white sweeps keeps at least 20% of the unfaded cast within the contact-band reach below the base (4.5% of product height, 3..18 working px), ramping that floor out over one more reach. A saved Look with a studio-shadow layer on a pure-white floor renders a darker contact band; every non-clipped floor is byte-identical. Release source pin (editor-source.json) also covers this file."
     }
   ],
   "legacyIdentity": []
