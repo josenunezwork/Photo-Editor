@@ -1,15 +1,14 @@
 {
-  "base": "e078669a6de58fc2591052fc4d8c43bdf2cbd709314e03e78f74ca5d8d7fd705",
-  "accepted": "5be4757762ad81f91fbb88448ea0317f9cb2564711c6e55e6b1590c6f656b7d1",
+  "base": "5be4757762ad81f91fbb88448ea0317f9cb2564711c6e55e6b1590c6f656b7d1",
+  "accepted": "66c0f927527e08a963c03e01451379ab9e85cfa7b619ac9319b274b08c8d036e",
   "declarations": [
     {
-      "lane": "p-stagereuse",
+      "lane": "e-shadowreach",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodStorage.ts",
-        "src/lib/automation/project/jobs/database.ts"
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
       "kind": "equivalent",
-      "reason": "Job-record storage only: staging a photo reuses a plan it already proved strictly equal to a fully decoded stored plan instead of decoding it on read and again before write; database.ts adds the optional validateRecordWithProvenPlan port (same non-plan and policy checks, plan decoder skipped). No Method output, proof, hold or stored shape changes; projectMethodStorage.stageReuse.test.ts shows the rows written match the full-decode path."
+      "reason": "filterKeptStudioShadowField and findEnclosedBackdrop now work inside the reach box (and subject box grown by reach) instead of the whole frame; byte-identical to the full-frame versions on seeded scenes with shadows, text, faint specks and backdrop patches touching one box edge only (subjectBackgroundFill.shadowReach.test.ts, box-edge mutants red), and all subjectBackgroundFill reference tests pass."
     }
   ],
   "legacyIdentity": []
