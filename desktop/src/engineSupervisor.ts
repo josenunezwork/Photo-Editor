@@ -27,8 +27,25 @@ const SYSTEM_PATH = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', 
 const PAIRING_LINE = /^Open the editor connected to it: gimpshop:\/\/app\/#engine=([0-9a-f]{64})$/u;
 const HEX_RUN = /[0-9a-fA-F]{64,}/gu;
 const TOKEN_HEX_LENGTH = 64;
-const LEADING_HEX = /^[0-9a-fA-F]+/u;
-const TRAILING_HEX = /[0-9a-fA-F]+$/u;
+
+/** Hex characters at the end of `text`, counted backward: an end-anchored regex rescans from every start (quadratic). */
+function trailingHexLength(text: string): number {
+  let i = text.length;
+  while (i > 0 && isHexCode(text.charCodeAt(i - 1))) i -= 1;
+  return text.length - i;
+}
+
+/** Hex characters at the start of `text`. */
+function leadingHexLength(text: string): number {
+  let i = 0;
+  while (i < text.length && isHexCode(text.charCodeAt(i))) i += 1;
+  return i;
+}
+
+function isHexCode(code: number): boolean {
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102);
+}
+
 const HOLDOUT = /held-?out|hold-?out/iu;
 
 /** Why the last start failed, for the log and the tests; the bridge carries only the state. */
@@ -236,7 +253,7 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
     stream.on('data', (chunk) => {
       let text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
       if (continuesToken) {
-        const lead = LEADING_HEX.exec(text)?.[0].length ?? 0;
+        const lead = leadingHexLength(text);
         if (lead < text.length) continuesToken = false;
         text = text.slice(lead);
         if (lead > 0 && buffered === '') buffered = '<token>';
@@ -261,7 +278,7 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
       // inside a token: a trailing hex run shorter than a token waits for the rest of the line, and a
       // longer one (already redacted) has its continuation dropped from the next chunks.
       if (buffered.length > 64 * 1024) {
-        const tail = TRAILING_HEX.exec(buffered)?.[0].length ?? 0;
+        const tail = trailingHexLength(buffered);
         if (tail < TOKEN_HEX_LENGTH) {
           log(`${name}: ${buffered.slice(0, buffered.length - tail)}`);
           buffered = buffered.slice(buffered.length - tail);

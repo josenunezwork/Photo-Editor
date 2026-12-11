@@ -211,6 +211,20 @@ describe('lifecycle', () => {
     expect(log).toContain('<token> tail');
   });
 
+  it('flushes an overlong line in linear time, however its trailing hex run ends', async () => {
+    const h = harness();
+    await h.supervisor.start();
+    const { child } = h.spawned[0]!;
+    const began = performance.now();
+    for (const stream of ['stdout', 'stderr'] as const) {
+      // A long hex run ending in a non-hex character defeats an end-anchored regex: it rescans from every start.
+      child[stream].emit('data', Buffer.from(`${'a'.repeat(65537)}x`));
+      child[stream].emit('data', Buffer.from(`${'b'.repeat(200000)}y`));
+      child[stream].emit('data', Buffer.from('\n'));
+    }
+    expect(performance.now() - began).toBeLessThan(200);
+  });
+
   it('rotates the log at 1 MB', async () => {
     mkdirSync(nodePath.join(userData, 'logs'), { recursive: true });
     writeFileSync(nodePath.join(userData, 'logs', 'engine.log'), 'x'.repeat(ENGINE_LOG_MAX_BYTES + 1));
