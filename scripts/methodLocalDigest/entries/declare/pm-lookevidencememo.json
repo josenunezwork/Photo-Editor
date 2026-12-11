@@ -1,0 +1,6 @@
+{
+  "lane": "pm-lookevidencememo",
+  "files": ["src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts"],
+  "kind": "equivalent",
+  "reason": "Page-session memo of browserProjectMethodSubjectEvidence. A hit returns the evidence object the first resolveMethodSubject call produced for an identical key: source pixel sha256, width, height, mark evidence, and every artifact field resolveMethodSubject and analyzeLocalMethodPhotoMarks read (frame-subject edgeClipped, logos, marginText, subjectPrompt). Calls with capabilities, capability sessions, a sandbox factory or a prepared-matte reader bypass the memo and run main's code unchanged; aborted, rejected and model-unavailable results are never stored. projectMethodBrowserSubject.memo.test.ts shows second-pass evidence deep-equal to a cold computation and each key field forcing a new computation. Output pixels, mattes, holds and proofs are unchanged."
+}
