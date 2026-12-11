@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fe53570271d82d5ec9e468f4466c8b73d7c9ae68",
-  "editorRevision": "fe53570271d82d5ec9e468f4466c8b73d7c9ae68",
+  "qualifiedBase": "cf6c34d98eb0c006fab56644c66cbe919903fd14",
+  "editorRevision": "cf6c34d98eb0c006fab56644c66cbe919903fd14",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "6502de30b13dbe15cc129d7fbb1ec2795af10fa4c95ef5445d4bbe65b7461e96",
-      "bytes": 193301
+      "sha256": "ba521b69a24d759da38bcf6e458e7e07d4d77eb2b26de1543adb39089196916e",
+      "bytes": 193360
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -9716,8 +9716,8 @@
     },
     {
       "path": "src/lib/pixelOps/filtersWasm.ts",
-      "sha256": "5cce9fcb75c2a5c94ec4e05cb81bdb45b8c3a318aed17f68c2ac8a6a96193ab8",
-      "bytes": 14441
+      "sha256": "38ad73392f2ea4de65d3943d513773d352a979b7d2eeb0e6021aea0cfe29b28d",
+      "bytes": 15999
     },
     {
       "path": "src/lib/pixelOps/floydSteinberg.ts",
@@ -9741,8 +9741,8 @@
     },
     {
       "path": "src/lib/pixelOps/kuwahara.ts",
-      "sha256": "acba88b5a79556460f2b967ceb462136cacc93084b413520a313de92b8d4875e",
-      "bytes": 9220
+      "sha256": "1308f6507aeab5862d63ed1e30567e295142c7afa5444ed65a79b1d54e58d6c4",
+      "bytes": 9541
     },
     {
       "path": "src/lib/pixelOps/lowPoly.ts",
@@ -14606,8 +14606,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts",
-      "sha256": "596fd20ac6bda6f4b0f765beead0d021b8e29be02db947888305f4765ffba452",
-      "bytes": 8722
+      "sha256": "d61e00d8ee35edb4eb0cb0e575027fea1c470845af701221950a26b9e2fe9999",
+      "bytes": 8739
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilterActions.ts",
