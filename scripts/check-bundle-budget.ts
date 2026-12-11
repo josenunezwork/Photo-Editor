@@ -164,6 +164,41 @@ export const APPROVED_WASM_ARTIFACTS = {
     '7280cf4471774867e385e6c3cd53e2b45e2975b80fea338fff4ef359b0865614',
 } as const satisfies Readonly<Record<string, string>>;
 
+/**
+ * ADR 0011 amendment (2026-12-11): per-feature lazy WASM modules. Each is a compute kernel with a JavaScript
+ * reference path, fetched on the feature's first use, built outside `npm run build` from `native/<feature>-wasm/`
+ * and pinned here by SHA-256 with its own byte budget. Vite emits it as `<dir>/<stem>-<hash>.wasm` (once per
+ * bundle graph that fetches it: main thread and/or a worker), so the gate matches by digest, not by path; each
+ * emitted copy counts against the budgets. Rebuilding a module means changing its entry in the same commit.
+ */
+export interface LazyWasmModule {
+  /** Feature name used in gate messages. */
+  readonly feature: string;
+  /** Repo-relative path of the committed binary; its file stem must start the emitted asset's name. */
+  readonly sourcePath: string;
+  readonly sha256: string;
+  readonly rawBudgetBytes: number;
+  readonly gzipBudgetBytes: number;
+}
+/** Ceiling for any single feature module; an entry's own budget may be tighter, never looser. */
+export const LAZY_WASM_MODULE_MAX_RAW_BYTES = 512 * KB;
+export const LAZY_WASM_MODULE_MAX_GZIP_BYTES = 192 * KB;
+/** Shared cap over every feature module together, separate from the LiteRT TOTAL_WASM_* fences. */
+export const LAZY_WASM_TOTAL_RAW_BUDGET_BYTES = 1_024 * KB;
+export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 384 * KB;
+/** A module at or under this gzip size may stay in the install precache (offline use); larger ones may not. */
+export const LAZY_WASM_PRECACHE_MAX_GZIP_BYTES = 64 * KB;
+export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
+  {
+    // Median radius 1, multi-scale retinex and export resize (w-wasmfilters): 52,843 B raw / 21,466 B gzip.
+    feature: 'filters',
+    sourcePath: 'native/filters-wasm/filters.wasm',
+    sha256: 'babf7abe646e030e2393302eae5217aab8199a3c60e7c9ac4ceb74281a8c0e4b',
+    rawBudgetBytes: 160 * KB,
+    gzipBudgetBytes: 64 * KB,
+  },
+];
+
 /** Exact same-origin LiteRT distribution; extra loader variants fail closed. */
 export const APPROVED_LITERT_RUNTIME_ARTIFACTS = {
   'litert-wasm/NOTICE.txt': '204fb1354dabdb1f327868f26d6fb977c69476524de37cf82db41840f0e10ba5',
@@ -1152,6 +1187,12 @@ export interface WasmBudget {
   rawDecoderRawBytes: number;
   rawDecoderGzipBytes: number;
   approvedArtifacts: Readonly<Record<string, string>>;
+  /**
+   * Feature modules checked by {@link evaluateLazyWasmModules}. When set, every hashed `<stem>-<hash>.wasm` asset is
+   * left out of the LiteRT allowlist and totals here (that evaluator accepts or rejects it), so feature modules cannot
+   * spend LiteRT's headroom. Absent = the pre-amendment rule (every file must be on the allowlist).
+   */
+  lazyModules?: readonly LazyWasmModule[];
 }
 
 /** SHA-256 values keyed by paths relative to dist/. */
@@ -1192,10 +1233,14 @@ export function isRawDecoderWasmPath(path: string): boolean {
 
 /** Pure WASM budget evaluation, independent from the JavaScript chunk graph. */
 export function evaluateWasmBudget(report: WasmReport, budget: WasmBudget): string[] {
-  const entries = Object.entries(report.files);
-  if (entries.length === 0) {
+  const allEntries = Object.entries(report.files);
+  if (allEntries.length === 0) {
     return ['No WebAssembly artifacts were found in dist — did the complete production build run?'];
   }
+  // With feature modules declared, every hashed asset is judged (once) by evaluateLazyWasmModules instead.
+  const entries = budget.lazyModules === undefined
+    ? allEntries
+    : allEntries.filter(([path]) => lazyWasmAssetStem(path) === null);
 
   const totalRaw = entries.reduce((sum, [, size]) => sum + size.rawBytes, 0);
   const totalGzip = entries.reduce((sum, [, size]) => sum + size.gzipBytes, 0);
@@ -1251,6 +1296,110 @@ export function evaluateWasmBudget(report: WasmReport, budget: WasmBudget): stri
     );
   }
 
+  return errors;
+}
+
+/**
+ * Stem of a hashed, lazily fetched WASM asset: `<dir>/<stem>-<8-char hash>.wasm`, as Vite emits it under `assets/`
+ * (main thread) or the worker asset root (`workerOutputFileName('asset')`). The fixed-name `litert-wasm/` and
+ * `raw-wasm/` roots are never feature modules; they stay with {@link evaluateWasmBudget}.
+ */
+export function lazyWasmAssetStem(path: string): string | null {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (isRawDecoderWasmPath(normalized) || normalized.startsWith('litert-wasm/')) return null;
+  const match = /(?:^|\/)([^/]+?)-[A-Za-z0-9_-]{8}\.wasm$/u.exec(normalized);
+  return match ? match[1]! : null;
+}
+
+const sourceStem = (sourcePath: string): string => basename(sourcePath).replace(/\.wasm$/u, '');
+
+/** Emitted hashed `.wasm` files whose digest and stem match a listed feature module. */
+export function matchLazyWasmModules(
+  report: WasmReport,
+  modules: readonly LazyWasmModule[],
+): { matched: Record<string, LazyWasmModule> } {
+  const matched: Record<string, LazyWasmModule> = {};
+  for (const [path, size] of Object.entries(report.files)) {
+    const stem = lazyWasmAssetStem(path);
+    if (stem === null) continue;
+    const module = modules.find((candidate) => candidate.sha256 === size.sha256);
+    if (module && stem === sourceStem(module.sourcePath)) matched[path] = module;
+  }
+  return { matched };
+}
+
+export interface LazyWasmContext {
+  /** Text of every entry/boot chunk (and index.html), keyed by dist-relative path; a module named in one fails. */
+  readonly bootTexts: Readonly<Record<string, string>>;
+  /** Install-precache URLs, or null for a build with no install precache (hosted kill switch). */
+  readonly precacheUrls: readonly string[] | null;
+}
+
+/**
+ * ADR 0011 (2026-12-11) feature-module rule. Every hashed `.wasm` asset must be a listed module (digest + stem), within
+ * its own budget and the per-module ceiling, the modules together within the shared caps, never named by a boot
+ * chunk or index.html, and out of the install precache above {@link LAZY_WASM_PRECACHE_MAX_GZIP_BYTES}. Every listed
+ * module must be emitted. The fixed-name LiteRT and raw-wasm roots are left to {@link evaluateWasmBudget}.
+ */
+export function evaluateLazyWasmModules(
+  report: WasmReport,
+  modules: readonly LazyWasmModule[],
+  context: LazyWasmContext,
+): string[] {
+  const errors: string[] = [];
+  const { matched } = matchLazyWasmModules(report, modules);
+  for (const [path, size] of Object.entries(report.files)) {
+    const stem = lazyWasmAssetStem(path);
+    if (stem === null || matched[path] !== undefined) continue;
+    const sameStem = modules.find((module) => sourceStem(module.sourcePath) === stem);
+    errors.push(
+      sameStem
+        ? `Lazy WebAssembly module ${path} (${sameStem.feature}) has SHA-256 ${size.sha256}, expected ${sameStem.sha256}; rebuild with ${dirname(sameStem.sourcePath)}/build.sh and update LAZY_WASM_MODULES in the same commit.`
+        : `Unlisted lazy WebAssembly asset ${path} (${kb(size.rawBytes)} raw, SHA-256 ${size.sha256}); add it to LAZY_WASM_MODULES under ADR 0011's 2026-12-11 rule.`,
+    );
+  }
+  let totalRaw = 0;
+  let totalGzip = 0;
+  const emitted = new Set<LazyWasmModule>();
+  for (const [path, module] of Object.entries(matched)) {
+    const size = report.files[path]!;
+    emitted.add(module);
+    totalRaw += size.rawBytes;
+    totalGzip += size.gzipBytes;
+    const rawCap = Math.min(module.rawBudgetBytes, LAZY_WASM_MODULE_MAX_RAW_BYTES);
+    const gzipCap = Math.min(module.gzipBudgetBytes, LAZY_WASM_MODULE_MAX_GZIP_BYTES);
+    if (size.rawBytes > rawCap) {
+      errors.push(`Lazy WebAssembly module ${module.feature} (${path}) is ${kb(size.rawBytes)} raw, over its ${kb(rawCap)} budget.`);
+    }
+    if (size.gzipBytes > gzipCap) {
+      errors.push(`Lazy WebAssembly module ${module.feature} (${path}) is ${kb(size.gzipBytes)} gzip, over its ${kb(gzipCap)} budget.`);
+    }
+    const file = basename(path);
+    for (const [bootPath, text] of Object.entries(context.bootTexts)) {
+      if (text.includes(file)) {
+        errors.push(`Lazy WebAssembly module ${module.feature} (${path}) is referenced from ${bootPath}; it must load on first use, not at startup.`);
+      }
+    }
+    if (
+      size.gzipBytes > LAZY_WASM_PRECACHE_MAX_GZIP_BYTES &&
+      context.precacheUrls?.some((url) => url.replace(/^\.?\/+/u, '') === path)
+    ) {
+      errors.push(
+        `Lazy WebAssembly module ${module.feature} (${path}) is ${kb(size.gzipBytes)} gzip and in the install precache; modules over ${kb(LAZY_WASM_PRECACHE_MAX_GZIP_BYTES)} gzip load on first use only.`,
+      );
+    }
+  }
+  for (const module of modules) {
+    if (!emitted.has(module)) {
+      errors.push(`Listed lazy WebAssembly module ${module.feature} (${module.sourcePath}, SHA-256 ${module.sha256}) is missing from dist.`);
+    }
+  }
+  if (totalRaw > LAZY_WASM_TOTAL_RAW_BUDGET_BYTES) {
+    errors.push(`Lazy WebAssembly modules total ${kb(totalRaw)} raw, over the shared ${kb(LAZY_WASM_TOTAL_RAW_BUDGET_BYTES)} budget.`);
+  }
+  if (totalGzip > LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES) {
+    errors.push(`Lazy WebAssembly modules total ${kb(totalGzip)} gzip, over the shared ${kb(LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES)} budget.`);
+  }
   return errors;
 }
 
@@ -3860,6 +4009,9 @@ export function formatBundleGuardReport(params: {
   const wasmEntries = Object.entries(params.wasmReport.files);
   const wasmRaw = wasmEntries.reduce((sum, [, size]) => sum + size.rawBytes, 0);
   const wasmGzip = wasmEntries.reduce((sum, [, size]) => sum + size.gzipBytes, 0);
+  const lazyPaths = Object.keys(matchLazyWasmModules(params.wasmReport, LAZY_WASM_MODULES).matched);
+  const lazyRaw = lazyPaths.reduce((sum, path) => sum + params.wasmReport.files[path]!.rawBytes, 0);
+  const lazyGzip = lazyPaths.reduce((sum, path) => sum + params.wasmReport.files[path]!.gzipBytes, 0);
   lines.push('4. Structural, Provenance & Offline Boundaries');
   lines.push(
     params.precacheReport.offlineArtifact
@@ -3869,7 +4021,7 @@ export function formatBundleGuardReport(params: {
   lines.push(`  Entry / boot / shipped source-shape & preload fences: ${params.structuralStatus.shapeClean ? 'PASS' : 'FAIL'}`);
   lines.push(`  Startup-resident dynamic roots: ${params.structuralStatus.startupResidencyClean ? 'PASS' : 'FAIL'}`);
   lines.push(
-    `  WASM SHA-256 + byte allowlist (${kb(wasmRaw)} raw / ${kb(wasmGzip)} gz; raw-wasm 0 B): ${params.structuralStatus.wasmClean ? 'PASS' : 'FAIL'}`,
+    `  WASM SHA-256 + byte allowlist (${kb(wasmRaw)} raw / ${kb(wasmGzip)} gz, of which lazy feature modules ${kb(lazyRaw)} raw / ${kb(lazyGzip)} gz; raw-wasm 0 B): ${params.structuralStatus.wasmClean ? 'PASS' : 'FAIL'}`,
   );
   lines.push(
     `  LiteRT runtime, remote-model pins, worker routing & companion absence: ${params.structuralStatus.provenanceAndRoutingClean ? 'PASS' : 'FAIL'}`,
@@ -3977,6 +4129,17 @@ function run(): void {
     rawDecoderRawBytes: RAW_WASM_RAW_BUDGET_BYTES,
     rawDecoderGzipBytes: RAW_WASM_GZIP_BUDGET_BYTES,
     approvedArtifacts: APPROVED_WASM_ARTIFACTS,
+    lazyModules: LAZY_WASM_MODULES,
+  };
+  const indexHtmlPath = resolve(dist, 'index.html');
+  const lazyWasmContext: LazyWasmContext = {
+    bootTexts: {
+      ...(existsSync(indexHtmlPath) ? { 'index.html': readFileSync(indexHtmlPath, 'utf8') } : {}),
+      ...Object.fromEntries(
+        report.bootChunks.map((name) => [`assets/${name}`, javaScriptArtifacts[`assets/${name}`] ?? ''] as const),
+      ),
+    },
+    precacheUrls: precacheReport.offlineArtifact ? precacheReport.urls : null,
   };
   const startupResidency = summarizeStartupResidency(
     report,
@@ -3991,7 +4154,10 @@ function run(): void {
     STARTUP_RESIDENT_DYNAMIC_ROOTS,
     precachePolicy,
   );
-  const wasmErrors = evaluateWasmBudget(wasmReport, wasmBudget);
+  const wasmErrors = [
+    ...evaluateWasmBudget(wasmReport, wasmBudget),
+    ...evaluateLazyWasmModules(wasmReport, LAZY_WASM_MODULES, lazyWasmContext),
+  ];
   const liteRtErrors = evaluateLiteRtRuntimeArtifacts(readLiteRtRuntimeArtifacts(dist));
   const precacheStaticImportErrors = evaluatePrecacheStaticImportBoundary(
     javaScriptArtifacts,

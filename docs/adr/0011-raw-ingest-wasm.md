@@ -5,11 +5,14 @@
 - **Amended:** 2026-08-05 (IMP17 Lane A) — the on-demand (not install-precached) rule is extended from
   the future RAW decoder to the LiteRT local-segmentation runtime and `.tflite` model; see
   "Loading, budgets, and offline behaviour".
+- **Amended:** 2026-12-11 — per-feature lazy WASM modules (compute kernels with a JavaScript reference
+  path) are admitted under fixed byte budgets and a SHA-256 pin; see "Amendment (2026-12-11): per-feature
+  lazy WASM modules". Decided under the owner's delegation of architecture decisions.
 - **Decision owners:** GIMPshop Web maintainers (owner-authorized guardrail amendment)
 - **Scope:** Local, client-side decoding of image formats that browsers cannot decode natively.
-  This ADR does not expand the existing reviewed, prebuilt LiteRT local-segmentation runtime or
-  authorize another non-decoder WASM use, a native dependency, a backend, or a Rust/C toolchain in
-  the repository build.
+  The 2026-12-11 amendment adds per-feature lazy compute modules under the rules in its section. It does
+  not expand the LiteRT runtime, authorize a native dependency or a backend, or put a Rust/C toolchain in
+  `npm run build`.
 
 ## Context
 
@@ -38,7 +41,8 @@ as a prebuilt artefact. The normal `npm run build` and CI path must not install 
 Rust, Cargo, `wasm-pack`, a C/C++ compiler, or another native toolchain.
 
 This is not authority to port flood fill, histogram work, PackBits, compositing, adjustments, filters,
-or other existing code to WASM. Any other WASM use requires a separate owner decision and ADR. The
+or other existing code to WASM. Any other WASM use requires a separate owner decision and ADR. (Superseded for
+compute kernels by the 2026-12-11 amendment below, under its rules and budgets.) The
 existing no-native-dependency and no-general-backend guardrails are unchanged.
 
 ### Qualify `@colorhythm/libraw-wasm` 1.1.1, pinned exactly
@@ -160,6 +164,98 @@ loaders, both retained WASM binaries, and the notice. The shipped static set is 
 bytes including the model, loaders, and notice; a device fetches one selected loader/WASM pair plus the model, roughly 26 MB raw,
 on first use. Enabling threads or JSPI later requires restoring and independently reviewing those exact
 prebuilt artifacts plus their deployment and compatibility requirements.
+
+## Amendment (2026-12-11): per-feature lazy WASM modules
+
+Decided under the owner's delegation of architecture decisions (2026-11-14), after the owner asked whether
+WASM could help the web editor.
+
+### Why the 2026-08-04 rule changes
+
+The original text kept WASM out of filters and other CPU work because "the measured CPU hot paths already use
+allocation-conscious typed-array TypeScript". That stopped being true for whole-image filters. Measured on
+synthetic images in Node 24 (the same V8 as Chromium), on an Apple M5 Pro:
+
+| Path | JavaScript | WASM SIMD | Ratio |
+|---|---|---|---|
+| Image > Denoise (non-local means) at its 1024 px working size | 2,452 ms | 302 ms | 8.1x |
+| Non-local means at 2000 x 2000 | 11,961 ms | 1,762 ms | 6.8x |
+| Median radius 1, 12 MP (on main since 2026-12-10) | 1,388 ms | 42 ms | 33x |
+| Multi-scale retinex, 12 MP (on main since 2026-12-10) | 2,350 ms | 867 ms | 2.7x |
+| Export resize to 2000 px from 12 MP (on main since 2026-12-10) | 577 ms | 176 ms | 3.3x |
+| JPEG export, quality 100, 12 MP | 425 ms | 194 ms | 2.2x |
+
+The editor caps Denoise, Oil Paint and TV Denoise at a 1,024 to 1,200 px working size because the JavaScript is
+slow, then scales the result back up. A faster kernel lets the same feature keep more of the photo's detail.
+
+The filters module (`native/filters-wasm`) reached `main` on 2026-12-10 while the bundle gate still allowed only
+the two LiteRT binaries. As a result, `npm run gate` and the deploy workflows reported the emitted
+`assets/filters-<hash>.wasm` as unapproved. This amendment records the rule that module should have met, and the
+gate now enforces it.
+
+### Rule
+
+A feature may ship one WebAssembly module when all of the following hold:
+
+1. **Lazy.** The module is fetched on the feature's first use, through `new URL('<native/...>.wasm',
+   import.meta.url)` or a `?url` import, from code that does not fetch it at startup. No `<link rel="preload">`
+   or `modulepreload` names it, and no entry or boot chunk references the emitted asset.
+2. **JavaScript stays the reference.** Every caller keeps a JavaScript path. That path runs when the module cannot
+   load (no SIMD, fetch failure, instantiation failure, a trap, or an over-size input). A tolerance operation
+   (output within 1/255 of JavaScript, not byte-identical) uses the same path for a whole session, so the same input
+   gives the same bytes all session.
+3. **Reproducible, outside the normal build.** The binary is built from a committed crate in
+   `native/<feature>-wasm/` by its `build.sh`, with the toolchain pinned in `rust-toolchain.toml` and a committed
+   `Cargo.lock`. Two runs give the same SHA-256. `npm run build` and CI only copy the committed binary. They never
+   run Cargo, Emscripten, `wasm-pack` or a C compiler.
+4. **Pinned.** The module's SHA-256 and its own raw and gzip byte budgets are listed in `LAZY_WASM_MODULES` in
+   `scripts/check-bundle-budget.ts`. Rebuilding the module means changing that entry in the same commit.
+5. **Licence.** The crate and every dependency compiled into it are MIT, Apache-2.0, BSD, zlib or ISC. No GPL or
+   LGPL code is linked. The decoder licence rules above are unchanged.
+6. **Parity.** A test checks the module against the JavaScript path on synthetic inputs, including partially
+   transparent and fully transparent pixels and edge sizes. It states the tolerance and proves that the WASM path
+   actually ran.
+
+### Budgets
+
+| Limit | Raw | Gzip |
+|---|---|---|
+| Any single feature module (its own entry may be tighter) | 512 kB | 192 kB |
+| All feature modules together | 1,024 kB | 384 kB |
+| A module that may stay in the install precache (offline use) | — | 64 kB |
+
+A module larger than 64 kB gzip stays out of the install precache, like `raw-wasm/` and `litert-wasm/`. It is still
+cached on first use. The first entry is `filters` (`native/filters-wasm/filters.wasm`, 52,843 bytes raw / 21,466
+gzip), so it is precached and offline filters work from install.
+
+The LiteRT allowlist and `TOTAL_WASM_*` budgets now cover the binaries that are not feature modules, so feature
+modules cannot use up LiteRT's headroom. The `raw-wasm/` budget stays at 0 and RAW distribution stays blocked by the
+licence gate above.
+
+### Threads
+
+`public/_headers` sends `Cross-Origin-Opener-Policy: same-origin` but no `Cross-Origin-Embedder-Policy`, so the page
+is not cross-origin isolated and `SharedArrayBuffer` is unavailable. Adding COEP would change how every cross-origin
+image and fetch loads, so it needs its own decision. Until then, modules are single-threaded and do not use
+`SharedArrayBuffer`. To use more cores, a feature splits
+the image into bands across ordinary Workers, each with its own instance.
+
+### Gate
+
+`evaluateLazyWasmModules` in `scripts/check-bundle-budget.ts` matches each hashed `<stem>-<hash>.wasm` asset against
+`LAZY_WASM_MODULES` by its SHA-256, and checks that its file name begins with the source file's stem. Vite emits one
+copy per bundle graph that fetches the module (`assets/` for the main thread, the worker asset root for a worker), and
+each copy counts against the budgets. On 2026-12-11 the filters module ships twice (main-thread export resize and the
+whole-layer filter worker): 105.69 kB raw / 42.91 kB gzip in all. Sizes use the gate's kB (1,000 bytes). It fails on:
+
+- an unknown digest;
+- a module over its own budget or the per-module ceiling;
+- the sum over the shared caps;
+- a listed module missing from `dist`;
+- a module referenced by an entry or boot chunk or preloaded by `index.html`;
+- a module over 64 kB gzip that is in the install precache.
+
+The fixed-name `litert-wasm/` and `raw-wasm/` files go through the LiteRT and RAW rules as before.
 
 ## Alternatives Considered
 

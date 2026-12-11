@@ -1,0 +1,160 @@
+// ADR 0011 amendment (2026-12-11): per-feature lazy WASM modules in the bundle gate.
+import { describe, expect, it } from 'vitest';
+import {
+  APPROVED_WASM_ARTIFACTS,
+  evaluateLazyWasmModules,
+  evaluateWasmBudget,
+  LAZY_WASM_MODULES,
+  LAZY_WASM_MODULE_MAX_RAW_BYTES,
+  lazyWasmAssetStem,
+  matchLazyWasmModules,
+  RAW_WASM_GZIP_BUDGET_BYTES,
+  RAW_WASM_RAW_BUDGET_BYTES,
+  TOTAL_WASM_GZIP_BUDGET_BYTES,
+  TOTAL_WASM_RAW_BUDGET_BYTES,
+  type LazyWasmContext,
+  type LazyWasmModule,
+  type WasmBudget,
+  type WasmReport,
+} from './check-bundle-budget';
+
+const KB = 1000; // the gate's kB
+const FILTERS = LAZY_WASM_MODULES.find((module) => module.feature === 'filters')!;
+const LITERT_SIZE = { rawBytes: 9_000 * KB, gzipBytes: 2_800 * KB } as const;
+const liteRtFiles = (): WasmReport['files'] =>
+  Object.fromEntries(Object.entries(APPROVED_WASM_ARTIFACTS).map(([path, sha256]) => [path, { ...LITERT_SIZE, sha256 }]));
+const filtersSize = { rawBytes: 52_843, gzipBytes: 21_466, sha256: FILTERS.sha256 };
+/** main's browser build emits the filters module twice: for the main thread and for the filter worker. */
+const mainBuild = (): WasmReport => ({
+  files: {
+    ...liteRtFiles(),
+    'assets/filters-BvgGWjci.wasm': { ...filtersSize },
+    'worker-lazy/filters-BvgGWjci.wasm': { ...filtersSize },
+  },
+});
+const budget = (lazyModules?: readonly LazyWasmModule[]): WasmBudget => ({
+  totalRawBytes: TOTAL_WASM_RAW_BUDGET_BYTES,
+  totalGzipBytes: TOTAL_WASM_GZIP_BUDGET_BYTES,
+  rawDecoderRawBytes: RAW_WASM_RAW_BUDGET_BYTES,
+  rawDecoderGzipBytes: RAW_WASM_GZIP_BUDGET_BYTES,
+  approvedArtifacts: APPROVED_WASM_ARTIFACTS,
+  ...(lazyModules ? { lazyModules } : {}),
+});
+const quiet: LazyWasmContext = { bootTexts: { 'index.html': '<script src="/assets/index-AAAAAAAA.js">', 'assets/index-AAAAAAAA.js': 'boot' }, precacheUrls: [] };
+const gate = (report: WasmReport, modules: readonly LazyWasmModule[] = LAZY_WASM_MODULES, context = quiet) => [
+  ...evaluateWasmBudget(report, budget(modules)),
+  ...evaluateLazyWasmModules(report, modules, context),
+];
+
+describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
+  it('passes main\'s emitted filters module in both copies, and counts both as lazy (rule 12)', () => {
+    const report = mainBuild();
+    expect(Object.keys(matchLazyWasmModules(report, LAZY_WASM_MODULES).matched)).toEqual([
+      'assets/filters-BvgGWjci.wasm',
+      'worker-lazy/filters-BvgGWjci.wasm',
+    ]);
+    expect(gate(report)).toEqual([]);
+  });
+
+  it('accepts a module in the install precache while it is at most 64 kB gzip', () => {
+    expect(gate(mainBuild(), LAZY_WASM_MODULES, { ...quiet, precacheUrls: ['assets/filters-BvgGWjci.wasm'] })).toEqual([]);
+  });
+
+  it('reads stems from hashes that contain dashes and underscores, and never from the fixed roots', () => {
+    expect(lazyWasmAssetStem('assets/filters-Bv-G_jci.wasm')).toBe('filters');
+    expect(lazyWasmAssetStem('worker-lazy/png_encoder-12345678.wasm')).toBe('png_encoder');
+    expect(lazyWasmAssetStem('litert-wasm/litert_wasm_internal.wasm')).toBeNull();
+    expect(lazyWasmAssetStem('raw-wasm/raw_decoder-12345678.wasm')).toBeNull();
+    expect(lazyWasmAssetStem('assets/filters.wasm')).toBeNull();
+  });
+
+  it('fails a wrong digest under a listed stem and names the rebuild step', () => {
+    const report = mainBuild();
+    report.files['assets/filters-BvgGWjci.wasm'] = { ...filtersSize, sha256: 'f'.repeat(64) };
+    const errors = gate(report);
+    expect(errors.some((line) => line.includes('Lazy WebAssembly module assets/filters-BvgGWjci.wasm (filters) has SHA-256 ffff'))).toBe(true);
+    expect(errors.some((line) => line.includes('native/filters-wasm/build.sh'))).toBe(true);
+  });
+
+  it('fails an unknown hashed .wasm', () => {
+    const report = mainBuild();
+    report.files['assets/mystery-12345678.wasm'] = { rawBytes: 1_000, gzipBytes: 500, sha256: 'a'.repeat(64) };
+    expect(gate(report).some((line) => line.startsWith('Unlisted lazy WebAssembly asset assets/mystery-12345678.wasm'))).toBe(true);
+  });
+
+  it('fails a listed digest emitted under another stem', () => {
+    const report = { files: { ...liteRtFiles(), 'assets/other-12345678.wasm': { ...filtersSize } } };
+    const errors = gate(report);
+    expect(errors.some((line) => line.startsWith('Unlisted lazy WebAssembly asset assets/other-12345678.wasm'))).toBe(true);
+    expect(errors.some((line) => line.startsWith('Listed lazy WebAssembly module filters'))).toBe(true);
+  });
+
+  it('fails a module over its own budget and over the per-module ceiling', () => {
+    const tight = [{ ...FILTERS, rawBudgetBytes: 40 * KB, gzipBudgetBytes: 10 * KB }];
+    const errors = gate(mainBuild(), tight);
+    expect(errors.filter((line) => line.includes('raw, over its 40.00 kB budget'))).toHaveLength(2);
+    expect(errors.filter((line) => line.includes('gzip, over its 10.00 kB budget'))).toHaveLength(2);
+    const loose = [{ ...FILTERS, rawBudgetBytes: 10 * 1024 * KB, gzipBudgetBytes: 10 * 1024 * KB }];
+    const big = { files: { ...liteRtFiles(), 'assets/filters-BvgGWjci.wasm': { ...filtersSize, rawBytes: LAZY_WASM_MODULE_MAX_RAW_BYTES + 1 } } };
+    expect(gate(big, loose).some((line) => line.includes('raw, over its 512.00 kB budget'))).toBe(true);
+  });
+
+  it('fails the shared cap over all feature modules together', () => {
+    const modules = [0, 1, 2].map((index) => ({
+      feature: `f${index.toString()}`, sourcePath: `native/f${index.toString()}-wasm/f${index.toString()}.wasm`,
+      sha256: index.toString().repeat(64), rawBudgetBytes: 512 * KB, gzipBudgetBytes: 192 * KB,
+    }));
+    const report = { files: { ...liteRtFiles(), ...Object.fromEntries(modules.map((module, index) => [
+      `assets/f${index.toString()}-12345678.wasm`, { rawBytes: 400 * KB, gzipBytes: 150 * KB, sha256: module.sha256 },
+    ])) } };
+    const errors = gate(report, modules);
+    expect(errors).toContain('Lazy WebAssembly modules total 1200.00 kB raw, over the shared 1024.00 kB budget.');
+    expect(errors).toContain('Lazy WebAssembly modules total 450.00 kB gzip, over the shared 384.00 kB budget.');
+  });
+
+  it('fails a listed module missing from dist', () => {
+    const report = { files: liteRtFiles() };
+    expect(gate(report)).toContain(
+      `Listed lazy WebAssembly module filters (native/filters-wasm/filters.wasm, SHA-256 ${FILTERS.sha256}) is missing from dist.`,
+    );
+  });
+
+  it('fails a module named by a boot chunk or preloaded by index.html', () => {
+    const boot = { ...quiet, bootTexts: { ...quiet.bootTexts, 'assets/index-AAAAAAAA.js': 'new URL("filters-BvgGWjci.wasm")' } };
+    expect(gate(mainBuild(), LAZY_WASM_MODULES, boot).filter((line) => line.includes('is referenced from assets/index-AAAAAAAA.js'))).toHaveLength(2);
+    const preload = { ...quiet, bootTexts: { 'index.html': '<link rel="preload" href="/assets/filters-BvgGWjci.wasm">' } };
+    expect(gate(mainBuild(), LAZY_WASM_MODULES, preload).some((line) => line.includes('is referenced from index.html'))).toBe(true);
+  });
+
+  it('fails a module over 64 kB gzip in the install precache', () => {
+    const module = { ...FILTERS, rawBudgetBytes: 512 * KB, gzipBudgetBytes: 192 * KB };
+    const report = { files: { ...liteRtFiles(), 'assets/filters-BvgGWjci.wasm': { ...filtersSize, gzipBytes: 65 * KB } } };
+    const context = { ...quiet, precacheUrls: ['./assets/filters-BvgGWjci.wasm'] };
+    expect(gate(report, [module], context).some((line) => line.includes('in the install precache'))).toBe(true);
+    expect(gate(report, [module], { ...context, precacheUrls: null })).toEqual([]);
+  });
+
+  it('keeps main\'s verdicts for LiteRT and raw-wasm, and lazy cells never touch the LiteRT totals', () => {
+    expect(gate({ files: liteRtFiles() }, [])).toEqual([]);
+    const rawDecoder = { files: { ...liteRtFiles(), 'raw-wasm/raw_decoder.wasm': { rawBytes: 10, gzipBytes: 5, sha256: 'b'.repeat(64) } } };
+    const rawErrors = evaluateWasmBudget(rawDecoder, budget(LAZY_WASM_MODULES));
+    expect(rawErrors).toEqual(evaluateWasmBudget(rawDecoder, budget()));
+    expect(rawErrors.some((line) => line.startsWith('Unapproved WebAssembly artifact raw-wasm/raw_decoder.wasm'))).toBe(true);
+    expect(rawErrors.some((line) => line.startsWith('RAW decoder WebAssembly is'))).toBe(true);
+    const tamperedLiteRt = liteRtFiles();
+    tamperedLiteRt['litert-wasm/litert_wasm_internal.wasm'] = { ...LITERT_SIZE, sha256: 'c'.repeat(64) };
+    expect(gate({ files: tamperedLiteRt }, [])).toEqual(evaluateWasmBudget({ files: tamperedLiteRt }, budget()));
+    // The LiteRT total sits just under its fence; the lazy copies must not push it over.
+    const nearFence = liteRtFiles();
+    for (const size of Object.values(nearFence)) size.rawBytes = Math.floor(TOTAL_WASM_RAW_BUDGET_BYTES / 2) - 1_000;
+    const withLazy = { files: { ...nearFence, 'assets/filters-BvgGWjci.wasm': { ...filtersSize }, 'worker-lazy/filters-BvgGWjci.wasm': { ...filtersSize } } };
+    expect(evaluateWasmBudget(withLazy, budget(LAZY_WASM_MODULES))).toEqual([]);
+  });
+
+  it('pins the committed filters binary', async () => {
+    const { createHash } = await import('node:crypto');
+    const { readFileSync } = await import('node:fs');
+    const bytes = readFileSync(new URL('../native/filters-wasm/filters.wasm', import.meta.url));
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(FILTERS.sha256);
+  });
+});
