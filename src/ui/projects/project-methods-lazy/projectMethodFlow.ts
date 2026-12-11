@@ -2,7 +2,7 @@ import type { ProjectMethodKeepReconciliation, ProjectMethodUndoReconciliation }
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
 import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageRecipeSaveOptions } from '@/lib/automation/generalImage/methodLibrary';
-import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
+import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
 import { editMethodVersion, methodVersionView } from '@/lib/automation/generalImage/methodVersionModel';
@@ -38,6 +38,7 @@ import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
 import { PROJECT_METHODS_COPY, projectMethodReasonText } from './projectMethodsCopy';
+import { runProjectMethodSampleTrial } from './projectMethodSampleTrialClient';
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { assessProjectSampleSubject, projectMethodSubjectFraming, UNASSESSED_PROJECT_SAMPLE, type ProjectMethodSubjectFraming, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import { storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
@@ -207,7 +208,8 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
           : undefined;
         if (signal?.aborted) break;
         const trial = witness
-          ? await runMethodSampleTrial(version, witness, evidence ? { ...sourceWithMark, evidence } : sourceWithMark, parameters, capabilityRunOptions)
+          ? await runProjectMethodSampleTrial(version, witness, evidence ? { ...sourceWithMark, evidence } : sourceWithMark, parameters, capabilityRunOptions,
+            { ...(signal ? { signal } : {}) })
           : null;
         let enlargementFraming: ProjectMethodSubjectFraming | undefined;
         if (trial?.result.receipt.failures?.includes('source-enlargement-required') && version.definition.schema === 'general-image-method-v6') {
