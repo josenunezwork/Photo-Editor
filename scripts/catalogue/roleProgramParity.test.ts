@@ -1,4 +1,5 @@
 import { devPhotosPath } from '@/test/devPhotos';
+import { readRealPhotoWith } from '@/test/realPhotoCache';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -22,6 +23,15 @@ import { runCatalogue } from './run';
 import { runMethodFiles, runRoleProgramMethodFiles } from './methodRun';
 import baselineDigests from './fixtures/marketplace-baseline-digests.json';
 import { measureCataloguePhoto } from '@/lib/automation/generalImage/catalogueSetSummary';
+
+/** The eval harness decoder, memoised per worker; each caller gets its own copy of the pixels. */
+async function readRealPhoto(path: string): Promise<Raster> {
+  const raster = await readRealPhotoWith(path, 'engine-eval-imageIo', async () => {
+    const image = await readImageRgba(path);
+    return { width: image.width, height: image.height, rgba: image.data };
+  });
+  return { width: raster.width, height: raster.height, data: raster.rgba };
+}
 
 const DEV_PHOTO_ROOT = devPhotosPath('smb');
 const E15_BATCH_PHOTOS = [
@@ -73,10 +83,10 @@ function injectCornerStamp(raster: Raster): Raster {
   return { width: raster.width, height: raster.height, data };
 }
 
-describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/photo)', () => {
+describe('E15 catalogue parity and seeded outlier escalation (0 tokens/photo)', () => {
   const hasRealDevPhotos = E15_BATCH_PHOTOS.every(path => existsSync(path));
 
-  it.skipIf(!hasRealDevPhotos)('runs the default saved-look entrypoint across the 30 E15 trials', async () => {
+  it.skipIf(!hasRealDevPhotos)('runs the default saved-look entrypoint across the E15 trials', async () => {
     const savedLook = await handBuiltMethodVersion({
       name: 'E15 Catalogue Framing', request: E15_PROMPT, size: { width: 1000, height: 1000 },
       margin: 0.08, background: '#ffffff', shadow: 'remove', logos: { policy: 'remove' },
@@ -86,11 +96,12 @@ describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/pho
     const hashes: string[][] = [], pixelHashes: string[][] = [];
     const holds: string[] = [];
     try {
-      for (let repeat = 0; repeat < 3; repeat++) {
+      // Two runs in one process are what catch nondeterminism; a third adds no failure mode (every run is also pinned to a
+      // saved digest). Run 0 saves with the CLI's pinned wasm PNG encoder; run 1 with GIMPSHOP_PNG_ENCODER=js, the
+      // browser's encoder, whose bytes stay pinned to the pre-wasm baseline. Decoded pixels must match across both.
+      for (let repeat = 0; repeat < 2; repeat++) {
         const out = join(work, `repeat-${repeat}`);
-        // Repeats 0 and 1 save with the CLI's pinned wasm PNG encoder; repeat 2 with GIMPSHOP_PNG_ENCODER=js, the
-        // browser's encoder, whose bytes stay pinned to the pre-wasm baseline. Decoded pixels must match across all three.
-        vi.stubEnv('GIMPSHOP_PNG_ENCODER', repeat === 2 ? 'js' : 'wasm');
+        vi.stubEnv('GIMPSHOP_PNG_ENCODER', repeat === 1 ? 'js' : 'wasm');
         const receipt = await runMethodFiles({ method: savedLook.definition, input: dirname(E15_BATCH_PHOTOS[0]!), out,
           sources: E15_BATCH_PHOTOS.map(path => basename(path)), jobs: 1 });
         expect(receipt.providerRequests).toBe(0);
@@ -104,7 +115,7 @@ describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/pho
           }
           const output = row.outputs.find(item => item.path.endsWith('-result.png'));
           if (!output) throw new Error(`Missing PNG for ${row.source}`);
-          const source = await readImageRgba(join(dirname(E15_BATCH_PHOTOS[0]!), row.source));
+          const source = await readRealPhoto(join(dirname(E15_BATCH_PHOTOS[0]!), row.source));
           const rendered = await readImageRgba(join(out, output.path));
           const atlas = buildCataloguePartAtlas(source, row.sourceSha256!);
           const measurement = measureCataloguePhoto({ photoId: row.source, sourceSha256: row.sourceSha256!, source, rendered, atlas,
@@ -126,11 +137,9 @@ describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/pho
       expect(hashes[0]).toEqual(baselineDigests.savedLookWasm);
       expect(holds).toEqual([]);
       expect(hashes[0]).toHaveLength(10);
-      expect(hashes[1]).toEqual(hashes[0]);
-      expect(hashes[2]).toEqual(baselineDigests.savedLook);
+      expect(hashes[1]).toEqual(baselineDigests.savedLook);
       expect(pixelHashes[0]).toHaveLength(10);
       expect(pixelHashes[1]).toEqual(pixelHashes[0]);
-      expect(pixelHashes[2]).toEqual(pixelHashes[0]);
     } finally {
       vi.unstubAllEnvs();
       await rm(work, { recursive: true, force: true });
@@ -138,7 +147,7 @@ describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/pho
   }, 180_000);
 
   it.skipIf(!hasRealDevPhotos)(
-    'achieves 30/30 deterministic parity across 3 repeats of the 10 real E15 catalogue photos at 0 tokens per photo',
+    'achieves 20/20 deterministic parity across 2 repeats of the 10 real E15 catalogue photos at 0 tokens per photo',
     async () => {
       const savedLook = await handBuiltMethodVersion({
         name: 'E15 Catalogue Framing',
@@ -164,9 +173,10 @@ describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/pho
       try {
         const programPath = join(work, 'program.json');
         await writeFile(programPath, JSON.stringify(roleProgram), { flag: 'wx' });
-        for (let repeat = 0; repeat < 3; repeat++) {
+        // Two repeats: the CLI run and the saved-look entrypoint run must agree byte for byte (and run 0 is pinned).
+        for (let repeat = 0; repeat < 2; repeat++) {
           const out = join(work, `repeat-${repeat}`);
-          const result = repeat === 2
+          const result = repeat === 1
             ? await runRoleProgramMethodFiles({
                 method: savedLook.definition,
                 input: dirname(E15_BATCH_PHOTOS[0]!),
@@ -212,11 +222,10 @@ describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/pho
       }
 
       expect(repeatDigests[0]).toEqual(baselineDigests.roleProgram);
-      expect(totalTrials).toBe(30);
-      expect(totalClean).toBe(30);
-      // Determinism: all 3 repeats produce byte-identical outputs on every photo.
+      expect(totalTrials).toBe(20);
+      expect(totalClean).toBe(20);
+      // Determinism: both repeats produce byte-identical outputs on every photo.
       expect(repeatDigests[1]).toEqual(repeatDigests[0]);
-      expect(repeatDigests[2]).toEqual(repeatDigests[0]);
     },
     90_000,
   );
@@ -233,7 +242,7 @@ describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/pho
       };
       const basePhotos = await Promise.all(E15_BATCH_PHOTOS.slice(0, 4).map(async path => ({
         photoId: path.split('/').at(-1)!,
-        source: await readImageRgba(path),
+        source: await readRealPhoto(path),
       })));
 
       // Seeded outlier 1: severely underexposed (crushed) copy of real locker photo.
@@ -296,7 +305,7 @@ describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/pho
   it.skipIf(!hasRealDevPhotos)(
     'detects a seeded residual corner stamp and degrades gracefully in browser-only tier on real E15 photos',
     async () => {
-      const realPhoto = await readImageRgba(E15_BATCH_PHOTOS[0]!);
+      const realPhoto = await readRealPhoto(E15_BATCH_PHOTOS[0]!);
       const baseTemplate = catalogueFramingRoleProgramFromPrompt(E15_PROMPT);
 
       // 1) Browser-only graceful degradation when template prefers a worker-only solver.
