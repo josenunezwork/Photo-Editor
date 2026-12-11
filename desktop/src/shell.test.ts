@@ -645,7 +645,7 @@ describe('section loading', () => {
       },
       onLoadFailed: name => failed.push(name),
     });
-    expect(loaded.names).toEqual(['window', 'folders', 'image']);
+    expect(loaded.names).toEqual(DESKTOP_SECTIONS.filter(name => name !== 'engine' && name !== 'awake'));
     expect(failed).toEqual(['engine', 'awake']);
   });
 
@@ -720,7 +720,7 @@ describe('preload bridge', () => {
       off();
       expect(ipc.removeListener).toHaveBeenLastCalledWith(event, forward);
     }
-    expect(received).toEqual([{ state: 'running' }, { state: 'running' }]);
+    expect(received).toEqual(Object.keys(DESKTOP_EVENTS).map(() => ({ state: 'running' })));
     expect(ipc.removeListener).toHaveBeenCalledTimes(Object.keys(DESKTOP_EVENTS).length);
     expect(ipc.on.mock.calls.map(call => call[0]).sort()).toEqual(Object.keys(DESKTOP_EVENTS).sort());
 

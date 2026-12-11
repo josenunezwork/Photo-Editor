@@ -1,6 +1,7 @@
 // The platform seam: the only place, with desktopPlatformHost.ts, that knows whether the editor runs
 // in a browser or in a desktop shell. Feature code asks `getPlatformHost()` for a capability
-// (`host.folders`, `host.engine`, `host.background`, `host.image`) and never for a platform name.
+// (`host.folders`, `host.engine`, `host.background`, `host.image`, `host.keys`, ...) and never for a
+// platform name. Every section but `window` is null on the web and on a shell that does not report it.
 //
 // Boot bytes: the contract is imported for types only. Its parsers reach the app only inside the
 // lazy desktop chunk, which loads only when a desktop bridge of the right version is present.
@@ -66,12 +67,72 @@ export interface PlatformImageSection {
   readonly decodeHeic: Call<'image.decodeHeic'>;
 }
 
+/** Provider keys held by the operating system's keychain instead of the page's storage. */
+export interface PlatformKeysSection {
+  readonly list: Call<'keys.list'>;
+  readonly get: Call<'keys.get'>;
+  readonly set: Call<'keys.set'>;
+  readonly forget: Call<'keys.forget'>;
+}
+
+/** System notifications, and run progress on the Dock badge and a menu-bar item. */
+export interface PlatformNotifySection {
+  readonly show: Call<'notify.show'>;
+  /** `null` clears the badge and the menu-bar item. */
+  readonly progress: Call<'notify.progress'>;
+  onClicked(listener: (click: DesktopEventTable['notify.clicked']) => void): Unsubscribe;
+}
+
+/** Native segmentation models; any `{ ok: false }` means "use the web path". A person's editor action only. */
+export interface PlatformModelsSection {
+  readonly status: Call<'models.status'>;
+  readonly segment: Call<'models.segment'>;
+}
+
+/** Files opened with the app from the system, and dragging a file out of the app (a person's drag only). */
+export interface PlatformFilesSection {
+  readonly dragOut: Call<'files.dragOut'>;
+  readonly takeOpened: Call<'files.takeOpened'>;
+  onOpened(listener: (opened: DesktopEventTable['files.opened']) => void): Unsubscribe;
+}
+
+/** The real memory limits, where the browser signals are capped. */
+export interface PlatformMemorySection {
+  readonly limits: Call<'memory.limits'>;
+}
+
+/** The person's installed AI command-line tools and local models. `run` and `cancel` answer an Ask turn only. */
+export interface PlatformAiSection {
+  readonly list: Call<'ai.list'>;
+  readonly run: Call<'ai.run'>;
+  readonly cancel: Call<'ai.cancel'>;
+}
+
+/** The system Photos picker; a person's click only. */
+export interface PlatformPhotosSection {
+  readonly pick: Call<'photos.pick'>;
+}
+
+/** Opening the app at login; `set` answers a person's click only. */
+export interface PlatformLoginSection {
+  readonly get: Call<'login.get'>;
+  readonly set: Call<'login.set'>;
+}
+
 export interface PlatformHost {
   readonly window: PlatformWindowSection;
   readonly background: PlatformBackgroundSection | null;
   readonly folders: PlatformFoldersSection | null;
   readonly engine: PlatformEngineSection | null;
   readonly image: PlatformImageSection | null;
+  readonly keys: PlatformKeysSection | null;
+  readonly notify: PlatformNotifySection | null;
+  readonly models: PlatformModelsSection | null;
+  readonly files: PlatformFilesSection | null;
+  readonly memory: PlatformMemorySection | null;
+  readonly ai: PlatformAiSection | null;
+  readonly photos: PlatformPhotosSection | null;
+  readonly login: PlatformLoginSection | null;
 }
 
 export const webPlatformHost = Object.freeze({
@@ -82,6 +143,14 @@ export const webPlatformHost = Object.freeze({
   folders: null,
   engine: null,
   image: null,
+  keys: null,
+  notify: null,
+  models: null,
+  files: null,
+  memory: null,
+  ai: null,
+  photos: null,
+  login: null,
 }) satisfies PlatformHost;
 
 let current: PlatformHost = webPlatformHost;
