@@ -111,9 +111,7 @@ export function chunkName(file: string): string {
 export const EVALUATION_SAFE_IMPORT_CYCLES: readonly (readonly string[])[] = [
   ['agent-ask-draft', 'agent-run'],
   ['decodeWorkerClient', 'image-open'],
-  ['drawableDifference', 'engine'],
   ['selectionMask8', 'worker-codec-core'],
-  ['marketplace-batch', 'project-method'],
 ];
 
 /** True when the cycle's chunk names are exactly one allow-listed set. */
@@ -125,10 +123,18 @@ export function isEvaluationSafeCycle(cycle: readonly string[], allowList: reado
 /** Rule 12 evidence for the load-time proof: allowed cycles proven and cross-chunk value imports scanned. */
 export const loadTimeProofCounters = { cycles: 0, crossImports: 0 };
 
+/** Rule 12 evidence for barrel following: imports whose defining module was reached through a barrel. */
+export const barrelProofCounters = { followed: 0 };
+
+/** Re-export hops the proof follows before it gives up on a name (a real barrel chain is 1-3 deep). */
+export const BARREL_FOLLOW_DEPTH = 16;
+
 export interface LoadTimeProof {
   readonly cycle: readonly string[];
   /** Cross-chunk value imports the scan reached, in both directions. */
   readonly crossImports: number;
+  /** Of those, imports reached through a same-chunk (or elided) barrel. */
+  readonly barrelImports?: number;
   /** `<module>:<line> reads <symbol> imported from <module> (chunk <name>)`, or why no proof was possible. */
   readonly failures: readonly string[];
 }
@@ -139,7 +145,11 @@ export interface LoadTimeProof {
  * AST, and any read, outside a function body, of a binding imported from a module of the other chunk fails. That
  * read is the TDZ shape of w-fixchunkeval (`new Set(CREATIVE_ASSIGNMENT_REFUSALS_V1)` at providerStageComposition.ts
  * top level); type-only imports, re-export names and reads inside functions are fine. Same rule as `loadTimeReadsOf`
- * in scripts/vite.config.chunk-policy.test.ts. Not followed: a same-chunk barrel that re-exports the other chunk.
+ * in scripts/vite.config.chunk-policy.test.ts. An import from a module of the reader's own chunk, or from a module no
+ * cycle chunk maps (Rollup drops a pure re-export barrel from `sources`), is followed through `export { X } from`,
+ * `export * from`, `export * as X from` and import-then-`export { X }` to the module that defines X, at most
+ * BARREL_FOLLOW_DEPTH hops; a re-export loop ends the walk unresolved and type-only re-exports are never followed.
+ * Not followed: namespace imports of a barrel (`import * as ns`).
  */
 export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, cycle: readonly string[], root: string = process.cwd()): Promise<LoadTimeProof> {
   const ts = (await import('typescript')).default;
@@ -158,7 +168,7 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (/\.tsx?$/u.test(module) && !module.includes(`${sep}node_modules${sep}`)) chunkOf.set(module, file);
     }
   }
-  if (failures.length > 0) return { cycle, crossImports: 0, failures };
+  if (failures.length > 0) return { cycle, crossImports: 0, barrelImports: 0, failures };
   const resolveSpecifier = (from: string, specifier: string): string | undefined => {
     const base = specifier.startsWith('@/') ? resolve(root, 'src', specifier.slice(2))
       : specifier.startsWith('.') ? resolve(dirname(from), specifier) : undefined;
@@ -166,21 +176,121 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     const stem = base.replace(/\.js$/u, '');
     return [base, `${stem}.ts`, `${stem}.tsx`, `${base}/index.ts`, `${base}/index.tsx`].find(candidate => chunkOf.has(candidate) || (/\.tsx?$/u.test(candidate) && existsSync(candidate)));
   };
+  const parsed = new Map<string, import('typescript').SourceFile | null>();
+  const parse = (module: string): import('typescript').SourceFile | null => {
+    let source = parsed.get(module);
+    if (source !== undefined) return source;
+    try {
+      source = ts.createSourceFile(module, readFileSync(module, 'utf8'), ts.ScriptTarget.Latest, true, module.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    } catch { source = null; }
+    parsed.set(module, source);
+    return source;
+  };
+  const exported = (node: import('typescript').Node): boolean => ts.canHaveModifiers(node) && (ts.getModifiers(node)?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword) ?? false);
+  const isDefault = (node: import('typescript').Node): boolean => ts.canHaveModifiers(node) && (ts.getModifiers(node)?.some(modifier => modifier.kind === ts.SyntaxKind.DefaultKeyword) ?? false);
+  const bindingNames = (name: import('typescript').BindingName, out: string[]): void => {
+    if (ts.isIdentifier(name)) out.push(name.text);
+    else for (const element of name.elements) if (!ts.isOmittedExpression(element)) bindingNames(element.name, out);
+  };
+  /** The module that defines export `name` of `module`, and the re-exporting modules after `module` on the way. */
+  const definingModule = (module: string, name: string, depth: number, seen: Set<string>): { module: string; via: string[] } | undefined => {
+    const key = `${module}#${name}`;
+    if (depth > BARREL_FOLLOW_DEPTH || seen.has(key)) return undefined;
+    seen.add(key);
+    const source = parse(module);
+    if (source === null) return undefined;
+    const follow = (specifier: import('typescript').Expression, target: string): { module: string; via: string[] } | undefined => {
+      const next = resolveSpecifier(module, (specifier as import('typescript').StringLiteral).text);
+      if (next === undefined) return undefined;
+      const hit = definingModule(next, target, depth + 1, seen);
+      return hit === undefined ? undefined : { module: hit.module, via: hit.module === next ? [] : [next, ...hit.via] };
+    };
+    const stars: import('typescript').Expression[] = [];
+    for (const statement of source.statements) {
+      if (ts.isExportDeclaration(statement)) {
+        if (statement.isTypeOnly) continue;
+        const clause = statement.exportClause;
+        if (statement.moduleSpecifier === undefined) {
+          if (!clause || !ts.isNamedExports(clause)) continue;
+          for (const element of clause.elements) {
+            if (element.isTypeOnly || element.name.text !== name) continue;
+            const local = (element.propertyName ?? element.name).text;
+            // `import { X } from './b'; export { X }` re-exports; anything else here is a local definition.
+            for (const other of source.statements) {
+              if (!ts.isImportDeclaration(other) || other.importClause?.isTypeOnly) continue;
+              const importClause = other.importClause;
+              if (importClause?.name?.text === local) return follow(other.moduleSpecifier, 'default');
+              const bindings = importClause?.namedBindings;
+              if (bindings && ts.isNamespaceImport(bindings) && bindings.name.text === local) {
+                const next = resolveSpecifier(module, (other.moduleSpecifier as import('typescript').StringLiteral).text);
+                return next === undefined ? undefined : { module: next, via: [] };
+              }
+              if (bindings && ts.isNamedImports(bindings)) {
+                const match = bindings.elements.find(specifier => !specifier.isTypeOnly && specifier.name.text === local);
+                if (match) return follow(other.moduleSpecifier, (match.propertyName ?? match.name).text);
+              }
+            }
+            return { module, via: [] };
+          }
+          continue;
+        }
+        if (!clause) { stars.push(statement.moduleSpecifier); continue; }
+        if (ts.isNamespaceExport(clause)) {
+          if (clause.name.text !== name) continue;
+          const next = resolveSpecifier(module, (statement.moduleSpecifier as import('typescript').StringLiteral).text);
+          return next === undefined ? undefined : { module: next, via: [] };
+        }
+        const element = clause.elements.find(specifier => !specifier.isTypeOnly && specifier.name.text === name);
+        if (element) return follow(statement.moduleSpecifier, (element.propertyName ?? element.name).text);
+        continue;
+      }
+      if (ts.isExportAssignment(statement) && !statement.isExportEquals && name === 'default') return { module, via: [] };
+      if (!exported(statement)) continue;
+      if (isDefault(statement)) { if (name === 'default') return { module, via: [] }; continue; }
+      const names: string[] = [];
+      if (ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) bindingNames(declaration.name, names);
+      else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)) && statement.name) names.push(statement.name.text);
+      if (names.includes(name)) return { module, via: [] };
+    }
+    // `export *` never re-exports `default`.
+    if (name === 'default') return undefined;
+    for (const specifier of stars) {
+      const hit = follow(specifier, name);
+      if (hit !== undefined) return hit;
+    }
+    return undefined;
+  };
   let crossImports = 0;
+  let barrelImports = 0;
   for (const [module, file] of [...chunkOf].sort(([a], [b]) => a.localeCompare(b))) {
-    let text: string;
-    try { text = readFileSync(module, 'utf8'); } catch { failures.push(`cannot read ${relative(root, module)}`); continue; }
-    const source = ts.createSourceFile(module, text, ts.ScriptTarget.Latest, true, module.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const source = parse(module);
+    if (source === null) { failures.push(`cannot read ${relative(root, module)}`); continue; }
     const imported = new Map<string, string>();
     for (const statement of source.statements) {
       if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly) continue;
       const dependency = resolveSpecifier(module, (statement.moduleSpecifier as import('typescript').StringLiteral).text);
-      const other = dependency === undefined ? undefined : chunkOf.get(dependency);
-      if (dependency === undefined || other === undefined || other === file) continue;
+      if (dependency === undefined) continue;
+      const other = chunkOf.get(dependency);
       const clause = statement.importClause;
+      const bindings = clause?.namedBindings;
+      if (other === undefined || other === file) {
+        // A barrel of this chunk (or one Rollup elided) may re-export a binding defined in the other chunk.
+        const named: [local: string, exportName: string][] = [];
+        if (clause?.name) named.push([clause.name.text, 'default']);
+        if (bindings && ts.isNamedImports(bindings)) for (const element of bindings.elements) if (!element.isTypeOnly) named.push([element.name.text, (element.propertyName ?? element.name).text]);
+        for (const [local, exportName] of named) {
+          const hit = definingModule(dependency, exportName, 0, new Set());
+          if (hit === undefined || hit.module === dependency) continue;
+          const defining = chunkOf.get(hit.module);
+          if (defining === undefined || defining === file) continue;
+          crossImports++;
+          barrelImports++;
+          imported.set(local, `${relative(root, hit.module)} (chunk ${chunkName(defining)}) through barrel ${[dependency, ...hit.via].map(barrel => relative(root, barrel)).join(' → ')}`);
+        }
+        continue;
+      }
       const names: string[] = [];
       if (clause?.name) names.push(clause.name.text);
-      const bindings = clause?.namedBindings;
       if (bindings && ts.isNamespaceImport(bindings)) names.push(bindings.name.text);
       if (bindings && ts.isNamedImports(bindings)) for (const element of bindings.elements) if (!element.isTypeOnly) names.push(element.name.text);
       crossImports += names.length;
@@ -205,7 +315,8 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
   if (crossImports === 0 && failures.length === 0) failures.push('no cross-chunk value import found in the sourcemapped modules; cannot prove evaluation-safe');
   loadTimeProofCounters.cycles++;
   loadTimeProofCounters.crossImports += crossImports;
-  return { cycle, crossImports, failures };
+  barrelProofCounters.followed += barrelImports;
+  return { cycle, crossImports, barrelImports, failures };
 }
 
 /** Reads only the emitted manifest; returns the chunk count and every static cycle. */
@@ -412,7 +523,7 @@ export async function runChunkEvaluationCli(
     const present = cycles.map(cycle => [...new Set(cycle.map(chunkName))].sort().join(' + '));
     const absent = allowList.map(entry => [...entry].sort().join(' + ')).filter(entry => !present.includes(entry));
     const lines = proofs.map(proof => proof.failures.length === 0
-      ? `allowed (0 load-time reads): ${proof.cycle.join(' → ')} (${String(proof.crossImports)} cross-chunk imports scanned)`
+      ? `allowed (0 load-time reads): ${proof.cycle.join(' → ')} (${String(proof.crossImports)} cross-chunk imports scanned${proof.barrelImports ? `, ${String(proof.barrelImports)} through barrels` : ''})`
       : `NOT evaluation-safe (${String(proof.failures.length)} load-time reads): ${proof.cycle.join(' → ')}\n${proof.failures.map(failure => `  ${failure}`).join('\n')}`);
     lines.push(...absent.map(entry => `allow-listed cycle not in this build: ${entry}`));
     if (cycles.length > 0) lines.push(`Load-time proof: ${String(cycles.length)} allowed cycles in ${(performance.now() - started).toFixed(0)} ms`);
