@@ -1,23 +1,15 @@
 {
-  "base": "b875aeae5658eaa81d11ef5684440f1d5e2bc45f1752f96ecfb855a068e87081",
-  "accepted": "89ecbc8cce1309a9d48b1f935247e9b5198bd49d79e5fcab8b9c264e70c9b665",
+  "base": "89ecbc8cce1309a9d48b1f935247e9b5198bd49d79e5fcab8b9c264e70c9b665",
+  "accepted": "1c60453d6a9db214dbd0b704e02a7bf6c65f8b1955bed60009a1fe6fd5f5a6c7",
   "declarations": [
     {
-      "lane": "revert-3f079322f",
+      "lane": "w-speckwire",
       "files": [
-        "scripts/marketplaceBatch/decode.ts",
-        "scripts/marketplaceBatch/iccConvert.ts"
+        "src/lib/automation/generalImage/methodLocalRunner.ts",
+        "src/lib/marketplace/outlineSpecks.ts"
       ],
       "kind": "identity-change",
-      "reason": "Automatic revert of 3f079322f (Merge branch cx/w-iccprofile) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
-    },
-    {
-      "lane": "w-markscan",
-      "files": [
-        "src/lib/marketplace/brandMarks.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Speed-only rewrite of downscaleForBrandMarkLearning and proposeDetachedMarginMarks. The downscale sums the same integer boxes (packed 16-bit lanes or bytes) and is byte-equal to a verbatim copy of the old function at 12 MP, 24 MP, odd sizes, 768/769 edges, a strip, a custom edge and an unaligned buffer (brandMarks.scanFast.test.ts). The proposer computes the sweep backdrop with the same floating-point operations in the same order (60.7M samples on 40 fitted fields bit-identical, one-off check), returns the anchor-line reject earlier only when a superset of the glyphs it counts is already too small, and visits admitted components by box instead of the whole frame; its full output deep-equals goldens recorded from the old code on 16 synthetic scenes covering every early reject and threshold-edge pairs."
+      "reason": "The Method now drops tiny detached outline specks (under 0.05% of the product, 4 px to two wide gaps from it; refused for frame contact, any badge-sized piece, or detached candidates over 0.5% of the product) from one-product mattes made by the device's classical cutout routes, before framing. Photos whose matte kept base flecks are framed and written instead of held as detached-ink-islands (receipt records specksDropped). outlineSpecks.ts joins the digest list. Photos without such specks keep the same mask instance and output; every methodLocalRunner*/layerProgramFlow* test passes unchanged. Saved Looks must be qualified again."
     }
   ],
   "legacyIdentity": []

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b012293adc11a3abc74b63760421f9918572197c",
-  "editorRevision": "b012293adc11a3abc74b63760421f9918572197c",
+  "qualifiedBase": "6900580550b956891998243dc7c8125e5cb8a9c6",
+  "editorRevision": "6900580550b956891998243dc7c8125e5cb8a9c6",
   "files": [
     {
       "path": "index.html",
@@ -5871,8 +5871,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "5c2273ff365c651a60e172845b7ad027cffc0a7c608de16268ef6665d8b0f3d5",
-      "bytes": 19248
+      "sha256": "50b1a7c78e3a16762d10d06281398fdbcb0bb4335f83761de7815516db290640",
+      "bytes": 19290
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -5911,8 +5911,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "sha256": "63d1fc94f5884346fd2eb0788aff5aed578f8e134cd94571d2affaeb2c0e08e1",
-      "bytes": 113691
+      "sha256": "9dfab0f48332a069840f6e66c6a6f6db7b8a9ab645777b597c8c146c600eda11",
+      "bytes": 114825
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
@@ -9453,6 +9453,11 @@
       "path": "src/lib/marketplace/morphology.ts",
       "sha256": "41dec6b5792321eb9ad3535ecb079f658a6bde9adcccc6a1816a60c236f1f019",
       "bytes": 12224
+    },
+    {
+      "path": "src/lib/marketplace/outlineSpecks.ts",
+      "sha256": "c4efb18ef62011aaae10ae335262afc6795d430145be56261db480109cd12555",
+      "bytes": 9088
     },
     {
       "path": "src/lib/marketplace/plainBackgroundCutout.ts",

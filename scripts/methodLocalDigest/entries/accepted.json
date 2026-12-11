@@ -1,11 +1,11 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 32,
+  "epoch": 33,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "row": "63d1fc94f5884346fd2eb0788aff5aed578f8e134cd94571d2affaeb2c0e08e1",
-      "accepted": "63d1fc94f5884346fd2eb0788aff5aed578f8e134cd94571d2affaeb2c0e08e1"
+      "row": "9dfab0f48332a069840f6e66c6a6f6db7b8a9ab645777b597c8c146c600eda11",
+      "accepted": "9dfab0f48332a069840f6e66c6a6f6db7b8a9ab645777b597c8c146c600eda11"
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSubject.ts",
@@ -816,6 +816,11 @@
       "file": "src/lib/marketplace/morphology.ts",
       "row": "41dec6b5792321eb9ad3535ecb079f658a6bde9adcccc6a1816a60c236f1f019",
       "accepted": "41dec6b5792321eb9ad3535ecb079f658a6bde9adcccc6a1816a60c236f1f019"
+    },
+    {
+      "file": "src/lib/marketplace/outlineSpecks.ts",
+      "row": "c4efb18ef62011aaae10ae335262afc6795d430145be56261db480109cd12555",
+      "accepted": "c4efb18ef62011aaae10ae335262afc6795d430145be56261db480109cd12555"
     },
     {
       "file": "src/lib/pixelOps/connectedComponents.ts",
