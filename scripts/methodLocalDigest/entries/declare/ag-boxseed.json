@@ -1,9 +1,0 @@
-{
-  "lane": "ag-boxseed",
-  "files": [
-    "src/lib/automation/generalImage/sceneModelTypes.ts",
-    "src/lib/automation/generalImage/sceneModelBuilder.ts"
-  ],
-  "kind": "identity-change",
-  "reason": "A people-and-products scene query may now carry an optional box; a boxed query asks SAM's box prompt (find-near admission) for the product before the text prompt, and its cache key includes the box. Unboxed queries are byte-identical to main. The box is only attached by layerProgramGrounding for a whole-photo cutout-background layer whose intent names no subject noun and whose own box is partial (<= 90% of the frame); a recalled v6 recipe Method replayed through the Ask engine loop (layerProgramFlow grounding with the scene) can carry such a layer, so its subject matte can differ from the previous digest."
-}

@@ -1,6 +1,0 @@
-{
-  "lane": "es-straightenbuf",
-  "files": ["src/tools/autoStraighten.ts"],
-  "kind": "equivalent",
-  "reason": "proposeStraighten memory cut only: the edges buffer is sized from a count pass (edgeCount * 5 floats instead of width * height * 5), the gray, edge-pixel and vote planes are reused module scratch (the function is synchronous; every element read is written or zero-filled first), and a squared-gradient bound under 4899 skips Math.hypot only where it provably returns under 70. Edges are written in the same scan order from the same expressions, so every vote, score and proposal is unchanged: src/tools/autoStraighten.edgesBuffer.test.ts deep-equals main's proposeStraighten (copied as oracle) on tilted lines -15..15 degrees, aliased, flat, noise, <20 edges, 8x8, 512x512, transparent and too-large samples for every axis argument, and the serialised tier-0 scene model deep-equals main on all 12 engspeed1 captures."
-}

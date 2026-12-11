@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 47,
+  "epoch": 48,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -29,8 +29,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/sceneModelTypes.ts",
-      "row": "bb2fa10de2977b1de18af2368d50684e9775e3c6b6e4e540799f2d642b991c1d",
-      "accepted": "bb2fa10de2977b1de18af2368d50684e9775e3c6b6e4e540799f2d642b991c1d"
+      "row": "b5d32a4ea0f71beedd125b113c0debdf11cf6326a1a0f89c86fd6134ffe60a33",
+      "accepted": "b5d32a4ea0f71beedd125b113c0debdf11cf6326a1a0f89c86fd6134ffe60a33"
     },
     {
       "file": "src/lib/automation/generalImage/methodSamProtocol.ts",
@@ -994,8 +994,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "row": "35327fa5552cc102c80f57a9c4b79054e2f708878124182de3f5a01973070856",
-      "accepted": "35327fa5552cc102c80f57a9c4b79054e2f708878124182de3f5a01973070856"
+      "row": "f61a156e18e4387a949495e7692256807c0924de873ebedaccbb5c59f64d3ad2",
+      "accepted": "f61a156e18e4387a949495e7692256807c0924de873ebedaccbb5c59f64d3ad2"
     },
     {
       "file": "src/lib/automation/generalImage/sceneModelAnalysis.ts",
@@ -1094,7 +1094,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/compressionRepair.ts",
-      "row": "8d5a6973dc65000935fb8fd781ad1a1fc83c43fa75fa1a1df253579caa7c315d",
+      "row": "0d19171f1d8849bb3a9bf52c360a8e9cfe30faeb328b1be87e68c65ce1b5f375",
       "accepted": "0d19171f1d8849bb3a9bf52c360a8e9cfe30faeb328b1be87e68c65ce1b5f375"
     },
     {
@@ -1139,8 +1139,8 @@
     },
     {
       "file": "src/tools/autoStraighten.ts",
-      "row": "cbc323332af2e7ce4b7aba0817c71d6c64735e4f929ced09dd5bfa395f0cb39f",
-      "accepted": "cbc323332af2e7ce4b7aba0817c71d6c64735e4f929ced09dd5bfa395f0cb39f"
+      "row": "efb971f6de3052b35bd0d3331aad54b606ae5d37bc43bb6227d65ebdebc8b403",
+      "accepted": "efb971f6de3052b35bd0d3331aad54b606ae5d37bc43bb6227d65ebdebc8b403"
     },
     {
       "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",

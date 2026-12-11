@@ -1,14 +1,23 @@
 {
-  "base": "db16797e1e8a58ca5abcdc4a1441f73f5b5e6e9b6d459dfb0d0cab7cfc832f29",
-  "accepted": "f8f050cd3eeb2b826d34d2f2f9a4824e9e6c5ef7353a17a352a6bda151aa72f6",
+  "base": "f8f050cd3eeb2b826d34d2f2f9a4824e9e6c5ef7353a17a352a6bda151aa72f6",
+  "accepted": "c8b28367cd49ff014e6613523f772eda2b00d0e1cf531c83d5086b1e3a215d1c",
   "declarations": [
     {
-      "lane": "es-measureaxis",
+      "lane": "ag-boxseed",
       "files": [
-        "src/lib/automation/generalImage/compressionRepair.ts"
+        "src/lib/automation/generalImage/sceneModelTypes.ts",
+        "src/lib/automation/generalImage/sceneModelBuilder.ts"
+      ],
+      "kind": "identity-change",
+      "reason": "A people-and-products scene query may now carry an optional box; a boxed query asks SAM's box prompt (find-near admission) for the product before the text prompt, and its cache key includes the box. Unboxed queries are byte-identical to main. The box is only attached by layerProgramGrounding for a whole-photo cutout-background layer whose intent names no subject noun and whose own box is partial (<= 90% of the frame); a recalled v6 recipe Method replayed through the Ask engine loop (layerProgramFlow grounding with the scene) can carry such a layer, so its subject matte can differ from the previous digest."
+    },
+    {
+      "lane": "es-straightenbuf",
+      "files": [
+        "src/tools/autoStraighten.ts"
       ],
       "kind": "equivalent",
-      "reason": "measureAxis for both axes is replaced by measureAxes, one row-major pass: horizontal sums keep main's order; vertical sums are added row by row, which is bit-identical because toPlanes luma steps are multiples of 2^-27 below 24 and float64 sums them exactly under 2^26 (frames past that bound fall back to main's per-axis walk). measureBleed inlines chromaStep's closure with the same neighbours, order and max. No threshold, phase choice, score formula, sample count or tie-break change. compressionRepair.measureAxis.test.ts keeps main's measureAxis/measureBleed as oracles and asserts exact AxisPhase, bleed { score, samples } and measureCompressionArtefacts report equality on clean, flat, noise, 8x8 blocking at phases 0-7, odd sizes, 16x16 chroma blocking, chroma bleed, transparent holes, 1xN, Nx1, 1x1 and the fallback; on the 12 engspeed1 captures the full measure() output is deep-equal to main."
+      "reason": "proposeStraighten memory cut only: the edges buffer is sized from a count pass (edgeCount * 5 floats instead of width * height * 5), the gray, edge-pixel and vote planes are reused module scratch (the function is synchronous; every element read is written or zero-filled first), and a squared-gradient bound under 4899 skips Math.hypot only where it provably returns under 70. Edges are written in the same scan order from the same expressions, so every vote, score and proposal is unchanged: src/tools/autoStraighten.edgesBuffer.test.ts deep-equals main's proposeStraighten (copied as oracle) on tilted lines -15..15 degrees, aliased, flat, noise, <20 edges, 8x8, 512x512, transparent and too-large samples for every axis argument, and the serialised tier-0 scene model deep-equals main on all 12 engspeed1 captures."
     }
   ],
   "legacyIdentity": []

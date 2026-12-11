@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d9fda2b7f9ff3debd28944e7891768a9b4aaba34",
-  "editorRevision": "d9fda2b7f9ff3debd28944e7891768a9b4aaba34",
+  "qualifiedBase": "d200f2730287ab48a7ab1ded9278ab6ce36e2867",
+  "editorRevision": "d200f2730287ab48a7ab1ded9278ab6ce36e2867",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "e3d8efe6e283ce2c4a1a5f70002ebca6e491b13e98db921130f9ba63e8416282",
-      "bytes": 193257
+      "sha256": "6502de30b13dbe15cc129d7fbb1ec2795af10fa4c95ef5445d4bbe65b7461e96",
+      "bytes": 193301
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -5671,8 +5671,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramGrounding.ts",
-      "sha256": "2cae14ece67ef874f8eb85fa30fbfe366a6e55fe7157dc63a0c76d429fb16790",
-      "bytes": 33063
+      "sha256": "5bbd79de1ff6db29943bb49f71b21a4ad1813c9211d663e8498b0b4f49db12e4",
+      "bytes": 35071
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramKeep.ts",
@@ -5891,7 +5891,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "a95ffc312804557a9ce44b7437d326781f71d74a8e5750f70a443dc9a37eb153",
+      "sha256": "6fe0e3d605c872ca917c9ab74ca413c615a3fbcdd715650cd9c7eb49567853d1",
       "bytes": 19636
     },
     {
@@ -6511,8 +6511,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "sha256": "35327fa5552cc102c80f57a9c4b79054e2f708878124182de3f5a01973070856",
-      "bytes": 205683
+      "sha256": "f61a156e18e4387a949495e7692256807c0924de873ebedaccbb5c59f64d3ad2",
+      "bytes": 206996
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelProtocol.ts",
@@ -6521,8 +6521,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelTypes.ts",
-      "sha256": "bb2fa10de2977b1de18af2368d50684e9775e3c6b6e4e540799f2d642b991c1d",
-      "bytes": 16742
+      "sha256": "b5d32a4ea0f71beedd125b113c0debdf11cf6326a1a0f89c86fd6134ffe60a33",
+      "bytes": 16892
     },
     {
       "path": "src/lib/automation/generalImage/sceneSamProtocol.ts",
@@ -9711,8 +9711,8 @@
     },
     {
       "path": "src/lib/pixelOps/filtersWasm.ts",
-      "sha256": "ac0cf9d643807d79386222275267778852bdd6c316fe5328b61cee54cb00d672",
-      "bytes": 12926
+      "sha256": "5cce9fcb75c2a5c94ec4e05cb81bdb45b8c3a318aed17f68c2ac8a6a96193ab8",
+      "bytes": 14441
     },
     {
       "path": "src/lib/pixelOps/floydSteinberg.ts",
@@ -9761,8 +9761,8 @@
     },
     {
       "path": "src/lib/pixelOps/nlm.ts",
-      "sha256": "c124d900e27c728e850da4eacaa8b9974f9b67db70054a2c728cb38e640c4618",
-      "bytes": 7398
+      "sha256": "01fa9d0255b22fc883462da3d8e160e30ddb3bca7719ac7008c667fa22c23863",
+      "bytes": 7812
     },
     {
       "path": "src/lib/pixelOps/normalMap.ts",
@@ -11261,8 +11261,8 @@
     },
     {
       "path": "src/tools/autoStraighten.ts",
-      "sha256": "cbc323332af2e7ce4b7aba0817c71d6c64735e4f929ced09dd5bfa395f0cb39f",
-      "bytes": 11520
+      "sha256": "efb971f6de3052b35bd0d3331aad54b606ae5d37bc43bb6227d65ebdebc8b403",
+      "bytes": 13334
     },
     {
       "path": "src/tools/cropGeometry.ts",
@@ -14601,8 +14601,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts",
-      "sha256": "fcadc9fb8d6d8c530fc86127c530198a7330a363295a49680317da2ac1cd77ec",
-      "bytes": 8706
+      "sha256": "596fd20ac6bda6f4b0f765beead0d021b8e29be02db947888305f4765ffba452",
+      "bytes": 8722
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilterActions.ts",
