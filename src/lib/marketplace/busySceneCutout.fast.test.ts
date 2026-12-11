@@ -89,9 +89,9 @@ const CASES: readonly Case[] = [
   },
 ];
 
-function digest(value: { alpha?: Uint8Array } | null): string {
+function digest(value: object | null): string {
   const hash = createHash('sha256');
-  if (value && value.alpha) {
+  if (value && 'alpha' in value && value.alpha instanceof Uint8Array) {
     hash.update(value.alpha);
     const { alpha: _alpha, ...rest } = value;
     hash.update(JSON.stringify(rest));
