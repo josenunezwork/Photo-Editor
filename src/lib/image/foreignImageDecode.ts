@@ -1,5 +1,5 @@
 /**
- * Lazy HEIC/HEIF and camera RAW (DNG) decoder, formats Chromium cannot open itself. Imported only on demand, so it never
+ * Lazy HEIC/HEIF decoder, a format Chromium cannot open itself. Imported only on demand, so it never
  * reaches the entry bundle. On the page the decode runs in the decode worker, which loads this file
  * (`decodeForeignImageForOpen`); the other functions decode in place where there is no worker.
  *
@@ -14,10 +14,6 @@
  * the equivalent ICC profile, so it takes the same route. Callers that want pixels rather than a
  * file use `decodeForeignImageToSrgbPixels`, which makes the same conversion.
  *
- * A DNG goes to `rawImageDecode.ts` (its own on-demand WebAssembly, refused over the same pixel
- * limit from its header) and comes back upright in sRGB with no profile, so it takes the HEIC
- * route below unchanged: the same lossless PNG, pixel and surface replies, size limits and provenance.
- *
  * Everything libheif allocates (the image handle, the decoded image and the context, which holds a
  * copy of the whole file) is released before returning. A failure is always a `ForeignImageDecodeError`.
  */
@@ -25,7 +21,7 @@ import { embedPngIccProfile } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeImageSurface } from './decodeImageSurface';
 import type { ForeignImageDecodeReply, ForeignImageDecodeRequest } from './decodeWorkerClient';
-import { sniffForeignImageFile, type ForeignImageFormat } from './foreignImageFormat';
+import type { ForeignImageFormat } from './foreignImageFormat';
 import { iccProfileForNclx } from './nclxColorProfile';
 
 export class ForeignImageDecodeError extends Error {}
@@ -74,25 +70,8 @@ export function standInPngHeader(iccProfile: Uint8Array | null): Promise<Uint8Ar
   return standInPngBytes({ width: 1, height: 1, data: new Uint8Array(4), iccProfile });
 }
 
-export async function decodeForeignImageToPngFile(file: File, format: ForeignImageFormat): Promise<File> {
-  return heicPngFile(await decodeForeignBytes(new Uint8Array(await file.arrayBuffer()), format), file);
-}
-
-/** A DNG through the RAW decoder, anything else through libheif. Both fail only as `ForeignImageDecodeError`. */
-async function decodeForeignFile(file: File): Promise<DecodedHeic> {
-  const format = await sniffForeignImageFile(file);
-  return decodeForeignBytes(new Uint8Array(await file.arrayBuffer()), format ?? 'heic');
-}
-
-async function decodeForeignBytes(bytes: Uint8Array, format: ForeignImageFormat): Promise<DecodedHeic> {
-  if (format !== 'raw') return decodeHeic(bytes);
-  const { decodeRawImage } = await import('./rawImageDecode');
-  try {
-    // Developed to sRGB by the decoder, so there is no profile to carry.
-    return { ...await decodeRawImage(bytes, { maxPixels: MAX_FOREIGN_PIXELS }), iccProfile: null };
-  } catch (error) {
-    throw new ForeignImageDecodeError(error instanceof Error ? error.message : 'This camera RAW file could not be decoded.', { cause: error });
-  }
+export async function decodeForeignImageToPngFile(file: File, _format: ForeignImageFormat): Promise<File> {
+  return heicPngFile(await decodeHeic(new Uint8Array(await file.arrayBuffer())), file);
 }
 
 /**
@@ -104,7 +83,7 @@ async function decodeForeignBytes(bytes: Uint8Array, format: ForeignImageFormat)
  */
 export async function decodeForeignImageForOpen(request: ForeignImageDecodeRequest): Promise<ForeignImageDecodeReply> {
   const { file, maxTextureSize } = request;
-  const image = await decodeForeignFile(file);
+  const image = await decodeHeic(new Uint8Array(await file.arrayBuffer()));
   const { width, height, iccProfile } = image;
   const overLimit = Boolean(maxTextureSize) && (width > maxTextureSize! || height > maxTextureSize!);
   if (request.foreign === 'png' || overLimit || (request.foreign === 'pixels' && iccProfile)) {
@@ -138,7 +117,7 @@ export async function decodeForeignImageToSrgbPixels(
     const converted = await srgbPixelsOfTaggedPng(reply.png, reply).catch(() => null);
     if (converted) return converted;
   }
-  const image = await decodeForeignFile(file);
+  const image = await decodeHeic(new Uint8Array(await file.arrayBuffer()));
   const plain = { width: image.width, height: image.height, data: image.data };
   if (!image.iccProfile || typeof createImageBitmap !== 'function' || typeof document === 'undefined') return plain;
   try {
