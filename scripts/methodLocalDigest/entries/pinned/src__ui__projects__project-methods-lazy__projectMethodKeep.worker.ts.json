@@ -1,5 +1,5 @@
 {
   "file": "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts",
-  "sha256": "1c350a5e3741739fff2672121d8926e7b3ef34486e070ee3db718645a9c4ee20",
-  "reason": "desk-folder-prepkeep2: Keep publication only, not Method output: prepared (background) Keep now also prepares and publishes desktop folder-linked photos. Every new branch is reached only when source.kind is 'folder' (sourceFolder work items), which no web or saved-Look row holds; handle and tile items are posted, prepared and published by the same code with the same fields. No saved Look's pixels, holds or witnesses change."
+  "sha256": "6a8b28f2ba4f3d900b62cde1d3b30b8c913e8379bd555485a6187ea585c9df9b",
+  "reason": "desk-folder-prepstore: folderFileMatchesWitness now calls linkedWitnessFileSize from projectMethodSourceReader.ts (already imported by the worker) instead of an inline copy of the same regex /^file:-?\\d+:(\\d+)$/ capture 1; the comparison with `${file.size}` is unchanged, so no Keep or output can differ."
 }

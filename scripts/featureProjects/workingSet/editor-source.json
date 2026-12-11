@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "19ee3b006bdaff5ab9d6d3361f3b2cef7721006d",
-  "editorRevision": "19ee3b006bdaff5ab9d6d3361f3b2cef7721006d",
+  "qualifiedBase": "5f08d6e330d827bfc172a5584cb81c0621c27043",
+  "editorRevision": "5f08d6e330d827bfc172a5584cb81c0621c27043",
   "files": [
     {
       "path": "index.html",
@@ -18411,8 +18411,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts",
-      "sha256": "1c350a5e3741739fff2672121d8926e7b3ef34486e070ee3db718645a9c4ee20",
-      "bytes": 15051
+      "sha256": "6a8b28f2ba4f3d900b62cde1d3b30b8c913e8379bd555485a6187ea585c9df9b",
+      "bytes": 15065
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts",
