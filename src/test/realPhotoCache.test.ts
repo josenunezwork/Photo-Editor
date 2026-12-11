@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import jpeg from 'jpeg-js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { clearRealPhotoCache, readRealPhoto, realPhotoCacheStats, REAL_PHOTO_CACHE_MAX_BYTES } from './realPhotoCache';
+import { clearRealPhotoCache, readRealPhoto, realPhotoCacheStats, REAL_PHOTO_CACHE_MAX_BYTES, setRealPhotoCacheMaxBytes } from './realPhotoCache';
 
 function syntheticJpeg(width: number, height: number, seed: number): Uint8Array {
   const data = new Uint8Array(width * height * 4);
@@ -53,13 +53,30 @@ describe('realPhotoCache', () => {
   });
 
   it('caps cached bytes and evicts the least recently used file', async () => {
-    // 3 cached 1024x1024 rasters (4 MiB each) are far under the cap; check accounting and the cap constant.
-    const names = ['d1.jpg', 'd2.jpg'];
-    for (const [i, n] of names.entries()) await writeFile(join(dir, n), syntheticJpeg(32, 32, 10 + i));
-    for (const n of names) await readRealPhoto(join(dir, n));
-    expect(realPhotoCacheStats().bytes).toBe(2 * 32 * 32 * 4);
     expect(REAL_PHOTO_CACHE_MAX_BYTES).toBe(512 * 1024 * 1024);
-    expect(realPhotoCacheStats().bytes).toBeLessThanOrEqual(REAL_PHOTO_CACHE_MAX_BYTES);
+    const one = 32 * 32 * 4;
+    const previous = setRealPhotoCacheMaxBytes(2 * one);
+    try {
+      const [p1, p2, p3] = ['d1.jpg', 'd2.jpg', 'd3.jpg'].map(n => join(dir, n)) as [string, string, string];
+      for (const [i, p] of [p1, p2, p3].entries()) await writeFile(p, syntheticJpeg(32, 32, 10 + i));
+      await readRealPhoto(p1);
+      await readRealPhoto(p2);
+      await readRealPhoto(p1); // p1 is now the most recently used; p2 is the eviction candidate.
+      await readRealPhoto(p3);
+      expect(realPhotoCacheStats()).toMatchObject({ hits: 1, misses: 3, evictions: 1, entries: 2, bytes: 2 * one });
+      await readRealPhoto(p1);
+      await readRealPhoto(p3);
+      expect(realPhotoCacheStats()).toMatchObject({ hits: 3, misses: 3 });
+      await readRealPhoto(p2);
+      expect(realPhotoCacheStats()).toMatchObject({ misses: 4, evictions: 2, entries: 2, bytes: 2 * one });
+      // A file larger than the whole cap is decoded and returned but never cached.
+      setRealPhotoCacheMaxBytes(one - 1);
+      expect(realPhotoCacheStats()).toMatchObject({ entries: 0, bytes: 0 });
+      await readRealPhoto(p1);
+      expect(realPhotoCacheStats()).toMatchObject({ entries: 0, bytes: 0 });
+    } finally {
+      setRealPhotoCacheMaxBytes(previous);
+    }
   });
 
   it('refuses held-out paths without touching the disk', async () => {

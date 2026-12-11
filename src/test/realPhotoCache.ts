@@ -24,10 +24,28 @@ interface Entry { readonly raster: CachedRaster; readonly bytes: number }
 
 const entries = new Map<string, Entry>();
 let totalBytes = 0;
+let maxBytes = REAL_PHOTO_CACHE_MAX_BYTES;
 const counters = { hits: 0, misses: 0, evictions: 0 };
 
 export function realPhotoCacheStats(): { hits: number; misses: number; evictions: number; entries: number; bytes: number } {
   return { ...counters, entries: entries.size, bytes: totalBytes };
+}
+
+/** Test hook: change the byte cap (evicting down to it) and return the previous cap. */
+export function setRealPhotoCacheMaxBytes(bytes: number): number {
+  const previous = maxBytes;
+  maxBytes = bytes;
+  evictToCap();
+  return previous;
+}
+
+function evictToCap(): void {
+  while (totalBytes > maxBytes) {
+    const oldest = entries.entries().next().value as [string, Entry];
+    entries.delete(oldest[0]);
+    totalBytes -= oldest[1].bytes;
+    counters.evictions++;
+  }
 }
 
 export function clearRealPhotoCache(): void {
@@ -71,15 +89,10 @@ export async function readRealPhotoWith(path: string, decoderTag: string, decode
   counters.misses++;
   const raster = await decodeFile();
   const entry: Entry = { raster, bytes: raster.rgba.byteLength };
-  if (entry.bytes <= REAL_PHOTO_CACHE_MAX_BYTES) {
+  if (entry.bytes <= maxBytes) {
     entries.set(key, entry);
     totalBytes += entry.bytes;
-    while (totalBytes > REAL_PHOTO_CACHE_MAX_BYTES) {
-      const oldest = entries.entries().next().value as [string, Entry];
-      entries.delete(oldest[0]);
-      totalBytes -= oldest[1].bytes;
-      counters.evictions++;
-    }
+    evictToCap();
     return copyOf(raster);
   }
   return raster;
