@@ -1,6 +1,7 @@
 import { RETRY_STALE_PROJECT_LOOK_LABEL } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { ProjectColorTag } from '@/lib/library/types';
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
+import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
 import { projectItemCount } from './projectDetailCopy';
 
 export const PROJECT_CARD_COPY = {
@@ -18,6 +19,9 @@ export const PROJECT_CARD_COPY = {
   rejectsToReview: (count: number) => `${countNoun(count, 'reject')} to review`,
   leftToSort: (count: number, allPhotos: boolean) => `${countNoun(count, allPhotos ? 'photo' : 'document')} left to sort`,
   preparing: (done: number, total: number) => `Preparing ${done} of ${total}…`,
+  /** A Keep All Ready still running for this project: the band's own words. */
+  keeping: (done: number, total: number, stopping: boolean) =>
+    stopping ? CATALOGUE_BAND_COPY.stoppingKeep : CATALOGUE_BAND_COPY.keeping(done, total),
   ready: (count: number) => `${count} ready to keep`,
   cardReady: (count: number) => `${count} ready`,
   held: (count: number) => `${count} held`,

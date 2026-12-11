@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
+import { useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { FolderKanban, MoreHorizontal } from 'lucide-react';
@@ -11,6 +11,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
+import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { pickCoverThumbnails, projectCardDocumentSummary } from './browserModel';
 import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
@@ -136,9 +137,20 @@ function CardHubWaiting({ project, cull, onOpen }: {
   return <CardWaitingStrip projectId={project.id} status={status ? status.waiting : cull} secondaryWaiting={status?.secondaryWaiting ?? null} onOpen={onOpen} />;
 }
 
+/** A Keep All Ready still running for this project replaces the (now stale) ready count; opens the project like the strip. */
+function CardKeepingButton({ projectId, label, onOpen }: { projectId: string; label: string; onOpen: ProjectCardProps['onOpen'] }) {
+  return <button className="focus-ring flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-[12px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+    data-project-card-keeping={projectId} data-project-card-status={projectId} onClick={() => onOpen(projectId)} type="button">
+    <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent" data-project-card-status-dot />
+    <span className="numeric truncate" title={label}>{label}</span>
+  </button>;
+}
+
 function CardWaitingStrip({ projectId, status, secondaryWaiting, onOpen }: {
   projectId: string; status: ProjectWaiting | null; secondaryWaiting: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen'];
 }) {
+  const keeping = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(projectId));
+  if (keeping) return <CardKeepingButton projectId={projectId} label={PROJECT_CARD_COPY.keeping(keeping.done, keeping.total, keeping.stopping)} onOpen={onOpen} />;
   if (!status) return null;
   const primary = <CardWaitingButton compact={Boolean(secondaryWaiting)} projectId={projectId} status={status} onOpen={onOpen} />;
   return secondaryWaiting ? <div className="flex flex-wrap items-center gap-x-1">
@@ -361,7 +373,7 @@ export function ProjectCard({
         ? hubStatus
           ? <CardHubWaiting project={project} cull={cull} onOpen={onOpen} />
           : <CardLookWaiting project={project} inputs={waitingInputs} cull={cull} onOpen={onOpen} />
-        : cull ? <CardWaitingButton projectId={project.id} status={cull} onOpen={onOpen} /> : null
+        : <CardWaitingStrip projectId={project.id} status={cull} secondaryWaiting={null} onOpen={onOpen} />
         : null}
 
       <DropdownMenu.Root onOpenChange={(open) => {
