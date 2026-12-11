@@ -20,16 +20,33 @@ describe('catalogue release minimum for a smaller frame', () => {
   afterEach(() => vi.restoreAllMocks());
   it('is the 1000 px marketplace zoom minimum', () => expect(CATALOGUE_RELEASE_MIN_EDGE).toBe(1000));
 
-  it('holds a release photo whose smaller frame would be under 1000 px, with the first-pass reason and no retry', async () => {
+  it('holds a release photo whose smaller frame would be under 1000 px and whose product is too small for native scale', async () => {
     const method = await look1200();
-    const bytes = squarePhoto(900, 720);
+    const bytes = squarePhoto(900, 400);
     const strict = await prepareCatalogueMethod({ method, bytes });
-    expect(strict).toMatchObject({ status: 'needs-check', receipt: { failures: ['source-enlargement-required'] } });
+    expect(strict).toMatchObject({ status: 'needs-check', receipt: { failures: ['source-enlargement-required'], keepSizeEligible: false } });
     const run = vi.spyOn(runner, 'runLocalMethod');
     const release = await prepareCatalogueMethod({ method, bytes, allowSmaller: true, catalogueRelease: true });
     expect(run).toHaveBeenCalledOnce();
     expect(release).toEqual(strict);
     expect(release).not.toHaveProperty('framingFallback');
+  });
+
+  it('releases a photo whose smaller frame would be under 1000 px on the Look frame at native scale when the product fills it', async () => {
+    const method = await look1200();
+    const bytes = squarePhoto(900, 720);
+    const strict = await prepareCatalogueMethod({ method, bytes });
+    expect(strict).toMatchObject({ status: 'needs-check', receipt: { failures: ['source-enlargement-required'], keepSizeEligible: true } });
+    const run = vi.spyOn(runner, 'runLocalMethod');
+    const release = await prepareCatalogueMethod({ method, bytes, allowSmaller: true, catalogueRelease: true });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(release).toMatchObject({
+      status: 'checks-passed',
+      framingFallback: { kind: 'keep-size', method: { artifact: { whenTooSmall: 'keep-size', targetProfile: { width: 1200, height: 1200 } } } },
+      candidate: { width: 1200, height: 1200 },
+    });
+    if (release.status !== 'checks-passed') throw new Error('Missing keep-size candidate.');
+    expect(release.candidate.transform.scale).toBeLessThanOrEqual(1);
   });
 
   it('still gives method run --allow-smaller (not a release) the smaller frame below 1000 px', async () => {

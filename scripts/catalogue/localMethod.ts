@@ -215,10 +215,12 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
       const { artifact } = parsedMethod;
       const target = artifact.targetProfile;
       const smaller = smallerLocalMethodCanvas(target, methodSource);
-      // Below the release minimum the photo keeps its first-pass hold (there is no keep-size: the source is smaller than the frame).
+      // A release never ships a smaller frame below the minimum. There the product may still go on the Look's own frame
+      // at native scale (never enlarged) when it fills enough of it; otherwise the photo keeps its first-pass hold.
       const size = smaller && input.catalogueRelease && Math.min(smaller.width, smaller.height) < CATALOGUE_RELEASE_MIN_EDGE ? null : smaller;
-      const kind = smaller && !size ? null : size ? 'smaller-frame'
-        : methodSource.width >= target.width && methodSource.height >= target.height && result.receipt.keepSizeEligible === true
+      const keepSizeEligible = result.receipt.keepSizeEligible === true;
+      const kind = smaller && !size ? (keepSizeEligible ? 'keep-size' : null) : size ? 'smaller-frame'
+        : methodSource.width >= target.width && methodSource.height >= target.height && keepSizeEligible
           ? 'keep-size' : null;
       if (kind) {
         const retryArtifact = size ? { ...artifact, targetProfile: { ...target, ...size } }
