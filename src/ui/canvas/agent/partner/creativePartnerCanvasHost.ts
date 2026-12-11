@@ -84,7 +84,7 @@ import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateA
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { createCreativePartnerContextHostV1 } from './creativePartnerContextHost';
 import { creativePartnerDocumentModelV1, creativePartnerDocumentWithoutSelectionV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
-import { regionSelectionMaskV1, regionMaskSupportV1, regionGridIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionMaskAlgebra';
+import { regionSelectionMaskV1, regionGridIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionMaskAlgebra';
 import { classifyCreativePartnerExistingGraphV1 } from '@/lib/automation/agent/creativePartner/existingGraphAdmission';
 import { createCreativePartnerProviderHostV1 } from './creativePartnerProviderHost';
 import { createCreativePartnerDemonstrationAdapterV1 } from './creativePartnerDemonstrationAdapter';
@@ -172,6 +172,59 @@ type NativeFrame = Readonly<{ attempt: CreativeAssignmentAttemptV1; frame: Creat
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
 
 // ── 2. Session State and Source Guards ───────────────────────────────────────
+
+/** Whether a selection edits some pixels and protects some; see `selectionCoverageV1`. */
+export type SelectionCoverageV1 = Readonly<{ edited: boolean; protected: boolean }>;
+/** The grid sample's pixel budget. */
+const SELECTION_COVERAGE_SAMPLE_PIXELS_V1 = 1 << 20;
+
+/**
+ * Whether a selection edits some pixels and protects some, the only two facts the Selected Area status reads
+ * (`covers-nothing` when nothing is edited, `covers-everything` when nothing is protected). A weight is protected
+ * below 0.5/255 (it rounds to alpha 0), edited from there, as `regionMaskSupportV1` counts them. Null when the
+ * selection is not the photo's size.
+ *
+ * This runs on the release frame of photos up to 24 MP, so it never counts every pixel: a grid sample of at most
+ * about 1 MP finds both kinds on any ordinary selection, and a kind the sample did not find (an empty, full, tiny or
+ * hairline selection) is settled by an exact scan that stops at the first pixel of that kind. A sample only ever
+ * proves presence, so the answer is always the exact one; `stats` counts the pixels read.
+ */
+export function selectionCoverageV1(
+  selection: Pick<Selection, 'width' | 'height' | 'data' | 'bounds'>,
+  width: number,
+  height: number,
+  stats?: { sampled: number; scanned: number },
+): SelectionCoverageV1 | null {
+  const data = selection.data;
+  const length = width * height;
+  if (selection.width !== width || selection.height !== height || data.length !== length) return null;
+  // Edited when the weight rounds to a nonzero 8-bit alpha; NaN counts as edited, as in the per-pixel count.
+  const protects = (value: number) => value * 255 < 0.5;
+  let edited = false, protectedFound = false;
+  const step = Math.max(1, Math.ceil(Math.sqrt(length / SELECTION_COVERAGE_SAMPLE_PIXELS_V1)));
+  let sampled = 0;
+  for (let y = step >> 1; y < height && !(edited && protectedFound); y += step) {
+    const row = y * width;
+    for (let x = step >> 1; x < width; x += step) {
+      sampled += 1;
+      if (protects(data[row + x]!)) protectedFound = true; else edited = true;
+      if (edited && protectedFound) break;
+    }
+  }
+  let scanned = 0;
+  if (!edited) {
+    // Edited pixels lie inside the selection's bounds when they are kept, so the search starts there and wraps.
+    const bounds = selection.bounds;
+    const start = bounds ? Math.min(length, Math.max(0, bounds.y * width + bounds.x)) : 0;
+    for (let i = start; i < length && !edited; i += 1) { scanned += 1; if (!protects(data[i]!)) edited = true; }
+    for (let i = 0; i < start && !edited; i += 1) { scanned += 1; if (!protects(data[i]!)) edited = true; }
+  }
+  if (!protectedFound) {
+    for (let i = 0; i < length && !protectedFound; i += 1) { scanned += 1; if (protects(data[i]!)) protectedFound = true; }
+  }
+  if (stats) { stats.sampled += sampled; stats.scanned += scanned; }
+  return Object.freeze({ edited, protected: protectedFound });
+}
 
 /** One private composition. Opening it captures nothing; explicit admission binds a real source. */
 export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanvasDependenciesV1): CreativePartnerCanvasSessionWithProgressiveV1 {
@@ -1906,25 +1959,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
 
   /**
    * MAGIC1 T — the person's selection as Ask's target; contract on `CreativePartnerSelectedAreaControlsV1`.
-   * Coverage is counted once per selection object.
+   * Coverage is decided once per selection object (`selectionCoverageV1`).
    */
-  const selectionCoverage = new WeakMap<object, ReturnType<typeof regionMaskSupportV1> | null>();
-  const coverageOf = (document: Document): ReturnType<typeof regionMaskSupportV1> | null => {
+  const selectionCoverage = new WeakMap<object, SelectionCoverageV1 | null>();
+  const coverageOf = (document: Document): SelectionCoverageV1 | null => {
     const selection = document.selection;
     if (!selection) return null;
     if (selectionCoverage.has(selection)) return selectionCoverage.get(selection)!;
-    let edited = 0, protectedPixels = 0, feathered = 0;
-    const exact = selection.width === document.width && selection.height === document.height && selection.data.length === document.width * document.height;
-    // Same counts as rounding each weight to an 8-bit alpha (0 below 0.5/255, 255 from 254.5/255), without the
-    // per-pixel rounding: this runs on the selection-release frame of photos up to 24 MP.
-    if (exact) {
-      const data = selection.data;
-      for (let i = 0, length = data.length; i < length; i += 1) {
-        const scaled = data[i]! * 255;
-        if (scaled < 0.5) protectedPixels++; else { edited++; if (scaled < 254.5) feathered++; }
-      }
-    }
-    const coverage = exact ? Object.freeze({ edited, protected: protectedPixels, feathered }) : null;
+    const coverage = selectionCoverageV1(selection, document.width, document.height);
     selectionCoverage.set(selection, coverage);
     return coverage;
   };
@@ -1944,9 +1986,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     const coverage = document ? coverageOf(document) : null;
     // The live document is the bound one here, so a coverage is the bound selection's.
     const clipsDraft = !!native && !!bound && environmentCurrent()
-      && !!coverage && coverage.edited > 0 && coverage.protected > 0;
+      && !!coverage && coverage.edited && coverage.protected;
     const status: CreativePartnerSelectedAreaViewV1['status'] = !document || !document.selection || !coverage ? 'none'
-      : coverage.edited === 0 ? 'covers-nothing' : coverage.protected === 0 ? 'covers-everything'
+      : !coverage.edited ? 'covers-nothing' : !coverage.protected ? 'covers-everything'
         : !regionGridIsAdmittedV1(document.width, document.height, provider.controls.getView().route === 'local' ? Number.MAX_SAFE_INTEGER : undefined) ? 'too-large'
           : disposed || recovering || publishing || currentRegion || preparingReview ? 'busy'
             : !native || !environmentCurrent() || !rawFrameFor(view.displayedFrame) || view.execution !== 'idle'

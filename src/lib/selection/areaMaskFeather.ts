@@ -84,3 +84,107 @@ export function ensureFeatheredAreaMask(
   }
   return blurred;
 }
+
+/**
+ * Distance, in mask pixels, from every pixel to the area's half-weight edge (0 on the pixels touching it), by a
+ * two-pass chamfer transform. Pixels with no edge in the picture read as a large number. Ask's canvas outline paints
+ * from it; it lives here so the area-mask worker and the page share one copy.
+ */
+export function markEdgeDistance(weights: Float32Array, width: number, height: number): Float32Array {
+  const dist = markEdgeSeeds(weights, width, height);
+  const D = 1;
+  const DD = 1.4142;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = y * width + x;
+      let d = dist[i]!;
+      if (x > 0) d = Math.min(d, dist[i - 1]! + D);
+      if (y > 0) {
+        d = Math.min(d, dist[i - width]! + D);
+        if (x > 0) d = Math.min(d, dist[i - width - 1]! + DD);
+        if (x < width - 1) d = Math.min(d, dist[i - width + 1]! + DD);
+      }
+      dist[i] = d;
+    }
+  }
+  for (let y = height - 1; y >= 0; y -= 1) {
+    for (let x = width - 1; x >= 0; x -= 1) {
+      const i = y * width + x;
+      let d = dist[i]!;
+      if (x < width - 1) d = Math.min(d, dist[i + 1]! + D);
+      if (y < height - 1) {
+        d = Math.min(d, dist[i + width]! + D);
+        if (x < width - 1) d = Math.min(d, dist[i + width + 1]! + DD);
+        if (x > 0) d = Math.min(d, dist[i + width - 1]! + DD);
+      }
+      dist[i] = d;
+    }
+  }
+  return dist;
+}
+
+/** The chamfer's seeds alone: 0 on pixels touching the half-weight edge, a large number elsewhere (a 1 px edge). */
+export function markEdgeSeeds(weights: Float32Array, width: number, height: number): Float32Array {
+  const far = 1e6;
+  const dist = new Float32Array(width * height).fill(far);
+  const inside = new Uint8Array(width * height);
+  for (let i = 0; i < inside.length; i += 1) inside[i] = weights[i]! > 0.5 ? 1 : 0;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const i = row + x;
+      const here = inside[i]!;
+      if ((x > 0 && inside[i - 1] !== here) || (x < width - 1 && inside[i + 1] !== here)
+        || (y > 0 && inside[i - width] !== here) || (y < height - 1 && inside[i + width] !== here)) {
+        dist[i] = 0;
+      }
+    }
+  }
+  return dist;
+}
+
+/** Nearest-neighbour resample of a mask to `outW` x `outH`, sampling each output pixel's centre. */
+export function resampleAreaMaskNearest(
+  mask: ArrayLike<number>,
+  width: number,
+  height: number,
+  outW: number,
+  outH: number,
+): Float32Array {
+  const out = new Float32Array(outW * outH);
+  for (let y = 0; y < outH; y += 1) {
+    const srcRow = Math.min(height - 1, Math.floor(((y + 0.5) * height) / outH)) * width;
+    const dstRow = y * outW;
+    for (let x = 0; x < outW; x += 1) {
+      out[dstRow + x] = mask[srcRow + Math.min(width - 1, Math.floor(((x + 0.5) * width) / outW))]!;
+    }
+  }
+  return out;
+}
+
+/** What Ask's canvas paints a selection from: the feathered display-size wash, and its outline geometry. */
+export interface AreaMaskSelectionGeometry {
+  /** The display-size wash feathered by `ensureFeatheredAreaMask`. */
+  readonly feathered: Float32Array;
+  /** `feathered` resampled to the outline canvas (`geomW` x `geomH`). */
+  readonly weights: Float32Array;
+  /** `markEdgeDistance(weights)`. */
+  readonly dist: Float32Array;
+}
+
+export interface AreaMaskSelectionGeometryJob {
+  /** The selection resampled (nearest) to `washW` x `washH`, not yet feathered. */
+  readonly small: Float32Array;
+  readonly washW: number;
+  readonly washH: number;
+  readonly alreadyFeathered: boolean;
+  readonly geomW: number;
+  readonly geomH: number;
+}
+
+/** Feathers a selection's display-size wash and measures its outline: the work the area-mask worker runs. */
+export function areaMaskSelectionGeometry(job: AreaMaskSelectionGeometryJob): AreaMaskSelectionGeometry {
+  const feathered = ensureFeatheredAreaMask(job.small, job.washW, job.washH, { alreadyFeathered: job.alreadyFeathered });
+  const weights = resampleAreaMaskNearest(feathered, job.washW, job.washH, job.geomW, job.geomH);
+  return { feathered, weights, dist: markEdgeDistance(weights, job.geomW, job.geomH) };
+}

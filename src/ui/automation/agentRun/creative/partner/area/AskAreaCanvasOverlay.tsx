@@ -6,6 +6,13 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { ASK_AREA_COPY } from './askAreaCopy';
+import {
+  markEdgeDistance,
+  markEdgeSeeds,
+  resampleAreaMaskNearest,
+} from '@/lib/selection/areaMaskFeather';
+import { createLatestAreaMaskGeometry } from '@/lib/selection/areaMaskOffMain';
+import type { Selection } from '@/model/Selection';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
 import {
@@ -30,7 +37,6 @@ import {
   setAskAreaFinding,
   setAskAreaSurfaceFocused,
   setAskAreaToolMode,
-  selectionWashMask,
   setAskMarkedArea,
   useActiveAskArea,
   type AskAreaWashMask,
@@ -79,22 +85,42 @@ const markGeometryCache = new WeakMap<Float32Array, MarkGeometry>();
 function markGeometry(displayedMask: AskAreaWashMask, washW: number, washH: number): MarkGeometry {
   const cached = markGeometryCache.get(displayedMask.data);
   if (cached && cached.washW === washW && cached.washH === washH) return cached;
-  const docW = displayedMask.width;
-  const docH = displayedMask.height;
-  const maskData = displayedMask.data;
-  const weights = new Float32Array(washW * washH);
-  for (let y = 0; y < washH; y += 1) {
-    const sy = Math.min(docH - 1, Math.floor(((y + 0.5) * docH) / washH));
-    const srcRow = sy * docW;
-    const dstRow = y * washW;
-    for (let x = 0; x < washW; x += 1) {
-      const sx = Math.min(docW - 1, Math.floor(((x + 0.5) * docW) / washW));
-      weights[dstRow + x] = maskData[srcRow + sx]!;
-    }
-  }
+  const weights = resampleAreaMaskNearest(displayedMask.data, displayedMask.width, displayedMask.height, washW, washH);
   const geometry = { washW, washH, weights, dist: markEdgeDistance(weights, washW, washH) };
   markGeometryCache.set(displayedMask.data, geometry);
   return geometry;
+}
+
+/** The size of the canvas a mark paints into: the photo frame, at most MAX_WASH_EDGE on its longest edge. */
+function markWashSize(width: number, height: number): { scale: number; washW: number; washH: number } {
+  const longest = Math.max(width, height);
+  const scale = longest > MAX_WASH_EDGE ? MAX_WASH_EDGE / longest : 1;
+  return { scale, washW: Math.max(1, Math.round(width * scale)), washH: Math.max(1, Math.round(height * scale)) };
+}
+
+/** A selection's feathered wash, once the area-mask worker has made it: kept per selection, as the old wash was. */
+const featheredSelectionWashCache = new WeakMap<Selection, AskAreaWashMask>();
+/** Each released selection supersedes the last one still being feathered. */
+const latestSelectionGeometry = createLatestAreaMaskGeometry();
+
+/**
+ * The release frame's wash: the selection resampled to the display wash, not yet feathered, with a 1 px outline
+ * (the edge seeds without the chamfer). The feathered wash and the full outline replace it once the worker answers.
+ */
+function hardSelectionWash(selection: Selection, documentWidth: number, documentHeight: number): AskAreaWashMask {
+  const { washW, washH } = selectionWashSize(documentWidth, documentHeight);
+  const data = resampleAreaMaskNearest(selection.data, documentWidth, documentHeight, washW, washH);
+  const wash = Object.freeze({ data, width: washW, height: washH });
+  const geom = markWashSize(documentWidth, documentHeight);
+  const weights = resampleAreaMaskNearest(data, washW, washH, geom.washW, geom.washH);
+  markGeometryCache.set(data, { washW: geom.washW, washH: geom.washH, weights, dist: markEdgeSeeds(weights, geom.washW, geom.washH) });
+  return wash;
+}
+
+/** The display wash's size for a selection: longest edge SELECTION_WASH_EDGE, as `selectionWashMask` sizes it. */
+function selectionWashSize(width: number, height: number): { washW: number; washH: number } {
+  const scale = Math.min(1, SELECTION_WASH_EDGE / Math.max(width, height));
+  return { washW: Math.max(1, Math.round(width * scale)), washH: Math.max(1, Math.round(height * scale)) };
 }
 
 /** Paints one layer of a mark (its wash, its edge, or both) into a canvas the size of the photo frame. */
@@ -109,10 +135,7 @@ function paintAskMark(element: HTMLCanvasElement, displayedMask: AskAreaWashMask
   const openDocument = { width: options.documentWidth, height: options.documentHeight };
   const { zoom } = options;
 
-  const longest = Math.max(openDocument.width, openDocument.height);
-  const scale = longest > MAX_WASH_EDGE ? MAX_WASH_EDGE / longest : 1;
-  const washW = Math.max(1, Math.round(openDocument.width * scale));
-  const washH = Math.max(1, Math.round(openDocument.height * scale));
+  const { scale, washW, washH } = markWashSize(openDocument.width, openDocument.height);
   if (element.width !== washW) element.width = washW;
   if (element.height !== washH) element.height = washH;
 
@@ -198,56 +221,8 @@ const TRACE_MS = 350;
 const SHIMMER_MS = 650;
 const MARK_HALO_RGB: readonly [number, number, number] = [18, 18, 24];
 
-/**
- * Distance, in wash pixels, from every pixel to the area's half-weight edge (0 on the pixels touching it), by a
- * two-pass chamfer transform. Pixels with no edge in the picture read as a large number.
- */
-export function markEdgeDistance(weights: Float32Array, width: number, height: number): Float32Array {
-  const far = 1e6;
-  const dist = new Float32Array(width * height).fill(far);
-  const inside = new Uint8Array(width * height);
-  for (let i = 0; i < inside.length; i += 1) inside[i] = weights[i]! > 0.5 ? 1 : 0;
-  for (let y = 0; y < height; y += 1) {
-    const row = y * width;
-    for (let x = 0; x < width; x += 1) {
-      const i = row + x;
-      const here = inside[i]!;
-      if ((x > 0 && inside[i - 1] !== here) || (x < width - 1 && inside[i + 1] !== here)
-        || (y > 0 && inside[i - width] !== here) || (y < height - 1 && inside[i + width] !== here)) {
-        dist[i] = 0;
-      }
-    }
-  }
-  const D = 1;
-  const DD = 1.4142;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const i = y * width + x;
-      let d = dist[i]!;
-      if (x > 0) d = Math.min(d, dist[i - 1]! + D);
-      if (y > 0) {
-        d = Math.min(d, dist[i - width]! + D);
-        if (x > 0) d = Math.min(d, dist[i - width - 1]! + DD);
-        if (x < width - 1) d = Math.min(d, dist[i - width + 1]! + DD);
-      }
-      dist[i] = d;
-    }
-  }
-  for (let y = height - 1; y >= 0; y -= 1) {
-    for (let x = width - 1; x >= 0; x -= 1) {
-      const i = y * width + x;
-      let d = dist[i]!;
-      if (x < width - 1) d = Math.min(d, dist[i + 1]! + D);
-      if (y < height - 1) {
-        d = Math.min(d, dist[i + width]! + D);
-        if (x < width - 1) d = Math.min(d, dist[i + width + 1]! + DD);
-        if (x > 0) d = Math.min(d, dist[i + width - 1]! + DD);
-      }
-      dist[i] = d;
-    }
-  }
-  return dist;
-}
+/** Kept here for its callers; the function lives with the area-mask worker that also runs it. */
+export { markEdgeDistance };
 
 /** The mark's centre of weight, as fractions of the photo frame; null for an empty mark. */
 function markCentre(mask: AskAreaWashMask): { x: number; y: number } | null {
@@ -503,13 +478,44 @@ export function AskAreaCanvasOverlay({
   // wash never tints the draft or the kept result.
   const outline = (draftPresent || keptUnderMark) && !interactive;
   const showsArea = active && !suppressed && host !== null && openDocument !== null;
-  // A selection's wash is built at display size so releasing a marquee or lasso never feathers the full photo.
-  const selectionWash = useMemo<AskAreaWashMask | null>(() => {
-    if (!showsArea || liveBrushMask || area.source !== 'selection' || !openDocument?.selection) return null;
-    return selectionWashMask(openDocument.selection, openDocument.width, openDocument.height, SELECTION_WASH_EDGE);
-  }, [area.source, liveBrushMask, openDocument, showsArea]);
   const documentWidth = openDocument?.width ?? 0;
   const documentHeight = openDocument?.height ?? 0;
+  // A selection's wash is built at display size so releasing a marquee or lasso never feathers the full photo, and
+  // the feather and outline run in the area-mask worker: the release frame paints the hard-edged wash with a 1 px
+  // outline, and the feathered wash with its full outline replaces it when the worker answers (a frame or two later).
+  const washedSelection = showsArea && !liveBrushMask && area.source === 'selection' && openDocument?.selection
+    && openDocument.selection.width === documentWidth && openDocument.selection.height === documentHeight
+    && openDocument.selection.data.length === documentWidth * documentHeight ? openDocument.selection : null;
+  const hardWash = useMemo<AskAreaWashMask | null>(
+    () => (washedSelection && !featheredSelectionWashCache.has(washedSelection)
+      ? hardSelectionWash(washedSelection, documentWidth, documentHeight) : null),
+    [documentHeight, documentWidth, washedSelection],
+  );
+  const [featheredWash, setFeatheredWash] = useState<Readonly<{ selection: Selection; wash: AskAreaWashMask }> | null>(null);
+  useEffect(() => {
+    if (!washedSelection) return undefined;
+    const cached = featheredSelectionWashCache.get(washedSelection);
+    if (cached) { setFeatheredWash({ selection: washedSelection, wash: cached }); return undefined; }
+    let current = true;
+    const { washW, washH } = selectionWashSize(documentWidth, documentHeight);
+    const geom = markWashSize(documentWidth, documentHeight);
+    // The job's wash is a copy of the hard wash the release frame shows (the worker takes its buffer).
+    void latestSelectionGeometry(() => ({
+      small: hardWash && hardWash.width === washW && hardWash.height === washH ? hardWash.data.slice()
+        : resampleAreaMaskNearest(washedSelection.data, documentWidth, documentHeight, washW, washH),
+      washW, washH, alreadyFeathered: (washedSelection.feather ?? 0) > 0, geomW: geom.washW, geomH: geom.washH,
+    })).then((geometry) => {
+      if (!geometry) return;
+      const wash = Object.freeze({ data: geometry.feathered, width: washW, height: washH });
+      markGeometryCache.set(geometry.feathered, { washW: geom.washW, washH: geom.washH, weights: geometry.weights, dist: geometry.dist });
+      featheredSelectionWashCache.set(washedSelection, wash);
+      if (current) setFeatheredWash({ selection: washedSelection, wash });
+    });
+    return () => { current = false; };
+  }, [documentHeight, documentWidth, hardWash, washedSelection]);
+  const selectionWash = !washedSelection ? null
+    : featheredWash?.selection === washedSelection ? featheredWash.wash
+      : featheredSelectionWashCache.get(washedSelection) ?? hardWash;
   // After a hide request on a Point pick, the canvas shows the covered box that request edits, not the colour pick.
   const shownMask = useAskAreaShownMask(showsArea && area.source !== 'selection' ? area.featheredMask : null, documentWidth, documentHeight);
   const fullMask = liveBrushMask ?? shownMask;

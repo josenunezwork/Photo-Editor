@@ -91,7 +91,7 @@ describe('Ask area from an editor selection', () => {
     expect(fullSizeFeathers()).toBe(0);
   });
 
-  it('draws the selection wash on the canvas without feathering the full-size mask', () => {
+  it('draws the selection wash on the canvas without feathering the full-size mask', async () => {
     const workspace = document.createElement('div');
     workspace.id = 'canvas-workspace';
     document.body.append(workspace);
@@ -99,7 +99,10 @@ describe('Ask area from an editor selection', () => {
       act(() => useEditorStore.getState().setDocument(documentWithRectangle()));
       render(<AskAreaCanvasOverlay active />);
       expect(document.querySelector('canvas')).not.toBeNull();
-      expect(feather.calls.length).toBeGreaterThan(0);
+      // The display-size wash is feathered off the release frame (areaMaskOffMain.ts), never at photo size.
+      expect(fullSizeFeathers()).toBe(0);
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+      expect(document.querySelector('canvas')).not.toBeNull();
       expect(fullSizeFeathers()).toBe(0);
     } finally {
       workspace.remove();
