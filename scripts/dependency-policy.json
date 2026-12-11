@@ -16,6 +16,8 @@
     "prettier"
   ],
   "allowed": {
+    "@jsquash/jpeg": "mozjpeg's JPEG decoder as WASM: an opt-in bench backend of the CLI/Method source decoder (GIMPSHOP_JPEG_DECODER=wasm; scripts only).",
+    "@julusian/jpeg-turbo": "Optional libjpeg-turbo Node-API add-on with npm-shipped prebuilds: CLI/Method JPEG decode ~20x faster than jpeg-js; scripts only, never the editor (docs/adr/draft-w-turbodecode.md).",
     "@litertjs/core": "On-device (WebGPU/Wasm) model runtime for local segmentation; keeps inference in the browser.",
     "@radix-ui/react-context-menu": "Accessible context menus for the editor UI.",
     "@radix-ui/react-dialog": "Accessible modal dialogs.",

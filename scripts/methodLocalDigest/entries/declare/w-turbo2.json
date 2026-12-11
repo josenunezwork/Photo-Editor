@@ -1,0 +1,6 @@
+{
+  "lane": "w-turbo2",
+  "files": ["scripts/marketplaceBatch/decode.ts"],
+  "kind": "identity-change",
+  "reason": "decodeSource now decodes JPEG sources through libjpeg-turbo (optional Node-API add-on @julusian/jpeg-turbo) and falls back to the vendored jpeg-js when the add-on does not load. On the 43 named development mailbox photos the decoded sRGB pixels move by IDCT/upsampling rounding: mean 0.90/255 per channel, worst photo mean 1.00, max 15 levels. Saved Looks proved on JPEG sources must be qualified again."
+}
