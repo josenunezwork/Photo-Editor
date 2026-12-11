@@ -98,6 +98,7 @@ const CATALOGUE_OFF_ROUTE: Readonly<Record<string, string>> = {
   'scripts/catalogue/report.ts': 'exception report grouping and text after holds are decided',
   'scripts/catalogue/proofSheet.ts': 'contact sheet for people, not a product output',
   'scripts/catalogue/storage.ts': 'output path containment',
+  'scripts/catalogue/samWorkerPlan.ts': 'how many workers and shared SAM 3.1 children a run starts; no output pixel, matte or hold depends on it',
   'scripts/engine-eval/imageIo.ts': 'encodePngBytes only wraps the listed pngWriter',
   'scripts/generalImageWorker/engineSettings.ts': 'launcher settings; the SAM identity is bound by the listed localSamIdentity and sam31Protocol',
   'src/model/Document.ts': 'editable .gimpshop container; result.png pixels come from the listed pngWriter',

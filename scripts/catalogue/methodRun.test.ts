@@ -24,6 +24,7 @@ import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import * as capabilitySandbox from './capabilityNodeSandbox';
 import * as localMethod from './localMethod';
 import * as methodWorker from './methodWorker';
+import * as samWorkerPlanModule from './samWorkerPlan';
 import * as layerProgramRunner from '@/lib/automation/generalImage/layerProgramRunner';
 import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { executeMethodWork, methodWorkerCount, methodWorkerMemoryEstimate } from './methodWorker';
@@ -1030,8 +1031,11 @@ it('sizes the set scans to the set and photo work to the photos left, with --job
   } finally { restore(); }
 }, 180_000);
 
-it('sets the shared SAM 3.1 child aside once, caps the default count and hands every worker one queued port', async () => {
+it('plans the shared SAM 3.1 children from memory and hands each group of workers one queued port', async () => {
   const { options, started, budget, restore } = await workerRun(6);
+  // A 64 GiB, 18-core machine whatever this one is, through the real plan.
+  const realPlan = samWorkerPlanModule.methodRunSamWorkers;
+  const plan = vi.spyOn(samWorkerPlanModule, 'methodRunSamWorkers').mockImplementation(input => realPlan({ ...input, available: 64 * 1024 ** 3, cores: 18 }));
   try {
     await runMethodFiles(options);
     // No SAM 3.1 settings: no reserve, no cap, and every worker starts as before.
@@ -1043,13 +1047,15 @@ it('sets the shared SAM 3.1 child aside once, caps the default count and hands e
     started.mockClear();
     const run = await runMethodFiles({ ...options, out: join(options.root, 'with-sam') });
     expect(run).toMatchObject({ count: 6, written: 6 });
-    expect(budget.mock.calls.at(-1)?.[4]).toBe(methodWorker.SHARED_SAM_RESERVE_BYTES);
-    // Memory allows 8 here; one shared child was measured fastest at 4 workers.
-    const ports = new Set(started.mock.calls.map(([workerOptions]) => workerOptions?.segmenter));
-    expect(started).toHaveBeenCalledTimes(methodWorker.SHARED_SAM_MAX_WORKERS);
-    expect(ports.size).toBe(1);
-    expect([...ports][0]).toBeDefined();
-  } finally { restore(); }
+    expect(plan).toHaveBeenCalledOnce();
+    // The plan gives 8 workers on two children (5.25 GiB each); the six photos cap it at six, the first four on one
+    // child and the other two on a second. The old fixed reserve and cap gave four workers on one child.
+    const ports = started.mock.calls.map(([workerOptions]) => workerOptions?.segmenter);
+    expect(started).toHaveBeenCalledTimes(6);
+    expect(new Set(ports.slice(0, methodWorker.SHARED_SAM_MAX_WORKERS)).size).toBe(1);
+    expect(new Set(ports).size).toBe(2);
+    expect(ports.every(port => port !== undefined)).toBe(true);
+  } finally { plan.mockRestore(); restore(); }
 });
 
 it('refuses to resume a finished run whose saved implementation digest differs, without starting a worker', async () => {

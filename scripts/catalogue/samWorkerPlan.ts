@@ -1,3 +1,5 @@
+import { methodWorkerMemoryEstimate, SHARED_SAM_MAX_WORKERS } from './methodWorker';
+
 /**
  * How many worker processes, and how many SAM 3.1 children shared among them, a run starts on this machine: as many
  * children as fit in the memory free now, `ratio` workers per child, capped by the cores and a ceiling. Pure; every
@@ -42,3 +44,28 @@ export function samWorkerPlan(input: SamWorkerPlanInput): SamWorkerPlan {
  */
 export const SAM_METHOD_CHILD_BYTES = 5.25 * GIB;
 
+
+/**
+ * The most workers a default SAM 3.1 Method run starts: two shared children of SHARED_SAM_MAX_WORKERS each. Measured
+ * 2026-12-10 (w-samscale, 16 synthetic photos that all needed SAM 3.1): 8 workers on two children 151.7 s against 204.6 s
+ * for 4 on one. The release caps its own count at the same number (`MAX_RELEASE_WORKERS`).
+ */
+export const SAM_METHOD_MAX_WORKERS = 8;
+/**
+ * The least memory one Method worker is budgeted beside a shared SAM 3.1 child, whatever its photo size: each worker
+ * process peaked at 1.90 GiB on 12 synthetic 1000x1000 photos (w-samshare, `top` footprint), rounded up. Mirrors the
+ * release's `RELEASE_METHOD_WORKER_MIN_BYTES` so plain `method run` and the release plan the same count.
+ */
+export const SAM_METHOD_WORKER_MIN_BYTES = 2 * GIB;
+
+/**
+ * The automatic worker plan for a Method run with SAM 3.1 on, for a machine and the set's largest source (undefined
+ * takes the largest estimate). Plain `method run` and the release both size from this shape.
+ */
+export function methodRunSamWorkers(input: { readonly available: number; readonly cores: number; readonly largestSourcePixels?: number }): SamWorkerPlan {
+  return samWorkerPlan({
+    available: input.available, cores: input.cores,
+    perWorkerBytes: Math.max(SAM_METHOD_WORKER_MIN_BYTES, methodWorkerMemoryEstimate(input.largestSourcePixels)),
+    childBytes: SAM_METHOD_CHILD_BYTES, ratio: SHARED_SAM_MAX_WORKERS, maxWorkers: SAM_METHOD_MAX_WORKERS,
+  });
+}

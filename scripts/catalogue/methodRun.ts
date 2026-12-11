@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { GENERAL_IMAGE_METHOD_RECIPE_LIMITS } from '@/lib/automation/generalImage/methodLocalCatalog';
@@ -22,7 +22,8 @@ import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketpla
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, reportMethodExecutionError, type CatalogueFramingFallback } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
-import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, shareMethodSegmenters, SHARED_SAM_MAX_WORKERS, SHARED_SAM_RESERVE_BYTES, type MethodWork, type MethodWorkResult } from './methodWorker';
+import { methodRunSamWorkers } from './samWorkerPlan';
+import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, shareMethodSegmenters, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { runOrderedMethodBatch } from './methodBatch';
 import { learnRecurringCatalogueCaptions } from './methodRecurringCaptions';
 import { readRegularMethodFile as readOriginal } from './methodFileIO';
@@ -745,7 +746,8 @@ export async function runMethodFiles(options: MethodRunOptions) {
   const workers: MethodWorkerSlot[] = [];
   // The run's subject support, kept open so its first workers ask its one SAM 3.1 child (started on the first request).
   const shared: { subject?: Awaited<ReturnType<typeof openCatalogueSubjectSupport>> } = {};
-  // Up to SHARED_SAM_MAX_WORKERS workers share one child; a larger explicit count starts one more per group.
+  // Up to SHARED_SAM_MAX_WORKERS workers share one child; a larger count (the automatic one from `methodRunSamWorkers`,
+  // as many children as fit up to SAM_METHOD_MAX_WORKERS workers, or an explicit one) starts one more per group.
   let segmenters = null as ReturnType<typeof shareMethodSegmenters> | undefined | null;
   try {
     return await runMethodFilesWithWorkers(options, requestedJobs, count => {
@@ -906,7 +908,7 @@ async function runMethodFilesWithWorkers(
   // count caps both.
   const scanWorkers = openWorkers(Math.max(1, Math.min(witnesses.length,
     requestedJobs ?? (subjectAdmission.sam31.enabled
-      ? Math.min(SHARED_SAM_MAX_WORKERS, methodWorkerCount(undefined, undefined, undefined, await largestSourcePixels(input, witnesses), SHARED_SAM_RESERVE_BYTES))
+      ? methodRunSamWorkers({ available: process.availableMemory?.() ?? freemem(), cores: availableParallelism(), largestSourcePixels: await largestSourcePixels(input, witnesses) }).workers
       : methodWorkerCount(undefined, undefined, undefined, await largestSourcePixels(input, witnesses))))));
   const photoWorkers = scanWorkers.slice(0, Math.max(1, Math.min(remaining || entries.length, scanWorkers.length)));
   let preparedSet: Awaited<ReturnType<typeof prepareRunSet>>;
