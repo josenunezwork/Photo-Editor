@@ -71,6 +71,13 @@ export interface BatchExportSettings {
    * build ignores the key, so it is not bumped. Absent means no cap.
    */
   readonly maxFileKb?: number;
+  /**
+   * The Author written into every exported JPEG and PNG (WebP files carry none). Stored only when non-empty after
+   * normalizeBatchExportFileText; an older build ignores the key, so it is not bumped. Absent means no metadata, as before.
+   */
+  readonly fileAuthor?: string;
+  /** The Copyright written like fileAuthor; same storage rules. */
+  readonly fileCopyright?: string;
 }
 
 export const BATCH_EXPORT_SETTINGS_STORAGE_KEY = 'gimpshop.batchExportSettings.v1';
@@ -175,6 +182,8 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
   const background = raw.background === 'white' || raw.background === 'black' ? raw.background : undefined;
   const conflictPolicy = batchExportConflictPolicy(raw);
   const maxFileKb = normalizeBatchExportMaxFileKb(raw.maxFileKb);
+  const fileAuthor = normalizeBatchExportFileText(raw.fileAuthor, MAX_BATCH_EXPORT_FILE_AUTHOR_LENGTH);
+  const fileCopyright = normalizeBatchExportFileText(raw.fileCopyright, MAX_BATCH_EXPORT_FILE_COPYRIGHT_LENGTH);
 
   return Object.freeze({
     format,
@@ -193,7 +202,43 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     ...(includeExportAuditCsv ? { includeExportAuditCsv: true } : {}),
     ...(conflictPolicy !== 'keep-both' ? { conflictPolicy } : {}),
     ...(maxFileKb === undefined ? {} : { maxFileKb }),
+    ...(fileAuthor ? { fileAuthor } : {}),
+    ...(fileCopyright ? { fileCopyright } : {}),
   });
+}
+
+/** The export metadata writer's character limits (EXPORT_METADATA_CHARACTER_LIMITS), kept here so settings stay import-light. */
+export const MAX_BATCH_EXPORT_FILE_AUTHOR_LENGTH = 256;
+export const MAX_BATCH_EXPORT_FILE_COPYRIGHT_LENGTH = 512;
+
+/**
+ * One line of text the metadata writer accepts, or undefined: NFC, whitespace collapsed and trimmed, control characters
+ * and lone surrogates dropped, cut to `limit` characters. Never throws.
+ */
+export function normalizeBatchExportFileText(value: unknown, limit: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const cleaned = value.normalize('NFC')
+    .replace(/[\p{Cc}\p{Cs}\uFFFE\uFFFF]/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  const text = Array.from(cleaned).slice(0, limit).join('').trimEnd();
+  return text || undefined;
+}
+
+/** JPEG and PNG carry the typed Author and Copyright; WebP does not (formatCarriesExportMetadata). */
+export function batchExportFormatCarriesFileMetadata(format: BatchExportFormat): boolean {
+  return format === 'jpeg' || format === 'png';
+}
+
+/** The metadata for each exported file, or undefined when nothing was typed or the format cannot carry it. */
+export function batchExportFileMetadata(
+  settings: Pick<BatchExportSettings, 'format' | 'fileAuthor' | 'fileCopyright'>,
+): { readonly author?: string; readonly copyright?: string } | undefined {
+  if (!batchExportFormatCarriesFileMetadata(settings.format)) return undefined;
+  const author = normalizeBatchExportFileText(settings.fileAuthor, MAX_BATCH_EXPORT_FILE_AUTHOR_LENGTH);
+  const copyright = normalizeBatchExportFileText(settings.fileCopyright, MAX_BATCH_EXPORT_FILE_COPYRIGHT_LENGTH);
+  if (!author && !copyright) return undefined;
+  return Object.freeze({ ...(author ? { author } : {}), ...(copyright ? { copyright } : {}) });
 }
 
 /** A trimmed template that parses, or undefined; never throws. */

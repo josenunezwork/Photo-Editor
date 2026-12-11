@@ -75,6 +75,7 @@ import type { BatchExportAuditContext } from './batchExportAudit';
 import { plannedBatchExportOutput, summarizeBatchExportOutput } from './batchExportDimensions';
 import { batchExportOutputHelp } from './batchExportDimensionsCopy';
 import { BATCH_EXPORT_ALT_TEXT_COPY as ALT_COPY, batchExportAltTextTokens, type AltTextToken } from './batchExportAltTextCopy';
+import { ExportFileMetadataFields, withExportFileMetadataField } from './ExportFileMetadataFields';
 import { ExportFileSizeField } from './ExportFileSizeField';
 import { ExportFolderTemplateField } from './ExportFolderTemplateField';
 import { ExportSeveralPresets } from './ExportSeveralPresets';
@@ -1341,6 +1342,11 @@ export function ProjectBatchExportReviewDialog({
             </span>
           </span>
         </label>
+        <ExportFileMetadataFields
+          fieldClassName={FIELD_CLASS} format={draft.format} id={`${formId}-file-metadata`} labelClassName={FIELD_LABEL_CLASS}
+          metaClassName={META_CLASS} values={draft}
+          onChange={(field, value) => setDraft(current => withExportFileMetadataField(current, field, value))}
+        />
         </div>
         </div>
       </div>

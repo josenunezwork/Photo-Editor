@@ -11,6 +11,7 @@ import {
   planBatchExportFileSize,
 } from '@/lib/library/batchExportFileSize';
 import {
+  batchExportFileMetadata,
   resolveBatchExportLongEdgePx,
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
@@ -124,6 +125,8 @@ export async function exportConfiguredProjectPhotoDetailed(
   const original = settings.sourceChoice === 'originals' ? projectExportOriginalSource(ref) : undefined;
   const matte: EncodeOptions['matte'] = settings.background === 'black' ? [0, 0, 0]
     : settings.background === 'white' ? [255, 255, 255] : undefined;
+  // Only what the person typed: source metadata is never carried, and an empty field adds no option at all.
+  const metadata = batchExportFileMetadata(settings);
 
   let pixels: PixelBuffer | null = null;
 
@@ -136,7 +139,7 @@ export async function exportConfiguredProjectPhotoDetailed(
     const signature = new Uint8Array(await sourceFile.slice(0, PNG_SIGNATURE.length).arrayBuffer());
     if (!await current()) return null;
     const png = PNG_SIGNATURE.every((byte, index) => signature[index] === byte);
-    const allowPngCopy = resolveBatchExportLongEdgePx(settings) === null && settings.format === 'png' && !matte;
+    const allowPngCopy = resolveBatchExportLongEdgePx(settings) === null && settings.format === 'png' && !matte && !metadata;
     const decoded = await decodeProjectPhoto(sourceFile, signature, png, allowPngCopy).catch((error: unknown) => {
       const detail = error instanceof Error ? error.message : '';
       throw new Error(COPY.couldNotDecode(detail), { cause: error });
@@ -166,6 +169,7 @@ export async function exportConfiguredProjectPhotoDetailed(
       ...(options.padToSquare === undefined ? {} : { padToSquare: options.padToSquare }),
       ...(settings.format === 'png' ? {} : { quality: quality / 100 }),
       ...(matte ? { matte, flattenAlpha: true } : {}),
+      ...(metadata ? { metadata } : {}),
     },
     true,
     watch.signal,
