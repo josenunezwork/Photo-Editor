@@ -26,7 +26,8 @@ const median = (values: readonly number[]) => { const s = [...values].sort((a, b
 const round = (value: number) => Math.round(value * 100) / 100;
 
 const inputs = Array.from({ length: ROWS }, (_, i) => result(i));
-const passes = [];
+interface Pass { medianRowMs: number; longestRowMs: number; rankMs: number; totalMs: number; comparable: number; flagged: number }
+const passes: Pass[] = [];
 for (let pass = 0; pass < PASSES; pass++) {
   const perRow: number[] = [];
   const rows = inputs.map((pixels, i) => {
@@ -41,7 +42,7 @@ for (let pass = 0; pass < PASSES; pass++) {
   passes.push({ medianRowMs: median(perRow), longestRowMs: Math.max(...perRow), rankMs, totalMs: perRow.reduce((a, b) => a + b, 0) + rankMs,
     comparable: ranking.comparable, flagged: ranking.flagged });
 }
-const pick = (key: keyof typeof passes[number]) => round(median(passes.map(pass => pass[key])));
+const pick = (key: keyof Pass) => round(median(passes.map(pass => pass[key])));
 const summary = {
   rows: ROWS, edge: EDGE, passes: PASSES,
   medianRowMs: pick('medianRowMs'), longestRowMs: pick('longestRowMs'), rankAllMs: pick('rankMs'), totalMs: pick('totalMs'),
