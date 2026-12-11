@@ -3178,8 +3178,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   };
   /**
    * The clean-first-draft rule: the witness reads that back delivering a first draft with its review findings as advice,
-   * or null to keep today's path. Holds only when the review failed the draft (`failed`: the verdict is partial, so the
-   * repair ladder would run), before any rung ran on the program (no attempts), with no gating measured doubt and no
+   * or null to keep today's path. Holds only when the repair ladder would run next (`failed`), before any rung ran on the program (no attempts), with no gating measured doubt and no
    * removal layer the witness flags, when every review finding sits on a removal layer whose draft the witness measures
    * featureless (removalDraftMeasuresFlat) and actually edited, with its box centred inside that layer's witnessed
    * matte. A protected-detail finding, a finding without a box, or a named next repair keep today's path.
@@ -5718,8 +5717,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             // A first draft the witness measures featureless needs no re-ask: the clean-first-draft rule below delivers it.
             if (!reviewVerdict.reviewIncomplete && input.rankLayerCandidates
               && !(!measured.fastFailed && !activeOpenMemoryCandidate && !startingProgramActive && measuredFlatAdvisory(
-                reviewVerdict.state === 'partial' || reviewVerdict.doubts.some(doubt => doubt.from === 'review' && doubt.gating),
-                [...initialMeasuredDoubts, ...reviewVerdict.doubts], activeProgram, execution))) {
+                reviewVerdict.state !== 'clean', [...initialMeasuredDoubts, ...reviewVerdict.doubts], activeProgram, execution))) {
               const recheck = await checkStillPresentClaims(reviewVerdict, activeProgram, execution, measured.measurements.layerEffects,
                 input.rankLayerCandidates);
               reviewCalls += recheck.calls;
@@ -5889,8 +5887,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         // Clean first draft: when the witness measures every reviewed removal featureless (measuredFlatAdvisory), the
         // draft is delivered now and the review findings are recorded as advice. Mined live receipts: every later rung on such
         // drafts (retry sources, a repair turn, a second review, a paid call) was superseded and the first draft delivered.
-        const flatReads = !measured.fastFailed && bestExecution === execution && !activeOpenMemoryCandidate && !startingProgramActive
-          ? measuredFlatAdvisory(verdict.state === 'partial', verdict.doubts, activeProgram, execution) : null;
+        // `ladderNext` mirrors the exits below: a clean verdict, or a look verdict with no open doubt and nothing gating,
+        // is delivered as it is; anything else goes to the repair ladder.
+        const ladderNext = verdict.state === 'partial' || (verdict.state === 'look'
+          && (nextDoubt(verdict, activeProgram) !== null || verdict.doubts.some(doubt => doubt.gating)));
+        const flatReads = ladderNext && !measured.fastFailed && bestExecution === execution && !activeOpenMemoryCandidate
+          && !startingProgramActive ? measuredFlatAdvisory(true, verdict.doubts, activeProgram, execution) : null;
         if (flatReads) {
           // The review findings stay in the receipt (trace and journal) as advice, not in the verdict: the measurements
           // contradict them, and a kept finding would report a Ready draft as keepable-with-doubts (CLI exit 2) where the

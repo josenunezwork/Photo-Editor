@@ -128,17 +128,19 @@ it.each([
   if (ladder) expect(calls.repairTurns + calls.paid.length + calls.reviews - 1, 'main\'s ladder ran after the first review').toBeGreaterThan(0);
 });
 
-// layerProgramFlow.test.ts 'keeps uncalibrated non-generative review findings advisory (look)' pins main's verdict on
-// this shape; here only that the rule stays out of it.
-it('a finding that is already advice (not gating) is left to main\'s path', async () => {
+// A look verdict with an open (repairable) finding still starts main's ladder, so the rule applies; a look verdict with
+// no open finding is delivered as it is on main (layerProgramFlow.test.ts 'keeps uncalibrated non-generative review
+// findings advisory (look)' pins that case, and the rule does not reach it).
+it('a look verdict whose open finding would start the ladder takes the rule', async () => {
   const { input, calls } = setup('flat', { ...stillThere(INSIDE), gating: false });
   const review = input.review;
-  await runLayerProgramFlow({ ...input, review: async (...args) => {
+  const outcome = await runLayerProgramFlow({ ...input, review: async (...args) => {
     const verdict = await review(...args);
     return verdict.state === 'partial' ? { ...verdict, state: 'look' } : verdict;
   } });
-  expect(calls.reviews).toBeGreaterThan(0);
-  expect(advisory(calls.trace)).toHaveLength(0);
+  expect(advisory(calls.trace)).toHaveLength(1);
+  expect([calls.reviews, calls.repairTurns, calls.paid.length]).toEqual([1, 0, 0]);
+  expect(outcome.status === 'completed' && outcome.externalPhase).toBe('ready');
 });
 
 // The live t1 replay shape: the critic's finding comes back uncalibrated (not gating) but the review failed the draft,
