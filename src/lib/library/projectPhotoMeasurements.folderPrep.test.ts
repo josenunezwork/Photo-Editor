@@ -59,7 +59,7 @@ class TestWorker {
   onmessage: ((event: { data: { evidence?: PhotoMeasurements } }) => void) | null = null;
   onerror: (() => void) | null = null;
   postMessage(message: PhotoMeasurementWorkerRequest) {
-    ports.posted.push(message.file.name);
+    ports.posted.push((message.file as File).name);
     queueMicrotask(() => this.onmessage?.({ data: { evidence: { ...plain, sharpness: message.file.size } } }));
   }
   terminate() {}
