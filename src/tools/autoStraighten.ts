@@ -8,8 +8,11 @@ const MIN_LINE_EVIDENCE = 100 * .05;
 /** How often each angled-product abstention fired (replay and study counts). */
 export const straightenAbstentions = { outOfWindow: 0, weakOtherAxis: 0, noLine: 0 };
 
-/** How often `proposeStraighten` partitioned its edges by axis (once per call that reaches voting); tests read it. */
-export const straightenWork = { edgePartitions: 0 };
+/**
+ * How often `proposeStraighten` partitioned its edges by axis (once per call that reaches voting) and how many
+ * passes `scoreLines` made over a step's votes (one per step and axis); tests read them.
+ */
+export const straightenWork = { edgePartitions: 0, lineScans: 0 };
 
 function bestAxisPeak(scores: readonly number[]) {
   let best = 0;
@@ -33,6 +36,9 @@ function bestAxisPeak(scores: readonly number[]) {
 let grayScratch = new Float32Array(0);
 let edgePixelScratch = new Int32Array(0);
 let votesScratch = new Float32Array(0);
+let lineBinScratch = new Uint8Array(0);
+/** The 31 best window sums of one step, by value (descending) then bin (ascending); see `scoreLines`. */
+const topValues = new Float64Array(31), topBins = new Int32Array(31);
 
 /** Bounded Sobel/Hough voting favours long horizontal and vertical edges over local texture. */
 export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxis): StraightenProposal | null {
@@ -80,29 +86,48 @@ export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxi
   const radius = Math.ceil(Math.hypot(width, height));
   const horizontalScores: number[] = [], verticalScores: number[] = [];
   const horizontalLines: number[][] = [], verticalLines: number[][] = [];
-  const windowSums = new Float64Array(radius * 2 + 1);
+  // Each line pick is the first bin (lowest index on equal values) with the largest positive three-bin window sum
+  // more than 7 bins from every earlier pick. In the order (value descending, bin ascending) over positive sums,
+  // every sum ahead of a pick lies within 7 bins of an earlier pick, at most 15 per pick, so the third pick ranks
+  // at most 31st. One pass keeps the first 31 in that order (an equal value never displaces an earlier bin), and
+  // the picks are read from them with the same exclusion test.
   const scoreLines = (votes: Float32Array) => {
-    // The three-bin window sum at each bin, computed once per step instead of once per selected line.
-    for (let i = 2; i < votes.length - 2; i++) windowSums[i] = votes[i - 1]! + votes[i]! + votes[i + 1]!;
+    straightenWork.lineScans++;
+    let count = 0;
+    let previous = votes[1]!, current = votes[2]!;
+    for (let i = 2; i < votes.length - 2; i++) {
+      const next = votes[i + 1]!;
+      const value = previous + current + next;
+      previous = current; current = next;
+      if (value <= 0 || (count === 31 && value <= topValues[30]!)) continue;
+      let slot = count < 31 ? count++ : 30;
+      for (; slot > 0 && topValues[slot - 1]! < value; slot--) { topValues[slot] = topValues[slot - 1]!; topBins[slot] = topBins[slot - 1]!; }
+      topValues[slot] = value; topBins[slot] = i;
+    }
     const selected: number[] = [];
     let score = 0;
     for (let line = 0; line < 3; line++) {
-      let bestValue = 0, bestIndex = -1;
       const first = line > 0 ? selected[0]! : -100, second = line > 1 ? selected[1]! : -100;
-      for (let i = 2; i < votes.length - 2; i++) {
+      let pick = -1;
+      for (let k = 0; k < count; k++) {
+        const i = topBins[k]!;
         if (Math.abs(first - i) < 8 || Math.abs(second - i) < 8) continue;
-        const value = windowSums[i]!;
-        if (value > bestValue) { bestValue = value; bestIndex = i; }
+        pick = k;
+        break;
       }
-      if (bestIndex < 0) break;
-      selected.push(bestIndex);
-      score += bestValue;
+      if (pick < 0) break;
+      selected.push(topBins[pick]!);
+      score += topValues[pick]!;
     }
     return { score, selected };
   };
   // Edge-major voting: each edge votes only across the steps its normal can pass the gate at (the gate admits
-  // ~16.3 degrees, the range adds 2 steps of margin), and the exact per-step test still decides each vote. Edges
-  // stay in order, so each (step, bin) receives the same additions in the same order as a step-major scan.
+  // ~16.3 degrees, the range adds 2 steps of margin). Edges stay in order, so each (step, bin) receives the same
+  // additions in the same order as a step-major scan. Within an edge's range the gate passes on one run of steps:
+  // the dot is cos(step - normal angle) to within ~1e-15, the vertical gate sees angles within ~49 degrees (where
+  // cosine is concave) and the horizontal one angles within 90 +- 49 degrees (where it is monotonic), and near
+  // either threshold it changes by over 1e-3 per step. So the exact test is applied inward from each end of the
+  // range until it passes, and every step between the two passing ends votes.
   const bins = radius * 2 + 1;
   if (votesScratch.length < 2 * 121 * bins) votesScratch = new Float32Array(2 * 121 * bins);
   else votesScratch.fill(0, 0, 2 * 121 * bins);
@@ -114,26 +139,26 @@ export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxi
     sines[step + 60] = Math.sin(angle);
   }
   const gateSteps = Math.acos(.96) * 720 / Math.PI;
-  const stepRange = (offAxis: number) => {
-    const centre = offAxis * 720 / Math.PI;
-    return [Math.max(-60, Math.ceil(centre - gateSteps) - 2) + 60, Math.min(60, Math.floor(centre + gateSteps) + 2) + 60] as const;
-  };
   for (let k = 0; k < verticalCount; k++) {
     const edge = verticalEdges[k]!, x = edges[edge]!, y = edges[edge + 1]!, nx = edges[edge + 2]!, ny = edges[edge + 3]!;
     const weight = edges[edge + 4]!;
-    const [first, last] = stepRange(nx < 0 ? Math.atan2(-ny, -nx) : Math.atan2(ny, nx));
-    for (let index = first; index <= last; index++) {
-      const c = cosines[index]!, s = sines[index]!;
-      if (Math.abs(nx * c + ny * s) > .96) verticalVotes[index * bins + Math.round(x * c + y * s) + radius]! += weight;
+    const centre = (nx < 0 ? Math.atan2(-ny, -nx) : Math.atan2(ny, nx)) * 720 / Math.PI;
+    let first = Math.max(-60, Math.ceil(centre - gateSteps) - 2) + 60, last = Math.min(60, Math.floor(centre + gateSteps) + 2) + 60;
+    while (first <= last && !(Math.abs(nx * cosines[first]! + ny * sines[first]!) > .96)) first++;
+    while (last > first && !(Math.abs(nx * cosines[last]! + ny * sines[last]!) > .96)) last--;
+    for (let index = first, row = first * bins + radius; index <= last; index++, row += bins) {
+      verticalVotes[row + Math.round(x * cosines[index]! + y * sines[index]!)]! += weight;
     }
   }
   for (let k = 0; k < horizontalCount; k++) {
     const edge = horizontalEdges[k]!, x = edges[edge]!, y = edges[edge + 1]!, nx = edges[edge + 2]!, ny = edges[edge + 3]!;
     const weight = edges[edge + 4]!;
-    const [first, last] = stepRange((ny < 0 ? Math.atan2(-ny, -nx) : Math.atan2(ny, nx)) - Math.PI / 2);
-    for (let index = first; index <= last; index++) {
-      const c = cosines[index]!, s = sines[index]!;
-      if (Math.abs(nx * c + ny * s) < .28) horizontalVotes[index * bins + Math.round(-x * s + y * c) + radius]! += weight;
+    const centre = ((ny < 0 ? Math.atan2(-ny, -nx) : Math.atan2(ny, nx)) - Math.PI / 2) * 720 / Math.PI;
+    let first = Math.max(-60, Math.ceil(centre - gateSteps) - 2) + 60, last = Math.min(60, Math.floor(centre + gateSteps) + 2) + 60;
+    while (first <= last && !(Math.abs(nx * cosines[first]! + ny * sines[first]!) < .28)) first++;
+    while (last > first && !(Math.abs(nx * cosines[last]! + ny * sines[last]!) < .28)) last--;
+    for (let index = first, row = first * bins + radius; index <= last; index++, row += bins) {
+      horizontalVotes[row + Math.round(-x * sines[index]! + y * cosines[index]!)]! += weight;
     }
   }
   for (let step = -60; step <= 60; step++) {
@@ -151,23 +176,29 @@ export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxi
    * Orientation (radians, same convention as the steps) of the edges that voted for the axis's winning lines,
    * read from their own gradients: the weighted mean signed difference between each edge's normal and the
    * step's normal, added to the step angle. A line inside the window reads back near the step; edges of a line
-   * past the window all lean the same way and read back past it.
+   * past the window all lean the same way and read back past it. Only the axis's partition is read (an edge
+   * outside it fails the gate at every step, as in voting) and each winning line marks its bins +-1 once.
    */
   const supportingOrientation = (lineAxis: StraightenAxis, stepIndex: number) => {
     const angle = (stepIndex - 60) * Math.PI / 720, c = Math.cos(angle), s = Math.sin(angle);
     const [ix, iy] = lineAxis === 'vertical' ? [c, s] : [-s, c];
     const lines = (lineAxis === 'vertical' ? verticalLines : horizontalLines)[stepIndex]!;
+    const [list, count] = lineAxis === 'vertical' ? [verticalEdges, verticalCount] : [horizontalEdges, horizontalCount];
+    if (lineBinScratch.length < bins) lineBinScratch = new Uint8Array(bins);
+    const lineBins = lineBinScratch;
+    for (const line of lines) lineBins[line - 1] = lineBins[line] = lineBins[line + 1] = 1;
     let sum = 0, total = 0;
-    for (let edge = 0; edge < edgeCount * 5; edge += 5) {
-      const x = edges[edge]!, y = edges[edge + 1]!, nx = edges[edge + 2]!, ny = edges[edge + 3]!, weight = edges[edge + 4]!;
+    for (let k = 0; k < count; k++) {
+      const edge = list[k]!, x = edges[edge]!, y = edges[edge + 1]!, nx = edges[edge + 2]!, ny = edges[edge + 3]!, weight = edges[edge + 4]!;
       const dot = nx * ix + ny * iy;
       if (lineAxis === 'vertical' ? Math.abs(dot) <= .96 : Math.abs(nx * c + ny * s) >= .28 || y <= height * .15 || y >= height * .8) continue;
       const bin = Math.round(lineAxis === 'vertical' ? x * c + y * s : -x * s + y * c) + radius;
-      if (!lines.some(line => Math.abs(line - bin) <= 1)) continue;
+      if (!lineBins[bin]) continue;
       const sign = dot < 0 ? -1 : 1;
       sum += weight * Math.atan2(sign * (ix * ny - iy * nx), sign * dot);
       total += weight;
     }
+    for (const line of lines) lineBins[line - 1] = lineBins[line] = lineBins[line + 1] = 0;
     return total > 0 ? angle + sum / total : angle;
   };
   const verticalPeak = bestAxisPeak(verticalScores);
