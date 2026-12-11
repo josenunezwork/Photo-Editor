@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { contextNotesKey, readContextNotes } from '@/lib/automation/project/context/contextNotesStore';
-import { preselectCandidates, preselectChoices, type PreselectHeldRow, type PreselectOverride } from '@/lib/automation/project/context/contextPreselect';
+import { preselectCandidates, preselectStatus, type PreselectHeldRow, type PreselectOverride } from '@/lib/automation/project/context/contextPreselect';
 import { readContextPreselect, writeContextPreselect } from '@/lib/automation/project/context/contextPreselectSetting';
 import type { ScoredDecisionInput } from '@/lib/automation/project/context/shadowNoteScore';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -13,7 +13,8 @@ import { GHOST, PRIMARY } from './projectMethodsStyles';
 /**
  * One strip above Need a Check: when the person turned the project's switch on and their earlier jobs agree with a
  * held photo's shadow note often enough (`preselectChoices`), it offers the same group action Review already has as
- * one button. Nothing is applied until that button is pressed; Not Now hides the strip for this job.
+ * one button. Nothing is applied until that button is pressed; Not Now hides the strip for this job. When the switch
+ * is on but the earlier jobs do not pass the bar yet, the same slot says how close they are (no buttons but Not Now).
  */
 
 type ReadEvents = (project: Pick<LibraryProject, 'id' | 'createdAt' | 'documents'>, lookId: string) => Promise<readonly ScoredDecisionInput[]>;
@@ -55,7 +56,7 @@ export function useContextPreselect(projectId: string, jobId: string, rows: read
 
 /** The More-menu switch item. */
 export const contextPreselectMoreItem = (preselect: { readonly on: boolean; readonly toggle: () => void }, busy: boolean): ProjectMethodReviewMoreItem => ({
-  key: 'context-preselect', label: COPY.menuItem, help: COPY.menuHelp, checked: preselect.on, disabled: busy,
+  key: 'context-preselect', label: COPY.menuItem, help: COPY.menuHelp(), checked: preselect.on, disabled: busy,
   hook: { 'data-project-method-context-preselect-switch': preselect.on ? 'on' : 'off' }, onSelect: preselect.toggle,
 });
 
@@ -92,15 +93,25 @@ export function ProjectMethodContextSuggestions({ project, jobId, lookId, rows, 
     return () => { live = false; };
   }, [key, loaded?.key, lookId, project, readEvents, wanted]);
   const events = loaded?.key === key ? loaded.events : null;
-  const choices = useMemo(() => (wanted && events ? preselectChoices({ notes, events, jobId, heldRows, switchOn }) : []),
+  const statuses = useMemo(() => (wanted && events ? preselectStatus({ notes, events, jobId, heldRows, switchOn }) : []),
     [events, heldRows, jobId, notes, switchOn, wanted]);
-  // One hold reason can pass today (held for size), so the strip shows the first choice.
-  const choice = choices[0];
-  if (!choice || dismissedJob === jobId) return null;
+  if (dismissedJob === jobId) return null;
+  // One hold reason can pass today (held for size), so the strip shows the first passing choice.
+  const choice = statuses.find(status => status.passes);
+  const notNow = <button className={GHOST} onClick={() => setDismissedJob(jobId)} type="button">{COPY.notNow}</button>;
+  if (!choice) {
+    const first = statuses[0];
+    if (!first) return null;
+    return <div aria-label={COPY.label} className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2"
+      data-project-method-context-status={first.short.join(' ')} role="status">
+      <p className="min-w-0 flex-1 text-[12px] tabular-nums text-muted">{COPY.status(first.override, first.agreed, first.decided, first.jobs)}</p>
+      {notNow}
+    </div>;
+  }
   return <div aria-label={COPY.label} className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2"
     data-project-method-context-suggestion={choice.override} role="group">
     <p className="min-w-0 flex-1 text-[12px] tabular-nums text-primary">{COPY.line(choice.override, choice.ordinals.length, choice.agreed, choice.decided)}</p>
     <button className={PRIMARY} disabled={busy} onClick={() => onResolve(choice.override, choice.ordinals)} type="button">{COPY.apply(choice.override, choice.ordinals.length)}</button>
-    <button className={GHOST} onClick={() => setDismissedJob(jobId)} type="button">{COPY.notNow}</button>
+    {notNow}
   </div>;
 }
