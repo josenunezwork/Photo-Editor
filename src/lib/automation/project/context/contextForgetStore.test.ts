@@ -30,16 +30,27 @@ describe('context forget store', () => {
     ]);
   });
 
-  it(`keeps the newest ${MAX_CONTEXT_FORGET_ENTRIES} entries`, () => {
+  it('never evicts an earlier Forget to make room for a new one', () => {
     const store = memory();
-    for (let i = 0; i < MAX_CONTEXT_FORGET_ENTRIES + 5; i++) {
+    expect(writeContextForget('p', { lookId: 'look-0', reason: 'margin-text', at: 1 }, () => store)).toBe(true);
+    for (let i = 1; i <= MAX_CONTEXT_FORGET_ENTRIES; i++) {
+      writeContextForget('p', { lookId: `look-${i}`, reason: 'margin-text', at: 1 + i }, () => store);
+    }
+    expect(isForgotten(readContextForget('p', () => store), 'look-0', 'margin-text', 0)).toBe(true);
+  });
+
+  it(`refuses a new Look and reason once ${MAX_CONTEXT_FORGET_ENTRIES} are stored, but still moves an existing one forward`, () => {
+    const store = memory();
+    for (let i = 0; i < MAX_CONTEXT_FORGET_ENTRIES; i++) {
       expect(writeContextForget('p', { lookId: `look-${i}`, reason: 'margin-text', at: 100 + i }, () => store)).toBe(true);
     }
+    const before = store.map.get(contextForgetKey('p'));
+    expect(writeContextForget('p', { lookId: 'look-new', reason: 'margin-text', at: 9999 }, () => store)).toBe(false);
+    expect(store.map.get(contextForgetKey('p'))).toBe(before);
+    expect(writeContextForget('p', { lookId: 'look-0', reason: 'margin-text', at: 9999 }, () => store)).toBe(true);
     const entries = readContextForget('p', () => store);
     expect(entries).toHaveLength(MAX_CONTEXT_FORGET_ENTRIES);
-    expect(entries[0]).toEqual({ lookId: `look-${MAX_CONTEXT_FORGET_ENTRIES + 4}`, reason: 'margin-text', at: 100 + MAX_CONTEXT_FORGET_ENTRIES + 4 });
-    expect(entries.some(entry => entry.lookId === 'look-4')).toBe(false);
-    expect(entries.some(entry => entry.lookId === 'look-5')).toBe(true);
+    expect(entries[0]).toEqual({ lookId: 'look-0', reason: 'margin-text', at: 9999 });
   });
 
   it('keys projects so no id reads as another', () => {

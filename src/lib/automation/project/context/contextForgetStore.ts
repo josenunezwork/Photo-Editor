@@ -7,8 +7,11 @@
  */
 
 const KEY_PREFIX = 'gimpshop.projectContextForget.v1:';
-/** Entries kept per project, newest first. */
-export const MAX_CONTEXT_FORGET_ENTRIES = 64;
+/**
+ * Most distinct Look and reason entries per project. A full store refuses a new pair rather than evicting an older
+ * Forget, which would silently bring forgotten choices back.
+ */
+export const MAX_CONTEXT_FORGET_ENTRIES = 512;
 const MAX_FIELD = 256;
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
@@ -51,8 +54,9 @@ export function readContextForget(projectId: string, storage: () => StorageLike 
 }
 
 /**
- * Adds (or moves forward) the entry for this Look and reason, keeping the newest `MAX_CONTEXT_FORGET_ENTRIES`.
- * Returns false, changing nothing, when the input is invalid or storage refuses.
+ * Adds (or moves forward) the entry for this Look and reason. Never drops another entry. Returns false, changing
+ * nothing, when the input is invalid, the pair is new and `MAX_CONTEXT_FORGET_ENTRIES` are already stored, or storage
+ * refuses.
  */
 export function writeContextForget(projectId: string, entry: ContextForgetEntryV1,
   storage: () => StorageLike = defaultStorage): boolean {
@@ -61,9 +65,9 @@ export function writeContextForget(projectId: string, entry: ContextForgetEntryV
   try {
     const others = readContextForget(projectId, storage)
       .filter(existing => existing.lookId !== entry.lookId || existing.reason !== entry.reason);
+    if (others.length >= MAX_CONTEXT_FORGET_ENTRIES) return false;
     const entries = [{ lookId: entry.lookId, reason: entry.reason, at: entry.at }, ...others]
-      .sort((a, b) => b.at - a.at)
-      .slice(0, MAX_CONTEXT_FORGET_ENTRIES);
+      .sort((a, b) => b.at - a.at);
     const value: ContextForgetRecordV1 = { v: 1, entries };
     storage().setItem(contextForgetKey(projectId), JSON.stringify(value));
     return true;
