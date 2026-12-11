@@ -20,6 +20,8 @@ import {
 } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, type MethodSubjectAdmission } from './methodSubjectAdmission';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { openLocalObjectModel, type LocalModelName } from '../marketplaceBatch/localObjectModel';
+import { SHARED_OBJECT_MODEL_UNAVAILABLE, type SharedObjectModelPort } from './sharedObjectModel';
 import { measureCaptionPhoto, type CaptionPhoto, type CaptionPhotoMeasure } from './methodRecurringCaptions';
 import { METHOD_SAM_PHOTO_BUDGET_MS, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
@@ -259,6 +261,8 @@ interface WorkerContext {
   readonly subjectAdmission: MethodSubjectAdmission;
   /** The parent answers this worker's SAM 3.1 requests from the run's one child; the worker starts none of its own. */
   readonly sharedSegmenter?: boolean;
+  /** The parent runs this worker's object- and person-model inputs on its group's shared child; the worker compiles none. */
+  readonly sharedObjectModel?: boolean;
 }
 type Request =
   | { readonly type: 'prepare'; readonly photo: MethodSetPhoto }
@@ -277,9 +281,12 @@ type Reply =
 type ToWorker =
   | { readonly kind: 'request'; readonly id: number; readonly request: Request }
   | { readonly kind: 'segmented'; readonly id: number; readonly response: MethodSamResponse }
-  | { readonly kind: 'segment-failed'; readonly id: number; readonly reason: string };
+  | { readonly kind: 'segment-failed'; readonly id: number; readonly reason: string }
+  | { readonly kind: 'object-ran'; readonly id: number; readonly output: Float32Array }
+  | { readonly kind: 'object-failed'; readonly id: number; readonly reason: string };
 type FromWorker =
   | { readonly kind: 'reply'; readonly id: number; readonly reply: Reply }
+  | { readonly kind: 'object'; readonly id: number; readonly model: LocalModelName; readonly input: Float32Array }
   | { readonly kind: 'segment'; readonly id: number; readonly request: MethodSamRequest }
   | { readonly kind: 'segment-cancel'; readonly id: number };
 
@@ -401,6 +408,8 @@ export interface MethodWorkerChild {
 export interface MethodWorkerOptions {
   /** The run's shared SAM 3.1 port; without it each worker starts its own child when a photo needs one. */
   readonly segmenter?: SharedMethodSamPort;
+  /** The run's shared object model for this worker's group; without it the worker compiles its own when needed. */
+  readonly objectModel?: SharedObjectModelPort;
   readonly fork?: () => MethodWorkerChild;
 }
 
@@ -452,6 +461,16 @@ function launchMethodWorker(options: MethodWorkerOptions) {
       const controller = segments.get(message.id);
       segments.delete(message.id);
       controller?.abort();
+      return;
+    }
+    if (message.kind === 'object') {
+      const { id, model, input } = message;
+      if (gone) return;
+      if (!options.objectModel) { send({ kind: 'object-failed', id, reason: SHARED_OBJECT_MODEL_UNAVAILABLE }); return; }
+      void options.objectModel.run(model, input).then(
+        output => send({ kind: 'object-ran', id, output }),
+        (error: unknown) => send({ kind: 'object-failed', id, reason: error instanceof Error ? error.message : SHARED_OBJECT_MODEL_UNAVAILABLE }),
+      );
       return;
     }
     const { id, request } = message;
@@ -511,7 +530,7 @@ export function createMethodWorker(options: MethodWorkerOptions = {}) {
       return reply.photo;
     },
     async execute(photo: MethodPhoto, context: WorkerContext) {
-      const shared = { ...context, ...(options.segmenter ? { sharedSegmenter: true } : {}) };
+      const shared = { ...context, ...(options.segmenter ? { sharedSegmenter: true } : {}), ...(options.objectModel ? { sharedObjectModel: true } : {}) };
       const reply = await request(() => ({ type: 'execute', photo, ...(configured ? {} : { context: shared }) }));
       if (reply.type !== 'executed') throw new Error('Unexpected method worker reply.');
       configured = true;
@@ -553,7 +572,21 @@ function parentSegmenter(send: (message: FromWorker) => void,
   };
 }
 
-/** The worker side: answers photo requests and, when the run shares SAM 3.1, asks the parent for every segmentation. */
+/** A local-model runner that sends each preprocessed input to the parent's shared models and waits for the output. */
+function parentObjectRunner(send: (message: FromWorker) => void,
+  waiting: Map<number, { resolve(output: Float32Array): void; reject(error: Error): void }>) {
+  let nextId = 0;
+  return (model: LocalModelName, input: Float32Array) => new Promise<Float32Array>((resolve, reject) => {
+    const id = ++nextId;
+    waiting.set(id, { resolve, reject });
+    send({ kind: 'object', id, model, input });
+  });
+}
+
+/**
+ * The worker side: answers photo requests and, when the run shares SAM 3.1 or the object model, asks the parent for
+ * every segmentation or object-model inference.
+ */
 export function serveMethodWorker(parent: MethodWorkerParent, options: {
   readonly execute?: typeof executeMethodWork;
   readonly exit?: () => void;
@@ -565,12 +598,15 @@ export function serveMethodWorker(parent: MethodWorkerParent, options: {
   let subject: ReturnType<typeof openCatalogueSubjectSupport> | undefined;
   let capabilityHandles: ReturnType<typeof openMethodCapabilitySessions> | undefined;
   const segments = new Map<number, { resolve(response: MethodSamResponse): void; reject(error: Error): void }>();
+  const objects = new Map<number, { resolve(output: Float32Array): void; reject(error: Error): void }>();
   let closing = false;
   const close = async () => {
     if (closing) return;
     closing = true;
     for (const waiter of segments.values()) waiter.reject(new Error('sam31-closed'));
     segments.clear();
+    for (const waiter of objects.values()) waiter.reject(new Error(SHARED_OBJECT_MODEL_UNAVAILABLE));
+    objects.clear();
     await Promise.allSettled([
       capabilityHandles?.then(handles => handles.close()),
       subject?.then(opened => opened.close()),
@@ -585,6 +621,7 @@ export function serveMethodWorker(parent: MethodWorkerParent, options: {
     });
   };
   const segmenter = parentSegmenter(send, segments);
+  const runModel = parentObjectRunner(send, objects);
 
   async function respond(request: Request): Promise<Reply> {
     if (request.type === 'prepare') {
@@ -595,13 +632,18 @@ export function serveMethodWorker(parent: MethodWorkerParent, options: {
     }
     context ??= request.context;
     if (!context) throw new Error('Method worker context is missing.');
-    const { run, subjectAdmission, sharedSegmenter } = context;
+    const { run, subjectAdmission, sharedSegmenter, sharedObjectModel } = context;
     const result = await execute({ ...run, ...request.photo }, getDecoder,
       async () => {
         // A shared run asks the parent only when the parent admitted SAM 3.1, so the two admissions stay equal.
         const shared = sharedSegmenter && subjectAdmission.sam31.enabled ? { segmenter } : {};
         const { support } = await (subject ??= openCatalogueSubjectSupport({ method: run.method,
-          ...(run.matteDirectory ? { matteDirectory: run.matteDirectory } : {}), ...shared }));
+          ...(run.matteDirectory ? { matteDirectory: run.matteDirectory } : {}), ...shared }).then(opened => {
+          // The support's own models are lazy and never compiled here: both run on the parent's shared child.
+          if (!sharedObjectModel || !opened.support.objectModel) return opened;
+          const objectModel = openLocalObjectModel({ runModel });
+          return { support: { ...opened.support, objectModel }, close: async () => { objectModel.close(); await opened.close(); } };
+        }));
         assertMethodSubjectAdmission(subjectAdmission, methodSubjectAdmission(support));
         return support;
       },
@@ -625,6 +667,13 @@ export function serveMethodWorker(parent: MethodWorkerParent, options: {
       const waiter = segments.get(message.id);
       segments.delete(message.id);
       if (message.kind === 'segmented') waiter?.resolve(message.response);
+      else waiter?.reject(new Error(message.reason));
+      return;
+    }
+    if (message.kind === 'object-ran' || message.kind === 'object-failed') {
+      const waiter = objects.get(message.id);
+      objects.delete(message.id);
+      if (message.kind === 'object-ran') waiter?.resolve(message.output);
       else waiter?.reject(new Error(message.reason));
       return;
     }
