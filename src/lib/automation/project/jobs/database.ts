@@ -1554,6 +1554,12 @@ export class AutomationJobsDatabase {
       bumpedTime,
       isLeaseCurrent,
       validateRecord: record => assertRecordStorable(record, this.policy),
+      validateRecordWithProvenPlan: (record, planBytes) => {
+        // The caller proved `record.plan` (see projectMethodStorage's proven stage plans); only its decoder is skipped.
+        const decoded = decodeAutomationJobRecordWithDecodedPlan(record, record.plan);
+        if (!decoded) throw new Error('Refusing to persist an invalid automation job record.');
+        return assertDecodedRecordWithinPolicy(decoded, this.policy, planBytes);
+      },
       advanceJournalRevision: record => {
         // The live record has already been decoded. Only its numeric revision changes.
         const updatedAt = bumpedTime(record, this.now);
