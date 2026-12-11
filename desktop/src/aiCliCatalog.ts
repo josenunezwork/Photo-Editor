@@ -7,9 +7,10 @@
 // - Nothing under a CLI's config or credential folders (`~/.codex`, `~/.claude`, `~/.gemini`, ...) is opened.
 // - Local models come from `ollama list` (the local runner's own catalogue), same limits.
 // - codex is offered only when its own rendering of the model-visible tool list (`codex debug prompt-input`, no model
-//   call) under exactly the run's overrides holds no command, image-reading, browser, MCP-server or unknown tool. The
-//   probe runs with an empty, throwaway CODEX_HOME; its verdict is cached per codex path and version; a failed or
-//   unreadable probe withholds codex.
+//   call) under exactly the run's overrides, model included, holds no command, image-reading, browser, MCP-server,
+//   model-choosing sub-agent or unknown tool, both in an empty throwaway CODEX_HOME and in the person's own. The
+//   verdict is cached per codex path, version and model; a failed or unreadable probe withholds codex, and `ai.run`
+//   refuses a codex model without a clean verdict.
 
 import { execFile } from 'node:child_process';
 import * as nodeFs from 'node:fs/promises';
@@ -75,26 +76,58 @@ export const CODEX_CONFIG_OVERRIDES: readonly string[] = Object.freeze([
   ...CODEX_TOOLS_OFF.flatMap(feature => ['-c', `features.${feature}=false`]),
 ]);
 
-/** Renders the model-visible prompt, tool list included, as JSON. No model call. */
-export const CODEX_TOOLS_PROBE_ARGS: readonly string[] = Object.freeze(['debug', 'prompt-input', ...CODEX_CONFIG_OVERRIDES, 'ping']);
+/** A model name safe inside a TOML string (the contract's own pattern; no quote or backslash). */
+const CODEX_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/u;
+
+/**
+ * The overrides a codex run with `model` carries (the model as `-c model="..."`, so the run and its probe name it the
+ * same way); null for a model name that is not safe to pass.
+ */
+export function codexRunOverrides(model?: string): readonly string[] | null {
+  if (model === undefined) return CODEX_CONFIG_OVERRIDES;
+  if (!CODEX_MODEL.test(model)) return null;
+  return Object.freeze([...CODEX_CONFIG_OVERRIDES, '-c', `model="${model}"`]);
+}
+
+/** Renders the model-visible prompt, tool list included, as JSON, for the run with `model`. No model call. */
+export function codexToolsProbeArgs(model?: string): readonly string[] {
+  const overrides = codexRunOverrides(model);
+  if (overrides === null) throw new Error('unsafe model name');
+  return Object.freeze(['debug', 'prompt-input', ...overrides, 'ping']);
+}
+
+/** The probe for the default model (what detection checks before offering codex). */
+export const CODEX_TOOLS_PROBE_ARGS: readonly string[] = codexToolsProbeArgs();
 
 /** Namespaces codex puts its own tools in. Any other (an MCP server, an app) withholds codex. */
 const CODEX_NAMESPACES: ReadonlySet<string> = new Set(['functions', 'clock', 'collaboration']);
 /**
  * Tools that cannot reach the disk, the network or another program beyond the turn's own model:
  * - waiting, asking the (absent) person, the clock;
- * - sub-agents, which get this same tool list (the overrides apply to the whole session);
+ * - the sub-agent helpers that only address agents already spawned (`spawn_agent` itself is judged on its schema:
+ *   a sub-agent may pick its own model, whose tool list was never probed);
  * - the MCP resource readers, which have no server to read from (`mcp_servers={}`, apps off).
  */
 const CODEX_INERT_TOOLS: ReadonlySet<string> = new Set([
   'wait', 'request_user_input', 'request_user_input_async', 'send_message_to_user_async', 'sleep', 'curr_time', 'clock__curr_time',
-  'followup_task', 'interrupt_agent', 'list_agents', 'send_message', 'spawn_agent', 'wait_agent', 'close_agent', 'assign_agent_task',
+  'followup_task', 'interrupt_agent', 'list_agents', 'send_message', 'wait_agent', 'close_agent',
   'list_mcp_resource_templates', 'list_mcp_resources', 'read_mcp_resource',
 ]);
 const CODE_MODE_CONTAINER = /^Run JavaScript code to orchestrate\/compose tool calls\b/u;
 const CODE_MODE_SEALED = 'no file system, no network access';
 const NESTED_TOOL = /^### `([^`\n]+)`$/gmu;
 const READ_ONLY_NEVER = ['`sandbox_mode` is `read-only`', 'Approval policy is currently never'] as const;
+
+/**
+ * A `spawn_agent` whose schema closes its arguments and offers no `model` (or provider/profile) override: its sub-agents
+ * run on the probed model with the same overrides. codex 0.174.0 offers `model`, so codex is withheld there.
+ */
+function spawnPinned(parameters: unknown): boolean {
+  if (typeof parameters !== 'object' || parameters === null) return false;
+  const { properties, additionalProperties } = parameters as { properties?: unknown; additionalProperties?: unknown };
+  if (additionalProperties !== false || typeof properties !== 'object' || properties === null) return false;
+  return !Object.keys(properties).some(key => /model|provider|profile|config/iu.test(key));
+}
 
 export interface CodexToolsVerdict {
   readonly offered: boolean;
@@ -145,7 +178,7 @@ export function judgeCodexTools(stdout: string): CodexToolsVerdict {
     if (!Array.isArray(list)) return false;
     for (const tool of list as unknown[]) {
       if (typeof tool !== 'object' || tool === null) return false;
-      const { type, name, description, tools: children } = tool as { type?: unknown; name?: unknown; description?: unknown; tools?: unknown };
+      const { type, name, description, parameters, tools: children } = tool as { type?: unknown; name?: unknown; description?: unknown; parameters?: unknown; tools?: unknown };
       if (typeof name !== 'string' || name.length === 0) return false;
       if (type === 'namespace') {
         if (namespace !== null) return false;
@@ -164,6 +197,10 @@ export function judgeCodexTools(stdout: string): CodexToolsVerdict {
         }
         continue;
       }
+      if (name === 'spawn_agent' && namespace === 'collaboration') {
+        if (!spawnPinned(parameters)) blocked.push(id);
+        continue;
+      }
       if (!passes(name)) blocked.push(id);
     }
     return true;
@@ -171,6 +208,8 @@ export function judgeCodexTools(stdout: string): CodexToolsVerdict {
   for (const list of toolLists) if (!visit(list, null)) return unparseable;
   return { offered: blocked.length === 0, tools, blocked };
 }
+
+export type CodexProbeHome = 'throwaway' | 'own';
 
 export interface CatalogDeps {
   readonly home: string;
@@ -180,10 +219,12 @@ export interface CatalogDeps {
   /** Runs `file` with `args`, no shell; resolves stdout, rejects on a non-zero exit, a signal or the timeout. */
   readonly probe: (file: string, args: readonly string[], timeoutMs: number) => Promise<string>;
   /**
-   * Runs codex at `path` with `args` (the tools probe), no shell, in an empty throwaway CODEX_HOME that is also the
-   * working directory, so neither the person's codex config nor a project file shapes the answer; resolves stdout.
+   * Runs codex at `path` with `args` (the tools probe), no shell, in a throwaway working directory, so no project file
+   * shapes the answer; resolves stdout. `throwaway`: that folder is also an empty CODEX_HOME (no config at all, as
+   * `--ignore-user-config` means). `own`: the person's codex home, as the run uses it (skills or plugins there could
+   * add tools). Neither reads a codex file from this app.
    */
-  readonly probeCodexTools: (path: string, args: readonly string[]) => Promise<string>;
+  readonly probeCodexTools: (path: string, args: readonly string[], home: CodexProbeHome) => Promise<string>;
 }
 
 export function nodeCatalogDeps(): CatalogDeps {
@@ -207,13 +248,13 @@ export function nodeCatalogDeps(): CatalogDeps {
         else resolve(String(stdout));
       });
     }),
-    probeCodexTools: async (path, args) => {
+    probeCodexTools: async (path, args, home) => {
       const folder = await nodeFs.mkdtemp(nodePath.join(tmpdir(), 'gimpshop-codex-probe-'));
       try {
         return await new Promise<string>((resolve, reject) => {
           execFile(path, [...args], {
             timeout: CODEX_TOOLS_PROBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: TOOLS_PROBE_OUTPUT_BUFFER, shell: false, windowsHide: true,
-            env: { ...scrubbedEnvironment(), CODEX_HOME: folder }, cwd: folder, encoding: 'utf8',
+            env: home === 'throwaway' ? { ...scrubbedEnvironment(), CODEX_HOME: folder } : scrubbedEnvironment(), cwd: folder, encoding: 'utf8',
           }, (error, stdout) => {
             if (error) reject(new Error('probe failed'));
             else resolve(String(stdout));
@@ -291,20 +332,29 @@ async function firstExecutable(deps: CatalogDeps, paths: readonly string[]): Pro
  */
 const TOOLS_OFF_PROVEN: ReadonlySet<DesktopAiCli> = new Set<DesktopAiCli>(['codex', 'claude']);
 
-/** Tools-probe verdicts by codex path and version, for the life of the app. A failed probe is not remembered. */
+/** Tools-probe verdicts by codex path, version and model, for the life of the app. A failed probe is not remembered. */
 const CODEX_VERDICTS = new Map<string, boolean>();
 
-async function codexToolsOff(deps: CatalogDeps, path: string, version: string, verdicts: Map<string, boolean>): Promise<boolean> {
-  const key = `${path}\n${version}`;
+/**
+ * Whether a codex run with `model` (undefined = codex's default) has no agent tools: the probe for that model is clean
+ * both in an empty codex home and in the person's own (which the run uses). Probes once per (path, version, model);
+ * a model name unsafe to pass, a failed probe or any unclean list answers false.
+ */
+export async function codexToolsCleared(
+  deps: CatalogDeps, path: string, version: string, model: string | undefined, verdicts: Map<string, boolean> = CODEX_VERDICTS,
+): Promise<boolean> {
+  if (codexRunOverrides(model) === null) return false;
+  const key = `${path}\n${version}\n${model ?? ''}`;
   const known = verdicts.get(key);
   if (known !== undefined) return known;
-  let stdout: string;
+  const args = codexToolsProbeArgs(model);
+  let outputs: string[];
   try {
-    stdout = await deps.probeCodexTools(path, CODEX_TOOLS_PROBE_ARGS);
+    outputs = await Promise.all((['throwaway', 'own'] as const).map(home => deps.probeCodexTools(path, args, home)));
   } catch {
     return false;
   }
-  const offered = judgeCodexTools(stdout).offered;
+  const offered = outputs.every(stdout => judgeCodexTools(stdout).offered);
   verdicts.set(key, offered);
   return offered;
 }
@@ -319,7 +369,7 @@ export async function detectAiCatalog(deps: CatalogDeps = nodeCatalogDeps(), ver
     if (path === null) return null;
     const version = await deps.probe(path, ['--version'], CATALOG_PROBE_TIMEOUT_MS).then(parseVersion, () => null);
     if (version === null) return null;
-    if (id === 'codex' && !(await codexToolsOff(deps, path, version, verdicts))) return null;
+    if (id === 'codex' && !(await codexToolsCleared(deps, path, version, undefined, verdicts))) return null;
     runnable.set(id, { kind: id, id, path, version });
     return { id, version };
   }));

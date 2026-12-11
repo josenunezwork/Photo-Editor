@@ -5,7 +5,7 @@ import * as nodePath from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { parseRequest, parseResponse } from '../../../src/lib/platform/host/desktopBridgeContract';
-import { CODEX_CONFIG_OVERRIDES, CODEX_TOOLS_PROBE_ARGS, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
+import { CODEX_CONFIG_OVERRIDES, CODEX_TOOLS_PROBE_ARGS, codexToolsProbeArgs, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import type { SectionContext } from '../ipcRouter';
 import { claudeStreamResult, CODEX_TOOLS_OFF, createSection, imageExtension, KILL_GRACE_MS, MAX_IN_FLIGHT, MAX_STDOUT_BYTES, planRun, type AiDeps, type SpawnLike } from './ai';
 
@@ -43,6 +43,7 @@ function setup(entry: CatalogEntry, extra: Partial<AiDeps> = {}) {
   };
   const section = createSection(context, {
     detect: async () => catalogOf([entry]),
+    codexCleared: async () => true,
     spawn: spy,
     makeTempDir: async () => { const dir = mkdtempSync(nodePath.join(root, 'run-')); made.push(dir); return dir; },
     ...extra,
@@ -228,5 +229,28 @@ describe('fix round 1: a planner turn gets no agent tools', () => {
   it('claude keeps its tools-off flags', () => {
     const args = planRun({ kind: 'claude', id: 'claude', path: '/x/claude' }, { prompt: 'p' }, []).args;
     expect(args).toEqual(expect.arrayContaining(['--tools', '', '--strict-mcp-config', '--max-turns', '1']));
+  });
+});
+
+describe('fix round 3: a codex run is refused unless its own model was probed clean', () => {
+  it('planRun with model gpt-5.5 carries the model as the same override the probe for that model carries', () => {
+    const args = planRun({ kind: 'codex', id: 'codex', path: '/x/codex' }, { prompt: 'p', model: 'gpt-5.5' }, []).args;
+    expect(args).not.toContain('-m');
+    const probe = codexToolsProbeArgs('gpt-5.5');
+    const overrides = probe.slice(2, -1);
+    const at = args.indexOf(overrides[0]!);
+    expect(args.slice(at, at + overrides.length)).toEqual(overrides);
+    expect(overrides).toContain('model="gpt-5.5"');
+  });
+
+  it('refuses (unavailable, nothing spawned) when the model has no clean verdict; runs when it has', async () => {
+    const path = stub('codex-r3', 'cat >/dev/null; echo ok');
+    const seen: (string | undefined)[] = [];
+    const refused = setup({ kind: 'codex', id: 'codex', path, version: '1' }, { codexCleared: async (_entry, model) => { seen.push(model); return false; } });
+    expect(await codeOf(refused.run({ model: 'gpt-5.5' }))).toBe('unavailable');
+    expect(refused.spawned).toHaveLength(0);
+    expect(seen).toEqual(['gpt-5.5']);
+    const allowed = setup({ kind: 'codex', id: 'codex', path, version: '1' }, { codexCleared: async () => true });
+    expect(await allowed.run({ model: 'gpt-5.5' })).toEqual({ text: 'ok' });
   });
 });

@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 
 import { DESKTOP_MAX_AI_REPLY_LENGTH, type DesktopAiRunRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
-import { CODEX_CONFIG_OVERRIDES, detectAiCatalog, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
+import { codexRunOverrides, codexToolsCleared, detectAiCatalog, nodeCatalogDeps, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 
 export const MAX_IN_FLIGHT = 2;
@@ -41,6 +41,8 @@ export type SpawnLike = (file: string, args: readonly string[], options: SpawnOp
 export interface AiDeps {
   readonly platform: NodeJS.Platform;
   readonly detect: () => Promise<AiCatalog>;
+  /** Whether a codex run with this model was probed clean (aiCliCatalog.ts `codexToolsCleared`). */
+  readonly codexCleared: (entry: CatalogEntry, model: string | undefined) => Promise<boolean>;
   readonly spawn: SpawnLike;
   readonly env: () => Record<string, string>;
   readonly makeTempDir: () => Promise<string>;
@@ -54,6 +56,7 @@ function nodeDeps(): AiDeps {
   return {
     platform: process.platform,
     detect: () => detectAiCatalog(),
+    codexCleared: (entry, model) => codexToolsCleared(nodeCatalogDeps(), entry.path, entry.version ?? '', model),
     spawn: (file, args, options) => spawn(file, [...args], options),
     env: () => scrubbedEnvironment(),
     makeTempDir: () => nodeFs.mkdtemp(nodePath.join(tmpdir(), TEMP_PREFIX)),
@@ -116,12 +119,13 @@ export { CODEX_TOOLS_OFF } from '../aiCliCatalog';
 export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 'model' | 'prompt'>, imageNames: readonly string[]): RunPlan {
   const model = request.model;
   switch (entry.kind) {
-    case 'codex':
+    case 'codex': {
+      const overrides = codexRunOverrides(model ?? undefined);
+      if (overrides === null) throw new DesktopSectionError('bad-request');
       return {
         args: [
           'exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', '--color', 'never',
-          '--sandbox', 'read-only', ...CODEX_CONFIG_OVERRIDES,
-          ...(model ? ['-m', model] : []),
+          '--sandbox', 'read-only', ...overrides,
           ...imageNames.flatMap(name => ['--image', name]),
           '--output-last-message', LAST_MESSAGE_FILE,
           '-',
@@ -130,6 +134,7 @@ export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 
         lastMessageFile: LAST_MESSAGE_FILE,
         reply: (stdout, lastMessage) => (lastMessage !== null ? lastMessage : stdout),
       };
+    }
     case 'claude':
       return {
         args: [
@@ -202,6 +207,8 @@ export function createSection(_context: SectionContext, overrides: Partial<AiDep
       const entry = (await currentCatalog(false).catch(() => { throw new DesktopSectionError('failed'); })).runnable.get(request.id);
       if (!entry) throw new DesktopSectionError('not-found');
       if (entry.kind === 'ollama' && request.model !== undefined && request.model !== entry.model) throw new DesktopSectionError('bad-request');
+      // A codex run only on a model whose own tool list was probed clean; never a silent fallback to another model.
+      if (entry.kind === 'codex' && !(await deps.codexCleared(entry, request.model).catch(() => false))) throw new DesktopSectionError('unavailable');
       if (stopReason !== null) throw new DesktopSectionError('cancelled');
       folder = await deps.makeTempDir().catch(() => { throw new DesktopSectionError('failed'); });
       const names: string[] = [];

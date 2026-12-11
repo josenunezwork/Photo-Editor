@@ -9,6 +9,9 @@ import {
   CODEX_CONFIG_OVERRIDES,
   CODEX_TOOLS_OFF,
   CODEX_TOOLS_PROBE_ARGS,
+  codexRunOverrides,
+  codexToolsCleared,
+  codexToolsProbeArgs,
   detectAiCatalog,
   INHERITED_ENV_KEYS,
   isSafeExecutable,
@@ -25,7 +28,9 @@ const PERMISSIONS = '<permissions instructions>\nFilesystem sandboxing defines w
 const CONTAINER = 'Run JavaScript code to orchestrate/compose tool calls\n- Evaluates the provided JavaScript code in a fresh V8 isolate as an async module.\n- Runs raw JavaScript -- no Node, no file system, no network access, no console.\n';
 const nested = (names: readonly string[]) => names.map(name => `### \`${name}\`\nDescription.\n\nexec tool declaration:\n\`\`\`ts\ndeclare const tools: { ${name}(input: string): Promise<unknown>; };\n\`\`\`\n`).join('\n');
 const CLEAN_NESTED = ['apply_patch', 'list_mcp_resource_templates', 'list_mcp_resources', 'read_mcp_resource', 'clock__curr_time'];
-const fixture = (nestedNames: readonly string[], extraFunctions: readonly string[] = [], permissions = PERMISSIONS) => JSON.stringify([
+const SPAWN_PARAMS = { type: 'object', properties: { message: { type: 'string' }, task_name: { type: 'string' } }, required: ['message'], additionalProperties: false };
+const SPAWN_WITH_MODEL = { ...SPAWN_PARAMS, properties: { ...SPAWN_PARAMS.properties, model: { type: 'string', description: 'Model override for the new agent.' } } };
+const fixture = (nestedNames: readonly string[], extraFunctions: readonly string[] = [], permissions = PERMISSIONS, spawnParams: object = SPAWN_PARAMS) => JSON.stringify([
   { type: 'additional_tools', id: 'at_1', role: 'developer', tools: [
     { type: 'namespace', name: 'functions', description: '', tools: [
       { type: 'custom', name: 'exec', description: CONTAINER + nested(nestedNames) },
@@ -33,8 +38,8 @@ const fixture = (nestedNames: readonly string[], extraFunctions: readonly string
         .map(name => ({ type: 'function', name, description: 'd' })),
     ] },
     { type: 'namespace', name: 'collaboration', description: 'Tools for spawning and managing sub-agents.', tools: [
-      'followup_task', 'interrupt_agent', 'list_agents', 'send_message', 'spawn_agent', 'wait_agent',
-    ].map(name => ({ type: 'function', name, description: 'd' })) },
+      'followup_task', 'interrupt_agent', 'list_agents', 'send_message', 'wait_agent',
+    ].map((name): Record<string, unknown> => ({ type: 'function', name, description: 'd' })).concat([{ type: 'function', name: 'spawn_agent', description: 'd', parameters: spawnParams }]) },
   ] },
   { type: 'message', role: 'developer', content: [{ type: 'input_text', text: permissions }] },
   { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'ping' }] },
@@ -180,15 +185,15 @@ describe('fix round 2: codex is offered only on a clean tools probe', () => {
       probeCodexTools: async (_path, args) => { calls.push(args); if (output instanceof Error) throw output; return output; },
     };
     expect((await detectAiCatalog(deps, verdicts)).clis).toEqual([{ id: 'codex', version: '0.174.0' }]);
-    expect(calls).toEqual([CODEX_TOOLS_PROBE_ARGS]);
+    expect(calls).toEqual([CODEX_TOOLS_PROBE_ARGS, CODEX_TOOLS_PROBE_ARGS]); // throwaway and own codex home (round 3)
     expect(CODEX_TOOLS_PROBE_ARGS.slice(0, 2)).toEqual(['debug', 'prompt-input']);
     expect(CODEX_TOOLS_PROBE_ARGS.slice(2, -1)).toEqual([...CODEX_CONFIG_OVERRIDES]);
     await detectAiCatalog(deps, verdicts);
-    expect(calls).toHaveLength(1); // cached for 0.174.0
+    expect(calls).toHaveLength(2); // cached for 0.174.0
     version = '0.175.0';
     output = fixture([...CLEAN_NESTED, 'view_image']);
     const withheld = await detectAiCatalog(deps, verdicts);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
     expect(withheld.clis).toEqual([]);
     expect(withheld.runnable.has('codex')).toBe(false);
     version = '0.176.0';
@@ -196,14 +201,14 @@ describe('fix round 2: codex is offered only on a clean tools probe', () => {
     expect((await detectAiCatalog(deps, verdicts)).runnable.has('codex')).toBe(false);
     output = fixture(CLEAN_NESTED);
     expect((await detectAiCatalog(deps, verdicts)).runnable.has('codex')).toBe(true); // a failed probe is not cached
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(8);
   });
 
   it('the real probe runs codex in an empty throwaway CODEX_HOME (also its cwd), no shell, scrubbed env, then removes it', async () => {
     const path = stub('probe/codex', 'printf "%s\\n%s\\n%s\\n%s\\n" "$CODEX_HOME" "$(pwd -P)" "$(ls -A "$CODEX_HOME" | wc -l | tr -d " ")" "${OPENAI_API_KEY:-none} $*"');
     process.env.OPENAI_API_KEY = 'sk-KEY-SENTINEL-round2';
     try {
-      const [codexHome, cwd, entries, rest] = (await nodeCatalogDeps().probeCodexTools(path, ['debug', 'prompt-input', 'ping'])).split('\n');
+      const [codexHome, cwd, entries, rest] = (await nodeCatalogDeps().probeCodexTools(path, ['debug', 'prompt-input', 'ping'], 'throwaway')).split('\n');
       expect(nodePath.basename(codexHome!)).toMatch(/^gimpshop-codex-probe-/u);
       expect(cwd!.endsWith(nodePath.basename(codexHome!))).toBe(true);
       expect(entries).toBe('0');
@@ -217,5 +222,50 @@ describe('fix round 2: codex is offered only on a clean tools probe', () => {
   it('the overrides turn view_image and code_mode off', () => {
     expect(CODEX_TOOLS_OFF).toEqual(expect.arrayContaining(['view_image', 'code_mode', 'shell_tool', 'unified_exec']));
     expect(CODEX_CONFIG_OVERRIDES).toEqual(expect.arrayContaining(['-c', 'features.view_image=false', 'sandbox_mode="read-only"', 'approval_policy="never"', 'mcp_servers={}']));
+  });
+});
+
+// Fix round 3 (orchestrator ruling 2026-12-11 #2): tool lists are per model, sub-agents may pick a model, and the run's
+// codex home may add tools: the verdict is per (path, version, model) and needs both probes clean.
+describe('fix round 3: the verdict covers the run model and the codex home the run uses', () => {
+  it('a spawn_agent that accepts a model override withholds codex (sub-agents are not pinned to the probed model)', () => {
+    expect(judgeCodexTools(fixture(CLEAN_NESTED, [], PERMISSIONS, SPAWN_WITH_MODEL))).toMatchObject({ offered: false, blocked: ['collaboration/spawn_agent'] });
+    expect(judgeCodexTools(fixture(CLEAN_NESTED, [], PERMISSIONS, { ...SPAWN_PARAMS, additionalProperties: true })).offered).toBe(false);
+    expect(judgeCodexTools(fixture([...CLEAN_NESTED, 'spawn_agent'])).offered).toBe(false); // nested: schema unseen
+    expect(judgeCodexTools(fixture(CLEAN_NESTED)).offered).toBe(true);
+  });
+
+  it('probes carry the run model, both homes are probed, verdicts are per model, and any unclean probe withholds', async () => {
+    const calls: { args: readonly string[]; home: string }[] = [];
+    const outputs: Record<string, string> = {};
+    const deps: CatalogDeps = {
+      home: '/h', platform: 'darwin', stat: async () => null, probe: async () => '',
+      probeCodexTools: async (_path, args, home) => {
+        calls.push({ args, home });
+        return outputs[`${home}:${args.includes('model="gpt-5.5"') ? 'gpt-5.5' : 'default'}`] ?? fixture(CLEAN_NESTED);
+      },
+    };
+    const verdicts = new Map<string, boolean>();
+    expect(codexToolsProbeArgs('gpt-5.5')).toEqual(['debug', 'prompt-input', ...codexRunOverrides('gpt-5.5')!, 'ping']);
+    expect(codexRunOverrides('gpt-5.5')!.slice(-2)).toEqual(['-c', 'model="gpt-5.5"']);
+    expect(codexRunOverrides('bad"model')).toBeNull();
+    expect(await codexToolsCleared(deps, '/c', '1', undefined, verdicts)).toBe(true);
+    expect(calls.map(call => call.home).sort()).toEqual(['own', 'throwaway']);
+    outputs['throwaway:gpt-5.5'] = '[{"type":"message","role":"user","content":[]}]'; // no tool list for that model
+    expect(await codexToolsCleared(deps, '/c', '1', 'gpt-5.5', verdicts)).toBe(false);
+    expect(calls.slice(2).every(call => call.args.includes('model="gpt-5.5"'))).toBe(true);
+    expect(await codexToolsCleared(deps, '/c', '1', undefined, verdicts)).toBe(true); // default still cached clean
+    expect(calls).toHaveLength(4);
+    outputs['own:default'] = fixture([...CLEAN_NESTED, 'exec_command']); // a tool only the person's codex home adds
+    expect(await codexToolsCleared(deps, '/c', '2', undefined, verdicts)).toBe(false);
+    expect(await codexToolsCleared(deps, '/c', '3', 'bad"model', verdicts)).toBe(false);
+  });
+
+  it('the real probe in the own home keeps the person\'s codex home (no CODEX_HOME) and still runs in a throwaway cwd', async () => {
+    const path = stub('probe/codex-own', 'printf "%s|%s" "${CODEX_HOME:-unset}" "$(pwd -P)"');
+    const [codexHome, cwd] = (await nodeCatalogDeps().probeCodexTools(path, ['x'], 'own')).split('|');
+    expect(codexHome).toBe('unset');
+    expect(nodePath.basename(cwd!)).toMatch(/^gimpshop-codex-probe-/u);
+    expect(existsSync(cwd!)).toBe(false);
   });
 });

@@ -32,7 +32,12 @@ desktop person without the engine running, or without a pasted key, cannot use t
    catalogue offers codex only after `codex debug prompt-input` (no model call) with exactly the same overrides, in
    an empty throwaway CODEX_HOME, renders a tool list that passes an allowlist: no command, `view_image`, browser,
    MCP-server or unknown tool, and `apply_patch` only under a read-only sandbox with approval never. The verdict is
-   cached per codex path and version; a failed or unreadable probe withholds codex. stdout is capped at 4 MB (`too-large`), stderr is dropped, every failure is a
+   cached per codex path, version and model; the run names its model with the same `-c model="..."` the probe
+   used, and `ai.run` refuses a codex model without a clean verdict (never a silent switch to another model). The
+   probe runs twice, in an empty throwaway CODEX_HOME and in the person's own codex home (which the run uses), and
+   both must be clean. A `spawn_agent` that lets the model pick a sub-agent model withholds codex (codex 0.174.0 has
+   one, so codex is not offered on it). The run does not copy the codex auth file into a throwaway home: this app
+   never reads a CLI's credential files. A failed or unreadable probe withholds codex. stdout is capped at 4 MB (`too-large`), stderr is dropped, every failure is a
    contract code. At most two runs at once.
 3. **Renderer turn** (`src/lib/automation/provider/desktopCliProviderTurn.ts`). A creative planning/critique port
    that calls `host.ai.run`, parsing the reply with the same parsers as the browser path. Sources are listed only
@@ -62,7 +67,6 @@ source into the selector, so nothing is selectable until a follow-up adds the so
 - Defaults changed: none.
 - Live behaviour of each CLI's flags (agy reading the prompt from stdin in `-p` mode in particular) is unproven here:
   tests use stub CLIs only. A live check per CLI is pending. codex's tools-off is now checked by codex's own tool
-  rendering at detection, not by argv text; residual: the probe renders the default model's tool set, and the
-  sub-agent tools stay listed (sub-agents get the same tool list).
+  rendering at detection and per requested model, not by argv text.
 - agy returns once a tools-off mode is proven for it.
 - If the money ledger later prices text planner turns, CLI turns must book the upper-bound quote there too.
