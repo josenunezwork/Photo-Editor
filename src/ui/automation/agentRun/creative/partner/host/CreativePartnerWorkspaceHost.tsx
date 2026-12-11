@@ -25,6 +25,7 @@ import { ASK_PROJECT_COPY } from './askProjectCopy';
 import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
+import { askConversationNote } from '@/ui/automation/agentRun/creative/partner/AskProjectNextStep';
 import { AskDocumentWorkspace, type AskDocumentPort, type AskDocumentPrepareOptions, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, askWholePhotoOperations, bindAskPhotoLook, formatAskOperationsAsWords, askKeepReceipt, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, rememberAskKeepReceipt, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
@@ -2531,7 +2532,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           else setFailure(ASK_SET_REVIEW_COPY.savedPhotoUnavailable);
         }}
         messages={messages} composerRef={composerRef} onMarkArea={markArea}
-        slots={{ conversationNote: currentDocumentId && !projectWorkspace?.thread && (photoStorageFailed || messages.length > 0 && keptUndo.available && !undone) ? <p data-ask-conversation-note="true" className={photoStorageFailed ? 'mt-2 text-[11px] text-secondary' : 'mt-1 px-1 text-[11px] leading-4 text-muted'}>{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null,
+        slots={{ conversationNote: askConversationNote({
+          savedNote: currentDocumentId && !projectWorkspace?.thread && (photoStorageFailed || messages.length > 0 && keptUndo.available && !undone) ? <p data-ask-conversation-note="true" className={photoStorageFailed ? 'mt-2 text-[11px] text-secondary' : 'mt-1 px-1 text-[11px] leading-4 text-muted'}>{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null,
+          documentId: currentDocumentId, kept: keptUndo.available, undone, onLeave: () => { askSet.close(); onClose?.(); },
+        }),
           project: projectWorkspace?.controls, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus compact={generalImageOpen} setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
           submitLabel: draftHasWords ? askSubmitLabel({ route: sendRoute, needsAnswer: false, steer: false }) : undefined,
