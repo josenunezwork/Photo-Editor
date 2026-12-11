@@ -752,6 +752,51 @@ export function tileFingerprint(data: Uint8Array): string {
   return `${data.length.toString(16)}-${(hash >>> 0).toString(16).padStart(8, '0')}`;
 }
 
+/** One tile's save-time result: its fingerprint and the record to write (`null` when unchanged). */
+export interface TileEncodeOutput {
+  fingerprint: string;
+  stored: StoredTile | null;
+}
+
+/** The save-time work for a batch of tiles; the worker runs this same function. */
+export function encodeTilesInline(
+  tiles: readonly RasterTile[],
+  previousFingerprints: Readonly<Record<string, string>> | null,
+): TileEncodeOutput[] {
+  return tiles.map((tile) => {
+    const fingerprint = tileFingerprint(tile.data);
+    if (previousFingerprints?.[tileAddressKey(tile)] === fingerprint) {
+      return { fingerprint, stored: null };
+    }
+    return { fingerprint, stored: encodeStoredTile(tile, fingerprint) };
+  });
+}
+
+/** Writes whose tiles total less than this stay on the calling thread; the worker round trip would cost more. */
+const TILE_ENCODE_WORKER_MIN_RAW_BYTES = 1024 * 1024;
+let tileEncodeFallbackLogged = false;
+
+async function encodeTilesForSave(
+  tiles: readonly RasterTile[],
+  previousFingerprints: Readonly<Record<string, string>> | null,
+): Promise<TileEncodeOutput[]> {
+  let rawBytes = 0;
+  for (const tile of tiles) rawBytes += tile.data.byteLength;
+  if (rawBytes >= TILE_ENCODE_WORKER_MIN_RAW_BYTES) {
+    try {
+      const { encodeTilesInWorker } = await import('./tileEncodeClient');
+      const results = await encodeTilesInWorker(tiles, previousFingerprints);
+      if (results) return results;
+    } catch (error) {
+      if (!tileEncodeFallbackLogged) {
+        tileEncodeFallbackLogged = true;
+        console.warn('Tile encode worker failed; encoding on the calling thread.', error);
+      }
+    }
+  }
+  return encodeTilesInline(tiles, previousFingerprints);
+}
+
 export interface IndexedDbTileStoreOptions {
   /** Long-lived readers can reuse an open connection without retaining any transaction. */
   readonly reuseConnection?: boolean;
@@ -889,17 +934,18 @@ export class IndexedDbTileStore {
         ? { ...(previous?.fingerprints ?? {}) }
         : {};
 
-      for (const tile of resource.tiles) {
-        const addressKey = tileAddressKey(tile);
-        const fingerprint = tileFingerprint(tile.data);
-        fingerprints[addressKey] = fingerprint;
+      const encodedTiles = await encodeTilesForSave(resource.tiles, previous?.fingerprints ?? null);
+      for (let tileIndex = 0; tileIndex < resource.tiles.length; tileIndex += 1) {
+        const tile = resource.tiles[tileIndex]!;
+        const encoded = encodedTiles[tileIndex]!;
+        fingerprints[tileAddressKey(tile)] = encoded.fingerprint;
 
-        if (previous?.fingerprints[addressKey] === fingerprint) {
+        if (encoded.stored === null) {
           unchanged += 1;
         } else {
           tileWrites.push({
             key: tileStorageKey(record.documentId, checkpoint.layerId, tile),
-            value: encodeStoredTile(tile, fingerprint),
+            value: encoded.stored,
           });
         }
       }
