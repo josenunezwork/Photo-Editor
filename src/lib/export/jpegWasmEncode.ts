@@ -5,7 +5,8 @@
  * Reached only from the lazily imported q >= 0.90 JPEG export branch, never from boot (ADR 0011, 2026-12-11 rule).
  * The bytes are checked against the pinned sha256 before compiling, the same pin as the CLI's Node loader
  * (scripts/marketplaceBatch/jpegWasmEncoder.ts). Every failure (fetch, digest, compile, instantiate, encoder
- * refusal, trap) resolves to null and the caller writes the file with jpeg-js instead.
+ * refusal, trap) resolves to null and the caller writes the file with jpeg-js instead; a trap, like a load failure,
+ * keeps every later export of the session on jpeg-js.
  */
 
 /** sha256 of native/jpeg-wasm/jpeg_encoder.wasm; equal to the CLI loader's `JPEG_WASM_SHA256` (pinned by a test). */
@@ -107,8 +108,10 @@ export async function encodeJpegWasm(data: Uint8Array | Uint8ClampedArray, width
       wasm.free(ptr, data.length);
     }
   } catch {
-    // A trap leaves the instance in an unknown state: drop it; the compiled module rebuilds one next time.
+    // A trap leaves the instance in an unknown state. Latch the session to jpeg-js so the same pixels give the same
+    // bytes on every later export (ADR 0011 rule 2); only the test seam clears the latch.
     instance = null;
+    compiled = Promise.resolve(null);
     return null;
   } finally {
     if (instance && instance.memory.buffer.byteLength > RETAIN_MEMORY_BYTES) instance = null;

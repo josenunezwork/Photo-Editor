@@ -163,7 +163,7 @@ describe('full-quality JPEG export through the jpeg-encoder WASM module', () => 
     }
   });
 
-  it('recovers after a trap: the next export uses a fresh instance', async () => {
+  it('latches to jpeg-js for the session after a trap: the same pixels give the same bytes on every export', async () => {
     const image = synthetic(40, 30);
     const real = WebAssembly.instantiate.bind(WebAssembly) as (module: WebAssembly.Module, imports: object) => Promise<WebAssembly.Instance>;
     let traps = 1;
@@ -173,9 +173,38 @@ describe('full-quality JPEG export through the jpeg-encoder WASM module', () => 
       return { exports: { ...exports, encode_rgba8: () => { throw new WebAssembly.RuntimeError('unreachable'); } } };
     }) as unknown as typeof WebAssembly.instantiate);
     setJpegWasmSourceForTests(realSource);
+    const first = await bytesOf(await exportJpeg(image, 0.95));
+    const second = await bytesOf(await exportJpeg(image, 0.95));
+    // ADR 0011 rule 2: one path for the whole session.
+    expect(same(second, first)).toBe(true);
+    expect(same(second, jpegJsBytes(image, 95))).toBe(true);
     expect(await encodeJpegWasm(image.data, 40, 30, 95)).toBeNull();
-    expect(await encodeJpegWasm(image.data, 40, 30, 95)).not.toBeNull();
   });
+
+  it.each([[1, 1], [1, 17], [17, 1], [9, 7], [8, 8], [33, 65]])(
+    'parity with jpeg-js on transparent pixels at %ix%i (rule 6)',
+    async (width, height) => {
+      const image = synthetic(width, height, width * 31 + height);
+      const alphas = [0, 1, 128, 255];
+      for (let i = 0; i < width * height; i++) image.data[i * 4 + 3] = alphas[i % alphas.length]!;
+      if (width * height === 1) image.data[3] = 0; // the 1x1 cell is fully transparent
+      setJpegWasmSourceForTests(() => Promise.reject(new Error('off')));
+      const js = await bytesOf(await exportJpeg(image, 0.95));
+      setJpegWasmSourceForTests(null);
+      const before = jpegWasmEncodeCalls();
+      const wasm = await bytesOf(await exportJpeg(image, 0.95));
+      expect(jpegWasmEncodeCalls() - before).toBe(1);
+      expect(wasm[0]).toBe(0xff); expect(wasm[1]).toBe(0xd8);
+      expect(wasm[wasm.length - 2]).toBe(0xff); expect(wasm[wasm.length - 1]).toBe(0xd9);
+      const a = decodeJpeg(wasm, { useTArray: true, formatAsRGBA: true });
+      const b = decodeJpeg(js, { useTArray: true, formatAsRGBA: true });
+      expect([a.width, a.height]).toEqual([width, height]);
+      expect([b.width, b.height]).toEqual([width, height]);
+      let max = 0;
+      for (let i = 0; i < a.data.length; i++) if (i % 4 !== 3) max = Math.max(max, Math.abs(a.data[i]! - b.data[i]!));
+      expect(max).toBeLessThanOrEqual(10);
+    },
+  );
 
   it('leaves q0.89 JPEG, PNG and WebP exports on their own writers, byte-identical', async () => {
     const image = synthetic(32, 24);
