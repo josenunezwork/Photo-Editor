@@ -1,14 +1,15 @@
 {
-  "base": "6962e04cf57835c32f7b38eacc6ecec2ceb5d2c343c486253a02899dde5a7f7e",
-  "accepted": "1a70872f1c48c28b769adc3f6c4bd1e4b6aefd0006c9216cf9e1d864d39e1d58",
+  "base": "1a70872f1c48c28b769adc3f6c4bd1e4b6aefd0006c9216cf9e1d864d39e1d58",
+  "accepted": "f8f19ad5c20c7bb804a267de1815abc92c78ebab8b2669e7187d773f63d8ea79",
   "declarations": [
     {
-      "lane": "w-samscalewire",
+      "lane": "s-importdownsample",
       "files": [
-        "scripts/catalogue/methodRun.ts"
+        "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.worker.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the automatic worker count for SAM 3.1 runs changes (methodRunSamWorkers, the release's plan); each photo's work and output are independent of the worker count, and the proof run's sha256 list on 16 synthetic photos is identical before and after."
+      "reason": "Brand-mark learning now decodes and summarises photos without a prepared summary inside the existing brand-mark worker (same decodeProjectPhotoForBrandMarks and summarizePhotoForBrandMarks calls) and assembles summaries in project order, so the learned BrandMarkSet is byte-identical; projectMethodBrandMarks.offMain.test.ts proves byte-equal JSON against the in-thread learner with out-of-order decodes, prepared summaries and an unreadable photo."
     }
   ],
   "legacyIdentity": []

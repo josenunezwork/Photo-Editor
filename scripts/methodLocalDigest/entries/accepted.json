@@ -525,12 +525,12 @@
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts",
       "row": "06de553e2264baecc6b264407b0d381fe6467d500db93cc509f456da65cd313c",
-      "accepted": "06de553e2264baecc6b264407b0d381fe6467d500db93cc509f456da65cd313c"
+      "accepted": "323aef2bd6833bc93020d30f237935fecaea97b2dec758cceefda60943cea20d"
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.worker.ts",
       "row": "ea407dea09cce8cbb92261c22905edb78b82d0c6e5d00706c41f244b7ee95ead",
-      "accepted": "ea407dea09cce8cbb92261c22905edb78b82d0c6e5d00706c41f244b7ee95ead"
+      "accepted": "6cb7d4f6a6e6bcdf0f93e4655a3c5a498a533de2ffd8d3664f5e401971b50d6a"
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts",

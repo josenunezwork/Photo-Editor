@@ -1,9 +1,0 @@
-{
-  "lane": "s-importdownsample",
-  "files": [
-    "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts",
-    "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.worker.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Brand-mark learning now decodes and summarises photos without a prepared summary inside the existing brand-mark worker (same decodeProjectPhotoForBrandMarks and summarizePhotoForBrandMarks calls) and assembles summaries in project order, so the learned BrandMarkSet is byte-identical; projectMethodBrandMarks.offMain.test.ts proves byte-equal JSON against the in-thread learner with out-of-order decodes, prepared summaries and an unreadable photo."
-}
