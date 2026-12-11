@@ -1,4 +1,4 @@
-# Draft ADR: desktop bridge sections for wave 3 (keys, notify, models, files, memory, ai, photos, login)
+# ADR 0263 — Draft ADR: desktop bridge sections for wave 3 (keys, notify, models, files, memory, ai, photos, login)
 
 Status: draft (lane desk-contract3, 2026-12-11). Extends ADR 0255 (one platform seam for a desktop shell); keeps its
 Kept rule 3 and its error rule (`{ ok: false, code }` only, never a message, stack, path or payload text).

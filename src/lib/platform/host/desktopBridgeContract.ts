@@ -8,7 +8,7 @@
 // No automation, agent or MCP tool may call `folders` or `engine.start/stop` (docs/adr/0255-draft-adr-one-platform-seam-for-a-desktop-shell.md).
 // `image` takes bytes only, never a path: the shell decodes them in its own private temp folder.
 // Wave 3 sections (keys, notify, models, files, memory, ai, photos, login) and which of their
-// channels answer a person's click only: docs/adr/draft-desk-contract3.md.
+// channels answer a person's click only: docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md.
 
 export const DESKTOP_APP_ORIGIN = 'gimpshop://app' as const;
 export const DESKTOP_BRIDGE_GLOBAL = 'gimpshopDesktop' as const;
@@ -68,7 +68,7 @@ export interface DesktopBridge {
   on(event: string, listener: (payload: unknown) => void): () => void;
 }
 
-// --- Wave 3 sections (docs/adr/draft-desk-contract3.md) --------------------------------------
+// --- Wave 3 sections (docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md) --------------------------------------
 
 /** Providers whose keys `keys.*` may hold: the browser providers today; a new one is one entry here. */
 export const DESKTOP_KEY_PROVIDERS = Object.freeze(['openai', 'gemini'] as const);

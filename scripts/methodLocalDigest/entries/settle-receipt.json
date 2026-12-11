@@ -1,14 +1,17 @@
 {
-  "base": "265fd7d3b5c02334d63fd92574737eca7076f48da47615badd20753c51bbfa9f",
-  "accepted": "73227e23e0617e512ca87ccc8619882d465969f10e07a197f804b01e433abbb3",
+  "base": "73227e23e0617e512ca87ccc8619882d465969f10e07a197f804b01e433abbb3",
+  "accepted": "6bd8d2f8257420b3bb2cab8beef89c9b0e616289adbc9a15366133854fa19be7",
   "declarations": [
     {
-      "lane": "e-decontamfast",
+      "lane": "desk-contract3",
       "files": [
-        "src/lib/selection/subjectBackgroundFill.ts"
+        "scripts/catalogue/localMethod.ts",
+        "scripts/catalogue/rawSource.ts",
+        "src/lib/image/foreignImageFormat.ts",
+        "src/lib/image/rawImageDecode.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Byte-identical speed-up of decontaminateSubjectForeground and findEnclosedBackdrop: passes visit only the box around the covered pixels (pixels outside it are uncovered and were skipped first), each studio-sweep cell is sampled once per sweep row by the same expressions, and the look runner's body check stamps discs along the outline instead of a distance transform (exactly the pixels within reach; transform kept as fallback). subjectBackgroundFill.decontam.test.ts compares foreground, alpha, glassModified, bodyAltered and the enclosed-backdrop mask with a frozen copy of the old functions on 400 seeded cases (glass and opaque, rim on and off, sweep fitted at full and working size, noisy mattes), and the disc stamps with the transform directly; frameSweep (216 frames) and leanPlanes (200 frames vs their own frozen copy) stay green."
+      "kind": "identity-change",
+      "reason": "Carries the desk-heic re-land (merge 6522fa77f7, reverted by 9857b8ddbf) unchanged. desk-heic: Adds an opt-in systemImage route option (the desktop host image section, passed by the caller) that no caller passes; every existing call keeps the libheif path byte for byte, and workers, scripts and the CLI have no host image section (webPlatformHost.image is null). Proven by foreignImageFormat.host.test.ts 'keeps libheif for every caller that does not opt in'. w-heicraw: RAW/.hif inputs only: the catalogue folder scan now admits .dng and .hif, and Method decodes a sniffed DNG through the new Rust/WASM RAW decoder (native/raw-wasm, sha256 pinned in rawImageDecode.ts) before decodeSourceSrgb. The decoded-source cache key gains the RAW decoder source and its wasm sha256 (keys change, a cache never outlives its run). PNG/JPEG/WebP/HEIC pixels and outputs are byte-identical. foreignImageFormat.ts (the sniff) and rawImageDecode.ts (whose RAW_WASM_SHA256 pins the binary) join the digest list because localMethod now imports them. Release re-pin needed (editor-source.json covers the changed sources). Review fix round 1: the DNG develop step moved from localMethod.ts into scripts/catalogue/rawSource.ts (same code) so the release person check, margin marks, release drift and consistency readers read a DNG original the way Method does."
     }
   ],
   "legacyIdentity": []

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "52deffa164776080c814fff2063fc0b3177abcf7",
-  "editorRevision": "52deffa164776080c814fff2063fc0b3177abcf7",
+  "qualifiedBase": "4a026f252dfc878b63ea5f4100dee28873368291",
+  "editorRevision": "4a026f252dfc878b63ea5f4100dee28873368291",
   "files": [
     {
       "path": "index.html",
@@ -5881,8 +5881,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "0f66390dfa7b2ad44fff94c11e903a9e7e1c4faf6ea7f250bdf937c127080b6a",
-      "bytes": 19334
+      "sha256": "e279226296585985c7ac92e1da07420453719f44797d0c90004c8c3331ad320a",
+      "bytes": 19575
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -8761,13 +8761,13 @@
     },
     {
       "path": "src/lib/image/foreignImageDecode.ts",
-      "sha256": "71cb956f44b10e8e861e887dbf1be8fe2662ee8f56ac65c8ee0c3cba0317a71d",
-      "bytes": 16428
+      "sha256": "d2603aa131155637536b133040ca4c815c0a2135d0e1418e15a23eec3890a93f",
+      "bytes": 17625
     },
     {
       "path": "src/lib/image/foreignImageFormat.ts",
-      "sha256": "9959dddee8ca2183c210acc6cb7ec0cb4d0854f075cd1caa0b5125e7fe6f1263",
-      "bytes": 5965
+      "sha256": "8606ddf9c6c2e89c56e9c87c6704b10ddc7e65a9dabc24983aaffff8645489af",
+      "bytes": 13251
     },
     {
       "path": "src/lib/image/fullResolution.ts",
@@ -8818,6 +8818,11 @@
       "path": "src/lib/image/pngDecoder.ts",
       "sha256": "63bff3fdb084c2ace33ec28b19a6bad86a7ca373df7b5ce5824fca4f4330750b",
       "bytes": 21958
+    },
+    {
+      "path": "src/lib/image/rawImageDecode.ts",
+      "sha256": "bad6ea143714e700ede4b6d99a48c004f3ec3fa5e745b9308a35f486468e07ff",
+      "bytes": 8087
     },
     {
       "path": "src/lib/image/sample.ts",
@@ -9816,18 +9821,18 @@
     },
     {
       "path": "src/lib/platform/host/desktopBridgeContract.ts",
-      "sha256": "8a93532ce96fe4fe72922b936b1d6d8a409b0615071fe3d1ceaccea6fafb1a92",
-      "bytes": 17178
+      "sha256": "718b9542a9fbe67d1651edf5f7e75e61421a24f08fe8caf92fe0d2ae735f6580",
+      "bytes": 36949
     },
     {
       "path": "src/lib/platform/host/desktopPlatformHost.ts",
-      "sha256": "9fec0b0c715342345fa6a452b3000f15ea5d36e75865b025643ebfb522c245ce",
-      "bytes": 3471
+      "sha256": "bd7b65409d340d76a822e794b34a55a87557ee2bd24b0ebb16d97d0c06d040b4",
+      "bytes": 4796
     },
     {
       "path": "src/lib/platform/host/platformHost.ts",
-      "sha256": "543033852f4bf7a1d92b4d3a0ce85119cbd3718c5d7d4d9bdb3171597c261a10",
-      "bytes": 4876
+      "sha256": "c6d9abd0fa79a6e4987c2a1bf7c14c059d371e448d0d20403243c88cf58a9225",
+      "bytes": 7805
     },
     {
       "path": "src/lib/platform/imageSizeLimitCopy.ts",
