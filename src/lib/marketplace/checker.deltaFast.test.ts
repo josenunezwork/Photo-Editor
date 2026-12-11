@@ -584,7 +584,7 @@ function seeded(seed: number): () => number {
 }
 
 describe('checker colour difference (bs-checkerde)', () => {
-  it("deltaE2000Srgb8 is bit-identical to color.ts on 1e5 seeded pairs, near pairs and the 8 corners (one shared memo)", () => {
+  it('deltaE2000Srgb8 is bit-identical to color.ts on 1e5 seeded pairs, near pairs and the 8 corners (one shared memo)', () => {
     const branch = checkerDeltaE2000ForTest();
     const rand = seeded(20261211);
     let checked = 0;
