@@ -1,14 +1,14 @@
 {
-  "base": "22e5b1b21199e98d11f45d4f09b55717eba6ebffc44a18d76be59b82fed4bae9",
-  "accepted": "ccceded7c1849f8481015399898de01d020df50c21ebd3a11d4f6ff851206b66",
+  "base": "ccceded7c1849f8481015399898de01d020df50c21ebd3a11d4f6ff851206b66",
+  "accepted": "c4c3227ca1eba5198d374cc9ac9ee767ca770018c4c477c5091500ef9f3b0cd1",
   "declarations": [
     {
-      "lane": "p-provenreuse",
+      "lane": "e-darkenreach",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodStorage.ts"
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
       "kind": "equivalent",
-      "reason": "Job-record writers (Review failure update, raster failure, Keep intent release, Keep journals, mark learning) reuse the plan proof staging already had: a stored plan strictly equal to a private snapshot of a plan the full decoder accepted skips only the plan decoder and byte count; any other plan takes the full decoder. Stored rows are byte-identical to the full-decode path (projectMethodStorage.provenWriters.test.ts compares them); no Look recipe, helper, check or candidate pixel path is touched, so no saved Look can produce a different output."
+      "reason": "On the fast path the kept-shadow darkening loops of replaceSubjectBackground and frameSubjectOnBackground, carryShadeUnderSoftEdge and applyShadowToBackground walk the reach box (distSq <= maxReach², integers) instead of the whole frame; darkening and srgbDrop are only written inside it, and the frame render keeps the whole frame when a cast shadow is present. Byte-identical to the whole-frame path (fast paths off) with shadows joined to the product only through the frame-edge row or column of the box, and with a cast shadow (subjectBackgroundFill.darkenReach.test.ts, box-edge and cast mutants red); the 200 seeded frames in subjectBackgroundFill.frameFast.test.ts still match."
     }
   ],
   "legacyIdentity": []
