@@ -72,11 +72,16 @@ async function executeLocalGeometry(
   return pixels ? { pixels: Object.freeze(pixels), frame: execution.reframeFrame } : null;
 }
 
-/** A complete local interpretation can bind one reframe. Compound requests go through Plan. */
+/**
+ * A complete local interpretation can bind one reframe. Compound requests go through Plan.
+ * A perspective request the reader cannot split goes to the planner when the task has a model allowance;
+ * a follow-up correction (`correction`) keeps the refusal, since the controller reads null there as a frame failure.
+ */
 export async function planLocalGeometry(
   input: GeneralImageTaskInput,
   source: GeneralImageAsset,
   signal: AbortSignal,
+  options: Readonly<{ correction?: boolean }> = {},
 ): Promise<LocalGeometryPlan | null> {
   // Scene staging is shelved: refuse at admission, before any worker status, planner or model call.
   if (readSceneStagingRequest(input.goal)) return { kind: 'perspective-refused', summary: SCENE_STAGING_COPY.unsupported };
@@ -84,6 +89,7 @@ export async function planLocalGeometry(
   if (perspective) {
     const hasArea = input.areaEdit || input.canonicalRegionKey || input.canonicalRegion;
     if (perspective === 'unsupported-scope' && !hasArea && !input.assets.some(asset => asset.role === 'mask')) {
+      if (input.maxModelCostMicros > 0 && !options.correction) return null;
       return { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination };
     }
     if (perspective === 'unsupported-scope' || input.assets.length !== 1 || hasArea
