@@ -1,5 +1,5 @@
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { availableParallelism, freemem } from 'node:os';
+import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -16,7 +16,7 @@ import * as qualifyPool from './releaseQualifyWorkerPool';
 import type { ImageRow } from './report';
 import { runCatalogue } from './run';
 import { builtinStages, StageFailure } from './stages';
-import { parseArgs, prepareConcurrency } from './args';
+import { parseArgs, prepareConcurrency, PREPARE_CONCURRENCY_ENV } from './args';
 import { SRGB_PROFILE } from '@/lib/image/documentColorSettings';
 import { checkMarketplaceImage, MARKETPLACE_PROFILES } from '@/lib/marketplace';
 import { frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill';
@@ -24,7 +24,7 @@ import { NO_HARDWARE_EVIDENCE } from './hardwareTone';
 
 vi.mock('node:os', async importOriginal => {
   const os = await importOriginal<typeof import('node:os')>();
-  return { ...os, availableParallelism: vi.fn(os.availableParallelism), freemem: vi.fn(os.freemem) };
+  return { ...os, availableParallelism: vi.fn(os.availableParallelism) };
 });
 
 // One real headless editor session (Vite loopback server + Chromium) for the whole file. The editor separation stage
@@ -828,16 +828,17 @@ it('prepare concurrency accepts integers 1 through 8 and rejects invalid values'
   expect(() => parseArgs([...args, '--concurrency', '2', '--concurrency', '3'])).toThrow();
 });
 
-it('prepare concurrency defaults to one and direct API validation precedes writes', async () => {
-  expect(prepareConcurrency()).toBe(1);
-  expect(prepareConcurrency(8)).toBe(8);
+it('prepare concurrency defaults to the machine and direct API validation precedes writes', async () => {
+  const machine = { parallelism: () => 18, availableBytes: () => 20 * 1024 ** 3, env: {} };
+  expect(prepareConcurrency(undefined, machine)).toBe(4);
+  expect(prepareConcurrency(8, machine)).toBe(8);
   for (const concurrency of [0, 9, 1.5, NaN, Infinity, -1]) {
     await expect(runCatalogue({ listings: 'missing', assets: 'missing', spec: 'missing', out: 'missing',
       resume: false, dryRun: false, only: [], shard: null, concurrency }, () => {})).rejects.toThrow('--concurrency');
   }
 });
 
-it('prepare without a concurrency flag uses one session for analysis and rendering', async () => {
+it('prepare without a concurrency flag sizes its sessions from the machine and keeps serial rows', async () => {
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-default-'));
   try {
     const { concurrency, ...options } = await parallelFixture(root);
@@ -846,16 +847,24 @@ it('prepare without a concurrency flag uses one session for analysis and renderi
     parallelSessions(false);
     const serial = await runCatalogue({ ...options, concurrency }, () => {});
     vi.restoreAllMocks(); clock();
+    vi.stubEnv(PREPARE_CONCURRENCY_ENV, '');
     vi.mocked(availableParallelism).mockReturnValue(32);
-    vi.mocked(freemem).mockReturnValue(64 * 1024 ** 3);
+    vi.spyOn(process, 'availableMemory').mockReturnValue(64 * 1024 ** 3);
     const sessions = parallelSessions(false);
-    const automatic = await runCatalogue({ ...options, out: join(root, 'automatic') }, () => {});
-    expect(sessions.stats()).toEqual({ created: 1, peak: 1 });
+    const logs: string[] = [];
+    const automatic = await runCatalogue({ ...options, out: join(root, 'automatic') }, line => logs.push(line));
+    expect(sessions.stats()).toEqual({ created: 4, peak: 4 });
     expect(sessions.analysis.size).toBe(6);
     expect(sessions.rendered).toHaveLength(6);
-    expect(sessions.closed).toEqual([0]);
+    expect(sessions.closed.sort()).toEqual([0, 1, 2, 3]);
+    expect(logs.some(line => line.startsWith('Editor sessions: 4; requested auto;'))).toBe(true);
     expect(automatic?.rows).toEqual(serial?.rows);
-  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+    // The env pin keeps a caller that runs inside one browser slot serial on the same big machine.
+    vi.stubEnv(PREPARE_CONCURRENCY_ENV, '1');
+    const pinned = parallelSessions(false);
+    await runCatalogue({ ...options, out: join(root, 'pinned') }, () => {});
+    expect(pinned.stats()).toEqual({ created: 1, peak: 1 });
+  } finally { vi.unstubAllEnvs(); vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
 }, 30_000);
 
 it('parallel prepare closes late successful startups and preserves the primary failure', async () => {
