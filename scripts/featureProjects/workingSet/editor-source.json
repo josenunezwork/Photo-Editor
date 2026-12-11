@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "968f3f7f624288ac4fa802e6f14322051a4d7d87",
-  "editorRevision": "968f3f7f624288ac4fa802e6f14322051a4d7d87",
+  "qualifiedBase": "9c25d1e993ea1bf9058d3fa5e90688ba05c017f7",
+  "editorRevision": "9c25d1e993ea1bf9058d3fa5e90688ba05c017f7",
   "files": [
     {
       "path": "index.html",
@@ -1366,13 +1366,13 @@
     },
     {
       "path": "scripts/generalImageWorker/claudeCliProcess.ts",
-      "sha256": "47f4481799303344bbb88e34e10a5e0f095875867573d97dcf6cc56624e283c2",
+      "sha256": "14ba275e89489dac3bee7e7b3601934d49efd4001114775b4277945c8fd45142",
       "bytes": 13895
     },
     {
       "path": "scripts/generalImageWorker/claudeCliProtocol.ts",
-      "sha256": "0325d250fdbd96332ae5776295b16d7b2c6884d27684d75704317da4074df8f0",
-      "bytes": 33038
+      "sha256": "31f3b43af734f2ea88f81298abee204f8a11560197a6d2110603330c12338722",
+      "bytes": 34582
     },
     {
       "path": "scripts/generalImageWorker/claudeCliProvider.ts",
