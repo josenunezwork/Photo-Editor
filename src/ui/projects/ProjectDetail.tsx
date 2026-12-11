@@ -1515,7 +1515,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   };
   const reviewedExportRun = useRef<{ operation: ProjectDocumentBatchOperation; guard: ReviewedExportGuard } | null>(null);
   const runSelectedExportWithSettings = (
-    { settings, destination, scope, names, auditContext, look }: ConfirmedBatchExportReview,
+    { settings, destination, scope, names, auditContext, look, presetRuns }: ConfirmedBatchExportReview,
     guard?: ReviewedExportGuard,
   ): ProjectSelectionExport => async (refs, request, progress) => {
     if (!actions || !request.current()) return null;
@@ -1537,6 +1537,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       destination,
       auditContext,
       ...(look ? { look } : {}),
+      ...(presetRuns ? { presetRuns, onPresetsSettled: (summary: string) => actions?.showToast(summary, 'info') } : {}),
       resolveDocumentFile: resolveProjectDocumentFile,
       runBatch: batchExport.run,
       request,

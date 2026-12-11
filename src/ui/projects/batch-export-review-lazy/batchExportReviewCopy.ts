@@ -44,6 +44,27 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
       duplicate: 'A preset with that name already exists. Use another name.',
       full: 'You can keep up to 24 presets. Remove one first.',
     },
+    several: {
+      open: 'Export with Several Presets…',
+      close: 'Hide Several Presets',
+      legend: 'Presets to export with',
+      help: 'Each preset saves its own copy of the photos, in a folder named after the preset.',
+      needTwo: 'Tick two or more presets to export with several at once.',
+      chosen: (count: number) => `${count} presets ticked. Export saves one folder for each.`,
+      downloadsRefused: 'Several presets need a folder or a ZIP, so each preset gets its own folder.',
+      confirm: (photos: number, presets: number) => `Export ${countNoun(photos, 'Photo', 'Photos')} × ${presets} Presets`,
+      templateProblem: (preset: string, problem: string) => `${preset}: ${problem}`,
+      progress: (index: number, total: number, preset: string) => `Preset ${index} of ${total}: ${preset}`,
+      summary: (
+        results: readonly { readonly presetName: string; readonly status: 'completed' | 'stopped' | 'failed' | 'not-run'; readonly exported: number }[],
+        zipNotSaved: boolean,
+      ) => [
+        ...(zipNotSaved ? ['The ZIP was not saved.'] : []),
+        ...results.map(result => result.status === 'not-run' ? `${result.presetName}: not run`
+          : result.status === 'failed' ? `${result.presetName}: could not finish`
+            : `${result.presetName}: ${countNoun(result.exported, 'photo')} exported${result.status === 'stopped' ? ', then stopped' : ''}`),
+      ].join(' · '),
+    },
   },
   scopeLabel: 'Photos to include',
   scopeOption: (label: string, count: number) => `${label} (${count})`,

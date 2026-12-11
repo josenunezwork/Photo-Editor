@@ -73,6 +73,8 @@ import { plannedBatchExportOutput, summarizeBatchExportOutput } from './batchExp
 import { batchExportOutputHelp } from './batchExportDimensionsCopy';
 import { BATCH_EXPORT_ALT_TEXT_COPY as ALT_COPY, batchExportAltTextTokens, type AltTextToken } from './batchExportAltTextCopy';
 import { ExportFileSizeField } from './ExportFileSizeField';
+import { ExportSeveralPresets } from './ExportSeveralPresets';
+import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exportPresetBatch';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { GHOST, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
@@ -93,6 +95,29 @@ const BACKGROUND_OPTIONS = (Object.keys(COPY.backgrounds) as BatchExportBackgrou
 
 /** Where the export goes; each maps to today's `submit({ kind })` or `pickFolder()`. */
 type WhereKind = 'downloads' | 'zip' | 'folder';
+
+/**
+ * `{look}`, `{width}` and `{height}` for a name template: the Look of a Look export, and each photo's size from the
+ * same arithmetic the export's resize step uses on the stored dimensions. Linked originals' sizes are not known before
+ * decoding, so they are left out when the export reads originals.
+ */
+function nameTokenValuesFor(
+  settings: BatchExportSettings,
+  savedAppearance: boolean,
+  activeDocuments: readonly LibraryDocumentRef[],
+  namingUniverse: readonly LibraryDocumentRef[] | undefined,
+  lookName: string | undefined,
+): BatchExportNameTokenValues {
+  const outputSizes = new Map<string, { width: number; height: number }>();
+  if (savedAppearance) {
+    for (const { id, width, height } of [...(namingUniverse ?? []), ...activeDocuments]) {
+      if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) continue;
+      const output = plannedBatchExportOutput(width, height, settings);
+      outputSizes.set(id, { width: output.width, height: output.height });
+    }
+  }
+  return { ...(lookName ? { look: lookName } : {}), outputSizes };
+}
 
 /** Replacing files is chosen for each export, so a resumed or supplied start never opens on it. */
 function startingSettings(resume: BatchExportResume | undefined, initial: BatchExportSettings | undefined): BatchExportSettings {
@@ -225,6 +250,8 @@ export interface ConfirmedBatchExportReview {
   readonly auditContext?: BatchExportAuditContext;
   /** The Look name of a Look export, for `{look}` in the alt text; absent for other exports. */
   readonly look?: string;
+  /** Two or more ticked presets: the export runs once per preset, each into its own folder. */
+  readonly presetRuns?: readonly PresetExportRun[];
 }
 
 export interface BatchExportReviewRequest {
@@ -307,6 +334,7 @@ export function ProjectBatchExportReviewDialog({
   const picking = folderPick !== null;
   const [folderError, setFolderError] = useState<string | null>(null);
   const [whereChoice, setWhereChoice] = useState<WhereKind | null>(null);
+  const [severalIds, setSeveralIds] = useState<string[]>([]);
   const selectedScope = scopeId === 'kept' ? keptScope : scopeOptions?.find(option => option.id === scopeId);
   const activeScope = folderPick?.scope ?? selectedScope ?? scopeOptions?.find(option => option.id === defaultScopeId);
   const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
@@ -335,8 +363,11 @@ export function ProjectBatchExportReviewDialog({
   const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT && resume?.destination !== 'zip' && !resumeFolder;
   // The same defaults the separate buttons had; a choice that stops being possible falls back to them.
   const defaultWhere: WhereKind = resumeFolder ? 'folder' : individual ? 'downloads' : 'zip';
-  const where: WhereKind = whereChoice === 'downloads' && !individual || whereChoice === 'folder' && !canPickFolder
-    ? defaultWhere : whereChoice ?? defaultWhere;
+  // Several presets write one folder each, so they need a folder or a ZIP; downloads fall back to the ZIP.
+  const severalActive = severalIds.length >= MIN_PRESET_BATCH && !lookOnlyMode && !resume;
+  const fallbackWhere: WhereKind = severalActive && defaultWhere === 'downloads' ? 'zip' : defaultWhere;
+  const where: WhereKind = whereChoice === 'downloads' && (!individual || severalActive) || whereChoice === 'folder' && !canPickFolder
+    ? fallbackWhere : whereChoice ?? fallbackWhere;
   const appearance = useMemo(() => {
     let kept = 0;
     let edited = 0;
@@ -424,24 +455,15 @@ export function ProjectBatchExportReviewDialog({
       setScopeId(null);
       setIncludeFixed(true);
       setWhereChoice(null);
+      setSeveralIds([]);
     }
   }, [open]);
 
   const namingSettings = useMemo(() => normalizeBatchExportSettings(draft), [draft]);
-  // {look}, {width} and {height}: the Look of a Look export, and each photo's size from the same arithmetic the
-  // export's resize step uses on the stored dimensions. Linked originals' sizes are not known before decoding.
-  const nameTokenValues = useMemo<BatchExportNameTokenValues | undefined>(() => {
-    if (!usesTemplate) return undefined;
-    const outputSizes = new Map<string, { width: number; height: number }>();
-    if (usesSavedAppearance) {
-      for (const { id, width, height } of [...(namingUniverse ?? []), ...activeDocuments]) {
-        if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) continue;
-        const output = plannedBatchExportOutput(width, height, namingSettings);
-        outputSizes.set(id, { width: output.width, height: output.height });
-      }
-    }
-    return { ...(lookName ? { look: lookName } : {}), outputSizes };
-  }, [activeDocuments, namingSettings, lookName, namingUniverse, usesSavedAppearance, usesTemplate]);
+  const nameTokenValues = useMemo<BatchExportNameTokenValues | undefined>(
+    () => usesTemplate ? nameTokenValuesFor(namingSettings, usesSavedAppearance, activeDocuments, namingUniverse, lookName) : undefined,
+    [activeDocuments, namingSettings, lookName, namingUniverse, usesSavedAppearance, usesTemplate],
+  );
   const templateGap = useMemo(
     () => templateParse?.ok ? batchExportTemplateValueGap(activeDocuments, namingSettings, nameTokenValues) : null,
     [activeDocuments, namingSettings, nameTokenValues, templateParse],
@@ -463,7 +485,44 @@ export function ProjectBatchExportReviewDialog({
       : null;
   const altTextTokens = batchExportAltTextTokens(altTextLook !== undefined);
   const [fileSizeInvalid, setFileSizeInvalid] = useState(false);
-  const exportProblem = templateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid : null);
+  // Each ticked preset is planned as if it were chosen in the preset row: its settings over the draft, the draft's
+  // clash choice kept. A preset whose names cannot be made stops the export with the preset's name and the reason.
+  const severalPlan = useMemo(() => {
+    if (!severalActive) return null;
+    const ticked = new Set(severalIds);
+    const presets = readBatchExportPresets().filter(preset => ticked.has(preset.id));
+    const folders = presetFolderNames(presets.map(preset => preset.name));
+    const runs: PresetExportRun[] = [];
+    for (const [index, preset] of presets.entries()) {
+      const applied = normalizeBatchExportSettings(applyPresetToDraft(draft, preset));
+      const savedAppearance = !canChooseSource || applied.sourceChoice === 'edited';
+      const template = applied.namingPattern === 'template';
+      const parsed = template ? parseNameTemplate(applied.nameTemplate ?? '') : null;
+      const values = template ? nameTokenValuesFor(applied, savedAppearance, activeDocuments, namingUniverse, lookName) : undefined;
+      const gap = parsed?.ok ? batchExportTemplateValueGap(activeDocuments, applied, values) : null;
+      const altText = applied.includeExportListCsv === true && (applied.altTextTemplate ?? '').trim().length > 0
+        ? parseAltTextTemplate(applied.altTextTemplate ?? '') : null;
+      const problem = parsed && !parsed.ok ? COPY.template.problem(parsed.error)
+        : gap?.kind === 'look' ? COPY.template.noLook
+          : gap?.kind === 'size' ? (savedAppearance ? COPY.template.sizesUnknown(gap.count) : COPY.template.originalSizesUnknown)
+            : altText && !altText.ok ? ALT_COPY.problem(altText.error)
+              : altText?.ok && altTextTemplateNeedsLook(altText.parts, lookName?.trim() || undefined) ? COPY.template.noLook
+                : null;
+      if (problem) return { runs: [], problem: COPY.presets.several.templateProblem(preset.name, problem) };
+      runs.push({
+        presetId: preset.id,
+        presetName: preset.name,
+        folderName: folders[index]!,
+        settings: canChooseSource ? applied : { ...applied, sourceChoice: 'edited' },
+        names: values
+          ? planConfiguredBatchExportNames(activeDocuments, projectName, applied, resume, namingUniverse, values)
+          : planConfiguredBatchExportNames(activeDocuments, projectName, applied, resume, namingUniverse),
+      });
+    }
+    return runs.length >= MIN_PRESET_BATCH ? { runs, problem: null } : null;
+  }, [activeDocuments, canChooseSource, draft, lookName, namingUniverse, projectName, resume, severalActive, severalIds]);
+  const exportProblem = templateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid : null)
+    ?? severalPlan?.problem ?? null;
   const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && exportProblem === null;
   const altTextPreview = useMemo(() => {
     if (!altTextParse?.ok || altTextTemplateNeedsLook(altTextParse.parts, altTextLook)) return [];
@@ -582,6 +641,7 @@ export function ProjectBatchExportReviewDialog({
       ...(auditContext ? { auditContext } : {}),
       ...(activeScope?.id === 'kept' ? { keptOnly: true } : {}),
       ...(altTextLook ? { look: altTextLook } : {}),
+      ...(severalPlan && destination.kind !== 'downloads' ? { presetRuns: severalPlan.runs } : {}),
     });
   };
 
@@ -650,7 +710,9 @@ export function ProjectBatchExportReviewDialog({
   const downloadsRefusal = resume?.destination === 'zip' || resumeFolder ? COPY.whereDownloadsResumeRefused
     : COPY.whereDownloadsRefused(INDIVIDUAL_BATCH_EXPORT_LIMIT);
   const whereSelectOptions = [
-    { value: 'downloads', label: individual ? COPY.whereOptions.downloads : downloadsRefusal, disabled: !individual },
+    severalActive
+      ? { value: 'downloads', label: COPY.presets.several.downloadsRefused, disabled: true }
+      : { value: 'downloads', label: individual ? COPY.whereOptions.downloads : downloadsRefusal, disabled: !individual },
     { value: 'zip', label: COPY.whereOptions.zip },
     { value: 'folder', label: canPickFolder ? COPY.whereOptions.folder : COPY.whereFolderRefused, disabled: !canPickFolder },
   ];
@@ -695,7 +757,8 @@ export function ProjectBatchExportReviewDialog({
               onClick={confirmWhere}
               type="button"
             >
-              {where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count)}
+              {severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
+                : where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count)}
             </button>
           </div>
         </div>
@@ -716,6 +779,9 @@ export function ProjectBatchExportReviewDialog({
             draft={draft}
             onApply={(preset) => setDraft(current => applyPresetToDraft(current, preset))}
           />
+        )}
+        {lookOnlyMode || resume ? null : (
+          <ExportSeveralPresets downloadsChosen={whereChoice === 'downloads'} onChange={setSeveralIds} tickedIds={severalIds} />
         )}
         <div aria-labelledby={`${formId}-group-photos`} className={GROUP_CLASS} role="group">
         <span className={GROUP_LABEL_CLASS} id={`${formId}-group-photos`}>{COPY.groups.photos}</span>

@@ -16,12 +16,14 @@ import {
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from '@/lib/library/batchExportCopy';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import type { ProjectBatchExportOutcome, ProjectExportReservation } from '@/ui/projects/useProjectBatchExportWorkflow';
 
 import { BATCH_EXPORT_AUDIT_FILE_NAME, buildExportAuditCsv, type BatchExportAuditContext } from './batchExportAudit';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportConfiguredProjectPhotoDetailed } from './convertBatchExportFile';
+import { MIN_PRESET_BATCH, mergePresetOutcomes, runPresetSequence, type PresetExportRun } from './exportPresetBatch';
 import { createStoredZip } from './storedZip';
 
 const ZIP_STAGING_DIRECTORY = 'batch-export-zips';
@@ -176,10 +178,14 @@ async function pruneStagedZips(directory: FileSystemDirectoryHandle) {
   }
 }
 
-export async function createZipDelivery(
-  projectName: string,
-  options?: BatchExportDeliveryOptions,
-): Promise<ProjectExportWriter> {
+interface StagedZipArchive {
+  readonly add: (name: string, file: File, current: ProjectExportFence) => Promise<boolean>;
+  /** Closes the archive and hands it to the browser as one download; false when the fence refused. */
+  readonly publish: (current: ProjectExportFence) => Promise<boolean>;
+  readonly dispose: () => Promise<void>;
+}
+
+async function openStagedZipArchive(projectName: string): Promise<StagedZipArchive> {
   if (typeof navigator.storage?.getDirectory !== 'function') throw new Error(COPY.zipStorageUnavailable);
   const root = await navigator.storage.getDirectory().catch((error: unknown) => {
     throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive) ?? new Error(COPY.zipStorageUnavailable);
@@ -204,7 +210,6 @@ export async function createZipDelivery(
   let requested = false;
   let stagedBytes = 0;
   let attemptedBytes = 0;
-  const writtenNames = new Set<string>();
   const zip = createStoredZip({
     write: async bytes => {
       attemptedBytes = stagedBytes + bytes.byteLength;
@@ -217,30 +222,15 @@ export async function createZipDelivery(
       stagedBytes = offset;
     },
   });
-  const add = async (name: string, file: File, current: ProjectExportFence) => {
-    const estimatedBytes = stagedBytes + file.size;
-    try { return await zip.add(name, file, current); }
-    catch (error) {
-      throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive, Math.max(estimatedBytes, attemptedBytes)) ?? error;
-    }
-  };
   return {
-    async write(file, name, current) {
-      const actualName = reserveUniqueName(name, writtenNames);
-      const ok = await add(actualName, file, current);
-      if (ok) {
-        options?.onFileWritten?.(name, actualName, file);
-      } else {
-        writtenNames.delete(nameKey(actualName));
+    async add(name, file, current) {
+      const estimatedBytes = stagedBytes + file.size;
+      try { return await zip.add(name, file, current); }
+      catch (error) {
+        throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive, Math.max(estimatedBytes, attemptedBytes)) ?? error;
       }
-      return ok;
     },
-    async finish(current) {
-      if (!await current()) return false;
-      for (const manifest of resolveManifests(options)) {
-        const manifestName = reserveUniqueName(manifest.name, writtenNames);
-        if (!await add(manifestName, manifest, current)) return false;
-      }
+    async publish(current) {
       try {
         await zip.finish();
         if (!await current()) return false;
@@ -263,7 +253,49 @@ export async function createZipDelivery(
   };
 }
 
-export async function runConfiguredBatchExport(input: {
+/**
+ * The writer for one part of an archive: photos and manifests go under `folder` (none for an ordinary ZIP), and only
+ * a writer that owns the archive closes and downloads it at finish.
+ */
+function zipSectionWriter(
+  archive: StagedZipArchive,
+  folder: string,
+  options: BatchExportDeliveryOptions | undefined,
+  ownsArchive: boolean,
+): ProjectExportWriter {
+  const prefix = folder ? `${folder}/` : '';
+  const writtenNames = new Set<string>();
+  return {
+    async write(file, name, current) {
+      const actualName = reserveUniqueName(name, writtenNames);
+      const ok = await archive.add(prefix + actualName, file, current);
+      if (ok) {
+        options?.onFileWritten?.(name, actualName, file);
+      } else {
+        writtenNames.delete(nameKey(actualName));
+      }
+      return ok;
+    },
+    async finish(current) {
+      if (!await current()) return false;
+      for (const manifest of resolveManifests(options)) {
+        const manifestName = reserveUniqueName(manifest.name, writtenNames);
+        if (!await archive.add(prefix + manifestName, manifest, current)) return false;
+      }
+      return ownsArchive ? archive.publish(current) : true;
+    },
+    ...(ownsArchive ? { dispose: archive.dispose } : {}),
+  };
+}
+
+export async function createZipDelivery(
+  projectName: string,
+  options?: BatchExportDeliveryOptions,
+): Promise<ProjectExportWriter> {
+  return zipSectionWriter(await openStagedZipArchive(projectName), '', options, true);
+}
+
+export interface ConfiguredBatchExportInput {
   readonly project: LibraryProject;
   readonly scope: string;
   readonly refs: readonly LibraryDocumentRef[];
@@ -273,6 +305,13 @@ export async function runConfiguredBatchExport(input: {
   readonly auditContext?: BatchExportAuditContext;
   /** The Look name of a Look export, which fills `{look}` in the alt text; absent for other exports. */
   readonly look?: string;
+  /**
+   * Two or more ticked presets: one export per preset, in order, each into its own subfolder (folder) or top folder
+   * (ZIP). `settings` and `names` are then unused. Fewer than two, or a downloads destination, exports as one.
+   */
+  readonly presetRuns?: readonly PresetExportRun[];
+  /** Called once a several-preset export ends, with one line naming each preset's count. */
+  readonly onPresetsSettled?: (summary: string) => void;
   readonly resolveDocumentFile: (ref: LibraryDocumentRef) => Promise<File | null>;
   readonly runBatch: (
     project: Pick<LibraryProject, 'id' | 'name' | 'createdAt'>,
@@ -284,7 +323,72 @@ export async function runConfiguredBatchExport(input: {
   ) => Promise<ProjectBatchExportOutcome | null>;
   readonly request: ProjectExportReservation;
   readonly progress?: (done: number) => void;
-}): Promise<ProjectBatchExportOutcome | null> {
+}
+
+export async function runConfiguredBatchExport(input: ConfiguredBatchExportInput): Promise<ProjectBatchExportOutcome | null> {
+  const runs = input.presetRuns;
+  if (runs && runs.length >= MIN_PRESET_BATCH && input.destination.kind !== 'downloads') {
+    return runPresetBatchExport(input, runs);
+  }
+  return runSingleConfiguredBatchExport(input);
+}
+
+/**
+ * Several presets in one export. Each preset runs the single-preset path unchanged; only where it writes differs: a
+ * subfolder of the chosen folder (made when that preset starts, reused if it exists, the clash choice applying inside
+ * it), or a top folder in one shared ZIP that is downloaded once every preset has finished.
+ */
+async function runPresetBatchExport(
+  input: ConfiguredBatchExportInput,
+  runs: readonly PresetExportRun[],
+): Promise<ProjectBatchExportOutcome | null> {
+  const { destination, project, request } = input;
+  let archive = null as Promise<StagedZipArchive> | null;
+  const sharedArchive = () => archive ??= openStagedZipArchive(project.name);
+  let zipIssue = null as 'stopped' | 'failed' | null;
+  try {
+    const sequence = await runPresetSequence(runs, async (run, index) => {
+      if (!request.current()) return null;
+      const scope = COPY.presets.several.progress(index + 1, runs.length, run.presetName);
+      const single = { ...input, scope, settings: run.settings, names: run.names };
+      if (destination.kind === 'folder') {
+        const directory = await destination.directory.getDirectoryHandle(run.folderName, { create: true });
+        if (!request.current()) return null;
+        return runSingleConfiguredBatchExport({ ...single, destination: { kind: 'folder', directory } });
+      }
+      return runSingleConfiguredBatchExport(single, {
+        openZip: async options => zipSectionWriter(await sharedArchive(), run.folderName, options, false),
+      });
+    });
+    const stopped = sequence.results.some(result => result.status !== 'completed');
+    const last = sequence.outcomes.at(-1) ?? null;
+    if (destination.kind === 'zip') {
+      const anyWritten = sequence.outcomes.some(outcome => (outcome?.delivery?.written.length ?? 0) > 0);
+      if (stopped || !archive || !anyWritten) zipIssue = 'stopped';
+      else {
+        const fence = async () => request.current() && (last?.current() ?? false);
+        try {
+          if (!await (await archive).publish(fence)) zipIssue = 'stopped';
+        } catch {
+          zipIssue = 'failed';
+        }
+      }
+    }
+    const merged = mergePresetOutcomes(sequence.outcomes, {
+      stopped,
+      ...(zipIssue ? { discardDelivered: zipIssue === 'stopped' ? DELIVERY_COPY.zipStopped : DELIVERY_COPY.failed } : {}),
+    });
+    input.onPresetsSettled?.(COPY.presets.several.summary(sequence.results, zipIssue !== null && destination.kind === 'zip'));
+    return merged;
+  } finally {
+    if (archive) await archive.then(opened => opened.dispose(), () => {});
+  }
+}
+
+async function runSingleConfiguredBatchExport(
+  input: ConfiguredBatchExportInput,
+  part?: { readonly openZip?: (options: BatchExportDeliveryOptions | undefined) => Promise<ProjectExportWriter> },
+): Promise<ProjectBatchExportOutcome | null> {
   const { project, scope, refs, names: plan, settings, destination, resolveDocumentFile, runBatch, request, progress } = input;
   const longEdge = resolveBatchExportLongEdgePx(settings);
   const plannedNames = plan.map(entry => entry.fileName);
@@ -358,7 +462,7 @@ export async function runConfiguredBatchExport(input: {
           ? createFolderDelivery(destination.directory, {
             ...deliveryOptions, plannedNames, conflictPolicy: batchExportConflictPolicy(settings),
           })
-          : createZipDelivery(project.name, deliveryOptions),
+          : part?.openZip ? part.openZip(deliveryOptions) : createZipDelivery(project.name, deliveryOptions),
       },
     };
   // Downloads hand files to the browser one by one, so it gains nothing from preparing ahead.
