@@ -11,7 +11,7 @@ import { ProjectMethodInspector, type ProjectMethodInspectorPrefetch } from './P
 import { ProjectMethodStorefrontTile } from './ProjectMethodStorefrontTile';
 import { projectMethodBackdropOf, projectMethodGuidesOf } from './projectMethodGuides';
 import { ProjectMethodComparisonCache } from './projectMethodComparisonCache';
-import { differenceLine, ProjectMethodResultMetrics, rankResults, rankResultsAgainst, referenceDifferenceLine, RESULT_DIFFERENCE_MIN_ROWS, startResultMeasureWorker, type ResultMeasureClient } from './projectMethodResultDifference';
+import { differenceLine, ProjectMethodResultMetrics, rankResults, rankResultsAgainst, referenceDifferenceLine, RESULT_DIFFERENCE_MIN_ROWS, startResultMeasureWorker, type ResultMeasureClient, type ResultPixels } from './projectMethodResultDifference';
 import { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { buildApprovedMarginTextSetting, deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { isMethodCapabilityBindingEnabled, type GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -335,11 +335,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const comparisonCache = useRef(new ProjectMethodComparisonCache());
   const appliedComparisonRows = useRef(new Map<number, ProjectMethodResultRow>());
   const visibleOrdinals = useRef(new Set<number>());
+  // The exact candidate preview a visible row's read returned (no copy), kept only while that row still needs metrics,
+  // so Most Different First measures it without reading IndexedDB again. Dropped with the row's preview.
+  const measurePreviews = useRef(new Map<number, { readonly key: string; readonly digest: string; readonly pixels: ResultPixels }>());
   const [visibilityRevision, setVisibilityRevision] = useState(0);
   const onVisible = useCallback((ordinal: number, visible: boolean) => {
     if (visible) visibleOrdinals.current.add(ordinal);
     else {
       visibleOrdinals.current.delete(ordinal);
+      measurePreviews.current.delete(ordinal);
       setPreviews(current => {
         if (!current.has(ordinal)) return current;
         const next = new Map(current);
@@ -612,6 +616,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       loadedRows.current = { rows: next, targets };
       appliedComparisonRows.current = new Map(next.map(row => [row.ordinal, row]));
       const keys = new Map(next.map(row => [row.ordinal, comparisonKey(row)]));
+      for (const [ordinal, entry] of measurePreviews.current) if (entry.key !== keys.get(ordinal)) measurePreviews.current.delete(ordinal);
       setPreviews(current => new Map([...current].filter(([ordinal, entry]) => entry.key === keys.get(ordinal))));
       setRows(next);
     };
@@ -792,6 +797,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       loading.current = false;
       if (comparison) comparisonCache.current.set(next, comparison);
       if (needsPreview(next)) {
+        if (matchingRecord?.payloadDigest && matchingRecord.payloadDigest === next.candidateDigest && resultMetrics.current.needs(next)) {
+          measurePreviews.current.set(next.ordinal, { key: comparisonKey(next), digest: matchingRecord.payloadDigest, pixels: matchingRecord.candidate.preview });
+        }
         setPreviews(current => new Map(current).set(next.ordinal, { key: comparisonKey(next), pixels: comparison }));
       } else {
         // A scroll can replace the queue while the one in-flight read settles.
@@ -822,10 +830,16 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (loading.current || comparisonLifetime.current !== lifetime) return;
       started = true;
       loading.current = true;
-      void automationJobsDatabase.readMethodCandidate(jobId, next.ordinal).catch(() => null).then(async record => {
-        const pixels = record && record.payloadDigest === next.candidateDigest ? record.candidate.preview : null;
-        // The record is this pass's own read, so the worker takes its pixels; a failed worker leaves the row unmeasured
-        // and the next pass reads it again and measures it here.
+      // A visible row's preview read already holds the same candidate pixels: measure a copy (the tile keeps the original).
+      const loaded = measurePreviews.current.get(next.ordinal);
+      const current = loaded && loaded.key === comparisonKey(next) && loaded.digest === next.candidateDigest ? loaded.pixels : null;
+      measurePreviews.current.delete(next.ordinal);
+      const read = current ? Promise.resolve({ width: current.width, height: current.height, rgba: current.rgba.slice() })
+        : automationJobsDatabase.readMethodCandidate(jobId, next.ordinal).catch(() => null)
+          .then(record => record && record.payloadDigest === next.candidateDigest ? record.candidate.preview : null);
+      void read.then(async pixels => {
+        // The pixels are this pass's own (read or copied), so the worker takes them; a failed worker leaves the row
+        // unmeasured and the next pass reads it again and measures it here.
         const worker = pixels && comparisonLifetime.current === lifetime ? resultMeasurer() : null;
         const offPage = worker && pixels ? await worker.measure(next.documentRefId, pixels).then(metrics => ({ metrics }), () => null) : null;
         loading.current = false;
