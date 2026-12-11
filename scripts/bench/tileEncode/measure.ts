@@ -14,8 +14,8 @@ import { Worker } from 'node:worker_threads';
 import { build } from 'esbuild';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 
-import { configureTileEncodeClientForTests, type TileEncodeWorkerLike } from '../../../src/lib/platform/tileEncodeClient';
-import { IndexedDbTileStore, type RasterTile } from '../../../src/lib/platform/tileStore';
+import { configureTileEncodeClientForTests, type TileEncodeWorkerLike } from '@/lib/platform/tileEncodeClient';
+import { IndexedDbTileStore, type RasterTile } from '@/lib/platform/tileStore';
 
 const TILE = 256;
 const [W, H] = (process.argv[2] ?? '6000x4000').split('x').map(Number) as [number, number];
