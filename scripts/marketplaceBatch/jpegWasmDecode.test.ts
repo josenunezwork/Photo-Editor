@@ -1,7 +1,8 @@
-// The fast JPEG decode behind decodeSource: mozjpeg's WASM decoder by default, jpeg-js as the fallback. Synthetic
-// baseline, progressive, 4:4:4 and grey JPEGs decode within the IDCT/upsampling delta of jpeg-js; pure white stays 255
-// (the inexact IDCT of the rejected libjpeg-turbo add-on gives 254); no backend applies EXIF orientation or an embedded
-// ICC profile itself; truncated files and a decoder that does not load fall back to jpeg-js, whose pixels and refusals
+// The fast JPEG decode behind decodeSource: mozjpeg's WASM decoder (the default when the libjpeg-turbo add-on is not
+// built; jpegTurboNative.test.ts covers the add-on), jpeg-js as the fallback. Synthetic baseline, progressive, 4:4:4 and
+// grey JPEGs decode within the IDCT/upsampling delta of jpeg-js; pure white stays 255 (the inexact IDCT of the rejected
+// published libjpeg-turbo add-on gives 254); no backend applies EXIF orientation or an embedded ICC profile itself;
+// truncated files and a decoder that does not load fall back to jpeg-js, whose pixels and refusals
 // are byte-identical to the pre-WASM route.
 import { readFileSync } from 'node:fs';
 import Module, { createRequire } from 'node:module';
@@ -12,6 +13,7 @@ import { SPACES, buildIccProfile } from '../bench/compat/colour';
 import { exifOrientationSegment, iccSegment, insertJpegSegments } from '../bench/compat/writers';
 import { JPEG_DECODER_IDENTITY, decodeSource } from './decode';
 import { decodeJpegRgba } from './jpegDecodeRgba';
+import { loadJpegTurboAddon } from './jpegTurboNative';
 import { JPEG_WASM_PACKAGE, activeJpegDecoder, decodeJpegRgbaFast, jpegDecodeBackends, type JpegDecoderBackend } from './jpegWasmDecode';
 
 const require = createRequire(import.meta.url);
@@ -76,11 +78,12 @@ describe('decodeJpegRgbaFast', () => {
     expect(JPEG_DECODER_IDENTITY).toContain(JPEG_WASM_PACKAGE + '@' + version);
   });
 
-  it('decodes with the WASM decoder by default; GIMPSHOP_JPEG_DECODER=js forces jpeg-js', () => {
+  it('decodes with the WASM decoder by default unless the libjpeg-turbo add-on is built; =wasm and =js force a backend', () => {
     delete process.env.GIMPSHOP_JPEG_DECODER;
-    expect(activeJpegDecoder()).toBe('wasm');
+    const fallback = loadJpegTurboAddon() ? 'native' : 'wasm';
+    expect(activeJpegDecoder()).toBe(fallback);
     for (const backend of BACKENDS) expect(withDecoder(backend, activeJpegDecoder)).toBe(backend);
-    expect(withDecoder('turbo' as JpegDecoderBackend, activeJpegDecoder)).toBe('wasm');
+    expect(withDecoder('turbo' as JpegDecoderBackend, activeJpegDecoder)).toBe(fallback);
   });
 
   it.each(BACKENDS)('%s decodes 4:2:0, 4:4:4, progressive and grey within the IDCT delta of jpeg-js, alpha 255', backend => {
@@ -132,20 +135,22 @@ describe('decodeJpegRgbaFast', () => {
     const full = src().baseline444;
     for (const cut of [full.subarray(0, Math.floor(full.length * 0.6)), full.subarray(0, full.length - 2)]) {
       const fallbacks = jpegDecodeBackends.wasmFallbacks;
-      delete process.env.GIMPSHOP_JPEG_DECODER;
+      process.env.GIMPSHOP_JPEG_DECODER = 'wasm';
       expect(() => decodeJpegRgbaFast(cut)).toThrow();
       expect(jpegDecodeBackends.wasmFallbacks).toBe(fallbacks + 1);
       const reference = withDecoder('js', () => decodeSource(cut));
-      delete process.env.GIMPSHOP_JPEG_DECODER;
-      expect(decodeSource(cut)).toEqual(reference);
+      for (const backend of [undefined, 'wasm'] as const) {
+        if (backend) process.env.GIMPSHOP_JPEG_DECODER = backend; else delete process.env.GIMPSHOP_JPEG_DECODER;
+        expect(decodeSource(cut), backend ?? 'default').toEqual(reference);
+      }
       expect(reference.ok).toBe(false);
     }
   });
 });
 
 describe('decodeSource through the fast decoder', () => {
-  it('decodes JPEG sources with the WASM decoder by default, then orients them', () => {
-    delete process.env.GIMPSHOP_JPEG_DECODER;
+  it('decodes JPEG sources with the WASM decoder (the default without the add-on), then orients them', () => {
+    process.env.GIMPSHOP_JPEG_DECODER = 'wasm';
     const before = jpegDecodeBackends.wasm;
     const result = decodeSource(insertJpegSegments(src().baseline420, [exifOrientationSegment(6)]));
     expect(jpegDecodeBackends.wasm).toBe(before + 1);
@@ -197,7 +202,7 @@ describe('the WASM decoder does not load', () => {
       const fresh = await import('./jpegWasmDecode');
       const { decodeSource: freshDecodeSource } = await import('./decode');
       const bytes = insertJpegSegments(src().baseline420, [exifOrientationSegment(6)]);
-      delete process.env.GIMPSHOP_JPEG_DECODER;
+      process.env.GIMPSHOP_JPEG_DECODER = 'wasm';
       expect(fresh.activeJpegDecoder()).toBe('js');
       const before = { ...fresh.jpegDecodeBackends };
       const got = freshDecodeSource(bytes);

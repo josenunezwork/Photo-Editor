@@ -1,5 +1,5 @@
 {
-  "$comment": "Checked by docs:check (scripts/docs-check/dependencyPolicy.ts). Every dependency, devDependency, optionalDependency and peerDependency needs an entry in allowed with a reason; banned patterns may never appear. The editor stays client-side and offline-first: no Electron, native addons, backend frameworks or Prettier.",
+  "$comment": "Checked by docs:check (scripts/docs-check/dependencyPolicy.ts). Every dependency, devDependency, optionalDependency and peerDependency needs an entry in allowed with a reason; banned patterns may never appear. The editor stays client-side and offline-first: no Electron, native addons from npm, backend frameworks or Prettier. The CLI's optional libjpeg-turbo decode add-on (native/jpeg-turbo-node) is built locally from source by its build.sh, is not an npm dependency, and falls back to mozjpeg WASM when absent (ADR 0266, amendment w-turbo3).",
   "banned": [
     "electron",
     "electron-*",
