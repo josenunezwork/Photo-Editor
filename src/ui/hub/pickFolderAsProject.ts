@@ -1,4 +1,7 @@
+import { readLinkedFile } from '@/lib/library/linkedSource';
+import { pickFolderSource } from '@/lib/platform/folderSource';
 import { pickDirectory, PROJECT_DIRECTORY_SCAN_MAX_DEPTH, scanOpenableFilesInDirectory } from '@/lib/platform/fsAccess';
+import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { projectImportFeedback } from '@/ui/projects/projectImportResultModel';
@@ -13,10 +16,105 @@ type FolderProjectPickerDeps = Pick<CanvasActions, 'showToast' | 'openFileList'>
 
 let pickingFolder = false;
 
+// The shell's listing caps: deepest level it enters and names it returns (folders included).
+const GRANT_MAX_DEPTH = 6;
+const GRANT_MAX_LISTED = 5000;
+
+function baseName(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1);
+}
+
+/** What a granted folder holds that the project import reads: names and paths only, nothing read yet. */
+async function listGrantPhotos(folders: PlatformFoldersSection, grantId: string, accept: (name: string) => boolean): Promise<{
+  readonly photos: { readonly path: string; readonly name: string; readonly modified: number }[];
+  readonly matching: number;
+  readonly skippedDirectoriesAtMaxDepth: number;
+}> {
+  // The shell counts 0 = the folder's own children; the browser scan counts 1.
+  const hostDepth = Math.min(GRANT_MAX_DEPTH, Math.max(0, PROJECT_DIRECTORY_SCAN_MAX_DEPTH - 1));
+  const listed = await folders.entries({ grantId, maxDepth: hostDepth, maxFiles: GRANT_MAX_LISTED });
+  if (!listed.ok) throw new Error(`folder listing failed (${listed.code})`);
+  const photos: { path: string; name: string; modified: number }[] = [];
+  let matching = 0;
+  let skippedDirectoriesAtMaxDepth = 0;
+  for (const entry of listed.value) {
+    if (entry.kind === 'folder') {
+      if (entry.path.split('/').length - 1 === hostDepth) skippedDirectoriesAtMaxDepth += 1;
+      continue;
+    }
+    const name = baseName(entry.path);
+    if (!accept(name)) continue;
+    matching += 1;
+    if (photos.length < PROJECT_FOLDER_SCAN_MAX_FILES) photos.push({ path: entry.path, name, modified: entry.modified });
+  }
+  return { photos, matching, skippedDirectoriesAtMaxDepth };
+}
+
+/**
+ * The desktop pick: the folder stays where it is and each photo is linked by the shell's grant and
+ * its path. Only names are listed here; the import reads each photo when its turn comes.
+ */
+async function pickGrantedFolderAsProject(
+  folders: PlatformFoldersSection,
+  deps: FolderProjectPickerDeps,
+): Promise<'requested' | 'cancelled' | 'empty'> {
+  const source = await pickFolderSource({ folders });
+  if (!source?.record) return 'cancelled';
+  const folderSource = source.record;
+  const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
+  const { photos, matching, skippedDirectoriesAtMaxDepth } = await listGrantPhotos(folders, folderSource.grantId, isIngestableFileName);
+  if (skippedDirectoriesAtMaxDepth > 0) {
+    projectImportFeedback(() => deps.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
+  }
+  if (photos.length === 0) {
+    projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderEmpty, 'info'));
+    return 'empty';
+  }
+  // Names only: these hold no bytes.
+  const files = photos.map((photo) => new File([], photo.name, { lastModified: photo.modified }));
+  const paths = photos.map((photo) => photo.path);
+  const limitReached = matching > PROJECT_FOLDER_SCAN_MAX_FILES;
+  if (limitReached) {
+    projectImportFeedback(() => deps.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
+  }
+  deps.beforeRequest?.();
+  requestDropProject({
+    files,
+    handles: files.map(() => null),
+    folderName: folderSource.name,
+    folderScan: { limitReached },
+    folderSource,
+    paths,
+    openInTabs: () => { void openGrantedInTabs(folderSource.grantId, paths, deps); },
+    onAlreadyInProject: (match) => {
+      const open = () => useLibraryStore.getState().selectHubProject(match.projectId);
+      projectImportFeedback(() => deps.showToast(HUB_FOLDER_MATCH_COPY.alreadyInProject(match.name), 'info', { label: HUB_FOLDER_MATCH_COPY.open, run: open }));
+    },
+  });
+  return 'requested';
+}
+
+/** "Open in tabs" for a granted folder: its photos are read only now. Unreadable ones are left out. */
+async function openGrantedInTabs(grantId: string, paths: readonly string[], deps: FolderProjectPickerDeps): Promise<void> {
+  const files: File[] = [];
+  for (const path of paths) {
+    try {
+      const read = await readLinkedFile({ kind: 'folder', grantId, path }, { prompt: false });
+      if (read.ok) files.push(read.file);
+    } catch {
+      // Left out, as an unreadable file in a browser drop is.
+    }
+  }
+  if (files.length > 0) await deps.openFileList(files, {});
+}
+
 export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promise<'requested' | 'cancelled' | 'empty' | 'failed' | 'busy'> {
   if (pickingFolder) return 'busy';
   pickingFolder = true;
   try {
+    // Desktop: the shell's own picker and a folder grant, so the photos stay linked where they are.
+    const folders = getPlatformHost().folders;
+    if (folders) return await pickGrantedFolderAsProject(folders, deps);
     // The native picker needs the click's user activation before loading the classifier.
     const directory = await pickDirectory();
     if (!directory) return 'cancelled';
