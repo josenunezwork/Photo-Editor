@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { createRunWakeLock, type RunWakeLock } from '@/lib/platform/runWakeLock';
+import { createRunProgressReporter, type RunProgressCounts, type RunProgressReporter } from '@/lib/platform/runProgressNotice';
 import { browserRunFinishEnvironment, createRunFinishNotifier, type RunFinishEnding, type RunFinishNotifier } from '@/lib/platform/runFinishNotice';
 import { getPreset } from '@/engine/ops/presets';
 import { createCurrentProjectReader, loadProjectStrict } from '@/lib/library/libraryDb';
@@ -371,6 +372,22 @@ export function runningHereProgress(jobs: readonly AutomationJobRecord[], ownerI
   if (job.steps.length === 0) return -1;
   const settled = job.steps.filter((step) => step.status === 'succeeded' || step.status === 'skipped').length;
   return Math.floor((settled / job.steps.length) * 100);
+}
+
+/** The counts the desktop Dock badge and menu-bar item show for the run working in this tab; `null` when none or unknown. */
+export function runningHereCounts(jobs: readonly AutomationJobRecord[], ownerId: string): RunProgressCounts | null {
+  const job = jobs.find((candidate) => candidate.status === 'running' && candidate.lease.ownerId === ownerId);
+  if (!job || job.status !== 'running') return null;
+  const summary = job.batchSummary;
+  if (summary && summary.total > 0) return { done: summary.completed, total: summary.total, held: summary.needsCheck ?? 0 };
+  if (job.steps.length === 0) return null;
+  return { done: job.steps.filter((step) => step.status === 'succeeded' || step.status === 'skipped').length, total: job.steps.length, held: 0 };
+}
+
+/** One string for the counts, so a store selector re-renders only when a count changes. */
+export function runningHereCountsKey(jobs: readonly AutomationJobRecord[], ownerId: string): string | null {
+  const counts = runningHereCounts(jobs, ownerId);
+  return counts === null ? null : `${counts.done}/${counts.total}/${counts.held}`;
 }
 
 /** The id of the run working in this tab, or `null`. */
@@ -891,6 +908,21 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
   useEffect(() => {
     presenceRef.current?.update(runningHere);
   }, [runningHere]);
+  // Run progress for the desktop Dock badge and menu-bar item; a browser has no such host section.
+  const runningHereCountsText = useAutomationJobsStore((state) => runningHereCountsKey(state.jobs, ownerIdRef.current!));
+  const progressReporterRef = useRef<RunProgressReporter | null>(null);
+  useEffect(() => {
+    const reporter = createRunProgressReporter();
+    progressReporterRef.current = reporter;
+    return () => {
+      progressReporterRef.current = null;
+      reporter.dispose();
+    };
+  }, []);
+  useEffect(() => {
+    const [done, total, held] = (runningHereCountsText ?? '').split('/').map(Number);
+    progressReporterRef.current?.report(runningHereCountsText === null ? null : { done: done!, total: total!, held: held! });
+  }, [runningHereCountsText]);
   const runningHereJob = useAutomationJobsStore((state) => runningHereJobId(state.jobs, ownerIdRef.current!));
   const finishWatchRef = useRef<RunFinishWatch | null>(null);
   useEffect(() => {
