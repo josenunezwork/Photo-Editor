@@ -96,7 +96,7 @@ describe('ensureJpegTurbo main()', () => {
   });
 
   it('(e) CI=1 or GIMPSHOP_SKIP_NATIVE=1: silent, no probe', () => {
-    for (const env of [{ CI: '1' }, { CI: 'true' }, { GIMPSHOP_SKIP_NATIVE: '1' }]) {
+    for (const env of [{ CI: '1' }, { CI: 'true' }, { GIMPSHOP_SKIP_NATIVE: '1' }] as Record<string, string>[]) {
       const r = harness({ toolchain: true, env });
       expect(r.outcome).toBe('skipped-env');
       expect(r.counts).toEqual({ probe: 0, toolchain: 0, build: 0 });
