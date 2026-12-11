@@ -145,11 +145,14 @@ afterEach(() => {
 });
 
 describe('a several-preset ZIP export records only what the saved archive holds', () => {
-  it('stopped after preset 1 converted and before the archive saved: no receipt and no delivered photo', async () => {
+  it('stopped after preset 1 converted and before the archive saved: one stopped receipt, no delivered photo', async () => {
     const { outcome } = await exportWith({ kind: 'zip' }, stopAtSecondPreset(), runs);
     expect(outcome?.termination).toBe('stopped');
     expect(downloads.names).toEqual([]);
-    expect(recorded()).toEqual({ receipts: [], heads: [] });
+    // No preset's own receipt is kept; one stopped receipt says the export was tried and nothing was requested.
+    const stopped = { projectId: project.id, projectCreatedAt: 7, total: 3, requested: 0, failed: 0, unrequested: 3,
+      delivery: 'zip', outcome: 'stopped', id: 'string', at: 'number' };
+    expect(recorded()).toEqual({ receipts: [stopped], heads: [] });
   });
 
   it('a ZIP that fails to save records nothing', async () => {

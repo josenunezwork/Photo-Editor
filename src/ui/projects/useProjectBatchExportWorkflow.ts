@@ -35,21 +35,44 @@ export interface ProjectBatchExportOutcome extends ControlledProjectExportResult
  * once the archive is saved; `drop` forgets them when it is not.
  */
 export interface ProjectExportRecordHold {
-  hold: (write: () => void) => void;
+  /** `receipt` is passed with an export receipt's write, so a dropped archive can still say it was tried. */
+  hold: (write: () => void, receipt?: ProjectExportReceipt) => void;
   release: () => void;
   drop: () => void;
+  /** Every export receipt held since the last release or drop, oldest first (one per preset that settled). */
+  receipts: () => readonly ProjectExportReceipt[];
 }
 export function createProjectExportRecordHold(): ProjectExportRecordHold {
   let pending: (() => void)[] = [];
+  let receipts: ProjectExportReceipt[] = [];
   return {
-    hold: write => { pending.push(write); },
+    hold: (write, receipt) => {
+      pending.push(write);
+      if (receipt) receipts.push(receipt);
+    },
     release: () => {
       const writes = pending;
       pending = [];
+      receipts = [];
       for (const write of writes) write();
     },
-    drop: () => { pending = []; },
+    drop: () => { pending = []; receipts = []; },
+    receipts: () => receipts,
   };
+}
+/**
+ * A several-preset ZIP dropped before its archive was saved: the held records are forgotten (nothing was delivered,
+ * so no photo is recorded as delivered), and one receipt with nothing requested takes their place, so Activity still
+ * shows the export was tried. `outcome` is how it ended: 'stopped' (Stop, or the request was withdrawn) or
+ * 'unconfirmed' (a preset gave no outcome), as a one-preset ZIP would record. Records nothing when no export
+ * settled into the hold.
+ */
+export function recordDroppedArchiveReceipt(recordHold: ProjectExportRecordHold, outcome: 'stopped' | 'unconfirmed'): void {
+  const first = recordHold.receipts()[0] ?? null;
+  recordHold.drop();
+  if (!first) return;
+  recordProjectExportReceipt({ ...first, id: newProjectExportReceiptId(), at: Date.now(), outcome,
+    requested: 0, failed: 0, unrequested: first.total });
 }
 interface ExportOwner {
   pending: boolean;
@@ -146,14 +169,14 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     // Head witnesses as the export started; settlement records only the photos it delivered.
     const deliveryHeads = captureDeliveryHeads(documents);
     // Written now, or held for an archive saved later (several presets in one ZIP); built now either way.
-    const record = (write: () => void) => { if (recordHold) recordHold.hold(write); else write(); };
+    const record = (write: () => void, receipt?: ProjectExportReceipt) => { if (recordHold) recordHold.hold(write, receipt); else write(); };
     // One local receipt per attempt, written at settlement and before any departure return.
     const recordReceipt = (outcome: ProjectExportActivityOutcome, counts: { requested: number; failed: number; unrequested: number }) => {
       if (receiptRecorded) return;
       receiptRecorded = true;
       const receipt: ProjectExportReceipt = { id: receiptId, projectId: targetId, projectCreatedAt: createdAt, at: Date.now(),
         delivery: deps.delivery?.kind ?? 'downloads', total: documents.length, outcome, ...counts };
-      record(() => { recordProjectExportReceipt(receipt); });
+      record(() => { recordProjectExportReceipt(receipt); }, receipt);
     };
     let reportProgress = onProgress;
     const attempt: ExportOwner = {
