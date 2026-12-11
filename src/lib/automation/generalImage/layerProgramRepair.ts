@@ -97,6 +97,12 @@ export interface NextRepairContext {
    * reviewed draft and the host registered it as part `residueMattePartId(layerId)`. Absent keeps the ladder as before.
    */
   readonly recolorResidue?: (layerId: string) => false | 'measured';
+  /**
+   * Pixels of the layer's measured recolour residue (as `recolorResidue` measures and registers it) that fall inside
+   * `box`; null when the host measures no residue. 0 means the residue is real but lies outside the reviewed box, where
+   * a box-scoped touch-up cannot write and a wider matte cannot reach (the residue is already inside the matte).
+   */
+  readonly recolorResidueInBox?: (layerId: string, box: NormRect) => number | null;
   /** Subject and floor boxes (0-10000 grid) for a contact-shadow ground-composite; null when the host cannot ground both. */
   readonly contactShadowBoxes?: (layerId: string) => Readonly<{ subject: NormRect; floor: NormRect }> | null;
 }
@@ -495,6 +501,41 @@ function hasAppliedCompetitionAlternative(program: LayerProgram, layerId: string
 }
 // ── 3. Repair Selection and Classification ─────────────────────────────────────
 
+/** The residue-matte rung for a recolour layer: re-runs the layer's own recolour over the host-registered residue part. */
+function residueMatteStep(layer: Extract<Layer, { kind: 'patch' }>): HostStep {
+  return Object.freeze({
+    kind: 'host-step' as const,
+    layerId: layer.id,
+    action: 'touch-up-over' as const,
+    patch: Object.freeze({
+      over: layer.id, where: Object.freeze({ part: residueMattePartId(layer.id) }), source: layer.source, detail: 'none' as const,
+    }),
+    rung: RESIDUE_MATTE_RUNG,
+  });
+}
+
+/**
+ * Residue-first choice on a base recolour layer. A boxed seam, surface or edit-effect finding (about where or what)
+ * takes the residue-matte rung before the generic ladder when the host measures recolour residue on the layer and
+ * none of it lies inside the finding's box: the box touch-up writes only inside the box and ring-expand only adds
+ * pixels outside the matte, so neither can reach residue that is inside the matte and outside the box (live R06: the
+ * critic's box sat beside the door-seam junctions the residue measure found; both rungs were reviewed and rolled back).
+ * Residue inside the box keeps the ladder as before (live t5: a box touch-up over the residue was kept). The hook is
+ * asked only for such findings, so other layers and finding kinds never pay for the measure.
+ */
+function tryResidueFirstStep(
+  layer: Layer,
+  doubt: Doubt,
+  tried: ReadonlySet<string>,
+  context: NextRepairContext | undefined,
+): HostStep | null {
+  if (layer.kind !== 'patch' || layer.over || !('op' in layer.source) || layer.source.op !== 'recolor-surface') return null;
+  if (doubt.about !== 'where' && doubt.about !== 'what') return null;
+  if (doubt.primitive !== 'seam' && doubt.primitive !== 'surface' && doubt.primitive !== 'edit-effect') return null;
+  if (!doubt.box || tried.has(RESIDUE_MATTE_RUNG) || !context?.recolorResidueInBox) return null;
+  return context.recolorResidueInBox(layer.id, doubt.box) === 0 ? residueMatteStep(layer) : null;
+}
+
 /**
  * Monotonic, layer-scoped, host-first repair ladder (§1.8) with optional competition runner-up alternatives.
  * Every gating doubt maps to a concrete rung: localized touch-up, alternative Source from competition,
@@ -678,18 +719,16 @@ export function nextRepairWithContext(
     }
     if (op === 'recolor-surface' && (doubt.primitive === 'seam' || doubt.primitive === 'surface')
       && !tried.has(RESIDUE_MATTE_RUNG) && context?.recolorResidue?.(layer.id) === 'measured') {
-      return Object.freeze({
-        kind: 'host-step' as const,
-        layerId: layer.id,
-        action: 'touch-up-over' as const,
-        patch: Object.freeze({
-          over: layer.id, where: Object.freeze({ part: residueMattePartId(layer.id) }), source: layer.source, detail: 'none' as const,
-        }),
-        rung: RESIDUE_MATTE_RUNG,
-      });
+      return residueMatteStep(layer);
     }
     return null;
   };
+
+  // Recolour residue FIRST when the host measures leftover old colour inside the matte but outside the reviewed box:
+  // re-run the recolour over exactly that residue before a matte widening, box touch-up or model repair turn that
+  // cannot reach it (tryResidueFirstStep). No measured residue, or residue inside the box, keeps the ladder below.
+  const residueFirst = tryResidueFirstStep(layer, doubt, tried, context);
+  if (residueFirst) return residueFirst;
 
   // 0. Touch-up FIRST before any full-layer redo for localized `what` residue (seam/surface/edit-effect),
   //    keeping the base layer cached while compositing a targeted `over` touch-up grounded to `doubt.box`.
