@@ -385,22 +385,18 @@ export function ProjectMethodNeedCheckGroups({
   const [maskPreviews, setMaskPreviews] = useState<ReadonlyMap<string, MaskPreviewEntry>>(() => new Map());
   const maskPreviewOrderRef = useRef<string[]>([]);
   const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
   const [marginScan, setMarginScan] = useState<{
     readonly key: string;
     readonly result: ScannedMarginTextMarks | null;
-    readonly loading: boolean;
+    readonly loading: boolean; readonly failed?: boolean;
   }>({ key: '', result: null, loading: false });
+  const [marginScanRetry, setMarginScanRetry] = useState(0);
   const [tickedMarginMarks, setTickedMarginMarks] = useState<ReadonlySet<string>>(() => new Set());
   // Delivery ticks are stored as the rows a person unticked, so an untouched group decides every eligible row.
   const [untickedRows, setUntickedRows] = useState<ReadonlySet<string>>(() => new Set());
   const toggleRowTick = useCallback((key: string) => setUntickedRows(current => {
-    const next = new Set(current);
-    if (!next.delete(key)) next.add(key);
-    return next;
+    const next = new Set(current); if (!next.delete(key)) next.add(key); return next;
   }), []);
   const completedMarginScan = useRef<{
     readonly key: string;
@@ -648,11 +644,12 @@ export function ProjectMethodNeedCheckGroups({
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setMarginScan({ key: marginScanKey, result: { overflow: false, marks: [], markIdsByOrdinal: new Map() }, loading: false });
+          // A failed scan is not "no marks": leave completedMarginScan empty so Try Again scans afresh.
+          setMarginScan({ key: marginScanKey, result: null, loading: false, failed: true });
         }
       });
     return () => controller.abort();
-  }, [busy, jobId, lookDefinition, marginMarkSetDigest, marginScanKey, marginTextGroupOrdinals, project, readDraftSource, scanMarginMarks]);
+  }, [busy, jobId, lookDefinition, marginMarkSetDigest, marginScanKey, marginTextGroupOrdinals, project, readDraftSource, scanMarginMarks, marginScanRetry]);
 
   const capabilitySessionsRef = useRef<{
     readonly key: string;
@@ -1250,7 +1247,12 @@ export function ProjectMethodNeedCheckGroups({
               {group.kind === 'storage-full' ? <ProjectMethodStorageReportDetails /> : null}
               {isMarginTextGroup ? (
                 <div className="grid gap-2" data-project-method-margin-marks-review="true">
-                  {currentMarginScan?.loading || !scannedMarginMarks ? (
+                  {currentMarginScan?.failed ? (
+                    <div className="flex flex-wrap items-center gap-2" data-project-method-margin-marks-failed="true" role="status">
+                      <p className="text-[12px] text-secondary">{COPY.marginMarksScanFailed} {COPY.noReviewableMarginMarks}</p>
+                      <button className={BUTTON} disabled={busy} onClick={() => setMarginScanRetry(count => count + 1)} type="button">{COPY.marginMarksTryAgain}</button>
+                    </div>
+                  ) : currentMarginScan?.loading || !scannedMarginMarks ? (
                     <p className="text-[12px] text-secondary" role="status">{COPY.scanningMarginMarks}</p>
                   ) : scannedMarginMarks.overflow ? (
                     <p className="text-[12px] text-secondary" data-project-method-margin-marks-overflow="true" role="status">
