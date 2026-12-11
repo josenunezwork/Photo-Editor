@@ -293,6 +293,19 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('AutomationRoot')).toBe('assets/[name]-[hash].js');
   });
 
+  it('keeps Compositor-only renderer helpers and the Ask area worker client in their first-use chunks', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      for (const file of ['gl/drawableDifference', 'gl/gradientFill', 'incrementalResourceCheckpoint']) {
+        expect(manualChunkForPinnedSource(`/project/src/engine/${file}.ts`, mode)).toBe('renderer');
+      }
+      expect(manualChunkForPinnedSource('/project/src/lib/selection/areaMaskOffMain.ts', mode)).toBe('agent-preparation-shared');
+    }
+    // The boot-time CPU ramp reads the shader limits from a leaf, never from the renderer's gradientFill module.
+    const ramp = readFileSync(resolve(import.meta.dirname, '../src/tools/paint/gradientRamp.ts'), 'utf8');
+    expect(ramp).not.toMatch(/^import \{[^}]*\bGRADIENT_FILL_[A-Z_]+[^}]*\} from '@\/engine\/gl\/gradientFill';/m);
+    expect(ramp).toContain("from '@/engine/gl/gradientFillShape'");
+  });
+
   it('keeps Ask native capture and subject refinement in an independent first-use chunk', () => {
     for (const file of ['creativePartnerGpuProof', 'creativePartnerCaptureLease', 'subjectCutoutGpuRefine']) {
       expect(manualChunkForPinnedSource(`/project/src/engine/gl/${file}.ts`)).toBe('creativePartnerGpuProof');

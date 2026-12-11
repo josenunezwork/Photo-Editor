@@ -516,6 +516,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-preparation-shared', match: 'exact', path: 'src/lib/automation/agent/creativePartner/resources/resourceAdmission.ts' },
   { chunk: 'agent-preparation-shared', match: 'exact', path: 'src/lib/automation/agent/creativePartner/resources/tileCoverage.ts' },
   { chunk: 'agent-preparation-shared', match: 'exact', path: 'src/lib/automation/agent/creative/regions/regionalPreservationBudget.ts' },
+  // Ask's area-mask worker client. Unpinned, Rollup merged it into an install-precached chunk that then statically
+  // imported never-warmed segmentation-lazy/; every importer of this chunk already reaches that chunk, and agent-run
+  // itself sits at its 425 kB ceiling.
+  { chunk: 'agent-preparation-shared', match: 'exact', path: 'src/lib/selection/areaMaskOffMain.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/shell/askIdleScheduler.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/generalImage/perceptualBracket.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/types.ts' },
@@ -636,6 +640,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Construction waits for a document gesture; stroke, render and Undo keep their synchronous dependencies.
   { chunk: 'renderer', match: 'exact', path: 'src/engine/Compositor.ts' },
   ...RENDERER_FIRST_USE_SOURCE_PATHS.map(path => ({ chunk: 'renderer' as const, match: 'exact' as const, path })),
+  // Only Compositor imports these at run time; left unpinned, Rollup merged them into a preloaded shared chunk whose
+  // static imports of program/framebuffer/ResourceManager then pulled the whole renderer chunk into the boot set.
+  { chunk: 'renderer', match: 'exact', path: 'src/engine/gl/drawableDifference.ts' },
+  { chunk: 'renderer', match: 'exact', path: 'src/engine/gl/gradientFill.ts' },
+  { chunk: 'renderer', match: 'exact', path: 'src/engine/incrementalResourceCheckpoint.ts' },
   // Worker-shared leaves must never pull the DOM-owning editor chunk into a worker.
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/shell/copyFormat.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/dimensions.ts' },
