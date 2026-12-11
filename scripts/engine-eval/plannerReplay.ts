@@ -258,11 +258,9 @@ export async function rebuildFirstTurn(
     ...(compressionArtefacts ? { compressionArtefacts: true as const } : {}),
     parts,
   };
-  // As the task does for a single-photo, unscoped capture: a perspective crop request marks the scene.
-  const perspective = readPerspectiveStraightenRequest(goal);
-  if (perspective === 'crop' || typeof perspective === 'object' && perspective !== null) {
-    scene = { ...scene, perspective: true, ...(typeof perspective === 'object' ? { perspectiveCompound: perspective } : {}) };
-  }
+  // A banked capture is one source photo with no area ('engine-finds-it'); it carries no mask or selected methods.
+  const perspective = replayPerspectiveScene(goal, { assetCount: 1, scoped: false, masked: false, selectedMethodCount: 0 });
+  if (perspective) scene = { ...scene, ...perspective };
   const context: GeneralImageLayerProgramContext = { mode: 'plan', scene, refusedRungs: [...imageServices.refusedRungs] };
   const overlay = renderNumberedPartsOverlayPreview(source, scene.parts, { sceneModel });
   let capturedIds: string[] = [];
@@ -305,6 +303,23 @@ export async function rebuildFirstTurn(
       sceneParts: { rebuilt: parts.length, matchedCaptured: parts.filter(part => capturedIds.includes(part.id)).length, captured: capturedIds.length },
     },
   };
+}
+
+/** The capture facts the task's unscoped perspective rule reads (generalImageProgramTask.ts, `scene.perspective`). */
+export interface ReplayPerspectiveScope {
+  readonly assetCount: number;
+  readonly scoped: boolean;
+  readonly masked: boolean;
+  readonly selectedMethodCount: number;
+}
+
+/** Mirrors the task: one unscoped photo with a perspective reading ('crop', 'unsupported-scope' or a compound) offers the reframe. */
+export function replayPerspectiveScene(goal: string, scope: ReplayPerspectiveScope): Pick<LayerProgramWireScene, 'perspective' | 'perspectiveCompound'> | null {
+  if (scope.assetCount !== 1 || scope.scoped || scope.masked || scope.selectedMethodCount > 0) return null;
+  const reading = readPerspectiveStraightenRequest(goal);
+  const compound = typeof reading === 'object' ? reading : null;
+  if (reading !== 'crop' && reading !== 'unsupported-scope' && !compound) return null;
+  return { perspective: true, ...(compound ? { perspectiveCompound: compound } : {}) };
 }
 
 export interface AttemptRecord extends AttemptScore {
