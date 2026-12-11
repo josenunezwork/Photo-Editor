@@ -1,6 +1,7 @@
 // Hand-run frame-stage timing: `npx vite-node scripts/bench/frameRender/measure.ts [--label <name>] [--size 12MP|2MP]`.
 // Times the Method frame render (`frameSubjectOnBackground` with the stroke filter and the enclosed-backdrop search on,
-// as `methodLocalRunner` calls it) and the same render with the search off, on a synthetic studio scene: a mug with an
+// as `methodLocalRunner` calls it), the same render with the search off, and with the stroke filter off too (as Ask and
+// the catalogue call it), on a synthetic studio scene: a mug with an
 // open handle loop over a lit sweep with floor shade (`--pale` makes it white on white). Median of 3 runs after 1
 // warm-up. Synthetic pixels only; numbers go to stdout and .tmp/bench/frameRender/<label>.json, with the largest RSS
 // seen while timing.
@@ -77,14 +78,19 @@ async function main(): Promise<void> {
   const source = syntheticMug(size.width, size.height, pale);
   const sweep = estimateStudioSweepField({ width: source.width, height: source.height, data: source.rgba });
   if (!sweep) throw new Error('The synthetic scene produced no studio sweep.');
-  const frame = (glassBodyOnlyWhenRecognised: boolean) => () => {
+  const frame = (glassBodyOnlyWhenRecognised: boolean, filterStudioShadowStrokes = true) => () => {
     frameSubjectOnBackground({ ...source, sweep, shadow: 'keep', targetSize: { width: 2000, height: 2000 },
-      filterStudioShadowStrokes: true, glassBodyOnlyWhenRecognised }, false);
+      filterStudioShadowStrokes, glassBodyOnlyWhenRecognised }, false);
   };
   const frameMs = time(frame(true));
   const frameWithoutSearchMs = time(frame(false));
-  const row = { label, size: sizeName, pale, warmups: WARMUPS, runs: RUNS, frameMs, frameWithoutSearchMs, peakRssMb: Math.round(peakRss / 2 ** 20) };
-  console.log(`${sizeName}${pale ? ' pale' : ''} frame ${frameMs} ms  (search off ${frameWithoutSearchMs} ms)  peak RSS ${row.peakRssMb} MB`);
+  const frameWithoutFilterMs = time(frame(false, false));
+  const row = {
+    label, size: sizeName, pale, warmups: WARMUPS, runs: RUNS, frameMs, frameWithoutSearchMs, frameWithoutFilterMs,
+    peakRssMb: Math.round(peakRss / 2 ** 20),
+  };
+  console.log(`${sizeName}${pale ? ' pale' : ''} frame ${frameMs} ms  (search off ${frameWithoutSearchMs} ms, `
+    + `stroke filter off too ${frameWithoutFilterMs} ms)  peak RSS ${row.peakRssMb} MB`);
   const outDir = resolve(repoRoot, '.tmp/bench/frameRender');
   const outFile = resolve(outDir, `${label}.json`);
   if (dirname(outFile) !== outDir) throw new Error(`Refusing --label ${JSON.stringify(label)}: it leaves ${outDir}.`);
