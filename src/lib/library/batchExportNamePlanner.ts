@@ -189,6 +189,24 @@ function planSkuBatchExportNames(
   }));
 }
 
+/**
+ * Each photo's {position}: its 1-based place within its SKU group, walking the 'sku' pattern's order. A CSV Image
+ * Position is kept when it is still free (so gaps stay, as in that pattern); otherwise, and for photos without one,
+ * the next free number. A photo without a SKU is its own group, position 1, as {sku} falls back to its name.
+ */
+function skuGroupPositions(subjects: readonly NamedExportSubject[]): readonly number[] {
+  const positions = new Array<number>(subjects.length).fill(1);
+  for (const members of groupSkuExportSubjects(subjects).groups.values()) {
+    let next = 1;
+    for (const member of members) {
+      const position = member.position !== undefined && member.position >= next ? member.position : next;
+      positions[member.index] = position;
+      next = position + 1;
+    }
+  }
+  return positions;
+}
+
 /** The SKU stem the 'sku' pattern would use, else the photo name: one rule for both. */
 function skuOrTitleStem(subject: NamedExportSubject): string {
   const rawCode = subject.product?.sku ?? subject.product?.handle;
@@ -251,6 +269,7 @@ function templateStem(
   sequence: number,
   seqDigits: number,
   values: BatchExportNameTokenValues | undefined,
+  position: number | undefined,
 ): string {
   const size = values?.outputSizes?.get(subject.id);
   const look = knownLook(values);
@@ -260,6 +279,7 @@ function templateStem(
     project: batchExportBaseName(projectName),
     seq: sequence,
     seqDigits,
+    ...(position === undefined ? {} : { position }),
     ...(look === undefined ? {} : { look }),
     ...(size ? { width: size.width, height: size.height } : {}),
   });
@@ -311,6 +331,17 @@ function catalogueNamingSubjects(
     catalogue.push(subject);
   }
   return catalogue;
+}
+
+/** Each exported photo's {position} as numbered over the whole catalogue. */
+function catalogueSkuPositions(
+  subjects: readonly NamedExportSubject[],
+  namingContext: readonly NamedExportSubject[],
+): readonly number[] {
+  const catalogue = catalogueNamingSubjects(subjects, namingContext);
+  const all = skuGroupPositions(catalogue);
+  const byId = new Map(catalogue.map((subject, index) => [subject.id, all[index]!]));
+  return subjects.map(subject => byId.get(subject.id)!);
 }
 
 export function findBatchExportSkuPositionGaps(
@@ -374,12 +405,17 @@ export function planConfiguredBatchExportNames(
     return planSkuBatchExportNames(subjects, suffixPart + extension);
   }
   const padWidth = Math.max(3, String(subjects.length).length);
+  // Only a template that uses {position} groups by SKU here, so every other plan runs main's code unchanged.
+  // With a catalogue, a photo's {position} is its place in the whole catalogue, not in this export.
+  const positions = parts && nameTemplateUsesToken(parts, 'position')
+    ? (namingContext ? catalogueSkuPositions(subjects, namingContext) : skuGroupPositions(subjects))
+    : null;
   return decollideExportStems(
     subjects.map((subject, index) => ({
       id: subject.id,
       title: subject.title,
       stem: (parts
-        ? templateStem(parts, subject, projectName, index + 1, padWidth, tokenValues)
+        ? templateStem(parts, subject, projectName, index + 1, padWidth, tokenValues, positions?.[index])
         : buildStem(subject.title, projectName, String(index + 1).padStart(padWidth, '0'), settings)) + suffixPart,
     })),
     extension,

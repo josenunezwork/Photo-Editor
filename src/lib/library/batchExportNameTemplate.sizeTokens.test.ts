@@ -43,8 +43,8 @@ function plan(nameTemplate: string, tokenValues: BatchExportNameTokenValues | un
 }
 
 describe('{look}, {width} and {height} tokens', () => {
-  it('are offered and parse, with {seq:N} still the only padded token', () => {
-    expect(NAME_TEMPLATE_TOKENS).toStrictEqual(['title', 'sku', 'seq', 'project', 'look', 'width', 'height']);
+  it('are offered and parse, with {seq:N} and {position:N} the only padded tokens', () => {
+    expect(NAME_TEMPLATE_TOKENS).toStrictEqual(['title', 'sku', 'seq', 'position', 'project', 'look', 'width', 'height']);
     expect(parseNameTemplate('{LOOK}-{Width}x{height}').ok).toBe(true);
     expect(parseNameTemplate('{width:4}')).toStrictEqual({ ok: false, error: { kind: 'unknown-token', token: '{width:4}' } });
     const look = parseNameTemplate('{project}-{look}');

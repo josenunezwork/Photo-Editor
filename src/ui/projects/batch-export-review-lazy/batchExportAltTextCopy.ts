@@ -1,7 +1,7 @@
 import type { NameTemplateError, NameTemplateToken } from '@/lib/library/batchExportNameTemplate';
 
-/** The parts an alt-text pattern can use: every name part except the Look name. */
-export type AltTextToken = Exclude<NameTemplateToken, 'look'>;
+/** The parts an alt-text pattern can use: every name part except the Look name and the SKU position. */
+export type AltTextToken = Exclude<NameTemplateToken, 'look' | 'position'>;
 
 export const BATCH_EXPORT_ALT_TEXT_TOKENS: readonly AltTextToken[] = Object.freeze(['title', 'sku', 'seq', 'project', 'width', 'height']);
 
