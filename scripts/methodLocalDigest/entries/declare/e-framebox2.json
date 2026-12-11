@@ -1,6 +1,0 @@
-{
-  "lane": "e-framebox2",
-  "files": ["src/lib/selection/subjectBackgroundFill.ts"],
-  "kind": "equivalent",
-  "reason": "Frame render's boxed nearest-site fill and kept-shadow distance now run in place on the frame planes (no crop/copy-back) up to a 0.95 box share, and reachBounds scans only the grown box. Same seeds, BFS order and exact squared distances; frame bytes equal the whole-frame path (subjectBackgroundFill.boxInPlace.test.ts, frameFill.test.ts) and main on 81 shop photos every run. No saved Look can produce different output."
-}

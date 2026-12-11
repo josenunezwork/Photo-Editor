@@ -1,16 +1,14 @@
 {
-  "base": "0c23b0cf924271d5c7f525c3bad7c0e37d1fa301e538f5e464ec4e5699e3fbec",
-  "accepted": "d05d39287b94d1fbe5c6602ae697a851a94fccafddff2e189344d9e4311893c0",
+  "base": "d05d39287b94d1fbe5c6602ae697a851a94fccafddff2e189344d9e4311893c0",
+  "accepted": "13d794471b2919382745fe0dddc7ece1cf059b46dc879b94fafc469f1f10a19b",
   "declarations": [
     {
-      "lane": "p-provenstage",
+      "lane": "e-framebox2",
       "files": [
-        "src/lib/automation/project/jobs/database.ts",
-        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-        "src/lib/automation/project/jobs/projectMethodStorage.ts"
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
       "kind": "equivalent",
-      "reason": "Job-storage bookkeeping only: the serial run passes its own plan and parse to staging (skipping a per-photo job reload and plan parse), and the Review/raster writers compare plans by value (sameCanonicalValue) and pre-read through the proven-plan decode. No pixel, method, capability or saved-Look code path changes; each write transaction still decodes the stored row and checks its plan, so no saved Look can produce different output or holds (projectMethodStorage.provenStage.test.ts compares written rows to the reload path)."
+      "reason": "Frame render's boxed nearest-site fill and kept-shadow distance now run in place on the frame planes (no crop/copy-back) up to a 0.95 box share, and reachBounds scans only the grown box. Same seeds, BFS order and exact squared distances; frame bytes equal the whole-frame path (subjectBackgroundFill.boxInPlace.test.ts, frameFill.test.ts) and main on 81 shop photos every run. No saved Look can produce different output."
     }
   ],
   "legacyIdentity": []
