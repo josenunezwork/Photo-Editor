@@ -4,7 +4,8 @@
 // What leaves the device is what the chosen CLI sends to its own provider, under the login the person set up in
 // that CLI (docs/adr/draft-desk-localai.md). This section never reads a CLI's config or credentials.
 //
-// - `ai.list` answers the catalogue (aiCliCatalog.ts); paths never cross IPC.
+// - `ai.list` answers the catalogue (aiCliCatalog.ts); paths never cross IPC. Listing never runs codex in the person's
+//   own codex home (that probe uses their sign-in); each codex `ai.run` does, immediately before the run.
 // - `ai.run` starts only a runner the catalogue found, with `spawn(path, args, { shell: false })` and a fixed
 //   argument array per runner. The prompt goes on stdin, never argv. The environment is an allowlist: no provider
 //   key variable is inherited, so a CLI uses its own login rather than an API key the app happens to have.
@@ -41,7 +42,7 @@ export type SpawnLike = (file: string, args: readonly string[], options: SpawnOp
 export interface AiDeps {
   readonly platform: NodeJS.Platform;
   readonly detect: () => Promise<AiCatalog>;
-  /** Whether a codex run with this model was probed clean (aiCliCatalog.ts `codexToolsCleared`). */
+  /** Whether a codex run with this model is clean now (aiCliCatalog.ts `codexToolsCleared`; own home re-probed per call). */
   readonly codexCleared: (entry: CatalogEntry, model: string | undefined) => Promise<boolean>;
   readonly spawn: SpawnLike;
   readonly env: () => Record<string, string>;
@@ -208,6 +209,7 @@ export function createSection(_context: SectionContext, overrides: Partial<AiDep
       if (!entry) throw new DesktopSectionError('not-found');
       if (entry.kind === 'ollama' && request.model !== undefined && request.model !== entry.model) throw new DesktopSectionError('bad-request');
       // A codex run only on a model whose own tool list was probed clean; never a silent fallback to another model.
+      // This is where the own-home probe runs: after the consent grant, fresh before every codex run (never cached).
       if (entry.kind === 'codex' && !(await deps.codexCleared(entry, request.model).catch(() => false))) throw new DesktopSectionError('unavailable');
       if (stopReason !== null) throw new DesktopSectionError('cancelled');
       folder = await deps.makeTempDir().catch(() => { throw new DesktopSectionError('failed'); });

@@ -6,11 +6,14 @@
 //   `<cli> --version` with an argument array, no shell, a 5 s timeout and the scrubbed environment `ai.ts` uses.
 // - Nothing under a CLI's config or credential folders (`~/.codex`, `~/.claude`, `~/.gemini`, ...) is opened.
 // - Local models come from `ollama list` (the local runner's own catalogue), same limits.
-// - codex is offered only when its own rendering of the model-visible tool list (`codex debug prompt-input`, no model
-//   call) under exactly the run's overrides, model included, holds no command, image-reading, browser, MCP-server,
-//   model-choosing sub-agent or unknown tool, both in an empty throwaway CODEX_HOME and in the person's own. The
-//   verdict is cached per codex path, version and model; a failed or unreadable probe withholds codex, and `ai.run`
-//   refuses a codex model without a clean verdict.
+// - A codex run needs its own rendering of the model-visible tool list (`codex debug prompt-input`, no model call)
+//   under exactly the run's overrides, model included, to hold no command, image-reading, browser, MCP-server,
+//   model-choosing sub-agent or unknown tool, both in an empty throwaway CODEX_HOME and in the person's own.
+//   The empty-home verdict is cached per codex path, version and model; it is the only probe catalogue detection runs.
+//   The own-home probe lets codex refresh its model list with the person's sign-in (it reaches the provider), and the
+//   person's codex home can change at any time, so it runs only inside `ai.run` (after the consent grant), fresh
+//   before every codex run, and is never cached. Until then codex is listed as needing that check (`needsCheck`).
+//   A failed or unreadable probe withholds codex.
 
 import { execFile } from 'node:child_process';
 import * as nodeFs from 'node:fs/promises';
@@ -311,11 +314,15 @@ export interface CatalogEntry {
   readonly label?: string;
   /** For a local runner: the model it runs. */
   readonly model?: string;
+  /** `at-run`: listed, but each run must first pass `codexToolsCleared` (own-home probe, after consent). */
+  readonly check?: 'at-run';
 }
 
 export interface AiCatalog {
   readonly clis: readonly { readonly id: DesktopAiCli; readonly version: string }[];
   readonly local: readonly { readonly id: string; readonly label: string }[];
+  /** CLIs listed as needing a check inside each run (codex), not offered outright. */
+  readonly needsCheck: readonly DesktopAiCli[];
   /** What `ai.run` may start, by id. Paths never cross IPC. */
   readonly runnable: ReadonlyMap<string, CatalogEntry>;
 }
@@ -332,45 +339,64 @@ async function firstExecutable(deps: CatalogDeps, paths: readonly string[]): Pro
  */
 const TOOLS_OFF_PROVEN: ReadonlySet<DesktopAiCli> = new Set<DesktopAiCli>(['codex', 'claude']);
 
-/** Tools-probe verdicts by codex path, version and model, for the life of the app. A failed probe is not remembered. */
+/**
+ * Empty-home tools-probe verdicts by codex path, version and model, for the life of the app (the empty home cannot
+ * change without the binary changing). A failed probe is not remembered. Own-home verdicts are never stored.
+ */
 const CODEX_VERDICTS = new Map<string, boolean>();
 
 /**
- * Whether a codex run with `model` (undefined = codex's default) has no agent tools: the probe for that model is clean
- * both in an empty codex home and in the person's own (which the run uses). Probes once per (path, version, model);
- * a model name unsafe to pass, a failed probe or any unclean list answers false.
+ * Whether codex with `model` has no agent tools in an empty codex home (no config, no sign-in used). Cached per
+ * (path, version, model). The only codex probe detection runs, so it is safe before any consent.
  */
-export async function codexToolsCleared(
+export async function codexEmptyHomeCleared(
   deps: CatalogDeps, path: string, version: string, model: string | undefined, verdicts: Map<string, boolean> = CODEX_VERDICTS,
 ): Promise<boolean> {
   if (codexRunOverrides(model) === null) return false;
   const key = `${path}\n${version}\n${model ?? ''}`;
   const known = verdicts.get(key);
   if (known !== undefined) return known;
-  const args = codexToolsProbeArgs(model);
-  let outputs: string[];
+  let stdout: string;
   try {
-    outputs = await Promise.all((['throwaway', 'own'] as const).map(home => deps.probeCodexTools(path, args, home)));
+    stdout = await deps.probeCodexTools(path, codexToolsProbeArgs(model), 'throwaway');
   } catch {
     return false;
   }
-  const offered = outputs.every(stdout => judgeCodexTools(stdout).offered);
+  const offered = judgeCodexTools(stdout).offered;
   verdicts.set(key, offered);
   return offered;
+}
+
+/**
+ * Whether a codex run with `model` (undefined = codex's default) has no agent tools: clean in an empty codex home
+ * (cached) and, probed again on every call, in the person's own home (which the run uses). Call only inside a
+ * consented `ai.run`, immediately before the run: the own-home probe may reach codex's provider with the person's
+ * sign-in. A model name unsafe to pass, a failed probe or any unclean list answers false.
+ */
+export async function codexToolsCleared(
+  deps: CatalogDeps, path: string, version: string, model: string | undefined, verdicts: Map<string, boolean> = CODEX_VERDICTS,
+): Promise<boolean> {
+  if (!(await codexEmptyHomeCleared(deps, path, version, model, verdicts))) return false;
+  try {
+    return judgeCodexTools(await deps.probeCodexTools(path, codexToolsProbeArgs(model), 'own')).offered;
+  } catch {
+    return false;
+  }
 }
 
 /** Detects every runner in parallel; a runner that is absent, unsafe or does not answer is left out. */
 export async function detectAiCatalog(deps: CatalogDeps = nodeCatalogDeps(), verdicts: Map<string, boolean> = CODEX_VERDICTS): Promise<AiCatalog> {
   const runnable = new Map<string, CatalogEntry>();
-  if (deps.platform === 'win32') return { clis: [], local: [], runnable };
+  if (deps.platform === 'win32') return { clis: [], local: [], needsCheck: [], runnable };
   const candidates = candidatePaths(deps.home);
   const clis = await Promise.all(DESKTOP_AI_CLIS.filter(id => TOOLS_OFF_PROVEN.has(id)).map(async (id) => {
     const path = await firstExecutable(deps, candidates[id]);
     if (path === null) return null;
     const version = await deps.probe(path, ['--version'], CATALOG_PROBE_TIMEOUT_MS).then(parseVersion, () => null);
     if (version === null) return null;
-    if (id === 'codex' && !(await codexToolsCleared(deps, path, version, undefined, verdicts))) return null;
-    runnable.set(id, { kind: id, id, path, version });
+    // codex: the empty-home probe only. The own-home probe uses the person's sign-in, so it waits for a consented run.
+    if (id === 'codex' && !(await codexEmptyHomeCleared(deps, path, version, undefined, verdicts))) return null;
+    runnable.set(id, id === 'codex' ? { kind: id, id, path, version, check: 'at-run' } : { kind: id, id, path, version });
     return { id, version };
   }));
   const local: { id: string; label: string }[] = [];
@@ -384,9 +410,11 @@ export async function detectAiCatalog(deps: CatalogDeps = nodeCatalogDeps(), ver
       local.push({ id, label });
     }
   }
+  const listed = clis.filter((cli): cli is { id: DesktopAiCli; version: string } => cli !== null);
   return {
-    clis: clis.filter((cli): cli is { id: DesktopAiCli; version: string } => cli !== null),
+    clis: listed,
     local,
+    needsCheck: listed.filter(cli => runnable.get(cli.id)?.check === 'at-run').map(cli => cli.id),
     runnable,
   };
 }

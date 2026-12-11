@@ -55,7 +55,18 @@ export interface DesktopCliSourceV1 {
   readonly kind: 'cli' | 'local';
   readonly label: string;
   readonly billing: DesktopCliBillingV1;
+  /**
+   * `needs-check`: listed, but the shell checks its tools inside each consented run and may refuse it there (codex:
+   * that check runs codex with the person's sign-in, so it never runs at listing). `offered`: runs as listed.
+   */
+  readonly availability: 'offered' | 'needs-check';
 }
+
+/**
+ * CLIs the shell lists before their own-home tools check (desktop/src/aiCliCatalog.ts `needsCheck`; the IPC catalogue
+ * has no status field, so the renderer restates it).
+ */
+const CHECKED_AT_RUN: ReadonlySet<string> = new Set(['codex']);
 
 const CLI_LABELS: Readonly<Record<'codex' | 'claude' | 'agy', string>> = Object.freeze({
   codex: 'Codex CLI (your ChatGPT or OpenAI sign-in)',
@@ -72,8 +83,15 @@ export async function desktopCliProviderSourcesV1(ai: PlatformAiSection | null):
   const reply = await ai.list({}).catch(() => null);
   if (reply === null || !reply.ok) return Object.freeze([]);
   return Object.freeze([
-    ...reply.value.clis.map(cli => Object.freeze({ id: cli.id, kind: 'cli' as const, label: `${CLI_LABELS[cli.id]} ${cli.version}`, billing: 'own-account' as const })),
-    ...reply.value.local.map(local => Object.freeze({ id: local.id, kind: 'local' as const, label: local.label, billing: 'free' as const })),
+    ...reply.value.clis.map((cli) => {
+      const needsCheck = CHECKED_AT_RUN.has(cli.id);
+      return Object.freeze({
+        id: cli.id, kind: 'cli' as const, billing: 'own-account' as const,
+        label: `${CLI_LABELS[cli.id]} ${cli.version}${needsCheck ? ' (tools checked when you run it)' : ''}`,
+        availability: needsCheck ? 'needs-check' as const : 'offered' as const,
+      });
+    }),
+    ...reply.value.local.map(local => Object.freeze({ id: local.id, kind: 'local' as const, label: local.label, billing: 'free' as const, availability: 'offered' as const })),
   ]);
 }
 

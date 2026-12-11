@@ -31,7 +31,7 @@ function stub(name: string, body: string): string {
 }
 
 function catalogOf(entries: CatalogEntry[]): AiCatalog {
-  return { clis: [], local: [], runnable: new Map(entries.map(entry => [entry.id, entry])) };
+  return { clis: [], local: [], needsCheck: [], runnable: new Map(entries.map(entry => [entry.id, entry])) };
 }
 
 /** A section whose catalogue holds `entry`; temp folders it makes are recorded so the test can see them removed. */
@@ -252,5 +252,22 @@ describe('fix round 3: a codex run is refused unless its own model was probed cl
     expect(seen).toEqual(['gpt-5.5']);
     const allowed = setup({ kind: 'codex', id: 'codex', path, version: '1' }, { codexCleared: async () => true });
     expect(await allowed.run({ model: 'gpt-5.5' })).toEqual({ text: 'ok' });
+  });
+});
+
+// Fix round 4 (review 2; orchestrator ruling 2026-12-11 #3): the own-home check reaches codex's provider with the
+// person's sign-in, so it runs only inside ai.run (after the renderer's consent grant), fresh for every run.
+describe('fix round 4: the codex own-home check runs per run, never at listing', () => {
+  it('ai.list never asks for the codex check; every ai.run asks again and a later unclean answer refuses', async () => {
+    const path = stub('codex-r4', 'cat >/dev/null; echo ok');
+    const answers = [true, false];
+    let asked = 0;
+    const { section, run, spawned } = setup({ kind: 'codex', id: 'codex', path, version: '1' }, { codexCleared: async () => answers[asked++] ?? false });
+    await (section.handlers['ai.list'] as unknown as (r: unknown) => Promise<unknown>)({});
+    expect(asked).toBe(0);
+    expect(await run({})).toEqual({ text: 'ok' });
+    expect(await codeOf(run({}))).toBe('unavailable');
+    expect(asked).toBe(2);
+    expect(spawned).toHaveLength(1);
   });
 });

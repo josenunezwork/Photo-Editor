@@ -28,8 +28,8 @@ import {
 const SOURCE_STAMP = Object.freeze({ documentId: 'doc-1', revision: 2, generation: 3, resourceGeneration: 4, snapshotId: 'snap-1' });
 const RUN = 'run-1';
 const DOC = 'doc-1';
-const CODEX: DesktopCliSourceV1 = { id: 'codex', kind: 'cli', label: 'Codex', billing: 'own-account' };
-const LOCAL: DesktopCliSourceV1 = { id: 'ollama:llava:7b', kind: 'local', label: 'llava', billing: 'free' };
+const CODEX: DesktopCliSourceV1 = { id: 'codex', kind: 'cli', label: 'Codex', billing: 'own-account', availability: 'needs-check' };
+const LOCAL: DesktopCliSourceV1 = { id: 'ollama:llava:7b', kind: 'local', label: 'llava', billing: 'free', availability: 'offered' };
 const PNG_URL = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]).toString('base64')}`;
 
 const planning: CreativePlanningRequestV1 = {
@@ -142,6 +142,11 @@ describe('desktop CLI provider turn', () => {
     const { ai } = fakeAi();
     const sources = await desktopCliProviderSourcesV1(ai);
     expect(sources.map(source => [source.id, source.kind, source.billing])).toEqual([['codex', 'cli', 'own-account'], ['ollama:llava:7b', 'local', 'free']]);
+    // Fix round 4: codex's own-home tools check needs the person's sign-in, so it runs only inside a consented run;
+    // listing shows codex as needing that check, never as offered outright.
+    expect(sources.find(source => source.id === 'codex')?.availability).toBe('needs-check');
+    expect(sources.find(source => source.id === 'codex')?.label).toMatch(/checked when you run it/u);
+    expect(sources.find(source => source.id === 'ollama:llava:7b')?.availability).toBe('offered');
     const failing = { ...ai, list: async () => ({ ok: false as const, code: 'failed' as const }) };
     await expect(desktopCliProviderSourcesV1(failing)).resolves.toEqual([]);
   });

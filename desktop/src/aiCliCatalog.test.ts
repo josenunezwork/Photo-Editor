@@ -185,15 +185,15 @@ describe('fix round 2: codex is offered only on a clean tools probe', () => {
       probeCodexTools: async (_path, args) => { calls.push(args); if (output instanceof Error) throw output; return output; },
     };
     expect((await detectAiCatalog(deps, verdicts)).clis).toEqual([{ id: 'codex', version: '0.174.0' }]);
-    expect(calls).toEqual([CODEX_TOOLS_PROBE_ARGS, CODEX_TOOLS_PROBE_ARGS]); // throwaway and own codex home (round 3)
+    expect(calls).toEqual([CODEX_TOOLS_PROBE_ARGS]); // the empty home only; the own home waits for a run (round 4)
     expect(CODEX_TOOLS_PROBE_ARGS.slice(0, 2)).toEqual(['debug', 'prompt-input']);
     expect(CODEX_TOOLS_PROBE_ARGS.slice(2, -1)).toEqual([...CODEX_CONFIG_OVERRIDES]);
     await detectAiCatalog(deps, verdicts);
-    expect(calls).toHaveLength(2); // cached for 0.174.0
+    expect(calls).toHaveLength(1); // cached for 0.174.0
     version = '0.175.0';
     output = fixture([...CLEAN_NESTED, 'view_image']);
     const withheld = await detectAiCatalog(deps, verdicts);
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(2);
     expect(withheld.clis).toEqual([]);
     expect(withheld.runnable.has('codex')).toBe(false);
     version = '0.176.0';
@@ -201,7 +201,7 @@ describe('fix round 2: codex is offered only on a clean tools probe', () => {
     expect((await detectAiCatalog(deps, verdicts)).runnable.has('codex')).toBe(false);
     output = fixture(CLEAN_NESTED);
     expect((await detectAiCatalog(deps, verdicts)).runnable.has('codex')).toBe(true); // a failed probe is not cached
-    expect(calls).toHaveLength(8);
+    expect(calls).toHaveLength(4);
   });
 
   it('the real probe runs codex in an empty throwaway CODEX_HOME (also its cwd), no shell, scrubbed env, then removes it', async () => {
@@ -267,5 +267,48 @@ describe('fix round 3: the verdict covers the run model and the codex home the r
     expect(codexHome).toBe('unset');
     expect(nodePath.basename(cwd!)).toMatch(/^gimpshop-codex-probe-/u);
     expect(existsSync(cwd!)).toBe(false);
+  });
+});
+
+// Fix round 4 (review 2; orchestrator ruling 2026-12-11 #3): the own-home half is never trusted from a cache, and the
+// own-home probe (which reaches codex's provider with the person's sign-in) never runs before consent.
+describe('fix round 4: own-home probe fresh at every run, never at catalogue time', () => {
+  const recordingDeps = (outputs: Record<string, string>, calls: string[]): CatalogDeps => ({
+    home: '/h', platform: 'darwin',
+    stat: async path => (path === '/opt/homebrew/bin/codex' ? { isFile: true, mode: 0o755 } : null),
+    probe: async () => 'codex-cli 0.174.0\n',
+    probeCodexTools: async (_path, _args, home) => { calls.push(home); return outputs[home] ?? fixture(CLEAN_NESTED); },
+  });
+
+  it('a tool the person\'s codex home adds after a clean verdict withholds the next run (own home re-probed every call)', async () => {
+    const outputs: Record<string, string> = {};
+    const calls: string[] = [];
+    const deps = recordingDeps(outputs, calls);
+    const verdicts = new Map<string, boolean>();
+    expect(await codexToolsCleared(deps, '/c', '1', undefined, verdicts)).toBe(true);
+    outputs.own = fixture([...CLEAN_NESTED, 'exec_command']);
+    expect(await codexToolsCleared(deps, '/c', '1', undefined, verdicts)).toBe(false);
+    outputs.own = '[]';
+    expect(await codexToolsCleared(deps, '/c', '1', undefined, verdicts)).toBe(false); // unparseable own home refuses
+    delete outputs.own;
+    expect(await codexToolsCleared(deps, '/c', '1', undefined, verdicts)).toBe(true);
+    expect(calls.filter(home => home === 'throwaway')).toHaveLength(1); // the empty-home half stays cached
+    expect(calls.filter(home => home === 'own')).toHaveLength(4);
+  });
+
+  it('detection never runs the own-home probe and lists codex as needs-check, not offered', async () => {
+    const calls: string[] = [];
+    const catalog = await detectAiCatalog(recordingDeps({}, calls), new Map());
+    expect(calls).toEqual(['throwaway']);
+    expect(catalog.runnable.get('codex')).toMatchObject({ kind: 'codex', check: 'at-run' });
+    expect(catalog.needsCheck).toEqual(['codex']);
+    expect(catalog.clis).toEqual([{ id: 'codex', version: '0.174.0' }]);
+  });
+
+  it('a dirty empty-home probe still withholds codex at catalogue time, with no own-home probe', async () => {
+    const calls: string[] = [];
+    const catalog = await detectAiCatalog(recordingDeps({ throwaway: fixture([...CLEAN_NESTED, 'view_image']) }, calls), new Map());
+    expect(calls).toEqual(['throwaway']);
+    expect(catalog.runnable.has('codex')).toBe(false);
   });
 });
