@@ -80,7 +80,7 @@ describe('measureProductTilt', () => {
   });
 
   it('returns null for round, oval and organic products, turned or not', () => {
-    const found = [];
+    const found: { shape: Shape; degrees: number; seed: number; tilt: unknown }[] = [];
     for (const shape of ['round', 'ellipse', 'blob'] as const) {
       for (const degrees of [0, 1, 3, -2]) {
         for (let k = 0; k < 4; k++) {
