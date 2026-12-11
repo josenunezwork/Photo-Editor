@@ -8,7 +8,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
-import { RAW_WASM_SHA256 } from '@/lib/image/rawImageDecode';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { methodErrorDiagnostic } from '@/lib/automation/generalImage/methodInvocation';
 import { runLocalMethod, type LocalMethodRunOptions, type LocalMethodCapabilitySessionHandle, type LocalMethodResult, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
@@ -28,7 +27,7 @@ import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProto
 import { SAM31_VERSION } from '@/lib/segmentation/sam31Protocol';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import {
-  BrowserColorDecoderUnavailableError, type BrowserColorDecoder, type DecodedSource, type DecodeResult,
+  BrowserColorDecoderUnavailableError, decodeSourceSrgb, type BrowserColorDecoder, type DecodedSource, type DecodeResult,
 } from '../marketplaceBatch/decode';
 import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/engineSettings';
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
@@ -36,7 +35,6 @@ import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubjec
 import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { hasLifestyleSceneEvidence, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
-import { decodeSourceSrgbOrRaw } from './rawSource';
 
 export function reportMethodExecutionError(error: unknown): void {
   if (process.env.NODE_ENV === 'development') console.error('Method failed unexpectedly.', methodErrorDiagnostic(error));
@@ -332,17 +330,15 @@ export interface DecodedSourceCache {
 
 let decoderIdentity = null as string | null;
 /**
- * The colour decoder's identity: the decode and ICC conversion sources, the camera RAW decoder and its pinned binary,
- * plus the runtime. Pixels cached by one build of the decoder are never served to another, even though a cache
- * directory never outlives its process tree.
+ * The colour decoder's identity: the decode and ICC conversion sources plus the runtime. Pixels cached by one build
+ * of the decoder are never served to another, even though a cache directory never outlives its process tree.
  */
 function colourDecoderIdentity(): string {
   if (decoderIdentity !== null) return decoderIdentity;
   const hash = createHash('sha256').update('decodeSourceSrgb-v1\0').update(process.version);
-  for (const name of ['../marketplaceBatch/decode.ts', '../marketplaceBatch/iccConvert.ts', './rawSource.ts', '../../src/lib/image/rawImageDecode.ts']) {
+  for (const name of ['../marketplaceBatch/decode.ts', '../marketplaceBatch/iccConvert.ts']) {
     hash.update('\0').update(readFileSync(fileURLToPath(new URL(name, import.meta.url))));
   }
-  hash.update('\0').update(RAW_WASM_SHA256);
   return decoderIdentity = hash.digest('hex');
 }
 
@@ -551,10 +547,8 @@ export function decodedSourceCacheForkEnv(): Record<string, string> {
   return cache ? { [DECODED_SOURCE_CACHE_ENV]: cache.directory } : {};
 }
 
-export { decodeRawSource } from './rawSource';
-
 /**
- * `decodeSourceSrgb` (a DNG through `decodeRawSource`) through the run's cache. A hit hands back a fresh buffer the caller owns; a miss (or no cache)
+ * `decodeSourceSrgb` through the run's cache. A hit hands back a fresh buffer the caller owns; a miss (or no cache)
  * decodes exactly as before. `consume` marks the photo's last decode in a run: a hit removes the entry and a miss is
  * not stored.
  */
@@ -564,12 +558,12 @@ export async function decodeSourceSrgbCached(
   use: DecodedSourceCacheUse = 'share',
   cache: DecodedSourceCache | null = activeDecodedSourceCache(),
 ): Promise<DecodeResult> {
-  if (!cache) return decodeSourceSrgbOrRaw(bytes, getBrowserDecoder);
+  if (!cache) return decodeSourceSrgb(bytes, getBrowserDecoder);
   let key = null as string | null;
-  try { key = decodedSourceKey(bytes); } catch { return decodeSourceSrgbOrRaw(bytes, getBrowserDecoder); }
+  try { key = decodedSourceKey(bytes); } catch { return decodeSourceSrgb(bytes, getBrowserDecoder); }
   const hit = cache.read(key, use);
   if (hit) return hit;
-  const decoded = await decodeSourceSrgbOrRaw(bytes, getBrowserDecoder);
+  const decoded = await decodeSourceSrgb(bytes, getBrowserDecoder);
   if (decoded.ok && use === 'share') cache.write(key, decoded.source);
   return decoded;
 }
