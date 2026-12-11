@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 35,
+  "epoch": 36,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -649,8 +649,8 @@
     },
     {
       "file": "scripts/catalogue/localMethod.ts",
-      "row": "ca417fe093b630ee369f2a467ad3cdd633e325d56b6a213453e6c6817c7e643c",
-      "accepted": "ca417fe093b630ee369f2a467ad3cdd633e325d56b6a213453e6c6817c7e643c"
+      "row": "2760da95f2915cc6ed801df7a778bd920c305785ad7c4c56a8ce29cb60d48c34",
+      "accepted": "2760da95f2915cc6ed801df7a778bd920c305785ad7c4c56a8ce29cb60d48c34"
     },
     {
       "file": "scripts/catalogue/methodRun.ts",
@@ -731,6 +731,21 @@
       "file": "scripts/marketplaceBatch/localObjectModel.ts",
       "row": "05bdd159c942d469c046c2405547cd02583d29a31b0ac67915fa20c96e900f1f",
       "accepted": "05bdd159c942d469c046c2405547cd02583d29a31b0ac67915fa20c96e900f1f"
+    },
+    {
+      "file": "scripts/catalogue/rawSource.ts",
+      "row": "c20f87d80cecd061e090e47a28ea414a0e3c5f633b6139992e01791dc8d6c187",
+      "accepted": "c20f87d80cecd061e090e47a28ea414a0e3c5f633b6139992e01791dc8d6c187"
+    },
+    {
+      "file": "src/lib/image/foreignImageFormat.ts",
+      "row": "c19b454ad8a54d36c70607614260139fa56bf98e0ff9472613810610b9d10e9d",
+      "accepted": "c19b454ad8a54d36c70607614260139fa56bf98e0ff9472613810610b9d10e9d"
+    },
+    {
+      "file": "src/lib/image/rawImageDecode.ts",
+      "row": "bad6ea143714e700ede4b6d99a48c004f3ec3fa5e745b9308a35f486468e07ff",
+      "accepted": "bad6ea143714e700ede4b6d99a48c004f3ec3fa5e745b9308a35f486468e07ff"
     },
     {
       "file": "src/lib/selection/subjectMask.ts",
