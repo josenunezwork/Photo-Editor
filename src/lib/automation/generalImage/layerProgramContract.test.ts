@@ -63,7 +63,7 @@ describe('layerProgramContract', () => {
     const validate = new Ajv().compile(generalImageLayerProgramSchema(context, false));
     const plan = (reframe: unknown, pre: readonly unknown[] = []) => ({
       kind: 'layer-program-plan', intent: [{ id: 'frame', say: 'Frame the product.', layerId: 'reframe' }],
-      queries: [], pre, post: [], reframe, summary: 'Frame the product.', declined: null,
+      queries: [], pre, post: [], reframe, summary: 'Frame the product.',
     });
     const frame = {
       kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null,
@@ -126,12 +126,10 @@ describe('layerProgramContract', () => {
       const schema = generalImageLayerProgramSchema(planContext, false, compact);
       expect(Object.keys(schema.$defs as object)).toEqual(['matte', 'layer', 'ref', 'rect', 'rgb']);
       const validate = new Ajv().compile(schema);
-      // A strict reply spells the absent `declined` list as null (ag-partialdecline).
-      const wire = (proposal: Record<string, unknown>) => ({ proposal: compact ? proposal : { ...proposal, declined: null } });
-      expect(validate(wire(reply([240, 239, 236], rect, 1))), JSON.stringify(validate.errors?.[0])).toBe(true);
-      expect(validate(wire(reply([256, 239, 236], rect, 1))), `${compact} rgb`).toBe(false);
-      expect(validate(wire(reply([240, 239, 236], { ...rect, right: 10_001 }, 1))), `${compact} rect`).toBe(false);
-      expect(validate(wire(reply([240, 239, 236], rect, 0))), `${compact} pick`).toBe(false);
+      expect(validate({ proposal: reply([240, 239, 236], rect, 1) }), JSON.stringify(validate.errors?.[0])).toBe(true);
+      expect(validate({ proposal: reply([256, 239, 236], rect, 1) }), `${compact} rgb`).toBe(false);
+      expect(validate({ proposal: reply([240, 239, 236], { ...rect, right: 10_001 }, 1) }), `${compact} rect`).toBe(false);
+      expect(validate({ proposal: reply([240, 239, 236], rect, 0) }), `${compact} pick`).toBe(false);
     }
     expect(parseGeneralImageLayerProgramReply(reply([240, 239, 236], rect, 1))).toMatchObject({
       queries: [{ id: 'sticker', query: { kind: 'find', within: { pick: 1 }, near: rect } }],
@@ -145,7 +143,7 @@ describe('layerProgramContract', () => {
     const validate = new Ajv().compile(generalImageLayerProgramSchema(context, false));
     const plan = (source: Record<string, unknown>) => ({
       kind: 'layer-program-plan', intent: [{ id: 'badge', say: 'Add the badge.', layerId: 'logo' }],
-      queries: [], post: [], reframe: null, summary: 'Add the badge.', declined: null,
+      queries: [], post: [], reframe: null, summary: 'Add the badge.',
       pre: [{ id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null, detail: 'none', source }],
     });
     for (const finish of ['decal', 'print', null]) {
