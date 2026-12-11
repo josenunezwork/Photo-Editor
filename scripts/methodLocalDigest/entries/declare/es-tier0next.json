@@ -1,0 +1,6 @@
+{
+  "lane": "es-tier0next",
+  "files": ["src/lib/automation/generalImage/localFrameSubject.ts", "src/tools/autoStraighten.ts"],
+  "kind": "equivalent",
+  "reason": "Speed only: framingProductMatte uses typed threshold/keep loops and a per-id byte table instead of Uint8Array.from callbacks and a Set; proposeStraighten partitions edges by axis once and votes edge-major over each edge's admissible steps (exact per-step gate kept, same per-bin addition order), with window sums once per step. localFrameSubject.tier0Next.test.ts deep-equals main's verbatim copies on opaque, transparent, studio-spill, edge-touching, cast-shadow, comparable-pair and empty mattes and on level, 3-degree, forced-axis, round, out-of-window and texture straighten inputs (abstention counters equal); the serialised tier-0 scene model is byte-identical to main on all 12 engspeed1 captures."
+}
