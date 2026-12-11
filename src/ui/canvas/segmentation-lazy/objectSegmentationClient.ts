@@ -2,6 +2,7 @@ import workerUrl from './objectSegmentation.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
 import { isObjectModelDownloadMessage, reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import { ObjectSegmentationPort, type ObjectSegmentationConnection, type ObjectSegmentationControl } from '@/lib/segmentation/objectSegmentationPort';
+import type { ObjectSegmentationWarm } from './objectSegmentationRuntime';
 
 let worker: Worker | null = null;
 let nextConnection = 0;
@@ -56,4 +57,14 @@ export function pageObjectSegmentation(): ObjectSegmentationPort {
     pagePort = null;
   });
   return pagePort = new ObjectSegmentationPort(connection.port);
+}
+
+/**
+ * Loads and compiles the object model in the page's worker ahead of its first request, when this browser already holds
+ * the model. Requests through `pageObjectSegmentation` then reuse that session; nothing is downloaded and no answer
+ * changes.
+ */
+export function warmPageObjectSegmentation(): void {
+  pageObjectSegmentation();
+  worker?.postMessage({ kind: 'warm' } satisfies ObjectSegmentationWarm);
 }

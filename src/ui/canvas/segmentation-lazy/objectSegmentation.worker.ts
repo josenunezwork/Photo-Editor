@@ -1,7 +1,7 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
 import { LocalSegmentationRuntime } from './localSegmentationRuntime';
-import { ObjectSegmentationRuntime } from './objectSegmentationRuntime';
+import { ObjectSegmentationRuntime, type ObjectSegmentationWarm } from './objectSegmentationRuntime';
 import type { ObjectSegmentationControl, ObjectSegmentationReply, ObjectSegmentationRequest } from '@/lib/segmentation/objectSegmentationPort';
 import type { ObjectModelDownloadMessage } from '@/lib/segmentation/objectModelDownload';
 
@@ -25,7 +25,9 @@ async function segmentPeople(frame: Extract<ObjectSegmentationRequest, { kind: '
   }
 }
 
-self.onmessage = ({ data }: MessageEvent<ObjectSegmentationControl>) => {
+self.onmessage = ({ data }: MessageEvent<ObjectSegmentationControl | ObjectSegmentationWarm>) => {
+  // Sent after an attach, so the runtime exists; it loads a cached model only and never answers.
+  if (data.kind === 'warm') { void objectModel?.warm(); return; }
   if (data.kind === 'detach') {
     const connection = connections.get(data.id);
     connection?.controller.abort();
