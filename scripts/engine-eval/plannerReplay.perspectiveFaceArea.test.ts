@@ -7,8 +7,9 @@ import { replayPerspectiveScene, type ReplayPerspectiveScope } from './plannerRe
 const UNSCOPED: ReplayPerspectiveScope = { assetCount: 1, scoped: false, masked: false, selectedMethodCount: 0 };
 const AREA: ReplayPerspectiveScope = { ...UNSCOPED, scoped: true };
 
-const FACE_ROWS = ['make the front face perfectly rectangular', 'Make the front of the cabinet face-on and rectangular'];
-const NOT_FACE_SCOPED = 'Correct the perspective so the front face is dead-on and perfectly rectangular, like a flat orthographic product drawing.';
+// R03's purpose-clause wording reads as face geometry since ag-facedeadon.
+const FACE_ROWS = ['make the front face perfectly rectangular', 'Make the front of the cabinet face-on and rectangular', 'Correct the perspective so the front face is dead-on and perfectly rectangular, like a flat orthographic product drawing.'];
+const NOT_FACE_SCOPED = 'Straighten the verticals and remove the corner badge';
 
 describe('replayPerspectiveScene mirrors the task\'s scoped face-row rule', () => {
   it('face rows read as unsupported-scope face geometry', () => {

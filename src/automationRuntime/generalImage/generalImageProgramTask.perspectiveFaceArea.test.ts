@@ -115,8 +115,10 @@ describe('a face-geometry request over a marked area reaches the planner', () =>
     for (const scene of scenes) expect(scene.perspective).toBe(true);
   });
 
-  it('keeps R03 over an area at the selection refusal (never reaches the planner)', async () => {
-    expect(await planScenes(r03, { areaEdit: true })).toEqual([]);
+  it('plans R03 over an area like any face row, with the reframe offered (ag-facedeadon)', async () => {
+    expect(readsPerspectiveFaceGeometry(r03)).toBe(true);
+    const scenes = await planScenes(r03, { areaEdit: true });
+    expect(scenes.map(scene => scene.perspective)).toEqual([true]);
   });
 
   it('the runner runs a whole-frame reframe-only perspective program under an area (why the menu offers it)', async () => {

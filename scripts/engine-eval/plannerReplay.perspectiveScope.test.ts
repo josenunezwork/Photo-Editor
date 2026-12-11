@@ -30,7 +30,8 @@ describe('replayPerspectiveScene mirrors the task\'s unscoped perspective rule',
     expect(replayPerspectiveScene('Remove the red promotional text. Keep the mailbox exactly as it is.', BANKED)).toBeNull();
     expect(replayPerspectiveScene('Straighten the verticals without cropping', BANKED)).toBeNull();
     for (const scope of [{ ...BANKED, scoped: true }, { ...BANKED, masked: true }, { ...BANKED, assetCount: 2 }, { ...BANKED, selectedMethodCount: 1 }]) {
-      expect(replayPerspectiveScene(R03, scope)).toBeNull();
+      // R03 reads as face geometry since ag-facedeadon, so over an area it carries perspective (perspectiveFaceArea.test.ts).
+      expect(replayPerspectiveScene(R03, scope)).toEqual(scope.scoped ? { perspective: true } : null);
       expect(replayPerspectiveScene(CROP_ROW, scope)).toBeNull();
     }
   });
