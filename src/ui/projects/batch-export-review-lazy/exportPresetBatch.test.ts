@@ -167,8 +167,8 @@ describe('several presets into a folder', () => {
   it('reuses an existing subfolder and applies the clash choice inside it', async () => {
     mockConversion();
     const root = memoryDirectory();
-    const existing = await root.handle.getDirectoryHandle('Site', { create: true });
-    await (await (await existing.getFileHandle('SKU-0.jpg', { create: true })).createWritable()).close();
+    await root.handle.getDirectoryHandle('Site', { create: true });
+    root.dirs.get('Site')!.files.set('SKU-0.jpg', new Blob(['old']));
     const { input } = exportInput({ kind: 'folder', directory: root.handle }, {
       presetRuns: [presetRun('Site', site, 'Site'), presetRun('Marketplace', marketplace, 'Marketplace')],
     });
