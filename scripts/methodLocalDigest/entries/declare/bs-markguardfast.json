@@ -1,6 +1,0 @@
-{
-  "lane": "bs-markguardfast",
-  "files": ["src/lib/marketplace/brandMarks.ts"],
-  "kind": "equivalent",
-  "reason": "Speed only: per-call memo of photo patches and frame labelling, summed-area box sums with the same integer cell bounds and rounding, and cached luminances replayed in the same order. Every patch, agreement, finding and verification is bit-identical (brandMarks.patchCache.test.ts compares against main's direct path on six scene kinds; both shop batches give identical guard findings and cleaned-source hashes), so no saved Look can produce different output."
-}

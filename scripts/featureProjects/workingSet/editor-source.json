@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4d2cdd194144c749571c8343a3b257d1380e8500",
-  "editorRevision": "4d2cdd194144c749571c8343a3b257d1380e8500",
+  "qualifiedBase": "7200be6a67214421e36f8f0d59a8f8f886140a41",
+  "editorRevision": "7200be6a67214421e36f8f0d59a8f8f886140a41",
   "files": [
     {
       "path": "index.html",
@@ -1651,8 +1651,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "aa3e4d099220045da2a0a91d8a3d8c876e202318445c65feef9c05d499b432e0",
-      "bytes": 308979
+      "sha256": "28048b60fab7617d9b04a7921728f435235aa18025a1f7fded8fe482718c2abd",
+      "bytes": 309412
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -2826,8 +2826,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "8130506dafaad2f06f5fadd61958940e038ec971fb1911ed7ccdbc16c6a42a32",
-      "bytes": 180866
+      "sha256": "69bd4f8bffbd966824333deaf83eef72d7ab678afc159927b8e7370c04262ecd",
+      "bytes": 181411
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -5661,13 +5661,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "b8b67eee2bda15fce7803e016cd323fd56aebad2eb27595fbeabcf13d94059f7",
-      "bytes": 192045
+      "sha256": "34f69a6c05f69fe62c82923172474ddbeec5a3a4f468e33a8c0dfa5ca3378829",
+      "bytes": 195632
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
-      "sha256": "227f48e6042c37276e41e42ce4712834e3ac87438a07a0703fad2b13cc3f12f2",
-      "bytes": 9588
+      "sha256": "cb95b75a4e59f9c8ae29b2742513b8bbc40f4c9525f5620b061f6dda1fb314c2",
+      "bytes": 10942
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramGrounding.ts",
@@ -9476,8 +9476,8 @@
     },
     {
       "path": "src/lib/marketplace/brandMarks.ts",
-      "sha256": "7d299aabd4cfdb954c464304c51f242c06d70600dfdb2fdc96009930d34d9a75",
-      "bytes": 267632
+      "sha256": "9359f961b98bdd565b1f3bec1b9261a9158fc1b7dbe2dd9dd0fb0f96415c889c",
+      "bytes": 276942
     },
     {
       "path": "src/lib/marketplace/busySceneCutout.ts",
@@ -17391,8 +17391,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "1f4e8da6727338034831002d70e3607495b95c0a515cb613b58a55c9e9935c77",
-      "bytes": 221483
+      "sha256": "5fcfa267f4a29f3ec57b481ba245030acf02d642b50a5ce4997ecff450d8b487",
+      "bytes": 221577
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -17471,8 +17471,8 @@
     },
     {
       "path": "src/ui/projects/ProjectPhotoConflictNotice.tsx",
-      "sha256": "3d60591c9a0f04d5286251fbf00faa1658d429a20672725a66e206962258fac7",
-      "bytes": 8479
+      "sha256": "b584f1b362c8208fa0eaa56f41c79287f82a7cfbdbd0990b66ff2c5db8e2ffca",
+      "bytes": 8678
     },
     {
       "path": "src/ui/projects/ProjectPhotoContextMenu.tsx",
@@ -17636,8 +17636,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueAnalysis.ts",
-      "sha256": "8873769d807a45bf4baf23b3f3b9740d680cd366a1f660905f5bc8d17d7f75b2",
-      "bytes": 6866
+      "sha256": "b0e8314a4f3820dfd0f51d0f91d1f62e3ce4043fd3caabcdf41212806c50cea2",
+      "bytes": 7175
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueCheckCopy.ts",
@@ -17836,8 +17836,8 @@
     },
     {
       "path": "src/ui/projects/duplicates-lazy/projectDuplicateScan.ts",
-      "sha256": "f53c9d591e6e3195e03887737ba7d38af40beda144da67116c162c1a832ea659",
-      "bytes": 6070
+      "sha256": "732989850bc513b09979f862b81045b45596c36d764d7f7dfaf74e4808fe1da4",
+      "bytes": 6506
     },
     {
       "path": "src/ui/projects/exportDepartureGuard.ts",
@@ -19051,8 +19051,8 @@
     },
     {
       "path": "src/ui/projects/useCullPreviewWorkflow.ts",
-      "sha256": "a69093b57845352d60d67fba825d42f8a42ae77c2ee19c57459ca22781ed4c3d",
-      "bytes": 9962
+      "sha256": "478bfa31c7b396fc039922af0ab97ad5318aa12683acdda11db8851328d32c48",
+      "bytes": 10003
     },
     {
       "path": "src/ui/projects/useLibraryThumbnailSource.ts",

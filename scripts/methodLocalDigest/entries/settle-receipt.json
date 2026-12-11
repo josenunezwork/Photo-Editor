@@ -1,23 +1,14 @@
 {
-  "base": "f8f050cd3eeb2b826d34d2f2f9a4824e9e6c5ef7353a17a352a6bda151aa72f6",
-  "accepted": "c8b28367cd49ff014e6613523f772eda2b00d0e1cf531c83d5086b1e3a215d1c",
+  "base": "c8b28367cd49ff014e6613523f772eda2b00d0e1cf531c83d5086b1e3a215d1c",
+  "accepted": "54697bb4129546af31967da2527383f4620578e25bce862274d4701c7f5ae78b",
   "declarations": [
     {
-      "lane": "ag-boxseed",
+      "lane": "bs-markguardfast",
       "files": [
-        "src/lib/automation/generalImage/sceneModelTypes.ts",
-        "src/lib/automation/generalImage/sceneModelBuilder.ts"
-      ],
-      "kind": "identity-change",
-      "reason": "A people-and-products scene query may now carry an optional box; a boxed query asks SAM's box prompt (find-near admission) for the product before the text prompt, and its cache key includes the box. Unboxed queries are byte-identical to main. The box is only attached by layerProgramGrounding for a whole-photo cutout-background layer whose intent names no subject noun and whose own box is partial (<= 90% of the frame); a recalled v6 recipe Method replayed through the Ask engine loop (layerProgramFlow grounding with the scene) can carry such a layer, so its subject matte can differ from the previous digest."
-    },
-    {
-      "lane": "es-straightenbuf",
-      "files": [
-        "src/tools/autoStraighten.ts"
+        "src/lib/marketplace/brandMarks.ts"
       ],
       "kind": "equivalent",
-      "reason": "proposeStraighten memory cut only: the edges buffer is sized from a count pass (edgeCount * 5 floats instead of width * height * 5), the gray, edge-pixel and vote planes are reused module scratch (the function is synchronous; every element read is written or zero-filled first), and a squared-gradient bound under 4899 skips Math.hypot only where it provably returns under 70. Edges are written in the same scan order from the same expressions, so every vote, score and proposal is unchanged: src/tools/autoStraighten.edgesBuffer.test.ts deep-equals main's proposeStraighten (copied as oracle) on tilted lines -15..15 degrees, aliased, flat, noise, <20 edges, 8x8, 512x512, transparent and too-large samples for every axis argument, and the serialised tier-0 scene model deep-equals main on all 12 engspeed1 captures."
+      "reason": "Speed only: per-call memo of photo patches and frame labelling, summed-area box sums with the same integer cell bounds and rounding, and cached luminances replayed in the same order. Every patch, agreement, finding and verification is bit-identical (brandMarks.patchCache.test.ts compares against main's direct path on six scene kinds; both shop batches give identical guard findings and cleaned-source hashes), so no saved Look can produce different output."
     }
   ],
   "legacyIdentity": []
