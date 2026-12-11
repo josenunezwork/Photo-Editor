@@ -47,6 +47,8 @@ export const CATALOGUE_BAND_COPY = {
   stopImport: 'Stop',
   stopExport: 'Stop Export',
   exportProblem: 'The last export needs a look',
+  /** The band's line after a clean export when the page has no result line to show. */
+  exportFinished: 'Export finished',
   changedSince: (count: number) => `${countNoun(count, 'photo')} changed or new since the last export`,
   lastExport: (when: string, summary: string) => `Last export · ${when} · ${summary}`,
   upToDate: 'Every photo is in the last export',

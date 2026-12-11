@@ -161,9 +161,14 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
         jobId: destination.jobId, review: waiting } : null;
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
       ? secondaryWaiting : undefined;
-    const stage = result(waitingStage(waiting), waiting.label, waitingTone(waiting),
-      keepReady ?? { kind: 'waiting', label: catalogueWaitingAction(waiting), waiting },
-      secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
+    const primary = keepReady ?? { kind: 'waiting', label: catalogueWaitingAction(waiting), waiting };
+    // A finished, clean export is the news until it is dismissed: its line leads, and the waiting item (its action
+    // unchanged) follows as the secondary line, so the person sees the export landed and what is still left.
+    const exported = exportRun && !exportRun.problem;
+    const stage = exported
+      ? result(waitingStage(waiting), exportRun.label || COPY.exportFinished, waitingTone(waiting), primary, waiting.label)
+      : result(waitingStage(waiting), waiting.label, waitingTone(waiting), primary,
+        secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
     return stage.stage === 'running' ? { ...stage, work: { progress: waiting.progress ?? null } } : stage;
   }
   if (exportRun?.problem) {
