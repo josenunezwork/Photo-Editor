@@ -6,7 +6,7 @@ import type { GeneralImageModelRequest, GeneralImageProposal } from '@/lib/autom
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { projectAgyRequest } from '../../generalImageWorker/agyCliProtocol';
 import { loadVariant, rebuildFirstTurn, runPlannerReplay, type PlannerBackend } from '../plannerReplay';
-import { analyse, counters, effectiveOpKinds, loadDonorBank, pickInjection, taskFamily, withInjection, type DonorCapture } from './withMemory';
+import { analyse, asReplayPlanner, counters, relabelSummary, effectiveOpKinds, loadDonorBank, pickInjection, taskFamily, withInjection, type DonorCapture } from './withMemory';
 
 // Synthetic bank only: the pixels are generated here under os.tmpdir().
 const W = 96, H = 64;
@@ -158,5 +158,34 @@ describe('withMemory arm B request', () => {
     const removeAll = { kind: 'layer-program-diff', intent: [], queries: [], upsertPre: [], upsertPost: [], removeLayerIds: ['remembered-layer-1'], reframe: null, keepReframe: true, summary: 's' };
     expect(effectiveOpKinds(removeAll, injection.startingProgram)).toEqual([]);
     expect(effectiveOpKinds({ ...removeAll, removeLayerIds: [] }, injection.startingProgram)).toEqual(['patch:inpaint']);
+  });
+});
+
+describe('withMemory study planner (claude-cli under the replay identity)', () => {
+  it('asReplayPlanner: a claude-cli backend passes runPlannerReplay\'s planner check, keeps its policy id, and relabelSummary names the real planner', async () => {
+    let calls = 0;
+    const claude: PlannerBackend = {
+      async status() {
+        return { provider: 'claude-cli', model: 'claude-sonnet-5-5', providerReady: true,
+          modelRouting: { policyId: 'claude-policy', plannerProvider: 'claude-cli', plannerAdapterRevision: 'claude-cli-stream-json-v1',
+            routine: { model: 'claude-sonnet-5-5', maxCostMicrosPerCall: 1000 } } } as unknown as Awaited<ReturnType<PlannerBackend['status']>>;
+      },
+      async propose(sent: GeneralImageModelRequest) {
+        calls += 1;
+        expect(sent.routingPolicyId).toBe('claude-policy');
+        const diff = { kind: 'layer-program-diff', intent: [], queries: [], upsertPre: [], upsertPost: [], removeLayerIds: [], reframe: null, keepReframe: true, summary: 's' };
+        return { proposal: diff as unknown as GeneralImageProposal, receipt: { usage: { estimatedCostMicros: 0 } } as never };
+      },
+    };
+    // Unwrapped, the replay refuses a non-agy planner before any call.
+    await expect(runPlannerReplay({ bank, captureIds: ['cap-a'], repeats: 1, concurrency: 1, backend: claude })).rejects.toThrow(/runs only agy-cli/);
+    expect(calls).toBe(0);
+    const { summary } = await runPlannerReplay({ bank, captureIds: ['cap-a'], repeats: 1, concurrency: 1, backend: asReplayPlanner(claude), maxSpendMicros: 10_000 });
+    expect(calls).toBe(1);
+    expect(summary.provider).toBe('agy-cli');
+    const labelled = relabelSummary(summary, 'claude-cli', 'claude-sonnet-5-5');
+    expect(labelled.provider).toBe('claude-cli');
+    expect(labelled.model).toBe('claude-sonnet-5-5');
+    expect(labelled.studyPlanner).toMatch(/not the production agy Hydrogen planner/);
   });
 });

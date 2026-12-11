@@ -20,7 +20,8 @@
  * source kind counts, admission, agreement of the effective program (a diff applied to its starting program) with
  * the donor, and a paired sign test on donor agreement. Counts only; it writes `memory-analysis.json` beside the run.
  */
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { projectRememberedLayerProgram } from '@/automationRuntime/generalImage/generalImageRememberedProgram';
@@ -33,7 +34,14 @@ import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTyp
 import { applyLayerProgramDiff } from '@/lib/automation/generalImage/layerProgramRepair';
 import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { isEntryModule } from '../../lib/isEntryModule';
-import { readManifest } from '../plannerReplay';
+import {
+  PLANNER_MODEL, PLANNER_PROVIDER, assertPrivateOutDir, readManifest, runPlannerReplay, serializePrivateAttempts,
+  type PlannerBackend,
+} from '../plannerReplay';
+import { AGY_CLI_PLANNER_ADAPTER_REVISION } from '../../generalImageWorker/agyCliProvider';
+import { createClaudeCliGeneralImageProviderBackend } from '../../generalImageWorker/claudeCliProvider';
+import { installedPlannerProfile } from '../../generalImageWorker/engineSettings';
+import { CLAUDE_CLI_NOMINAL_CEILING_MICROS } from '../../generalImageWorker/claudeCliProvider';
 import { exactSignTest, replySignature, type SignTest } from '../plannerReplayScore';
 
 type Rec = Record<string, unknown>;
@@ -262,8 +270,79 @@ export function analyse(bank: readonly DonorCapture[], lines: readonly AttemptLi
   };
 }
 
+// ---------------------------------------------------------------- study-only replay on the claude CLI planner
+
+/**
+ * Presents a non-agy planner backend under the replay's planner identity so `runPlannerReplay` accepts it. STUDY ONLY:
+ * the engine planner is agy Hydrogen; this exists so a mechanism read can run while agy's quota is exhausted. The
+ * written summary is relabelled with the real provider and model (`relabelSummary`), so no output claims Hydrogen.
+ */
+export function asReplayPlanner(backend: PlannerBackend): PlannerBackend {
+  return {
+    ...backend,
+    async status(signal) {
+      const status = await backend.status(signal);
+      const routing = status.modelRouting;
+      return {
+        ...status, provider: PLANNER_PROVIDER, model: PLANNER_MODEL,
+        modelRouting: {
+          ...routing, plannerProvider: PLANNER_PROVIDER, plannerAdapterRevision: AGY_CLI_PLANNER_ADAPTER_REVISION,
+          routine: { ...routing.routine, provider: PLANNER_PROVIDER, adapterRevision: AGY_CLI_PLANNER_ADAPTER_REVISION, model: PLANNER_MODEL },
+        } as typeof routing,
+      };
+    },
+  };
+}
+
+export function relabelSummary<T extends object>(summary: T, provider: string, model: string): T & { provider: string; model: string; studyPlanner: string } {
+  return { ...summary, provider, model, studyPlanner: `${provider}/${model} (study only; not the production agy Hydrogen planner)` };
+}
+
+async function claudeReplay(values: Readonly<Record<string, string | undefined>>): Promise<void> {
+  if (!values.bank || !values.out || !values.model) throw new Error('--claude-replay needs --bank, --out and --model.');
+  refuse(values.bank); refuse(values.out);
+  process.env.WITH_MEMORY_BANK = values.bank;
+  const out = await assertPrivateOutDir(values.out);
+  const repeats = Number(values.repeats ?? 2), concurrency = Number(values.concurrency ?? 3);
+  const executablePath = join(homedir(), '.local', 'bin', 'claude');
+  const [bytes, sha256] = (await installedPlannerProfile('claude-cli', executablePath, { PATH: process.env.PATH })).split(':');
+  const { execFile } = await import('node:child_process');
+  const versionLine = await new Promise<string>((done, fail) => execFile(executablePath, ['--version'], { timeout: 15_000 }, (error, stdout) => error ? fail(error) : done(stdout)));
+  const version = versionLine.trim().split(/\s+/)[0] ?? '';
+  const turnTimeoutMs = Number(values['turn-timeout-ms'] ?? 300_000);
+  const backend = createClaudeCliGeneralImageProviderBackend({
+    workerId: 'planner-replay-study', executablePath,
+    executableProfile: { version, bytes: Number(bytes), sha256: sha256! },
+    routes: { routine: { model: values.model, effort: 'low' } },
+    maxConcurrentModelCalls: concurrency, turnTimeoutMs,
+  });
+  const entries = await readManifest(values.bank);
+  const all = entries.map(entry => entry.captureId);
+  const captureIds = values.limit ? all.slice(0, Number(values.limit)) : all;
+  // The claude CLI is a subscription ($0 real spend) but holds a nominal ceiling per call: room for every call.
+  const maxSpendMicros = CLAUDE_CLI_NOMINAL_CEILING_MICROS * captureIds.length * repeats * 2 * 2;
+  const { summary, attempts } = await runPlannerReplay({
+    bank: values.bank, captureIds, repeats, concurrency, backend: asReplayPlanner(backend), variant, turnTimeoutMs, maxSpendMicros,
+  });
+  await mkdir(out, { recursive: true, mode: 0o700 });
+  const labelled = relabelSummary(summary, 'claude-cli', values.model);
+  await writeFile(join(out, 'summary.json'), `${JSON.stringify(labelled, null, 2)}\n`, { mode: 0o600 });
+  await writeFile(join(out, 'private-replies.jsonl'), serializePrivateAttempts(attempts), { mode: 0o600 });
+  process.stdout.write(`${JSON.stringify({ planner: labelled.studyPlanner, captures: summary.captures, stoppedEarly: summary.stoppedEarly, A: summary.arms.A?.outcomes, B: summary.arms.B?.outcomes, paired: summary.paired, counters, out })}\n`);
+}
+
 async function main(): Promise<void> {
-  const { values } = parseArgs({ args: process.argv.slice(2).filter(arg => arg !== '--'), options: { bank: { type: 'string' }, run: { type: 'string' } } });
+  const { values } = parseArgs({
+    args: process.argv.slice(2).filter(arg => arg !== '--'),
+    options: {
+      bank: { type: 'string' }, run: { type: 'string' }, 'claude-replay': { type: 'boolean' }, out: { type: 'string' },
+      model: { type: 'string' }, repeats: { type: 'string' }, concurrency: { type: 'string' }, 'turn-timeout-ms': { type: 'string' }, limit: { type: 'string' },
+    },
+  });
+  if (values['claude-replay']) {
+    const { 'claude-replay': _flag, ...rest } = values;
+    return claudeReplay(rest);
+  }
   if (!values.bank || !values.run) throw new Error('--bank and --run are required.');
   refuse(values.run);
   const bank = await loadDonorBank(values.bank);
