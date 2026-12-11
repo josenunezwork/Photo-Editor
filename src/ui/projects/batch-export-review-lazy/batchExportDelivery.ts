@@ -18,7 +18,7 @@ import {
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from '@/lib/library/batchExportCopy';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
-import type { ProjectBatchExportOutcome, ProjectExportReservation } from '@/ui/projects/useProjectBatchExportWorkflow';
+import { createProjectExportRecordHold, type ProjectBatchExportOutcome, type ProjectExportRecordHold, type ProjectExportReservation } from '@/ui/projects/useProjectBatchExportWorkflow';
 
 import { BATCH_EXPORT_AUDIT_FILE_NAME, buildExportAuditCsv, type BatchExportAuditContext } from './batchExportAudit';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
@@ -383,6 +383,7 @@ export interface ConfiguredBatchExportInput {
     deps: ProjectExportDeps,
     reservation: ProjectExportReservation,
     onProgress?: (done: number) => void,
+    recordHold?: ProjectExportRecordHold,
   ) => Promise<ProjectBatchExportOutcome | null>;
   readonly request: ProjectExportReservation;
   readonly progress?: (done: number) => void;
@@ -425,6 +426,10 @@ async function runPresetBatchExport(
   };
   let zipIssue = null as 'stopped' | 'failed' | null;
   const overCapLines: string[] = [];
+  // A ZIP delivers nothing until it is saved: each preset's receipt and delivered photos wait for the archive and are
+  // forgotten when it is stopped or fails. A folder writes per file, so each preset records as it ends.
+  const recordHold = destination.kind === 'zip' ? createProjectExportRecordHold() : null;
+  let archiveSaved = false;
   try {
     const sequence = await runPresetSequence(runs, async (run, index) => {
       if (!request.current()) return null;
@@ -437,6 +442,7 @@ async function runPresetBatchExport(
       }
       return keepOverCap(run.presetName, await runSingleConfiguredBatchExport(single, {
         openZip: async options => zipSectionWriter(await sharedArchive(), run.folderName, options, false),
+        ...(recordHold ? { recordHold } : {}),
       }));
     });
     const stopped = sequence.results.some(result => result.status !== 'completed');
@@ -448,11 +454,13 @@ async function runPresetBatchExport(
         const fence = async () => request.current() && (last?.current() ?? false);
         try {
           if (!await (await archive).publish(fence)) zipIssue = 'stopped';
+          else archiveSaved = true;
         } catch {
           zipIssue = 'failed';
         }
       }
     }
+    if (archiveSaved) recordHold?.release();
     const merged = mergePresetOutcomes(sequence.outcomes, {
       stopped,
       ...(zipIssue ? { discardDelivered: zipIssue === 'stopped' ? DELIVERY_COPY.zipStopped : DELIVERY_COPY.failed } : {}),
@@ -463,6 +471,8 @@ async function runPresetBatchExport(
     input.onPresetsSettled?.([summary, ...shownOverCap].join(' '));
     return merged;
   } finally {
+    // Anything not released by a saved archive (stopped, failed, thrown) is never recorded.
+    recordHold?.drop();
     if (archive) await archive.then(opened => opened.dispose(), () => {});
   }
 }
@@ -475,7 +485,11 @@ interface SingleExportResult {
 
 async function runSingleConfiguredBatchExport(
   input: ConfiguredBatchExportInput,
-  part?: { readonly openZip?: (options: BatchExportDeliveryOptions | undefined) => Promise<ProjectExportWriter> },
+  part?: {
+    readonly openZip?: (options: BatchExportDeliveryOptions | undefined) => Promise<ProjectExportWriter>;
+    /** Several presets in one ZIP: this preset's records wait for the archive. */
+    readonly recordHold?: ProjectExportRecordHold;
+  },
 ): Promise<SingleExportResult> {
   const { project, scope, refs, names: plan, settings, destination, resolveDocumentFile, runBatch, request, progress } = input;
   const longEdge = resolveBatchExportLongEdgePx(settings);
@@ -592,6 +606,8 @@ async function runSingleConfiguredBatchExport(
     },
     request,
     progress,
+    // Passed only when held, so a one-preset or folder export calls the workflow exactly as before.
+    ...(part?.recordHold ? [part.recordHold] as const : [] as const),
   );
   let overCapSummary = null as string | null;
   if (outcome && overCapById.size > 0) {
