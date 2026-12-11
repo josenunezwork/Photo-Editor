@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6cd5452882b6733bb9f637d2071cca4d5325aa62",
-  "editorRevision": "6cd5452882b6733bb9f637d2071cca4d5325aa62",
+  "qualifiedBase": "ea6f985c51750f6a486ccd1a00b0e81b14b474c5",
+  "editorRevision": "ea6f985c51750f6a486ccd1a00b0e81b14b474c5",
   "files": [
     {
       "path": "index.html",
@@ -14681,8 +14681,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/SamSelectionHost.tsx",
-      "sha256": "b8141aad7e3110ba13bdb23feaaf1e62f77cdfc1794026da10adfc324cf18d5b",
-      "bytes": 16462
+      "sha256": "30fb17b25930d083654e0b054308185798155a80a79227d56b171f4594d37329",
+      "bytes": 17484
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/askObjectSelector.ts",
@@ -14708,6 +14708,11 @@
       "path": "src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.ts",
       "sha256": "3f6c7be3202ad8a2263295aa54025fe96667b308a86c6fa30e514bb00a57a50a",
       "bytes": 3725
+    },
+    {
+      "path": "src/ui/canvas/segmentation-lazy/desktopSamSelectionClient.ts",
+      "sha256": "ac2559928ac3c33cd2e1d66e8f010dc2e4faf64c37b752407047f090a66f6ca1",
+      "bytes": 5872
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/localObjectEvidence.ts",
