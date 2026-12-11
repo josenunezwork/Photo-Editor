@@ -1,4 +1,4 @@
-# ADR draft — A faster, exact JPEG decoder for the CLI and Method pipelines
+# ADR 0266 — A faster, exact JPEG decoder for the CLI and Method pipelines
 
 ## Status
 

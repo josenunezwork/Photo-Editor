@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 43,
+  "epoch": 44,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -184,7 +184,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "row": "a827008283dfc3e393b4b7cea596e4a0039c41797f26364f744fbcbdc907dc6f",
+      "row": "47e7249ed88999210044fba30796a1b5868020d0fd3026260bf30f3e3bab2af7",
       "accepted": "47e7249ed88999210044fba30796a1b5868020d0fd3026260bf30f3e3bab2af7"
     },
     {
@@ -714,8 +714,8 @@
     },
     {
       "file": "scripts/marketplaceBatch/decode.ts",
-      "row": "b924f46f3750cd9ee722255224fda259cb6522ef2bea55e1af2ec83aa03bb6a2",
-      "accepted": "b924f46f3750cd9ee722255224fda259cb6522ef2bea55e1af2ec83aa03bb6a2"
+      "row": "d68ec9accee37c16d66e0689e24dd592686ef510bc6e9038a6d78536338ce775",
+      "accepted": "d68ec9accee37c16d66e0689e24dd592686ef510bc6e9038a6d78536338ce775"
     },
     {
       "file": "scripts/marketplaceBatch/iccConvert.ts",
@@ -759,7 +759,7 @@
     },
     {
       "file": "src/lib/selection/subjectBackgroundFill.ts",
-      "row": "d208ea2acfc75fc928b354c43fc6cf0f37542d4e887bbf79ba0e3a6dd6e64f93",
+      "row": "e7df81398fd0c86d90dd7a69df9ab61d3b49e49bab01582e100a5de81a2f2e04",
       "accepted": "e7df81398fd0c86d90dd7a69df9ab61d3b49e49bab01582e100a5de81a2f2e04"
     },
     {
@@ -804,12 +804,12 @@
     },
     {
       "file": "src/lib/marketplace/contrastSubjectCutout.ts",
-      "row": "fa8d90236315ed41314f065bbeb16c5184c1ab8800b55e2648cfdda5a4f33f6c",
+      "row": "e9853f7f566199b04f7684774fae94d15fcab0396b92cae0de793c5e5fa48809",
       "accepted": "e9853f7f566199b04f7684774fae94d15fcab0396b92cae0de793c5e5fa48809"
     },
     {
       "file": "src/lib/marketplace/busySceneCutout.ts",
-      "row": "89df317fc2e93e8afafe38ba3260794c5eeceb2bd1aa8b3d344dfc0caaceaea9",
+      "row": "ec1d60d216687a1429e7ee407ebc96ddedb88c7662a93877760b3fe74fac92b0",
       "accepted": "ec1d60d216687a1429e7ee407ebc96ddedb88c7662a93877760b3fe74fac92b0"
     },
     {
