@@ -86,6 +86,42 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
   }
 }
 
+type AgyInputPart = ReturnType<typeof generalImageModelInputParts>[number];
+
+/** Index of the first preview whose metadata names role "source", or -1. */
+function sourcePreviewIndex(previews: readonly { readonly metadata: string }[]): number {
+  return previews.findIndex(preview => {
+    try {
+      const parsed: unknown = JSON.parse(preview.metadata);
+      return isRecord(parsed) && parsed.role === 'source';
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Orders the instructions block among the input parts. Non-layer-program turns send no instructions block here, and
+ * plan/repair/diff/point turns send it first, as before. Layer-program review (critic) turns carry round-specific review
+ * text in it, so it moves, unchanged and whole, to just after the source preview image: consecutive critic turns then
+ * share the schema, review metadata and source preview as a byte-identical prefix (es-criticorder).
+ */
+function layerProgramPartOrder(
+  request: GeneralImageModelRequest,
+  instructions: string,
+  previews: readonly { readonly metadata: string }[],
+  metadata: AgyInputPart,
+  inputParts: readonly AgyInputPart[],
+): AgyInputPart[] {
+  if (!request.layerProgram) return [metadata, ...inputParts];
+  const instructionsPart = { text: instructions };
+  const source = request.layerProgram.mode === 'review' ? sourcePreviewIndex(previews) : -1;
+  if (source < 0) return [instructionsPart, metadata, ...inputParts];
+  // inputParts opens with each preview's metadata then its image, so the source image ends at 2 * source + 2.
+  const split = 2 * source + 2;
+  return [metadata, ...inputParts.slice(0, split), instructionsPart, ...inputParts.slice(split)];
+}
+
 function projectAgyRequestWith(request: GeneralImageModelRequest, shrinkReviewCrops: boolean): AgyCliProjectedRequest {
   const contract = prepareGeneralImageModelContract(request, true);
   const schemaText = JSON.stringify(contract.schema);
@@ -103,8 +139,9 @@ function projectAgyRequestWith(request: GeneralImageModelRequest, shrinkReviewCr
   let pendingPreviewMetadata: string | null = null;
   const [metadata, ...inputParts] = generalImageModelInputParts(contract);
   // LayerProgram turns send the instructions (task-independent up to their per-photo hints) before the per-task plan
-  // metadata, so the bytes-identical prefix every turn shares (declarations, schema, instructions) is as long as it can be.
-  const parts = metadata ? [...(request.layerProgram ? [{ text: contract.instructions }] : []), metadata, ...inputParts] : inputParts;
+  // metadata, so the bytes-identical prefix every turn shares (declarations, schema, instructions) is as long as it can be;
+  // review turns, whose instructions change per round, send them after the source preview instead.
+  const parts = metadata ? layerProgramPartOrder(request, contract.instructions, contract.previews, metadata, inputParts) : inputParts;
   for (const part of parts) {
     if ('text' in part) {
       totalBytes += Buffer.byteLength(part.text);
