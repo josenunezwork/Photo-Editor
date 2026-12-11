@@ -22,6 +22,7 @@ vi.mock('@/ui/projects/project-methods-lazy/projectMethodBrowserSubject', () => 
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodPreviewThumb', () => ({ rgbaPreviewDataUrl: () => null }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
   acceptProjectSample: async () => true,
+  prewarmProjectMethodSampleTrials: () => () => {},
   proveProjectMethod: async () => null,
   tryProjectMethodOnSamples: async (_p: unknown, _v: unknown, _o: unknown, ids: string[]) => {
     tried.push([...ids]);
