@@ -513,6 +513,28 @@ describe('IPC router', () => {
     expect(isPayloadWithinCaps({ grantId: GRANT, entries: [{ name: 'a' }] })).toBe(true);
   });
 
+  it('sizes every own property structured clone carries on an array, not just its entries', async () => {
+    // Structured clone copies an array's own non-index properties; the walk must count them.
+    const tagged: unknown[] & { big?: string } = [];
+    tagged.big = 'x'.repeat(1_000_000);
+    expect(isPayloadWithinCaps(tagged)).toBe(false);
+    expect(payloadCapFailure(tagged)).toBe('too-large');
+    expect(await route('folders.read', trusted, { grantId: GRANT, path: 'a', extra: tagged })).toEqual({ ok: false, code: 'too-large' });
+    // Many small non-index keys add up past the budget too.
+    const manyKeys: unknown[] = ['a'];
+    for (let index = 0; index < 5_000; index += 1) (manyKeys as unknown as Record<string, string>)[`k${index}`] = 'x'.repeat(10);
+    expect(isPayloadWithinCaps(manyKeys)).toBe(false);
+    // A non-plain value or deep nesting hidden behind a non-index key is still caught.
+    expect(isPayloadWithinCaps(Object.assign([], { map: new Map() }))).toBe(false);
+    let deep: unknown = [];
+    for (let index = 0; index < 20; index += 1) deep = Object.assign([], { a: deep });
+    expect(isPayloadWithinCaps(deep)).toBe(false);
+    // Ordinary and sparse arrays still pass.
+    expect(isPayloadWithinCaps(['a', 'b', { name: 'c' }])).toBe(true);
+    expect(isPayloadWithinCaps(new Array(10))).toBe(true);
+    expect(isPayloadWithinCaps(Object.assign(['a'], { small: 'b' }))).toBe(true);
+  });
+
   it('returns a throwing handler as a code with no message text', async () => {
     const reply = await route('folders.grants', trusted, {});
     expect(reply).toEqual({ ok: false, code: 'failed' });

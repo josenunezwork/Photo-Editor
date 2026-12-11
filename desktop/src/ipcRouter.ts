@@ -98,6 +98,12 @@ function isPlainObject(value: unknown): value is object {
   return prototype === Object.prototype || prototype === null;
 }
 
+/** True when `key` is one of an array's element indices rather than an extra own property. */
+function isArrayIndex(key: string, length: number): boolean {
+  const index = Number(key);
+  return Number.isInteger(index) && index >= 0 && index < length && String(index) === key;
+}
+
 /**
  * Checks a payload against the caps: binary bytes within the 512 MB transfer cap, everything else
  * within 64 KB, at most 8 levels deep (`too-large`), and only plain objects, arrays, primitives and
@@ -118,9 +124,16 @@ export function payloadCapFailure(payload: unknown): 'too-large' | 'bad-request'
     } else if (value instanceof ArrayBuffer) {
       binary += value.byteLength;
     } else if (Array.isArray(value)) {
+      // Structured clone carries an array's own non-index properties too, so walk every own key
+      // (holes have none); non-index keys are sized like object keys.
       structured += 8;
       if (value.length > MAX_STRUCTURED_PAYLOAD) return false;
-      for (const entry of value) if (!walk(entry, depth + 1)) return false;
+      const keys = Object.keys(value);
+      if (keys.length > MAX_STRUCTURED_PAYLOAD) return false;
+      for (const key of keys) {
+        if (!isArrayIndex(key, value.length)) structured += key.length * 2;
+        if (!walk((value as unknown as Record<string, unknown>)[key], depth + 1)) return false;
+      }
     } else if (isPlainObject(value)) {
       const keys = Object.keys(value);
       if (keys.length > MAX_STRUCTURED_PAYLOAD) return false;
