@@ -102,24 +102,29 @@ export function writeBatchExportPresets(
 }
 
 /**
+ * Key the writability probe writes then removes. It is fixed and lives outside the presets
+ * namespace, so nothing else stores a record there: if a tab closes between the write and the
+ * removal, the next probe overwrites the leftover and removes it, and no key accumulates.
+ */
+export const BATCH_EXPORT_PRESETS_PROBE_KEY = 'gimpshop.storageProbe.batchExportPresets';
+
+/**
  * Whether presets can be saved on this device (storage present and writable).
  * Never writes the presets key: a read-then-write-back there could overwrite a list another tab
- * saved in between. It writes, then removes, a key unique to this call, which no other writer can
- * hold, so removing it cannot lose anyone's record.
+ * saved in between. Two tabs probing at once only race on the probe key, which holds no record.
  */
 export function batchExportPresetsCanSave(): boolean {
   const storage = localStorageOrNull();
   if (!storage) return false;
-  const probeKey = `${BATCH_EXPORT_PRESETS_STORAGE_KEY}.probe.${newPresetId()}`;
   try {
-    storage.setItem(probeKey, '1');
+    storage.setItem(BATCH_EXPORT_PRESETS_PROBE_KEY, '1');
   } catch {
     return false;
   }
   try {
-    storage.removeItem(probeKey);
+    storage.removeItem(BATCH_EXPORT_PRESETS_PROBE_KEY);
   } catch {
-    // A leftover unique probe key is harmless: nothing reads it.
+    // The next probe overwrites and removes the same fixed key.
   }
   return true;
 }

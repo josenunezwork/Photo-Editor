@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  BATCH_EXPORT_PRESETS_PROBE_KEY,
   BATCH_EXPORT_PRESETS_STORAGE_KEY,
   MAX_BATCH_EXPORT_PRESETS,
   addBatchExportPreset,
@@ -195,6 +196,19 @@ describe('batchExportPresetsCanSave', () => {
     vi.stubGlobal('localStorage', storage);
     expect(batchExportPresetsCanSave()).toBe(true);
     expect(touched).not.toContain(BATCH_EXPORT_PRESETS_STORAGE_KEY);
+    expect([...storage.map.entries()]).toEqual([['gimpshop.other', 'kept']]);
+  });
+
+  it('removes a probe key an interrupted earlier call left behind', () => {
+    const storage = fullStorage({ 'gimpshop.other': 'kept' });
+    const realRemove = storage.removeItem;
+    // The first call's tab "closes" after the write and before the removal.
+    storage.removeItem = () => { throw new Error('tab closed'); };
+    vi.stubGlobal('localStorage', storage);
+    expect(batchExportPresetsCanSave()).toBe(true);
+    expect(storage.map.has(BATCH_EXPORT_PRESETS_PROBE_KEY)).toBe(true);
+    storage.removeItem = realRemove;
+    expect(batchExportPresetsCanSave()).toBe(true);
     expect([...storage.map.entries()]).toEqual([['gimpshop.other', 'kept']]);
   });
 
