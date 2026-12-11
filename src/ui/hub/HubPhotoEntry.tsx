@@ -1,11 +1,13 @@
-import { ClipboardPaste, FilePlus2, FolderInput, FolderOpen, FolderPlus } from 'lucide-react';
+import { ClipboardPaste, FilePlus2, FolderInput, FolderOpen, FolderPlus, Images } from 'lucide-react';
 
+import { canImportFromPhotos, importFromPhotos, type PersonEvent } from '@/lib/platform/photosLibraryImport';
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
+import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { HubSampleProject } from './HubSampleProject';
-import { START_SECTION_COPY } from './startSectionCopy';
+import { PHOTOS_IMPORT_COPY, photosImportNotice, START_SECTION_COPY } from './startSectionCopy';
 
 export interface HubPhotoEntryProps {
   onOpenFilePicker: () => void;
@@ -25,6 +27,14 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
   const paste = emptyCanvasActionMeta('paste');
   const blank = emptyCanvasActionMeta('new');
   const folderFirst = Boolean(onImportFolderAsProject);
+  const actions = useOptionalCanvasActions();
+  // Desktop app only: the picks open in the editor the way a drop does; `trigger` is the person's click.
+  const importPhotos = (trigger: PersonEvent) => {
+    void importFromPhotos(trigger).then((result) => {
+      const notice = photosImportNotice(result.status);
+      if (notice) actions?.showToast(notice, result.status === 'not-taken' ? 'info' : 'error');
+    });
+  };
   return (
     <div className="py-8 [@media(max-height:760px)]:py-5"
       data-hub-drop-hint="true" data-hub-photo-entry="welcome">
@@ -44,6 +54,13 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
             <FolderOpen aria-hidden="true" className="h-4 w-4" /><span>{open.label}</span>
           </button>
         </Tooltip>
+        {canImportFromPhotos() ? (
+          <Tooltip content={PHOTOS_IMPORT_COPY.tooltip} side="bottom">
+            <button className="focus-ring inline-flex h-7 items-center gap-2 rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors hover:bg-[var(--control-hover)] [@media(pointer:coarse)]:h-11" data-start-import-photos="true" onClick={(event) => importPhotos(event.nativeEvent)} onFocus={warmEditorEntry} onPointerDown={warmEditorEntry} onPointerEnter={warmEditorEntry} type="button">
+              <Images aria-hidden="true" className="h-3.5 w-3.5 text-secondary" /><span>{PHOTOS_IMPORT_COPY.label}</span>
+            </button>
+          </Tooltip>
+        ) : null}
         {onNewProject ? (
           <Tooltip content={START_SECTION_COPY.projectsDescription} side="bottom">
             <button className="focus-ring inline-flex h-7 items-center gap-2 rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors hover:bg-[var(--control-hover)] [@media(pointer:coarse)]:h-11" data-start-new-project="true" onClick={onNewProject} type="button">
