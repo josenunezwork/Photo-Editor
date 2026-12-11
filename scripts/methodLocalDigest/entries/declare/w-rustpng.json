@@ -1,0 +1,6 @@
+{
+  "lane": "w-rustpng",
+  "files": ["src/lib/automation/generalImage/methodOutputs.ts", "scripts/catalogue/methodWorker.ts", "scripts/catalogue/pngWasmEncoder.ts"],
+  "kind": "identity-change",
+  "reason": "CLI Method saves encode result.png and the .gimpshop PNG entries with the pinned Rust/WASM encoder (native/png-wasm, its sha256 pinned in pngWasmEncoder.ts, which joins the digest list): PNG bytes and output sha256 change, decoded pixels are byte-identical (pngWasmEncoder.parity.test.ts). The browser route keeps the JS bytes; GIMPSHOP_PNG_ENCODER=js restores them on the CLI. Re-pin needed."
+}

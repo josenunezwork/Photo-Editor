@@ -2,7 +2,7 @@ import { unzipSync, zipSync, zlibSync } from 'fflate';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
-import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { encodeRgba8Png, type Rgba8Pixels } from '@/lib/export/pngWriter';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalMethodCandidate, LocalMethodReceipt } from './methodLocalRunner';
 import type { GeneralImageMethodDefinition } from './methodTypes';
@@ -53,8 +53,27 @@ export function encodeMaskRgbaPng(mask: Uint8Array, width: number, height: numbe
   return out;
 }
 
+/** The three PNG encoders of a Method save. Every one must decode to exactly the pixels it was given. */
+export interface LocalMethodPngEncoders {
+  /** result.png, reused as the visible result layer. */
+  readonly result: (pixels: Rgba8Pixels) => Uint8Array;
+  /** The hidden original layer. */
+  readonly hidden: (pixels: Rgba8Pixels) => Uint8Array;
+  /** The hidden mask, one byte per pixel, as an RGBA8 PNG (R=G=B=value, A=255). */
+  readonly mask: (mask: Uint8Array, width: number, height: number) => Uint8Array;
+}
+
+/** The JS encoders: the browser and every caller that passes none get these bytes. */
+export const JS_LOCAL_METHOD_PNG_ENCODERS: LocalMethodPngEncoders = {
+  result: pixels => encodeRgba8Png(pixels),
+  // Deflated at level 1: identical pixels, about half the time, a larger archive entry.
+  hidden: pixels => encodeRgba8Png(pixels, { level: 1 }),
+  mask: (mask, width, height) => encodeMaskRgbaPng(mask, width, height, 1),
+};
+
 /** The rendered layer preserves the exact local result; the hidden source remains independently editable. */
-export async function encodeLocalMethodOutputs(candidate: LocalMethodCandidate, method: GeneralImageMethodDefinition, receipt: LocalMethodReceipt) {
+export async function encodeLocalMethodOutputs(candidate: LocalMethodCandidate, method: GeneralImageMethodDefinition, receipt: LocalMethodReceipt,
+  encoders: LocalMethodPngEncoders = JS_LOCAL_METHOD_PNG_ENCODERS) {
   const { source, preview, transform } = candidate;
   const result = createRasterLayer({ id: 'result', name: 'Result', width: preview.width, height: preview.height });
   const original = createRasterLayer({ id: 'source', name: 'Original', width: source.width, height: source.height,
@@ -65,16 +84,15 @@ export async function encodeLocalMethodOutputs(candidate: LocalMethodCandidate, 
   original.quad = { corners: [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }] };
   original.effects = structuredClone([...candidate.effects]);
   const document = createDocument({ id: 'local-method', name: method.name, width: candidate.width, height: candidate.height, layers: [result, original] });
-  const png = encodeRgba8Png({ width: preview.width, height: preview.height, data: preview.rgba });
+  const png = encoders.result({ width: preview.width, height: preview.height, data: preview.rgba });
   const archive = await createGimpshopArchive({ document, viewport: { zoom: 1, panX: 0, panY: 0 },
     readLayerPixels: layer => layer.id === 'result' ? { width: preview.width, height: preview.height, data: preview.rgba } : { width: source.width, height: source.height, data: source.rgba },
     readMaskPixels: layer => layer.id === 'source' ? { width: source.width, height: source.height, data: candidate.mask } : null,
     // The result layer is the preview buffer already encoded for result.png. The hidden mask is written directly from its
-    // one-byte-per-pixel values (same RGBA8 PNG, no expanded buffer, no filter scoring). The hidden source layer is
-    // deflated at level 1: identical pixels, about half the time, a larger archive entry.
+    // one-byte-per-pixel values (same RGBA8 PNG, no expanded buffer). The hidden source layer uses the faster setting.
     encodePixels: async pixels => pixels.data === preview.rgba && pixels.width === preview.width && pixels.height === preview.height
-      ? png : pixels.data === candidate.mask ? encodeMaskRgbaPng(candidate.mask, source.width, source.height, 1)
-      : encodeRgba8Png(pixels, { level: 1 }) });
+      ? png : pixels.data === candidate.mask ? encoders.mask(candidate.mask, source.width, source.height)
+      : encoders.hidden(pixels) });
   const files = unzipSync(archive), encoder = new TextEncoder();
   const manifest = JSON.parse(new TextDecoder().decode(files['manifest.json']!)) as Record<string, unknown>;
   manifest.savedAt = '1980-01-01T00:00:00.000Z';

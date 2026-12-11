@@ -13,6 +13,7 @@ import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTyp
 import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
+import { loadPngWasmEncoder, PngWasmEncodeError, wasmLocalMethodPngEncoders } from './pngWasmEncoder';
 import {
   decodeSourceSrgbCached, decodedSourceCacheForkEnv, openCatalogueSubjectSupport, prepareCatalogueMethod, reportMethodExecutionError,
   type CatalogueSubjectSupport,
@@ -76,6 +77,25 @@ async function catalogueLogoReceipt(candidate: LocalMethodCandidate, markSet: Br
   return { status: native ? 'kept-unsafe' : 'kept-not-native', refusal, scale, sameCornerAndInset, inkMismatches };
 }
 
+/**
+ * The Method save's PNG encoder on the CLI: `GIMPSHOP_PNG_ENCODER=js` keeps the JS encoders (the browser's bytes);
+ * anything else uses the pinned wasm encoder when it loads. Decoded pixels are identical either way; only the PNG
+ * bytes (and so the output sha256) differ.
+ */
+async function encodeMethodOutputs(...args: Parameters<typeof encodeLocalMethodOutputs>) {
+  const encoder = process.env.GIMPSHOP_PNG_ENCODER === 'js' ? null : loadPngWasmEncoder();
+  if (!encoder) return encodeLocalMethodOutputs(...args);
+  try {
+    return await encodeLocalMethodOutputs(args[0], args[1], args[2], wasmLocalMethodPngEncoders(encoder));
+  } catch (error) {
+    if (!(error instanceof PngWasmEncodeError)) throw error;
+    if (!wasmEncodeFailureLogged) console.error(`${error.message}; saving this photo with the JS PNG encoder`);
+    wasmEncodeFailureLogged = true;
+    return encodeLocalMethodOutputs(...args);
+  }
+}
+let wasmEncodeFailureLogged = false;
+
 async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
   subjectSupport?: () => Promise<CatalogueSubjectSupport>,
   capabilitySessions?: () => Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | undefined>,
@@ -109,7 +129,7 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
     : undefined;
   return { status: heldLogo ? 'needs-check' as const : result.status, receipt,
     ...(result.holdReason ? { holdReason: result.holdReason } : {}),
-    outputs: candidate && 'methodDigest' in receipt ? await encodeLocalMethodOutputs(candidate, method, receipt) : [],
+    outputs: candidate && 'methodDigest' in receipt ? await encodeMethodOutputs(candidate, method, receipt) : [],
     ...(work.captureProgram && candidate && capturedProgram ? { captured: { ...capturedProgram, source: candidate.source, subjectMask: candidate.mask,
       raster: { width: candidate.preview.width, height: candidate.preview.height, data: candidate.preview.rgba },
       scale: candidate.transform.scale } } : {}),
