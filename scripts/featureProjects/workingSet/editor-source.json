@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ccef429bdfde716d919afa22de836b6eacc08f09",
-  "editorRevision": "ccef429bdfde716d919afa22de836b6eacc08f09",
+  "qualifiedBase": "836da154c3c16cd038d5257db099f014a0de82df",
+  "editorRevision": "836da154c3c16cd038d5257db099f014a0de82df",
   "files": [
     {
       "path": "index.html",
@@ -17421,8 +17421,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "3f34fac7633bd79da3683ad3787cd2e01dac0433bb34882fd5fe87346e9d2869",
-      "bytes": 224865
+      "sha256": "101f4f0cc3e2dd2c46f42df37a2d29ded8516afb6d791f0fa8d824804a9ff1fb",
+      "bytes": 224998
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -17605,9 +17605,14 @@
       "bytes": 3276
     },
     {
+      "path": "src/ui/projects/batch-export-review-lazy/ExportSeveralPresets.tsx",
+      "sha256": "e4c41ec2032b2c1d6e8f69f3c32a665c9d831f2e086f08e7cf5d0ba548ad13ef",
+      "bytes": 2869
+    },
+    {
       "path": "src/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog.tsx",
-      "sha256": "194a8ea76845f6c8f1fbfe9f652e6fe00ce4e667fce4605459c91e54615c6680",
-      "bytes": 57016
+      "sha256": "d456433ed3a2e871992275b5a697a9d72e3e08267ec316250e01b1cb8da92087",
+      "bytes": 61277
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportAltTextCopy.ts",
@@ -17621,8 +17626,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportDelivery.ts",
-      "sha256": "57183c181be56357c6081f9eb01130cc3fe1ac521e48aa33233d2f1181dcbf23",
-      "bytes": 16910
+      "sha256": "cb6af5f2e42eb49e850d686d9ef416cb5f7aa546c307a7dbf27b45cedf5f1fe6",
+      "bytes": 21840
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportDimensions.ts",
@@ -17636,8 +17641,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportReviewCopy.ts",
-      "sha256": "4c959bd04778114b761bf29a8af0071df270a41a34e0ca38e4278a84c0bc1f8c",
-      "bytes": 13299
+      "sha256": "dccf20941de98d40cf6231bcb41a3377c361ad60da781ac6461bc84226a29cef",
+      "bytes": 14745
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/catalogueQuickExport.ts",
@@ -17648,6 +17653,11 @@
       "path": "src/ui/projects/batch-export-review-lazy/convertBatchExportFile.ts",
       "sha256": "aecd2e77b964abf284b92571dce8d216b772319edd01313fc57e4025a6f36934",
       "bytes": 9988
+    },
+    {
+      "path": "src/ui/projects/batch-export-review-lazy/exportPresetBatch.ts",
+      "sha256": "ad12124bd29b570425d1ae19353f00e763dcf32d614929cbfb9221ec694cde10",
+      "bytes": 5943
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/storedZip.ts",
