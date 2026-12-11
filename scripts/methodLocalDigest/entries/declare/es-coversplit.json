@@ -1,0 +1,6 @@
+{
+  "lane": "es-coversplit",
+  "files": ["src/lib/automation/generalImage/criticCoverageKernel.ts"],
+  "kind": "equivalent",
+  "reason": "Only coverReviewChangesWithRemainder changed (new splitTallRemainder step, reached only when the remainder merge left changes uncovered and the remainder is longer than 512 px). Its one product caller is the critic review request in generalImageProgramTask (which 1:1 crops the model sees); review crops never feed Method output: a saved Look replays its stored program on device with no critic call, so no saved Look output, matte, tone, hold or recorded proof can differ. Every other export of the file is byte-identical."
+}

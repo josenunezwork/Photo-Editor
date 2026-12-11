@@ -535,7 +535,9 @@ export function coverReviewChangesWithRemainder(
   const chosen = coverSelection(before, after, ranked, limit, layerId);
   const missed = unshownHotspots(before, after, suppliedHotspots(ranked), chosen.crops, chosen.uncovered);
   const main = missed.length === 0 ? chosen : { crops: chosen.crops, uncovered: [...chosen.uncovered, ...missed.map(({ roi, changedPixels }) => ({ roi, changedPixels }))] };
-  return main.uncovered.length === 0 ? main : mergeForRemainder(before, after, ranked, main, layerId);
+  if (main.uncovered.length === 0) return main;
+  const merged = mergeForRemainder(before, after, ranked, main, layerId);
+  return merged !== main ? merged : splitTallRemainder(before, after, ranked, main, layerId);
 }
 
 /** Calls of the remainder merge (only reached when the slots left changes uncovered), for tests. */
@@ -593,6 +595,92 @@ function mergeForRemainder(
     if (extra.uncovered.length === 0 && unshownHotspots(before, after, hotspots, crops, []).length === 0) {
       coverageRemainderMergeStats.covered++;
       return { crops, uncovered: [] };
+    }
+  }
+  return main;
+}
+
+/** Calls of the tall-remainder split (only reached when the merge failed and the remainder is over 512 px long), for tests. */
+export const coverageRemainderSplitStats = { calls: 0, covered: 0 };
+
+/** Overlap, in pixels, between the two tiles a tall remainder is split into. */
+const SPLIT_OVERLAP = 32;
+
+/**
+ * When the merge could not cover the remainder because it is longer than `MAX_TILE`: show it as two 1:1 tiles along its
+ * long axis (each at most `MAX_TILE` a side, overlapping by `SPLIT_OVERLAP`), over its bounding box alone (two merges pay
+ * for the tiles) or over its box joined with one mergeable crop the tiles absorb (one merge pays for the second tile).
+ * Merges take the smallest union rect (at most `MAX_TILE` a side) among the other mergeable crops; the control crop is
+ * never taken. The smallest span that leaves nothing changed outside the crops and every supplied hotspot inside one
+ * wins; otherwise `main` is returned unchanged (same object).
+ */
+function splitTallRemainder(
+  before: Raster, after: Raster, ranked: readonly CropPair[],
+  main: Readonly<{ crops: readonly CropPair[]; uncovered: readonly UncoveredChange[] }>, layerId: string,
+): Readonly<{ crops: readonly CropPair[]; uncovered: readonly UncoveredChange[] }> {
+  const { width, height } = after;
+  const whole: PixelRect = { x: 0, y: 0, width, height };
+  const crops = main.crops;
+  const rest = spareWindows(before, after, [whole], crops, 0, layerId, 0).uncovered[0];
+  if (!rest || Math.max(rest.roi.width, rest.roi.height) <= MAX_TILE) return main;
+  coverageRemainderSplitStats.calls++;
+  const union = (a: PixelRect, b: PixelRect): PixelRect => {
+    const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+    return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+  };
+  const fits = (r: PixelRect) => Math.min(r.width, r.height) <= MAX_TILE && Math.max(r.width, r.height) <= 2 * MAX_TILE - SPLIT_OVERLAP;
+  const hotspots = suppliedHotspots(ranked);
+  const mergeable = crops.flatMap((crop, k) => (mergeableCrop(crop) ? [k] : []));
+  const spans = [-1, ...mergeable]
+    .map(absorbed => ({ absorbed, span: absorbed < 0 ? rest.roi : union(rest.roi, crops[absorbed]!.roi) }))
+    .filter(({ span }) => fits(span))
+    .sort((a, b) => a.span.width * a.span.height - b.span.width * b.span.height);
+  const last = crops.reduce((max, crop) => Math.max(max, Number(/^coverage-(\d+)$/.exec(crop.id)?.[1] ?? 0)), 0);
+  for (const { absorbed, span } of spans) {
+    // Merges that free the slots the two tiles need beyond the absorbed crop's, each crop used at most once.
+    const used = new Set(absorbed < 0 ? [] : [absorbed]);
+    const merges: { i: number; j: number; roi: PixelRect }[] = [];
+    for (let n = absorbed < 0 ? 2 : 1; n > 0; n--) {
+      let best = null as { i: number; j: number; roi: PixelRect } | null;
+      for (const i of mergeable) {
+        if (used.has(i)) continue;
+        for (const j of mergeable) {
+          if (j <= i || used.has(j)) continue;
+          const roi = union(crops[i]!.roi, crops[j]!.roi);
+          if (roi.width > MAX_TILE || roi.height > MAX_TILE) continue;
+          if (!best || roi.width * roi.height < best.roi.width * best.roi.height) best = { i, j, roi };
+        }
+      }
+      if (!best) break;
+      used.add(best.i); used.add(best.j); merges.push(best);
+    }
+    if (merges.length !== (absorbed < 0 ? 2 : 1)) continue;
+    // Pad the span by the usual margin when the padded span still splits into two 1:1 tiles.
+    const x0 = Math.max(0, span.x - MIN_MARGIN), y0 = Math.max(0, span.y - MIN_MARGIN);
+    const padded = { x: x0, y: y0, width: Math.min(width, span.x + span.width + MIN_MARGIN) - x0, height: Math.min(height, span.y + span.height + MIN_MARGIN) - y0 };
+    const box = fits(padded) ? padded : span;
+    const tall = box.height >= box.width;
+    const long = tall ? box.height : box.width;
+    const side = Math.ceil((long + SPLIT_OVERLAP) / 2);
+    const tiles: PixelRect[] = tall
+      ? [{ ...box, height: side }, { ...box, y: box.y + box.height - side, height: side }]
+      : [{ ...box, width: side }, { ...box, x: box.x + box.width - side, width: side }];
+    const out: CropPair[] = [];
+    crops.forEach((crop, k) => {
+      const merge = merges.find(m => m.i === k);
+      if (merge) out.push({ ...crop, roi: merge.roi, normRect: pixelRectToNormRect(merge.roi, width, height), before: extractRgbCrop(before, merge.roi), after: extractRgbCrop(after, merge.roi) });
+      else if (!used.has(k)) out.push(crop);
+    });
+    tiles.forEach((roi, t) => {
+      out.push({
+        id: `coverage-${last + t + 1}`, layerId, roi, reason: 'peak-change', score: 0,
+        normRect: pixelRectToNormRect(roi, width, height),
+        before: extractRgbCrop(before, roi), after: extractRgbCrop(after, roi),
+      });
+    });
+    if (spareWindows(before, after, [whole], out, 0, layerId, 0).uncovered.length === 0 && unshownHotspots(before, after, hotspots, out, []).length === 0) {
+      coverageRemainderSplitStats.covered++;
+      return { crops: out, uncovered: [] };
     }
   }
   return main;
