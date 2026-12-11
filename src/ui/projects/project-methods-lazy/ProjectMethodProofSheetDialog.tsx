@@ -45,6 +45,10 @@ export function ProjectMethodProofSheetDialog({
   const [renderedPreviewKey, setRenderedPreviewKey] = useState<string | null>(null);
   const [saving, setSaving] = useState<{ readonly page: number; readonly total: number } | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [pageFailedKey, setPageFailedKey] = useState<string | null>(null);
+  const [pageReloadKey, setPageReloadKey] = useState(0);
   const [dateText] = useState(() => formatProofSheetDate());
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
   const saveAbortRef = useRef<AbortController | null>(null);
@@ -57,6 +61,7 @@ export function ProjectMethodProofSheetDialog({
 
   useEffect(() => {
     let active = true;
+    setLoadFailed(false);
     void loadProofSheetDataset(project, source, jobs, automationJobsDatabase)
       .then((loaded) => {
         if (!active) return;
@@ -66,22 +71,16 @@ export function ProjectMethodProofSheetDialog({
         }
       })
       .catch(() => {
+        // A read that fails is not an empty run: say so and let the person try again.
         if (!active) return;
-        setDataset({
-          projectName: project.name,
-          lookName: source.kind === 'method' ? source.method.name : '',
-          settingsLine: '',
-          entries: [],
-          keptTotal: 0,
-          readyTotal: 0,
-          checksTotal: 0,
-        });
+        setDataset(null);
+        setLoadFailed(true);
       });
     return () => {
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when the project, source identity, or jobs list changes.
-  }, [jobs, project, sourceIdentity]);
+  }, [jobs, project, sourceIdentity, reloadKey]);
 
   const plan = useMemo(
     () => (dataset ? planProofSheetPages(dataset, scope, pairsPerPage, dateText) : null),
@@ -96,6 +95,7 @@ export function ProjectMethodProofSheetDialog({
     ? `${sourceIdentity}:${scope}:${pairsPerPage}:${currentPage.header.pageNumber}:${currentPage.header.totalPages}`
     : null;
   const previewReady = currentPreviewKey !== null && renderedPreviewKey === currentPreviewKey;
+  const pageFailed = currentPreviewKey !== null && pageFailedKey === currentPreviewKey;
 
   useEffect(() => {
     if (!currentPage || !currentPreviewKey) return;
@@ -121,14 +121,14 @@ export function ProjectMethodProofSheetDialog({
       })
       .catch((error) => {
         if (!isProofSheetAbort(error) && !controller.signal.aborted) {
-          setRenderedPreviewKey(currentPreviewKey);
+          setPageFailedKey(currentPreviewKey);
         }
       });
 
     return () => {
       controller.abort();
     };
-  }, [currentPage, currentPreviewKey]);
+  }, [currentPage, currentPreviewKey, pageReloadKey]);
 
   const cancelSave = () => {
     saveAbortRef.current?.abort();
@@ -187,6 +187,15 @@ export function ProjectMethodProofSheetDialog({
   const keptAndReadyTotal = keptTotal + (dataset?.readyTotal ?? 0);
   const allTotal = dataset?.entries.length ?? 0;
   const controlsDisabled = saving !== null || dataset === null;
+  const retryLoad = () => {
+    setDataset(null);
+    setLoadFailed(false);
+    setReloadKey((key) => key + 1);
+  };
+  const retryPage = () => {
+    setPageFailedKey(null);
+    setPageReloadKey((key) => key + 1);
+  };
 
   const footer = (
     <div className="flex w-full flex-wrap items-center justify-between gap-3" data-proof-sheet-footer="true">
@@ -214,6 +223,7 @@ export function ProjectMethodProofSheetDialog({
         <button
           className={PRIMARY}
           disabled={saving !== null || !plan || plan.pages.length === 0}
+          title={loadFailed ? COPY.loadFailed : undefined}
           onClick={() => void handleSave()}
           type="button"
         >
@@ -326,7 +336,16 @@ export function ProjectMethodProofSheetDialog({
 
           <div className="grid min-w-0 content-start gap-2">
             <div className="flex h-[min(430px,calc(100vh-250px))] items-center justify-center overflow-hidden rounded border border-border bg-canvas p-3">
-              {!dataset ? (
+              {loadFailed ? (
+                <div className="grid justify-items-center gap-2" data-project-proof-sheet-load-failed="true">
+                  <p className="text-[12px] text-on-canvas" role="alert">
+                    {COPY.loadFailed}
+                  </p>
+                  <button className={BUTTON} onClick={retryLoad} type="button">
+                    {COPY.tryAgain}
+                  </button>
+                </div>
+              ) : !dataset ? (
                 <p className="text-[12px] text-on-canvas" role="status">
                   {COPY.loadingResults}
                 </p>
@@ -334,6 +353,15 @@ export function ProjectMethodProofSheetDialog({
                 <p className="text-[12px] text-on-canvas" role="status">
                   {COPY.emptyScope}
                 </p>
+              ) : pageFailed ? (
+                <div className="grid justify-items-center gap-2" data-project-proof-sheet-page-failed="true">
+                  <p className="text-[12px] text-on-canvas" role="alert">
+                    {COPY.pageFailed}
+                  </p>
+                  <button className={BUTTON} onClick={retryPage} type="button">
+                    {COPY.tryAgain}
+                  </button>
+                </div>
               ) : (
                 <canvas
                   aria-label={COPY.previewLabel(currentPage.header.pageNumber, currentPage.header.totalPages)}
