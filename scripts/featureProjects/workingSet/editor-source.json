@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "17aa56baf3d5631304854d3bf87d7934547bf718",
-  "editorRevision": "17aa56baf3d5631304854d3bf87d7934547bf718",
+  "qualifiedBase": "37a6e0d1a69bdd67a182fd8bf34e9a6354b93670",
+  "editorRevision": "37a6e0d1a69bdd67a182fd8bf34e9a6354b93670",
   "files": [
     {
       "path": "index.html",
@@ -2976,13 +2976,13 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "b03ce821181bced75844afee8eb9ee1efc562ae95314e2824b8547636f98b47b",
-      "bytes": 269740
+      "sha256": "943b2a978433030e2fab2c45fdc5d82373986ddc5f631754184ce4682670c7d4",
+      "bytes": 270198
     },
     {
       "path": "src/engine/CompositorReadback.ts",
-      "sha256": "77baf217d08bd61d27f82405068073b71189cdf58dc8f58f2eccfe4edc742c94",
-      "bytes": 43796
+      "sha256": "ac3d6340f79244ccfbb95715426235ade658f64cebfb9ca52360e0a1eca500a6",
+      "bytes": 44257
     },
     {
       "path": "src/engine/LayerStyleRenderer.ts",
@@ -3095,6 +3095,11 @@
       "bytes": 3431
     },
     {
+      "path": "src/engine/gl/glErrorPolicy.ts",
+      "sha256": "3835e0f404a21f7316404ce3168f38949319af49d8927a5e9956edf94e55825c",
+      "bytes": 3592
+    },
+    {
       "path": "src/engine/gl/gradientFill.ts",
       "sha256": "1a1c89190e3e2f4c5375847a58a0513485645376e9bd46e654100bcda2737d47",
       "bytes": 8815
@@ -3126,8 +3131,8 @@
     },
     {
       "path": "src/engine/gl/rawTextureSnapshot.ts",
-      "sha256": "8a0e734cee8927d74a12e646eb03808cb92cf376879fd6996c9214878cb10eaa",
-      "bytes": 48217
+      "sha256": "c8c50279b318dcdb38822c122e319a7b9646158b8eee916982cf4366c28e307a",
+      "bytes": 48326
     },
     {
       "path": "src/engine/gl/rawTextureTileSnapshot.ts",
