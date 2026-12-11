@@ -10,7 +10,7 @@ afterEach(cleanup);
 
 const base: ProjectBatchExportView = {
   projectId: 'p', projectName: 'Catalogue', scope: 'All photos', phase: 'running', total: 10, processed: 4,
-  requested: 4, failed: 0, unrequested: 6,
+  requested: 4, failed: 0, unrequested: 6, current: null,
 };
 const ended = [
   ['stopped', { phase: 'stopped' as const }],
