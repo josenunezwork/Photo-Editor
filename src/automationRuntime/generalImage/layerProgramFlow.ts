@@ -94,6 +94,8 @@ import {
 } from '@/lib/automation/generalImage/layerProgramGrounding';
 import {
   COMPETITION_ALT_RUNG_PREFIX,
+  GROUND_CONTACT_RUNG,
+  RESIDUE_MATTE_RUNG,
   applyHostRepairStep,
   applyLayerProgramDiff,
   describeConcreteFixForDoubt,
@@ -1453,7 +1455,15 @@ export interface PostPaidRefinement {
   /** The paid patch's written zone (its retained alpha, protect and permission already removed) on the working grid. */
   readonly zone: Readonly<{ roi: PixelRect; alpha: Uint8Array }>;
   readonly box: PixelRect;
+  /**
+   * Set for a finding on a layer outside the paid lineage (postPaidMechanismFinding): the touch-up is one of the ladder's
+   * $0 mechanism rungs (POST_PAID_MECHANISM_RUNGS) and must leave every pixel of the paid zone as reviewed.
+   */
+  readonly mechanism?: true;
 }
+
+/** The $0 local mechanism rungs a paid draft may take for a leftover on a layer outside the paid lineage. */
+export const POST_PAID_MECHANISM_RUNGS: ReadonlySet<string> = new Set([RESIDUE_MATTE_RUNG, GROUND_CONTACT_RUNG]);
 
 /**
  * The single reviewed finding a paid draft may still take one $0 local `over` touch-up for, or null. It must be the
@@ -1481,6 +1491,55 @@ export function postPaidRefinementFinding(
   if (zoneShare === null || zoneShare <= 0 || zoneShare >= POST_PAID_REFINE_MAX_ZONE_FRACTION) return null;
   return Object.freeze({ doubt, paidLayerId: paid.id, zone: Object.freeze({ roi: patch.roi, alpha: patch.alpha }),
     box: normalizedBoxToPixelBox(box, size) });
+}
+
+/**
+ * The single reviewed finding a paid draft may answer with one $0 mechanism rung (a recolour's residue matte, a
+ * ground-contact shadow), or null. It must be the verdict's only gating doubt, on a layer outside the lineage of the
+ * program's one paid patch; protected detail and composition never qualify. Whether a rung applies is the ladder's call
+ * (image services off); the zone is the paid patch's written alpha, which that rung must leave as reviewed.
+ */
+export function postPaidMechanismFinding(
+  verdict: Verdict, program: LayerProgram, draft: LayerProgramExecutionResult, size: Readonly<{ width: number; height: number }>,
+): PostPaidRefinement | null {
+  if (verdict.state === 'clean' || program.reframe || draft.reframeFrame) return null;
+  const gating = verdict.doubts.filter(doubt => doubt.gating);
+  const doubt = gating.length === 1 ? gating[0]! : null;
+  if (!doubt || doubt.from !== 'review' || doubt.primitive === 'protected-detail' || doubt.primitive === 'composition') return null;
+  if (verdict.doubts.some(other => other.primitive === 'protected-detail')) return null;
+  if (![...program.pre, ...program.post].some(layer => layer.id === doubt.layerId)) return null;
+  const paid = program.pre.filter(layer => layer.kind === 'patch' && 'generative' in layer.source);
+  if (paid.length !== 1 || repairLayerLineage(program, doubt.layerId).has(paid[0]!.id)) return null;
+  const patch = draft.retainedPatches.find(item => item.layerId === paid[0]!.id && item.section === 'pre');
+  if (!patch || patch.sourceSize.width !== size.width || patch.sourceSize.height !== size.height) return null;
+  return Object.freeze({ doubt, paidLayerId: paid[0]!.id, zone: Object.freeze({ roi: patch.roi, alpha: patch.alpha }),
+    box: Object.freeze({ x: 0, y: 0, width: size.width, height: size.height }), mechanism: true as const });
+}
+
+/** Working-grid mask (full frame) of everything outside the paid zone: where a mechanism rung may write. */
+export function postPaidMechanismFence(zone: PostPaidRefinement['zone'], size: Readonly<{ width: number; height: number }>): Uint8Array {
+  const fence = new Uint8Array(size.width * size.height).fill(255);
+  const { roi, alpha } = zone;
+  for (let i = 0; i < alpha.length; i++) {
+    if (!alpha[i]) continue;
+    const x = roi.x + i % roi.width, y = roi.y + Math.floor(i / roi.width);
+    if (x >= 0 && y >= 0 && x < size.width && y < size.height) fence[y * size.width + x] = 0;
+  }
+  return fence;
+}
+
+/** True when every pixel of the paid zone is byte-identical in `candidate` and `prior`. */
+export function postPaidZoneKept(prior: Raster, candidate: Raster, zone: PostPaidRefinement['zone']): boolean {
+  if (prior.width !== candidate.width || prior.height !== candidate.height) return false;
+  const { roi, alpha } = zone;
+  for (let i = 0; i < alpha.length; i++) {
+    if (!alpha[i]) continue;
+    const x = roi.x + i % roi.width, y = roi.y + Math.floor(i / roi.width);
+    if (x < 0 || y < 0 || x >= prior.width || y >= prior.height) continue;
+    const at = (y * prior.width + x) * 4;
+    for (let c = 0; c < 4; c++) if (prior.data[at + c] !== candidate.data[at + c]) return false;
+  }
+  return true;
 }
 
 /** Working-grid mask (full frame) of `box ∩ paid zone`: the only pixels the post-paid touch-up may write. */
@@ -2611,6 +2670,33 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     readonly nearMiss?: Readonly<{ source: PaidSource; residual: NearMissResidual }>;
   } | null;
   let postPaidRefineSpent = false;
+  /**
+   * A recolour's leftover surface colour in `draft`, measured on the working grid and registered as the layer's residue
+   * part so the ladder's residue-matte touch-up can write it. A post layer on a reframed grid is left alone (the matte
+   * lives on the source grid).
+   */
+  const measureRecolorResidue = (active: LayerProgram, draft: LayerProgramExecutionResult | null, layerId: string): false | 'measured' => {
+    const layer = active.pre.find(item => item.id === layerId);
+    const raster = draft?.reframeFrame ? draft.preReframeRaster : draft?.raster;
+    const { width, height } = workingSource;
+    if (layer?.kind !== 'patch' || !raster || raster.width !== width || raster.height !== height) return false;
+    // The layer's own matte (where minus protect), not its written alpha: the residue is where it did NOT write.
+    const matte = baseResolveMatte(layer.where, layer.protect, atlas, 'working');
+    const part = resolvedMatteWriteAlpha(matte, workingSource, { x: 0, y: 0, width, height });
+    if (!part?.some(Boolean)) return false;
+    // Edge-protected parts (hardware, printed detail) are never residue: the recolour keeps them on purpose.
+    let exclude = null as Uint8Array | null;
+    for (const id of atlas.listEdgeProtectedParts?.() ?? []) {
+      const mask = atlas.getMask({ part: id }, 'working');
+      if (mask?.length !== width * height) continue;
+      exclude ??= new Uint8Array(width * height);
+      for (let i = 0; i < mask.length; i++) if (mask[i]) exclude[i] = 255;
+    }
+    const residue = measureRecolorResidueMatte({ source: workingSource, draft: raster, box: matte.roi, part, exclude });
+    if (!residue) return false;
+    hostParts.set(residueMattePartId(layerId), residue.alpha);
+    return 'measured';
+  };
   const nearMissSetting = resolveNearMissSecondPaidSetting(input.nearMissSecondPaid);
   /** Paid layers that made their near-miss call: at most one per removal layer per task, and never a loop. */
   const nearMissRefined = new Set<string>();
@@ -4899,17 +4985,26 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             const { box } = refinement;
             return x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height ? value : 0;
           });
-          const touchPatches = execution.retainedPatches.filter(patch => !bestExecution!.retainedPatches.some(prior => prior.layerId === patch.layerId));
-          const fence = postPaidRefinementFence(refinement, workingSource);
+          // A mechanism rung may retry the target layer's own Source in place: that layer's patch is fenced too.
+          const retriedLayerId = refinement.mechanism ? postPaid.attempt.layerId : null;
+          const touchPatches = execution.retainedPatches.filter(patch => patch.layerId === retriedLayerId
+            || !bestExecution!.retainedPatches.some(prior => prior.layerId === patch.layerId));
+          const fence = refinement.mechanism ? postPaidMechanismFence(refinement.zone, workingSource)
+            : postPaidRefinementFence(refinement, workingSource);
           const reason = measured.fastFailed ? 'The touch-up failed the measured checks.'
-            : !postPaidRefinementContained(bestExecution.raster, execution.raster, refinement)
-              || touchPatches.some(patch => !retainedPatchWithinFence(patch, fence, workingSource))
+            // A mechanism rung writes its own layer outside the paid zone (a residue matte, a shadow band): the paid
+            // pixels must stay as reviewed, at Keep too (the fence below). The paid fill's texture is not its business.
+            : refinement.mechanism && !postPaidZoneKept(bestExecution.raster, execution.raster, refinement.zone)
+              ? 'The touch-up changed the paid patch.'
+            : !refinement.mechanism && (!postPaidRefinementContained(bestExecution.raster, execution.raster, refinement)
+              || touchPatches.some(patch => !retainedPatchWithinFence(patch, fence, workingSource)))
               ? 'The touch-up wrote outside the paid patch\'s defect area.'
               : execution.raster === bestExecution.raster || execution.outputDigest === bestExecution.outputDigest
                 ? 'The touch-up did not change the draft.'
                 // A near-miss refinement replaces a leftover object (high contrast) with surface, which always reads flatter;
                 // its texture is judged against the surrounding ring by chooseNearMissResult instead.
-                : !postPaid.nearMiss && repairFlattensRemoval(bestExecution.raster, execution.raster, refinement.zone.roi, inBox, workingSource)
+                : !postPaid.nearMiss && !refinement.mechanism
+                  && repairFlattensRemoval(bestExecution.raster, execution.raster, refinement.zone.roi, inBox, workingSource)
                   ? 'The touch-up painted a flatter fill than the paid draft.' : null;
           if (reason) {
             program = rollBackRepair(program, reason);
@@ -5914,21 +6009,30 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             postPaid = null;
             return completed;
           }
-          // A paid draft with one small leftover defect inside its own zone may take ONE $0 local `over` touch-up.
-          // No second paid call: the layer's regional call is spent and the ladder is asked with image services off.
-          const refinement = !postPaidRefineSpent && !input.nextRepair && bestExecution === execution
-            && !measured.fastFailed ? postPaidRefinementFinding(verdict, activeProgram, execution, workingSource) : null;
+          // A paid draft with one small leftover defect inside its own zone may take ONE $0 local `over` touch-up; a
+          // single leftover on another layer (a recolour's residue, a missing contact shadow) may take ONE $0 mechanism
+          // rung instead. No second paid call: the layer's regional call is spent and the ladder is asked with image
+          // services off, with the same residue and contact-shadow hooks as the main repair call.
+          const refinementOpen = !postPaidRefineSpent && !input.nextRepair && bestExecution === execution && !measured.fastFailed;
+          const refinement = refinementOpen ? postPaidRefinementFinding(verdict, activeProgram, execution, workingSource)
+            ?? postPaidMechanismFinding(verdict, activeProgram, execution, workingSource) : null;
           const step = refinement ? nextRepairWithContext(activeProgram, refinement.doubt, {
             imageServicesAllowed: false,
             unavailableSources,
             failedSourcesByLayer: findings.failedSources,
             activeDoubtsForLayer: verdict.doubts.filter(doubt => doubt.layerId === refinement.doubt.layerId),
             triedForFinding: findings.tried(refinement.doubt),
+            recolorResidue: layerId => measureRecolorResidue(activeProgram, execution, layerId),
+            contactShadowBoxes: () => contactShadowBoxesFor(scene),
           }) : null;
-          const touchUpSource = step?.kind === 'host-step' && step.action === 'touch-up-over' && 'source' in step.patch
-            ? step.patch.source : undefined;
-          const local = touchUpSource !== undefined && 'inpaint' in touchUpSource
-            && (touchUpSource.inpaint === 'donor' || touchUpSource.inpaint === 'lama');
+          const hostStep = step?.kind === 'host-step' ? step : null;
+          const touchUpSource = hostStep && 'source' in hostStep.patch ? hostStep.patch.source : undefined;
+          // In-zone: a donor or LaMa `over` touch-up. Mechanism: only the residue-matte or ground-contact rung, whose
+          // Source is a local op (never the image service).
+          const local = hostStep !== null && touchUpSource !== undefined && (refinement?.mechanism
+            ? POST_PAID_MECHANISM_RUNGS.has(hostStep.rung) && 'op' in touchUpSource
+            : hostStep.action === 'touch-up-over' && 'inpaint' in touchUpSource
+              && (touchUpSource.inpaint === 'donor' || touchUpSource.inpaint === 'lama'));
           if (!refinement || step?.kind !== 'host-step' || !local || hostStepSourceUnavailableReason(step, scene)) {
             // No $0 touch-up for this draft: a small localized leftover may take the one near-miss paid call instead.
             if (!postPaidRefineSpent && !input.nextRepair && bestExecution === execution && !measured.fastFailed
@@ -6145,32 +6249,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       collars.set(layerId, collar);
       return 'measured';
     };
-    // A recolour's leftover surface colour in the reviewed draft, measured on the working grid and registered as the
-    // layer's residue part so the ladder's residue-matte touch-up can write it. Called by the ladder only after the same
-    // recolour failed twice; a post layer on a reframed grid is left alone (the matte lives on the source grid).
-    const measureResidueForTarget = (layerId: string): false | 'measured' => {
-      const layer = program!.pre.find(item => item.id === layerId);
-      const draft = execution ?? bestExecution;
-      const raster = draft?.reframeFrame ? draft.preReframeRaster : draft?.raster;
-      const { width, height } = workingSource;
-      if (layer?.kind !== 'patch' || !raster || raster.width !== width || raster.height !== height) return false;
-      // The layer's own matte (where minus protect), not its written alpha: the residue is where it did NOT write.
-      const matte = baseResolveMatte(layer.where, layer.protect, atlas, 'working');
-      const part = resolvedMatteWriteAlpha(matte, workingSource, { x: 0, y: 0, width, height });
-      if (!part?.some(Boolean)) return false;
-      // Edge-protected parts (hardware, printed detail) are never residue: the recolour keeps them on purpose.
-      let exclude = null as Uint8Array | null;
-      for (const id of atlas.listEdgeProtectedParts?.() ?? []) {
-        const mask = atlas.getMask({ part: id }, 'working');
-        if (mask?.length !== width * height) continue;
-        exclude ??= new Uint8Array(width * height);
-        for (let i = 0; i < mask.length; i++) if (mask[i]) exclude[i] = 255;
-      }
-      const residue = measureRecolorResidueMatte({ source: workingSource, draft: raster, box: matte.roi, part, exclude });
-      if (!residue) return false;
-      hostParts.set(residueMattePartId(layerId), residue.alpha);
-      return 'measured';
-    };
+    // A recolour's leftover surface colour in the reviewed draft (measureRecolorResidue). Called by the ladder only after
+    // the same recolour failed twice.
+    const measureResidueForTarget = (layerId: string) => measureRecolorResidue(program!, execution ?? bestExecution, layerId);
     const surgicalScope = surgery?.layerId === repairDoubt.layerId && repairDoubt.about === 'what'
       ? surgery.remaining : undefined;
     const targetedSurgery = surgicalScope && sharePreviews && input.rankLayerCandidates
