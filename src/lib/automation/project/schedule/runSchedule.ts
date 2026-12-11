@@ -20,6 +20,8 @@ export const RUN_SCHEDULE_MAX_TICK_MS = 60_000;
 export const RUN_SCHEDULE_MAX_ENTRIES = 50;
 
 export type ScheduledRunState = 'waiting' | 'starting' | 'started' | 'missed' | 'not-started' | 'interrupted';
+/** The states a person is told about when they are away: a run started, did not start, or was missed. */
+export type ScheduledRunOutcome = Extract<ScheduledRunState, 'started' | 'not-started' | 'missed'>;
 
 export interface ScheduledRun {
   /** The idempotent run key: one entry starts at most one run, ever. */
@@ -103,6 +105,11 @@ export interface RunSchedulerDeps {
   onWake?(listener: () => void): () => void;
   /** Called after the stored schedule changed, for screens that show it. */
   onChange?(): void;
+  /**
+   * Called once per entry after the scheduler itself stored `started`, `not-started` or `missed` for it; never for
+   * `waiting`, `starting` or `interrupted`, and never again for the same entry id from this scheduler.
+   */
+  onOutcome?(entry: ScheduledRun, state: ScheduledRunOutcome): void;
   newId?(): string;
 }
 
@@ -127,6 +134,7 @@ export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
   let evaluating = null as Promise<void> | null;
   let again = false;
   const inFlight = new Set<string>();
+  const reported = new Set<string>();
   const unsubscribe = deps.onWake?.(() => { void wake(); });
 
   const save = (list: readonly ScheduledRun[]): boolean => {
@@ -136,6 +144,12 @@ export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
   };
   const patch = (id: string, state: ScheduledRunState): void => {
     save(readRunSchedule(deps.storage).map(entry => (entry.id === id ? { ...entry, state } : entry)));
+  };
+
+  const report = (entry: ScheduledRun, state: ScheduledRunOutcome): void => {
+    if (!deps.onOutcome || reported.has(entry.id)) return;
+    reported.add(entry.id);
+    try { deps.onOutcome({ ...entry, state }, state); } catch { /* A notice that fails never stops the scheduler. */ }
   };
 
   const arm = (): void => {
@@ -170,7 +184,9 @@ export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
     } finally {
       try { release?.(); } catch { /* A hold the shell already dropped has nothing left to release. */ }
     }
-    patch(entry.id, result === 'started' ? 'started' : 'not-started');
+    const outcome = result === 'started' ? 'started' : 'not-started';
+    patch(entry.id, outcome);
+    report(entry, outcome);
   };
 
   const evaluate = async (): Promise<void> => {
@@ -182,7 +198,14 @@ export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
     for (const entry of readRunSchedule(deps.storage)) {
       if (stopped) break;
       if (entry.state !== 'waiting' || entry.at > deps.now() || inFlight.has(entry.id)) continue;
-      if (deps.now() - entry.at > RUN_SCHEDULE_GRACE_MS && !entry.runIfMissed) { patch(entry.id, 'missed'); continue; }
+      if (deps.now() - entry.at > RUN_SCHEDULE_GRACE_MS && !entry.runIfMissed) {
+        // Re-read: only the scheduler that turns a still-waiting entry into `missed` tells the person.
+        if (readRunSchedule(deps.storage).some(stored => stored.id === entry.id && stored.state === 'waiting')) {
+          patch(entry.id, 'missed');
+          report(entry, 'missed');
+        }
+        continue;
+      }
       inFlight.add(entry.id);
       try { await runOne(entry); } finally { inFlight.delete(entry.id); }
     }

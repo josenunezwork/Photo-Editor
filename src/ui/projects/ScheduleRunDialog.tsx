@@ -14,6 +14,7 @@ import {
 } from '@/lib/automation/project/schedule/runSchedule';
 import type { LibraryProject } from '@/lib/library/types';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { createScheduledRunNotifier, scheduledRunNoticeEnvironment } from '@/lib/platform/scheduledRunNotice';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Select } from '@/ui/primitives';
 import { PRIMARY, GHOST, DANGER_GHOST } from './projectButtonStyles';
@@ -63,14 +64,18 @@ async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledRunStart
 }
 
 function realScheduler(): RunScheduler | null {
-  const background = getPlatformHost().background;
+  const host = getPlatformHost();
+  const background = host.background;
   if (!background) return null;
+  // Told once per entry when it starts, does not start or is missed, and only while the person is away.
+  const showNotice = createScheduledRunNotifier(scheduledRunNoticeEnvironment(host));
   return ensureRunScheduler({
     storage: storage(),
     now: () => Date.now(),
     setTimer: (callback, ms) => setTimeout(callback, ms),
     clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
     start: startScheduledRun,
+    onOutcome: (entry, state) => { showNotice(entry, state); },
     async hold() {
       const reply = await background.hold({});
       if (!reply.ok) return null;
