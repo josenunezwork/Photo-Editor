@@ -83,7 +83,7 @@ describe('isAgentRunOnDemandChunkName', () => {
 
 describe('reviewed non-agent on-demand roots', () => {
   it('admits only the exact project method chunks', () => {
-    for (const name of ['project-method', 'project-method-contracts', 'project-method-capability']) {
+    for (const name of ['project-method', 'project-method-contracts', 'project-method-engine', 'project-method-capability']) {
       expect(projectMethodOnDemandChunkRoot(name)).toBe('project-method-lazy');
       expect(isAgentRunOnDemandChunkName(name)).toBe(false);
     }
