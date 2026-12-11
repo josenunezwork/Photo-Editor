@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ae9cb3e41c443752986adbc42625bc9db0157441",
-  "editorRevision": "ae9cb3e41c443752986adbc42625bc9db0157441",
+  "qualifiedBase": "316e0fa6519a1fd3d6199b3192f8a82f717f2e4d",
+  "editorRevision": "316e0fa6519a1fd3d6199b3192f8a82f717f2e4d",
   "files": [
     {
       "path": "index.html",
@@ -901,8 +901,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "0bee490386ee8f664239a2bdae7c42edde809bd5f02d0ca3d87dc06d489615a3",
-      "bytes": 70173
+      "sha256": "6e535d67146c46bcd63bec2a41efa68ccd4c5138b889435fa824b955782370ad",
+      "bytes": 72901
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
@@ -9771,8 +9771,8 @@
     },
     {
       "path": "src/lib/platform/host/desktopBridgeContract.ts",
-      "sha256": "af1bf6ff4f2a33a1b25542c8fb7a7e564176b4e9e7a02bb8eb7749e8b0d48d03",
-      "bytes": 16606
+      "sha256": "8a93532ce96fe4fe72922b936b1d6d8a409b0615071fe3d1ceaccea6fafb1a92",
+      "bytes": 17178
     },
     {
       "path": "src/lib/platform/host/desktopPlatformHost.ts",
