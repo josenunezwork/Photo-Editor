@@ -2,6 +2,7 @@
 // for the storm cases, a scripted watcher with fake timers. Electron is mocked. Nothing outside
 // os.tmpdir() is touched, and no reply ever carries an absolute path.
 
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, watch as fsWatch, writeFileSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,6 +10,20 @@ import * as nodePath from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const openedPaths: string[] = [];
+const fsFaults = { linkCode: null as string | null };
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>();
+  const open = (async (...args: Parameters<typeof real.open>) => {
+    openedPaths.push(String(args[0]));
+    return real.open(...args);
+  }) as typeof real.open;
+  const link = (async (...args: Parameters<typeof real.link>) => {
+    if (fsFaults.linkCode !== null) throw Object.assign(new Error('no links'), { code: fsFaults.linkCode });
+    return real.link(...args);
+  }) as typeof real.link;
+  return { ...real, default: { ...real, open, link }, open, link };
+});
 vi.mock('electron', () => ({ dialog: { showOpenDialog: vi.fn() }, shell: { showItemInFolder: vi.fn() } }));
 
 import { createGrantStore, FolderError, type GrantStore } from '../folderGrants';
@@ -142,6 +157,33 @@ describe('read', () => {
   });
 });
 
+describe('special files (fix round 1)', () => {
+  function makeFifo(path: string): void {
+    execFileSync('mkfifo', [path]);
+  }
+  async function settlesWithin<T>(promise: Promise<T>, ms: number): Promise<string> {
+    const timeout = new Promise<string>(resolve => setTimeout(() => resolve('hung'), ms));
+    return Promise.race([codeOf(promise), timeout]);
+  }
+
+  it('refuses a FIFO leaf for read and reveal instead of blocking in open()', async () => {
+    makeFifo(nodePath.join(root, 'pipe'));
+    const grant = await grantRecord();
+    expect(await settlesWithin(readInside(grant, 'pipe', 1024), 1500)).toBe('bad-request');
+    expect(await codeOf(writeInside(grant, 'pipe', new Uint8Array([1]), { replace: true }))).toBe('bad-request');
+    const { section } = makeSection();
+    const id = (await store.list())[0]!.id;
+    expect(await codeOf(Promise.resolve(section.handlers['folders.reveal']!({ grantId: id, path: 'pipe' })))).toBe('bad-request');
+  });
+
+  it('openForRead never blocks on a FIFO swapped in after the check', async () => {
+    const fifo = nodePath.join(root, 'late-pipe');
+    makeFifo(fifo);
+    const opened = openForRead(fifo).then(async (handle) => { await handle.close(); });
+    expect(await settlesWithin(opened, 1500)).not.toBe('hung');
+  });
+});
+
 describe('write', () => {
   it('is exclusive by default and refuses outside the root', async () => {
     const grant = await grantRecord();
@@ -157,6 +199,76 @@ describe('write', () => {
     expect(await codeOf(writeInside(grant, 'dangling.jpg', new Uint8Array([9]), { replace: true }))).toBe('denied');
     expect(readdirSync(nodePath.join(base, 'elsewhere'))).toEqual([]);
     expect(await codeOf(writeInside(grant, 'no-such-folder/a.jpg', new Uint8Array([9])))).toBe('not-found');
+  });
+
+  it('a failed exclusive write leaves nothing under the name, so a retry succeeds', async () => {
+    const grant = await grantRecord();
+    const probe = await nodeFs.open(nodePath.join(base, 'probe'), 'w');
+    const proto = Object.getPrototypeOf(probe) as { write: (...args: unknown[]) => Promise<unknown> };
+    await probe.close();
+    const original = proto.write;
+    const spy = vi.spyOn(proto, 'write').mockImplementation(async function (this: nodeFs.FileHandle, ...args: unknown[]) {
+      await original.call(this, (args[0] as Uint8Array).subarray(0, 4), 0, 4);
+      throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+    });
+    try {
+      expect(await codeOf(writeInside(grant, 'export.jpg', new Uint8Array(1000).fill(7)))).toBe('failed');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(readdirSync(root)).toEqual([]);
+    await writeInside(grant, 'export.jpg', new Uint8Array([1, 2]));
+    expect([...readFileSync(nodePath.join(root, 'export.jpg'))]).toEqual([1, 2]);
+    expect(readdirSync(root)).toEqual(['export.jpg']);
+  });
+
+  it('on a volume without hard links, writes exclusively under the name and removes a failed part', async () => {
+    const grant = await grantRecord();
+    fsFaults.linkCode = 'ENOTSUP';
+    try {
+      await writeInside(grant, 'a.jpg', new Uint8Array([1, 2, 3]));
+      expect([...readFileSync(nodePath.join(root, 'a.jpg'))]).toEqual([1, 2, 3]);
+      expect(await codeOf(writeInside(grant, 'a.jpg', new Uint8Array([9])))).toBe('exists');
+      const probe = await nodeFs.open(nodePath.join(base, 'probe2'), 'w');
+      const proto = Object.getPrototypeOf(probe) as { write: (...args: unknown[]) => Promise<unknown> };
+      await probe.close();
+      const original = proto.write;
+      let calls = 0;
+      // The temp write succeeds; the direct write under the name fails after 4 bytes.
+      const spy = vi.spyOn(proto, 'write').mockImplementation(async function (this: nodeFs.FileHandle, ...args: unknown[]) {
+        calls += 1;
+        if (calls === 1) return original.apply(this, args);
+        await original.call(this, (args[0] as Uint8Array).subarray(0, 4), 0, 4);
+        throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+      });
+      try {
+        expect(await codeOf(writeInside(grant, 'b.jpg', new Uint8Array(1000)))).toBe('failed');
+      } finally {
+        spy.mockRestore();
+      }
+      expect(readdirSync(root)).toEqual(['a.jpg']);
+    } finally {
+      fsFaults.linkCode = null;
+    }
+  });
+
+  it('temp names stay within 255 UTF-8 bytes and never split a character (byte-limited volumes)', async () => {
+    // APFS counts characters, so the overflow shows only on byte-limited volumes (ext4/SMB, many
+    // FUSE mounts); assert on the names opened instead of on this Mac's filesystem.
+    const grant = await grantRecord();
+    const leaves = [`${'日'.repeat(80)}.jpg`, `${'a'.repeat(199)}😀😀.jpg`];
+    for (const leaf of leaves) writeFileSync(nodePath.join(root, leaf), 'old');
+    openedPaths.length = 0;
+    for (const leaf of leaves) await writeInside(grant, leaf, new Uint8Array([5]), { replace: true });
+    await writeInside(grant, `${'é'.repeat(120)}.png`, new Uint8Array([6]));
+    const temps = openedPaths.map(path => nodePath.basename(path)).filter(name => name.endsWith('.gimpshop-tmp'));
+    expect(temps.length).toBeGreaterThanOrEqual(2);
+    for (const name of temps) {
+      expect(Buffer.byteLength(name)).toBeLessThanOrEqual(255);
+      expect(/[\uD800-\uDFFF]/u.test(name)).toBe(false); // no lone surrogate (UTF-8 encodes it as U+FFFD)
+    }
+    for (const leaf of leaves) expect([...readFileSync(nodePath.join(root, leaf))]).toEqual([5]);
+    expect(readdirSync(root).filter(name => name.endsWith('.gimpshop-tmp'))).toEqual([]);
   });
 
   it('replace writes a temp file and renames it: old or new, never a part, no temp left', async () => {

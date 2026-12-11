@@ -260,7 +260,8 @@ export interface ResolvedPath {
 /**
  * Resolves `relative` inside the grant. Refuses (`bad-request`) a path the contract would refuse:
  * `..`, absolute, too long, control characters. Refuses (`denied`) a parent whose realpath leaves the
- * root and a leaf that is a symlink. A missing leaf is `not-found` unless `allowMissing`.
+ * root and a leaf that is a symlink; refuses (`bad-request`) a leaf that is neither a file nor a folder
+ * (FIFO, socket, device). A missing leaf is `not-found` unless `allowMissing`.
  */
 export async function resolveInside(
   grant: FolderGrantRecord,
@@ -283,6 +284,8 @@ export async function resolveInside(
   try {
     const stat = await nodeFs.lstat(absolute);
     if (stat.isSymbolicLink()) throw new FolderError('denied');
+    // A FIFO, socket or device is never a photo: opening a FIFO blocks a threadpool thread forever.
+    if (!stat.isFile() && !stat.isDirectory()) throw new FolderError('bad-request');
   } catch (error) {
     if (error instanceof FolderError) throw error;
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new FolderError('failed');

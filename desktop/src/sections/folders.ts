@@ -3,9 +3,10 @@
 // - `pick`: `dialog.showOpenDialog` (openDirectory), parented to the app window; makes or reuses a grant.
 // - `grants`, `forget` (drops the grant only, never files).
 // - `entries`: an `lstat` walk that never follows symlinks, within the depth and file caps.
-// - `read`: size-capped, opened with `O_NOFOLLOW`.
-// - `write`: exclusive create (`wx`); `replace` (main-side only until the contract carries it) writes a
-//   temp file and renames it. There is no delete.
+// - `read`: size-capped, opened with `O_NOFOLLOW | O_NONBLOCK`; FIFOs, sockets and devices are refused.
+// - `write`: always via an exclusive temp file beside the target, published with `link` (never overwrites;
+//   `exists`) or, with `replace` (main-side only until the contract carries it), `rename`. A failed write
+//   never leaves a part under the name. There is no delete.
 // - `reveal`: `shell.showItemInFolder` after the containment check.
 // - `watch`/`unwatch`: recursive `fs.watch`, a 250 ms window, at most 500 relative names per event,
 //   sent only to the app window, all closed when the window closes or the app stops.
@@ -37,6 +38,7 @@ import {
   resolveInside,
   type FolderGrantRecord,
   type GrantStore,
+  type ResolvedPath,
 } from '../folderGrants';
 import type { AppWindowLike, DesktopSection, SectionContext } from '../ipcRouter';
 
@@ -116,10 +118,14 @@ export async function listEntries(grant: FolderGrantRecord, maxDepth: number, ma
   return entries;
 }
 
-/** Opens a leaf for reading with `O_NOFOLLOW`: a symlink swapped in after the check is `denied`. */
+/**
+ * Opens a leaf for reading with `O_NOFOLLOW`: a symlink swapped in after the check is `denied`.
+ * `O_NONBLOCK`: a FIFO swapped in after the check opens at once (and fails the `isFile` check) instead
+ * of pinning a threadpool thread in `open()`. It changes nothing for a regular file.
+ */
 export async function openForRead(absolute: string): Promise<nodeFs.FileHandle> {
   try {
-    return await nodeFs.open(absolute, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    return await nodeFs.open(absolute, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     throw new FolderError(code === 'ELOOP' ? 'denied' : code === 'ENOENT' ? 'not-found' : 'failed');
@@ -149,19 +155,72 @@ export async function readInside(grant: FolderGrantRecord, relative: string, max
 
 const EXCLUSIVE_FLAGS = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW;
 
+/** Writes every byte and syncs; any failure is a coded `failed` (ENOSPC, EIO: never a raw error). */
 async function writeAll(handle: nodeFs.FileHandle, bytes: Uint8Array): Promise<void> {
-  let offset = 0;
-  while (offset < bytes.byteLength) {
-    const { bytesWritten } = await handle.write(bytes, offset, bytes.byteLength - offset);
-    offset += bytesWritten;
+  try {
+    let offset = 0;
+    while (offset < bytes.byteLength) {
+      const { bytesWritten } = await handle.write(bytes, offset, bytes.byteLength - offset);
+      offset += bytesWritten;
+    }
+    await handle.sync();
+  } catch {
+    throw new FolderError('failed');
   }
-  await handle.sync();
+}
+
+/** Longest prefix of `leaf` within `maxBytes` UTF-8 bytes, cut on a code point boundary. */
+export function leafPrefix(leaf: string, maxBytes: number): string {
+  let out = '';
+  let bytes = 0;
+  for (const char of leaf) {
+    const size = Buffer.byteLength(char);
+    if (bytes + size > maxBytes) break;
+    out += char;
+    bytes += size;
+  }
+  return out;
 }
 
 /**
- * Writes `bytes` inside the grant. Exclusive by default (`exists` when the name is taken). With
- * `replace`, writes an exclusive temp file beside the target and renames it over, so a reader sees the
- * old file or the new one, never a part. The parent folder must exist. There is no delete.
+ * The temp name beside a target: at most 1 + 100 + 1 + 8 + 13 = 123 UTF-8 bytes, so it fits NAME_MAX on
+ * byte-limited volumes (ext4, SMB) as well as on APFS, whatever the leaf.
+ */
+export function tempNameFor(leaf: string): string {
+  return `.${leafPrefix(leaf, 100)}.${Math.random().toString(16).slice(2, 10).padEnd(8, '0')}.gimpshop-tmp`;
+}
+
+/** Writes `bytes` to a new exclusive temp file in the parent; returns its path. Removes it on failure. */
+async function writeTemp(resolved: ResolvedPath, bytes: Uint8Array): Promise<string> {
+  const temp = nodePath.join(resolved.parentReal, tempNameFor(nodePath.basename(resolved.absolute)));
+  let handle: nodeFs.FileHandle;
+  try {
+    handle = await nodeFs.open(temp, EXCLUSIVE_FLAGS, 0o644);
+  } catch {
+    throw new FolderError('failed');
+  }
+  try {
+    try {
+      await writeAll(handle, bytes);
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    await nodeFs.unlink(temp).catch(() => undefined);
+    throw error;
+  }
+  return temp;
+}
+
+const NO_HARD_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EMLINK']);
+
+/**
+ * Writes `bytes` inside the grant. Every write goes to an exclusive temp file beside the target first, so
+ * a failure or crash mid-write never leaves a part under the requested name (the contract has no replace
+ * or delete, so a part there could never be repaired). Exclusive by default: the temp file is published
+ * with `link`, which never overwrites (`exists` when the name is taken). With `replace`, it is renamed
+ * over, so a reader sees the old file or the new one, never a part. The parent folder must exist. There
+ * is no delete.
  */
 export async function writeInside(
   grant: FolderGrantRecord,
@@ -170,40 +229,26 @@ export async function writeInside(
   options: { readonly replace?: boolean } = {},
 ): Promise<void> {
   const resolved = await resolveInside(grant, relative, { allowMissing: true });
-  if (options.replace !== true) {
-    if (resolved.exists) throw new FolderError('exists');
-    let handle: nodeFs.FileHandle;
-    try {
-      handle = await nodeFs.open(resolved.absolute, EXCLUSIVE_FLAGS, 0o644);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      throw new FolderError(code === 'EEXIST' ? 'exists' : code === 'ELOOP' ? 'denied' : code === 'ENOENT' ? 'not-found' : 'failed');
-    }
-    try {
-      // Checked before any byte is written: a swapped parent leaves at most an empty file there.
-      if (!(await parentUnchanged(resolved))) throw new FolderError('denied');
-      await writeAll(handle, bytes);
-    } finally {
-      await handle.close();
-    }
-    return;
-  }
-  const leaf = nodePath.basename(resolved.absolute);
-  const temp = nodePath.join(resolved.parentReal, `.${leaf.slice(0, 200)}.${Math.random().toString(16).slice(2, 10)}.gimpshop-tmp`);
-  let handle: nodeFs.FileHandle;
+  if (options.replace !== true && resolved.exists) throw new FolderError('exists');
+  const temp = await writeTemp(resolved, bytes);
+  let published = false;
   try {
-    handle = await nodeFs.open(temp, EXCLUSIVE_FLAGS, 0o644);
-  } catch {
-    throw new FolderError('failed');
-  }
-  let renamed = false;
-  try {
-    try {
-      await writeAll(handle, bytes);
-    } finally {
-      await handle.close();
-    }
     if (!(await parentUnchanged(resolved))) throw new FolderError('denied');
+    if (options.replace !== true) {
+      try {
+        // link() never replaces and never follows a symlink at the target: EEXIST for any taken name.
+        await nodeFs.link(temp, resolved.absolute);
+        return;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code ?? '';
+        if (code === 'EEXIST') throw new FolderError('exists');
+        if (!NO_HARD_LINKS.has(code)) throw new FolderError(code === 'ENOENT' ? 'not-found' : 'failed');
+      }
+      // A volume without hard links (exFAT, some network shares): the bytes are already on disk in the
+      // temp file; copy them under the name with an exclusive create, and remove that file if it fails.
+      await writeExclusiveDirect(resolved, bytes);
+      return;
+    }
     // A symlink put at the target since the check is refused, not replaced (rename would swap the link
     // itself, never write through it, but the person asked for that file, not a link).
     try {
@@ -211,11 +256,37 @@ export async function writeInside(
     } catch (error) {
       if (error instanceof FolderError) throw error;
     }
-    await nodeFs.rename(temp, resolved.absolute);
-    renamed = true;
+    try {
+      await nodeFs.rename(temp, resolved.absolute);
+    } catch {
+      throw new FolderError('failed');
+    }
+    published = true;
   } finally {
-    // Only our own temp file, made exclusively above, is ever removed.
-    if (!renamed) await nodeFs.unlink(temp).catch(() => undefined);
+    // Only our own temp file, made exclusively above, is ever removed (after link it is a second name).
+    if (!published) await nodeFs.unlink(temp).catch(() => undefined);
+  }
+}
+
+/** Exclusive create at the name itself; on a write failure removes the file it just created. */
+async function writeExclusiveDirect(resolved: ResolvedPath, bytes: Uint8Array): Promise<void> {
+  let handle: nodeFs.FileHandle;
+  try {
+    handle = await nodeFs.open(resolved.absolute, EXCLUSIVE_FLAGS, 0o644);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    throw new FolderError(code === 'EEXIST' ? 'exists' : code === 'ELOOP' ? 'denied' : code === 'ENOENT' ? 'not-found' : 'failed');
+  }
+  let ok = false;
+  try {
+    // Checked before any byte is written: a swapped parent leaves at most an empty file there.
+    if (!(await parentUnchanged(resolved))) throw new FolderError('denied');
+    await writeAll(handle, bytes);
+    ok = true;
+  } finally {
+    await handle.close();
+    // Ours (O_EXCL) and the parent is unchanged: remove the part so a retry is not answered `exists`.
+    if (!ok && (await parentUnchanged(resolved))) await nodeFs.unlink(resolved.absolute).catch(() => undefined);
   }
 }
 
