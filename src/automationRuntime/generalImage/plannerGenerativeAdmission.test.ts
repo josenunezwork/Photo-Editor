@@ -6,7 +6,9 @@ import {
   type GeneralImageLayerProgramContext,
 } from '@/lib/automation/generalImage/layerProgramContract';
 import { readSceneStagingRequest } from '@/lib/automation/generalImage/sceneStagingRequest';
-import { admitsInitialGenerativeSource, decidePlannerGenerativeNeed } from './plannerGenerativeAdmission';
+import { admitsInitialGenerativeSource, decidePlannerGenerativeNeed, plannerGoalPersonWords } from './plannerGenerativeAdmission';
+import { generalImageFollowupGoal } from './generalImageFollowup';
+import { GENERAL_IMAGE_FOLLOWUP_COPY } from './generalImageFollowupCopy';
 
 // main's leading-verb reader (generalImageProgramTask.ts explicitlyRequestsImageSynthesis), copied verbatim and pinned
 // below against the source, so the table can show the legacy route is unchanged on every row.
@@ -229,5 +231,13 @@ describe('paid-generation admission follows the planner, not a keyword reader', 
     expect(ORDINARY.length).toBe(62);
     expect(VETOED_EVEN_IF_FLAGGED.size).toBe(24);
     expect(NEW_CONTENT.length).toBe(10);
+  });
+});
+
+describe('plannerGoalPersonWords', () => {
+  it('reads the Follow-up line of both follow-up frames and passes any other goal through', () => {
+    expect(plannerGoalPersonWords(generalImageFollowupGoal('Make it brighter.', 'Crop to square', false))).toBe('Crop to square');
+    expect(plannerGoalPersonWords(GENERAL_IMAGE_FOLLOWUP_COPY.replanFrame('Remove the logo.', 'Add a red hat'))).toBe('Add a red hat');
+    expect(plannerGoalPersonWords('Put a small red Santa hat on the roof.')).toBe('Put a small red Santa hat on the roof.');
   });
 });

@@ -160,7 +160,7 @@ import { ablateLayerBlame, blameAblationEligible, describeLayerBlame } from './l
 import { measureRecolorResidueMatte } from '@/lib/automation/generalImage/residueMatte';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
-import { admitsInitialGenerativeSource, decidePlannerGenerativeNeed } from './plannerGenerativeAdmission';
+import { admitsInitialGenerativeSource, decidePlannerGenerativeNeed, plannerGoalPersonWords } from './plannerGenerativeAdmission';
 import { measureAttachedShadowConfidence } from '@/lib/automation/generalImage/objectShadowGrounding';
 import type { NativeMarkRead } from '@/lib/automation/generalImage/nativeMarkGrounding';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
@@ -2342,7 +2342,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
     if (parsed.kind === 'layer-program-cannot-meet') {
       const need = parsed.needsNewPixels ? decidePlannerGenerativeNeed({
-        goal: input.steerDirection ?? goal,
+        goal: input.steerDirection ?? plannerGoalPersonWords(goal),
         needsNewPixels: parsed.needsNewPixels,
         serviceUsable: imageServicesAllowed && scene.generativeEditAvailable === true && input.hasImageServiceCapacity?.() !== false,
         alreadyAsked: plannerNeedAsked,

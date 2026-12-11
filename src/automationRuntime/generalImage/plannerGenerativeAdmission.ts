@@ -28,13 +28,23 @@ export function admitsInitialGenerativeSource(goal: string): boolean {
     || /^replace\b[^.!?]*\b(?:badge|label|logo|watermark|attached|provided)\b/iu.test(request));
 }
 
+/**
+ * The person's own words in a plan goal. A post-Keep follow-up goal (generalImageFollowupGoal, or the follow-up re-plan
+ * frame) carries the latest words on its `Follow-up:` line; any other goal is the person's instruction as given. Same
+ * reading as personInstruction in generalImageProgramTask.ts.
+ */
+export function plannerGoalPersonWords(goal: string): string {
+  return /^Previous request: [^\n]*\nFollow-up: ([^\n]*)\n/u.exec(goal)?.[1] ?? goal;
+}
+
 export type PlannerGenerativeNeedDecision =
   | Readonly<{ admitted: true }>
   | Readonly<{ admitted: false; refusal: 'no-need' | 'already-asked' | 'starting-program' | 'service' | 'on-device-request' }>;
 
 /**
  * Whether the planner's `needsNewPixels` judgement opens the generative Source for one re-plan. `goal` is the person's own
- * instruction (steer direction or goal), never planner text.
+ * instruction (steer direction, or the goal's person words via plannerGoalPersonWords), never planner text or a composed
+ * follow-up frame.
  */
 export function decidePlannerGenerativeNeed(input: Readonly<{
   goal: string;

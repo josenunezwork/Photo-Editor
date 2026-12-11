@@ -3,6 +3,7 @@ import type { GeneralImageLayerProgramContext, LayerProgramWireScene } from '@/l
 import type { PartAtlas, Raster, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
 import { runLayerProgramFlow } from './layerProgramFlow';
+import { generalImageFollowupGoal } from './generalImageFollowup';
 
 // Planner replies recorded in the 2026-12-10 engine agency probe (agy claude-sonnet-5-5-low), first planner turn:
 // R07 "Put a small red Santa hat ..." was refused because the legacy reader withheld the generative Source; R07b
@@ -145,5 +146,22 @@ describe('planner-judged paid-generation admission in the flow', () => {
     expect(generativeRuns).toBeGreaterThan(0);
     expect(branchHits).toBe(0);
     expect(outcome.program?.pre.map(layer => layer.id)).toEqual(['hat']);
+  });
+
+  it('a post-Keep follow-up judges the person\'s Follow-up words: an on-device follow-up keeps the veto', async () => {
+    const goal = generalImageFollowupGoal('Make the mailbox brighter.', 'Crop to square and add a LUT', false);
+    const { outcome, contexts, generativeRuns, journal } = await run(goal, [R07_FLAGGED, R07B_PLAN]);
+    expect(contexts).toHaveLength(1);
+    expect(outcome).toMatchObject({ status: 'cannot-meet', modelCalls: 1 });
+    expect(generativeRuns).toBe(0);
+    expect(journal).toContain('Planner asked for new pixels; not offered (on-device-request).');
+  });
+
+  it('a post-Keep follow-up asking for new content after a removal is admitted', async () => {
+    const goal = generalImageFollowupGoal('Remove the logo in the corner.', 'Put a small red Santa hat on the roof.', false);
+    const { contexts, generativeRuns } = await run(goal, [R07_FLAGGED, R07B_PLAN]);
+    expect(contexts).toHaveLength(2);
+    expect(contexts[1]!.refusedRungs).toEqual([]);
+    expect(generativeRuns).toBeGreaterThan(0);
   });
 });
