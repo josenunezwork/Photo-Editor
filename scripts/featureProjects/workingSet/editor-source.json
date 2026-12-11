@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "298fad2d9e4e890fefa7762aca0f7bcfa2b34e27",
-  "editorRevision": "298fad2d9e4e890fefa7762aca0f7bcfa2b34e27",
+  "qualifiedBase": "fd60557fdcd42bb134b1a1282cfb78c329dab8a1",
+  "editorRevision": "fd60557fdcd42bb134b1a1282cfb78c329dab8a1",
   "files": [
     {
       "path": "index.html",
@@ -11316,13 +11316,13 @@
     },
     {
       "path": "src/tools/paint/heal.ts",
-      "sha256": "1d49cbeb81bdcb5345275b5fa6ba8980e4bdee7fe1a26e0e952886c499d86f7a",
-      "bytes": 11175
+      "sha256": "105db9694d3e648b3248126d689479ca18f265329dcdef9ffd5ee74e7919dbc7",
+      "bytes": 12552
     },
     {
       "path": "src/tools/paint/healMembraneMultigrid.ts",
-      "sha256": "896ba84c3babac45ee20bbbb5eee868ae9d978a252b0937cf4c95366cde18fd0",
-      "bytes": 7569
+      "sha256": "79d843235d1ed73fa0e9c2cd8dbf46654b08babd09daf8bb7c987a35c655fa2f",
+      "bytes": 16018
     },
     {
       "path": "src/tools/paint/liquify.ts",
