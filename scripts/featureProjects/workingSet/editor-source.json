@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d667b34b848295c444ede963d628092ba2c54cf5",
-  "editorRevision": "d667b34b848295c444ede963d628092ba2c54cf5",
+  "qualifiedBase": "463aae45375d2edf5307429cb6e35031391e6cc7",
+  "editorRevision": "463aae45375d2edf5307429cb6e35031391e6cc7",
   "files": [
     {
       "path": "index.html",
@@ -8616,8 +8616,8 @@
     },
     {
       "path": "src/lib/export/pngWriter.ts",
-      "sha256": "c0c6de95f7cfbdf589797d72ac166323ce4b697e6bbdf6305fad1a12ef5f6739",
-      "bytes": 12656
+      "sha256": "0a9e3bd55f5330741ae926de8e37b67537834a1a134d03cf612fcd8eb375e14f",
+      "bytes": 15239
     },
     {
       "path": "src/lib/export/previewEstimate.ts",

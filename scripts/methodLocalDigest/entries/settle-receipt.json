@@ -1,15 +1,14 @@
 {
-  "base": "da336ef48d52b00480bc53b25bda27ef4b1ce336ccd9f0fa4cb5f2b50f74bde1",
-  "accepted": "38fd29c3e30ac842ca788322426e03c49625f11d4598f7e60294f5b9dfe9eb90",
+  "base": "38fd29c3e30ac842ca788322426e03c49625f11d4598f7e60294f5b9dfe9eb90",
+  "accepted": "5d2e67985cc4230b55b7a3022af108d262363cc0722bab31270407e0d7ea268a",
   "declarations": [
     {
-      "lane": "w-threadsperjob",
+      "lane": "w-pngfilterspec",
       "files": [
-        "scripts/catalogue/methodRun.ts",
-        "scripts/marketplaceBatch/liteRtNode.ts"
+        "src/lib/export/pngWriter.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds a pure helper and only sets the object-model thread count for method workers; IS-Net output is sha-identical across thread counts (w-isnetthreads, 1/4/12), so no saved Look output or hold changes."
+      "reason": "filterScanlines split into per-filter scorers with a per-pixel early exit; encodeRgba8Png bytes identical to main's writer (copied as oracle) on 500 seeded images plus per-filter winner images at levels 0, 1, 6 and 9 (pngWriter.filterParity.test.ts); the fast path is unchanged"
     }
   ],
   "legacyIdentity": []
