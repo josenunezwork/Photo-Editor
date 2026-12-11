@@ -167,6 +167,13 @@ export type DesktopHostLoader = () => Promise<{ createDesktopPlatformHost(bridge
 
 const loadDesktopHost: DesktopHostLoader = () => import('./desktopPlatformHost');
 
+/** Asks an installed desktop host for its RAM once, so working-memory budgets see it from the first document. */
+export type HostMemoryPrimer = (host: PlatformHost) => Promise<unknown>;
+
+// Dynamic: deviceMemoryBudget imports this module, so a static import would be a cycle.
+const primeHostMemory: HostMemoryPrimer = (host) =>
+  import('@/lib/platform/deviceMemoryBudget').then(({ primeDeviceMemoryFromHost }) => primeDeviceMemoryFromHost(host));
+
 /** The bridge when one of the expected version and shape is present; otherwise null. Never throws. */
 export function readDesktopBridge(scope: object = globalThis): DesktopBridge | null {
   try {
@@ -185,11 +192,12 @@ export function readDesktopBridge(scope: object = globalThis): DesktopBridge | n
  * Installs the platform host, then calls `mount` exactly once. Without a desktop bridge (every
  * browser) `mount` runs synchronously, before this returns, and nothing is loaded. With one, the
  * desktop host loads and reports its sections first; any failure falls back to the web host and
- * still mounts.
+ * still mounts. A desktop host with a `memory` section is asked for its RAM right after it
+ * installs (fire-and-forget), so the first document's edit admission and Undo budget see it.
  */
 export function bootPlatformHost(
   mount: () => void,
-  options: { readonly scope?: object; readonly load?: DesktopHostLoader } = {},
+  options: { readonly scope?: object; readonly load?: DesktopHostLoader; readonly primeMemory?: HostMemoryPrimer } = {},
 ): Promise<void> | undefined {
   const bridge = readDesktopBridge(options.scope);
   if (bridge === null) {
@@ -201,7 +209,16 @@ export function bootPlatformHost(
   return (async () => {
     try {
       const { createDesktopPlatformHost } = await load();
-      installPlatformHost(await createDesktopPlatformHost(bridge));
+      const host = await createDesktopPlatformHost(bridge);
+      installPlatformHost(host);
+      // Fire-and-forget: mount never waits on it, and a failure leaves the web values in place.
+      if (host.memory !== null) {
+        try {
+          void (options.primeMemory ?? primeHostMemory)(host).catch(() => undefined);
+        } catch {
+          // A throwing primer is ignored the same way.
+        }
+      }
     } catch {
       installPlatformHost(webPlatformHost);
     }
