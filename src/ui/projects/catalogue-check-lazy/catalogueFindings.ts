@@ -11,10 +11,15 @@ export interface CatalogueMeasurement {
   /** Several pieces on a plain backdrop, but the extras are small marks in a frame corner. */
   readonly cornerLogo?: boolean;
   readonly subjectReason: string | null;
+  /** Roll of a rectilinear product in degrees (positive: turned clockwise); null when it cannot be measured. */
+  readonly tiltDegrees?: number | null;
 }
 
 export type CatalogueFindingKind = 'background' | 'small-product' | 'edge-to-edge' | 'off-centre' | 'dark'
-  | 'light' | 'shape' | 'small-photo' | 'busy' | 'corner-logo';
+  | 'light' | 'shape' | 'small-photo' | 'busy' | 'corner-logo' | 'tilted';
+
+/** A product turned further than this off level reads as tilted; below it, edge measurement noise and lens lean. */
+export const TILTED_DEGREES = 0.7;
 
 export type CatalogueFinding = { readonly kind: CatalogueFindingKind; readonly ids: readonly string[] };
 type MeasuredPhoto = { readonly id: string; readonly measurement: CatalogueMeasurement | null };
@@ -62,6 +67,7 @@ export function catalogueFindings(photos: readonly MeasuredPhoto[]) {
     }
     add('small-photo', 1000 - Math.min(photo.width, photo.height));
     if (photo.cornerLogo) add('corner-logo', 1);
+    if (photo.tiltDegrees != null) add('tilted', Math.abs(photo.tiltDegrees) - TILTED_DEGREES);
     if (photo.busy) add('busy', photo.subjectReason === 'more-than-one-product' ? 2 : 1);
   }
   const findings: CatalogueFinding[] = [...groups].sort((a, b) => b[1].length - a[1].length).slice(0, 6)
