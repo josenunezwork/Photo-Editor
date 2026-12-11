@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as morphology from '@/lib/marketplace/morphology';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
-import { frameSubjectOnBackground, replaceSubjectBackground, type FramedSubjectInput, type SubjectBackgroundFillOptions } from './subjectBackgroundFill';
+import {
+  frameRenderHelpersForTest, frameSubjectOnBackground, replaceSubjectBackground, type FramedSubjectInput, type SubjectBackgroundFillOptions,
+} from './subjectBackgroundFill';
 
 // The keep-shadow routes of `replaceSubjectBackground` and `frameSubjectOnBackground` read their squared distance field
 // from an Int32 plane (4 B/px) instead of a Float64 one. The reference run makes `squaredDistanceTransformInto` hand back
@@ -146,8 +148,11 @@ describe('keep-shadow routes with an Int32 distance field', () => {
     frameSubjectOnBackground({ ...input, shadow: 'none' }, false);
     const none = into().mock.calls.length, noneF64 = f64().mock.calls.length;
     into().mockClear(); f64().mockClear();
+    // The Int32 plane comes from `squaredDistanceTransformInto` or, on the fast path, the in-place grown-box transform.
+    const boxedBefore = frameRenderHelpersForTest.frameBoxCalls.distanceBoxed;
     frameSubjectOnBackground({ ...input, shadow: 'keep' }, false);
-    expect(into().mock.calls.length - none).toBe(1);
+    const boxed = frameRenderHelpersForTest.frameBoxCalls.distanceBoxed - boxedBefore;
+    expect(into().mock.calls.length - none + boxed).toBe(1);
     expect(f64().mock.calls.length - noneF64).toBe(0);
   });
 
