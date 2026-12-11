@@ -164,4 +164,22 @@ describe('planner-judged paid-generation admission in the flow', () => {
     expect(contexts[1]!.refusedRungs).toEqual([]);
     expect(generativeRuns).toBeGreaterThan(0);
   });
+
+  it('a second follow-up judges the LATEST Follow-up words: on-device latest words keep the veto', async () => {
+    const first = generalImageFollowupGoal('Remove the logo in the corner.', 'Put a small red Santa hat on the roof.', false);
+    const goal = generalImageFollowupGoal(first, 'Crop to square and add a LUT', false);
+    const { contexts, generativeRuns, journal } = await run(goal, [R07_FLAGGED, R07B_PLAN]);
+    expect(contexts).toHaveLength(1);
+    expect(generativeRuns).toBe(0);
+    expect(journal).toContain('Planner asked for new pixels; not offered (on-device-request).');
+  });
+
+  it('a second follow-up asking for new content after an on-device first follow-up is admitted', async () => {
+    const first = generalImageFollowupGoal('Make the mailbox brighter.', 'Remove the logo in the corner.', false);
+    const goal = generalImageFollowupGoal(first, 'Put a small red Santa hat on the roof.', false);
+    const { contexts, generativeRuns } = await run(goal, [R07_FLAGGED, R07B_PLAN]);
+    expect(contexts).toHaveLength(2);
+    expect(contexts[1]!.refusedRungs).toEqual([]);
+    expect(generativeRuns).toBeGreaterThan(0);
+  });
 });

@@ -240,4 +240,12 @@ describe('plannerGoalPersonWords', () => {
     expect(plannerGoalPersonWords(GENERAL_IMAGE_FOLLOWUP_COPY.replanFrame('Remove the logo.', 'Add a red hat'))).toBe('Add a red hat');
     expect(plannerGoalPersonWords('Put a small red Santa hat on the roof.')).toBe('Put a small red Santa hat on the roof.');
   });
+
+  it('reads the LATEST Follow-up line of a chained follow-up goal', () => {
+    const first = generalImageFollowupGoal('Remove the logo in the corner.', 'Put a small red Santa hat on the roof.', false);
+    expect(plannerGoalPersonWords(generalImageFollowupGoal(first, 'Crop to square and add a LUT', false))).toBe('Crop to square and add a LUT');
+    const third = generalImageFollowupGoal(generalImageFollowupGoal(first, 'smaller', false), 'Add a red bow', false);
+    expect(plannerGoalPersonWords(third)).toBe('Add a red bow');
+    expect(plannerGoalPersonWords(GENERAL_IMAGE_FOLLOWUP_COPY.replanFrame(first, 'Add a red bow'))).toBe('Add a red bow');
+  });
 });

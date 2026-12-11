@@ -30,11 +30,14 @@ export function admitsInitialGenerativeSource(goal: string): boolean {
 
 /**
  * The person's own words in a plan goal. A post-Keep follow-up goal (generalImageFollowupGoal, or the follow-up re-plan
- * frame) carries the latest words on its `Follow-up:` line; any other goal is the person's instruction as given. Same
- * reading as personInstruction in generalImageProgramTask.ts.
+ * frame) carries the latest words on its `Follow-up:` line; any other goal is the person's instruction as given. A later
+ * follow-up nests the earlier composed goal as its `Previous request:` (generalImageFollowupController.ts), so the
+ * latest words are on the LAST `Follow-up:` line, not the first.
  */
 export function plannerGoalPersonWords(goal: string): string {
-  return /^Previous request: [^\n]*\nFollow-up: ([^\n]*)\n/u.exec(goal)?.[1] ?? goal;
+  if (!goal.startsWith('Previous request: ')) return goal;
+  const lines = [...goal.matchAll(/^Follow-up: ([^\n]*)$/gmu)];
+  return lines.at(-1)?.[1] ?? goal;
 }
 
 export type PlannerGenerativeNeedDecision =
