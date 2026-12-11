@@ -49,7 +49,7 @@ export function throwOnGlCallError(gl: WebGL2RenderingContext, stage: string): v
 
 /** Drains every pending error flag and returns the first, or `NO_ERROR`. */
 function drainGlErrors(gl: WebGL2RenderingContext): number {
-  let first = gl.NO_ERROR;
+  let first: number = gl.NO_ERROR;
   for (let index = 0; index < MAX_DRAINED_ERRORS; index += 1) {
     const error = gl.getError();
     if (error === gl.NO_ERROR) break;
