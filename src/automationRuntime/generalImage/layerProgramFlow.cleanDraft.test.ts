@@ -1,0 +1,126 @@
+import { expect, it } from 'vitest';
+import type { Doubt, Layer, NormRect, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
+import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
+import { MEASURED_FLAT_ADVISORY_NOTE, runLayerProgramFlow, type LayerProgramFlowInput } from './layerProgramFlow';
+import { createFixture, rect, size } from './layerProgramFlow.unionPaid.fixture';
+
+// Live t1-cornerlogo (2026-12-10, 2 of 2 runs): a corner logo on a plain backdrop was removed cleanly on the first draft
+// (every witness score 0), the critic failed it anyway ("the logo is still in the lower-right"), and the flow then ran
+// donor and LaMa retries, a repair turn, a paid call and a second review, all superseded: the first draft was delivered
+// 41 s later. A first draft the witness measures featureless is delivered at once, the finding kept as advice.
+
+const removal: Extract<Layer, { kind: 'patch' }> = { id: 's1', kind: 'patch', where: { part: 's1' }, detail: 'none', source: { inpaint: 'donor' } };
+const plan = { kind: 'layer-program-plan' as const, reframe: null, post: [], pre: [removal],
+  queries: [{ id: 's1', query: { kind: 'find' as const, noun: 'corner logo', count: 'one' as const } }],
+  intent: [{ id: 'i-s1', layerId: 's1', say: 'Remove the corner logo.' }], summary: 'Remove the logo.' };
+
+/** Inside the mark's matte (x 20..75, y 22..65 of 96 px). */
+const INSIDE: NormRect = { left: 3000, top: 3000, right: 7000, bottom: 6000 };
+const OUTSIDE: NormRect = { left: 8500, top: 8500, right: 9800, bottom: 9800 };
+const stillThere = (box: NormRect | null, primitive: Doubt['primitive'] = 'edit-effect'): Doubt => ({
+  findingId: 'f1', layerId: 's1', primitive, about: 'what', box, from: 'review', gating: true, repairable: true,
+  severity: 'critical', note: 'The logo is still in the lower-right of the draft, so the removal was skipped.' });
+
+type Surface = 'flat' | 'textured';
+
+function setup(surface: Surface, finding: Doubt | null) {
+  const f = createFixture('single');
+  const mask = rect(20, 22, 56, 44);
+  f.masks.s1 = mask;
+  const width = size.width;
+  const surround = (i: number) => surface === 'flat' ? 236 : 130 + ((i * 7) % 13) - 6;
+  for (let i = 0; i < mask.length; i++) {
+    const tone = surround(i);
+    f.source.data.set(mask[i] ? [200, 30, 40, 255] : [tone, tone, tone, 255], i * 4);
+  }
+  const calls = { paid: [] as Source[], reviews: 0, repairTurns: 0, trace: [] as RegionalRepairTraceEvent[], ran: [] as string[],
+    journal: [] as string[] };
+  const input: LayerProgramFlowInput = {
+    ...f.flowInput,
+    goal: 'Remove the corner logo.',
+    scene: { ...f.flowInput.scene, markRemoval: true, parts: [
+      { id: 's1', kind: 'object', label: 'logo', reliable: true, box: { left: 2000, top: 2200, right: 8000, bottom: 7000 } }] },
+    competitionConfig: { enabledKinds: { removal: true } },
+    groundQuery: query => ({ kind: 'resolved', id: query.id, reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
+    hasImageServiceCapacity: () => true,
+    hasPaidComparisonCapacity: () => true,
+    onRegionalRepairTrace: event => { calls.trace.push(event); },
+    onJournal: (_stage, text) => { calls.journal.push(text); },
+    propose: async context => {
+      if (context.mode === 'plan') return plan;
+      calls.repairTurns++;
+      return { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain the local result.', deliverBestDraft: true, summary: 'Retain result.' };
+    },
+    review: async () => {
+      calls.reviews++;
+      return finding && calls.reviews === 1 ? { state: 'partial', doubts: [finding] } : { state: 'clean', doubts: [] };
+    },
+    runSource: (operation, crop) => {
+      const kind = 'generative' in operation ? 'paid' : 'inpaint' in operation ? operation.inpaint : 'op' in operation ? operation.op : 'other';
+      calls.ran.push(kind);
+      if (kind === 'paid') calls.paid.push(operation);
+      else if (kind !== 'donor' && kind !== 'lama') throw new SourceUnavailableError('remove-mark', 'Not offered in this test.');
+      const data = crop.data.slice();
+      for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
+        const at = (y + crop.roi.y) * width + x + crop.roi.x;
+        if (!mask[at]) continue;
+        const tone = surround(at);
+        data.set([tone, tone, tone, 255], (y * crop.width + x) * 4);
+      }
+      return { ...crop, data };
+    },
+  };
+  return { input, calls };
+}
+
+const advisory = (trace: readonly RegionalRepairTraceEvent[]) => trace.filter(event => event.reason === MEASURED_FLAT_ADVISORY_NOTE);
+const sourcesAfterFirstReview = (calls: ReturnType<typeof setup>['calls'], ranBeforeReview: number) => calls.ran.slice(ranBeforeReview);
+
+it('delivers a featureless first draft with the critic finding as advice: no retry, repair turn, paid call or second review', async () => {
+  const { input, calls } = setup('flat', stillThere(INSIDE));
+  let ranAtReview = -1;
+  const review = input.review;
+  const outcome = await runLayerProgramFlow({ ...input, review: async (...args) => {
+    if (ranAtReview < 0) ranAtReview = calls.ran.length;
+    return review(...args);
+  } });
+  expect(advisory(calls.trace), 'the clean-first-draft rule ran').toHaveLength(1);
+  expect(advisory(calls.trace)[0]).toMatchObject({ route: 'review-finding', layerId: 's1', admitted: false, stage: 'finding', witness: 'clean',
+    reads: [expect.objectContaining({ draft: 'local', scores: expect.objectContaining({ retainedContour: 0, interiorHighPassStd: 0 }) })] });
+  expect(calls.journal).toContain(MEASURED_FLAT_ADVISORY_NOTE);
+  expect(calls.reviews).toBe(1);
+  expect(calls.repairTurns).toBe(0);
+  expect(calls.paid).toHaveLength(0);
+  expect(sourcesAfterFirstReview(calls, ranAtReview)).toEqual([]);
+  expect(outcome.status).toBe('completed');
+  if (outcome.status !== 'completed') return;
+  expect(outcome.verdict.state).toBe('look');
+  expect(outcome.verdict.doubts).toEqual([expect.objectContaining({ findingId: 'f1', from: 'review', gating: false })]);
+});
+
+it('delivers the same bytes as a run whose critic accepts the first draft', async () => {
+  const advised = setup('flat', stillThere(INSIDE));
+  const accepted = setup('flat', null);
+  const a = await runLayerProgramFlow(advised.input);
+  const b = await runLayerProgramFlow(accepted.input);
+  expect(a.status).toBe('completed');
+  expect(b.status).toBe('completed');
+  if (a.status !== 'completed' || b.status !== 'completed') return;
+  expect(Buffer.from(a.execution.raster.data).equals(Buffer.from(b.execution.raster.data))).toBe(true);
+  expect(advisory(accepted.calls.trace), 'an accepted draft never reaches the rule').toHaveLength(0);
+});
+
+it.each([
+  ['a textured removal the witness calls clean', 'textured', stillThere(INSIDE), true],
+  ['a finding outside the witnessed matte', 'flat', stillThere(OUTSIDE), true],
+  ['a finding without a box', 'flat', stillThere(null), true],
+  // Main ends this one without a ladder rung (a protected-detail finding is not the removal's to repair); the rule
+  // still leaves it alone.
+  ['a protected-detail finding', 'flat', stillThere(INSIDE, 'protected-detail'), false],
+] as const)('%s keeps main\'s path', async (_label, surface, finding, ladder) => {
+  const { input, calls } = setup(surface, finding);
+  await runLayerProgramFlow(input);
+  expect(advisory(calls.trace)).toHaveLength(0);
+  if (ladder) expect(calls.repairTurns + calls.paid.length + calls.reviews - 1, 'main\'s ladder ran after the first review').toBeGreaterThan(0);
+});

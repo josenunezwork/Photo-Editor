@@ -870,6 +870,31 @@ const ATTACHED_SHADOW_PART = 'attached-shadow\u0000';
 const REVIEW_UNFINISHED_NOTE = 'The review of the repair could not finish, so the last reviewed draft is kept.';
 /** Journal line when a re-ask on the target alone contradicts a reviewer's "still there" finding the measurements also contradict. */
 const STILL_PRESENT_DROPPED_NOTE = 'A second look at the removed area alone found it gone, so the review finding that it was still there is dropped.';
+/** Journal line and trace reason when a measured-flat first draft is delivered with the review findings as advice. */
+export const MEASURED_FLAT_ADVISORY_NOTE = 'The removed area measures as even as its surroundings, so the review finding is kept as advice and the draft is delivered without further repair.';
+/**
+ * Witness scores that must all read ~0, with the retained contour exactly 0, for a removal draft to measure featureless:
+ * no outline of the mark, no halo, seam, texture, tone, blotch or chroma step against the surround.
+ */
+const MEASURED_FLAT_SCORE_KEYS = [
+  'haloFraction', 'seamStep', 'surroundStep', 'interiorHighPassStd', 'surroundHighPassStd', 'interiorDeparture',
+  'interiorBlotchShare', 'tonalRingFraction', 'labSeamStep', 'chromaSeamStep', 'coherentSeamStep', 'chromaHaloFraction',
+] as const satisfies readonly (keyof RemovalDraftDefectWitness['scores'])[];
+
+/**
+ * Whether a removal witness read measures the draft's matte as featureless against its surround: no defect kind, no
+ * local hotspot, retained contour exactly 0 and every MEASURED_FLAT_SCORE_KEYS score ~0. Mined 481 agy receipts
+ * (scripts/engine-eval/postDraftWaste.ts): any looser reading of a clean witness let a later rung change the delivered
+ * draft on 14-15 tasks; this one on none.
+ */
+export function removalDraftMeasuresFlat(witness: RemovalDraftDefectWitness): boolean {
+  if (witness.defect || witness.kinds.length > 0 || (witness.localHotspots?.length ?? 0) > 0) return false;
+  const { scores } = witness;
+  return scores.retainedContour === 0 && MEASURED_FLAT_SCORE_KEYS.every(key => {
+    const value = scores[key];
+    return value !== null && Math.abs(value) <= 1e-6;
+  });
+}
 
 /**
  * Puts a target's shadow beside each positive `{ part }` leaf that has one: a bare part, the members of a union,
@@ -3150,6 +3175,36 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }
     }
     return { verdict: withoutContradictedClaims(verdict, dropped), calls };
+  };
+  /**
+   * The clean-first-draft rule: the witness reads that back delivering a first draft with its review findings as advice,
+   * or null to keep today's path. Holds only before any rung ran on the program (no attempts), with no gating measured
+   * doubt and no removal layer the witness flags, when every review finding sits on a removal layer whose draft the
+   * witness measures featureless (removalDraftMeasuresFlat) and actually edited, with its box centred inside that
+   * layer's witnessed matte. A protected-detail finding, a finding without a box, or a named next repair keep today's path.
+   */
+  const measuredFlatAdvisory = (
+    doubts: readonly Doubt[], active: LayerProgram, draft: LayerProgramExecutionResult,
+  ): ReadonlyMap<string, RegionalRepairWitnessRead> | null => {
+    const review = doubts.filter(doubt => doubt.from === 'review');
+    if (input.nextRepair || active.attempts.length > 0 || review.length === 0
+      || doubts.some(doubt => doubt.from !== 'review' && doubt.gating)) return null;
+    if ([...active.pre, ...active.post].some(layer => removalDraftWitness(active, layer.id, draft)?.escalate === true)) return null;
+    const reads = new Map<string, RegionalRepairWitnessRead>();
+    for (const doubt of review) {
+      if (doubt.primitive === 'protected-detail' || doubt.box === null) return null;
+      let numbers = reads.get(doubt.layerId);
+      if (!numbers) {
+        const read = removalDraftRead(active, doubt.layerId, draft);
+        if (!read || !removalDraftMeasuresFlat(read.defects) || !removalDraftEditedMatte(active, doubt.layerId, draft)) return null;
+        numbers = witnessReadNumbers('local', read, read.defects);
+        reads.set(doubt.layerId, numbers);
+      }
+      const matte = numbers.matte.box;
+      const x = (doubt.box.left + doubt.box.right) / 2, y = (doubt.box.top + doubt.box.bottom) / 2;
+      if (!matte || x < matte.left || x > matte.right || y < matte.top || y > matte.bottom) return null;
+    }
+    return reads;
   };
   /** A witness read as receipt numbers: core and matte extent on the 0..10000 working grid, kinds and scores. */
   const witnessReadNumbers = (draft: 'local' | 'paid', read: RemovalWitnessRead, defects: RemovalDraftDefectWitness): RegionalRepairWitnessRead => {
@@ -5659,7 +5714,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             }
             // A "the target is still there" finding on a removal the measurements say worked (witness clean, most of the
             // matte changed) is re-asked once, order-balanced, on the target alone; both orders disagreeing drops it.
-            if (!reviewVerdict.reviewIncomplete && input.rankLayerCandidates) {
+            // A first draft the witness measures featureless needs no re-ask: the clean-first-draft rule below delivers it.
+            if (!reviewVerdict.reviewIncomplete && input.rankLayerCandidates
+              && !measuredFlatAdvisory([...initialMeasuredDoubts, ...reviewVerdict.doubts], activeProgram, execution)) {
               const recheck = await checkStillPresentClaims(reviewVerdict, activeProgram, execution, measured.measurements.layerEffects,
                 input.rankLayerCandidates);
               reviewCalls += recheck.calls;
@@ -5825,6 +5882,33 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           repairSteps += 1;
           onProgram?.(program);
           continue;
+        }
+        // Clean first draft: when the witness measures every reviewed removal featureless (measuredFlatAdvisory), the
+        // draft is delivered now with the review findings kept as advice. Mined live receipts: every later rung on such
+        // drafts (retry sources, a repair turn, a second review, a paid call) was superseded and the first draft delivered.
+        const flatReads = verdict.state !== 'clean' && !measured.fastFailed && bestExecution === execution
+          && !activeOpenMemoryCandidate && !startingProgramActive
+          ? measuredFlatAdvisory(verdict.doubts, activeProgram, execution) : null;
+        if (flatReads) {
+          verdict = Object.freeze({
+            ...verdict,
+            state: 'look' as const,
+            doubts: Object.freeze(verdict.doubts.map(doubt => doubt.from === 'review' && doubt.gating
+              ? Object.freeze({ ...doubt, gating: false }) : doubt)),
+          });
+          workingVerdict = verdict;
+          bestVerdict = verdict;
+          for (const [layerId, read] of flatReads) {
+            input.onRegionalRepairTrace?.(Object.freeze({ route: 'review-finding' as const, layerId, admitted: false, gate: null,
+              stage: 'finding' as const, witness: 'clean', reads: Object.freeze([read]), reason: MEASURED_FLAT_ADVISORY_NOTE }));
+          }
+          input.onJournal?.('experiment', MEASURED_FLAT_ADVISORY_NOTE, 'observation');
+          onVerdict?.(verdict, execution);
+          const ext = verdictToExternalOutcome(verdict);
+          return Object.freeze({
+            status: 'completed' as const, program, execution, verdict,
+            externalPhase: ext.phase, exitCode: ext.exitCode, modelCalls, reviewCalls, repairSteps,
+          });
         }
         repairDoubt = nextDoubt(verdict, activeProgram);
         if (verdict.state === 'look' && repairDoubt === null && bestExecution !== execution) {
