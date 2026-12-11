@@ -20,7 +20,7 @@ export interface RenderedSizePayload extends RenderCandidateSizeResult {
   readonly shadowFootprint: Uint8Array;
 }
 
-export interface RenderedCandidatePayload extends Omit<RenderCandidateResponse, 'renderedSizes'> {
+export interface RenderedCandidatePayload extends Omit<RenderCandidateResponse, 'renderedSizes' | 'transferMs'> {
   readonly sizes: readonly RenderedSizePayload[];
 }
 
@@ -43,7 +43,7 @@ export interface CatalogueEditorSession {
     readonly backgroundHex: string;
     readonly shadow: ContactShadowPolicy;
     readonly margin: number;
-    readonly sizes: readonly Omit<RenderCandidateRequest['sizes'][number], 'rgbaPutUrl' | 'alphaPutUrl' | 'footprintPutUrl'>[];
+    readonly sizes: readonly Omit<RenderCandidateRequest['sizes'][number], 'outputPutUrl'>[];
     readonly baseline?: number;
     readonly toneAdjustment: ImageToneAdjustment | null;
     readonly markBinding: PresentationMarkBinding | null;
@@ -91,6 +91,25 @@ function mimeForFileName(fileName: string): string {
   return 'application/octet-stream';
 }
 
+/** Header the page sends with each rendered size: the byte lengths of rgba, alpha and footprint (editorRuntime.ts). */
+const OUTPUT_PART_LENGTHS_HEADER = 'x-catalogue-part-lengths';
+
+/** Splits a rendered size's body into its three parts, or null when the declared lengths do not add up. */
+function splitRenderedOutput(body: Buffer, header: string | string[] | undefined): [Uint8Array, Uint8Array, Uint8Array] | null {
+  if (typeof header !== 'string' || !/^\d+,\d+,\d+$/u.test(header)) return null;
+  const [rgbaLength, alphaLength, footprintLength] = header.split(',').map(Number) as [number, number, number];
+  if (rgbaLength + alphaLength + footprintLength !== body.byteLength) return null;
+  const part = (start: number, length: number) => new Uint8Array(body.buffer, body.byteOffset + start, length);
+  return [part(0, rgbaLength), part(rgbaLength, alphaLength), part(rgbaLength + alphaLength, footprintLength)];
+}
+
+const transferStats = { renderedSizePosts: 0, transferMs: [] as number[] };
+
+/** Rendered sizes received in this process, and the in-page transfer time of each render (tests read this). */
+export function editorOutputTransferStats(): { readonly renderedSizePosts: number; readonly transferMs: readonly number[] } {
+  return { renderedSizePosts: transferStats.renderedSizePosts, transferMs: [...transferStats.transferMs] };
+}
+
 export async function verifyHeadlessEditorAvailable(): Promise<void> {
   const executable = chromium.executablePath();
   await stat(executable);
@@ -103,7 +122,7 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
   const cacheDir = await mkdtemp(resolve(cacheRoot, 'run-'));
 
   const sourceBlobs = new Map<string, { bytes: Uint8Array; mimeType: string }>();
-  const outputBlobs = new Map<string, Uint8Array>();
+  const outputBlobs = new Map<string, readonly [Uint8Array, Uint8Array, Uint8Array]>();
 
   const server = await createServer({
     configFile: false,
@@ -141,8 +160,14 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
               const chunks: Buffer[] = [];
               req.on('data', (chunk: Buffer) => chunks.push(chunk));
               req.on('end', () => {
-                const merged = Buffer.concat(chunks);
-                outputBlobs.set(key, new Uint8Array(merged.buffer, merged.byteOffset, merged.byteLength));
+                const parts = splitRenderedOutput(Buffer.concat(chunks), req.headers[OUTPUT_PART_LENGTHS_HEADER]);
+                if (!parts) {
+                  res.statusCode = 400;
+                  res.end('bad parts');
+                  return;
+                }
+                transferStats.renderedSizePosts += 1;
+                outputBlobs.set(key, parts);
                 res.statusCode = 200;
                 res.end('ok');
               });
@@ -230,12 +255,8 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
           width: size.width,
           height: size.height,
           ...(size.markBox !== undefined ? { markBox: size.markBox } : {}),
-          rgbaKey: `${base}-rgba`,
-          alphaKey: `${base}-alpha`,
-          footprintKey: `${base}-footprint`,
-          rgbaPutUrl: new URL(`/__catalogue/blob/${base}-rgba`, origin).href,
-          alphaPutUrl: new URL(`/__catalogue/blob/${base}-alpha`, origin).href,
-          footprintPutUrl: new URL(`/__catalogue/blob/${base}-footprint`, origin).href,
+          outputKey: `${base}-output`,
+          outputPutUrl: new URL(`/__catalogue/blob/${base}-output`, origin).href,
         };
       });
 
@@ -257,9 +278,7 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
             width: s.width,
             height: s.height,
             ...(s.markBox !== undefined ? { markBox: s.markBox } : {}),
-            rgbaPutUrl: s.rgbaPutUrl,
-            alphaPutUrl: s.alphaPutUrl,
-            footprintPutUrl: s.footprintPutUrl,
+            outputPutUrl: s.outputPutUrl,
           })),
           toneAdjustment: input.toneAdjustment,
           markBinding: input.markBinding,
@@ -267,14 +286,11 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
           markSize: input.markSize,
         });
 
+        transferStats.transferMs.push(response.transferMs);
         const sizes: RenderedSizePayload[] = response.renderedSizes.map((resSize, idx) => {
-          const keys = sizeTokens[idx]!;
-          const rgba = outputBlobs.get(keys.rgbaKey);
-          const alphaBytes = outputBlobs.get(keys.alphaKey);
-          const shadowFootprint = outputBlobs.get(keys.footprintKey);
-          if (!rgba || !alphaBytes || !shadowFootprint) {
-            throw new Error(`Missing rendered binary payload for size ${resSize.name}`);
-          }
+          const parts = outputBlobs.get(sizeTokens[idx]!.outputKey);
+          if (!parts) throw new Error(`Missing rendered binary payload for size ${resSize.name}`);
+          const [rgba, alphaBytes, shadowFootprint] = parts;
           const alignedAlpha = alphaBytes.byteOffset % 4 === 0
             ? new Float32Array(alphaBytes.buffer, alphaBytes.byteOffset, alphaBytes.byteLength / 4)
             : new Float32Array(alphaBytes.slice().buffer);
@@ -303,11 +319,7 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
         };
       } finally {
         sourceBlobs.delete(inToken);
-        for (const s of sizeTokens) {
-          outputBlobs.delete(s.rgbaKey);
-          outputBlobs.delete(s.alphaKey);
-          outputBlobs.delete(s.footprintKey);
-        }
+        for (const s of sizeTokens) outputBlobs.delete(s.outputKey);
       }
     },
 

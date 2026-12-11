@@ -93,9 +93,8 @@ export interface RenderSizeSpec {
   readonly width: number;
   readonly height: number;
   readonly markBox?: Rect | null;
-  readonly rgbaPutUrl: string;
-  readonly alphaPutUrl: string;
-  readonly footprintPutUrl: string;
+  /** Receives the size's rgba, canvas alpha (Float32 bytes) and shadow footprint as one body (postRenderedOutput). */
+  readonly outputPutUrl: string;
 }
 
 export interface RenderCandidateRequest {
@@ -138,6 +137,8 @@ export interface RenderCandidateResponse {
   readonly sourceCutoutNormBbox: Rect | null;
   readonly sourceEnvelope: SourceObjectEnvelope | null;
   readonly renderedSizes: readonly RenderCandidateSizeResult[];
+  /** In-page time spent posting rendered sizes to Node; kept out of `timingsMs` so reports are unchanged. */
+  readonly transferMs: number;
   readonly timingsMs: {
     readonly decodeMs: number;
     readonly cutoutMs: number;
@@ -535,14 +536,21 @@ export async function analyzeSourceInBrowser(request: AnalyzeSourceRequest): Pro
   }
 }
 
-async function putBinary(url: string, data: ArrayBufferView): Promise<void> {
-  const view = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  const copy = new Uint8Array(view.byteLength);
-  copy.set(view);
+/** Header naming each part's byte length; editorSession.ts splits the body by it (same literal there). */
+const OUTPUT_PART_LENGTHS_HEADER = 'x-catalogue-part-lengths';
+
+/**
+ * Posts one rendered size's parts as a single Blob body. Chromium uploads an ArrayBuffer body to the loopback
+ * origin about 7x slower than a Blob of the same bytes (9 MB per 1000x1000 size: ~210 ms against ~30 ms), and
+ * one request beats three. The Blob takes its own copy, so the caller may reuse the views afterwards.
+ */
+async function postRenderedOutput(url: string, parts: readonly ArrayBufferView[]): Promise<void> {
+  // Rendered views are never SharedArrayBuffer-backed, which is all BlobPart's ArrayBuffer typing excludes.
+  const body = new Blob(parts as ArrayBufferView<ArrayBuffer>[]);
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/octet-stream' },
-    body: copy,
+    headers: { 'Content-Type': 'application/octet-stream', [OUTPUT_PART_LENGTHS_HEADER]: parts.map(part => part.byteLength).join(',') },
+    body,
   });
   if (!res.ok) throw new Error(`Failed posting binary output (${res.status})`);
 }
@@ -561,6 +569,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
   let gpuRefineMs = 0;
   let toneMs = 0;
   let compositeMs = 0;
+  let transferMs = 0;
 
   try {
     const tCutout0 = performance.now();
@@ -765,11 +774,9 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         subject: subjectEv,
       });
 
-      await Promise.all([
-        putBinary(target.rgbaPutUrl, framed.rgba),
-        putBinary(target.alphaPutUrl, framed.alpha),
-        putBinary(target.footprintPutUrl, framed.shadowFootprint),
-      ]);
+      const tTransfer0 = performance.now();
+      await postRenderedOutput(target.outputPutUrl, [framed.rgba, framed.alpha, framed.shadowFootprint]);
+      transferMs += performance.now() - tTransfer0;
 
       const renderHolds = prepareRenderHolds(outlineRenderHolds({ cutoutMethod: cached.cutoutMethod, framedBySourceBounds: !expectedBox,
         speck: () => (sourceSpeck ??= speckSetsFraming(fullAlpha, { width, height })),
@@ -811,6 +818,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
       sourceCutoutNormBbox,
       sourceEnvelope: cached.sourceEnvelope,
       renderedSizes,
+      transferMs,
       timingsMs: { decodeMs, cutoutMs, gpuRefineMs, toneMs, compositeMs },
     };
   } finally {
