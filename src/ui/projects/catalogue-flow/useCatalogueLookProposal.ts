@@ -40,6 +40,11 @@ export interface CatalogueLookProposalHost {
   readonly onStarted: (jobId: string) => void;
   /** Whether a suggestion applies to this project (it has no saved look); reported once per mount. */
   readonly onAvailability?: (available: boolean) => void;
+  /**
+   * Whether the look is being tried on its samples on this device right now; false again when the try settles, fails
+   * or the suggestion unmounts. The page pauses its own background photo prep meanwhile, so the two do not share cores.
+   */
+  readonly onTrying?: (trying: boolean) => void;
 }
 
 /** How long the line that names a replaced sample stays. */
@@ -104,7 +109,7 @@ export function smallerSizeChoice(widening: MarginWidening, choices: readonly Lo
  * click, accepts the samples, saves the look and starts it on every photo through the dialog's own Apply.
  * Unmounting cancels whatever is still being tried; nothing is saved or run before the click.
  */
-export function useCatalogueLookProposal({ project, onStarted, onAvailability }: CatalogueLookProposalHost) {
+export function useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying }: CatalogueLookProposalHost) {
   const [availability, setAvailability] = useState<Availability>('checking');
   const [view, setView] = useState<ProposalView>('samples');
   const [message, setMessage] = useState<string | null>(null);
@@ -119,8 +124,9 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
   const lookSaved = useRef(false);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  const hostCallbacks = useRef({ onStarted, onAvailability });
-  hostCallbacks.current = { onStarted, onAvailability };
+  const hostCallbacks = useRef({ onStarted, onAvailability, onTrying });
+  hostCallbacks.current = { onStarted, onAvailability, onTrying };
+  useEffect(() => () => hostCallbacks.current.onTrying?.(false), []);
 
   useEffect(() => {
     let current = true;
@@ -179,6 +185,8 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
   // The dialog's Continue: the same selection check over the same assessed options.
   const canTry = pickerOptions.length > 0 && methodSampleSelectionView(pickerOptions, samples).canTry;
   const chips = useCatalogueLookChips(authoring);
+  const trying = availability === 'available' && (trialProgress !== null || awaiting !== null || chips.busy);
+  useEffect(() => { hostCallbacks.current.onTrying?.(trying); }, [trying]);
   const step: ProposalStep = availability !== 'available' ? { kind: 'wait' } : nextProposalStep({
     view,
     choosingSizeGroup: authoring.choosingSizeGroup,
@@ -190,7 +198,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     tooFewPassed: authoring.tooFewPassed
       || (samples.length === 0 && authoring.currentInventory?.pending.length === 0 && authoring.brandMarksReady),
     tried,
-    trying: trialProgress !== null || awaiting !== null || chips.busy,
+    trying,
     sampleCount: samples.length,
     trialCount: trials.filter(trial => samples.includes(trial.refId)).length,
     previousCount: previousTrials.filter(id => samples.includes(id)).length,

@@ -806,7 +806,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const latestPrepView = useRef({ project, visible: grid.window.items });
   const methodJobActive = useAutomationJobsStore(state => Boolean(activeProjectMethodRun(state.jobs, project.id)));
   const showingHub = useEditorStore(state => state.hubOpen);
-  const prepBlocked = !showingHub || working || dragActive || ingestPhase !== null || methodsOpen !== null || methodJobActive;
+  // The suggested look tries its samples on this device; background prep would take the same cores.
+  const [lookTrying, setLookTrying] = useState(false);
+  const prepBlocked = !showingHub || working || dragActive || ingestPhase !== null || methodsOpen !== null || methodJobActive || lookTrying;
   const canStartPrep = !prepBlocked && project.documents.length > 0;
   useLayoutEffect(() => {
     latestPrepView.current = { project, visible: grid.window.items };
@@ -2809,7 +2811,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
         }} />
 
-      {lookProposalShown ? <Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt}
+      {lookProposalShown ? <Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
         onAvailability={available => {
           setLookProposalFound({ projectId: project.id, available });
           // The suggestion replaces the first-run nudge; asked for from the band where none applies, the dialog opens.
