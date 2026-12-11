@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_BATCH_EXPORT_SETTINGS, type BatchExportSettings } from '@/lib/library/batchExportSettings';
+import { DEFAULT_BATCH_EXPORT_SETTINGS, normalizeBatchExportSettings, type BatchExportSettings } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   catalogueExportDestination,
@@ -64,5 +64,25 @@ describe('catalogueQuickExport', () => {
 
   it('exports nothing when every photo is a placeholder', () => {
     expect(catalogueQuickExport({ ...request, documents: [photos[3]!] })).toBeNull();
+  });
+
+  // A remembered template with {width}/{height} or {look}: one click names with the real sizes, and a value it
+  // cannot fill sends the person to the dialog (null) instead of writing empty-part names like 'A_x.jpg'.
+  const template = (nameTemplate: string): BatchExportSettings => normalizeBatchExportSettings(
+    { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'template', nameTemplate, longEdgePreset: 'custom', customLongEdgePx: 600 });
+
+  it('fills {width} and {height} from the stored sizes and the remembered size settings', () => {
+    const review = catalogueQuickExport({ ...request, settings: template('{title}_{width}x{height}') });
+    expect(review?.names.map(entry => entry.fileName)).toEqual(['Red chair_600x450.jpg', 'Blue lamp_600x450.jpg', 'Oak table_600x450.jpg']);
+  });
+
+  it('never writes an empty size part when a photo has no stored size', () => {
+    const unsized = { id: 'a', title: 'A.png', width: 0, height: 0, source: { kind: 'embedded' } } as unknown as LibraryDocumentRef;
+    expect(catalogueQuickExport({ ...request, documents: [unsized], namingUniverse: [unsized], settings: template('{title}_{width}x{height}') }))
+      .toBeNull();
+  });
+
+  it('never writes an empty {look} part: one click has no Look', () => {
+    expect(catalogueQuickExport({ ...request, settings: template('{look}_{title}') })).toBeNull();
   });
 });

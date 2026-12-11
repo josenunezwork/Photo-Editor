@@ -1,6 +1,10 @@
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
-import { planConfiguredBatchExportNames } from '@/lib/library/batchExportNamePlanner';
+import {
+  batchExportTemplateValueGap,
+  planConfiguredBatchExportNames,
+  type BatchExportNameTokenValues,
+} from '@/lib/library/batchExportNamePlanner';
 import {
   INDIVIDUAL_BATCH_EXPORT_LIMIT,
   readRememberedBatchExportSettings,
@@ -8,6 +12,7 @@ import {
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { CATALOGUE_BAND_COPY as COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
+import { plannedBatchExportOutput } from './batchExportDimensions';
 import type { ConfirmedBatchExportReview } from './ProjectBatchExportReviewDialog';
 
 /**
@@ -49,13 +54,41 @@ export interface CatalogueQuickExportRequest {
   readonly now?: number;
 }
 
-/** The same confirmed review the export dialog hands back, built without the dialog from the remembered settings. */
+/**
+ * {width} and {height} for a remembered template: the same arithmetic the dialog and the resize step use on the stored
+ * dimensions. One click never has a Look, so {look} stays unknown and the template's value gap sends it to the dialog.
+ */
+function templateTokenValues(
+  photos: readonly LibraryDocumentRef[],
+  settings: BatchExportSettings,
+): BatchExportNameTokenValues {
+  const outputSizes = new Map<string, { width: number; height: number }>();
+  for (const { id, width, height } of photos) {
+    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) continue;
+    const output = plannedBatchExportOutput(width, height, settings);
+    outputSizes.set(id, { width: output.width, height: output.height });
+  }
+  return { outputSizes };
+}
+
+/**
+ * The same confirmed review the export dialog hands back, built without the dialog from the remembered settings.
+ * Null when there is nothing to export or the remembered template needs a value one click cannot fill (no Look, a
+ * photo without a stored size); the caller then opens the dialog, which says why.
+ */
 export function catalogueQuickExport(request: CatalogueQuickExportRequest): ConfirmedBatchExportReview | null {
   const { documents, namingUniverse, projectName, scope, lookStates, fixKinds } = request;
   const exportable = documents.filter(ref => ref.source.kind !== 'placeholder');
   if (exportable.length === 0) return null;
   const settings = request.settings ?? catalogueExportSettings();
-  const names = planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse);
+  // Token values go to the planner only for a template, so the fixed patterns plan exactly as before.
+  const tokenValues = settings.namingPattern === 'template'
+    ? templateTokenValues([...namingUniverse, ...exportable], settings)
+    : undefined;
+  if (tokenValues && batchExportTemplateValueGap(exportable, settings, tokenValues) !== null) return null;
+  const names = tokenValues
+    ? planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse, tokenValues)
+    : planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse);
   const auditContext = settings.includeExportAuditCsv === true ? {
     universe: namingUniverse.map(({ id, title, product }) => ({ id, title, product: product && { ...product } })),
     selectedIds: new Set(exportable.map(photo => photo.id)),

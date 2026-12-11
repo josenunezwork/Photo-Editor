@@ -2161,7 +2161,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       lookStates: photoLookStates,
       fixKinds: photoFixKinds,
     });
-    if (!review || !selection.isCurrentView()) return;
+    if (!selection.isCurrentView()) return;
+    // No review: the remembered name template needs a value one click cannot fill; the dialog says which.
+    if (!review) { openDialog(); return; }
     selection.run({
       kind: 'export',
       scope: review.scope,
