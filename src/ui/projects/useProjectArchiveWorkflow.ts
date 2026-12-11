@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { downloadBlob } from '@/lib/export/encode';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import { loadProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
-import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -121,9 +121,11 @@ export function useProjectArchiveWorkflow(projectId: string, createdAt: number, 
       const built = await buildProjectArchiveWithManifest(project, {
         loadSnapshot: tileDocumentId => current() ? loadProjectDocumentSnapshot(tileDocumentId) : Promise.resolve(null),
         resolveHandleFile: async ref => {
-          if (!current() || ref.source.kind !== 'handle') return null;
-          const granted = await ensureReadPermission(ref.source.handle);
-          return granted && current() ? ref.source.handle.getFile() : null;
+          if (!current()) return null;
+          const read = await readLinkedFile(ref.source, { prompt: true, stillWanted: current });
+          if (read.ok) return read.file;
+          if ('error' in read) throw read.error;
+          return null;
         },
       });
       if (!current()) return;

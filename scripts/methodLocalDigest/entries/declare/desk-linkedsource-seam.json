@@ -1,0 +1,6 @@
+{
+  "lane": "desk-linkedsource-seam",
+  "files": ["src/lib/automation/project/jobs/projectMethodSourceReader.ts"],
+  "kind": "equivalent",
+  "reason": "projectMethodSourceInput now opens the linked file through readLinkedFile (src/lib/library/linkedSource.ts) with the caller's injected permission check passed through unchanged (none -> no check), the opened File honoured, and the same NotFoundError/NotAllowedError/SecurityError mapping; readProjectMethodPixels is untouched, so no saved Look can see different pixels, digests or holds. linkedSource.test.ts compares queryPermission/requestPermission/getFile counts and results with main's body on granted, prompt, denied, missing and revoked handles for no-check, query-only and prompting callers."
+}

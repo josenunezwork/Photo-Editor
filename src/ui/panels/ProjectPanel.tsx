@@ -23,7 +23,7 @@ import { useProjectRenameWorkflow } from '@/ui/projects/useProjectRenameWorkflow
 import { ProjectRenameDialog } from '@/ui/projects/ProjectRenameDialog';
 import { ConfirmDialog, Tooltip } from '@/ui/primitives';
 import { downloadBlob } from '@/lib/export/encode';
-import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { assessProjectSnapshotCapacity, projectDocumentToFile } from '@/lib/library/projectDocuments';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 // The dock caption is an 11px line with no room for a persistence control, and a
@@ -222,14 +222,11 @@ export function ProjectPanel() {
   // rebuild their composite from the durable tile database; handle-backed refs
   // re-request read permission then read the original file losslessly.
   const resolveDocumentFile = async (ref: LibraryDocumentRef): Promise<File | null> => {
-    if (ref.source.kind === 'handle') {
-      const granted = await ensureReadPermission(ref.source.handle);
-
-      if (!granted) {
-        throw new Error('Permission to read the file was denied.');
-      }
-
-      return ref.source.handle.getFile();
+    if (isLinkedSource(ref.source)) {
+      const read = await readLinkedFile(ref.source, { prompt: true });
+      if (read.ok) return read.file;
+      if ('error' in read) throw read.error;
+      throw new Error('Permission to read the file was denied.');
     }
 
     return projectDocumentToFile(ref);

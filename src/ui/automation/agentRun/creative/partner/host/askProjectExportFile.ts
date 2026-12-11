@@ -2,14 +2,15 @@ import type { QuickExportPreset } from '@/lib/export/quickPresets';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectEditExportFile } from '@/ui/projects/projectEditExport';
-import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { ASK_PROJECT_COPY as COPY } from './askProjectCopy';
 
 export async function askProjectExportFile(projectId: string, ref: LibraryDocumentRef, choice: 'edited' | 'originals', preset: QuickExportPreset, actions: CanvasActions): Promise<File | null> {
   const source = await projectEditExportFile(projectId, ref, choice, actions, async original => {
-    if (original.source.kind === 'handle') {
-      if (!await ensureReadPermission(original.source.handle)) throw new Error(COPY.sourceChanged);
-      return original.source.handle.getFile();
+    if (isLinkedSource(original.source)) {
+      const read = await readLinkedFile(original.source, { prompt: true });
+      if (read.ok) return read.file;
+      throw 'error' in read ? read.error : new Error(COPY.sourceChanged);
     }
     return (await import('@/lib/library/projectDocuments')).projectDocumentToFile(original);
   });
