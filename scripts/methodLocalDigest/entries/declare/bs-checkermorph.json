@@ -1,0 +1,6 @@
+{
+  "lane": "bs-checkermorph",
+  "files": ["src/lib/marketplace/morphology.ts"],
+  "kind": "equivalent",
+  "reason": "nearestSiteIndex now keeps its breadth-first frontier in one Int32Array queue (same seeds, same pop order, same dy/dx neighbour order); morphology.checkerFast.test.ts compares it element-wise with main's copy on synthetic masks (empty, full, one pixel, ring, noise, 1xN, Nx1, 1x1, two 2000x2000 product masks) at step limits 1, 64 and unbounded. No other function in the file changed."
+}

@@ -16,7 +16,10 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { type CieLab, deltaE2000Lab, encodeLinear, linearRgbToLab, percentileSorted, SRGB8_TO_LINEAR, srgbToLinear } from './color';
 import { alphaBoundingBox, type LayoutMode } from './layout';
-import { dilate, erode, type LabelledMask, type MaskComponent, nearestSiteIndex, squaredDistanceTransform } from './morphology';
+import {
+  dilate, erode, type LabelledMask, type MaskComponent, nearestSiteIndex, siteBounds, SQUARED_DISTANCE_NO_SITE,
+  squaredDistanceTransform, squaredDistanceTransformInto,
+} from './morphology';
 import type { MarketplaceProfile } from './profiles';
 import type { SourceSubjectEvidence } from './subject';
 import { SHADOW_PRESETS, type ShadowPresetId } from './shadowPresets';
@@ -354,6 +357,34 @@ function estimateSourceBackground(alpha: Float32Array, source: Uint8Array): read
   return [histogramMedian(histograms[0]!, total), histogramMedian(histograms[1]!, total), histogramMedian(histograms[2]!, total)];
 }
 
+/**
+ * `squaredDistanceTransform` of the sites (`mask` non-zero, or zero when `invert` is 1), exact on the `mask` non-zero
+ * pixels' bounds grown by `margin`, written into `plane` as Int32 (`SQUARED_DISTANCE_NO_SITE` where the Float64
+ * transform gives `Infinity`); outside that box `plane` holds `SQUARED_DISTANCE_NO_SITE`. Callers read only pixels in
+ * the box or ones whose true value exceeds `margin`². With `invert` 0 every site is in the box, so values in it are the
+ * frame transform's. A frame too large for Int32 squared distances takes the Float64 transform of the whole frame.
+ */
+function squaredDistanceInBox(mask: Uint8Array, invert: 0 | 1, W: number, H: number, margin: number, plane: Int32Array): Int32Array | Float64Array {
+  const box = siteBounds(mask, W, H, margin);
+  if ((W - 1) * (W - 1) + (H - 1) * (H - 1) >= SQUARED_DISTANCE_NO_SITE) {
+    if (!invert) return squaredDistanceTransform(mask, W, H);
+    const sites = new Uint8Array(W * H);
+    for (let i = 0; i < sites.length; i += 1) sites[i] = mask[i] ? 0 : 1;
+    return squaredDistanceTransform(sites, W, H);
+  }
+  plane.fill(SQUARED_DISTANCE_NO_SITE, 0, W * H);
+  if (!box) return plane;
+  const { x: bx, y: by, width: bw, height: bh } = box;
+  const sites = new Uint8Array(bw * bh), cropped = new Int32Array(bw * bh);
+  for (let y = 0; y < bh; y += 1) {
+    const from = (by + y) * W + bx, to = y * bw;
+    for (let x = 0; x < bw; x += 1) sites[to + x] = (mask[from + x] ? 1 : 0) ^ invert;
+  }
+  squaredDistanceTransformInto(sites, bw, bh, cropped);
+  for (let y = 0; y < bh; y += 1) plane.set(cropped.subarray(y * bw, (y + 1) * bw), (by + y) * W + bx);
+  return plane;
+}
+
 /** Computes every metric once; profile-independent. */
 export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'profiles'>): MarketplaceImageMetrics {
   const { output, alpha, resampledSource: source } = input;
@@ -413,7 +444,9 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
   const bboxArea = bbox ? bbox.width * bbox.height : 0;
 
   // Edge: outer halo ring and inner fringe band, each against the nearest core colour.
-  const distance = squaredDistanceTransform(half, W, H);
+  // Only d <= ringMax is read, and every pixel with that is within HALO_RING_PX[1] of a site on both axes.
+  const plane = new Int32Array(N);
+  const distance = squaredDistanceInBox(half, 0, W, H, HALO_RING_PX[1], plane);
   const nearest = nearestSiteIndex(hasOpaque ? opaque : half, W, H, NEAREST_CORE_STEPS);
   const ringMin = HALO_RING_PX[0] ** 2, ringMax = HALO_RING_PX[1] ** 2;
   const residuals: number[] = [], darkenings: number[] = [], fringes: number[] = [];
@@ -482,7 +515,7 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
     }
   }
 
-  const backdropLeaks = measureBackdropLeaks(input, half, near, sourceBackground, bbox, stack);
+  const backdropLeaks = measureBackdropLeaks(input, half, near, sourceBackground, bbox, stack, plane);
   const backdropVisible = sourceBackground !== null
     && deltaE2000Srgb8(sourceBackground[0], sourceBackground[1], sourceBackground[2], 255, 255, 255) > NEAR_WHITE_BACKDROP_DE;
 
@@ -574,6 +607,7 @@ function measureBackdropLeaks(
   globalBackground: readonly [number, number, number] | null,
   bbox: Rect | null,
   stack: Int32Array,
+  plane: Int32Array,
 ): MarketplaceImageMetrics['backdropLeaks'] {
   const none = { count: 0, area: 0, maxEnclosure: 0, widestPx: 0 };
   if (!bbox) return none;
@@ -608,13 +642,15 @@ function measureBackdropLeaks(
   if (components.length === 0) return none;
   const productSide = new Float64Array(components.length + 1), allSides = new Float64Array(components.length + 1);
   const opensOut = new Uint8Array(components.length + 1), radius2 = new Float64Array(components.length + 1);
-  const notCandidate = new Uint8Array(N);
-  for (let i = 0; i < N; i += 1) notCandidate[i] = candidate[i] ? 0 : 1;
-  const inscribed = squaredDistanceTransform(notCandidate, W, H);
+  // Squared distance to the nearest non-candidate pixel, read only at candidates (the `plane` of the halo pass is free
+  // again). A candidate's nearest non-candidate lies in the candidates' bounds grown by one: clamping a farther one onto
+  // that ring keeps it in the frame and off the candidates, and no coordinate difference grows.
+  const inscribed = squaredDistanceInBox(candidate, 1, W, H, 1, plane);
   for (let i = 0; i < N; i += 1) {
     const id = labels[i]!;
     if (!id) continue;
-    if (inscribed[i]! > radius2[id]!) radius2[id] = inscribed[i]!;
+    const d = inscribed[i] === SQUARED_DISTANCE_NO_SITE ? Infinity : inscribed[i]!;
+    if (d > radius2[id]!) radius2[id] = d;
     const x = i % W, y = (i - x) / W;
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const nx = x + dx, ny = y + dy;
