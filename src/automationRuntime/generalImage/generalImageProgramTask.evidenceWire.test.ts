@@ -215,10 +215,19 @@ async function runRemovalReview(removal: boolean, reframe: boolean): Promise<Rem
   return { review: review!, overview: overview as ReviewOverview, crops: crops as readonly CropPair[] };
 }
 
-const reviewDigest = ({ review }: RemovalReview) => createHash('sha256').update(JSON.stringify({
-  previews: review.previews.map(({ assetId, width, height, dataUrl }) => ({ assetId, width, height, dataUrl })),
-  instructions: review.layerProgram!.review!.instructions,
-})).digest('hex');
+/**
+ * Hashes what the critic sees: each preview's id, size and decoded RGBA pixels, plus the instructions. PNG bytes are
+ * left out so an encoder swap with identical pixels (es-fastpreviewpng, e55272dcc3) does not move the pin.
+ */
+async function reviewDigest({ review }: RemovalReview): Promise<string> {
+  const hash = createHash('sha256');
+  for (const { assetId, width, height, dataUrl } of review.previews) {
+    const decoded = await decodePngPixels(Buffer.from(dataUrl.split(',')[1]!, 'base64'));
+    expect(decoded, assetId).not.toBeNull();
+    hash.update(JSON.stringify({ assetId, width, height, decoded: [decoded!.width, decoded!.height] })).update(decoded!.data);
+  }
+  return hash.update(review.layerProgram!.review!.instructions).digest('hex');
+}
 
 describe('a removal reviewed on a reframed draft', () => {
   it('[pre removal, crop] keeps the removal crop at its full width instead of a cut difference column', async () => {
@@ -228,7 +237,7 @@ describe('a removal reviewed on a reframed draft', () => {
     const first = crops[0] as kernel.ReviewCropPair | undefined;
     const cropPreviews = review.previews.filter(preview => /-(?:before|after)$/u.test(preview.assetId));
     console.log(`[reframed-removal] crops ${crops.map(crop => `${crop.id} ${crop.before.width}x${crop.before.height}${(crop as kernel.ReviewCropPair).difference ? ' diff' : ''}`).join(' | ')}`
-      + ` previews ${review.previews.map(preview => `${preview.assetId} ${preview.width}x${preview.height}`).join(' | ')} digest ${reviewDigest(result)}`);
+      + ` previews ${review.previews.map(preview => `${preview.assetId} ${preview.width}x${preview.height}`).join(' | ')} digest ${await reviewDigest(result)}`);
     expect(first).toBeDefined();
     // Main cut this crop to the 341 px difference window (id `crop-1-diff`, with `uncutRoi`) and then dropped the
     // difference panel, because a reframed review is not paired. The branch keeps the full-width ranked crop.
@@ -243,12 +252,14 @@ describe('a removal reviewed on a reframed draft', () => {
   it('the same removal without a reframe, and a reframe-only program, send the critic what main sends', async () => {
     const unframed = await runRemovalReview(true, false);
     const reframeOnly = await runRemovalReview(false, true);
-    console.log(`[reframe-identity] removal ${reviewDigest(unframed)} reframe-only ${reviewDigest(reframeOnly)}`);
+    console.log(`[reframe-identity] removal ${await reviewDigest(unframed)} reframe-only ${await reviewDigest(reframeOnly)}`);
     // The unreframed removal still gets the difference panel (main's aligned path).
     expect(unframed.review.layerProgram!.review!.instructions).toContain('third panel');
     // Captured with these fixtures; the unframed removal's crops show every changed pixel 1:1, so its overview pair
-    // goes at 768 px (`reviewPreviewDiet`; main 5acfda7555 sent 1024 px, d4cd5cda…, otherwise the same bytes).
-    expect(reviewDigest(unframed)).toBe('4bd770e6f456623b0638a03153703e33da4b84994efb5671d06984744e6ded70');
-    expect(reviewDigest(reframeOnly)).toBe('b6c133bfd4e15a443e8d9a557611fcebf5209a7b9ea84f2838fe971ace78ea5b');
+    // goes at 768 px (`reviewPreviewDiet`; main 5acfda7555 sent 1024 px). Pinned on decoded pixels since
+    // es-fastpreviewpng (e55272dcc3) swapped the preview encoder: the old PNG-byte pins were 4bd770e6… and b6c133bf…,
+    // and the old encoder still reproduces these pixel digests.
+    expect(await reviewDigest(unframed)).toBe('d866b97147dedd2ebf26f2246899dccbcb95956e52a2f1f341b938414f2eb064');
+    expect(await reviewDigest(reframeOnly)).toBe('feccd3f64066ceae64e6a853d238b93de0bd399e35f77d494e3ecf752f9ad2fe');
   });
 });
