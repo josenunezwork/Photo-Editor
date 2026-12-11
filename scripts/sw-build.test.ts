@@ -445,6 +445,22 @@ describe('standalonePrecachePaths', () => {
     expect(list).toContain('./assets/app.js');
   });
 
+  it('keeps the Jobs dialog out of the install precache while its root is still enumerated', () => {
+    const emitted = ['automation-jobs-dialog-abc123.js'];
+    const list = JSON.parse(standalonePrecachePaths(['app.js', 'AutomationWorkspaceHost-abc123.js', 'automation-jobs-dialog-lazy/nested.js'], [], [], {
+      automationJobsDialog: emitted,
+    })) as string[];
+    // Opened only from the Jobs launcher through a dynamic import: built and served, never warmed at install.
+    expect(emitted).toHaveLength(1);
+    expect(list).not.toContain('./automation-jobs-dialog-lazy/automation-jobs-dialog-abc123.js');
+    expect(list.some((path) => path.startsWith('./automation-jobs-dialog-lazy/'))).toBe(false);
+    // The host that opens it stays installed, and a nested lookalike under assets is install surface.
+    expect(list).toContain('./assets/AutomationWorkspaceHost-abc123.js');
+    expect(list).toContain('./assets/automation-jobs-dialog-lazy/nested.js');
+    const raw = JSON.parse(buildPrecacheManifest(['automation-jobs-dialog-lazy/automation-jobs-dialog-abc123.js', 'assets/app.js'])) as string[];
+    expect(raw).toEqual(['./', './index.html', './assets/app.js']);
+  });
+
   it('keeps the desktop host out of the install precache but keeps its web neighbour', () => {
     const list = JSON.parse(buildPrecacheManifest([
       'desktop-host-lazy/desktopPlatformHost-abc123.js',
