@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4ff98459f8caa7244d4c091abb73398859a59fed",
-  "editorRevision": "4ff98459f8caa7244d4c091abb73398859a59fed",
+  "qualifiedBase": "9904d4e5bea531ce7a5166623164fbd32f935a91",
+  "editorRevision": "9904d4e5bea531ce7a5166623164fbd32f935a91",
   "files": [
     {
       "path": "index.html",
@@ -17766,8 +17766,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectContextWhyLine.tsx",
-      "sha256": "b75bdcd2121ce7c09353d0335ea2384e4c47174bc3caef5e4d8f5c9c454ed779",
-      "bytes": 1127
+      "sha256": "35bb2d55a4f81179f86f480dd3dfc22d139d6f4643cd485c045daefb7811fc33",
+      "bytes": 1592
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodBrandKitBar.tsx",
@@ -17963,6 +17963,11 @@
       "path": "src/ui/projects/project-methods-lazy/handBuiltLookWordsCopy.ts",
       "sha256": "d6908aba0bae1acad40ff55a062b85f28d3b7555dc83bd17bb4589566fc6b8d0",
       "bytes": 3527
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/projectContextSceneCopy.ts",
+      "sha256": "b4d982c80eed42bb191c94f9b7c72efffe2669ff40fb6cd015ad5ae2117098c9",
+      "bytes": 1917
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectContextSources.ts",
