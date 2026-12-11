@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "98c7ad7cb0f06d79506f964b59d71ea1961166ed",
-  "editorRevision": "98c7ad7cb0f06d79506f964b59d71ea1961166ed",
+  "qualifiedBase": "e55272dcc363a3d62f98b1bffab2c5a9f9b08064",
+  "editorRevision": "e55272dcc363a3d62f98b1bffab2c5a9f9b08064",
   "files": [
     {
       "path": "index.html",
@@ -6296,8 +6296,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/pixels.ts",
-      "sha256": "819949ce7f671fa9119ff4d27f941e724822a19e08b5e06afa3fc841b675570c",
-      "bytes": 35049
+      "sha256": "2ce7c0bc9c8fb4fdb356035ed173e1f4b8b017989fac0de0f5ad06f7b2096fbd",
+      "bytes": 35402
     },
     {
       "path": "src/lib/automation/generalImage/productReviewCopy.ts",

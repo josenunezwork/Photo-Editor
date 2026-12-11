@@ -1,26 +1,14 @@
 {
-  "base": "14af0409b9b7d0292fdb999f1399279acb5a865323aedb1ac0d7f61499ad7361",
-  "accepted": "89b7ebd0b4900303d87be077b0cd1f248557c58ad281c69e95bd37c154e7bae0",
+  "base": "89b7ebd0b4900303d87be077b0cd1f248557c58ad281c69e95bd37c154e7bae0",
+  "accepted": "151cc84b0e6cdb7ff70f30f113b3524d071f1d5c020395a15b4e4894e7fcd105",
   "declarations": [
     {
-      "lane": "revert-ed8936c26",
+      "lane": "es-fastpreviewpng",
       "files": [
-        "scripts/catalogue/localMethod.ts",
-        "scripts/catalogue/rawSource.ts",
-        "src/lib/image/foreignImageFormat.ts",
-        "src/lib/image/rawImageDecode.ts"
-      ],
-      "kind": "identity-change",
-      "reason": "Automatic revert of ed8936c26 (Merge branch revert/66def6fb7) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
-    },
-    {
-      "lane": "s-trialworker",
-      "files": [
-        "src/lib/automation/generalImage/methodSampleProof.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
+        "src/lib/automation/generalImage/pixels.ts"
       ],
       "kind": "equivalent",
-      "reason": "methodSampleProof.ts only adds admitWorkerMethodSampleTrial; runMethodSampleTrial, acceptMethodSampleTrial, proof issue and verify are unchanged. projectMethodFlow.ts runs the same runMethodSampleTrial in a worker (in-thread with run options, without Worker, or on any worker failure) and the page admits the reply only after recomputing every digest acceptance relies on. Same trials, same acceptance: methodSampleProof.workerTrial.test.ts (worker reply deep-equals the in-thread trial; each altered field refused) and projectMethodSampleTrial.offMain.test.ts."
+      "reason": "Only the model-bound preview PNG encoder changes (encodeRgba8Png level 6 -> encodeRgba8PngFastBytes level 1, both lossless): pixels.fastpreview.test.ts decodes every preview kind to the same RGBA as before, and encodeGeneralImagePng (kept/exported PNG) stays byte-identical. No saved Look output pixel, matte, tone or hold reads preview PNG bytes."
     }
   ],
   "legacyIdentity": []

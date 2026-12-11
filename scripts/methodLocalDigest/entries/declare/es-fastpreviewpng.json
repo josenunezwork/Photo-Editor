@@ -1,6 +1,0 @@
-{
-  "lane": "es-fastpreviewpng",
-  "files": ["src/lib/automation/generalImage/pixels.ts"],
-  "kind": "equivalent",
-  "reason": "Only the model-bound preview PNG encoder changes (encodeRgba8Png level 6 -> encodeRgba8PngFastBytes level 1, both lossless): pixels.fastpreview.test.ts decodes every preview kind to the same RGBA as before, and encodeGeneralImagePng (kept/exported PNG) stays byte-identical. No saved Look output pixel, matte, tone or hold reads preview PNG bytes."
-}
