@@ -613,6 +613,9 @@ export function bundleBudgetArgs(env = process.env) {
   return ['vite-node', 'scripts/check-bundle-budget.ts', ...(only && only !== 'heavy' ? [] : ['--verify-baseline-pin'])];
 }
 
+/** The package `build` scripts that are exactly `tsc -b` followed by a plain Vite build; see staticSteps. */
+export const VITE_PACKAGE_BUILDS = new Set(['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build']);
+
 /** Keep verify intact; expose each check with the selected landing scope.
  * The build follows typecheck so their incremental cache writers cannot race.
  * Other source checks retain their order while the independent build releases its readers.
@@ -624,9 +627,10 @@ export function staticSteps(options = { full: true }, scripts = JSON.parse(readF
     if (!match) throw new Error(`Unsupported verify step: ${command}`);
     return match[1];
   });
-  // The package build is `tsc -b && vite build`; tsconfig.json covers src (typecheck) and vite.config.ts
-  // (typecheck:scripts), so when both run first the gate builds with Vite alone (about 42 s less per landing).
-  const viteOnly = scripts.build === 'tsc -b && vite build' && ['typecheck', 'typecheck:scripts'].every(name => names.indexOf(name) >= 0 && names.indexOf(name) < names.indexOf('build'));
+  // The package build is `tsc -b` then Vite (VITE_PACKAGE_BUILDS: the bare `vite` bin, or Vite's own entry run by node);
+  // tsconfig.json covers src (typecheck) and vite.config.ts (typecheck:scripts), so when both run first the gate
+  // builds with Vite alone (about 42 s less per landing). Any other build script keeps `npm run build`.
+  const viteOnly = VITE_PACKAGE_BUILDS.has(scripts.build) && ['typecheck', 'typecheck:scripts'].every(name => names.indexOf(name) >= 0 && names.indexOf(name) < names.indexOf('build'));
   return names.map((/** @type {string} */ name) => ({ name,
     ...(name === 'build' && viteOnly ? { command: process.execPath, args: ['scripts/gate/build.mjs'] }
       : { command: NPM, args: ['run', name, ...(name === 'docs:check' && !options.full ? ['--', '--landing'] : [])] }),

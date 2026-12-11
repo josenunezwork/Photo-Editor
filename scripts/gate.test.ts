@@ -242,7 +242,7 @@ async function listParallelConfig(env: Record<string, string>, extra: string[] =
 /** A host above the sharding floor for every qualified source-worker count (shardCapacity needs workers + 4 cores, 24 GiB). */
 const SHARDING_HOST = { cores: 16, memoryGiB: 64 } as const;
 
-function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string; catalogueParts?: string[]; shardingHost?: boolean; desktopDeps?: boolean } = {}) {
+function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string; catalogueParts?: string[]; shardingHost?: boolean; desktopDeps?: boolean; discoveryPrefix?: string } = {}) {
   const root = temporaryRoot();
   for (const folder of ['scripts/gate', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
   // The desktop step is red without installed dependencies; a fixture has them unless a case says otherwise.
@@ -272,7 +272,7 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
   const relatedInventory = options.changedPath
     ? 'for arg do if [ "$arg" = --changed ]; then printf "[]\\n"; exit; fi; done\n'
     : '';
-  const npxBody = `if [ "$1" = vitest ]; then ${discoveryBody ?? `${relatedInventory}printf '%s\\n' '${inventory}'`}; else ${unitBody}; fi`;
+  const npxBody = `if [ "$1" = vitest ]; then ${options.discoveryPrefix ?? ''}${discoveryBody ?? `${relatedInventory}printf '%s\\n' '${inventory}'`}; else ${unitBody}; fi`;
   const commands = { ps: psBody, npm: unitBody, npx: npxBody };
   for (const [name, body] of Object.entries(commands)) {
     const file = resolve(root, name);
@@ -767,9 +767,11 @@ it('builds with Vite alone after the type checks cover tsc -b, and keeps the pac
   expect(parallel.find(step => step.name === 'build')?.deterministic).toBeUndefined();
   expect(parallel.filter(step => step.name !== 'build').every(step => step.deterministic === true)).toBe(true);
   const scripts = { verify: 'npm run typecheck && npm run typecheck:scripts && npm run build', typecheck: 'tsc -b tsconfig.app.json', 'typecheck:scripts': 'tsc -p tsconfig.scripts.json' };
-  expect(staticSteps({ full: true }, { ...scripts, build: 'tsc -b && vite build' }).find(step => step.name === 'build')?.args).toEqual(['scripts/gate/build.mjs']);
+  for (const build of ['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build']) {
+    expect(staticSteps({ full: true }, { ...scripts, build }).find(step => step.name === 'build')).toMatchObject({ command: process.execPath, args: ['scripts/gate/build.mjs'] });
+  }
   // A build script that does more, or a verify without the script typecheck first, keeps `npm run build` and its order.
-  for (const variant of [{ ...scripts, build: 'tsc -b && vite build && node stamp.mjs' }, { ...scripts, verify: 'npm run typecheck && npm run build', build: 'tsc -b && vite build' }]) {
+  for (const variant of [{ ...scripts, build: 'tsc -b && vite build && node stamp.mjs' }, { ...scripts, build: 'tsc -b && node node_modules/vite/bin/vite.js build --mode x' }, { ...scripts, verify: 'npm run typecheck && npm run build', build: 'tsc -b && vite build' }]) {
     const build = staticSteps({ full: true, parallel: true }, variant).find(step => step.name === 'build');
     expect(build).toMatchObject({ args: ['run', 'build'], after: ['typecheck'] });
   }
@@ -1165,9 +1167,15 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
   const fixture = (name: string, extra: Partial<GateStep> = {}): GateStep => ({ name, command: 'fixture', args: [], env: {}, overlapGroup: 'landing', ...extra });
 
   it('starts typecheck and build while unit discovery is still running, and keeps fail-fast discovering first', () => {
-    // Discovery in the fixture answers at once; the checks still start first because it no longer blocks them.
-    const plain = gateCli(['--full'], 'exit 0', 'echo checked', undefined, { env: lander, shardingHost: true });
+    // Causal, not timed: discovery cannot answer until the build's own process has started (it writes a marker named
+    // after its script, `npm run build` or `npx vite build`), and the gate prints a step's header before spawning it.
+    // A gate that held the checks behind discovery would leave the wait to its cap and record the timeout.
+    const marks = temporaryRoot();
+    const waitForChecks = `i=0; while [ ! -f "$GATE_FIXTURE_MARKS/typecheck" ] || [ ! -f "$GATE_FIXTURE_MARKS/build" ]; do i=$((i+1)); if [ $i -gt 300 ]; then : > "$GATE_FIXTURE_MARKS/timed-out"; break; fi; sleep 0.05; done; `;
+    const plain = gateCli(['--full'], 'exit 0', 'case "$2" in typecheck|build) : > "$GATE_FIXTURE_MARKS/$2";; esac; echo checked', undefined,
+      { env: { ...lander, GATE_FIXTURE_MARKS: marks }, shardingHost: true, discoveryPrefix: waitForChecks });
     expect(plain.status, plain.stdout).toBe(0);
+    expect(existsSync(resolve(marks, 'timed-out')), 'discovery waited out its cap: the checks did not start beside it').toBe(false);
     expect(plain.stdout).toContain('(beside the checks)');
     expect(plain.stdout.indexOf('=== typecheck:')).toBeLessThan(plain.stdout.indexOf('=== unit-discovery wall='));
     expect(plain.stdout.indexOf('=== build:')).toBeLessThan(plain.stdout.indexOf('=== unit-discovery wall='));
