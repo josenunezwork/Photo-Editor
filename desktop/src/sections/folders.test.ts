@@ -32,6 +32,7 @@ import { createGrantStore, FolderError, type GrantStore } from '../folderGrants'
 import { createRoute, type AppWindowLike, type InvokeEventLike } from '../ipcRouter';
 import {
   createFoldersSection,
+  ensureParents,
   foldersSmoke,
   listEntries,
   openForRead,
@@ -583,5 +584,116 @@ describe('replace and gone through the section', () => {
       fsFaults.afterOpen = null;
     }
     expect(await call('folders.read', { grantId, path: 'sub/a.jpg' })).toEqual({ ok: false, code: 'gone' });
+  });
+});
+
+describe('createParents', () => {
+  function routedCall() {
+    const { section, window } = makeSection();
+    const route = createRoute({ getWindow: () => window, sections: { names: ['window', 'folders'], sections: new Map([['folders', section]]) } });
+    const frame = { url: 'gimpshop://app/index.html', parent: null };
+    (window.webContents as { mainFrame: unknown }).mainFrame = frame;
+    const event: InvokeEventLike = { sender: window.webContents, senderFrame: frame };
+    return (channel: string, payload: unknown): Promise<unknown> => route(channel, event, payload);
+  }
+
+  /** Every name under `base` (the grant root and the folders beside it), symlinks not followed. */
+  function tree(): string[] {
+    const out: string[] = [];
+    const walk = (folder: string, prefix: string): void => {
+      for (const entry of readdirSync(folder, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        const relative = `${prefix}${entry.name}`;
+        out.push(`${relative}${entry.isDirectory() ? '/' : entry.isSymbolicLink() ? '@' : ''}`);
+        if (entry.isDirectory()) walk(nodePath.join(folder, entry.name), `${relative}/`);
+      }
+    };
+    walk(base, '');
+    return out;
+  }
+
+  it('writes a nested path into new folders with createParents, and refuses it without (today\'s not-found)', async () => {
+    const call = routedCall();
+    const grantId = (await store.add(root)).id;
+    const before = tree();
+    expect(await call('folders.write', { grantId, path: 'a/b/c.png', bytes: new Uint8Array([1, 2]) })).toEqual({ ok: false, code: 'not-found' });
+    expect(tree()).toEqual(before);
+    expect(await call('folders.write', { grantId, path: 'a/b/c.png', bytes: new Uint8Array([1, 2]), createParents: true })).toEqual({ ok: true, value: null });
+    expect([...readFileSync(nodePath.join(root, 'a', 'b', 'c.png'))]).toEqual([1, 2]);
+    // Existing folders are reused; exclusive still means exclusive.
+    expect(await call('folders.write', { grantId, path: 'a/b/d.png', bytes: new Uint8Array([3]), createParents: true })).toEqual({ ok: true, value: null });
+    expect(await call('folders.write', { grantId, path: 'a/b/c.png', bytes: new Uint8Array([9]), createParents: true })).toEqual({ ok: false, code: 'exists' });
+    expect(readdirSync(nodePath.join(root, 'a', 'b')).sort()).toEqual(['c.png', 'd.png']);
+  });
+
+  it('replace and createParents together write into a new folder, then replace there', async () => {
+    const call = routedCall();
+    const grantId = (await store.add(root)).id;
+    expect(await call('folders.write', { grantId, path: 'out/x/r.png', bytes: new Uint8Array([1]), replace: true, createParents: true })).toEqual({ ok: true, value: null });
+    expect(await call('folders.write', { grantId, path: 'out/x/r.png', bytes: new Uint8Array([2, 3]), replace: true, createParents: true })).toEqual({ ok: true, value: null });
+    expect([...readFileSync(nodePath.join(root, 'out', 'x', 'r.png'))]).toEqual([2, 3]);
+    expect(readdirSync(nodePath.join(root, 'out', 'x'))).toEqual(['r.png']);
+  });
+
+  it('a symlinked folder inside the grant that points outside it is denied and makes nothing', async () => {
+    const call = routedCall();
+    const outside = nodePath.join(base, 'outside');
+    mkdirSync(outside);
+    symlinkSync(outside, nodePath.join(root, 'escape'));
+    const grantId = (await store.add(root)).id;
+    const before = tree();
+    expect(await call('folders.write', { grantId, path: 'escape/new/c.png', bytes: new Uint8Array([1]), createParents: true })).toEqual({ ok: false, code: 'denied' });
+    expect(await call('folders.write', { grantId, path: 'escape/c.png', bytes: new Uint8Array([1]), createParents: true })).toEqual({ ok: false, code: 'denied' });
+    expect(tree()).toEqual(before);
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  it('a symlinked folder that stays inside the grant is followed, as for a plain write', async () => {
+    const call = routedCall();
+    mkdirSync(nodePath.join(root, 'real'));
+    symlinkSync(nodePath.join(root, 'real'), nodePath.join(root, 'alias'));
+    const grantId = (await store.add(root)).id;
+    expect(await call('folders.write', { grantId, path: 'alias/n/c.png', bytes: new Uint8Array([4]), createParents: true })).toEqual({ ok: true, value: null });
+    expect([...readFileSync(nodePath.join(root, 'real', 'n', 'c.png'))]).toEqual([4]);
+  });
+
+  it('a .. component is refused at the parser and in the section, and makes nothing', async () => {
+    const call = routedCall();
+    const grant = await grantRecord();
+    const before = tree();
+    expect(await call('folders.write', { grantId: grant.id, path: 'a/../../up/c.png', bytes: new Uint8Array([1]), createParents: true })).toEqual({ ok: false, code: 'bad-request' });
+    expect(await codeOf(ensureParents(grant, 'a/../../up/c.png'))).toBe('bad-request');
+    expect(await codeOf(ensureParents(grant, '../up/c.png'))).toBe('bad-request');
+    expect(await codeOf(ensureParents(grant, '/abs/c.png'))).toBe('bad-request');
+    expect(tree()).toEqual(before);
+  });
+
+  it('a component that is an existing file is refused and makes nothing', async () => {
+    const call = routedCall();
+    mkdirSync(nodePath.join(root, 'a'));
+    writeFileSync(nodePath.join(root, 'a', 'file'), 'x');
+    const grantId = (await store.add(root)).id;
+    const before = tree();
+    expect(await call('folders.write', { grantId, path: 'a/file/b/c.png', bytes: new Uint8Array([1]), createParents: true })).toEqual({ ok: false, code: 'bad-request' });
+    expect(await call('folders.write', { grantId, path: 'a/file/c.png', bytes: new Uint8Array([1]), createParents: true })).toEqual({ ok: false, code: 'bad-request' });
+    expect(tree()).toEqual(before);
+    expect(readFileSync(nodePath.join(root, 'a', 'file'), 'utf8')).toBe('x');
+  });
+
+  it('a dangling symlink as a component is denied and makes nothing', async () => {
+    const call = routedCall();
+    symlinkSync(nodePath.join(base, 'nowhere'), nodePath.join(root, 'dangling'));
+    const grantId = (await store.add(root)).id;
+    const before = tree();
+    expect(await call('folders.write', { grantId, path: 'dangling/c.png', bytes: new Uint8Array([1]), createParents: true })).toEqual({ ok: false, code: 'denied' });
+    expect(tree()).toEqual(before);
+  });
+
+  it('createParents is only the literal true', async () => {
+    const call = routedCall();
+    const grantId = (await store.add(root)).id;
+    for (const createParents of [false, 'true', 1, null]) {
+      expect(await call('folders.write', { grantId, path: 'n/c.png', bytes: new Uint8Array([1]), createParents })).toEqual({ ok: false, code: 'bad-request' });
+    }
+    expect(readdirSync(root)).toEqual([]);
   });
 });
