@@ -65,6 +65,7 @@ import {
 import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
+import { discardStaleGlErrors, glBatchClean, glCallClean } from './gl/glErrorPolicy';
 import { GRADIENT_FILL_MAX_STOPS, GradientFillPrograms, type GradientFillSpec } from './gl/gradientFill';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
@@ -526,7 +527,7 @@ export class Compositor {
         upload.bind(0);
         this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
         this.quad.drawFullscreen(this.convertProgram);
-        if (checked && this.gl.getError() !== this.gl.NO_ERROR) throw new Error('conversion-failed');
+        if (checked && !glBatchClean(this.gl)) throw new Error('conversion-failed');
       } finally {
         target.destroy();
       }
@@ -566,10 +567,12 @@ export class Compositor {
         const startByte = y * width * 4;
         const endByte = (y + bandH) * width * 4;
         upload.uploadSubPixels(0, y, width, bandH, pixels.subarray(startByte, endByte), this.gl.RGBA, this.gl.UNSIGNED_BYTE);
-        if (this.gl.getError() !== this.gl.NO_ERROR) {
+        if (!glCallClean(this.gl)) {
           return false;
         }
         if (y + bandH < height && performance.now() - sliceStart >= 6) {
+          // Boundary before yielding: another caller's stale-error drain must not consume this batch's error.
+          if (!glBatchClean(this.gl)) return false;
           await new Promise<void>((resolve) => setTimeout(resolve, 0));
           sliceStart = performance.now();
         }
@@ -2144,7 +2147,7 @@ export class Compositor {
           if (typeof prevAlign === 'number') gl.pixelStorei(gl.UNPACK_ALIGNMENT, prevAlign);
         }
       });
-      if (gl.getError() !== gl.NO_ERROR) return false;
+      if (!glCallClean(gl)) return false;
       return this.readback.verifyInstalledMatchesUploadRgba8Sync(installed, upload, width, height, true)
         && this.resources.getMask(layerId) === installed;
     } catch {
@@ -2322,18 +2325,19 @@ export class Compositor {
       : -1;
     if (this.gl.isContextLost() || layer.type !== 'raster' || expected.w !== width || expected.h !== height
       || expectedBytes < 0 || !Number.isSafeInteger(expectedBytes) || pixels.byteLength !== expectedBytes
-      || this.resources.getTexture(layer.id) !== null || this.gl.getError() !== this.gl.NO_ERROR) {
+      || this.resources.getTexture(layer.id) !== null) {
       return false;
     }
+    discardStaleGlErrors(this.gl);
 
     try {
       const destination = this.resources.createLayerSourceTexture(layer);
-      if (destination.width !== width || destination.height !== height || this.gl.getError() !== this.gl.NO_ERROR) throw new Error('allocation-failed');
+      if (destination.width !== width || destination.height !== height || !glCallClean(this.gl)) throw new Error('allocation-failed');
 
       const upload = this.createRgba8Texture(width, height);
       try {
         upload.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
-        if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('upload-failed');
+        if (!glCallClean(this.gl)) throw new Error('upload-failed');
         const target = new Framebuffer(this.gl, destination, false);
         try {
           target.bind();
@@ -2343,7 +2347,7 @@ export class Compositor {
           upload.bind(0);
           this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
           this.quad.drawFullscreen(this.convertProgram);
-          if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('conversion-failed');
+          if (!glCallClean(this.gl)) throw new Error('conversion-failed');
         } finally {
           target.destroy();
         }
@@ -2354,7 +2358,7 @@ export class Compositor {
           || !(this.readback
             ? this.readback.verifyInstalledMatchesUploadRgba8Sync(installed, upload, width, height)
             : this.textureMatchesRgba8(installed, width, height, pixels))
-          || this.gl.getError() !== this.gl.NO_ERROR) throw new Error('residency-failed');
+          || !glBatchClean(this.gl)) throw new Error('residency-failed');
       } finally {
         upload.destroy();
       }
@@ -2399,7 +2403,7 @@ export class Compositor {
       && texture !== null
       && texture.width === width
       && texture.height === height
-      && this.gl.getError() === this.gl.NO_ERROR;
+      && glCallClean(this.gl);
   }
 
   /** Native full-resolution evidence; callers must admit allocation before capture. */
@@ -2770,7 +2774,7 @@ export class Compositor {
     const texture = this.resources.getTexture(layerId);
     const mask = this.resources.getMask(layerId);
     if (this.gl.isContextLost() || texture === null || texture.width !== width || texture.height !== height
-      || this.gl.getError() !== this.gl.NO_ERROR) return null;
+      || !glCallClean(this.gl)) return null;
     const witness = Object.freeze(Object.create(null)) as LayerResourceResidencyWitnessV1;
     this.layerResourceWitnesses.set(witness, Object.freeze({
       layerId,
@@ -2800,7 +2804,7 @@ export class Compositor {
       && texture.height === record.height
       && (this.sourceRevisions.get(record.layerId) ?? 0) === record.sourceRevision
       && this.resources.getMaskGeneration(record.layerId) === record.maskGeneration
-      && this.gl.getError() === this.gl.NO_ERROR;
+      && glCallClean(this.gl);
   }
 
   /** Only exact local tab pages carry this proof to a new WebGL allocation. */
@@ -2812,7 +2816,7 @@ export class Compositor {
     return (allowPaged = false) => !this.disposed && !this.gl.isContextLost()
       && this.getSourceRevision(layerId) === revision
       && this.resources.historyResourceIdentityMatches(layerId, identity, allowPaged)
-      && this.gl.getError() === this.gl.NO_ERROR;
+      && glCallClean(this.gl);
   }
 
   /** Exact resource-map absence proof; dimensions and GL error cannot masquerade as cleanup. */
@@ -2827,7 +2831,7 @@ export class Compositor {
    * the source. The paired exact model witness binds selection id and bytes.
    */
   captureDocumentResourceWitness(document: Document): DocumentResourceResidencyWitnessV1 | null {
-    if (this.gl.isContextLost() || this.gl.getError() !== this.gl.NO_ERROR) return null;
+    if (this.gl.isContextLost() || !glCallClean(this.gl)) return null;
     const layers = document.layers.map((layer) => Object.freeze({
       id: layer.id,
       texture: this.resources.getTexture(layer.id),
@@ -2837,7 +2841,7 @@ export class Compositor {
       sourceRevision: this.sourceRevisions.get(layer.id) ?? 0,
       maskGeneration: this.resources.getMaskGeneration(layer.id),
     }));
-    if (this.gl.getError() !== this.gl.NO_ERROR) return null;
+    if (!glCallClean(this.gl)) return null;
     const witness = Object.freeze(Object.create(null)) as DocumentResourceResidencyWitnessV1;
     this.documentResourceWitnesses.set(witness, Object.freeze({
       document,
@@ -2863,7 +2867,7 @@ export class Compositor {
         || (this.sourceRevisions.get(expected.id) ?? 0) !== expected.sourceRevision
         || this.resources.getMaskGeneration(expected.id) !== expected.maskGeneration) return false;
     }
-    return this.gl.getError() === this.gl.NO_ERROR;
+    return glCallClean(this.gl);
   }
 
   duplicateLayerTexture(sourceId: string, target: Layer): void {
@@ -2922,6 +2926,7 @@ export class Compositor {
     if (this.gl.isContextLost() || source.id === target.id || source.type !== target.type || size.w !== targetSize.w || size.h !== targetSize.h
       || this.resources.getTexture(target.id) !== null || (source.type !== 'raster' && !source.hasMask)
       || (target.type !== 'raster' && !target.hasMask)) return null;
+    discardStaleGlErrors(this.gl);
     const sourceWitness = this.captureLayerResourceWitness(source.id, size.w, size.h);
     const sourceTexture = this.resources.getTexture(source.id);
     const sourceMask = this.resources.getMask(source.id);
@@ -2944,7 +2949,7 @@ export class Compositor {
         this.copyTexture(sourceMask, mask);
       }
       const witness = this.captureLayerResourceWitness(target.id, size.w, size.h);
-      if (!witness || !this.layerResourceWitnessMatches(sourceWitness) || !this.layerResourceWitnessMatches(witness) || this.gl.getError() !== this.gl.NO_ERROR) throw new Error('witness');
+      if (!witness || !this.layerResourceWitnessMatches(sourceWitness) || !this.layerResourceWitnessMatches(witness) || !glBatchClean(this.gl)) throw new Error('witness');
       this.invalidate();
       return witness;
     } catch {
@@ -2978,21 +2983,22 @@ export class Compositor {
     if (signal?.aborted || this.disposed || this.gl.isContextLost() || layer.type !== 'raster'
       || expected.w !== width || expected.h !== height
       || expectedBytes < 0 || !Number.isSafeInteger(expectedBytes) || pixels.byteLength !== expectedBytes
-      || this.resources.getTexture(layer.id) !== null || this.gl.getError() !== this.gl.NO_ERROR) {
+      || this.resources.getTexture(layer.id) !== null) {
       return false;
     }
+    discardStaleGlErrors(this.gl);
 
     const stripRows = Math.max(64, Math.floor(options?.stripRows ?? 1024));
     let destination: Texture | null = null;
     try {
       destination = this.resources.createLayerSourceTexture(layer);
-      if (destination.width !== width || destination.height !== height || this.gl.getError() !== this.gl.NO_ERROR) {
+      if (destination.width !== width || destination.height !== height || !glCallClean(this.gl)) {
         throw new Error('allocation-failed');
       }
 
       const upload = this.createRgba8Texture(width, height);
       try {
-        if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('upload-alloc-failed');
+        if (!glCallClean(this.gl)) throw new Error('upload-alloc-failed');
         const rowBytes = width * 4;
         let sliceStart = performance.now();
         for (let y = 0; y < height; y += stripRows) {
@@ -3005,9 +3011,10 @@ export class Compositor {
           this.withGlState(() => {
             upload.uploadSubPixels(0, y, width, bandH, band, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
           });
-          if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('upload-failed');
+          if (!glCallClean(this.gl)) throw new Error('upload-failed');
           options?.onProgress?.(((y + bandH) / height) * 0.6);
           if (y + bandH < height && performance.now() - sliceStart >= 8) {
+            if (!glBatchClean(this.gl)) throw new Error('upload-failed');
             await new Promise<void>((resolve) => setTimeout(resolve, 0));
             sliceStart = performance.now();
           }
@@ -3038,7 +3045,7 @@ export class Compositor {
       if (signal?.aborted || this.disposed || this.gl.isContextLost()
         || !finalInstalled || finalInstalled !== destination
         || finalInstalled.width !== width || finalInstalled.height !== height
-        || this.gl.getError() !== this.gl.NO_ERROR) {
+        || !glBatchClean(this.gl)) {
         throw new Error('residency-failed');
       }
       this.bumpLayerSourceRevision(layer.id);
@@ -3099,10 +3106,10 @@ export class Compositor {
       || (typeof SharedArrayBuffer !== 'undefined' && alpha8.buffer instanceof SharedArrayBuffer)
       || alpha8.byteLength !== expectedPixels
       || this.resources.getMask(layer.id) !== null
-      || this.gl.getError() !== this.gl.NO_ERROR
     ) {
       return false;
     }
+    discardStaleGlErrors(this.gl);
 
     const sourceAlpha = alpha8.slice();
     if (expectedPixels >= 4_000_000) {
@@ -3112,10 +3119,11 @@ export class Compositor {
         || this.disposed
         || this.gl.isContextLost()
         || this.resources.getMask(layer.id) !== null
-        || this.gl.getError() !== this.gl.NO_ERROR
       ) {
         return false;
       }
+      // Nothing of this batch is queued yet; whatever ran during the yield is not ours.
+      discardStaleGlErrors(this.gl);
     }
 
     const hadLayerTexture = this.resources.getTexture(layer.id) !== null;
@@ -3131,7 +3139,7 @@ export class Compositor {
         || source.height !== height
         || destination.width !== width
         || destination.height !== height
-        || this.gl.getError() !== this.gl.NO_ERROR
+        || !glCallClean(this.gl)
       ) {
         throw new Error('mask-allocation-failed');
       }
@@ -3146,7 +3154,7 @@ export class Compositor {
         wrap: this.gl.CLAMP_TO_EDGE,
       });
       try {
-        if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('mask-upload-alloc-failed');
+        if (!glCallClean(this.gl)) throw new Error('mask-upload-alloc-failed');
         const maxBandPixels = Math.min(height, stripRows) * width;
         const packedBytes = new Uint8Array(maxBandPixels * 4);
         const packedWords = littleEndian ? new Uint32Array(packedBytes.buffer) : null;
@@ -3195,13 +3203,16 @@ export class Compositor {
             }
             destination.uploadSubPixels(0, height - y - bandH, width, bandH, packedView, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
           });
-          if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('mask-upload-failed');
+          if (!glCallClean(this.gl)) throw new Error('mask-upload-failed');
           if (y + bandH < height && performance.now() - sliceStart >= 8) {
+            if (!glBatchClean(this.gl)) throw new Error('mask-upload-failed');
             await new Promise<void>((resolve) => setTimeout(resolve, 0));
             sliceStart = performance.now();
           }
         }
 
+        // Boundary before the verify awaits: the whole allocation + upload batch.
+        if (!glBatchClean(this.gl)) throw new Error('mask-upload-failed');
         const installed = this.resources.getMask(layer.id);
         if (
           signal?.aborted
@@ -3233,7 +3244,7 @@ export class Compositor {
         || finalInstalled !== destination
         || finalInstalled.width !== width
         || finalInstalled.height !== height
-        || this.gl.getError() !== this.gl.NO_ERROR
+        || !glBatchClean(this.gl)
       ) {
         throw new Error('mask-residency-failed');
       }
@@ -4591,7 +4602,7 @@ export class Compositor {
    * while failing closed on any uncommitted GPU stroke, mask edit, or effect change.
    */
   captureCompositeReadbackWitness(document: Document): CompositeReadbackWitnessV1 | null {
-    if (this.disposed || this.gl.isContextLost() || this.gl.getError() !== this.gl.NO_ERROR) {
+    if (this.disposed || this.gl.isContextLost() || !glCallClean(this.gl)) {
       return null;
     }
 
@@ -4609,7 +4620,7 @@ export class Compositor {
       });
     });
 
-    if (this.gl.getError() !== this.gl.NO_ERROR) {
+    if (!glCallClean(this.gl)) {
       return null;
     }
 
@@ -4666,7 +4677,7 @@ export class Compositor {
       }
     }
 
-    return this.gl.getError() === this.gl.NO_ERROR;
+    return glCallClean(this.gl);
   }
 
   /**
@@ -5805,7 +5816,7 @@ export class Compositor {
     }
 
     this.withGlState(() => {
-      this.assertNoGlError('before texture copy');
+      this.assertNoGlCallError('before texture copy');
       // Copy is a whole-texture primitive. An inherited dirty-rect scissor
       // must never turn it into a partial history snapshot. The one exception
       // is the incremental region replay, whose document-space pool copies
@@ -5821,7 +5832,7 @@ export class Compositor {
         source.bind(0);
         this.copyProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
         this.quad.drawFullscreen(this.copyProgram);
-        this.assertNoGlError('during texture copy');
+        this.assertNoGlCallError('during texture copy');
       } finally {
         target.destroy();
       }
@@ -5920,8 +5931,14 @@ export class Compositor {
     return true;
   }
 
+  /** Batch boundary: always drains the GL error queue (see glErrorPolicy). */
   private assertNoGlError(stage: string): void {
-    if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error(`WebGL error ${stage}.`);
+    if (!glBatchClean(this.gl)) throw new Error(`WebGL error ${stage}.`);
+  }
+
+  /** Per-call check: dev builds or the debug flag only (see glErrorPolicy). */
+  private assertNoGlCallError(stage: string): void {
+    if (!glCallClean(this.gl)) throw new Error(`WebGL error ${stage}.`);
   }
 
   private withGlState<T>(operation: () => T): T {

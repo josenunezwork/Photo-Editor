@@ -1,4 +1,5 @@
 import type { Texture } from './texture';
+import { glPerCallErrorChecksEnabled, throwOnGlBatchError, throwOnGlCallError } from './glErrorPolicy';
 import { waitGpuFenceAsync } from './waitGpuFence';
 
 /**
@@ -277,14 +278,6 @@ function assertValidSnapshotShape(
 function throwIfContextLost(gl: WebGL2RenderingContext, operation: string): void {
   if (gl.isContextLost()) {
     throw new Error('Cannot ' + operation + ' after the WebGL context is lost.');
-  }
-}
-
-function throwOnGlError(gl: WebGL2RenderingContext, operation: string): void {
-  const error = gl.getError();
-
-  if (error !== gl.NO_ERROR) {
-    throw new Error(operation + ' failed with WebGL error 0x' + error.toString(16) + '.');
   }
 }
 
@@ -602,9 +595,9 @@ function captureTextureSnapshot(
 
     gl.viewport(0, 0, texture.width, texture.height);
     if (previousPackAlignment !== null) gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
-    throwOnGlError(gl, 'Preparing raw texture capture');
+    throwOnGlCallError(gl, 'Preparing raw texture capture');
     readRectInto(gl, 0, 0, texture.width, texture.height, storage, transfer, data);
-    throwOnGlError(gl, 'Raw texture readback');
+    throwOnGlBatchError(gl, 'Raw texture readback');
   } finally {
     gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
     if (previousPackAlignment !== null) gl.pixelStorei(gl.PACK_ALIGNMENT, previousPackAlignment);
@@ -775,9 +768,9 @@ function readRawTextureRect(
       throw new Error('Texture is not framebuffer-complete for raw recovery capture.');
     }
     gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
-    throwOnGlError(gl, 'Preparing raw texture capture');
+    throwOnGlCallError(gl, 'Preparing raw texture capture');
     readRectInto(gl, x, y, width, height, storage, transfer, data);
-    throwOnGlError(gl, 'Raw texture readback');
+    throwOnGlBatchError(gl, 'Raw texture readback');
   } finally {
     gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
     gl.pixelStorei(gl.PACK_ALIGNMENT, previousPackAlignment);
@@ -856,7 +849,7 @@ async function readRawTextureRectAsync(
           gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
           gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
           gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
-          throwOnGlError(gl, 'Preparing async raw texture capture');
+          throwOnGlCallError(gl, 'Preparing async raw texture capture');
           const rows = Math.min(maxStripRows, height - stripY);
           const pbo = gl.createBuffer();
           if (!pbo) {
@@ -870,8 +863,7 @@ async function readRawTextureRectAsync(
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
           gl.bufferData(gl.PIXEL_PACK_BUFFER, rows * rowBytes, gl.STREAM_READ);
           gl.readPixels(x, y + stripY, width, rows, rawStorageReadFormat(gl, transfer), rawStoragePixelType(gl, transfer), 0);
-          // Error queries can wait for GPU work. Check one bounded strip before yielding so no other caller consumes its error.
-          throwOnGlError(gl, 'Submitting async raw texture capture strip');
+          throwOnGlCallError(gl, 'Submitting async raw texture capture strip');
         } finally {
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
           gl.pixelStorei(gl.PACK_ALIGNMENT, previousPackAlignment);
@@ -888,6 +880,9 @@ async function readRawTextureRectAsync(
           && stripY + maxStripRows < height
           && performance.now() - submissionSliceStart >= 3.5
         ) {
+          // Error queries wait for GPU work. Drain once before yielding so no other caller consumes this batch's error
+          // (with per-call checks on, the strip check above already ran).
+          if (!glPerCallErrorChecksEnabled()) throwOnGlBatchError(gl, 'Submitting async raw texture capture strip');
           await new Promise<void>(resolve => setTimeout(resolve, 0));
           if (invalidated()) {
             throw new Error('Raw texture capture invalidated during strip submission.');
@@ -900,7 +895,7 @@ async function readRawTextureRectAsync(
         throw new Error('Unable to create GPU fence for raw texture capture.');
       }
       gl.flush();
-      throwOnGlError(gl, 'Submitting async raw texture capture');
+      throwOnGlBatchError(gl, 'Submitting async raw texture capture');
     } finally {
       gl.deleteFramebuffer(framebuffer);
     }
@@ -953,7 +948,7 @@ async function readRawTextureRectAsync(
       }
     }
 
-    throwOnGlError(gl, 'Raw texture async readback');
+    throwOnGlBatchError(gl, 'Raw texture async readback');
 
     return data;
   } finally {
@@ -1005,7 +1000,7 @@ export function restoreRawTextureSnapshot(
     : null;
 
   try {
-    throwOnGlError(gl, 'Preparing raw texture restore');
+    throwOnGlCallError(gl, 'Preparing raw texture restore');
     if (previousUnpackAlignment !== null) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     if (snapshot.storage === 'rgba16f-u8') {
       // RGBA16F cannot take UNSIGNED_BYTE uploads; the codes expand to the texture's exact half bits.
@@ -1013,7 +1008,7 @@ export function restoreRawTextureSnapshot(
     } else {
       texture.uploadPixels(snapshot.data, rawStorageReadFormat(gl, snapshot.storage), rawStoragePixelType(gl, snapshot.storage));
     }
-    throwOnGlError(gl, 'Raw texture upload');
+    throwOnGlBatchError(gl, 'Raw texture upload');
   } finally {
     if (previousUnpackAlignment !== null) gl.pixelStorei(gl.UNPACK_ALIGNMENT, previousUnpackAlignment);
     gl.bindTexture(gl.TEXTURE_2D, previousTexture);
@@ -1040,7 +1035,7 @@ export function rawTextureMatchesSnapshot(
   const storage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
   if (texture.width !== snapshot.width || texture.height !== snapshot.height || storage !== snapshot.storage
     || texture.format !== rawStorageReadFormat(gl, storage)) return false;
-  throwOnGlError(gl, 'Preparing raw texture comparison');
+  throwOnGlCallError(gl, 'Preparing raw texture comparison');
   const channels = rawStorageChannels(storage);
   const scratch = allocateRawStorage(storage, Math.min(texture.width, 256) * Math.min(texture.height, 64) * channels);
   const expected = new Uint8Array(snapshot.data.buffer, snapshot.data.byteOffset, snapshot.data.byteLength);
@@ -1058,14 +1053,14 @@ export function rawTextureMatchesSnapshot(
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     gl.pixelStorei(gl.PACK_ALIGNMENT, 1); gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
     gl.pixelStorei(gl.PACK_SKIP_ROWS, 0); gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
-    throwOnGlError(gl, 'Preparing raw texture comparison');
+    throwOnGlCallError(gl, 'Preparing raw texture comparison');
     for (let y = 0; y < texture.height; y += 64) {
       const height = Math.min(64, texture.height - y);
       for (let x = 0; x < texture.width; x += 256) {
         const width = Math.min(256, texture.width - x);
         throwIfContextLost(gl, 'compare a raw texture snapshot');
         gl.readPixels(x, y, width, height, rawStorageReadFormat(gl, storage), rawStoragePixelType(gl, storage), scratch);
-        throwOnGlError(gl, 'Raw texture comparison readback');
+        throwOnGlCallError(gl, 'Raw texture comparison readback');
         throwIfContextLost(gl, 'compare a raw texture snapshot');
         const actual = new Uint8Array(scratch.buffer, scratch.byteOffset, width * height * bytesPerPixel);
         for (let row = 0; row < height; row++) {
@@ -1084,6 +1079,6 @@ export function rawTextureMatchesSnapshot(
     gl.pixelStorei(gl.PACK_ALIGNMENT, pack[0]!); gl.pixelStorei(gl.PACK_ROW_LENGTH, pack[1]!);
     gl.pixelStorei(gl.PACK_SKIP_ROWS, pack[2]!); gl.pixelStorei(gl.PACK_SKIP_PIXELS, pack[3]!);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer); gl.deleteFramebuffer(framebuffer);
-    throwOnGlError(gl, 'Restoring raw texture comparison state');
+    throwOnGlBatchError(gl, 'Restoring raw texture comparison state');
   }
 }
