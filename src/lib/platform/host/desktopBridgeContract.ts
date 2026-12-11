@@ -33,6 +33,8 @@ export const DESKTOP_MAX_TOKEN_LENGTH = 512;
 export const DESKTOP_ERROR_CODES = Object.freeze([
   'bad-request', 'bad-reply', 'unavailable', 'cancelled', 'denied', 'not-found', 'exists',
   'too-large', 'not-configured', 'port-busy', 'failed',
+  // A grant whose folder was moved, deleted or replaced: offer "pick the folder again".
+  'gone',
 ] as const);
 export type DesktopErrorCode = (typeof DESKTOP_ERROR_CODES)[number];
 export interface DesktopError { readonly ok: false; readonly code: DesktopErrorCode }
@@ -210,11 +212,14 @@ export const DESKTOP_CHANNELS = Object.freeze({
   },
   'folders.write': {
     section: 'folders',
-    request: (input: unknown): { readonly grantId: string; readonly path: string; readonly bytes: Uint8Array } | undefined => (
-      hasExactKeys(input, ['grantId', 'path', 'bytes']) && isGrantId(input.grantId) && isSafeRelativePath(input.path) && isBytes(input.bytes)
-        ? { grantId: input.grantId, path: input.path, bytes: input.bytes }
-        : undefined
-    ),
+    // Exclusive by default (`exists` when the name is taken). `replace: true` (only the literal `true`)
+    // publishes atomically over an existing file, so an export re-run can overwrite its own output.
+    request: (input: unknown): { readonly grantId: string; readonly path: string; readonly bytes: Uint8Array; readonly replace?: true } | undefined => {
+      if (!hasExactKeys(input, ['grantId', 'path', 'bytes'], ['replace'])) return undefined;
+      if (!isGrantId(input.grantId) || !isSafeRelativePath(input.path) || !isBytes(input.bytes)) return undefined;
+      if (!Object.prototype.hasOwnProperty.call(input, 'replace')) return { grantId: input.grantId, path: input.path, bytes: input.bytes };
+      return input.replace === true ? { grantId: input.grantId, path: input.path, bytes: input.bytes, replace: true } : undefined;
+    },
     response: nothing,
   },
   'folders.reveal': {

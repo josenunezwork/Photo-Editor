@@ -3,7 +3,7 @@
 // os.tmpdir() is touched, and no reply ever carries an absolute path.
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, watch as fsWatch, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, watch as fsWatch, writeFileSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
@@ -11,12 +11,14 @@ import * as nodePath from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const openedPaths: string[] = [];
-const fsFaults = { linkCode: null as string | null };
+const fsFaults = { linkCode: null as string | null, afterOpen: null as ((path: string) => void) | null };
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>();
   const open = (async (...args: Parameters<typeof real.open>) => {
     openedPaths.push(String(args[0]));
-    return real.open(...args);
+    const handle = await real.open(...args);
+    fsFaults.afterOpen?.(String(args[0]));
+    return handle;
   }) as typeof real.open;
   const link = (async (...args: Parameters<typeof real.link>) => {
     if (fsFaults.linkCode !== null) throw Object.assign(new Error('no links'), { code: fsFaults.linkCode });
@@ -439,4 +441,147 @@ describe('the section through the IPC router', () => {
     const checks = await foldersSmoke(section, store);
     expect(checks).toEqual({ grant: true, read: true, 'refuses-parent': true, watch: true, forget: true });
   }, 10_000);
+});
+
+describe('replace and gone through the section', () => {
+  function routed(overrides: Partial<FoldersDeps> = {}) {
+    const { section, window } = makeSection(overrides);
+    const route = createRoute({ getWindow: () => window, sections: { names: ['window', 'folders'], sections: new Map([['folders', section]]) } });
+    const frame = { url: 'gimpshop://app/index.html', parent: null };
+    (window.webContents as { mainFrame: unknown }).mainFrame = frame;
+    const event: InvokeEventLike = { sender: window.webContents, senderFrame: frame };
+    const replies: unknown[] = [];
+    const call = async (channel: string, payload: unknown): Promise<unknown> => {
+      const reply = await route(channel, event, payload);
+      replies.push(reply);
+      return reply;
+    };
+    const noAbsolutePaths = (): void => {
+      const text = JSON.stringify(replies, (_key, value: unknown) => (value instanceof Uint8Array ? [...value] : value));
+      expect(text).not.toContain(base);
+      expect(text).not.toContain(tmpdir());
+    };
+    return { call, noAbsolutePaths };
+  }
+
+  it('replace: true overwrites the earlier output atomically; anything else is refused', async () => {
+    const { call, noAbsolutePaths } = routed();
+    const grantId = (await store.add(root)).id;
+    expect(await call('folders.write', { grantId, path: 'out.jpg', bytes: new Uint8Array([1]) })).toEqual({ ok: true, value: null });
+    expect(await call('folders.write', { grantId, path: 'out.jpg', bytes: new Uint8Array([2]) })).toEqual({ ok: false, code: 'exists' });
+    for (const replace of [false, 'true', 1, null]) {
+      expect(await call('folders.write', { grantId, path: 'out.jpg', bytes: new Uint8Array([3]), replace })).toEqual({ ok: false, code: 'bad-request' });
+    }
+    expect([...readFileSync(nodePath.join(root, 'out.jpg'))]).toEqual([1]);
+    expect(await call('folders.write', { grantId, path: 'out.jpg', bytes: new Uint8Array([4, 5]), replace: true })).toEqual({ ok: true, value: null });
+    expect([...readFileSync(nodePath.join(root, 'out.jpg'))]).toEqual([4, 5]);
+    // A new name with replace is simply created.
+    expect(await call('folders.write', { grantId, path: 'fresh.jpg', bytes: new Uint8Array([6]), replace: true })).toEqual({ ok: true, value: null });
+    expect(readdirSync(root).sort()).toEqual(['fresh.jpg', 'out.jpg']);
+    noAbsolutePaths();
+  });
+
+  it('replace never follows a symlink leaf, never leaves the root, and a failed replace keeps the old file', async () => {
+    const { call, noAbsolutePaths } = routed();
+    const grantId = (await store.add(root)).id;
+    mkdirSync(nodePath.join(base, 'elsewhere'));
+    writeFileSync(nodePath.join(base, 'elsewhere', 'target.jpg'), 'outside');
+    symlinkSync(nodePath.join(base, 'elsewhere', 'target.jpg'), nodePath.join(root, 'link.jpg'));
+    symlinkSync(nodePath.join(base, 'elsewhere'), nodePath.join(root, 'linkdir'));
+    expect(await call('folders.write', { grantId, path: 'link.jpg', bytes: new Uint8Array([9]), replace: true })).toEqual({ ok: false, code: 'denied' });
+    expect(await call('folders.write', { grantId, path: 'linkdir/target.jpg', bytes: new Uint8Array([9]), replace: true })).toEqual({ ok: false, code: 'denied' });
+    expect(await call('folders.write', { grantId, path: '../elsewhere/target.jpg', bytes: new Uint8Array([9]), replace: true })).toEqual({ ok: false, code: 'bad-request' });
+    expect(readFileSync(nodePath.join(base, 'elsewhere', 'target.jpg'), 'utf8')).toBe('outside');
+    expect(readdirSync(nodePath.join(base, 'elsewhere'))).toEqual(['target.jpg']);
+
+    writeFileSync(nodePath.join(root, 'keep.jpg'), 'old');
+    const probe = await nodeFs.open(nodePath.join(base, 'probe-r'), 'w');
+    const proto = Object.getPrototypeOf(probe) as { write: (...args: unknown[]) => Promise<unknown> };
+    await probe.close();
+    const original = proto.write;
+    const spy = vi.spyOn(proto, 'write').mockImplementation(async function (this: nodeFs.FileHandle, ...args: unknown[]) {
+      await original.call(this, (args[0] as Uint8Array).subarray(0, 4), 0, 4);
+      throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+    });
+    try {
+      expect(await call('folders.write', { grantId, path: 'keep.jpg', bytes: new Uint8Array(1000).fill(7), replace: true })).toEqual({ ok: false, code: 'failed' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(readFileSync(nodePath.join(root, 'keep.jpg'), 'utf8')).toBe('old');
+    expect(readdirSync(root).filter(name => name.endsWith('.gimpshop-tmp'))).toEqual([]);
+    noAbsolutePaths();
+  });
+
+  it('replace refuses a parent swapped for a link after the temp file opened (TOCTOU)', async () => {
+    const { call } = routed();
+    const grantId = (await store.add(root)).id;
+    mkdirSync(nodePath.join(root, 'sub'));
+    writeFileSync(nodePath.join(root, 'sub', 'a.jpg'), 'old');
+    mkdirSync(nodePath.join(base, 'elsewhere'));
+    let swaps = 0;
+    fsFaults.afterOpen = (path) => {
+      if (!path.endsWith('.gimpshop-tmp') || swaps > 0) return;
+      swaps += 1;
+      renameSync(nodePath.join(root, 'sub'), nodePath.join(root, 'sub-moved'));
+      symlinkSync(nodePath.join(base, 'elsewhere'), nodePath.join(root, 'sub'));
+    };
+    try {
+      expect(await call('folders.write', { grantId, path: 'sub/a.jpg', bytes: new Uint8Array([9]), replace: true })).toEqual({ ok: false, code: 'denied' });
+    } finally {
+      fsFaults.afterOpen = null;
+    }
+    expect(swaps).toBe(1);
+    expect(readdirSync(nodePath.join(base, 'elsewhere'))).toEqual([]);
+    expect(readFileSync(nodePath.join(root, 'sub-moved', 'a.jpg'), 'utf8')).toBe('old');
+  });
+
+  it('answers gone after the granted folder is moved or deleted, and never re-creates it', async () => {
+    const shown: string[] = [];
+    const { call, noAbsolutePaths } = routed({ showItemInFolder: path => { shown.push(path); } });
+    writeFileSync(nodePath.join(root, 'a.txt'), 'a');
+    const grantId = (await store.add(root)).id;
+    // A missing file in a live folder is still not-found, and an unknown grant id too.
+    expect(await call('folders.read', { grantId, path: 'missing.txt' })).toEqual({ ok: false, code: 'not-found' });
+    expect(await call('folders.read', { grantId: '0'.repeat(32), path: 'a.txt' })).toEqual({ ok: false, code: 'not-found' });
+
+    renameSync(root, nodePath.join(base, 'photos-moved'));
+    const gone = { ok: false, code: 'gone' };
+    expect(await call('folders.entries', { grantId, maxDepth: 2, maxFiles: 10 })).toEqual(gone);
+    expect(await call('folders.read', { grantId, path: 'a.txt' })).toEqual(gone);
+    expect(await call('folders.write', { grantId, path: 'b.txt', bytes: new Uint8Array([1]) })).toEqual(gone);
+    expect(await call('folders.write', { grantId, path: 'a.txt', bytes: new Uint8Array([1]), replace: true })).toEqual(gone);
+    expect(await call('folders.reveal', { grantId })).toEqual(gone);
+    expect(await call('folders.reveal', { grantId, path: 'a.txt' })).toEqual(gone);
+    expect(await call('folders.watch', { grantId })).toEqual(gone);
+    expect(shown).toEqual([]);
+    expect(readdirSync(base).includes('photos')).toBe(false);
+    expect(readFileSync(nodePath.join(base, 'photos-moved', 'a.txt'), 'utf8')).toBe('a');
+
+    // A file put where the folder was is not the granted folder: still gone.
+    writeFileSync(root, 'not a folder');
+    expect(await call('folders.read', { grantId, path: 'a.txt' })).toEqual(gone);
+    rmSync(root);
+
+    // Unwatch and forget never touch the folder, so a gone grant can still be dropped.
+    expect(await call('folders.unwatch', { grantId })).toEqual({ ok: true, value: null });
+    expect(await call('folders.forget', { grantId })).toEqual({ ok: true, value: null });
+    expect(await call('folders.grants', {})).toEqual({ ok: true, value: [] });
+    noAbsolutePaths();
+  });
+
+  it('answers gone when the folder vanishes during the call', async () => {
+    const { call } = routed();
+    mkdirSync(nodePath.join(root, 'sub'));
+    const grantId = (await store.add(root)).id;
+    fsFaults.afterOpen = (path) => {
+      if (path.endsWith('.gimpshop-tmp')) renameSync(root, nodePath.join(base, 'photos-moved'));
+    };
+    try {
+      expect(await call('folders.write', { grantId, path: 'sub/a.jpg', bytes: new Uint8Array([1]), replace: true })).toEqual({ ok: false, code: 'gone' });
+    } finally {
+      fsFaults.afterOpen = null;
+    }
+    expect(await call('folders.read', { grantId, path: 'sub/a.jpg' })).toEqual({ ok: false, code: 'gone' });
+  });
 });
