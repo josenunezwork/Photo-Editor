@@ -135,15 +135,19 @@ export class ObjectSegmentationRuntime {
     if (this.disposed) return Promise.reject(new Error('Local object segmentation runtime is disposed.'));
     if (this.compiled) return this.compiled;
     const cachedOnly = mode === 'cached';
+    const loadBytes = () => this.options.loadModelBytes ? this.options.loadModelBytes(signal) : loadSalientObjectModelBytes({
+      ...(this.options.fetch ? { fetch: this.options.fetch } : {}), ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}),
+      ...(signal ? { signal } : {}), ...(this.options.onDownloadProgress ? { onProgress: this.options.onDownloadProgress } : {}) });
+    // An early load starts the download alongside the runtime's own module and WASM load instead of after it.
+    const earlyBytes = mode === 'early' ? loadBytes() : null;
+    void earlyBytes?.catch(() => undefined);
     const loading = (async () => {
       const module = await (this.options.loadModule ?? (async () => (await import('@litertjs/core')) as unknown as LiteRtModule))();
       await loadWasmOnce(module, this.options.wasmUrl ?? browserUrl('litert-wasm/'));
       // A warm reads the cache only; a test loader stands in for the cache as it does for the download.
       const cached = cachedOnly && !this.options.loadModelBytes ? await cachedModelBytes(await openModelCache(this.options.caches)) : null;
       if (cachedOnly && !this.options.loadModelBytes && !cached) throw new ModelNotCachedError();
-      const bytes = cached ?? await (this.options.loadModelBytes ? this.options.loadModelBytes(signal) : loadSalientObjectModelBytes({
-        ...(this.options.fetch ? { fetch: this.options.fetch } : {}), ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}),
-        ...(signal ? { signal } : {}), ...(this.options.onDownloadProgress ? { onProgress: this.options.onDownloadProgress } : {}) }));
+      const bytes = cached ?? await (earlyBytes ?? loadBytes());
       let model: CompiledModel | null = null, backend: 'webgpu' | 'wasm' = 'wasm';
       if (module.isWebGPUSupported()) { try { model = await module.loadAndCompile(bytes, { accelerator: 'webgpu' }) as unknown as CompiledModel; backend = 'webgpu'; } catch { model = null; } }
       model ??= await module.loadAndCompile(bytes, { accelerator: 'wasm' }) as unknown as CompiledModel;

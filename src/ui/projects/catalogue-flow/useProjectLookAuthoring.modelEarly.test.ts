@@ -161,6 +161,22 @@ describe('the look proposal fetches the object model before sample choosing reso
   });
 });
 
+it('the early download starts alongside the runtime module load, not after it', async () => {
+  const net = network();
+  let release!: () => void;
+  const module = fakeLiteRt();
+  const runtime = new ObjectSegmentationRuntime({ loadModule: () => new Promise(resolve => { release = () => resolve(module as never); }),
+    wasmUrl: 'litert-wasm/', caches: null, fetch: net.fetch as unknown as typeof fetch });
+  const warmed = runtime.warm({ kind: 'warm', download: true });
+  await waitFor(() => expect(net.fetch).toHaveBeenCalledTimes(1));
+  const trial1 = runtime.segment(photo);
+  release();
+  net.requests[0]!.answer(new Response(new Uint8Array(MODEL_BYTES)));
+  await expect(warmed).resolves.toBe(true);
+  expect((await trial1).alpha.length).toBeGreaterThan(0);
+  expect(net.fetch).toHaveBeenCalledTimes(1);
+});
+
 describe('a failed or stopped early fetch leaves trial 1 to fetch as before', () => {
   it('an early fetch that fails: trial 1, which had joined it, downloads on its own', async () => {
     const { runtime, net } = pageWorker();
