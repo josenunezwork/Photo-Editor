@@ -4,7 +4,7 @@ import { isRemovalRequest } from './removalRequest';
 import { collectMatteRefs, mapMattePartRefs, resolveMatte } from './matteExpr';
 import { planLayerFrameExpansion, reframeLayerProgramAtlas } from './layerProgramRunner';
 import type { GeneralImageLayerProgramRepairReply, LayerProgramPointCandidate } from './layerProgramContract';
-import type { SceneModel, ScenePart } from './sceneModelTypes';
+import { SCENE_MODEL_GRID, type SceneModel, type SceneNormalizedBox, type ScenePart } from './sceneModelTypes';
 import type { GeneralImageGroundingAnswer, GeneralImageGroundingQuestion } from './types';
 import type {
   Doubt,
@@ -237,6 +237,10 @@ const SUBJECT_PHRASES: readonly RegExp[] = [
 
 /** Rule-12 counter: Tier-1 product queries started for a whole-photo background layer with no product part. */
 export const wholeWhereProductQueries = { count: 0 };
+/** Rule-12 counter: those queries that carried the layer's own box because the intent named no subject noun. */
+export const wholeWhereBoxSeededQueries = { count: 0 };
+/** A layer box seeds the generic "product" prompt only when it leaves at least 10% of the working frame outside it. */
+const WHOLE_WHERE_BOX_MAX_AREA = 0.9;
 
 /** The scene-model seam the whole-photo background step needs: the Tier-1 query and the parts it already holds. */
 export type WholeWhereProductScene = Pick<SceneModel, 'ensurePart' | 'getPartsByKind'>;
@@ -257,7 +261,8 @@ export function wholeWhereSubjectNoun(say: string | undefined): string | null {
  * the scene has no reliable product part, or null (every other program). On main such a layer always refuses: the
  * render rule (`wholeWhereBackdropAlpha`) needs a product part to take the subject from.
  */
-function wholeWherePrompt(program: LayerProgram, scene: WholeWhereProductScene, atlas: PartAtlas | undefined): string | null {
+function wholeWherePrompt(program: LayerProgram, scene: WholeWhereProductScene, atlas: PartAtlas | undefined):
+  Readonly<{ prompt: string; box?: SceneNormalizedBox }> | null {
   const layers = [...program.pre, ...program.post].filter(layer => layer.kind === 'patch' && 'op' in layer.source
     && WHOLE_WHERE_BACKGROUND_OPS.has(layer.source.op));
   if (!layers.length || typeof scene.ensurePart !== 'function' || typeof scene.getPartsByKind !== 'function'
@@ -273,7 +278,28 @@ function wholeWherePrompt(program: LayerProgram, scene: WholeWhereProductScene, 
       && matte.alpha.length === width * height && matte.alpha.every(value => value === 255);
   });
   if (!whole) return null;
-  return wholeWhereSubjectNoun(program.intent.find(item => item.layerId === whole.id)?.say) ?? 'product';
+  const noun = wholeWhereSubjectNoun(program.intent.find(item => item.layerId === whole.id)?.say);
+  if (noun) return { prompt: noun };
+  const box = wholeWhereSeedBox(whole);
+  return box ? { prompt: 'product', box } : { prompt: 'product' };
+}
+
+/**
+ * The layer's own left/top/right/bottom op params (0..10000 source grid; the working frame is the whole source, so the
+ * grid maps 1:1) as a SAM box seed, or null when the op carries no valid box or the box is not partial (> 90% of frame).
+ */
+function wholeWhereSeedBox(layer: Layer): SceneNormalizedBox | null {
+  if (layer.kind !== 'patch' || !('op' in layer.source)) return null;
+  const params = layer.source.params as Readonly<Record<string, unknown>> | null | undefined;
+  if (!params || typeof params !== 'object') return null;
+  const read = (key: string) => {
+    const value = params[key];
+    return typeof value === 'number' && Number.isFinite(value) ? Math.round(Math.max(0, Math.min(SCENE_MODEL_GRID, value))) : null;
+  };
+  const left = read('left'), top = read('top'), right = read('right'), bottom = read('bottom');
+  if (left === null || top === null || right === null || bottom === null || right <= left || bottom <= top) return null;
+  if ((right - left) * (bottom - top) > WHOLE_WHERE_BOX_MAX_AREA * SCENE_MODEL_GRID * SCENE_MODEL_GRID) return null;
+  return { left, top, right, bottom };
 }
 
 /**
@@ -420,12 +446,16 @@ export async function groundLayerProgramQueries(
 
   // A whole-photo background layer with no product part refuses on main. Ask the scene once for the product the layer's
   // intent names (Tier-1, people checked), so the render rule can take the subject from it. No product keeps the refusal.
+  // With no subject noun, the layer's own partial box seeds the generic prompt, so a busy scene answers with its object.
   const productPrompt = scene ? wholeWherePrompt(program, scene, atlas) : null;
   if (scene && productPrompt) {
     signal.throwIfAborted();
     wholeWhereProductQueries.count++;
+    if (productPrompt.box) wholeWhereBoxSeededQueries.count++;
     try {
-      await scene.ensurePart({ kind: 'people-and-products', productPrompts: [productPrompt] }, signal);
+      await scene.ensurePart(productPrompt.box
+        ? { kind: 'people-and-products', productPrompts: [productPrompt.prompt], box: productPrompt.box }
+        : { kind: 'people-and-products', productPrompts: [productPrompt.prompt] }, signal);
     } catch (error) {
       // A failed query leaves the scene as it was, so the layer keeps main's refusal.
       if (signal.aborted) throw error;

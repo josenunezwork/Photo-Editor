@@ -804,6 +804,9 @@ function estimateFloorWallPlanes(
 type FindGroundingContext = PartGroundingContext & { readonly primaryTarget?: true; readonly removalTarget?: true };
 type SamBoxChoice = { readonly alpha: Uint8Array; readonly score: number; readonly scoreKind: SceneRawSegmentMask['scoreKind']; readonly alreadyGrown?: true };
 
+/** Rule-12 counter: box-seeded product prompts sent to `segmentBox` by a boxed people-and-products query. */
+export const peopleAndProductsBoxSeeds = { count: 0 };
+
 class SceneModelImpl implements SceneModel {
   readonly version = SCENE_MODEL_VERSION;
   readonly documentRevision: string;
@@ -1181,7 +1184,10 @@ class SceneModelImpl implements SceneModel {
   private queryKey(query: ScenePartQuery): string {
     switch (query.kind) {
       case 'glass-panes': return 'glass-panes';
-      case 'people-and-products': return `people-and-products:${(query.productPrompts ?? ['product']).slice().sort().join(',')}`;
+      case 'people-and-products': {
+        const prompts = `people-and-products:${(query.productPrompts ?? ['product']).slice().sort().join(',')}`;
+        return query.box ? `${prompts}:box:${query.box.left},${query.box.top},${query.box.right},${query.box.bottom}` : prompts;
+      }
       case 'overlay-text': return `overlay-text:${query.texts.join('|').slice(0, 120)}`;
       case 'mark-component': return `mark-component:${query.name}:${query.box.left},${query.box.top},${query.box.right},${query.box.bottom}`;
       case 'sam-text': return `sam-text:${query.name}:${JSON.stringify(query)}`;
@@ -1385,6 +1391,24 @@ class SceneModelImpl implements SceneModel {
         const prompts = query.productPrompts ?? ['product'];
         let prodIdx = 0;
         for (const text of prompts) {
+          // A box seed asks SAM's box prompt for the one object inside it (the find-near admission and ranking);
+          // no admissible answer falls back to the text query.
+          if (query.box && this.tools.segmentBox) {
+            peopleAndProductsBoxSeeds.count++;
+            const best = await this.resolveSamBoxMask(query.box, text, null, activeSignal);
+            const part = best && this.makePartFromWorkingAlpha({
+              name: prodIdx === 0 && !this.parts.has('product') ? 'product' : `product:${prodIdx}`,
+              kind: 'product',
+              label: `${text} ${prodIdx + 1}`,
+              tier: 1,
+              alpha: best.alpha,
+              confidence: best.score,
+              scoreKind: best.scoreKind,
+              provenance: 'tier1-delivery-gate',
+              ...(best.alreadyGrown ? { alreadyGrown: best.alreadyGrown } : {}),
+            });
+            if (part) { created.push(this.registerPart(part)); prodIdx++; continue; }
+          }
           const masks = await this.tools.segmentText(text, activeSignal).catch(() => null);
           if (!masks) continue;
           for (const raw of masks) {

@@ -288,7 +288,8 @@ export type ScenePartQuery =
   | Readonly<{ kind: 'sam-text'; name: ScenePartName; partKind: ScenePartKind; text: string; within?: PartRef; near?: SceneNormalizedBox; minScore?: number; maxInstances?: number }>
   | Readonly<{ kind: 'sam-box'; name: ScenePartName; partKind: ScenePartKind; box: SceneNormalizedBox; label?: string; minScore?: number }>
   | Readonly<{ kind: 'glass-panes' }>
-  | Readonly<{ kind: 'people-and-products'; productPrompts?: readonly string[] }>
+  /** `box` (working grid) seeds the product prompts as a SAM box prompt; absent, the query is the text-only Tier-1 one. */
+  | Readonly<{ kind: 'people-and-products'; productPrompts?: readonly string[]; box?: SceneNormalizedBox }>
   | Readonly<{ kind: 'overlay-text'; texts: readonly string[]; permissionMask?: Uint8Array | null }>
   | Readonly<{ kind: 'mark-component'; name: ScenePartName; box: SceneNormalizedBox }>
   | Readonly<{ kind: 'derive'; name: ScenePartName; partKind: ScenePartKind; operation: 'union' | 'intersect' | 'subtract' | 'invert' | 'dilate' | 'erode' | 'ring' | 'holes-of'; sourceParts: readonly ScenePartName[]; radiusPx?: number }>;
