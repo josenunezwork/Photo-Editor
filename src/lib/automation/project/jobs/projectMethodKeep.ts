@@ -18,6 +18,7 @@ import { decodeProjectMethodKeep, ProjectMethodEditorConflictError, ProjectMetho
 import { methodCapabilityBindingsSuperseded, methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, readProjectMethodPlan, requireCurrentProjectLook, sameProjectMethodSourceHead } from './projectMethodPlan';
 import type { AutomationJobItem, AutomationJobPlan, AutomationJobRecord } from './types';
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { projectMethodFolderSource, sameProjectMethodFolderWitness } from './projectMethodSourceReader';
 import { materializeProjectMethodCandidate, validateMethodCandidate, type ProjectMethodMaterialization } from './projectMethodCandidate';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
 import type { AuthoritativeSavedProjectDocumentSnapshot, PreparedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
@@ -119,9 +120,22 @@ export type ProjectMethodKeepRefusal = 'cannot-open' | 'keep-storage' | 'version
 export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | ProjectMethodRekeepEditorRefusal | 'kept' | 'already-kept' | 'stale-source' | 'stale-look' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | 'full-size-check-failed' | ProjectPhotoWriteRefusal
   | `editor-conflict-${ProjectPhotoConflictOrigin}`;
 
+/**
+ * Rereads the photo's original and compares it with the run's witness. A desktop folder link is read from `current`
+ * (the project as it is now, when given) and must still name the same grant and path as in `project`; its
+ * lastModified is the read time, so only its size, bytes and pixels are compared. Handles and snapshots compare the
+ * whole witness, as before.
+ */
 export async function projectMethodSourceMatches(project: LibraryProject, target: ProjectMethodTarget,
-  readSource: ProjectMethodExecutionPorts['readSource']): Promise<boolean> {
+  readSource: ProjectMethodExecutionPorts['readSource'], current?: () => Promise<LibraryProject | null>): Promise<boolean> {
   const witness = projectMethodSource(target);
+  const folder = projectMethodFolderSource(project, target.documentRefId);
+  if (folder) {
+    const latest = current ? await current() : project;
+    const link = projectMethodFolderSource(latest, target.documentRefId);
+    const read = latest && link ? await methodSampleWitness(witness.id, await readSource(latest, target.documentRefId)) : null;
+    return sameProjectMethodFolderWitness(witness, read, folder, link);
+  }
   return methodJobJson(await methodSampleWitness(witness.id, await readSource(project, target.documentRefId))) === methodJobJson(witness);
 }
 
@@ -396,7 +410,9 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
             const liveRefusal = await ports.refusePublication?.(project!, target, resultProfile, false);
             if (liveRefusal) return liveRefusal;
           }
-          const revalidateSource = () => measureProjectMethodTiming('keep.source-revalidation', () => projectMethodSourceMatches(project!, target, ports.readSource));
+          // A folder link is reread from the project as it is now, so a relink during Keep refuses.
+          const revalidateSource = () => measureProjectMethodTiming('keep.source-revalidation',
+            () => projectMethodSourceMatches(project!, target, ports.readSource, () => ports.getProject(projectId)));
           const [candidate, snapshotMatches] = await Promise.all([
             measureProjectMethodTiming('keep.candidate-read', () => ports.database.readMethodCandidate(jobId, ordinal)),
             // Linked originals can prompt for permission. Snapshot reads can run alongside the draft read.

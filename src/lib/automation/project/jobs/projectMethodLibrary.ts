@@ -8,6 +8,7 @@ import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { readLinkedFile } from '@/lib/library/linkedSource';
+import { linkedWitnessFileSize, projectMethodFolderSource, sameProjectMethodFolderWitness } from './projectMethodSourceReader';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, projectMetadataBytes, type FreshTileAttachment } from '@/lib/library/libraryDb';
 import { isValidImportedSnapshotProvenance, matchesProjectPhotoHead, photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
@@ -73,10 +74,6 @@ function uniqueRef(project: LibraryProject | null, id: string): LibraryDocumentR
   return matches.length === 1 ? matches[0] : undefined;
 }
 const rowJson = (ref: LibraryDocumentRef) => { const { originalHandle: _handle, ...row } = ref; return methodJobJson(JSON.parse(JSON.stringify(row))); };
-/** The byte length a linked-file witness revision (`file:<lastModified>:<size>`) recorded, or null. */
-function witnessFileSize(revision: string): string | null {
-  return /^file:-?\d+:(\d+)$/.exec(revision)?.[1] ?? null;
-}
 function keepNotPublished(error: unknown, markerWritten = false, requiredBytes?: number) {
   const quota = storageFullErrorFor(error, STORAGE_FULL_OPERATION.keep, requiredBytes);
   return new ProjectMethodNotPublishedError(quota?.message ?? (error instanceof Error ? error.message : COPY.keepRefused),
@@ -298,7 +295,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             }
             // A folder File's lastModified is the read time, so only its size and bytes can match the witness.
             const read = await readLinkedFile(linked, { prompt: false });
-            if (!read.ok || `${read.file.size}` !== witnessFileSize(witness.revision)
+            if (!read.ok || `${read.file.size}` !== linkedWitnessFileSize(witness.revision)
               || await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) !== witness.originalByteDigest) throw changedSource();
           }, prepared.ordinal);
         }
@@ -405,8 +402,11 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             if (!sourceProject || !request.assertCurrent(sourceProject)) throw new Error(COPY.changedDuringKeep);
             const currentWitness = await measureProjectMethodTiming('keep.source-revalidation',
               async () => methodSampleWitness(source.id, await host.readSource(sourceProject, ref.id)));
-            if (methodJobJson(currentWitness) !== methodJobJson(source)
-              || !isCurrent()) throw new Error(COPY.changedDuringKeep);
+            // A folder File's lastModified is the read time: the link, size, bytes and pixels must match instead.
+            const sourceMatches = ref.source.kind === 'folder'
+              ? sameProjectMethodFolderWitness(source, currentWitness, ref.source, projectMethodFolderSource(sourceProject, ref.id))
+              : methodJobJson(currentWitness) === methodJobJson(source);
+            if (!sourceMatches || !isCurrent()) throw new Error(COPY.changedDuringKeep);
             const changed = await publishLibraryHead(host, request, { jobId: request.candidate.jobId, ordinal: request.candidate.ordinal,
               ref, revision: context.document.revision }, applied.after, saved, originalSnapshot, thumbnail, priorThumbnail, isCurrent, publicationState);
             liveCommands.set(request.operationId, { command: applied.command, before });
