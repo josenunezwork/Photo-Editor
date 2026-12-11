@@ -103,7 +103,7 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
  */
 export const GENERAL_IMAGE_FAILURE_CAUSE_COPY: Readonly<Partial<Record<GeneralImageTaskTerminalReason, string>>> = Object.freeze({
   // The engine already repaired mechanical slips and retried once; what is left is one plain next step beside Try Again.
-  'invalid-proposal': 'The model’s plan couldn’t be used this time. Try again, or reword the request.',
+  'invalid-proposal': 'The model’s plan couldn’t be used this time; try again or reword the request.',
   'provider-unavailable': 'No usable answer came back from the engine.',
   'model-allowance': 'The spending limit could not cover the next model request.',
   'model-call-limit': 'This request used all of its model calls.',

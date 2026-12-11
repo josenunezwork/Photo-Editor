@@ -52,9 +52,11 @@ describe('catch-all failures', () => {
 describe('unusable plan fallback', () => {
   it('says what happened in one plain line and what to do next, beside its Try Again action', () => {
     const text = GENERAL_IMAGE_FAILURE_CAUSE_COPY['invalid-proposal']!;
-    const [happened, next] = text.split(/(?<=\.)\s/u);
+    // One sentence (the cause-copy rule): what happened, then the next step after a semicolon.
+    const [happened, next] = text.split('; ');
     expect(happened).toMatch(/couldn’t be used/u);
-    expect(next).toMatch(/^Try again, or reword the request\.$/u);
+    expect(next).toBe('try again or reword the request.');
+    expect(text.match(/[.!?](\s|$)/gu)).toHaveLength(1);
     expect(text).not.toMatch(/JSON|schema|proposal|agy|parse/iu);
     const view = { taskId: 'task-1', phase: 'failed', terminalReason: 'invalid-proposal', notice: null, transitionPending: false, steps: [], candidates: [],
       unmet: [], requirements: [], modelCalls: 2, modelCostMicros: 0, modelAllowanceMicros: 1_500_000, canProceed: false, canContinue: false,
