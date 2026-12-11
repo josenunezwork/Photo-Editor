@@ -2,10 +2,12 @@ import { useEffect, useId, useRef, useState, type MouseEvent, type SyntheticEven
 
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { SAM_SELECTION_MAX_DIMENSION, SAM_SELECTION_MAX_PIXELS, SAM_SELECTION_MAX_PROMPTS, SAM_SELECTION_VERSION, type SamSelectionBox, type SamSelectionPoint, type SamSelectionScoreKind } from '@/lib/segmentation/samSelectionProtocol';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SPLIT_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
+import { createDesktopSamSelectionClient, desktopSamAvailable } from './desktopSamSelectionClient';
 import type { LocalSegmentationSourceCapture } from './LocalSegmentationSelectionHost';
 import { createSamSelectionClient, type SamSelectionClient } from './samSelectionClient';
 import { samSelectionCopy as copy } from './samSelectionCopy';
@@ -20,6 +22,8 @@ export interface SamSelectionHostProps {
 interface Source { readonly binding: LocalSegmentationSourceBinding; readonly rgba: Uint8Array; readonly client: SamSelectionClient }
 interface Result { readonly source: Source; readonly masks: readonly { readonly alpha: Uint8Array; readonly score: number; readonly scoreKind: SamSelectionScoreKind }[] }
 type Mode = 'foreground' | 'background' | 'box';
+/** `web`: the paired worker over HTTP (every browser). `probing`/`desktop`: the shell offers `models`; SAM 3.1 runs there when it lists it. */
+type Route = 'web' | 'probing' | 'desktop';
 const button = 'focus-ring min-h-10 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45 aria-pressed:border-accent aria-pressed:bg-accent-surface';
 const input = 'focus-ring min-h-10 w-full rounded border border-border bg-input px-2 text-[12px] text-primary disabled:opacity-45';
 
@@ -39,6 +43,8 @@ function containDialogGesture(event: SyntheticEvent): void {
 
 /** A candidate retains its captured source; newer requests cannot rebind an earlier mask. */
 export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelection, onPreparationFailure, sourceVersion }: SamSelectionHostProps) {
+  const [platform] = useState(getPlatformHost);
+  const [route, setRoute] = useState<Route>(() => platform.models === null ? 'web' : 'probing');
   const [pairing, setPairing] = useState('');
   const [source, setSource] = useState<Source | null>(null);
   const [result, setResult] = useState<Result | null>(null);
@@ -62,6 +68,12 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
   const invalidate = () => { revoke(); setBusy(null); setResult(null); };
   const current = (controller: AbortController) => alive.current && operation.current === controller && !controller.signal.aborted;
   useEffect(() => { alive.current = true; return () => { alive.current = false; operation.current?.abort(); operation.current = null; }; }, []);
+  useEffect(() => {
+    if (platform.models === null) return;
+    let live = true;
+    void desktopSamAvailable(platform.models).then(ready => { if (live) setRoute(ready ? 'desktop' : 'web'); });
+    return () => { live = false; };
+  }, [platform]);
   useEffect(() => {
     if (version.current === sourceVersion) return;
     version.current = sourceVersion; revoke(); setBusy(null); setResult(null); setSource(null); setMessage(copy.changed);
@@ -94,7 +106,7 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
     invalidate(); setSource(null); setMessage(copy.checking);
     const controller = new AbortController(); operation.current = controller; setBusy('check');
     try {
-      const client = createSamSelectionClient(pairing);
+      const client = route === 'desktop' ? createDesktopSamSelectionClient(platform) : createSamSelectionClient(pairing);
       const status = await client.status(controller.signal);
       if (!current(controller)) return;
       if (status.state !== 'ready') throw new Error('unavailable');
@@ -155,7 +167,9 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
 
   const step: 'check' | 'generate' | 'use' = result && result.source === source ? 'use' : source ? 'generate' : 'check';
   // The only state with no action to take is an unpaired dialog; say what is missing instead of greying three buttons.
-  const reason = step === 'check' && busy === null && !pairing.trim() ? copy.needsPairing : null;
+  const reason = step === 'check' && busy === null && route === 'web' && !pairing.trim() ? copy.needsPairing : null;
+  // The desktop shell needs no address; the web path needs one, and a probing shell has not answered yet.
+  const unpaired = route === 'desktop' ? false : !pairing.trim();
 
   // Portaled events retain CanvasView's React ancestry; dialog gestures must not reach its tools.
   return <div onPointerDown={containDialogGesture} onPointerMove={containDialogGesture}
@@ -163,7 +177,7 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
     onWheel={containDialogGesture} onContextMenu={containDialogGesture}>
     <Dialog description={copy.description} onOpenChange={open => { if (!open) close(); }} open title={copy.title}>
     <div className="mt-3 grid gap-3">
-      <label className="grid gap-1 text-[12px] text-secondary">{copy.pairing}<input autoComplete="off" className={input} onChange={event => { invalidate(); setSource(null); setPairing(event.target.value); }} spellCheck={false} type="password" value={pairing} /></label>
+      {route === 'web' ? <label className="grid gap-1 text-[12px] text-secondary">{copy.pairing}<input autoComplete="off" className={input} onChange={event => { invalidate(); setSource(null); setPairing(event.target.value); }} spellCheck={false} type="password" value={pairing} /></label> : null}
       {source ? <>
         <div aria-label={copy.modes} className="flex flex-wrap gap-2" role="group">{(['foreground', 'background', 'box'] as const).map(value => <button aria-pressed={mode === value} className={button} disabled={busy !== null} key={value} onClick={() => { setMode(value); setBoxStart(null); setMessage(value === 'box' ? copy.boxHelp : copy.promptHelp); }} type="button">{copy[value]}</button>)}<button className={button} disabled={busy !== null} onClick={() => { invalidate(); setForeground([]); setBackground([]); setBox(null); setBoxStart(null); }} type="button">{copy.clear}</button></div>
         <canvas aria-label={copy.source} className="mx-auto h-auto max-w-full rounded border border-border bg-canvas" onClick={mark} ref={preview} role="img" />
@@ -184,8 +198,8 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
       <p className="min-w-0 flex-1 basis-40 text-[12px] leading-5 text-secondary" id={reasonId}>{reason}</p>
       <div className="ml-auto flex flex-wrap justify-end gap-2">
         <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} type="button">{copy.cancel}</button>
-        {step === 'check' ? null : <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy !== null || !pairing.trim()} onClick={() => void check()} type="button">{copy.check}</button>}
-        {step === 'check' ? <button aria-describedby={reason ? reasonId : undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={busy !== null || !pairing.trim()} onClick={() => void check()} type="button">{copy.check}</button>
+        {step === 'check' ? null : <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy !== null || unpaired} onClick={() => void check()} type="button">{copy.check}</button>}
+        {step === 'check' ? <button aria-describedby={reason ? reasonId : undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={busy !== null || unpaired} onClick={() => void check()} type="button">{copy.check}</button>
           : step === 'generate' ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={busy !== null} onClick={() => void generate()} type="button">{copy.generate}</button>
             : <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={busy !== null} onClick={accept} type="button">{copy.use}</button>}
       </div>
