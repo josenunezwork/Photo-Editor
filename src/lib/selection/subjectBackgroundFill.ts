@@ -443,6 +443,67 @@ function squaredDistanceLean(sites: Uint8Array, width: number, height: number): 
   return squaredDistanceTransformInto(sites, width, height, new Int32Array(width * height));
 }
 
+/** Test hook: frame renders whose nearest-site fill and kept-shadow distance ran on the grown foreground box, or not. */
+const frameBoxCalls = { fillBoxed: 0, fillFull: 0, distanceBoxed: 0, distanceFull: 0 };
+
+/** Steps the frame render's nearest-site colour fill reaches out from the foreground. */
+const FRAME_FILL_STEPS = 8;
+/** Above this share of the frame, a grown foreground box saves too little: the pass runs on the whole frame. */
+const FRAME_BOX_MAX_SHARE = 0.5;
+
+/** The sites' box grown by `reach` and clipped to the frame, or null when it covers too much of the frame to pay. */
+function grownSiteBox(sites: Uint8Array, width: number, height: number, reach: number): CoverageBox | null {
+  const box = coverageBounds(sites, width, height, 1, reach);
+  if (box.y0 > box.y1) return box;
+  return (box.x1 - box.x0 + 1) * (box.y1 - box.y0 + 1) <= FRAME_BOX_MAX_SHARE * width * height ? box : null;
+}
+
+/** The plane's pixels inside `box`, row-major on a `box`-sized grid. */
+function cropPlane(plane: Uint8Array, width: number, box: CoverageBox): Uint8Array {
+  const bw = box.x1 - box.x0 + 1, bh = box.y1 - box.y0 + 1;
+  const out = new Uint8Array(bw * bh);
+  for (let y = 0; y < bh; y += 1) {
+    const from = (y + box.y0) * width + box.x0;
+    out.set(plane.subarray(from, from + bw), y * bw);
+  }
+  return out;
+}
+
+/**
+ * `nearestSiteIndex(sites, width, height, steps)` run on the sites' box grown by `steps`: the box-grid result and the
+ * box (`(y - box.y0) * boxWidth + (x - box.x0)`, site indices on the box grid), or null when the box does not pay.
+ * Every pixel the breadth-first fill claims is within `steps` chessboard steps of a site, so in the box; sites keep
+ * their row-major order there and stay `steps` from every box edge that is not a frame edge, so each pixel gets the
+ * site the whole-frame fill gives it. Outside the box the whole-frame result is −1.
+ */
+function nearestSiteInBox(sites: Uint8Array, width: number, height: number, steps: number)
+  : { readonly nearest: Int32Array; readonly box: CoverageBox } | null {
+  const box = grownSiteBox(sites, width, height, steps);
+  if (!box) return null;
+  if (box.y0 > box.y1) return { nearest: new Int32Array(0), box };
+  const bw = box.x1 - box.x0 + 1, bh = box.y1 - box.y0 + 1;
+  return { nearest: nearestSiteIndex(cropPlane(sites, width, box), bw, bh, steps), box };
+}
+
+/**
+ * `squaredDistanceLean(sites, width, height)` for a caller that reads it only through `distSq <= threshold` with
+ * `threshold <= reach²`, or null when the sites' box grown by `reach` does not pay or the frame is not Int32-eligible.
+ * The transform runs on that box: every site is in it, so values inside are exact. A pixel outside is more than `reach`
+ * chessboard steps from every site, so more than `reach` away, and gets `SQUARED_DISTANCE_NO_SITE`, which answers every
+ * such comparison as its true value does.
+ */
+function squaredDistanceInBox(sites: Uint8Array, width: number, height: number, reach: number): Int32Array | null {
+  if ((width - 1) * (width - 1) + (height - 1) * (height - 1) >= SQUARED_DISTANCE_NO_SITE) return null;
+  const box = grownSiteBox(sites, width, height, reach);
+  if (!box) return null;
+  const out = new Int32Array(width * height).fill(SQUARED_DISTANCE_NO_SITE);
+  if (box.y0 > box.y1) return out;
+  const bw = box.x1 - box.x0 + 1, bh = box.y1 - box.y0 + 1;
+  const local = squaredDistanceTransformInto(cropPlane(sites, width, box), bw, bh, new Int32Array(bw * bh));
+  for (let y = 0; y < bh; y += 1) out.set(local.subarray(y * bw, (y + 1) * bw), (y + box.y0) * width + box.x0);
+  return out;
+}
+
 // ── 4. Foreground Decontamination ───────────────────────────────────────────
 
 const COMPASS_DIRS = [
@@ -1570,11 +1631,18 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
   }
 
   // Fill nearest core foreground colour outside `a > 0` so edge-shadow blending never mixes background twice.
-  const nearest = nearestSiteIndex(hasFg, dw, dh, 8);
-  for (let i = 0; i < dn; i += 1) {
-    if (outAlpha[i]! > 0 && outAlpha[i]! < 0.2 && nearest[i]! >= 0) {
-      const q = nearest[i]! * 4, p = i * 4;
-      outFg[p] = outFg[q]!; outFg[p + 1] = outFg[q + 1]!; outFg[p + 2] = outFg[q + 2]!;
+  // Fast path: the fill runs on the foreground box grown by its reach (`nearestSiteInBox`); pixels outside get no site.
+  const boxedFill = frameFastPaths ? nearestSiteInBox(hasFg, dw, dh, FRAME_FILL_STEPS) : null;
+  if (boxedFill) frameBoxCalls.fillBoxed += 1; else frameBoxCalls.fillFull += 1;
+  const { nearest, box: fillBox } = boxedFill ?? { nearest: nearestSiteIndex(hasFg, dw, dh, FRAME_FILL_STEPS), box: fullBox(dw, dh) };
+  const { x0: fx0, y0: fy0 } = fillBox, fw = fillBox.x1 - fx0 + 1;
+  for (let y = fy0; y <= fillBox.y1; y += 1) {
+    for (let x = fx0; x <= fillBox.x1; x += 1) {
+      const i = y * dw + x, site = nearest[(y - fy0) * fw + x - fx0]!;
+      if (outAlpha[i]! > 0 && outAlpha[i]! < 0.2 && site >= 0) {
+        const sx = site % fw, q = (((site - sx) / fw + fy0) * dw + sx + fx0) * 4, p = i * 4;
+        outFg[p] = outFg[q]!; outFg[p + 1] = outFg[q + 1]!; outFg[p + 2] = outFg[q + 2]!;
+      }
     }
   }
 
@@ -1585,14 +1653,18 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, input.allowNearBottomShadow);
   } else if (half) {
     const filterStrokes = !!sweep && input.filterStudioShadowStrokes === true;
-    const distSq = squaredDistanceLean(half, dw, dh);
     const placedLongest = Math.max(
       transform.placedBox.right - transform.placedBox.left,
       transform.placedBox.bottom - transform.placedBox.top,
     );
     const maxReach = Math.max(8, Math.round(placedLongest * 0.065));
-    const darkening = new Float32Array(dn);
     const cast = input.castShadow;
+    // Fast path without a cast shadow (it reads distances past maxReach): every reader below compares distSq with
+    // maxReach² or less, so the transform runs on the `half` box grown by maxReach (`squaredDistanceInBox`).
+    const boxedDistSq = frameFastPaths && !cast ? squaredDistanceInBox(half, dw, dh, maxReach) : null;
+    if (boxedDistSq) frameBoxCalls.distanceBoxed += 1; else frameBoxCalls.distanceFull += 1;
+    const distSq = boxedDistSq ?? squaredDistanceLean(half, dw, dh);
+    const darkening = new Float32Array(dn);
     const castDarkening = cast ? new Uint8Array(dn * 3) : null;
     const srgbDrop = filterStrokes ? new Float32Array(dn) : null;
     const bPix = new Float64Array(3), measured = new Float64Array(3);
@@ -1723,4 +1795,5 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
 export const frameRenderHelpersForTest = {
   applyShadowToBackground, carryShadeUnderSoftEdge, filterKeptStudioShadowField, keptShadeWeight, lumaDropAgainstSweep,
   measureAgainstSweep, sampleSweepAt, squaredDistanceLean, decontamFastPathCalls, coverageBounds, nearOutsideWithin,
+  frameBoxCalls, nearestSiteInBox, squaredDistanceInBox,
 } as const;
