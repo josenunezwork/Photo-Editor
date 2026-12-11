@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "973c9085e7eb42c7da3a7a9ee9ec97ceb0681471",
-  "editorRevision": "973c9085e7eb42c7da3a7a9ee9ec97ceb0681471",
+  "qualifiedBase": "43c9d88cea25926cbf510d982f5ec9031957ba2c",
+  "editorRevision": "43c9d88cea25926cbf510d982f5ec9031957ba2c",
   "files": [
     {
       "path": "index.html",
@@ -9501,8 +9501,8 @@
     },
     {
       "path": "src/lib/marketplace/checker.ts",
-      "sha256": "c7344a048073d7c371d4e81afcdec0b2a9a0571281d9c1cf61b9f2325893b40d",
-      "bytes": 44738
+      "sha256": "a02531b3fbe5c0efe70364c887844a87b78755ab28a6369412c8acb3f873e3c8",
+      "bytes": 54749
     },
     {
       "path": "src/lib/marketplace/color.ts",
