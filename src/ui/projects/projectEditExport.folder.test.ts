@@ -4,7 +4,7 @@ import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } fro
 import { photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { projectDocumentHasEdits, projectEditExportFile, projectExportOriginalHandle, readProjectExportOriginal } from './projectEditExport';
+import { projectDocumentHasEdits, projectEditExportFile, readProjectExportOriginal } from './projectEditExport';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 
 // Export "Originals" of a folder photo: the retained `originalFolder` (Method Keep's twin of
@@ -108,9 +108,10 @@ describe('Export Originals of a folder photo', () => {
   });
 });
 
-// main's Originals path, verbatim: projectExportOriginalHandle + readProjectExportOriginal, else the head.
+// main's Originals path before folder photos, verbatim: the linked handle, else the retained handle while never
+// replaced, read by readProjectExportOriginal; else the head.
 async function mainOriginals(ref: LibraryDocumentRef, original: (ref: LibraryDocumentRef) => Promise<File | null>) {
-  const handle = projectExportOriginalHandle(ref);
+  const handle = ref.source.kind === 'handle' ? ref.source.handle : photoReplacementEpoch(ref) === 0 ? ref.originalHandle : undefined;
   return handle ? readProjectExportOriginal(handle) : original(ref);
 }
 
