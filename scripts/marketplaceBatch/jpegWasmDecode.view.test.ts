@@ -1,6 +1,6 @@
-// A WASM decode above the reset threshold returns the glue's own RGBA buffer without a second copy. The frame is
-// bit-identical to the copy path, owns its whole buffer (releaseReplacedRaster can detach it), stays valid after later
-// decodes (it never aliases a reused WASM heap), and smaller decodes keep their own copy.
+// A WASM decode returns the glue's own RGBA buffer without a second copy (above the reset threshold since
+// desk-decodeview, at every size since desk-decodeinto). The frame is bit-identical to the copy path, owns its whole
+// buffer (releaseReplacedRaster can detach it) and stays valid after later decodes (it never aliases a reused WASM heap).
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import encodeJpegWasm, { init as initEncoder } from '@jsquash/jpeg/encode.js';
@@ -90,30 +90,31 @@ describe('large WASM frames without a second copy', () => {
     expect(jpegWasmFrames.views).toBe(views + 1);
     const snapshot = Buffer.from(first.data);
     const others = [decode(large2!), decode(small!), decode(small!), decode(large!)];
-    expect(jpegWasmFrames.views).toBe(views + 3);
+    expect(jpegWasmFrames.views).toBe(views + 5);
     expect(Buffer.from(first.data).equals(snapshot)).toBe(true);
     for (const other of others) expect(other.data.buffer).not.toBe(first.data.buffer);
     expect(Buffer.from(others[0]!.data).equals(snapshot)).toBe(false);
     expect(Buffer.from(others[3]!.data).equals(snapshot)).toBe(true);
   });
 
-  it('small decodes never take the no-copy path', () => {
+  it('small decodes on a kept instance also skip the second copy, each in its own buffer', () => {
     setJpegWasmResetPixels(TEST_RESET_PIXELS);
     decode(small!);
     const before = { ...jpegWasmFrames };
     const frames = Array.from({ length: 6 }, () => decode(small!));
-    expect(jpegWasmFrames.views).toBe(before.views);
-    expect(jpegWasmFrames.copied).toBe(before.copied + 6);
+    expect(jpegWasmFrames.views).toBe(before.views + 6);
+    expect(jpegWasmFrames.copied).toBe(before.copied);
+    expect(new Set(frames.map((frame) => frame.data.buffer)).size).toBe(6);
     for (const frame of frames) {
       expect(frame.data.byteOffset).toBe(0);
       expect(frame.data.byteLength).toBe(frame.data.buffer.byteLength);
     }
   });
 
-  it('a large file under the default threshold keeps the copy', () => {
+  it('a large file under the default threshold also skips the second copy', () => {
     const before = { ...jpegWasmFrames };
     decode(large!);
-    expect(jpegWasmFrames.views).toBe(before.views);
-    expect(jpegWasmFrames.copied).toBe(before.copied + 1);
+    expect(jpegWasmFrames.views).toBe(before.views + 1);
+    expect(jpegWasmFrames.copied).toBe(before.copied);
   });
 });
