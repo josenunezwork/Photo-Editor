@@ -136,7 +136,6 @@ function oracleClonePixelsFromStroke(
 
   return data;
 }
-/**
 const UNPROJECTABLE_COORDINATE = -1e9;
 
 /**
