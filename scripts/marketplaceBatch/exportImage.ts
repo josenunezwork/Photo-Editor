@@ -5,6 +5,7 @@ import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { activeJpegDecoder, decodeJpegRgbaFast } from './jpegWasmDecode';
 import { JPEG_WASM_ENCODER_NAME, jpegEncoderSetting, jpegWasmMode, loadJpegWasmEncoder, type JpegWasmEncoder } from './jpegWasmEncoder';
 
 export interface ExportedImage {
@@ -49,6 +50,47 @@ export function redecode(image: ExportedImage): { width: number; height: number;
   }
   const decoded = jpeg.decode(image.bytes, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 100, maxMemoryUsageInMB: 2048 });
   return { width: decoded.width, height: decoded.height, rgba: decoded.data };
+}
+
+/** `redecode`'s jpeg-js resolution limit, which the checker's fast path keeps. */
+const REDECODE_MAX_PIXELS = 100 * 1000 * 1000;
+
+/**
+ * The release checker's decode of written bytes: the fast libjpeg decoder (add-on, else WASM) for an 8-bit baseline,
+ * extended or progressive grey/YCbCr JPEG within `redecode`'s 100 MP limit, else `redecode` itself. Any fast-path throw
+ * or warning (a corrupt file) also goes to `redecode`, which then accepts or fails exactly as before. libjpeg's pixels can
+ * differ from jpeg-js by a few levels, so only the checker uses this: `redecode` stays jpeg-js for every caller whose
+ * pixels feed output (presentation marks, the export stages). jpeg-js truncates its YCbCr->RGB conversion where libjpeg
+ * rounds, so halo and residual metrics read slightly lower here (about 0.1 median, under 0.8 at most on the release
+ * photos); a check sitting that close to its limit can pass where jpeg-js held it.
+ */
+export function redecodeForCheck(image: ExportedImage): { width: number; height: number; rgba: Uint8Array } {
+  if (image.format !== 'jpeg' || activeJpegDecoder() === 'js') return redecode(image);
+  const frame = jpegFrameHeader(image.bytes);
+  if (frame && frame.precision === 8 && (frame.components === 1 || frame.components === 3) && frame.width * frame.height <= REDECODE_MAX_PIXELS) {
+    try {
+      const fast = decodeJpegRgbaFast(image.bytes);
+      if (fast.backend !== 'js' && fast.width === frame.width && fast.height === frame.height) return { width: fast.width, height: fast.height, rgba: fast.data };
+    } catch { /* redecode below decides */ }
+  }
+  return redecode(image);
+}
+
+/** The first SOF0/SOF1/SOF2 header (the frames jpeg-js decodes), or null when there is none before another frame type or the scan. */
+function jpegFrameHeader(bytes: Uint8Array): { precision: number; width: number; height: number; components: number } | null {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  for (let offset = 2; offset + 9 < bytes.length;) {
+    if (bytes[offset] !== 0xff) return null;
+    const marker = bytes[offset + 1]!;
+    if (marker === 0xff) { offset += 1; continue; }
+    if (marker >= 0xc0 && marker <= 0xc2) {
+      return { precision: bytes[offset + 4]!, height: (bytes[offset + 5]! << 8) | bytes[offset + 6]!,
+        width: (bytes[offset + 7]! << 8) | bytes[offset + 8]!, components: bytes[offset + 9]! };
+    }
+    if ((marker >= 0xc3 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) || marker === 0xda || marker === 0xd9) return null;
+    offset += 2 + ((bytes[offset + 2]! << 8) | bytes[offset + 3]!);
+  }
+  return null;
 }
 
 /** Reads the luma and chroma sampling factors from the first SOF segment (test and report aid). */
