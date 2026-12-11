@@ -137,7 +137,7 @@ describe('batch export Author and Copyright', () => {
     ]) as BlobPart], 'linked.jpg', { type: 'image/jpeg' });
     const decoded = pixels();
     vi.spyOn(encoding, 'decodeBlobToImageData').mockResolvedValue({
-      width: W, height: H, data: new Uint8ClampedArray(decoded.data.buffer), colorSpace: 'srgb',
+      width: W, height: H, data: new Uint8ClampedArray(decoded.data), colorSpace: 'srgb',
     });
     vi.mocked(loadProjectDocumentComposite).mockImplementation(async () => pixels());
     const settings = normalizeBatchExportSettings(settingsFor('jpeg', { fileAuthor: ' Ana  Ruiz ', fileCopyright: '© 2026 Ana Ruiz' }));
