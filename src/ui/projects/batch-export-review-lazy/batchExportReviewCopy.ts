@@ -54,6 +54,10 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
       downloadsRefused: 'Several presets need a folder or a ZIP, so each preset gets its own folder.',
       confirm: (photos: number, presets: number) => `Export ${countNoun(photos, 'Photo', 'Photos')} × ${presets} Presets`,
       templateProblem: (preset: string, problem: string) => `${preset}: ${problem}`,
+      /** Finishing a several-preset export after presets it used were deleted: which are gone, and what runs instead. */
+      resumeGone: (gone: readonly string[], several: boolean) => `${gone.join(', ')} ${gone.length === 1 ? 'was' : 'were'} deleted since this export started, so ${several
+        ? (gone.length === 1 ? 'it is' : 'they are') + ' left out.'
+        : 'this finishes as one export with the settings below.'}`,
       /** One preset's photos still over its file-size limit, after the several-preset summary. */
       overCap: (preset: string, overCapSummary: string) => `In ${preset}, ${overCapSummary}`,
       progress: (index: number, total: number, preset: string) => `Preset ${index} of ${total}: ${preset}`,

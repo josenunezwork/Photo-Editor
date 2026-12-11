@@ -21,7 +21,9 @@ export function ExportSeveralPresets({ tickedIds, onChange, downloadsChosen }: {
   readonly downloadsChosen: boolean;
 }) {
   const id = useId();
-  const [open, setOpen] = useState(tickedIds.length > 0);
+  const [opened, setOpen] = useState(tickedIds.length > 0);
+  // Ticks arriving from outside (finishing a several-preset export) show the list they belong to.
+  const open = opened || tickedIds.length > 0;
   // Read each render: the preset row beside this saves and removes presets in the same storage.
   const presets = readBatchExportPresets();
   if (presets.length < MIN_PRESET_BATCH) return null;

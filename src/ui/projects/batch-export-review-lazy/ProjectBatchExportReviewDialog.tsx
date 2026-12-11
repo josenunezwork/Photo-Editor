@@ -136,6 +136,22 @@ function folderTemplateProblemFor(
   return null;
 }
 
+/**
+ * The presets a several-preset export ran with that still exist, in the preset list's order, and the names of any
+ * deleted since. Fewer than two left finishes as one export, as a record without presets does.
+ */
+function resumedSeveralPresets(resume: BatchExportResume | undefined): { readonly ids: string[]; readonly gone: string[] } | null {
+  if (!resume?.presets?.length) return null;
+  const saved = readBatchExportPresets();
+  const savedIds = new Set(saved.map(preset => preset.id));
+  const recorded = new Set(resume.presets.map(preset => preset.id));
+  const ids = saved.filter(preset => recorded.has(preset.id)).map(preset => preset.id);
+  return {
+    ids: ids.length >= MIN_PRESET_BATCH ? ids : [],
+    gone: resume.presets.filter(preset => !savedIds.has(preset.id)).map(preset => preset.name),
+  };
+}
+
 /** Replacing files is chosen for each export, so a resumed or supplied start never opens on it. */
 function startingSettings(resume: BatchExportResume | undefined, initial: BatchExportSettings | undefined): BatchExportSettings {
   const settings = resume?.settings ?? initial ?? readRememberedBatchExportSettings();
@@ -351,7 +367,8 @@ export function ProjectBatchExportReviewDialog({
   const picking = folderPick !== null;
   const [folderError, setFolderError] = useState<string | null>(null);
   const [whereChoice, setWhereChoice] = useState<WhereKind | null>(null);
-  const [severalIds, setSeveralIds] = useState<string[]>([]);
+  const resumedSeveral = useMemo(() => resumedSeveralPresets(resume), [resume]);
+  const [severalIds, setSeveralIds] = useState<string[]>(() => resumedSeveral?.ids ?? []);
   const selectedScope = scopeId === 'kept' ? keptScope : scopeOptions?.find(option => option.id === scopeId);
   const activeScope = folderPick?.scope ?? selectedScope ?? scopeOptions?.find(option => option.id === defaultScopeId);
   const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
@@ -383,7 +400,7 @@ export function ProjectBatchExportReviewDialog({
   // The same defaults the separate buttons had; a choice that stops being possible falls back to them.
   const defaultWhere: WhereKind = resumeFolder ? 'folder' : individual ? 'downloads' : 'zip';
   // Several presets write one folder each, so they need a folder or a ZIP; downloads fall back to the ZIP.
-  const severalActive = severalIds.length >= MIN_PRESET_BATCH && !lookOnlyMode && !resume;
+  const severalActive = severalIds.length >= MIN_PRESET_BATCH && !lookOnlyMode && (!resume || Boolean(resumedSeveral?.ids.length));
   const fallbackWhere: WhereKind = (severalActive || usesFolderTemplate) && defaultWhere === 'downloads' ? 'zip' : defaultWhere;
   const where: WhereKind = whereChoice === 'downloads' && (!individual || severalActive || usesFolderTemplate) || whereChoice === 'folder' && !canPickFolder
     ? fallbackWhere : whereChoice ?? fallbackWhere;
@@ -466,8 +483,9 @@ export function ProjectBatchExportReviewDialog({
   useEffect(() => {
     if (open) {
       setDraft(startingSettings(resume, initialSettings));
+      if (resumedSeveral) setSeveralIds(resumedSeveral.ids);
     }
-  }, [initialSettings, open, resume]);
+  }, [initialSettings, open, resume, resumedSeveral]);
 
   useEffect(() => {
     if (!open) {
@@ -534,14 +552,16 @@ export function ProjectBatchExportReviewDialog({
               : altText?.ok && altTextTemplateNeedsLook(altText.parts, lookName?.trim() || undefined) ? COPY.template.noLook
                 : folderTemplateProblemFor(applied.folderTemplate, batchExportFolderTemplateGap(activeDocuments, projectName, applied, values));
       if (problem) return { runs: [], problem: COPY.presets.several.templateProblem(preset.name, problem) };
+      // A resumed preset keeps the names it exported with, so finishing it fills the same files.
+      const previous = resume?.presets?.find(recorded => recorded.id === preset.id) ?? resume;
       runs.push({
         presetId: preset.id,
         presetName: preset.name,
         folderName: folders[index]!,
         settings: canChooseSource ? applied : { ...applied, sourceChoice: 'edited' },
         names: values
-          ? planConfiguredBatchExportNames(activeDocuments, projectName, applied, resume, namingUniverse, values)
-          : planConfiguredBatchExportNames(activeDocuments, projectName, applied, resume, namingUniverse),
+          ? planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, namingUniverse, values)
+          : planConfiguredBatchExportNames(activeDocuments, projectName, applied, previous, namingUniverse),
       });
     }
     return runs.length >= MIN_PRESET_BATCH ? { runs, problem: null } : null;
@@ -809,7 +829,12 @@ export function ProjectBatchExportReviewDialog({
             onApply={(preset) => setDraft(current => applyPresetToDraft(current, preset))}
           />
         )}
-        {lookOnlyMode || resume ? null : (
+        {resumedSeveral?.gone.length ? (
+          <p className={META_CLASS} data-batch-export-resume-presets-gone="true">
+            {COPY.presets.several.resumeGone(resumedSeveral.gone, resumedSeveral.ids.length > 0)}
+          </p>
+        ) : null}
+        {lookOnlyMode || (resume && !resumedSeveral?.ids.length) ? null : (
           <ExportSeveralPresets downloadsChosen={whereChoice === 'downloads'} onChange={setSeveralIds} tickedIds={severalIds} />
         )}
         <div aria-labelledby={`${formId}-group-photos`} className={GROUP_CLASS} role="group">
