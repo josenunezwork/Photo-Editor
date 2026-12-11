@@ -1972,6 +1972,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const source = parsed.source;
         const sourceSha256 = createHash('sha256').update(Buffer.from(source.rgbaBase64, 'base64')).digest('hex');
         await options.sam31.prewarmPhoto({ width: source.width, height: source.height, rgbaBase64: source.rgbaBase64, sha256: sourceSha256 }, controller.signal, prewarmShutdown.signal);
+        // The warmed photo also seeds the scene-query source store, checked by that route's own digest, so the first
+        // scene question about it can name it instead of uploading it again.
+        const sceneSha256 = sourceDigest(source);
+        if (sceneSha256) sceneSamSources.set(sceneSha256, { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 });
         cacheOutput(source, response);
         if (beforeDeadline()) send(response, 200, { version: parsed.version, ready: true, sourceSha256, width: source.width, height: source.height }, origin);
         return;
