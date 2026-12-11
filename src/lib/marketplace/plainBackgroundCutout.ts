@@ -475,22 +475,82 @@ type SweepGrid = Pick<StudioSweepField, 'width' | 'height' | 'gw' | 'grid' | 'x0
 
 /**
  * Sets `out[i] = 1` where every channel is within `threshold` of the sweep. The sample is
- * `sampleStudioSweepAt`'s expression inlined with its operands in the same order, so it is bit-identical.
+ * `sampleStudioSweepAt`'s expression with its operands in the same order, so it is bit-identical: the horizontal
+ * blend of each grid row (`grid[i00] * gx + grid[i01] * fx`) is computed once per grid row instead of per pixel.
  */
 function markNearSweep(field: SweepGrid, rgba: Uint8Array | Uint8ClampedArray, threshold: number, out: Uint8Array): void {
   const { width, height, gw, grid, x0T, x1T, fxT, y0T, y1T, fyT } = field;
+  const top = new Float64Array(width * 3), bottom = new Float64Array(width * 3);
+  const blendRow = (row: number, into: Float64Array): void => {
+    for (let x = 0, q = 0; x < width; x += 1, q += 3) {
+      const fx = fxT[x]!, gx = 1 - fx, i0 = (row + x0T[x]!) * 3, i1 = (row + x1T[x]!) * 3;
+      into[q] = grid[i0]! * gx + grid[i1]! * fx;
+      into[q + 1] = grid[i0 + 1]! * gx + grid[i1 + 1]! * fx;
+      into[q + 2] = grid[i0 + 2]! * gx + grid[i1 + 2]! * fx;
+    }
+  };
+  let topRow = -1, bottomRow = -1;
   for (let y = 0; y < height; y += 1) {
     const r0 = y0T[y]! * gw, r1 = y1T[y]! * gw, fy = fyT[y]!, gy = 1 - fy;
-    for (let x = 0, i = y * width; x < width; x += 1, i += 1) {
-      const x0 = x0T[x]!, x1 = x1T[x]!, fx = fxT[x]!, gx = 1 - fx;
-      const i00 = (r0 + x0) * 3, i01 = (r0 + x1) * 3, i10 = (r1 + x0) * 3, i11 = (r1 + x1) * 3, p = i * 4;
-      const s0 = (grid[i00]! * gx + grid[i01]! * fx) * gy + (grid[i10]! * gx + grid[i11]! * fx) * fy;
-      const s1 = (grid[i00 + 1]! * gx + grid[i01 + 1]! * fx) * gy + (grid[i10 + 1]! * gx + grid[i11 + 1]! * fx) * fy;
-      const s2 = (grid[i00 + 2]! * gx + grid[i01 + 2]! * fx) * gy + (grid[i10 + 2]! * gx + grid[i11 + 2]! * fx) * fy;
-      const diff = Math.max(Math.abs(rgba[p]! - s0), Math.abs(rgba[p + 1]! - s1), Math.abs(rgba[p + 2]! - s2));
-      if (diff <= threshold) out[i] = 1;
+    if (r0 !== topRow) { blendRow(r0, top); topRow = r0; }
+    if (r1 !== bottomRow) { blendRow(r1, bottom); bottomRow = r1; }
+    for (let x = 0, q = 0, i = y * width, p = i * 4; x < width; x += 1, q += 3, i += 1, p += 4) {
+      if (Math.abs(rgba[p]! - (top[q]! * gy + bottom[q]! * fy)) > threshold) continue;
+      if (Math.abs(rgba[p + 1]! - (top[q + 1]! * gy + bottom[q + 1]! * fy)) > threshold) continue;
+      if (Math.abs(rgba[p + 2]! - (top[q + 2]! * gy + bottom[q + 2]! * fy)) > threshold) continue;
+      out[i] = 1;
     }
   }
+}
+
+/**
+ * Floods `mask` (bytes 0 or 1) from the frame's border through its 1s (4-connected) and leaves 1 only where the flood
+ * reached: the same set a breadth-first flood seeded from the border gives, whatever the visiting order. Returns its
+ * size. Works a row run at a time: a reached run is a maximal run of 1s (so 0s or the frame edge bound it), marked 2,
+ * and its start and end wait on `stack` (at least width * height + 2 * height long) until the rows above and below
+ * it are scanned.
+ */
+function floodFromBorder(mask: Uint8Array, width: number, height: number, stack: Int32Array): number {
+  const n = width * height;
+  let top = 0, count = 0;
+  const claim = (i: number): void => {
+    const rowStart = i - i % width, rowEnd = rowStart + width;
+    let l = i, r = i + 1;
+    while (l > rowStart && mask[l - 1] === 1) l -= 1;
+    while (r < rowEnd && mask[r] === 1) r += 1;
+    mask.fill(2, l, r);
+    count += r - l;
+    stack[top++] = l; stack[top++] = r;
+  };
+  for (let x = 0; x < width; x += 1) {
+    if (mask[x] === 1) claim(x);
+    if (mask[(height - 1) * width + x] === 1) claim((height - 1) * width + x);
+  }
+  for (let y = 1; y < height - 1; y += 1) {
+    if (mask[y * width] === 1) claim(y * width);
+    if (mask[y * width + width - 1] === 1) claim(y * width + width - 1);
+  }
+  while (top > 0) {
+    const r = stack[--top]!, l = stack[--top]!;
+    if (l >= width) for (let j = l - width; j < r - width; j += 1) if (mask[j] === 1) claim(j);
+    if (l < n - width) for (let j = l + width; j < r + width; j += 1) if (mask[j] === 1) claim(j);
+  }
+  mapMaskBytes(mask, 1);
+  return count;
+}
+
+/**
+ * Rewrites every byte of `mask` (each 0, 1 or 2) as `(byte >> shift) & 1`, four bytes per word where the view is
+ * word-aligned: shift 1 keeps the 2s, shift 0 keeps the 1s.
+ */
+function mapMaskBytes(mask: Uint8Array, shift: 0 | 1): void {
+  let i = 0;
+  if (mask.byteOffset % 4 === 0) {
+    const words = mask.length >> 2, w32 = new Uint32Array(mask.buffer, mask.byteOffset, words);
+    for (let w = 0; w < words; w += 1) w32[w] = (w32[w]! >>> shift) & 0x01010101;
+    i = words << 2;
+  }
+  for (; i < mask.length; i += 1) mask[i] = (mask[i]! >> shift) & 1;
 }
 
 /** The fit behind `estimateStudioSweepField`, once the raster is opaque and its border median passed the profile's gate. */
@@ -554,10 +614,8 @@ function fitStudioSweepField(width: number, height: number, rgba: Uint8Array | U
   for (let cell = 0; cell < gw * gh; cell += 1) {
     const chs = cellSamples[cell]!;
     if (cellTotal[cell]! > 0 && chs[0]!.length >= cellTotal[cell]! * 0.5) {
-      for (let c = 0; c < 3; c += 1) {
-        chs[c]!.sort((a, b) => a - b);
-        grid[cell * 3 + c] = chs[c]![chs[c]!.length >> 1]!;
-      }
+      // Byte samples sort the same in a typed array (numeric order) as with a comparator, only faster.
+      for (let c = 0; c < 3; c += 1) grid[cell * 3 + c] = Uint8Array.from(chs[c]!).sort()[chs[c]!.length >> 1]!;
       fixed[cell] = 1;
     } else {
       for (let c = 0; c < 3; c += 1) grid[cell * 3 + c] = borderRgb[c]!;
@@ -610,41 +668,45 @@ function fitStudioSweepField(width: number, height: number, rgba: Uint8Array | U
     width, height, borderRgb, sweepThreshold, gw, gh, grid, x0T, x1T, fxT, y0T, y1T, fyT,
   };
   const bPix = new Float64Array(3);
-  const sweepCand = new Uint8Array(n);
-  markNearSweep(fieldBase, rgba, sweepThreshold, sweepCand);
-  const extSweep = new Uint8Array(n), queue = new Int32Array(n);
-  let head = 0, tail = 0;
-  const seedSweep = (i: number): void => { if (sweepCand[i] && !extSweep[i]) { extSweep[i] = 1; queue[tail++] = i; } };
-  for (let x = 0; x < width; x += 1) { seedSweep(x); seedSweep((height - 1) * width + x); }
-  for (let y = 1; y < height - 1; y += 1) { seedSweep(y * width); seedSweep(y * width + width - 1); }
-  while (head < tail) {
-    const i = queue[head++]!, x = i % width;
-    if (x > 0) seedSweep(i - 1); if (x < width - 1) seedSweep(i + 1);
-    if (i >= width) seedSweep(i - width); if (i < n - width) seedSweep(i + width);
-  }
-  if (tail < n * 0.12) return null;
+  const extSweep = new Uint8Array(n), queue = new Int32Array(n + 2 * height);
+  markNearSweep(fieldBase, rgba, sweepThreshold, extSweep);
+  if (floodFromBorder(extSweep, width, height, queue) < n * 0.12) return null;
 
   fixed.fill(0);
   const cellStride = Math.max(1, Math.floor(Math.max(width / gw, height / gh) / 16));
   const minCellSamples = Math.max(4, Math.min(12, Math.floor((width / gw) * (height / gh) * 0.1)));
-  for (let cy = 0; cy < gh; cy += 1) for (let cx = 0; cx < gw; cx += 1) {
-    const x0 = Math.floor(cx * width / gw), x1 = Math.floor((cx + 1) * width / gw);
+  // One band of cells at a time, row by row across the band, so the rows each sample reads stream through memory.
+  // A cell's 60th-percentile byte per channel is read off its byte histogram: the value sorting its samples gives.
+  const cellX0 = new Int32Array(gw + 1);
+  for (let cx = 0; cx <= gw; cx += 1) cellX0[cx] = Math.floor(cx * width / gw);
+  const hist = new Uint32Array(gw * 768), cellCount = new Uint32Array(gw);
+  for (let cy = 0; cy < gh; cy += 1) {
     const y0 = Math.floor(cy * height / gh), y1 = Math.floor((cy + 1) * height / gh);
-    const rs: number[] = [], gs: number[] = [], bs: number[] = [];
-    for (let y = y0; y < y1; y += cellStride) for (let x = x0; x < x1; x += cellStride) {
-      const i = y * width + x;
-      if (!extSweep[i]) continue;
-      if (x >= 2 && !extSweep[i - 2]) continue;
-      if (x < width - 2 && !extSweep[i + 2]) continue;
-      if (y >= 2 && !extSweep[i - 2 * width]) continue;
-      if (y < height - 2 && !extSweep[i + 2 * width]) continue;
-      const p = i * 4;
-      rs.push(rgba[p]!); gs.push(rgba[p + 1]!); bs.push(rgba[p + 2]!);
+    hist.fill(0); cellCount.fill(0);
+    for (let y = y0; y < y1; y += cellStride) for (let cx = 0; cx < gw; cx += 1) {
+      const h = cx * 768;
+      for (let x = cellX0[cx]!, x1 = cellX0[cx + 1]!; x < x1; x += cellStride) {
+        const i = y * width + x;
+        if (!extSweep[i]) continue;
+        if (x >= 2 && !extSweep[i - 2]) continue;
+        if (x < width - 2 && !extSweep[i + 2]) continue;
+        if (y >= 2 && !extSweep[i - 2 * width]) continue;
+        if (y < height - 2 && !extSweep[i + 2 * width]) continue;
+        const p = i * 4;
+        hist[h + rgba[p]!] += 1; hist[h + 256 + rgba[p + 1]!] += 1; hist[h + 512 + rgba[p + 2]!] += 1;
+        cellCount[cx] += 1;
+      }
     }
-    if (rs.length >= minCellSamples) {
-      rs.sort((a, b) => a - b); gs.sort((a, b) => a - b); bs.sort((a, b) => a - b);
-      const q = Math.min(rs.length - 1, Math.floor(rs.length * 0.6)), cell = cy * gw + cx;
-      grid[cell * 3] = rs[q]!; grid[cell * 3 + 1] = gs[q]!; grid[cell * 3 + 2] = bs[q]!;
+    for (let cx = 0; cx < gw; cx += 1) {
+      const count = cellCount[cx]!;
+      if (count < minCellSamples) continue;
+      const q = Math.min(count - 1, Math.floor(count * 0.6)), cell = cy * gw + cx;
+      for (let c = 0; c < 3; c += 1) {
+        const h = cx * 768 + c * 256;
+        let v = 0;
+        for (let seen = hist[h]!; seen <= q; seen += hist[h + v]!) v += 1;
+        grid[cell * 3 + c] = v;
+      }
       fixed[cell] = 1;
     }
   }
@@ -672,25 +734,33 @@ function fitStudioSweepField(width: number, height: number, rgba: Uint8Array | U
   if (sCount < 16) return null;
   const fieldRms = Math.sqrt(sqSum / (sCount * 3));
   if (fieldRms > 4.5) return null;
-  devs.sort((a, b) => a - b);
-  const noiseSigma = devs[Math.floor(devs.length * 0.85)]!;
+  // The deviations are finite and never -0, so a typed array's numeric sort orders them as the comparator would.
+  const noiseSigma = Float64Array.from(devs).sort()[Math.floor(devs.length * 0.85)]!;
 
-  const matchSweep = new Uint8Array(n);
-  markNearSweep(fieldBase, rgba, sweepThreshold, matchSweep);
   const cleanSweep = new Uint8Array(n);
-  head = 0; tail = 0;
-  const seedClean = (i: number): void => { if (matchSweep[i] && !cleanSweep[i]) { cleanSweep[i] = 1; queue[tail++] = i; } };
-  for (let x = 0; x < width; x += 1) { seedClean(x); seedClean((height - 1) * width + x); }
-  for (let y = 1; y < height - 1; y += 1) { seedClean(y * width); seedClean(y * width + width - 1); }
-  while (head < tail) {
-    const i = queue[head++]!, x = i % width;
-    if (x > 0) seedClean(i - 1); if (x < width - 1) seedClean(i + 1);
-    if (i >= width) seedClean(i - width); if (i < n - width) seedClean(i + width);
-  }
+  markNearSweep(fieldBase, rgba, sweepThreshold, cleanSweep);
+  floodFromBorder(cleanSweep, width, height, queue);
 
+  // The shadow is every pixel reached from the clean sweep through pixels that read as an even darkening of it.
+  // That set does not depend on the visiting order, so only clean pixels with an unclean neighbour seed the flood,
+  // and a pixel that fails the test is marked 2 so it is tested once (2 is cleared to 0 at the end).
   const sweepShadow = cleanSweep.slice();
-  head = 0; tail = 0;
-  for (let i = 0; i < n; i += 1) if (cleanSweep[i]) queue[tail++] = i;
+  let head = 0, tail = 0;
+  // A clean pixel seeds when a neighbour inside the frame is not clean: frame-edge pixels test only their inside
+  // neighbours, interior pixels all four.
+  const seedEdge = (x: number, y: number): void => {
+    const i = y * width + x;
+    if (cleanSweep[i] && ((x > 0 && !cleanSweep[i - 1]) || (x < width - 1 && !cleanSweep[i + 1])
+      || (y > 0 && !cleanSweep[i - width]) || (y < height - 1 && !cleanSweep[i + width]))) queue[tail++] = i;
+  };
+  for (let y = 0; y < height; y += 1) {
+    if (y === 0 || y === height - 1) { for (let x = 0; x < width; x += 1) seedEdge(x, y); continue; }
+    seedEdge(0, y);
+    for (let i = y * width + 1, end = y * width + width - 1; i < end; i += 1) {
+      if (cleanSweep[i]! & ~(cleanSweep[i - 1]! & cleanSweep[i + 1]! & cleanSweep[i - width]! & cleanSweep[i + width]!)) queue[tail++] = i;
+    }
+    if (width > 1) seedEdge(width - 1, y);
+  }
   // Grows the shadow into neighbour j (column jx) when it reads as an even darkening of the sweep.
   const growShadow = (j: number, jx: number): void => {
     if (sweepShadow[j]) return;
@@ -704,16 +774,18 @@ function fitStudioSweepField(width: number, height: number, rgba: Uint8Array | U
     if (rMax <= 1.02 && rMin >= 0.45 && rMax - rMin <= 0.055) {
       sweepShadow[j] = 1;
       queue[tail++] = j;
+    } else {
+      sweepShadow[j] = 2;
     }
   };
   while (head < tail) {
     const i = queue[head++]!, x = i % width;
-    // Left, right, up, down, as before.
     if (x > 0) growShadow(i - 1, x - 1);
     if (x < width - 1) growShadow(i + 1, x + 1);
     if (i >= width) growShadow(i - width, x);
     if (i < n - width) growShadow(i + width, x);
   }
+  mapMaskBytes(sweepShadow, 0);
 
   return { ...fieldBase, fieldRms, noiseSigma, cleanSweep, sweepShadow };
 }

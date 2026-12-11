@@ -1,0 +1,6 @@
+{
+  "lane": "e-sweepfield2",
+  "files": ["src/lib/marketplace/plainBackgroundCutout.ts"],
+  "kind": "equivalent",
+  "reason": "estimateStudioSweepField fit sped up byte-identically (per-grid-row blend cache in markNearSweep with the same operand order, run-based border flood giving the same reached set, histogram quantiles equal to the sorted order statistic, typed-array numeric sorts, shadow growth seeded only from clean-region edges with order-independent result). plainBackgroundCutout.sweepField.test.ts compares every field member byte for byte with a frozen copy of the pre-change fit on captioned and plain synthetic sweeps at 1024x768, odd sizes and 12 MP, both profiles; sweepFast.test.ts (pre-w-sweepfit reference) stays green."
+}
