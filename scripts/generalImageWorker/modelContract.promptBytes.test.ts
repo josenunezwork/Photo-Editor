@@ -240,8 +240,9 @@ describe('LayerProgram operations offer', () => {
 // 22957): the adjust-parameter declarations write each bound as [min,max] instead of {"kind","min","max"}; every bound
 // and choice is kept (-1156 B on a whole-menu declaration, -206 B on the five tone ops). Point and review declare none.
 const PINNED = {
-  plan: { total: 19601, schema: 12322, declarations: 1366, metadata: 2830 },
-  'plan-narrow': { total: 18461, schema: 12191, declarations: 517, metadata: 2830 },
+  // ag-partialdecline (2026-12-11): plan turns gain the optional declined list (+332 B schema) and its instruction (+224 B).
+  plan: { total: 20157, schema: 12654, declarations: 1366, metadata: 2830 },
+  'plan-narrow': { total: 19017, schema: 12523, declarations: 517, metadata: 2830 },
   repair: { total: 11939, schema: 7434, declarations: 517, metadata: 2013 },
   'repair-findings': { total: 12606, schema: 7622, declarations: 517, metadata: 2188 },
   diff: { total: 21801, schema: 14177, declarations: 1366, metadata: 3328 },
@@ -283,4 +284,5 @@ const FAMILY_PINNED = { removal: 11939, tone: 10576, mark: 12932, background: 11
 // existing repair-compression menu entry, its schema enum value and the one-sentence hint; the scene key itself is never
 // sent: +856 B over `plan` (schema +228, operations menu metadata +379, hint +249). Undetected photos are byte-identical
 // (every pin above unchanged).
-const COMPRESSION_MEASURED_PINNED = { total: 20457, schema: 12550, declarations: 1366, metadata: 3209 };
+// ag-partialdecline (2026-12-11): +332 B schema, +224 B instruction (the plan's optional declined list).
+const COMPRESSION_MEASURED_PINNED = { total: 21013, schema: 12882, declarations: 1366, metadata: 3209 };
