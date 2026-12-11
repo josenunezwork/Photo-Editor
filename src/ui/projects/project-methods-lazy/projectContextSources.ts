@@ -1,3 +1,4 @@
+import { isForgotten, readContextForget, type ContextForgetEntryV1 } from '@/lib/automation/project/context/contextForgetStore';
 import { normalizeHoldReason, type ContextOutcomeKind } from '@/lib/automation/project/context/contextTypes';
 import type { ProjectContextEvent } from '@/lib/automation/project/context/projectContext';
 import { readReviewLedger, type ReviewLedgerEntry, type ReviewLedgerKind } from '@/lib/automation/project/context/reviewLedgerStore';
@@ -28,6 +29,8 @@ export interface ProjectContextSourceDeps {
   /** One job's review ledger, newest entry per ordinal. Defaults to `readReviewLedger` (localStorage). */
   readonly reviewLedger?: (projectId: string, jobId: string) => ReadonlyMap<number, ReviewLedgerEntry>;
   readonly signal?: AbortSignal;
+  /** What the person told this project to forget. Defaults to `readContextForget` (localStorage). */
+  readonly forgotten?: (projectId: string) => readonly ContextForgetEntryV1[];
 }
 
 const LEDGER_OUTCOME: Readonly<Record<ReviewLedgerKind, ContextOutcomeKind>> = {
@@ -153,5 +156,9 @@ export async function readProjectContextEvents(
       }
     }
   }
-  return events;
+  // Choices the person told the project to forget (What It Has Learned) drop out here, for this Look only and only up
+  // to the time they forgot; the stored decisions, fixes, ledger and notes themselves are never changed.
+  const forgotten = (deps.forgotten ?? readContextForget)(project.id).filter(entry => entry.lookId === lookId);
+  if (!forgotten.length) return events;
+  return events.filter(event => !isForgotten(forgotten, lookId, normalizeHoldReason(event.reason), event.at));
 }

@@ -63,6 +63,7 @@ import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel'
 const LazyProjectMethodTeachStep = __AGENTIC_PROVIDERS__
   ? lazy(() => import('./ProjectMethodTeachStep'))
   : null;
+const LazyProjectContextLearnedPanel = lazy(() => import('./ProjectContextLearnedPanel'));
 import { ProjectMethodMixedSizesPrompt, ProjectMethodUncoveredSizeGroups } from './ProjectMethodSizeGroups';
 import { projectMethodRepeatEditorState, projectMethodSourceHasUnsavedEdit } from './projectMethodKeepHost';
 import { matchingProjectMethodSizeGroup, muchSmallerProjectMethodPhotos, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos, type ProjectMethodSizeGroup } from './projectMethodSizing';
@@ -1539,6 +1540,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           donorSize={savedGroupState.donor.size} groups={savedGroupState.uncovered}
           onStartGroup={group => startGroupFromDonor(group, savedGroupState.donor.settings)} /> : null}
         {renaming && !savedLooks?.some(method => method.methodId === renaming.method.methodId) ? renameForm(false) : null}
+        {/* What It Has Learned: collapsed; reads nothing until opened. */}
+        {!newPhotoLimit && !fixedScope && savedLooks?.length ? <Suspense fallback={null}>
+          <LazyProjectContextLearnedPanel project={project} looks={savedLooks.map(method => ({
+            lookId: method.methodId, name: method.name, savedAt: method.versions.at(-1)?.savedAt }))} />
+        </Suspense> : null}
       </section></div> : null}
 
       {view === 'other-projects' ? <ProjectMethodOtherProjectsView busy={proofBusy} failed={otherLooksFailed} looks={otherLooks}
