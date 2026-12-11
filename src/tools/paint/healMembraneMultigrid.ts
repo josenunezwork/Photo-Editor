@@ -192,3 +192,226 @@ export function solveHealMembraneMultigrid(
     if (cycle(levels, 0) < SETTLED) break;
   }
 }
+
+/** Byte-membrane solve: last-cycle change (8-bit levels) below which it counts as settled. */
+const BYTE_SETTLED = 0.0005;
+/** Bound on byte-membrane cycles; thin or ragged masks settle in far fewer. */
+const BYTE_MAX_CYCLES = 60;
+
+interface ByteLevel {
+  width: number;
+  height: number;
+  /** Interleaved three-channel unknown; fixed pixels hold the boundary (zero below the top level). */
+  u: Float64Array;
+  /** Right-hand side, `n·u − Σ neighbours` units; all zero at the top level. */
+  b: Float64Array;
+  /** One byte per pixel: 1 = free (solved), 0 = fixed. */
+  free: Uint8Array;
+  /** Red-black list of free pixels whose four neighbours all exist. */
+  inner: Uint32Array;
+  /** Red-black list of free pixels on the outer edge (fewer than four neighbours). */
+  edge: Uint32Array;
+}
+
+/** Number of times {@link solveByteHealMembrane} ran; tests read it to prove a route reaches it. */
+export const byteHealMembraneCalls = { count: 0 };
+
+function byteLevel(free: Uint8Array, width: number, height: number): ByteLevel {
+  const inner: number[] = [];
+  const edge: number[] = [];
+  for (let parity = 0; parity < 2; parity++) for (let y = 0; y < height; y++) {
+    for (let x = (y + parity) & 1; x < width; x += 2) {
+      const p = y * width + x;
+      if (!free[p]) continue;
+      if (x > 0 && x < width - 1 && y > 0 && y < height - 1) inner.push(p);
+      else edge.push(p);
+    }
+  }
+  return {
+    width, height, free,
+    u: new Float64Array(width * height * 3),
+    b: new Float64Array(width * height * 3),
+    inner: Uint32Array.from(inner),
+    edge: Uint32Array.from(edge),
+  };
+}
+
+/** Red-black Gauss–Seidel on `n·u − Σ neighbours = b`; edge pixels use only the neighbours they have. */
+function byteSweep(level: ByteLevel, sweeps: number): number {
+  const { u, b, inner, edge, width, height } = level;
+  const row = width * 3;
+  let change = 0;
+  for (let pass = 0; pass < sweeps; pass++) {
+    change = 0;
+    // Inner pixels (red then black), then edge pixels: any fixed order is a
+    // Gauss–Seidel sweep; the edge list is short.
+    const half = inner.length;
+    for (let i = 0; i < half; i++) {
+      const k = inner[i]! * 3;
+      for (let c = 0; c < 3; c++) {
+        const at = k + c;
+        const next = (u[at - 3]! + u[at + 3]! + u[at - row]! + u[at + row]! + b[at]!) * 0.25;
+        const delta = next - u[at]!;
+        u[at] = next;
+        const magnitude = delta < 0 ? -delta : delta;
+        if (magnitude > change) change = magnitude;
+      }
+    }
+    for (let i = 0; i < edge.length; i++) {
+      const p = edge[i]!;
+      const x = p % width;
+      const y = (p - x) / width;
+      const k = p * 3;
+      for (let c = 0; c < 3; c++) {
+        const at = k + c;
+        let sum = b[at]!;
+        let n = 0;
+        if (x > 0) { sum += u[at - 3]!; n++; }
+        if (x < width - 1) { sum += u[at + 3]!; n++; }
+        if (y > 0) { sum += u[at - row]!; n++; }
+        if (y < height - 1) { sum += u[at + row]!; n++; }
+        if (n === 0) continue;
+        const next = sum / n;
+        const delta = next - u[at]!;
+        u[at] = next;
+        const magnitude = delta < 0 ? -delta : delta;
+        if (magnitude > change) change = magnitude;
+      }
+    }
+  }
+  return change;
+}
+
+/** Residual `b + Σ neighbours − n·u` at a free pixel. */
+function byteResidual(level: ByteLevel, p: number, c: number): number {
+  const { u, b, width, height } = level;
+  const row = width * 3;
+  const x = p % width;
+  const y = (p - x) / width;
+  const at = p * 3 + c;
+  let sum = b[at]!;
+  let n = 0;
+  if (x > 0) { sum += u[at - 3]!; n++; }
+  if (x < width - 1) { sum += u[at + 3]!; n++; }
+  if (y > 0) { sum += u[at - row]!; n++; }
+  if (y < height - 1) { sum += u[at + row]!; n++; }
+  return sum - n * u[at]!;
+}
+
+function byteCycle(levels: ByteLevel[], depth: number): number {
+  const level = levels[depth]!;
+  const next = levels[depth + 1];
+  if (!next) {
+    let change = 1;
+    for (let pass = 0; pass < 96 && change > 1e-9; pass++) change = byteSweep(level, 1);
+    return change;
+  }
+  byteSweep(level, PRE_SWEEPS);
+  const { width, height, free } = level;
+  const coarseWidth = next.width;
+  next.u.fill(0);
+  next.b.fill(0);
+  // Coarse right-hand side = sum of the children's residuals (a coarse pixel is
+  // twice as wide, so the unscaled operator's right-hand side is four means).
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const p = y * width + x;
+    if (!free[p]) continue;
+    const coarse = (y >> 1) * coarseWidth + (x >> 1);
+    if (!next.free[coarse]) continue;
+    for (let c = 0; c < 3; c++) next.b[coarse * 3 + c] = next.b[coarse * 3 + c]! + byteResidual(level, p, c);
+  }
+  byteCycle(levels, depth + 1);
+  // Bilinear correction at pixel centres; fixed coarse pixels hold zero.
+  const correction = next.u;
+  const coarseRow = coarseWidth * 3;
+  const maxX = coarseWidth - 1;
+  const maxY = next.height - 1;
+  const { u } = level;
+  for (let y = 0; y < height; y++) {
+    const yy = (y - 1) >> 1;
+    const y0 = yy < 0 ? 0 : yy > maxY ? maxY : yy;
+    const y1 = yy + 1 > maxY ? maxY : yy + 1;
+    const ty = y & 1 ? 0.25 : 0.75;
+    for (let x = 0; x < width; x++) {
+      const p = y * width + x;
+      if (!free[p]) continue;
+      const xx = (x - 1) >> 1;
+      const x0 = xx < 0 ? 0 : xx > maxX ? maxX : xx;
+      const x1 = xx + 1 > maxX ? maxX : xx + 1;
+      const tx = x & 1 ? 0.25 : 0.75;
+      const a = y0 * coarseRow + x0 * 3;
+      const bb = y0 * coarseRow + x1 * 3;
+      const d = y1 * coarseRow + x0 * 3;
+      const e = y1 * coarseRow + x1 * 3;
+      for (let c = 0; c < 3; c++) {
+        const top = correction[a + c]! + (correction[bb + c]! - correction[a + c]!) * tx;
+        const bottom = correction[d + c]! + (correction[e + c]! - correction[d + c]!) * tx;
+        u[p * 3 + c] = u[p * 3 + c]! + top + (bottom - top) * ty;
+      }
+    }
+  }
+  return byteSweep(level, POST_SWEEPS);
+}
+
+/**
+ * Multigrid solve of the sRGB Healing-brush membrane (byte units, no bias).
+ *
+ * Solves the same system as `solveLaplaceFill` in `@/lib/poisson`: every
+ * masked pixel is free, including masked pixels on the outer edge, which
+ * average only the neighbours they have; unmasked pixels are the fixed
+ * boundary. `membrane` (interleaved RGB) holds the boundary values and the
+ * starting guess on entry and the solution on exit. Unlike the linear-light
+ * solve above, edge pixels are not forced to be boundary, so a stroke that
+ * reaches the layer edge keeps the plain solve's behaviour there.
+ */
+export function solveByteHealMembrane(
+  membrane: Float64Array,
+  mask: ArrayLike<number>,
+  width: number,
+  height: number,
+  stats?: HealMembraneSolveStats,
+): void {
+  byteHealMembraneCalls.count += 1;
+  if (stats) stats.cycles = 0;
+  let free = new Uint8Array(width * height);
+  let any = false;
+  for (let p = 0; p < free.length; p++) if (mask[p]) { free[p] = 1; any = true; }
+  if (!any) return;
+  const top = byteLevel(free, width, height);
+  top.u = membrane;
+  const levels: ByteLevel[] = [top];
+  let levelWidth = width;
+  let levelHeight = height;
+  while (Math.min(levelWidth, levelHeight) > SMALLEST_EDGE) {
+    // A coarse pixel is free only when every child it covers is free.
+    const coarseWidth = (levelWidth + 1) >> 1;
+    const coarseHeight = (levelHeight + 1) >> 1;
+    const coarseFree = new Uint8Array(coarseWidth * coarseHeight);
+    let count = 0;
+    for (let cy = 0; cy < coarseHeight; cy++) for (let cx = 0; cx < coarseWidth; cx++) {
+      let all = true;
+      for (let j = 0; j < 2 && all; j++) for (let i = 0; i < 2; i++) {
+        const x = cx * 2 + i;
+        const y = cy * 2 + j;
+        if (x < levelWidth && y < levelHeight && !free[y * levelWidth + x]) { all = false; break; }
+      }
+      if (all) { coarseFree[cy * coarseWidth + cx] = 1; count++; }
+    }
+    if (count === 0) break;
+    levels.push(byteLevel(coarseFree, coarseWidth, coarseHeight));
+    free = coarseFree;
+    levelWidth = coarseWidth;
+    levelHeight = coarseHeight;
+  }
+  if (levels.length === 1) {
+    // No coarse grid can represent the mask (slivers): relax directly.
+    let change = 1;
+    for (let pass = 0; pass < 4 * Math.max(width, height) + 64 && change > BYTE_SETTLED * 0.1; pass++) change = byteSweep(top, 1);
+    if (stats) stats.cycles = 1;
+    return;
+  }
+  for (let pass = 1; pass <= BYTE_MAX_CYCLES; pass++) {
+    if (stats) stats.cycles = pass;
+    if (byteCycle(levels, 0) < BYTE_SETTLED) break;
+  }
+}
