@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7b57ff7afecb8fb185534cdf0777246f5bb14605",
-  "editorRevision": "7b57ff7afecb8fb185534cdf0777246f5bb14605",
+  "qualifiedBase": "7c9391bcfd5ff297f9f5dd48c21de10cdf5f34c9",
+  "editorRevision": "7c9391bcfd5ff297f9f5dd48c21de10cdf5f34c9",
   "files": [
     {
       "path": "index.html",
@@ -7356,8 +7356,8 @@
     },
     {
       "path": "src/lib/automation/project/schedule/runSchedule.ts",
-      "sha256": "4255c5fb2b9ef7c904ff09fd827e2b70f1ec0fc4e9bd41975d99ad243f697923",
-      "bytes": 11955
+      "sha256": "f0f420dfa21e202e15997fc5e85439cf9a13ff5de42d183d9423700384a1f3e1",
+      "bytes": 13134
     },
     {
       "path": "src/lib/automation/provider/agentBrowserProviderTurn.ts",
@@ -9968,6 +9968,11 @@
       "path": "src/lib/platform/runWakeLock.ts",
       "sha256": "5a2acceb12f5c43ca0c74c3b338577bb3e46469e9ce260fb6eb17f75b9de5546",
       "bytes": 4980
+    },
+    {
+      "path": "src/lib/platform/scheduledRunNotice.ts",
+      "sha256": "88551d01e87918f23e102aeace1ae00bbefd79e9496f2877a8a978460a5aff05",
+      "bytes": 3634
     },
     {
       "path": "src/lib/platform/sessionRecovery.ts",
@@ -17531,8 +17536,8 @@
     },
     {
       "path": "src/ui/projects/ScheduleRunDialog.tsx",
-      "sha256": "4f914590820d1c60254de0de5fc402ce0e2197cc4b0b70620b95bb8956bfcd3d",
-      "bytes": 11595
+      "sha256": "d0545636df8b3585d6002e54a2d96ab638572e956bab9798099d49a1f36b5715",
+      "bytes": 11982
     },
     {
       "path": "src/ui/projects/SyncControls.tsx",
