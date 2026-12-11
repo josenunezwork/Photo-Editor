@@ -279,6 +279,14 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
     chmodSync(file, 0o755);
   }
+  // build.mjs runs the installed Vite package's bin with Node (never `npx vite`); this stand-in package hands the
+  // build to the fixture's `npx` stub as `npx vite build`, so every case keeps the build semantics it asserts.
+  const viteDir = resolve(root, 'node_modules/vite');
+  mkdirSync(viteDir, { recursive: true });
+  writeFileSync(resolve(viteDir, 'package.json'), JSON.stringify({ bin: { vite: 'bin.cjs' } }));
+  writeFileSync(resolve(viteDir, 'bin.cjs'), `const { spawnSync } = require('node:child_process');
+    const result = spawnSync(${JSON.stringify(resolve(root, 'npx'))}, ['vite', ...process.argv.slice(2)], { stdio: 'inherit' });
+    process.exit(result.status ?? 1);`);
   if (options.changedPath) {
     const changedFile = resolve(root, options.changedPath);
     if (!realCatalogue.includes(options.changedPath)) {
@@ -1171,7 +1179,9 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
   });
 
   it('stops a lander landing on a red discovery even though the checks already started', () => {
-    const result = gateCli([], 'exit 0', 'sleep 1; echo checked', 'exit 3', { env: lander, shardingHost: true });
+    // Only discovery is red: `desktop:test` (`npx vitest run --root desktop`) shares the stub and would race it.
+    const redDiscovery = 'for arg do if [ "$arg" = desktop ]; then exit 0; fi; done; exit 3';
+    const result = gateCli([], 'exit 0', 'sleep 1; echo checked', redDiscovery, { env: lander, shardingHost: true });
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('=== STOP unit-discovery is red');
     expect(result.stdout).toContain('GATE_RESULT=RED:unit-discovery');
