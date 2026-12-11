@@ -129,6 +129,9 @@ export const barrelProofCounters = { followed: 0 };
 /** Rule 12 evidence for namespace following: members of `import * as ns` from a barrel resolved to the other chunk. */
 export const namespaceProofCounters = { followed: 0 };
 
+/** Rule 12 evidence for the read forms: namespace uses read through assignment destructuring, and through a cast/parens/`!`. */
+export const namespaceFormCounters = { assignment: 0, unwrapped: 0 };
+
 /** Re-export hops the proof follows before it gives up on a name (a real barrel chain is 1-3 deep). */
 export const BARREL_FOLLOW_DEPTH = 16;
 
@@ -152,8 +155,9 @@ export interface LoadTimeProof {
  * cycle chunk maps (Rollup drops a pure re-export barrel from `sources`), is followed through `export { X } from`,
  * `export * from`, `export * as X from` and import-then-`export { X }` to the module that defines X, at most
  * BARREL_FOLLOW_DEPTH hops; a re-export loop ends the walk unresolved and type-only re-exports are never followed.
- * A namespace import of such a barrel (`import * as ns`) is followed per member read (`ns.X`, `ns['X']`, `const { X } = ns`);
- * a namespace that escapes (passed whole, spread, computed member, destructuring rest) reads every export of the barrel.
+ * A namespace import of such a barrel (`import * as ns`) is followed per member read (`ns.X`, `ns['X']`, `const { X } = ns`,
+ * `({ X } = ns)`, also through `as` / `satisfies` / `!` / parentheses); a namespace that escapes (passed whole, spread,
+ * computed member, destructuring rest) reads every export of the barrel.
  */
 export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, cycle: readonly string[], root: string = process.cwd()): Promise<LoadTimeProof> {
   const ts = (await import('typescript')).default;
@@ -294,20 +298,42 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     return out;
   };
   /**
-   * The members a use of namespace identifier `node` reads (`ns.X`, `ns['X']`, `const { X, Y: z } = ns`), or undefined
-   * when the namespace escapes (a rest element or a computed key in the destructure escapes too).
+   * The members a use of namespace identifier `node` reads, or undefined when the namespace escapes. Read forms:
+   * `ns.X`, `ns['X']`, `const { X, Y: z = 1 } = ns` and assignment destructuring `({ X, Y: z = 1 } = ns)`, each also
+   * through a type-only wrapper (`ns as T`, `ns satisfies T`, `<T>ns`, `ns!`, parentheses). Nested patterns read only
+   * their top-level key of `ns`. A rest element (`...rest`) or a computed key stays conservative (every export): rest
+   * reads all remaining members and a computed key is only known at run time.
    */
   const namespaceReads = (node: import('typescript').Identifier): string[] | undefined => {
-    const parent = node.parent;
-    if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return [parent.name.text];
-    if (ts.isElementAccessExpression(parent) && parent.expression === node && ts.isStringLiteralLike(parent.argumentExpression)) return [parent.argumentExpression.text];
-    if (ts.isVariableDeclaration(parent) && parent.initializer === node && ts.isObjectBindingPattern(parent.name)) {
+    let use: import('typescript').Expression = node;
+    while ((ts.isParenthesizedExpression(use.parent) || ts.isAsExpression(use.parent) || ts.isSatisfiesExpression(use.parent)
+      || ts.isTypeAssertionExpression(use.parent) || ts.isNonNullExpression(use.parent)) && use.parent.expression === use) use = use.parent;
+    if (use !== node) namespaceFormCounters.unwrapped++;
+    const parent = use.parent;
+    if (ts.isPropertyAccessExpression(parent) && parent.expression === use) return [parent.name.text];
+    if (ts.isElementAccessExpression(parent) && parent.expression === use && ts.isStringLiteralLike(parent.argumentExpression)) return [parent.argumentExpression.text];
+    const keyText = (key: import('typescript').PropertyName): string | undefined =>
+      ts.isIdentifier(key) || ts.isStringLiteralLike(key) || ts.isNumericLiteral(key) ? key.text : undefined;
+    if (ts.isVariableDeclaration(parent) && parent.initializer === use && ts.isObjectBindingPattern(parent.name)) {
       const members: string[] = [];
       for (const element of parent.name.elements) {
         if (element.dotDotDotToken) return undefined;
-        const key = element.propertyName ?? element.name;
-        if (ts.isIdentifier(key) || ts.isStringLiteralLike(key) || ts.isNumericLiteral(key)) members.push(key.text);
-        else return undefined;
+        const key = keyText(element.propertyName ?? (element.name as import('typescript').Identifier));
+        if (key === undefined) return undefined;
+        members.push(key);
+      }
+      return members;
+    }
+    if (ts.isBinaryExpression(parent) && parent.right === use && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      let target: import('typescript').Expression = parent.left;
+      while (ts.isParenthesizedExpression(target)) target = target.expression;
+      if (!ts.isObjectLiteralExpression(target)) return undefined;
+      namespaceFormCounters.assignment++;
+      const members: string[] = [];
+      for (const property of target.properties) {
+        const key = ts.isShorthandPropertyAssignment(property) || ts.isPropertyAssignment(property) ? keyText(property.name) : undefined;
+        if (key === undefined) return undefined;
+        members.push(key);
       }
       return members;
     }
