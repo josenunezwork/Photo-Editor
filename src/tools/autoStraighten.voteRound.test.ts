@@ -253,7 +253,7 @@ function mulberry32(seed: number) {
   };
 }
 
-function paint(width: number, height: number, rgba: (x: number, y: number) => readonly [number, number, number, number]): StraightenSample {
+function paint(width: number, height: number, rgba: (x: number, y: number) => readonly [number, number, number, number]): StraightenSample & { data: Uint8Array } {
   const data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set(rgba(x, y), (y * width + x) * 4);
   return { width, height, data };
