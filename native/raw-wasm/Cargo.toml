@@ -1,0 +1,23 @@
+# Licence: this crate's own code is the project's licence. It statically links rawloader (LGPL-2.1, see NOTICE);
+# raw_decoder.wasm is a separate, replaceable file that build.sh reproduces from this folder and Cargo.lock.
+[package]
+name = "raw-wasm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Camera RAW (DNG first) to upright sRGB RGBA8, built to wasm32-unknown-unknown with plain extern \"C\" exports."
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+rawloader = "=0.37.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = true

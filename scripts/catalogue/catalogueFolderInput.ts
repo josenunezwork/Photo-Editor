@@ -1,6 +1,6 @@
 /**
  * The one folder scan for the folder commands (`catalogue:release`, `audit-set`): which entries are originals the batch
- * CLI reads (the shared `isBatchCliImageFileName` list: PNG, JPEG and WebP, plus HEIC/HEIF), and which are left out and why. With
+ * CLI reads (the shared `isBatchCliImageFileName` list: PNG, JPEG and WebP, plus HEIC/HEIF and DNG), and which are left out and why. With
  * `recursive`, subfolders are walked too and every path is relative to the input folder, with `/` separators.
  */
 import { readdir } from 'node:fs/promises';
@@ -8,14 +8,23 @@ import { join } from 'node:path';
 import { isBatchCliImageFileName } from '@/lib/image/openableImageFile';
 import { refuseHeldOutPath } from './batchJournal';
 
-/** HEIC/HEIF originals, read by the editor's own libheif decoder (`decodeSourceSrgb`); Prepare does not read them, Method does. */
-const HEIC_NAME = /\.(heic|heif)$/iu;
+/**
+ * HEIC/HEIF originals (`.hif` is what Canon, Sony and Fujifilm cameras name theirs), read by the editor's own libheif
+ * decoder (`decodeSourceSrgb`); Prepare does not read them, Method does.
+ */
+const HEIC_NAME = /\.(heic|heif|hif)$/iu;
+/**
+ * Camera RAW the editor's RAW decoder is proven on (`rawImageDecode.ts`: DNG). Method reads it through
+ * `decodeSourceSrgbCached`; Prepare does not. The proprietary containers stay in `PHOTO_LIKE` below: no local tool can
+ * write a synthetic CR2/NEF/ARW to prove the decoder on.
+ */
+const RAW_NAME = /\.dng$/iu;
 
-/** A file name the catalogue folder commands read: the editor's batch list plus HEIC/HEIF. */
-export const isCatalogueSourceFileName = (name: string): boolean => isBatchCliImageFileName(name) || HEIC_NAME.test(name);
+/** A file name the catalogue folder commands read: the editor's batch list plus HEIC/HEIF and DNG. */
+export const isCatalogueSourceFileName = (name: string): boolean => isBatchCliImageFileName(name) || HEIC_NAME.test(name) || RAW_NAME.test(name);
 
 /** Extensions a person would call a photo; any of them a folder run cannot read is reported, never dropped silently. */
-const PHOTO_LIKE = /\.(jpe|webp|gif|bmp|avif|tiff?|heic|heif|dng|raw|cr2|nef|arw|psd)$/iu;
+const PHOTO_LIKE = /\.(jpe|webp|gif|bmp|avif|tiff?|heic|heif|hif|dng|raw|cr2|cr3|crw|nef|nrw|arw|srf|sr2|orf|rw2|raf|pef|srw|3fr|iiq|erf|kdc|mrw|x3f|psd)$/iu;
 const FIXTURE_BANK = 'Stage explicitly named fixture files outside the fixture bank first.';
 
 export interface ReleaseSkipped { source: string; reason: 'unsupported-format' | 'subfolder-not-read' | 'not-an-image'; photo: boolean }
@@ -58,4 +67,4 @@ export function folderOf(path: string): string {
   return slash < 0 ? '' : path.slice(0, slash);
 }
 
-export const NO_ORIGINALS = 'Input needs PNG, JPEG, WebP or HEIC originals in a flat folder (or pass --recursive for subfolders).';
+export const NO_ORIGINALS = 'Input needs PNG, JPEG, WebP or HEIC originals (or DNG camera RAW) in a flat folder (or pass --recursive for subfolders).';
