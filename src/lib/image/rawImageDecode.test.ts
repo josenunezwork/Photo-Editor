@@ -61,7 +61,7 @@ describe('sniffRawContainer', () => {
     expect(sniffRawContainer(cr2)).toBe('cr2');
     const sony = tiffHead([[271, 2, 4, 0x594e4f53]]); // Make "SONY", inline
     expect(sniffRawContainer(sony)).toBe('arw');
-    const nikon = tiffHead([[271, 2, 18, 40]]); nikon.set(new TextEncoder().encode("NIKON CORPORATION\0"), 40);
+    const nikon = tiffHead([[271, 2, 18, 40]]); nikon.set(new TextEncoder().encode('NIKON CORPORATION\0'), 40);
     expect(sniffRawContainer(nikon)).toBe('nef');
     const ascii = (text: string) => { const out = new Uint8Array(64); out.set(new TextEncoder().encode(text)); return out; };
     expect(sniffRawContainer(ascii('FUJIFILMCCD-RAW 0201'))).toBe('raf');
