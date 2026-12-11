@@ -10,6 +10,8 @@ const WIDTH = 200;
 const HEIGHT = 160;
 /** One full-resolution selection mask: `width * height` float32s. */
 const MASK_BYTES = WIDTH * HEIGHT * 4;
+/** The same mask once history holds it as an 8-bit snapshot (selectionMask8.ts): one byte per pixel. */
+const SNAPSHOT_BYTES = WIDTH * HEIGHT;
 
 function openDocument(maxMemoryBytes = 512 * 1024 * 1024): void {
   const layer = createRasterLayer({ height: HEIGHT, name: 'Base', width: WIDTH });
@@ -33,11 +35,12 @@ describe('selection masks are visible to the history memory budget', () => {
     store.selectAll();
     expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(MASK_BYTES);
 
+    // Each older mask leaves the live document for good and is kept as a snapshot; the newest stays Float32.
     useEditorStore.getState().invertSelection();
-    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(2 * MASK_BYTES);
+    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(MASK_BYTES + SNAPSHOT_BYTES);
 
     useEditorStore.getState().featherActiveSelection(2);
-    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(3 * MASK_BYTES);
+    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(MASK_BYTES + 2 * SNAPSHOT_BYTES);
   });
 
   it('does not bill a command that leaves the selection alone', () => {
@@ -64,10 +67,11 @@ describe('selection masks are visible to the history memory budget', () => {
   });
 
   it('actually trims when the masks exceed the budget', () => {
-    // Two retained buffers fit. Invert retains both its before/after buffers,
-    // and Feather retains its before/after buffers, so their two-command union
-    // still has three backing allocations and must trim down to Feather alone.
-    openDocument(MASK_BYTES * 2 + 1);
+    // One mask and one snapshot fit. Invert retains its before snapshot and
+    // after mask, and Feather retains its before snapshot and after mask, so
+    // their two-command union holds two snapshots and one mask and must trim
+    // down to Feather alone.
+    openDocument(MASK_BYTES + SNAPSHOT_BYTES + 1);
 
     useEditorStore.getState().selectAll();
     useEditorStore.getState().invertSelection();
@@ -78,11 +82,11 @@ describe('selection masks are visible to the history memory budget', () => {
     const history = useEditorStore.getState().history;
 
     expect(history.undoStack).toHaveLength(1);
-    expect(history.estimatedMemoryBytes).toBe(2 * MASK_BYTES);
+    expect(history.estimatedMemoryBytes).toBe(MASK_BYTES + SNAPSHOT_BYTES);
     // The newest edit stays undoable with both of its retained endpoint masks.
     expect(history.undoStack.map((command) => command.label)).toEqual(['Feather selection']);
     useEditorStore.getState().undo();
-    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(2 * MASK_BYTES);
+    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(MASK_BYTES + SNAPSHOT_BYTES);
     expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
   });
 });

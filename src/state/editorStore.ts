@@ -53,7 +53,8 @@ import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from '.
 import { createViewportSlice, fitViewport, fitViewportForDocument, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
 import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
 import { estimateDocumentRetainedBytes, type DocumentSaveDestination } from '@/lib/document/documentTabs';
-import { billRetainedSelectionMask } from './selectionMemoryBilling';
+import { billRetainedSelectionMask, inheritSelectionCommandEndpoints, registerSelectionCommandEndpoints } from './selectionMemoryBilling';
+import { existingSelectionHistoryEndpoint, selectionHistoryEndpoint, type SelectionHistoryEndpoint } from '@/model/selectionMask8';
 import {
   colorSamplerContext,
   customPresetLabel,
@@ -2494,6 +2495,32 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     });
   };
 
+  // Selection history (docs/adr/draft-w-selection8bit.md). The command holds its endpoints through shared
+  // `SelectionHistoryEndpoint`s rather than the Documents. When a document a selection command produced becomes the
+  // Undo endpoint of the next one, it has left the live document for good, so its mask is compacted to an 8-bit
+  // snapshot (one encode, here, before billing) and the Float32 is released from both commands. A document any other
+  // command produced is held as is: that command keeps its Float32 alive anyway. The closures below reference only
+  // the endpoints, never `before`/`after`, so the compacted Float32 is unreachable from history.
+  const selectionHistoryCommand = (label: string, before: Document, after: Document): Command => {
+    const beforeEndpoint = existingSelectionHistoryEndpoint(before);
+    if (beforeEndpoint && !beforeEndpoint.compacted) beforeEndpoint.compact();
+    const afterEndpoint = selectionHistoryEndpoint(after);
+    const command = selectionEndpointCommand(label, beforeEndpoint ? () => beforeEndpoint.resolve() : constantDocument(before),
+      afterEndpoint);
+    registerSelectionCommandEndpoints(command, { before: beforeEndpoint, after: afterEndpoint });
+    return command;
+  };
+  const constantDocument = (document: Document) => () => document;
+  const selectionEndpointCommand = (
+    label: string,
+    resolveBefore: () => Document,
+    afterEndpoint: SelectionHistoryEndpoint,
+  ): Command => ({
+    label,
+    do: () => setDocumentFromCommand(afterEndpoint.resolve()),
+    undo: () => setDocumentFromCommand(resolveBefore()),
+  });
+
   const executeCommand = (command: Command, options?: DocumentMutationOptions) => {
     assertHistoryTransactionIdle();
     flushPendingRasterCommit();
@@ -2501,6 +2528,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const contextualCommand = commandWithFreshCanvasLifecycle(command, options).command;
     const nativeWitness = completedDocumentCommandWitnesses.get(command);
     if (nativeWitness) completedDocumentCommandWitnesses.set(contextualCommand, nativeWitness);
+    inheritSelectionCommandEndpoints(command, contextualCommand);
     const source = get();
     const publicationAttempt: CommandDocumentPublicationAttempt = {
       command: contextualCommand,
@@ -4918,13 +4946,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const combined = selection.width === before.width && selection.height === before.height
         ? combineSelectionsOwned(before.selection, selection, resolvedMode, before.width, before.height)
         : combineSelections(before.selection, selection, resolvedMode, before.width, before.height);
-      const after = setDocumentSelection(before, combined);
-
-      executeCommand({
-        label,
-        do: () => setDocumentFromCommand(after),
-        undo: () => setDocumentFromCommand(before),
-      });
+      executeCommand(selectionHistoryCommand(label, before, setDocumentSelection(before, combined)));
     },
     setSelectionDirect: (selection, label = 'Change selection') => {
       flushPendingRasterCommit();
@@ -4934,13 +4956,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const after = setDocumentSelection(before, selection);
-
-      executeCommand({
-        label,
-        do: () => setDocumentFromCommand(after),
-        undo: () => setDocumentFromCommand(before),
-      });
+      executeCommand(selectionHistoryCommand(label, before, setDocumentSelection(before, selection)));
     },
     selectAll: () => {
       const document = get().document;
