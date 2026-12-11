@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5993fae6ae92cd6de593827fbec1141c78256a8b",
-  "editorRevision": "5993fae6ae92cd6de593827fbec1141c78256a8b",
+  "qualifiedBase": "0b8c54c404364a6861d5960b1bd7c1acf8aa1b18",
+  "editorRevision": "0b8c54c404364a6861d5960b1bd7c1acf8aa1b18",
   "files": [
     {
       "path": "index.html",
@@ -2956,8 +2956,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/plannerGenerativeAdmission.ts",
-      "sha256": "2cbf496c7a264c050769a2083747efdf8f40cee82328d1ea5ea95a063e5e27fd",
-      "bytes": 4283
+      "sha256": "fcb0f2dbb5f74d28b9a6121032ba60156718543fbe0720e013becd0b7020db46",
+      "bytes": 4700
     },
     {
       "path": "src/automationRuntime/index.ts",
@@ -6536,8 +6536,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneStagingRequest.ts",
-      "sha256": "f719fea62fdb7628146bcca229d6ea663a308f279e202ce95398310d4b87d35f",
-      "bytes": 1369
+      "sha256": "e973eae1d9f5f23198d8c4c8a7e51b3780c5fbada67457987cc26f64943e45bc",
+      "bytes": 3010
     },
     {
       "path": "src/lib/automation/generalImage/screenedPoissonBlend.ts",
