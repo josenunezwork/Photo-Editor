@@ -125,6 +125,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | Script | Alias | Purpose |
 |---|---|---|
 | `marketplace-batch.ts` | `marketplace:batch` | Local marketplace candidates: supplied matte or alpha, full-resolution TypeScript plain-background flood and edge refinement, then explicitly configured qualified SAM 3.1; without a qualified matte/model, retains the whole source as a review exception. Saves source-grid mattes/foregrounds, `preflight.json`, `exceptions.jsonl`, reports and contact sheets. Subject/hole policies and exit conventions are documented in [automation](../docs/AUTOMATION.md#local-product-separation-from-the-shell). The modules live in `marketplaceBatch/`. |
+| `native/ensureJpegTurbo.mjs` | `native:jpeg-turbo`, `postinstall` | Builds the libjpeg-turbo JPEG decode add-on (`native/jpeg-turbo-node`) for this Node when clang and the static library are present, so the CLI and Method pipelines decode JPEGs natively; otherwise prints one line saying why it skipped. Never downloads or installs anything, and always exits 0. |
 
 ## Automation: local companions (dev servers with extra loopback routes)
 

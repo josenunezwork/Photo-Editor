@@ -115,6 +115,11 @@ photos, run it on hundreds of photos on the device, review the results, then exp
   each result, choose **Keep**, and export the kept photos. While a look runs, the project page is
   the progress display: each tile shows whether its photo is waiting, working, ready or needs a
   check, and one status line above the grid names the next step.
+- **Review** results in a Storefront Grid. **Most Different First** puts the results that differ
+  from the rest of their section first (or from a result you pin as the reference) and says why,
+  for example "Sits higher than the rest". **Hold the N That Differ** holds all of them in one press
+  before **Keep All Ready**. **Undo the N That Differ** undoes the kept ones through each photo's own
+  Undo, and **Stop** ends it after the photo in progress.
 - With the image engine connected, **Teach a Step** lets the engine write an extra on-device step
   from labelled examples. Some photos are held back as an unseen test and are never sent to the
   engine.
@@ -161,6 +166,11 @@ npm run dev:engine      # start the editor build that can connect to it
 
 *Attach a logo, tick it for sending, and ask: one paid image call prints it onto the jar, and the engine checks the print against your graphic before showing it. If the print does not match, you get the on-device placement instead (the 36 s wait is cut).*
 
+If the engine cannot do one part of a request, it does the rest and says which part it left out
+and why. A reference photo you attach and approve for sending is shown to the planner, so it
+informs the plan. Paid image generation runs only when the planner judges that the edit needs new
+pixels; the per-image hold, the spending limit and the Send card are unchanged.
+
 The engine only works with the separate `agentic` build. The default and hosted builds cannot
 connect to it. See [General image editing](./docs/manual/general-image-editing.md) and the
 [Capability Matrix](./docs/CAPABILITY_MATRIX.md).
@@ -177,6 +187,23 @@ Coding agents can drive the editor as well as people. The automation surface inc
 
 Commands are checked against closed schemas and run the same editor actions you can run by hand.
 See [Automation](./docs/AUTOMATION.md) and [Automation, recipes and batches](./docs/manual/automation-recipes.md).
+
+### Desktop app (macOS, build it yourself)
+
+`desktop/` holds an Electron shell around the same `agentic` editor for Apple silicon Macs. Over the
+browser it adds:
+
+- opening pictures from Finder (Open With or a double click), and dragging exported results back out
+  to Finder;
+- starting the local image engine for you, and running SAM 3.1 selections on the Mac GPU, once a
+  `desktop.json` file points at them;
+- scheduling a saved Look to run on a project at a chosen time, with run progress on the Dock icon
+  and a notice when the run finishes.
+
+There is no download. You build the app on your own Mac; it is signed ad hoc only (not with a
+developer identity, not notarised), has no auto-update, and is never published. The shell itself
+sends nothing off the device; the engine follows the same sending rules as in the browser. See
+[desktop/README.md](./desktop/README.md).
 
 ## Quick start
 
@@ -223,6 +250,12 @@ records a reversible command in the history. A canvas bridge owns all GPU resour
 compositor renders each visible layer bottom to top: source texture, effect stack, mask and
 opacity, layer styles, then the blend into a float accumulator, and finally conversion to sRGB for
 display. The UI uses React, Tailwind and Radix.
+
+The slowest CPU work loads WebAssembly on first use: Denoise, Retinex, Oil Paint, Total Variation
+Denoise and Anisotropic Smooth in the filter worker, and JPEG export at quality 90 or above. Each module is
+pinned by SHA-256, and the JavaScript path stays as the fallback. On the command line, Prepare runs
+several editor sessions sized to the machine, and decodes JPEG with libjpeg-turbo when its add-on
+has been built (`npm run native:jpeg-turbo`).
 
 | Folder | Contents |
 |---|---|
