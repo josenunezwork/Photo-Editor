@@ -24,6 +24,11 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   holdDiffering: (count: number) => `Hold the ${count} That Differ`,
   /** Undoes every Kept tile Most Different First flagged, in one press, through each photo's own Undo. */
   undoDiffering: (count: number) => `Undo the ${count} That Differ`,
+  /** Stops Undo the N That Differ after the photo in flight. */
+  undoDifferingStop: 'Stop',
+  undoDifferingStopping: 'Stopping after this photo…',
+  /** Footer line once Undo the N That Differ was stopped; pressing it again continues with the rest. */
+  undoDifferingStopped: (undone: number, stillKept: number) => `Stopped · ${undone} undone · ${stillKept} still kept`,
   differenceUnreadable: (count: number) => `${count} could not be compared`,
   /** One line under a Storefront tile that differs from the rest of its section. */
   differenceReason: {

@@ -361,7 +361,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   };
   const [activity, setActivity] = useState<
     | { kind: 'keep'; done: number; total: number; stopping: boolean }
-    | { kind: 'undo-all'; done: number; total: number }
+    // `stoppable`: a dialog-less Undo All (Undo the N That Differ) shows its Stop in the footer; the dialog keeps its own.
+    | { kind: 'undo-all'; done: number; total: number; stoppable: boolean; stopping: boolean }
     | { kind: 'undo' }
     | { kind: 'group-resolve'; override: ProjectMethodReviewOverride; done: number; total: number }
     | { kind: 'save-look' }
@@ -398,7 +399,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const stopUndoAll = useRef(false);
   const [keepSummary, setKeepSummary] = useState<KeepSummary | null>(null);
   // The photos of the last Undo All, and those it left kept; counts are read from the rows so they stay true afterwards.
-  const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number> } | null>(null);
+  const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number>; stopped?: boolean } | null>(null);
   const undoAllSummaryFocus = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (!undoAllSummary || undoAllPhase) return;
@@ -1106,16 +1107,17 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     setOperationPins(new Set(ordinals));
     if (dialog) setUndoAllPhase({ kind: 'running', done: 0, total: ordinals.length, stopping: false });
     else setUndoAllPhase(null);
-    setActivity({ kind: 'undo-all', done: 0, total: ordinals.length });
+    setActivity({ kind: 'undo-all', done: 0, total: ordinals.length, stoppable: !dialog, stopping: false });
     const outcomes = new Map<number, ProjectMethodUndoOutcome>();
     const storageDetails = new Map<number, string>();
+    let notTried = 0;
     try {
-      await withBulkProjectMethodKeepPorts(actions, ports => undoProjectMethodResults(jobId, ordinals, {
+      const report = await withBulkProjectMethodKeepPorts(actions, ports => undoProjectMethodResults(jobId, ordinals, {
         ...ports, onStorageRefusal: (ordinal, detail) => { storageDetails.set(ordinal, detail); },
       }, {
         shouldStop: () => stopUndoAll.current,
         onProgress: (done, total) => {
-          setActivity({ kind: 'undo-all', done, total });
+          setActivity(current => current?.kind === 'undo-all' ? { ...current, done, total } : current);
           setUndoAllPhase(phase => phase?.kind === 'running' ? { ...phase, done } : phase);
         },
         onResult: async ({ ordinal, outcome }) => {
@@ -1124,6 +1126,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
             row.ordinal === ordinal ? { ...row, state: 'undone' } : row));
         },
       }));
+      notTried = report.notTried.length;
     } finally {
       setMessages(current => {
         const next = new Map(current);
@@ -1139,7 +1142,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         for (const ordinal of outcomes.keys()) next.delete(ordinal);
         return next;
       });
-      setUndoAllSummary({ ordinals, leftKept: new Set(ordinals.filter(ordinal => outcomes.get(ordinal) !== 'undone')) });
+      setUndoAllSummary({ ordinals, leftKept: new Set(ordinals.filter(ordinal => outcomes.get(ordinal) !== 'undone')),
+        stopped: !dialog && notTried > 0 });
       setUndoAllPhase(null);
       await useAutomationJobsStore.getState().refresh().catch(() => undefined);
       const latest = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
@@ -2071,7 +2075,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
                 : activity.override === 'smaller-result'
                   ? COPY.preparingSmallerResults(activity.done, activity.total)
                   : COPY.keepingOwnSize(activity.done, activity.total))
-            : activity.kind === 'undo-all' ? COPY.undoAllProgress(activity.done, activity.total)
+            : activity.kind === 'undo-all' ? activity.stopping ? REVIEW_COPY.undoDifferingStopping : COPY.undoAllProgress(activity.done, activity.total)
               : activity.total === 1 ? COPY.keeping
                 : activity.stopping ? COPY.keepStopping : COPY.keepProgress(activity.done, activity.total)}</span>
           {activity.kind === 'keep' && activity.total > 1 ? <>
@@ -2105,7 +2109,17 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
               {COPY.keepStop}
             </button>
           </> : null}
+          {/* Same flag as the Undo All Kept dialog's Stop: the photo in flight finishes, no further photo is undone. */}
+          {activity.kind === 'undo-all' && activity.stoppable ? <button className={BUTTON} data-project-method-undo-differing-stop="true"
+            disabled={activity.stopping} type="button" onClick={event => {
+              focusReviewStatus(event.currentTarget);
+              stopUndoAll.current = true;
+              setActivity(current => current?.kind === 'undo-all' ? { ...current, stopping: true } : current);
+            }}>{REVIEW_COPY.undoDifferingStop}</button> : null}
         </div> : null}
+        {!activity && undoAllSummary?.stopped ? <p className="text-[12px] tabular-nums text-primary" data-project-method-undo-differing-stopped="true" role="status">
+          {REVIEW_COPY.undoDifferingStopped(putBackCount, undoAllSummary.ordinals.length - putBackCount)}
+        </p> : null}
         {/* One status line, 12 px at full contrast: kept, held and need-a-check read as one sentence. */}
         {terminal ? <p className="focus-ring rounded text-[12px] tabular-nums text-primary" id="method-review-keep-status" ref={reviewKeepStatus} role="status" tabIndex={-1}>
           {keepStatus}
