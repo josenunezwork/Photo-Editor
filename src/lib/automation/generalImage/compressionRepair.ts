@@ -33,7 +33,7 @@ const MIN_RINGING = 1.5;
 const MIN_BLEED = 0.4;
 const MIN_BLEED_SAMPLES = 32;
 
-interface Planes {
+export interface Planes {
   readonly width: number;
   readonly height: number;
   readonly y: Float32Array;
@@ -99,8 +99,15 @@ function measureAxis(planes: Planes, horizontal: boolean): AxisPhase {
   return { phase: enough && ratio >= MIN_PHASE_RATIO && excess >= MIN_PHASE_EXCESS ? peak : null, ratio, excess };
 }
 
-/** Chessboard distance (capped) to the nearest pixel whose own step reaches `threshold`. */
-function edgeDistance(planes: Planes, plane: Float32Array, threshold: number, cap: number): Uint8Array {
+/** Full-frame propagation passes run by `edgeDistance` (two per call); read by its test. */
+export const edgeDistancePasses = { count: 0 };
+
+/**
+ * Chessboard distance (capped) to the nearest pixel whose own step reaches `threshold`. Only opaque pixels can seed,
+ * but distance spreads through every pixel. Two raster passes (forward, then backward) give the exact chessboard
+ * transform; starting every pixel at `cap + 1` and only lowering it clamps the result there.
+ */
+export function edgeDistance(planes: Planes, plane: Float32Array, threshold: number, cap: number): Uint8Array {
   const { width, height, opaque } = planes;
   const n = width * height;
   const dist = new Uint8Array(n).fill(cap + 1);
@@ -118,17 +125,36 @@ function edgeDistance(planes: Planes, plane: Float32Array, threshold: number, ca
       if (step >= threshold) dist[i] = 0;
     }
   }
-  for (let d = 1; d <= cap; d += 1) {
-    for (let yy = 0; yy < height; yy += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const i = yy * width + x;
-        if (dist[i]! <= d) continue;
-        if ((x > 0 && dist[i - 1] === d - 1) || (x + 1 < width && dist[i + 1] === d - 1)
-          || (yy > 0 && dist[i - width] === d - 1) || (yy + 1 < height && dist[i + width] === d - 1)
-          || (x > 0 && yy > 0 && dist[i - width - 1] === d - 1) || (x + 1 < width && yy > 0 && dist[i - width + 1] === d - 1)
-          || (x > 0 && yy + 1 < height && dist[i + width - 1] === d - 1)
-          || (x + 1 < width && yy + 1 < height && dist[i + width + 1] === d - 1)) dist[i] = d;
+  edgeDistancePasses.count += 1;
+  for (let yy = 0; yy < height; yy += 1) {
+    const row = yy * width;
+    for (let x = 0; x < width; x += 1) {
+      const i = row + x;
+      let v = dist[i]!;
+      if (v === 0) continue;
+      if (x > 0) v = Math.min(v, dist[i - 1]! + 1);
+      if (yy > 0) {
+        v = Math.min(v, dist[i - width]! + 1);
+        if (x > 0) v = Math.min(v, dist[i - width - 1]! + 1);
+        if (x + 1 < width) v = Math.min(v, dist[i - width + 1]! + 1);
       }
+      dist[i] = v;
+    }
+  }
+  edgeDistancePasses.count += 1;
+  for (let yy = height - 1; yy >= 0; yy -= 1) {
+    const row = yy * width;
+    for (let x = width - 1; x >= 0; x -= 1) {
+      const i = row + x;
+      let v = dist[i]!;
+      if (v === 0) continue;
+      if (x + 1 < width) v = Math.min(v, dist[i + 1]! + 1);
+      if (yy + 1 < height) {
+        v = Math.min(v, dist[i + width]! + 1);
+        if (x > 0) v = Math.min(v, dist[i + width - 1]! + 1);
+        if (x + 1 < width) v = Math.min(v, dist[i + width + 1]! + 1);
+      }
+      dist[i] = v;
     }
   }
   return dist;

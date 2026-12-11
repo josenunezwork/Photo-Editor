@@ -1,0 +1,6 @@
+{
+  "lane": "es-compressedge",
+  "files": ["src/lib/automation/generalImage/compressionRepair.ts"],
+  "kind": "equivalent",
+  "reason": "edgeDistance's cap relaxation sweeps replaced by an exact two-pass chessboard transform clamped at cap + 1; the seed pass is unchanged. compressionRepair.edgeDistance.test.ts keeps the old function as an oracle and asserts byte-equal output on noise, sparse/single/corner/border seeds, opaque masks with holes and islands, all transparent, 1xN, Nx1, 1x1, caps 0/1/3/6 and both thresholds. On 12 real 320-1380 px captures the full measure() report, repair flags, scene flag (full frame and centre window) and both edgeDistance planes are deep-equal to main. Planes, edgeDistance and a pass counter are newly exported for the test only."
+}
