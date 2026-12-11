@@ -170,6 +170,7 @@ import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsM
 import { useProjectTitleRow } from './useProjectTitleRow';
 import { ProjectEngineStatusLazy } from './ProjectEngineStatusLazy';
 import { HotFolderPanel } from './HotFolderPanel';
+import { ScheduleRunDialog } from './ScheduleRunDialog';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
 import { useProjectCollectionAppendWorkflow } from './useProjectCollectionAppendWorkflow';
 import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
@@ -2632,6 +2633,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               {PROJECT_DETAIL_COPY.methodsReviewOpen(reviewReturn.ready, reviewReturn.kept)}
             </span> : null}
             <HotFolderPanel project={project} />
+            <ScheduleRunDialog project={project} />
             <ProjectOptionsMenu
               actions={projectOptionActions}
               colorTag={project.colorTag}
