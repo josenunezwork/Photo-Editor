@@ -119,29 +119,84 @@ export function createDownloadsDeliverer(
   };
 }
 
+/** A planned name `folder/name` from a subfolder pattern, split; a plain name has folder ''. */
+export function splitBatchExportPath(plannedName: string): { readonly folder: string; readonly name: string } {
+  const slash = plannedName.lastIndexOf('/');
+  return slash < 0 ? { folder: '', name: plannedName } : { folder: plannedName.slice(0, slash), name: plannedName.slice(slash + 1) };
+}
+
+interface FolderTarget {
+  readonly directory: FileSystemDirectoryHandle;
+  readonly names: Set<string>;
+  readonly plannedNames: ReadonlySet<string>;
+}
+
+async function existingNames(directory: FileSystemDirectoryHandle): Promise<Set<string>> {
+  const names = new Set<string>();
+  for await (const name of directory.keys()) names.add(nameKey(name));
+  return names;
+}
+
+/**
+ * Writes into the chosen folder. A planned name `folder/name` (a subfolder pattern) goes into that subfolder, made
+ * the first time a photo needs it and reused after; existing names, planned names and the clash choice apply inside
+ * each folder on its own. Manifests stay at the top.
+ */
 export async function createFolderDelivery(
   directory: FileSystemDirectoryHandle,
   options?: BatchExportDeliveryOptions,
 ): Promise<ProjectExportWriter> {
-  const names = new Set<string>();
   const policy = options?.conflictPolicy ?? 'keep-both';
-  const plannedNames = new Set(options?.plannedNames?.map(nameKey));
-  for await (const name of directory.keys()) names.add(nameKey(name));
+  const plannedByFolder = new Map<string, Set<string>>();
+  for (const planned of options?.plannedNames ?? []) {
+    const { folder, name } = splitBatchExportPath(planned);
+    const key = nameKey(folder);
+    const bucket = plannedByFolder.get(key) ?? new Set<string>();
+    bucket.add(nameKey(name));
+    plannedByFolder.set(key, bucket);
+  }
+  const root: FolderTarget = {
+    directory,
+    names: await existingNames(directory),
+    plannedNames: plannedByFolder.get('') ?? new Set(),
+  };
+  const subfolders = new Map<string, Promise<FolderTarget>>();
+  const targetFor = (folder: string): Promise<FolderTarget> => {
+    if (!folder) return Promise.resolve(root);
+    const key = nameKey(folder);
+    let target = subfolders.get(key);
+    if (!target) {
+      target = (async () => {
+        const handle = await directory.getDirectoryHandle(folder, { create: true }).catch((error: unknown) => {
+          if (error instanceof DOMException && error.name === 'TypeMismatchError') throw new Error(COPY.folderSubfolderIsFile(folder));
+          throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, undefined, 'drive') ?? error;
+        });
+        return { directory: handle, names: await existingNames(handle), plannedNames: plannedByFolder.get(key) ?? new Set() };
+      })();
+      subfolders.set(key, target);
+    }
+    return target;
+  };
   const writeToDirectory = async (
     file: File,
-    fileName: string,
+    plannedName: string,
     current: ProjectExportFence,
     notifyWritten: boolean,
   ): Promise<boolean> => {
+    const { folder, name: fileName } = splitBatchExportPath(plannedName);
+    if (folder && !await current()) return false;
+    const target = await targetFor(folder);
     const write = async () => {
-      const result = await writeFolderFile(directory, file, fileName, { policy, current, names, plannedNames });
+      const result = await writeFolderFile(target.directory, file, fileName, {
+        policy, current, names: target.names, plannedNames: target.plannedNames,
+      });
       if (result.status === 'stopped') return false;
       if (result.status === 'skipped-existing') {
         // A manifest left alone is not an error; a photo left alone is reported as not exported.
-        if (notifyWritten) throw new Error(COPY.skippedExisting(result.name));
+        if (notifyWritten) throw new Error(COPY.skippedExisting(folder ? `${folder}/${result.name}` : result.name));
         return true;
       }
-      if (notifyWritten) options?.onFileWritten?.(fileName, result.name, file);
+      if (notifyWritten) options?.onFileWritten?.(plannedName, folder ? `${folder}/${result.name}` : result.name, file);
       return true;
     };
     // The picker has no create-if-absent operation. Serialize the lookup and write across app tabs.
@@ -477,8 +532,9 @@ async function runSingleConfiguredBatchExport(
       ...(prepareWindow > 0 ? { prepareWindow } : {}),
       resolveFile: async (ref, current) => {
         const plannedName = plannedById.get(ref.id) ?? ref.title;
+        // The file carries only its own name; the delivery places it in its subfolder.
         const detailed = await exportConfiguredProjectPhotoDetailed(
-          ref, plannedName, settings, resolveDocumentFile, current,
+          ref, splitBatchExportPath(plannedName).name, settings, resolveDocumentFile, current,
         );
         if (!detailed) return null;
         if (deliveryOptions) {

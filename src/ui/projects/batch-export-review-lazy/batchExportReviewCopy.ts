@@ -5,7 +5,7 @@ import type {
   BatchExportLongEdgePreset,
   BatchExportNamingPattern,
 } from '@/lib/library/batchExportSettings';
-import type { NameTemplateError, NameTemplateToken } from '@/lib/library/batchExportNameTemplate';
+import type { FolderTemplateError, NameTemplateError, NameTemplateToken } from '@/lib/library/batchExportNameTemplate';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 interface DimensionBucket {
@@ -200,6 +200,25 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     sizesUnknown: (count: number) =>
       `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} no known size for {width} and {height}. Remove them from the name pattern.`,
   },
+  folderTemplate: {
+    label: 'Subfolder (optional)',
+    placeholder: 'For example {sku}',
+    insertLabel: 'Insert into subfolder',
+    help: 'Puts each photo in a subfolder named from these parts, one level deep. Leave it empty to keep every file together.',
+    firstPaths: 'First files',
+    downloadsRefused: 'Downloads (not with a subfolder)',
+    problem: (error: FolderTemplateError) => {
+      switch (error.kind) {
+        case 'empty': return 'Type a subfolder pattern, or leave the field empty.';
+        case 'too-long': return 'Use 120 characters or fewer.';
+        case 'unclosed-brace': return 'Each { needs a matching }.';
+        case 'unknown-token': return `${error.token} isn’t a part you can use. Choose one from Insert.`;
+        case 'folder-token': return `${error.token} can’t name a subfolder, because each photo would get its own. Use {sku}, {project}, {look} or {title}.`;
+        case 'nested': return 'Subfolders go one level deep. Remove the / or \\.';
+      }
+    },
+    emptyFolder: (title: string) => `“${title}” would get an empty subfolder name. Add text or another part.`,
+  },
   skuNamingHelp: 'Uses the matched SKU and CSV Image Position. Position 1 gets the plain SKU, and later positions add their number.',
   missingSkuPositions: (count: number) => `Missing CSV image positions for ${countNoun(count, 'product')}`,
   skuPositionGapsFor: (sku: string, gaps: readonly { first: number; last: number }[]) =>
@@ -238,6 +257,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   folderWriteUnavailable: 'This browser could not open the file for writing.',
   folderInvalidName: (name: string) => `“${name}” can’t be used as a file name in a folder.`,
   folderTargetIsFolder: (name: string) => `A folder named “${name}” is already there, so the photo was not saved.`,
+  folderSubfolderIsFile: (name: string) => `A file named “${name}” is already there, so its subfolder could not be made.`,
   skippedExisting: (name: string) => `“${name}” was already in the folder, so it was left alone.`,
   conflictLabel: 'If a file is already in the folder',
   conflictPolicies: {

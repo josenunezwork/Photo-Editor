@@ -10,6 +10,7 @@ import {
 } from './batchExportNames';
 import {
   nameTemplateUsesToken,
+  parseFolderTemplate,
   parseNameTemplate,
   renderNameTemplate,
   type NameTemplatePart,
@@ -286,6 +287,87 @@ function templateStem(
   return escapeWindowsReservedStem(sanitizeBatchExportStem(rendered)) || 'document';
 }
 
+function folderTemplateParts(settings: BatchExportSettings): readonly NameTemplatePart[] | null {
+  if (settings.folderTemplate === undefined) return null;
+  const parsed = parseFolderTemplate(settings.folderTemplate);
+  return parsed.ok ? parsed.parts : null;
+}
+
+/**
+ * One photo's subfolder: the template rendered with the values a name template uses, then cleaned like a file stem
+ * (so a `/` inside a SKU becomes `_` and cannot add a level) and a Windows device name gets a trailing `_`.
+ * Empty when nothing is left; the caller refuses that before export.
+ */
+function folderSegment(
+  parts: readonly NameTemplatePart[],
+  subject: NamedExportSubject,
+  projectName: string,
+  values: BatchExportNameTokenValues | undefined,
+): string {
+  const look = knownLook(values);
+  const rendered = renderNameTemplate(parts, {
+    title: batchExportBaseName(subject.title),
+    sku: skuOrTitleStem(subject),
+    project: batchExportBaseName(projectName),
+    seq: 0,
+    seqDigits: 0,
+    ...(look === undefined ? {} : { look }),
+  });
+  return escapeWindowsReservedStem(sanitizeBatchExportStem(rendered));
+}
+
+/** What stops a subfolder template from placing these photos: a part with no value here, or an empty folder name. */
+export type BatchExportFolderTemplateGap =
+  | { readonly kind: 'look' }
+  | { readonly kind: 'empty'; readonly title: string };
+
+/** The first reason the configured subfolder template cannot place these photos, or null (also when there is none). */
+export function batchExportFolderTemplateGap(
+  subjects: readonly NamedExportSubject[],
+  projectName: string,
+  settings: BatchExportSettings,
+  values?: BatchExportNameTokenValues,
+): BatchExportFolderTemplateGap | null {
+  const parts = folderTemplateParts(settings);
+  if (!parts) return null;
+  if (nameTemplateUsesToken(parts, 'look') && knownLook(values) === undefined) return { kind: 'look' };
+  const empty = subjects.find(subject => folderSegment(parts, subject, projectName, values) === '');
+  return empty ? { kind: 'empty', title: empty.title } : null;
+}
+
+/**
+ * Plans each subfolder as its own export: names, `{seq}` and de-collision run per folder, so `SKU1/a.jpg` and
+ * `SKU2/a.jpg` both keep `a.jpg`. Folders that differ only in case or composition are one folder, spelled as first seen.
+ */
+function planFolderedBatchExportNames(
+  folderParts: readonly NameTemplatePart[],
+  subjects: readonly NamedExportSubject[],
+  projectName: string,
+  settings: BatchExportSettings,
+  namingContext: readonly NamedExportSubject[] | undefined,
+  tokenValues: BatchExportNameTokenValues | undefined,
+): BatchExportPlanEntry[] {
+  const { folderTemplate: _folder, ...flat } = settings;
+  const folderOf = (subject: NamedExportSubject) => folderSegment(folderParts, subject, projectName, tokenValues) || 'document';
+  const groups = new Map<string, { folder: string; subjects: NamedExportSubject[]; context: NamedExportSubject[] }>();
+  const groupFor = (folder: string) => {
+    const key = exportNameKey(folder);
+    let group = groups.get(key);
+    if (!group) groups.set(key, group = { folder, subjects: [], context: [] });
+    return group;
+  };
+  for (const subject of subjects) groupFor(folderOf(subject)).subjects.push(subject);
+  for (const subject of namingContext ?? []) groups.get(exportNameKey(folderOf(subject)))?.context.push(subject);
+  const byId = new Map<string, string>();
+  for (const { folder, subjects: members, context } of groups.values()) {
+    const names = planConfiguredBatchExportNames(
+      members, projectName, flat, undefined, namingContext ? context : undefined, tokenValues,
+    );
+    for (const entry of names) byId.set(entry.id, `${folder}/${entry.fileName}`);
+  }
+  return subjects.map(({ id, title }) => ({ id, title, fileName: byId.get(id)! }));
+}
+
 function buildStem(
   title: string,
   projectName: string,
@@ -379,6 +461,7 @@ export function planConfiguredBatchExportNames(
     && (!batchExportUsesPrefix(settings.namingPattern) || previous.settings.customPrefix === settings.customPrefix)
     && sanitizeBatchExportStem(previous.settings.customSuffix ?? '') === suffix
     && (settings.namingPattern !== 'template' || previous.settings.nameTemplate === settings.nameTemplate)
+    && previous.settings.folderTemplate === settings.folderTemplate
     // A size in the name follows the size settings, so a changed size plans afresh.
     && (parts === null || !templateUsesSize(parts) || sameOutputSize(previous.settings, settings))) {
     const namesById = new Map(previous.names.map(entry => [entry.id, entry.fileName]));
@@ -388,6 +471,8 @@ export function planConfiguredBatchExportNames(
     });
     if (remaining.length === subjects.length) return remaining;
   }
+  const folderParts = folderTemplateParts(settings);
+  if (folderParts) return planFolderedBatchExportNames(folderParts, subjects, projectName, settings, namingContext, tokenValues);
   const { namingPattern } = settings;
   // A template without {seq} names each photo the same whatever is selected, like the title patterns.
   const catalogueStable = namingPattern === 'sku' || namingPattern === 'title' || namingPattern === 'prefix-title'
