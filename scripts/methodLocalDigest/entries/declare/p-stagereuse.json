@@ -1,6 +1,0 @@
-{
-  "lane": "p-stagereuse",
-  "files": ["src/lib/automation/project/jobs/projectMethodStorage.ts", "src/lib/automation/project/jobs/database.ts"],
-  "kind": "equivalent",
-  "reason": "Job-record storage only: staging a photo reuses a plan it already proved strictly equal to a fully decoded stored plan instead of decoding it on read and again before write; database.ts adds the optional validateRecordWithProvenPlan port (same non-plan and policy checks, plan decoder skipped). No Method output, proof, hold or stored shape changes; projectMethodStorage.stageReuse.test.ts shows the rows written match the full-decode path."
-}

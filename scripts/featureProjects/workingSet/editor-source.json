@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c4f51fce725c7d6a2ffe92dc86cbc18951430172",
-  "editorRevision": "c4f51fce725c7d6a2ffe92dc86cbc18951430172",
+  "qualifiedBase": "b6c9983a7920c7dad40aaee66bebfd303461f141",
+  "editorRevision": "b6c9983a7920c7dad40aaee66bebfd303461f141",
   "files": [
     {
       "path": "index.html",
@@ -7031,8 +7031,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/database.ts",
-      "sha256": "83779e0fa1c9aec138f7fc6d190e2bb69614474a2ff51542587d7288d52c2c10",
-      "bytes": 164416
+      "sha256": "967dab0ef84a32e82e588e54a2baef96a9e022605444d3c9d8bd9d784dcf3c42",
+      "bytes": 164871
     },
     {
       "path": "src/lib/automation/project/jobs/goalEnvelope.ts",
@@ -7186,8 +7186,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodStorage.ts",
-      "sha256": "d3ad937a7ffa0ef7c5ba5ced744e75b2849f83bfe05f8c5e5f6db2aa6c121d29",
-      "bytes": 63561
+      "sha256": "2f23841fdc1959172eee3d555f2721cd53e99c2ba72637e36ca2d4f7e589ab12",
+      "bytes": 66910
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodStorageReclaim.ts",
