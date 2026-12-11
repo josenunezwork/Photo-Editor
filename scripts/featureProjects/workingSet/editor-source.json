@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7450c27ad1c5a296b8ad2584623d23c8c350f8d5",
-  "editorRevision": "7450c27ad1c5a296b8ad2584623d23c8c350f8d5",
+  "qualifiedBase": "74fa11bc08780dfd2e33f8a6f2033b9ff9002e3e",
+  "editorRevision": "74fa11bc08780dfd2e33f8a6f2033b9ff9002e3e",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "4548e34a90bc292636dc07a450d3816335b4df8f5822bd9ee7a1105921f4e14b",
-      "bytes": 194030
+      "sha256": "51653bde7a1d385d146e1631918af0d4557b4878e4be58fb45e2c97d6740225e",
+      "bytes": 194080
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -9721,8 +9721,8 @@
     },
     {
       "path": "src/lib/pixelOps/filtersWasm.ts",
-      "sha256": "55edb35579614cb658c9f8dcffadc9884c838aedc3fd364f759344acd6426a06",
-      "bytes": 25743
+      "sha256": "b88d862f5e17c27fd9234d4c528419b91a628c7a45a409429bbd6419072615fc",
+      "bytes": 26639
     },
     {
       "path": "src/lib/pixelOps/floydSteinberg.ts",
