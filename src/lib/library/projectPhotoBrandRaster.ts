@@ -48,8 +48,8 @@ async function decodeHandleBitmapToRgba(file: Blob, maxEdge: number): Promise<Br
 }
 
 /**
- * Decodes one project photo up to `BRAND_MARK_LEARN_MAX_EDGE` from its fitted snapshot composite or an
- * already-granted file handle. Never uses 256 px thumbnails or data-URL network fetches (blocked by CSP).
+ * Decodes one project photo up to `BRAND_MARK_LEARN_MAX_EDGE` from its fitted snapshot composite, an
+ * already-granted file handle, or (folder photos) only the verified File the caller passes. Never uses 256 px thumbnails or data-URL network fetches (blocked by CSP).
  */
 export async function decodeProjectPhotoForBrandMarks(ref: Pick<LibraryDocumentRef, 'source'>, verifiedFile?: File,
   snapshotCache?: ProjectSnapshotResourceCache): Promise<BrandMarkRaster | null> {
@@ -70,6 +70,17 @@ export async function decodeProjectPhotoForBrandMarks(ref: Pick<LibraryDocumentR
       const probed = await probeImageMetadataDimensionsFast(file).catch(() => null);
       if (probed && probed.width * probed.height > MAX_LEARN_HANDLE_PIXELS) return null;
       return await decodeHandleBitmapToRgba(file, BRAND_MARK_LEARN_MAX_EDGE);
+    } catch {
+      return null;
+    }
+  }
+  if (ref.source.kind === 'folder') {
+    // Only the File the caller already read and verified: never read the folder here (a worker has no platform host).
+    if (!verifiedFile) return null;
+    try {
+      const probed = await probeImageMetadataDimensionsFast(verifiedFile).catch(() => null);
+      if (probed && probed.width * probed.height > MAX_LEARN_HANDLE_PIXELS) return null;
+      return await decodeHandleBitmapToRgba(verifiedFile, BRAND_MARK_LEARN_MAX_EDGE);
     } catch {
       return null;
     }
