@@ -9,7 +9,7 @@ import {
   coverReviewChangesWithRemainder, GENERAL_IMAGE_REVIEW_DIFFERENCE_GAIN, GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE,
   type ReviewCropPair, type UncoveredChange,
 } from '@/lib/automation/generalImage/criticCoverageKernel';
-import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramPartialDraftNote, layerProgramSummaryWithDeclined } from '@/lib/automation/generalImage/layerProgramCopy';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramPartialDraftNote } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   type PartQueryResolver,
 } from '@/lib/automation/generalImage/layerProgramGrounding';
@@ -81,7 +81,6 @@ import { decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import { decodeSceneSamMasks } from '@/lib/automation/generalImage/sceneSamProtocol';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
-  type GeneralImageLayerProgramPlanReply,
   isPersonSuppliedGeneralImageReference,
   LAYER_PROGRAM_TONE_ADJUST_OPS,
   type LayerProgramReviewContext,
@@ -2626,8 +2625,6 @@ export function createGeneralImageProgramTask<RequestToken>(
     };
 
     let repairStarted = forcedRepairDoubt !== null;
-    // Parts the plan turn declined while doing the rest; only a plan-mode plan reply sets it, so repairs never drop it.
-    let planDeclined = undefined as GeneralImageLayerProgramPlanReply['declined'];
     let flowOutcome;
     try {
       if (current() && ports.view().paidRescueTrace) ports.set({ paidRescueTrace: undefined });
@@ -2883,9 +2880,7 @@ export function createGeneralImageProgramTask<RequestToken>(
               .map(({ id, text, status: reqStatus }) => ({ id, text, status: reqStatus })),
             step: ports.view().step,
           };
-          const proposal = await ports.modelTurns.propose(runEpoch, lpRequest);
-          if (lpContext.mode === 'plan') planDeclined = proposal?.kind === 'layer-program-plan' ? proposal.declined : undefined;
-          return proposal;
+          return ports.modelTurns.propose(runEpoch, lpRequest);
         },
         onPartialPreview: frame => {
           if (!current() || activeSession.steerEpoch !== frame.steerEpoch) return;
@@ -3125,7 +3120,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         ports.set({
           phase: 'partial',
           terminalReason: 'planner-complete',
-          summary: layerProgramSummaryWithDeclined(partialDraftNote, planDeclined),
+          summary: partialDraftNote,
           unmet,
           layerProgram: flowOutcome.program,
           layerProgramVerdict: flowOutcome.verdict,
@@ -3175,7 +3170,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     ports.set({
       phase: finalPhase,
       terminalReason: isClean ? 'accepted' : 'budget-minor',
-      summary: layerProgramSummaryWithDeclined(headline, planDeclined),
+      summary: headline,
       unmet: Object.freeze(flowOutcome.verdict.doubts.map(d => d.note)),
       layerProgram: flowOutcome.program,
       layerProgramVerdict: flowOutcome.verdict,

@@ -223,26 +223,11 @@ function inlinedSchemaHashes(): Record<string, string> {
   for (const [name, context] of Object.entries(equivalenceContexts)) {
     for (const imageServices of [true, false]) {
       for (const compact of [true, false]) {
-        // ag-partialdecline: the plan's optional `declined` list is pinned in layerProgramDeclined.test.ts; without it every
-        // turn's schema is the one these hashes were captured from.
-        const schema = withoutDeclined(generalImageLayerProgramSchema(context, imageServices, compact)) as Schema;
+        const schema = generalImageLayerProgramSchema(context, imageServices, compact);
         const inlined = JSON.stringify(inlineRefs(schema, isRecord(schema.$defs) ? schema.$defs : {}));
         out[`${name}${imageServices ? '' : ' no-image'}${compact ? '' : ' strict'}`] = createHash('sha256').update(inlined).digest('hex').slice(0, 16);
       }
     }
-  }
-  return out;
-}
-
-/** The schema with the plan's `declined` property (and its strict `required` entry) taken out. */
-function withoutDeclined(schema: unknown): unknown {
-  if (Array.isArray(schema)) return schema.map(withoutDeclined);
-  if (!isRecord(schema)) return schema;
-  const out: Schema = {};
-  for (const [key, value] of Object.entries(schema)) out[key] = key === 'enum' || key === 'const' ? value : withoutDeclined(value);
-  if (isRecord(out.properties) && 'declined' in out.properties) {
-    out.properties = Object.fromEntries(Object.entries(out.properties).filter(([name]) => name !== 'declined'));
-    if (Array.isArray(out.required)) out.required = out.required.filter(name => name !== 'declined');
   }
   return out;
 }
@@ -586,9 +571,7 @@ function extendedDisagreements(): ExtendedAgreement {
       for (const [key, sub] of subs) {
         for (const value of boundedInstances(sub, defs)) {
           if (value === null) continue;
-          const built = replyWith(context, key, value);
-          // ag-partialdecline: a strict plan reply spells the absent `declined` list as null, which parses as absent.
-          const reply = !compact && isRecord(built) && built.kind === 'layer-program-plan' ? { ...built, declined: null } : built;
+          const reply = replyWith(context, key, value);
           const label = `${name}${compact ? '' : ' strict'} ${key} ${JSON.stringify(value)}`;
           if (seen.has(`${key} ${JSON.stringify(value)}`)) continue;
           seen.add(`${key} ${JSON.stringify(value)}`);
