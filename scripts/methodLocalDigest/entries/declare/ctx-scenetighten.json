@@ -1,0 +1,9 @@
+{
+  "lane": "ctx-scenetighten",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+    "src/lib/automation/project/jobs/projectMethodPrepareItem.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Shadow only: a released photo now also reports its native size and scene class to the optional onPhotoContext callback after its result is settled (inside the existing try/catch), and the serial executor records that scene to a localStorage shadow log after the photo's own write, behind the run's lease. No pixels, mattes, tones, holds, receipts, candidates or worker messages change; projectMethodExecutor.sceneLog.test.ts proves byte-identical item rows, receipts, candidate digests and summary with the shadow on and off."
+}

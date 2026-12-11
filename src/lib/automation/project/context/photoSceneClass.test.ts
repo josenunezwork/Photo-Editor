@@ -204,14 +204,17 @@ describe('prepareProjectMethodItem scene (shadow)', () => {
     expect(shared.sceneCalls).toBe(1);
   }, 60_000);
 
-  it('never measures a passed photo, and leaves its result unchanged', async () => {
+  it('measures a passed (released) photo only with the callback set, with no hold reason, and leaves its result unchanged', async () => {
     const base = await inputs();
     const plain = await prepareProjectMethodItem(base);
+    expect(shared.sceneCalls).toBe(0);
     const seen: PhotoContextInput[] = [];
     const passed = await prepareProjectMethodItem({ ...base, onPhotoContext: c => { seen.push(c); } });
     expect(passed.kind).toBe('passed');
     expect(passed).toEqual(plain);
-    expect(seen).toEqual([]);
-    expect(shared.sceneCalls).toBe(0);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.holdReason).toBeUndefined();
+    expect(seen[0]!.scene).toBeDefined();
+    expect(shared.sceneCalls).toBe(1);
   }, 60_000);
 });
