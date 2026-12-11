@@ -253,7 +253,8 @@ describe('pickFolderAsProject on the desktop host', () => {
   it('caps at 5,000 photos, reports the limit and the unread deeper folders', async () => {
     const id = 'b'.repeat(32);
     const listed = [
-      ...Array.from({ length: 5_001 }, (_, index) => ({ path: `p/${index.toString()}.jpg`, kind: 'file', size: 1, modified: 1 })),
+      // 5,000 names in all: the most one reply may carry.
+      ...Array.from({ length: 4_999 }, (_, index) => ({ path: `p/${index.toString()}.jpg`, kind: 'file', size: 1, modified: 1 })),
       { path: 'a/b/c/d/e/f', kind: 'folder', size: 0, modified: 1 },
     ];
     const folders = shellFolders(async () => ({ ok: true, value: { id, name: 'Big' } }), async () => ({ ok: true, value: listed }));
@@ -262,11 +263,54 @@ describe('pickFolderAsProject on the desktop host', () => {
     expect(folders.entries).toHaveBeenCalledExactlyOnceWith({ grantId: id, maxDepth: 5, maxFiles: 5_000 });
     expect(folders.read).not.toHaveBeenCalled();
     const request = takeDropProjectRequest();
-    expect(request?.paths).toHaveLength(5_000);
+    expect(request?.paths).toHaveLength(4_999);
     expect(request?.folderScan).toEqual({ limitReached: true });
     expect(request?.folderSource).toEqual({ kind: 'grant', grantId: id, name: 'Big' });
     expect(deps.showToast).toHaveBeenCalledWith(folderScanDepthNotice(1, 6), 'info');
     expect(deps.showToast).toHaveBeenCalledWith(folderScanLimitNotice('ingest', 5_000), 'info');
+  });
+
+  // The shell's reply holds at most 5,000 names (folders and non-photos included; the contract
+  // refuses longer ones), so a full reply means the listing was cut, whatever it holds.
+  it('a full 5,000-name reply of photos reports the limit', async () => {
+    const listed = Array.from({ length: 5_000 }, (_, index) => ({ path: `${index.toString()}.jpg`, kind: 'file', size: 1, modified: 1 }));
+    shellFolders(async () => ({ ok: true, value: { id: 'e'.repeat(32), name: 'Huge' } }), async () => ({ ok: true, value: listed }));
+    const deps = ports();
+    expect(await pickFolderAsProject(deps)).toBe('requested');
+    const request = takeDropProjectRequest();
+    expect(request?.paths).toHaveLength(5_000);
+    expect(request?.folderScan).toEqual({ limitReached: true });
+    expect(deps.showToast).toHaveBeenCalledExactlyOnceWith(folderScanLimitNotice('ingest', 5_000), 'info');
+  });
+
+  it('a full reply of mixed names reports the limit for the photos it kept', async () => {
+    const listed = Array.from({ length: 5_000 }, (_, index) => ({ path: `${index.toString()}.${index % 2 === 0 ? 'jpg' : 'xmp'}`, kind: 'file', size: 1, modified: 1 }));
+    shellFolders(async () => ({ ok: true, value: { id: 'e'.repeat(32), name: 'Mixed' } }), async () => ({ ok: true, value: listed }));
+    const deps = ports();
+    expect(await pickFolderAsProject(deps)).toBe('requested');
+    const request = takeDropProjectRequest();
+    expect(request?.paths).toHaveLength(2_500);
+    expect(request?.folderScan).toEqual({ limitReached: true });
+    expect(deps.showToast).toHaveBeenCalledExactlyOnceWith(folderScanLimitNotice('ingest', 5_000), 'info');
+  });
+
+  it('a full reply with no photos in it is not called empty', async () => {
+    const listed = Array.from({ length: 5_000 }, (_, index) => ({ path: `${index.toString()}.txt`, kind: 'file', size: 1, modified: 1 }));
+    shellFolders(async () => ({ ok: true, value: { id: 'e'.repeat(32), name: 'Sidecars' } }), async () => ({ ok: true, value: listed }));
+    const deps = ports();
+    expect(await pickFolderAsProject(deps)).toBe('empty');
+    expect(getPendingDropProjectCount()).toBe(0);
+    expect(deps.showToast).not.toHaveBeenCalledWith(PROJECTS_SECTION_COPY.importFolderEmpty, 'info');
+    expect(deps.showToast).toHaveBeenCalledExactlyOnceWith(folderScanLimitNotice('ingest', 5_000), 'info');
+  });
+
+  it('a reply one short of the cap is complete: no limit notice', async () => {
+    const listed = Array.from({ length: 4_999 }, (_, index) => ({ path: `${index.toString()}.jpg`, kind: 'file', size: 1, modified: 1 }));
+    shellFolders(async () => ({ ok: true, value: { id: 'e'.repeat(32), name: 'Nearly' } }), async () => ({ ok: true, value: listed }));
+    const deps = ports();
+    expect(await pickFolderAsProject(deps)).toBe('requested');
+    expect(takeDropProjectRequest()?.folderScan).toEqual({ limitReached: false });
+    expect(deps.showToast).not.toHaveBeenCalled();
   });
 });
 

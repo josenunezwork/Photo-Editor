@@ -27,7 +27,8 @@ function baseName(path: string): string {
 /** What a granted folder holds that the project import reads: names and paths only, nothing read yet. */
 async function listGrantPhotos(folders: PlatformFoldersSection, grantId: string, accept: (name: string) => boolean): Promise<{
   readonly photos: { readonly path: string; readonly name: string; readonly modified: number }[];
-  readonly matching: number;
+  /** The shell stopped at its cap, so names past it were never listed. */
+  readonly listingCut: boolean;
   readonly skippedDirectoriesAtMaxDepth: number;
 }> {
   // The shell counts 0 = the folder's own children; the browser scan counts 1.
@@ -35,7 +36,9 @@ async function listGrantPhotos(folders: PlatformFoldersSection, grantId: string,
   const listed = await folders.entries({ grantId, maxDepth: hostDepth, maxFiles: GRANT_MAX_LISTED });
   if (!listed.ok) throw new Error(`folder listing failed (${listed.code})`);
   const photos: { path: string; name: string; modified: number }[] = [];
-  let matching = 0;
+  // The cap counts every name (folders and non-photos too) and a longer reply is refused, so a
+  // full reply is a cut one: count it truncated however few photos it held, as the browser scan does.
+  let listingCut = folderScanWasTruncated(listed.value.length, GRANT_MAX_LISTED);
   let skippedDirectoriesAtMaxDepth = 0;
   for (const entry of listed.value) {
     if (entry.kind === 'folder') {
@@ -44,10 +47,10 @@ async function listGrantPhotos(folders: PlatformFoldersSection, grantId: string,
     }
     const name = baseName(entry.path);
     if (!accept(name)) continue;
-    matching += 1;
     if (photos.length < PROJECT_FOLDER_SCAN_MAX_FILES) photos.push({ path: entry.path, name, modified: entry.modified });
+    else listingCut = true;
   }
-  return { photos, matching, skippedDirectoriesAtMaxDepth };
+  return { photos, listingCut, skippedDirectoriesAtMaxDepth };
 }
 
 /**
@@ -62,21 +65,22 @@ async function pickGrantedFolderAsProject(
   if (!source?.record) return 'cancelled';
   const folderSource = source.record;
   const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
-  const { photos, matching, skippedDirectoriesAtMaxDepth } = await listGrantPhotos(folders, folderSource.grantId, isIngestableFileName);
+  const { photos, listingCut, skippedDirectoriesAtMaxDepth } = await listGrantPhotos(folders, folderSource.grantId, isIngestableFileName);
   if (skippedDirectoriesAtMaxDepth > 0) {
     projectImportFeedback(() => deps.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
   }
+  const limitReached = listingCut;
+  if (limitReached) {
+    projectImportFeedback(() => deps.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
+  }
   if (photos.length === 0) {
-    projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderEmpty, 'info'));
+    // A cut listing with no photos in it is not an empty folder: the limit notice already said why.
+    if (!limitReached) projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderEmpty, 'info'));
     return 'empty';
   }
   // Names only: these hold no bytes.
   const files = photos.map((photo) => new File([], photo.name, { lastModified: photo.modified }));
   const paths = photos.map((photo) => photo.path);
-  const limitReached = matching > PROJECT_FOLDER_SCAN_MAX_FILES;
-  if (limitReached) {
-    projectImportFeedback(() => deps.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
-  }
   deps.beforeRequest?.();
   requestDropProject({
     files,
