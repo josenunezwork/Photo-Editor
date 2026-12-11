@@ -61,8 +61,9 @@ describe('look and size parts in the name pattern', () => {
     renderDialog(settings('{sku}'));
     const insert = screen.getByRole<HTMLSelectElement>('combobox', { name: COPY.template.insertLabel });
     const offered = [...insert.options].map(option => option.value);
-    expect(offered).toStrictEqual(['', 'title', 'sku', 'seq', 'project', 'look', 'width', 'height']);
-    expect(insert.options[6]!.textContent).toBe(COPY.template.tokens.width);
+    expect(offered).toStrictEqual(['', 'title', 'sku', 'seq', 'position', 'project', 'look', 'width', 'height']);
+    expect(insert.options[7]!.textContent).toBe(COPY.template.tokens.width);
+    expect(insert.options[4]!.textContent).toBe(COPY.template.tokens.position);
   });
 
   it('the first names show each photo’s planned size, and Export hands those names over', async () => {
