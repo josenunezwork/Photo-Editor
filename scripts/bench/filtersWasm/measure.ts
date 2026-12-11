@@ -2,7 +2,11 @@
  * Whole-image filters: JS (Float64 reference), JS with Float32 rows (resize only) and the WASM-SIMD module
  * (native/filters-wasm), on synthetic 12 MP and 24 MP images, median of 3 runs each, plus the WASM output's
  * distance from JS and the process RSS after the call (the WASM copy in/out is inside it).
- * Run: npx vite-node scripts/bench/filtersWasm/measure.ts [WxH,WxH] [median,retinex,resize,denoise]
+ * Run: npx vite-node scripts/bench/filtersWasm/measure.ts [WxH,WxH] [median,retinex,resize,denoise,oilpaint]
+ *
+ * `oilpaint` (Filters > Oil Paint, anisotropic Kuwahara at the dialog defaults) also ignores the size list: it
+ * runs at the registry's 1200 working edge (1200x800), 1 MP and 4 MP on the partly transparent gradient frame,
+ * JS and WASM interleaved, median of 3 each.
  *
  * `denoise` (Image > Denoise, Non-Local Means at the dialog defaults) ignores the size list: it runs at the
  * registry's 1024 working edge (1024x683) and at 2000x2000, on the partly transparent gradient frame.
@@ -19,6 +23,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resizeExportPixels } from '@/lib/export/resize';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { filtersWasmCallCount, loadFiltersWasm, setFiltersWasmEnabled } from '@/lib/pixelOps/filtersWasm';
+import { anisotropicKuwahara } from '@/lib/pixelOps/kuwahara';
 import { medianFilter } from '@/lib/pixelOps/median';
 import { nonLocalMeans } from '@/lib/pixelOps/nlm';
 import { multiScaleRetinex } from '@/lib/pixelOps/retinex';
@@ -139,6 +144,31 @@ if (ops.includes('denoise')) {
     const js = await median3(() => nonLocalMeans(frame, options), false);
     const wasm = await median3(() => nonLocalMeans(frame, options), true);
     console.log(`denoise r2 R5 h32 | ${w}x${h} | ${js.ms.toFixed(0)} | - | ${wasm.ms.toFixed(0)} | ${(js.ms / wasm.ms).toFixed(2)}x | ${distance(js.out.data, wasm.out.data)} | ${wasm.rssMb}`);
+  }
+}
+
+if (ops.includes('oilpaint')) {
+  console.log(`oilpaint | load ${(await import('node:os')).loadavg().map((v) => v.toFixed(1)).join(' ')}`);
+  console.log('op | size | JS ms | WASM ms | speed-up | WASM vs JS');
+  for (const [w, h] of [[1200, 800], [1000, 1000], [2000, 2000]] as const) {
+    const frame = gradientFrame(w, h, true);
+    const times = { js: [] as number[], wasm: [] as number[] };
+    let jsOut = null as RgbaImage | null, wasmOut = null as RgbaImage | null;
+    for (let round = 0; round < 3; round += 1) {
+      for (const wasm of [false, true]) {
+        setFiltersWasmEnabled(wasm);
+        const calls = filtersWasmCallCount();
+        const start = performance.now();
+        const out = anisotropicKuwahara(frame);
+        (wasm ? times.wasm : times.js).push(performance.now() - start);
+        if (wasm && filtersWasmCallCount() !== calls + 1) throw new Error('WASM path was not reached');
+        if (wasm) wasmOut = out; else jsOut = out;
+      }
+    }
+    setFiltersWasmEnabled(true);
+    const med = (v: number[]) => [...v].sort((a, b) => a - b)[1]!;
+    const [js, wasm] = [med(times.js), med(times.wasm)];
+    console.log(`oil paint r6 t2 a2 | ${w}x${h} | ${js.toFixed(0)} | ${wasm.toFixed(0)} | ${(js / wasm).toFixed(2)}x | ${distance(jsOut!.data, wasmOut!.data)}`);
   }
 }
 

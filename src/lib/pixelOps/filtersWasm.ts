@@ -8,7 +8,7 @@
  * not part of the boot bundle, and every failure (no SIMD, missing file, size
  * cap, allocation failure, trap) returns null so the JS path runs instead.
  *
- * Same input, same bytes, all session: resize, retinex and NLM are only within a
+ * Same input, same bytes, all session: resize, retinex, NLM and Kuwahara are only within a
  * tolerance of JS, so each of them latches its path at its first call of the
  * session (WASM if ready then, else JS for the rest of the session) instead of
  * switching when a background load lands. Under Node (CLI, vitest) the module is
@@ -37,9 +37,10 @@ interface FiltersExports {
   retinex_rgba(src: number, dst: number, w: number, h: number, scales: number, count: number, alpha: number, beta: number, clip: number): number;
   resize_rgba(src: number, sw: number, sh: number, dst: number, tw: number, th: number, tables: number): number;
   nlm_rgba(src: number, dst: number, w: number, h: number, patchRadius: number, searchRadius: number, strength: number): number;
+  kuwahara_rgba(src: number, dst: number, w: number, h: number, radius: number, tensorRadius: number, anisotropy: number): number;
 }
 
-const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba', 'nlm_rgba'] as const;
+const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba', 'nlm_rgba', 'kuwahara_rgba'] as const;
 
 type ModuleSource = () => Promise<BufferSource>;
 
@@ -51,7 +52,7 @@ let disabled = false;
 let sourceOverride = null as ModuleSource | null;
 let calls = 0;
 /** Ops within a tolerance of JS (not bit-identical): their path, fixed at their first call of the session. */
-type LatchedOp = 'resize' | 'retinex' | 'nlm';
+type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara';
 let latched = {} as Partial<Record<LatchedOp, boolean>>;
 
 const moduleUrl = () => new URL('../../../native/filters-wasm/filters.wasm', import.meta.url);
@@ -300,6 +301,34 @@ export function nonLocalMeansWasm(
     const [src, dst] = ptrs as [number, number];
     new Uint8Array(ex.memory.buffer, src, len).set(data);
     const code = ex.nlm_rgba(src, dst, width, height, patchRadius, searchRadius, strength);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/** Largest Kuwahara sampling radius the WASM path takes (matches KUWAHARA_MAX_RADIUS in lib.rs). */
+const KUWAHARA_MAX_RADIUS = 8;
+
+/**
+ * WASM `anisotropicKuwahara` body (radius already floored and clamped >= 2, tensor radius >= 1, anisotropy
+ * >= 0). Returns the filtered bytes, or null to run the JS path (also for a radius past the WASM cap or a
+ * non-finite anisotropy).
+ */
+export function anisotropicKuwaharaWasm(
+  data: Uint8ClampedArray, width: number, height: number, radius: number, tensorRadius: number, anisotropy: number,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || data.length !== width * height * 4) return null;
+  if (!Number.isInteger(radius) || radius < 2 || radius > KUWAHARA_MAX_RADIUS) return null;
+  if (!Number.isInteger(tensorRadius) || tensorRadius < 1 || !Number.isFinite(anisotropy) || anisotropy < 0) return null;
+  const len = data.length;
+  return run('kuwahara', (ex) => {
+    const lengths = [len, len];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const [src, dst] = ptrs as [number, number];
+    new Uint8Array(ex.memory.buffer, src, len).set(data);
+    const code = ex.kuwahara_rgba(src, dst, width, height, radius, tensorRadius, anisotropy);
     const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
     freeAll(ex, ptrs, lengths);
     return out;

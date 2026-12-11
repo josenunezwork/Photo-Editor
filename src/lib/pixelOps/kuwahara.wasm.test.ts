@@ -1,0 +1,190 @@
+import { readFile } from 'node:fs/promises';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  filtersWasmCallCount,
+  loadFiltersWasm,
+  resetFiltersWasmForTests,
+  setFiltersWasmEnabled,
+} from './filtersWasm';
+import { anisotropicKuwahara, type KuwaharaOptions } from './kuwahara';
+import type { RgbaImage } from './rgbaImage';
+
+/**
+ * Anisotropic Kuwahara (Filters > Oil Paint) through native/filters-wasm `kuwahara_rgba`, against the JS
+ * reference. Synthetic pixels only: seeded noise, hard edges at 0/45/90 degrees, a flat field, alpha holes,
+ * 2x2 and 1xN frames, radius 2/6/max, anisotropy 0 and max.
+ */
+
+function noise(width: number, height: number, seed: number): RgbaImage {
+  const data = new Uint8ClampedArray(width * height * 4);
+  let s = seed >>> 0;
+  for (let i = 0; i < data.length; i += 1) { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; data[i] = s >>> 24; }
+  for (let i = 3; i < data.length; i += 4) data[i] = data[i]! < 26 ? 0 : data[i]! < 64 ? data[i]! : 255;
+  return { width, height, data };
+}
+
+/** A hard two-colour edge at `angle` degrees with mild seeded noise and a few transparent holes. */
+function edge(width: number, height: number, angle: number, seed: number): RgbaImage {
+  const data = new Uint8ClampedArray(width * height * 4);
+  const [c, s0] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+  let s = seed >>> 0;
+  const next = () => (s = (Math.imul(s, 1103515245) + 12345) >>> 0) >>> 27;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      const side = (x - width / 2) * c + (y - height / 2) * s0 >= 0;
+      data[i] = (side ? 220 : 30) + next();
+      data[i + 1] = (side ? 60 : 180) + next();
+      data[i + 2] = (side ? 140 : 90) + next();
+      data[i + 3] = (x * 7 + y * 13) % 23 === 0 ? 0 : 255;
+    }
+  }
+  return { width, height, data };
+}
+
+function flat(width: number, height: number): RgbaImage {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) data.set([90, 140, 200, 255], i);
+  return { width, height, data };
+}
+
+function jsOnly<T>(run: () => T): T {
+  setFiltersWasmEnabled(false);
+  try { return run(); } finally { setFiltersWasmEnabled(true); }
+}
+
+function fnv(bytes: ArrayLike<number>): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i += 1) h = Math.imul(h ^ bytes[i]!, 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, '0');
+}
+
+const totals = { bytes: 0, differing: 0, cells: 0 };
+
+/** One cell: JS, then WASM (which must run: rule 12), alpha exact and every byte within 1. */
+function compareCell(img: RgbaImage, opts: KuwaharaOptions): void {
+  const js = jsOnly(() => anisotropicKuwahara(img, opts));
+  const before = filtersWasmCallCount();
+  const wasm = anisotropicKuwahara(img, opts);
+  const label = `${img.width}x${img.height} ${JSON.stringify(opts)}`;
+  const small = img.width < 2 || img.height < 2;
+  // Frames under 2x2 are returned unchanged before either path runs.
+  expect(filtersWasmCallCount(), `WASM path for ${label}`).toBe(before + (small ? 0 : 1));
+  let max = 0;
+  for (let i = 0; i < js.data.length; i += 1) {
+    const d = Math.abs(js.data[i]! - wasm.data[i]!);
+    if (i % 4 === 3) expect(d, `alpha changed at ${i} for ${label}`).toBe(0);
+    if (d > max) max = d;
+    if (d) totals.differing += 1;
+  }
+  totals.bytes += js.data.length;
+  totals.cells += 1;
+  expect(max, `max diff for ${label}`).toBeLessThanOrEqual(1);
+}
+
+afterEach(() => {
+  resetFiltersWasmForTests();
+});
+
+describe('anisotropicKuwahara WASM path', () => {
+  it('stays within 1/255 of JS across frames, radii, anisotropy and alpha holes', { timeout: 240_000 }, async () => {
+    resetFiltersWasmForTests();
+    expect(await loadFiltersWasm()).toBe(true);
+    const frames: RgbaImage[] = [
+      noise(2, 2, 1), noise(1, 9, 2), noise(9, 1, 3), noise(2, 13, 4), noise(13, 2, 5), noise(3, 7, 6),
+      noise(64, 48, 7), flat(40, 30), edge(48, 40, 0, 8), edge(48, 40, 45, 9), edge(48, 40, 90, 10),
+    ];
+    for (const img of frames) {
+      for (const radius of [2, 6, 8]) {
+        for (const anisotropy of [0, 2, 6]) {
+          for (const tensorRadius of [1, 2, 6]) compareCell(img, { radius, tensorRadius, anisotropy });
+        }
+      }
+    }
+    // Defaults on larger frames, plus the dialog's minimum radius (1, clamped to 2 by both paths).
+    compareCell(noise(300, 200, 11), {});
+    compareCell(edge(320, 240, 45, 12), { radius: 1, anisotropy: 0.5 });
+    compareCell(edge(640, 427, 30, 13), { radius: 6, tensorRadius: 2, anisotropy: 2 });
+    console.info(`kuwahara parity: ${totals.cells} cells, ${totals.differing} of ${totals.bytes} bytes differ`);
+  });
+
+  it('runs JS, byte-identical to main, when the module is unavailable or disabled', async () => {
+    const cases: Array<[RgbaImage, KuwaharaOptions]> = [
+      [noise(64, 48, 1), {}],
+      [edge(37, 29, 45, 2), { radius: 3, tensorRadius: 1, anisotropy: 6 }],
+      [flat(20, 12), { radius: 8, anisotropy: 0 }],
+    ];
+    // FNV-1a of main's (pre-WASM) anisotropicKuwahara output on these inputs.
+    const mainDigests = ['5a28f4b8', '06d1e20f', 'af915425'];
+    resetFiltersWasmForTests(async () => { throw new Error('offline'); });
+    expect(await loadFiltersWasm()).toBe(false);
+    expect(cases.map(([img, o]) => fnv(anisotropicKuwahara(img, o).data))).toEqual(mainDigests);
+    expect(filtersWasmCallCount()).toBe(0);
+    resetFiltersWasmForTests();
+    expect(cases.map(([img, o]) => fnv(jsOnly(() => anisotropicKuwahara(img, o)).data))).toEqual(mainDigests);
+  });
+
+  it('latches its path at the first call of the session; non-finite anisotropy and huge radii run JS', async () => {
+    const browserLike = async () => new Uint8Array(await readFile(new URL('../../../native/filters-wasm/filters.wasm', import.meta.url)));
+    resetFiltersWasmForTests(browserLike);
+    const img = noise(32, 24, 9);
+    const first = anisotropicKuwahara(img);
+    expect(await loadFiltersWasm()).toBe(true);
+    const second = anisotropicKuwahara(img);
+    expect(filtersWasmCallCount()).toBe(0);
+    expect(fnv(second.data)).toBe(fnv(first.data));
+    resetFiltersWasmForTests(browserLike);
+    expect(await loadFiltersWasm()).toBe(true);
+    anisotropicKuwahara(img);
+    expect(filtersWasmCallCount()).toBe(1);
+    anisotropicKuwahara(img, { anisotropy: Number.POSITIVE_INFINITY });
+    anisotropicKuwahara(img, { radius: 9 });
+    expect(filtersWasmCallCount()).toBe(1);
+  });
+});
+
+describe('whole-layer worker: first Oil Paint runs in WASM (rule 12)', () => {
+  it('preloads the module for oilPaintImage and replies within 1/255 of the JS kernel', async () => {
+    const w = 64, h = 48, params = { radius: 6, tensorRadius: 2, anisotropy: 2 };
+    const pixels = edge(w, h, 45, 21).data;
+    vi.resetModules();
+    const ref = await import('./filtersWasm');
+    ref.setFiltersWasmEnabled(false);
+    const { WHOLE_LAYER_FILTERS } = await import('@/ui/canvas/pixelOps/wholeLayerFilterRegistry');
+    const expected = WHOLE_LAYER_FILTERS.oilPaintImage.process({ width: w, height: h, data: pixels.slice() }, params).data;
+    ref.setFiltersWasmEnabled(true);
+
+    const scope = globalThis as unknown as Record<string, unknown>;
+    const [originalAdd, originalPost] = [scope.addEventListener, scope.postMessage];
+    const posted: Array<Record<string, unknown>> = [];
+    let deliver: (data: unknown) => void = () => { throw new Error('no listener'); };
+    scope.addEventListener = (type: string, listener: (event: unknown) => void) => {
+      if (type === 'message') deliver = (data) => { listener({ data }); };
+    };
+    scope.postMessage = (message: unknown) => { posted.push(message as Record<string, unknown>); };
+    try {
+      vi.resetModules();
+      const wasm = await import('./filtersWasm');
+      const bytes = new Uint8Array(await readFile(new URL('../../../native/filters-wasm/filters.wasm', import.meta.url)));
+      let loads = 0;
+      // Async source, as a worker's fetch: without the preload the first call would latch JS.
+      wasm.resetFiltersWasmForTests(async () => { loads += 1; await new Promise((r) => setTimeout(r, 5)); return bytes; });
+      await import('@/ui/canvas/pixelOps/wholeLayerFilter.worker');
+      deliver({
+        kind: 'run', method: 'oilPaintImage', params, width: w, height: h, pixels: pixels.slice().buffer,
+        identity: { requestId: 1, generation: 0, documentId: 'doc-a', layerId: 'layer-1', revision: 1 },
+      });
+      for (let i = 0; i < 20; i += 1) await new Promise((r) => setTimeout(r, 0));
+      expect(loads).toBe(1);
+      expect(wasm.filtersWasmCallCount()).toBe(1);
+      expect(posted[0]?.kind).toBe('ok');
+      const out = new Uint8ClampedArray(posted[0]!.pixels as ArrayBuffer);
+      for (let i = 0; i < out.length; i += 1) {
+        expect(Math.abs(out[i]! - expected[i]!)).toBeLessThanOrEqual(i % 4 === 3 ? 0 : 1);
+      }
+    } finally {
+      if (originalAdd === undefined) delete scope.addEventListener; else scope.addEventListener = originalAdd;
+      if (originalPost === undefined) delete scope.postMessage; else scope.postMessage = originalPost;
+    }
+  });
+});
