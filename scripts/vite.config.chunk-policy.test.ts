@@ -25,6 +25,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { transformWithEsbuild } from 'vite';
+import ts from 'typescript';
 
 import config, {
   MANUAL_CHUNK_SOURCE_PINS,
@@ -1064,10 +1065,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/providerAdapter.ts': ['agent-provider', 'agent-run'],
   'src/lib/automation/agent/creativePartner/providerCoverage.ts': ['agent-provider', 'agent-run'],
   'src/lib/automation/agent/creativePartner/providerLedger.ts': ['agent-provider', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/providerPrompt.ts': ['agent-provider', 'agent-run'],
   'src/lib/automation/agent/creativePartner/providerRequest.ts': ['agent-provider', 'agent-run'],
   'src/lib/automation/agent/creativePartner/providerResponse.ts': ['agent-provider', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/providerStageComposition.ts': ['agent-provider', 'agent-run'],
   'src/lib/automation/agent/creativePartner/providerValidation.ts': ['agent-provider', 'agent-run'],
   'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts': ['agent-ask-set', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts': ['segmentation-worker-math', 'agent-run'],
@@ -1906,10 +1905,8 @@ const AGENT_PROVIDER_SOURCES: readonly string[] = [
   'src/lib/automation/agent/creativePartner/providerAdapter.ts',
   'src/lib/automation/agent/creativePartner/providerCoverage.ts',
   'src/lib/automation/agent/creativePartner/providerLedger.ts',
-  'src/lib/automation/agent/creativePartner/providerPrompt.ts',
   'src/lib/automation/agent/creativePartner/providerRequest.ts',
   'src/lib/automation/agent/creativePartner/providerResponse.ts',
-  'src/lib/automation/agent/creativePartner/providerStageComposition.ts',
   'src/lib/automation/agent/creativePartner/providerValidation.ts',
 ];
 
@@ -2328,6 +2325,16 @@ describe('w-bundlereds2 budget placements', () => {
     expect(leaks).toEqual([]);
   });
 
+  it('keeps the provider-stage modules that read agent-run constants at load in agent-run', () => {
+    // w-fixchunkeval: both read an assignmentValidation.ts constant at module evaluation (a Set of refusals, a
+    // field-range table); in agent-provider that read ran in TDZ on every cold agent-run load.
+    for (const path of ['providerPrompt.ts', 'providerStageComposition.ts']) {
+      for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+        expect(manualChunkForPinnedSource(`/repo/src/lib/automation/agent/creativePartner/${path}`, mode), `${path} in ${mode}`).toBe('agent-run');
+      }
+    }
+  });
+
   it('moves the creative-partner provider stage out of agent-run outside hosted builds', () => {
     for (const path of AGENT_PROVIDER_SOURCES.filter(entry => entry.includes('/agent/creativePartner/provider'))) {
       expect(manualChunkForPinnedSource(`/repo/${path}`, 'standalone'), path).toBe('agent-provider');
@@ -2406,5 +2413,74 @@ describe('the batch-export-review load closure', () => {
       .filter(dependency => manualChunkForPinnedSource(`/repo/${dependency}`, 'standalone') === undefined && leadsBack(dependency, new Set()))
       .map(dependency => `${root} -> ${dependency}`));
     expect([...new Set(leaks)]).toEqual([]);
+  });
+});
+
+/**
+ * w-fixchunkeval (2026-12-11): agent-run statically imports agent-provider, so on a cold agent-run load the browser
+ * evaluates agent-provider FIRST. Any agent-run binding an agent-provider module reads while it loads (outside a
+ * function body) is then in TDZ: w-bundlereds2 moved providerStageComposition.ts (`new Set(CREATIVE_ASSIGNMENT_
+ * REFUSALS_V1)`) and providerPrompt.ts (`Object.entries(CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1)`) here and every
+ * agent chunk failed the full check-chunk-evaluation.ts ("Cannot access 'C' before initialization"), which the
+ * static --whole-manifest scan cannot see. Reads inside functions are fine: they run after both chunks evaluated.
+ */
+function loadTimeReadsOf(path: string, isBackEdge: (dependency: string) => boolean): { imports: number; reads: string[] } {
+  const text = readFileSync(resolve(process.cwd(), path), 'utf8');
+  const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const resolveSpecifier = (specifier: string): string | undefined => {
+    const base = specifier.startsWith('@/') ? resolve(process.cwd(), 'src', specifier.slice(2))
+      : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
+    if (base === undefined) return undefined;
+    for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
+      try { readFileSync(candidate); return relative(process.cwd(), candidate); } catch { /* next */ }
+    }
+    return undefined;
+  };
+  const backEdgeNames = new Set<string>();
+  for (const statement of file.statements) {
+    if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly) continue;
+    const dependency = resolveSpecifier((statement.moduleSpecifier as ts.StringLiteral).text);
+    if (dependency === undefined || !isBackEdge(dependency)) continue;
+    const clause = statement.importClause;
+    if (clause?.name) backEdgeNames.add(clause.name.text);
+    const bindings = clause?.namedBindings;
+    if (bindings && ts.isNamespaceImport(bindings)) backEdgeNames.add(bindings.name.text);
+    if (bindings && ts.isNamedImports(bindings)) for (const element of bindings.elements) if (!element.isTypeOnly) backEdgeNames.add(element.name.text);
+  }
+  const reads: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isFunctionLike(node) && !ts.isClassStaticBlockDeclaration(node)) return;
+    if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) return;
+    if (ts.isPropertyDeclaration(node) && !node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword)) return;
+    if (ts.isIdentifier(node) && backEdgeNames.has(node.text)) {
+      const parent = node.parent;
+      const isName = (ts.isPropertyAccessExpression(parent) && parent.name === node) || (ts.isPropertyAssignment(parent) && parent.name === node)
+        || ts.isExportSpecifier(parent) || ts.isImportSpecifier(parent);
+      if (!isName) reads.push(`${path}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${node.text}`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return { imports: backEdgeNames.size, reads };
+}
+
+describe('the agent-provider load-time reads', () => {
+  it('reads no agent-run binding while agent-provider evaluates', () => {
+    for (const mode of ['standalone', 'agentic'] as const) {
+      const providerSources = (MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[])
+        .filter(pin => pin.chunk === 'agent-provider' && pin.match === 'exact' && (pin.modes === undefined || pin.modes.includes(mode)))
+        .map(pin => pin.path);
+      expect(providerSources.length).toBeGreaterThanOrEqual(AGENT_PROVIDER_SOURCES.length);
+      let backEdgeImports = 0;
+      const reads = providerSources.flatMap(path => {
+        const result = loadTimeReadsOf(path, dependency => manualChunkForPinnedSource(`/repo/${dependency}`, mode) === 'agent-run');
+        backEdgeImports += result.imports;
+        return result.reads.map(read => `${mode}: ${read}`);
+      });
+      // Rule 12: the scan reaches real agent-provider -> agent-run imports (the provider stage reads assignment
+      // validation inside its functions), so an empty list is evidence, not a scan that matched nothing.
+      expect(backEdgeImports, mode).toBeGreaterThan(0);
+      expect(reads).toEqual([]);
+    }
   });
 });
