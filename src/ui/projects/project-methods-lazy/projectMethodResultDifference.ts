@@ -125,10 +125,11 @@ export function largestDifference(
   if (!top) return null;
   const above = top.value > top.median;
   const flagged = (metric: CatalogueSetMetric) => sorted.find(flag => flag.metric === metric);
-  const opposite = (metric: CatalogueSetMetric) => {
+  const opposite = (metric: CatalogueSetMetric): 'smaller' | 'larger' | null => {
     const other = flagged(metric);
     // Both sides wider or both narrower: the product changed size, not place.
-    return other && (other.value > other.median) === above ? (above ? 'smaller' : 'larger') as const : null;
+    if (!other || (other.value > other.median) !== above) return null;
+    return above ? 'smaller' : 'larger';
   };
   switch (top.metric) {
     case 'backdrop-de00': {
