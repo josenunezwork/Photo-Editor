@@ -1,14 +1,14 @@
 {
-  "base": "54697bb4129546af31967da2527383f4620578e25bce862274d4701c7f5ae78b",
-  "accepted": "2efd4b94a516548ccd01c86eb1f40643abf367372cf5b8d831bb97a7878dbdfb",
+  "base": "2efd4b94a516548ccd01c86eb1f40643abf367372cf5b8d831bb97a7878dbdfb",
+  "accepted": "28509c511a3175e0a5751aedd9bb33ef7cc545866abaa9fa8f73d9325c41c4ff",
   "declarations": [
     {
-      "lane": "desk-linkedreads3",
+      "lane": "es-edgedistfuse",
       "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts"
+        "src/lib/automation/generalImage/compressionRepair.ts"
       ],
       "kind": "equivalent",
-      "reason": "hashHandles now opens the linked file through readLinkedFile with a permission check that reproduces the old queryPermission?.() === 'granted' test; the File read, its bytes, the sha256 digest and the @fb cache-key part are unchanged, and every failure still leaves the photo unhashed. No saved Look can produce different output or holds."
+      "reason": "measure() now gets both luma distance planes from lumaEdgeDistances: one seed pass computes each opaque-pair luma step once and seeds the threshold-32 (cap RING_BAND + 2) and threshold-24 (cap BLEED_BAND) planes, then each plane gets edgeDistance's own forward and backward passes (extracted unchanged into propagateDistance, which edgeDistance also calls for dering and debleed). measureRinging inlines laplacian with the same arithmetic and its null case as continue; halo/flat keep pixel order. No threshold, cap, band, score formula, sample count or summation-order change. compressionRepair.edgeFuse.test.ts keeps main's edgeDistance, laplacian and measureRinging as oracles and asserts byte-equal seed and distance planes for both thresholds, a deep-equal measureCompressionArtefacts report, and repairCompressionArtefacts bytes equal to hashes captured from main, on clean, flat, noise, 8x8 blocking at phases 0-7, a ringing edge, chroma bleed, steps of exactly 24 and 32 and between, transparent and partly opaque, 1xN, Nx1, 1x1 and sizes not divisible by 8; on the 12 engspeed1 captures and synthetic 1/4/12 MP frames the measure() output is deep-equal to main."
     }
   ],
   "legacyIdentity": []
