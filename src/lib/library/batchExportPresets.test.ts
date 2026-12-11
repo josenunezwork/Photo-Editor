@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   BATCH_EXPORT_PRESETS_STORAGE_KEY,
   MAX_BATCH_EXPORT_PRESETS,
   addBatchExportPreset,
   applyPresetToDraft,
+  batchExportPresetsCanSave,
   checkPresetName,
   presetDiffersFromDraft,
   readBatchExportPresets,
@@ -127,5 +128,50 @@ describe('batch export presets', () => {
     const updated = updateBatchExportPreset(a.presets, a.preset.id, { ...FULL, quality: 40 });
     expect(updated[0]!.settings.quality).toBe(40);
     expect(removeBatchExportPreset(updated, a.preset.id)).toEqual([]);
+  });
+});
+
+describe('batchExportPresetsCanSave', () => {
+  function fullStorage(initial: Record<string, string>) {
+    const map = new Map(Object.entries(initial));
+    return {
+      map,
+      get length() { return map.size; },
+      key: (i: number) => [...map.keys()][i] ?? null,
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => { map.set(k, v); },
+      removeItem: (k: string) => { map.delete(k); },
+      clear: () => { map.clear(); },
+    };
+  }
+
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('leaves every record already in storage as it was, whatever its key', () => {
+    const before = {
+      'gimpshop.batchExportPresets.probe': 'user-record',
+      [BATCH_EXPORT_PRESETS_STORAGE_KEY]: '[{"id":"a","name":"Site","settings":{}}]',
+      'gimpshop.other': 'kept',
+    };
+    const storage = fullStorage(before);
+    vi.stubGlobal('localStorage', storage);
+    expect(batchExportPresetsCanSave()).toBe(true);
+    for (const [key, value] of Object.entries(before)) expect(storage.map.get(key) ?? null).toBe(value);
+  });
+
+  it('keeps a damaged presets value byte for byte', () => {
+    const storage = fullStorage({ [BATCH_EXPORT_PRESETS_STORAGE_KEY]: '{not json' });
+    vi.stubGlobal('localStorage', storage);
+    expect(batchExportPresetsCanSave()).toBe(true);
+    expect(storage.map.get(BATCH_EXPORT_PRESETS_STORAGE_KEY)).toBe('{not json');
+  });
+
+  it('says no when storage refuses writes or is missing', () => {
+    const storage = fullStorage({});
+    storage.setItem = () => { throw new Error('QuotaExceededError'); };
+    vi.stubGlobal('localStorage', storage);
+    expect(batchExportPresetsCanSave()).toBe(false);
+    vi.stubGlobal('localStorage', undefined);
+    expect(batchExportPresetsCanSave()).toBe(false);
   });
 });

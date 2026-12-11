@@ -101,14 +101,17 @@ export function writeBatchExportPresets(
   }
 }
 
-/** Whether presets can be saved on this device (storage present and writable). */
+/**
+ * Whether presets can be saved on this device (storage present and writable).
+ * Probes only the presets key: its current value is written back unchanged, or an empty list when
+ * absent (which reads the same as no presets). A separate probe key would overwrite, then remove,
+ * whatever another writer had stored there; never call removeItem here.
+ */
 export function batchExportPresetsCanSave(): boolean {
   const storage = localStorageOrNull();
   if (!storage) return false;
   try {
-    const probe = 'gimpshop.batchExportPresets.probe';
-    storage.setItem(probe, '1');
-    storage.removeItem(probe);
+    storage.setItem(BATCH_EXPORT_PRESETS_STORAGE_KEY, storage.getItem(BATCH_EXPORT_PRESETS_STORAGE_KEY) ?? '[]');
     return true;
   } catch {
     return false;
