@@ -13,6 +13,9 @@ A person who discards a draft and asks again gets the same plan.
 20 documents (least recently used dropped): the goal as that turn's planner received it and one outcome word
 (kept, discarded, stopped, failed; undone is reserved). With the controller option `askTurnMemory` set, planner-role
 requests carry one `review` journal entry per earlier turn on the same document. The critic never gets it.
+A turn is
+remembered only after its planner request was sent, so a turn that ended earlier (worker status down, an
+admission, consent or route refusal, a stop) is never remembered and its text never leaves the device later.
 
 The option is OFF by default. Turning it on sends earlier text the person typed to the planner provider again, so
 the default is the owner's call.

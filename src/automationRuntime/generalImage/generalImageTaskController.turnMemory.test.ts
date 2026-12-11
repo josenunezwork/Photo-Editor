@@ -36,11 +36,14 @@ const source = { id: 'source', name: 'Product', role: 'source' as const, ...enco
 afterEach(() => sharedAskTurnMemory.clear());
 
 async function controllerTurn(goal: string, askTurnMemory: AskTurnMemory | boolean | undefined, documentId: string,
-  end: 'leave' | 'keep' | 'fail' = 'leave') {
+  end: 'leave' | 'keep' | 'fail' | 'status-down' = 'leave') {
   const plans: GeneralImageModelRequest[] = [];
   const binding = { documentId, revision: 1, generation: 1 };
   const controller = createGeneralImageTaskController({
-    status: async () => ({ ...candidateFixtureStatus, layerProgram: true }),
+    status: async () => {
+      if (end === 'status-down') throw new Error('The worker is unavailable.');
+      return { ...candidateFixtureStatus, layerProgram: true };
+    },
     propose: async request => {
       if (request.layerProgram?.mode === 'plan') plans.push(structuredClone(request));
       if (end === 'fail') throw new Error('The planner is unavailable.');
@@ -92,6 +95,17 @@ describe('the controller and Ask turn memory', () => {
     ]);
     expect(kept.plans[0]!.journal.map(entry => entry.summary)).toEqual(['Earlier request on this photo: Remove the badge.\nOutcome: discarded.']);
     expect(failed.plans[0]!.journal).toHaveLength(2);
+  });
+
+  it('remembers no turn that ended before its planner request was sent, so that goal never leaves later', async () => {
+    const memory = createAskTurnMemory();
+    const down = await controllerTurn('Private goal that never reached the planner.', memory, 'doc-1', 'status-down');
+    const next = await controllerTurn('Remove the badge.', memory, 'doc-1');
+    console.info(`controller unsent: phase=${down.snapshot.phase} plans=${down.plans.length} `
+      + `turns=${memory.turns('doc-1').map(turn => `${turn.goal}:${turn.outcome}`).join('|')} nextJournal=${next.plans[0]?.journal.length}`);
+    expect(down.plans).toHaveLength(0);
+    expect(next.plans[0]!.journal).toEqual([]);
+    expect(memory.turns('doc-1').map(turn => turn.goal)).toEqual(['Remove the badge.']);
   });
 
   it('keeps each document to its own turns, and `true` uses the shared memory', async () => {

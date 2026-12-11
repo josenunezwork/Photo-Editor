@@ -47,6 +47,7 @@ import {
   type GeneralImageTaskPhase,
   type GeneralImageTaskTerminalReason,
   type GeneralImageTaskView,
+  type GeneralImageModelRequest,
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
   generalImageModelCallCap,
@@ -454,15 +455,24 @@ export function createGeneralImageTaskController(
   // Ask turn memory (off by default): never written while off, read only for this document and never for this task.
   const turnMemory = options.askTurnMemory === true ? sharedAskTurnMemory : options.askTurnMemory || null;
   const turnDocumentId = () => input?.binding?.documentId ?? null;
+  // The goal each task's planner was actually sent. A turn that ended before any planner request (status down,
+  // admission or route refusal, stop) is never remembered, so text that never left the device never leaves later.
+  let plannerSent = null as { readonly taskId: string; readonly goal: string } | null;
+  const notePlannerSent = (request: GeneralImageModelRequest) => {
+    const taskId = view.taskId;
+    if (turnMemory && taskId && request.role === 'planner' && plannerSent?.taskId !== taskId) {
+      plannerSent = { taskId, goal: request.goal };
+    }
+  };
   const recordTask: typeof traceRecordTask = (outcome, keptStep) => {
     traceRecordTask(outcome, keptStep);
     const documentId = turnDocumentId();
     const taskId = view.taskId;
-    if (!turnMemory || !documentId || !taskId) return;
+    if (!turnMemory || !documentId || !taskId || plannerSent?.taskId !== taskId) return;
     // The trace's own record decides (a Keep is final, a stop is not overwritten by a late result).
     const recorded = view.tasks.find(task => task.taskId === taskId)?.outcome;
     const turnOutcome = recorded ? askTurnOutcomeOfPhase(recorded, view.candidates.length > 0) : null;
-    if (turnOutcome) turnMemory.record(documentId, { taskId, goal: view.goal, outcome: turnOutcome, at: now() });
+    if (turnOutcome) turnMemory.record(documentId, { taskId, goal: plannerSent.goal, outcome: turnOutcome, at: now() });
   };
   const priorTurns = () => {
     const documentId = turnDocumentId();
@@ -706,7 +716,10 @@ export function createGeneralImageTaskController(
     endRequest,
     applyWorkerLedger: spend.applyWorkerLedger,
     fail,
-    propose: (request, signal) => worker.propose(request, signal),
+    propose: (request, signal) => {
+      notePlannerSent(request);
+      return worker.propose(request, signal);
+    },
   });
 
   const candidateRequirements = (met: readonly string[], _candidateId?: string | null): readonly GeneralImageRequirement[] =>
