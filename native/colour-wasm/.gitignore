@@ -1,2 +1,0 @@
-# Build products. colour.wasm is committed (its sha256 is pinned in scripts/marketplaceBatch/decode.ts).
-/target/

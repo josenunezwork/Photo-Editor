@@ -1,11 +1,8 @@
 // Source decoding for the marketplace batch CLI. Pure JS (jpeg-js, pngjs) handles standard sRGB
-// and matrix/shaper wide-gamut ICC profiles (Adobe RGB, Display P3, ProPhoto RGB) directly, and PNGs
-// described only by cICP or gAMA/cHRM through a synthesised matrix profile. The colour WASM
-// (native/colour-wasm: moxcms, image-webp, zune-jpeg) converts LUT and grey ICC profiles, decodes WebP and
-// profiled CMYK JPEGs, so none of those needs Chromium or Python. The old routes (Chromium's skcms pipeline,
-// local Pillow/LittleCMS over pipes) remain only when the WASM does not load or GIMPSHOP_COLOUR_DECODER=legacy,
-// and for 16-bit PNGs and non-RGB/grey/CMYK profiles. HEIC/HEIF goes through the editor's own libheif
-// decoder (`decodeHeic`), loaded only when a HEIC file arrives.
+// and matrix/shaper wide-gamut ICC profiles (Adobe RGB, Display P3, ProPhoto RGB) directly;
+// Profiled CMYK JPEGs use the local Pillow/LittleCMS codec over pipes. Other browser-only inputs
+// convert to sRGB through Chromium's skcms pipeline when decodeSourceSrgb is used. HEIC/HEIF goes through the
+// editor's own libheif decoder (`decodeHeic`), loaded only when a HEIC file arrives.
 import { execFile, spawnSync } from 'node:child_process';
 import { createServer as createHttpServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -17,8 +14,7 @@ import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../cli/loopbackEgress';
-import { loadColourWasm, type ColourWasm } from './colourWasm';
-import { inspectEmbeddedColorTransform, type IccInspectOutcome } from './iccConvert';
+import { inspectEmbeddedColorTransform } from './iccConvert';
 import { decodeJpegRgba } from './jpegDecodeRgba';
 
 export interface DecodedSource {
@@ -46,35 +42,6 @@ const MAX_PIXELS = 64_000_000;
 const PIXEL_TRANSFER_CHUNK_BYTES = 1024 * 1024;
 const CMYK_ICC_NEEDS_MANAGED_DECODE = 'cmyk-icc-requires-managed-decode: ';
 const exec = promisify(execFile);
-
-/**
- * sha256 of native/colour-wasm/colour.wasm as built by native/colour-wasm/build.sh. Pinned here because the decode
- * cache identity (`colourDecoderIdentity`, scripts/catalogue/localMethod.ts) hashes this file: a rebuilt binary
- * changes this line and so retires every cached pixel. A binary that does not match is never run.
- */
-export const COLOUR_WASM_SHA256 = '7c786658a8d3a2ad6fc6edc2f3f1350c8b574117c8930b27b3aca8be2090ff8e';
-
-/** How many decodes each colour route converted in this process (receipts and tests read it; never reset). */
-export const colourDecodeRoutes = {
-  'js-untagged': 0, 'js-matrix': 0, 'wasm-transform': 0, 'wasm-webp': 0, 'wasm-cmyk': 0, chromium: 0, pillow: 0,
-};
-
-/** The colour WASM, or null with GIMPSHOP_COLOUR_DECODER=legacy or when it does not load (the legacy routes then run). */
-function colourWasm(): ColourWasm | null {
-  if (process.env.GIMPSHOP_COLOUR_DECODER === 'legacy') return null;
-  return loadColourWasm(COLOUR_WASM_SHA256);
-}
-
-/**
- * Applies a non-browser colour outcome to straight-alpha RGBA in place and counts the route; false when the WASM
- * refused the profile (the caller then hands the photo to the legacy route).
- */
-function applyColour(icc: IccInspectOutcome, rgba: Uint8Array, wasm: ColourWasm | null, count = true): boolean {
-  if (icc.kind === 'rgb-matrix') icc.apply(rgba);
-  else if (icc.kind === 'wasm-transform' && !wasm?.transformRgba8(icc.icc, rgba)) return false;
-  if (count) colourDecodeRoutes[icc.kind === 'rgb-matrix' ? 'js-matrix' : icc.kind === 'wasm-transform' ? 'wasm-transform' : 'js-untagged'] += 1;
-  return true;
-}
 
 export function sniffFormat(bytes: Uint8Array): 'jpeg' | 'png' | 'webp' | null {
   if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpeg';
@@ -206,8 +173,7 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
       }
       return { ok: false, reason: CMYK_ICC_NEEDS_MANAGED_DECODE + extracted.summary.name };
     }
-    const wasm = colourWasm();
-    const icc = inspectEmbeddedColorTransform(bytes, { legacy: !wasm, greySource: frame.components === 1 });
+    const icc = inspectEmbeddedColorTransform(bytes);
     if (icc.kind === 'browser-required') {
       return { ok: false, reason: 'icc-lut-requires-browser: ' + icc.profileName };
     }
@@ -217,7 +183,7 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
     const orientation = parseCaptureMetadata(bytes.subarray(0, Math.min(bytes.length, 256 * 1024)))?.orientation ?? 1;
     const upright = applyOrientation(decoded.data, decoded.width, decoded.height, orientation);
     releaseReplacedRaster(decoded.data, upright);
-    if (!applyColour(icc, upright.rgba, wasm)) return { ok: false, reason: 'icc-lut-requires-browser: ' + icc.profileName };
+    if (icc.kind === 'rgb-matrix') icc.apply(upright.rgba);
     return {
       ok: true,
       source: {
@@ -227,7 +193,7 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
         rgba: upright.rgba,
         orientation,
         alphaInput: false,
-        ...(icc.kind !== 'untagged-or-srgb' ? { colorProfile: icc.profileName } : {}),
+        ...(icc.kind === 'rgb-matrix' ? { colorProfile: icc.profileName } : {}),
       },
     };
   }
@@ -235,8 +201,7 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
   if (header === null) return { ok: false, reason: 'png-no-ihdr' };
   if (header.width * header.height > MAX_PIXELS) return { ok: false, reason: 'too-large' };
   if (header.bitDepth === 16) return { ok: false, reason: '16-bit-unsupported: 16-bit PNG requires colour-managed sRGB decode' };
-  const wasm = colourWasm();
-  const icc = inspectEmbeddedColorTransform(bytes, { legacy: !wasm, greySource: header.colorType === 0 || header.colorType === 4 });
+  const icc = inspectEmbeddedColorTransform(bytes);
   if (icc.kind === 'browser-required') {
     return { ok: false, reason: 'icc-lut-requires-browser: ' + icc.profileName };
   }
@@ -246,7 +211,7 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
   catch { return { ok: false, reason: 'decode-failed: invalid PNG data' }; }
   if (png.width * png.height > MAX_PIXELS) return { ok: false, reason: 'too-large' };
   const rgba = new Uint8Array(png.data.buffer, png.data.byteOffset, png.data.byteLength).slice();
-  if (!applyColour(icc, rgba, wasm)) return { ok: false, reason: 'icc-lut-requires-browser: ' + icc.profileName };
+  if (icc.kind === 'rgb-matrix') icc.apply(rgba);
   let alphaInput = false;
   for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) { alphaInput = true; break; }
   return {
@@ -258,43 +223,9 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
       rgba,
       orientation: 1,
       alphaInput,
-      ...(icc.kind !== 'untagged-or-srgb' ? { colorProfile: icc.profileName } : {}),
+      ...(icc.kind === 'rgb-matrix' ? { colorProfile: icc.profileName } : {}),
     },
   };
-}
-
-/** A WebP through the colour WASM (decode, then its ICC profile like any other container); null hands it to Chromium. */
-function decodeWebpWithWasm(bytes: Uint8Array, wasm: ColourWasm): DecodeResult | null {
-  const icc = inspectEmbeddedColorTransform(bytes);
-  if (icc.kind === 'browser-required') return null;
-  const decoded = wasm.decodeWebp(bytes);
-  if (!decoded) return null;
-  if (decoded.width * decoded.height > MAX_PIXELS) return { ok: false, reason: 'too-large' };
-  if (!applyColour(icc, decoded.rgba, wasm, false)) return null;
-  let alphaInput = false;
-  if (decoded.hasAlpha) for (let i = 3; i < decoded.rgba.length; i += 4) if (decoded.rgba[i] !== 255) { alphaInput = true; break; }
-  colourDecodeRoutes['wasm-webp'] += 1;
-  // EXIF orientation is not applied, exactly as Chromium (the editor's decoder and the old CLI route) does for WebP.
-  return {
-    ok: true,
-    source: {
-      format: 'webp', width: decoded.width, height: decoded.height, rgba: decoded.rgba, orientation: 1, alphaInput,
-      ...(icc.profileName ? { colorProfile: icc.profileName } : {}),
-    },
-  };
-}
-
-/** A profiled CMYK/YCCK JPEG through the colour WASM; null hands it to the Pillow route. */
-function decodeCmykWithWasm(bytes: Uint8Array, profileName: string, wasm: ColourWasm): DecodeResult | null {
-  const extracted = extractColorProfileFromBytes(bytes);
-  if (!extracted.data) return null;
-  const decoded = wasm.decodeCmykJpeg(bytes, extracted.data);
-  if (!decoded) return null;
-  const orientation = parseCaptureMetadata(bytes.subarray(0, Math.min(bytes.length, 256 * 1024)))?.orientation ?? 1;
-  const upright = applyOrientation(decoded.rgba, decoded.width, decoded.height, orientation);
-  releaseReplacedRaster(decoded.rgba, upright);
-  colourDecodeRoutes['wasm-cmyk'] += 1;
-  return { ok: true, source: { format: 'jpeg', ...upright, orientation, alphaInput: false, colorProfile: profileName } };
 }
 
 export class BrowserColorDecoderUnavailableError extends Error {}
@@ -389,7 +320,6 @@ async function decodeProfiledCmykJpeg(bytes: Uint8Array, profileName: string): P
   const orientation = parseCaptureMetadata(bytes.subarray(0, Math.min(bytes.length, 256 * 1024)))?.orientation ?? 1;
   const upright = applyOrientation(rgba, frame.width, frame.height, orientation);
   releaseReplacedRaster(rgba, upright, output);
-  colourDecodeRoutes.pillow += 1;
   return {
     ok: true,
     source: { format: 'jpeg', ...upright, orientation, alphaInput: false, colorProfile: profileName },
@@ -570,9 +500,9 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
 }
 
 /**
- * Colour-managed source admission: converts RGB matrix ICC profiles in process, LUT and grey profiles, WebP and
- * profiled CMYK JPEGs through the colour WASM, and HEIC through the editor's libheif decoder. Chromium (16-bit PNGs,
- * other profile colour spaces) and Pillow (CMYK) run only when the WASM cannot, or with GIMPSHOP_COLOUR_DECODER=legacy.
+ * Colour-managed source admission: converts RGB matrix ICC profiles in process, decodes profiled
+ * CMYK JPEGs over pipes and HEIC through the editor's libheif decoder, and delegates WebP, RGB LUT
+ * profiles and 16-bit PNGs to Chromium.
  */
 export async function decodeSourceSrgb(
   bytes: Uint8Array,
@@ -581,14 +511,8 @@ export async function decodeSourceSrgb(
   const direct = decodeSource(bytes);
   if (direct.ok) return direct;
   if (direct.reason === HEIC_NEEDS_DECODER) return decodeHeicSource(bytes, getBrowserDecoder);
-  const wasm = colourWasm();
   if (direct.reason.startsWith(CMYK_ICC_NEEDS_MANAGED_DECODE)) {
-    const profileName = direct.reason.slice(CMYK_ICC_NEEDS_MANAGED_DECODE.length);
-    return (wasm && decodeCmykWithWasm(bytes, profileName, wasm)) || decodeProfiledCmykJpeg(bytes, profileName);
-  }
-  if (wasm && direct.reason === 'webp-requires-browser') {
-    const webp = decodeWebpWithWasm(bytes, wasm);
-    if (webp) return webp;
+    return decodeProfiledCmykJpeg(bytes, direct.reason.slice(CMYK_ICC_NEEDS_MANAGED_DECODE.length));
   }
   const format = sniffFormat(bytes);
   const needsBrowser = format !== null && (
@@ -596,7 +520,6 @@ export async function decodeSourceSrgb(
     || direct.reason.startsWith('16-bit-unsupported:')
   );
   if (!needsBrowser || !format) return direct;
-  colourDecodeRoutes.chromium += 1;
   if (getBrowserDecoder) {
     const decoder = await getBrowserDecoder();
     return decoder.decodeToSrgb(bytes, format);
