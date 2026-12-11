@@ -49,8 +49,21 @@ function exited(child: ChildProcess): Promise<void> {
   return new Promise<void>(resolve => child.once('exit', () => resolve()));
 }
 
+/** Settles once the IPC channel has delivered its last message (or after 1 s, should a grandchild hold it open). */
+function drained(child: ChildProcess): Promise<void> {
+  if (!child.connected) return Promise.resolve();
+  return new Promise<void>(resolve => {
+    const timer = setTimeout(resolve, 1000);
+    timer.unref();
+    child.once('disconnect', () => { clearTimeout(timer); resolve(); });
+  });
+}
+
 export class PersistentPhotoWorker<Work, Result> {
   private child: ChildProcess | undefined;
+  /** Workers whose death settled the pending photo; one per worker however many of error/exit/close fire. */
+  private deaths = 0;
+  get deathCount(): number { return this.deaths; }
   private current: { resolve: (value: Result) => void; reject: (error: Error) => void } | undefined;
   private stderr = '';
 
@@ -67,13 +80,19 @@ export class PersistentPhotoWorker<Work, Result> {
     this.child = child;
     this.stderr = '';
     child.stderr?.on('data', chunk => { if (this.child === child) this.stderr = (this.stderr + String(chunk)).slice(-2048); });
+    // First of error, exit and close settles the pending photo, once (the guard). 'exit' matters: a worker killed after
+    // its IPC channel is gone may never get 'close' (a grandchild still holds stderr), which stalled the batch.
     const dead = (reason: string) => {
       if (this.child !== child) return;
       this.child = undefined;
+      this.deaths++;
       this.current?.reject(new Error(reason + (this.stderr.trim() ? ': ' + this.stderr.trim() : '')));
     };
+    const exitReason = () => 'Image worker exited (' + (child.signalCode ?? child.exitCode) + ')';
     child.once('error', error => dead(error.message));
-    child.once('close', (code, signal) => dead('Image worker exited (' + (signal ?? code) + ')'));
+    child.once('close', () => dead(exitReason()));
+    // A result sent just before exiting is still buffered on a live channel: wait for its end (bounded) so it wins.
+    void exited(child).then(() => drained(child)).then(() => dead(exitReason()));
     child.on('message', (message: WorkerResponse<Result>) => {
       if (this.child !== child || !this.current) return;
       if (message.error !== undefined) this.current.reject(new Error(message.error));
