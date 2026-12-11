@@ -247,7 +247,7 @@ export function createSection(_context: SectionContext, deps: ImageDeps = nodeDe
       'image.decodeHeic': ({ bytes }) => decodeHeic(bytes),
     },
     // A tiny synthetic HEIC (made here by sips from a 4×2 PNG) decodes back to a 4×2 PNG.
-    smoke: async () => {
+    smoke: async (): Promise<Record<string, boolean>> => {
       if (deps.platform !== 'darwin') return {};
       const folder = await deps.makeTempDir();
       try {

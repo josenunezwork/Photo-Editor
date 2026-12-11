@@ -22,13 +22,21 @@ import {
 const OS_RELEASE = '24.6.0';
 const CT_VERSION = '8.3.0';
 
+type ExitListener = (code: number | null, signal: string | null) => void;
+
 class StubChild implements ModelChildLike {
   readonly stdin = { write: () => true, end: () => undefined, on: () => undefined };
   private readonly data: ((chunk: Buffer) => void)[] = [];
   readonly stdout = { on: (_event: 'data', listener: (chunk: Buffer) => void) => { this.data.push(listener); } };
-  private readonly exits: (() => void)[] = [];
-  on(event: string, listener: () => void): this { if (event === 'exit') this.exits.push(listener); return this; }
-  kill(): boolean { for (const listener of this.exits.splice(0)) listener(); return true; }
+  private readonly exits: ExitListener[] = [];
+  on(event: 'exit', listener: ExitListener): this;
+  on(event: 'error', listener: (error: Error) => void): this;
+  on(event: 'exit' | 'error', listener: ExitListener | ((error: Error) => void)): this {
+    // The overloads above tie 'exit' to ExitListener; an implementation signature cannot narrow a parameter by another.
+    if (event === 'exit') this.exits.push(listener as ExitListener);
+    return this;
+  }
+  kill(signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM'): boolean { for (const listener of this.exits.splice(0)) listener(null, signal); return true; }
   emit(text: string): void { for (const listener of this.data) listener(Buffer.from(text)); }
 }
 
@@ -179,7 +187,8 @@ describe('models section: SAM trust and Core ML parity with sam31Runner', () => 
     expect(h.spawns).toHaveLength(1);
     expect(h.hashed()).toBe(1);
     expect(h.section.sam31Verifications()).toBe(1);
-    await h.section.stop();
+    expect(h.section.stop).toBeTypeOf('function');
+    await h.section.stop?.();
     h.call('models.segment', samRequest).catch(() => undefined);
     await tick();
     expect(h.spawns).toHaveLength(2);
