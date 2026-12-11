@@ -24,6 +24,18 @@
       "fromSha256": "fc6bc76cc510550d829fffecb653d0d608ef6b0a0de15454f66bb8b9ae7ea146",
       "to": "node scripts/key-session-run.mjs --aliases gemini -- npm run automation:gemini-edit --",
       "reason": "pathscrub: the live alias starts through scripts/key-session-run.mjs, which derives the key wrapper location from the home folder, so package.json no longer names the private wrapper path. The old value is matched by hash so this allowance does not commit it."
+    },
+    {
+      "script": "lint",
+      "from": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/eslint/",
+      "to": "node scripts/gate/lint.mjs",
+      "reason": "r-oxlint: lint runs through scripts/gate/lint.mjs, oxlint for the rules it implements and eslint (same cache flags) for the rest; GIMPSHOP_LINT=eslint or a missing oxlint runs the old plain eslint command."
+    },
+    {
+      "script": "lint:cached",
+      "from": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/eslint/",
+      "to": "node scripts/gate/lint.mjs",
+      "reason": "r-oxlint: lint runs through scripts/gate/lint.mjs, oxlint for the rules it implements and eslint (same cache flags) for the rest; GIMPSHOP_LINT=eslint or a missing oxlint runs the old plain eslint command."
     }
   ]
 }

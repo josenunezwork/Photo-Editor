@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -30,7 +30,7 @@ function runLint(fake: ReturnType<typeof fakeBins>, env: Record<string, string> 
 describe('lint rule split', () => {
   it('assigns every enabled eslint rule to exactly one of oxlint or eslint', async () => {
     const all = await lint.eslintRules();
-    const { covered, kept } = lint.splitRules(all, lint.oxlintImplemented());
+    const { covered, kept } = lint.splitRules(all, lint.oxlintSnapshot());
     const names = Object.keys(all).sort();
     expect([...Object.keys(covered), ...kept].sort()).toEqual(names);
     expect(Object.keys(covered).filter((n) => kept.includes(n))).toEqual([]);
@@ -45,9 +45,32 @@ describe('lint rule split', () => {
     expect(committed).toEqual(await lint.buildOxlintConfig());
   });
 
+  it('keeps the committed oxlint-rules.txt in step with the installed oxlint --rules', (ctx) => {
+    if (!existsSync(lint.defaultOxlintBin)) ctx.skip();
+    const live: Map<string, string> = lint.oxlintImplemented();
+    expect(live.size).toBeGreaterThan(100);
+    expect(readFileSync(lint.oxlintRulesPath, 'utf8')).toBe(lint.formatOxlintRules(live));
+  });
+
+  it('fails loudly when oxlint --rules lists nothing, instead of an empty split', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lint-empty-'));
+    tmps.push(dir);
+    writeFileSync(join(dir, 'oxlint'), '#!/bin/sh\necho "## Rules (0 total)"\n');
+    chmodSync(join(dir, 'oxlint'), 0o755);
+    expect(() => lint.oxlintImplemented(join(dir, 'oxlint'))).toThrow(/listed no eslint\/typescript rules/);
+    expect(() => lint.oxlintImplemented(join(dir, 'missing-oxlint'))).toThrow(/listed no/);
+  });
+
+  it('round-trips the snapshot format', () => {
+    const snap: Map<string, string> = lint.oxlintSnapshot();
+    expect(snap.get('no-var')).toBe('no-var');
+    expect(snap.get('@typescript-eslint/no-explicit-any')).toBe('typescript/no-explicit-any');
+    expect(lint.parseOxlintRules(lint.formatOxlintRules(snap))).toEqual(snap);
+  });
+
   it('keeps the same severities as eslint for covered rules', async () => {
     const all = await lint.eslintRules();
-    const { covered } = lint.splitRules(all, lint.oxlintImplemented());
+    const { covered } = lint.splitRules(all, lint.oxlintSnapshot());
     const committed = JSON.parse(readFileSync(join(__dirname, 'oxlintrc.json'), 'utf8'));
     for (const [name, { ox, sev }] of Object.entries(covered) as [string, { ox: string; sev: string }][]) {
       expect(committed.rules[ox], name).toBe(sev);
