@@ -138,7 +138,7 @@ describe('anisotropicKuwahara WASM path', () => {
     anisotropicKuwahara(img);
     expect(filtersWasmCallCount()).toBe(1);
     anisotropicKuwahara(img, { anisotropy: Number.POSITIVE_INFINITY });
-    anisotropicKuwahara(img, { radius: 65 });
+    anisotropicKuwahara(img, { radius: 9 });
     expect(filtersWasmCallCount()).toBe(1);
   });
 });

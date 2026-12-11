@@ -5,7 +5,7 @@
 //! - `retinex_rgba`  = `multiScaleRetinex` (src/lib/pixelOps/retinex.ts), within 2/255.
 //! - `resize_rgba`   = `resizeExportPixels` (src/lib/export/resize.ts), within 1/255.
 //! - `nlm_rgba`      = `nonLocalMeans` (src/lib/pixelOps/nlm.ts), within 1/255.
-//! - `kuwahara_rgba` = `anisotropicKuwahara` (src/lib/pixelOps/kuwahara.ts), within 1/255.
+//! - `kuwahara_rgba` = `anisotropicKuwahara` (src/lib/pixelOps/kuwahara.ts), within 1/255 (same bytes on every test cell).
 //!
 //! Protocol: the host calls `alloc(len)` for every buffer it passes, copies the input in, calls the op, reads the
 //! output buffer, then drops the instance (a fresh instance per call, so linear memory never outlives one image).
@@ -1150,7 +1150,7 @@ fn nlm(src: *const u8, dst: *mut u8, w: usize, h: usize, r: usize, rr: usize, st
 // Anisotropic Kuwahara (Filters > Oil Paint)
 
 /// Largest sampling radius the WASM path takes (the dialog caps it at 8); larger radii run in JS.
-const KUWAHARA_MAX_RADIUS: u32 = 64;
+const KUWAHARA_MAX_RADIUS: u32 = 8;
 const REC709: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
 /// `boxBlur` from kuwahara.ts: f64 running sum of f32 values, clamp-to-edge per pass, f32 output.
@@ -1173,17 +1173,24 @@ fn kuwahara_box_blur(src: &[f32], w: usize, h: usize, r: usize) -> Option<Vec<f3
             tmp[off + x as usize] = (sum * norm) as f32;
         }
     }
-    for x in 0..w {
-        let mut sum = 0f64;
-        for t in -ri..=ri {
-            sum += tmp[t.clamp(0, hi - 1) as usize * w + x] as f64;
+    // Vertical pass row by row: one running sum per column, each updated in the same order as JS's column loop.
+    let mut sums = try_vec(w, 0f64)?;
+    for t in -ri..=ri {
+        let row = &tmp[t.clamp(0, hi - 1) as usize * w..][..w];
+        for x in 0..w {
+            sums[x] += row[x] as f64;
         }
-        out[x] = (sum * norm) as f32;
-        for y in 1..hi {
-            let add = (y + ri).min(hi - 1) as usize;
-            let sub = (y - ri - 1).max(0) as usize;
-            sum += tmp[add * w + x] as f64 - tmp[sub * w + x] as f64;
-            out[y as usize * w + x] = (sum * norm) as f32;
+    }
+    for x in 0..w {
+        out[x] = (sums[x] * norm) as f32;
+    }
+    for y in 1..hi {
+        let add = &tmp[(y + ri).min(hi - 1) as usize * w..][..w];
+        let sub = &tmp[(y - ri - 1).max(0) as usize * w..][..w];
+        let orow = &mut out[y as usize * w..][..w];
+        for x in 0..w {
+            sums[x] += add[x] as f64 - sub[x] as f64;
+            orow[x] = (sums[x] * norm) as f32;
         }
     }
     Some(out)
@@ -1212,14 +1219,21 @@ fn kuwahara(src: *const u8, dst: *mut u8, w: usize, h: usize, radius: usize, tr:
     if w < 2 || h < 2 {
         return Some(());
     }
-    // Per-pixel luminance as f64 (the inner loop's `lv`, same expression) and its f32 copy (the tensor's field).
-    let mut lv = try_vec(n, 0f64)?;
+    // Per-pixel luminance: f32 for the tensor's field, and the inner loop's f64 `lv` (same expression) in a cell
+    // with `lv * lv` and R | G << 17 | B << 34 | 1 << 51 (a count of one). Up to radius 8 a sector holds at most
+    // 17² = 289 samples, so each channel sum stays under 289 · 255 < 2¹⁷ and the count under 2¹¹. A fully
+    // transparent pixel (skipped in JS) is all zeros: adding +0.0 to a non-negative f64 sum and 0 to the packed sums
+    // leaves them unchanged.
     let mut lum = try_vec(n, 0f32)?;
+    let mut cells = try_vec(n, KuwaharaCell { ll: [0.0; 2], rgb: 0 })?;
     for p in 0..n {
         let i = p * 4;
         let v = data[i] as f64 * REC709[0] + data[i + 1] as f64 * REC709[1] + data[i + 2] as f64 * REC709[2];
-        lv[p] = v;
         lum[p] = v as f32;
+        if data[i + 3] != 0 {
+            let rgb = data[i] as u64 | (data[i + 1] as u64) << 17 | (data[i + 2] as u64) << 34 | 1 << 51;
+            cells[p] = KuwaharaCell { ll: [v, v * v], rgb };
+        }
     }
     let mut exx = try_vec(n, 0f32)?;
     let mut eyy = try_vec(n, 0f32)?;
@@ -1247,7 +1261,7 @@ fn kuwahara(src: *const u8, dst: *mut u8, w: usize, h: usize, radius: usize, tr:
     drop(exy);
 
     // Orientation and anisotropy, kept as f32 like the JS Float32Arrays, then widened once for the inner loop.
-    let mut frame = try_vec(n * 3, 0f64)?;
+    let mut frame = try_vec(n, (0f32, 0f32, 0f64))?;
     for p in 0..n {
         let a = sxx[p] as f64;
         let b = sxy[p] as f64;
@@ -1259,9 +1273,7 @@ fn kuwahara(src: *const u8, dst: *mut u8, w: usize, h: usize, radius: usize, tr:
         let sum = l1 + l2;
         let aniso = if sum > 1e-6 { ((l1 - l2) / sum) as f32 } else { 0.0 };
         let phi = 0.5 * (2.0 * b).atan2(diff);
-        frame[p * 3] = phi.cos() as f32 as f64;
-        frame[p * 3 + 1] = phi.sin() as f32 as f64;
-        frame[p * 3 + 2] = 1.0 + elong * aniso as f64;
+        frame[p] = (phi.cos() as f32, phi.sin() as f32, 1.0 + elong * aniso as f64);
     }
     drop((sxx, syy, sxy));
 
@@ -1277,92 +1289,174 @@ fn kuwahara(src: *const u8, dst: *mut u8, w: usize, h: usize, radius: usize, tr:
             }
         }
     }
-    let px = unsafe { core::slice::from_raw_parts(src as *const u32, n) };
-    let (wi, hi) = (w as isize, h as isize);
-    let mut lin: Vec<isize> = offs.iter().map(|o| o.3 * wi + o.2).collect();
-    lin.shrink_to_fit();
-
+    let wi = w as isize;
+    let lin: Vec<isize> = offs.iter().map(|o| o.3 * wi + o.2).collect();
+    let ctx = KuwaharaCtx { cells: &cells, frame: &frame, offs: &offs, lin: &lin, w, h, radius, r2 };
+    let mut slots = try_vec(offs.len() * 4, 0u8)?;
     for y in 0..h {
-        let interior_y = y >= radius && y + radius < h;
-        for x in 0..w {
-            let p = y * w + x;
-            let cphi = frame[p * 3];
-            let sphi = frame[p * 3 + 1];
-            let gscale = frame[p * 3 + 2];
-            let mut sum_rgb = [[0u32; 3]; 8];
-            let mut sum_l = [0f64; 8];
-            let mut sum_l2 = [0f64; 8];
-            let mut cnt = [0u32; 8];
-            let interior = interior_y && x >= radius && x + radius < w;
-            for (k, &(dxf, dyf, dx, dy)) in offs.iter().enumerate() {
-                let g = dxf * cphi + dyf * sphi;
-                let t = -dxf * sphi + dyf * cphi;
-                let gg = g * gscale;
-                if gg * gg + t * t > r2 {
-                    continue;
-                }
-                let s = if g >= 0.0 {
-                    if t >= 0.0 { if g >= t { 0 } else { 1 } } else if g >= -t { 7 } else { 6 }
-                } else if t >= 0.0 {
-                    if -g >= t { 3 } else { 2 }
-                } else if -g >= -t { 4 } else { 5 };
-                let q = if interior {
-                    (p as isize + lin[k]) as usize
-                } else {
-                    let sy = (y as isize + dy).clamp(0, hi - 1);
-                    let sx = (x as isize + dx).clamp(0, wi - 1);
-                    (sy * wi + sx) as usize
-                };
-                let v = u32::from_le(unsafe { core::ptr::read_unaligned(px.as_ptr().add(q)) });
-                if v >> 24 == 0 {
-                    continue;
-                }
-                let l = lv[q];
-                let acc = &mut sum_rgb[s];
-                acc[0] += v & 0xff;
-                acc[1] += (v >> 8) & 0xff;
-                acc[2] += (v >> 16) & 0xff;
-                sum_l[s] += l;
-                sum_l2[s] += l * l;
-                cnt[s] += 1;
-            }
-            const MIN_SECTOR: u32 = 4;
-            let mut best_var = f64::INFINITY;
-            let mut best = usize::MAX;
-            let mut fallback = usize::MAX;
-            let mut fallback_cnt = 0;
-            for s in 0..8 {
-                let c = cnt[s];
-                if c == 0 {
-                    continue;
-                }
-                if c > fallback_cnt {
-                    fallback_cnt = c;
-                    fallback = s;
-                }
-                if c < MIN_SECTOR {
-                    continue;
-                }
-                let cf = c as f64;
-                let mean = sum_l[s] / cf;
-                let variance = sum_l2[s] / cf - mean * mean;
-                if variance < best_var {
-                    best_var = variance;
-                    best = s;
-                }
-            }
-            if best == usize::MAX {
-                best = fallback;
-            }
-            if best == usize::MAX {
-                continue;
-            }
-            let cf = cnt[best] as f64;
-            let o = p * 4;
-            for ch in 0..3 {
-                out[o + ch] = js_round(sum_rgb[best][ch] as f64 / cf) as u8;
-            }
+        let mut x = 0;
+        while x + 4 <= w {
+            kuwahara_block::<4>(&ctx, out, &mut slots, x, y);
+            x += 4;
+        }
+        while x < w {
+            kuwahara_block::<1>(&ctx, out, &mut slots, x, y);
+            x += 1;
         }
     }
     Some(())
+}
+
+#[derive(Clone, Copy)]
+/// 24 bytes (no v128 field, so no 16-byte padding): peak scratch at 4 MP stays under the loader's 256 MB retain line.
+struct KuwaharaCell {
+    ll: [f64; 2],
+    rgb: u64,
+}
+
+struct KuwaharaCtx<'a> {
+    cells: &'a [KuwaharaCell],
+    frame: &'a [(f32, f32, f64)],
+    offs: &'a [(f64, f64, isize, isize)],
+    lin: &'a [isize],
+    w: usize,
+    h: usize,
+    radius: usize,
+    r2: f64,
+}
+
+/// Sector from (g, t) as in JS, by the signs of g and t and whether |g| >= |t|: index (g>=0)<<2 | (t>=0)<<1 | cmp.
+const KUWAHARA_SECTOR: [usize; 8] = [5, 4, 2, 3, 6, 7, 1, 0];
+
+/// Sector slot of one sample: 0..7 as in JS, 8 when it falls outside the ellipse.
+#[inline(always)]
+fn kuwahara_slot(dxf: f64, dyf: f64, cphi: f64, sphi: f64, gscale: f64, r2: f64) -> u8 {
+    let g = dxf * cphi + dyf * sphi;
+    let t = -dxf * sphi + dyf * cphi;
+    let gg = g * gscale;
+    if gg * gg + t * t > r2 {
+        return 8;
+    }
+    KUWAHARA_SECTOR[((g >= 0.0) as usize) << 2 | ((t >= 0.0) as usize) << 1 | ((g.abs() >= t.abs()) as usize)] as u8
+}
+
+/// B neighbouring pixels of one row at once. Pass 1 finds every sample's sector slot (for B = 4 two pixels per
+/// f64x2, the same IEEE products and sums as the scalar form); pass 2 adds the samples in JS's order, each pixel
+/// into its own sums, so the pixels' add chains overlap. Slot 8 takes the samples outside the ellipse, and a fully
+/// transparent cell adds nothing, so pass 2 has no data-dependent branch.
+#[inline(always)]
+fn kuwahara_block<const B: usize>(c: &KuwaharaCtx, out: &mut [u8], slots: &mut [u8], x0: usize, y: usize) {
+    let (w, h, radius) = (c.w, c.h, c.radius);
+    let interior = y >= radius && y + radius < h && x0 >= radius && x0 + B - 1 + radius < w;
+    let mut cphi = [0f64; B];
+    let mut sphi = [0f64; B];
+    let mut gscale = [0f64; B];
+    for j in 0..B {
+        let p = y * w + x0 + j;
+        let (cp, sp, gs) = c.frame[p];
+        (cphi[j], sphi[j], gscale[j]) = (cp as f64, sp as f64, gs);
+    }
+    let n_offs = c.offs.len();
+    if B == 4 {
+        let lanes = |a: &[f64; B], i: usize| f64x2(a[i], a[i + 1]);
+        let (c01, c23) = (lanes(&cphi, 0), lanes(&cphi, 2));
+        let (s01, s23) = (lanes(&sphi, 0), lanes(&sphi, 2));
+        let (k01, k23) = (lanes(&gscale, 0), lanes(&gscale, 2));
+        let r2 = f64x2_splat(c.r2);
+        let zero = f64x2_splat(0.0);
+        let (b4, b2, b1, eight) = (i64x2_splat(4), i64x2_splat(2), i64x2_splat(1), i64x2_splat(8));
+        let slot2 = |dx: v128, ndx: v128, dy: v128, cv: v128, sv: v128, kv: v128| -> v128 {
+            let g = f64x2_add(f64x2_mul(dx, cv), f64x2_mul(dy, sv));
+            let t = f64x2_add(f64x2_mul(ndx, sv), f64x2_mul(dy, cv));
+            let gg = f64x2_mul(g, kv);
+            let outside = f64x2_gt(f64x2_add(f64x2_mul(gg, gg), f64x2_mul(t, t)), r2);
+            let idx = v128_or(
+                v128_or(v128_and(f64x2_ge(g, zero), b4), v128_and(f64x2_ge(t, zero), b2)),
+                v128_and(f64x2_ge(f64x2_abs(g), f64x2_abs(t)), b1),
+            );
+            v128_bitselect(eight, idx, outside)
+        };
+        const SLOT9: [u8; 9] = [5, 4, 2, 3, 6, 7, 1, 0, 8];
+        for k in 0..n_offs {
+            let (dxf, dyf, _, _) = unsafe { *c.offs.get_unchecked(k) };
+            let (dx, ndx, dy) = (f64x2_splat(dxf), f64x2_splat(-dxf), f64x2_splat(dyf));
+            let a = slot2(dx, ndx, dy, c01, s01, k01);
+            let b = slot2(dx, ndx, dy, c23, s23, k23);
+            let o = k * 4;
+            slots[o] = SLOT9[i64x2_extract_lane::<0>(a) as usize];
+            slots[o + 1] = SLOT9[i64x2_extract_lane::<1>(a) as usize];
+            slots[o + 2] = SLOT9[i64x2_extract_lane::<0>(b) as usize];
+            slots[o + 3] = SLOT9[i64x2_extract_lane::<1>(b) as usize];
+        }
+    } else {
+        for k in 0..n_offs {
+            let (dxf, dyf, _, _) = c.offs[k];
+            for j in 0..B {
+                slots[k * B + j] = kuwahara_slot(dxf, dyf, cphi[j], sphi[j], gscale[j], c.r2);
+            }
+        }
+    }
+    let mut sum_rgb = [[0u64; 9]; B];
+    let mut sum_ll = [[f64x2_splat(0.0); 9]; B];
+    let p0 = y * w + x0;
+    let (wi, hi) = (w as isize, h as isize);
+    for k in 0..n_offs {
+        let (_, _, dx, dy) = unsafe { *c.offs.get_unchecked(k) };
+        let off = unsafe { *c.lin.get_unchecked(k) };
+        for j in 0..B {
+            let q = if interior {
+                (p0 as isize + j as isize + off) as usize
+            } else {
+                let sy = (y as isize + dy).clamp(0, hi - 1);
+                let sx = ((x0 + j) as isize + dx).clamp(0, wi - 1);
+                (sy * wi + sx) as usize
+            };
+            let cell = unsafe { *c.cells.get_unchecked(q) };
+            let s = unsafe { *slots.get_unchecked(k * B + j) } as usize;
+            unsafe {
+                *sum_rgb[j].get_unchecked_mut(s) += cell.rgb;
+                let acc = sum_ll[j].get_unchecked_mut(s);
+                *acc = f64x2_add(*acc, v128_load(cell.ll.as_ptr() as *const v128));
+            }
+        }
+    }
+    for j in 0..B {
+        const MIN_SECTOR: u32 = 4;
+        let mut best_var = f64::INFINITY;
+        let mut best = usize::MAX;
+        let mut fallback = usize::MAX;
+        let mut fallback_cnt = 0;
+        for s in 0..8 {
+            let n = (sum_rgb[j][s] >> 51) as u32;
+            if n == 0 {
+                continue;
+            }
+            if n > fallback_cnt {
+                fallback_cnt = n;
+                fallback = s;
+            }
+            if n < MIN_SECTOR {
+                continue;
+            }
+            let cf = n as f64;
+            let mean = f64x2_extract_lane::<0>(sum_ll[j][s]) / cf;
+            let variance = f64x2_extract_lane::<1>(sum_ll[j][s]) / cf - mean * mean;
+            if variance < best_var {
+                best_var = variance;
+                best = s;
+            }
+        }
+        if best == usize::MAX {
+            best = fallback;
+        }
+        if best == usize::MAX {
+            continue;
+        }
+        let packed = sum_rgb[j][best];
+        let cf = (packed >> 51) as f64;
+        let o = (y * w + x0 + j) * 4;
+        for ch in 0..3 {
+            out[o + ch] = js_round(((packed >> (17 * ch)) & 0x1_ffff) as f64 / cf) as u8;
+        }
+    }
 }

@@ -308,7 +308,7 @@ export function nonLocalMeansWasm(
 }
 
 /** Largest Kuwahara sampling radius the WASM path takes (matches KUWAHARA_MAX_RADIUS in lib.rs). */
-const KUWAHARA_MAX_RADIUS = 64;
+const KUWAHARA_MAX_RADIUS = 8;
 
 /**
  * WASM `anisotropicKuwahara` body (radius already floored and clamped >= 2, tensor radius >= 1, anisotropy
