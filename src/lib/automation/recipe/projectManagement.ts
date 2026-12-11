@@ -1,5 +1,6 @@
 import { isRecord } from '@/lib/guards';
 import type { GeneralImageMethodRecipeTone } from '@/lib/automation/generalImage/methodRecipeTypes';
+import type { LibraryDocumentSource } from '@/lib/library/types';
 
 export interface ProjectRequest { projectId: string }
 export interface ProjectDocumentsRequest extends ProjectRequest { documentIds: string[] }
@@ -244,6 +245,13 @@ function detachProjectData(value: unknown, ancestors: Set<object>, depth: number
     if (entries.length !== (value as unknown[]).length || entries.some(([key], index) => key !== String(index))) throw new Error('Project request arrays must be dense.');
     return entries.map(([, entry]) => entry);
   } finally { ancestors.delete(value); }
+}
+
+/** A photo's source as the recipe surface reports it: a desktop folder file is a linked device file (`'handle'`). */
+export type ProjectPhotoSourceKind = 'snapshot' | 'handle' | 'placeholder';
+
+export function projectPhotoSourceKind(source: LibraryDocumentSource): ProjectPhotoSourceKind {
+  return source.kind === 'folder' ? 'handle' : source.kind;
 }
 
 const resultBase = { projectId: id };

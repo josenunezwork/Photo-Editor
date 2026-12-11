@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef, LibraryDocumentSource } from '@/lib/library/types';
-import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
+import { isLinkedSource, readLinkedFile, sameFolderFile } from '@/lib/library/linkedSource';
 import { useLibraryStore, type CullRequest } from '@/state/libraryStore';
 
 import { CullPreviewCache, type CullPreviewPixels } from './cullPreviewCache';
@@ -39,6 +39,7 @@ const EMPTY_PREVIEW: PreviewState = {
 function sameSource(left: LibraryDocumentSource, right: LibraryDocumentSource): boolean {
   if (left.kind === 'handle') return right.kind === 'handle' && left.handle === right.handle;
   if (left.kind === 'snapshot') return right.kind === 'snapshot' && left.tileDocumentId === right.tileDocumentId;
+  if (left.kind === 'folder') return sameFolderFile(left, right);
   return right.kind === 'placeholder' && left.reason === right.reason;
 }
 

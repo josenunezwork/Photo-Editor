@@ -3,7 +3,7 @@ import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import { projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
-import { readLinkedFile } from '@/lib/library/linkedSource';
+import { linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -38,7 +38,7 @@ export async function reloadLatest(actions: CanvasActions, project: LibraryProje
   const opened = sourceKind.kind === 'snapshot'
     ? await actions.openLibrarySnapshotInTab(sourceKind.tileDocumentId, ref.title, { preserveHubOnOpen })
     : await (async () => {
-      const { handle } = sourceKind;
+      const handle = linkedFileHandle(sourceKind);
       const read = await readLinkedFile(sourceKind, { prompt: true });
       if (!read.ok) throw read.reason === 'missing' || read.reason === 'no-access' ? read.error : new Error(COPY.reloadFailed);
       const { file } = read;

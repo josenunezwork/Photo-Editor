@@ -274,7 +274,7 @@ export interface ProjectAutomationJobReceipt {
 function sourceSummary(
   ref: LibraryDocumentRef,
 ): ProjectAutomationSourceSummary {
-  if (ref.source.kind === 'handle') {
+  if (ref.source.kind === 'handle' || ref.source.kind === 'folder') {
     return {
       fidelity: 'handle',
       refId: ref.id,

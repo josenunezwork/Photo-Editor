@@ -24,7 +24,8 @@ export interface ProjectSourceInventory {
 
 /** Classifies stored source metadata; it proves neither readability nor Cloud availability. */
 export function projectSavedSourceKind(source: LibraryDocumentSource): Exclude<ProjectSavedSource, 'any'> {
-  return source.kind === 'placeholder' ? source.reason : source.kind;
+  // A desktop folder file is a linked file, like a handle.
+  return source.kind === 'placeholder' ? source.reason : source.kind === 'folder' ? 'handle' : source.kind;
 }
 
 export function matchesProjectSource(ref: LibraryDocumentRef, criteria: ProjectSourceCriteria): boolean {
