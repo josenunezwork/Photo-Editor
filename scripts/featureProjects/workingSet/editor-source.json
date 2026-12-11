@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fbdc1ff37cb435bb2bc56b0945de08c420997227",
-  "editorRevision": "fbdc1ff37cb435bb2bc56b0945de08c420997227",
+  "qualifiedBase": "a1a15505e1e10315438dfd3c61e9a70796ab1066",
+  "editorRevision": "a1a15505e1e10315438dfd3c61e9a70796ab1066",
   "files": [
     {
       "path": "index.html",
@@ -5661,8 +5661,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
-      "sha256": "917139a5880fb9d41d0d1c2ffd2b0d7d99b37735d419f54aa720378380144faa",
-      "bytes": 8124
+      "sha256": "227f48e6042c37276e41e42ce4712834e3ac87438a07a0703fad2b13cc3f12f2",
+      "bytes": 9588
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramGrounding.ts",
