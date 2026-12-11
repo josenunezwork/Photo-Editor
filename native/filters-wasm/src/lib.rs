@@ -6,6 +6,8 @@
 //! - `resize_rgba`   = `resizeExportPixels` (src/lib/export/resize.ts), within 1/255.
 //! - `nlm_rgba`      = `nonLocalMeans` (src/lib/pixelOps/nlm.ts), within 1/255.
 //! - `kuwahara_rgba` = `anisotropicKuwahara` (src/lib/pixelOps/kuwahara.ts), within 1/255 (same bytes on every test cell).
+//! - `tv_rgba`       = `totalVariationDenoise` (src/lib/pixelOps/totalVariation.ts), within 1/255.
+//! - `anisotropic_rgba` = `anisotropicDiffusion` (src/lib/pixelOps/anisotropic.ts), within 1/255.
 //!
 //! Protocol: the host calls `alloc(len)` for every buffer it passes, copies the input in, calls the op, reads the
 //! output buffer, then drops the instance (a fresh instance per call, so linear memory never outlives one image).
@@ -1459,4 +1461,382 @@ fn kuwahara_block<const B: usize>(c: &KuwaharaCtx, out: &mut [u8], slots: &mut [
             out[o + ch] = js_round(((packed >> (17 * ch)) & 0x1_ffff) as f64 / cf) as u8;
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Total variation denoise (Chambolle) and Perona-Malik anisotropic diffusion
+//
+// Both JS kernels keep their planes in Float32Array and do the arithmetic between two stores in f64. The TV port
+// does that arithmetic in f32 (f32x4 SIMD), so a stored value can differ from JS by an f32 rounding; its bytes stay
+// within 1/255 of JS (diffusion.wasm.test.ts). The diffusion port keeps JS's f64 arithmetic and the host's own
+// conductance table, so it gives JS's bytes.
+
+/// Largest iteration count the WASM paths take (the dialogs cap TV at 80 and diffusion at 30); larger runs JS.
+const DIFFUSION_MAX_ITERATIONS: u32 = 1000;
+/// Chambolle step, 1/8 (exact in f32).
+const TV_TAU: f32 = 0.125;
+
+/// `nearestVisible` (totalVariation.ts): for each pixel the index of the nearest visible pixel (4-neighbour flood
+/// from every visible pixel in scan order, neighbours left, right, up, down), or None when nothing is hidden or
+/// nothing is visible.
+fn nearest_visible(data: &[u8], n: usize, w: usize, h: usize) -> Option<Option<Vec<i32>>> {
+    let mut src = try_vec(n, -1i32)?;
+    let mut queue = try_vec(n, 0i32)?;
+    let (mut head, mut tail) = (0usize, 0usize);
+    for p in 0..n {
+        if data[p * 4 + 3] != 0 {
+            src[p] = p as i32;
+            queue[tail] = p as i32;
+            tail += 1;
+        }
+    }
+    if tail == 0 || tail == n {
+        return Some(None);
+    }
+    while head < tail {
+        let p = queue[head] as usize;
+        head += 1;
+        let x = p % w;
+        let y = p / w;
+        let next = [
+            if x > 0 { p as isize - 1 } else { -1 },
+            if x < w - 1 { p as isize + 1 } else { -1 },
+            if y > 0 { (p - w) as isize } else { -1 },
+            if y < h - 1 { (p + w) as isize } else { -1 },
+        ];
+        for q in next {
+            if q >= 0 && src[q as usize] < 0 {
+                src[q as usize] = src[p];
+                queue[tail] = q as i32;
+                tail += 1;
+            }
+        }
+    }
+    Some(Some(src))
+}
+
+/// `g = div(p) - f / lambda` for row y (div: backward differences, the adjoint of the forward gradient).
+#[inline(always)]
+unsafe fn tv_g_row(g: *mut f32, px: *const f32, py: *const f32, f: *const f32, w: usize, y: usize, inv_lambda: f32) {
+    let o = y * w;
+    let il = f32x4_splat(inv_lambda);
+    let div0 = *px.add(o) + if y > 0 { *py.add(o) - *py.add(o - w) } else { *py.add(o) };
+    *g = div0 - *f.add(o) * inv_lambda;
+    let mut x = 1;
+    if y > 0 {
+        while x + 4 <= w {
+            let p = o + x;
+            let dx = f32x4_sub(v128_load(px.add(p) as *const v128), v128_load(px.add(p - 1) as *const v128));
+            let dy = f32x4_sub(v128_load(py.add(p) as *const v128), v128_load(py.add(p - w) as *const v128));
+            let f4 = v128_load(f.add(p) as *const v128);
+            v128_store(g.add(x) as *mut v128, f32x4_sub(f32x4_add(dx, dy), f32x4_mul(f4, il)));
+            x += 4;
+        }
+    } else {
+        while x + 4 <= w {
+            let p = o + x;
+            let dx = f32x4_sub(v128_load(px.add(p) as *const v128), v128_load(px.add(p - 1) as *const v128));
+            let dy = v128_load(py.add(p) as *const v128);
+            let f4 = v128_load(f.add(p) as *const v128);
+            v128_store(g.add(x) as *mut v128, f32x4_sub(f32x4_add(dx, dy), f32x4_mul(f4, il)));
+            x += 4;
+        }
+    }
+    while x < w {
+        let p = o + x;
+        let dx = *px.add(p) - *px.add(p - 1);
+        let dy = if y > 0 { *py.add(p) - *py.add(p - w) } else { *py.add(p) };
+        *g.add(x) = (dx + dy) - *f.add(p) * inv_lambda;
+        x += 1;
+    }
+}
+
+/// Projection step for row y: `p = (p + tau * grad g) / (1 + tau * |grad g|)`, forward differences, 0 past the
+/// last column (`ga[w-1]`) and past the last row (`gb` None).
+#[inline(always)]
+unsafe fn tv_p_row(px: *mut f32, py: *mut f32, ga: *const f32, gb: Option<*const f32>, w: usize, y: usize) {
+    let o = y * w;
+    let tau = f32x4_splat(TV_TAU);
+    let one = f32x4_splat(1.0);
+    let mut x = 0;
+    while x + 4 < w {
+        let g0 = v128_load(ga.add(x) as *const v128);
+        let gx = f32x4_sub(v128_load(ga.add(x + 1) as *const v128), g0);
+        let gy = match gb {
+            Some(b) => f32x4_sub(v128_load(b.add(x) as *const v128), g0),
+            None => f32x4_splat(0.0),
+        };
+        let denom = f32x4_add(one, f32x4_mul(tau, f32x4_sqrt(f32x4_add(f32x4_mul(gx, gx), f32x4_mul(gy, gy)))));
+        let p = o + x;
+        let nx = f32x4_div(f32x4_add(v128_load(px.add(p) as *const v128), f32x4_mul(tau, gx)), denom);
+        let ny = f32x4_div(f32x4_add(v128_load(py.add(p) as *const v128), f32x4_mul(tau, gy)), denom);
+        v128_store(px.add(p) as *mut v128, nx);
+        v128_store(py.add(p) as *mut v128, ny);
+        x += 4;
+    }
+    while x < w {
+        let g0 = *ga.add(x);
+        let gx = if x < w - 1 { *ga.add(x + 1) - g0 } else { 0.0 };
+        let gy = match gb {
+            Some(b) => *b.add(x) - g0,
+            None => 0.0,
+        };
+        let denom = 1.0 + TV_TAU * (gx * gx + gy * gy).sqrt();
+        let p = o + x;
+        *px.add(p) = (*px.add(p) + TV_TAU * gx) / denom;
+        *py.add(p) = (*py.add(p) + TV_TAU * gy) / denom;
+        x += 1;
+    }
+}
+
+/// `totalVariationDenoise` (src/lib/pixelOps/totalVariation.ts): ROF by Chambolle's projection, tau = 1/8,
+/// Neumann borders, per channel, alpha-0 pixels filled from the nearest visible pixel before the solve and
+/// left as found after it. Lambda arrives clamped by the host (finite, > 0); returns 3 otherwise or for an
+/// iteration count outside 1..=DIFFUSION_MAX_ITERATIONS.
+#[no_mangle]
+pub extern "C" fn tv_rgba(src: *const u8, dst: *mut u8, w: u32, h: u32, lambda: f64, iterations: u32) -> u32 {
+    if !(lambda > 0.0) || !lambda.is_finite() || iterations < 1 || iterations > DIFFUSION_MAX_ITERATIONS {
+        return 3;
+    }
+    match tv(src, dst, w as usize, h as usize, lambda, iterations as usize) {
+        Some(()) => 0,
+        None => 1,
+    }
+}
+
+fn tv(src: *const u8, dst: *mut u8, w: usize, h: usize, lambda: f64, iterations: usize) -> Option<()> {
+    let n = w * h;
+    let data = unsafe { core::slice::from_raw_parts(src, n * 4) };
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, n * 4) };
+    out.copy_from_slice(data);
+    if w < 2 || h < 2 {
+        return Some(());
+    }
+    let fill = nearest_visible(data, n, w, h)?;
+    let mut f = try_vec(n, 0f32)?;
+    let mut px = try_vec(n, 0f32)?;
+    let mut py = try_vec(n, 0f32)?;
+    let mut ga = try_vec(w, 0f32)?;
+    let mut gb = try_vec(w, 0f32)?;
+    // JS multiplies by the f64 1/lambda; f32 here.
+    let inv_lambda = (1.0 / lambda) as f32;
+    for c in 0..3 {
+        match &fill {
+            Some(fill) => {
+                for p in 0..n {
+                    f[p] = data[fill[p] as usize * 4 + c] as f32;
+                }
+            }
+            None => {
+                for p in 0..n {
+                    f[p] = data[p * 4 + c] as f32;
+                }
+            }
+        }
+        px.fill(0.0);
+        py.fill(0.0);
+        let (fp, pxp, pyp) = (f.as_ptr(), px.as_mut_ptr(), py.as_mut_ptr());
+        for _ in 0..iterations {
+            // Row y's projection needs g on rows y and y + 1 from the old p; g on row y + 1 reads p on rows y and
+            // y + 1 only, so computing it just before row y is projected sees exactly the old field.
+            unsafe { tv_g_row(ga.as_mut_ptr(), pxp, pyp, fp, w, 0, inv_lambda) };
+            for y in 0..h {
+                if y + 1 < h {
+                    unsafe {
+                        tv_g_row(gb.as_mut_ptr(), pxp, pyp, fp, w, y + 1, inv_lambda);
+                        tv_p_row(pxp, pyp, ga.as_ptr(), Some(gb.as_ptr()), w, y);
+                    }
+                    core::mem::swap(&mut ga, &mut gb);
+                } else {
+                    unsafe { tv_p_row(pxp, pyp, ga.as_ptr(), None, w, y) };
+                }
+            }
+        }
+        // u = f - lambda * div p (div stored as f32 like JS, the rest in f64).
+        for y in 0..h {
+            for x in 0..w {
+                let p = y * w + x;
+                let dx = if x > 0 { px[p] - px[p - 1] } else { px[p] };
+                let dy = if y > 0 { py[p] - py[p - w] } else { py[p] };
+                let div = (dx as f64 + dy as f64) as f32;
+                if data[p * 4 + 3] == 0 {
+                    continue;
+                }
+                let u = (f[p] as f64 - lambda * div as f64) as f32;
+                out[p * 4 + c] = js_round((u as f64).clamp(-1.0, 256.0)).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    Some(())
+}
+
+/// Flux across one edge, `g(e) * e` with `e = b - a` in f64 (exact for two f32) and g = lut[(e * e) | 0], times
+/// `m` (1 when both ends are visible, else 0: JS's zero difference).
+#[inline(always)]
+unsafe fn pm_flux(a: f32, b: f32, m: f32, lut: *const f32) -> f64 {
+    let e = b as f64 - a as f64;
+    let i = ((e * e) as u32).min(65025);
+    *lut.add(i as usize) as f64 * e * m as f64
+}
+
+/// `pm_flux` for four edges: `a`, `b` and the visibility factors at `pa`, `pb`, results to `out[0..4]`. Without
+/// MASKED (every pixel visible) the factors are 1 and are not read.
+#[inline(always)]
+unsafe fn pm_flux4<const MASKED: bool>(pa: *const f32, pb: *const f32, va: *const f32, vb: *const f32, lut: *const f32, out: *mut f64) {
+    let a = v128_load(pa as *const v128);
+    let b = v128_load(pb as *const v128);
+    let hi = |v: v128| i32x4_shuffle::<2, 3, 0, 1>(v, v);
+    let e_lo = f64x2_sub(f64x2_promote_low_f32x4(b), f64x2_promote_low_f32x4(a));
+    let e_hi = f64x2_sub(f64x2_promote_low_f32x4(hi(b)), f64x2_promote_low_f32x4(hi(a)));
+    let i_lo = i32x4_trunc_sat_f64x2_zero(f64x2_mul(e_lo, e_lo));
+    let i_hi = i32x4_trunc_sat_f64x2_zero(f64x2_mul(e_hi, e_hi));
+    let idx = u32x4_min(i32x4_shuffle::<0, 1, 4, 5>(i_lo, i_hi), u32x4_splat(65025));
+    let mut g = idx;
+    g = v128_load32_lane::<0>(g, lut.add(u32x4_extract_lane::<0>(idx) as usize) as *const u32);
+    g = v128_load32_lane::<1>(g, lut.add(u32x4_extract_lane::<1>(idx) as usize) as *const u32);
+    g = v128_load32_lane::<2>(g, lut.add(u32x4_extract_lane::<2>(idx) as usize) as *const u32);
+    g = v128_load32_lane::<3>(g, lut.add(u32x4_extract_lane::<3>(idx) as usize) as *const u32);
+    let mut f_lo = f64x2_mul(f64x2_promote_low_f32x4(g), e_lo);
+    let mut f_hi = f64x2_mul(f64x2_promote_low_f32x4(hi(g)), e_hi);
+    if MASKED {
+        let m = f32x4_mul(v128_load(va as *const v128), v128_load(vb as *const v128));
+        f_lo = f64x2_mul(f_lo, f64x2_promote_low_f32x4(m));
+        f_hi = f64x2_mul(f_hi, f64x2_promote_low_f32x4(hi(m)));
+    }
+    v128_store(out as *mut v128, f_lo);
+    v128_store(out.add(2) as *mut v128, f_hi);
+}
+
+/// One explicit Perona-Malik step of a channel, `cur` to `nxt` (see `anisotropic`).
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn pm_iteration<const MASKED: bool>(
+    cur: &[f32], nxt: &mut [f32], vis: &[f32], north: &mut [f64], south: &mut [f64], east: &mut [f64],
+    w: usize, h: usize, lut: *const f32, lambda: f64,
+) {
+    let (cp, np, vp) = (cur.as_ptr(), nxt.as_mut_ptr(), vis.as_ptr());
+    let lam = f64x2_splat(lambda);
+    let (mut north, mut south) = (north, south);
+    north.fill(0.0);
+    for y in 0..h {
+        let o = y * w;
+        unsafe {
+            // east[1 + x] is the flux from x to x + 1; east[0] and east[w] stay 0.
+            let ep = east.as_mut_ptr().add(1);
+            let mut x = 0;
+            while x + 4 < w {
+                pm_flux4::<MASKED>(cp.add(o + x), cp.add(o + x + 1), vp.add(o + x), vp.add(o + x + 1), lut, ep.add(x));
+                x += 4;
+            }
+            while x < w - 1 {
+                let p = o + x;
+                *ep.add(x) = pm_flux(*cp.add(p), *cp.add(p + 1), *vp.add(p) * *vp.add(p + 1), lut);
+                x += 1;
+            }
+            *ep.add(w - 1) = 0.0;
+            if y + 1 < h {
+                let sp = south.as_mut_ptr();
+                let mut x = 0;
+                while x + 4 <= w {
+                    pm_flux4::<MASKED>(cp.add(o + x), cp.add(o + x + w), vp.add(o + x), vp.add(o + x + w), lut, sp.add(x));
+                    x += 4;
+                }
+                while x < w {
+                    let p = o + x;
+                    *sp.add(x) = pm_flux(*cp.add(p), *cp.add(p + w), *vp.add(p) * *vp.add(p + w), lut);
+                    x += 1;
+                }
+            } else {
+                south.fill(0.0);
+            }
+            // JS's sum order: north (-north), south, east, west (-east of x - 1).
+            let (nn, ss, ee) = (north.as_ptr(), south.as_ptr(), east.as_ptr());
+            let mut x = 0;
+            while x + 2 <= w {
+                let p = o + x;
+                let sum = f64x2_sub(
+                    f64x2_add(f64x2_sub(v128_load(ss.add(x) as *const v128), v128_load(nn.add(x) as *const v128)), v128_load(ee.add(x + 1) as *const v128)),
+                    v128_load(ee.add(x) as *const v128),
+                );
+                let c2 = f64x2_promote_low_f32x4(v128_load64_zero(cp.add(p) as *const u64));
+                let r = f32x4_demote_f64x2_zero(f64x2_add(c2, f64x2_mul(lam, sum)));
+                let keep = f32x4_ne(v128_load64_zero(vp.add(p) as *const u64), f32x4_splat(0.0));
+                let v = v128_bitselect(r, v128_load64_zero(cp.add(p) as *const u64), keep);
+                v128_store64_lane::<0>(v, np.add(p) as *mut u64);
+                x += 2;
+            }
+            while x < w {
+                let p = o + x;
+                let cv = *cp.add(p);
+                *np.add(p) = if *vp.add(p) == 0.0 { cv } else {
+                    let sum = -*nn.add(x) + *ss.add(x) + *ee.add(x + 1) - *ee.add(x);
+                    (cv as f64 + lambda * sum) as f32
+                };
+                x += 1;
+            }
+        }
+        core::mem::swap(&mut north, &mut south);
+    }
+}
+
+/// `anisotropicDiffusion` (src/lib/pixelOps/anisotropic.ts): explicit Perona-Malik on the 4-neighbourhood,
+/// clamp-to-edge borders, alpha-0 pixels neither diffuse nor receive. `lut` is the host's 65,026-entry f32
+/// conductance table (`conductanceLut`), lambda arrives clamped (0 < lambda <= 0.25); returns 3 otherwise or for
+/// iterations outside 1..=DIFFUSION_MAX_ITERATIONS.
+///
+/// Each edge's flux is computed once and used by both ends: JS's `g * d` for the neighbour across an edge is the
+/// exact negation of the other end's (a - b = -(b - a) in f64, same squared index), and the four terms are added in
+/// JS's order (north, south, east, west), so every stored value is JS's.
+#[no_mangle]
+pub extern "C" fn anisotropic_rgba(src: *const u8, dst: *mut u8, w: u32, h: u32, iterations: u32, lut: *const f32, lambda: f64) -> u32 {
+    if iterations < 1 || iterations > DIFFUSION_MAX_ITERATIONS || !(lambda > 0.0) || lambda > 0.25 {
+        return 3;
+    }
+    match anisotropic(src, dst, w as usize, h as usize, iterations as usize, lut, lambda) {
+        Some(()) => 0,
+        None => 1,
+    }
+}
+
+fn anisotropic(src: *const u8, dst: *mut u8, w: usize, h: usize, iterations: usize, lut: *const f32, lambda: f64) -> Option<()> {
+    let n = w * h;
+    let data = unsafe { core::slice::from_raw_parts(src, n * 4) };
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, n * 4) };
+    out.copy_from_slice(data);
+    if w < 2 || h < 2 {
+        return Some(());
+    }
+    // 1.0 for a visible pixel, 0.0 for alpha 0: an edge's flux is multiplied by both ends' factors.
+    let mut vis = try_vec(n, 0f32)?;
+    for p in 0..n {
+        vis[p] = if data[p * 4 + 3] == 0 { 0.0 } else { 1.0 };
+    }
+    let mut cur = try_vec(n, 0f32)?;
+    let mut nxt = try_vec(n, 0f32)?;
+    // East flux of row y (one spare slot so east[x - 1] at x = 0 reads 0), south flux of row y - 1 (north of
+    // row y) and of row y.
+    let mut east = try_vec(w + 1, 0f64)?;
+    let mut north = try_vec(w, 0f64)?;
+    let mut south = try_vec(w, 0f64)?;
+    for c in 0..3 {
+        for p in 0..n {
+            cur[p] = data[p * 4 + c] as f32;
+        }
+        let masked = vis.iter().any(|&v| v == 0.0);
+        for _ in 0..iterations {
+            if masked {
+                pm_iteration::<true>(&cur, &mut nxt, &vis, &mut north, &mut south, &mut east, w, h, lut, lambda);
+            } else {
+                pm_iteration::<false>(&cur, &mut nxt, &vis, &mut north, &mut south, &mut east, w, h, lut, lambda);
+            }
+            core::mem::swap(&mut cur, &mut nxt);
+        }
+        for p in 0..n {
+            if vis[p] == 0.0 {
+                continue;
+            }
+            out[p * 4 + c] = js_round((cur[p] as f64).clamp(-1.0, 256.0)).clamp(0.0, 255.0) as u8;
+        }
+    }
+    Some(())
 }

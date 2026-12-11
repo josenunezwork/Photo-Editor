@@ -20,6 +20,7 @@
  * preserved. Pure, deterministic, no GPU.
  */
 
+import { anisotropicDiffusionWasm } from './filtersWasm';
 import type { RgbaImage } from './rgbaImage';
 
 export interface AnisotropicOptions {
@@ -108,6 +109,9 @@ export function anisotropicDiffusion(img: RgbaImage, options: AnisotropicOptions
   if (lambda > 0.25) lambda = 0.25;
 
   const lut = conductanceLut(kappa);
+  // WASM path (same f64 arithmetic and table, same bytes, see diffusion.wasm.test.ts) when loaded; latched per session.
+  const fast = anisotropicDiffusionWasm(data, width, height, iterations, lut, lambda);
+  if (fast) return { width, height, data: fast };
   const n = width * height;
   const visible = new Uint8Array(n);
   for (let p = 0; p < n; p += 1) visible[p] = data[p * 4 + 3] === 0 ? 0 : 1;

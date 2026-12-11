@@ -23,6 +23,7 @@
  * and afterwards alpha-0 pixels are restored to their original RGB.
  */
 
+import { totalVariationWasm } from './filtersWasm';
 import type { RgbaImage } from './rgbaImage';
 
 export interface TVOptions {
@@ -125,6 +126,9 @@ export function totalVariationDenoise(img: RgbaImage, options: TVOptions = {}): 
   let lambda = options.lambda ?? 14;
   if (!(lambda > 0)) lambda = 14;
   const iterations = Math.max(1, Math.floor(options.iterations ?? 40));
+  // WASM path (f32 SIMD, within 1/255 of this one, see diffusion.wasm.test.ts) when loaded; latched per session.
+  const fast = totalVariationWasm(data, width, height, lambda, iterations);
+  if (fast) return { width, height, data: fast };
   const n = width * height;
   const fill = nearestVisible(data, n, width, height); // null for an opaque (or empty) layer
 

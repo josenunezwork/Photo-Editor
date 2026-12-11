@@ -8,6 +8,11 @@
  * runs at the registry's 1200 working edge (1200x800), 1 MP and 4 MP on the partly transparent gradient frame,
  * JS and WASM interleaved, median of 3 each.
  *
+ * `tv` (Filters > TV Denoise, Chambolle at the dialog defaults) and `aniso` (Edge-Preserving Smooth, Perona-Malik at
+ * the dialog defaults) also ignore the size list: each runs at its registry working edge (TV 1024x683, anisotropic
+ * 2048x1365) and at 2000x2000 (4 MP) on the opaque and the partly transparent gradient frame, JS and WASM
+ * interleaved, median of 3.
+ *
  * `denoise` (Image > Denoise, Non-Local Means at the dialog defaults) ignores the size list: it runs at the
  * registry's 1024 working edge (1024x683) and at 2000x2000, on the partly transparent gradient frame.
  *
@@ -23,11 +28,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resizeExportPixels } from '@/lib/export/resize';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { filtersWasmCallCount, loadFiltersWasm, setFiltersWasmEnabled } from '@/lib/pixelOps/filtersWasm';
+import { anisotropicDiffusion } from '@/lib/pixelOps/anisotropic';
 import { anisotropicKuwahara } from '@/lib/pixelOps/kuwahara';
 import { medianFilter } from '@/lib/pixelOps/median';
 import { nonLocalMeans } from '@/lib/pixelOps/nlm';
 import { multiScaleRetinex } from '@/lib/pixelOps/retinex';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
+import { totalVariationDenoise } from '@/lib/pixelOps/totalVariation';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
@@ -169,6 +176,42 @@ if (ops.includes('oilpaint')) {
     const med = (v: number[]) => [...v].sort((a, b) => a - b)[1]!;
     const [js, wasm] = [med(times.js), med(times.wasm)];
     console.log(`oil paint r6 t2 a2 | ${w}x${h} | ${js.toFixed(0)} | ${wasm.toFixed(0)} | ${(js / wasm).toFixed(2)}x | ${distance(jsOut!.data, wasmOut!.data)}`);
+  }
+}
+
+/** JS then WASM, three interleaved rounds, median of each; throws when the WASM path was not reached. */
+function interleaved(run: () => RgbaImage) {
+  const times = { js: [] as number[], wasm: [] as number[] };
+  let jsOut = null as RgbaImage | null, wasmOut = null as RgbaImage | null;
+  for (let round = 0; round < 3; round += 1) {
+    for (const wasm of [false, true]) {
+      setFiltersWasmEnabled(wasm);
+      const calls = filtersWasmCallCount();
+      const start = performance.now();
+      const out = run();
+      (wasm ? times.wasm : times.js).push(performance.now() - start);
+      if (wasm && filtersWasmCallCount() !== calls + 1) throw new Error('WASM path was not reached');
+      if (wasm) wasmOut = out; else jsOut = out;
+    }
+  }
+  setFiltersWasmEnabled(true);
+  const med = (v: number[]) => [...v].sort((a, b) => a - b)[1]!;
+  return { js: med(times.js), wasm: med(times.wasm), d: distance(jsOut!.data, wasmOut!.data) };
+}
+
+for (const [op, label, cap, run] of [
+  ['tv', 'tv denoise l14 i40', [1024, 683], (f: RgbaImage) => totalVariationDenoise(f)],
+  ['aniso', 'anisotropic i15 k20 l0.2', [2048, 1365], (f: RgbaImage) => anisotropicDiffusion(f)],
+] as const) {
+  if (!ops.includes(op)) continue;
+  console.log(`${op} | load ${(await import('node:os')).loadavg().map((v) => v.toFixed(1)).join(' ')}`);
+  console.log('op | size | alpha | JS ms | WASM ms | speed-up | WASM vs JS');
+  for (const [w, h] of [cap, [2000, 2000]] as const) {
+    for (const partial of [false, true]) {
+      const frame = gradientFrame(w, h, partial);
+      const r = interleaved(() => run(frame));
+      console.log(`${label} | ${w}x${h} | ${partial ? 'partial' : 'opaque'} | ${r.js.toFixed(0)} | ${r.wasm.toFixed(0)} | ${(r.js / r.wasm).toFixed(2)}x | ${r.d}`);
+    }
   }
 }
 
