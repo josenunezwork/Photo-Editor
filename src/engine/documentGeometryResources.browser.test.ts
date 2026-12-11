@@ -15,11 +15,11 @@ describe('document geometry resources on real WebGL2', () => {
   beforeAll(async () => {
     host = await startModuleBrowser();
     ({ browser, url: origin } = host);
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await host?.close();
-  });
+  }, 60_000);
 
   async function withPage<T>(run: (page: Page) => Promise<T>): Promise<T> {
     const context = await browser.newContext();
