@@ -169,8 +169,7 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
     setSaved(null);
   };
 
-  const running = status.kind !== 'off';
-  const active = running ? runningHotFolder(project.id)?.config ?? saved : saved;
+  const active = status.kind !== 'off' ? runningHotFolder(project.id)?.config ?? saved : saved;
 
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Trigger asChild>
@@ -183,11 +182,11 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
       <Popover.Content align="end" aria-label={COPY.title} sideOffset={6}
         className="z-40 w-[340px] space-y-3 rounded border border-border bg-panel-raised p-3 text-[12px] text-secondary shadow-xl">
         <p className="font-medium text-primary">{COPY.title}</p>
-        {active && running ? <>
+        {active && status.kind !== 'off' ? <>
           <p className="text-primary">{status.kind === 'paused'
             ? COPY.paused(status.reason, active.grantName, active.outputSubfolder)
             : COPY.watching(active.grantName, lookName || active.methodId)}</p>
-          {status.kind !== 'off' ? <p aria-live="polite">{COPY.counts(status.queued, status.done, status.failed)}</p> : null}
+          <p aria-live="polite">{COPY.counts(status.queued, status.done, status.failed)}</p>
           <div className="flex justify-end gap-2">
             <button className={DANGER_GHOST} type="button" onClick={() => { void stop(); }}>{COPY.stop}</button>
             {status.kind === 'watching'
