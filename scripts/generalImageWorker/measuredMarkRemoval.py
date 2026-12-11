@@ -232,6 +232,27 @@ def _removal_has_occluder(rgb, mask, backdrop, *, allow_multicolor=False, distan
     return np.bincount(labels.ravel(), minlength=count + 1)[1:].max() >= min_size
 
 
+_CLEAN_TILE_NOVEL_LEVELS = 10
+_CLEAN_TILE_NOVEL_PIXELS = 256
+_CLEAN_TILE_HULL_GAP = 24
+
+
+def _removal_has_novel_colour(rgb, mask):
+    # Mark evidence on a non-uniform surround: ink, a sticker or a shadow puts colours inside the mask that the
+    # 24 px ring around it never shows. A mask over a clean patch of the same texture holds only ring colours.
+    # The ring surrounds the mask with gaps under 48 px closed, so a per-glyph matte is not compared with its own ink.
+    ys, xs = np.nonzero(mask)
+    pad = 2 * _CLEAN_TILE_HULL_GAP
+    crop = np.s_[max(0, ys.min() - pad):ys.max() + pad + 1, max(0, xs.min() - pad):xs.max() + pad + 1]
+    sub = mask[crop]
+    gap = _CLEAN_TILE_HULL_GAP
+    hull = ndimage.binary_closing(np.pad(sub, gap), iterations=gap)[gap:-gap, gap:-gap] | sub
+    distance = ndimage.distance_transform_edt(~ndimage.binary_fill_holes(hull))
+    ring = (distance > 0) & (distance <= 24)
+    novelty, _ = spatial.cKDTree(np.unique(rgb[crop][ring], axis=0)).query(rgb[crop][sub], p=np.inf)
+    return int(np.count_nonzero(novelty >= _CLEAN_TILE_NOVEL_LEVELS)) >= _CLEAN_TILE_NOVEL_PIXELS
+
+
 def _removal_has_periodic_vent_pattern(rgb, mask):
     # Skip local LaMa inpainting when the mark sits on a repeating perforated grille/vent lattice
     # or a stamped horizontal louver bank: within a bounded local crop, LaMa smears or invents
@@ -839,7 +860,11 @@ def edit(images, context):
         # occluder route unchanged.
         opaque = False
         measurements["translucentInkEvidence"] = 1
-    if not opaque:
+    # A native shade or print change on a clean surface obeys the same blend law the unmix routes fit, so
+    # they run only when the mask holds colours its surround does not show (clean-tile guard).
+    unmix = not opaque and _removal_has_novel_colour(rgb, mask)
+    clean_tile = not opaque and not unmix
+    if unmix:
         def apply_unmixed(thin_strokes):
             evidence = {}
             unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask, clean_white_backdrop=True,
@@ -880,8 +905,8 @@ def edit(images, context):
         if apply_unmixed(True) is None:
             return finish("Recovered detail from the fitted translucent overlay.")
 
-        if span > 12:
-            opaque = _removal_has_occluder(rgb, mask, samples, allow_multicolor=True, distance=distance)
+    if not opaque and span > 12:
+        opaque = _removal_has_occluder(rgb, mask, samples, allow_multicolor=True, distance=distance)
 
     if opaque and _MEASURED_REMOVAL_VENT_GUARD and _removal_has_periodic_vent_pattern(rgb, mask):
         if _removal_delegate_periodic_vent(source, mask, output, measurements):
@@ -900,4 +925,7 @@ def edit(images, context):
             output[mask, :3] = texture[mask]
             measurements.update(removalMethod=4, textureSynthesis=1, textureTiles=1)
             return finish("Synthesised texture for the area covered by an opaque mark from nearby intact texture.")
+    if clean_tile:
+        measurements["cleanTileGuard"] = 1
+        return finish("No mark found to remove.")
     return finish("The available methods could not establish a supported removal.")
