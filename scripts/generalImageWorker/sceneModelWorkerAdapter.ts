@@ -12,7 +12,12 @@ import {
   type SceneRawSegmentMask,
 } from '@/lib/automation/generalImage/sceneModel';
 import type { ScenePointPrompt } from '@/lib/automation/generalImage/sceneModelTypes';
-import { parseScenePointPrompt } from '@/lib/automation/generalImage/sceneSamProtocol';
+import {
+  parseScenePointPrompt,
+  sceneSamAnswerKey,
+  sceneSamBoxKey as boxKey,
+  sceneSamPointPromptKey as pointPromptKey,
+} from '@/lib/automation/generalImage/sceneSamProtocol';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import {
   parseSam31Request,
@@ -138,7 +143,7 @@ export class SceneSamMemo {
   ) {}
 
   static key(sourceSha256: string, width: number, height: number, mode: string, prompt: string): string {
-    return `${sourceSha256}:${width}x${height}|${mode}|${prompt}`;
+    return sceneSamAnswerKey(sourceSha256, width, height, mode, prompt);
   }
 
   get size(): number { return this.entries.size; }
@@ -197,6 +202,49 @@ function unpackMasks(masks: readonly PackedSceneMask[]): readonly SceneRawSegmen
   return Object.freeze(out);
 }
 
+/**
+ * Sources the scene-query route has received in full and checked against their digest, so a later question about the
+ * same photo can name it by `sourceSha256` instead of sending its pixels again. A digest is only stored after the
+ * route recomputed it from the pixels, so a reference always resolves to the photo that digest was checked against.
+ * Lives as long as the `SceneSamMemo` beside it (the service's lifetime); bounded by base64 characters held and by
+ * entry count, least recently used first. A reference it does not hold is answered with a named miss, never a guess.
+ */
+export class SceneSamSourceStore {
+  private readonly entries = new Map<string, GeneralImagePixels>();
+  private chars = 0;
+  hits = 0;
+  misses = 0;
+
+  constructor(readonly maxEntries = 8, readonly maxChars = 64 * 1024 * 1024) {}
+
+  get size(): number { return this.entries.size; }
+  get retainedChars(): number { return this.chars; }
+
+  /** Call only with a source whose digest the caller has just recomputed and compared. */
+  set(sourceSha256: string, source: GeneralImagePixels): void {
+    const chars = source.rgbaBase64.length;
+    if (this.maxEntries < 1 || chars > this.maxChars) return;
+    const existing = this.entries.get(sourceSha256);
+    if (existing) { this.entries.delete(sourceSha256); this.chars -= existing.rgbaBase64.length; }
+    this.entries.set(sourceSha256, source);
+    this.chars += chars;
+    for (const [oldest, held] of this.entries) {
+      if (this.entries.size <= this.maxEntries && this.chars <= this.maxChars) break;
+      this.entries.delete(oldest);
+      this.chars -= held.rgbaBase64.length;
+    }
+  }
+
+  get(sourceSha256: string): GeneralImagePixels | undefined {
+    const source = this.entries.get(sourceSha256);
+    if (!source) { this.misses += 1; return undefined; }
+    this.hits += 1;
+    this.entries.delete(sourceSha256);
+    this.entries.set(sourceSha256, source);
+    return source;
+  }
+}
+
 /** One scene SAM question, as the scene-query route and `SceneModelTools` ask it. */
 export type SceneSamQuestion =
   | { readonly mode: 'text'; readonly text: string }
@@ -231,12 +279,6 @@ const gridBox = (box: SceneNormalizedBox): [[number, number], [number, number]] 
   [box.right / SCENE_MODEL_GRID, box.bottom / SCENE_MODEL_GRID],
 ];
 
-const boxKey = (box: SceneNormalizedBox) => `${box.left},${box.top},${box.right},${box.bottom}`;
-
-function pointPromptKey(prompt: ScenePointPrompt): string {
-  const points = (list: readonly (readonly [number, number])[]) => list.map(([x, y]) => `${x},${y}`).join(';');
-  return `fg=${points(prompt.foreground)}|bg=${points(prompt.background)}|box=${prompt.box ? boxKey(prompt.box) : ''}`;
-}
 
 /**
  * Adapts the local worker's SAM 3.1 runner and pane-lattice counter to `SceneModelTools`

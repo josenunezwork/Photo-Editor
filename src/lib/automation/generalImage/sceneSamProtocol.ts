@@ -130,67 +130,173 @@ function parsePixelBox(value: unknown, maxW: number, maxH: number): ScenePixelBo
   return Object.freeze({ x: v.x, y: v.y, width: v.width, height: v.height });
 }
 
-export function parseGeneralImageSceneSamRequest(value: unknown): GeneralImageSceneSamRequest | null {
+/**
+ * A scene question that names a source the worker already holds instead of sending its pixels again: the same
+ * question with `source` left out. Only a worker that answered a full request for that digest can resolve it; any other
+ * worker answers 409 `scene-source-unknown` (or, before source references, 400) and the client sends the source once.
+ */
+export type GeneralImageSceneSamSourceRefRequest = GeneralImageSceneSamRequest extends infer R
+  ? R extends GeneralImageSceneSamRequest ? Readonly<Omit<R, 'source'>> : never : never;
+
+/** The refusal a worker gives a source reference it does not hold (never seen, evicted, or the worker restarted). */
+export const SCENE_SAM_SOURCE_UNKNOWN = 'scene-source-unknown';
+
+type SourceMode = 'inline' | 'ref';
+
+function parseSceneSamRequest(value: unknown, mode: SourceMode): GeneralImageSceneSamRequest | GeneralImageSceneSamSourceRefRequest | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const kind = (value as { readonly kind?: unknown }).kind;
-  if (kind === 'segment-text') {
-    const v = readExactDataRecord(value, { required: ['version', 'kind', 'source', 'sourceSha256', 'text'] });
+  const base = mode === 'inline' ? ['version', 'kind', 'source', 'sourceSha256'] : ['version', 'kind', 'sourceSha256'];
+  const header = (v: Record<string, unknown> | null): { source?: GeneralImagePixels; sourceSha256: string } | null => {
     if (!v || v.version !== GENERAL_IMAGE_PROTOCOL || typeof v.sourceSha256 !== 'string' || !SHA256_RE.test(v.sourceSha256)) return null;
+    if (mode === 'ref') return { sourceSha256: v.sourceSha256 };
     const source = parseGeneralImagePixels(v.source);
-    if (!source || typeof v.text !== 'string' || v.text.trim().length === 0 || v.text.length > 160) return null;
+    return source ? { source, sourceSha256: v.sourceSha256 } : null;
+  };
+  if (kind === 'segment-text') {
+    const v = readExactDataRecord(value, { required: [...base, 'text'] });
+    const head = header(v);
+    if (!v || !head || typeof v.text !== 'string' || v.text.trim().length === 0 || v.text.length > 160) return null;
     return Object.freeze({
       version: GENERAL_IMAGE_PROTOCOL,
       kind: 'segment-text' as const,
-      source,
-      sourceSha256: v.sourceSha256,
+      ...head,
       text: v.text.trim(),
-    });
+    }) as GeneralImageSceneSamRequest;
   }
   if (kind === 'segment-box') {
-    const v = readExactDataRecord(value, { required: ['version', 'kind', 'source', 'sourceSha256', 'box'], optional: ['label'] });
-    if (!v || v.version !== GENERAL_IMAGE_PROTOCOL || typeof v.sourceSha256 !== 'string' || !SHA256_RE.test(v.sourceSha256)) return null;
-    const source = parseGeneralImagePixels(v.source);
-    const box = parseNormalizedBox(v.box);
-    if (!source || !box) return null;
+    const v = readExactDataRecord(value, { required: [...base, 'box'], optional: ['label'] });
+    const head = header(v);
+    const box = v && parseNormalizedBox(v.box);
+    if (!v || !head || !box) return null;
     if (v.label !== undefined && (typeof v.label !== 'string' || v.label.length > 160)) return null;
     return Object.freeze({
       version: GENERAL_IMAGE_PROTOCOL,
       kind: 'segment-box' as const,
-      source,
-      sourceSha256: v.sourceSha256,
+      ...head,
       box,
       ...(typeof v.label === 'string' ? { label: v.label } : {}),
-    });
+    }) as GeneralImageSceneSamRequest;
   }
   if (kind === 'segment-points') {
-    const v = readExactDataRecord(value, { required: ['version', 'kind', 'source', 'sourceSha256', 'prompt'], optional: ['label'] });
-    if (!v || v.version !== GENERAL_IMAGE_PROTOCOL || typeof v.sourceSha256 !== 'string' || !SHA256_RE.test(v.sourceSha256)) return null;
-    const source = parseGeneralImagePixels(v.source);
-    const prompt = parseScenePointPrompt(v.prompt);
-    if (!source || !prompt) return null;
+    const v = readExactDataRecord(value, { required: [...base, 'prompt'], optional: ['label'] });
+    const head = header(v);
+    const prompt = v && parseScenePointPrompt(v.prompt);
+    if (!v || !head || !prompt) return null;
     if (v.label !== undefined && (typeof v.label !== 'string' || v.label.length > 160)) return null;
     return Object.freeze({
       version: GENERAL_IMAGE_PROTOCOL,
       kind: 'segment-points' as const,
-      source,
-      sourceSha256: v.sourceSha256,
+      ...head,
       prompt,
       ...(typeof v.label === 'string' ? { label: v.label } : {}),
-    });
+    }) as GeneralImageSceneSamRequest;
   }
   if (kind === 'count-glass-panes') {
-    const v = readExactDataRecord(value, { required: ['version', 'kind', 'source', 'sourceSha256'] });
-    if (!v || v.version !== GENERAL_IMAGE_PROTOCOL || typeof v.sourceSha256 !== 'string' || !SHA256_RE.test(v.sourceSha256)) return null;
-    const source = parseGeneralImagePixels(v.source);
-    if (!source) return null;
+    const v = readExactDataRecord(value, { required: base });
+    const head = header(v);
+    if (!head) return null;
     return Object.freeze({
       version: GENERAL_IMAGE_PROTOCOL,
       kind: 'count-glass-panes' as const,
-      source,
-      sourceSha256: v.sourceSha256,
-    });
+      ...head,
+    }) as GeneralImageSceneSamRequest;
   }
   return null;
+}
+
+export function parseGeneralImageSceneSamRequest(value: unknown): GeneralImageSceneSamRequest | null {
+  return parseSceneSamRequest(value, 'inline') as GeneralImageSceneSamRequest | null;
+}
+
+/** Parses a question sent by source reference (no `source` key); a request carrying pixels is not one. */
+export function parseGeneralImageSceneSamSourceRefRequest(value: unknown): GeneralImageSceneSamSourceRefRequest | null {
+  return parseSceneSamRequest(value, 'ref') as GeneralImageSceneSamSourceRefRequest | null;
+}
+
+/** The same question without its pixels, key order otherwise unchanged. */
+export function sceneSamSourceRef(request: GeneralImageSceneSamRequest): GeneralImageSceneSamSourceRefRequest {
+  const { source: _source, ...rest } = request;
+  return Object.freeze(rest) as GeneralImageSceneSamSourceRefRequest;
+}
+
+/** A referenced question made whole again with the source the worker holds, in the order the full parser builds. */
+export function withSceneSamSource(
+  request: GeneralImageSceneSamSourceRefRequest, source: GeneralImagePixels,
+): GeneralImageSceneSamRequest {
+  const { version, kind, sourceSha256, ...question } = request as GeneralImageSceneSamSourceRefRequest & Record<string, unknown>;
+  return Object.freeze({ version, kind, source, sourceSha256, ...question }) as GeneralImageSceneSamRequest;
+}
+
+const boxKey = (box: SceneNormalizedBox) => `${box.left},${box.top},${box.right},${box.bottom}`;
+
+/** The prompt part of a remembered SAM answer's key for a point question (`SceneSamMemo` and the client cache share it). */
+export function sceneSamPointPromptKey(prompt: ScenePointPrompt): string {
+  const points = (list: readonly (readonly [number, number])[]) => list.map(([x, y]) => `${x},${y}`).join(';');
+  return `fg=${points(prompt.foreground)}|bg=${points(prompt.background)}|box=${prompt.box ? boxKey(prompt.box) : ''}`;
+}
+
+/** The prompt part of a remembered SAM answer's key for a box question. */
+export const sceneSamBoxKey = boxKey;
+
+/** The key a remembered SAM answer is held under, on the worker (`SceneSamMemo`) and in the client's answer cache. */
+export function sceneSamAnswerKey(sourceSha256: string, width: number, height: number, mode: string, prompt: string): string {
+  return `${sourceSha256}:${width}x${height}|${mode}|${prompt}`;
+}
+
+/**
+ * The answer-cache key for a parsed mask question, or null for a question no memo holds (the glass-pane count always
+ * runs). Text is the trimmed text the parser kept, as the worker memo keys it.
+ */
+export function sceneSamRequestAnswerKey(request: GeneralImageSceneSamRequest): string | null {
+  const { width, height } = request.source;
+  if (request.kind === 'segment-text') return sceneSamAnswerKey(request.sourceSha256, width, height, 'text', request.text);
+  if (request.kind === 'segment-box') return sceneSamAnswerKey(request.sourceSha256, width, height, 'box', boxKey(request.box));
+  if (request.kind === 'segment-points') {
+    return sceneSamAnswerKey(request.sourceSha256, width, height, 'points', sceneSamPointPromptKey(request.prompt));
+  }
+  return null;
+}
+
+/**
+ * Completed mask answers the client already holds, keyed as the worker memo keys them, so a repeated question is not
+ * sent at all. Only answers the worker memo would also have kept are held (a completed search, an empty one included);
+ * an unavailable answer and the glass-pane count are never held. Bounded by base64 characters held, least recently
+ * used first; answers are frozen, so every caller gets the same immutable reply.
+ */
+export class SceneSamAnswerCache {
+  private readonly entries = new Map<string, { result: GeneralImageSceneSamResult; chars: number }>();
+  private chars = 0;
+  hits = 0;
+
+  constructor(readonly maxEntries = 512, readonly maxChars = 48 * 1024 * 1024) {}
+
+  get size(): number { return this.entries.size; }
+  get retainedChars(): number { return this.chars; }
+
+  get(key: string): GeneralImageSceneSamResult | undefined {
+    const entry = this.entries.get(key);
+    if (!entry) return undefined;
+    this.hits += 1;
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return entry.result;
+  }
+
+  set(key: string, result: GeneralImageSceneSamResult): void {
+    if (result.kind !== 'masks' || result.unavailable || this.maxEntries < 1) return;
+    const chars = result.masks.reduce((sum, mask) => sum + mask.alpha8Base64.length, 0);
+    if (chars > this.maxChars) return;
+    const existing = this.entries.get(key);
+    if (existing) { this.entries.delete(key); this.chars -= existing.chars; }
+    this.entries.set(key, { result, chars });
+    this.chars += chars;
+    for (const [oldest, entry] of this.entries) {
+      if (this.entries.size <= this.maxEntries && this.chars <= this.maxChars) break;
+      this.entries.delete(oldest);
+      this.chars -= entry.chars;
+    }
+  }
 }
 
 export function parseGeneralImageSceneSamResult(value: unknown): GeneralImageSceneSamResult | null {
