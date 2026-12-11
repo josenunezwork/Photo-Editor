@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4a026f252dfc878b63ea5f4100dee28873368291",
-  "editorRevision": "4a026f252dfc878b63ea5f4100dee28873368291",
+  "qualifiedBase": "8f83c74848fed0c5c6e7d85a7e5ee0fc2e880f1b",
+  "editorRevision": "8f83c74848fed0c5c6e7d85a7e5ee0fc2e880f1b",
   "files": [
     {
       "path": "index.html",
@@ -17681,8 +17681,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/useProjectLookAuthoring.ts",
-      "sha256": "2a351e4a500c94a47f3180283c47526e7b7b1a52cb69fb52c1fca8249542f8f8",
-      "bytes": 49365
+      "sha256": "06022189800b9ca90c5edceb3d6ac3540077eefdab3d8cf39644248426ee4e03",
+      "bytes": 49605
     },
     {
       "path": "src/ui/projects/catalogue-flow/useProjectRunTileState.ts",
@@ -18221,8 +18221,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
-      "sha256": "62579edc5729b6ca8ab48e3d5f455b82d6e132e572e1b09b59a7a58f7df8775c",
-      "bytes": 45900
+      "sha256": "b1ee00af7712814ae088a816acad54e344640d69405c323ad01d5a3a74a98574",
+      "bytes": 45985
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodGroupDecisionCopy.ts",
@@ -18401,8 +18401,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodSampleTrialClient.ts",
-      "sha256": "7d318f75a0fa23182d5f27f11c5002f4a6c3e74bed68ffa2ede2bab6367adedc",
-      "bytes": 7112
+      "sha256": "bd982c6188f1fe68dcf9fe89871d9db8b74296c0e44f46c2db78f9cc46eda820",
+      "bytes": 8956
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodSavedLooks.ts",
