@@ -10,6 +10,8 @@
 //   re-enters the key, and `set` overwrites the entry. It never crashes main.
 // - A file that does not parse fails closed (no keys) and is moved aside, never deleted, before the
 //   next write.
+// - An entry for a provider this build does not know (a newer build wrote it) is not corruption: it
+//   is ignored on read and written back unchanged, so the format stays additive and no key is lost.
 // - Every failure is a contract code. A key value, a ciphertext or a path never crosses IPC in an
 //   error, and nothing here logs.
 //
@@ -42,6 +44,8 @@ export const KEYS_FILE_VERSION = 1;
 const MAX_CIPHERTEXT_BASE64 = 8192;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/u;
 const FORBIDDEN_KEY_CHARACTER = /[\s\p{Cc}\p{Cf}]/u;
+/** The shape any provider name, known or from a newer build, must have. Rules out `__proto__`. */
+const PROVIDER_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 
 /** The part of Electron's `safeStorage` this section uses. */
 export interface SafeStorageLike {
@@ -64,9 +68,23 @@ function isStorableKey(value: unknown): value is string {
 }
 
 type Ciphertexts = Partial<Record<DesktopKeyProvider, string>>;
+/** Every stored entry by provider name, including providers this build does not know. */
+type StoredEntries = Map<string, string>;
 
-/** The stored entries, or null when the text is not exactly a version-1 keys file. */
+/** The entries for providers this build knows, or null when the text is not a version-1 keys file. */
 export function parseKeysFile(text: string): Ciphertexts | null {
+  const stored = parseStoredEntries(text);
+  if (stored === null) return null;
+  const entries: Ciphertexts = {};
+  for (const provider of DESKTOP_KEY_PROVIDERS) {
+    const ciphertext = stored.get(provider);
+    if (ciphertext !== undefined) entries[provider] = ciphertext;
+  }
+  return entries;
+}
+
+/** Every entry, known provider or not, or null when the text is not exactly a version-1 keys file. */
+function parseStoredEntries(text: string): StoredEntries | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -77,11 +95,11 @@ export function parseKeysFile(text: string): Ciphertexts | null {
   const file = parsed as { version?: unknown; keys?: unknown };
   if (Object.keys(file).sort().join(',') !== 'keys,version' || file.version !== KEYS_FILE_VERSION) return null;
   if (typeof file.keys !== 'object' || file.keys === null || Array.isArray(file.keys)) return null;
-  const entries: Ciphertexts = {};
+  const entries: StoredEntries = new Map();
   for (const [provider, ciphertext] of Object.entries(file.keys as Record<string, unknown>)) {
-    if (!isProvider(provider)) return null;
+    if (!PROVIDER_NAME.test(provider)) return null;
     if (typeof ciphertext !== 'string' || ciphertext.length === 0 || ciphertext.length > MAX_CIPHERTEXT_BASE64 || !BASE64.test(ciphertext)) return null;
-    entries[provider] = ciphertext;
+    entries.set(provider, ciphertext);
   }
   return entries;
 }
@@ -111,27 +129,34 @@ export function createKeyStore(directory: string, safeStorage: SafeStorageLike):
     if (!available) throw new DesktopSectionError('unavailable');
   };
 
-  const load = async (): Promise<Ciphertexts> => {
+  const load = async (): Promise<StoredEntries> => {
     let text: string;
     try {
       text = await nodeFs.readFile(file, 'utf8');
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map();
       throw new DesktopSectionError('failed');
     }
-    const parsed = parseKeysFile(text);
+    const parsed = parseStoredEntries(text);
     corrupt = parsed === null;
-    return parsed ?? {};
+    return parsed ?? new Map();
   };
 
-  const save = async (entries: Ciphertexts): Promise<void> => {
+  const save = async (entries: StoredEntries): Promise<void> => {
     if (corrupt) {
       // Fail closed kept the entries out; keep the bytes too, beside the new file (still 0600).
       await nodeFs.rename(file, `${file}.corrupt-${Date.now()}`).catch(() => undefined);
       corrupt = false;
     }
-    const keys: Ciphertexts = {};
-    for (const provider of DESKTOP_KEY_PROVIDERS) if (entries[provider] !== undefined) keys[provider] = entries[provider];
+    // Known providers in contract order, then any a newer build wrote, unchanged.
+    const keys: Record<string, string> = {};
+    for (const provider of DESKTOP_KEY_PROVIDERS) {
+      const ciphertext = entries.get(provider);
+      if (ciphertext !== undefined) keys[provider] = ciphertext;
+    }
+    for (const [provider, ciphertext] of [...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      if (!isProvider(provider)) keys[provider] = ciphertext;
+    }
     try {
       await writeFileAtomic(file, `${JSON.stringify({ version: KEYS_FILE_VERSION, keys })}\n`);
     } catch {
@@ -153,12 +178,15 @@ export function createKeyStore(directory: string, safeStorage: SafeStorageLike):
     list: () => serial(async () => {
       requireEncryption();
       const entries = await load();
-      return DESKTOP_KEY_PROVIDERS.filter(provider => entries[provider] !== undefined && decrypt(entries[provider]) !== null);
+      return DESKTOP_KEY_PROVIDERS.filter(provider => {
+        const ciphertext = entries.get(provider);
+        return ciphertext !== undefined && decrypt(ciphertext) !== null;
+      });
     }),
     get: provider => serial(async () => {
       requireEncryption();
       if (!isProvider(provider)) throw new DesktopSectionError('bad-request');
-      const ciphertext = (await load())[provider];
+      const ciphertext = (await load()).get(provider);
       if (ciphertext === undefined) return null;
       const value = decrypt(ciphertext);
       if (value === null) throw new DesktopSectionError('unavailable');
@@ -176,15 +204,15 @@ export function createKeyStore(directory: string, safeStorage: SafeStorageLike):
       // Only a ciphertext that decrypts back to the same value is worth writing.
       if (decrypt(ciphertext) !== value) throw new DesktopSectionError('unavailable');
       const entries = await load();
-      await save({ ...entries, [provider]: ciphertext });
+      entries.set(provider, ciphertext);
+      await save(entries);
     }),
     forget: provider => serial(async () => {
       if (!isProvider(provider)) throw new DesktopSectionError('bad-request');
       const entries = await load();
-      if (entries[provider] === undefined && !corrupt) return;
-      const rest: Ciphertexts = { ...entries };
-      delete rest[provider];
-      await save(rest);
+      if (!entries.has(provider) && !corrupt) return;
+      entries.delete(provider);
+      await save(entries);
     }),
   };
 }

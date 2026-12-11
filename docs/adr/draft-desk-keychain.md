@@ -14,7 +14,8 @@ secrets that is encrypted at rest under the login keychain.
 - **Where keys live on desktop.** The shell's `keys` section (`desktop/src/sections/keys.ts`) encrypts each key with
   Electron `safeStorage`, whose encryption key is the "<app> Safe Storage" item in the macOS login Keychain, and
   writes only the ciphertext to `<userData>/provider-keys.json` (mode 0600, temp file + fsync + rename). A file that
-  does not parse fails closed (no keys) and is moved aside, never deleted.
+  does not parse fails closed (no keys) and is moved aside, never deleted. An entry for a provider this build does not
+  know (written by a newer build) is ignored on read and written back unchanged, so the format stays additive.
 - **No plaintext fallback.** `safeStorage.isEncryptionAvailable()` false answers `unavailable` for `set`, `get` and
   `list`. A `set` whose ciphertext does not decrypt back to the same value is refused.
 - **Identity change.** A ciphertext that no longer decrypts (an ad-hoc rebuild, a removed Keychain item, a refused

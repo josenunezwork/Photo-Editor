@@ -171,10 +171,36 @@ describe('keys section: encrypted store in <userData>/provider-keys.json', () =>
     ['not json', '{'],
     ['wrong version', '{"version":2,"keys":{}}'],
     ['extra field', '{"version":1,"keys":{},"plain":"x"}'],
-    ['unknown provider', '{"version":1,"keys":{"other":"AAAA"}}'],
+    ['unsafe provider name', '{"version":1,"keys":{"__proto__":"AAAA"}}'],
+    ['malformed provider name', '{"version":1,"keys":{"Other Name":"AAAA"}}'],
     ['array keys', '{"version":1,"keys":[]}'],
   ])('parseKeysFile refuses %s', (_name, text) => {
     expect(parseKeysFile(text)).toBeNull();
+  });
+
+  it('a provider this build does not know (a newer build wrote it) is kept, not treated as corrupt', async () => {
+    // Fix round 1: a file from a build with one more provider used to read as empty and be moved aside.
+    const first = makeRoute();
+    await first.call('keys.set', { provider: 'openai', value: SENTINEL });
+    const written = JSON.parse(readFileSync(keyFile(), 'utf8')) as { version: number; keys: Record<string, string> };
+    const futureCiphertext = safe.encryptString('SENTINEL-keychain-future-provider').toString('base64');
+    writeFileSync(keyFile(), JSON.stringify({ version: 1, keys: { ...written.keys, 'future-provider': futureCiphertext } }), { mode: 0o600 });
+
+    const store = createKeyStore(dir, safe);
+    expect(await store.list()).toEqual(['openai']);
+    await store.set('gemini', SENTINEL_2);
+    expect(await store.get('openai')).toBe(SENTINEL);
+    expect(await store.get('gemini')).toBe(SENTINEL_2);
+    await store.forget('gemini');
+    expect(await store.get('openai')).toBe(SENTINEL);
+
+    expect(readdirSync(dir).filter(name => name.includes('.corrupt-'))).toEqual([]);
+    const after = JSON.parse(readFileSync(keyFile(), 'utf8')) as { keys: Record<string, string> };
+    expect(after.keys['future-provider']).toBe(futureCiphertext);
+    expect(Object.keys(parseKeysFile(readFileSync(keyFile(), 'utf8')) ?? { missing: true })).toEqual(['openai']);
+    expect(readFileSync(keyFile(), 'utf8').includes('SENTINEL')).toBe(false);
+    expectNoSentinel(first.replies);
+    expectNoSentinel(consoleCalls);
   });
 
   it('a write that fails before the rename leaves the previous file whole and answers failed', async () => {
