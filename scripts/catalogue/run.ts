@@ -916,8 +916,10 @@ export async function runCatalogue(
     }));
     return result;
   }
-  const requestedConcurrency = prepareConcurrency(options.concurrency);
-  const parallelism = availableParallelism(), freeBytes = freemem();
+  // One machine reading serves the automatic session count and the `Editor sessions` log line, so the line always
+  // explains the count. Available bytes are what the OS can hand back; macOS freemem() alone reads far lower.
+  const parallelism = availableParallelism(), availableBytes = process.availableMemory?.() ?? freemem();
+  const requestedConcurrency = prepareConcurrency(options.concurrency, { parallelism: () => parallelism, availableBytes: () => availableBytes });
   const hero = options.hero ? await readHeroSpec(options.hero) : null;
   const specFile = options.spec ? await batchInput(options.spec) : hero?.source;
   if (!specFile) throw new CatalogueUsageError('--spec or --hero is required');
@@ -1088,7 +1090,7 @@ export async function runCatalogue(
       }));
       const failed = started.find(result => result.status === 'rejected');
       if (failed?.status === 'rejected') throw failed.reason;
-      log(`Editor sessions: ${concurrency}; requested ${options.concurrency ?? 'auto'}; available CPUs ${parallelism}; free bytes ${freeBytes}; startup ${((performance.now() - startupStart) / 1000).toFixed(3)} s.`);
+      log(`Editor sessions: ${concurrency}; requested ${options.concurrency ?? 'auto'}; available CPUs ${parallelism}; available bytes ${availableBytes}; startup ${((performance.now() - startupStart) / 1000).toFixed(3)} s.`);
     }
 
     const toneAdjustments = new Map<string, ImageToneAdjustment>();
