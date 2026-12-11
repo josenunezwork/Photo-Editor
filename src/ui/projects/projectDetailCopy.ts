@@ -128,6 +128,8 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   review: 'Review',
   exportShort: 'Export…',
   more: 'More',
+  /** Shown beside the count, and as the title of the greyed buttons, while a photo action runs. */
+  busyWaiting: 'Waiting for the current photo action to finish…',
   moreLabel: 'More Selection Actions',
   ask: 'Ask',
   askPhotosUnavailable: 'At least one of these photos is unavailable on this device.',
