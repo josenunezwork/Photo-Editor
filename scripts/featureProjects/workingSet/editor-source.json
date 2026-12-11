@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4fdf44197b32ea6229a7ed1d22cfe57aeaf47507",
-  "editorRevision": "4fdf44197b32ea6229a7ed1d22cfe57aeaf47507",
+  "qualifiedBase": "46136e206f91fa2d1982450ca60695057b43a8e9",
+  "editorRevision": "46136e206f91fa2d1982450ca60695057b43a8e9",
   "files": [
     {
       "path": "index.html",
@@ -2826,8 +2826,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "69bd4f8bffbd966824333deaf83eef72d7ab678afc159927b8e7370c04262ecd",
-      "bytes": 181411
+      "sha256": "96e9a5b839d98b3a1fa1a41a588c62d289b34bb577fd9819afd736048badbade",
+      "bytes": 183906
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
