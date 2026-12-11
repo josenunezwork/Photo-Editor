@@ -45,8 +45,10 @@ import {
   type NameTemplateToken,
 } from '@/lib/library/batchExportNameTemplate';
 import {
+  batchExportTemplateValueGap,
   findBatchExportSkuPositionGaps,
   planConfiguredBatchExportNames,
+  type BatchExportNameTokenValues,
   type BatchExportResume,
 } from '@/lib/library/batchExportNamePlanner';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
@@ -64,7 +66,7 @@ import { earlierVersionCount, projectPhotoProductLabel } from '@/ui/projects/pro
 import type { ProjectPhotoLookStatus } from '@/ui/projects/useProjectPhotoLookStates';
 
 import type { BatchExportAuditContext } from './batchExportAudit';
-import { summarizeBatchExportOutput } from './batchExportDimensions';
+import { plannedBatchExportOutput, summarizeBatchExportOutput } from './batchExportDimensions';
 import { batchExportOutputHelp } from './batchExportDimensionsCopy';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { GHOST, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
@@ -321,8 +323,6 @@ export function ProjectBatchExportReviewDialog({
     () => usesTemplate ? parseNameTemplate(draft.nameTemplate ?? '') : null,
     [draft.nameTemplate, usesTemplate],
   );
-  const templateProblem = templateParse && !templateParse.ok ? COPY.template.problem(templateParse.error) : null;
-  const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && templateProblem === null;
   const canPickFolder = typeof window.showDirectoryPicker === 'function';
   const resumeFolder = resume?.destination === 'folder' && canPickFolder;
   const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT && resume?.destination !== 'zip' && !resumeFolder;
@@ -420,9 +420,36 @@ export function ProjectBatchExportReviewDialog({
     }
   }, [open]);
 
+  const namingSettings = useMemo(() => normalizeBatchExportSettings(draft), [draft]);
+  // {look}, {width} and {height}: the Look of a Look export, and each photo's size from the same arithmetic the
+  // export's resize step uses on the stored dimensions. Linked originals' sizes are not known before decoding.
+  const nameTokenValues = useMemo<BatchExportNameTokenValues | undefined>(() => {
+    if (!usesTemplate) return undefined;
+    const outputSizes = new Map<string, { width: number; height: number }>();
+    if (usesSavedAppearance) {
+      for (const { id, width, height } of [...(namingUniverse ?? []), ...activeDocuments]) {
+        if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) continue;
+        const output = plannedBatchExportOutput(width, height, namingSettings);
+        outputSizes.set(id, { width: output.width, height: output.height });
+      }
+    }
+    return { ...(lookName ? { look: lookName } : {}), outputSizes };
+  }, [activeDocuments, namingSettings, lookName, namingUniverse, usesSavedAppearance, usesTemplate]);
+  const templateGap = useMemo(
+    () => templateParse?.ok ? batchExportTemplateValueGap(activeDocuments, namingSettings, nameTokenValues) : null,
+    [activeDocuments, namingSettings, nameTokenValues, templateParse],
+  );
+  const templateProblem = templateParse && !templateParse.ok ? COPY.template.problem(templateParse.error)
+    : templateGap?.kind === 'look' ? COPY.template.noLook
+      : templateGap?.kind === 'size' ? (usesSavedAppearance ? COPY.template.sizesUnknown(templateGap.count) : COPY.template.originalSizesUnknown)
+        : null;
+  const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && templateProblem === null;
   const previewNames = useMemo(
-    () => planConfiguredBatchExportNames(activeDocuments, projectName, normalizeBatchExportSettings(draft), resume, namingUniverse),
-    [activeDocuments, draft, projectName, resume, namingUniverse],
+    // Look and size values go to the planner only for a template, so the fixed patterns call it exactly as before.
+    () => nameTokenValues
+      ? planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, namingUniverse, nameTokenValues)
+      : planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, namingUniverse),
+    [activeDocuments, namingSettings, projectName, resume, namingUniverse, nameTokenValues],
   );
   const [alsoWriteOpen, setAlsoWriteOpen] = useState(false);
   const usesSkuNaming = draft.namingPattern === 'sku';

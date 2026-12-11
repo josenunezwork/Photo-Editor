@@ -694,7 +694,7 @@ describe('custom name template settings', () => {
   it.each([
     ['absent', undefined],
     ['empty', '   '],
-    ['unknown token', '{width}'],
+    ['unknown token', '{colour}'],
     ['unclosed brace', '{sku'],
     ['over-long', `{sku}${'x'.repeat(120)}`],
     ['not a string', 42],

@@ -4,11 +4,12 @@
  * Exported so the export list CSV or a later caption column can reuse the same grammar.
  *
  * Tokens are only values the name planner knows before any file is written: the photo name, its SKU,
- * its place in the export and the project name. The look name and output pixel size are not offered:
- * the planner is never given the look, and the size is known only after each photo is decoded and resized.
+ * its place in the export, the project name, the Look name (when the export comes from a Look run) and the
+ * planned output width and height (from the export's size settings and the photo's stored dimensions).
+ * The caller refuses a template whose look or size value is unknown before export starts.
  */
 
-export const NAME_TEMPLATE_TOKENS = Object.freeze(['title', 'sku', 'seq', 'project'] as const);
+export const NAME_TEMPLATE_TOKENS = Object.freeze(['title', 'sku', 'seq', 'project', 'look', 'width', 'height'] as const);
 export type NameTemplateToken = (typeof NAME_TEMPLATE_TOKENS)[number];
 
 export const MAX_NAME_TEMPLATE_LENGTH = 120;
@@ -36,6 +37,10 @@ export interface NameTemplateValues {
   readonly seq: number;
   /** Width used by a bare `{seq}`. */
   readonly seqDigits: number;
+  /** Absent when unknown; the caller refuses such a template before export, so it renders empty only in a stray call. */
+  readonly look?: string;
+  readonly width?: number;
+  readonly height?: number;
 }
 
 const TOKEN_BODY = /^([a-z]+)(?::([0-9]+))?$/u;
@@ -85,7 +90,7 @@ export function nameTemplateUsesToken(parts: readonly NameTemplatePart[], token:
 
 /** True when every photo would get the same stem, so only de-collision numbers tell them apart. */
 export function nameTemplateIsConstant(parts: readonly NameTemplatePart[]): boolean {
-  return !parts.some(part => part.kind === 'token' && part.token !== 'project');
+  return !parts.some(part => part.kind === 'token' && part.token !== 'project' && part.token !== 'look');
 }
 
 export function renderNameTemplate(parts: readonly NameTemplatePart[], values: NameTemplateValues): string {
@@ -96,6 +101,9 @@ export function renderNameTemplate(parts: readonly NameTemplatePart[], values: N
       case 'sku': return values.sku;
       case 'project': return values.project;
       case 'seq': return String(values.seq).padStart(part.digits ?? values.seqDigits, '0');
+      case 'look': return values.look ?? '';
+      case 'width': return values.width === undefined ? '' : String(values.width);
+      case 'height': return values.height === undefined ? '' : String(values.height);
     }
   }).join('');
 }

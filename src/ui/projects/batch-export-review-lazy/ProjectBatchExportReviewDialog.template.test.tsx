@@ -89,8 +89,8 @@ describe('custom name template', () => {
     const onConfirm = renderDialog();
     await chooseCustom(user);
     await user.clear(templateField());
-    await user.type(templateField(), '{{width}');
-    const reason = COPY.template.problem({ kind: 'unknown-token', token: '{width}' });
+    await user.type(templateField(), '{{colour}');
+    const reason = COPY.template.problem({ kind: 'unknown-token', token: '{colour}' });
     expect(screen.getByRole('alert').textContent).toBe(reason);
     expect(exportButton().disabled).toBe(true);
     expect(exportButton().title).toBe(reason);

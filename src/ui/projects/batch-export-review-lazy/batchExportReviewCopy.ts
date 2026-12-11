@@ -143,6 +143,9 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
       sku: 'SKU (photo name when there is none)',
       seq: 'Sequence number',
       project: 'Project name',
+      look: 'Look name',
+      width: 'Width in pixels',
+      height: 'Height in pixels',
     } satisfies Record<NameTemplateToken, string>,
     help: 'Type text and insert parts. {seq:2} pads the number to 2 digits.',
     firstNames: 'First names',
@@ -155,6 +158,11 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
         case 'unknown-token': return `${error.token} isn’t a part you can use. Choose one from Insert.`;
       }
     },
+    // A part whose value is unknown is refused like an unknown part, before any file is written.
+    noLook: '{look} needs a look. Export the kept photos of a look, or remove {look}.',
+    originalSizesUnknown: 'Sizes of linked originals aren’t known before export. Use the saved project appearance, or remove {width} and {height}.',
+    sizesUnknown: (count: number) =>
+      `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} no known size for {width} and {height}. Remove them from the name pattern.`,
   },
   skuNamingHelp: 'Uses the matched SKU and CSV Image Position. Position 1 gets the plain SKU, and later positions add their number.',
   missingSkuPositions: (count: number) => `Missing CSV image positions for ${countNoun(count, 'product')}`,
