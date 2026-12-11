@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "316590f7f16ce76d898e819155f184807b44f574",
-  "editorRevision": "316590f7f16ce76d898e819155f184807b44f574",
+  "qualifiedBase": "49ee5a56fd5785965eb8f9c374645fe0846ed1e6",
+  "editorRevision": "49ee5a56fd5785965eb8f9c374645fe0846ed1e6",
   "files": [
     {
       "path": "index.html",
@@ -9696,8 +9696,8 @@
     },
     {
       "path": "src/lib/pixelOps/connectedComponents.ts",
-      "sha256": "337ac6f7286615c48a5fdd4790460c165eefed14bcd665c7f79429b04e7b68d8",
-      "bytes": 1956
+      "sha256": "167ad270678f875bb618e9b321478c16c518bec7ca736c94621291075537ccbb",
+      "bytes": 3708
     },
     {
       "path": "src/lib/pixelOps/crosshatch.ts",
