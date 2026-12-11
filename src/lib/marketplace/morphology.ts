@@ -81,47 +81,51 @@ export function squaredDistanceTransformInto(sites: Uint8Array, width: number, h
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 0 || height < 0) throw new RangeError('squaredDistanceTransformInto: size must be non-negative integers');
   if ((width - 1) * (width - 1) + (height - 1) * (height - 1) >= SQUARED_DISTANCE_NO_SITE) throw new RangeError('squaredDistanceTransformInto: frame too large for Int32 squared distances');
   if (out.length < width * height) throw new RangeError('squaredDistanceTransformInto: output is smaller than the frame');
-  const NO_SITE = SQUARED_DISTANCE_NO_SITE, INF = 1e20;
-  const n = Math.max(width, height);
-  const f = new Float64Array(n), d = new Float64Array(n), z = new Float64Array(n + 1), v = new Int32Array(n);
-  const pass = (length: number): void => {
-    let k = 0;
-    v[0] = 0; z[0] = -INF; z[1] = INF;
-    for (let q = 1; q < length; q += 1) {
-      let s = ((f[q]! + q * q) - (f[v[k]!]! + v[k]! * v[k]!)) / (2 * q - 2 * v[k]!);
-      while (s <= z[k]!) {
-        k -= 1;
-        s = ((f[q]! + q * q) - (f[v[k]!]! + v[k]! * v[k]!)) / (2 * q - 2 * v[k]!);
-      }
-      k += 1; v[k] = q; z[k] = s; z[k + 1] = INF;
-    }
-    k = 0;
-    for (let q = 0; q < length; q += 1) {
-      while (z[k + 1]! < q) k += 1;
-      d[q] = (q - v[k]!) * (q - v[k]!) + f[v[k]!]!;
-    }
-  };
+  const NO_SITE = 2147483647; // SQUARED_DISTANCE_NO_SITE as a local literal: no binding lookup in the hot loops.
   // Column pass: `out` first holds the distance (not squared) to the nearest site above, `NO_SITE` when none.
   const last = new Int32Array(width).fill(-1);
   for (let y = 0; y < height; y += 1) {
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
-      if (sites[row + x]) { last[x] = y; out[row + x] = 0; } else out[row + x] = last[x]! < 0 ? NO_SITE : y - last[x]!;
+      if (sites[row + x]) { last[x] = y; out[row + x] = 0; } else { const l = last[x]!; out[row + x] = l < 0 ? NO_SITE : y - l; }
     }
   }
   last.fill(-1);
   for (let y = height - 1; y >= 0; y -= 1) {
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
-      if (sites[row + x]) last[x] = y;
-      const below = last[x]! < 0 ? NO_SITE : last[x]! - y, nearest = Math.min(out[row + x]!, below);
-      out[row + x] = nearest === NO_SITE ? NO_SITE : nearest * nearest;
+      const i = row + x;
+      if (sites[i]) { last[x] = y; out[i] = 0; continue; }
+      const above = out[i]!, l = last[x]!;
+      const nearest = l < 0 ? above : (l - y < above ? l - y : above);
+      if (nearest !== NO_SITE) out[i] = nearest * nearest;
     }
   }
+  // Row pass: the lower envelope of the columns that have a site. A no-site column's parabola never reaches the
+  // envelope once a finite one exists (the doc above), so leaving it out gives the same values with less work, and a
+  // row with no finite column stays `NO_SITE` as it is. `h` is f(v) + v² and `fv` is f(v): both are integers below the
+  // sentinel (the size check above), so they stay Int32 and the output sum never leaves integer arithmetic.
+  const v = new Int32Array(width), fv = new Int32Array(width), h = new Int32Array(width), z = new Float64Array(width + 1);
   for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) { const c = out[y * width + x]!; f[x] = c === NO_SITE ? INF : c; }
-    pass(width);
-    for (let x = 0; x < width; x += 1) out[y * width + x] = d[x]! >= INF / 2 ? NO_SITE : d[x]!;
+    const row = y * width;
+    let k = -1;
+    for (let q = 0; q < width; q += 1) {
+      const c = out[row + q]!;
+      if (c === NO_SITE) continue;
+      const hq = c + q * q;
+      if (k < 0) { k = 0; v[0] = q; fv[0] = c; h[0] = hq; z[0] = -Infinity; continue; }
+      let s = (hq - h[k]!) / (2 * q - 2 * v[k]!);
+      while (s <= z[k]!) { k -= 1; s = (hq - h[k]!) / (2 * q - 2 * v[k]!); }
+      k += 1; v[k] = q; fv[k] = c; h[k] = hq; z[k] = s;
+    }
+    if (k < 0) continue;
+    z[k + 1] = Infinity;
+    // Parabola j owns the q with z[j] < q <= z[j+1]: the same q the scan `while (z[j+1] < q) j++` gives it.
+    let q = 0;
+    for (let j = 0; j <= k && q < width; j += 1) {
+      const vj = v[j]!, fj = fv[j]!, bound = z[j + 1]!, end = bound >= width - 1 ? width - 1 : Math.floor(bound);
+      for (; q <= end; q += 1) { const dq = q - vj; out[row + q] = dq * dq + fj; }
+    }
   }
   return out;
 }
@@ -134,42 +138,89 @@ export function siteBounds(mask: Uint8Array, width: number, height: number, marg
   let minX = width, minY = height, maxX = -1, maxY = -1;
   for (let y = 0; y < height; y += 1) {
     const row = y * width;
-    for (let x = 0; x < width; x += 1) {
-      if (!mask[row + x]) continue;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
+    // Leftmost site in [0, minX), rightmost in (maxX, width); only when both miss does the row's [minX, maxX] span decide
+    // whether the row holds a site, and the first hit there ends the scan.
+    let x = 0;
+    while (x < minX && !mask[row + x]) x += 1;
+    let hit = x < minX;
+    if (hit) minX = x;
+    if (maxX < 0 && !hit) continue; // No site yet and none in this row (minX was width, so the whole row was scanned).
+    let r = width - 1;
+    const stop = maxX < minX ? minX : maxX;
+    while (r > stop && !mask[row + r]) r -= 1;
+    if (r > stop || (r === stop && mask[row + r])) { if (r > maxX) maxX = r; hit = true; }
+    if (!hit) { for (let m = minX; m <= maxX; m += 1) if (mask[row + m]) { hit = true; break; } }
+    if (hit) { if (y < minY) minY = y; maxY = y; }
   }
   if (maxX < 0) return null;
   const x0 = Math.max(0, minX - margin), y0 = Math.max(0, minY - margin);
   return { x: x0, y: y0, width: Math.min(width, maxX + margin + 1) - x0, height: Math.min(height, maxY + margin + 1) - y0 };
 }
 
-export function dilate(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
-  if (radius <= 0) return binaryCopy(mask);
-  const out = new Uint8Array(mask.length), limit = radius * radius;
-  // The distance transform is exact inside the crop because every site lies in it, and every pixel outside the crop is
-  // farther than `radius` from all sites. A small mark on a large photo then costs its own neighbourhood, not the frame,
-  // which kept Ask's on-device removal blocking the page for over a second as its draft arrived.
-  const bounds = siteBounds(mask, width, height, Math.ceil(radius));
-  if (!bounds) return out;
-  const sites = bounds.width === width && bounds.height === height ? mask : cropMask(mask, width, bounds);
-  const distance = squaredDistanceTransform(sites, bounds.width, bounds.height);
-  for (let y = 0; y < bounds.height; y += 1) {
-    const from = y * bounds.width, to = (bounds.y + y) * width + bounds.x;
-    for (let x = 0; x < bounds.width; x += 1) out[to + x] = distance[from + x]! <= limit ? 1 : 0;
-  }
-  return out;
+/** The largest integer `f` in [0, cap] with f² <= limit (limit >= 0; Infinity gives `cap`). Every square is exact. */
+function floorRoot(limit: number, cap: number): number {
+  let f = Math.min(Math.floor(Math.sqrt(limit)), cap);
+  while (f > 0 && f * f > limit) f -= 1;
+  while (f < cap && (f + 1) * (f + 1) <= limit) f += 1;
+  return f;
 }
 
-function cropMask(mask: Uint8Array, width: number, bounds: { x: number; y: number; width: number; height: number }): Uint8Array {
-  const out = new Uint8Array(bounds.width * bounds.height);
-  for (let y = 0; y < bounds.height; y += 1) {
-    const from = (bounds.y + y) * width + bounds.x;
-    out.set(mask.subarray(from, from + bounds.width), y * bounds.width);
+/**
+ * Marks with 1 every pixel of the `bounds` rectangle of a `width`-wide frame whose squared Euclidean distance to the
+ * nearest site inside `bounds` is at most `limit`, writing into `out` (same geometry as `src`; pixels it does not mark
+ * are left as they are). A site is a pixel with `src` non-zero, or zero when `invert` is 1. Separable and exact: a column
+ * sweep gives each pixel its vertical distance g to the nearest site in its column (capped past the radius), and a
+ * site column at distance g covers the row span of half-width floor(sqrt(limit - g²)) around it. Integer-only, O(1) per
+ * pixel, and 4 B/px of scratch.
+ */
+function coverDisk(src: Uint8Array, width: number, bounds: { x: number; y: number; width: number; height: number }, invert: number, limit: number, out: Uint8Array): void {
+  const bx = bounds.x, by = bounds.y, bw = bounds.width, bh = bounds.height;
+  const gMax = floorRoot(limit, bh - 1), cap = gMax + 1;
+  const half = new Int32Array(cap);
+  for (let g = 0; g <= gMax; g += 1) half[g] = floorRoot(limit - g * g, bw - 1);
+  // Down sweep: g[] holds the distance to the nearest site at or above, capped at `cap` (no reach).
+  const above = new Int32Array(bw * bh), last = new Int32Array(bw).fill(-cap);
+  for (let y = 0; y < bh; y += 1) {
+    const from = (by + y) * width + bx, to = y * bw;
+    for (let x = 0; x < bw; x += 1) {
+      if ((src[from + x] ? 1 : 0) !== invert) { last[x] = y; above[to + x] = 0; } else { const d = y - last[x]!; above[to + x] = d < cap ? d : cap; }
+    }
   }
+  // Up sweep, finishing one row at a time: reach[s] is the farthest right end of a span starting at s.
+  const next = new Int32Array(bw).fill(bh + cap), reach = new Int32Array(bw);
+  for (let y = bh - 1; y >= 0; y -= 1) {
+    const from = (by + y) * width + bx, to = y * bw;
+    let any = false;
+    for (let x = 0; x < bw; x += 1) {
+      let g = above[to + x]!;
+      if (g !== 0) {
+        if ((src[from + x] ? 1 : 0) !== invert) { next[x] = y; g = 0; } else { const d = next[x]! - y; if (d < g) g = d; }
+      } else next[x] = y;
+      if (g > gMax) continue;
+      if (!any) { reach.fill(-1); any = true; }
+      const w = half[g]!, s = x > w ? x - w : 0, e = x + w;
+      if (e > reach[s]!) reach[s] = e;
+    }
+    if (!any) continue;
+    let end = -1;
+    for (let x = 0; x < bw; x += 1) {
+      const e = reach[x]!;
+      if (e > end) end = e;
+      if (end >= x) out[from + x] = 1;
+    }
+  }
+}
+
+export function dilate(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
+  if (radius <= 0) return binaryCopy(mask);
+  const out = new Uint8Array(mask.length);
+  if (Number.isNaN(radius)) return out; // NaN compares false everywhere: the old transform path marked nothing either.
+  // Every pixel outside the sites' bounds grown by the radius is farther than `radius` from all of them, so a small mark
+  // on a large photo costs its own neighbourhood, not the frame (Ask's on-device removal once blocked the page for over
+  // a second on this as its draft arrived).
+  const bounds = siteBounds(mask, width, height, Math.ceil(radius));
+  if (!bounds) return out;
+  coverDisk(mask, width, bounds, 0, radius * radius, out);
   return out;
 }
 
@@ -182,23 +233,26 @@ function binaryCopy(mask: Uint8Array): Uint8Array {
 
 export function erode(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
   if (radius <= 0) return binaryCopy(mask);
-  const out = new Uint8Array(mask.length), limit = radius * radius;
+  const out = new Uint8Array(mask.length);
+  if (Number.isNaN(radius)) return out;
+  const limit = radius * radius;
   // A mask pixel's nearest in-frame outside pixel lies in the mask's bounds grown by one: clamping any farther one onto
   // that ring keeps it in the frame and outside the mask while neither coordinate difference grows. Where the frame cuts
-  // the ring, the frame-exterior clause below decides, as it does for the whole frame.
+  // the ring, the frame-exterior band below decides, as it does for the whole frame.
   const bounds = siteBounds(mask, width, height, 1);
   if (!bounds) return out;
-  const outside = new Uint8Array(bounds.width * bounds.height);
-  for (let y = 0; y < bounds.height; y += 1) {
-    const from = (bounds.y + y) * width + bounds.x, to = y * bounds.width;
-    for (let x = 0; x < bounds.width; x += 1) outside[to + x] = mask[from + x] ? 0 : 1;
-  }
-  const distance = squaredDistanceTransform(outside, bounds.width, bounds.height);
-  for (let cy = 0; cy < bounds.height; cy += 1) {
-    const y = bounds.y + cy;
-    for (let cx = 0; cx < bounds.width; cx += 1) {
-      const x = bounds.x + cx, i = y * width + x, frame = Math.min(x + 1, width - x, y + 1, height - y);
-      out[i] = mask[i] && distance[cy * bounds.width + cx]! > limit && frame * frame > limit ? 1 : 0;
+  // `out` first marks the pixels within the radius of an outside pixel; a mask pixel survives when it is unmarked and
+  // its frame distance min(x+1, width-x, y+1, height-y) squared exceeds the limit, i.e. it is more than `band` from
+  // every edge.
+  coverDisk(mask, width, bounds, 1, limit, out);
+  const band = floorRoot(limit, Math.max(width, height));
+  const x0 = Math.max(bounds.x, band), x1 = Math.min(bounds.x + bounds.width, width - band);
+  const y0 = Math.max(bounds.y, band), y1 = Math.min(bounds.y + bounds.height, height - band);
+  for (let y = bounds.y; y < bounds.y + bounds.height; y += 1) {
+    const row = y * width, inBand = y >= y0 && y < y1;
+    for (let x = bounds.x; x < bounds.x + bounds.width; x += 1) {
+      const i = row + x;
+      out[i] = inBand && x >= x0 && x < x1 && mask[i] && !out[i] ? 1 : 0;
     }
   }
   return out;

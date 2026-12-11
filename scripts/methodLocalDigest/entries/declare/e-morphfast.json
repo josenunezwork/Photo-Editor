@@ -1,0 +1,6 @@
+{
+  "lane": "e-morphfast",
+  "files": ["src/lib/marketplace/morphology.ts"],
+  "kind": "equivalent",
+  "reason": "dilate, erode and squaredDistanceTransformInto rewritten for speed with byte-identical outputs (morphology.fast.test.ts compares them against frozen copies over every radius 0..64 and edge cases)."
+}
