@@ -565,7 +565,7 @@
     {
       "file": "src/lib/library/projectPhotoBrandRaster.ts",
       "row": "02df7302a23dcfd83862c96b441d23b81ff961e80ff547c630bea596f271e0d5",
-      "accepted": "02df7302a23dcfd83862c96b441d23b81ff961e80ff547c630bea596f271e0d5"
+      "accepted": "0f75b3d95cd0635ef1776cdcc983d0e918e023a865a19870fa7353ab18f9edc6"
     },
     {
       "file": "src/lib/library/projectPhotoPrep.worker.ts",
@@ -580,7 +580,7 @@
     {
       "file": "src/lib/library/projectPhotoPrepStore.ts",
       "row": "5ea6dfc79d533c823e8d6429922f510e9e4f1b2e8783e3039d7e98d2ec7872fd",
-      "accepted": "5ea6dfc79d533c823e8d6429922f510e9e4f1b2e8783e3039d7e98d2ec7872fd"
+      "accepted": "521f1651ef731ae900b603ea18be7080eeee8308292135d58c17b3fda992e2ba"
     },
     {
       "file": "src/lib/library/projectPhotoPrepSubject.ts",

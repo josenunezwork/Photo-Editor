@@ -1,14 +1,15 @@
 {
-  "base": "97c13dc317b28139d676f2a09f07ed0b6a051cd7c1b3f1e2ecb39cd3357842a2",
-  "accepted": "d766a7648a73d0a29f9ef1ef842b77c8e516d9e194dece99096111e9cfb3552f",
+  "base": "d766a7648a73d0a29f9ef1ef842b77c8e516d9e194dece99096111e9cfb3552f",
+  "accepted": "96ead2110a86de44b1f6cf10c8f838fa3b857f8f0a048ed8640eb0e7ca74613e",
   "declarations": [
     {
-      "lane": "bs-labelfast",
+      "lane": "desk-gridreads",
       "files": [
-        "src/lib/pixelOps/connectedComponents.ts"
+        "src/lib/library/projectPhotoPrepStore.ts",
+        "src/lib/library/projectPhotoBrandRaster.ts"
       ],
       "kind": "equivalent",
-      "reason": "labelComponents gains an interior fast path (no bounds tests, unrolled neighbour offsets in the old dy/dx order) for pixels off the frame; push order is unchanged, so labels and components are byte-identical. connectedComponents.fastPath.test.ts compares against main's function on seeded random masks (densities 0.1/0.5/0.9), full, empty, 1xN, Nx1, 2x2 and frame-touching masks in both connectivities."
+      "reason": "The prep witness check and the brand-mark learn raster open linked files through readLinkedFile with a permission function reproducing the old queryPermission?.() === 'granted' test (no queryPermission = not read), and the learn raster still skips the check for a verified file; the File read, its bytes, the digest compare, the decode and every failure outcome (false / null) are unchanged (linkedSource.gridReads.test.ts compares each with main's copy). No saved Look can produce different output or holds."
     }
   ],
   "legacyIdentity": []

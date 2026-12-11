@@ -1,6 +1,0 @@
-{
-  "lane": "desk-gridreads",
-  "files": ["src/lib/library/projectPhotoPrepStore.ts", "src/lib/library/projectPhotoBrandRaster.ts"],
-  "kind": "equivalent",
-  "reason": "The prep witness check and the brand-mark learn raster open linked files through readLinkedFile with a permission function reproducing the old queryPermission?.() === 'granted' test (no queryPermission = not read), and the learn raster still skips the check for a verified file; the File read, its bytes, the digest compare, the decode and every failure outcome (false / null) are unchanged (linkedSource.gridReads.test.ts compares each with main's copy). No saved Look can produce different output or holds."
-}
