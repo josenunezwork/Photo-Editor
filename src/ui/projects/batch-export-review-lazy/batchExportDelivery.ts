@@ -530,6 +530,13 @@ async function runSingleConfiguredBatchExport(
   const altTextParts = altTextParse?.ok && !altTextTemplateNeedsLook(altTextParse.parts, look) ? altTextParse.parts : null;
   const seqDigits = Math.max(3, String(plan.length).length);
   const seqById = new Map(plan.map((entry, index) => [entry.id, index + 1]));
+  // One render for the list's Alt Text cell and the file's Description, so the two never differ.
+  const renderAltText = (parts: NonNullable<typeof altTextParts>, photo: {
+    readonly title: string; readonly sku: string; readonly seq: number; readonly width: number; readonly height: number;
+  }) => renderBatchExportAltText(parts, {
+    title: photo.title, sku: photo.sku, project: project.name, seq: photo.seq, seqDigits, width: photo.width, height: photo.height,
+    ...(look ? { look } : {}),
+  });
   const resolvedByFile = new WeakMap<File, ResolvedPhoto>();
   const resolvedByPlannedName = new Map<string, ResolvedPhoto>();
   const writtenRows: BatchExportListRow[] = [];
@@ -552,12 +559,7 @@ async function runSingleConfiguredBatchExport(
     if (settings.includeExportListCsv) {
       writtenRows.push({
         fileName: actualName, sku, width, height,
-        ...(altTextParts ? {
-          altText: renderBatchExportAltText(altTextParts, {
-            title: meta.title, sku, project: project.name, seq: meta.seq, seqDigits, width, height,
-            ...(look ? { look } : {}),
-          }),
-        } : {}),
+        ...(altTextParts ? { altText: renderAltText(altTextParts, meta) } : {}),
       });
     }
     if (auditContext) written.set(refId, actualName);
@@ -618,9 +620,17 @@ async function runSingleConfiguredBatchExport(
       ...(prepareWindow > 0 ? { prepareWindow } : {}),
       resolveFile: async (ref, current) => {
         const plannedName = plannedById.get(ref.id) ?? ref.title;
+        const sku = ref.product?.sku ?? ref.product?.handle ?? '';
+        const seq = seqById.get(ref.id) ?? 0;
+        // A JPEG or PNG also carries its alt text as the file's Description; without the column, main's call exactly.
+        const parts = altTextParts;
+        const describe = parts
+          ? ({ width, height }: { readonly width: number; readonly height: number }) => renderAltText(parts, { title: ref.title, sku, seq, width, height })
+          : undefined;
         // The file carries only its own name; the delivery places it in its subfolder.
         const detailed = await exportConfiguredProjectPhotoDetailed(
           ref, splitBatchExportPath(plannedName).name, settings, resolveDocumentFile, current,
+          ...(describe ? [describe] as const : [] as const),
         );
         if (!detailed) return null;
         refIdByFile.set(detailed.file, ref.id);
@@ -631,8 +641,8 @@ async function runSingleConfiguredBatchExport(
           const meta = {
             refId: ref.id,
             title: ref.title,
-            seq: seqById.get(ref.id) ?? 0,
-            sku: ref.product?.sku ?? ref.product?.handle ?? '',
+            seq,
+            sku,
             width: detailed.width,
             height: detailed.height,
           };

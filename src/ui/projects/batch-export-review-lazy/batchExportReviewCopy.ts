@@ -162,6 +162,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     placeholder: 'None',
     help: 'Written into every JPEG and PNG. Nothing else from the original photos is kept.',
     webpNote: 'WebP files carry no author or copyright. Choose JPEG or PNG to include them.',
+    altTextNote: 'Alt text, when set, is also written into each JPEG and PNG as its description.',
   },
   backgroundLabel: 'Background',
   backgrounds: {

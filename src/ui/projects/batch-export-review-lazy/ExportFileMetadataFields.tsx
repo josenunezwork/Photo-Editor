@@ -24,7 +24,7 @@ export function withExportFileMetadataField<T extends ExportFileMetadataValues>(
 
 /**
  * Optional Author and Copyright written into each exported file. Empty by default; a format that cannot carry them
- * keeps the typed values and says once that its files carry no copyright.
+ * keeps the typed values and says once that its files carry no copyright. One static line says alt text goes in too.
  */
 export function ExportFileMetadataFields({
   id, format, values, onChange, labelClassName, fieldClassName, metaClassName,
@@ -70,6 +70,7 @@ export function ExportFileMetadataFields({
         </div>
       </div>
       <p className={metaClassName} id={`${id}-help`}>{!carries && typed ? COPY.webpNote : COPY.help}</p>
+      <p className={metaClassName}>{COPY.altTextNote}</p>
     </div>
   );
 }

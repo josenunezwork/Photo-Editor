@@ -12,6 +12,8 @@ import {
 } from '@/lib/library/batchExportFileSize';
 import {
   batchExportFileMetadata,
+  batchExportFormatCarriesFileMetadata,
+  normalizeBatchExportFileText,
   resolveBatchExportLongEdgePx,
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
@@ -108,6 +110,12 @@ export interface DetailedConfiguredExportPhoto {
   readonly overFileSizeCap?: OverFileSizeCap;
 }
 
+/** The metadata writer's Description limit (EXPORT_METADATA_CHARACTER_LIMITS.description); a longer text is cut to it. */
+export const MAX_BATCH_EXPORT_FILE_DESCRIPTION_LENGTH = 2_048;
+
+/** A photo's Description for an output of this size, or undefined for none. */
+export type BatchExportFileDescriber = (size: { readonly width: number; readonly height: number }) => string | undefined;
+
 /**
  * Resolves and encodes one project photo according to the reviewed batch export
  * settings, returning the output File alongside its actual pixel dimensions.
@@ -120,6 +128,7 @@ export async function exportConfiguredProjectPhotoDetailed(
   settings: BatchExportSettings,
   resolveSavedFile: (ref: LibraryDocumentRef) => Promise<File | null>,
   current: ProjectExportFence = () => true,
+  describe?: BatchExportFileDescriber,
 ): Promise<DetailedConfiguredExportPhoto | null> {
   if (!await current()) return null;
   const original = settings.sourceChoice === 'originals' ? projectExportOriginalSource(ref) : undefined;
@@ -127,6 +136,18 @@ export async function exportConfiguredProjectPhotoDetailed(
     : settings.background === 'white' ? [255, 255, 255] : undefined;
   // Only what the person typed: source metadata is never carried, and an empty field adds no option at all.
   const metadata = batchExportFileMetadata(settings);
+  // The Description is rendered for each encode's own output size, so it matches the size the export list records.
+  // WebP carries no metadata; without a describer every option is main's.
+  const describeFor = describe && batchExportFormatCarriesFileMetadata(settings.format)
+    ? (size: { readonly width: number; readonly height: number }) => {
+      const raw = describe(size);
+      return raw === undefined ? undefined : normalizeBatchExportFileText(raw, MAX_BATCH_EXPORT_FILE_DESCRIPTION_LENGTH);
+    }
+    : undefined;
+  const metadataFor = (size: { readonly width: number; readonly height: number }) => {
+    const description = describeFor?.(size);
+    return description ? { ...metadata, description } : metadata;
+  };
 
   let pixels: PixelBuffer | null = null;
 
@@ -145,7 +166,8 @@ export async function exportConfiguredProjectPhotoDetailed(
       throw new Error(COPY.couldNotDecode(detail), { cause: error });
     });
     if (!await current()) return null;
-    if (decoded.copyOriginal) {
+    // A copied file carries no text, so a photo with a Description is encoded instead (its size is unchanged).
+    if (decoded.copyOriginal && !describeFor?.(decoded.pixels)) {
       return {
         file: new File([sourceFile], fileName, { type: 'image/png' }),
         width: decoded.pixels.width,
@@ -161,19 +183,24 @@ export async function exportConfiguredProjectPhotoDetailed(
   const source = pixels;
   const capKb = settings.format === 'png' ? undefined : normalizeBatchExportMaxFileKb(settings.maxFileKb);
   const watch = watchFence(current);
-  const encodeAt = (options: Pick<EncodeOptions, 'resize' | 'padToSquare'>, quality: number) => encodePixelsToBlob(
-    source,
-    {
-      format: settings.format,
-      ...(options.resize ? { resize: options.resize } : {}),
-      ...(options.padToSquare === undefined ? {} : { padToSquare: options.padToSquare }),
-      ...(settings.format === 'png' ? {} : { quality: quality / 100 }),
-      ...(matte ? { matte, flattenAlpha: true } : {}),
-      ...(metadata ? { metadata } : {}),
-    },
-    true,
-    watch.signal,
-  );
+  const encodeAt = (
+    options: Pick<EncodeOptions, 'resize' | 'padToSquare'>, quality: number, size: { readonly width: number; readonly height: number },
+  ) => {
+    const fileMetadata = metadataFor(size);
+    return encodePixelsToBlob(
+      source,
+      {
+        format: settings.format,
+        ...(options.resize ? { resize: options.resize } : {}),
+        ...(options.padToSquare === undefined ? {} : { padToSquare: options.padToSquare }),
+        ...(settings.format === 'png' ? {} : { quality: quality / 100 }),
+        ...(matte ? { matte, flattenAlpha: true } : {}),
+        ...(fileMetadata ? { metadata: fileMetadata } : {}),
+      },
+      true,
+      watch.signal,
+    );
+  };
   let encoded: Blob;
   let width = planned.width;
   let height = planned.height;
@@ -181,7 +208,7 @@ export async function exportConfiguredProjectPhotoDetailed(
   try {
     if (capKb === undefined) {
       // No cap: main's one encode, with the same arguments.
-      encoded = await encodeAt(planned, settings.quality);
+      encoded = await encodeAt(planned, settings.quality, planned);
     } else {
       const plannedLong = Math.max(planned.width, planned.height);
       const found = await planBatchExportFileSize({
@@ -191,7 +218,7 @@ export async function exportConfiguredProjectPhotoDetailed(
         height: planned.height,
         encode: async ({ quality, longEdge }) => {
           const size = longEdge === plannedLong ? planned : smallerOutput(source, longEdge, planned.padToSquare !== undefined);
-          const blob = await encodeAt(size, quality);
+          const blob = await encodeAt(size, quality, size);
           return { bytes: blob.size, result: { blob, width: size.width, height: size.height } };
         },
       });
