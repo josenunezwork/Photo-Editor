@@ -1,4 +1,4 @@
-# Draft ADR: one platform seam for a desktop shell
+# ADR 0255 — Draft ADR: one platform seam for a desktop shell
 
 Status: draft, 2026-12-10. The integrator numbers it on landing.
 

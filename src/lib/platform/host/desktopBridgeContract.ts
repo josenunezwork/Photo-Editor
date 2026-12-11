@@ -5,7 +5,7 @@
 // reply before using it. Both reject anything that is not exactly the documented shape: extra keys,
 // wrong types, unsafe paths, non-hex ids, NaN, negative or fractional counts, and over-cap sizes.
 // Errors cross the boundary as `{ ok: false, code }` and never carry a stack, path or payload text.
-// No automation, agent or MCP tool may call `folders` or `engine.start/stop` (docs/adr/draft-desk-seam.md).
+// No automation, agent or MCP tool may call `folders` or `engine.start/stop` (docs/adr/0255-draft-adr-one-platform-seam-for-a-desktop-shell.md).
 
 export const DESKTOP_APP_ORIGIN = 'gimpshop://app' as const;
 export const DESKTOP_BRIDGE_GLOBAL = 'gimpshopDesktop' as const;
