@@ -1,4 +1,10 @@
-// Fast JPEG → RGBA8 decode for the CLI/Method source decoder (`decode.ts`): mozjpeg's decoder compiled to WASM
+// Fast JPEG → RGBA8 decode for the CLI/Method source decoder (`decode.ts`). Backends in order: the optional libjpeg-turbo
+// add-on (`jpegTurboNative.ts`, built locally by native/jpeg-turbo-node/build.sh, accurate IDCT; same pixels as the WASM
+// decoder, about 4x faster), then mozjpeg WASM, then jpeg-js. When the add-on is absent, fails to load or throws on a
+// file (any libjpeg warning is an error there), that file goes to the WASM path below, unchanged.
+// GIMPSHOP_JPEG_DECODER=wasm skips the add-on; =js forces jpeg-js.
+//
+// The WASM backend is mozjpeg's decoder compiled to WASM
 // (`@jsquash/jpeg`, Apache-2.0). It runs libjpeg's accurate integer IDCT and fancy chroma upsampling, so its pixels are
 // the reference libjpeg-turbo decode that browsers and Pillow produce (bit-exact with Pillow on the development photos),
 // about 4x faster than the vendored jpeg-js. When the WASM does not load, fails on a file, or libjpeg reports any warning
@@ -6,8 +12,9 @@
 // (`jpegDecodeRgba.ts`), which then decides exactly as before whether the data is invalid. GIMPSHOP_JPEG_DECODER=js
 // forces jpeg-js.
 //
-// The libjpeg-turbo Node-API add-on (@julusian/jpeg-turbo) was measured and rejected: it hard-codes TJFLAG_FASTDCT, whose
-// inexact IDCT moved 99% of pure-white (255) backdrop pixels to 254 on the same photos.
+// The published libjpeg-turbo Node-API add-on (@julusian/jpeg-turbo) was measured and rejected: it hard-codes
+// TJFLAG_FASTDCT, whose inexact IDCT moved 99% of pure-white (255) backdrop pixels to 254 on the same photos. Our own
+// add-on turns FASTDCT off.
 //
 // WASM memory only grows: one 64 MP decode leaves the instance's heap at about 263 MB (the RGBA size) for the rest of
 // the process. After a decode above JPEG_WASM_RESET_PIXELS the instance is dropped and the next file instantiates a fresh one
@@ -25,14 +32,15 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 import { decodeJpegRgba, type JpegRgbaImage } from './jpegDecodeRgba';
+import { loadJpegTurboAddon } from './jpegTurboNative';
 
-export type JpegDecoderBackend = 'wasm' | 'js';
+export type JpegDecoderBackend = 'native' | 'wasm' | 'js';
 
 /** The package the decode cache identity in decode.ts names by exact version; jpegWasmDecode.test.ts checks it. */
 export const JPEG_WASM_PACKAGE = '@jsquash/jpeg';
 
-/** How many JPEGs each backend decoded in this process, and how many WASM failures fell back (never reset). */
-export const jpegDecodeBackends = { wasm: 0, js: 0, wasmFallbacks: 0 };
+/** How many JPEGs each backend decoded in this process, and how many native or WASM failures fell back (never reset). */
+export const jpegDecodeBackends = { native: 0, wasm: 0, js: 0, nativeFallbacks: 0, wasmFallbacks: 0 };
 
 interface WasmDecoder { decode(bytes: Uint8Array, preserveOrientation: boolean): { width: number; height: number; data: Uint8ClampedArray } | null }
 
@@ -138,14 +146,17 @@ function dropWasmAfter(pixels: number): void {
   jpegWasmInstances.dropped += 1;
 }
 
-/** The backend GIMPSHOP_JPEG_DECODER asks for: `js` forces jpeg-js, anything else means the WASM decoder. */
+/** The backend GIMPSHOP_JPEG_DECODER asks for: `js` forces jpeg-js, `wasm` skips the add-on, anything else the add-on. */
 export function requestedJpegDecoder(): JpegDecoderBackend {
-  return process.env.GIMPSHOP_JPEG_DECODER === 'js' ? 'js' : 'wasm';
+  const value = process.env.GIMPSHOP_JPEG_DECODER;
+  return value === 'js' ? 'js' : value === 'wasm' ? 'wasm' : 'native';
 }
 
-/** The backend that will decode the next file: the WASM decoder when requested and loaded, else jpeg-js. */
+/** The backend that will try the next file first: the requested one if it loads, else the next in add-on → WASM → jpeg-js. */
 export function activeJpegDecoder(): JpegDecoderBackend {
-  return requestedJpegDecoder() === 'wasm' && loadWasm() ? 'wasm' : 'js';
+  const requested = requestedJpegDecoder();
+  if (requested === 'native' && loadJpegTurboAddon()) return 'native';
+  return requested !== 'js' && loadWasm() ? 'wasm' : 'js';
 }
 
 export interface FastJpegOptions {
@@ -159,7 +170,20 @@ export interface FastJpegOptions {
  * `data` owns its whole ArrayBuffer, so `releaseReplacedRaster` can detach it. Throws on invalid data.
  */
 export function decodeJpegRgbaFast(bytes: Uint8Array, options: FastJpegOptions = {}): JpegRgbaImage & { readonly backend: JpegDecoderBackend } {
-  if (activeJpegDecoder() === 'wasm') {
+  let backend = activeJpegDecoder();
+  if (backend === 'native') {
+    try {
+      const result = loadJpegTurboAddon()!.decode(bytes);
+      const { width, height, data } = result;
+      if (width > 0 && height > 0 && data instanceof Uint8Array && data.length === width * height * 4) {
+        jpegDecodeBackends.native += 1;
+        return { width, height, data, backend: 'native' };
+      }
+    } catch { /* falls to WASM below */ }
+    jpegDecodeBackends.nativeFallbacks += 1;
+    backend = loadWasm() ? 'wasm' : 'js';
+  }
+  if (backend === 'wasm') {
     let result = null as ReturnType<WasmDecoder['decode']>;
     wasmMessages.length = 0;
     try { result = wasm!.decode(bytes, false); } catch { result = null; }

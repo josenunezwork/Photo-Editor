@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import encodeJpegWasm, { init as initEncoder } from '@jsquash/jpeg/encode.js';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   JPEG_WASM_PACKAGE,
   JPEG_WASM_RESET_PIXELS,
@@ -42,6 +42,9 @@ beforeAll(async () => {
   cases.push({ name: 'grey', width: 96, height: 64, bytes: await encode(96, 64, 6, { progressive: false, color_space: 1 }) });
   delete process.env.GIMPSHOP_JPEG_DECODER;
 });
+
+// The WASM frame path is what is measured, so the libjpeg-turbo add-on (jpegTurboNative.ts) is skipped even when built.
+beforeEach(() => { process.env.GIMPSHOP_JPEG_DECODER = 'wasm'; });
 
 afterEach(() => {
   vi.restoreAllMocks();
