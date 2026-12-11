@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6c0534c7a290a21c84bd8716837791971d1444ed",
-  "editorRevision": "6c0534c7a290a21c84bd8716837791971d1444ed",
+  "qualifiedBase": "eb90e1630a926f4056b78be7bb67a99b159de421",
+  "editorRevision": "eb90e1630a926f4056b78be7bb67a99b159de421",
   "files": [
     {
       "path": "index.html",
@@ -18321,8 +18321,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts",
-      "sha256": "3052bd0deb06cbcd8e6ba532b46a945e236fb1bb342ecee0adc1af92557811a0",
-      "bytes": 1687
+      "sha256": "a4a62896136e2ed37d510ce3cbeed4f6994d42530da32a4e7d4b6ace3932690d",
+      "bytes": 7226
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodCapabilityMaskPreview.ts",

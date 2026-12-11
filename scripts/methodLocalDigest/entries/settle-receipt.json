@@ -1,15 +1,14 @@
 {
-  "base": "8eca103929a97d16600417e8452bf92920ad1a323a0c27d7a88d07f9935862f2",
-  "accepted": "49bbf97f3a916ef0ffef7471a8e6d7fc20fc5d36776cedbd92f848421c6ba615",
+  "base": "49bbf97f3a916ef0ffef7471a8e6d7fc20fc5d36776cedbd92f848421c6ba615",
+  "accepted": "0306ab4ebdd151ca1cfefd7243aaddafcb297b196baaa348ad593cdfb90b5220",
   "declarations": [
     {
-      "lane": "desk-folder-prepcache",
+      "lane": "pm-lookevidencememo",
       "files": [
-        "src/lib/library/projectPhotoPrep.worker.ts",
-        "src/lib/library/projectPhotoPrepStore.ts"
+        "src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts"
       ],
       "kind": "equivalent",
-      "reason": "Snapshot and handle photos take the same code as before (keys, witnesses, rows and the exact canonical-JSON compare are unchanged; projectPhotoPrep.folderCache.test.ts pins main's key strings and reads rows written in main's shape). Folder photos now get prep rows: the worker decodes the posted folder File through the same readProjectMethodPixels decoder and deriveClassicalSubject, and a cached classical matte is served only when the stored witness equals the live verified witness in every field but the read-time lastModified (same byte length, same sha256, same pixelDigest, enforced again by the mattes pixelDigest check), so a Look reads the same matte it would compute. No saved Look output or hold can differ."
+      "reason": "Page-session memo of browserProjectMethodSubjectEvidence. A hit returns the evidence object the first resolveMethodSubject call produced for an identical key: source pixel sha256, width, height, mark evidence, and every artifact field resolveMethodSubject and analyzeLocalMethodPhotoMarks read (frame-subject edgeClipped, logos, marginText, subjectPrompt). Calls with capabilities, capability sessions, a sandbox factory or a prepared-matte reader bypass the memo and run main's code unchanged; aborted, rejected and model-unavailable results are never stored. projectMethodBrowserSubject.memo.test.ts shows second-pass evidence deep-equal to a cold computation and each key field forcing a new computation. Output pixels, mattes, holds and proofs are unchanged."
     }
   ],
   "legacyIdentity": []
