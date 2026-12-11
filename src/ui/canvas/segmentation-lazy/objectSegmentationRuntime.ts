@@ -116,8 +116,73 @@ export async function loadSalientObjectModelBytes(options: { readonly fetch?: ty
   return bytes;
 }
 
-/** `bytes` is kept until the first WebGPU answer is checked; `cpu` is the WASM model a warm compiled for that check. */
-interface CompiledState { readonly module: LiteRtModule; readonly model: CompiledModel; readonly bytes: Uint8Array | null; readonly cpu?: Promise<CompiledModel> }
+/** The `@litertjs/core` version the editor ships; part of the parity record's key (a test pins it to package.json). */
+export const LITERT_CORE_VERSION = '2.5.3';
+
+/** Everything that could change whether this device's WebGPU answer matches the CPU one. */
+type ParityKey = { readonly modelSha256: string; readonly litert: string; readonly vendor: string; readonly architecture: string; readonly device: string; readonly description: string; readonly userAgent: string };
+type ParityVerdict = 'pass' | 'fail';
+/** Where this device's parity verdict is remembered: the model cache, under a synthetic same-origin key (never the model URL). */
+interface ParityRecord { readonly cache: Cache; readonly url: string; readonly key: ParityKey }
+
+type AdapterInfoLike = { readonly vendor?: unknown; readonly architecture?: unknown; readonly device?: unknown; readonly description?: unknown };
+
+/**
+ * The record key for this runtime: the model, the LiteRT version, the adapter LiteRT's own WebGPU device reports, and
+ * the browser. Null when any piece is unknown, which leaves the runtime checking its first answer as it always has.
+ */
+function parityKey(module: LiteRtModule): ParityKey | null {
+  try {
+    const info = (module as LiteRtModule & { getWebGpuDevice?: () => { readonly adapterInfo?: AdapterInfoLike } | null }).getWebGpuDevice?.()?.adapterInfo;
+    const userAgent = typeof navigator === 'undefined' ? undefined : navigator.userAgent;
+    if (!info || typeof userAgent !== 'string' || !userAgent) return null;
+    const { vendor, architecture, device, description } = info;
+    if (typeof vendor !== 'string' || typeof architecture !== 'string' || typeof device !== 'string' || typeof description !== 'string') return null;
+    return { modelSha256: SALIENT_OBJECT_MODEL.sha256, litert: LITERT_CORE_VERSION, vendor, architecture, device, description, userAgent };
+  } catch { return null; }
+}
+
+function parityRecordUrl(): string | null {
+  try {
+    const origin = typeof location === 'undefined' ? undefined : location.origin;
+    return origin && /^https?:/.test(origin) ? new URL('/__gimpshop-local-model-parity/salient-object', origin).href : null;
+  } catch { return null; }
+}
+
+function sameKey(a: ParityKey, b: unknown): boolean {
+  if (!b || typeof b !== 'object') return false;
+  const other = b as Record<string, unknown>;
+  return (Object.keys(a) as (keyof ParityKey)[]).every(field => other[field] === a[field]) && Object.keys(other).length === Object.keys(a).length;
+}
+
+/** The stored verdict for exactly this key; anything missing, unreadable or keyed differently is null. */
+async function readParityVerdict(record: ParityRecord): Promise<ParityVerdict | null> {
+  try {
+    const hit = await record.cache.match(record.url);
+    if (!hit) return null;
+    const stored = JSON.parse(await hit.text()) as { version?: unknown; key?: unknown; verdict?: unknown };
+    if (stored.version !== 1 || !sameKey(record.key, stored.key)) return null;
+    return stored.verdict === 'pass' || stored.verdict === 'fail' ? stored.verdict : null;
+  } catch { return null; }
+}
+
+async function writeParityVerdict(record: ParityRecord, verdict: ParityVerdict): Promise<void> {
+  try { await record.cache.put(record.url, new Response(JSON.stringify({ version: 1, key: record.key, verdict }), { headers: { 'content-type': 'application/json' } })); } catch { /* the next runtime checks again */ }
+}
+
+async function deleteParityVerdict(record: ParityRecord): Promise<void> {
+  try { await record.cache.delete(record.url); } catch { /* a stale pass is re-proved or fails again on the next error */ }
+}
+
+/**
+ * `bytes` is kept until the first WebGPU answer is checked; `cpu` is the WASM model a warm compiled for that check.
+ * `parity` is where the check's verdict is stored. `skipped` is set when a stored pass let this runtime skip the check:
+ * its first WebGPU error re-reads the model file to fall back to the CPU path.
+ */
+interface CompiledState {
+  readonly module: LiteRtModule; readonly model: CompiledModel; readonly bytes: Uint8Array | null; readonly cpu?: Promise<CompiledModel>;
+  readonly parity?: ParityRecord; readonly skipped?: { readonly record: ParityRecord; readonly reload: () => Promise<Uint8Array> };
+}
 
 /**
  * Runs the on-device object model on the LiteRT runtime the editor already ships. It loads on the first call only,
@@ -135,9 +200,10 @@ export class ObjectSegmentationRuntime {
     if (this.disposed) return Promise.reject(new Error('Local object segmentation runtime is disposed.'));
     if (this.compiled) return this.compiled;
     const cachedOnly = mode === 'cached';
-    const loadBytes = () => this.options.loadModelBytes ? this.options.loadModelBytes(signal) : loadSalientObjectModelBytes({
+    const loadBytesWith = (signal_?: AbortSignal) => this.options.loadModelBytes ? this.options.loadModelBytes(signal_) : loadSalientObjectModelBytes({
       ...(this.options.fetch ? { fetch: this.options.fetch } : {}), ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}),
-      ...(signal ? { signal } : {}), ...(this.options.onDownloadProgress ? { onProgress: this.options.onDownloadProgress } : {}) });
+      ...(signal_ ? { signal: signal_ } : {}), ...(this.options.onDownloadProgress ? { onProgress: this.options.onDownloadProgress } : {}) });
+    const loadBytes = () => loadBytesWith(signal);
     // An early load starts the download alongside the runtime's own module and WASM load instead of after it.
     const earlyBytes = mode === 'early' ? loadBytes() : null;
     void earlyBytes?.catch(() => undefined);
@@ -147,22 +213,56 @@ export class ObjectSegmentationRuntime {
       // A warm reads the cache only; a test loader stands in for the cache as it does for the download.
       const cached = cachedOnly && !this.options.loadModelBytes ? await cachedModelBytes(await openModelCache(this.options.caches)) : null;
       if (cachedOnly && !this.options.loadModelBytes && !cached) throw new ModelNotCachedError();
-      const bytes = cached ?? await (earlyBytes ?? loadBytes());
+      // A verdict this device already proved for this model, LiteRT and browser (read alongside the model file).
+      const parity = module.isWebGPUSupported() ? await this.parityRecord(module) : null;
+      const [bytes, verdict] = await Promise.all([cached ?? (earlyBytes ?? loadBytes()), parity ? readParityVerdict(parity) : null]);
       let model: CompiledModel | null = null, backend: 'webgpu' | 'wasm' = 'wasm';
-      if (module.isWebGPUSupported()) { try { model = await module.loadAndCompile(bytes, { accelerator: 'webgpu' }) as unknown as CompiledModel; backend = 'webgpu'; } catch { model = null; } }
+      if (module.isWebGPUSupported() && verdict !== 'fail') { try { model = await module.loadAndCompile(bytes, { accelerator: 'webgpu' }) as unknown as CompiledModel; backend = 'webgpu'; } catch { model = null; } }
       model ??= await module.loadAndCompile(bytes, { accelerator: 'wasm' }) as unknown as CompiledModel;
       if (this.disposed) { model.delete(); throw new Error('Local object segmentation runtime is disposed.'); }
       if (backend !== 'webgpu') return { module, model, bytes: null };
+      // A stored pass keeps the WebGPU model unchecked; the model file is released and read again only on a WebGPU error.
+      if (parity && verdict === 'pass') return { module, model, bytes: null, skipped: { record: parity, reload: () => loadBytesWith() } };
       // A warm also compiles the CPU model the first WebGPU answer is checked against, so that check only infers.
-      if (mode === 'request') return { module, model, bytes };
+      if (mode === 'request') return { module, model, bytes, ...(parity ? { parity } : {}) };
       const cpu = module.loadAndCompile(bytes, { accelerator: 'wasm' }) as unknown as Promise<CompiledModel>;
       void cpu.catch(() => undefined);
-      return { module, model, bytes, cpu };
+      return { module, model, bytes, cpu, ...(parity ? { parity } : {}) };
     })();
     const compiled = mode === 'request' ? loading : loading.catch((error: unknown) => Promise.reject(new WarmLoadError(String(error))));
     this.compiled = compiled;
     void compiled.catch(() => { if (this.compiled === compiled) this.compiled = null; });
     return compiled;
+  }
+
+  private async parityRecord(module: LiteRtModule): Promise<ParityRecord | null> {
+    const key = parityKey(module), url = parityRecordUrl();
+    if (!key || !url) return null;
+    const cache = await openModelCache(this.options.caches);
+    return cache ? { cache, url, key } : null;
+  }
+
+  /** A WebGPU answer after a skipped check; a WebGPU error drops the stored pass and moves to the CPU path for good. */
+  private async inferSkipped(state: CompiledState & { readonly skipped: NonNullable<CompiledState['skipped']> }, input: Float32Array): Promise<SalientObjectProbability> {
+    try {
+      const gpu = await this.infer(state.module, state.model, input);
+      this.compiled = Promise.resolve({ module: state.module, model: state.model, bytes: null });
+      return gpu;
+    } catch { /* falls back below, as a disagreement does */ }
+    await deleteParityVerdict(state.skipped.record);
+    let cpuModel: CompiledModel | undefined;
+    try {
+      cpuModel = await state.module.loadAndCompile(await state.skipped.reload(), { accelerator: 'wasm' }) as unknown as CompiledModel;
+      const cpu = await this.infer(state.module, cpuModel, input);
+      state.model.delete();
+      this.compiled = Promise.resolve({ module: state.module, model: cpuModel, bytes: null });
+      return cpu;
+    } catch (error) {
+      this.compiled = null;
+      cpuModel?.delete();
+      state.model.delete();
+      throw error;
+    }
   }
 
   private async infer(module: LiteRtModule, model: CompiledModel, input: Float32Array): Promise<SalientObjectProbability> {
@@ -220,6 +320,7 @@ export class ObjectSegmentationRuntime {
       const state = await this.ready(signal).catch(error => error instanceof WarmLoadError ? this.ready(signal) : Promise.reject(error));
       signal?.throwIfAborted();
       const input = prepareInput();
+      if (state.skipped) return this.inferSkipped({ ...state, skipped: state.skipped }, input);
       if (state.bytes === null) return this.infer(state.module, state.model, input);
       // The first WebGPU answer is checked once against the CPU path. On a real GPU they agree (measured on Apple
       // Metal: identical to six digits, 0.5 s against 4.7 s); an adapter whose limits the model exceeds still
@@ -232,6 +333,8 @@ export class ObjectSegmentationRuntime {
         const cpu = await this.infer(state.module, cpuModel, input);
         let agree = !!gpu;
         if (gpu) for (let i = 0; i < cpu.alpha.length && agree; i++) agree = Math.abs(cpu.alpha[i]! - gpu.alpha[i]!) <= 2;
+        // A numeric verdict is remembered for this device; a thrown WebGPU answer may be transient and stores nothing.
+        if (state.parity && gpu) await writeParityVerdict(state.parity, agree ? 'pass' : 'fail');
         if (agree) { cpuModel.delete(); this.compiled = Promise.resolve({ module: state.module, model: state.model, bytes: null }); }
         else { state.model.delete(); this.compiled = Promise.resolve({ module: state.module, model: cpuModel, bytes: null }); }
         return cpu;
