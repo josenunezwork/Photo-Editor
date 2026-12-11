@@ -49,6 +49,19 @@ import type { BaselineEvidence } from '@/lib/automation/generalImage/methodLocal
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
+/**
+ * Options every Prepare render passes to `frameSubjectOnBackground`, as the Method's renders do: a product's body is
+ * read as clear glass showing the backdrop only inside backdrop its outline encloses (a mug's handle gap), since Prepare
+ * has no glass recognition. Without it an opaque product near its backdrop's colour was repainted as backdrop in blocks.
+ * It also turns on the product-body check whose `bodyAltered` `prepareRenderHolds` reads.
+ */
+export const PREPARE_FRAME_OPTIONS = { glassBodyOnlyWhenRecognised: true } as const;
+
+/** A Prepare size's render holds: the outline's, then `product-body-altered` when the render changed the product's body. */
+export function prepareRenderHolds(outlineHolds: string[], evidence: { readonly bodyAltered?: boolean }): string[] {
+  return evidence.bodyAltered ? [...outlineHolds, 'product-body-altered'] : outlineHolds;
+}
+
 export interface AnalyzeSourceRequest {
   readonly blobUrl: string;
   readonly fileName: string;
@@ -702,6 +715,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
             targetSize: { width: frame.width, height: frame.height },
             targetFill: 1 - 2 * (frame.margin ?? request.margin),
             ...(transform ? { transform } : {}),
+            ...PREPARE_FRAME_OPTIONS,
           });
           return { raster: { width: evidence.width, height: evidence.height, data: evidence.rgba }, evidence };
         },
@@ -757,9 +771,9 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         putBinary(target.footprintPutUrl, framed.shadowFootprint),
       ]);
 
-      const renderHolds = outlineRenderHolds({ cutoutMethod: cached.cutoutMethod, framedBySourceBounds: !expectedBox,
+      const renderHolds = prepareRenderHolds(outlineRenderHolds({ cutoutMethod: cached.cutoutMethod, framedBySourceBounds: !expectedBox,
         speck: () => (sourceSpeck ??= speckSetsFraming(fullAlpha, { width, height })),
-        output: { width: framed.width, height: framed.height }, outputAlpha: framed.alpha });
+        output: { width: framed.width, height: framed.height }, outputAlpha: framed.alpha }), framed);
       renderedSizes.push({
         name: target.name,
         ...(renderHolds.length ? { renderHolds } : {}),
