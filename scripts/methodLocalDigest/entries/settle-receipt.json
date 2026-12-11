@@ -1,14 +1,14 @@
 {
-  "base": "93b1ed77560e20c3cc2a69ab6bc9b31d45fc278c23ec9eb439c513283d01e37a",
-  "accepted": "1902067a40486f9db381b709ec311386cb3005e7598f1d12f5a8a28187945d20",
+  "base": "1902067a40486f9db381b709ec311386cb3005e7598f1d12f5a8a28187945d20",
+  "accepted": "143d30c9a71bb4e246abd189a469c4f3879e73fddd9346c6541705aa9202e8d8",
   "declarations": [
     {
-      "lane": "w-badgeaside",
+      "lane": "w-clickmatte",
       "files": [
-        "src/lib/automation/generalImage/methodLocalSubject.ts"
+        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
       ],
-      "kind": "identity-change",
-      "reason": "setAsideCornerMarkPieces also sets aside a detached corner badge below the significant-piece share (>= 0.2% of the frame, passing the unchanged isCornerMarkPiece) when only one significant piece exists and the bridged split finds nothing. Looks that set corner marks aside (remove/replace, and the keep-logo release retry of a remove Look) can now release a photo they held as detached-ink-islands or adjacent-text-or-marks, and record cornerMarksSetAside; keep Looks and mattes without such a badge are unchanged. Saved Looks must be re-qualified (re-pin)."
+      "kind": "equivalent",
+      "reason": "Only the review-time product-click path (pointCutoutEvidence, reached from preparePointCutoutInReview.retry) changes: on a person-or-animal hold whose photo's stored measurement is a plain backdrop (and route not busy-scene), a face in the click cut no longer refuses when the selfie model's own matte shows it is print on the clicked product (faceGridIsProductMarkV1 on the clicked cut-out, then: if the matte calls the face person, no person-matte pixel anywhere in the frame beyond a thin ring around the face and at most 2% of person pixels off the clicked cut-out; if the matte calls the face background, no person pixel on the clicked cut-out or within half a face side of the face). Saved-Look runs, proofs, runner output and automatic holds do not call this path; every other hold and the no-face branch run the old checks (personClick tests 'non-person hold', 'no plain backdrop', 'no matte')."
     }
   ],
   "legacyIdentity": []
