@@ -20,6 +20,7 @@ import { ProjectMethodLogoControl } from './ProjectMethodLogoControl';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
   type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { muchSmallerProjectMethodPhotos, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
+import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { ChevronDown } from 'lucide-react';
@@ -203,27 +204,40 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const whenTooSmall = settings.whenTooSmall ?? HAND_BUILT_WHEN_TOO_SMALL_DEFAULT;
   const approvedMarginMarks = typeof settings.marginText === 'object' ? settings.marginText.marks : [];
   const boundCapabilities = settings.capabilities ?? [];
+  const [actionError, setActionError] = useState<{ readonly text: string; readonly lookVersion: number | undefined } | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+  const failAction = (text: string) => {
+    if (mounted.current) setActionError({ text, lookVersion });
+  };
   const removeApprovedMarginMark = (sha256: string) => {
     const remaining = approvedMarginMarks.filter(mark => mark.sha256 !== sha256);
     if (remaining.length === 0) {
+      setActionError(null);
       onSettingsChange({ ...settings, marginText: 'check' });
       return;
     }
     void buildApprovedMarginTextSetting(remaining)
-      .then(next => onSettingsChange({ ...settings, marginText: next }))
-      .catch(() => undefined);
+      .then(next => {
+        const latest = latestSettings.current;
+        setActionError(null);
+        latest.onSettingsChange({ ...latest.settings, marginText: next });
+      })
+      .catch(() => failAction(EDIT_COPY.marginMarkNotRemoved));
   };
   const toggleBoundCapability = (capabilityId: string, enabled: boolean) => {
     const target = boundCapabilities.find(cap => cap.capabilityId === capabilityId);
     if (!target) return;
     void setMethodCapabilityBindingEnabled(target, enabled)
       .then(updated => {
-        onSettingsChange({
-          ...settings,
-          capabilities: boundCapabilities.map(cap => (cap.capabilityId === capabilityId ? updated : cap)),
+        const latest = latestSettings.current;
+        setActionError(null);
+        latest.onSettingsChange({
+          ...latest.settings,
+          capabilities: (latest.settings.capabilities ?? []).map(cap => (cap.capabilityId === capabilityId ? updated : cap)),
         });
       })
-      .catch(() => undefined);
+      .catch(() => failAction(EDIT_COPY.stepNotChanged));
   };
   const removeBoundCapability = (capabilityId: string) => {
     const remaining = boundCapabilities.filter(cap => cap.capabilityId !== capabilityId);
@@ -526,6 +540,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     <div className="sticky bottom-0 grid gap-3 rounded-lg bg-panel-raised p-3" data-project-method-look-summary="true">
       <div className="text-[12px] text-secondary" role="status">
         {!backgroundValid ? <p id={backgroundErrorId}>{COPY.backgroundInvalid}</p> : null}
+        {actionError && actionError.lookVersion === lookVersion ? <p aria-invalid="true" data-project-method-setup-error="true">{actionError.text}</p> : null}
         {!sizeIssue && backgroundValid ? <p><span className="font-medium text-primary">{COPY.thisLook}</span> {projectMethodSettingsSummary(settings)}{measuredMargin ? ` ${COPY.measuredMargin}` : ''}</p> : null}
       </div>
       {!canWrite && !inFooter ? <div className="flex justify-end">{tryAction}</div> : null}
