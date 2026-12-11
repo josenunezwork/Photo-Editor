@@ -1,0 +1,143 @@
+import { localStorageOrNull } from './localRecordList';
+import { normalizeBatchExportSettings, type BatchExportSettings } from './batchExportSettings';
+
+/** Additive key: the remembered-settings key and its format are untouched. */
+export const BATCH_EXPORT_PRESETS_STORAGE_KEY = 'gimpshop.batchExportPresets.v1';
+export const MAX_BATCH_EXPORT_PRESETS = 24;
+export const MAX_BATCH_EXPORT_PRESET_NAME_LENGTH = 40;
+
+export interface BatchExportPreset {
+  readonly id: string;
+  readonly name: string;
+  /** Never carries conflictPolicy 'replace', a destination or a folder handle. */
+  readonly settings: BatchExportSettings;
+}
+
+export type PresetNameProblem = 'empty' | 'too-long' | 'duplicate' | 'full';
+
+/** A preset keeps every setting except the replace choice, which is made for each export. */
+export function presetSettings(settings: unknown): BatchExportSettings {
+  const normalized = normalizeBatchExportSettings(settings);
+  if (normalized.conflictPolicy !== 'replace') return normalized;
+  const { conflictPolicy: _replace, ...rest } = normalized;
+  return Object.freeze(rest);
+}
+
+/** The draft's settings with a preset applied; the draft's own conflict choice is left alone. */
+export function applyPresetToDraft(draft: BatchExportSettings, preset: BatchExportPreset): BatchExportSettings {
+  const { conflictPolicy: _ignored, ...fields } = preset.settings;
+  return Object.freeze({ ...fields, ...(draft.conflictPolicy ? { conflictPolicy: draft.conflictPolicy } : {}) });
+}
+
+function comparable(settings: BatchExportSettings): string {
+  const { conflictPolicy: _ignored, ...rest } = presetSettings(settings);
+  return JSON.stringify(Object.keys(rest).sort().map(key => [key, (rest as Record<string, unknown>)[key]]));
+}
+
+/** True when the draft's settings (ignoring the conflict choice) differ from the preset's. */
+export function presetDiffersFromDraft(preset: BatchExportPreset, draft: BatchExportSettings): boolean {
+  return comparable(preset.settings) !== comparable(draft);
+}
+
+export function checkPresetName(
+  name: string,
+  presets: readonly BatchExportPreset[],
+  ignoreId?: string,
+): { ok: true; name: string } | { ok: false; problem: PresetNameProblem } {
+  const trimmed = name.trim();
+  if (!trimmed) return { ok: false, problem: 'empty' };
+  if (trimmed.length > MAX_BATCH_EXPORT_PRESET_NAME_LENGTH) return { ok: false, problem: 'too-long' };
+  const lower = trimmed.toLowerCase();
+  if (presets.some(preset => preset.id !== ignoreId && preset.name.toLowerCase() === lower)) {
+    return { ok: false, problem: 'duplicate' };
+  }
+  if (ignoreId === undefined && presets.length >= MAX_BATCH_EXPORT_PRESETS) return { ok: false, problem: 'full' };
+  return { ok: true, name: trimmed };
+}
+
+function parsePresets(value: unknown): BatchExportPreset[] {
+  if (!Array.isArray(value)) return [];
+  const out: BatchExportPreset[] = [];
+  const seenIds = new Set<string>();
+  for (const item of value) {
+    if (out.length >= MAX_BATCH_EXPORT_PRESETS) break;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const raw = item as Record<string, unknown>;
+    if (typeof raw.id !== 'string' || !raw.id || seenIds.has(raw.id) || typeof raw.name !== 'string') continue;
+    const checked = checkPresetName(raw.name, out);
+    if (!checked.ok) continue;
+    seenIds.add(raw.id);
+    out.push(Object.freeze({ id: raw.id, name: checked.name, settings: presetSettings(raw.settings) }));
+  }
+  return out;
+}
+
+/** A damaged, foreign or missing value reads as an empty list; this never throws. */
+export function readBatchExportPresets(
+  storage: Pick<Storage, 'getItem'> | null = localStorageOrNull(),
+): BatchExportPreset[] {
+  if (!storage) return [];
+  try {
+    const stored = storage.getItem(BATCH_EXPORT_PRESETS_STORAGE_KEY);
+    if (!stored) return [];
+    return parsePresets(JSON.parse(stored) as unknown);
+  } catch {
+    return [];
+  }
+}
+
+/** Returns whether the list was stored; a refusal never throws. */
+export function writeBatchExportPresets(
+  presets: readonly BatchExportPreset[],
+  storage: Pick<Storage, 'setItem'> | null = localStorageOrNull(),
+): boolean {
+  if (!storage) return false;
+  try {
+    const clean = parsePresets(presets.map(preset => ({ ...preset, settings: presetSettings(preset.settings) })));
+    storage.setItem(BATCH_EXPORT_PRESETS_STORAGE_KEY, JSON.stringify(clean));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether presets can be saved on this device (storage present and writable). */
+export function batchExportPresetsCanSave(): boolean {
+  const storage = localStorageOrNull();
+  if (!storage) return false;
+  try {
+    const probe = 'gimpshop.batchExportPresets.probe';
+    storage.setItem(probe, '1');
+    storage.removeItem(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function newPresetId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `preset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function addBatchExportPreset(
+  presets: readonly BatchExportPreset[],
+  name: string,
+  settings: BatchExportSettings,
+): { ok: true; presets: BatchExportPreset[]; preset: BatchExportPreset } | { ok: false; problem: PresetNameProblem } {
+  const checked = checkPresetName(name, presets);
+  if (!checked.ok) return checked;
+  const preset: BatchExportPreset = Object.freeze({ id: newPresetId(), name: checked.name, settings: presetSettings(settings) });
+  return { ok: true, presets: [...presets, preset], preset };
+}
+
+export function updateBatchExportPreset(
+  presets: readonly BatchExportPreset[],
+  id: string,
+  settings: BatchExportSettings,
+): BatchExportPreset[] {
+  return presets.map(preset => preset.id === id ? Object.freeze({ ...preset, settings: presetSettings(settings) }) : preset);
+}
+
+export function removeBatchExportPreset(presets: readonly BatchExportPreset[], id: string): BatchExportPreset[] {
+  return presets.filter(preset => preset.id !== id);
+}

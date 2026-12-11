@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  BATCH_EXPORT_PRESETS_STORAGE_KEY,
+  MAX_BATCH_EXPORT_PRESETS,
+  addBatchExportPreset,
+  applyPresetToDraft,
+  checkPresetName,
+  presetDiffersFromDraft,
+  readBatchExportPresets,
+  removeBatchExportPreset,
+  updateBatchExportPreset,
+  writeBatchExportPresets,
+  type BatchExportPreset,
+} from './batchExportPresets';
+import { BATCH_EXPORT_SETTINGS_STORAGE_KEY, DEFAULT_BATCH_EXPORT_SETTINGS, type BatchExportSettings } from './batchExportSettings';
+
+function memory(initial: Record<string, string> = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    map,
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => { map.set(k, v); },
+  };
+}
+
+const FULL: BatchExportSettings = {
+  format: 'webp', longEdgePreset: 'custom', customLongEdgePx: 1500, quality: 77, namingPattern: 'prefix-seq',
+  customPrefix: 'shop', customSuffix: '-web', background: 'white', sourceChoice: 'originals',
+  includeExportListCsv: true, includeExportAuditCsv: true, conflictPolicy: 'skip',
+};
+
+describe('batch export presets', () => {
+  it('round-trips every settings field', () => {
+    const store = memory();
+    const added = addBatchExportPreset([], 'Site', FULL);
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    expect(writeBatchExportPresets(added.presets, store)).toBe(true);
+    const read = readBatchExportPresets(store);
+    expect(read).toHaveLength(1);
+    expect(read[0]!.settings).toEqual(FULL);
+  });
+
+  it('reads damaged or foreign values as an empty list', () => {
+    for (const bad of ['{nope', '42', '{"a":1}', 'null', '[1,"x",null]']) {
+      expect(readBatchExportPresets(memory({ [BATCH_EXPORT_PRESETS_STORAGE_KEY]: bad }))).toEqual([]);
+    }
+    expect(readBatchExportPresets(null)).toEqual([]);
+    expect(readBatchExportPresets({ getItem: () => { throw new Error('refused'); } })).toEqual([]);
+  });
+
+  it('drops unknown fields and repairs bad settings values', () => {
+    const store = memory({ [BATCH_EXPORT_PRESETS_STORAGE_KEY]: JSON.stringify([
+      { id: 'a', name: 'A', settings: { format: 'png', evil: 1, destination: { kind: 'zip' }, quality: 'x' }, extra: true },
+    ]) });
+    const [preset] = readBatchExportPresets(store);
+    expect(preset).toEqual({ id: 'a', name: 'A', settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png' } });
+    expect(Object.keys(preset!)).toEqual(['id', 'name', 'settings']);
+    expect(Object.keys(preset!.settings)).not.toContain('evil');
+    expect(Object.keys(preset!.settings)).not.toContain('destination');
+  });
+
+  it('never stores or loads replace (a stored replace loads as keep-both)', () => {
+    const store = memory({ [BATCH_EXPORT_PRESETS_STORAGE_KEY]: JSON.stringify([
+      { id: 'a', name: 'A', settings: { ...FULL, conflictPolicy: 'replace' } },
+    ]) });
+    expect(readBatchExportPresets(store)[0]!.settings.conflictPolicy).toBeUndefined();
+    const added = addBatchExportPreset([], 'B', { ...FULL, conflictPolicy: 'replace' });
+    if (!added.ok) throw new Error('expected ok');
+    expect(added.preset.settings.conflictPolicy).toBeUndefined();
+    const forced: BatchExportPreset = { id: 'c', name: 'C', settings: { ...FULL, conflictPolicy: 'replace' } };
+    writeBatchExportPresets([forced], store);
+    expect(store.map.get(BATCH_EXPORT_PRESETS_STORAGE_KEY)).not.toContain('replace');
+  });
+
+  it('refuses empty, over-long and duplicate names in words-ready codes', () => {
+    const list = [{ id: '1', name: 'Site', settings: DEFAULT_BATCH_EXPORT_SETTINGS }];
+    expect(checkPresetName('   ', list)).toEqual({ ok: false, problem: 'empty' });
+    expect(checkPresetName('x'.repeat(41), list)).toEqual({ ok: false, problem: 'too-long' });
+    expect(checkPresetName('x'.repeat(40), list).ok).toBe(true);
+    expect(checkPresetName(' sITE ', list)).toEqual({ ok: false, problem: 'duplicate' });
+    expect(checkPresetName('site', list, '1').ok).toBe(true);
+    expect(checkPresetName('  Market  ', list)).toEqual({ ok: true, name: 'Market' });
+  });
+
+  it('caps the list at 24', () => {
+    let list: BatchExportPreset[] = [];
+    for (let i = 0; i < MAX_BATCH_EXPORT_PRESETS; i += 1) {
+      const added = addBatchExportPreset(list, `P${i}`, FULL);
+      if (!added.ok) throw new Error('expected ok');
+      list = added.presets;
+    }
+    expect(addBatchExportPreset(list, 'One more', FULL)).toEqual({ ok: false, problem: 'full' });
+    const oversized = Array.from({ length: 40 }, (_, i) => ({ id: `i${i}`, name: `N${i}`, settings: FULL }));
+    expect(readBatchExportPresets(memory({ [BATCH_EXPORT_PRESETS_STORAGE_KEY]: JSON.stringify(oversized) }))).toHaveLength(24);
+  });
+
+  it('survives storage that is missing or refuses writes', () => {
+    expect(writeBatchExportPresets([], null)).toBe(false);
+    expect(writeBatchExportPresets([], { setItem: () => { throw new Error('quota'); } })).toBe(false);
+  });
+
+  it('leaves the remembered-settings key alone and still reads an old-shape value there', () => {
+    const store = memory({ [BATCH_EXPORT_SETTINGS_STORAGE_KEY]: '{"format":"png"}' });
+    writeBatchExportPresets([], store);
+    expect(store.map.get(BATCH_EXPORT_SETTINGS_STORAGE_KEY)).toBe('{"format":"png"}');
+    expect(readBatchExportPresets(store)).toEqual([]);
+  });
+
+  it('applies a preset without touching the draft conflict choice, and detects changes', () => {
+    const added = addBatchExportPreset([], 'Site', { ...FULL, conflictPolicy: undefined });
+    if (!added.ok) throw new Error('expected ok');
+    const preset = added.preset;
+    const draft: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, conflictPolicy: 'replace' };
+    const applied = applyPresetToDraft(draft, preset);
+    expect(applied.conflictPolicy).toBe('replace');
+    expect(applied.format).toBe('webp');
+    expect(presetDiffersFromDraft(preset, applied)).toBe(false);
+    expect(presetDiffersFromDraft(preset, { ...applied, quality: 50 })).toBe(true);
+    expect(presetDiffersFromDraft(preset, { ...applied, conflictPolicy: 'skip' })).toBe(false);
+  });
+
+  it('updates and removes by id', () => {
+    const a = addBatchExportPreset([], 'A', FULL);
+    if (!a.ok) throw new Error('expected ok');
+    const updated = updateBatchExportPreset(a.presets, a.preset.id, { ...FULL, quality: 40 });
+    expect(updated[0]!.settings.quality).toBe(40);
+    expect(removeBatchExportPreset(updated, a.preset.id)).toEqual([]);
+  });
+});

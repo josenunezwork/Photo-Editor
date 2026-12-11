@@ -27,6 +27,18 @@ import {
   type BatchExportSourceChoice,
 } from '@/lib/library/batchExportSettings';
 import {
+  addBatchExportPreset,
+  applyPresetToDraft,
+  batchExportPresetsCanSave,
+  checkPresetName,
+  presetDiffersFromDraft,
+  readBatchExportPresets,
+  removeBatchExportPreset,
+  updateBatchExportPreset,
+  writeBatchExportPresets,
+  type BatchExportPreset,
+} from '@/lib/library/batchExportPresets';
+import {
   findBatchExportSkuPositionGaps,
   planConfiguredBatchExportNames,
   type BatchExportResume,
@@ -75,6 +87,91 @@ function startingSettings(resume: BatchExportResume | undefined, initial: BatchE
   if (settings.conflictPolicy !== 'replace') return settings;
   const { conflictPolicy: _replace, ...rest } = settings;
   return rest;
+}
+
+/** Named export set-ups, kept on this device. Choosing one fills the settings; where and how to handle clashes stay as they are. */
+function ExportPresetRow({ draft, onApply }: {
+  readonly draft: BatchExportSettings;
+  readonly onApply: (preset: BatchExportPreset) => void;
+}) {
+  const id = useId();
+  const [presets, setPresets] = useState<BatchExportPreset[]>(() => readBatchExportPresets());
+  const [canSave] = useState(() => batchExportPresetsCanSave());
+  const [chosenId, setChosenId] = useState('');
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const chosen = presets.find(preset => preset.id === chosenId) ?? null;
+  const changed = chosen ? presetDiffersFromDraft(chosen, draft) : false;
+  if (!canSave && presets.length === 0) return null;
+
+  const commit = (next: BatchExportPreset[]) => { setPresets(next); writeBatchExportPresets(next); };
+  const trySave = () => {
+    const checked = checkPresetName(name, presets);
+    if (!checked.ok) { setProblem(COPY.presets.problems[checked.problem]); return; }
+    const added = addBatchExportPreset(presets, checked.name, draft);
+    if (!added.ok) { setProblem(COPY.presets.problems[added.problem]); return; }
+    commit(added.presets);
+    setChosenId(added.preset.id);
+    setNaming(false); setName(''); setProblem(null);
+  };
+  return (
+    <div className="grid gap-1.5" data-batch-export-presets="true">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <label className={FIELD_LABEL_CLASS} htmlFor={`${id}-select`}>{COPY.presets.label}</label>
+        <select
+          className={`${FIELD_CLASS} !w-auto min-w-40 max-w-64`}
+          id={`${id}-select`}
+          onChange={(event) => {
+            const next = presets.find(preset => preset.id === event.target.value);
+            setChosenId(next?.id ?? '');
+            if (next) onApply(next);
+          }}
+          value={chosen ? chosen.id : ''}
+        >
+          <option value="">{COPY.presets.none}</option>
+          {presets.map(preset => (
+            <option key={preset.id} value={preset.id}>
+              {preset.id === chosenId && changed ? COPY.presets.changed(preset.name) : preset.name}
+            </option>
+          ))}
+        </select>
+        {canSave && !naming ? (
+          <button className={SECONDARY} onClick={() => { setNaming(true); setProblem(null); }} type="button">{COPY.presets.save}</button>
+        ) : null}
+        {chosen && canSave ? (
+          <button className={SECONDARY} disabled={!changed} onClick={() => commit(updateBatchExportPreset(presets, chosen.id, draft))} type="button">
+            {COPY.presets.update}
+          </button>
+        ) : null}
+        {chosen ? (
+          <button className={GHOST} onClick={() => { commit(removeBatchExportPreset(presets, chosen.id)); setChosenId(''); }} type="button">
+            {COPY.presets.remove}
+          </button>
+        ) : null}
+      </div>
+      {naming ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            aria-describedby={problem ? `${id}-problem` : undefined}
+            aria-invalid={problem ? true : undefined}
+            aria-label={COPY.presets.nameLabel}
+            autoFocus
+            className={`${FIELD_CLASS} !w-auto min-w-48`}
+            onChange={(event) => { setName(event.target.value); setProblem(null); }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') { event.preventDefault(); trySave(); }
+              if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setNaming(false); setProblem(null); }
+            }}
+            value={name}
+          />
+          <button className={SECONDARY} onClick={trySave} type="button">{COPY.presets.nameSave}</button>
+          <button className={GHOST} onClick={() => { setNaming(false); setProblem(null); }} type="button">{COPY.presets.nameCancel}</button>
+          {problem ? <p className={META_CLASS} id={`${id}-problem`} role="alert">{problem}</p> : null}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 export type BatchExportScopeId = keyof typeof PROJECT_BATCH_EXPORT_COPY.photoScopes;
@@ -502,6 +599,12 @@ export function ProjectBatchExportReviewDialog({
       title={scopeOptions?.length ? COPY.projectTitle : lookName ? COPY.lookTitle : COPY.title}
     >
       <div className="mt-3 grid gap-4 text-[12px] text-primary">
+        {lookOnlyMode || resume ? null : (
+          <ExportPresetRow
+            draft={draft}
+            onApply={(preset) => setDraft(current => applyPresetToDraft(current, preset))}
+          />
+        )}
         <div aria-labelledby={`${formId}-group-photos`} className={GROUP_CLASS} role="group">
         <span className={GROUP_LABEL_CLASS} id={`${formId}-group-photos`}>{COPY.groups.photos}</span>
         {folderError ? <p role="alert" className="text-secondary">{folderError}</p> : null}
