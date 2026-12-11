@@ -8,7 +8,7 @@
  * not part of the boot bundle, and every failure (no SIMD, missing file, size
  * cap, allocation failure, trap) returns null so the JS path runs instead.
  *
- * Same input, same bytes, all session: resize and retinex are only within a
+ * Same input, same bytes, all session: resize, retinex and NLM are only within a
  * tolerance of JS, so each of them latches its path at its first call of the
  * session (WASM if ready then, else JS for the rest of the session) instead of
  * switching when a background load lands. Under Node (CLI, vitest) the module is
@@ -36,9 +36,10 @@ interface FiltersExports {
   median_rgba(src: number, dst: number, w: number, h: number, radius: number): number;
   retinex_rgba(src: number, dst: number, w: number, h: number, scales: number, count: number, alpha: number, beta: number, clip: number): number;
   resize_rgba(src: number, sw: number, sh: number, dst: number, tw: number, th: number, tables: number): number;
+  nlm_rgba(src: number, dst: number, w: number, h: number, patchRadius: number, searchRadius: number, strength: number): number;
 }
 
-const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba'] as const;
+const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba', 'nlm_rgba'] as const;
 
 type ModuleSource = () => Promise<BufferSource>;
 
@@ -50,7 +51,7 @@ let disabled = false;
 let sourceOverride = null as ModuleSource | null;
 let calls = 0;
 /** Ops within a tolerance of JS (not bit-identical): their path, fixed at their first call of the session. */
-type LatchedOp = 'resize' | 'retinex';
+type LatchedOp = 'resize' | 'retinex' | 'nlm';
 let latched = {} as Partial<Record<LatchedOp, boolean>>;
 
 const moduleUrl = () => new URL('../../../native/filters-wasm/filters.wasm', import.meta.url);
@@ -273,6 +274,33 @@ export function resizeExportPixelsWasm(
     new Float32Array(ex.memory.buffer, tab, tables.length).set(tables);
     const code = ex.resize_rgba(src, sourceWidth, sourceHeight, dst, width, height, tab);
     const out = code === 0 ? new Uint8Array(ex.memory.buffer.slice(dst, dst + targetLen)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/** Largest NLM patch radius whose f32 patch sums stay exact (matches NLM_MAX_PATCH_RADIUS in lib.rs). */
+const NLM_MAX_PATCH_RADIUS = 4;
+
+/**
+ * WASM `nonLocalMeans` body (radii already floored and clamped >= 1, strength >= 1e-4). Returns the denoised
+ * bytes, or null to run the JS path (also for a patch radius past the exact f32 range or a non-finite strength).
+ */
+export function nonLocalMeansWasm(
+  data: Uint8ClampedArray, width: number, height: number, patchRadius: number, searchRadius: number, strength: number,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || data.length !== width * height * 4) return null;
+  if (!Number.isInteger(patchRadius) || patchRadius < 1 || patchRadius > NLM_MAX_PATCH_RADIUS) return null;
+  if (!Number.isInteger(searchRadius) || searchRadius < 1 || !Number.isFinite(strength)) return null;
+  const len = data.length;
+  return run('nlm', (ex) => {
+    const lengths = [len, len];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const [src, dst] = ptrs as [number, number];
+    new Uint8Array(ex.memory.buffer, src, len).set(data);
+    const code = ex.nlm_rgba(src, dst, width, height, patchRadius, searchRadius, strength);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
     freeAll(ex, ptrs, lengths);
     return out;
   });

@@ -2,7 +2,10 @@
  * Whole-image filters: JS (Float64 reference), JS with Float32 rows (resize only) and the WASM-SIMD module
  * (native/filters-wasm), on synthetic 12 MP and 24 MP images, median of 3 runs each, plus the WASM output's
  * distance from JS and the process RSS after the call (the WASM copy in/out is inside it).
- * Run: npx vite-node scripts/bench/filtersWasm/measure.ts [WxH,WxH] [median,retinex,resize]
+ * Run: npx vite-node scripts/bench/filtersWasm/measure.ts [WxH,WxH] [median,retinex,resize,denoise]
+ *
+ * `denoise` (Image > Denoise, Non-Local Means at the dialog defaults) ignores the size list: it runs at the
+ * registry's 1024 working edge (1024x683) and at 2000x2000, on the partly transparent gradient frame.
  *
  * `retinex-ab` instead times two builds of filters.wasm against each other on the raw `retinex_rgba` export: the
  * module at BASE_WASM (e.g. main's, from `git show main:native/filters-wasm/filters.wasm`) and this checkout's,
@@ -17,6 +20,7 @@ import { resizeExportPixels } from '@/lib/export/resize';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { filtersWasmCallCount, loadFiltersWasm, setFiltersWasmEnabled } from '@/lib/pixelOps/filtersWasm';
 import { medianFilter } from '@/lib/pixelOps/median';
+import { nonLocalMeans } from '@/lib/pixelOps/nlm';
 import { multiScaleRetinex } from '@/lib/pixelOps/retinex';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 
@@ -124,6 +128,17 @@ for (const [w, h] of sizes) {
     const f32 = await median3(() => resize32(source, RESIZE_EDGE, th), false);
     const wasm = await median3(() => resizeExportPixels(source, RESIZE_EDGE, th), true);
     row(`resize ->${RESIZE_EDGE}`, js.ms, f32.ms, wasm, distance(js.out.data, wasm.out.data));
+  }
+}
+
+if (ops.includes('denoise')) {
+  console.log(`denoise | load ${(await import('node:os')).loadavg().map((v) => v.toFixed(1)).join(' ')}`);
+  for (const [w, h] of [[1024, 683], [2000, 2000]] as const) {
+    const frame = gradientFrame(w, h, true);
+    const options = { patchRadius: 2, searchRadius: 5, h: 32 };
+    const js = await median3(() => nonLocalMeans(frame, options), false);
+    const wasm = await median3(() => nonLocalMeans(frame, options), true);
+    console.log(`denoise r2 R5 h32 | ${w}x${h} | ${js.ms.toFixed(0)} | - | ${wasm.ms.toFixed(0)} | ${(js.ms / wasm.ms).toFixed(2)}x | ${distance(js.out.data, wasm.out.data)} | ${wasm.rssMb}`);
   }
 }
 
