@@ -18,6 +18,9 @@ import {
 } from './batchExportSettings';
 import { planConfiguredBatchExportNames, type BatchExportNamingPlan } from './batchExportNamePlanner';
 import {
+  addBatchExportPreset, applyPresetToDraft, readBatchExportPresets, writeBatchExportPresets,
+} from './batchExportPresets';
+import {
   runControlledProjectExport, type BatchExportPlanEntry, type NamedExportSubject, type ProjectExportDeps,
 } from './batchExport';
 import type { LibraryDocumentRef } from './types';
@@ -586,23 +589,25 @@ describe('batchExportSettings', () => {
       ...DEFAULT_BATCH_EXPORT_SETTINGS,
       format: 'png',
       background: 'white',
-      namingPattern: 'sku',
+      namingPattern: 'template',
       customPrefix: ' shop ',
       customSuffix: ' -web ',
+      nameTemplate: ' {sku}-{seq:2} ',
       includeExportListCsv: true,
       includeExportAuditCsv: true,
     });
     const result = rememberLookExportChoices(draft, previous);
     expect(Object.isFrozen(LOOK_EXPORT_CARRY_FIELDS)).toBe(true);
-    expect(LOOK_EXPORT_CARRY_FIELDS).toStrictEqual(['namingPattern', 'customPrefix', 'customSuffix', 'includeExportListCsv', 'includeExportAuditCsv']);
+    expect(LOOK_EXPORT_CARRY_FIELDS).toStrictEqual(['namingPattern', 'customPrefix', 'customSuffix', 'nameTemplate', 'includeExportListCsv', 'includeExportAuditCsv']);
     expect(Object.keys(result).filter(key => result[key as keyof BatchExportSettings] !== previous[key as keyof BatchExportSettings]).sort())
       .toEqual([...LOOK_EXPORT_CARRY_FIELDS].sort());
     expect(result).not.toBe(previous);
     expect(result).toStrictEqual({
       ...previous,
-      namingPattern: 'sku',
+      namingPattern: 'template',
       customPrefix: 'shop',
       customSuffix: '-web',
+      nameTemplate: '{sku}-{seq:2}',
       includeExportListCsv: true,
       includeExportAuditCsv: true,
     });
@@ -666,5 +671,59 @@ describe('folder conflict policy settings', () => {
     const settings = readRememberedBatchExportSettings(storage);
     expect(batchExportConflictPolicy(settings)).toBe('keep-both');
     expect(settings.quality).toBe(70);
+  });
+});
+
+describe('custom name template settings', () => {
+  it('reads a record main writes today unchanged', () => {
+    const storage = memoryStorage();
+    // The shape main stores: no nameTemplate, one of the six patterns.
+    const mainRecord = {
+      format: 'webp', longEdgePreset: '1600', customLongEdgePx: 2048, quality: 80, namingPattern: 'prefix-seq',
+      customPrefix: 'shop', sourceChoice: 'edited', customSuffix: 'web', includeExportListCsv: true,
+    };
+    storage.setItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY, JSON.stringify(mainRecord));
+    expect(readRememberedBatchExportSettings(storage)).toStrictEqual(mainRecord);
+  });
+
+  it('keeps a valid trimmed template and the template pattern', () => {
+    expect(normalizeBatchExportSettings({ namingPattern: 'template', nameTemplate: '  {sku}-{seq:2}-1600 ' }))
+      .toMatchObject({ namingPattern: 'template', nameTemplate: '{sku}-{seq:2}-1600' });
+  });
+
+  it.each([
+    ['absent', undefined],
+    ['empty', '   '],
+    ['unknown token', '{width}'],
+    ['unclosed brace', '{sku'],
+    ['over-long', `{sku}${'x'.repeat(120)}`],
+    ['not a string', 42],
+  ])('falls back to the default pattern for a stored template that is %s, without throwing', (_label, nameTemplate) => {
+    const settings = normalizeBatchExportSettings({ namingPattern: 'template', nameTemplate });
+    expect(settings.namingPattern).toBe(DEFAULT_BATCH_EXPORT_SETTINGS.namingPattern);
+    expect(settings).not.toHaveProperty('nameTemplate');
+  });
+
+  it('round-trips a template through remembered settings and the Look carry', () => {
+    const storage = memoryStorage();
+    const draft = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'template', nameTemplate: '{title}_{seq}' } as const;
+    writeRememberedBatchExportSettings(draft, storage);
+    expect(readRememberedBatchExportSettings(storage)).toStrictEqual(draft);
+    const previous = { ...DEFAULT_BATCH_EXPORT_SETTINGS, nameTemplate: '{sku}' };
+    expect(rememberLookExportChoices({ ...DEFAULT_BATCH_EXPORT_SETTINGS }, previous)).not.toHaveProperty('nameTemplate');
+    expect(rememberLookExportChoices(draft, DEFAULT_BATCH_EXPORT_SETTINGS))
+      .toMatchObject({ namingPattern: 'template', nameTemplate: '{title}_{seq}' });
+  });
+
+  it('carries the template through a preset', () => {
+    const settings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'template', nameTemplate: '{sku}-{seq:2}' } as const;
+    const added = addBatchExportPreset([], 'Shop sheet', settings);
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    const storage = memoryStorage();
+    writeBatchExportPresets(added.presets, storage);
+    const [read] = readBatchExportPresets(storage);
+    expect(read?.settings).toMatchObject({ namingPattern: 'template', nameTemplate: '{sku}-{seq:2}' });
+    expect(applyPresetToDraft(DEFAULT_BATCH_EXPORT_SETTINGS, read!)).toMatchObject({ nameTemplate: '{sku}-{seq:2}' });
   });
 });

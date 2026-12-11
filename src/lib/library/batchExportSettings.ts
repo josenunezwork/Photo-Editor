@@ -1,5 +1,6 @@
 import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 
+import { MAX_NAME_TEMPLATE_LENGTH, parseNameTemplate } from './batchExportNameTemplate';
 import { localStorageOrNull } from './localRecordList';
 
 export type BatchExportFormat = 'jpeg' | 'png' | 'webp';
@@ -10,7 +11,8 @@ export type BatchExportNamingPattern =
   | 'project-seq'
   | 'title-seq'
   | 'prefix-title'
-  | 'prefix-seq';
+  | 'prefix-seq'
+  | 'template';
 export type BatchExportSourceChoice = 'edited' | 'originals';
 export type BatchExportBackground = 'auto' | 'white' | 'black';
 /** What a folder export does when a planned name already exists. Absent means 'keep-both'. */
@@ -31,6 +33,11 @@ export interface BatchExportSettings {
   readonly namingPattern: BatchExportNamingPattern;
   readonly customPrefix: string;
   readonly customSuffix?: string;
+  /**
+   * Used when namingPattern is 'template'; stored only when it parses. An older build drops it and
+   * reads 'template' as the default pattern, so the key is not bumped.
+   */
+  readonly nameTemplate?: string;
   readonly background?: BatchExportBackground;
   readonly sourceChoice: BatchExportSourceChoice;
   readonly includeExportListCsv?: boolean;
@@ -73,6 +80,7 @@ const ADMITTED_NAMING_PATTERNS: readonly BatchExportNamingPattern[] = [
   'title-seq',
   'prefix-title',
   'prefix-seq',
+  'template',
 ];
 const ADMITTED_SOURCE_CHOICES: readonly BatchExportSourceChoice[] = ['edited', 'originals'];
 const ADMITTED_CONFLICT_POLICIES: readonly BatchExportConflictPolicy[] = ['keep-both', 'replace', 'skip'];
@@ -119,9 +127,12 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     typeof raw.quality === 'number'
       ? clampBatchExportQuality(raw.quality)
       : DEFAULT_BATCH_EXPORT_SETTINGS.quality;
-  const namingPattern =
-    ADMITTED_NAMING_PATTERNS.find((item) => item === raw.namingPattern)
-    ?? DEFAULT_BATCH_EXPORT_SETTINGS.namingPattern;
+  const nameTemplate = normalizeNameTemplate(raw.nameTemplate);
+  const admittedPattern = ADMITTED_NAMING_PATTERNS.find((item) => item === raw.namingPattern);
+  // A missing or invalid template cannot name files, so the stored choice reads as the default pattern.
+  const namingPattern = admittedPattern && (admittedPattern !== 'template' || nameTemplate)
+    ? admittedPattern
+    : DEFAULT_BATCH_EXPORT_SETTINGS.namingPattern;
   const customPrefix =
     typeof raw.customPrefix === 'string' && raw.customPrefix.trim().length > 0
       ? raw.customPrefix.trim().slice(0, 64)
@@ -144,11 +155,20 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     customPrefix,
     sourceChoice,
     ...(customSuffix ? { customSuffix } : {}),
+    ...(nameTemplate ? { nameTemplate } : {}),
     ...(background ? { background } : {}),
     ...(includeExportListCsv ? { includeExportListCsv: true } : {}),
     ...(includeExportAuditCsv ? { includeExportAuditCsv: true } : {}),
     ...(conflictPolicy !== 'keep-both' ? { conflictPolicy } : {}),
   });
+}
+
+/** A trimmed template that parses, or undefined; never throws. */
+export function normalizeNameTemplate(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length > MAX_NAME_TEMPLATE_LENGTH) return undefined;
+  return parseNameTemplate(trimmed).ok ? trimmed : undefined;
 }
 
 export function readRememberedBatchExportSettings(
@@ -198,7 +218,7 @@ export function batchExportFormatSupportsQuality(format: BatchExportFormat): boo
 export { isTransparentLookBackground } from './transparentLookBackground';
 
 export const LOOK_EXPORT_CARRY_FIELDS = Object.freeze([
-  'namingPattern', 'customPrefix', 'customSuffix', 'includeExportListCsv', 'includeExportAuditCsv',
+  'namingPattern', 'customPrefix', 'customSuffix', 'nameTemplate', 'includeExportListCsv', 'includeExportAuditCsv',
 ] as const satisfies readonly (keyof BatchExportSettings)[]);
 
 export function rememberLookExportChoices(
@@ -206,16 +226,18 @@ export function rememberLookExportChoices(
   previous: BatchExportSettings,
 ): BatchExportSettings {
   const {
-    namingPattern, customPrefix, customSuffix, includeExportListCsv, includeExportAuditCsv,
+    namingPattern, customPrefix, customSuffix, nameTemplate, includeExportListCsv, includeExportAuditCsv,
   } = normalizeBatchExportSettings(draft);
   const {
-    customSuffix: _suffix, includeExportListCsv: _csv, includeExportAuditCsv: _audit, ...previousWithoutOptionalChoices
+    customSuffix: _suffix, nameTemplate: _template, includeExportListCsv: _csv, includeExportAuditCsv: _audit,
+    ...previousWithoutOptionalChoices
   } = previous;
   return {
     ...previousWithoutOptionalChoices,
     namingPattern,
     customPrefix,
     ...(customSuffix ? { customSuffix } : {}),
+    ...(nameTemplate ? { nameTemplate } : {}),
     ...(includeExportListCsv ? { includeExportListCsv } : {}),
     ...(includeExportAuditCsv ? { includeExportAuditCsv } : {}),
   };

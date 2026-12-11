@@ -1,0 +1,101 @@
+/**
+ * The one file-name template grammar: literal text with `{token}` parts, for example `{sku}-{seq:2}-1600`.
+ * Pure: it neither sanitises nor de-collides; the export name planner does that with its existing code.
+ * Exported so the export list CSV or a later caption column can reuse the same grammar.
+ *
+ * Tokens are only values the name planner knows before any file is written: the photo name, its SKU,
+ * its place in the export and the project name. The look name and output pixel size are not offered:
+ * the planner is never given the look, and the size is known only after each photo is decoded and resized.
+ */
+
+export const NAME_TEMPLATE_TOKENS = Object.freeze(['title', 'sku', 'seq', 'project'] as const);
+export type NameTemplateToken = (typeof NAME_TEMPLATE_TOKENS)[number];
+
+export const MAX_NAME_TEMPLATE_LENGTH = 120;
+/** `{seq:N}` pads the sequence to N digits; without N it uses the planner's width (at least 3). */
+export const MAX_NAME_TEMPLATE_SEQ_DIGITS = 6;
+
+export type NameTemplatePart =
+  | { readonly kind: 'text'; readonly text: string }
+  | { readonly kind: 'token'; readonly token: NameTemplateToken; readonly digits?: number };
+
+export type NameTemplateError =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'too-long' }
+  | { readonly kind: 'unclosed-brace' }
+  | { readonly kind: 'unknown-token'; readonly token: string };
+
+export type NameTemplateParse =
+  | { readonly ok: true; readonly parts: readonly NameTemplatePart[] }
+  | { readonly ok: false; readonly error: NameTemplateError };
+
+export interface NameTemplateValues {
+  readonly title: string;
+  readonly sku: string;
+  readonly project: string;
+  readonly seq: number;
+  /** Width used by a bare `{seq}`. */
+  readonly seqDigits: number;
+}
+
+const TOKEN_BODY = /^([a-z]+)(?::([0-9]+))?$/u;
+
+function tokenPart(body: string): NameTemplatePart | null {
+  const match = TOKEN_BODY.exec(body.trim().toLowerCase());
+  if (!match) return null;
+  const token = NAME_TEMPLATE_TOKENS.find(item => item === match[1]);
+  if (!token) return null;
+  if (match[2] === undefined) return { kind: 'token', token };
+  const digits = Number(match[2]);
+  if (token !== 'seq' || digits < 1 || digits > MAX_NAME_TEMPLATE_SEQ_DIGITS) return null;
+  return { kind: 'token', token, digits };
+}
+
+export function parseNameTemplate(text: string): NameTemplateParse {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return { ok: false, error: { kind: 'empty' } };
+  if (trimmed.length > MAX_NAME_TEMPLATE_LENGTH) return { ok: false, error: { kind: 'too-long' } };
+  const parts: NameTemplatePart[] = [];
+  let literal = '';
+  for (let index = 0; index < trimmed.length; index += 1) {
+    const char = trimmed[index]!;
+    if (char === '}') return { ok: false, error: { kind: 'unclosed-brace' } };
+    if (char !== '{') {
+      literal += char;
+      continue;
+    }
+    const close = trimmed.indexOf('}', index + 1);
+    const nextOpen = trimmed.indexOf('{', index + 1);
+    if (close < 0 || (nextOpen >= 0 && nextOpen < close)) return { ok: false, error: { kind: 'unclosed-brace' } };
+    const body = trimmed.slice(index + 1, close);
+    const part = tokenPart(body);
+    if (!part) return { ok: false, error: { kind: 'unknown-token', token: `{${body}}` } };
+    if (literal) parts.push({ kind: 'text', text: literal });
+    literal = '';
+    parts.push(part);
+    index = close;
+  }
+  if (literal) parts.push({ kind: 'text', text: literal });
+  return { ok: true, parts };
+}
+
+export function nameTemplateUsesToken(parts: readonly NameTemplatePart[], token: NameTemplateToken): boolean {
+  return parts.some(part => part.kind === 'token' && part.token === token);
+}
+
+/** True when every photo would get the same stem, so only de-collision numbers tell them apart. */
+export function nameTemplateIsConstant(parts: readonly NameTemplatePart[]): boolean {
+  return !parts.some(part => part.kind === 'token' && part.token !== 'project');
+}
+
+export function renderNameTemplate(parts: readonly NameTemplatePart[], values: NameTemplateValues): string {
+  return parts.map((part) => {
+    if (part.kind === 'text') return part.text;
+    switch (part.token) {
+      case 'title': return values.title;
+      case 'sku': return values.sku;
+      case 'project': return values.project;
+      case 'seq': return String(values.seq).padStart(part.digits ?? values.seqDigits, '0');
+    }
+  }).join('');
+}
