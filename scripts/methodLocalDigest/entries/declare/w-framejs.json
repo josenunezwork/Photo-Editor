@@ -1,0 +1,6 @@
+{
+  "lane": "w-framejs",
+  "files": ["src/lib/selection/subjectBackgroundFill.ts"],
+  "kind": "equivalent",
+  "reason": "findEnclosedBackdrop rewritten without per-pixel allocation (explicit left/right/up/down neighbour checks in the same order, queue and flood stack share one Int32 plane, sweep row weights hoisted with the same products in the same order); exported for its test. subjectBackgroundFill.frameAlloc.test.ts proves the mask byte-equal to the pre-change function on 6 synthetic scenes x 2 reaches; a 12 MP in-process A/B showed byte-equal frames. Re-pin: the lander settles the digest unchanged."
+}
