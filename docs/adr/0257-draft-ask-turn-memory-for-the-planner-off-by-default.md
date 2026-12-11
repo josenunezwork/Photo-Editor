@@ -1,4 +1,4 @@
-# Draft: Ask turn memory for the planner (off by default)
+# ADR 0257 — Draft: Ask turn memory for the planner (off by default)
 
 Status: draft, needs the owner's decision before the default changes.
 

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b7208645939a781c8d7f979f2a2b44bf9bdaf0df",
-  "editorRevision": "b7208645939a781c8d7f979f2a2b44bf9bdaf0df",
+  "qualifiedBase": "6d5d8dfddaae6663c53b19686e0eb34455f7576f",
+  "editorRevision": "6d5d8dfddaae6663c53b19686e0eb34455f7576f",
   "files": [
     {
       "path": "index.html",
@@ -2645,6 +2645,11 @@
       "bytes": 35722
     },
     {
+      "path": "src/automationRuntime/generalImage/askTurnMemory.ts",
+      "sha256": "cf7de0afbc8e5d3869ef1c533b84af5c37572fab49c6fa1cb9ba2577fdf68b53",
+      "bytes": 4991
+    },
+    {
       "path": "src/automationRuntime/generalImage/catalogueFramePlacement.ts",
       "sha256": "ca2f0fd757feccd64aaa71372ec876ca91c0c1470432954e21b21bcf6faa43d6",
       "bytes": 3870
@@ -2816,8 +2821,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "64e34e5c53ab66c691f2ed115ee877830a3a5b6b7264f83168f6f252a190adc6",
-      "bytes": 178195
+      "sha256": "c0dee7d2d84756191faf319853a5218e0d9d72be01164a6bc36e8d00c4836cfb",
+      "bytes": 178797
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -2871,8 +2876,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskController.ts",
-      "sha256": "79a1d7a67a180a41321095fd3b04d1955f37ebd74145737147c9d5de17855206",
-      "bytes": 92717
+      "sha256": "627869ad8ba3cd3483d65e302585f9233629a49c75457b403bef30b93b42d282",
+      "bytes": 96041
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskDelivery.ts",
@@ -9890,9 +9895,24 @@
       "bytes": 7492
     },
     {
+      "path": "src/lib/platform/tileEncode.worker.ts",
+      "sha256": "fc672233f0134cc6fdd760a7ca9cfe4fc3f4eb98d7c32e171a7e0b344b3f2235",
+      "bytes": 1596
+    },
+    {
+      "path": "src/lib/platform/tileEncodeClient.ts",
+      "sha256": "7002d1a5e5693c835e99c331ba5206acf40f51d8b4721f657ec37e29a2a86c28",
+      "bytes": 4978
+    },
+    {
+      "path": "src/lib/platform/tileEncodeWorkerFactory.ts",
+      "sha256": "c64943c8e46e883db716b940a19dceb8f15c7fb465539035a8508b72a1fac7d5",
+      "bytes": 394
+    },
+    {
       "path": "src/lib/platform/tileStore.ts",
-      "sha256": "f196f96c92e661dd37b17c2c20d1b1f74f9be1b209c9374f1fdd6dce421afe22",
-      "bytes": 81550
+      "sha256": "a7dd531f6bf5a85953a89b88a415b8d92310fdb113b7f0c4e5882996a67c855d",
+      "bytes": 83215
     },
     {
       "path": "src/lib/poisson.ts",
