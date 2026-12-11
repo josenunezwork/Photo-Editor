@@ -1,14 +1,14 @@
 {
-  "base": "010c3495ce062d28ac2b1aaa9d9831a8d2cbb2cf82c01b8208f287e90125a2e2",
-  "accepted": "7ad748fdb9740323bcb94a2745d97e02131db277813796af3f54d183149c2ec0",
+  "base": "7ad748fdb9740323bcb94a2745d97e02131db277813796af3f54d183149c2ec0",
+  "accepted": "0a57a8ab0b792b81d0dd95f1d31481d19578d9c7b83149b3ffd589343b462df7",
   "declarations": [
     {
-      "lane": "desk-linkedsource-seam",
+      "lane": "es-subjectrim",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodSourceReader.ts"
+        "src/lib/automation/generalImage/criticCoverageKernel.ts"
       ],
       "kind": "equivalent",
-      "reason": "projectMethodSourceInput now opens the linked file through readLinkedFile (src/lib/library/linkedSource.ts) with the caller's injected permission check passed through unchanged (none -> no check), the opened File honoured, and the same NotFoundError/NotAllowedError/SecurityError mapping; readProjectMethodPixels is untouched, so no saved Look can see different pixels, digests or holds. linkedSource.test.ts compares queryPermission/requestPermission/getFile counts and results with main's body on granted, prompt, denied, missing and revoked handles for no-check, query-only and prompting callers."
+      "reason": "generalImageSubjectRim's null-subject rim is memoised per source buffer (WeakMap keyed by the Uint8Array; a hit needs equal width/height and a byte-equal snapshot, so a mutated or new buffer recomputes) and handed out as a copy. The Sobel arithmetic, threshold and output are unchanged; criticCoverageKernel.subjectRim.test.ts compares every rim byte-for-byte to the pre-change implementation, and the offline bench deep-equals the ranked output on all 12 engspeed1 captures. No saved Look can produce different output."
     }
   ],
   "legacyIdentity": []
