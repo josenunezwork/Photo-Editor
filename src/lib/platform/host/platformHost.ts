@@ -1,6 +1,6 @@
 // The platform seam: the only place, with desktopPlatformHost.ts, that knows whether the editor runs
 // in a browser or in a desktop shell. Feature code asks `getPlatformHost()` for a capability
-// (`host.folders`, `host.engine`, `host.background`, `host.image`) and never for a platform name.
+// (`host.folders`, `host.engine`, `host.background`) and never for a platform name.
 //
 // Boot bytes: the contract is imported for types only. Its parsers reach the app only inside the
 // lazy desktop chunk, which loads only when a desktop bridge of the right version is present.
@@ -58,20 +58,11 @@ export interface PlatformEngineSection {
   onChanged(listener: (status: DesktopEngineStatus) => void): Unsubscribe;
 }
 
-/**
- * The operating system's own image decoders. `decodeHeic` answers an sRGB PNG with the orientation
- * applied; any `{ ok: false }` means "decode it yourself" (the web path), never a refusal of the photo.
- */
-export interface PlatformImageSection {
-  readonly decodeHeic: Call<'image.decodeHeic'>;
-}
-
 export interface PlatformHost {
   readonly window: PlatformWindowSection;
   readonly background: PlatformBackgroundSection | null;
   readonly folders: PlatformFoldersSection | null;
   readonly engine: PlatformEngineSection | null;
-  readonly image: PlatformImageSection | null;
 }
 
 export const webPlatformHost = Object.freeze({
@@ -81,7 +72,6 @@ export const webPlatformHost = Object.freeze({
   background: null,
   folders: null,
   engine: null,
-  image: null,
 }) satisfies PlatformHost;
 
 let current: PlatformHost = webPlatformHost;

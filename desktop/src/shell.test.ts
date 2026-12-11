@@ -645,7 +645,7 @@ describe('section loading', () => {
       },
       onLoadFailed: name => failed.push(name),
     });
-    expect(loaded.names).toEqual(['window', 'folders', 'image']);
+    expect(loaded.names).toEqual(['window', 'folders']);
     expect(failed).toEqual(['engine', 'awake']);
   });
 

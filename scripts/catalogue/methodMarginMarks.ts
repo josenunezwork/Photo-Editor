@@ -16,8 +16,7 @@ import { GENERAL_IMAGE_METHOD_RECIPE_LIMITS } from '@/lib/automation/generalImag
 import { decodeApprovedMarginMarkSpecs, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
-import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
-import { decodeSourceSrgbOrRaw } from './rawSource';
+import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { readBrandMarkFile } from './methodBrandMarkFile';
 import { readRegularMethodFile } from './methodFileIO';
 
@@ -142,7 +141,7 @@ export async function writeMethodMarginMarks(options: MarginMarkOptions) {
     for (const path of (await photoPaths(input)).sort()) {
       const source = relative(input, path);
       const bytes = await readRegularMethodFile(path, GENERAL_IMAGE_METHOD_RECIPE_LIMITS.bytes);
-      const decoded = await decodeSourceSrgbOrRaw(bytes, () => decoder ??= startBrowserColorDecoder());
+      const decoded = await decodeSourceSrgb(bytes, () => decoder ??= startBrowserColorDecoder());
       if (!decoded.ok) {
         photos.push({ source, marks: 0, cornerMarkCleaned: false, reason: decoded.reason });
         continue;
