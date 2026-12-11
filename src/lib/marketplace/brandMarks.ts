@@ -620,6 +620,8 @@ function rasterDigestKey(image: BrandMarkRaster): string {
 
 export const BRAND_MARK_LEARN_MAX_EDGE = 768;
 
+const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
 /** Downscales a large photo to a bounded working raster for corner brand-mark learning. */
 export function downscaleForBrandMarkLearning(
   image: BrandMarkRaster,
@@ -632,29 +634,82 @@ export function downscaleForBrandMarkLearning(
   const scale = maxEdge / longest;
   const dw = Math.max(1, Math.round(image.width * scale));
   const dh = Math.max(1, Math.round(image.height * scale));
+  const sw = image.width, sh = image.height, src = image.rgba;
+  // Same box per output pixel as the per-pixel loop this replaced ([x0, x1) x [y0, y1); neighbouring boxes may share a
+  // source row or column), walked row by row with the column spans computed once. Sums stay integers, so
+  // `Math.round(sum / count)` sees exactly the values the per-pixel loop saw.
+  const xs0 = new Int32Array(dw), xs1 = new Int32Array(dw);
+  let maxSpan = 0;
+  for (let x = 0; x < dw; x++) {
+    const x0 = Math.floor(x * sw / dw);
+    const x1 = Math.max(x0 + 1, Math.ceil((x + 1) * sw / dw));
+    xs0[x] = x0;
+    xs1[x] = x1;
+    maxSpan = Math.max(maxSpan, x1 - x0);
+  }
+  let maxRows = 0;
+  for (let y = 0; y < dh; y++) {
+    const y0 = Math.floor(y * sh / dh);
+    maxRows = Math.max(maxRows, Math.max(y0 + 1, Math.ceil((y + 1) * sh / dh)) - y0);
+  }
+  // Where the buffer allows it (little-endian, 4-byte aligned) and a box holds at most 256 pixels, one 32-bit load per
+  // pixel carries red+blue and green+alpha in two 16-bit lanes each; 256 x 255 fits a lane, so no lane carries over.
+  const packed = LITTLE_ENDIAN && src.byteOffset % 4 === 0 && maxSpan * maxRows <= 256;
+  const words = packed ? new Uint32Array(src.buffer, src.byteOffset, sw * sh) : null;
+  const acc = new Float64Array(dw * (packed ? 2 : 4));
   const rgba = new Uint8Array(dw * dh * 4);
   for (let y = 0; y < dh; y++) {
-    const y0 = Math.floor(y * image.height / dh);
-    const y1 = Math.max(y0 + 1, Math.ceil((y + 1) * image.height / dh));
-    for (let x = 0; x < dw; x++) {
-      const x0 = Math.floor(x * image.width / dw);
-      const x1 = Math.max(x0 + 1, Math.ceil((x + 1) * image.width / dw));
-      let r = 0, g = 0, b = 0, a = 0;
+    const y0 = Math.floor(y * sh / dh);
+    const y1 = Math.max(y0 + 1, Math.ceil((y + 1) * sh / dh));
+    acc.fill(0);
+    const rows = y1 - y0;
+    if (words) {
       for (let sy = y0; sy < y1; sy++) {
-        for (let sx = x0; sx < x1; sx++) {
-          const p = (sy * image.width + sx) * 4;
-          r += image.rgba[p]!;
-          g += image.rgba[p + 1]!;
-          b += image.rgba[p + 2]!;
-          a += image.rgba[p + 3]!;
+        const rowStart = sy * sw;
+        for (let x = 0; x < dw; x++) {
+          let rb = 0, ga = 0;
+          for (let k = rowStart + xs0[x]!, end = rowStart + xs1[x]!; k < end; k++) {
+            const v = words[k]!;
+            rb += v & 0x00ff00ff;
+            ga += (v >>> 8) & 0x00ff00ff;
+          }
+          acc[2 * x] += rb;
+          acc[2 * x + 1] += ga;
         }
       }
-      const count = (x1 - x0) * (y1 - y0);
+      for (let x = 0; x < dw; x++) {
+        const count = (xs1[x]! - xs0[x]!) * rows;
+        const rb = acc[2 * x]!, ga = acc[2 * x + 1]!;
+        const o = (y * dw + x) * 4;
+        rgba[o] = Math.round((rb & 0xffff) / count);
+        rgba[o + 1] = Math.round((ga & 0xffff) / count);
+        rgba[o + 2] = Math.round((rb >>> 16) / count);
+        rgba[o + 3] = Math.round((ga >>> 16) / count);
+      }
+      continue;
+    }
+    for (let sy = y0; sy < y1; sy++) {
+      const rowStart = sy * sw * 4;
+      for (let x = 0; x < dw; x++) {
+        let r = 0, g = 0, b = 0, a = 0;
+        for (let k = rowStart + xs0[x]! * 4, end = rowStart + xs1[x]! * 4; k < end; k += 4) {
+          r += src[k]!;
+          g += src[k + 1]!;
+          b += src[k + 2]!;
+          a += src[k + 3]!;
+        }
+        const o = x * 4;
+        acc[o] += r; acc[o + 1] += g; acc[o + 2] += b; acc[o + 3] += a;
+      }
+    }
+    for (let x = 0; x < dw; x++) {
+      const count = (xs1[x]! - xs0[x]!) * rows;
+      const i = x * 4;
       const o = (y * dw + x) * 4;
-      rgba[o] = Math.round(r / count);
-      rgba[o + 1] = Math.round(g / count);
-      rgba[o + 2] = Math.round(b / count);
-      rgba[o + 3] = Math.round(a / count);
+      rgba[o] = Math.round(acc[i]! / count);
+      rgba[o + 1] = Math.round(acc[i + 1]! / count);
+      rgba[o + 2] = Math.round(acc[i + 2]! / count);
+      rgba[o + 3] = Math.round(acc[i + 3]! / count);
     }
   }
   return { width: dw, height: dh, rgba };
@@ -4344,12 +4399,23 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
 
   const rgba = scale === 1 && w === sw && h === sh ? srcRgba : (() => {
     const out = new Uint8Array(n * 4);
+    // Nearest sample per working pixel; the source column of each working column is the same on every row.
+    const srcCol = new Int32Array(w);
+    for (let x = 0; x < w; x++) srcCol[x] = Math.min(sw - 1, Math.floor((x + 0.5) / scale));
+    const aligned = LITTLE_ENDIAN && srcRgba.byteOffset % 4 === 0;
+    const srcWords = aligned ? new Uint32Array(srcRgba.buffer, srcRgba.byteOffset, sw * sh) : null;
+    const outWords = aligned ? new Uint32Array(out.buffer) : null;
     for (let y = 0; y < h; y++) {
       const sy = Math.min(sh - 1, Math.floor((y + 0.5) / scale));
+      const srcRow = sy * sw;
+      const outRow = y * w;
+      if (srcWords && outWords) {
+        for (let x = 0; x < w; x++) outWords[outRow + x] = srcWords[srcRow + srcCol[x]!]!;
+        continue;
+      }
       for (let x = 0; x < w; x++) {
-        const sx = Math.min(sw - 1, Math.floor((x + 0.5) / scale));
-        const sp = (sy * sw + sx) * 4;
-        const o = (y * w + x) * 4;
+        const sp = (srcRow + srcCol[x]!) * 4;
+        const o = (outRow + x) * 4;
         out[o] = srcRgba[sp]!;
         out[o + 1] = srcRgba[sp + 1]!;
         out[o + 2] = srcRgba[sp + 2]!;
@@ -4370,33 +4436,69 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
     : null;
 
   const bPix = new Float64Array(3);
-  const bgAtWorking = (x: number, y: number): [number, number, number] => {
-    if (sweep) {
-      const wx = Math.min(sweep.width - 1, Math.floor(((x + 0.5) * sweep.width) / w));
-      const wy = Math.min(sweep.height - 1, Math.floor(((y + 0.5) * sweep.height) / h));
-      sampleStudioSweepAt(sweep, wx, wy, bPix);
-      return [Math.round(bPix[0]!), Math.round(bPix[1]!), Math.round(bPix[2]!)];
-    }
-    return [Math.round(border!.mean[0]!), Math.round(border!.mean[1]!), Math.round(border!.mean[2]!)];
-  };
 
+  // One pass sets all three planes. The backdrop under each working pixel is the sweep's bilinear sample, computed as
+  // `sampleStudioSweepAt` does (horizontal blend of each grid row, then the vertical blend, same operand order, then
+  // the same rounding). A horizontal blend depends only on the grid row and the column, so it is computed once per
+  // grid row and column instead of per pixel. Without a sweep the backdrop is the rounded border mean.
   const ink = new Uint8Array(n);
   const soft = new Uint8Array(n);
   const softSurface = new Uint8Array(n);
-  for (let y = 0; y < h; y++) {
+  const { minAlpha, inkThreshold, softShadowThreshold, softObjectThreshold } = R;
+  const hasUniform = uniformBorderRgb !== null;
+  const ur = uniformBorderRgb?.[0] ?? 0, ug = uniformBorderRgb?.[1] ?? 0, ub = uniformBorderRgb?.[2] ?? 0;
+  const colX0 = new Int32Array(w), colX1 = new Int32Array(w), colFx = new Float64Array(w);
+  if (sweep) {
     for (let x = 0; x < w; x++) {
-      const i = y * w + x;
+      const wx = Math.min(sweep.width - 1, Math.floor(((x + 0.5) * sweep.width) / w));
+      colX0[x] = sweep.x0T[wx]!;
+      colX1[x] = sweep.x1T[wx]!;
+      colFx[x] = sweep.fxT[wx]!;
+    }
+  }
+  const gw = sweep?.gw ?? 0;
+  const gridRows = sweep ? sweep.grid.length / (gw * 3) : 0;
+  const hBlend = sweep ? new Float64Array(gridRows * w * 3) : null;
+  if (sweep && hBlend) {
+    const grid = sweep.grid;
+    for (let gy = 0; gy < gridRows; gy++) {
+      for (let x = 0; x < w; x++) {
+        const fx = colFx[x]!;
+        const i0 = (gy * gw + colX0[x]!) * 3, i1 = (gy * gw + colX1[x]!) * 3, o = (gy * w + x) * 3;
+        hBlend[o] = grid[i0]! * (1 - fx) + grid[i1]! * fx;
+        hBlend[o + 1] = grid[i0 + 1]! * (1 - fx) + grid[i1 + 1]! * fx;
+        hBlend[o + 2] = grid[i0 + 2]! * (1 - fx) + grid[i1 + 2]! * fx;
+      }
+    }
+  }
+  let br = 0, bg = 0, bb = 0;
+  if (!sweep) {
+    br = Math.round(border!.mean[0]!); bg = Math.round(border!.mean[1]!); bb = Math.round(border!.mean[2]!);
+  }
+  for (let y = 0; y < h; y++) {
+    let y0 = 0, y1 = 0, fy = 0;
+    if (sweep) {
+      const wy = Math.min(sweep.height - 1, Math.floor(((y + 0.5) * sweep.height) / h));
+      y0 = sweep.y0T[wy]!; y1 = sweep.y1T[wy]!; fy = sweep.fyT[wy]!;
+    }
+    const rowI = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = rowI + x;
       const p = i * 4;
-      if (rgba[p + 3]! < R.minAlpha) continue;
-      const [br, bg, bb] = bgAtWorking(x, y);
-      const dSweep = Math.max(Math.abs(rgba[p]! - br), Math.abs(rgba[p + 1]! - bg), Math.abs(rgba[p + 2]! - bb));
-      const dUniform = uniformBorderRgb
-        ? Math.max(Math.abs(rgba[p]! - uniformBorderRgb[0]), Math.abs(rgba[p + 1]! - uniformBorderRgb[1]), Math.abs(rgba[p + 2]! - uniformBorderRgb[2]))
-        : 0;
+      if (rgba[p + 3]! < minAlpha) continue;
+      if (hBlend) {
+        const a = (y0 * w + x) * 3, b = (y1 * w + x) * 3;
+        br = Math.round(hBlend[a]! * (1 - fy) + hBlend[b]! * fy);
+        bg = Math.round(hBlend[a + 1]! * (1 - fy) + hBlend[b + 1]! * fy);
+        bb = Math.round(hBlend[a + 2]! * (1 - fy) + hBlend[b + 2]! * fy);
+      }
+      const r = rgba[p]!, g = rgba[p + 1]!, b = rgba[p + 2]!;
+      const dSweep = Math.max(Math.abs(r - br), Math.abs(g - bg), Math.abs(b - bb));
+      const dUniform = hasUniform ? Math.max(Math.abs(r - ur), Math.abs(g - ug), Math.abs(b - ub)) : 0;
       const d = Math.max(dSweep, dUniform);
-      if (dSweep > R.inkThreshold) ink[i] = 1;
-      if (dSweep > R.softShadowThreshold) soft[i] = 1;
-      if (d > R.softObjectThreshold) softSurface[i] = 1;
+      if (dSweep > inkThreshold) ink[i] = 1;
+      if (dSweep > softShadowThreshold) soft[i] = 1;
+      if (d > softObjectThreshold) softSurface[i] = 1;
     }
   }
 
@@ -4405,8 +4507,35 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
   if (largest < n * R.minMainProductShare) return rejected('no-main-product');
   const mains = components.filter(c => c.pixels >= largest * R.mainComponentRelativeShare);
   const mainIds = new Set(mains.map(c => c.id));
+
+  const insideMainBox = (c: (typeof components)[number]) =>
+    mains.some(m =>
+      c.box.x >= m.box.x - 2 && c.box.x + c.box.width <= m.box.x + m.box.width + 2
+      && c.box.y >= m.box.y - 2 && c.box.y + c.box.height <= m.box.y + m.box.height + 2);
+
+  const minGlyphH = Math.max(R.minGlyphHeightPx, Math.round(h * R.minGlyphHeightFraction));
+  const maxGlyphH = Math.round(h * R.maxGlyphHeightFraction);
+  const maxGlyphW = Math.round(w * R.maxGlyphWidthFraction);
+  const glyphShaped = (c: MaskComponent) =>
+    c.pixels >= R.minGlyphPixels && c.pixels <= n * R.maxGlyphAreaShare
+    && c.box.height >= minGlyphH && c.box.height <= maxGlyphH
+    && c.box.width <= maxGlyphW
+    && c.box.width / Math.max(1, c.box.height) <= R.maxGlyphAspectRatio;
+
+  // The anchor-line reject below counts glyph-shaped detached components, and "detached" only narrows this set further
+  // (it also drops components touching the product's clearance). When even this wider set is too small, the same
+  // reject follows whatever the clearance is, so the shadow flood fill and both dilations are skipped. Most photos
+  // carry no caption and leave here.
+  let glyphCandidates = 0;
+  for (const c of components) {
+    if (!mainIds.has(c.id) && !c.touchesFrame && glyphShaped(c) && !insideMainBox(c)) glyphCandidates++;
+  }
+  if (glyphCandidates < R.anchorMinGlyphs) return rejected('no-anchor-text-line');
+
+  const isMainId = new Uint8Array(components.length + 1);
+  for (const c of mains) isMainId[c.id] = 1;
   const mainMask = new Uint8Array(n);
-  for (let i = 0; i < n; i++) if (mainIds.has(labels[i]!)) mainMask[i] = 1;
+  for (let i = 0; i < n; i++) if (isMainId[labels[i]!]) mainMask[i] = 1;
 
   const mainSeed = dilate(mainMask, w, h, R.mainShadowSeedDilatePx);
   const mainAndShadow = new Uint8Array(n);
@@ -4418,10 +4547,22 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
       queue[tail++] = i;
     }
   }
+  // Reachability only: the filled set does not depend on visiting order. Interior pixels skip the bounds tests.
+  const neighbours = [-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1];
   while (head < tail) {
     const cur = queue[head++]!;
     const cx = cur % w;
     const cy = (cur - cx) / w;
+    if (cx > 0 && cx < w - 1 && cy > 0 && cy < h - 1) {
+      for (let k = 0; k < 8; k++) {
+        const ni = cur + neighbours[k]!;
+        if (!mainAndShadow[ni] && soft[ni]) {
+          mainAndShadow[ni] = 1;
+          queue[tail++] = ni;
+        }
+      }
+      continue;
+    }
     for (let dy = -1; dy <= 1; dy++) {
       const ny = cy + dy;
       if (ny < 0 || ny >= h) continue;
@@ -4440,11 +4581,6 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
   const minGapWorking = Math.max(R.minGapPx, Math.round(Math.min(w, h) * R.minGapFraction));
   const mainClearance = dilate(mainAndShadow, w, h, minGapWorking);
 
-  const insideMainBox = (c: (typeof components)[number]) =>
-    mains.some(m =>
-      c.box.x >= m.box.x - 2 && c.box.x + c.box.width <= m.box.x + m.box.width + 2
-      && c.box.y >= m.box.y - 2 && c.box.y + c.box.height <= m.box.y + m.box.height + 2);
-
   const touchesMainClearance = (c: (typeof components)[number]) => {
     for (let y = c.box.y; y < c.box.y + c.box.height; y++) {
       for (let x = c.box.x; x < c.box.x + c.box.width; x++) {
@@ -4458,10 +4594,6 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
   const detached = components.filter(c =>
     !mainIds.has(c.id) && !c.touchesFrame && !insideMainBox(c) && !touchesMainClearance(c));
 
-  const minGlyphH = Math.max(R.minGlyphHeightPx, Math.round(h * R.minGlyphHeightFraction));
-  const maxGlyphH = Math.round(h * R.maxGlyphHeightFraction);
-  const maxGlyphW = Math.round(w * R.maxGlyphWidthFraction);
-
   const compStrokeRadius = new Map<number, number>();
   const strokeRadiusOf = (c: MaskComponent): number => {
     let r = compStrokeRadius.get(c.id);
@@ -4472,11 +4604,7 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
     return r;
   };
 
-  const coreGlyphs = detached.filter(c =>
-    c.pixels >= R.minGlyphPixels && c.pixels <= n * R.maxGlyphAreaShare
-    && c.box.height >= minGlyphH && c.box.height <= maxGlyphH
-    && c.box.width <= maxGlyphW
-    && c.box.width / Math.max(1, c.box.height) <= R.maxGlyphAspectRatio);
+  const coreGlyphs = detached.filter(glyphShaped);
   if (coreGlyphs.length < R.anchorMinGlyphs) return rejected('no-anchor-text-line');
 
   type TextLine = {
@@ -4934,8 +5062,14 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
 
   const distFromMainSq = squaredDistanceTransform(mainMask, w, h);
   let minGapSqW = Infinity;
-  for (let i = 0; i < n; i++) {
-    if (admittedGlyphIds.has(labels[i]!) && distFromMainSq[i]! < minGapSqW) minGapSqW = distFromMainSq[i]!;
+  // Every pixel carrying an admitted label lies inside that component's box, so visiting the boxes sees the same set.
+  for (const id of admittedGlyphIds) {
+    const box = components[id - 1]!.box;
+    for (let y = box.y; y < box.y + box.height; y++) {
+      for (let i = y * w + box.x, end = i + box.width; i < end; i++) {
+        if (labels[i] === id && distFromMainSq[i]! < minGapSqW) minGapSqW = distFromMainSq[i]!;
+      }
+    }
   }
   const minGapNative = Math.sqrt(minGapSqW) / scale;
 
@@ -5000,7 +5134,12 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
   });
 
   const workingAdmitted = new Uint8Array(n);
-  for (let i = 0; i < n; i++) if (admittedGlyphIds.has(labels[i]!)) workingAdmitted[i] = 1;
+  for (const id of admittedGlyphIds) {
+    const box = components[id - 1]!.box;
+    for (let y = box.y; y < box.y + box.height; y++) {
+      for (let i = y * w + box.x, end = i + box.width; i < end; i++) if (labels[i] === id) workingAdmitted[i] = 1;
+    }
+  }
   const workingHalo = dilate(workingAdmitted, w, h, Math.max(2, Math.ceil(1 / scale) + 1));
   const splitNoticeIds = splitCompIds;
   void splitNoticeIds;
