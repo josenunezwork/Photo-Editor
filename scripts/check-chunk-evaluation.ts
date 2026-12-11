@@ -34,6 +34,100 @@ export function editorCoreImportCycle(manifest: Manifest): string[] | undefined 
   return undefined;
 }
 
+/**
+ * Static import cycles anywhere in the manifest: every strongly connected component of `imports` with more than
+ * one chunk, as a shortest closed path from its alphabetically first file. Dynamic imports never form a cycle here.
+ */
+export function wholeManifestImportCycles(manifest: Manifest): string[][] {
+  const keys = Object.keys(manifest);
+  const edges = (key: string): string[] => (manifest[key]!.imports ?? []).filter(dependency => dependency in manifest);
+  // Iterative Tarjan: a deep import chain must not overflow the stack.
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const onStack = new Set<string>();
+  const stack: string[] = [];
+  const components: string[][] = [];
+  let counter = 0;
+  for (const root of keys) {
+    if (index.has(root)) continue;
+    const frames: { key: string; next: number }[] = [{ key: root, next: 0 }];
+    index.set(root, counter); low.set(root, counter); counter++; stack.push(root); onStack.add(root);
+    while (frames.length > 0) {
+      const frame = frames[frames.length - 1]!;
+      const out = edges(frame.key);
+      if (frame.next < out.length) {
+        const dependency = out[frame.next++]!;
+        if (!index.has(dependency)) {
+          index.set(dependency, counter); low.set(dependency, counter); counter++; stack.push(dependency); onStack.add(dependency);
+          frames.push({ key: dependency, next: 0 });
+        } else if (onStack.has(dependency)) low.set(frame.key, Math.min(low.get(frame.key)!, index.get(dependency)!));
+        continue;
+      }
+      frames.pop();
+      const parent = frames[frames.length - 1];
+      if (parent) low.set(parent.key, Math.min(low.get(parent.key)!, low.get(frame.key)!));
+      if (low.get(frame.key) !== index.get(frame.key)) continue;
+      const component: string[] = [];
+      let member: string;
+      do { member = stack.pop()!; onStack.delete(member); component.push(member); } while (member !== frame.key);
+      if (component.length > 1) components.push(component);
+    }
+  }
+  const cycles = components.map((component) => {
+    const members = new Set(component);
+    const start = [...component].sort((a, b) => manifest[a]!.file.localeCompare(manifest[b]!.file))[0]!;
+    // Breadth-first inside the component, so the printed path is the shortest way back to the start.
+    const previous = new Map<string, string>();
+    const queue = [start];
+    let closing = null as string | null;
+    while (queue.length > 0 && closing === null) {
+      const key = queue.shift()!;
+      for (const dependency of edges(key)) {
+        if (!members.has(dependency)) continue;
+        if (dependency === start) { closing = key; break; }
+        if (previous.has(dependency)) continue;
+        previous.set(dependency, key);
+        queue.push(dependency);
+      }
+    }
+    const path = [start];
+    for (let key = closing!; key !== start; key = previous.get(key)!) path.splice(1, 0, key);
+    return [...path, start].map(key => manifest[key]!.file);
+  });
+  return cycles.sort((a, b) => a[0]!.localeCompare(b[0]!));
+}
+
+/** A chunk's name: its file stem without directory and Rollup's 8-character content hash. */
+export function chunkName(file: string): string {
+  const base = file.slice(file.lastIndexOf('/') + 1);
+  return /^(.+)-[\w-]{8}\.js$/u.exec(base)?.[1] ?? base.replace(/\.js$/u, '');
+}
+
+/**
+ * Static cycles on main that the full mode evaluates cold, and after the entry, without a ReferenceError
+ * (2026-12-11, `npm run build` of e2c556629a: 573 orders green). Each entry is the exact set of chunk names
+ * in one component, so a cycle that gains or loses a chunk fails again. Add one only with that evidence.
+ */
+export const EVALUATION_SAFE_IMPORT_CYCLES: readonly (readonly string[])[] = [
+  ['agent-ask-draft', 'agent-run'],
+  ['decodeWorkerClient', 'image-open'],
+  ['drawableDifference', 'engine'],
+  ['selectionMask8', 'worker-codec-core'],
+  ['marketplace-batch', 'project-method'],
+];
+
+/** True when the cycle's chunk names are exactly one allow-listed set. */
+export function isEvaluationSafeCycle(cycle: readonly string[], allowList: readonly (readonly string[])[] = EVALUATION_SAFE_IMPORT_CYCLES): boolean {
+  const names = [...new Set(cycle.map(chunkName))].sort();
+  return allowList.some(entry => entry.length === names.length && [...entry].sort().every((name, index) => name === names[index]));
+}
+
+/** Reads only the emitted manifest; returns the chunk count and every static cycle. */
+export function staticWholeManifestImportCycles(dist: string): { chunks: number; cycles: string[][] } {
+  const manifest = JSON.parse(readFileSync(resolve(dist, '.vite/manifest.json'), 'utf8')) as Manifest;
+  return { chunks: Object.keys(manifest).length, cycles: wholeManifestImportCycles(manifest) };
+}
+
 /** Importing each chunk first exercises both sides of cycles hidden by a warm module registry. */
 export function chunkEvaluationOrders(manifest: Manifest): ChunkEvaluationOrder[] {
   // Ask's workers are emitted under agent-lazy/; any `.worker.ts` entry is evaluated as a worker, never as the app.
@@ -179,21 +273,26 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
 
 export interface ChunkEvaluationArgs {
   readonly staticOnly: boolean;
+  /** `--whole-manifest`: implies static; set only when given, so the old modes parse exactly as before. */
+  readonly wholeManifest?: true;
   readonly dist: string;
 }
 
 /** `--static-only` falls back to GIMPSHOP_BUILD_OUT_DIR; the full mode keeps its old `argv[2] ?? dist` resolution. */
 export function parseChunkEvaluationArgs(argv: readonly string[], env: NodeJS.ProcessEnv): ChunkEvaluationArgs {
   let staticOnly = false;
+  let wholeManifest = false;
   const positional: string[] = [];
   for (const arg of argv) {
     if (arg === '--static-only') staticOnly = true;
-    else if (arg.startsWith('--')) throw new Error(`Unknown option ${arg}. Usage: check-chunk-evaluation.ts [--static-only] [dist]`);
+    else if (arg === '--whole-manifest') { staticOnly = true; wholeManifest = true; }
+    else if (arg.startsWith('--')) throw new Error(`Unknown option ${arg}. Usage: check-chunk-evaluation.ts [--static-only | --whole-manifest] [dist]`);
     else positional.push(arg);
   }
   if (positional.length > 1) throw new Error(`Expected at most one dist directory, got ${String(positional.length)}.`);
   const fallback = staticOnly ? (env.GIMPSHOP_BUILD_OUT_DIR?.trim() || 'dist') : 'dist';
-  return { staticOnly, dist: resolve(positional[0] ?? fallback) };
+  const dist = resolve(positional[0] ?? fallback);
+  return wholeManifest ? { staticOnly, wholeManifest: true, dist } : { staticOnly, dist };
 }
 
 /** Reads only the emitted manifest; no server and no browser. */
@@ -206,10 +305,22 @@ export async function runChunkEvaluationCli(
   argv: readonly string[],
   env: NodeJS.ProcessEnv,
   deps: { full: (dist: string) => Promise<void>; log: (line: string) => void } = { full: checkChunkEvaluation, log: line => { console.log(line); } },
+  allowList: readonly (readonly string[])[] = EVALUATION_SAFE_IMPORT_CYCLES,
 ): Promise<number> {
   const args = parseChunkEvaluationArgs(argv, env);
   if (!args.staticOnly) {
     await deps.full(args.dist);
+    return 0;
+  }
+  if (args.wholeManifest) {
+    const { chunks, cycles } = staticWholeManifestImportCycles(args.dist);
+    const blocking = cycles.filter(cycle => !isEvaluationSafeCycle(cycle, allowList));
+    if (blocking.length > 0) {
+      deps.log(`Static import cycles across the manifest (${String(blocking.length)}):\n${blocking.map(cycle => cycle.join(' → ')).join('\n')}`);
+      return 1;
+    }
+    const allowed = cycles.length > 0 ? ` (${String(cycles.length)} allow-listed evaluation-safe)` : '';
+    deps.log(`Chunk evaluation (whole manifest): no static import cycle across ${String(chunks)} chunks${allowed} in ${args.dist}`);
     return 0;
   }
   const cycle = staticEditorCoreImportCycle(args.dist);
