@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9187c5072c0e9bad2d19eff945c7aa50ef8a57cc",
-  "editorRevision": "9187c5072c0e9bad2d19eff945c7aa50ef8a57cc",
+  "qualifiedBase": "316590f7f16ce76d898e819155f184807b44f574",
+  "editorRevision": "316590f7f16ce76d898e819155f184807b44f574",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "a6020144e6c8a55f8f0876a3251496695d65444e4d5a8af5b0cfdd919770ca57",
-      "bytes": 193866
+      "sha256": "0590552789cb8ac25437a0849fed98cae383b8b784b4aab301bd5fc57999f204",
+      "bytes": 193965
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -9681,8 +9681,8 @@
     },
     {
       "path": "src/lib/pixelOps/bilateral.ts",
-      "sha256": "c343d0205c47821a85f2d98a099c0cfbc232d74b027667e781968442ffe1a2c7",
-      "bytes": 4886
+      "sha256": "9826c987f7d127bf53b0eb0d20d8c005faf0ed3864e6f040bb35e9f1121be0c4",
+      "bytes": 5192
     },
     {
       "path": "src/lib/pixelOps/canny.ts",
@@ -9721,8 +9721,8 @@
     },
     {
       "path": "src/lib/pixelOps/filtersWasm.ts",
-      "sha256": "c4fc056d8b0c97c88816de799095c9baa3c022efe051ab3106537a14b8871001",
-      "bytes": 19361
+      "sha256": "68d929b785e34a92cfc9c9857ac81b0c9fb9adb130fced1b482b831c33697b37",
+      "bytes": 23157
     },
     {
       "path": "src/lib/pixelOps/floydSteinberg.ts",
@@ -9821,8 +9821,8 @@
     },
     {
       "path": "src/lib/pixelOps/xdog.ts",
-      "sha256": "964223a7fae44f58e56f71425ebee5d4d8a6d15b26616aaa85c5a4025724d70c",
-      "bytes": 5803
+      "sha256": "fb328347d04e1a9ca4f35b7fec3924870470f5cb36d3722dd461be736065db54",
+      "bytes": 6161
     },
     {
       "path": "src/lib/pixelOutput.ts",
@@ -14626,8 +14626,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts",
-      "sha256": "92ca9d55ffc44edb79e3caafb92708ac1fac585245040e3edbba73c89234fac1",
-      "bytes": 8778
+      "sha256": "844e2fd29794a77e45d34ea391bf642feaef767aedd585c43be9db9fd3f1809f",
+      "bytes": 8806
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilterActions.ts",
