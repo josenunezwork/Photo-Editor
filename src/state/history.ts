@@ -1,4 +1,5 @@
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
+import { readDeviceMemoryGb } from '@/lib/platform/deviceMemoryBudget';
 export { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
@@ -310,9 +311,10 @@ export interface HistoryMemoryDeviceSignals {
  * desktop machines into the multi-GB range while clamping down under pressure.
  */
 export function resolveDeviceHistoryMemoryBudgetBytes(signals?: HistoryMemoryDeviceSignals): number {
+  // The device reading: a desktop shell's real RAM, else `navigator.deviceMemory` as before.
   const rawDeviceGb = signals && 'deviceMemoryGb' in signals
     ? signals.deviceMemoryGb
-    : (globalThis.navigator as { deviceMemory?: unknown } | undefined)?.deviceMemory;
+    : readDeviceMemoryGb();
   const deviceMemoryGb = typeof rawDeviceGb === 'number' && Number.isFinite(rawDeviceGb) && rawDeviceGb > 0
     ? rawDeviceGb
     : null;
