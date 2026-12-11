@@ -941,6 +941,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
+  // Shared by the dialog and catalogue quick export: unpinned, Rollup gave it its own chunk that read batchExportSettings back.
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },
   // Saved-look subject resolution uses the SAM adapter and raster on demand; keeping them in project-method
   // prevents Ask's agent-image-task chunk from statically pulling project-method and brand-mark code.
   { chunk: 'project-method', match: 'exact', path: 'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts' },
