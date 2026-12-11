@@ -3,9 +3,9 @@ import { getPlatformHost, type PlatformEngineSection } from '@/lib/platform/host
 import type { DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
-// Starts the engine a desktop shell supervises, from the engine panel's Start button only. ADR 0255 rule 3: `start`
-// answers a person's click, so `startDesktopEngine` takes the click itself and refuses anything else; the editor
-// never calls `stop`. The pairing token goes straight into the same tab storage an `#engine=` link fills and is never
+// Starts and restarts the engine a desktop shell supervises, from the engine panel's Start and Restart buttons only.
+// ADR 0255 rule 3: `start` and `stop` answer a person's click, so `start` and `restart` take the click itself and
+// refuse anything else; `stop` is called by `restart` alone. The pairing token goes straight into the same tab storage an `#engine=` link fills and is never
 // kept here, logged or rendered.
 
 /** What the panel shows: the shell's last reported state, and whether a click is waiting for the engine to pair. */
@@ -16,6 +16,10 @@ export interface DesktopEngineView {
   readonly pending: boolean;
   /** The engine reached running but its pairing could not be used. */
   readonly pairingFailed: boolean;
+  /** A person clicked Restart and the engine has not reported stopped yet. */
+  readonly stopping: boolean;
+  /** The last restart's stop step failed or timed out; the engine was not started again. */
+  readonly stopFailed: boolean;
 }
 
 /** A person's click on the Start button: the browser event, or React's wrapper of it. */
@@ -34,9 +38,22 @@ export const DESKTOP_ENGINE_COPY = Object.freeze({
   start: 'Start Engine',
   connect: 'Connect',
   tryAgain: 'Try Again',
+  restartReason: 'Restart the image engine to connect it to this window again.',
+  restart: 'Restart Engine',
+  restartStopsRun: 'Restarting stops the current run.',
+  restartConfirm: 'Stop Run and Restart',
+  stopping: 'Stopping the image engine…',
+  stopFailed: 'The image engine didn’t stop. Try again, or quit and reopen the app.',
 });
 
-const INITIAL: DesktopEngineView = Object.freeze({ state: null, pending: false, pairingFailed: false });
+/** How long a restart waits for the engine to report stopped: above the shell's own 135-second drain wait. */
+export const DESKTOP_ENGINE_STOP_TIMEOUT_MS = 150_000;
+
+// States in which no engine of this app runs, so a new one can be started (port-busy: only an outside engine is left,
+// and the start that follows says so).
+const STOPPED_STATES: ReadonlySet<DesktopEngineState> = new Set(['stopped', 'failed', 'not-configured', 'port-busy']);
+
+const INITIAL: DesktopEngineView = Object.freeze({ state: null, pending: false, pairingFailed: false, stopping: false, stopFailed: false });
 
 export interface DesktopEngineStartDeps {
   readonly engine: () => PlatformEngineSection | null;
@@ -50,6 +67,8 @@ export function createDesktopEngineStart(deps: DesktopEngineStartDeps) {
   let pairing = false;
   const listeners = new Set<() => void>();
   let detach = null as (() => void) | null;
+  // Set while a restart waits for the stopped state; `settle` resolves it from a change event.
+  let onStopped = null as ((state: DesktopEngineState) => void) | null;
 
   const publish = (next: Partial<DesktopEngineView>) => {
     view = Object.freeze({ ...view, ...next });
@@ -75,6 +94,7 @@ export function createDesktopEngineStart(deps: DesktopEngineStartDeps) {
   // Pairing follows a click only: `pending` is set by `start` and nowhere else.
   const settle = (state: DesktopEngineState) => {
     publish({ state });
+    onStopped?.(state);
     if (!view.pending) return;
     const engine = deps.engine();
     if (state === 'running' && engine) { void pair(engine); return; }
@@ -110,19 +130,55 @@ export function createDesktopEngineStart(deps: DesktopEngineStartDeps) {
     start: async (click: PersonClick, paired: () => void): Promise<void> => {
       if (click?.type !== 'click') return;
       const engine = deps.engine();
-      if (!engine || view.pending) return;
-      onPaired = paired;
-      publish({ pending: true, pairingFailed: false });
-      try {
-        const reply = await engine.start({});
-        if (reply.ok) settle(reply.value.state);
-        else { onPaired = null; publish({ state: reply.code === 'not-configured' || reply.code === 'port-busy' ? reply.code : 'failed', pending: false }); }
-      } catch {
-        onPaired = null;
-        publish({ state: 'failed', pending: false });
-      }
+      if (!engine || view.pending || view.stopping) return;
+      await launch(engine, paired);
+    },
+    /** Stops the engine for a person's click, waits until it reports stopped, then starts and pairs it as `start` does. */
+    restart: async (click: PersonClick, paired: () => void): Promise<void> => {
+      if (click?.type !== 'click') return;
+      const engine = deps.engine();
+      if (!engine || view.pending || view.stopping) return;
+      publish({ stopping: true, stopFailed: false, pairingFailed: false });
+      const stopped = await stop(engine);
+      publish({ stopping: false, stopFailed: !stopped });
+      if (stopped) await launch(engine, paired);
     },
   };
+
+  async function launch(engine: PlatformEngineSection, paired: () => void) {
+    onPaired = paired;
+    publish({ pending: true, pairingFailed: false });
+    try {
+      const reply = await engine.start({});
+      if (reply.ok) settle(reply.value.state);
+      else { onPaired = null; publish({ state: reply.code === 'not-configured' || reply.code === 'port-busy' ? reply.code : 'failed', pending: false }); }
+    } catch {
+      onPaired = null;
+      publish({ state: 'failed', pending: false });
+    }
+  }
+
+  // True once the engine reports a stopped state, from the stop reply or a change event; false on an error reply, a
+  // thrown bridge or the timeout.
+  function stop(engine: PlatformEngineSection): Promise<boolean> {
+    return new Promise<boolean>(resolve => {
+      let timer = null as ReturnType<typeof setTimeout> | null;
+      const finish = (result: boolean) => {
+        if (timer === null) return;
+        clearTimeout(timer);
+        timer = null;
+        onStopped = null;
+        resolve(result);
+      };
+      timer = setTimeout(() => finish(false), DESKTOP_ENGINE_STOP_TIMEOUT_MS);
+      onStopped = state => { if (STOPPED_STATES.has(state)) finish(true); };
+      engine.stop({}).then(reply => {
+        if (!reply.ok) { finish(false); return; }
+        publish({ state: reply.value.state });
+        if (STOPPED_STATES.has(reply.value.state)) finish(true);
+      }, () => finish(false));
+    });
+  }
 }
 
 export type DesktopEngineStart = ReturnType<typeof createDesktopEngineStart>;
