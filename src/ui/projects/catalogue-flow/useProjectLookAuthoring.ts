@@ -11,7 +11,7 @@ import type { Size } from '@/lib/marketplace/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
-import { acceptProjectSample, localThumbnailDataUrls, projectSampleOption, proveProjectMethod, saveProvenProjectMethod, successorProjectMethod,
+import { acceptProjectSample, localThumbnailDataUrls, prewarmProjectMethodSampleTrials, projectSampleOption, proveProjectMethod, saveProvenProjectMethod, successorProjectMethod,
   suggestProjectSamples, tryProjectMethodOnSamples, type ProjectMethodSourceReader, type ProjectSampleOption, type ProjectSampleTrial,
   type SavedProjectMethod, type ThumbnailPixels } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MARGIN_TEXT_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltMethodVersion,
@@ -380,6 +380,8 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   }, [brandMarksState?.key, markScopeKey, markScopePhotos, needsMarkLearning, project]);
   const automaticSettings = !base && !reproof && !importedLook && !authoredSettings;
   const inSampleSetup = view === 'samples' || view === 'request' || view === 'proof';
+  // Warm one trial worker while samples are being picked, so the first Try skips the worker module load.
+  useEffect(() => inSampleSetup ? prewarmProjectMethodSampleTrials() : undefined, [inSampleSetup]);
   const selectedSamples = manualSamples ?? continuedSuggestions?.ids ?? null;
   const failedSuggestedTrials = view === 'proof' && version
     && trialProgress === null && continuedSuggestions

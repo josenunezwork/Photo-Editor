@@ -1,0 +1,1 @@
+{ "lane": "p-teachprewarm", "files": ["src/ui/projects/project-methods-lazy/projectMethodFlow.ts"], "kind": "equivalent", "reason": "One added re-export line (prewarmProjectMethodSampleTrials from the sample-trial client); no function body in projectMethodFlow.ts changed, so no saved Look can produce different output or holds." }

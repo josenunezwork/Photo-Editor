@@ -39,6 +39,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
 import { PROJECT_METHODS_COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { runProjectMethodSampleTrial } from './projectMethodSampleTrialClient';
+export { prewarmProjectMethodSampleTrials } from './projectMethodSampleTrialClient';
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { assessProjectSampleSubject, projectMethodSubjectFraming, UNASSESSED_PROJECT_SAMPLE, type ProjectMethodSubjectFraming, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import { storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';

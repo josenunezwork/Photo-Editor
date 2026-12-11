@@ -26,6 +26,11 @@ export interface SampleTrialWorkerPool {
   release(worker: SampleTrialWorker, reusable: boolean): void;
   /** Terminates the idle worker, if any; a worker out on a trial is unaffected. */
   dispose(): void;
+  /**
+   * Starts one worker ahead of the first trial so it skips the module load. A no-op while a worker is idle or out on a
+   * trial. The started worker idles under the same `idleMs` teardown as a released one.
+   */
+  prewarm?(): void;
 }
 export interface SampleTrialWorkerPoolOptions {
   /** How long an idle worker stays warm. */
@@ -46,6 +51,7 @@ export function createSampleTrialWorkerPool(create: () => SampleTrialWorker | nu
   let idle = null as SampleTrialWorker | null;
   let timer = null as ReturnType<typeof setTimeout> | null;
   let listening = false;
+  let lent = 0;
   const clearTimer = () => { if (timer !== null) clearTimeout(timer); timer = null; };
   const dispose = () => {
     clearTimer();
@@ -65,25 +71,38 @@ export function createSampleTrialWorkerPool(create: () => SampleTrialWorker | nu
     target.addEventListener('pagehide', onHide);
     target.addEventListener('visibilitychange', onHide);
   };
+  const park = (worker: SampleTrialWorker) => {
+    idle = worker;
+    clearTimer();
+    timer = setTimeout(dispose, idleMs);
+  };
   return {
     checkout() {
       if (idle) {
         const worker = idle;
         idle = null;
         clearTimer();
+        lent++;
         return worker;
       }
       const worker = create();
-      if (worker) listen();
+      if (worker) { listen(); lent++; }
       return worker;
     },
     release(worker, reusable) {
+      lent = Math.max(0, lent - 1);
       if (!reusable || idle) { worker.terminate(); return; }
-      idle = worker;
-      clearTimer();
-      timer = setTimeout(dispose, idleMs);
+      park(worker);
     },
     dispose,
+    prewarm() {
+      if (idle || lent > 0) return;
+      let worker: SampleTrialWorker | null;
+      try { worker = create(); } catch { worker = null; }
+      if (!worker) return;
+      listen();
+      park(worker);
+    },
   };
 }
 
@@ -98,6 +117,29 @@ function defaultWorker(): SampleTrialWorker | null {
 let pagePool = null as SampleTrialWorkerPool | null;
 function defaultPool(): SampleTrialWorkerPool {
   return pagePool ??= createSampleTrialWorkerPool(defaultWorker);
+}
+
+interface IdleScope {
+  requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+  cancelIdleCallback?: (handle: number) => void;
+  document?: { visibilityState?: string };
+}
+/** How long a prewarm waits for an idle moment before it starts the worker anyway. */
+export const SAMPLE_TRIAL_PREWARM_TIMEOUT_MS = 1_000;
+
+/**
+ * Warms one sample-trial worker at the next idle moment, so the first trial on the teach screen reuses it instead of
+ * paying the module load. Returns a cancel for a prewarm that has not started yet; a started worker is left to the
+ * pool's idle teardown, so leaving the screen without a trial closes it after `SAMPLE_TRIAL_WORKER_IDLE_MS`.
+ */
+export function prewarmProjectMethodSampleTrials(pool: SampleTrialWorkerPool = defaultPool(), scope: IdleScope = globalThis as IdleScope): () => void {
+  const run = () => { if (scope.document?.visibilityState !== 'hidden') pool.prewarm?.(); };
+  if (typeof scope.requestIdleCallback === 'function') {
+    const handle = scope.requestIdleCallback(run, { timeout: SAMPLE_TRIAL_PREWARM_TIMEOUT_MS });
+    return () => scope.cancelIdleCallback?.(handle);
+  }
+  const handle = setTimeout(run, 0);
+  return () => clearTimeout(handle);
 }
 
 /**
