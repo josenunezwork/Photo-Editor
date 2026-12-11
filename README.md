@@ -162,13 +162,13 @@ npm run engine          # start the engine on this machine
 npm run dev:engine      # start the editor build that can connect to it
 ```
 
-<img src="./docs/readme/clip-remove.gif" alt="A green mug on a wooden table with a spoon beside it: one Point click on the spoon outlines the whole spoon, “remove this” is typed and sent, and the engine's result shows the table with the spoon and its shadow gone and the crumbs around it still there" width="800" />
+<img src="./docs/readme/clip-remove.gif" alt="A green mug on a wooden table with a spoon beside it: one Point click on the spoon outlines the whole spoon, “remove this” is typed, Send with photo is clicked on the card, and the engine's result shows the table with the spoon and its shadow gone and the crumbs around it still there" width="800" />
 
-*Click the spoon and type “remove this”: the engine plans the edit, one paid image call (Nano Banana 3) fills the gap, and nothing outside it changes (the 88 s wait is cut).*
+*Click the spoon, type “remove this” and send it with the photo: the engine plans the edit (here with Claude Sonnet 5.5 through `agy`), one paid image call (Nano Banana 3) fills the gap, and 0 pixels change outside it (the 52 s wait is cut).*
 
-<img src="./docs/readme/clip-graphic.gif" alt="An amber candle jar on pink faux fur with Ask open: a logo file is attached in the Ask box, “print this logo on the front of the jar” is typed, the box that sends the logo to the image service is ticked on the Send card and Send is clicked, and the result shows the logo, a ring with a leaf beside the word SPRIG, printed on the front of the glass jar" width="800" />
+<img src="./docs/readme/clip-graphic.gif" alt="An amber candle jar on pink faux fur with Ask open: a logo file is attached in the Ask box, “print this logo on the front of the jar” is typed, “Let Gemini see this logo” is ticked on the Send card and Send with photo is clicked, and the result shows the logo, a ring with a leaf beside the word SPRIG, printed on the front of the glass jar" width="800" />
 
-*Attach a logo, tick it for sending, and ask: one paid image call prints it onto the jar, and the engine checks the print against your graphic before showing it. If the print does not match, you get the on-device placement instead (the 36 s wait is cut).*
+*Attach a logo, tick it for sending, and ask: the engine plans the print (here with Claude Sonnet 5.5 through `agy`), one paid image call prints it onto the jar, and the engine checks the print against your graphic before showing it. If the print does not match, you get the on-device placement instead (the 22 s wait is cut).*
 
 If the engine cannot do one part of a request, it does the rest and says which part it left out
 and why. A reference photo you attach and approve for sending is shown to the planner, so it
