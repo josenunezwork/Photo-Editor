@@ -5,8 +5,7 @@ import * as nodePath from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { Sam31Runner, SAM31_COREML_CACHE_ROOT, sam31CoremlCache } from '../../../scripts/generalImageWorker/sam31Runner';
-import { parseRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
-import { SAM31_CHECKPOINT_SHA256 } from '../../../src/lib/segmentation/localSamIdentity';
+import { DESKTOP_SAM31_CHECKPOINT_SHA256, parseRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
 import {
   createModelsSection,
   MUGGLED_SAM31_BPE_SHA256,
@@ -54,7 +53,7 @@ function fixture() {
   const config = { engineRepo: repo, modelsPython: python, isnetModel: nodePath.join(dir, 'isnet.tflite'), sam31Checkpoint: nodePath.join(dir, 'sam.pt'), sam31CodeRoot: codeRoot };
   write(nodePath.join(dir, 'data', 'desktop.json'), JSON.stringify(config));
   const cacheRoot = nodePath.join(home, ...SAM31_COREML_CACHE_SEGMENTS);
-  const cacheEntry = nodePath.join(cacheRoot, `sam31-${SAM31_CHECKPOINT_SHA256.slice(0, 16)}-ct${CT_VERSION}-darwin${OS_RELEASE.split('.')[0]}`);
+  const cacheEntry = nodePath.join(cacheRoot, `sam31-${DESKTOP_SAM31_CHECKPOINT_SHA256.slice(0, 16)}-ct${CT_VERSION}-darwin${OS_RELEASE.split('.')[0]}`);
   return { repo, codeRoot, home, python, config, cacheRoot, cacheEntry };
 }
 
