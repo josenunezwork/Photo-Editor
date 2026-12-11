@@ -1,15 +1,16 @@
 {
-  "base": "96ead2110a86de44b1f6cf10c8f838fa3b857f8f0a048ed8640eb0e7ca74613e",
-  "accepted": "f90fa78e5c9a3f392ec7534ebd3bf550de78df59ff8105f1689304dfd33cce31",
+  "base": "f90fa78e5c9a3f392ec7534ebd3bf550de78df59ff8105f1689304dfd33cce31",
+  "accepted": "508cb7728bfb30d8f58756de1391089447f80369adfe857ae79216d2bb29a73d",
   "declarations": [
     {
-      "lane": "desk-folder-keepundo",
+      "lane": "desk-folder-keep",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodLibrary.ts",
-        "src/lib/automation/project/jobs/projectMethodStorage.ts"
+        "src/lib/automation/project/jobs/projectMethodKeep.ts",
+        "src/lib/automation/project/jobs/projectMethodSourceReader.ts",
+        "src/lib/automation/project/jobs/projectMethodLibrary.ts"
       ],
       "kind": "equivalent",
-      "reason": "Keep/Undo parity for desktop folder-linked photos: every handle path runs the same code and writes the same rows (folder branches are reached only when source.kind is 'folder' or originalFolder is set, which no web or saved-Look row holds). The publication validator only widens (priorSourceKind 'folder'; a priorRef with originalFolder is refused like one with originalHandle), so records main writes validate as before. No saved Look reaches a folder ref yet, so no saved-Look output or hold changes."
+      "reason": "Only the Keep source-revalidation gate changes, and only for folder-linked photos: projectMethodSourceMatches compares link, size, byte sha256 and pixels instead of the read-time lastModified. readProjectMethodPixels, the witness fields and every decode are byte-identical; projectMethodLibrary.ts changes only its foreground Keep revalidation the same way and imports the size helper it already had; the added helpers are pure comparisons not called by any run, proof or Look output path."
     }
   ],
   "legacyIdentity": []

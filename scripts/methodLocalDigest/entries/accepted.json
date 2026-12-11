@@ -385,7 +385,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodKeep.ts",
       "row": "b1bf272ee59523017a7131e8344dbe70e165bd06283216a54588ffd1b39435a0",
-      "accepted": "b1bf272ee59523017a7131e8344dbe70e165bd06283216a54588ffd1b39435a0"
+      "accepted": "83de615bdc3b0ad6e028c3c7751896bc68e684737d15284406a77d68c6478fd4"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
@@ -420,7 +420,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodSourceReader.ts",
       "row": "b41657133be1a4fec6440ef40076ad3a0f162c6e6780d6dc129b48bb7a3f1e8c",
-      "accepted": "b41657133be1a4fec6440ef40076ad3a0f162c6e6780d6dc129b48bb7a3f1e8c"
+      "accepted": "9f6b1922cd28a989bd62a085465ae631ebb405fa1a29eee347284eabba11183c"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodStorage.ts",

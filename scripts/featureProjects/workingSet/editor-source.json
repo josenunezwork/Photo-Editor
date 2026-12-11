@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b4ce60cc1a293225538aed95111f90d54aeceee9",
-  "editorRevision": "b4ce60cc1a293225538aed95111f90d54aeceee9",
+  "qualifiedBase": "6e8cad57a0376149f990b451cba7582c63bdc82e",
+  "editorRevision": "6e8cad57a0376149f990b451cba7582c63bdc82e",
   "files": [
     {
       "path": "index.html",
@@ -7166,13 +7166,13 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodKeep.ts",
-      "sha256": "b1bf272ee59523017a7131e8344dbe70e165bd06283216a54588ffd1b39435a0",
-      "bytes": 43855
+      "sha256": "83de615bdc3b0ad6e028c3c7751896bc68e684737d15284406a77d68c6478fd4",
+      "bytes": 44959
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodLibrary.ts",
-      "sha256": "e3423e6f7b194203c0d2681a05588cf0bffc6f577a3d7178bcfa80598be0ee17",
-      "bytes": 40732
+      "sha256": "7459b36201f657e76cdc90017a71906601e601f1ff3e8e88dc839d795673f045",
+      "bytes": 40970
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
@@ -7206,8 +7206,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodSourceReader.ts",
-      "sha256": "b41657133be1a4fec6440ef40076ad3a0f162c6e6780d6dc129b48bb7a3f1e8c",
-      "bytes": 6946
+      "sha256": "9f6b1922cd28a989bd62a085465ae631ebb405fa1a29eee347284eabba11183c",
+      "bytes": 9500
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodStaleResult.ts",
@@ -17616,7 +17616,7 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog.tsx",
-      "sha256": "ff725066c6b611162a427d9d8d302ad83c3d4619ec341efa51a998134b9a91f9",
+      "sha256": "a356ac60b455b716ed2e5a63d188d963c204dbee36821265b3b8b92173a535da",
       "bytes": 63449
     },
     {
@@ -17656,8 +17656,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/convertBatchExportFile.ts",
-      "sha256": "aecd2e77b964abf284b92571dce8d216b772319edd01313fc57e4025a6f36934",
-      "bytes": 9988
+      "sha256": "c84350d493890bcb2b56185232cba4f6ceafbd58891aeb2aefe6219ea2616101",
+      "bytes": 10000
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/exportPresetBatch.ts",

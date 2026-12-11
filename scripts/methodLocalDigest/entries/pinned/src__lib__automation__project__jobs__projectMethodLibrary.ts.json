@@ -1,5 +1,5 @@
 {
   "file": "src/lib/automation/project/jobs/projectMethodLibrary.ts",
-  "sha256": "e3423e6f7b194203c0d2681a05588cf0bffc6f577a3d7178bcfa80598be0ee17",
-  "reason": "desk-folder-prepkeep2: Keep publication only, not Method output: prepared (background) Keep now also prepares and publishes desktop folder-linked photos. Every new branch is reached only when source.kind is 'folder' (sourceFolder work items), which no web or saved-Look row holds; handle and tile items are posted, prepared and published by the same code with the same fields. No saved Look's pixels, holds or witnesses change."
+  "sha256": "7459b36201f657e76cdc90017a71906601e601f1ff3e8e88dc839d795673f045",
+  "reason": "desk-folder-keep: Only the Keep source-revalidation gate changes, and only for folder-linked photos: projectMethodSourceMatches compares link, size, byte sha256 and pixels instead of the read-time lastModified. readProjectMethodPixels, the witness fields and every decode are byte-identical; projectMethodLibrary.ts changes only its foreground Keep revalidation the same way and imports the size helper it already had; the added helpers are pure comparisons not called by any run, proof or Look output path."
 }
