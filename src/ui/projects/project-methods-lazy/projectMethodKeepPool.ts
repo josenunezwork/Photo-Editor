@@ -127,6 +127,8 @@ export function createProjectMethodKeepPool(
   makeWorker = createProjectMethodKeepWorker,
   onReady?: (index: number, result: ProjectMethodKeepWorkResult) => void,
   getReviewRaster?: (request: ProjectMethodKeepWork) => Promise<ProjectMethodKeepWork['reviewRaster']>,
+  /** Reads a folder-linked photo's File (`sourceFolder` items only); null leaves that photo on the editor path. */
+  readSourceFile?: (request: ProjectMethodKeepWork) => Promise<File | null>,
 ): ProjectMethodKeepPreparation {
   const active = new Set<ActiveWorker>();
   const pending = new Map<number, {
@@ -248,14 +250,30 @@ export function createProjectMethodKeepPool(
       };
       worker.onerror = failed;
       worker.onmessageerror = failed;
+      let ready = request;
       const post = (reviewRaster?: ProjectMethodKeepWork['reviewRaster']) => {
         if (stopped || settled) return;
-        try { worker.postMessage(reviewRaster ? { ...request, reviewRaster } : request); } catch { failed(); return; }
+        try { worker.postMessage(reviewRaster ? { ...ready, reviewRaster } : ready); } catch { failed(); return; }
         // The allowance covers the worker's own time, not the wait for the review raster.
         workerSlot.timer = setTimeout(failed, projectMethodKeepDeadlineMs(request.workingBytes));
       };
-      if (getReviewRaster) void measureProjectMethodTiming('keep.review-handoff', () => getReviewRaster(request), request.ordinal).then(post, () => post());
-      else post();
+      const handOff = () => {
+        if (getReviewRaster) void measureProjectMethodTiming('keep.review-handoff', () => getReviewRaster(request), request.ordinal).then(post, () => post());
+        else post();
+      };
+      if (request.sourceFolder && readSourceFile) {
+        // Read only when this photo is posted, so a bulk Keep never holds every folder file at once.
+        void readSourceFile(request).catch(() => null).then(file => {
+          if (stopped || settled) return;
+          if (!file) {
+            finish(null);
+            fill();
+            return;
+          }
+          ready = { ...request, sourceFile: file };
+          handOff();
+        });
+      } else handOff();
     }
   };
 

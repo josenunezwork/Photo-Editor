@@ -17,6 +17,7 @@ import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, loadPr
 import { projectMethodResultDocument } from '@/lib/automation/project/jobs/projectMethodResources';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import { documentTextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -236,7 +237,7 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
     || projectSyncAuthorityProjection(useLibraryStore.getState(), project.id) !== 'local-only') return null;
   const profile = plan.version.definition.artifact.targetProfile;
   const refs = new Map<number, LibraryDocumentRef>();
-  const work = ordinals.map(ordinal => {
+  const work = ordinals.map((ordinal): ProjectMethodKeepWork | null => {
     const target = plan.scope.targets[ordinal];
     if (!target || !projectMethodTargetCurrent(project, plan.scope, target)) return null;
     const ref = project.documents.find(row => row.id === target.documentRefId);
@@ -247,7 +248,7 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
     const source = projectMethodSource(target);
     const workingBytes = projectMethodKeepWorkingBytes(Math.max(profile.width * profile.height, source.width * source.height));
     return { jobId, ordinal, target, title: ref.title, workingBytes,
-      ...(ref.source.kind === 'handle' ? { sourceHandle: ref.source.handle } : {}) };
+      ...(ref.source.kind === 'handle' ? { sourceHandle: ref.source.handle } : ref.source.kind === 'folder' ? { sourceFolder: true as const } : {}) };
   });
   if (!refs.size) return null;
   const priorThumbnails = stageSnapshots && refs.size <= PROJECT_METHOD_APPLY_CHUNK_SIZE ? measureProjectMethodTiming('keep.prior-thumbnails',
@@ -284,13 +285,20 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
     const prepared = await reviewRasters.take(job.plan, { jobId, ordinal, payloadDigest: draftDigest });
     return prepared?.kind === 'full' ? { draftDigest, plan: job.plan, record: prepared.record } : undefined;
   });
+  // Query-only: a background Keep never asks; a refused, missing or host-less read keeps the photo on the editor path.
+  const readFolderSourceFile = async ({ ordinal }: ProjectMethodKeepWork) => {
+    const ref = refs.get(ordinal);
+    if (!ref || ref.source.kind !== 'folder' || signal?.aborted) return null;
+    const read = await readLinkedFile(ref.source, { prompt: false });
+    return read.ok ? read.file : null;
+  };
   const pool = createProjectMethodKeepPool(work, limits, signal, makeWorker, stageSnapshots ? (index, result) => {
     const request = work[index];
     if (request?.jobId !== result.jobId || request.ordinal !== result.ordinal
-      || !!request.sourceHandle !== !!result.originalSnapshot) return;
+      || !!(request.sourceHandle || request.sourceFolder) !== !!result.originalSnapshot) return;
     ready.set(index, result);
     stageReady();
-  } : undefined, getReviewRaster);
+  } : undefined, getReviewRaster, work.some(request => request?.sourceFolder) ? readFolderSourceFile : undefined);
   return {
     takeNext: (remaining: ReadonlySet<number>) => measureProjectMethodTiming('keep.host-take', async () => {
       stageReady();

@@ -29,6 +29,9 @@ export interface ProjectMethodKeepWork {
   readonly title: string;
   readonly workingBytes: number;
   readonly sourceHandle?: FileSystemFileHandle;
+  /** A desktop folder-linked photo: the host reads its File (a worker has no platform host) just before posting. */
+  readonly sourceFolder?: true;
+  readonly sourceFile?: File;
   readonly reviewRaster?: { readonly draftDigest: string; readonly plan: AutomationJobPlan; readonly record: MaterializedProjectMethodCandidate };
 }
 
@@ -91,12 +94,21 @@ async function loadSnapshotSource(renderer: Compositor, tileId: string, target: 
   return { before, pixels };
 }
 
-async function loadLinkedSource(renderer: Compositor, handle: FileSystemFileHandle, target: ProjectMethodTarget,
-  ownedIds: string[]): Promise<Document | null> {
+/**
+ * A folder File's lastModified is its read time, so it cannot match the witness revision. Its size (the revision's
+ * last field) and the sha256 of its bytes must, which is stronger than the handle's lastModified:size check.
+ */
+async function folderFileMatchesWitness(file: File, expected: ReturnType<typeof projectMethodSource>): Promise<boolean> {
+  return `${file.size}` === /^file:-?\d+:(\d+)$/.exec(expected.revision)?.[1]
+    && await sha256Bytes(new Uint8Array(await file.arrayBuffer())) === expected.originalByteDigest;
+}
+
+async function loadLinkedSource(renderer: Compositor, linked: { readonly handle: FileSystemFileHandle } | { readonly folderFile: File },
+  target: ProjectMethodTarget, ownedIds: string[]): Promise<Document | null> {
   const expected = projectMethodSource(target);
-  const file = await handle.getFile();
+  const file = 'handle' in linked ? await linked.handle.getFile() : linked.folderFile;
   if (expected.decoder !== PROJECT_METHOD_FILE_DECODER || expected.sourceIdentity !== target.documentRefId
-    || expected.revision !== `file:${file.lastModified}:${file.size}`) return null;
+    || ('handle' in linked ? expected.revision !== `file:${file.lastModified}:${file.size}` : !await folderFileMatchesWitness(file, expected))) return null;
   const { decodeToDocument } = await import('@/lib/image/open');
   const { document: before } = await decodeToDocument(file, renderer.resources,
     (id, image) => renderer.uploadImageToLayer(id, image),
@@ -114,9 +126,10 @@ async function loadLinkedSource(renderer: Compositor, handle: FileSystemFileHand
   return before;
 }
 
-async function prepare({ jobId, ordinal, target, title, sourceHandle, reviewRaster }: ProjectMethodKeepWork): Promise<ProjectMethodKeepWorkResult | null> {
+async function prepare({ jobId, ordinal, target, title, sourceHandle, sourceFolder, sourceFile, reviewRaster }: ProjectMethodKeepWork): Promise<ProjectMethodKeepWorkResult | null> {
   const tileId = target.headTileDocumentId;
-  if (!tileId && !sourceHandle) return null;
+  const linked = sourceHandle ? { handle: sourceHandle } : sourceFolder && sourceFile ? { folderFile: sourceFile } : null;
+  if (!tileId && !linked) return null;
   const candidate = await measureProjectMethodTiming('keep.worker-candidate', () => automationJobsDatabase.readMethodCandidate(jobId, ordinal));
   if (!candidate || candidate.sourceHead && !sameProjectMethodSourceHead(candidate.sourceHead, projectMethodTargetHead(target))) return null;
   let full = candidate;
@@ -143,7 +156,7 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle, reviewRast
   try {
     const finishSource = startProjectMethodTiming('keep.worker-source');
     const snapshotSource = tileId ? await loadSnapshotSource(renderer, tileId, target, title, ownedIds) : null;
-    const before = tileId ? snapshotSource?.before : await loadLinkedSource(renderer, sourceHandle!, target, ownedIds);
+    const before = tileId ? snapshotSource?.before : await loadLinkedSource(renderer, linked!, target, ownedIds);
     if (!before) return null;
     const pixels = snapshotSource?.pixels ?? { ...projectMethodSource(target), data: candidate.candidate.source.rgba };
     documentId = before.id;

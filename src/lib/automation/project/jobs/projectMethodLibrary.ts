@@ -7,6 +7,7 @@ import type { Command, HistoryState } from '@/state/history';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, projectMetadataBytes, type FreshTileAttachment } from '@/lib/library/libraryDb';
 import { isValidImportedSnapshotProvenance, matchesProjectPhotoHead, photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
@@ -72,6 +73,10 @@ function uniqueRef(project: LibraryProject | null, id: string): LibraryDocumentR
   return matches.length === 1 ? matches[0] : undefined;
 }
 const rowJson = (ref: LibraryDocumentRef) => { const { originalHandle: _handle, ...row } = ref; return methodJobJson(JSON.parse(JSON.stringify(row))); };
+/** The byte length a linked-file witness revision (`file:<lastModified>:<size>`) recorded, or null. */
+function witnessFileSize(revision: string): string | null {
+  return /^file:-?\d+:(\d+)$/.exec(revision)?.[1] ?? null;
+}
 function keepNotPublished(error: unknown, markerWritten = false, requiredBytes?: number) {
   const quota = storageFullErrorFor(error, STORAGE_FULL_OPERATION.keep, requiredBytes);
   return new ProjectMethodNotPublishedError(quota?.message ?? (error instanceof Error ? error.message : COPY.keepRefused),
@@ -234,10 +239,13 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
       if (host.cloudBackupEnabled(request.projectId)) throw new ProjectMethodNotPublishedError(COPY.cloudBackup);
       const ref = uniqueRef(project, request.target.documentRefId);
       const capturedSource = prepared.ref.source;
-      const linked = ref?.source.kind === 'handle' ? ref.source.handle : null;
+      // A desktop folder link is the twin of a handle: its original is archived in the project and its bytes rechecked.
+      const linked = ref?.source.kind === 'handle' || ref?.source.kind === 'folder' ? ref.source : null;
       const changedSource = () => new ProjectMethodNotPublishedError(COPY.changedDuringKeep, false, false, false, true);
       if (!ref || ref.source.kind === 'placeholder' || !request.assertCurrent(project) || rowJson(ref) !== rowJson(prepared.ref)) throw changedSource();
-      if (linked && (capturedSource.kind !== 'handle' || !prepared.originalSnapshot || !await linked.isSameEntry(capturedSource.handle))) throw changedSource();
+      if (linked?.kind === 'handle' && (capturedSource.kind !== 'handle' || !prepared.originalSnapshot || !await linked.handle.isSameEntry(capturedSource.handle))) throw changedSource();
+      if (linked?.kind === 'folder' && (capturedSource.kind !== 'folder' || !prepared.originalSnapshot
+        || capturedSource.grantId !== linked.grantId || capturedSource.path !== linked.path)) throw changedSource();
       if ((ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS) throw new ProjectMethodNotPublishedError(COPY.versionSlotsFull);
       const isClosed = () => host.openPhotoHistory(request.projectId, request.target.documentRefId) === null
         && !useEditorStore.getState().automationDocumentIsolationActive;
@@ -281,10 +289,17 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           // The original file is mutable even while the Library's photo lock is held.
           // Recheck its bytes before the head can advance, without decoding it a second time.
           await measureProjectMethodTiming('keep.linked-source-recheck', async () => {
-            const file = await linked.getFile();
             const witness = projectMethodSource(request.target);
-            if (witness.revision !== `file:${file.lastModified}:${file.size}`
-              || await sha256Bytes(new Uint8Array(await file.arrayBuffer())) !== witness.originalByteDigest) throw changedSource();
+            if (linked.kind === 'handle') {
+              const file = await linked.handle.getFile();
+              if (witness.revision !== `file:${file.lastModified}:${file.size}`
+                || await sha256Bytes(new Uint8Array(await file.arrayBuffer())) !== witness.originalByteDigest) throw changedSource();
+              return;
+            }
+            // A folder File's lastModified is the read time, so only its size and bytes can match the witness.
+            const read = await readLinkedFile(linked, { prompt: false });
+            if (!read.ok || `${read.file.size}` !== witnessFileSize(witness.revision)
+              || await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) !== witness.originalByteDigest) throw changedSource();
           }, prepared.ordinal);
         }
         const revision = prepared.originalSnapshot?.document.revision ?? request.target.revisionAtAdd ?? 0;
