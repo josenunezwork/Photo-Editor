@@ -66,9 +66,11 @@ describe('selectionCoverageV1', () => {
   it('settles a tiny selection with an exact scan that starts at its bounds', () => {
     const width = 6000, height = 4000;
     const data = new Float32Array(width * height);
-    for (let y = 3000; y < 3003; y += 1) data.fill(1, y * width + 5000, y * width + 5003);
+    // Off the sample grid (step 5, offset 2 at 24 MP), so the sample misses it and the exact scan must find it.
+    for (let y = 3003; y < 3006; y += 1) data.fill(1, y * width + 5003, y * width + 5006);
     const stats = { sampled: 0, scanned: 0 };
     expect(selectionCoverageV1(selectionOf(width, height, data), width, height, stats)).toEqual({ edited: true, protected: true });
+    expect(stats.sampled).toBeGreaterThan(1_000_000);
     expect(stats.scanned).toBe(1);
   });
 });
