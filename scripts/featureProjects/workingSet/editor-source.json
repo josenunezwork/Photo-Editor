@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3011eee3b70ee333cca26c0ea7084dd43924bf8c",
-  "editorRevision": "3011eee3b70ee333cca26c0ea7084dd43924bf8c",
+  "qualifiedBase": "74a07ccac7faa75bd7c447b29f10c4bbedeabf3b",
+  "editorRevision": "74a07ccac7faa75bd7c447b29f10c4bbedeabf3b",
   "files": [
     {
       "path": "index.html",
@@ -13690,9 +13690,14 @@
       "bytes": 6235
     },
     {
+      "path": "src/ui/canvas/agent/partner/askStarterThumbnailEncode.worker.ts",
+      "sha256": "e20ea139b5622cf59ed568fa50181b74c38059af61887a0684a440d5b2ab9bb7",
+      "bytes": 1984
+    },
+    {
       "path": "src/ui/canvas/agent/partner/askStarterThumbnails.ts",
-      "sha256": "06700657cf60ea6816a50c7c4bcdb78cae9917549c9553ea1e48cf8bb54ae483",
-      "bytes": 46850
+      "sha256": "4220fbedd09ab84a276ad5260fb46d9ff5e7cd5a8c552797ddebe2b64c4b6ccd",
+      "bytes": 51067
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts",
