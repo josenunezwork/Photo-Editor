@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a1cc80f0dc929a9c7e0b2420b34afed47b9f24eb",
-  "editorRevision": "a1cc80f0dc929a9c7e0b2420b34afed47b9f24eb",
+  "qualifiedBase": "97cbaca82b40a8501ad9d5b30f00266c7e1ab6c7",
+  "editorRevision": "97cbaca82b40a8501ad9d5b30f00266c7e1ab6c7",
   "files": [
     {
       "path": "index.html",
@@ -9026,8 +9026,13 @@
     },
     {
       "path": "src/lib/library/batchExportNamePlanner.ts",
-      "sha256": "dc70052b8c6ee0b096c46408c114c151ecf7815a53255f05fe2e099670f0a73b",
-      "bytes": 10076
+      "sha256": "c7f981cb97a16754788395d2593fa4bef61df10894a3791ba01ba765c83c2013",
+      "bytes": 11921
+    },
+    {
+      "path": "src/lib/library/batchExportNameTemplate.ts",
+      "sha256": "79c3346f32cd706ee1cd7ca9e92e91d129d3f66fac80d3a891e76e1e5e3196ed",
+      "bytes": 4377
     },
     {
       "path": "src/lib/library/batchExportNames.ts",
@@ -9041,8 +9046,8 @@
     },
     {
       "path": "src/lib/library/batchExportSettings.ts",
-      "sha256": "076d3a7afebe93bef920a9ab4e1dafc6e19db2bffbf043efcd080efd7058041b",
-      "bytes": 10580
+      "sha256": "bc949e9b6ae74589eb2e1268281a96e3c2ca0e358a3bc966fc72364400d7dded",
+      "bytes": 11708
     },
     {
       "path": "src/lib/library/brandKitStore.ts",
@@ -17466,8 +17471,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog.tsx",
-      "sha256": "582b2d0c5fc16b01ed0c654777246a8faba732460f4f539db2cb4ef68fc0d4d4",
-      "bytes": 45171
+      "sha256": "a3e579f111e8c2b72fadb1c337b8608fb1c3ea97ec102e38be9c334d996ed074",
+      "bytes": 49121
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportAudit.ts",
@@ -17491,8 +17496,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportReviewCopy.ts",
-      "sha256": "6bb9245251ec352332bd9d928f1915bebecbe9464da249784f9ce430e1fb35b8",
-      "bytes": 10539
+      "sha256": "ff7eca7b8bbe5c5a951ad3f202880c0f91c7f79495bcdd139b574d0588481bef",
+      "bytes": 11634
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/catalogueQuickExport.ts",
