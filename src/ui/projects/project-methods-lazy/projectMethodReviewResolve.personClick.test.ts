@@ -379,3 +379,46 @@ describe('a real person carrying or standing behind a large product never leaves
     expect(clickedFaceIsProductPrint(face, W, H, clicked, faceOnly())).toBe(true);
   });
 });
+
+// Fix round 2 (review-1 opus finding): weighing every person pixel in the frame refused the lane's own gain case, a
+// printed-face box touching a second object the selfie model calls person (a doll or mannequin beside it). When the
+// model calls the face itself background, a person-called object elsewhere is a different object; it is released only
+// while nothing person-called lies on the clicked cut-out or close around the face.
+describe('a printed face beside another object the selfie model calls person', () => {
+  const W = 240, H = 240;
+  const at = (x0: number, y0: number, x1: number, y1: number) => fill(new Uint8Array(W * H), W, H, x0 / W, y0 / H, x1 / W, y1 / H);
+  const face = faceAt(70 / W, 95 / H, 90 / W, 115 / H, false);
+  const box = () => at(50, 80, 110, 170);
+  const doll = () => at(110, 50, 190, 190);
+
+  it('is released when the model calls the doll person and the printed face background (reviewer repro)', () => {
+    expect(faceGridIsProductMarkV1(face, W, H, box(), doll())).toBe(true);
+    expect(clickedFaceIsProductPrint(face, W, H, box(), doll())).toBe(true);
+  });
+
+  it.each([
+    ['the model also calls the face person', () => { const m = doll(); return fill(m, W, H, 70 / W, 95 / H, 90 / W, 115 / H); }],
+    ['hair just above the face, off a clicked box whose top is near the face', () => { const m = doll(); return fill(m, W, H, 68 / W, 85 / H, 92 / W, 92 / H); }],
+    ['a neck just below the face, on the clicked box', () => { const m = doll(); return fill(m, W, H, 76 / W, 115 / H, 84 / W, 125 / H); }],
+    ['a hand on the clicked box away from the face', () => { const m = doll(); return fill(m, W, H, 95 / W, 150 / H, 105 / W, 160 / H); }],
+    ['the doll is part of the clicked cut-out', () => doll()],
+  ] as const)('stays held when %s', (name, personMatte) => {
+    const clicked = name === 'the doll is part of the clicked cut-out' ? fill(box(), W, H, 110 / W, 50 / H, 120 / W, 190 / H)
+      : name.startsWith('hair') ? at(50, 92, 110, 170) : box();
+    // The share rule alone would pass: only the matte reading around the face and on the cut-out holds it.
+    expect(faceGridIsProductMarkV1(face, W, H, clicked, personMatte())).toBe(true);
+    expect(clickedFaceIsProductPrint(face, W, H, clicked, personMatte())).toBe(false);
+  });
+
+  it('a held printed-face product touching a person-called doll is released through the click (held on main)', async () => {
+    const { promoted, after, candidate, matteAsked } = await clickHeld({
+      ...PERSON_HOLD, faceGrid: printedFace,
+      personMatte: ({ W: w, H: h, minY, maxX, maxY }: ProductFrame) =>
+        fill(new Uint8Array(w * h), w, h, maxX + 0.5 / w, Math.max(0, minY - 0.05), Math.min(1, maxX + 0.25), Math.min(1, maxY + 0.05)),
+    });
+    expect(matteAsked).toBe(true);
+    expect(promoted).toBe(true);
+    expect(after).toMatchObject({ status: 'succeeded' });
+    expect(candidate).toBeTruthy();
+  });
+});

@@ -327,13 +327,18 @@ function personFlagHoldOnPlainBackdrop(failureJson: string, photo: LibraryProjec
 
 /**
  * True only when a face the click cut still carries is print on the clicked product, not a person: the face lies on
- * the clicked cut-out and the selfie model calls most of that object background (`faceGridIsProductMarkV1`), and the
- * model finds no person anywhere in the frame beyond the face itself. Every person-matte pixel counts, wherever it
- * lies and whether or not it touches the face: a real head brings hair, a neck, ears, shoulders, hands or legs, even
- * when a carried product hides the torso and splits the body into separate pieces. Only a thin ring around the face
- * (grid upsampling against the matte's own edge) is forgiven. Any missing or mis-sized input refuses.
+ * the clicked cut-out and the selfie model calls most of that object background (`faceGridIsProductMarkV1`), and then
+ * one of two readings of the selfie matte holds. Any missing or mis-sized input refuses.
+ * - The model calls the face person: it must find no person anywhere in the frame beyond the face itself. Every
+ *   person-matte pixel counts, wherever it lies and whether or not it touches the face: a real head brings hair, a
+ *   neck, ears, shoulders, hands or legs, even when a carried product hides the torso and splits the body into
+ *   separate pieces. Only a thin ring around the face (grid upsampling against the matte's own edge) is forgiven.
+ * - The model calls the face background: the face is not the person it sees, so a person-called object elsewhere (a
+ *   doll or mannequin touching the box) is a different object. Released only while no person pixel lies on the
+ *   clicked cut-out and none lies within half a face side of the face (hair, a neck, ears or a hand).
  * Residual, held by design elsewhere: a real face the model sees as face skin alone, with nothing else of the person
- * in the frame, cannot be told from print here; it is released.
+ * in the frame, or a real face the model misses while finding only body parts away from both the face and the
+ * clicked cut-out, cannot be told from print here; it is released.
  */
 export function clickedFaceIsProductPrint(
   face: FaceConfidenceGridV1,
@@ -372,16 +377,36 @@ export function clickedFaceIsProductPrint(
     }
     near = grown;
   }
+  // The face's own box grown by half a face side: where a real head's hair, neck, ears or a hand would show.
+  const reach = Math.max(ring, Math.round(Math.sqrt(faceArea) * 0.5));
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let i = 0; i < n; i += 1) {
+    if (faceMask[i]! < 128) continue;
+    const x = i % width, y = (i - x) / width;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
   let person = 0;
   let beyondFace = 0;
   let offClicked = 0;
+  let onFace = 0;
+  let onClicked = 0;
+  let aroundFace = 0;
   for (let i = 0; i < n; i += 1) {
     if (personMatte[i]! < 128) continue;
     person += 1;
+    if (faceMask[i]! >= 128) onFace += 1;
     if (!near[i]) beyondFace += 1;
     if (clicked[i]! < 128) offClicked += 1;
+    else onClicked += 1;
+    const x = i % width, y = (i - x) / width;
+    if (x >= minX - reach && x <= maxX + reach && y >= minY - reach && y <= maxY + reach) aroundFace += 1;
   }
-  return beyondFace <= faceArea * 0.02 && offClicked <= person * 0.02;
+  const slack = faceArea * 0.02;
+  if (onFace > slack) return beyondFace <= slack && offClicked <= person * 0.02;
+  return onClicked <= slack && aroundFace <= slack;
 }
 
 async function pointCutoutEvidence(
