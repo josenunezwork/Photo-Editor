@@ -67,7 +67,7 @@ import {
   DIALOG_ACTION_HEIGHT_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
-import { projectExportOriginalHandle } from '@/ui/projects/projectEditExport';
+import { projectExportOriginalSource } from '@/ui/projects/projectEditExport';
 import { earlierVersionCount, projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import type { ProjectPhotoLookStatus } from '@/ui/projects/useProjectPhotoLookStates';
 
@@ -401,7 +401,7 @@ export function ProjectBatchExportReviewDialog({
       else if (earlierVersionCount(photo) > 0) edited += 1;
       // A photo the person fixed by hand is settled: the status band does not count it either.
       if (state === 'needs-check' && !fixedPhotoIds?.has(photo.id)) needsCheck += 1;
-      const original = projectExportOriginalHandle(photo);
+      const original = projectExportOriginalSource(photo);
       if (!original) withoutOriginal += 1;
       else if (photo.source.kind === 'snapshot') distinctOriginal = true;
     }
