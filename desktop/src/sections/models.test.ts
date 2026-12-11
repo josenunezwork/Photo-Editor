@@ -63,6 +63,8 @@ function harness(options: { platform?: NodeJS.Platform; config?: unknown; files?
     now: () => clock,
     setTimer: (callback, ms) => { const id = ++nextTimer; timers.push({ at: clock + ms, callback, id }); return id; },
     clearTimer: (id) => { timers = timers.filter(timer => timer.id !== id); },
+    // The stub code root is not on disk; models.coreml.test.ts covers the real trust check.
+    verifySam31: () => true,
   };
   const advance = (ms: number) => {
     clock += ms;
