@@ -74,6 +74,7 @@ async function stageSyntheticPhoto(page: Page): Promise<void> {
   await page.evaluate(async ([name, base64]) => {
     const root = await navigator.storage.getDirectory();
     const handle = await root.getFileHandle(name!, { create: true });
+    if (typeof handle.createWritable !== 'function') throw new Error('This Chromium has no OPFS createWritable.');
     const writable = await handle.createWritable();
     await writable.write(Uint8Array.from(atob(base64!), char => char.charCodeAt(0)));
     await writable.close();
