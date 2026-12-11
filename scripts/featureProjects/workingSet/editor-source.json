@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4a9b60a07ea41db92ecfc88733125cf43c2f9dcd",
-  "editorRevision": "4a9b60a07ea41db92ecfc88733125cf43c2f9dcd",
+  "qualifiedBase": "e7486aad7122d1aaaa70f6312e56d75766d62d49",
+  "editorRevision": "e7486aad7122d1aaaa70f6312e56d75766d62d49",
   "files": [
     {
       "path": "index.html",
@@ -15966,8 +15966,8 @@
     },
     {
       "path": "src/ui/panels/ProjectPanel.tsx",
-      "sha256": "590546c3809cd9bdc9a0edd21c7c9b40ea9dc84f2058448ca695d335977fc620",
-      "bytes": 36184
+      "sha256": "ccc9d02e163610002136748e977d50e4cec37f8f51f45d57e774add2076bccbe",
+      "bytes": 36216
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
@@ -17136,8 +17136,8 @@
     },
     {
       "path": "src/ui/projects/ProjectBatchExportStatus.tsx",
-      "sha256": "3915a7266b065a0d778afb7408e91e96543de616c0f59728de89be095f24a97b",
-      "bytes": 4656
+      "sha256": "e354eddb04c252206aa7b6ff94093bdac871162cd4f2bc99d96923311375bc9d",
+      "bytes": 5067
     },
     {
       "path": "src/ui/projects/ProjectCard.tsx",
@@ -17891,8 +17891,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodRunningView.tsx",
-      "sha256": "dc85a5304ec7ffa1a2574b82af9311af0177bae9fb6300facd54be98c8a68ace",
-      "bytes": 8738
+      "sha256": "d559efe7f3c1730825846cf4429427fbf6d38b3cc033209857e10e70b767c707",
+      "bytes": 9820
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodSampleInspector.tsx",
@@ -18191,8 +18191,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodRunningCopy.ts",
-      "sha256": "55b62f6b2b65db0e61e78806727a47a8ee7f947467a279cf626707c7ab2522b5",
-      "bytes": 1259
+      "sha256": "4f307f6dfa9a7c0e638ee09b90d65a20a95f49d4dc46ac2be647f52c708cc50f",
+      "bytes": 1424
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts",
