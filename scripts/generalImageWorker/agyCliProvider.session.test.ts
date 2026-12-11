@@ -165,7 +165,7 @@ describe('agy opt-in (task, role) session reuse', () => {
       const first = request('task-1');
       await provider.propose(first, signal());
       await provider.propose(repair(first, 'Clean the rim.'), signal());
-    } finally { await provider.close(); }
+    } finally { await provider.close?.(); }
     const log = await fixture.log();
     expect(log.news).toBe(2);
     expect(log.closes).toEqual(['sess-1', 'sess-2']);
@@ -183,7 +183,7 @@ describe('agy opt-in (task, role) session reuse', () => {
       // The fake answers every role with a planner finish, which the critic contract refuses; only its session matters here.
       await expect(provider.propose(critic(first), signal())).rejects.toBeDefined();
       await provider.propose(repair(first, 'Clean the rim again.', 3), signal());
-    } finally { await provider.close(); }
+    } finally { await provider.close?.(); }
     const log = await fixture.log();
     const [p1, p2, other] = log.prompts;
     const review = log.prompts.find(p => p.sid === 'sess-3');
@@ -216,7 +216,7 @@ describe('agy opt-in (task, role) session reuse', () => {
     const provider = backend('task-role');
     try {
       await provider.propose(request('task-1', 'Recolor the chair BADJSON'), signal());
-    } finally { await provider.close(); }
+    } finally { await provider.close?.(); }
     const log = await fixture.log();
     expect(log.news).toBe(1);
     expect(log.prompts).toHaveLength(2);
@@ -231,7 +231,7 @@ describe('agy opt-in (task, role) session reuse', () => {
       await provider.propose(first, signal());
       await expect(provider.propose(repair(first, 'TOOLCALL'), signal())).rejects.toMatchObject({ detail: 'agy-cli:tool-refused' });
       await provider.propose(repair(first, 'Clean the rim.', 3), signal());
-    } finally { await provider.close(); }
+    } finally { await provider.close?.(); }
     const log = await fixture.log();
     expect(log.prompts[1]).toMatchObject({ sid: 'sess-1', priorTurns: 1, images: 0 });
     expect(log.closes).toEqual(['sess-1']);
@@ -244,7 +244,7 @@ describe('agy opt-in (task, role) session reuse', () => {
     try {
       const first = request('task-1', 'Recolor the chair SLOW');
       await Promise.all([provider.propose(first, signal()), provider.propose(repair(first, 'Other.'), signal())]);
-    } finally { await provider.close(); }
+    } finally { await provider.close?.(); }
     const log = await fixture.log();
     expect(log.news).toBe(2);
     expect(log.prompts.map(p => p.priorTurns)).toEqual([0, 0]);
