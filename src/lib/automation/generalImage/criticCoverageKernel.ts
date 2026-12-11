@@ -1208,7 +1208,11 @@ function findPeakWeightedBox(
   return { roi: clampCropToTile(tight, width, height), score: best };
 }
 
-function findUnchangedTargetComponents(
+/** Counts `findUnchangedTargetComponents` labelling passes (one per supplied matte with a non-empty clipped box). */
+export const unchangedTargetLabelStats = { calls: 0 };
+
+/** Exported for the oracle test only; the ranker is its one caller. */
+export function findUnchangedTargetComponents(
   matte: ResolvedMatte,
   active: Uint8Array,
   delta: Uint8Array,
@@ -1223,59 +1227,87 @@ function findUnchangedTargetComponents(
   const rw = x1 - x0;
   const rh = y1 - y0;
   if (rw < 1 || rh < 1) return [];
+  unchangedTargetLabelStats.calls += 1;
 
   // `active`: the matte's `alpha >= 128` over this clipped box, from the ranker's matte pass.
-  const visited = new Uint8Array(rw * rh);
-  // Each index is pushed once (marked on push), so the stack never exceeds the box.
-  const stack = new Int32Array(rw * rh);
-  const results: RankedCropCandidate[] = [];
-
-  for (let seed = 0; seed < rw * rh; seed += 1) {
-    if (!active[seed] || visited[seed]) continue;
-    visited[seed] = 1;
-    let top = 0;
-    stack[top++] = seed;
-    let area = 0;
-    let changed = 0;
-    let minX = rw;
-    let minY = rh;
-    let maxX = -1;
-    let maxY = -1;
-    while (top > 0) {
-      const idx = stack[--top]!;
-      const ly = Math.floor(idx / rw);
-      const lx = idx - ly * rw;
-      area += 1;
-      if (lx < minX) minX = lx;
-      if (lx > maxX) maxX = lx;
-      if (ly < minY) minY = ly;
-      if (ly > maxY) maxY = ly;
-      if (delta[(y0 + ly) * width + x0 + lx]! >= RANK_STRONG_DELTA) changed += 1;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        const ny = ly + dy;
-        if (ny < 0 || ny >= rh) continue;
-        for (let dx = -1; dx <= 1; dx += 1) {
-          const nx = lx + dx;
-          if (nx < 0 || nx >= rw) continue;
-          const next = ny * rw + nx;
-          if (active[next] && !visited[next]) {
-            visited[next] = 1;
-            stack[top++] = next;
-          }
-        }
+  // 8-connected labelling by row runs + union-find. Unions always keep the smaller run index as root, and runs are
+  // made in raster order, so a component's root is the run holding its first raster pixel: emitting roots in run
+  // order reproduces the flood fill's seed order. Area, changed count and box are order-independent sums.
+  const maxRuns = rh * ((rw + 1) >> 1);
+  const runY = new Int32Array(maxRuns);
+  const runS = new Int32Array(maxRuns);
+  const runE = new Int32Array(maxRuns); // inclusive
+  const parent = new Int32Array(maxRuns);
+  const find = (i: number): number => {
+    let r = i;
+    while (parent[r] !== r) r = parent[r]!;
+    while (parent[i] !== r) { const n = parent[i]!; parent[i] = r; i = n; }
+    return r;
+  };
+  let runs = 0;
+  let prevStart = 0;
+  let prevEnd = 0;
+  for (let ly = 0; ly < rh; ly += 1) {
+    const row = ly * rw;
+    const curStart = runs;
+    let p = prevStart;
+    let lx = 0;
+    while (lx < rw) {
+      if (!active[row + lx]) { lx += 1; continue; }
+      const s = lx;
+      while (lx < rw && active[row + lx]) lx += 1;
+      const e = lx - 1;
+      const r = runs++;
+      runY[r] = ly; runS[r] = s; runE[r] = e; parent[r] = r;
+      // Previous-row runs touching [s-1, e+1] (8-connected); skip those ending before s-1.
+      while (p < prevEnd && runE[p]! < s - 1) p += 1;
+      for (let q = p; q < prevEnd && runS[q]! <= e + 1; q += 1) {
+        const a = find(q);
+        const b = find(r);
+        if (a < b) parent[b] = a; else if (b < a) parent[a] = b;
       }
     }
-    if (area < 16) continue;
-    const changedFraction = changed / area;
+    prevStart = curStart;
+    prevEnd = runs;
+  }
+
+  const area = new Int32Array(runs);
+  const changed = new Int32Array(runs);
+  const minX = new Int32Array(runs).fill(rw);
+  const maxX = new Int32Array(runs).fill(-1);
+  const minY = new Int32Array(runs).fill(rh);
+  const maxY = new Int32Array(runs).fill(-1);
+  for (let r = 0; r < runs; r += 1) {
+    const root = find(r);
+    const s = runS[r]!;
+    const e = runE[r]!;
+    const ly = runY[r]!;
+    area[root] += e - s + 1;
+    const base = (y0 + ly) * width + x0;
+    let c = 0;
+    for (let x = s; x <= e; x += 1) if (delta[base + x]! >= RANK_STRONG_DELTA) c += 1;
+    changed[root] += c;
+    if (s < minX[root]!) minX[root] = s;
+    if (e > maxX[root]!) maxX[root] = e;
+    if (ly < minY[root]!) minY[root] = ly;
+    if (ly > maxY[root]!) maxY[root] = ly;
+  }
+
+  const results: RankedCropCandidate[] = [];
+  for (let r = 0; r < runs; r += 1) {
+    if (parent[r] !== r) continue;
+    const a = area[r]!;
+    if (a < 16) continue;
+    const changedFraction = changed[r]! / a;
     if (changedFraction < RANK_SKIPPED_FRACTION) {
-      const compBox = { x: x0 + minX, y: y0 + minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+      const compBox = { x: x0 + minX[r]!, y: y0 + minY[r]!, width: maxX[r]! - minX[r]! + 1, height: maxY[r]! - minY[r]! + 1 };
       results.push({
         layerId,
         roi: clampCropToTile(compBox, width, height),
         reason: 'unchanged-target',
         tier: 4,
         // Skipped targets get top priority scaled by component area and untouched share.
-        score: area * (1 - changedFraction) * 20,
+        score: a * (1 - changedFraction) * 20,
       });
     }
   }
