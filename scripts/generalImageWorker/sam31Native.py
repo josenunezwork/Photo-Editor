@@ -448,6 +448,8 @@ def refine_adaptive_text_detections(
         if inst is not None:
             raw_instances.append(inst)
     if max(width, height) > TILE_MIN_LONG_SIDE:
+        # The reported text `encode` includes these four crop encodes (about 1.3-1.7 s at long side 1000-1380), so a
+        # tiling query shows a large encode even when the photo's own encoding was a cache hit: that is not a re-encode.
         encoded_tiles, tile_encode_ms = encode_tiles(encoder, image, cache, cache_key)
         encode_ms += tile_encode_ms
         synchronize()
