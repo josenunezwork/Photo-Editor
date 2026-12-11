@@ -68,7 +68,7 @@ describe('needsNewPixels: the planner\'s structured judgement that a request nee
   });
 
   it('the offered schema validates the flagged and the null forms, and rejects an empty reason', () => {
-    const validate = new Ajv({ strict: false }).compile(generalImageLayerProgramSchema(offered, true, false));
+    const validate = new Ajv().compile(generalImageLayerProgramSchema(offered, true, false));
     const wrap = (proposal: unknown) => ({ proposal });
     const accepts = (value: unknown) => validate(value) || validate(wrap(value));
     expect(accepts(reply({ reason: 'A Santa hat is a new object.' }))).toBe(true);
