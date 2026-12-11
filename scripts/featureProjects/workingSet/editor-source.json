@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "25eb4949b91abda0428c18b67d58c0466052e3a7",
-  "editorRevision": "25eb4949b91abda0428c18b67d58c0466052e3a7",
+  "qualifiedBase": "5ae2f059fe22b723d801ad7ca91704a51758bd0f",
+  "editorRevision": "5ae2f059fe22b723d801ad7ca91704a51758bd0f",
   "files": [
     {
       "path": "index.html",
@@ -1826,8 +1826,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "aa2ace14d7cfc9939251aa4b3bad05e45b7faa85f7857f6461d6e00ae4087f6c",
-      "bytes": 263530
+      "sha256": "9cb5831b34880001c8b3bacd75d1492281b8f2316979b9444de5de844e7f0a26",
+      "bytes": 262432
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -2941,8 +2941,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "ff523060874fb4d3572485689608b09d13446e7621ebc206a799ae23c9cb0cd8",
-      "bytes": 394372
+      "sha256": "aa55b555e794ee3d540ee874fe2b5c918e4e5e5e8b5f44ed871e8f31dbaffab8",
+      "bytes": 386965
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -4981,8 +4981,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/client.ts",
-      "sha256": "87c34655aba6072fc430f86eeccf70748b963caf9a6e624b5593393b8e75b390",
-      "bytes": 51909
+      "sha256": "a0801735329ff80c916ada5c7133eb60b2e816feba8cee82993a9a5d0013da16",
+      "bytes": 49413
     },
     {
       "path": "src/lib/automation/generalImage/collateralFacts.ts",
@@ -6516,8 +6516,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneSamProtocol.ts",
-      "sha256": "bb4366832ff230213048bf6b46d1ab6a45655dfe9ff6a49778bb75a5762119d4",
-      "bytes": 18130
+      "sha256": "2164beadf015def857f6eaef627961b25fb16a0f6cba8e8848ee5b8ea66c829f",
+      "bytes": 12623
     },
     {
       "path": "src/lib/automation/generalImage/sceneStagingRequest.ts",
@@ -14658,11 +14658,6 @@
       "path": "src/ui/canvas/segmentation-lazy/createLiteRtWorker.ts",
       "sha256": "11b90f99c18421bcdc3c56ee0b3e4f532744a17092072dd53b27a46b0eb2b48f",
       "bytes": 741
-    },
-    {
-      "path": "src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.ts",
-      "sha256": "3f6c7be3202ad8a2263295aa54025fe96667b308a86c6fa30e514bb00a57a50a",
-      "bytes": 3725
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/localObjectEvidence.ts",
