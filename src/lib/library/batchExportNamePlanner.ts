@@ -333,6 +333,17 @@ function catalogueNamingSubjects(
   return catalogue;
 }
 
+/** Each exported photo's {position} as numbered over the whole catalogue. */
+function catalogueSkuPositions(
+  subjects: readonly NamedExportSubject[],
+  namingContext: readonly NamedExportSubject[],
+): readonly number[] {
+  const catalogue = catalogueNamingSubjects(subjects, namingContext);
+  const all = skuGroupPositions(catalogue);
+  const byId = new Map(catalogue.map((subject, index) => [subject.id, all[index]!]));
+  return subjects.map(subject => byId.get(subject.id)!);
+}
+
 export function findBatchExportSkuPositionGaps(
   subjects: readonly NamedExportSubject[],
   namingContext?: readonly NamedExportSubject[],
@@ -395,7 +406,10 @@ export function planConfiguredBatchExportNames(
   }
   const padWidth = Math.max(3, String(subjects.length).length);
   // Only a template that uses {position} groups by SKU here, so every other plan runs main's code unchanged.
-  const positions = parts && nameTemplateUsesToken(parts, 'position') ? skuGroupPositions(subjects) : null;
+  // With a catalogue, a photo's {position} is its place in the whole catalogue, not in this export.
+  const positions = parts && nameTemplateUsesToken(parts, 'position')
+    ? (namingContext ? catalogueSkuPositions(subjects, namingContext) : skuGroupPositions(subjects))
+    : null;
   return decollideExportStems(
     subjects.map((subject, index) => ({
       id: subject.id,

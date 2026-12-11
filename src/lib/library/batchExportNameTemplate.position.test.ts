@@ -70,6 +70,12 @@ describe('{position} token', () => {
     expect(names('{sku}-{position:2}', [mixed[0]!, mixed[9]!], mixed)).toStrictEqual(['a3=MUG-01-03.jpg', 'ax=MUG-01-04.jpg']);
   });
 
+  it('a subset keeps catalogue positions when {seq} makes the plan per-export', () => {
+    const lampTwo = mixed[6]!;
+    expect(names('{sku}-{position}-{seq}', [lampTwo], mixed)).toStrictEqual(['c2=desk-lamp-2-001.jpg']);
+    expect(names('{sku}-{position}-{seq}', [mixed[9]!, mixed[3]!], mixed)).toStrictEqual(['ax=MUG-01-4-001.jpg', 'b2=TEE-02-2-002.jpg']);
+  });
+
   it('parses {position:N} for N in 1..6 and refuses bad padding as an unknown part', () => {
     expect(parseNameTemplate('{POSITION:6}').ok).toBe(true);
     expect(parseNameTemplate('{position:7}')).toStrictEqual({ ok: false, error: { kind: 'unknown-token', token: '{position:7}' } });
