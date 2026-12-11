@@ -126,6 +126,9 @@ export const loadTimeProofCounters = { cycles: 0, crossImports: 0 };
 /** Rule 12 evidence for barrel following: imports whose defining module was reached through a barrel. */
 export const barrelProofCounters = { followed: 0 };
 
+/** Rule 12 evidence for namespace following: members of `import * as ns` from a barrel resolved to the other chunk. */
+export const namespaceProofCounters = { followed: 0 };
+
 /** Re-export hops the proof follows before it gives up on a name (a real barrel chain is 1-3 deep). */
 export const BARREL_FOLLOW_DEPTH = 16;
 
@@ -149,7 +152,8 @@ export interface LoadTimeProof {
  * cycle chunk maps (Rollup drops a pure re-export barrel from `sources`), is followed through `export { X } from`,
  * `export * from`, `export * as X from` and import-then-`export { X }` to the module that defines X, at most
  * BARREL_FOLLOW_DEPTH hops; a re-export loop ends the walk unresolved and type-only re-exports are never followed.
- * Not followed: namespace imports of a barrel (`import * as ns`).
+ * A namespace import of such a barrel (`import * as ns`) is followed per member read (`ns.X`, `ns['X']`); a namespace
+ * that escapes (passed whole, spread, computed member) reads every export of the barrel.
  */
 export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, cycle: readonly string[], root: string = process.cwd()): Promise<LoadTimeProof> {
   const ts = (await import('typescript')).default;
@@ -260,12 +264,51 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     }
     return undefined;
   };
+  /** Every value export name of `module`, following `export *` (which never re-exports `default`). */
+  const exportNames = (module: string, depth: number, seen: Set<string>, out: Set<string>): Set<string> => {
+    if (depth > BARREL_FOLLOW_DEPTH || seen.has(module)) return out;
+    seen.add(module);
+    const source = parse(module);
+    if (source === null) return out;
+    for (const statement of source.statements) {
+      if (ts.isExportDeclaration(statement)) {
+        if (statement.isTypeOnly) continue;
+        const clause = statement.exportClause;
+        if (!clause) {
+          const next = statement.moduleSpecifier && resolveSpecifier(module, (statement.moduleSpecifier as import('typescript').StringLiteral).text);
+          if (next) for (const name of exportNames(next, depth + 1, seen, new Set())) if (name !== 'default') out.add(name);
+          continue;
+        }
+        if (ts.isNamespaceExport(clause)) { out.add(clause.name.text); continue; }
+        for (const element of clause.elements) if (!element.isTypeOnly) out.add(element.name.text);
+        continue;
+      }
+      if (ts.isExportAssignment(statement) && !statement.isExportEquals) { out.add('default'); continue; }
+      if (!exported(statement)) continue;
+      if (isDefault(statement)) { out.add('default'); continue; }
+      const names: string[] = [];
+      if (ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) bindingNames(declaration.name, names);
+      else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)) && statement.name) names.push(statement.name.text);
+      for (const name of names) out.add(name);
+    }
+    return out;
+  };
+  /** The member a use of namespace identifier `node` reads (`ns.X`, `ns['X']`), or undefined when the namespace escapes. */
+  const namespaceMember = (node: import('typescript').Identifier): string | undefined => {
+    const parent = node.parent;
+    if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return parent.name.text;
+    if (ts.isElementAccessExpression(parent) && parent.expression === node && ts.isStringLiteralLike(parent.argumentExpression)) return parent.argumentExpression.text;
+    return undefined;
+  };
   let crossImports = 0;
   let barrelImports = 0;
+  let namespaceMembers = 0;
   for (const [module, file] of [...chunkOf].sort(([a], [b]) => a.localeCompare(b))) {
     const source = parse(module);
     if (source === null) { failures.push(`cannot read ${relative(root, module)}`); continue; }
     const imported = new Map<string, string>();
+    /** Namespace imports of a same-chunk (or elided) barrel: local name → that barrel's cross-chunk exports. */
+    const namespaces = new Map<string, { barrel: string; cross: Map<string, string>; all?: string[] }>();
     for (const statement of source.statements) {
       if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly) continue;
       const dependency = resolveSpecifier(module, (statement.moduleSpecifier as import('typescript').StringLiteral).text);
@@ -287,6 +330,7 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
           barrelImports++;
           imported.set(local, `${relative(root, hit.module)} (chunk ${chunkName(defining)}) through barrel ${[dependency, ...hit.via].map(barrel => relative(root, barrel)).join(' → ')}`);
         }
+        if (bindings && ts.isNamespaceImport(bindings)) namespaces.set(bindings.name.text, { barrel: dependency, cross: new Map() });
         continue;
       }
       const names: string[] = [];
@@ -296,16 +340,53 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       crossImports += names.length;
       for (const name of names) imported.set(name, `${relative(root, dependency)} (chunk ${chunkName(other)})`);
     }
-    if (imported.size === 0) continue;
+    const isName = (node: import('typescript').Identifier): boolean => {
+      const parent = node.parent;
+      return (ts.isPropertyAccessExpression(parent) && parent.name === node) || (ts.isPropertyAssignment(parent) && parent.name === node)
+        || ts.isExportSpecifier(parent) || ts.isImportSpecifier(parent);
+    };
+    /** The members of namespace `local` a use reads: one for `ns.X` / `ns['X']`, every export when it escapes. */
+    const membersOf = (local: string, node: import('typescript').Identifier): string[] => {
+      const member = namespaceMember(node);
+      if (member !== undefined) return [member];
+      const namespace = namespaces.get(local)!;
+      namespace.all ??= [...exportNames(namespace.barrel, 0, new Set(), new Set())].sort();
+      return namespace.all;
+    };
+    const crossMember = (local: string, member: string): string | undefined => {
+      const namespace = namespaces.get(local)!;
+      if (namespace.cross.has(member)) return namespace.cross.get(member) || undefined;
+      const hit = definingModule(namespace.barrel, member, 0, new Set());
+      const defining = hit === undefined || hit.module === namespace.barrel ? undefined : chunkOf.get(hit.module);
+      const description = hit === undefined || defining === undefined || defining === file ? ''
+        : `${relative(root, hit.module)} (chunk ${chunkName(defining)}) through barrel ${[namespace.barrel, ...hit.via].map(barrel => relative(root, barrel)).join(' → ')}`;
+      namespace.cross.set(member, description);
+      if (description !== '') { crossImports++; barrelImports++; namespaceMembers++; }
+      return description || undefined;
+    };
+    if (namespaces.size > 0) {
+      // Count every member the module reads through a barrel namespace, in functions too, as a cross-chunk import.
+      const count = (node: import('typescript').Node): void => {
+        if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) return;
+        if (ts.isIdentifier(node) && namespaces.has(node.text) && !isName(node)) for (const member of membersOf(node.text, node)) crossMember(node.text, member);
+        ts.forEachChild(node, count);
+      };
+      count(source);
+    }
+    if (imported.size === 0 && namespaces.size === 0) continue;
     const visit = (node: import('typescript').Node): void => {
       if (ts.isFunctionLike(node) && !ts.isClassStaticBlockDeclaration(node)) return;
       if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) return;
       if (ts.isPropertyDeclaration(node) && !node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword)) return;
       if (ts.isIdentifier(node) && imported.has(node.text)) {
-        const parent = node.parent;
-        const isName = (ts.isPropertyAccessExpression(parent) && parent.name === node) || (ts.isPropertyAssignment(parent) && parent.name === node)
-          || ts.isExportSpecifier(parent) || ts.isImportSpecifier(parent);
-        if (!isName) failures.push(`${relative(root, module)}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)} reads ${node.text} imported from ${imported.get(node.text)!}`);
+        if (!isName(node)) failures.push(`${relative(root, module)}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)} reads ${node.text} imported from ${imported.get(node.text)!}`);
+      } else if (ts.isIdentifier(node) && namespaces.has(node.text) && !isName(node)) {
+        const line = String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1);
+        const escapes = namespaceMember(node) === undefined;
+        for (const member of membersOf(node.text, node)) {
+          const description = crossMember(node.text, member);
+          if (description !== undefined) failures.push(`${relative(root, module)}:${line} reads ${node.text}${escapes ? ` whole (so ${member})` : `.${member}`} imported from ${description}`);
+        }
       }
       ts.forEachChild(node, visit);
     };
@@ -316,6 +397,7 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
   loadTimeProofCounters.cycles++;
   loadTimeProofCounters.crossImports += crossImports;
   barrelProofCounters.followed += barrelImports;
+  namespaceProofCounters.followed += namespaceMembers;
   return { cycle, crossImports, barrelImports, failures };
 }
 
