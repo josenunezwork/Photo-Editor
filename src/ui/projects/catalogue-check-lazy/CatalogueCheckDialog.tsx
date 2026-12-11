@@ -26,6 +26,8 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
   const [partial, setPartial] = useState<Awaited<ReturnType<typeof checkCatalogue>> | null>(null);
   const [progress, setProgress] = useState(0);
   const [running, setRunning] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [lookResultsFailed, setLookResultsFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [{ results, previews }, setLookResults] = useState<{
     results: ReadonlyMap<string, CatalogueLookResult>;
@@ -52,13 +54,14 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
     setPartial(null);
     setProgress(0);
     setRunning(true);
+    setFailed(false);
     const { signal } = controller;
     void checkCatalogue(project, signal, (count, findings) => {
       setProgress(count);
       if (findings) setPartial(findings);
     }).then(value => {
       if (!signal.aborted) setCheck(value);
-    }).catch(() => undefined).finally(() => {
+    }).catch(() => { if (!signal.aborted) setFailed(true); }).finally(() => {
       if (!signal.aborted) {
         if (document.activeElement === progressButton.current) initialFocus.current?.focus();
         setRunning(false);
@@ -70,10 +73,14 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
   useEffect(() => {
     // Store updates refresh newly prepared results while the dialog remains open.
     const controller = new AbortController();
+    setLookResultsFailed(false);
     void readCatalogueLookResults(project, jobs, automationJobsDatabase, controller.signal).then(value => {
       if (!controller.signal.aborted) setLookResults({ results: value, previews: new Map() });
     }).catch(() => {
-      if (!controller.signal.aborted) setLookResults({ results: new Map(), previews: new Map() });
+      if (!controller.signal.aborted) {
+        setLookResults({ results: new Map(), previews: new Map() });
+        setLookResultsFailed(true);
+      }
     });
     return () => controller.abort();
   }, [jobs, project]);
@@ -106,11 +113,11 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
         <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex flex-wrap items-center gap-2" role="status">
-              <p className="text-[15px] font-semibold text-primary tabular-nums">
+              <p className="text-[15px] font-semibold text-primary tabular-nums" data-catalogue-check-failed={!running && !check && failed ? '' : undefined}>
                 {running ? COPY.progress(progress, total) : check
                   ? check.different || check.checked < total ? COPY.headline(check.checked)
                     : COPY.match
-                  : COPY.stopped}
+                  : failed ? COPY.failed : COPY.stopped}
               </p>
               {!running && check && check.checked > check.different ? <span className={CHIP}>
                 <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-success" />{COPY.matchChip(check.checked - check.different)}
@@ -124,19 +131,20 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
               initialFocus.current?.focus();
               setRunning(false);
             }} type="button">{COPY.cancel}</button>
-              : !check ? <button className={SECONDARY} onClick={() => setAttempt(value => value + 1)} type="button">{COPY.resume}</button> : null}
+              : !check ? <button className={SECONDARY} onClick={() => setAttempt(value => value + 1)} type="button">{failed ? COPY.tryAgain : COPY.resume}</button> : null}
           </div>
           <ToggleGroup items={[{ value: 'storefront', label: COPY.storefront }, { value: 'findings', label: COPY.findings }]}
             label={COPY.view} onValueChange={next => changeView(next === 'findings' ? 'findings' : 'storefront')} value={view} />
         </div>
         {check && check.checked < total ? <p className="text-xs text-secondary">{COPY.unavailable(total - check.checked)}</p> : null}
+        {!showingFindings && lookResultsFailed ? <p className="text-xs text-secondary" data-catalogue-look-results-failed>{COPY.lookResultsFailed}</p> : null}
         {!showingFindings && results.size > 0 ? <div>
           <ToggleGroup items={[{ value: 'before', label: COPY.before }, { value: 'after', label: COPY.after }]}
             label={COPY.comparison} onValueChange={next => setAfter(next === 'after')} value={after ? 'after' : 'before'} />
         </div> : null}
       </div>
       {showingFindings ? <section className="grid gap-6" aria-label={COPY.findings}>
-        {!check ? <p className="text-xs text-secondary">{COPY.partialFindings}</p>
+        {!check ? <p className="text-xs text-secondary">{failed && !running ? COPY.failedFindings(progress, total) : COPY.partialFindings}</p>
           : findings.length === 0 ? <p className="text-xs text-secondary">{COPY.noFindings}</p> : null}
         {findings.map(({ kind, ids }) => <section className="grid gap-2" key={kind} data-catalogue-finding={kind} aria-labelledby={`catalogue-${kind}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
