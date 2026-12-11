@@ -85,7 +85,7 @@ function makeHandle(): FileSystemFileHandle {
 
 const folderWrite = vi.fn(async () => ({ ok: false as const, code: 'failed' as const }));
 function installFolders() {
-  if (disk.state === 'no-host') { installPlatformHost({ ...webPlatformHost, folders: undefined }); return; }
+  if (disk.state === 'no-host') { installPlatformHost({ ...webPlatformHost, folders: null }); return; }
   const refused = vi.fn(async () => ({ ok: false as const, code: 'failed' as const }));
   installPlatformHost({ ...webPlatformHost, folders: {
     read: async () => disk.state === 'deleted' || disk.state === 'forgotten'
