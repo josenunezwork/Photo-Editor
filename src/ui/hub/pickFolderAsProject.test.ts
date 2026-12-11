@@ -312,6 +312,33 @@ describe('pickFolderAsProject on the desktop host', () => {
     expect(takeDropProjectRequest()?.folderScan).toEqual({ limitReached: false });
     expect(deps.showToast).not.toHaveBeenCalled();
   });
+
+  it('"Open in tabs" reads one photo at a time and no more than the tabs can hold', async () => {
+    const listed = Array.from({ length: 300 }, (_, index) => ({ path: `${index.toString()}.jpg`, kind: 'file', size: 1, modified: 1 }));
+    const folders = shellFolders(async () => ({ ok: true, value: { id: 'f'.repeat(32), name: 'Shelf' } }), async () => ({ ok: true, value: listed }));
+    let inFlight = 0;
+    let mostInFlight = 0;
+    // The second photo is unreadable: it is left out and the next one takes its place.
+    vi.mocked(folders.read).mockImplementation(async ({ path }) => {
+      inFlight += 1;
+      mostInFlight = Math.max(mostInFlight, inFlight);
+      await Promise.resolve();
+      inFlight -= 1;
+      return path === '1.jpg' ? { ok: false, code: 'denied' } : { ok: true, value: new Uint8Array([1]) };
+    });
+    const deps = ports();
+    expect(await pickFolderAsProject(deps)).toBe('requested');
+    takeDropProjectRequest()?.openInTabs();
+    await vi.waitFor(() => expect(deps.openFileList).toHaveBeenCalledOnce());
+    expect(folders.read).toHaveBeenCalledTimes(MAX_DOCUMENT_TABS + 1);
+    expect(mostInFlight).toBe(1);
+    const opened = deps.openFileList.mock.calls[0]?.[0] as File[];
+    expect(opened.map((file) => file.name)).toEqual(
+      ['0.jpg', ...Array.from({ length: MAX_DOCUMENT_TABS - 1 }, (_, index) => `${(index + 2).toString()}.jpg`)],
+    );
+    const left = 300 - MAX_DOCUMENT_TABS - 1;
+    expect(deps.showToast).toHaveBeenCalledWith(`${left.toString()} files skipped — document tab limit`, 'info');
+  });
 });
 
 describe('createProject and the folder source (stored data)', () => {

@@ -1,3 +1,4 @@
+import { MAX_DOCUMENT_TABS } from '@/lib/document/documentTabs';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { pickFolderSource } from '@/lib/platform/folderSource';
 import { pickDirectory, PROJECT_DIRECTORY_SCAN_MAX_DEPTH, scanOpenableFilesInDirectory } from '@/lib/platform/fsAccess';
@@ -98,10 +99,17 @@ async function pickGrantedFolderAsProject(
   return 'requested';
 }
 
-/** "Open in tabs" for a granted folder: its photos are read only now. Unreadable ones are left out. */
+/**
+ * "Open in tabs" for a granted folder: its photos are read only now, one at a time, and only as many
+ * as the tabs can hold; the rest are reported skipped, as the browser pick's list is. Unreadable ones
+ * are left out and the next photo takes their place.
+ */
 async function openGrantedInTabs(grantId: string, paths: readonly string[], deps: FolderProjectPickerDeps): Promise<void> {
   const files: File[] = [];
-  for (const path of paths) {
+  let next = 0;
+  while (next < paths.length && files.length < MAX_DOCUMENT_TABS) {
+    const path = paths[next];
+    next += 1;
     try {
       const read = await readLinkedFile({ kind: 'folder', grantId, path }, { prompt: false });
       if (read.ok) files.push(read.file);
@@ -110,6 +118,8 @@ async function openGrantedInTabs(grantId: string, paths: readonly string[], deps
     }
   }
   if (files.length > 0) await deps.openFileList(files, {});
+  const unread = paths.length - next;
+  if (unread > 0) deps.showToast(`${unread.toString()} file${unread === 1 ? '' : 's'} skipped — document tab limit`, 'info');
 }
 
 export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promise<'requested' | 'cancelled' | 'empty' | 'failed' | 'busy'> {
