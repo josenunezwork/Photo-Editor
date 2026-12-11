@@ -8,6 +8,7 @@ import { DEFAULT_BATCH_EXPORT_SETTINGS, type BatchExportSettings } from '@/lib/l
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import { BATCH_EXPORT_ALT_TEXT_COPY as ALT_COPY, BATCH_EXPORT_ALT_TEXT_TOKENS } from './batchExportAltTextCopy';
+import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
 
 const photos: LibraryDocumentRef[] = Array.from({ length: 3 }, (_, index) => ({
@@ -83,7 +84,8 @@ describe('alt text field', () => {
     expect(document.querySelector('[data-batch-export-alt-text-preview]')).toBeNull();
 
     fireEvent.change(altField()!, { target: { value: '{look} box' } });
-    expect(exportButton().title).toBe(ALT_COPY.problem({ kind: 'unknown-token', token: '{look}' }));
+    // Without a Look, {look} is refused with the name pattern's reason (batchExportSettings.altTextLook.test.ts).
+    expect(exportButton().title).toBe(COPY.template.noLook);
 
     fireEvent.change(altField()!, { target: { value: '' } });
     expect(exportButton().disabled).toBe(false);

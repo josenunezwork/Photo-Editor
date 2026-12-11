@@ -6,6 +6,7 @@ import {
   BATCH_EXPORT_LIST_FILE_NAME,
   batchExportConflictPolicy,
   type BatchExportConflictPolicy,
+  altTextTemplateNeedsLook,
   parseAltTextTemplate,
   renderBatchExportAltText,
   resolveBatchExportLongEdgePx,
@@ -270,6 +271,8 @@ export async function runConfiguredBatchExport(input: {
   readonly settings: BatchExportSettings;
   readonly destination: BatchExportDestination;
   readonly auditContext?: BatchExportAuditContext;
+  /** The Look name of a Look export, which fills `{look}` in the alt text; absent for other exports. */
+  readonly look?: string;
   readonly resolveDocumentFile: (ref: LibraryDocumentRef) => Promise<File | null>;
   readonly runBatch: (
     project: Pick<LibraryProject, 'id' | 'name' | 'createdAt'>,
@@ -291,10 +294,13 @@ export async function runConfiguredBatchExport(input: {
     readonly title: string;
     readonly seq: number;
   };
-  // The alt-text column exists only with the export list and a template that parses; otherwise the CSV is as before.
+  // The alt-text column exists only with the export list and a template that parses and can be filled (a `{look}`
+  // template needs this export's Look; the dialog refuses it otherwise). Without one the CSV is as before, never an
+  // empty render.
+  const look = input.look?.trim() || undefined;
   const altTextParse = settings.includeExportListCsv && settings.altTextTemplate !== undefined
     ? parseAltTextTemplate(settings.altTextTemplate) : null;
-  const altTextParts = altTextParse?.ok ? altTextParse.parts : null;
+  const altTextParts = altTextParse?.ok && !altTextTemplateNeedsLook(altTextParse.parts, look) ? altTextParse.parts : null;
   const seqDigits = Math.max(3, String(plan.length).length);
   const seqById = new Map(plan.map((entry, index) => [entry.id, index + 1]));
   const resolvedByFile = new WeakMap<File, ResolvedPhoto>();
@@ -316,6 +322,7 @@ export async function runConfiguredBatchExport(input: {
         ...(altTextParts ? {
           altText: renderBatchExportAltText(altTextParts, {
             title: meta.title, sku, project: project.name, seq: meta.seq, seqDigits, width, height,
+            ...(look ? { look } : {}),
           }),
         } : {}),
       });
