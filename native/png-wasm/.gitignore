@@ -1,0 +1,3 @@
+# Build products. The wasm is committed only once its wiring lands (see build.sh).
+/target/
+/png_encoder.wasm
