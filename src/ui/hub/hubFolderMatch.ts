@@ -2,7 +2,7 @@ import type { LibraryProject } from '@/lib/library/types';
 
 /**
  * Finds the project that already holds every photo of an incoming folder or drop. It reads only what linked
- * photos already keep (their file handles, or their folder grant and path) and stores nothing. Every doubt answers `null`, which means
+ * photos already keep (their file handles) and stores nothing. Every doubt answers `null`, which means
  * "make a new project, as before": no handles, a failing comparison, an archived project, or even one photo
  * that is not in the project yet (a partial overlap is never merged or opened as if it were the same folder).
  */
@@ -38,28 +38,6 @@ async function projectHoldsAll(project: LibraryProject, incoming: readonly FileS
     if (!found) return false;
   }
   return true;
-}
-
-/** A picked desktop folder: its grant and the relative paths of the photos it holds. */
-export type FolderGrantPhotos = Readonly<{ grantId: string; paths: readonly string[] }>;
-
-/**
- * The project that already links every photo of a picked desktop folder by the same grant and path.
- * The shell hands back the same grant for the same folder, so picking it again finds the project it
- * made. Same rules as {@link findProjectContainingPhotos}: any doubt answers `null`.
- */
-export function findProjectLinkingFolder(projects: readonly LibraryProject[], folder: FolderGrantPhotos): FolderMatch | null {
-  if (folder.paths.length === 0) return null;
-  for (const project of projects) {
-    if (project.archivedAt !== undefined || project.deletedAt !== undefined) continue;
-    if (project.documents.length < folder.paths.length) continue;
-    const linked = new Set<string>();
-    for (const doc of project.documents) {
-      if (doc.source.kind === 'folder' && doc.source.grantId === folder.grantId) linked.add(doc.source.path);
-    }
-    if (folder.paths.every((path) => linked.has(path))) return { projectId: project.id, name: project.name };
-  }
-  return null;
 }
 
 export async function findProjectContainingPhotos(

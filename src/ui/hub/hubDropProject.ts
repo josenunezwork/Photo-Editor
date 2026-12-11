@@ -3,9 +3,7 @@ import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { availableProjectName, reserveProjectName } from '@/lib/library/projectNames';
 import { DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES, PROJECT_DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
 import { useLibraryStore } from '@/state/libraryStore';
-import type { IngestSource } from '@/lib/library/bulkIngest';
-import type { LibraryProjectFolderSource } from '@/lib/library/types';
-import { findProjectContainingPhotos, findProjectLinkingFolder, type FolderMatch } from './hubFolderMatch';
+import { findProjectContainingPhotos, type FolderMatch } from './hubFolderMatch';
 
 /**
  * Several photos dropped on the open Project Hub become one new project instead of one editor tab each.
@@ -86,14 +84,6 @@ export interface DropProjectRequest {
   readonly folderName: string | null;
   /** Present for an explicit folder picker import and its scan result. */
   readonly folderScan?: { readonly limitReached: boolean };
-  /**
-   * A desktop folder grant (desktop only). With it, each photo is linked by grant and the path at its
-   * index in `paths`; `files` then only name the photos and hold no bytes, and the new project keeps
-   * the grant as its folder.
-   */
-  readonly folderSource?: LibraryProjectFolderSource;
-  /** Index-aligned with `files`: each photo's path inside `folderSource`'s folder. */
-  readonly paths?: readonly string[];
   /** Photos beyond the project limit, left out before the import reads them. */
   readonly omitted?: number;
   /** Opens the admitted files as editor tabs. */
@@ -103,25 +93,6 @@ export interface DropProjectRequest {
    * this runs with that project instead. Anything uncertain still creates the project.
    */
   readonly onAlreadyInProject?: (match: FolderMatch) => void;
-}
-
-/**
- * What the import reads for each dropped photo: a granted folder's file by grant and path, a browser
- * file with its handle when it has one, otherwise the file alone (its pixels are then copied).
- */
-export function dropIngestSources(drop: Pick<DropProjectRequest, 'files' | 'handles' | 'folderSource' | 'paths'>): IngestSource[] {
-  const grant = drop.folderSource && drop.paths ? { grantId: drop.folderSource.grantId, paths: drop.paths } : null;
-  return drop.files.map((file, index) => {
-    const path = grant?.paths[index];
-    if (grant && path !== undefined) return { file, folder: { grantId: grant.grantId, path } };
-    const handle = drop.handles[index];
-    return handle ? { file, handle } : { file };
-  });
-}
-
-/** Saved with the new project: the desktop folder grant it was imported from, when there is one. */
-export function dropProjectFolderSource(drop: Pick<DropProjectRequest, 'folderSource' | 'paths'>): LibraryProjectFolderSource | null {
-  return drop.folderSource && drop.paths ? drop.folderSource : null;
 }
 
 // Drops wait here while Projects loads and while an earlier drop still owns the progress controls.
@@ -142,9 +113,7 @@ function enqueueDropProject(request: DropProjectRequest): void {
 async function enqueueUnlessMatched(request: DropProjectRequest): Promise<void> {
   let match: FolderMatch | null = null;
   if (request.onAlreadyInProject) {
-    const { projects } = useLibraryStore.getState();
-    const folder = grantPhotos(request);
-    match = folder ? findProjectLinkingFolder(projects, folder) : await findProjectContainingPhotos(projects, request.handles);
+    match = await findProjectContainingPhotos(useLibraryStore.getState().projects, request.handles);
   }
   if (match) {
     try { request.onAlreadyInProject?.(match); } catch { enqueueDropProject(request); }
@@ -153,17 +122,11 @@ async function enqueueUnlessMatched(request: DropProjectRequest): Promise<void> 
   enqueueDropProject(request);
 }
 
-function grantPhotos(request: DropProjectRequest): { grantId: string; paths: readonly string[] } | null {
-  return request.folderSource && request.paths ? { grantId: request.folderSource.grantId, paths: request.paths } : null;
-}
-
 export function requestDropProject(request: DropProjectRequest): void {
   // Only a stored project with linked photos can match; with none, the request queues at once as before.
-  const linkedKind = grantPhotos(request) ? 'folder' : 'handle';
-  const needsCheck = request.onAlreadyInProject !== undefined
-    && (linkedKind === 'folder' || request.handles.some((handle) => handle != null))
+  const needsCheck = request.onAlreadyInProject !== undefined && request.handles.some((handle) => handle != null)
     && useLibraryStore.getState().projects.some((project) => project.archivedAt === undefined && project.deletedAt === undefined
-      && project.documents.some((doc) => doc.source.kind === linkedKind));
+      && project.documents.some((doc) => doc.source.kind === 'handle'));
   if (!needsCheck && matchingCount === 0) {
     enqueueDropProject(request);
     return;
