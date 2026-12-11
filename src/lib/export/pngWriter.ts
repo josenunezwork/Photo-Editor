@@ -93,6 +93,135 @@ function paeth(left: number, up: number, upLeft: number): number {
   return dUp <= dUpLeft ? up : upLeft;
 }
 
+// One specialised scorer per filter. Each writes the filtered row into `dst` and returns
+// the signed-magnitude score. Scores only grow, so checking `>= limit` once per pixel
+// (instead of per byte) stops at the same decision: a row that finishes below `limit`
+// never crossed it, and a row that stops has score >= limit (a tie keeps the earlier
+// filter). In-range indices make the `!` reads safe; the first pixel has no left or
+// upper-left neighbour (read as 0) and row 0 has no upper neighbour.
+
+/** Sub: raw - left. */
+function scoreSub(px: Uint8Array, row: number, stride: number, dst: Uint8Array, limit: number): number {
+  let score = 0;
+
+  for (let index = 0; index < 4; index += 1) {
+    const byte = px[row + index]!;
+
+    dst[index] = byte;
+    score += byte < 128 ? byte : 256 - byte;
+  }
+
+  if (score >= limit) {
+    return score;
+  }
+
+  for (let index = 4; index < stride; index += 4) {
+    for (let k = index; k < index + 4; k += 1) {
+      const byte = (px[row + k]! - px[row + k - 4]!) & 0xff;
+
+      dst[k] = byte;
+      score += byte < 128 ? byte : 256 - byte;
+    }
+
+    if (score >= limit) {
+      return score;
+    }
+  }
+
+  return score;
+}
+
+/** Up: raw - up (rows below the first only). */
+function scoreUp(px: Uint8Array, row: number, previous: number, stride: number, dst: Uint8Array, limit: number): number {
+  let score = 0;
+
+  for (let index = 0; index < stride; index += 4) {
+    for (let k = index; k < index + 4; k += 1) {
+      const byte = (px[row + k]! - px[previous + k]!) & 0xff;
+
+      dst[k] = byte;
+      score += byte < 128 ? byte : 256 - byte;
+    }
+
+    if (score >= limit) {
+      return score;
+    }
+  }
+
+  return score;
+}
+
+/** Average: raw - floor((left + up) / 2); `hasUp` is false on the first row. */
+function scoreAverage(
+  px: Uint8Array,
+  row: number,
+  previous: number,
+  stride: number,
+  hasUp: boolean,
+  dst: Uint8Array,
+  limit: number,
+): number {
+  let score = 0;
+
+  for (let index = 0; index < 4; index += 1) {
+    const byte = (px[row + index]! - (hasUp ? px[previous + index]! >> 1 : 0)) & 0xff;
+
+    dst[index] = byte;
+    score += byte < 128 ? byte : 256 - byte;
+  }
+
+  if (score >= limit) {
+    return score;
+  }
+
+  for (let index = 4; index < stride; index += 4) {
+    for (let k = index; k < index + 4; k += 1) {
+      const up = hasUp ? px[previous + k]! : 0;
+      const byte = (px[row + k]! - ((px[row + k - 4]! + up) >> 1)) & 0xff;
+
+      dst[k] = byte;
+      score += byte < 128 ? byte : 256 - byte;
+    }
+
+    if (score >= limit) {
+      return score;
+    }
+  }
+
+  return score;
+}
+
+/** Paeth (rows below the first only). The first pixel's predictor reduces to Up. */
+function scorePaeth(px: Uint8Array, row: number, previous: number, stride: number, dst: Uint8Array, limit: number): number {
+  let score = 0;
+
+  for (let index = 0; index < 4; index += 1) {
+    const byte = (px[row + index]! - px[previous + index]!) & 0xff;
+
+    dst[index] = byte;
+    score += byte < 128 ? byte : 256 - byte;
+  }
+
+  if (score >= limit) {
+    return score;
+  }
+
+  for (let index = 4; index < stride; index += 4) {
+    for (let k = index; k < index + 4; k += 1) {
+      const byte = (px[row + k]! - paeth(px[row + k - 4]!, px[previous + k]!, px[previous + k - 4]!)) & 0xff;
+
+      dst[k] = byte;
+      score += byte < 128 ? byte : 256 - byte;
+    }
+
+    if (score >= limit) {
+      return score;
+    }
+  }
+
+  return score;
+}
+
 /**
  * Per-scanline adaptive filtering with libpng's minimum-sum-of-absolute-values
  * heuristic. Filtering does not change the decoded pixels — it only feeds
@@ -114,49 +243,24 @@ function filterScanlines(pixels: Uint8Array, width: number, height: number): Uin
     let bestFilter = 0;
     let bestScore = 0;
 
-    // None is always the initial winner. Score and retain it directly so the
-    // common baseline does not pay for a filter switch or unused neighbours.
+    // None is always the initial winner. Score and retain it directly.
     for (let index = 0; index < stride; index += 1) {
-      const byte = pixels[row + index] ?? 0;
+      const byte = pixels[row + index]!;
 
       bestCandidate[index] = byte;
       bestScore += byte < 128 ? byte : 256 - byte;
     }
 
+    // On the first row, Up is identical to None and Paeth is identical to
+    // Sub. Their earlier equivalents win ties, so neither can change output.
     for (let filter = 1; filter <= 4; filter += 1) {
-      // On the first row, Up is identical to None and Paeth is identical to
-      // Sub. Their earlier equivalents win ties, so neither can change output.
-      if (y === 0 && (filter === 2 || filter === 4)) {
-        continue;
-      }
+      let score: number;
 
-      let score = 0;
-
-      for (let index = 0; index < stride; index += 1) {
-        const raw = pixels[row + index] ?? 0;
-        const left = index >= BYTES_PER_PIXEL ? pixels[row + index - BYTES_PER_PIXEL] ?? 0 : 0;
-        const up = y > 0 ? pixels[previous + index] ?? 0 : 0;
-        const upLeft = y > 0 && index >= BYTES_PER_PIXEL ? pixels[previous + index - BYTES_PER_PIXEL] ?? 0 : 0;
-        let value: number;
-
-        if (filter === 0) value = raw;
-        else if (filter === 1) value = raw - left;
-        else if (filter === 2) value = raw - up;
-        else if (filter === 3) value = raw - ((left + up) >> 1);
-        else value = raw - paeth(left, up, upLeft);
-
-        const byte = value & 0xff;
-
-        candidate[index] = byte;
-        // Signed magnitude: the heuristic scores how close the residual is to zero.
-        score += byte < 128 ? byte : 256 - byte;
-
-        // Scores are non-negative and only grow. A tie retains the earlier
-        // filter, so this candidate can no longer affect the chosen scanline.
-        if (score >= bestScore) {
-          break;
-        }
-      }
+      if (filter === 1) score = scoreSub(pixels, row, stride, candidate, bestScore);
+      else if (y === 0 && (filter === 2 || filter === 4)) continue;
+      else if (filter === 2) score = scoreUp(pixels, row, previous, stride, candidate, bestScore);
+      else if (filter === 3) score = scoreAverage(pixels, row, previous, stride, y > 0, candidate, bestScore);
+      else score = scorePaeth(pixels, row, previous, stride, candidate, bestScore);
 
       if (score < bestScore) {
         bestScore = score;
