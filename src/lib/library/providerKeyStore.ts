@@ -25,7 +25,7 @@
  *
  * On the desktop shell (`getPlatformHost().keys` present) every function below
  * goes to the shell's `keys` section instead, which encrypts the key with the
- * system Keychain's safe-storage key (docs/adr/draft-desk-keychain.md). The
+ * system Keychain's safe-storage key (docs/adr/0265-draft-adr-provider-keys-on-desktop-live-in-the-shell.md). The
  * first call of a page load first moves any key still in this origin's
  * IndexedDB into the shell (`providerKeyMigration.ts`). The web path, with no
  * `keys` section, is the IndexedDB code below, unchanged.

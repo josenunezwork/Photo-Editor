@@ -1,4 +1,4 @@
-# Draft ADR: provider keys on desktop live in the shell, encrypted with the system Keychain
+# ADR 0265 — Draft ADR: provider keys on desktop live in the shell, encrypted with the system Keychain
 
 Status: draft (security-boundary, credentials, stored data). Builds on ADR 0046 (BYO keys) and ADR 0263 (the
 `keys` bridge section).

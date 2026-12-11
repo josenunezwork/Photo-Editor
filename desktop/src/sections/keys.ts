@@ -19,7 +19,7 @@
 // the page's own stored keys); `keys.get` answers the existing provider turn's read. The router has
 // already refused any sender that is not the app window's main frame (ADR 0263).
 //
-// Spike (docs/adr/draft-desk-keychain.md): Keychain items written directly through
+// Spike (docs/adr/0265-draft-adr-provider-keys-on-desktop-live-in-the-shell.md): Keychain items written directly through
 // `/usr/bin/security add-generic-password` take the secret either in argv (`-w <secret>`, visible to
 // `ps`) or from an interactive tty prompt; the native API needs a native module. `safeStorage` needs
 // neither, so it is the one used.

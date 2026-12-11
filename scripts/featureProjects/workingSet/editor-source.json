@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "22424ae570505b12a3d3276fb6321e1afcbdba68",
-  "editorRevision": "22424ae570505b12a3d3276fb6321e1afcbdba68",
+  "qualifiedBase": "d8e23ceefe76f1308990f635d9f149b253e5d882",
+  "editorRevision": "d8e23ceefe76f1308990f635d9f149b253e5d882",
   "files": [
     {
       "path": "index.html",
@@ -9390,9 +9390,14 @@
       "bytes": 2680
     },
     {
+      "path": "src/lib/library/providerKeyMigration.ts",
+      "sha256": "d185e445c62ab53f076244f0c4c86296770c0aeaf6ad106b2fa052c76c4f64dd",
+      "bytes": 4525
+    },
+    {
       "path": "src/lib/library/providerKeyStore.ts",
-      "sha256": "b2d737ca57d6b6bd707fc89ab82f7570ab6d32e3e8848be95e986849908a44c3",
-      "bytes": 9363
+      "sha256": "0586dbb15e7725902309b150d4d194627ab40e828d3fa46875637b0abfdcd824",
+      "bytes": 15588
     },
     {
       "path": "src/lib/library/recentAssetView.ts",

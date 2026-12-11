@@ -1,7 +1,7 @@
 /**
  * The one-time move of BYO provider keys out of the desktop page's IndexedDB
  * and into the shell's `keys` section (encrypted with the system Keychain's
- * safe-storage key). docs/adr/draft-desk-keychain.md.
+ * safe-storage key). docs/adr/0265-draft-adr-provider-keys-on-desktop-live-in-the-shell.md.
  *
  * Per provider, in order: read the IndexedDB row; `keys.set` it; read it back
  * with `keys.get` and compare in memory; only then delete the IndexedDB row.
