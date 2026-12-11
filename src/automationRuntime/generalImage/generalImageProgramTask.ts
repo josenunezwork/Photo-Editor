@@ -872,13 +872,39 @@ function namesSelectedMethod(goal: string, name: string): boolean {
   return target === methodName || target.replace(/\s+(?:look|method|style)$/u, '') === methodName;
 }
 
+interface HeldWorkingSource {
+  readonly runEpoch: number;
+  readonly taskId: string;
+  readonly source: GeneralImageAsset;
+  readonly width: number;
+  readonly height: number;
+  readonly rgbaBase64: string;
+  readonly raster: Readonly<{ width: number; height: number; data: Uint8Array }>;
+  readonly sha256: string;
+}
+
+/**
+ * A held decode serves only the same run of the same task on the very same source object whose width, height and
+ * rgbaBase64 are unchanged: those three fields are all decodeGeneralImagePixels reads, so equal fields decode to equal
+ * bytes. A new photo, a Keep or restored base (a different asset object), a new task or a new run decodes fresh.
+ */
+function heldWorkingSourceMatches(held: HeldWorkingSource, runEpoch: number, taskId: string, source: GeneralImageAsset): boolean {
+  return held.runEpoch === runEpoch && held.taskId === taskId && held.source === source
+    && held.width === source.width && held.height === source.height && held.rgbaBase64 === source.rgbaBase64;
+}
+
 export function createGeneralImageProgramTask<RequestToken>(
   worker: GeneralImageWorkerPort,
   canvas: GeneralImageCanvasPort,
   options: GeneralImageTaskControllerOptions,
   ports: ProgramTaskPorts<RequestToken>,
 ) {
-  return async function runLayerProgram(runEpoch: number, localFrame?: GeneralImageFrameHandoff): Promise<void> {
+  // The decoded working raster and its sha256, held while a run is in flight so a mid-run direction's re-entry
+  // (consumePendingDirection -> runLayerProgram below) reuses the same frozen buffer: identity-keyed critic memos then
+  // hit on that run's first review. Dropped when the outermost run returns, so no raster outlives its run.
+  let heldWorkingSource = null as HeldWorkingSource | null;
+  let runDepth = 0;
+  const runLayerProgram = async function runLayerProgram(runEpoch: number, localFrame?: GeneralImageFrameHandoff): Promise<void> {
     const captured = ports.input();
     const status = ports.status();
     if (!captured || !status) return;
@@ -919,13 +945,20 @@ export function createGeneralImageProgramTask<RequestToken>(
     const programMemory = options.programMemory ?? options.programMemoryForProject?.(captured.programMemoryProjectId ?? null);
     const current = () => ports.live(runEpoch) && ports.input() === captured && ports.view().intentRevision === revision && !ports.hasPendingDirection();
 
-    const workingBytes = decodeGeneralImagePixels(source);
+    const held = heldWorkingSource && heldWorkingSourceMatches(heldWorkingSource, runEpoch, taskId, source) ? heldWorkingSource : null;
+    const workingBytes = held ? held.raster.data : decodeGeneralImagePixels(source);
     if (!workingBytes) {
       ports.fail(runEpoch, 'internal', 'Could not decode the source photo.', 'failed');
       return;
     }
-    const workingRaster = Object.freeze({ width: source.width, height: source.height, data: workingBytes });
-    const sourceSha256 = await sha256Bytes(workingBytes);
+    const workingRaster = held?.raster ?? Object.freeze({ width: source.width, height: source.height, data: workingBytes });
+    const sourceSha256 = held?.sha256 ?? await sha256Bytes(workingBytes);
+    if (!held) {
+      heldWorkingSource = Object.freeze({
+        runEpoch, taskId, source, width: source.width, height: source.height, rgbaBase64: source.rgbaBase64,
+        raster: workingRaster, sha256: sourceSha256,
+      });
+    }
     if (!current()) return;
 
     const nativeGrid = captured.nativeSourceSize ?? captured.canonicalRegion ?? source;
@@ -3207,4 +3240,18 @@ export function createGeneralImageProgramTask<RequestToken>(
     await stageLocalVariants(flowOutcome.execution, reviewed);
   };
 
+  const run = async (runEpoch: number, localFrame?: GeneralImageFrameHandoff): Promise<void> => {
+    runDepth += 1;
+    try {
+      await runLayerProgram(runEpoch, localFrame);
+    } finally {
+      runDepth -= 1;
+      if (runDepth === 0) heldWorkingSource = null;
+    }
+  };
+  /** Test hook: the raster and sha256 held for a re-entry, or null once no run is in flight. */
+  return Object.assign(run, {
+    heldWorkingSource: (): Readonly<{ raster: HeldWorkingSource['raster']; sha256: string }> | null =>
+      heldWorkingSource ? { raster: heldWorkingSource.raster, sha256: heldWorkingSource.sha256 } : null,
+  });
 }
