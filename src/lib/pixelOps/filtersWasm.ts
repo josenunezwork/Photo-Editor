@@ -47,7 +47,7 @@ async function defaultSource(): Promise<BufferSource> {
     const fsName = 'node:fs/promises', urlName = 'node:url';
     const fs = await import(/* @vite-ignore */ fsName) as { readFile(path: string): Promise<Uint8Array> };
     const nodeUrl = await import(/* @vite-ignore */ urlName) as { fileURLToPath(url: URL): string };
-    return fs.readFile(nodeUrl.fileURLToPath(url));
+    return new Uint8Array(await fs.readFile(nodeUrl.fileURLToPath(url)));
   }
   const response = await fetch(url);
   if (!response.ok) throw new Error(`filters.wasm: HTTP ${response.status}`);
