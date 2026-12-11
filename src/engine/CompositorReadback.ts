@@ -3,6 +3,7 @@ import type { AsyncReadbackPorts } from './asyncTextureReadback';
 import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import { Framebuffer } from './gl/framebuffer';
+import { glBatchClean, glCallClean } from './gl/glErrorPolicy';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { Texture } from './gl/texture';
@@ -257,7 +258,7 @@ export class CompositorReadback {
     }
     try {
       this.withGlState(() => {
-        if (this.gl.getError() !== this.gl.NO_ERROR) return;
+        if (!glCallClean(this.gl)) return;
         this.gl.disable(this.gl.SCISSOR_TEST);
         this.regionReadbackTarget = Framebuffer.create(this.gl, {
           width: 128, height: 128, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
@@ -292,7 +293,7 @@ export class CompositorReadback {
   readTextureSrgb(texture: Texture, width: number, height: number, maskOnly: boolean): ReadbackPixels {
     const data = new Uint8Array(checkedRgba8BufferByteLength(width, height, 'Readback image'));
     this.withGlState(() => {
-      this.assertNoGlError('before texture readback');
+      this.assertNoGlCallError('before texture readback');
       this.gl.disable(this.gl.SCISSOR_TEST);
       const target = Framebuffer.create(this.gl, {
         width, height, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
@@ -402,7 +403,7 @@ export class CompositorReadback {
     }
     const data = new Uint8Array(checkedRgba8BufferByteLength(width, height, 'Regional readback image'));
     this.withGlState(() => {
-      this.assertNoGlError('before regional texture readback');
+      this.assertNoGlCallError('before regional texture readback');
       this.gl.disable(this.gl.SCISSOR_TEST);
       const canReuse = width <= 1024 && height <= 1024;
       let target: Framebuffer;
@@ -530,7 +531,7 @@ export class CompositorReadback {
     }
     try {
       return this.withGlState(() => {
-        if (gl.getError() !== gl.NO_ERROR) return false;
+        if (!glCallClean(gl)) return false;
         gl.disable(gl.SCISSOR_TEST);
         gl.activeTexture(gl.TEXTURE1);
         const prevTex1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
@@ -587,7 +588,7 @@ export class CompositorReadback {
           gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
           gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
           gl.readPixels(0, 0, curW, curH, gl.RGBA, gl.UNSIGNED_BYTE, reduced);
-          if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+          if (gl.isContextLost() || !glBatchClean(gl)) {
             return false;
           }
           for (let i = 0; i < reduced.length; i += 4) {
@@ -629,7 +630,7 @@ export class CompositorReadback {
     }
     try {
       return this.withGlState(() => {
-        if (gl.getError() !== gl.NO_ERROR) return false;
+        if (!glCallClean(gl)) return false;
         gl.disable(gl.SCISSOR_TEST);
         gl.activeTexture(gl.TEXTURE1);
         const prevTex1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
@@ -689,7 +690,7 @@ export class CompositorReadback {
           gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
           gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
           gl.readPixels(0, 0, curW, curH, gl.RGBA, gl.UNSIGNED_BYTE, reduced);
-          if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+          if (gl.isContextLost() || !glBatchClean(gl)) {
             return false;
           }
           for (let i = 0; i < reduced.length; i += 4) {
@@ -721,7 +722,7 @@ export class CompositorReadback {
     this.assertPixelCoordinate(texture, x, y);
     const data = new Uint8Array(4);
     this.withGlState(() => {
-      this.assertNoGlError('before pixel readback');
+      this.assertNoGlCallError('before pixel readback');
       this.gl.disable(this.gl.SCISSOR_TEST);
       const target = Framebuffer.create(this.gl, {
         width: 1, height: 1, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
@@ -755,7 +756,7 @@ export class CompositorReadback {
     const bandRows = deepReadbackBandRows(width);
     const scratch = new Float32Array(bandRows * width * 4);
     this.withGlState(() => {
-      this.assertNoGlError('before deep texture readback');
+      this.assertNoGlCallError('before deep texture readback');
       this.gl.disable(this.gl.SCISSOR_TEST);
       let target: Framebuffer;
       try {
@@ -791,7 +792,7 @@ export class CompositorReadback {
     const scratch = new Float32Array(4);
     const data = new Uint16Array(4);
     this.withGlState(() => {
-      this.assertNoGlError('before deep pixel readback');
+      this.assertNoGlCallError('before deep pixel readback');
       this.gl.disable(this.gl.SCISSOR_TEST);
       let target: Framebuffer;
       try {
@@ -899,7 +900,7 @@ export class CompositorReadback {
       } finally {
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
       }
-      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+      if (gl.isContextLost() || !glBatchClean(gl)) {
         return null;
       }
       return data;
@@ -969,7 +970,8 @@ export class CompositorReadback {
     return {
       gl: this.gl,
       withGlState: (operation) => this.withGlState(operation),
-      assertNoGlError: (stage) => this.assertNoGlError(stage),
+      // Entry checks ('before …') are per-call; the submission check before the fence await is the batch boundary.
+      assertNoGlError: (stage) => (stage.startsWith('before ') ? this.assertNoGlCallError(stage) : this.assertNoGlError(stage)),
       readTextureSrgb: (...args) => this.readTextureSrgb(...args),
       readTextureRegionSrgb: (...args) => this.readTextureRegionSrgb(...args),
       renderRegionSample: (...args) => this.renderRegionSample(...args),
@@ -986,8 +988,14 @@ export class CompositorReadback {
     }
   }
 
+  /** Batch boundary: always drains the GL error queue (see glErrorPolicy). */
   private assertNoGlError(stage: string): void {
-    if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error(`WebGL error ${stage}.`);
+    if (!glBatchClean(this.gl)) throw new Error(`WebGL error ${stage}.`);
+  }
+
+  /** Per-call check: dev builds or the debug flag only (see glErrorPolicy). */
+  private assertNoGlCallError(stage: string): void {
+    if (!glCallClean(this.gl)) throw new Error(`WebGL error ${stage}.`);
   }
 
   private withGlState<T>(operation: () => T): T {

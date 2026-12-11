@@ -1,0 +1,77 @@
+/**
+ * When the engine asks WebGL for errors. `gl.getError()` waits for the GPU
+ * process to finish every queued command, so asking after each call turned a
+ * per-layer witness check into a pipeline stall (duplicate x20 then undo x5
+ * spent about a second in long tasks).
+ *
+ * Two kinds of check:
+ * - per-call ({@link glCallClean}, {@link throwOnGlCallError}): only in dev
+ *   builds or with the debug flag on, where an error is blamed on the exact call.
+ * - batch boundary ({@link glBatchClean}, {@link throwOnGlBatchError}): always
+ *   runs, once at the end of a whole upload, conversion, allocation or readback,
+ *   and before any await that hands the GL queue to other callers. It drains the
+ *   queue, so a failed allocation still reaches the caller's fallback.
+ *
+ * {@link discardStaleGlErrors} drains the queue at the start of an outermost
+ * operation so an earlier caller's error is not blamed on this one. Never call it
+ * inside a function a batch may call: it would swallow the batch's own error.
+ */
+
+/** Upper bound on one drain; WebGL keeps at most one flag per error kind. */
+const MAX_DRAINED_ERRORS = 16;
+
+let override = null as boolean | null;
+
+/** Forces per-call checks on or off; `null` returns to the build default. Tests and debugging only. */
+export function setGlPerCallErrorChecks(enabled: boolean | null): void {
+  override = enabled;
+}
+
+/** True in dev builds or with the debug flag set; false in production. */
+export function glPerCallErrorChecksEnabled(): boolean {
+  if (override !== null) return override;
+  // Set `globalThis.__GIMPSHOP_GL_ERROR_CHECKS__ = true` from the console to get per-call checks in a production build.
+  if ((globalThis as { __GIMPSHOP_GL_ERROR_CHECKS__?: unknown }).__GIMPSHOP_GL_ERROR_CHECKS__ === true) return true;
+  return import.meta.env.DEV === true;
+}
+
+/** Per-call check: true when the last calls left no error, or when per-call checks are off. */
+export function glCallClean(gl: WebGL2RenderingContext): boolean {
+  return !glPerCallErrorChecksEnabled() || gl.getError() === gl.NO_ERROR;
+}
+
+/** Per-call check that throws like the old inline `assertNoGlError`. */
+export function throwOnGlCallError(gl: WebGL2RenderingContext, stage: string): void {
+  if (!glPerCallErrorChecksEnabled()) return;
+  const error = gl.getError();
+  if (error !== gl.NO_ERROR) throw new Error(stage + ' failed with WebGL error 0x' + error.toString(16) + '.');
+}
+
+/** Drains every pending error flag and returns the first, or `NO_ERROR`. */
+function drainGlErrors(gl: WebGL2RenderingContext): number {
+  let first = gl.NO_ERROR;
+  for (let index = 0; index < MAX_DRAINED_ERRORS; index += 1) {
+    const error = gl.getError();
+    if (error === gl.NO_ERROR) break;
+    if (first === gl.NO_ERROR) first = error;
+    // A lost context reports CONTEXT_LOST_WEBGL once and then nothing useful.
+    if (gl.isContextLost()) break;
+  }
+  return first;
+}
+
+/** Batch boundary: always drains the queue; true when it held no error. */
+export function glBatchClean(gl: WebGL2RenderingContext): boolean {
+  return drainGlErrors(gl) === gl.NO_ERROR;
+}
+
+/** Batch boundary that throws on any pending error. */
+export function throwOnGlBatchError(gl: WebGL2RenderingContext, stage: string): void {
+  const error = drainGlErrors(gl);
+  if (error !== gl.NO_ERROR) throw new Error(stage + ' failed with WebGL error 0x' + error.toString(16) + '.');
+}
+
+/** Batch start: drops errors left by earlier callers so they are not blamed on this operation. */
+export function discardStaleGlErrors(gl: WebGL2RenderingContext): void {
+  drainGlErrors(gl);
+}
