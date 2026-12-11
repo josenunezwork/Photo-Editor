@@ -1,0 +1,6 @@
+{
+  "lane": "w-markscan",
+  "files": ["src/lib/marketplace/brandMarks.ts"],
+  "kind": "equivalent",
+  "reason": "Speed-only rewrite of downscaleForBrandMarkLearning and proposeDetachedMarginMarks. The downscale sums the same integer boxes (packed 16-bit lanes or bytes) and is byte-equal to a verbatim copy of the old function at 12 MP, 24 MP, odd sizes, 768/769 edges, a strip, a custom edge and an unaligned buffer (brandMarks.scanFast.test.ts). The proposer computes the sweep backdrop with the same floating-point operations in the same order (60.7M samples on 40 fitted fields bit-identical, one-off check), returns the anchor-line reject earlier only when a superset of the glyphs it counts is already too small, and visits admitted components by box instead of the whole frame; its full output deep-equals goldens recorded from the old code on 16 synthetic scenes covering every early reject and threshold-edge pairs."
+}
