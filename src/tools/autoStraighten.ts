@@ -25,22 +25,36 @@ function bestAxisPeak(scores: readonly number[]) {
   return { best, peak, confidence, angle: -(best - 60) * Math.PI / 720 };
 }
 
+/**
+ * Scratch planes reused across calls. `proposeStraighten` is synchronous and calls nothing outside this module,
+ * so no second call can start while one is using them (a worker has its own module instance). Each is sized for
+ * the largest sample seen (at most 512x512) and every element a call reads is written by that call first.
+ */
+let grayScratch = new Float32Array(0);
+let edgePixelScratch = new Int32Array(0);
+let votesScratch = new Float32Array(0);
+
 /** Bounded Sobel/Hough voting favours long horizontal and vertical edges over local texture. */
 export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxis): StraightenProposal | null {
   const { width, height, data } = sample;
   if (width < 8 || height < 8 || width * height > 512 * 512 || data.length !== width * height * 4) return null;
-  const gray = new Float32Array(width * height);
-  for (let i = 0; i < gray.length; i++) gray[i] = (data[i * 4]! * .2126 + data[i * 4 + 1]! * .7152 + data[i * 4 + 2]! * .0722) * data[i * 4 + 3]! / 255;
-  const edges = new Float32Array(width * height * 5);
+  if (grayScratch.length < width * height) {
+    grayScratch = new Float32Array(width * height);
+    edgePixelScratch = new Int32Array(width * height);
+  }
+  const gray = grayScratch, edgePixels = edgePixelScratch;
+  for (let i = 0; i < width * height; i++) gray[i] = (data[i * 4]! * .2126 + data[i * 4 + 1]! * .7152 + data[i * 4 + 2]! * .0722) * data[i * 4 + 3]! / 255;
+  // Count pass: list the edge pixels in scan order, then allocate the edges buffer for exactly that many. A pixel
+  // whose squared gradient is under 4899 is skipped without Math.hypot: the two rounded squares and their rounded
+  // sum are each within one part in 2^52, so the true magnitude is under sqrt(4899) * (1 + 2^-50) < 69.993, and
+  // Math.hypot is within a few ulps (~1e-14 at 70) of it, so it would return under 70 and be skipped anyway.
   let edgeCount = 0;
   for (let y = 2; y < height - 2; y++) for (let x = 2; x < width - 2; x++) {
     const i = y * width + x;
     const gx = -gray[i - width - 1]! + gray[i - width + 1]! - 2 * gray[i - 1]! + 2 * gray[i + 1]! - gray[i + width - 1]! + gray[i + width + 1]!;
     const gy = -gray[i - width - 1]! - 2 * gray[i - width]! - gray[i - width + 1]! + gray[i + width - 1]! + 2 * gray[i + width]! + gray[i + width + 1]!;
-    const weight = Math.hypot(gx, gy);
-    if (weight < 70) continue;
-    const edge = edgeCount++ * 5;
-    edges[edge] = x; edges[edge + 1] = y; edges[edge + 2] = gx / weight; edges[edge + 3] = gy / weight; edges[edge + 4] = Math.min(100, weight);
+    if (gx * gx + gy * gy < 4899 || Math.hypot(gx, gy) < 70) continue;
+    edgePixels[edgeCount++] = i;
   }
   if (edgeCount < 20) return null;
   straightenWork.edgePartitions++;
@@ -48,10 +62,18 @@ export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxi
   // and the window turns by at most 15 degrees, so an edge whose normal sits more than ~31.3 degrees off an axis
   // never votes for it at any step. Partition once, with margin (|n| > .83 is ~33.9 degrees), in edge order so
   // every bin receives the same additions in the same order; the exact per-step test still decides each vote.
+  // The fill recomputes each listed edge's gradient with the count pass's own expressions (same values), stores
+  // it, and partitions it from the stored floats in the same loop.
+  const edges = new Float32Array(edgeCount * 5);
   const verticalEdges = new Int32Array(edgeCount), horizontalEdges = new Int32Array(edgeCount);
   let verticalCount = 0, horizontalCount = 0;
-  for (let edge = 0; edge < edgeCount * 5; edge += 5) {
-    const y = edges[edge + 1]!;
+  for (let k = 0; k < edgeCount; k++) {
+    const i = edgePixels[k]!, y = (i / width) | 0, x = i - y * width;
+    const gx = -gray[i - width - 1]! + gray[i - width + 1]! - 2 * gray[i - 1]! + 2 * gray[i + 1]! - gray[i + width - 1]! + gray[i + width + 1]!;
+    const gy = -gray[i - width - 1]! - 2 * gray[i - width]! - gray[i - width + 1]! + gray[i + width - 1]! + 2 * gray[i + width]! + gray[i + width + 1]!;
+    const weight = Math.hypot(gx, gy);
+    const edge = k * 5;
+    edges[edge] = x; edges[edge + 1] = y; edges[edge + 2] = gx / weight; edges[edge + 3] = gy / weight; edges[edge + 4] = Math.min(100, weight);
     if (Math.abs(edges[edge + 2]!) > .83) verticalEdges[verticalCount++] = edge;
     else if (Math.abs(edges[edge + 3]!) > .83 && y > height * .15 && y < height * .8) horizontalEdges[horizontalCount++] = edge;
   }
@@ -82,7 +104,9 @@ export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxi
   // ~16.3 degrees, the range adds 2 steps of margin), and the exact per-step test still decides each vote. Edges
   // stay in order, so each (step, bin) receives the same additions in the same order as a step-major scan.
   const bins = radius * 2 + 1;
-  const verticalVotes = new Float32Array(121 * bins), horizontalVotes = new Float32Array(121 * bins);
+  if (votesScratch.length < 2 * 121 * bins) votesScratch = new Float32Array(2 * 121 * bins);
+  else votesScratch.fill(0, 0, 2 * 121 * bins);
+  const verticalVotes = votesScratch.subarray(0, 121 * bins), horizontalVotes = votesScratch.subarray(121 * bins, 2 * 121 * bins);
   const cosines = new Float64Array(121), sines = new Float64Array(121);
   for (let step = -60; step <= 60; step++) {
     const angle = step * Math.PI / 720;
