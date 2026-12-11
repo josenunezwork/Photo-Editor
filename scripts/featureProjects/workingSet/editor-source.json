@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "30361144e49718b89f016f6abb09939c1c59f72f",
-  "editorRevision": "30361144e49718b89f016f6abb09939c1c59f72f",
+  "qualifiedBase": "437d43cc73991417c62f74fe51fe2bac5efb62a3",
+  "editorRevision": "437d43cc73991417c62f74fe51fe2bac5efb62a3",
   "files": [
     {
       "path": "index.html",
@@ -8581,8 +8581,8 @@
     },
     {
       "path": "src/lib/export/resize.ts",
-      "sha256": "de71657256a5702fc79e95d21da3a988264b81bd76a35e6f75b40f5f39606ef4",
-      "bytes": 8561
+      "sha256": "0a430cb8e20afa1f00eef94aaf9a7af33fc4a4c4ec7f701039cd3bfc9323ff1d",
+      "bytes": 9443
     },
     {
       "path": "src/lib/export/resolution.ts",
@@ -9650,6 +9650,11 @@
       "bytes": 3075
     },
     {
+      "path": "src/lib/pixelOps/filtersWasm.ts",
+      "sha256": "ac0cf9d643807d79386222275267778852bdd6c316fe5328b61cee54cb00d672",
+      "bytes": 12926
+    },
+    {
       "path": "src/lib/pixelOps/floydSteinberg.ts",
       "sha256": "50f5792626ce2502309d88691b3554ac922c0249740d659e8bdecc5b61cea5db",
       "bytes": 9011
@@ -9691,8 +9696,8 @@
     },
     {
       "path": "src/lib/pixelOps/median.ts",
-      "sha256": "f6ad858161a47659a9bc179bfea4731a980dbcd6bfff33b979d0f0f86d6e5626",
-      "bytes": 4966
+      "sha256": "87b51a7ff024b8559d5079efaa3295b85bc64551af3c5e8028499e389ef25ec9",
+      "bytes": 5263
     },
     {
       "path": "src/lib/pixelOps/nlm.ts",
@@ -9721,8 +9726,8 @@
     },
     {
       "path": "src/lib/pixelOps/retinex.ts",
-      "sha256": "029708969f8edec3d60d7a0c40ff80db9b6efbb92c185486305dc54f3a3f008b",
-      "bytes": 12892
+      "sha256": "c02603168356153a3553fb0a2fad51c8f9e17fe840dd1e06e016ca97ea5f11ea",
+      "bytes": 14085
     },
     {
       "path": "src/lib/pixelOps/rgbaImage.ts",
