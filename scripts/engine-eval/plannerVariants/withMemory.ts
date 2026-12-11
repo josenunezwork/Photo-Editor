@@ -304,7 +304,7 @@ async function claudeReplay(values: Readonly<Record<string, string | undefined>>
   process.env.WITH_MEMORY_BANK = values.bank;
   const out = await assertPrivateOutDir(values.out);
   const repeats = Number(values.repeats ?? 2), concurrency = Number(values.concurrency ?? 3);
-  const executablePath = join(homedir(), '.local', 'bin', 'claude');
+  const executablePath = values.executable ?? join(homedir(), '.local', 'bin', 'claude');
   const [bytes, sha256] = (await installedPlannerProfile('claude-cli', executablePath, { PATH: process.env.PATH })).split(':');
   const { execFile } = await import('node:child_process');
   const versionLine = await new Promise<string>((done, fail) => execFile(executablePath, ['--version'], { timeout: 15_000 }, (error, stdout) => error ? fail(error) : done(stdout)));
@@ -315,6 +315,8 @@ async function claudeReplay(values: Readonly<Record<string, string | undefined>>
     executableProfile: { version, bytes: Number(bytes), sha256: sha256! },
     routes: { routine: { model: values.model, effort: 'low' } },
     maxConcurrentModelCalls: concurrency, turnTimeoutMs,
+    // Failure stage and cause only (no reply text): a refused turn is otherwise reported as a bare provider-refused.
+    onDiagnostic: value => { if (value.stage !== 'validated') process.stderr.write(`${JSON.stringify({ stage: value.stage, failure: value.failure, stream: value.stream, exit: value.process?.exitCode ?? null })}\n`); },
   });
   const entries = await readManifest(values.bank);
   const all = entries.map(entry => entry.captureId);
@@ -336,7 +338,7 @@ async function main(): Promise<void> {
     args: process.argv.slice(2).filter(arg => arg !== '--'),
     options: {
       bank: { type: 'string' }, run: { type: 'string' }, 'claude-replay': { type: 'boolean' }, out: { type: 'string' },
-      model: { type: 'string' }, repeats: { type: 'string' }, concurrency: { type: 'string' }, 'turn-timeout-ms': { type: 'string' }, limit: { type: 'string' },
+      model: { type: 'string' }, repeats: { type: 'string' }, concurrency: { type: 'string' }, 'turn-timeout-ms': { type: 'string' }, limit: { type: 'string' }, executable: { type: 'string' },
     },
   });
   if (values['claude-replay']) {
