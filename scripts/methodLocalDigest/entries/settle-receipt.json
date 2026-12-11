@@ -1,23 +1,14 @@
 {
-  "base": "e6808d8f97912c3d577c1f0d7785991dfeaa7bcb93d3d1bf3b8b99381af76b49",
-  "accepted": "ffac80dbe49926175df740b6ff0394a4d5c3c1a2208e6f87088c3a8457d1085f",
+  "base": "ffac80dbe49926175df740b6ff0394a4d5c3c1a2208e6f87088c3a8457d1085f",
+  "accepted": "b6a3847fc39b60d254f04ededdcadbf0dbc8a6872b16a9a3d48c4538206c4e12",
   "declarations": [
     {
-      "lane": "ag-planebudget",
+      "lane": "bs-detectreuse",
       "files": [
-        "src/lib/automation/generalImage/sceneModelBuilder.ts",
-        "src/lib/automation/generalImage/sceneModelTypes.ts"
+        "src/lib/automation/generalImage/methodBrandMarks.ts"
       ],
       "kind": "equivalent",
-      "reason": "New opt-in `ifRoom` on sam-text queries (type-only field in sceneModelTypes.ts); only the whole-where floor/wall asks set it, and the new branch fires only when the next plane part would push the scene past maxParts/maxMaskBytes. Under budget parts and render are byte-equal to main (layerProgramGrounding.planeBudget.test.ts). No saved Look reaches it: the 8 saved t3 whole-where programs ground one product (no plane ask), the 52 replay goals have no background op, and no other query sets ifRoom."
-    },
-    {
-      "lane": "es-unchangedlabel",
-      "files": [
-        "src/lib/automation/generalImage/criticCoverageKernel.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "findUnchangedTargetComponents relabelled with row runs + union-find (roots at the smaller run index, so components keep the flood fill's raster seed order); area, changed count and box are the same integer sums and the score expression is unchanged. criticCoverageKernel.unchangedLabel.test.ts deep-equals main's flood fill (copied as oracle) on 38 synthetic mattes including diagonal contact, frame edges/corners, 1xN, Nx1, empty, full and random; ranking output deep-equal on all 12 engspeed1 captures (84 cases). Adds an exported counter and exports the function for the test; no saved Look output changes."
+      "reason": "buildLocalMethodMarkEvidence takes an optional precomputed analyzePhotoForBrandMarks answer, used only for the same rgba buffer object, same width/height and same set object (anything else recomputes, as before); analyzePhotoForBrandMarks gains a test counter. Without the new argument every caller runs exactly the old code. prepareMarkGuard.detectReuse.test.ts: guard results deep-equal to main's guard (copied as oracle) on 9 synthetic scenes incl. both template-fallback routes; lockers 99 + mailboxes 43 staged guard outputs digest-identical main vs branch."
     }
   ],
   "legacyIdentity": []

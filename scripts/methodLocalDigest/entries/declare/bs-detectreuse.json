@@ -1,6 +1,0 @@
-{
-  "lane": "bs-detectreuse",
-  "files": ["src/lib/automation/generalImage/methodBrandMarks.ts"],
-  "kind": "equivalent",
-  "reason": "buildLocalMethodMarkEvidence takes an optional precomputed analyzePhotoForBrandMarks answer, used only for the same rgba buffer object, same width/height and same set object (anything else recomputes, as before); analyzePhotoForBrandMarks gains a test counter. Without the new argument every caller runs exactly the old code. prepareMarkGuard.detectReuse.test.ts: guard results deep-equal to main's guard (copied as oracle) on 9 synthetic scenes incl. both template-fallback routes; lockers 99 + mailboxes 43 staged guard outputs digest-identical main vs branch."
-}
