@@ -13,7 +13,7 @@ import {
   type MarketplaceImageMetrics, NEAR_WHITE_BACKDROP_DE, NOT_CHECKED, shadowFootprintFromDarkening, SPECK_MAX_CANVAS_FRACTION,
   SPECK_MIN_ALPHA, SPECK_MIN_CANVAS_FRACTION, VISIBLE_DELTA,
 } from './checker';
-import { type CieLab, deltaE2000Lab, deltaE2000Srgb8, encodeLinear, linearRgbToLab, percentileSorted, SRGB8_TO_LINEAR, srgbToLinear } from './color';
+import { type CieLab, deltaE2000Lab, deltaE2000Srgb8 as colorDeltaE2000Srgb8, encodeLinear, linearRgbToLab, percentileSorted, SRGB8_TO_LINEAR, srgbToLinear } from './color';
 import { alphaBoundingBox } from './layout';
 import {
   dilate, erode, type LabelledMask, type MaskComponent, nearestSiteIndex, siteBounds, SQUARED_DISTANCE_NO_SITE,
@@ -589,7 +589,7 @@ describe('checker colour difference (bs-checkerde)', () => {
     const rand = seeded(20261211);
     let checked = 0;
     const same = (r1: number, g1: number, b1: number, r2: number, g2: number, b2: number): void => {
-      const want = deltaE2000Srgb8(r1, g1, b1, r2, g2, b2), got = branch.deltaE(r1, g1, b1, r2, g2, b2);
+      const want = colorDeltaE2000Srgb8(r1, g1, b1, r2, g2, b2), got = branch.deltaE(r1, g1, b1, r2, g2, b2);
       if (!Object.is(got, want)) expect([r1, g1, b1, r2, g2, b2, got]).toEqual([r1, g1, b1, r2, g2, b2, want]);
       expect(branch.bound(r1, g1, b1, r2, g2, b2)).toBeGreaterThanOrEqual(got);
       checked += 1;
@@ -611,12 +611,13 @@ describe('checker colour difference (bs-checkerde)', () => {
 
   it('non-byte arguments skip the memo and still match color.ts', () => {
     const branch = checkerDeltaE2000ForTest();
-    for (const [a, b] of [[[237.4, 236, 300], [255, 255, 255]], [[-3, 12.5, 0.25], [12, 12, 13]], [[Number.NaN, 0, 0], [0, 0, 0]]] as const) {
-      expect(Object.is(branch.deltaE(...a, ...b), deltaE2000Srgb8(...a, ...b))).toBe(true);
+    const cases: [number, number, number, number, number, number][] = [[237.4, 236, 300, 255, 255, 255], [-3, 12.5, 0.25, 12, 12, 13], [Number.NaN, 0, 0, 0, 0, 0]];
+    for (const [r1, g1, b1, r2, g2, b2] of cases) {
+      expect(Object.is(branch.deltaE(r1, g1, b1, r2, g2, b2), colorDeltaE2000Srgb8(r1, g1, b1, r2, g2, b2))).toBe(true);
     }
     // A fractional colour must not be served the memo slot of the byte it truncates to.
-    expect(Object.is(branch.deltaE(237, 236, 255, 255, 255, 255), deltaE2000Srgb8(237, 236, 255, 255, 255, 255))).toBe(true);
-    expect(Object.is(branch.deltaE(237.4, 236, 255, 255, 255, 255), deltaE2000Srgb8(237.4, 236, 255, 255, 255, 255))).toBe(true);
+    expect(Object.is(branch.deltaE(237, 236, 255, 255, 255, 255), colorDeltaE2000Srgb8(237, 236, 255, 255, 255, 255))).toBe(true);
+    expect(Object.is(branch.deltaE(237.4, 236, 255, 255, 255, 255), colorDeltaE2000Srgb8(237.4, 236, 255, 255, 255, 255))).toBe(true);
   });
 
   for (const [name, make] of Object.entries(FRAMES)) {
