@@ -1551,6 +1551,18 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     return captured;
   }, [commitDocumentTabState, documentTabsRef]);
 
+  // Switch-away parking (ADR 0258 phase 2): once a switch has published the other tab and released its transition,
+  // the tab left behind keeps its document but holds the selection as the 8-bit snapshot it shares with history.
+  // Never on the active-tab sync path, never while a rollback could still restore it.
+  const parkInactiveDocumentTab = useCallback((tabId: string): void => {
+    if (tabId === activeDocumentTabIdRef.current) return;
+    const tab = documentTabsRef.current.find((candidate) => candidate.id === tabId);
+    if (!tab?.session || !useEditorStore.getState().parkDocumentSession(tab.session)) return;
+    const memoryBytes = estimateDocumentSessionBytes(tab.session);
+    if (memoryBytes === tab.memoryBytes) return;
+    commitDocumentTabState(documentTabsRef.current.map((candidate) => candidate === tab ? { ...candidate, memoryBytes } : candidate));
+  }, [activeDocumentTabIdRef, commitDocumentTabState, documentTabsRef]);
+
   const restoreLiveDocumentTab = useCallback((
     tab: DocumentTabSession,
     transitionToken?: DocumentTransitionToken,
@@ -1764,6 +1776,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           releaseTabBusy();
         }
         if (storageFailure) storageCloseRef.current(previousTabId);
+        // The source tab is now inactive and no rollback can restore it: park its selection (memory only).
+        if (operationSucceeded && addedTab && documentBefore && options.transitionToken === undefined) {
+          try { parkInactiveDocumentTab(previousTabId); } catch { /* The new tab is already published. */ }
+        }
       }
     };
 
@@ -1790,7 +1806,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try { options.afterPublished?.(); } catch { /* Metadata observers cannot downgrade publication. */ }
     }
     return opened;
-  }, [ensureRendererReady, acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
+  }, [ensureRendererReady, acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
 
   const openImageInDocumentTab = useCallback(async (
     file: File,
@@ -2305,6 +2321,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       let releaseResourceVisit: (() => void) | undefined;
       let transitionToken: DocumentTransitionToken | undefined;
+      let parkTabId = null as string | null;
       try {
         transitionToken = useEditorStore.getState().acquireDocumentTransition();
         if (compositorRef.current) releaseResourceVisit = await (await import('./documentTabPaging')).acquireDocumentResourceVisit(compositorRef.current);
@@ -2338,6 +2355,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             : { disposition: 'unconfirmed', code: 'failure' };
         } catch { /* Optional evidence cannot interrupt native publication. */ }
         showInstalledDocumentToast(`Switched to ${targetTab.title}`, 'info');
+        parkTabId = currentTabId;
       } catch (error) {
         observationError = error;
         clearHubOpenTransitionFrame();
@@ -2360,12 +2378,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (transitionToken) useEditorStore.getState().releaseDocumentTransition(transitionToken);
         } finally { releaseObservedTabBusy(); }
       }
+      // Memory only: a refused park leaves the tab exactly as captured.
+      if (parkTabId !== null) try { parkInactiveDocumentTab(parkTabId); } catch { /* The switch is already published. */ }
     } finally {
       observeDocumentTabTransition(observer, () => ({ phase: 'settled', outcome: {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showInstalledDocumentToast, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showInstalledDocumentToast, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string, storagePressure = false,
     leavingEditor = false): Promise<

@@ -1,7 +1,7 @@
 import { maskCompositeGeometry } from '@/lib/layer/maskProperties';
 import type { SelectionSourceChannel } from '@/lib/selection/maskSelection';
 import { prepareMaskSelection } from '@/lib/selection/maskSelectionWorker';
-import { attachSelectionBlockSummary } from '@/model/selectionBlockSummary';
+import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
@@ -52,7 +52,9 @@ import type { LayerResourceBridge } from './layerResourceBridge';
 import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from './slices/layerStyleSelectionSlice';
 import { createViewportSlice, fitViewport, fitViewportForDocument, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
 import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
-import { estimateDocumentRetainedBytes, type DocumentSaveDestination } from '@/lib/document/documentTabs';
+import {
+  estimateDocumentRetainedBytes, parkDocumentSelection, unparkDocumentSelection, type DocumentSaveDestination,
+} from '@/lib/document/documentTabs';
 import { billRetainedSelectionMask, inheritSelectionCommandEndpoints, registerSelectionCommandEndpoints } from './selectionMemoryBilling';
 import {
   DocumentIdentityWeakMap, existingSelectionHistoryEndpoint, selectionHistoryEndpoint, type SelectionHistoryEndpoint,
@@ -879,6 +881,12 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   /** Marks a failed automation restore as operator-recovery-required without releasing it. */
   quarantineDocumentIsolation: (token: DocumentIsolationToken, reason: AutomationIsolationQuarantine['reason']) => void;
   captureDocumentSession: () => EditorDocumentSession;
+  /**
+   * Parks an inactive tab's session (ADR 0258 phase 2): its document keeps its identity, but its selection is held
+   * as the 8-bit snapshot it shares with selection history, so the Float32 mask can be collected. Refuses (false)
+   * the live document and any document a transition or isolation may still restore. Restore un-parks.
+   */
+  parkDocumentSession: (session: EditorDocumentSession) => boolean;
   restoreDocumentSession: (
     session: EditorDocumentSession,
     isolationToken?: DocumentIsolationToken,
@@ -1911,6 +1919,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     transitionToken?: DocumentTransitionToken,
   ): void => {
     assertDocumentMutationAllowed(isolationToken, transitionToken);
+    // A parked inactive tab becomes live: its selection is a plain Float32 property again (decoded once if needed).
+    if (session.document) unparkDocumentSelection(session.document);
     const transition = activeDocumentTransition;
     const restoreMetadata = transition && transitionToken === transition.token
       && session.document === transition.rollbackSession.document && session.history === transition.rollbackSession.history
@@ -4068,6 +4078,36 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       set({
         automationDocumentIsolationActive: true,
         automationIsolationQuarantine: { documentId: isolation.documentId, reason },
+      });
+    },
+    parkDocumentSession: (session) => {
+      const document = session.document;
+      const selection = document?.selection;
+      if (!document || !selection || document === get().document) return false;
+      const rollback = activeDocumentTransition?.rollbackSession;
+      if (rollback?.document === document || activeDocumentIsolation?.ownedDocuments.has(document)) return false;
+      const endpoint = selectionHistoryEndpoint(document);
+      if (!endpoint.compacted) {
+        const { history } = session;
+        const before = estimateRetainedMemory(history.undoStack, history.redoStack);
+        if (!endpoint.compact()) return false;
+        // Compaction re-billed the commands that held this mask; correct the session's cached total in place (the
+        // history object keeps its identity, which dirty tracking and session equality compare).
+        const released = before - estimateRetainedMemory(history.undoStack, history.redoStack);
+        if (released > 0 && Number.isSafeInteger(history.estimatedMemoryBytes) && !Object.isFrozen(history)) {
+          history.estimatedMemoryBytes = Math.max(0, history.estimatedMemoryBytes - released);
+        }
+      }
+      const retained = endpoint.retainedBuffer();
+      if (!retained) return false;
+      const bytes = new Uint8Array(retained.buffer);
+      return parkDocumentSelection(document, {
+        width: selection.width,
+        height: selection.height,
+        bounds: selection.bounds ? { ...selection.bounds } : null,
+        feather: selection.feather,
+        blockSummary: getSelectionBlockSummary(selection),
+        bytes,
       });
     },
     restoreDocumentSession: (session, isolationToken, transitionToken) => {
@@ -7107,6 +7147,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       customPresetLabel,
       applyTextStylePreset: (preset, options) => applyTextStylePresetDefinition(preset, options as DocumentMutationOptions),
     })) as EditorState;
+});
+
+// A parked tab document (ADR 0258 phase 2) published by any path other than restore still reads a valid selection
+// through its accessor; making it plain here keeps the live selection one stable Float32 object.
+useEditorStore.subscribe((state) => {
+  if (state.document) unparkDocumentSelection(state.document);
 });
 
 // ── 8. Publication lineage queries ───────────────────────────────────────────
