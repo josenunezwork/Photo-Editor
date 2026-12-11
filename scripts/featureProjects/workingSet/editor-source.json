@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "437d43cc73991417c62f74fe51fe2bac5efb62a3",
-  "editorRevision": "437d43cc73991417c62f74fe51fe2bac5efb62a3",
+  "qualifiedBase": "a1cc80f0dc929a9c7e0b2420b34afed47b9f24eb",
+  "editorRevision": "a1cc80f0dc929a9c7e0b2420b34afed47b9f24eb",
   "files": [
     {
       "path": "index.html",
@@ -5671,8 +5671,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRepair.ts",
-      "sha256": "5e0c43a59348c740a249a5631da22b0c7e5f95463dd20902a6af508cbb96ad88",
-      "bytes": 94797
+      "sha256": "404f32cfe12af8c11c047165b93753711d1e347004b67671ce26b49381669b12",
+      "bytes": 94813
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
@@ -6091,8 +6091,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/objectShadowGrounding.ts",
-      "sha256": "51cfa599f01040acfb7a91f3f6420502139cb3d45ea109f22bb3c524f4b6e081",
-      "bytes": 33524
+      "sha256": "f7b7a8523261a27e3277624acb54af75aa8d9c0fa585f6cbc89c150c4cf22656",
+      "bytes": 33532
     },
     {
       "path": "src/lib/automation/generalImage/operationDeviceSkill.ts",
@@ -7496,8 +7496,8 @@
     },
     {
       "path": "src/lib/automation/provider/structuredOutcome.ts",
-      "sha256": "03b257c6c37cbbd4917140c4d2692a628b93c26e6ab1dd0f309908a707fb3bc3",
-      "bytes": 7881
+      "sha256": "b5c14b0de3e3077291729b067a60f0bee90f0c065bc1d18d91b9e5f6d1911036",
+      "bytes": 7899
     },
     {
       "path": "src/lib/automation/provider/visionGrid.ts",
@@ -11461,8 +11461,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "4a1360b39b8dd12e789d29c4a392a89487fd39a2f60240fd0c2ec875262d4a2a",
-      "bytes": 134183
+      "sha256": "494576e52efefc027afd805d2a2a9c7d691fd0c81413ed392f4774a16e518c22",
+      "bytes": 134175
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskGlareOffer.tsx",
@@ -14651,8 +14651,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/localUpscaleRuntime.ts",
-      "sha256": "14b8b0311d766a4199f5c082010ee8d4e3db66806ce2ae8b075d3dde4cb226c0",
-      "bytes": 930
+      "sha256": "8a024440ec7239f5b92b7fc8a308cad45889f9ef7a4e72fb8308b6f6721cd41c",
+      "bytes": 963
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/objectSegmentation.worker.ts",
@@ -19111,8 +19111,8 @@
     },
     {
       "path": "tsconfig.json",
-      "sha256": "5f4497a46532b485569cd4a3b158fd2d83bed5fb4ec780cb37c36a6fb50bcaeb",
-      "bytes": 879
+      "sha256": "f340b7417ca1c82b50d01bf13164f3e99a665b53e2f15dd6b0ad65df27c67708",
+      "bytes": 861
     },
     {
       "path": "vite.config.ts",
