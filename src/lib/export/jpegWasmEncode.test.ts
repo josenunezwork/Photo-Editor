@@ -181,6 +181,38 @@ describe('full-quality JPEG export through the jpeg-encoder WASM module', () => 
     expect(await encodeJpegWasm(image.data, 40, 30, 95)).toBeNull();
   });
 
+  it('latches to jpeg-js for the session after an instantiate failure: the same pixels give the same bytes', async () => {
+    const image = synthetic(40, 30);
+    const real = WebAssembly.instantiate.bind(WebAssembly) as (module: WebAssembly.Module, imports: object) => Promise<WebAssembly.Instance>;
+    let fails = 1;
+    vi.spyOn(WebAssembly, 'instantiate').mockImplementation((async (module: WebAssembly.Module, imports: object) => {
+      if (fails-- > 0) throw new RangeError('WebAssembly.instantiate(): Out of memory');
+      return real(module, imports);
+    }) as unknown as typeof WebAssembly.instantiate);
+    setJpegWasmSourceForTests(realSource);
+    const first = await bytesOf(await exportJpeg(image, 0.95));
+    const second = await bytesOf(await exportJpeg(image, 0.95));
+    expect(same(first, jpegJsBytes(image, 95))).toBe(true);
+    expect(same(second, first)).toBe(true);
+  });
+
+  it('keeps concurrent exports on one path when one of them traps: every export of the same pixels is byte-equal', async () => {
+    const image = synthetic(40, 30);
+    const real = WebAssembly.instantiate.bind(WebAssembly) as (module: WebAssembly.Module, imports: object) => Promise<WebAssembly.Instance>;
+    let traps = 1;
+    vi.spyOn(WebAssembly, 'instantiate').mockImplementation((async (module: WebAssembly.Module, imports: object) => {
+      const exports = (await real(module, imports)).exports as Record<string, unknown>;
+      if (traps-- <= 0) return { exports };
+      return { exports: { ...exports, encode_rgba8: () => { throw new WebAssembly.RuntimeError('unreachable'); } } };
+    }) as unknown as typeof WebAssembly.instantiate);
+    setJpegWasmSourceForTests(realSource);
+    const [x, y] = await Promise.all([exportJpeg(image, 0.95), exportJpeg(image, 0.95)]);
+    const z = await exportJpeg(image, 0.95);
+    const [bx, by, bz] = await Promise.all([bytesOf(x), bytesOf(y), bytesOf(z)]);
+    expect(same(bx, by)).toBe(true);
+    expect(same(by, bz)).toBe(true);
+  });
+
   it.each([[1, 1], [1, 17], [17, 1], [9, 7], [8, 8], [33, 65]])(
     'parity with jpeg-js on transparent pixels at %ix%i (rule 6)',
     async (width, height) => {
