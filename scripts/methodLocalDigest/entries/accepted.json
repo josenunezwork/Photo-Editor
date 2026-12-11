@@ -660,7 +660,7 @@
     {
       "file": "scripts/catalogue/methodRun.ts",
       "row": "2798d67a4f005d9d9103daac3772ceef8c2fce5fb5e7fa39ae7131b858a8028b",
-      "accepted": "2798d67a4f005d9d9103daac3772ceef8c2fce5fb5e7fa39ae7131b858a8028b"
+      "accepted": "c6aef9e331a1a9cc644b150539a7c6cbb846fe37ac125d3aca33b25b0a4d757d"
     },
     {
       "file": "scripts/catalogue/methodRecurringCaptions.ts",
@@ -730,7 +730,7 @@
     {
       "file": "scripts/marketplaceBatch/liteRtNode.ts",
       "row": "d12e0695c10ae7916277d85ef02b76fd7701a2c4c69425f3c4c15f811de1a438",
-      "accepted": "d12e0695c10ae7916277d85ef02b76fd7701a2c4c69425f3c4c15f811de1a438"
+      "accepted": "07a1b599b6d62721d054807c335a62c3df2e48234ad11a6445370e740f389651"
     },
     {
       "file": "scripts/marketplaceBatch/localObjectModel.ts",

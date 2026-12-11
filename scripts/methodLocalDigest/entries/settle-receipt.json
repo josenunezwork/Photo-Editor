@@ -1,14 +1,15 @@
 {
-  "base": "b1a3247d3601e66163ffd641b8e0932c984d2232a1d483e58636657dcda4562e",
-  "accepted": "da336ef48d52b00480bc53b25bda27ef4b1ce336ccd9f0fa4cb5f2b50f74bde1",
+  "base": "da336ef48d52b00480bc53b25bda27ef4b1ce336ccd9f0fa4cb5f2b50f74bde1",
+  "accepted": "38fd29c3e30ac842ca788322426e03c49625f11d4598f7e60294f5b9dfe9eb90",
   "declarations": [
     {
-      "lane": "ag-mirrorpost",
+      "lane": "w-threadsperjob",
       "files": [
-        "src/lib/automation/generalImage/layerProgramRunner.ts"
+        "scripts/catalogue/methodRun.ts",
+        "scripts/marketplaceBatch/liteRtNode.ts"
       ],
       "kind": "equivalent",
-      "reason": "Every new branch sits behind GeneralImageRetainedFrame.mirror (warpLayerFrameMaskOnto returns main's warpRetainedFrameMaskOnto call verbatim when absent); layerProgramNativeFrame builds main's native transform unchanged and records the keepReadable grid only for a mirrored frame; saved Looks carry no mirrored frame (mirror was refused with post layers and no stored program has the key). layerProgramRunner.mirrorPost.test.ts pins unmirrored draft/native/no-permission digests recorded on main de23dacbe6 and the mirrored-mapping counter stays 0 for them."
+      "reason": "Adds a pure helper and only sets the object-model thread count for method workers; IS-Net output is sha-identical across thread counts (w-isnetthreads, 1/4/12), so no saved Look output or hold changes."
     }
   ],
   "legacyIdentity": []

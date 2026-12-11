@@ -1,1 +1,0 @@
-{ "lane": "w-threadsperjob", "files": ["scripts/catalogue/methodRun.ts", "scripts/marketplaceBatch/liteRtNode.ts"], "kind": "equivalent", "reason": "Adds a pure helper and only sets the object-model thread count for method workers; IS-Net output is sha-identical across thread counts (w-isnetthreads, 1/4/12), so no saved Look output or hold changes." }
