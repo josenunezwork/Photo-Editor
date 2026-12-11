@@ -1206,9 +1206,10 @@ export function createGeneralImageProgramTask<RequestToken>(
         // An unsplit request ('unsupported-scope') still offers the perspective reframe; the planner decides the rest.
         scene = Object.freeze({ ...scene, perspective: true, ...(perspectiveCompound ? { perspectiveCompound } : {}) });
       } else if (perspectiveRequest === 'unsupported-scope' && readsPerspectiveFaceGeometry(captured.goal)
-        && (captured.areaEdit || captured.canonicalRegionKey || captured.canonicalRegion || userMask)
+        && (captured.areaEdit || captured.canonicalRegionKey || captured.canonicalRegion) && !userMask
         && captured.assets.filter(asset => asset.role !== 'mask').length === 1 && !captured.selectedMethods?.length) {
         // A face-geometry row over a marked area: the area names the face; the reframe still rewrites the whole frame.
+        // Not under a user mask: the contract hides and refuses the perspective reframe when scene.hasUserMask is set.
         scene = Object.freeze({ ...scene, perspective: true });
       }
       const memoryTier = Boolean(worker.runLayerSource && status.layerSources?.length) || hasWorkerSam ? 'paired-worker' : 'browser-only';
