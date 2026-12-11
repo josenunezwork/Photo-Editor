@@ -36,7 +36,7 @@ the history command, with the codec beside the model.
 
 ## Plan
 
-Phase 1 (≤ 8 files): `src/model/selectionMask8.ts` (+ test) holds `encodeSelectionMask8` / `decodeSelectionMask8`
+Phase 1 (≤ 8 files): a new selectionMask8.ts module in src/model (+ test) holds `encodeSelectionMask8` / `decodeSelectionMask8`
 (round to nearest, 256-entry decode table, carries `width`, `height`, `bounds`, `feather`, block summary).
 `state/editorStore.ts` `setSelectionDirect`: the command keeps the `before` document with its selection swapped for
 an encoded snapshot, and `undo` rebuilds the `Selection` (new id) before `setDocumentFromCommand`. Encode when the
