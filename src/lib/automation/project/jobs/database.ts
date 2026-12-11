@@ -13,6 +13,7 @@ import {
   decodeAutomationJobLibraryReviewJournalV1,
   decodeAutomationJobPlan,
   decodeAutomationJobRecord,
+  decodeAutomationJobRecordWithDecodedPlan,
   createInteractiveAgentRunJobPlan,
   hasAutomationJobAttentionCondition,
   INTERACTIVE_AGENT_RUN_JOB_KIND,
@@ -442,8 +443,8 @@ function assertRecordStorable(record: AutomationJobRecord, policy: AutomationJob
   return assertDecodedRecordWithinPolicy(decoded, policy);
 }
 
-function assertDecodedRecordWithinPolicy(decoded: AutomationJobRecord, policy: AutomationJobsPolicy): AutomationJobRecord {
-  if (utf8AutomationBytes(decoded.plan) > planByteLimit(decoded.plan, policy)) throw new Error('Refusing to persist an oversized automation job plan.');
+function assertDecodedRecordWithinPolicy(decoded: AutomationJobRecord, policy: AutomationJobsPolicy, planBytes = utf8AutomationBytes(decoded.plan)): AutomationJobRecord {
+  if (planBytes > planByteLimit(decoded.plan, policy)) throw new Error('Refusing to persist an oversized automation job plan.');
   if (decoded.attempts.length > policy.maxAttemptsPerJob || decoded.artifacts.length > policy.maxArtifactsPerJob) {
     throw new Error('Refusing to persist an automation job over its record limits.');
   }
@@ -451,6 +452,32 @@ function assertDecodedRecordWithinPolicy(decoded: AutomationJobRecord, policy: A
     if (utf8AutomationBytes(artifact) > 32 * 1024) throw new Error('Automation job artifact metadata exceeds 32 KiB.');
   }
   return decoded;
+}
+
+// A Saved-Look plan carries every target, and each per-photo settle reads the job record, decodes it, and validates
+// the record it writes back: decoding the plan twice per photo made a run O(photos²). A settle therefore reuses a plan
+// it already proved: the stored plan must be strictly equal (below) to a private snapshot of a stored plan that the
+// full decoder accepted and returned unchanged. The settle then uses the plan object IndexedDB just returned (owned by
+// this transaction; the snapshot is never handed out), and only the plan decoder and its byte count are skipped. Any
+// other plan, including a tampered or corrupt one, takes the full decoder. Small plans (under the decoder memo's
+// 16 KiB floor) always take the full decoder, which is cheap for them and returns its usual frozen objects.
+const MAX_PROVEN_SETTLE_PLANS = 4;
+const MIN_PROVEN_SETTLE_PLAN_BYTES = 16 * 1024;
+interface ProvenSettlePlan { readonly snapshot: unknown; readonly bytes: number }
+
+/** Structured-clone values equal in prototype, key order, array density and every leaf (`Object.is`). */
+export function sameStoredPlanValue(left: unknown, right: unknown): boolean {
+  if (typeof left !== 'object' || left === null || typeof right !== 'object' || right === null) return Object.is(left, right);
+  const prototype = Object.getPrototypeOf(left) as unknown;
+  if (prototype !== Object.getPrototypeOf(right) || (prototype !== Object.prototype && prototype !== Array.prototype && prototype !== null)) return false;
+  const leftKeys = Object.keys(left), rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) return false;
+  if (Array.isArray(left) && (left.length !== leftKeys.length || (right as unknown[]).length !== rightKeys.length)) return false;
+  for (let index = 0; index < leftKeys.length; index += 1) {
+    const key = leftKeys[index]!;
+    if (key !== rightKeys[index] || !sameStoredPlanValue((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key])) return false;
+  }
+  return true;
 }
 
 /** A storage hold describes one pause; a record that leaves paused or interrupted no longer carries it. */
@@ -728,6 +755,7 @@ export class AutomationJobsDatabase {
   private readonly options: AutomationJobsDatabaseOptions;
   private readonly envelope: AutomationIdbEnvelope;
   private methodStorage?: ReturnType<typeof import('./projectMethodStorage').createProjectMethodStorage>;
+  private readonly provenSettlePlans = new Map<string, ProvenSettlePlan>();
 
   constructor(options: AutomationJobsDatabaseOptions = {}) {
     this.options = options;
@@ -2002,6 +2030,30 @@ export class AutomationJobsDatabase {
     assertTextSafe(reason, 'item uncertainty reason', 2_000);
     return this.settleItem(jobId, fence, ordinal, 'uncertain', 0, reason, undefined, undefined, undefined, false, undefined, pendingMethod);
   }
+  /** Decodes a stored record for a settle, reusing a proven plan (see `sameStoredPlanValue`). */
+  private decodeSettleRecord(raw: unknown): { readonly record: AutomationJobRecord; readonly planBytes: number } | null {
+    const stored = raw !== null && typeof raw === 'object' ? raw as { readonly id?: unknown; readonly plan?: unknown } : null;
+    const id = typeof stored?.id === 'string' ? stored.id : null;
+    const proven = id === null ? undefined : this.provenSettlePlans.get(id);
+    if (stored && proven && sameStoredPlanValue(stored.plan, proven.snapshot)) {
+      const record = decodeAutomationJobRecordWithDecodedPlan(stored, stored.plan as AutomationJobPlan);
+      return record ? { record, planBytes: proven.bytes } : null;
+    }
+    const record = decodeAutomationJobRecord(raw);
+    if (!record) return null;
+    const planBytes = utf8AutomationBytes(record.plan);
+    if (id !== null && planBytes >= MIN_PROVEN_SETTLE_PLAN_BYTES) {
+      // Proven only when the stored plan is exactly what IndexedDB stores for the plan the decoder returned.
+      const snapshot = structuredClone(record.plan);
+      if (sameStoredPlanValue(snapshot, stored!.plan)) {
+        this.provenSettlePlans.delete(id);
+        while (this.provenSettlePlans.size >= MAX_PROVEN_SETTLE_PLANS) this.provenSettlePlans.delete(this.provenSettlePlans.keys().next().value!);
+        this.provenSettlePlans.set(id, { snapshot, bytes: planBytes });
+      }
+    }
+    return { record, planBytes };
+  }
+
   private async settleItem(jobId: string, fence: AutomationJobFence, ordinal: number, status: 'succeeded' | 'skipped' | 'uncertain', exportCount: number, reason: string | null, criticReceipt?: AutomationJobCriticReceipt, libraryVersion?: AutomationJobLibraryVersionReceiptV1, projectResult?: AutomationProjectResultReceipt, needsCheck = false, methodFailureJson?: string, pendingMethod = false): Promise<AutomationJobMutationResult> {
     // Canonical replay uses WebCrypto and therefore cannot run inside the
     // short-lived IDB write transaction. Capture the complete adaptive state,
@@ -2025,8 +2077,9 @@ export class AutomationJobsDatabase {
       }
     }
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
-      const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw); const now = this.now;
-      if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' }; if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+      const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const decoded = this.decodeSettleRecord(raw); const now = this.now;
+      if (!decoded) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
+      const { record, planBytes } = decoded; if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
       const summary = record.batchSummary;
       if (!summary) return { status: 'invalid-transition' };
       const itemStore = store(AUTOMATION_JOB_ITEMS_STORE);
@@ -2068,7 +2121,10 @@ export class AutomationJobsDatabase {
       const nextItem: AutomationJobItem = { ...item, startedAt: item.startedAt ?? now, ...(methodFailureJson ? { methodFailureJson } : {}), ...(methodFailureSourceHead ? { methodFailureSourceHead } : {}), status, endedAt: now, exportCount: nextExportCount, skipReason: reason, ...(needsCheck ? { needsCheck: true as const } : {}), ...(status === 'succeeded' && criticReceipt ? { criticReceipt } : {}), ...(status === 'succeeded' && libraryVersion ? { libraryVersion } : {}), ...(status === 'succeeded' && projectResult ? { projectResult } : {}) };
       if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
       const completed = status === 'uncertain' ? summary.completed : summary.completed + 1;
-      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary, completed, processed: summary.processed + (status === 'succeeded' ? 1 : 0), skipped: summary.skipped + (status === 'skipped' ? 1 : 0), ...(summary.needsCheck !== undefined || needsCheck ? { needsCheck: (summary.needsCheck ?? 0) + (needsCheck ? 1 : 0) } : {}), exported: summary.exported + additionalExports, nextOrdinal: status === 'uncertain' ? summary.nextOrdinal : ordinal + 1, activeOrdinal: null, activeTimeMs: null, resumeSafety: status === 'uncertain' ? 'uncertain' as const : summary.resumeSafety } }, this.policy);
+      // The plan is the proven one read above and is not changed here; only its decoder and byte count are skipped.
+      const nextRecord = decodeAutomationJobRecordWithDecodedPlan({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary, completed, processed: summary.processed + (status === 'succeeded' ? 1 : 0), skipped: summary.skipped + (status === 'skipped' ? 1 : 0), ...(summary.needsCheck !== undefined || needsCheck ? { needsCheck: (summary.needsCheck ?? 0) + (needsCheck ? 1 : 0) } : {}), exported: summary.exported + additionalExports, nextOrdinal: status === 'uncertain' ? summary.nextOrdinal : ordinal + 1, activeOrdinal: null, activeTimeMs: null, resumeSafety: status === 'uncertain' ? 'uncertain' as const : summary.resumeSafety } }, record.plan);
+      if (!nextRecord) throw new Error('Refusing to persist an invalid automation job record.');
+      const next = assertDecodedRecordWithinPolicy(nextRecord, this.policy, planBytes);
       await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next)); return { status: 'updated', job: next };
     });
   }
