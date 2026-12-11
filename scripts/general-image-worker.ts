@@ -56,7 +56,8 @@ const maxActiveTasks = process.argv.includes('--max-active-tasks') ? numberArgum
 // A worker can confirm stale containers only on the Docker daemon it reconciles.
 const dockerIdentity = createHash('sha256').update(dockerSocket).digest('hex');
 const computePool = openHostWorkerComputePool(`engine-${port}-${dockerIdentity}`, computeSlots);
-const runner = new GeneralImageDockerRunner({ maxConcurrentJobs: computePool.slots, onReconciled: () => computePool.reconcileDocker(), dockerSocket, ...(port === 48732 ? {} : { namespace: `engine-${port}` }), ...(dockerImage === null ? {} : { image: dockerImage }), ...(pythonToolQualification ? { pythonToolQualification } : {}) });
+// One never-used standby container for the next task's first frame, and a parked window that outlasts a critic turn (ADR draft-es-standbysandbox).
+const runner = new GeneralImageDockerRunner({ maxConcurrentJobs: computePool.slots, onReconciled: () => computePool.reconcileDocker(), dockerSocket, layerSourceStandby: true, layerSourceIdleMs: 120_000, ...(port === 48732 ? {} : { namespace: `engine-${port}` }), ...(dockerImage === null ? {} : { image: dockerImage }), ...(pythonToolQualification ? { pythonToolQualification } : {}) });
 const backendEnvironment = await generalImageLauncherCredentials(credentialSource, backendConfiguration, process.env);
 const backend = createGeneralImageLauncherBackend(backendConfiguration, {
   ...backendEnvironment, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: process.env.GENERAL_IMAGE_EVAL_PAID_ARCHIVE,
