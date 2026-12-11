@@ -63,10 +63,10 @@ export interface DesktopCliSourceV1 {
 }
 
 /**
- * CLIs the shell lists before their own-home tools check (desktop/src/aiCliCatalog.ts `needsCheck`; the IPC catalogue
- * has no status field, so the renderer restates it).
+ * Fallback only, for an older shell whose `ai.list` reply carries no per-CLI `status`: the CLIs such a shell lists
+ * before their own-home tools check (desktop/src/aiCliCatalog.ts `needsCheck`). A current shell says so itself.
  */
-const CHECKED_AT_RUN: ReadonlySet<string> = new Set(['codex']);
+const CHECKED_AT_RUN_FALLBACK: ReadonlySet<string> = new Set(['codex']);
 
 const CLI_LABELS: Readonly<Record<'codex' | 'claude' | 'agy', string>> = Object.freeze({
   codex: 'Codex CLI (your ChatGPT or OpenAI sign-in)',
@@ -84,7 +84,7 @@ export async function desktopCliProviderSourcesV1(ai: PlatformAiSection | null):
   if (reply === null || !reply.ok) return Object.freeze([]);
   return Object.freeze([
     ...reply.value.clis.map((cli) => {
-      const needsCheck = CHECKED_AT_RUN.has(cli.id);
+      const needsCheck = cli.status === undefined ? CHECKED_AT_RUN_FALLBACK.has(cli.id) : cli.status === 'needs-check';
       return Object.freeze({
         id: cli.id, kind: 'cli' as const, billing: 'own-account' as const,
         label: `${CLI_LABELS[cli.id]} ${cli.version}${needsCheck ? ' (tools checked when you run it)' : ''}`,

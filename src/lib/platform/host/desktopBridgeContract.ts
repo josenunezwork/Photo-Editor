@@ -111,8 +111,15 @@ export interface DesktopSegmentRequest {
   readonly rgba: Uint8Array;
   readonly points?: readonly DesktopSegmentPoint[];
 }
+/**
+ * Per-CLI listing status the shell sends with `ai.list`. `needs-check`: listed, but the shell checks the CLI's tools
+ * inside each consented run and may refuse it there (codex). `offered`: runs as listed. Absent (an older shell): the
+ * renderer keeps its own rule.
+ */
+export const DESKTOP_AI_CLI_STATUSES = Object.freeze(['offered', 'needs-check'] as const);
+export type DesktopAiCliStatus = (typeof DESKTOP_AI_CLI_STATUSES)[number];
 export interface DesktopAiCatalog {
-  readonly clis: readonly { readonly id: DesktopAiCli; readonly version: string }[];
+  readonly clis: readonly { readonly id: DesktopAiCli; readonly version: string; readonly status?: DesktopAiCliStatus }[];
   readonly local: readonly { readonly id: string; readonly label: string }[];
 }
 export interface DesktopAiRunRequest {
@@ -322,8 +329,9 @@ function isAiPrompt(value: unknown): value is string {
 }
 
 function isAiCli(value: unknown): value is DesktopAiCatalog['clis'][number] {
-  return hasExactKeys(value, ['id', 'version']) && isOneOf(DESKTOP_AI_CLIS, value.id)
-    && typeof value.version === 'string' && PRINTABLE_VERSION.test(value.version);
+  return hasExactKeys(value, ['id', 'version'], ['status']) && isOneOf(DESKTOP_AI_CLIS, value.id)
+    && typeof value.version === 'string' && PRINTABLE_VERSION.test(value.version)
+    && (!Object.prototype.hasOwnProperty.call(value, 'status') || isOneOf(DESKTOP_AI_CLI_STATUSES, value.status));
 }
 
 function isAiLocal(value: unknown): value is DesktopAiCatalog['local'][number] {
@@ -589,7 +597,7 @@ export const DESKTOP_CHANNELS = Object.freeze({
       if (!arrayOf(clis, DESKTOP_AI_CLIS.length, isAiCli) || new Set(clis.map(cli => cli.id)).size !== clis.length) return undefined;
       if (!arrayOf(local, DESKTOP_MAX_AI_LOCAL, isAiLocal) || new Set(local.map(entry => entry.id)).size !== local.length) return undefined;
       return {
-        clis: clis.map(cli => ({ id: cli.id, version: cli.version })),
+        clis: clis.map(cli => ({ id: cli.id, version: cli.version, ...(cli.status === undefined ? {} : { status: cli.status }) })),
         local: local.map(entry => ({ id: entry.id, label: entry.label })),
       };
     },
