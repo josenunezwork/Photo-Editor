@@ -29,7 +29,7 @@ const IDS = ['a', 'b', 'c', 'd', 'e', 'f'];
 const subject = (id: string) => ({ subjectConfidence: IDS.indexOf(id) + 1, framing: [id] }) as unknown as ProjectSampleSubject;
 const options = IDS.map(id => ({ sample: { id } })) as unknown as readonly ProjectSampleOption[];
 const project = { id: 'p', createdAt: 1, documents: IDS.map(id => ({ id })) } as unknown as Pick<LibraryProject, 'id' | 'createdAt' | 'documents'>;
-const suggest = () => [] as readonly string[];
+const suggest = (_results: ReadonlyMap<string, ProjectSampleSubject | null> | null): readonly string[] => [];
 
 let maxInFlight = 0;
 const inFlight = () => FakeWorker.all.filter(worker => worker.open && !worker.terminated);
