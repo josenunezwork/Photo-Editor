@@ -153,7 +153,9 @@ function detect(photo: BrandMarkRaster, marks: BrandMarkSet | null) {
     ...(attached.length ? { attached } : {}),
   };
   const boxes = [...(learned ? [learned.box] : []), ...detached.map(item => item.box), ...attached.map(item => item.box)];
-  return { overlay, learned, detached, boxes, markEvidence };
+  // Kept with its raster and set so the template-fallback evidence can reuse it on the same buffer.
+  const precomputed = analysis && marks ? { image: photo, markSet: marks, analysis } : null;
+  return { overlay, learned, detached, boxes, markEvidence, precomputed };
 }
 
 function findings({ overlay, boxes, markEvidence }: ReturnType<typeof detect>, extra: Record<string, unknown> = {}): PrepareMarkFinding[] {
@@ -200,7 +202,8 @@ async function cleanDecodedSourceInScope(photo: BrandMarkRaster, marks: BrandMar
       return { bytes: null, cleanedSha256: null, finding: held[0]!, findings: held };
     };
     const digest = hash(photo.rgba);
-    const raw = await buildLocalMethodMarkEvidence(photo, marks, digest);
+    // Same photo buffer and set as detect's analysis (nothing here writes `photo.rgba`), so it is reused, not rerun.
+    const raw = await buildLocalMethodMarkEvidence(photo, marks, digest, found.precomputed);
     if (!raw?.mark) return refuse('no-mark-evidence');
     const validated = validateLocalMethodMarkEvidence(photo, digest, raw);
     if (!validated.ok) return refuse(validated.reason);
