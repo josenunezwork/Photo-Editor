@@ -80,7 +80,8 @@ describe('Ask turn memory in planner requests', () => {
     console.info(`turn-memory identity: ${lines.join(' | ')}`);
     expect(off.plans).toHaveLength(1);
     expect(off.reviews).toHaveLength(1);
-    // Pinned on main at a80d50398f (before this lane) with the same inputs.
+    // Re-pinned on main at a79dc2ead after cx/es-fastpreviewpng changed preview PNG encoding. The pins move
+    // whenever request image bytes or prompt text change; the identity claim is the three-way equality below.
     expect(digest(off.plans[0])).toBe(MAIN_PLAN_DIGEST);
     expect(digest(off.reviews[0])).toBe(MAIN_REVIEW_DIGEST);
     for (const run of [onEmpty, onOtherDocument]) {
@@ -131,5 +132,5 @@ describe('Ask turn memory in planner requests', () => {
   });
 });
 
-const MAIN_PLAN_DIGEST = 'b13d35f476e1375e';
-const MAIN_REVIEW_DIGEST = 'f732f00183b5f664';
+const MAIN_PLAN_DIGEST = '1b1d376295a59d4f';
+const MAIN_REVIEW_DIGEST = '4a959993bd0dc49a';
