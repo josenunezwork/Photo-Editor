@@ -1,14 +1,14 @@
 {
-  "base": "13d794471b2919382745fe0dddc7ece1cf059b46dc879b94fafc469f1f10a19b",
-  "accepted": "e028ee4cb94ee40be86e49f92caebd7e7d1d357b789fd860e10c8e025241e616",
+  "base": "e028ee4cb94ee40be86e49f92caebd7e7d1d357b789fd860e10c8e025241e616",
+  "accepted": "056f3914d4c5f849e108594fad047245f65ebfc02750d52a61c6200c2c8c8b09",
   "declarations": [
     {
-      "lane": "w-fixcomments2",
+      "lane": "es-coverkernel",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodStorage.ts"
+        "src/lib/automation/generalImage/criticCoverageKernel.ts"
       ],
       "kind": "equivalent",
-      "reason": "Comment-only move: one existing doc comment line moved from above ProjectMethodRunPlan's doc onto ProjectMethodStageResult; no code, wording or behaviour change, so no saved Look can produce different output or holds."
+      "reason": "Only coverReviewChangesWithRemainder changed (new mergeForRemainder step, reached only when the full crop slots leave changes uncovered). Its one product caller is the critic review request in generalImageProgramTask (which 1:1 crops the model sees); a saved Look replays its stored program on device with no critic call, so no saved Look output, matte, tone, hold or recorded proof can differ. Every other export of the file is byte-identical."
     }
   ],
   "legacyIdentity": []
