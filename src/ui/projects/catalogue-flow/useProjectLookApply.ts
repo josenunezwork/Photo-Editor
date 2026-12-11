@@ -63,6 +63,7 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
   // boundary. Both hooks it uses have already run when it throws, so catching keeps the hook order and the card still
   // re-renders when the coordinator is published. Applying before that refuses instead of taking the page down.
   let coordinator = null as ReturnType<typeof useAutomationJobCoordinator> | null;
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- the hook calls every hook it uses before it throws, so the order never changes
   try { coordinator = useAutomationJobCoordinator(); } catch { /* not published yet */ }
   const [runTarget, setRunTarget] = useState<ProjectLookRunTarget | null>(null);
   /**
