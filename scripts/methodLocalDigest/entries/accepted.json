@@ -30,7 +30,7 @@
     {
       "file": "src/lib/automation/generalImage/sceneModelTypes.ts",
       "row": "b5d32a4ea0f71beedd125b113c0debdf11cf6326a1a0f89c86fd6134ffe60a33",
-      "accepted": "b5d32a4ea0f71beedd125b113c0debdf11cf6326a1a0f89c86fd6134ffe60a33"
+      "accepted": "69302e3ce91770c02b3853a4653c9ef79dc8af42b459a0b60334efc02c574153"
     },
     {
       "file": "src/lib/automation/generalImage/methodSamProtocol.ts",
@@ -990,12 +990,12 @@
     {
       "file": "src/lib/automation/generalImage/criticCoverageKernel.ts",
       "row": "2cbdebcc005f534a9c20f198263b3e444dacb82eca19cbb52b06e3da3cc923f3",
-      "accepted": "5eb4c442a0280957352fd941972ad58eb9db33760e299de432a2e5bc96361b36"
+      "accepted": "196ae286ffcdeafe0da0989de710ebd662f7fdf24e9304d0f1761574c973c269"
     },
     {
       "file": "src/lib/automation/generalImage/sceneModelBuilder.ts",
       "row": "f61a156e18e4387a949495e7692256807c0924de873ebedaccbb5c59f64d3ad2",
-      "accepted": "f61a156e18e4387a949495e7692256807c0924de873ebedaccbb5c59f64d3ad2"
+      "accepted": "f33e54c2f69094b03d2ef187ed471cb5014b9a35c60c79134d64a385917ed1aa"
     },
     {
       "file": "src/lib/automation/generalImage/sceneModelAnalysis.ts",

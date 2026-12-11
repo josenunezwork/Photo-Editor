@@ -1,6 +1,0 @@
-{
-  "lane": "es-unchangedlabel",
-  "files": ["src/lib/automation/generalImage/criticCoverageKernel.ts"],
-  "kind": "equivalent",
-  "reason": "findUnchangedTargetComponents relabelled with row runs + union-find (roots at the smaller run index, so components keep the flood fill's raster seed order); area, changed count and box are the same integer sums and the score expression is unchanged. criticCoverageKernel.unchangedLabel.test.ts deep-equals main's flood fill (copied as oracle) on 38 synthetic mattes including diagonal contact, frame edges/corners, 1xN, Nx1, empty, full and random; ranking output deep-equal on all 12 engspeed1 captures (84 cases). Adds an exported counter and exports the function for the test; no saved Look output changes."
-}

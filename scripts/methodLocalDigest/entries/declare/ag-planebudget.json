@@ -1,9 +1,0 @@
-{
-  "lane": "ag-planebudget",
-  "files": [
-    "src/lib/automation/generalImage/sceneModelBuilder.ts",
-    "src/lib/automation/generalImage/sceneModelTypes.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "New opt-in `ifRoom` on sam-text queries (type-only field in sceneModelTypes.ts); only the whole-where floor/wall asks set it, and the new branch fires only when the next plane part would push the scene past maxParts/maxMaskBytes. Under budget parts and render are byte-equal to main (layerProgramGrounding.planeBudget.test.ts). No saved Look reaches it: the 8 saved t3 whole-where programs ground one product (no plane ask), the 52 replay goals have no background op, and no other query sets ifRoom."
-}

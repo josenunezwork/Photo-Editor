@@ -1,14 +1,23 @@
 {
-  "base": "1133d48b5eb8d14883bcba882a8a872dd6f769eed0e6446994a99bb13fb76bf1",
-  "accepted": "e6808d8f97912c3d577c1f0d7785991dfeaa7bcb93d3d1bf3b8b99381af76b49",
+  "base": "e6808d8f97912c3d577c1f0d7785991dfeaa7bcb93d3d1bf3b8b99381af76b49",
+  "accepted": "ffac80dbe49926175df740b6ff0394a4d5c3c1a2208e6f87088c3a8457d1085f",
   "declarations": [
     {
-      "lane": "es-edgering",
+      "lane": "ag-planebudget",
       "files": [
-        "src/lib/automation/generalImage/compressionRepair.ts"
+        "src/lib/automation/generalImage/sceneModelBuilder.ts",
+        "src/lib/automation/generalImage/sceneModelTypes.ts"
       ],
       "kind": "equivalent",
-      "reason": "lumaEdgeDistances seeds from each opaque-pair step once (same Math.abs on the same float32 values, threshold compares only) and propagates both planes in one paired sweep (propagateDistancePair, same per-pixel minimum as propagateDistance); measureRinging hoists row offsets with main's pixel set, Laplacian term order and summation order. Byte-equal planes and identical measure() reports vs main's copied oracles on 16 synthetic images (compressionRepair.ringing.test.ts) and on 2 synthetic + 12 engspeed1 captures offline; dering repair bytes equal main's. No output changes."
+      "reason": "New opt-in `ifRoom` on sam-text queries (type-only field in sceneModelTypes.ts); only the whole-where floor/wall asks set it, and the new branch fires only when the next plane part would push the scene past maxParts/maxMaskBytes. Under budget parts and render are byte-equal to main (layerProgramGrounding.planeBudget.test.ts). No saved Look reaches it: the 8 saved t3 whole-where programs ground one product (no plane ask), the 52 replay goals have no background op, and no other query sets ifRoom."
+    },
+    {
+      "lane": "es-unchangedlabel",
+      "files": [
+        "src/lib/automation/generalImage/criticCoverageKernel.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "findUnchangedTargetComponents relabelled with row runs + union-find (roots at the smaller run index, so components keep the flood fill's raster seed order); area, changed count and box are the same integer sums and the score expression is unchanged. criticCoverageKernel.unchangedLabel.test.ts deep-equals main's flood fill (copied as oracle) on 38 synthetic mattes including diagonal contact, frame edges/corners, 1xN, Nx1, empty, full and random; ranking output deep-equal on all 12 engspeed1 captures (84 cases). Adds an exported counter and exports the function for the test; no saved Look output changes."
     }
   ],
   "legacyIdentity": []
