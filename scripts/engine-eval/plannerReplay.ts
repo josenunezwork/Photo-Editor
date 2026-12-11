@@ -48,7 +48,7 @@ import { measureSceneCompressionArtefacts } from '@/lib/automation/generalImage/
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
 import { encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
 import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModelBuilder';
-import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
+import { readPerspectiveStraightenRequest, readsPerspectiveFaceGeometry } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { GeneralImageModelTurnError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { isEntryModule } from '../lib/isEntryModule';
@@ -305,18 +305,26 @@ export async function rebuildFirstTurn(
   };
 }
 
-/** The capture facts the task's unscoped perspective rule reads (generalImageProgramTask.ts, `scene.perspective`). */
+/** The capture facts the task's perspective rules read (generalImageProgramTask.ts, `scene.perspective`). */
 export interface ReplayPerspectiveScope {
+  /** Non-mask assets (the task's scoped rule counts these; its unscoped rule also needs no mask, so the counts agree). */
   readonly assetCount: number;
+  /** An area edit, canonical region or canonical region key; the task treats the three alike. */
   readonly scoped: boolean;
+  /** A user mask asset. */
   readonly masked: boolean;
   readonly selectedMethodCount: number;
 }
 
-/** Mirrors the task: one unscoped photo with a perspective reading ('crop', 'unsupported-scope' or a compound) offers the reframe. */
+/**
+ * Mirrors the task: one unscoped photo with a perspective reading ('crop', 'unsupported-scope' or a compound) offers the
+ * reframe; over a marked area only a face-geometry 'unsupported-scope' row does. Never under a user mask (the contract
+ * hides the reframe when scene.hasUserMask is set) or with selected methods.
+ */
 export function replayPerspectiveScene(goal: string, scope: ReplayPerspectiveScope): Pick<LayerProgramWireScene, 'perspective' | 'perspectiveCompound'> | null {
-  if (scope.assetCount !== 1 || scope.scoped || scope.masked || scope.selectedMethodCount > 0) return null;
+  if (scope.assetCount !== 1 || scope.masked || scope.selectedMethodCount > 0) return null;
   const reading = readPerspectiveStraightenRequest(goal);
+  if (scope.scoped) return reading === 'unsupported-scope' && readsPerspectiveFaceGeometry(goal) ? { perspective: true } : null;
   const compound = typeof reading === 'object' ? reading : null;
   if (reading !== 'crop' && reading !== 'unsupported-scope' && !compound) return null;
   return { perspective: true, ...(compound ? { perspectiveCompound: compound } : {}) };
