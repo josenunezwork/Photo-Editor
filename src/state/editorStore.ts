@@ -152,6 +152,7 @@ import {
   type VectorStroke,
 } from '@/model/VectorContent';
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
+import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
@@ -171,7 +172,6 @@ import {
   createFullSelection,
   createSelectionFromMask,
   documentPairSelectionBuffers,
-  featherSelection,
   invertSelection as invertSelectionMask,
   rasterizePolygon,
   type Selection,
@@ -4968,7 +4968,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const selection = get().document?.selection;
 
       if (selection) {
-        get().setSelectionDirect(featherSelection(selection, radius, true), 'Feather selection');
+        get().setSelectionDirect(featherSelectionFast(selection, radius, true), 'Feather selection');
       }
     },
     undo: (request) => {
