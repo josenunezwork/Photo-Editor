@@ -87,13 +87,15 @@ export interface ProjectGridTileProps {
   details: ReactNode;
 }
 
-/** The state dot beside the caption's second line: yellow needs a check, blue is ready, grey is kept or fixed. */
+/** The state dot beside the caption's second line: yellow needs a check, blue is ready, grey is kept, fixed or held. */
 export const LOOK_STATE_DOT_CLASS: Record<Exclude<ProjectPhotoResolvedLookState, 'none'>, string> = {
   'needs-check': 'bg-warn',
   ready: 'bg-accent',
   kept: 'bg-muted',
   // Neutral on purpose: a fix is a recorded resolution, not a Keep, so it must not look like a kept or ready result.
   fixed: 'bg-secondary',
+  // A held draft waits on the person, not on Keep, so it must not read as ready.
+  held: 'bg-secondary',
 };
 
 /** The last characters of a caption name that never shrink, so names that differ only at the end stay apart. */
@@ -202,7 +204,7 @@ function ProjectGridTileView({
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
   const runState = useProjectRunTileState(projectId, ref.id);
   // An unsaved editor session is newer than any run result, so its preview wins and no draft is read.
-  const draft = useProjectReadyDraft(projectId, ref.id, lookState === 'ready' && !preview);
+  const draft = useProjectReadyDraft(projectId, ref.id, (lookState === 'ready' || lookState === 'held') && !preview);
   // Only a tile that watched the run make its photo wipes to the draft; one scrolled into view later just shows it.
   const sawRun = useRef(false);
   if (runState === 'waiting' || runState === 'working') sawRun.current = true;

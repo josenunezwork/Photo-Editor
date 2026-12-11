@@ -7,6 +7,7 @@ export const PROJECT_GRID_COPY = {
     ready: 'Ready',
     kept: 'Kept',
     fixed: 'Fixed',
+    held: 'Held',
   },
   runStates: { waiting: 'Waiting', working: 'Working' },
   details: (title: string) => `Photo details: ${title}`,

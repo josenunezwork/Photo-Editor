@@ -33,8 +33,11 @@ export interface ProjectMethodFix {
   readonly decidedAt: number;
 }
 
-/** `fixed` ranks above `ready` and `needs-check` and below `kept`. */
-export type ProjectPhotoResolvedLookState = ProjectPhotoLookState | 'fixed';
+/**
+ * `fixed` ranks above `ready` and `needs-check` and below `kept`. `held` is display only: a `ready` result the
+ * person held in Review. Neither is ever recorded; exports and counts read the recorded states.
+ */
+export type ProjectPhotoResolvedLookState = ProjectPhotoLookState | 'fixed' | 'held';
 
 export function projectMethodFixHead(ref: LibraryDocumentRef): ProjectMethodFixHead | undefined {
   if (ref.source.kind === 'placeholder') return undefined;
@@ -80,6 +83,21 @@ export function resolveFixedLookStates(
   const resolved = new Map<string, ProjectPhotoResolvedLookState>(states);
   for (const id of fixedPhotoIds) if (states.get(id) !== 'kept') resolved.set(id, 'fixed');
   return resolved;
+}
+
+/**
+ * Reads each `ready` photo in `heldPhotoIds` as `held`; kept, fixed and every other state are left as they are.
+ * Returns `resolved` itself when no ready photo is held, so a project without holds reads exactly as before.
+ */
+export function resolveHeldLookStates(
+  resolved: ReadonlyMap<string, ProjectPhotoResolvedLookState>,
+  heldPhotoIds: ReadonlySet<string>,
+): ReadonlyMap<string, ProjectPhotoResolvedLookState> {
+  const held = [...heldPhotoIds].filter(id => resolved.get(id) === 'ready');
+  if (!held.length) return resolved;
+  const next = new Map(resolved);
+  for (const id of held) next.set(id, 'held');
+  return next;
 }
 
 /**
