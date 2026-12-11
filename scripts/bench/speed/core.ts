@@ -3,10 +3,20 @@
 import { createHash } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute, resolve } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 
 /** Step ids in the order they run and print. */
-export const SPEED_STEPS = ['cold-start', 'import-folder', 'first-thumbnail', 'open-photo', 'apply-edit', 'export-batch', 'cli-batch'] as const;
+export const SPEED_STEPS = ['cold-start', 'import-folder', 'first-thumbnail', 'open-photo', 'apply-edit', 'export-batch', 'cli-batch', 'ask-first-result'] as const;
 export type SpeedStep = (typeof SPEED_STEPS)[number];
+
+/**
+ * Ask's send -> first draft painted, against the bench's own replay engine: editor and worker cost with a fixed,
+ * zero-cost replayed model turn, never end-to-end Ask latency. Opt-in (`--steps ask-first-result`): it needs an
+ * agentic build at --url, which the shared preview is not.
+ */
+export const ASK_STEP = 'ask-first-result' satisfies SpeedStep;
+/** What a run without --steps measures, and what TOTAL and the worst step cover: the seven photo-set steps. */
+export const DEFAULT_STEPS: readonly SpeedStep[] = SPEED_STEPS.filter(step => step !== ASK_STEP);
 
 export const SPEED_STEP_LABELS: Readonly<Record<SpeedStep, string>> = {
   'cold-start': 'cold start',
@@ -16,12 +26,17 @@ export const SPEED_STEP_LABELS: Readonly<Record<SpeedStep, string>> = {
   'apply-edit': 'apply an edit',
   'export-batch': 'export the batch',
   'cli-batch': 'CLI batch',
+  'ask-first-result': 'Ask first result (replayed turn)',
 };
 
-/** Steps that run in the browser, one fresh context per run. */
-export const BROWSER_STEPS: readonly SpeedStep[] = SPEED_STEPS.filter(step => step !== 'cli-batch');
+/** Photo-set steps that run in the browser as one pass, one fresh context per run. The Ask step has its own pass. */
+export const BROWSER_STEPS: readonly SpeedStep[] = DEFAULT_STEPS.filter(step => step !== 'cli-batch');
+/** Steps that read the photo set; a run of only the Ask step reads no photo folder. */
+export const PHOTO_STEPS: readonly SpeedStep[] = DEFAULT_STEPS;
 
 export const DEFAULT_URL = 'http://127.0.0.1:4190/';
+/** The loopback port the app's engine client calls (`VITE_GENERAL_IMAGE_WORKER_PORT`, default 48732). */
+export const DEFAULT_ENGINE_PORT = 48732;
 export const DEFAULT_RUNS = 3;
 /** The fixed default photo set: the first 30 names of the sorted development mailbox list. */
 export const DEFAULT_PHOTO_COUNT = 30;
@@ -55,6 +70,8 @@ export interface SpeedBenchOptions {
   readonly steps: readonly SpeedStep[];
   readonly cpuProfile: SpeedStep | null;
   readonly out: string | null;
+  /** Where the Ask step's replay engine listens; must be the port the app at --url was built to call. */
+  readonly enginePort: number;
 }
 
 const HELD_OUT = /hold[-_ ]?out|held[-_ ]?out/iu;
@@ -97,9 +114,10 @@ export function parseSpeedBenchArgs(argv: readonly string[]): SpeedBenchOptions 
   let profile: ThrottleProfile = 'none';
   let folder = null as string | null;
   let list = null as string | null;
-  let steps: readonly SpeedStep[] = SPEED_STEPS;
+  let steps: readonly SpeedStep[] = DEFAULT_STEPS;
   let cpuProfile = null as SpeedStep | null;
   let out = null as string | null;
+  let enginePort = DEFAULT_ENGINE_PORT;
   const args = argv.filter(arg => arg !== '--');
   for (let i = 0; i < args.length; i += 1) {
     const flag = args[i]!;
@@ -125,10 +143,14 @@ export function parseSpeedBenchArgs(argv: readonly string[]): SpeedBenchOptions 
       const [step] = parseStepList(value(), '--cpu-profile');
       cpuProfile = step!;
     } else if (flag === '--out') out = value();
-    else throw new Error(`Unknown flag: ${flag}. See docs/agents/speed-benchmark.md.`);
+    else if (flag === '--engine-port') {
+      const n = Number(value());
+      if (!Number.isInteger(n) || n < 1024 || n > 65535) throw new Error('--engine-port must be an integer from 1024 to 65535.');
+      enginePort = n;
+    } else throw new Error(`Unknown flag: ${flag}. See docs/agents/speed-benchmark.md.`);
   }
   if (cpuProfile !== null && !steps.includes(cpuProfile)) steps = SPEED_STEPS.filter(step => steps.includes(step) || step === cpuProfile);
-  return { url, runs, profile, folder, list, steps, cpuProfile, out };
+  return { url, runs, profile, folder, list, steps, cpuProfile, out, enginePort };
 }
 
 /** Names from a --list file: JSON string array, or one name per line (# comments allowed). */
@@ -226,7 +248,7 @@ export function round3(value: number): number {
  */
 export function totalSeconds(stats: Partial<Record<SpeedStep, StepStats>>): number {
   let total = 0;
-  for (const step of SPEED_STEPS) {
+  for (const step of DEFAULT_STEPS) {
     if (step === 'import-folder' || step === 'first-thumbnail') continue;
     total += stats[step]?.median ?? 0;
   }
@@ -234,10 +256,10 @@ export function totalSeconds(stats: Partial<Record<SpeedStep, StepStats>>): numb
   return round3(total);
 }
 
-/** The step with the largest median. */
+/** The photo-set step with the largest median (the Ask step stands apart: its model turn is replayed). */
 export function worstStep(stats: Partial<Record<SpeedStep, StepStats>>): SpeedStep | null {
   let worst = null as SpeedStep | null;
-  for (const step of SPEED_STEPS) {
+  for (const step of DEFAULT_STEPS) {
     const value = stats[step];
     if (value && (worst === null || value.median > stats[worst]!.median)) worst = step;
   }
@@ -255,6 +277,7 @@ export function formatTable(stats: Partial<Record<SpeedStep, StepStats>>, runs: 
   const lines = rows.map(row => row.map((cell, col) => (col === 0 || col === 4 ? cell.padEnd(widths[col]!) : cell.padStart(widths[col]!))).join('  ').trimEnd());
   lines.splice(1, 0, widths.map(width => '-'.repeat(width)).join('  '));
   lines.push(`TOTAL ${totalSeconds(stats).toFixed(3)}s (median)`);
+  if (stats[ASK_STEP]) lines.push(`(${SPEED_STEP_LABELS[ASK_STEP]} is outside TOTAL: editor+worker cost with a replayed model turn)`);
   return lines.join('\n');
 }
 
@@ -290,6 +313,8 @@ export interface SpeedReceipt {
   readonly nonLoopbackRequests: number;
   /** Hot spots of one extra, untimed, profiled run of one step (--cpu-profile). */
   readonly cpuProfile: CpuProfileSummary | null;
+  /** Present only when the Ask step ran: its stage breakdown. */
+  readonly ask?: AskReceipt;
 }
 
 export interface CpuProfileSummary {
@@ -316,6 +341,7 @@ export interface ReceiptInput {
   readonly runs: Partial<Record<SpeedStep, readonly number[]>>;
   readonly nonLoopbackRequests: number;
   readonly cpuProfile?: CpuProfileSummary | null;
+  readonly askRuns?: readonly AskRun[];
 }
 
 /** Builds the receipt from numbers only: no file names, no paths, no images. */
@@ -352,6 +378,7 @@ export function buildReceipt(input: ReceiptInput): SpeedReceipt {
     worstStep: worstStep(stats),
     nonLoopbackRequests: input.nonLoopbackRequests,
     cpuProfile: input.cpuProfile ?? null,
+    ...(input.askRuns && input.askRuns.length > 0 ? { ask: buildAskReceipt(input.askRuns) } : {}),
   };
 }
 
@@ -363,6 +390,140 @@ export function receiptFileName(at: Date): string {
 export function resolveOut(out: string | null, repoRoot: string, at: Date): string {
   if (out === null) return resolve(repoRoot, '.tmp/bench/speed', receiptFileName(at));
   return isAbsolute(out) ? out : resolve(repoRoot, out);
+}
+
+// --- Ask first result ----------------------------------------------------------------------------------
+
+/** What the Ask step measures, written into the receipt and the printed table so nobody reads it as Ask latency. */
+export const ASK_STEP_MEANING = 'editor+worker cost with a replayed turn (bench replay engine, no model, no spend); not end-to-end Ask latency';
+/** The fixed request. Not served on device, so Ask sends it to the engine; the replay answers it with a warm adjust. */
+export const ASK_REQUEST = 'Turn the sky into a dramatic orange sunset';
+export const ASK_PHOTO_NAME = 'photo-ask.png';
+export const ASK_PHOTO_SIZE = { width: 1600, height: 1200 } as const;
+
+/** Stage names in order; their seconds add up to the step's seconds. */
+export const ASK_STAGES = ['request built', 'planner turn (replayed)', 'program run', 'review turns (replayed)', 'to first draw', 'first draft painted'] as const;
+export type AskStage = (typeof ASK_STAGES)[number];
+
+/** Page-clock milliseconds (performance.now) of one Ask send. */
+export interface AskMarks {
+  /** The send click's own event timeStamp. */
+  readonly send: number;
+  /** Each engine /v1/turn request: start and response end. */
+  readonly turns: readonly { readonly start: number; readonly end: number }[];
+  /** Workspace canvas draw calls and the animation frame that put each on screen, with the canvas size. */
+  readonly draws: readonly { readonly draw: number; readonly frame: number; readonly width: number; readonly height: number }[];
+}
+
+export interface AskRun {
+  readonly seconds: number;
+  readonly stages: Readonly<Record<AskStage, number>>;
+  /** Engine turns that finished before the first draft was drawn. */
+  readonly turnsBeforeDraft: number;
+  /** Size of the workspace canvas the first draft was drawn into (the first visible result, of any size). */
+  readonly draftCanvas: { readonly width: number; readonly height: number };
+  /** 1-minute load average when the run ended. */
+  readonly loadAverage1m: number;
+}
+
+/**
+ * Splits send -> first draft painted into stages. The first draft is the first workspace draw after the planner
+ * turn's response: the editor has nothing new to draw before the engine answers.
+ */
+export function askStages(marks: AskMarks, loadAverage1m: number): AskRun {
+  const turns = [...marks.turns].sort((a, b) => a.start - b.start);
+  const planner = turns[0];
+  if (!planner) throw new Error('Ask sent no engine turn: the request was not routed to the bench replay engine.');
+  if (planner.start < marks.send) throw new Error('An engine turn started before the send click.');
+  const first = [...marks.draws].sort((a, b) => a.draw - b.draw).find(draw => draw.draw > planner.end);
+  if (!first) throw new Error('No draft was drawn on the canvas after the planner turn returned.');
+  const later = turns.slice(1).filter(turn => turn.end <= first.draw);
+  const lastEnd = later.length > 0 ? Math.max(...later.map(turn => turn.end)) : planner.end;
+  const ms: Record<AskStage, number> = {
+    'request built': planner.start - marks.send,
+    'planner turn (replayed)': planner.end - planner.start,
+    'program run': (later[0]?.start ?? first.draw) - planner.end,
+    'review turns (replayed)': later[0] ? lastEnd - later[0].start : 0,
+    'to first draw': later[0] ? first.draw - lastEnd : 0,
+    'first draft painted': first.frame - first.draw,
+  };
+  const stages = Object.fromEntries(ASK_STAGES.map(stage => [stage, round3(ms[stage] / 1000)])) as Record<AskStage, number>;
+  return { seconds: round3((first.frame - marks.send) / 1000), stages, turnsBeforeDraft: 1 + later.length, draftCanvas: { width: first.width, height: first.height }, loadAverage1m: round3(loadAverage1m) };
+}
+
+export interface AskReceipt {
+  readonly meaning: typeof ASK_STEP_MEANING;
+  readonly engine: 'replay';
+  readonly request: typeof ASK_REQUEST;
+  readonly photo: { readonly synthetic: true; readonly width: number; readonly height: number };
+  readonly stages: Readonly<Record<AskStage, StepStats & { readonly runs: readonly number[] }>>;
+  readonly slowestStage: AskStage;
+  readonly turnsBeforeDraft: readonly number[];
+  readonly draftCanvas: readonly { readonly width: number; readonly height: number }[];
+  readonly loadAverage1m: readonly number[];
+}
+
+export function buildAskReceipt(runs: readonly AskRun[]): AskReceipt {
+  if (runs.length === 0) throw new Error('No Ask runs to summarise.');
+  const stages = Object.fromEntries(ASK_STAGES.map(stage => {
+    const values = runs.map(run => run.stages[stage]);
+    return [stage, { ...stepStats(values), runs: values }];
+  })) as Record<AskStage, StepStats & { runs: number[] }>;
+  const slowestStage = ASK_STAGES.reduce((worst, stage) => (stages[stage].median > stages[worst].median ? stage : worst), ASK_STAGES[0]);
+  return {
+    meaning: ASK_STEP_MEANING,
+    engine: 'replay',
+    request: ASK_REQUEST,
+    photo: { synthetic: true, ...ASK_PHOTO_SIZE },
+    stages,
+    slowestStage,
+    turnsBeforeDraft: runs.map(run => run.turnsBeforeDraft),
+    draftCanvas: runs.map(run => run.draftCanvas),
+    loadAverage1m: runs.map(run => run.loadAverage1m),
+  };
+}
+
+export function formatAskStages(ask: AskReceipt): string {
+  const rows = [['Ask stage', 'median s', 'spread s', 'runs s']];
+  for (const stage of ASK_STAGES) {
+    const value = ask.stages[stage];
+    rows.push([stage, value.median.toFixed(3), value.spread.toFixed(3), value.runs.map(n => n.toFixed(3)).join(' ')]);
+  }
+  const widths = rows[0]!.map((_, col) => Math.max(...rows.map(row => row[col]!.length)));
+  const lines = rows.map(row => row.map((cell, col) => (col === 0 || col === 3 ? cell.padEnd(widths[col]!) : cell.padStart(widths[col]!))).join('  ').trimEnd());
+  lines.push(`slowest stage: ${ask.slowestStage} · ${ask.meaning} · load average ${ask.loadAverage1m.map(n => n.toFixed(1)).join(' ')}`);
+  return lines.join('\n');
+}
+
+/** A deterministic synthetic RGBA PNG (gradients plus a horizon band): no photo is read for the Ask step. */
+export function syntheticPhotoPng(width: number = ASK_PHOTO_SIZE.width, height: number = ASK_PHOTO_SIZE.height): Buffer {
+  const stride = width * 4 + 1;
+  const raw = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y += 1) {
+    raw[y * stride] = 0;
+    const sky = y < height * 0.55;
+    for (let x = 0; x < width; x += 1) {
+      const o = y * stride + 1 + x * 4;
+      raw[o] = sky ? 90 + Math.round((60 * y) / height) : 70 + Math.round((80 * x) / width);
+      raw[o + 1] = sky ? 140 + Math.round((60 * y) / height) : 110 - Math.round((40 * y) / height);
+      raw[o + 2] = sky ? 230 - Math.round((50 * y) / height) : 60;
+      raw[o + 3] = 255;
+    }
+  }
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body) >>> 0);
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
 // --- CPU profile hot spots ------------------------------------------------------------------------------
