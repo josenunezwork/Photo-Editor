@@ -291,7 +291,9 @@ export type ScenePartQuery =
   | Readonly<{ kind: 'sam-box'; name: ScenePartName; partKind: ScenePartKind; box: SceneNormalizedBox; label?: string; minScore?: number }>
   | Readonly<{ kind: 'glass-panes' }>
   /** `box` (working grid) seeds the product prompts as a SAM box prompt; absent, the query is the text-only Tier-1 one. */
-  | Readonly<{ kind: 'people-and-products'; productPrompts?: readonly string[]; box?: SceneNormalizedBox }>
+  | Readonly<{ kind: 'people-and-products'; productPrompts?: readonly string[]; box?: SceneNormalizedBox;
+      /** Register each person/product only if it fits the mask budget without evicting any part; else stop the query. */
+      ifRoom?: true }>
   | Readonly<{ kind: 'overlay-text'; texts: readonly string[]; permissionMask?: Uint8Array | null }>
   | Readonly<{ kind: 'mark-component'; name: ScenePartName; box: SceneNormalizedBox }>
   | Readonly<{ kind: 'derive'; name: ScenePartName; partKind: ScenePartKind; operation: 'union' | 'intersect' | 'subtract' | 'invert' | 'dilate' | 'erode' | 'ring' | 'holes-of'; sourceParts: readonly ScenePartName[]; radiusPx?: number }>;

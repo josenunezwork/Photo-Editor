@@ -106,7 +106,7 @@ async function mainRender(script: Script) {
   return render(data, s.model.toPartAtlas());
 }
 
-const PRODUCT_ASK: ScenePartQuery = { kind: 'people-and-products', productPrompts: ['lockers'] };
+const PRODUCT_ASK: ScenePartQuery = { kind: 'people-and-products', productPrompts: ['lockers'], ifRoom: true };
 const planeAsk = (plane: 'floor' | 'wall'): ScenePartQuery =>
   ({ kind: 'sam-text', name: `whole-where-${plane}`, partKind: plane, text: plane, maxInstances: 2, ifRoom: true });
 
