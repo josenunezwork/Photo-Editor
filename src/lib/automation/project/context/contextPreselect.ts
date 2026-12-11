@@ -112,12 +112,32 @@ export function preselectCandidates({ notes, jobId, heldRows, switchOn }: Omit<P
     .sort((a, b) => (a.reason < b.reason ? -1 : a.reason > b.reason ? 1 : 0));
 }
 
+/** Which part of the earlier-jobs bar a candidate still misses. */
+export type PreselectShortfall = 'decided' | 'precision' | 'jobs';
+
+/** One candidate with its earlier-jobs agreement, whether it passes the bar, and which parts it misses. */
+export interface PreselectStatus extends PreselectChoice {
+  readonly passes: boolean;
+  readonly short: readonly PreselectShortfall[];
+}
+
+/**
+ * Every candidate (`preselectCandidates`) scored against the earlier jobs, passing or not, sorted by reason. Pure;
+ * Review uses it to say how close the project is when nothing passes yet.
+ */
+export function preselectStatus(input: PreselectInput): PreselectStatus[] {
+  return preselectCandidates(input).map(candidate => {
+    const score = earlierJobAgreement(input.notes, input.events, input.jobId, candidate.reason, candidate.override);
+    const short: PreselectShortfall[] = [];
+    if (score.decided < PRESELECT_MIN_DECIDED) short.push('decided');
+    if (!(score.decided > 0 && score.agreed / score.decided >= PRESELECT_MIN_PRECISION)) short.push('precision');
+    if (score.jobs < PRESELECT_MIN_JOBS) short.push('jobs');
+    return { ...candidate, ...score, passes: passesPreselectBar(score), short };
+  });
+}
+
 /** The suggestions Review may show, one per hold reason, sorted by reason. Empty unless every gate passes. */
 export function preselectChoices(input: PreselectInput): PreselectChoice[] {
-  const out: PreselectChoice[] = [];
-  for (const candidate of preselectCandidates(input)) {
-    const score = earlierJobAgreement(input.notes, input.events, input.jobId, candidate.reason, candidate.override);
-    if (passesPreselectBar(score)) out.push({ ...candidate, ...score });
-  }
-  return out;
+  return preselectStatus(input).filter(status => status.passes)
+    .map(({ reason, override, ordinals, agreed, decided, jobs }) => ({ reason, override, ordinals, agreed, decided, jobs }));
 }
