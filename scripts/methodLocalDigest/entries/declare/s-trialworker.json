@@ -1,0 +1,6 @@
+{
+  "lane": "s-trialworker",
+  "files": ["src/lib/automation/generalImage/methodSampleProof.ts", "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"],
+  "kind": "equivalent",
+  "reason": "methodSampleProof.ts only adds admitWorkerMethodSampleTrial; runMethodSampleTrial, acceptMethodSampleTrial, proof issue and verify are unchanged. projectMethodFlow.ts runs the same runMethodSampleTrial in a worker (in-thread with run options, without Worker, or on any worker failure) and the page admits the reply only after recomputing every digest acceptance relies on. Same trials, same acceptance: methodSampleProof.workerTrial.test.ts (worker reply deep-equals the in-thread trial; each altered field refused) and projectMethodSampleTrial.offMain.test.ts."
+}
