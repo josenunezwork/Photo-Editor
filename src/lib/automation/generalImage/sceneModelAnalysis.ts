@@ -67,19 +67,32 @@ export function buildScenePartBounds(workingBox: ScenePixelBox, working: Size, n
   });
 }
 
+/** Tier-0 build counters for tests: the straighten edge field is one shared reduction per geometry measurement. */
+export const tier0AnalysisCounters = { axisEdgeFields: 0 };
+
 export function maskBoundingBox(alpha: Uint8Array, width: number, height: number, threshold = 1): ScenePixelBox | null {
-  let minX = width, minY = height, maxX = -1, maxY = -1;
-  for (let y = 0; y < height; y++) {
+  // Same box as a full scan: the first and last hit rows bound y; between them each row only scans the columns that
+  // could still widen the box (left of minX, right of maxX).
+  let minY = -1;
+  for (let y = 0; y < height && minY < 0; y++) {
     const row = y * width;
-    for (let x = 0; x < width; x++) {
-      if (alpha[row + x]! < threshold) continue;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
+    for (let x = 0; x < width; x++) if (alpha[row + x]! >= threshold) { minY = y; break; }
   }
-  return maxX < 0 ? null : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+  if (minY < 0) return null;
+  let maxY = minY;
+  for (let y = height - 1; y > minY; y--) {
+    const row = y * width;
+    let hit = false;
+    for (let x = 0; x < width; x++) if (alpha[row + x]! >= threshold) { hit = true; break; }
+    if (hit) { maxY = y; break; }
+  }
+  let minX = width, maxX = -1;
+  for (let y = minY; y <= maxY; y++) {
+    const row = y * width;
+    for (let x = 0; x < minX; x++) if (alpha[row + x]! >= threshold) { minX = x; break; }
+    for (let x = width - 1; x > maxX; x--) if (alpha[row + x]! >= threshold) { maxX = x; break; }
+  }
+  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
 }
 
 function autocorrelationPeak(signal: Float64Array, minLag: number, maxLag: number): { score: number; period: number | null } {
@@ -354,19 +367,27 @@ function downsampleForStraighten(source: RgbaImage): RgbaImage {
     const row = Math.min(source.height - 1, Math.floor((y + 0.5) * source.height / height)) * source.width;
     for (let x = 0; x < width; x++) {
       const i = (row + Math.min(source.width - 1, Math.floor((x + 0.5) * source.width / width))) * 4;
-      data.set(source.data.subarray(i, i + 4), (y * width + x) * 4);
+      const o = (y * width + x) * 4;
+      data[o] = source.data[i]!;
+      data[o + 1] = source.data[i + 1]!;
+      data[o + 2] = source.data[i + 2]!;
+      data[o + 3] = source.data[i + 3]!;
     }
   }
   return { width, height, data };
 }
 
-/**
- * Computes axis-separated vertical and horizontal roll estimates so perspective-sloped
- * horizontal edges do not override plumb architectural verticals.
- */
-function measureAxisPeak(sample: RgbaImage, axis: SceneTiltAxis): { degrees: number | null; confidence: number } {
+/** Sobel edges of the straighten sample: x, y, unit normal (nx, ny) and capped weight, five floats per edge. */
+interface AxisEdgeField {
+  readonly edges: Float32Array;
+  readonly edgeCount: number;
+}
+
+/** One edge field per geometry measurement, shared by both tilt axes (each axis used to rebuild it). */
+function measureAxisEdgeField(sample: RgbaImage): AxisEdgeField | null {
   const { width, height, data } = sample;
-  if (width < 8 || height < 8) return { degrees: null, confidence: 0 };
+  if (width < 8 || height < 8) return null;
+  tier0AnalysisCounters.axisEdgeFields++;
   const gray = new Float32Array(width * height);
   for (let i = 0; i < gray.length; i++) {
     gray[i] = (data[i * 4]! * 0.2126 + data[i * 4 + 1]! * 0.7152 + data[i * 4 + 2]! * 0.0722) * data[i * 4 + 3]! / 255;
@@ -388,29 +409,65 @@ function measureAxisPeak(sample: RgbaImage, axis: SceneTiltAxis): { degrees: num
       edges[edge + 4] = Math.min(100, weight);
     }
   }
+  return { edges, edgeCount };
+}
+
+/**
+ * Computes axis-separated vertical and horizontal roll estimates so perspective-sloped
+ * horizontal edges do not override plumb architectural verticals.
+ */
+function measureAxisPeak(sample: RgbaImage, field: AxisEdgeField | null, axis: SceneTiltAxis): { degrees: number | null; confidence: number } {
+  const { width, height } = sample;
+  if (!field) return { degrees: null, confidence: 0 };
+  const { edges: allEdges, edgeCount } = field;
   if (edgeCount < 20) return { degrees: null, confidence: 0 };
+  // Keep only edges that can vote at some angle, in their original order (so every vote sum adds the same values in
+  // the same order). Angles span +-15 deg, so |s| <= sin 15 deg < 0.2589 and c >= cos 15 deg > 0.9659, and |ny| <= 1:
+  // a vertical vote needs |nx*c + ny*s| > 0.96, impossible when |nx| < 0.7 (bound 0.7 + 0.2589 < 0.96); a horizontal
+  // vote needs it < 0.28, impossible when |nx| > 0.6 (bound 0.6 * 0.9659 - 0.2589 > 0.32).
+  const kept = new Float32Array(edgeCount * 5);
+  let keptCount = 0;
+  for (let edge = 0; edge < edgeCount * 5; edge += 5) {
+    const nx = Math.abs(allEdges[edge + 2]!), y = allEdges[edge + 1]!;
+    const canVote = axis === 'vertical' ? nx >= 0.7 : nx <= 0.6 && y > height * 0.15 && y < height * 0.8;
+    if (!canVote) continue;
+    kept.set(allEdges.subarray(edge, edge + 5), keptCount++ * 5);
+  }
+  const edges = kept;
+  const vertical = axis === 'vertical';
   const radius = Math.ceil(Math.hypot(width, height));
   const scores: number[] = [];
+  const windowSums = new Float64Array(radius * 2 + 1);
   for (let step = -60; step <= 60; step++) {
     const angle = step * Math.PI / 720;
     const c = Math.cos(angle), s = Math.sin(angle);
     const votes = new Float32Array(radius * 2 + 1);
-    for (let edge = 0; edge < edgeCount * 5; edge += 5) {
-      const x = edges[edge]!, y = edges[edge + 1]!, weight = edges[edge + 4]!;
-      const alignment = Math.abs(edges[edge + 2]! * c + edges[edge + 3]! * s);
-      if (axis === 'vertical' && alignment > 0.96) {
-        votes[Math.round(x * c + y * s) + radius]! += weight;
-      } else if (axis === 'horizontal' && alignment < 0.28 && y > height * 0.15 && y < height * 0.8) {
-        votes[Math.round(-x * s + y * c) + radius]! += weight;
+    const end = keptCount * 5;
+    if (vertical) {
+      for (let edge = 0; edge < end; edge += 5) {
+        if (Math.abs(edges[edge + 2]! * c + edges[edge + 3]! * s) > 0.96) {
+          votes[Math.round(edges[edge]! * c + edges[edge + 1]! * s) + radius]! += edges[edge + 4]!;
+        }
+      }
+    } else {
+      // Kept horizontal edges already satisfy the row band (0.15 h, 0.8 h).
+      for (let edge = 0; edge < end; edge += 5) {
+        if (Math.abs(edges[edge + 2]! * c + edges[edge + 3]! * s) < 0.28) {
+          votes[Math.round(-edges[edge]! * s + edges[edge + 1]! * c) + radius]! += edges[edge + 4]!;
+        }
       }
     }
+    // Three-bin window sums, each the same left-to-right double sum the line search used to redo per pass.
+    for (let i = 2; i < votes.length - 2; i++) windowSums[i] = votes[i - 1]! + votes[i]! + votes[i + 1]!;
     const selected: number[] = [];
     let score = 0;
     for (let line = 0; line < 3; line++) {
       let bestValue = 0, bestIndex = -1;
       for (let i = 2; i < votes.length - 2; i++) {
-        if (selected.some(index => Math.abs(index - i) < 8)) continue;
-        const value = votes[i - 1]! + votes[i]! + votes[i + 1]!;
+        let near = false;
+        for (let k = 0; k < selected.length; k++) if (Math.abs(selected[k]! - i) < 8) { near = true; break; }
+        if (near) continue;
+        const value = windowSums[i]!;
         if (value > bestValue) { bestValue = value; bestIndex = i; }
       }
       if (bestIndex < 0) break;
@@ -444,8 +501,9 @@ export function measureSceneGeometry(
   floorBounds?: ScenePixelBox | null,
 ): SceneGeometry {
   const sample = downsampleForStraighten(source);
-  const vertical = measureAxisPeak(sample, 'vertical');
-  const horizontal = measureAxisPeak(sample, 'horizontal');
+  const edgeField = measureAxisEdgeField(sample);
+  const vertical = measureAxisPeak(sample, edgeField, 'vertical');
+  const horizontal = measureAxisPeak(sample, edgeField, 'horizontal');
   const legacyProposal = proposeStraighten(sample);
 
   const axisDivergenceDegrees = vertical.degrees !== null && horizontal.degrees !== null
@@ -1037,7 +1095,8 @@ export function extractDetachedMarginMarks(
   const n = width * height;
   if (productMask.length !== n) return [];
 
-  const prodBin = Uint8Array.from(productMask, v => (v >= 128 ? 1 : 0));
+  const prodBin = new Uint8Array(n);
+  for (let i = 0; i < n; i++) prodBin[i] = productMask[i]! >= 128 ? 1 : 0;
   const guardedProd = dilate(prodBin, width, height, 4);
   const detached = new Uint8Array(n);
   let total = 0;
@@ -1067,22 +1126,32 @@ export function extractDetachedMarginMarks(
 
   const results: { readonly mask: Uint8Array; readonly core: Uint8Array; readonly bounds: ScenePixelBox }[] = [];
   for (const comp of significant) {
+    // A component's labels lie inside its box, and a radius-2 dilation of them inside that box grown by 2, so the
+    // per-component passes visit only that window (every pixel outside it stays 0, as in a full-frame pass).
+    const { x: bx, y: by, width: bw, height: bh } = comp.box;
     const compBin = new Uint8Array(n);
     let fgCount = 0;
-    for (let i = 0; i < n; i++) {
-      if (labels[i] === comp.id && detached[i]) {
-        compBin[i] = 1;
-        fgCount++;
+    for (let y = by; y < by + bh; y++) {
+      for (let i = y * width + bx, end = i + bw; i < end; i++) {
+        if (labels[i] === comp.id && detached[i]) {
+          compBin[i] = 1;
+          fgCount++;
+        }
       }
     }
     if (fgCount < 6) continue;
     const padded = dilate(compBin, width, height, 2);
     const mask = new Uint8Array(n);
-    for (let i = 0; i < n; i++) {
-      if (padded[i] && !guardedProd[i]) mask[i] = 255;
+    const core = new Uint8Array(n);
+    const px0 = Math.max(0, bx - 2), px1 = Math.min(width, bx + bw + 2);
+    for (let y = Math.max(0, by - 2), py1 = Math.min(height, by + bh + 2); y < py1; y++) {
+      for (let i = y * width + px0, end = y * width + px1; i < end; i++) {
+        if (padded[i] && !guardedProd[i]) mask[i] = 255;
+        core[i] = compBin[i]! * 255;
+      }
     }
     const bounds = maskBoundingBox(mask, width, height, 128);
-    if (bounds) results.push(Object.freeze({ mask, core: compBin.map(value => value * 255), bounds }));
+    if (bounds) results.push(Object.freeze({ mask, core, bounds }));
   }
   return Object.freeze(results);
 }
