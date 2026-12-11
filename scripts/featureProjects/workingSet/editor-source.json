@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d4f2daae3a63005ebfee2b1a670e7f9cd4825fc3",
-  "editorRevision": "d4f2daae3a63005ebfee2b1a670e7f9cd4825fc3",
+  "qualifiedBase": "a5ff36e0b0c75bfb8ac96f9f95fe1774fda19cc7",
+  "editorRevision": "a5ff36e0b0c75bfb8ac96f9f95fe1774fda19cc7",
   "files": [
     {
       "path": "index.html",
@@ -18041,8 +18041,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodInspector.tsx",
-      "sha256": "d2aa443e4b9a94b5ce5e56ac144fd8b5bb67851b27161a897c639ae34e5e3b37",
-      "bytes": 18913
+      "sha256": "a572d258b8f8321df004258f8e353cd8103f0cba4b43443f18956734d53e41e2",
+      "bytes": 18929
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodInspectorDraft.tsx",
@@ -18051,8 +18051,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodInspectorViewport.tsx",
-      "sha256": "edcb2355783d794992798a05ca74bfcdad316b019b86748bbafea4736c58714a",
-      "bytes": 14751
+      "sha256": "3c600488486d5a3016c5ed1e2cc5cc5ca14efa30a8f8c023f8c9c044416870fa",
+      "bytes": 15135
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodLiveStage.tsx",
