@@ -42,12 +42,19 @@ import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/
 import { methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import {
   isMarginTextReviewOverride,
+  isMethodPersonFlagFailure,
   methodProductPointDigest,
   methodReviewFailureDigest,
   projectMethodSource,
   type ProjectMethodReviewOverride,
 } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
+import {
+  faceGridIsProductMarkV1,
+  upsampleFaceConfidenceGridAlpha8V1,
+  type FaceConfidenceGridV1,
+} from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
+import { needCheckPlainBackground } from './projectMethodNeedCheckModel';
 import { learnProjectBrandMarks } from './projectMethodBrandMarks';
 import {
   acceptProjectSample,
@@ -304,23 +311,134 @@ export async function preparePointCutoutInReview(input: ReviewResolveContext & {
   };
 }
 
+/**
+ * Whether a held receipt is the person-or-pet flag on a photo whose stored measurement found a plain backdrop (the
+ * same gate that offers the click, `canRetryNeedCheckCutout`). Read from stored data only, never from the screen.
+ */
+function personFlagHoldOnPlainBackdrop(failureJson: string, photo: LibraryProject['documents'][number] | undefined): boolean {
+  try {
+    const receipt = JSON.parse(failureJson) as { failures?: unknown; subject?: { route?: unknown } } | null;
+    const failures = Array.isArray(receipt?.failures) ? receipt.failures.filter((f): f is string => typeof f === 'string') : [];
+    return isMethodPersonFlagFailure(failures) && receipt?.subject?.route !== 'busy-scene' && needCheckPlainBackground(photo);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True only when a face the click cut still carries is print on the clicked product, not a person: the face lies on
+ * the clicked cut-out and the selfie model calls most of that object background (`faceGridIsProductMarkV1`), and then
+ * one of two readings of the selfie matte holds. Any missing or mis-sized input refuses.
+ * - The model calls the face person: it must find no person anywhere in the frame beyond the face itself. Every
+ *   person-matte pixel counts, wherever it lies and whether or not it touches the face: a real head brings hair, a
+ *   neck, ears, shoulders, hands or legs, even when a carried product hides the torso and splits the body into
+ *   separate pieces. Only a thin ring around the face (grid upsampling against the matte's own edge) is forgiven.
+ * - The model calls the face background: the face is not the person it sees, so a person-called object elsewhere (a
+ *   doll or mannequin touching the box) is a different object. Released only while no person pixel lies on the
+ *   clicked cut-out and none lies within half a face side of the face (hair, a neck, ears or a hand).
+ * Residual, held by design elsewhere: a real face the model sees as face skin alone, with nothing else of the person
+ * in the frame, or a real face the model misses while finding only body parts away from both the face and the
+ * clicked cut-out, cannot be told from print here; it is released.
+ */
+export function clickedFaceIsProductPrint(
+  face: FaceConfidenceGridV1,
+  width: number,
+  height: number,
+  clicked: Uint8Array,
+  personMatte: Uint8Array | null,
+): boolean {
+  const n = width * height;
+  if (!personMatte || clicked.length !== n || personMatte.length !== n) return false;
+  if (!faceGridIsProductMarkV1(face, width, height, clicked, personMatte)) return false;
+  const faceMask = upsampleFaceConfidenceGridAlpha8V1(face, width, height);
+  if (!faceMask) return false;
+  let near = new Uint8Array(n);
+  let faceArea = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (faceMask[i]! < 128) continue;
+    faceArea += 1;
+    near[i] = 1;
+  }
+  if (faceArea === 0) return false;
+  // The forgiven ring: about a twentieth of the face's side, one to four pixels.
+  const ring = Math.min(4, Math.max(1, Math.round(Math.sqrt(faceArea) * 0.05)));
+  for (let step = 0; step < ring; step += 1) {
+    const grown = near.slice();
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (!near[y * width + x]) continue;
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (let dx = -1; dx <= 1; dx += 1) {
+            const nx = x + dx, ny = y + dy;
+            if (nx >= 0 && nx < width && ny >= 0 && ny < height) grown[ny * width + nx] = 1;
+          }
+        }
+      }
+    }
+    near = grown;
+  }
+  // The face's own box grown by half a face side: where a real head's hair, neck, ears or a hand would show.
+  const reach = Math.max(ring, Math.round(Math.sqrt(faceArea) * 0.5));
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let i = 0; i < n; i += 1) {
+    if (faceMask[i]! < 128) continue;
+    const x = i % width, y = (i - x) / width;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  let person = 0;
+  let beyondFace = 0;
+  let offClicked = 0;
+  let onFace = 0;
+  let onClicked = 0;
+  let aroundFace = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (personMatte[i]! < 128) continue;
+    person += 1;
+    if (faceMask[i]! >= 128) onFace += 1;
+    if (!near[i]) beyondFace += 1;
+    if (clicked[i]! < 128) offClicked += 1;
+    else onClicked += 1;
+    const x = i % width, y = (i - x) / width;
+    if (x >= minX - reach && x <= maxX + reach && y >= minY - reach && y <= maxY + reach) aroundFace += 1;
+  }
+  const slack = faceArea * 0.02;
+  if (onFace > slack) return beyondFace <= slack && offClicked <= person * 0.02;
+  return onClicked <= slack && aroundFace <= slack;
+}
+
 async function pointCutoutEvidence(
   source: LocalMethodSource,
   pixelDigest: string,
   point: ProductCutoutPoint,
   signal: AbortSignal,
+  personFlagOnPlainBackdrop: boolean,
 ): Promise<LocalMethodSource['evidence']> {
   const working = localMethodWorkingSource(source);
   const { computeSubjectCutout } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
-  let hasFace = false;
+  let reportedFace = null as FaceConfidenceGridV1 | null;
+  let personMatte = null as Uint8Array | null;
   const cutout = await computeSubjectCutout(
     { width: working.width, height: working.height, rgba: working.data, documentId: source.identity, hint: { point } },
-    signal, undefined, { retainRuntime: true, onFaceGrid: face => { hasFace = face !== null; } },
+    signal, undefined, {
+      retainRuntime: true,
+      onFaceGrid: face => { reportedFace = face; },
+      // Only a person-flag hold on a stored plain backdrop may weigh the selfie model's matte, so only it asks for one.
+      ...(personFlagOnPlainBackdrop ? { onPersonMatte: (matte: Uint8Array | null) => { personMatte = matte; } } : {}),
+    },
   );
-  // Any face refuses, the person-or-pet flag included: the worker has already cleared weak faces the selfie model
-  // reads as a product mark, so a face left here is one that model calls mostly person (a full-length person's small
-  // face is weak and lies wholly on their own cut-out). Overriding it needs that person matte on the clicked cut-out.
-  if (!cutout || cutout.faceGrid || hasFace) return undefined;
+  if (!cutout) return undefined;
+  // A face refuses, the person-or-pet flag included, unless it is print on the clicked product: the worker has already
+  // cleared weak faces the selfie model reads as a mark on the whole-photo plain-backdrop cut; one left here is
+  // released only on a person-flag hold on a stored plain backdrop, judged on the object the person clicked against
+  // that model's own matte (a full-length person's small weak face lies wholly on a cut-out the model calls person).
+  const faces = [cutout.faceGrid ?? null, reportedFace].filter((face): face is FaceConfidenceGridV1 => face !== null);
+  if (faces.length > 0 && !(personFlagOnPlainBackdrop
+    && faces.every(face => clickedFaceIsProductPrint(face, working.width, working.height, cutout.alpha, personMatte)))) {
+    return undefined;
+  }
   const assessed = assessSubjectMatte(working, cutout.alpha, {
     pieces: countSubjectMattePieces(cutout.alpha, working.width, working.height),
   });
@@ -468,7 +586,8 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
         const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
         const effectiveSubjectEvidence = scope.offlineOnly ? undefined : subjectEvidence;
         const evidence = pointRetry
-          ? await pointCutoutEvidence(source, witness.pixelDigest, pointRetry.point, pointRetry.signal)
+          ? await pointCutoutEvidence(source, witness.pixelDigest, pointRetry.point, pointRetry.signal,
+            personFlagHoldOnPlainBackdrop(item.methodFailureJson, project.documents.find(doc => doc.id === target.documentRefId)))
           : await (
           capabilityRunOptions
             ? effectiveSubjectEvidence?.(definition, sourceWithMark, signal, capabilityRunOptions)

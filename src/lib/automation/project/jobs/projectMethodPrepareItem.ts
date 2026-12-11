@@ -37,13 +37,14 @@ export async function prepareProjectMethodItem(input: {
   readonly reviewDraft?: boolean;
   /**
    * Shadow context (read-only): receives the plain values `buildPhotoContext` needs, beside the result, for a held
-   * photo. Only the scene class (a fixed sample of the source pixels) is measured anew, and only when this is set; none
-   * of it is part of the result, so the result (and the worker message) is unchanged; a throwing callback is ignored.
+   * photo, and the native size alone (no hold reason) for a released one. Only the scene class (a fixed sample of the
+   * source pixels) is measured anew, and only when this is set; none of it is part of the result, so the result (and
+   * the worker message) is unchanged; a throwing callback is ignored.
    */
   readonly onPhotoContext?: (context: PhotoContextInput) => void;
 }): Promise<PreparedProjectMethodItem> {
   const { source, expected, definition, parameters, markSet, subjectEvidence, assertActive, runOptions } = input;
-  // Held photos only, after the result is settled: the scene class is measured here and passed to the callback alone.
+  // After the result is settled: the scene class is measured here and passed to the callback alone.
   const report = (context: PhotoContextInput) => {
     if (!input.onPhotoContext) return;
     try {
@@ -80,7 +81,11 @@ export async function prepareProjectMethodItem(input: {
   const result = await measureProjectMethodTiming('prepare.local-method', () => input.reviewDraft
     ? runLocalMethod(definition, preparedSource, parameters, undefined, runOptions, 'review')
     : runLocalMethod(definition, preparedSource, parameters, undefined, runOptions));
-  if (result.status !== 'needs-check') return { kind: 'passed', result };
+  if (result.status !== 'needs-check') {
+    // A released photo: no hold reason, so its scene class is what the shadow scene log keys on.
+    report({ nativeWidth: source.width, nativeHeight: source.height });
+    return { kind: 'passed', result };
+  }
   const markFailure = result.receipt.failures.find(failure => failure === 'stale-mark-evidence' || failure === 'invalid-mark-evidence');
   if (markFailure) return { kind: 'mark-error', error: markFailure };
   const reason = result.receipt.capabilityVerdicts?.find(verdict => !verdict.pass)?.name

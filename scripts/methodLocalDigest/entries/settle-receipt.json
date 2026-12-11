@@ -1,15 +1,14 @@
 {
-  "base": "8451343e81846b38941654f65f9abf99ce2263b6a95ce3523cbd100ec45133be",
-  "accepted": "93b1ed77560e20c3cc2a69ab6bc9b31d45fc278c23ec9eb439c513283d01e37a",
+  "base": "6ea5174e55db4cc1b18b67dad860cd53f9023e0993d7c42cb4f434b78ebcd586",
+  "accepted": "f183d6c7f50d0ea8bd20fd0d6ead06f69432fe21d9e9133d219da3c2b0d9a9a3",
   "declarations": [
     {
-      "lane": "ctx-photoscene",
+      "lane": "w-downscalememo",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-        "src/lib/automation/project/jobs/projectMethodPrepareItem.ts"
+        "src/lib/automation/generalImage/methodLocalSubject.ts"
       ],
       "kind": "equivalent",
-      "reason": "Shadow-only scene class: computed in prepareProjectMethodItem only on held paths when onPhotoContext is set, passed only to that callback, and copied by projectMethodContextNote into the shadow note. No result, hold, receipt, worker message or pixel changes; photoSceneClass.test.ts proves byte-identical methodJobJson for held results and toEqual for passed results, and 0 scene calls on passed photos."
+      "reason": "localMethodWorkingSource memoised per source buffer; results are byte-identical (test compares to an uncached reference), so no saved Look output or hold changes. Re-pin only."
     }
   ],
   "legacyIdentity": []

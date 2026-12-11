@@ -171,6 +171,7 @@ import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageMo
 import { sha256Bytes } from '@/lib/automation/core/digest';
 
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
+import { askTurnJournal, type AskTurn } from './askTurnMemory';
 import type { GeneralImageTaskLifecycle, ProgramMemoryDraft, ReplayedProgram } from './generalImageTaskKeep';
 import { maskAsset, sourceAsset } from './generalImageTaskAdmission';
 import { createGeneralImageProgramWorkerSources, resolveProgramUpscaler } from './generalImageProgramWorkerSources';
@@ -370,6 +371,11 @@ interface ProgramTaskPorts<RequestToken> {
   readonly nextCandidateNumber: () => number;
   readonly retainDeadlineDelivery: (taskId: string, candidateId: string) => void;
   readonly offerLocalAlternative: (winner: GeneralImageCandidate, load: (current: () => boolean) => Promise<void>) => void;
+  /**
+   * Earlier Ask turns on the same document, oldest first (askTurnMemory.ts). Absent, or empty, leaves the planner
+   * journal empty as before; only planner-role requests carry it, never the critic.
+   */
+  readonly priorTurns?: () => readonly Pick<AskTurn, 'goal' | 'outcome'>[];
 }
 
 function measureMaskMeanLinearLuminance(
@@ -877,6 +883,8 @@ export function createGeneralImageProgramTask<RequestToken>(
     if (!captured || !status) return;
     const taskId = ports.view().taskId;
     if (taskId === null) return;
+    // Earlier Ask turns on this photo for the planner (off unless the controller's askTurnMemory option is set).
+    const priorTurnJournal = () => askTurnJournal(ports.priorTurns?.() ?? []);
     const source = sourceAsset(captured.assets);
     if (!source) {
       ports.fail(runEpoch, 'internal', 'No source photo is bound to this task.', 'failed');
@@ -1754,7 +1762,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         goal: ports.view().goal,
         assets: captured.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })),
         previews: reviewPreviews,
-        journal: [],
+        journal: confirmsGrounding ? priorTurnJournal() : [],
         feedback: '',
         previousProgram: null,
         observations: [],
@@ -2853,7 +2861,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             goal: ports.view().goal,
             assets: captured.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })),
             previews,
-            journal: [],
+            journal: priorTurnJournal(),
             feedback: '',
             previousProgram: null,
             observations: [],

@@ -48,7 +48,7 @@ describe('prepareProjectMethodItem photo context (shadow)', () => {
     expect(buildPhotoContext(seen[0]!)).toMatchObject({ holdReason: 'source-enlargement-required', enlargementLimit: 1.5 });
   }, 60_000);
 
-  it('ignores a throwing callback, reports a stale source, and reports nothing for a passed photo', async () => {
+  it('ignores a throwing callback, reports a stale source, and reports a passed photo without a hold reason', async () => {
     const base = await inputs();
     shared.hold = true;
     const without = await prepareProjectMethodItem(base);
@@ -67,6 +67,10 @@ describe('prepareProjectMethodItem photo context (shadow)', () => {
     const passed = await prepareProjectMethodItem({ ...base, onPhotoContext: c => { passedSeen.push(c); } });
     expect(passed.kind).toBe('passed');
     expect(passed).toEqual(plain);
-    expect(passedSeen).toEqual([]);
+    // A released photo: its size (and scene) only, so the shadow scene log can key on it.
+    expect(passedSeen).toHaveLength(1);
+    expect(buildPhotoContext(passedSeen[0]!)?.holdReason).toBeUndefined();
+    const thrownPassed = await prepareProjectMethodItem({ ...base, onPhotoContext: () => { throw new Error('boom'); } });
+    expect(thrownPassed).toEqual(plain);
   }, 60_000);
 });
