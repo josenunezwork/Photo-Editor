@@ -14,10 +14,10 @@
 // from the compiled module (scripts/bench/jpegWasmHeap/measure.ts has the numbers); smaller files keep one instance.
 // Pixels do not depend on the instance (libjpeg has no state between files), so they are identical either way.
 //
-// The glue already copies the RGBA out of the WASM heap into a fresh JS Uint8ClampedArray. For a decode above the reset
-// threshold that array is returned as is (a Uint8Array over the same private buffer), so a 64 MP frame is not copied a
-// second time while the heap is still alive; smaller decodes keep their own copy. The no-copy path is taken only when
-// the array is not a view of the instance's memory and owns its whole buffer, so it can never alias a reused heap.
+// The glue copies the RGBA out of the WASM heap into a fresh JS Uint8ClampedArray (embind has no caller-buffer API).
+// That copy is the one full-size copy: the array is returned as is (a Uint8Array over the same private buffer) at every
+// size, so no frame is copied a second time. The no-copy path is taken only when the array is not a view of the
+// instance's memory and owns its whole buffer, so it can never alias a reused heap; otherwise the frame is copied.
 //
 // Neither backend colour-manages or reads EXIF orientation: callers get the stored raster and apply ICC and orientation
 // themselves. Only 8-bit 1- and 3-component JPEGs come here (decode.ts refuses the rest first); limits are the caller's.
@@ -42,7 +42,7 @@ export const JPEG_WASM_RESET_PIXELS = 24_000_000;
 /** WASM instances created in this process, and how many were dropped after a large decode (never reset). */
 export const jpegWasmInstances = { created: 0, dropped: 0 };
 
-/** WASM frames returned as a fresh copy, and large frames returned over the glue's own buffer without one (never reset). */
+/** WASM frames returned as a fresh copy, and frames returned over the glue's own buffer without one (never reset). */
 export const jpegWasmFrames = { copied: 0, views: 0 };
 
 const require = createRequire(import.meta.url);
@@ -113,17 +113,17 @@ export function setJpegWasmResetPixels(pixels: number): void {
   resetPixels = pixels;
 }
 
-/** For the bench and tests: false copies every frame, as before the no-copy path existed. */
+/** For the bench and tests: false copies every frame, as before the no-copy path existed (the name predates all sizes). */
 export function setJpegWasmLargeFrameView(enabled: boolean): void {
   largeFrameView = enabled;
 }
 
 /**
- * The glue's array returned without a copy, when allowed: a decode above the reset threshold (its instance is dropped
- * next), and an array that owns its whole private buffer, which is not the instance's memory. Null means copy.
+ * The glue's array returned without a copy, when allowed: an array that owns its whole private buffer, which is not the
+ * instance's memory (so a kept instance's next decode cannot overwrite it). Null means copy.
  */
-function largeFrameWithoutCopy(data: Uint8ClampedArray, pixels: number): Uint8Array | null {
-  if (!largeFrameView || pixels <= resetPixels) return null;
+function frameWithoutCopy(data: Uint8ClampedArray): Uint8Array | null {
+  if (!largeFrameView) return null;
   const buffer = data.buffer;
   if (!(buffer instanceof ArrayBuffer) || buffer === wasmMemory?.buffer) return null;
   if (data.byteOffset !== 0 || data.byteLength !== buffer.byteLength) return null;
@@ -166,7 +166,7 @@ export function decodeJpegRgbaFast(bytes: Uint8Array, options: FastJpegOptions =
     // The frame is settled before the drop: result.data could be a view of the instance's memory.
     const pixels = result ? result.width * result.height : 0;
     if (result && wasmMessages.length === 0 && result.width > 0 && result.height > 0 && result.data.length === result.width * result.height * 4) {
-      let data = largeFrameWithoutCopy(result.data, pixels);
+      let data = frameWithoutCopy(result.data);
       if (data) jpegWasmFrames.views += 1;
       else {
         data = new Uint8Array(result.data.length);

@@ -2,7 +2,8 @@
  * The mozjpeg WASM decoder's heap and process memory across a run of mixed 12 MP / 64 MP JPEGs (synthetic, encoded
  * here). Arms: "keep" keeps one instance for the process and copies every frame (before desk-wasmheap); "copy" drops
  * the instance after a decode above JPEG_WASM_RESET_PIXELS and copies every frame (before desk-decodeview); "view"
- * drops it and returns those large frames without a second copy (today's default). Each arm and run length runs in its own child process, so peak RSS is that
+ * drops it and returns every frame over the glue's buffer without a second copy (today's default; large frames only
+ * before desk-decodeinto). Each arm and run length runs in its own child process, so peak RSS is that
  * run's own. Reports the WASM heap and RSS after the run (after a forced GC), peak RSS, and per-decode ms for 12 MP and
  * 64 MP files; the whole matrix repeats --runs times and the medians are printed.
  * Run: npx vite-node scripts/bench/jpegWasmHeap/measure.ts [--runs 3] [--arms keep,copy,view] [--cache <dir>] [--out <file.json>]
