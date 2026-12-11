@@ -14,6 +14,7 @@ import {
   createWindowSection,
   initialHash,
   isPayloadWithinCaps,
+  payloadCapFailure,
   loadSections,
   registerChannels,
   smokeSections,
@@ -488,6 +489,28 @@ describe('IPC router', () => {
     expect(isPayloadWithinCaps({ big: new Uint8Array(0) })).toBe(true);
     expect(isPayloadWithinCaps(new Array(70_000).fill(0))).toBe(false);
     expect(isPayloadWithinCaps(() => 1)).toBe(false);
+  });
+
+  it('refuses every non-plain object, whose contents the size walk cannot see', async () => {
+    // Structured clone carries these across IPC; Object.keys sees none of their contents.
+    const bigMap = new Map(Array.from({ length: 200_000 }, (_, index) => [index, 'x'.repeat(100)]));
+    expect(isPayloadWithinCaps(bigMap)).toBe(false);
+    expect(isPayloadWithinCaps({ nested: bigMap })).toBe(false);
+    expect(isPayloadWithinCaps(new Set(['x'.repeat(100)]))).toBe(false);
+    expect(isPayloadWithinCaps(new Date(0))).toBe(false);
+    expect(isPayloadWithinCaps(/x/u)).toBe(false);
+    expect(isPayloadWithinCaps(new Error('x'))).toBe(false);
+    expect(isPayloadWithinCaps(new Blob(['x'.repeat(100_000)]))).toBe(false);
+    expect(isPayloadWithinCaps({ list: [new Map()] })).toBe(false);
+    class Box { readonly value = 1; }
+    expect(isPayloadWithinCaps(new Box())).toBe(false);
+    expect(payloadCapFailure(bigMap)).toBe('bad-request');
+    expect(await route('folders.read', trusted, { grantId: GRANT, path: 'a', extra: bigMap })).toEqual({ ok: false, code: 'bad-request' });
+    // An oversized plain payload holding a Map is still refused, whichever cap trips first.
+    expect(payloadCapFailure({ big: 'x'.repeat(40_000), map: new Map() })).not.toBeNull();
+    // Plain shapes still pass, including null-prototype objects.
+    expect(isPayloadWithinCaps(Object.assign(Object.create(null) as object, { grantId: GRANT }))).toBe(true);
+    expect(isPayloadWithinCaps({ grantId: GRANT, entries: [{ name: 'a' }] })).toBe(true);
   });
 
   it('returns a throwing handler as a code with no message text', async () => {

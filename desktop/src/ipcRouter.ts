@@ -1,7 +1,7 @@
 // The IPC router: the only door from the renderer into main. Every call is checked in this order:
 // 1. the sender is the main frame of the app window, at `gimpshop://app`;
 // 2. the channel is a contract channel;
-// 3. the payload is within the size caps;
+// 3. the payload is within the size caps, built only of plain data;
 // 4. the payload passes the contract's `parseRequest`;
 // 5. the channel's section is loaded (else `unavailable`).
 // A handler's result is checked with `parseResponse` before it leaves. Every failure crosses as
@@ -88,12 +88,25 @@ export const MAX_STRUCTURED_PAYLOAD = 64 * 1024;
 const MAX_PAYLOAD_DEPTH = 8;
 
 /**
- * True when a payload fits: binary bytes within the 512 MB transfer cap, everything else within
- * 64 KB, at most 8 levels deep. Stops walking as soon as a cap is passed.
+ * Only plain objects (prototype `Object.prototype` or `null`) are walked. Anything else structured
+ * clone can carry (Map, Set, Date, RegExp, Error, Blob, class instances) keeps its contents out of
+ * `Object.keys`, so the walk could not size it; no contract payload uses one, so it is refused.
  */
-export function isPayloadWithinCaps(payload: unknown): boolean {
+function isPlainObject(value: unknown): value is object {
+  if (typeof value !== 'object' || value === null) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * Checks a payload against the caps: binary bytes within the 512 MB transfer cap, everything else
+ * within 64 KB, at most 8 levels deep (`too-large`), and only plain objects, arrays, primitives and
+ * binary buffers (`bad-request`). Null when it fits. Stops walking at the first failure.
+ */
+export function payloadCapFailure(payload: unknown): 'too-large' | 'bad-request' | null {
   let structured = 0;
   let binary = 0;
+  let failure: 'too-large' | 'bad-request' = 'too-large';
   const walk = (value: unknown, depth: number): boolean => {
     if (depth > MAX_PAYLOAD_DEPTH) return false;
     if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'number') {
@@ -108,7 +121,7 @@ export function isPayloadWithinCaps(payload: unknown): boolean {
       structured += 8;
       if (value.length > MAX_STRUCTURED_PAYLOAD) return false;
       for (const entry of value) if (!walk(entry, depth + 1)) return false;
-    } else if (typeof value === 'object') {
+    } else if (isPlainObject(value)) {
       const keys = Object.keys(value);
       if (keys.length > MAX_STRUCTURED_PAYLOAD) return false;
       for (const key of keys) {
@@ -116,11 +129,17 @@ export function isPayloadWithinCaps(payload: unknown): boolean {
         if (!walk((value as Record<string, unknown>)[key], depth + 1)) return false;
       }
     } else {
+      failure = 'bad-request';
       return false;
     }
     return structured <= MAX_STRUCTURED_PAYLOAD && binary <= DESKTOP_MAX_TRANSFER_BYTES;
   };
-  return walk(payload, 0);
+  return walk(payload, 0) ? null : failure;
+}
+
+/** True when a payload fits every cap of `payloadCapFailure`. */
+export function isPayloadWithinCaps(payload: unknown): boolean {
+  return payloadCapFailure(payload) === null;
 }
 
 // --- Sender check ----------------------------------------------------------------------------
@@ -170,7 +189,8 @@ export function createRoute(options: RouterOptions): Route {
   return async (channel, event, payload) => {
     if (!isTrustedSender(event, options.getWindow())) return fail('denied');
     if (!isDesktopChannel(channel)) return fail('bad-request');
-    if (!isPayloadWithinCaps(payload)) return fail('too-large');
+    const capFailure = payloadCapFailure(payload);
+    if (capFailure !== null) return fail(capFailure);
     const request = parseRequest(channel, payload);
     if (!request.ok) return fail(request.code);
     if (channel === 'capabilities') {
