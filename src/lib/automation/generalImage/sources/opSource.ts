@@ -10,7 +10,7 @@ import { fitBrandMarkToSlot } from '@/lib/automation/generalImage/logoPlacement'
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { OperationCorner } from '@/lib/automation/generalImage/operationRegistry';
-import { executeLocalPhotoFrame } from '@/lib/automation/generalImage/localFrameRunner';
+import { executeLocalPhotoFrame, LOCAL_FRAME_REFUSALS, type LocalFrameRefusalCode } from '@/lib/automation/generalImage/localFrameRunner';
 import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -365,12 +365,27 @@ export function backgroundLayerParameters(source: Extract<Source, { op: string }
   };
 }
 
+/**
+ * A background layer's `where` is the backdrop and the subject is its inverse, so an empty subject means the
+ * planner pointed `where` at the whole area. Say that, so the next program can aim at the backdrop only.
+ */
+const BACKGROUND_EMPTY_SUBJECT_CAUSE = 'the layer\'s where covers the whole area as backdrop, so no subject is left to keep;'
+  + ' aim where at the backdrop only, for example {"not":{"part":"<subject part>"}}.';
+
+function backgroundRefusalMessage(lead: string, refusal: { code: LocalFrameRefusalCode; detail: string } | null): string {
+  if (!refusal) return lead;
+  const cause = refusal.code === 'empty-matte' ? BACKGROUND_EMPTY_SUBJECT_CAUSE : LOCAL_FRAME_REFUSALS[refusal.code];
+  return `${lead.slice(0, -1)}: ${cause}`;
+}
+
 /** A LayerProgram background Source renders on the supplied photo grid, including during Keep. */
 export function renderBackgroundLayerSource(source: Extract<Source, { op: string }>, rgbCrop: RgbCrop, alpha: Uint8Array,
   catalogueRevision?: SourceExecutionContext['catalogueRevision']): RgbCrop {
   const { roi, width, height } = rgbCrop;
   const { mode, rgb, edgeSoftness } = backgroundLayerParameters(source);
   const subjectMatte = Uint8Array.from(alpha, v => 255 - v);
+  let refusal = null as { code: LocalFrameRefusalCode; detail: string } | null;
+  const onRefusal = (code: LocalFrameRefusalCode, detail: string) => { refusal = { code, detail }; };
   if (source.op === 'replace-background') {
     const sourceAlphaCutout = rgbCrop.data.some((v, idx) => idx % 4 === 3 && v < 255);
     const framed = executeLocalPhotoFrame({
@@ -389,9 +404,10 @@ export function renderBackgroundLayerSource(source: Extract<Source, { op: string
       workingAlpha: null,
       sourceAlphaCutout,
       refractiveTrimap: false,
-    }, { sourceGrid: true });
+    }, { sourceGrid: true, onRefusal });
     if (!framed) {
-      throw new SourceUnavailableError('op:replace-background', 'Background replacement could not frame the subject matte.');
+      throw new SourceUnavailableError('op:replace-background',
+        backgroundRefusalMessage('Background replacement could not frame the subject matte.', refusal));
     }
     return { width, height, roi: { ...roi }, data: framed.rgba };
   }
@@ -406,10 +422,11 @@ export function renderBackgroundLayerSource(source: Extract<Source, { op: string
     { width, height },
     op,
     { edgeSoftness },
-    { sourceGrid: true, catalogueRevision },
+    { sourceGrid: true, catalogueRevision, onRefusal },
   );
   if (!cutout) {
-    throw new SourceUnavailableError('op:cutout-background', 'Cutout background could not render the subject matte.');
+    throw new SourceUnavailableError('op:cutout-background',
+      backgroundRefusalMessage('Cutout background could not render the subject matte.', refusal));
   }
   return { width, height, roi: { ...roi }, data: cutout.image.data };
 }
