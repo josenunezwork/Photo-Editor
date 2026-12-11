@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a01ead4393b4f4446caebb2b0f5ae53182fd3095",
-  "editorRevision": "a01ead4393b4f4446caebb2b0f5ae53182fd3095",
+  "qualifiedBase": "7ca06867c9e60fc1ba9cd6d288419adecd6e29cd",
+  "editorRevision": "7ca06867c9e60fc1ba9cd6d288419adecd6e29cd",
   "files": [
     {
       "path": "index.html",
@@ -2786,8 +2786,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageLocalGeometry.ts",
-      "sha256": "cf09b4510786279802c40a1fe61cef902f0d040ba6dda21f5af346051eac33b0",
-      "bytes": 13246
+      "sha256": "f323f8bcc3a5ca40065d20c4604c039344983e68d85a7a433accff395c4fe95f",
+      "bytes": 13805
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageLocalGeometryDelivery.ts",
@@ -6256,8 +6256,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/perspectiveStraightenRequest.ts",
-      "sha256": "b538f483630080d0985e2b9a34753345c4d4c0f48a0c7f652f0d717105c35743",
-      "bytes": 10071
+      "sha256": "a7c1adc5f5c83b52aae06511e4817793ca8480e62260ec677dbefdc01e6080ac",
+      "bytes": 11329
     },
     {
       "path": "src/lib/automation/generalImage/photoPhysicsProfile.ts",
@@ -12121,8 +12121,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "7756bf1231d1e9034934e2a393dfba8bf133a169a135a620c19593ac7d991c4f",
-      "bytes": 172498
+      "sha256": "50595bb2406ed2af103a48d727c6bafadb2101ac1adf9cf64f3c7af9022e8e48",
+      "bytes": 172579
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/afterNextPaint.ts",
@@ -12143,6 +12143,11 @@
       "path": "src/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy.ts",
       "sha256": "4ae09b532bf2ecc5679b51bba8b10514ed8f613fc4755a8fea6acc7734b853cd",
       "bytes": 1944
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/host/askPerspectiveFaceRoute.ts",
+      "sha256": "d148279977c16d3111e4c0683c66ea956a56a74ea35ab4feddfdad0253d79f8e",
+      "bytes": 725
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askProjectContext.ts",
