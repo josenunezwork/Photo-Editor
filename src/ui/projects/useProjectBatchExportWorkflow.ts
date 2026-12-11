@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { batchExportFirstFailureDetail } from '@/lib/library/batchExportCopy';
 import { runControlledProjectExport, type ControlledProjectExportProgress, type ControlledProjectExportResult, type ProjectExportDeliveryKind, type ProjectExportDeps } from '@/lib/library/batchExport';
 import { captureDeliveryHeads, deliveredPhotoIds, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
-import { newProjectExportReceiptId, recordProjectExportReceipt, type ProjectExportActivityOutcome } from '@/lib/library/projectExportActivity';
+import { newProjectExportReceiptId, recordProjectExportReceipt, type ProjectExportActivityOutcome, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createRunWakeLock, type RunWakeLock } from '@/lib/platform/runWakeLock';
@@ -28,6 +28,28 @@ export interface ProjectBatchExportView extends Omit<ControlledProjectExportProg
 }
 export interface ProjectBatchExportOutcome extends ControlledProjectExportResult {
   current: () => boolean;
+}
+/**
+ * Holds the export receipts and delivered-photo records of exports that write into one archive saved later. Each
+ * record is built when its export settles (same contents and time as an unheld one) and written only by `release`,
+ * once the archive is saved; `drop` forgets them when it is not.
+ */
+export interface ProjectExportRecordHold {
+  hold: (write: () => void) => void;
+  release: () => void;
+  drop: () => void;
+}
+export function createProjectExportRecordHold(): ProjectExportRecordHold {
+  let pending: (() => void)[] = [];
+  return {
+    hold: write => { pending.push(write); },
+    release: () => {
+      const writes = pending;
+      pending = [];
+      for (const write of writes) write();
+    },
+    drop: () => { pending = []; },
+  };
 }
 interface ExportOwner {
   pending: boolean;
@@ -101,7 +123,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
 
   const run = async (project: Pick<LibraryProject, 'id' | 'name' | 'createdAt'>, scope: string,
     documents: readonly LibraryDocumentRef[], deps: ProjectExportDeps, reservation: ProjectExportReservation,
-    onProgress?: (done: number) => void): Promise<ProjectBatchExportOutcome | null> => {
+    onProgress?: (done: number) => void, recordHold?: ProjectExportRecordHold): Promise<ProjectBatchExportOutcome | null> => {
     const { id: targetId, name: targetName, createdAt } = project;
     if (!mounted.current || owner.current?.pending || documents.length === 0 || !reservation.current()
       || useCreativeStudioLayoutStore.getState().open
@@ -123,12 +145,15 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     const receiptId = newProjectExportReceiptId();
     // Head witnesses as the export started; settlement records only the photos it delivered.
     const deliveryHeads = captureDeliveryHeads(documents);
+    // Written now, or held for an archive saved later (several presets in one ZIP); built now either way.
+    const record = (write: () => void) => { if (recordHold) recordHold.hold(write); else write(); };
     // One local receipt per attempt, written at settlement and before any departure return.
     const recordReceipt = (outcome: ProjectExportActivityOutcome, counts: { requested: number; failed: number; unrequested: number }) => {
       if (receiptRecorded) return;
       receiptRecorded = true;
-      recordProjectExportReceipt({ id: receiptId, projectId: targetId, projectCreatedAt: createdAt, at: Date.now(),
-        delivery: deps.delivery?.kind ?? 'downloads', total: documents.length, outcome, ...counts });
+      const receipt: ProjectExportReceipt = { id: receiptId, projectId: targetId, projectCreatedAt: createdAt, at: Date.now(),
+        delivery: deps.delivery?.kind ?? 'downloads', total: documents.length, outcome, ...counts };
+      record(() => { recordProjectExportReceipt(receipt); });
     };
     let reportProgress = onProgress;
     const attempt: ExportOwner = {
@@ -237,7 +262,8 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       recordReceipt(result.termination, { requested: result.summary.succeeded, failed: result.summary.failed.length, unrequested: result.unrequested });
       const delivered = deliveredPhotoIds(documents, result);
       if (delivered.length > 0) {
-        recordProjectDeliveryHeads({ projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered });
+        const heads = { projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered };
+        record(() => { recordProjectDeliveryHeads(heads); });
       }
       noticeAway({ outcome: result.termination, exported: result.summary.succeeded, toCheck: result.summary.failed.length });
       if (!attempt.current()) return null;
