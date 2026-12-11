@@ -67,7 +67,7 @@ import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
 import { discardStaleGlErrors, glBatchClean, glCallClean } from './gl/glErrorPolicy';
 import { GRADIENT_FILL_MAX_STOPS, GradientFillPrograms, type GradientFillSpec } from './gl/gradientFill';
-import { Program } from './gl/program';
+import { beginDeferredProgramLinks, deferProgramLinks, Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { beginDrawableDifference, drawableDifferenceFragmentShader, type PendingDrawableDifference } from './gl/drawableDifference';
 
@@ -208,6 +208,7 @@ export class Compositor {
   } | null = null;
   private programWarmup: IdleProgramWarmup | null = null;
   private warmupBusy: (() => boolean) | null = null;
+  private strokeBackupWarmTask: { key: string; id: number; idle: boolean } | null = null;
   private warmupStarted = false;
   private nextAtomicTextStageId = 0;
   private readonly gl: WebGL2RenderingContext;
@@ -362,29 +363,35 @@ export class Compositor {
     this.pool = new FboPool(this.gl, this.formats);
     this.resources = new ResourceManager(this.gl, this.formats);
     this.quad = new FullscreenQuad(this.gl);
-    this.convertProgram = new Program(this.gl, fullscreenVertexShader, convertFragmentShader);
-    this.copyProgram = new Program(this.gl, fullscreenVertexShader, copyFragmentShader);
-    this.warpProgram = new Program(this.gl, fullscreenVertexShader, warpFragmentShader);
-    this.flipProgram = new Program(this.gl, fullscreenVertexShader, flipFragmentShader);
-    this.rotateProgram = new Program(this.gl, fullscreenVertexShader, rotateFragmentShader);
-    this.compositeProgram = new Program(this.gl, fullscreenVertexShader, blendCompositeFragmentShader);
-    this.maskPropertiesProgram = new Program(this.gl, fullscreenVertexShader, maskPropertiesFragmentShader);
-    this.applyMaskProgram = new Program(this.gl, fullscreenVertexShader, applyMaskFragmentShader);
-    this.readback = new CompositorReadback(this.gl, this.quad);
-    this.presentProgram = new Program(this.gl, fullscreenVertexShader, presentFragmentShader);
-    this.comparisonOverlayProgram = new Program(this.gl, fullscreenVertexShader, comparisonOverlayFragmentShader);
-    this.adjustmentMixProgram = new Program(this.gl, fullscreenVertexShader, adjustmentMixFragmentShader);
-    this.histogramProgram = new Program(this.gl, fullscreenVertexShader, histogramFragmentShader);
-    this.paintCoverageProgram = new Program(this.gl, fullscreenVertexShader, paintCoverageFragmentShader);
-    this.drawableDifferenceProgram = new Program(this.gl, fullscreenVertexShader, drawableDifferenceFragmentShader);
-    this.paintImageProgram = new Program(this.gl, fullscreenVertexShader, paintImageFragmentShader);
-    this.replaceImageProgram = new Program(this.gl, fullscreenVertexShader, replaceImageFragmentShader);
-    this.resampleProgram = new Program(this.gl, fullscreenVertexShader, resampleFragmentShader);
-    this.ops = new OpExecutor(this.gl, this.formats, this.pool, this.quad);
-    this.layerStyles = new LayerStyleRenderer(this.gl, this.pool, this.quad, this.ops, (
-      base, target, layerTexture, layer, document, layerIsDocument, clipBase,
-    ) => this.drawTextureLayer(base, target, layerTexture, layer, document, layerIsDocument, clipBase),
-    (source, destination) => this.copyTexture(source, destination));
+    // Issue every built-in program without waiting on its link; the first draw that needs one settles it.
+    const endDeferredLinks = beginDeferredProgramLinks();
+    try {
+      this.convertProgram = new Program(this.gl, fullscreenVertexShader, convertFragmentShader);
+      this.copyProgram = new Program(this.gl, fullscreenVertexShader, copyFragmentShader);
+      this.warpProgram = new Program(this.gl, fullscreenVertexShader, warpFragmentShader);
+      this.flipProgram = new Program(this.gl, fullscreenVertexShader, flipFragmentShader);
+      this.rotateProgram = new Program(this.gl, fullscreenVertexShader, rotateFragmentShader);
+      this.compositeProgram = new Program(this.gl, fullscreenVertexShader, blendCompositeFragmentShader);
+      this.maskPropertiesProgram = new Program(this.gl, fullscreenVertexShader, maskPropertiesFragmentShader);
+      this.applyMaskProgram = new Program(this.gl, fullscreenVertexShader, applyMaskFragmentShader);
+      this.readback = new CompositorReadback(this.gl, this.quad);
+      this.presentProgram = new Program(this.gl, fullscreenVertexShader, presentFragmentShader);
+      this.comparisonOverlayProgram = new Program(this.gl, fullscreenVertexShader, comparisonOverlayFragmentShader);
+      this.adjustmentMixProgram = new Program(this.gl, fullscreenVertexShader, adjustmentMixFragmentShader);
+      this.histogramProgram = new Program(this.gl, fullscreenVertexShader, histogramFragmentShader);
+      this.paintCoverageProgram = new Program(this.gl, fullscreenVertexShader, paintCoverageFragmentShader);
+      this.drawableDifferenceProgram = new Program(this.gl, fullscreenVertexShader, drawableDifferenceFragmentShader);
+      this.paintImageProgram = new Program(this.gl, fullscreenVertexShader, paintImageFragmentShader);
+      this.replaceImageProgram = new Program(this.gl, fullscreenVertexShader, replaceImageFragmentShader);
+      this.resampleProgram = new Program(this.gl, fullscreenVertexShader, resampleFragmentShader);
+      this.ops = new OpExecutor(this.gl, this.formats, this.pool, this.quad);
+      this.layerStyles = new LayerStyleRenderer(this.gl, this.pool, this.quad, this.ops, (
+        base, target, layerTexture, layer, document, layerIsDocument, clipBase,
+      ) => this.drawTextureLayer(base, target, layerTexture, layer, document, layerIsDocument, clipBase),
+      (source, destination) => this.copyTexture(source, destination));
+    } finally {
+      endDeferredLinks();
+    }
   }
 
   uploadImageToLayer(layerId: string, source: TexImageSource): void {
@@ -1913,7 +1920,7 @@ export class Compositor {
       if (this.disposed || this.isContextLost()) return;
       // Best effort: a refused link here is retried by the first GPU stroke and must
       // not cost the idle warmup below.
-      try { this.gpuPaint?.ensurePrograms(); } catch { /* compiled on first use instead */ }
+      try { deferProgramLinks(() => this.gpuPaint?.ensurePrograms()); } catch { /* compiled on first use instead */ }
       void import('./gl/idleProgramWarmup').then(({ IdleProgramWarmup }) => {
         if (this.disposed || this.isContextLost() || !this.warmupBusy) return;
         this.programWarmup = new IdleProgramWarmup(this.gl, this.ops.programCache, this.warmupBusy);
@@ -1946,6 +1953,7 @@ export class Compositor {
     this.thumbnailSamplerChild = null;
     this.thumbnailSamplerInUse = false;
     this.programWarmup?.dispose();
+    this.cancelStrokeBackupWarm();
     this.creativeGpuProof?.dispose();
     this.creativeGpuProof = null;
     this.subjectCutoutGpuRefiner?.dispose();
@@ -3328,6 +3336,38 @@ export class Compositor {
   }
 
   /**
+   * `warmStrokeBackup` in idle time: a hover over the canvas asks for it here so the 12–50 MP backup
+   * allocation and the paint-program link land between frames instead of inside a pointer event. Repeated
+   * asks for the same target coalesce; a stroke that starts first warms on its own synchronous path.
+   * Returns false when nothing new was scheduled (disposed, lost, or already pending for this target).
+   */
+  requestStrokeBackupWarm(sourceId: string, kind: DrawableKind = 'layer'): boolean {
+    if (this.disposed || this.isContextLost()) return false;
+    void this.loadGpuPaint();
+    const key = `${kind}:${sourceId}`;
+    if (this.strokeBackupWarmTask?.key === key) return false;
+    this.cancelStrokeBackupWarm();
+    const run = () => {
+      if (this.strokeBackupWarmTask?.key !== key) return;
+      this.strokeBackupWarmTask = null;
+      if (this.disposed || this.isContextLost()) return;
+      this.warmStrokeBackup(sourceId, kind);
+    };
+    const idle = typeof requestIdleCallback === 'function';
+    const id = idle ? requestIdleCallback(run, { timeout: 250 }) : setTimeout(run, 16) as unknown as number;
+    this.strokeBackupWarmTask = { key, id, idle };
+    return true;
+  }
+
+  private cancelStrokeBackupWarm(): void {
+    const task = this.strokeBackupWarmTask;
+    this.strokeBackupWarmTask = null;
+    if (!task) return;
+    if (task.idle) cancelIdleCallback(task.id);
+    else clearTimeout(task.id);
+  }
+
+  /**
    * Pre-warms GPU paint programs and the single-slot recycled stroke backup
    * texture during pointer hover or after full-resolution presentation so the
    * first stroke on a newly opened 24–50 MP drawable pays neither shader link
@@ -4166,7 +4206,8 @@ export class Compositor {
       loadedGpuPaintModule = module;
       const evaluator = this.gpuPaintEvaluator();
       // Best effort: a refused link here is retried by the first GPU stroke.
-      try { evaluator?.ensurePrograms(); } catch { /* compiled on first use instead */ }
+      // Issued only: the driver links in parallel and the first stroke settles what it draws with.
+      try { deferProgramLinks(() => evaluator?.ensurePrograms()); } catch { /* compiled on first use instead */ }
       return evaluator !== null;
     }, () => {
       this.gpuPaintLoading = null;

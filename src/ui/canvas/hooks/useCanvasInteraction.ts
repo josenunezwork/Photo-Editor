@@ -6933,7 +6933,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     ) {
       const hoverTarget = getDrawableTarget();
       if (hoverTarget) {
-        compositorRef.current.warmStrokeBackup(hoverTarget.layer.id, hoverTarget.kind);
+        // In idle time, so the backup allocation does not land in this pointer event.
+        const compositor = compositorRef.current;
+        if (compositor.requestStrokeBackupWarm) compositor.requestStrokeBackupWarm(hoverTarget.layer.id, hoverTarget.kind);
+        else compositor.warmStrokeBackup(hoverTarget.layer.id, hoverTarget.kind);
       }
       if (activeTool === 'clone' && document && toolOptions.cloneSampleMerged) {
         const live = useEditorStore.getState();
