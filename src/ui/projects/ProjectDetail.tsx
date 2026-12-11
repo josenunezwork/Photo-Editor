@@ -169,6 +169,7 @@ import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from 
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
 import { useProjectTitleRow } from './useProjectTitleRow';
 import { ProjectEngineStatusLazy } from './ProjectEngineStatusLazy';
+import { HotFolderPanel } from './HotFolderPanel';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
 import { useProjectCollectionAppendWorkflow } from './useProjectCollectionAppendWorkflow';
 import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
@@ -2628,6 +2629,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             {hasPhotos && reviewReturn ? <span className="sr-only" id="project-methods-review-open">
               {PROJECT_DETAIL_COPY.methodsReviewOpen(reviewReturn.ready, reviewReturn.kept)}
             </span> : null}
+            <HotFolderPanel project={project} />
             <ProjectOptionsMenu
               actions={projectOptionActions}
               colorTag={project.colorTag}

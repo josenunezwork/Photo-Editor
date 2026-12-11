@@ -1,0 +1,362 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { DesktopErrorCode, DesktopFolderEntry, DesktopReply } from '@/lib/platform/host/desktopBridgeContract';
+import {
+  createHotFolder,
+  HOT_FOLDER_BATCH,
+  HOT_FOLDER_DEFAULT_OUTPUT,
+  hotFolderOutputName,
+  isHotFolderCandidate,
+  readSavedHotFolder,
+  saveHotFolder,
+  type HotFolderAddResult,
+  type HotFolderConfig,
+  type HotFolderDeps,
+  type HotFolderRunResult,
+} from './hotFolder';
+import { HOT_FOLDER_LEDGER_FILE, parseHotFolderLedger } from './hotFolderLedger';
+
+const GRANT = '0123456789abcdef0123456789abcdef';
+const OUT = HOT_FOLDER_DEFAULT_OUTPUT;
+const LEDGER = `${OUT}/${HOT_FOLDER_LEDGER_FILE}`;
+const CONFIG: HotFolderConfig = { grantId: GRANT, grantName: 'Drop', projectId: 'p1', methodId: 'm1', outputSubfolder: OUT };
+const ok = <T,>(value: T): DesktopReply<T> => ({ ok: true, value });
+const fail = (code: DesktopErrorCode) => ({ ok: false as const, code });
+const isIngestable = (name: string) => /\.(jpe?g|png)$/iu.test(name);
+
+/** An in-memory granted folder with the desktop section's write rules: exclusive unless `replace`, no folder creation. */
+class FakeFolder {
+  files = new Map<string, { bytes: Uint8Array; modified: number }>();
+  dirs = new Set<string>([OUT]);
+  listener: ((change: { grantId: string; paths: readonly string[] }) => void) | null = null;
+  gone = false;
+  extraEntries = 0;
+  reads: string[] = [];
+  writes: { path: string; replace: boolean }[] = [];
+  watching = false;
+
+  put(path: string, text: string, modified = 1) { this.files.set(path, { bytes: new TextEncoder().encode(text), modified }); }
+  emit(paths: string[]) { this.listener?.({ grantId: GRANT, paths }); }
+
+  section: HotFolderDeps['folders'] = {
+    entries: async () => {
+      if (this.gone) return fail('gone');
+      const entries: DesktopFolderEntry[] = [...this.dirs].map(path => ({ path, kind: 'folder', size: 0, modified: 0 }));
+      for (const [path, file] of this.files) entries.push({ path, kind: 'file', size: file.bytes.byteLength, modified: file.modified });
+      for (let i = 0; i < this.extraEntries; i += 1) entries.push({ path: `x/${i}.txt`, kind: 'file', size: 1, modified: 1 });
+      return ok(entries);
+    },
+    read: async ({ path }) => {
+      if (this.gone) return fail('gone');
+      if (path !== LEDGER) this.reads.push(path);
+      const file = this.files.get(path);
+      return file ? ok(file.bytes) : fail('not-found');
+    },
+    write: async ({ path, bytes, replace }) => {
+      if (this.gone) return fail('gone');
+      const parent = path.slice(0, path.lastIndexOf('/'));
+      if (parent && !this.dirs.has(parent)) return fail('not-found');
+      if (this.files.has(path) && replace !== true) return fail('exists');
+      this.writes.push({ path, replace: replace === true });
+      this.files.set(path, { bytes, modified: 99 });
+      // The real watcher reports our own writes too.
+      this.emit([path]);
+      return ok(null);
+    },
+    watch: async () => { this.watching = true; return ok(null); },
+    unwatch: async () => { this.watching = false; return ok(null); },
+    onChanged: (listener) => { this.listener = listener; return () => { this.listener = null; }; },
+  };
+}
+
+function harness(folder = new FakeFolder(), opts: { run?: () => HotFolderRunResult; add?: (file: File) => HotFolderAddResult } = {}) {
+  const timers: (() => void)[] = [];
+  const added: string[] = [];
+  const runs: string[][] = [];
+  const heads = new Map<string, string | null>();
+  let ids = 0;
+  const deps: HotFolderDeps = {
+    folders: folder.section,
+    isIngestable,
+    addPhoto: async (file) => {
+      if (opts.add) return opts.add(file);
+      added.push(file.name);
+      const documentId = `doc${++ids}`;
+      heads.set(documentId, 'h0');
+      return { kind: 'added', documentId, head: 'h0' };
+    },
+    runLook: async (documentIds) => { runs.push([...documentIds]); return opts.run?.() ?? 'started'; },
+    photoHead: (id) => heads.get(id) ?? null,
+    exportPhoto: async (id) => new File([`result-${id}`], 'out.png'),
+    now: () => 1000,
+    schedule: (run) => { timers.push(run); return () => { const i = timers.indexOf(run); if (i >= 0) timers.splice(i, 1); }; },
+  };
+  const hot = createHotFolder(CONFIG, deps);
+  /** Fires every scheduled pass once, as if the debounce elapsed. */
+  const tick = async () => {
+    const due = timers.splice(0);
+    for (const run of due) run();
+    await hot.idle();
+  };
+  return { folder, hot, deps, added, runs, heads, tick, timers };
+}
+
+describe('hot folder', () => {
+  it('adds and runs a new photo once, after two listings agree on it', async () => {
+    const h = harness();
+    h.folder.put('a.jpg', 'aaa');
+    await h.hot.start();
+    expect(h.added).toEqual([]);
+    await h.tick();
+    expect(h.added).toEqual(['a.jpg']);
+    expect(h.runs).toEqual([['doc1']]);
+    h.folder.emit(['a.jpg']);
+    await h.tick();
+    await h.tick();
+    expect(h.added).toEqual(['a.jpg']);
+    expect(h.runs).toEqual([['doc1']]);
+    const ledger = parseHotFolderLedger(h.folder.files.get(LEDGER)!.bytes);
+    expect(ledger.entries['a.jpg']).toMatchObject({ state: 'queued', documentId: 'doc1', submitted: true });
+  });
+
+  it('does not read a file still growing', async () => {
+    const h = harness();
+    h.folder.put('a.jpg', 'a');
+    await h.hot.start();
+    h.folder.put('a.jpg', 'aa', 2);
+    await h.tick();
+    expect(h.folder.reads).toEqual([]);
+    await h.tick();
+    expect(h.folder.reads).toEqual(['a.jpg']);
+  });
+
+  it('a restart with the saved ledger runs nothing again', async () => {
+    const folder = new FakeFolder();
+    folder.put('a.jpg', 'aaa');
+    const first = harness(folder);
+    await first.hot.start();
+    await first.tick();
+    expect(first.runs).toHaveLength(1);
+    await first.hot.pause();
+    const second = harness(folder);
+    await second.hot.start();
+    await second.tick();
+    await second.tick();
+    expect(second.added).toEqual([]);
+    expect(second.runs).toEqual([]);
+  });
+
+  it('a changed file (new size) is new again', async () => {
+    const h = harness();
+    h.folder.put('a.jpg', 'aaa');
+    await h.hot.start();
+    await h.tick();
+    h.folder.put('a.jpg', 'aaaa', 5);
+    h.folder.emit(['a.jpg']);
+    await h.tick();
+    await h.tick();
+    expect(h.added).toEqual(['a.jpg', 'a.jpg']);
+    expect(h.runs).toEqual([['doc1'], ['doc2']]);
+  });
+
+  it('ignores the output subfolder and the ledger, so its own writes never feed back', async () => {
+    expect(isHotFolderCandidate(`${OUT}/a.png`, OUT, isIngestable)).toBe(false);
+    expect(isHotFolderCandidate(`${OUT}/deep/a.png`, OUT, isIngestable)).toBe(false);
+    expect(isHotFolderCandidate(HOT_FOLDER_LEDGER_FILE, OUT, () => true)).toBe(false);
+    expect(isHotFolderCandidate('.hidden.jpg', OUT, isIngestable)).toBe(false);
+    expect(isHotFolderCandidate('shoots/a.jpg', OUT, isIngestable)).toBe(true);
+    expect(isHotFolderCandidate(`${OUT} old/a.jpg`, OUT, isIngestable)).toBe(true);
+
+    const h = harness();
+    h.folder.put('a.jpg', 'aaa');
+    await h.hot.start();
+    await h.tick();
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    expect(h.folder.files.has(`${OUT}/a.png`)).toBe(true);
+    // The write fired a change inside the output subfolder: no pass is scheduled, nothing is added.
+    expect(h.timers).toHaveLength(0);
+    await h.tick();
+    await h.tick();
+    expect(h.added).toEqual(['a.jpg']);
+    expect(h.runs).toEqual([['doc1']]);
+  });
+
+  it('writes a kept result once, exclusively, and never over a file it did not write', async () => {
+    const h = harness();
+    h.folder.put('a.jpg', 'aaa');
+    h.folder.put(`${OUT}/a.png`, 'someone else');
+    await h.hot.start();
+    await h.tick();
+    await h.hot.collectKept();
+    expect(h.folder.writes.filter(w => !w.path.endsWith(HOT_FOLDER_LEDGER_FILE))).toEqual([]);
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    expect(new TextDecoder().decode(h.folder.files.get(`${OUT}/a.png`)!.bytes)).toBe('someone else');
+    expect(new TextDecoder().decode(h.folder.files.get(`${OUT}/a (2).png`)!.bytes)).toBe('result-doc1');
+    expect(h.folder.writes.find(w => w.path === `${OUT}/a (2).png`)).toEqual({ path: `${OUT}/a (2).png`, replace: false });
+    const ledger = parseHotFolderLedger(h.folder.files.get(LEDGER)!.bytes);
+    expect(ledger.entries['a.jpg']).toMatchObject({ state: 'done', output: `${OUT}/a (2).png` });
+    expect(h.hot.status()).toMatchObject({ kind: 'watching', done: 1, queued: 0 });
+  });
+
+  it('a changed original replaces only its own earlier output', async () => {
+    const h = harness();
+    h.folder.put('a.jpg', 'aaa');
+    await h.hot.start();
+    await h.tick();
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    h.folder.put('a.jpg', 'bbbb', 7);
+    h.folder.emit(['a.jpg']);
+    await h.tick();
+    await h.tick();
+    h.heads.set('doc2', 'kept');
+    await h.hot.collectKept();
+    expect(h.folder.writes.filter(w => w.path === `${OUT}/a.png`)).toEqual([{ path: `${OUT}/a.png`, replace: false }, { path: `${OUT}/a.png`, replace: true }]);
+    expect(new TextDecoder().decode(h.folder.files.get(`${OUT}/a.png`)!.bytes)).toBe('result-doc2');
+  });
+
+  it('pause stops watching and keeps the ledger; resume carries on', async () => {
+    const h = harness();
+    h.folder.put('a.jpg', 'aaa');
+    await h.hot.start();
+    await h.tick();
+    await h.hot.pause();
+    expect(h.folder.watching).toBe(false);
+    expect(h.hot.status()).toMatchObject({ kind: 'paused', reason: 'person', queued: 1 });
+    h.folder.put('b.jpg', 'bbb');
+    h.folder.emit(['b.jpg']);
+    expect(h.timers).toHaveLength(0);
+    await h.hot.start();
+    await h.tick();
+    expect(h.added).toEqual(['a.jpg', 'b.jpg']);
+    expect(h.runs).toEqual([['doc1'], ['doc2']]);
+  });
+
+  it('a folder that was moved pauses with a reason, and does not retry', async () => {
+    const h = harness();
+    await h.hot.start();
+    h.folder.gone = true;
+    await h.tick();
+    expect(h.hot.status()).toMatchObject({ kind: 'paused', reason: 'gone' });
+    expect(h.timers).toHaveLength(0);
+  });
+
+  it('a listing at the 5,000-file cap pauses instead of working from a partial list', async () => {
+    const h = harness();
+    h.folder.extraEntries = 5000;
+    await h.hot.start();
+    expect(h.hot.status()).toMatchObject({ kind: 'paused', reason: 'too-many' });
+    expect(h.folder.reads).toEqual([]);
+  });
+
+  it('a storm is read in bounded batches', async () => {
+    const h = harness();
+    for (let i = 0; i < 40; i += 1) h.folder.put(`s/${i}.jpg`, `photo${i}`);
+    await h.hot.start();
+    await h.tick();
+    expect(h.added).toHaveLength(HOT_FOLDER_BATCH);
+    let passes = 1;
+    while (h.added.length < 40 && passes < 10) { await h.tick(); passes += 1; }
+    expect(h.added).toHaveLength(40);
+    expect(Math.max(...h.runs.map(run => run.length))).toBeLessThanOrEqual(HOT_FOLDER_BATCH);
+    expect(passes).toBe(Math.ceil(40 / HOT_FOLDER_BATCH));
+  });
+
+  it('a busy run is tried again later, not marked failed', async () => {
+    let result: HotFolderRunResult = 'busy';
+    const h = harness(new FakeFolder(), { run: () => result });
+    h.folder.put('a.jpg', 'aaa');
+    await h.hot.start();
+    await h.tick();
+    expect(h.runs).toEqual([['doc1']]);
+    expect(h.timers.length).toBeGreaterThan(0);
+    result = 'started';
+    await h.tick();
+    expect(h.runs).toEqual([['doc1'], ['doc1']]);
+    expect(parseHotFolderLedger(h.folder.files.get(LEDGER)!.bytes).entries['a.jpg']).toMatchObject({ submitted: true });
+  });
+
+  it('no output subfolder: pauses before reading anything', async () => {
+    const folder = new FakeFolder();
+    folder.dirs.clear();
+    folder.put('a.jpg', 'aaa');
+    const h = harness(folder);
+    await h.hot.start();
+    await h.tick();
+    expect(h.hot.status()).toMatchObject({ kind: 'paused', reason: 'no-output-folder' });
+    expect(h.added).toEqual([]);
+  });
+
+  it('crash between adding a photo and saving the ledger: the next start does not add or run it twice', async () => {
+    // State on disk after the crash: the photo is in the project, the ledger has no entry for it.
+    const folder = new FakeFolder();
+    folder.put('a.jpg', 'aaa');
+    const h = harness(folder, { add: () => ({ kind: 'already-in-project' }) });
+    await h.hot.start();
+    await h.tick();
+    expect(h.runs).toEqual([]);
+    expect(parseHotFolderLedger(folder.files.get(LEDGER)!.bytes).entries['a.jpg']).toMatchObject({ state: 'done' });
+  });
+
+  it('an unreadable saved ledger pauses instead of starting over', async () => {
+    const folder = new FakeFolder();
+    const read = folder.section.read;
+    folder.section = { ...folder.section, read: async (request) => (request.path === LEDGER ? fail('failed') : read(request)) };
+    folder.put('a.jpg', 'aaa');
+    const h = harness(folder);
+    await h.hot.start();
+    expect(h.hot.status()).toMatchObject({ kind: 'paused', reason: 'failed' });
+    expect(h.added).toEqual([]);
+  });
+});
+
+describe('hot folder settings', () => {
+  it('keeps a single safe output folder name', () => {
+    expect(hotFolderOutputName('  GIMPshop output ')).toBe('GIMPshop output');
+    for (const bad of ['', 'a/b', '..', '.hidden', 'c:x', 'trailing.']) expect(hotFolderOutputName(bad)).toBeNull();
+  });
+
+  it('round-trips the saved switch and refuses a malformed one', () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } };
+    saveHotFolder(storage, CONFIG);
+    expect(readSavedHotFolder(storage, 'p1')).toEqual(CONFIG);
+    store.set('gimpshop.hotFolder.v1:p2', JSON.stringify({ grantId: 'nope', grantName: 'x', methodId: 'm', outputSubfolder: OUT }));
+    expect(readSavedHotFolder(storage, 'p2')).toBeNull();
+    expect(readSavedHotFolder(null, 'p1')).toBeNull();
+  });
+});
+
+describe('who can switch a hot folder on', () => {
+  it('only the project page panel imports the hot folder module (no automation, Ask or MCP path)', () => {
+    const root = join(process.cwd(), 'src');
+    const importers: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) { walk(full); continue; }
+        if (!/\.(ts|tsx)$/u.test(name)) continue;
+        const source = readFileSync(full, 'utf8');
+        // A type-only import cannot call anything; any value import or dynamic import counts.
+        const valueImport = /^import\s+(?!type\s)[^;]*?from\s+['"][^'"]*hotFolder\/hotFolder['"]|import\(\s*['"][^'"]*hotFolder\/hotFolder['"]/mu;
+        if (valueImport.test(source)) importers.push(relative(root, full));
+      }
+    };
+    walk(root);
+    expect(importers.sort()).toEqual(['ui/projects/HotFolderPanel.tsx']);
+  });
+});
+
+describe('project page panel', () => {
+  it('renders nothing without host.folders (every browser)', async () => {
+    const [{ createElement }, { renderToStaticMarkup }, { HotFolderPanel }, { getPlatformHost }] = await Promise.all([
+      import('react'), import('react-dom/server'), import('@/ui/projects/HotFolderPanel'), import('@/lib/platform/host/platformHost'),
+    ]);
+    expect(getPlatformHost().folders).toBeNull();
+    const project = { id: 'p1', name: 'P', documents: [] } as unknown as Parameters<typeof HotFolderPanel>[0]['project'];
+    expect(renderToStaticMarkup(createElement(HotFolderPanel, { project }))).toBe('');
+  });
+});
