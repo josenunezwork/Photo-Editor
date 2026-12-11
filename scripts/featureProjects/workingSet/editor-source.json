@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "362733cc07348f7434cbee500c48aee6d418878d",
-  "editorRevision": "362733cc07348f7434cbee500c48aee6d418878d",
+  "qualifiedBase": "72746f2ee661865e48feb5090445a94a8539cd67",
+  "editorRevision": "72746f2ee661865e48feb5090445a94a8539cd67",
   "files": [
     {
       "path": "index.html",
@@ -14786,18 +14786,18 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/objectSegmentation.worker.ts",
-      "sha256": "a4a05f844ea868bec8e4f0a68bd0cdd9621ce9fb79b64fb193ac27b63e113806",
-      "bytes": 3796
+      "sha256": "441eac053e3d6c1fdbecab18d685c57ed3e6354653d285dddc8e615e70a2da64",
+      "bytes": 3850
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/objectSegmentationClient.ts",
-      "sha256": "c2caaca87bcdecc0491d7122136dd09efb57601b651d9e7fadbf9e9254d06a50",
-      "bytes": 2693
+      "sha256": "960eff7a891df7202b3d46abb9f594f00db95a565a3115e58ef36429c8758d71",
+      "bytes": 3375
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts",
-      "sha256": "dc5bd1bfa05812efded88c7e3ed94bcef0a0f1dc0b64b7219304b068bebeb579",
-      "bytes": 13449
+      "sha256": "d8ef4655901518c10bf23fd75fe6feb15f532072232a83fbfd7824d073e9dc8d",
+      "bytes": 15760
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts",
@@ -17811,8 +17811,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueLookProposal.ts",
-      "sha256": "877a8ce13b60fb65685e325454c66a1f05811c88c5f49e4bc29cffc35490af5d",
-      "bytes": 19481
+      "sha256": "17f0ac0ca4f21aba0fb4723116b43b38339a501d674fc552179436283c677592",
+      "bytes": 19510
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueQuickExport.ts",
@@ -17831,8 +17831,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/useProjectLookAuthoring.ts",
-      "sha256": "d60413ae8c202a60dc166013a4a01e6ce9f61735ff32735851d11554cba0e42b",
-      "bytes": 50089
+      "sha256": "845411f709e29aac1f4eabde7784bfdc07ad87a3362794c7347626fdf1163cda",
+      "bytes": 51668
     },
     {
       "path": "src/ui/projects/catalogue-flow/useProjectRunTileState.ts",

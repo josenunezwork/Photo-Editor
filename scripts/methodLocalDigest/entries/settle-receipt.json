@@ -1,15 +1,14 @@
 {
-  "base": "33a58efb95ecd4e5b64063dc80e07db9a0b925eb106f46f7c8887a3258402672",
-  "accepted": "54e3c56bd39cceb671019f384a9c13e8c58630b9483aa36d3bbdc6fc679adbd4",
+  "base": "54e3c56bd39cceb671019f384a9c13e8c58630b9483aa36d3bbdc6fc679adbd4",
+  "accepted": "8eca103929a97d16600417e8452bf92920ad1a323a0c27d7a88d07f9935862f2",
   "declarations": [
     {
-      "lane": "ag-mirror2",
+      "lane": "pm-lookmodelearly",
       "files": [
-        "src/lib/automation/generalImage/layerProgramRunner.ts",
-        "src/lib/automation/generalImage/framing.ts"
+        "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds an optional frame mirror; every new branch runs only when a frame reframe carries `mirror`, a key no saved Look, stored program or retained frame has on main. Unmirrored frames are byte-identical to main (layerProgramRunner.mirror.test.ts pins draft and native Keep digests recorded on main f5f1a69a4d) and the mirror counters stay 0 on them."
+      "reason": "Only when the model is loaded changes: a warm may now download it (same loadSalientObjectModelBytes: pinned URL, length and sha256 check, cache) before the first request, which joins that load; a failed or stopped warm load leaves the request to load as before. No inference is added or moved: the first request still runs the CPU parity check and returns its answer (pm-lookwarm's byte-identity test, projectMethodSampleTrialClient.modelWarm.test.ts, passes unchanged)."
     }
   ],
   "legacyIdentity": []
