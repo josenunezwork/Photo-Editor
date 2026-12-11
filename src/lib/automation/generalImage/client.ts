@@ -107,6 +107,24 @@ class SceneSamSourceRefusedError extends Error {
 /** Source digests a scene-query sent in full and the worker accepted; later questions name them instead. */
 const SCENE_SOURCES_REMEMBERED = 16;
 
+/**
+ * Waits until a first upload of a scene source settles (it never rejects) or this question stops. A question that stops
+ * while waiting leaves without sending anything.
+ */
+async function waitForSceneSourceUpload(upload: Promise<void>, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  let onAbort = null as (() => void) | null;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      onAbort = () => reject(signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+      signal.addEventListener('abort', onAbort, { once: true });
+      void upload.then(resolve);
+    });
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
+}
+
 /** One scene question on its way to the worker, shared by every identical question asked before it settles. */
 interface SceneSamFlight {
   readonly answer: Promise<GeneralImageSceneSamResult>;
@@ -646,6 +664,9 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
   };
   // Identical mask questions asked while one is already on its way share that request (keyed as the answer cache is).
   const sceneSamInFlight = new Map<string, SceneSamFlight>();
+  // A source being sent in full for the first time: other questions about it wait, then name it (or, if that upload
+  // failed or stopped, the next of them sends it). Settles, never rejects, once the upload answers or fails.
+  const sceneSourceUploads = new Map<string, Promise<void>>();
   let sceneSourceRefs = true;
   let localCriticAdvertised = false;
   return {
@@ -748,6 +769,11 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
           if (key !== null) sceneSamAnswers.set(key, result);
           return result;
         };
+        for (let upload = sceneSourceUploads.get(sent.sourceSha256);
+          upload && sceneSourceRefs && !sceneSourcesSent.has(sent.sourceSha256);
+          upload = sceneSourceUploads.get(sent.sourceSha256)) {
+          await waitForSceneSourceUpload(upload, askSignal);
+        }
         if (sceneSourceRefs && sceneSourcesSent.has(sent.sourceSha256)) {
           try {
             return remember(await ask(sceneSamSourceRef(sent)));
@@ -758,9 +784,20 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
             if (error.status === 400) sceneSourceRefs = false;
           }
         }
-        const result = await ask(sent);
-        rememberSceneSource(sent.sourceSha256);
-        return remember(result);
+        // Claimed with no await since the wait above, so one question per source holds the upload at a time.
+        let settleUpload = () => {};
+        const upload = sceneSourceRefs && !sceneSourceUploads.has(sent.sourceSha256)
+          ? new Promise<void>(resolve => { settleUpload = resolve; })
+          : null;
+        if (upload) sceneSourceUploads.set(sent.sourceSha256, upload);
+        try {
+          const result = await ask(sent);
+          rememberSceneSource(sent.sourceSha256);
+          return remember(result);
+        } finally {
+          if (upload && sceneSourceUploads.get(sent.sourceSha256) === upload) sceneSourceUploads.delete(sent.sourceSha256);
+          settleUpload();
+        }
       };
       if (key === null) return askScene(signal);
       let flight = sceneSamInFlight.get(key);
