@@ -341,22 +341,26 @@ function coverageBounds(coverage: Uint8Array, width: number, height: number, thr
 
 /**
  * Inclusive box around the pixels with `distSq <= reachSq`; empty (`y0 > y1`) when there are none. Scanned the way
- * `coverageBounds` scans: rows from the top and bottom, then each row between only up to the box found so far.
+ * `coverageBounds` scans: rows from the top and bottom, then each row between only up to the box found so far. `within`,
+ * when given, must hold every pixel with `distSq <= reachSq` (the grown box of `squaredDistanceInGrownBox`): only it is
+ * scanned, and the result is the same box.
  */
-function reachBounds(distSq: Int32Array | Float64Array, width: number, height: number, reachSq: number): CoverageBox {
+function reachBounds(distSq: Int32Array | Float64Array, width: number, height: number, reachSq: number,
+  within?: CoverageBox): CoverageBox {
+  const { x0: wx0, x1: wx1, y0: wy0, y1: wy1 } = within ?? fullBox(width, height);
   let y0 = -1, y1 = -1;
-  for (let y = 0; y < height && y0 < 0; y += 1) {
-    for (let i = y * width, end = i + width; i < end; i += 1) if (distSq[i]! <= reachSq) { y0 = y; break; }
+  for (let y = wy0; y <= wy1 && y0 < 0; y += 1) {
+    for (let i = y * width + wx0, end = y * width + wx1; i <= end; i += 1) if (distSq[i]! <= reachSq) { y0 = y; break; }
   }
   if (y0 < 0) return { x0: 0, x1: -1, y0: 0, y1: -1 };
-  for (let y = height - 1; y >= y0 && y1 < 0; y -= 1) {
-    for (let i = y * width, end = i + width; i < end; i += 1) if (distSq[i]! <= reachSq) { y1 = y; break; }
+  for (let y = wy1; y >= y0 && y1 < 0; y -= 1) {
+    for (let i = y * width + wx0, end = y * width + wx1; i <= end; i += 1) if (distSq[i]! <= reachSq) { y1 = y; break; }
   }
-  let x0 = width, x1 = -1;
+  let x0 = wx1 + 1, x1 = wx0 - 1;
   for (let y = y0; y <= y1; y += 1) {
     const row = y * width;
-    for (let x = 0; x < x0; x += 1) if (distSq[row + x]! <= reachSq) { x0 = x; break; }
-    for (let x = width - 1; x > x1; x -= 1) if (distSq[row + x]! <= reachSq) { x1 = x; break; }
+    for (let x = wx0; x < x0; x += 1) if (distSq[row + x]! <= reachSq) { x0 = x; break; }
+    for (let x = wx1; x > x1; x -= 1) if (distSq[row + x]! <= reachSq) { x1 = x; break; }
   }
   return { x0, x1, y0, y1 };
 }
@@ -448,8 +452,11 @@ const frameBoxCalls = { fillBoxed: 0, fillFull: 0, distanceBoxed: 0, distanceFul
 
 /** Steps the frame render's nearest-site colour fill reaches out from the foreground. */
 const FRAME_FILL_STEPS = 8;
-/** Above this share of the frame, a grown foreground box saves too little: the pass runs on the whole frame. */
-const FRAME_BOX_MAX_SHARE = 0.5;
+/**
+ * Above this share of the frame, a grown foreground box saves too little: the pass runs on the whole frame. The boxed
+ * passes work in place on the frame's own planes (no crop, no copy-back), so the box pays until it is nearly the frame.
+ */
+const FRAME_BOX_MAX_SHARE = 0.95;
 
 /** The sites' box grown by `reach` and clipped to the frame, or null when it covers too much of the frame to pay. */
 function grownSiteBox(sites: Uint8Array, width: number, height: number, reach: number): CoverageBox | null {
@@ -458,50 +465,126 @@ function grownSiteBox(sites: Uint8Array, width: number, height: number, reach: n
   return (box.x1 - box.x0 + 1) * (box.y1 - box.y0 + 1) <= FRAME_BOX_MAX_SHARE * width * height ? box : null;
 }
 
-/** The plane's pixels inside `box`, row-major on a `box`-sized grid. */
-function cropPlane(plane: Uint8Array, width: number, box: CoverageBox): Uint8Array {
-  const bw = box.x1 - box.x0 + 1, bh = box.y1 - box.y0 + 1;
-  const out = new Uint8Array(bw * bh);
-  for (let y = 0; y < bh; y += 1) {
-    const from = (y + box.y0) * width + box.x0;
-    out.set(plane.subarray(from, from + bw), y * bw);
-  }
-  return out;
-}
-
 /**
  * `nearestSiteIndex(sites, width, height, steps)` run on the sites' box grown by `steps`: the box-grid result and the
  * box (`(y - box.y0) * boxWidth + (x - box.x0)`, site indices on the box grid), or null when the box does not pay.
  * Every pixel the breadth-first fill claims is within `steps` chessboard steps of a site, so in the box; sites keep
  * their row-major order there and stay `steps` from every box edge that is not a frame edge, so each pixel gets the
- * site the whole-frame fill gives it. Outside the box the whole-frame result is −1.
+ * site the whole-frame fill gives it. Outside the box the whole-frame result is −1. The sites are read in place from
+ * the frame plane; the fill is `nearestSiteIndex` on the box grid, step for step (same seeds, order and neighbours).
  */
 function nearestSiteInBox(sites: Uint8Array, width: number, height: number, steps: number)
   : { readonly nearest: Int32Array; readonly box: CoverageBox } | null {
   const box = grownSiteBox(sites, width, height, steps);
   if (!box) return null;
   if (box.y0 > box.y1) return { nearest: new Int32Array(0), box };
-  const bw = box.x1 - box.x0 + 1, bh = box.y1 - box.y0 + 1;
-  return { nearest: nearestSiteIndex(cropPlane(sites, width, box), bw, bh, steps), box };
+  const { x0, y0 } = box, bw = box.x1 - x0 + 1, bh = box.y1 - y0 + 1;
+  const nearest = new Int32Array(bw * bh).fill(-1);
+  let frontier: number[] = [];
+  // Only a site with a non-site 8-neighbour in the box can claim anything (as in `nearestSiteIndex`).
+  for (let y = 0; y < bh; y += 1) {
+    const row = (y + y0) * width + x0;
+    const top = y > 0 ? -width : 0, bottom = y < bh - 1 ? width : 0;
+    for (let x = 0; x < bw; x += 1) {
+      const i = row + x;
+      if (!sites[i]) continue;
+      const j = y * bw + x;
+      nearest[j] = j;
+      const left = x > 0 ? -1 : 0, right = x < bw - 1 ? 1 : 0;
+      if (!sites[i + top + left] || !sites[i + top] || !sites[i + top + right] || !sites[i + left]
+        || !sites[i + right] || !sites[i + bottom + left] || !sites[i + bottom] || !sites[i + bottom + right]) frontier.push(j);
+    }
+  }
+  for (let step = 0; step < steps && frontier.length; step += 1) {
+    const next: number[] = [];
+    for (const i of frontier) {
+      const x = i % bw, y = (i - x) / bw;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue;
+          const j = ny * bw + nx;
+          if (nearest[j] === -1) { nearest[j] = nearest[i]!; next.push(j); }
+        }
+      }
+    }
+    frontier = next;
+  }
+  return { nearest, box };
 }
 
 /**
  * `squaredDistanceLean(sites, width, height)` for a caller that reads it only through `distSq <= threshold` with
- * `threshold <= reach²`, or null when the sites' box grown by `reach` does not pay or the frame is not Int32-eligible.
- * The transform runs on that box: every site is in it, so values inside are exact. A pixel outside is more than `reach`
- * chessboard steps from every site, so more than `reach` away, and gets `SQUARED_DISTANCE_NO_SITE`, which answers every
- * such comparison as its true value does.
+ * `threshold <= reach²`, and the box it was worked out on, or null when the sites' box grown by `reach` does not pay or
+ * the frame is not Int32-eligible. The transform runs in place on that box of the frame-sized output (the
+ * `squaredDistanceTransformInto` passes with the box as their grid): every site is in it, so values inside are exact
+ * (the exact squared distance to the nearest site). A pixel outside is more than `reach` chessboard steps from every
+ * site, so more than `reach` away, and gets `SQUARED_DISTANCE_NO_SITE`, which answers every such comparison as its
+ * true value does.
  */
-function squaredDistanceInBox(sites: Uint8Array, width: number, height: number, reach: number): Int32Array | null {
+function squaredDistanceInGrownBox(sites: Uint8Array, width: number, height: number, reach: number)
+  : { readonly distSq: Int32Array; readonly box: CoverageBox } | null {
   if ((width - 1) * (width - 1) + (height - 1) * (height - 1) >= SQUARED_DISTANCE_NO_SITE) return null;
   const box = grownSiteBox(sites, width, height, reach);
   if (!box) return null;
-  const out = new Int32Array(width * height).fill(SQUARED_DISTANCE_NO_SITE);
-  if (box.y0 > box.y1) return out;
-  const bw = box.x1 - box.x0 + 1, bh = box.y1 - box.y0 + 1;
-  const local = squaredDistanceTransformInto(cropPlane(sites, width, box), bw, bh, new Int32Array(bw * bh));
-  for (let y = 0; y < bh; y += 1) out.set(local.subarray(y * bw, (y + 1) * bw), (y + box.y0) * width + box.x0);
-  return out;
+  const NO_SITE = SQUARED_DISTANCE_NO_SITE;
+  const out = new Int32Array(width * height);
+  if (box.y0 > box.y1) return { distSq: out.fill(NO_SITE), box };
+  const { x0, x1, y0, y1 } = box, bw = x1 - x0 + 1;
+  // Outside the box: no site within reach.
+  out.fill(NO_SITE, 0, y0 * width);
+  out.fill(NO_SITE, (y1 + 1) * width);
+  for (let y = y0; y <= y1; y += 1) {
+    out.fill(NO_SITE, y * width, y * width + x0);
+    out.fill(NO_SITE, y * width + x1 + 1, (y + 1) * width);
+  }
+  // Column pass: `out` first holds the distance (not squared) to the nearest site above in the box, `NO_SITE` when none.
+  const last = new Int32Array(bw).fill(-1);
+  for (let y = y0; y <= y1; y += 1) {
+    const row = y * width + x0;
+    for (let x = 0; x < bw; x += 1) {
+      if (sites[row + x]) { last[x] = y; out[row + x] = 0; } else { const l = last[x]!; out[row + x] = l < 0 ? NO_SITE : y - l; }
+    }
+  }
+  last.fill(-1);
+  for (let y = y1; y >= y0; y -= 1) {
+    const row = y * width + x0;
+    for (let x = 0; x < bw; x += 1) {
+      const i = row + x;
+      if (sites[i]) { last[x] = y; out[i] = 0; continue; }
+      const above = out[i]!, l = last[x]!;
+      const nearest = l < 0 ? above : (l - y < above ? l - y : above);
+      if (nearest !== NO_SITE) out[i] = nearest * nearest;
+    }
+  }
+  // Row pass on the box columns (`q` box-relative): the lower envelope of the columns that have a site.
+  const v = new Int32Array(bw), fv = new Int32Array(bw), h = new Int32Array(bw), z = new Float64Array(bw + 1);
+  for (let y = y0; y <= y1; y += 1) {
+    const row = y * width + x0;
+    let k = -1;
+    for (let q = 0; q < bw; q += 1) {
+      const c = out[row + q]!;
+      if (c === NO_SITE) continue;
+      const hq = c + q * q;
+      if (k < 0) { k = 0; v[0] = q; fv[0] = c; h[0] = hq; z[0] = -Infinity; continue; }
+      let s = (hq - h[k]!) / (2 * q - 2 * v[k]!);
+      while (s <= z[k]!) { k -= 1; s = (hq - h[k]!) / (2 * q - 2 * v[k]!); }
+      k += 1; v[k] = q; fv[k] = c; h[k] = hq; z[k] = s;
+    }
+    if (k < 0) continue;
+    z[k + 1] = Infinity;
+    let q = 0;
+    for (let j = 0; j <= k && q < bw; j += 1) {
+      const vj = v[j]!, fj = fv[j]!, bound = z[j + 1]!, end = bound >= bw - 1 ? bw - 1 : Math.floor(bound);
+      for (; q <= end; q += 1) { const dq = q - vj; out[row + q] = dq * dq + fj; }
+    }
+  }
+  return { distSq: out, box };
+}
+
+/** `squaredDistanceInGrownBox` without its box. */
+function squaredDistanceInBox(sites: Uint8Array, width: number, height: number, reach: number): Int32Array | null {
+  return squaredDistanceInGrownBox(sites, width, height, reach)?.distSq ?? null;
 }
 
 // ── 4. Foreground Decontamination ───────────────────────────────────────────
@@ -1661,9 +1744,9 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     const cast = input.castShadow;
     // Fast path without a cast shadow (it reads distances past maxReach): every reader below compares distSq with
     // maxReach² or less, so the transform runs on the `half` box grown by maxReach (`squaredDistanceInBox`).
-    const boxedDistSq = frameFastPaths && !cast ? squaredDistanceInBox(half, dw, dh, maxReach) : null;
-    if (boxedDistSq) frameBoxCalls.distanceBoxed += 1; else frameBoxCalls.distanceFull += 1;
-    const distSq = boxedDistSq ?? squaredDistanceLean(half, dw, dh);
+    const boxedDist = frameFastPaths && !cast ? squaredDistanceInGrownBox(half, dw, dh, maxReach) : null;
+    if (boxedDist) frameBoxCalls.distanceBoxed += 1; else frameBoxCalls.distanceFull += 1;
+    const distSq = boxedDist ? boxedDist.distSq : squaredDistanceLean(half, dw, dh);
     const darkening = new Float32Array(dn);
     const castDarkening = cast ? new Uint8Array(dn * 3) : null;
     const srgbDrop = filterStrokes ? new Float32Array(dn) : null;
@@ -1685,7 +1768,8 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     const sweepShadowCells = sweep ? sweep.sweepShadow : null, sweepWidth = sweep ? sweep.width : 0;
     // Without a cast shadow, darkening and srgbDrop are written only where `d <= maxReach` (integers, so
     // `distSq <= maxReach²`): the fast path walks that reach box only, here and in the shade carry and compositing below.
-    const reach = frameFastPaths && !cast ? reachBounds(distSq, dw, dh, maxReach * maxReach) : undefined;
+    // The grown box holds every such pixel, so only it is scanned.
+    const reach = frameFastPaths && !cast ? reachBounds(distSq, dw, dh, maxReach * maxReach, boxedDist?.box) : undefined;
     const { x0: rx0, x1: rx1, y0: ry0, y1: ry1 } = reach ?? fullBox(dw, dh);
 
     for (let dy = ry0; dy <= ry1; dy += 1) {
@@ -1795,5 +1879,5 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
 export const frameRenderHelpersForTest = {
   applyShadowToBackground, carryShadeUnderSoftEdge, filterKeptStudioShadowField, keptShadeWeight, lumaDropAgainstSweep,
   measureAgainstSweep, sampleSweepAt, squaredDistanceLean, decontamFastPathCalls, coverageBounds, nearOutsideWithin,
-  frameBoxCalls, nearestSiteInBox, squaredDistanceInBox,
+  frameBoxCalls, nearestSiteInBox, squaredDistanceInBox, squaredDistanceInGrownBox, reachBounds,
 } as const;
