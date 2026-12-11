@@ -145,6 +145,9 @@ export function encodeLinearFrameFast(linear: number): number {
 
 const encodeLinear = encodeLinearFrameFast;
 
+/** Test hook: how many calls took each decontamination fast path (counted per call, never per pixel). */
+const decontamFastPathCalls = { glassCellCache: 0, enclosedCellCache: 0, bodyStamped: 0, bodyTransformed: 0 };
+
 /** Test hook: `false` routes every fast path in this file back to the plain computation it replaced. */
 export function setFrameFastPathsForTest(enabled: boolean): void {
   frameFastPaths = enabled && frameFastPathsAvailable;
@@ -254,12 +257,17 @@ function subjectRimDepth(width: number, height: number): number {
  * outside it: `0` outside, `255` deeper than `rimDepth`. Only the band is visited, so a 12 MP matte
  * costs a scan and not a full distance transform.
  */
-function subjectRimDepthSq(width: number, height: number, subjectAlpha: Uint8Array, rimDepth: number): Uint8Array {
+function subjectRimDepthSq(width: number, height: number, subjectAlpha: Uint8Array, rimDepth: number,
+  subjectBox: CoverageBox): Uint8Array {
   const depthSq = new Uint8Array(width * height);
-  for (let i = 0; i < depthSq.length; i += 1) if (subjectAlpha[i]! >= 128) depthSq[i] = 255;
+  // A pixel beside the outline lies within one pixel of the box around the covered pixels.
+  const box = growBox(subjectBox, 1, width, height);
+  for (let y = box.y0; y <= box.y1; y += 1) {
+    for (let i = y * width + box.x0, end = y * width + box.x1; i <= end; i += 1) if (subjectAlpha[i]! >= 128) depthSq[i] = 255;
+  }
   const radius = Math.floor(rimDepth), limitSq = rimDepth * rimDepth;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
+  for (let y = box.y0; y <= box.y1; y += 1) {
+    for (let x = box.x0; x <= box.x1; x += 1) {
       const i = y * width + x;
       if (depthSq[i] !== 0) continue;
       const beside = (x > 0 && subjectAlpha[i - 1]! >= 128) || (x + 1 < width && subjectAlpha[i + 1]! >= 128)
@@ -276,6 +284,90 @@ function subjectRimDepthSq(width: number, height: number, subjectAlpha: Uint8Arr
     }
   }
   return depthSq;
+}
+
+interface CoverageBox { readonly x0: number; readonly x1: number; readonly y0: number; readonly y1: number }
+
+function fullBox(width: number, height: number): CoverageBox {
+  return { x0: 0, x1: width - 1, y0: 0, y1: height - 1 };
+}
+
+function growBox(box: CoverageBox, pad: number, width: number, height: number): CoverageBox {
+  if (box.y0 > box.y1) return box;
+  return { x0: Math.max(0, box.x0 - pad), x1: Math.min(width - 1, box.x1 + pad), y0: Math.max(0, box.y0 - pad), y1: Math.min(height - 1, box.y1 + pad) };
+}
+
+/**
+ * Inclusive box around the pixels with `coverage >= threshold`, grown by `pad` and clipped to the frame. Empty
+ * (`y0 > y1`) when there are none. Rows are scanned from the top and bottom, then each row in between only up to the
+ * box found so far, so a product in the middle of a large photo costs little more than its own box.
+ */
+function coverageBounds(coverage: Uint8Array, width: number, height: number, threshold: number, pad: number): CoverageBox {
+  let y0 = -1, y1 = -1;
+  for (let y = 0; y < height && y0 < 0; y += 1) {
+    for (let i = y * width, end = i + width; i < end; i += 1) if (coverage[i]! >= threshold) { y0 = y; break; }
+  }
+  if (y0 < 0) return { x0: 0, x1: -1, y0: 0, y1: -1 };
+  for (let y = height - 1; y >= y0 && y1 < 0; y -= 1) {
+    for (let i = y * width, end = i + width; i < end; i += 1) if (coverage[i]! >= threshold) { y1 = y; break; }
+  }
+  let x0 = width, x1 = -1;
+  for (let y = y0; y <= y1; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < x0; x += 1) if (coverage[row + x]! >= threshold) { x0 = x; break; }
+    for (let x = width - 1; x > x1; x -= 1) if (coverage[row + x]! >= threshold) { x1 = x; break; }
+  }
+  return growBox({ x0, x1, y0, y1 }, pad, width, height);
+}
+
+/**
+ * Marks (`1`) each pixel with `coverage >= threshold` exactly when its squared distance to the nearest pixel below it is
+ * at most `reachSq`: `squaredDistanceTransform(coverage < threshold) <= reachSq` read at those pixels (others are
+ * marked too; callers test coverage first). The
+ * nearest outside pixel to an inside one always touches the inside (one step back toward it is closer, so not outside),
+ * so a disc stamped round each outside pixel with an inside 4-neighbour marks exactly that set. `null` when the outline
+ * is so long that the stamps would cost more than the transform; the caller then runs the transform. `within`, when
+ * given, must hold every pixel with `coverage >= threshold`.
+ */
+function nearOutsideWithin(coverage: Uint8Array, width: number, height: number, threshold: number, reachSq: number,
+  within?: CoverageBox): Uint8Array | null {
+  const box = within ? growBox(within, 1, width, height) : coverageBounds(coverage, width, height, threshold, 1);
+  let radius = Math.floor(Math.sqrt(reachSq));
+  while ((radius + 1) * (radius + 1) <= reachSq) radius += 1;
+  while (radius > 0 && radius * radius > reachSq) radius -= 1;
+  const half = new Int32Array(radius + 1);
+  for (let dy = 0; dy <= radius; dy += 1) {
+    let h = Math.floor(Math.sqrt(reachSq - dy * dy));
+    while ((h + 1) * (h + 1) + dy * dy <= reachSq) h += 1;
+    while (h > 0 && h * h + dy * dy > reachSq) h -= 1;
+    half[dy] = h;
+  }
+  const n = width * height;
+  const near = new Uint8Array(n);
+  let stamps = 0;
+  const budget = n / (2 * radius + 1);
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let y = box.y0; y <= box.y1; y += 1) {
+      for (let x = box.x0; x <= box.x1; x += 1) {
+        const i = y * width + x;
+        if (coverage[i]! >= threshold) continue;
+        const touches = (x > 0 && coverage[i - 1]! >= threshold) || (x + 1 < width && coverage[i + 1]! >= threshold)
+          || (y > 0 && coverage[i - width]! >= threshold) || (y + 1 < height && coverage[i + width]! >= threshold);
+        if (!touches) continue;
+        if (pass === 0) {
+          if ((stamps += 1) > budget) return null;
+          continue;
+        }
+        for (let dy = -radius; dy <= radius; dy += 1) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= height) continue;
+          const h = half[dy < 0 ? -dy : dy]!, row = ny * width;
+          near.fill(1, row + Math.max(0, x - h), row + Math.min(width - 1, x + h) + 1);
+        }
+      }
+    }
+  }
+  return near;
 }
 
 /** Largest linear-light gain over the backdrop that still reads as a sharpening halo rather than a highlight. */
@@ -357,8 +449,10 @@ export function decontaminateSubjectForeground(input: {
   const edgeWidth = Math.max(2, Math.min(10, Math.round(Math.min(width, height) / 400)));
   // The enclosed-backdrop search reads only the source, so it runs before any output plane exists: its working
   // planes (two of them Int32) are gone before the foreground, coverage and glass planes are made.
+  // Every per-pixel pass below skips uncovered pixels first, so the fast path visits only the box around the subject.
+  const subjectBox = frameFastPaths ? coverageBounds(subjectAlpha, width, height, 1, 0) : fullBox(width, height);
   const enclosedBackdrop = normalizeGlass && input.glassBodyOnlyWhenRecognised && !refractiveTrimap
-    ? findEnclosedBackdrop({ width, height, rgba, subjectAlpha, sweep, reach: Math.max(3, edgeWidth) }) : null;
+    ? findEnclosedBackdrop({ width, height, rgba, subjectAlpha, sweep, reach: Math.max(3, edgeWidth), subjectBox }) : null;
   const targetLin = linearBackground(input.background ?? WHITE);
   const foreground = rgba.slice();
   const alpha = new Float32Array(n);
@@ -395,21 +489,43 @@ export function decontaminateSubjectForeground(input: {
     const sxScale = sweep.width / width, syScale = sweep.height / height;
     const rim = refractiveTrimap ? measureRefractiveRimProfiles(width, height, subjectAlpha) : null;
     const bLin = new Float64Array(3);
-    for (let y = 0; y < height; y += 1) {
+    // Fast path: the sweep sample and its clamped linear value depend only on the sweep cell, so each cell is sampled
+    // once per sweep row (the same calls, so the same doubles) and only rows and columns holding the subject are read.
+    const fast = frameFastPaths;
+    const cellRow = fast ? new Int32Array(sweep.width).fill(-1) : null;
+    const cellB = fast ? new Float64Array(sweep.width * 3) : null, cellLin = fast ? new Float64Array(sweep.width * 3) : null;
+    if (fast) decontamFastPathCalls.glassCellCache += 1;
+    for (let y = fast ? subjectBox.y0 : 0, yEnd = fast ? subjectBox.y1 : height - 1; y <= yEnd; y += 1) {
       const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * syScale));
-      for (let x = 0; x < width; x += 1) {
+      for (let x = fast ? subjectBox.x0 : 0, xEnd = fast ? subjectBox.x1 : width - 1; x <= xEnd; x += 1) {
         const i = y * width + x;
         const sa = subjectAlpha[i]!;
         if (!sa) continue;
         const boundary = rim !== null && withinRefractiveRim(rim, x, y);
         if (sa < 200 && !boundary) continue;
         const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sxScale));
-        sampleSweepAt(sweep, wx, wy, bPix);
+        if (cellRow && cellB && cellLin) {
+          const k = wx * 3;
+          if (cellRow[wx] !== wy) {
+            cellRow[wx] = wy;
+            sampleSweepAt(sweep, wx, wy, bPix);
+            for (let c = 0; c < 3; c += 1) {
+              cellB[k + c] = bPix[c]!;
+              cellLin[k + c] = Math.max(0.05, SRGB8_TO_LINEAR[Math.max(1, Math.min(255, Math.round(bPix[c]!)))]!);
+            }
+          }
+          bPix[0] = cellB[k]!; bPix[1] = cellB[k + 1]!; bPix[2] = cellB[k + 2]!;
+          bLin[0] = cellLin[k]!; bLin[1] = cellLin[k + 1]!; bLin[2] = cellLin[k + 2]!;
+        } else {
+          sampleSweepAt(sweep, wx, wy, bPix);
+          for (let c = 0; c < 3; c += 1) {
+            const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
+            bLin[c] = Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
+          }
+        }
         const p = i * 4;
         let srgbDiff = 0, rMax = 0, rMin = Infinity;
         for (let c = 0; c < 3; c += 1) {
-          const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
-          bLin[c] = Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
           const lPix = SRGB8_TO_LINEAR[rgba[p + c]!]!;
           srgbDiff = Math.max(srgbDiff, Math.abs(rgba[p + c]! - bPix[c]!));
           const ratio = lPix / bLin[c]!;
@@ -457,10 +573,10 @@ export function decontaminateSubjectForeground(input: {
   if (!interiorMatte && !refractiveTrimap) {
     const rimDepth = subjectRimDepth(width, height), rimLimitSq = rimDepth * rimDepth;
     reach = search + Math.ceil(rimDepth);
-    const depthSq = subjectRimDepthSq(width, height, subjectAlpha, rimDepth);
+    const depthSq = subjectRimDepthSq(width, height, subjectAlpha, rimDepth, subjectBox);
     const rim: number[] = [], measured: number[] = [];
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
+    for (let y = subjectBox.y0; y <= subjectBox.y1; y += 1) {
+      for (let x = subjectBox.x0; x <= subjectBox.x1; x += 1) {
         const i = y * width + x;
         if (subjectAlpha[i] === 0 || depthSq[i]! > rimLimitSq) continue;
         if (input.sourceHasStraightAlpha && rgba[i * 4 + 3]! < 255) continue;
@@ -548,8 +664,8 @@ export function decontaminateSubjectForeground(input: {
     }
   }
 
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
+  for (let y = subjectBox.y0; y <= subjectBox.y1; y += 1) {
+    for (let x = subjectBox.x0; x <= subjectBox.x1; x += 1) {
       const i = y * width + x;
       const saCenter = subjectAlpha[i]!;
       const lowered = rimLowered !== null && rimLowered[i] === 1;
@@ -647,13 +763,21 @@ export function decontaminateSubjectForeground(input: {
   // tone curves at most. Measured only for the look runner, well inside the matte so edge unmixing does not count.
   let bodyAltered = false;
   if (input.glassBodyOnlyWhenRecognised && !refractiveTrimap) {
-    const outside = new Uint8Array(n);
-    for (let i = 0; i < n; i += 1) if (subjectAlpha[i]! < 250) outside[i] = 1;
-    const depth = squaredDistanceLean(outside, width, height);
     const reach = Math.max(6, 2 * edgeWidth) ** 2;
+    // Fast path: the body is what lies further than `reach` from the outline, so discs stamped along the outline
+    // find it without a whole-frame distance transform (and its 4 B/px plane).
+    const near = frameFastPaths ? nearOutsideWithin(subjectAlpha, width, height, 250, reach, subjectBox) : null;
+    if (near) decontamFastPathCalls.bodyStamped += 1; else if (frameFastPaths) decontamFastPathCalls.bodyTransformed += 1;
+    let depth: Int32Array | Float64Array | null = null;
+    if (!near) {
+      const outside = new Uint8Array(n);
+      for (let i = 0; i < n; i += 1) if (subjectAlpha[i]! < 250) outside[i] = 1;
+      depth = squaredDistanceLean(outside, width, height);
+    }
     let body = 0, altered = 0;
-    for (let i = 0; i < n; i += 1) {
-      if (depth[i]! <= reach || enclosedBackdrop?.[i]) continue;
+    // Outside the subject box every pixel is uncovered, so outside the body.
+    for (let y = subjectBox.y0; y <= subjectBox.y1; y += 1) for (let i = y * width + subjectBox.x0, end = y * width + subjectBox.x1; i <= end; i += 1) {
+      if ((near ? subjectAlpha[i]! < 250 || near[i] === 1 : depth![i]! <= reach) || enclosedBackdrop?.[i]) continue;
       body += 1;
       for (let c = 0; c < 3; c += 1) {
         const expected = toneLuts ? toneLuts[c]![rgba[i * 4 + c]!]! : rgba[i * 4 + c]!;
@@ -1000,29 +1124,52 @@ const ENCLOSED_BACKDROP_OPEN = 0.1;
 export function findEnclosedBackdrop(input: {
   readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray;
   readonly subjectAlpha: Uint8Array; readonly sweep: StudioSweepField; readonly reach: number;
+  /** A box holding every pixel with `subjectAlpha > 0` (found here when absent). */
+  readonly subjectBox?: CoverageBox;
 }): Uint8Array | null {
   const { width, height, rgba, subjectAlpha, sweep, reach } = input;
   const n = width * height;
-  const diff = new Uint8Array(n), label = new Int32Array(n), dist = new Uint8Array(n).fill(255);
+  const diff = new Uint8Array(n).fill(255), label = new Int32Array(n), dist = new Uint8Array(n).fill(255);
+  // Fast path: a patch is seeded only where the matte is at least 200, so only the subject's box is measured and seeded.
+  const box = !frameFastPaths ? fullBox(width, height) : input.subjectBox ?? coverageBounds(subjectAlpha, width, height, 200, 0);
   const threshold = sweep.sweepThreshold;
   const { gw, grid, x0T, x1T, fxT } = sweep;
   const sxScale = sweep.width / width, syScale = sweep.height / height;
   // The sweep is sampled as `sampleStudioSweepAt` does, with the same products in the same order, but the row's grid
   // rows and weights are read once per row.
-  for (let y = 0; y < height; y += 1) {
+  // Fast path: a sweep cell's colour is computed once per sweep row (by the same expression) and reused.
+  const cellRow = frameFastPaths ? new Int32Array(sweep.width).fill(-1) : null, cellB = new Float64Array(frameFastPaths ? sweep.width * 3 : 0);
+  if (cellRow) decontamFastPathCalls.enclosedCellCache += 1;
+  for (let y = box.y0; y <= box.y1; y += 1) {
     const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * syScale));
     const y0 = sweep.y0T[wy]!, y1 = sweep.y1T[wy]!, fy = sweep.fyT[wy]!, gy = 1 - fy;
     const row = y * width;
-    for (let x = 0; x < width; x += 1) {
+    for (let x = box.x0; x <= box.x1; x += 1) {
       const i = row + x;
-      if (subjectAlpha[i]! < 200) { diff[i] = 255; continue; }
+      if (subjectAlpha[i]! < 200) continue;
       const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sxScale));
-      const x0 = x0T[wx]!, x1 = x1T[wx]!, fx = fxT[wx]!, gx = 1 - fx;
-      const i00 = (y0 * gw + x0) * 3, i01 = (y0 * gw + x1) * 3, i10 = (y1 * gw + x0) * 3, i11 = (y1 * gw + x1) * 3;
       let d = 0;
-      for (let c = 0; c < 3; c += 1) {
-        const b = (grid[i00 + c]! * gx + grid[i01 + c]! * fx) * gy + (grid[i10 + c]! * gx + grid[i11 + c]! * fx) * fy;
-        d = Math.max(d, Math.abs(rgba[i * 4 + c]! - b));
+      if (cellRow) {
+        const k = wx * 3;
+        if (cellRow[wx] !== wy) {
+          cellRow[wx] = wy;
+          const x0 = x0T[wx]!, x1 = x1T[wx]!, fx = fxT[wx]!, gx = 1 - fx;
+          const i00 = (y0 * gw + x0) * 3, i01 = (y0 * gw + x1) * 3, i10 = (y1 * gw + x0) * 3, i11 = (y1 * gw + x1) * 3;
+          for (let c = 0; c < 3; c += 1) {
+            cellB[k + c] = (grid[i00 + c]! * gx + grid[i01 + c]! * fx) * gy + (grid[i10 + c]! * gx + grid[i11 + c]! * fx) * fy;
+          }
+        }
+        const p = i * 4;
+        d = Math.max(d, Math.abs(rgba[p]! - cellB[k]!));
+        d = Math.max(d, Math.abs(rgba[p + 1]! - cellB[k + 1]!));
+        d = Math.max(d, Math.abs(rgba[p + 2]! - cellB[k + 2]!));
+      } else {
+        const x0 = x0T[wx]!, x1 = x1T[wx]!, fx = fxT[wx]!, gx = 1 - fx;
+        const i00 = (y0 * gw + x0) * 3, i01 = (y0 * gw + x1) * 3, i10 = (y1 * gw + x0) * 3, i11 = (y1 * gw + x1) * 3;
+        for (let c = 0; c < 3; c += 1) {
+          const b = (grid[i00 + c]! * gx + grid[i01 + c]! * fx) * gy + (grid[i10 + c]! * gx + grid[i11 + c]! * fx) * fy;
+          d = Math.max(d, Math.abs(rgba[i * 4 + c]! - b));
+        }
       }
       diff[i] = Math.min(254, Math.round(d));
     }
@@ -1032,7 +1179,7 @@ export function findEnclosedBackdrop(input: {
   // at most one of them, so they never meet. Neighbours go left, right, up, down, the order labels and steps rely on.
   const queue = new Int32Array(n);
   let tail = 0, top = n, labels = 0;
-  for (let seed = 0; seed < n; seed += 1) {
+  for (let y = box.y0; y <= box.y1; y += 1) for (let seed = y * width + box.x0, end = y * width + box.x1; seed <= end; seed += 1) {
     if (label[seed] || diff[seed]! > threshold) continue;
     labels += 1;
     label[seed] = labels;
@@ -1477,5 +1624,5 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
 /** Test hook: the private helpers the frame render calls, so a test can hold a reference copy of the render itself. */
 export const frameRenderHelpersForTest = {
   applyShadowToBackground, carryShadeUnderSoftEdge, filterKeptStudioShadowField, keptShadeWeight, lumaDropAgainstSweep,
-  measureAgainstSweep, sampleSweepAt, squaredDistanceLean,
+  measureAgainstSweep, sampleSweepAt, squaredDistanceLean, decontamFastPathCalls, coverageBounds, nearOutsideWithin,
 } as const;

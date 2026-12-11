@@ -2,12 +2,14 @@
 // Times the Method frame render (`frameSubjectOnBackground` with the stroke filter and the enclosed-backdrop search on,
 // as `methodLocalRunner` calls it), the same render with the search off, and with the stroke filter off too (as Ask and
 // the catalogue call it), on a synthetic studio scene: a mug with an
-// open handle loop over a lit sweep with floor shade (`--pale` makes it white on white). Median of 3 runs after 1
+// open handle loop over a lit sweep with floor shade (`--pale` makes it white on white; `--working-sweep` fits the sweep
+// on the 768 px working copy, as the Method path does, instead of on the full frame). Median of 3 runs after 1
 // warm-up. Synthetic pixels only; numbers go to stdout and .tmp/bench/frameRender/<label>.json, with the largest RSS
 // seen while timing.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
+import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill';
 
@@ -76,7 +78,9 @@ async function main(): Promise<void> {
   const size = sizeName === '2MP' ? { width: 1732, height: 1155 } : { width: 4243, height: 2828 };
   const pale = process.argv.includes('--pale');
   const source = syntheticMug(size.width, size.height, pale);
-  const sweep = estimateStudioSweepField({ width: source.width, height: source.height, data: source.rgba });
+  const workingSweep = process.argv.includes('--working-sweep');
+  const sweep = estimateStudioSweepField(workingSweep ? localMethodWorkingSource(source)
+    : { width: source.width, height: source.height, data: source.rgba });
   if (!sweep) throw new Error('The synthetic scene produced no studio sweep.');
   const frame = (glassBodyOnlyWhenRecognised: boolean, filterStudioShadowStrokes = true) => () => {
     frameSubjectOnBackground({ ...source, sweep, shadow: 'keep', targetSize: { width: 2000, height: 2000 },
@@ -86,10 +90,10 @@ async function main(): Promise<void> {
   const frameWithoutSearchMs = time(frame(false));
   const frameWithoutFilterMs = time(frame(false, false));
   const row = {
-    label, size: sizeName, pale, warmups: WARMUPS, runs: RUNS, frameMs, frameWithoutSearchMs, frameWithoutFilterMs,
+    label, size: sizeName, pale, ...(workingSweep ? { workingSweep } : {}), warmups: WARMUPS, runs: RUNS, frameMs, frameWithoutSearchMs, frameWithoutFilterMs,
     peakRssMb: Math.round(peakRss / 2 ** 20),
   };
-  console.log(`${sizeName}${pale ? ' pale' : ''} frame ${frameMs} ms  (search off ${frameWithoutSearchMs} ms, `
+  console.log(`${sizeName}${pale ? ' pale' : ''}${workingSweep ? ' working-sweep' : ''} frame ${frameMs} ms  (search off ${frameWithoutSearchMs} ms, `
     + `stroke filter off too ${frameWithoutFilterMs} ms)  peak RSS ${row.peakRssMb} MB`);
   const outDir = resolve(repoRoot, '.tmp/bench/frameRender');
   const outFile = resolve(outDir, `${label}.json`);
