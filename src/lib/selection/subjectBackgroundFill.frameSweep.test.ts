@@ -143,7 +143,7 @@ describe('frameSubjectOnBackground stepped sweep render', () => {
       const { sweepFound, list } = variants(index);
       expect(sweepFound, `scene ${index} sweep`).toBe(true);
       for (const { label, input, includeResampledSource } of list) {
-        const got = frameSubjectOnBackground(input, includeResampledSource) as Partial<FramedSubjectResult> & Omit<FramedSubjectResult, 'resampledSource'>;
+        const got = (includeResampledSource ? frameSubjectOnBackground(input) : frameSubjectOnBackground(input, false)) as Partial<FramedSubjectResult> & Omit<FramedSubjectResult, 'resampledSource'>;
         const want = referenceFrame(input, includeResampledSource);
         expect(same(got.rgba, want.rgba), `${label} rgba`).toBe(true);
         expect(same(got.alpha, want.alpha), `${label} alpha`).toBe(true);
