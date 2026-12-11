@@ -192,10 +192,11 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
   {
     // Median radius 1, multi-scale retinex (rewritten by w-retinexfast), export resize (w-wasmfilters),
     // Non-Local Means denoise (w-nlmwasm), anisotropic Kuwahara oil paint (w-oilpaintwasm), TV denoise and
-    // Perona-Malik anisotropic smooth (w-tvaniwasm): 93,822 B raw / 36,707 B gzip.
+    // Perona-Malik anisotropic smooth (w-tvaniwasm), XDoG ink sketch and bilateral surface blur
+    // (w-sketchblurwasm): 105,842 B raw / 40,680 B gzip, under the precache ceiling.
     feature: 'filters',
     sourcePath: 'native/filters-wasm/filters.wasm',
-    sha256: '4500811e371c30b785f619d9417bc69e34de551ab2576b9b1ec447f718978c8d',
+    sha256: 'bc7fd50508b3d8f3abfe518b479e0a3c5be326477d0d836411fd6170603d5fe5',
     rawBudgetBytes: 160 * KB,
     gzipBudgetBytes: 64 * KB,
   },

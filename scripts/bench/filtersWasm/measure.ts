@@ -13,6 +13,10 @@
  * 2048x1365) and at 2000x2000 (4 MP) on the opaque and the partly transparent gradient frame, JS and WASM
  * interleaved, median of 3.
  *
+ * `sketch` (Filters > Ink Sketch, XDoG at the dialog defaults; no working-edge cap) runs at 1 MP, 4 MP and 12 MP, and
+ * `surface` (Surface Blur, bilateral at the dialog defaults) at its 1600 working edge (1600x1067) and 4 MP, each on the
+ * opaque and the partly transparent gradient frame, JS and WASM interleaved, median of 3.
+ *
  * `denoise` (Image > Denoise, Non-Local Means at the dialog defaults) ignores the size list: it runs at the
  * registry's 1024 working edge (1024x683) and at 2000x2000, on the partly transparent gradient frame.
  *
@@ -29,12 +33,14 @@ import { resizeExportPixels } from '@/lib/export/resize';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { filtersWasmCallCount, loadFiltersWasm, setFiltersWasmEnabled } from '@/lib/pixelOps/filtersWasm';
 import { anisotropicDiffusion } from '@/lib/pixelOps/anisotropic';
+import { bilateral } from '@/lib/pixelOps/bilateral';
 import { anisotropicKuwahara } from '@/lib/pixelOps/kuwahara';
 import { medianFilter } from '@/lib/pixelOps/median';
 import { nonLocalMeans } from '@/lib/pixelOps/nlm';
 import { multiScaleRetinex } from '@/lib/pixelOps/retinex';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { totalVariationDenoise } from '@/lib/pixelOps/totalVariation';
+import { xdog } from '@/lib/pixelOps/xdog';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
@@ -207,6 +213,22 @@ for (const [op, label, cap, run] of [
   console.log(`${op} | load ${(await import('node:os')).loadavg().map((v) => v.toFixed(1)).join(' ')}`);
   console.log('op | size | alpha | JS ms | WASM ms | speed-up | WASM vs JS');
   for (const [w, h] of [cap, [2000, 2000]] as const) {
+    for (const partial of [false, true]) {
+      const frame = gradientFrame(w, h, partial);
+      const r = interleaved(() => run(frame));
+      console.log(`${label} | ${w}x${h} | ${partial ? 'partial' : 'opaque'} | ${r.js.toFixed(0)} | ${r.wasm.toFixed(0)} | ${(r.js / r.wasm).toFixed(2)}x | ${r.d}`);
+    }
+  }
+}
+
+for (const [op, label, frames, run] of [
+  ['sketch', 'ink sketch s1.2 k1.6 p18', [[1000, 1000], [2000, 2000], [4000, 3000]], (f: RgbaImage) => xdog(f)],
+  ['surface', 'surface blur r4 s30', [[1600, 1067], [2000, 2000]], (f: RgbaImage) => bilateral(f, { radius: 4, rangeSigma: 30 })],
+] as const) {
+  if (!ops.includes(op)) continue;
+  console.log(`${op} | load ${(await import('node:os')).loadavg().map((v) => v.toFixed(1)).join(' ')}`);
+  console.log('op | size | alpha | JS ms | WASM ms | speed-up | WASM vs JS');
+  for (const [w, h] of frames) {
     for (const partial of [false, true]) {
       const frame = gradientFrame(w, h, partial);
       const r = interleaved(() => run(frame));
