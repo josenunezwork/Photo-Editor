@@ -1,6 +1,7 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { encodeThumbnailDataUrl, type CompositorReadback, type LayerSelectionPixels, type ReadbackPixels, type PendingPboRead } from './CompositorReadback';
 import { Framebuffer } from './gl/framebuffer';
+import { glBatchClean } from './gl/glErrorPolicy';
 import type { Texture } from './gl/texture';
 import { waitGpuFenceAsync } from './gl/waitGpuFence';
 
@@ -133,6 +134,8 @@ export async function readTextureSrgbAsync(
 
         const now = typeof performance !== 'undefined' ? performance.now() : 0;
         if (index + 1 < pbos.length && now - sliceStart >= 8) {
+          // Boundary before yielding: another caller's entry discard would otherwise swallow a failed read.
+          if (gl.isContextLost() || !glBatchClean(gl)) return null;
           await new Promise<void>((resolve) => setTimeout(resolve, 0));
           if (signal?.aborted || gl.isContextLost()) {
             return null;
@@ -141,7 +144,7 @@ export async function readTextureSrgbAsync(
         }
       }
 
-      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+      if (gl.isContextLost() || !glBatchClean(gl)) {
         return null;
       }
       if (byteLength > 4_194_304) {
@@ -309,7 +312,7 @@ export async function readTextureRegionSrgbAsync(
       } finally {
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
       }
-      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+      if (gl.isContextLost() || !glBatchClean(gl)) {
         return null;
       }
       return { width, height, data };

@@ -1,6 +1,7 @@
 import { matchReduceFragmentShader, rgba8MatchFragmentShader } from './CompositorReadback';
 import { Framebuffer } from './gl/framebuffer';
 import { Program } from './gl/program';
+import { glBatchClean, glCallClean } from './gl/glErrorPolicy';
 import type { FullscreenQuad } from './gl/quad';
 import type { Texture } from './gl/texture';
 import { waitGpuFenceAsync } from './gl/waitGpuFence';
@@ -42,7 +43,9 @@ export class TextureUploadVerifier {
     let finalCount = 0;
     try {
       this.ports.withGlState(() => {
-        if (gl.getError() !== gl.NO_ERROR) throw new Error('gl-error-before-verify');
+        // A pending error may come from the upload being verified: refuse, never discard. Production finds it at
+        // the boundary before the fence instead of paying a GPU sync here.
+        if (!glCallClean(gl)) throw new Error('gl-error-before-verify');
         gl.disable(gl.SCISSOR_TEST);
         gl.activeTexture(gl.TEXTURE1);
         const prevTex1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
@@ -98,7 +101,7 @@ export class TextureUploadVerifier {
           sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
           if (!sync) throw new Error('fence-failed');
           gl.flush();
-          if (gl.getError() !== gl.NO_ERROR) throw new Error('gl-error-during-verify');
+          if (!glBatchClean(gl)) throw new Error('gl-error-during-verify');
         } finally {
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
           gl.activeTexture(gl.TEXTURE1);
@@ -119,7 +122,7 @@ export class TextureUploadVerifier {
       } finally {
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
       }
-      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+      if (gl.isContextLost() || !glBatchClean(gl)) {
         return false;
       }
       for (let i = 0; i < reduced.length; i += 4) {
