@@ -25,6 +25,13 @@ export const RAW_WASM_SERVED_PATH = 'raw-wasm/raw_decoder.wasm';
 export { RAW_DECODED_EXTENSIONS, RAW_SNIFF_BYTES, RAW_UNDECODED_EXTENSIONS, hasRawImageExtension, sniffRawContainer, type RawContainer } from './foreignImageFormat';
 
 export class RawImageDecodeError extends Error {}
+/**
+ * The decoder binary could not be had (not served, offline, or not the pinned binary). The open path then keeps the
+ * route a DNG had before RAW support. The message is plain words; the HTTP status or hashes are in `cause`.
+ */
+export class RawDecoderUnavailableError extends RawImageDecodeError {
+  override readonly name = 'RawDecoderUnavailableError';
+}
 
 export interface DecodedRaw {
   width: number;
@@ -67,17 +74,26 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function servedWasmBytes(): Promise<Uint8Array> {
+/**
+ * The served binary's URL. A relative base (the build's './') names the app root, which is the origin: inside the decode
+ * worker `location` is the worker script under `worker-lazy/`, so resolving against it would miss the root (the LiteRT
+ * worker resolves its root the same way).
+ */
+export function rawWasmServedUrl(): URL {
   const base = (import.meta.env?.BASE_URL as string | undefined) ?? '/';
-  // The page or the decode worker resolves the root against its own location; Node callers pass the bytes instead.
-  if (typeof location === 'undefined') throw new RawImageDecodeError(`${UNAVAILABLE}: there is no page to load it from.`);
+  return new URL(base.replace(/^\.\//u, '/') + RAW_WASM_SERVED_PATH, location.origin);
+}
+
+async function servedWasmBytes(): Promise<Uint8Array> {
+  // Node callers pass the bytes instead.
+  if (typeof location === 'undefined') throw new RawDecoderUnavailableError(`${UNAVAILABLE}: there is no page to load it from.`);
   let response: Response;
   try {
-    response = await fetch(new URL(base + RAW_WASM_SERVED_PATH, location.href));
+    response = await fetch(rawWasmServedUrl());
   } catch (error) {
-    throw new RawImageDecodeError(`${UNAVAILABLE}: it is downloaded on first use and the network is unavailable.`, { cause: error });
+    throw new RawDecoderUnavailableError(`${UNAVAILABLE}: it is downloaded on first use and the network is unavailable.`, { cause: error });
   }
-  if (!response.ok) throw new RawImageDecodeError(`${UNAVAILABLE} (HTTP ${String(response.status)}).`);
+  if (!response.ok) throw new RawDecoderUnavailableError(`${UNAVAILABLE}.`, { cause: new Error(`HTTP ${String(response.status)}`) });
   return new Uint8Array(await response.arrayBuffer());
 }
 
@@ -89,7 +105,9 @@ async function loadDecoder(options: RawDecodeOptions): Promise<Exports> {
     const source = options.wasm;
     const bytes = source instanceof Uint8Array ? source : source ? await source() : await servedWasmBytes();
     const digest = await sha256Hex(bytes);
-    if (digest !== expected) throw new RawImageDecodeError(`${UNAVAILABLE}: its sha256 ${digest} does not match the pinned ${expected}.`);
+    if (digest !== expected) {
+      throw new RawDecoderUnavailableError(`${UNAVAILABLE}: the file downloaded is not the decoder.`, { cause: new Error(`sha256 ${digest} is not the pinned ${expected}`) });
+    }
     const { instance: made } = await WebAssembly.instantiate(bytes as Uint8Array<ArrayBuffer>, {});
     return made.exports as unknown as Exports;
   })();

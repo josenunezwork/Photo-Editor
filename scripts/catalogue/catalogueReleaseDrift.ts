@@ -8,7 +8,8 @@ import {
   type CatalogueSetRowMetrics,
 } from '@/lib/automation/generalImage/catalogueSetSummary';
 import { deltaE2000Lab, srgb8ToLab } from '@/lib/marketplace/color';
-import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { decodeSourceSrgbOrRaw } from './rawSource';
 import { downscaleForSetMeasure } from './auditSet';
 import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { hash } from './identity';
@@ -245,7 +246,7 @@ export async function auditReleaseDrift(options: ReleaseDriftOptions): Promise<C
       }
       if (!image) continue;
       try {
-        const decoded = await decodeSourceSrgb(bytes, () => browser ??= startBrowserColorDecoder());
+        const decoded = await decodeSourceSrgbOrRaw(bytes, () => browser ??= startBrowserColorDecoder());
         if (!decoded.ok) { unreadable.push({ path: output.path, route: output.route, reason: decoded.reason }); continue; }
         const { width, height, rgba } = decoded.source;
         const row = measureCatalogueSetRow({ photoId: output.path, raster: downscaleForSetMeasure(width, height, rgba) });

@@ -65,10 +65,10 @@ describe('camera RAW and .hif on the catalogue CLI', () => {
     expect(decoded.ok ? '' : decoded.reason).toMatch(/^unsupported-format: /u);
   });
 
-  it('keys the decode cache on the RAW decoder source and its pinned binary, and nothing else new', () => {
+  it('keys the decode cache on the RAW decoder sources (rawSource.ts, rawImageDecode.ts) and its pinned binary, and nothing else new', () => {
     const bytes = new Uint8Array([1, 2, 3]);
     const hash = createHash('sha256').update('decodeSourceSrgb-v1\0').update(process.version);
-    for (const name of ['../marketplaceBatch/decode.ts', '../marketplaceBatch/iccConvert.ts', '../../src/lib/image/rawImageDecode.ts']) {
+    for (const name of ['../marketplaceBatch/decode.ts', '../marketplaceBatch/iccConvert.ts', './rawSource.ts', '../../src/lib/image/rawImageDecode.ts']) {
       hash.update('\0').update(readFileSync(fileURLToPath(new URL(name, import.meta.url))));
     }
     hash.update('\0').update(RAW_WASM_SHA256);
