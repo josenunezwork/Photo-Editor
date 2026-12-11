@@ -121,7 +121,7 @@ const atlasFor = (native: Size): PartAtlas => ({ workingSize: size, nativeSize: 
   getMask: () => new Uint8Array(size.width * size.height).fill(255),
   isReliable: () => true, listPicks: () => [], listParts: () => ['whole-photo'] });
 const sceneFor = (native: Size): LayerProgramWireScene => ({ native, working: size, backdrop: 'uncertain', subject: null, tilt: 3,
-  corners: [], logoReference: false, upscale: false, perspective: false,
+  corners: [], logoReference: false, upscale: false,
   parts: [{ id: 'whole-photo', kind: 'backdrop', label: 'Whole photo', reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }] });
 const PLANNER_REASON = 'The requested canvas is too large for this photo.';
 
