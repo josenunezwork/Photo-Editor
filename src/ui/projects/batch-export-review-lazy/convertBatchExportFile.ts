@@ -16,7 +16,7 @@ import {
 } from '@/lib/library/batchExportSettings';
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { projectExportOriginalHandle, readProjectExportOriginal } from '@/ui/projects/projectEditExport';
+import { projectExportOriginalSource, readProjectExportOriginalSource } from '@/ui/projects/projectEditExport';
 import { plannedBatchExportOutput } from './batchExportDimensions';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
@@ -121,7 +121,7 @@ export async function exportConfiguredProjectPhotoDetailed(
   current: ProjectExportFence = () => true,
 ): Promise<DetailedConfiguredExportPhoto | null> {
   if (!await current()) return null;
-  const original = settings.sourceChoice === 'originals' ? projectExportOriginalHandle(ref) : undefined;
+  const original = settings.sourceChoice === 'originals' ? projectExportOriginalSource(ref) : undefined;
   const matte: EncodeOptions['matte'] = settings.background === 'black' ? [0, 0, 0]
     : settings.background === 'white' ? [255, 255, 255] : undefined;
 
@@ -131,7 +131,7 @@ export async function exportConfiguredProjectPhotoDetailed(
   if (!original && ref.source.kind === 'snapshot') {
     pixels = await loadProjectDocumentComposite(ref.source.tileDocumentId);
   } else {
-    const sourceFile = original ? await readProjectExportOriginal(original) : await resolveSavedFile(ref);
+    const sourceFile = original ? await readProjectExportOriginalSource(original) : await resolveSavedFile(ref);
     if (!sourceFile || !await current()) return null;
     const signature = new Uint8Array(await sourceFile.slice(0, PNG_SIGNATURE.length).arrayBuffer());
     if (!await current()) return null;
