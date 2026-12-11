@@ -5,6 +5,7 @@ import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { JPEG_WASM_ENCODER_NAME, jpegEncoderSetting, jpegWasmMode, loadJpegWasmEncoder, type JpegWasmEncoder } from './jpegWasmEncoder';
 
 export interface ExportedImage {
   readonly format: 'png' | 'jpeg';
@@ -14,14 +15,28 @@ export interface ExportedImage {
 }
 
 /**
- * jpeg-js always writes 1×1 sampling factors for Y, Cb and Cr (its SOF0 writer hard-codes 0x11),
- * so every JPEG it writes is 4:4:4, which is what the profiles ask for. Pinned by a test that
- * reads the SOF0 sampling bytes back.
+ * Both JPEG encoders write 1×1 sampling factors for Y, Cb and Cr (jpeg-js hard-codes 0x11 in SOF0; the wasm encoder
+ * sets `SamplingFactor::F_1_1`), so every JPEG written here is baseline 4:4:4, which is what the profiles ask for.
+ * Pinned by tests that read the SOF0 sampling bytes back.
  */
 export const JPEG_SUBSAMPLING = '4:4:4' as const;
 
-export function encodeOutput(rgba: Uint8Array, width: number, height: number, format: 'png' | 'jpeg', quality: number): ExportedImage {
+/**
+ * The JPEG encoder for this call: the pinned Rust/WASM jpeg-encoder (standard Huffman tables, so one interleaved
+ * baseline scan, the container `inspectSource` accepts) unless
+ * `GIMPSHOP_JPEG_ENCODER=js`, or the wasm fails to load (one stderr line), when jpeg-js writes it. `loader` is a test seam.
+ */
+export function jpegEncoderFor(env: NodeJS.ProcessEnv = process.env, loader: () => JpegWasmEncoder | null = loadJpegWasmEncoder): JpegWasmEncoder | null {
+  return jpegEncoderSetting(env) === 'wasm' ? loader() : null;
+}
+
+export function encodeOutput(rgba: Uint8Array, width: number, height: number, format: 'png' | 'jpeg', quality: number,
+  wasm: JpegWasmEncoder | null = jpegEncoderFor()): ExportedImage {
   if (format === 'png') return { format, bytes: encodeRgba8Png({ width, height, data: rgba }), encoder: { name: 'encodeRgba8Png' } };
+  if (wasm && Number.isInteger(quality) && quality >= 1 && quality <= 100) {
+    const bytes = wasm.encodeRgba8(rgba, width, height, jpegWasmMode(quality));
+    if (bytes) return { format, bytes, encoder: { name: JPEG_WASM_ENCODER_NAME, quality, subsampling: JPEG_SUBSAMPLING } };
+  }
   const encoded = jpeg.encode({ width, height, data: rgba }, quality);
   return { format, bytes: new Uint8Array(encoded.data.buffer, encoded.data.byteOffset, encoded.data.byteLength), encoder: { name: 'jpeg-js', quality, subsampling: JPEG_SUBSAMPLING } };
 }
