@@ -78,11 +78,21 @@ function isMatchColorRequest(value: unknown): value is WholeLayerMatchColorReque
  * JS) at its first call in this thread, and in a worker the module can only load asynchronously, so
  * without a wait the first call always finds it unloaded and the whole worker runs JS. For these
  * methods the first request awaits the load once (fetched on that first use, never at start), then
- * runs as before; a failed load resolves false and the kernel runs its JS path.
+ * runs as before; a failed load resolves false and the kernel runs its JS path. Match Color is not a
+ * registry method: its requests (kind `match-color`) are keyed by that kind. Superpixel Mosaic is
+ * bit-identical, not latched, but without the wait its first run would still be the slow JS one.
  */
 const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set([
   'retinexImage', 'denoiseImage', 'oilPaintImage', 'tvDenoise', 'anisotropicSmooth', 'inkSketch', 'surfaceBlur',
+  'superpixelMosaic', 'match-color',
 ]);
+
+/** The preload key of a request: its method for a registry run, its kind for Match Color, else null. */
+function preloadKey(raw: unknown): string | null {
+  if (isRunRequest(raw)) return raw.method;
+  if (isMatchColorRequest(raw)) return raw.kind;
+  return null;
+}
 
 /** True once the filters module load has been attempted and settled; later requests run synchronously. */
 let filtersLoadSettled = false;
@@ -105,7 +115,8 @@ scope.addEventListener('message', (event: MessageEvent) => {
     enqueueAfter(pendingTail, raw);
     return;
   }
-  if (!filtersLoadSettled && isRunRequest(raw) && WASM_PRELOAD_METHODS.has(raw.method)) {
+  const key = filtersLoadSettled ? null : preloadKey(raw);
+  if (key !== null && WASM_PRELOAD_METHODS.has(key)) {
     // loadFiltersWasm resolves false on every failure; settle the flag either way before the kernel runs.
     const load = loadFiltersWasm().then(
       () => { filtersLoadSettled = true; },

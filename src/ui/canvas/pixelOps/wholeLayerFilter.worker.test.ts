@@ -133,7 +133,7 @@ describe('the whole-layer filter worker entry', () => {
     vi.doUnmock('./wholeLayerFilterRegistry');
   });
 
-  it('runs a match-color request and transfers the graded target buffer', () => {
+  it('runs a match-color request and transfers the graded target buffer', async () => {
     const target = new Uint8ClampedArray([100, 100, 100, 255, 110, 110, 110, 255]);
     const reference = new Uint8ClampedArray([200, 120, 60, 255, 220, 140, 80, 255]);
     deliver({
@@ -146,6 +146,8 @@ describe('the whole-layer filter worker entry', () => {
       referenceHeight: 1,
       referencePixels: reference.buffer,
     });
+    // Match Color waits once for the filters WASM load (w-slicmatchwasm), so the reply arrives a few turns later.
+    for (let i = 0; i < 20 && posted.length === 0; i += 1) await new Promise((r) => setTimeout(r, 0));
 
     expect(posted).toHaveLength(1);
     const [reply] = posted;

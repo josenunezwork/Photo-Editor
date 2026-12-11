@@ -2,7 +2,7 @@
  * Whole-image filters: JS (Float64 reference), JS with Float32 rows (resize only) and the WASM-SIMD module
  * (native/filters-wasm), on synthetic 12 MP and 24 MP images, median of 3 runs each, plus the WASM output's
  * distance from JS and the process RSS after the call (the WASM copy in/out is inside it).
- * Run: npx vite-node scripts/bench/filtersWasm/measure.ts [WxH,WxH] [median,retinex,resize,denoise,oilpaint]
+ * Run: npx vite-node scripts/bench/filtersWasm/measure.ts [WxH,WxH] [median,retinex,resize,denoise,oilpaint,slic,match]
  *
  * `oilpaint` (Filters > Oil Paint, anisotropic Kuwahara at the dialog defaults) also ignores the size list: it
  * runs at the registry's 1200 working edge (1200x800), 1 MP and 4 MP on the partly transparent gradient frame,
@@ -16,6 +16,10 @@
  * `sketch` (Filters > Ink Sketch, XDoG at the dialog defaults; no working-edge cap) runs at 1 MP, 4 MP and 12 MP, and
  * `surface` (Surface Blur, bilateral at the dialog defaults) at its 1600 working edge (1600x1067) and 4 MP, each on the
  * opaque and the partly transparent gradient frame, JS and WASM interleaved, median of 3.
+ *
+ * `slic` (Filters > Superpixel Mosaic, SLIC at the dialog defaults) runs at its 2048 working edge (2048x1365) and 4 MP,
+ * and `match` (Filters > Match Color, uncapped) at 1 MP, 4 MP and 12 MP against the 1 MP opaque `synthetic` reference, each on
+ * the opaque and the partly transparent gradient frame, JS and WASM interleaved, median of 3.
  *
  * `denoise` (Image > Denoise, Non-Local Means at the dialog defaults) ignores the size list: it runs at the
  * registry's 1024 working edge (1024x683) and at 2000x2000, on the partly transparent gradient frame.
@@ -41,6 +45,8 @@ import { multiScaleRetinex } from '@/lib/pixelOps/retinex';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { totalVariationDenoise } from '@/lib/pixelOps/totalVariation';
 import { xdog } from '@/lib/pixelOps/xdog';
+import { slicMosaic } from '@/lib/pixelOps/slic';
+import { matchColor } from '@/lib/matchColor';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
@@ -221,9 +227,13 @@ for (const [op, label, cap, run] of [
   }
 }
 
+const MATCH_REFERENCE = synthetic(1000, 1000);
+
 for (const [op, label, frames, run] of [
   ['sketch', 'ink sketch s1.2 k1.6 p18', [[1000, 1000], [2000, 2000], [4000, 3000]], (f: RgbaImage) => xdog(f)],
   ['surface', 'surface blur r4 s30', [[1600, 1067], [2000, 2000]], (f: RgbaImage) => bilateral(f, { radius: 4, rangeSigma: 30 })],
+  ['slic', 'superpixel mosaic r28 m12 i10', [[2048, 1365], [2000, 2000]], (f: RgbaImage) => slicMosaic(f)],
+  ['match', 'match color vs 1 MP ref', [[1000, 1000], [2000, 2000], [4000, 3000]], (f: RgbaImage) => matchColor(f, MATCH_REFERENCE)],
 ] as const) {
   if (!ops.includes(op)) continue;
   console.log(`${op} | load ${(await import('node:os')).loadavg().map((v) => v.toFixed(1)).join(' ')}`);
