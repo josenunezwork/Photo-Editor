@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 
-import { EXPECTED_FUSES, isHoldoutPath, packageEnv, packagePlan } from './packagePlan.mjs';
+import { EXPECTED_FUSES, asarPaths, isHoldoutPath, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
 
 const here = nodePath.dirname(fileURLToPath(import.meta.url));
 const desktopDir = nodePath.resolve(here, '..');
@@ -42,6 +42,9 @@ describe('desktop package plan', () => {
       'electron-builder',
       'read-fuses',
       'smoke',
+      'smoke-launchservices',
+      'check-no-updater',
+      'single-instance',
       'report',
     ]);
     const web = steps.find(step => step.id === 'web-build');
@@ -78,6 +81,45 @@ describe('desktop package plan', () => {
     for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'CSC_LINK', 'CSC_NAME', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD']) {
       expect(env).not.toHaveProperty(key);
     }
+  });
+});
+
+/** A minimal asar: the 16-byte pickle prefix, then the JSON header. */
+function fakeAsar(files: Record<string, unknown>): Buffer {
+  const json = Buffer.from(JSON.stringify({ files }));
+  const prefix = Buffer.alloc(16);
+  prefix.writeUInt32LE(4, 0);
+  prefix.writeUInt32LE(json.length + 8, 4);
+  prefix.writeUInt32LE(json.length + 4, 8);
+  prefix.writeUInt32LE(json.length, 12);
+  return Buffer.concat([prefix, json]);
+}
+
+describe('LaunchServices smoke and output checks', () => {
+  const app = '/out/mac-arm64/GIMPshop.app';
+
+  it('runs the LaunchServices smoke after the direct smoke, then the output checks', () => {
+    const ids = packagePlan({ root, desktopDir }).map(step => step.id);
+    expect(ids.indexOf('smoke-launchservices')).toBe(ids.indexOf('smoke') + 1);
+    expect(ids.indexOf('check-no-updater')).toBe(ids.indexOf('smoke-launchservices') + 1);
+    expect(ids.indexOf('single-instance')).toBeGreaterThan(ids.indexOf('check-no-updater'));
+    expect(packagePlan({ root, desktopDir }).find(step => step.id === 'smoke-launchservices')?.kind).toBe('launchservices');
+  });
+
+  it('opens a new instance, waits for it, captures both streams and passes only --smoke', () => {
+    expect(openArgs(app, '/t/o', '/t/e')).toEqual(['-n', '-W', '--stdout', '/t/o', '--stderr', '/t/e', app, '--args', '--smoke']);
+  });
+
+  it('finds an updater artefact in the app tree or the asar, and passes a clean app', () => {
+    const clean = fakeAsar({ 'package.json': {}, node_modules: { files: { electron: { files: {} } } } });
+    expect(updaterFindings([`${app}/Contents/Info.plist`], asarPaths(clean))).toEqual([]);
+    expect(updaterFindings([`${app}/Contents/Resources/app-update.yml`], asarPaths(clean))).toHaveLength(1);
+    const dirty = fakeAsar({ node_modules: { files: { 'electron-updater': { files: { 'package.json': {} } } } } });
+    expect(updaterFindings([], asarPaths(dirty))).toEqual([
+      'electron-updater in asar: node_modules/electron-updater',
+      'electron-updater in asar: node_modules/electron-updater/package.json',
+    ]);
+    expect(updaterFindings([], asarPaths(Buffer.from('not an asar at all')))).toEqual(['asar header unreadable']);
   });
 });
 

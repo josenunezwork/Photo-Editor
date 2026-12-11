@@ -16,6 +16,11 @@ The app is written to `.tmp/desktop-out/mac-arm64/GIMPshop.app`; `.tmp/` is git-
 stops at the first step that fails and prints the fuse readout, the smoke result, the app size and
 the free disk.
 
+After the direct smoke, the package script launches the app again through LaunchServices
+(`open -n -W --stdout ... --args --smoke`, the way a person starts it, macOS 13 or later) and requires
+the same `{"ok":true}` line, then checks that the app has no auto-update (no `app-update.yml`, no
+`electron-updater` in the asar) and that a second instance on the same data folder exits at once.
+
 To run without packaging:
 
 ```sh
@@ -27,7 +32,7 @@ npm --prefix desktop run smoke  # one JSON line, exit 0 only when every check pa
 ## Unsigned builds, for this Mac only
 
 The package is signed ad hoc (`identity: "-"`) so an arm64 Mac will launch it. It is not signed with
-a developer identity, not notarised and never published: there is no `publish` setting, and the
+a developer identity, not notarised and never published and has no auto-update: there is no `publish` setting, and the
 script removes tokens and signing variables from the environment. Do not copy the app to another
 machine; Gatekeeper will refuse it there. The fuses are fixed in `electron-builder.yml` and read
 back from the packaged app on every build.

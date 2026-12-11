@@ -2,13 +2,14 @@
 // `packagePlan.mjs` in order and stops at the first one that fails, on that step's own exit code.
 // It never publishes, never notarises and never uses a signing identity from the keychain.
 
-import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync, statfsSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, statfsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import * as nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { EXPECTED_FUSES, isHoldoutPath, packageEnv, packagePlan } from './packagePlan.mjs';
+import { EXPECTED_FUSES, asarPaths, isHoldoutPath, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
 
 const desktopDir = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '..');
 const root = nodePath.dirname(desktopDir);
@@ -54,6 +55,86 @@ async function readFuses(app) {
   process.stdout.write(`fuses: ${JSON.stringify(readout)}\n`);
 }
 
+function listFiles(path) {
+  const found = [];
+  for (const entry of readdirSync(path, { withFileTypes: true })) {
+    const child = nodePath.join(path, entry.name);
+    if (entry.isDirectory()) found.push(...listFiles(child));
+    else found.push(child);
+  }
+  return found;
+}
+
+function lastJsonLine(text) {
+  const line = text.trim().split('\n').at(-1) ?? '';
+  let parsed = null;
+  try { parsed = JSON.parse(line); } catch { /* reported by the caller */ }
+  return { line, parsed };
+}
+
+/** Starts the app with `--smoke` and returns the child plus what it printed. */
+function startSmoke(binary, extraArgs) {
+  const child = spawn(binary, ['--smoke', ...extraArgs], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  const run = { child, stdout: '', exit: null, exited: null };
+  child.stdout.on('data', chunk => { run.stdout += String(chunk); });
+  run.exited = new Promise(resolve => child.on('exit', (code) => { run.exit = code ?? -1; resolve(code); }));
+  return run;
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function launchServicesSmoke(step) {
+  const dir = mkdtempSync(nodePath.join(tmpdir(), 'gimpshop-ls-smoke-'));
+  try {
+    const out = nodePath.join(dir, 'stdout.txt');
+    const err = nodePath.join(dir, 'stderr.txt');
+    // Pre-create both files: `open --stdout` needs them to exist.
+    for (const file of [out, err]) spawnSync('touch', [file]);
+    const result = spawnSync('open', openArgs(step.app, out, err), { env, stdio: 'inherit', timeout: 150_000 });
+    if (result.error) fail(step.id, result.error.message);
+    if (result.status !== 0) fail(step.id, `open exit code ${String(result.status ?? result.signal)}`, result.status ?? 1);
+    const { line, parsed } = lastJsonLine(readFileSync(out, 'utf8'));
+    process.stdout.write(`smoke-launchservices: ${line}\n`);
+    if (parsed === null || parsed.ok !== true) fail(step.id, 'the LaunchServices smoke line is not {"ok":true}');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function checkNoUpdater(step) {
+  const files = listFiles(step.app);
+  const asar = nodePath.join(step.app, 'Contents', 'Resources', 'app.asar');
+  const findings = updaterFindings(files, existsSync(asar) ? asarPaths(readFileSync(asar)) : null);
+  if (findings.length > 0) fail(step.id, findings.join('; '));
+  process.stdout.write(`no-updater: ${String(files.length)} files, asar clean\n`);
+}
+
+async function singleInstance(step) {
+  const dir = mkdtempSync(nodePath.join(tmpdir(), 'gimpshop-si-'));
+  let first = null;
+  try {
+    first = startSmoke(step.binary, ['--smoke-user-data', dir]);
+    // Chromium's SingletonLock appears in the data folder once the first instance holds the lock.
+    for (let waited = 0; waited < 20_000 && !readdirSync(dir).includes('SingletonLock') && first.exit === null; waited += 100) await sleep(100);
+    if (first.exit !== null) fail(step.id, 'the first instance ended before the second started');
+    const second = startSmoke(step.binary, ['--smoke-user-data', dir]);
+    const outcome = await Promise.race([second.exited.then(() => 'exited'), sleep(5000).then(() => 'timeout')]);
+    if (outcome !== 'exited') {
+      second.child.kill('SIGTERM');
+      fail(step.id, 'the second instance did not exit within 5 s');
+    }
+    // A second window would mean `run()` started, which prints a smoke line; it must print nothing.
+    if (second.stdout.trim() !== '') fail(step.id, 'the second instance ran (it printed a smoke line)');
+    process.stdout.write(`single-instance: second exited ${String(second.exit)} with no output while the first was running\n`);
+  } finally {
+    if (first !== null) {
+      await Promise.race([first.exited, sleep(100_000)]);
+      if (first.exit === null) first.child.kill('SIGTERM');
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 console.log(`free disk before: ${freeGiB().toFixed(1)} GiB`);
 for (const step of packagePlan({ root, desktopDir })) {
   process.stdout.write(`package: ${step.id}\n`);
@@ -65,6 +146,12 @@ for (const step of packagePlan({ root, desktopDir })) {
     if (!existsSync(step.path)) fail(step.id, `${step.path} is missing`);
   } else if (step.kind === 'fuses') {
     await readFuses(step.app);
+  } else if (step.kind === 'launchservices') {
+    await launchServicesSmoke(step);
+  } else if (step.kind === 'no-updater') {
+    checkNoUpdater(step);
+  } else if (step.kind === 'single-instance') {
+    await singleInstance(step);
   } else if (step.kind === 'report') {
     const size = directorySize(step.app);
     console.log(`app: ${step.app}`);

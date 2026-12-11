@@ -70,6 +70,47 @@ export function packagePlan(options) {
       env: {},
       expectJson: true,
     },
+    // The same smoke, started the way a person starts the app: through LaunchServices, with a GUI
+    // environment and no shell PATH. `open` runs it detached from this process, so its one JSON
+    // line is read back from the file `--stdout` points at.
+    { id: 'smoke-launchservices', kind: 'launchservices', app },
+    // No updater: the app carries no `app-update.yml` and its asar holds no `electron-updater`.
+    { id: 'check-no-updater', kind: 'no-updater', app },
+    // A second instance sharing the first one's data folder must exit at once and open no window.
+    { id: 'single-instance', kind: 'single-instance', app, binary: `${app}/Contents/MacOS/GIMPshop` },
     { id: 'report', kind: 'report', app },
   ];
+}
+
+/** The `open` arguments that launch the app through LaunchServices and capture its output. */
+export function openArgs(app, stdoutPath, stderrPath) {
+  return ['-n', '-W', '--stdout', stdoutPath, '--stderr', stderrPath, app, '--args', '--smoke'];
+}
+
+/** The file paths named by an asar archive's header, or `null` when the buffer is not an asar. */
+export function asarPaths(buffer) {
+  if (buffer.length < 16 || buffer.readUInt32LE(0) !== 4) return null;
+  const jsonLength = buffer.readUInt32LE(12);
+  if (16 + jsonLength > buffer.length) return null;
+  let header;
+  try { header = JSON.parse(buffer.subarray(16, 16 + jsonLength).toString('utf8')); } catch { return null; }
+  const paths = [];
+  const walk = (node, prefix) => {
+    for (const [name, child] of Object.entries(node.files ?? {})) {
+      const path = prefix === '' ? name : `${prefix}/${name}`;
+      paths.push(path);
+      if (child.files) walk(child, path);
+    }
+  };
+  walk(header, '');
+  return paths;
+}
+
+/** What makes the output an auto-updating app: an `app-update.yml` anywhere, or `electron-updater` in the asar. */
+export function updaterFindings(appFiles, asarFiles) {
+  const findings = [];
+  for (const path of appFiles) if (/(^|\/)app-update\.yml$/.test(path)) findings.push(`app-update.yml: ${path}`);
+  if (asarFiles === null) findings.push('asar header unreadable');
+  else for (const path of asarFiles) if (/(^|\/)electron-updater(\/|$)/.test(path)) findings.push(`electron-updater in asar: ${path}`);
+  return findings;
 }

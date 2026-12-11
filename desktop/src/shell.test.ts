@@ -4,6 +4,7 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
+import { runInNewContext } from 'node:vm';
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -53,6 +54,13 @@ const electron = vi.hoisted(() => ({
 }));
 
 vi.mock('electron', () => ({
+  // main.ts evaluates these at import; the instance lock is refused so `run()` never starts.
+  app: { enableSandbox: vi.fn(), getPath: () => '/tmp/none', setPath: vi.fn(), requestSingleInstanceLock: () => false, quit: vi.fn() },
+  protocol: { registerSchemesAsPrivileged: vi.fn() },
+  BrowserWindow: {},
+  ipcMain: {},
+  session: {},
+  shell: {},
   contextBridge: { exposeInMainWorld: electron.exposeInMainWorld },
   ipcRenderer: { invoke: electron.invoke, on: electron.on, removeListener: electron.removeListener },
 }));
@@ -722,5 +730,63 @@ describe('preload bridge', () => {
     }
     expect(bridge.on('engine.changed', 'not a function' as never)()).toBeUndefined();
     expect(ipc.on).not.toHaveBeenCalled();
+  });
+});
+
+describe('quit and smoke (main process)', () => {
+  const event = () => ({ preventDefault: vi.fn() });
+
+  it('hides every window before the stops start, waits for them, then quits once', async () => {
+    const { createBeforeQuitHandler } = await import('./main');
+    const log: string[] = [];
+    let finishStop = () => undefined as void;
+    const stop = vi.fn(() => { log.push('stop'); return new Promise<void>((resolve) => { finishStop = resolve; }); });
+    const quit = vi.fn(() => { log.push('quit'); });
+    const handler = createBeforeQuitHandler({ stop, hideWindows: () => { log.push('hide'); }, quit });
+
+    const first = event();
+    handler(first);
+    expect(first.preventDefault).toHaveBeenCalledTimes(1);
+    expect(log).toEqual(['hide', 'stop']);
+    const second = event();
+    handler(second);
+    expect(second.preventDefault).toHaveBeenCalledTimes(1);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(quit).not.toHaveBeenCalled();
+
+    finishStop();
+    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
+    expect(log).toEqual(['hide', 'stop', 'quit']);
+    const last = event();
+    handler(last);
+    expect(last.preventDefault).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('still quits when a stop rejects, and runs every section stop through stopSections', async () => {
+    const { createBeforeQuitHandler } = await import('./main');
+    const stops = [vi.fn(async () => { throw new Error('x'); }), vi.fn(async () => undefined)];
+    const loaded = { names: stops.map((_, index) => `s${String(index)}`), sections: new Map(stops.map((stopFn, index) => [`s${String(index)}`, { stop: stopFn }])) } as unknown as LoadedSections;
+    const quit = vi.fn();
+    createBeforeQuitHandler({ stop: () => stopSections(loaded), hideWindows: vi.fn(), quit })(event());
+    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
+    for (const stopFn of stops) expect(stopFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('the renderer smoke reports a WebGL2 context and the mounted editor root', async () => {
+    const { rendererChecks } = await import('./main');
+    const run = async (webgl2: boolean, children: number): Promise<Record<string, boolean>> => runInNewContext(rendererChecks(null), {
+      document: {
+        createElement: () => ({ getContext: (kind: string) => (kind === 'webgl2' && webgl2 ? {} : null) }),
+        getElementById: (id: string) => (id === 'root' ? { childElementCount: children } : null),
+      },
+      setTimeout: (fn: () => void) => { fn(); return 0; },
+    }) as Promise<Record<string, boolean>>;
+    const good = await run(true, 1);
+    expect(good.webgl2).toBe(true);
+    expect(good['editor-root-mounted']).toBe(true);
+    const bad = await run(false, 0);
+    expect(bad.webgl2).toBe(false);
+    expect(bad['editor-root-mounted']).toBe(false);
   });
 });
