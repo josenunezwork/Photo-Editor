@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cb2955f8111dcbd90cae6a4333d868dee27288ad",
-  "editorRevision": "cb2955f8111dcbd90cae6a4333d868dee27288ad",
+  "qualifiedBase": "fa796c58f819d09b3bf49a67e3d5bfa4a242da6f",
+  "editorRevision": "fa796c58f819d09b3bf49a67e3d5bfa4a242da6f",
   "files": [
     {
       "path": "index.html",
@@ -921,8 +921,8 @@
     },
     {
       "path": "scripts/general-image-worker.ts",
-      "sha256": "0e0d58a454aa71da3ae98915d15a91025ed6143a8d7537c5cd4af1dfee71386f",
-      "bytes": 12130
+      "sha256": "dc2a72497aec5d8369480afbcc0e9adf871d40ad92ae95cd4363a7bb3923c056",
+      "bytes": 12332
     },
     {
       "path": "scripts/generalImageWorker/__fixtures__/bestof-r3/s04-w17-b1/arm-1-delta.png",
@@ -1471,8 +1471,8 @@
     },
     {
       "path": "scripts/generalImageWorker/dockerRunner.ts",
-      "sha256": "73f5cd4f931eb15a6d965b06e7f67d0337991dc96b5b1ca418f70b32a076968a",
-      "bytes": 44641
+      "sha256": "172a23c5a5418abc7074ad26156eb0ed51706871306507407ede3e0d7ad0a2de",
+      "bytes": 52645
     },
     {
       "path": "scripts/generalImageWorker/durableJournalDirectory.ts",
@@ -2566,8 +2566,8 @@
     },
     {
       "path": "src/automationRuntime/AutomationJobCoordinatorProvider.tsx",
-      "sha256": "7004efe8d9da7ee12c060edf5817da36980d255ad7d51eb732d0ab358d904552",
-      "bytes": 55047
+      "sha256": "936f846f28248c2833602a0c4a3c10cd79a00064895e37d9ac97a77a8376c4d3",
+      "bytes": 57048
     },
     {
       "path": "src/automationRuntime/AutomationRoot.tsx",
@@ -5590,6 +5590,11 @@
       "bytes": 13225
     },
     {
+      "path": "src/lib/automation/generalImage/groundCompositeFrame.ts",
+      "sha256": "e233ba6a17f91e235b6cf9e3e9eb6ad7e648cda38b28ee6f8de10b644d5a81c5",
+      "bytes": 2066
+    },
+    {
       "path": "src/lib/automation/generalImage/groundingConfirmation.ts",
       "sha256": "ceb8f055af3a337c03049a8fad7b7ae4244125e67ec7d3669c880789aabe914e",
       "bytes": 30146
@@ -5651,8 +5656,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "3e684b09477fe263765a4671f06397f7ca15f19d39594c1f93e8b0c3b432f1e2",
-      "bytes": 189870
+      "sha256": "4bfb7078c5f27c080278a22fa29a91c4c1fc85e119576d8d96f1d7929b9644b8",
+      "bytes": 189801
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
@@ -5681,8 +5686,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "a827008283dfc3e393b4b7cea596e4a0039c41797f26364f744fbcbdc907dc6f",
-      "bytes": 130652
+      "sha256": "47e7249ed88999210044fba30796a1b5868020d0fd3026260bf30f3e3bab2af7",
+      "bytes": 131201
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -9916,8 +9921,13 @@
     },
     {
       "path": "src/lib/platform/runFinishNotice.ts",
-      "sha256": "98af49e0b994096e04f90551e3e3850e935b33865b1847e1c5630a7b32551889",
-      "bytes": 10731
+      "sha256": "ba5f39dfb6638fe608a45f9975ade3276371f3af825bb276e7ac73ba2056f96b",
+      "bytes": 12192
+    },
+    {
+      "path": "src/lib/platform/runProgressNotice.ts",
+      "sha256": "0738bade05eee8a037a11b9dc2b8517530b00d19bf831ab5033dd09a3c52d789",
+      "bytes": 3553
     },
     {
       "path": "src/lib/platform/runWakeLock.ts",

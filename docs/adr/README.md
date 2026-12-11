@@ -270,3 +270,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0261 | [Draft: sample trials run in a worker; the page admits the reply](0261-draft-sample-trials-run-in-a-worker-the-page-admits-the.md) |
 | 0262 | [Draft ADR: camera RAW (DNG) through an in-repo Rust/WASM decoder](0262-draft-adr-camera-raw-dng-through-an-in-repo-rust-wasm.md) |
 | 0263 | [Draft ADR: desktop bridge sections for wave 3 (keys, notify, models, files, memory, ai, photos, login)](0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md) |
+| 0264 | [Draft ADR: a standby layer-source container and a 120 s parked window](0264-draft-adr-a-standby-layer-source-container-and-a-120-s.md) |

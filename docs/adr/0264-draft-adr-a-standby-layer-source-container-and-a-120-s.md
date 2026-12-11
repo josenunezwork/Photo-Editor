@@ -1,4 +1,4 @@
-# Draft ADR: a standby layer-source container and a 120 s parked window
+# ADR 0264 — Draft ADR: a standby layer-source container and a 120 s parked window
 
 Status — Draft. Amends ADR 0184 (per-task warm layer-source container).
 
