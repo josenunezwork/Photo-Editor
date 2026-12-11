@@ -524,10 +524,11 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
               const raw = new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength);
               let alphaInput = false;
               for (let i = 3; i < raw.length; i += 4) if (raw[i] !== 255) { alphaInput = true; break; }
-              // Bound each upload so an ordinary full-resolution photo cannot exhaust the renderer.
+              // Bound each upload so an ordinary full-resolution photo cannot exhaust the renderer. Each chunk goes as a
+              // Blob: Chromium sends an ArrayBuffer body to the loopback origin about 7x slower (12 MP: ~1.2 s vs ~0.16 s).
               for (let offset = 0; offset < raw.byteLength; offset += chunkBytes) {
                 const post = await fetch(`/out/${token}?offset=${offset}&length=${raw.byteLength}`,
-                  { method: 'POST', body: raw.subarray(offset, offset + chunkBytes) });
+                  { method: 'POST', body: new Blob([raw.subarray(offset, offset + chunkBytes)]) });
                 if (!post.ok) throw new Error('pixel-transfer-failed');
               }
               return { ok: true as const, width, height, alphaInput };
