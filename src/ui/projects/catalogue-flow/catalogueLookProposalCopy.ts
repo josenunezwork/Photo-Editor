@@ -51,7 +51,11 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   starting: (done: number, total: number) => `Starting · reading ${done} of ${countNoun(total, 'photo')}…`,
   saving: 'Saving the look…',
   waiting: 'Waiting',
+  /** A refused sample: the name keeps one line (ellipsis on the name), the reason gets its own line in full. */
   trialFailed: (name: string, reason: string) => `${name}: ${reason}`,
+  /** Stuck because Remove could not confirm a logo on some samples: the way out is to keep logos as they are. */
+  keepLogos: 'Keep Logos As They Are',
+  keepLogosWhy: 'Some samples have no logo that could be confirmed, so the logo setting stopped them.',
   /** Shown when the automatic tries could not get three passing samples; the look is not hidden, only not offered. */
   stuck: 'Three samples did not pass with this look. Change… lets you choose other samples or settings.',
   tooFew: 'Fewer than three photos have a product this look can find. Change… lets you choose samples yourself.',

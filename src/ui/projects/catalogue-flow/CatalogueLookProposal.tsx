@@ -193,9 +193,9 @@ function SamplePair({ refId, photo, trial, state, updating = null, subject, moti
     {pixels ? <button aria-label={COPY.enlarge(title)} className="focus-ring grid grid-cols-2 gap-1 rounded text-left"
       data-catalogue-look-proposal-enlarge onClick={() => setLarge(true)} type="button">{frames}</button>
       : <div className="grid grid-cols-2 gap-1">{frames}</div>}
-    <p className={`min-w-0 text-[11px] text-secondary ${reason && !updating ? 'line-clamp-2 break-words' : 'truncate'}`} title={reason ? `${title}: ${reason}` : title}>
-      {reason && !updating ? COPY.trialFailed(title, reason) : title}
-    </p>
+    {/* The reason is the useful part: a long file name takes the ellipsis on its own line, the reason is shown in full. */}
+    <p className="min-w-0 truncate text-[11px] text-secondary" title={reason ? COPY.trialFailed(title, reason) : title}>{title}</p>
+    {reason && !updating ? <p className="min-w-0 break-words text-[11px] text-secondary" data-catalogue-look-proposal-reason>{reason}</p> : null}
     {large && pixels && candidate ? <LargePair candidate={candidate} onClose={() => setLarge(false)} title={title} /> : null}
   </li>;
 }
@@ -392,6 +392,16 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const ownSize = lookSize !== null && chips.view.size === 'photos';
   // Nothing could be tried: no empty frames and no Use button that can never turn on; Change… is the way on.
   const nothingToShow = step.kind === 'stuck' && samples.length === 0;
+  // Stuck because Remove could not confirm a logo on some samples: offer keeping logos, beside Change…. Never automatic.
+  const logoUncertain = step.kind === 'stuck' && tried?.logos?.policy === 'remove' && samples.some(id => {
+    const result = trialFor(id)?.trial?.result;
+    return result?.status === 'needs-check' && Boolean(result.receipt.failures?.includes('logo-uncertain'));
+  });
+  const keepLogos = () => {
+    if (!proposal.canAdjust) return;
+    setReply(null);
+    chips.revise({ ...authoring.settings, logos: { policy: 'keep' } }, chips.view.size === 'photos');
+  };
   const message = [status, proposal.note, proposal.message].filter(Boolean).join(' ');
   const slots = sampleSlots;
   return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-1 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2`}
@@ -441,6 +451,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
               {COPY.smallerSize(sizeChipLabel(proposal.marginWhy.smallerSize.choice))}</button> : null}
           </p> : null}
           {otherSizes ? <p>{COPY.otherSizes(otherSizes)}</p> : null}
+          {logoUncertain ? <p data-catalogue-look-proposal-logo-why>{COPY.keepLogosWhy}</p> : null}
         </div>
       </div>
       <div className="grid shrink-0 gap-1">
@@ -451,6 +462,9 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         <button className={GHOST} data-catalogue-look-proposal-change disabled={committing} onClick={() => onChange(proposal.handoff)} type="button">
           {COPY.change}
         </button>
+        {logoUncertain ? <button className={GHOST} data-catalogue-look-proposal-keep-logos disabled={!proposal.canAdjust} onClick={keepLogos} type="button">
+          {COPY.keepLogos}
+        </button> : null}
         <button className={GHOST} data-catalogue-look-proposal-dismiss disabled={committing} onClick={onNotNow} type="button">{COPY.notNow}</button>
         </div>
         {nothingToShow || !tried ? null : <LookWords inputRef={wordsRef} onSubmit={submitWords} onWords={setWords} words={words} />}
