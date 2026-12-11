@@ -22,6 +22,10 @@ const CLI_TIMEOUT = 10_000;
 const LAYER_SOURCE_FRAME_TIMEOUT = 90_000;
 const MAX_LAYER_SOURCE_FRAMES = 32;
 const LAYER_SOURCE_IDLE_MS = 20_000;
+/** Most CPUs one trusted layer-source container may use. One-shot planner and capability programs keep one CPU. */
+export const MAX_LAYER_SOURCE_CPUS = 4;
+/** A warm container whose cgroup peak passed this share of its memory limit is recycled instead of parked. */
+const LAYER_SOURCE_RECYCLE_MEMORY_SHARE = 0.75;
 const BOOTSTRAP = '/opt/gimpshop/bootstrap.py';
 // Locate the feature inside the pinned image so already-installed images can keep serving.
 // A warm container serves later requests of the same task, so each frame clears its scratch
@@ -156,6 +160,13 @@ export interface GeneralImageDockerRunnerOptions { readonly dockerCommand?: stri
   /** Standalone runners default to three jobs. The worker sets this to its share of the host pool. */
   readonly maxConcurrentJobs?: number;
   readonly onReconciled?: () => void;
+  /** CPUs for trusted layer-source containers; by default the daemon's CPUs shared across the warm pool (1 to 4). */
+  readonly layerSourceCpus?: number;
+}
+/** The daemon's CPUs split across the warm containers that can run at once, between 1 and MAX_LAYER_SOURCE_CPUS. */
+export function layerSourceCpuShare(daemonCpus: unknown, containers: number): number {
+  if (typeof daemonCpus !== 'number' || !Number.isSafeInteger(daemonCpus) || daemonCpus < 1) return 1;
+  return Math.min(MAX_LAYER_SOURCE_CPUS, Math.max(1, Math.floor(daemonCpus / Math.max(1, containers))));
 }
 export class GeneralImageRuntimeUnavailableError extends Error { constructor() { super('The isolated image-compute runtime is unavailable.'); this.name = 'GeneralImageRuntimeUnavailableError'; } }
 export class GeneralImageExperimentCancelledError extends Error { constructor() { super('The image experiment was cancelled.'); this.name = 'GeneralImageExperimentCancelledError'; } }
@@ -199,6 +210,7 @@ export class GeneralImageDockerRunner {
   private readonly idle = new Map<string, IdleLayerSource>();
   private readonly recycling = new Map<RunningJob, Promise<number | null>>();
   private peakIdle = 0;
+  private memoryRecycles = 0;
   private initialization: Promise<void> | null = null;
   private resolvedImage: string | null = null;
   private quarantined = false;
@@ -209,6 +221,8 @@ export class GeneralImageDockerRunner {
   private readonly maxIdleContainers: number;
   readonly maxConcurrentJobs: number;
   private readonly onReconciled: (() => void) | undefined;
+  private readonly requestedLayerSourceCpus: number | undefined;
+  private layerSourceCpus = 1;
   constructor(options: GeneralImageDockerRunnerOptions = {}) {
     const namespace = options.namespace ?? '1';
     if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(namespace)) throw new TypeError('Invalid container namespace.');
@@ -220,6 +234,9 @@ export class GeneralImageDockerRunner {
     this.maxConcurrentJobs = maxConcurrentJobs;
     this.maxIdleContainers = Math.min(GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY, maxConcurrentJobs);
     this.onReconciled = options.onReconciled;
+    const cpus = options.layerSourceCpus;
+    if (cpus !== undefined && (!Number.isSafeInteger(cpus) || cpus < 1 || cpus > MAX_LAYER_SOURCE_CPUS)) throw new RangeError('Invalid layer-source CPU limit.');
+    this.requestedLayerSourceCpus = cpus;
     this.pythonToolQualification = options.pythonToolQualification === undefined ? null : parseGeneralImagePythonToolQualification(options.pythonToolQualification);
     if (options.pythonToolQualification !== undefined && !this.pythonToolQualification) throw new TypeError('Invalid Python tool qualification.');
     this.dockerCommand = options.dockerCommand ?? 'docker';
@@ -258,6 +275,7 @@ export class GeneralImageDockerRunner {
     }
     this.onReconciled?.();
     this.resolvedImage = image;
+    this.layerSourceCpus = this.requestedLayerSourceCpus ?? layerSourceCpuShare(daemon.NCPU, this.maxIdleContainers);
     const heavyBytes = 1024 * 1024 * 1024;
     if (typeof daemon.MemTotal === 'number' && daemon.MemTotal >= (this.maxConcurrentJobs + 1) * heavyBytes) {
       this.heavyMemoryBytes = heavyBytes;
@@ -266,6 +284,11 @@ export class GeneralImageDockerRunner {
 
   idleStats(): Readonly<{ current: number; peak: number; max: number }> {
     return { current: this.idle.size, peak: this.peakIdle, max: this.maxIdleContainers };
+  }
+
+  /** CPUs given to trusted layer-source containers and how many warm containers passed the memory mark. */
+  layerSourceStats(): Readonly<{ cpus: number; memoryRecycles: number }> {
+    return { cpus: this.layerSourceCpus, memoryRecycles: this.memoryRecycles };
   }
 
   /** Takes the most recently parked container for a task and memory limit. */
@@ -403,10 +426,11 @@ export class GeneralImageDockerRunner {
       job = trial;
       const image = this.resolvedImage!;
       const entrypoint = ['-u', '-c', FRAMED_ENTRYPOINT];
+      const cpus = this.layerSourceCpus;
       trial.created = true;
       try {
         dockerProcesses++;
-        const created = await timeImageWorkerPhase('docker-create', () => this.command(this.createArguments(trial.name, image, limit, entrypoint)));
+        const created = await timeImageWorkerPhase('docker-create', () => this.command(this.createArguments(trial.name, image, limit, entrypoint, cpus)));
         trial.containerId = created.stdout.trim();
         if (!/^[a-f0-9]{64}$/.test(trial.containerId)) throw new Error('Docker did not return a valid container identity.');
       } catch (error) {
@@ -415,7 +439,7 @@ export class GeneralImageDockerRunner {
       }
       checkActive();
       dockerProcesses++;
-      await this.verifyContainer(trial.containerId, image, limit, entrypoint);
+      await this.verifyContainer(trial.containerId, image, limit, entrypoint, cpus);
       checkActive();
       dockerProcesses++;
       const child = this.spawn(this.dockerCommand, ['--host', `unix://${this.dockerSocket}`, 'start', '--attach', '--interactive', trial.containerId]);
@@ -487,12 +511,18 @@ export class GeneralImageDockerRunner {
         const record: unknown = JSON.parse(line);
         const parsed = isRecord(record) ? parseGeneralImageExperimentOutcome(record.outcome) : null;
         if (!parsed || (parsed.kind === 'candidate' && parsed.frame)) throw new GeneralImageRuntimeUnavailableError();
-        if (isRecord(record) && typeof record.peakMemoryBytes === 'number' && Number.isSafeInteger(record.peakMemoryBytes)
-          && record.peakMemoryBytes >= 0) peakMemoryBytes = Math.max(peakMemoryBytes ?? 0, record.peakMemoryBytes);
+        const framePeak = isRecord(record) && typeof record.peakMemoryBytes === 'number' && Number.isSafeInteger(record.peakMemoryBytes)
+          && record.peakMemoryBytes >= 0 ? record.peakMemoryBytes : null;
+        if (framePeak !== null) peakMemoryBytes = Math.max(peakMemoryBytes ?? 0, framePeak);
         cause = parsed.kind !== 'refused' ? 'ok'
           : parsed.diagnostic.exceptionClass === 'MemoryError' ? 'python-memory-error' : 'program-error';
         canReuse = parsed.kind !== 'refused' || (cause === 'program-error' && parsed.diagnostic.stage !== 'runtime'
           && parsed.diagnostic.code !== 'resource-limit' && parsed.diagnostic.code !== 'deadline');
+        // The cgroup peak only grows, so a container near its limit would refuse the next large frame.
+        if (canReuse && framePeak !== null && framePeak > lease.limit * LAYER_SOURCE_RECYCLE_MEMORY_SHARE) {
+          canReuse = false;
+          this.memoryRecycles++;
+        }
         return parsed.kind === 'refused' && prepared.lineOffset !== 0 ? {
           ...parsed, diagnostic: { ...parsed.diagnostic, programLine: programLineWithoutPrelude(parsed.diagnostic.programLine, prepared.lineOffset) },
         } : parsed;
@@ -715,9 +745,10 @@ export class GeneralImageDockerRunner {
     }
     throw new Error('The container remained after removal.');
   }
-  private createArguments(name: string, image: string, memoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes, entrypoint: readonly string[] = [BOOTSTRAP]): readonly string[] {
+  private createArguments(name: string, image: string, memoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes, entrypoint: readonly string[] = [BOOTSTRAP], cpus = GENERAL_IMAGE_DOCKER_LIMITS.cpuCount): readonly string[] {
     const requestId = currentWorkerRequestId();
-    return ['create', '--name', name, '--pull', 'never', '--label', this.label, '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--security-opt', 'seccomp=builtin', '--pids-limit', String(GENERAL_IMAGE_DOCKER_LIMITS.pids), '--memory', String(memoryBytes), '--memory-swap', String(memoryBytes), '--cpus', '1', '--user', '65534:65534', '--tmpfs', `/tmp:rw,noexec,nosuid,size=${GENERAL_IMAGE_DOCKER_LIMITS.scratchBytes}`, '--ulimit', 'nofile=64:64', '--ulimit', 'fsize=67108864:67108864', '--env', 'OPENBLAS_NUM_THREADS=1', '--env', 'OMP_NUM_THREADS=1', '--env', 'MKL_NUM_THREADS=1', '--env', 'NUMEXPR_NUM_THREADS=1', ...(requestId ? ['--env', `GIMPSHOP_REQUEST_ID=${requestId}`] : []), '--entrypoint', 'python', '--interactive', image, ...entrypoint];
+    const threads = String(cpus);
+    return ['create', '--name', name, '--pull', 'never', '--label', this.label, '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--security-opt', 'seccomp=builtin', '--pids-limit', String(GENERAL_IMAGE_DOCKER_LIMITS.pids), '--memory', String(memoryBytes), '--memory-swap', String(memoryBytes), '--cpus', String(cpus), '--user', '65534:65534', '--tmpfs', `/tmp:rw,noexec,nosuid,size=${GENERAL_IMAGE_DOCKER_LIMITS.scratchBytes}`, '--ulimit', 'nofile=64:64', '--ulimit', 'fsize=67108864:67108864', '--env', `OPENBLAS_NUM_THREADS=${threads}`, '--env', `OMP_NUM_THREADS=${threads}`, '--env', `MKL_NUM_THREADS=${threads}`, '--env', `NUMEXPR_NUM_THREADS=${threads}`, ...(requestId ? ['--env', `GIMPSHOP_REQUEST_ID=${requestId}`] : []), '--entrypoint', 'python', '--interactive', image, ...entrypoint];
   }
   private async containerExit(id: string): Promise<{ oom: boolean; code: number } | null> {
     try {
@@ -727,7 +758,7 @@ export class GeneralImageDockerRunner {
         ? { oom: state.OOMKilled, code: state.ExitCode } : null;
     } catch { return null; }
   }
-  private async verifyContainer(id: string, image: string, memoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes, entrypoint: readonly string[] = [BOOTSTRAP]): Promise<void> {
+  private async verifyContainer(id: string, image: string, memoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes, entrypoint: readonly string[] = [BOOTSTRAP], cpus = GENERAL_IMAGE_DOCKER_LIMITS.cpuCount): Promise<void> {
     const value: unknown = JSON.parse((await this.command(['container', 'inspect', id])).stdout);
     const entry: unknown = Array.isArray(value) ? value[0] : null;
     if (!isRecord(entry) || !isRecord(entry.Config) || !isRecord(entry.HostConfig) || !isRecord(entry.NetworkSettings)) throw new Error('Invalid container configuration.');
@@ -735,7 +766,7 @@ export class GeneralImageDockerRunner {
     const exact = (v: unknown, wanted: unknown) => JSON.stringify(v) === JSON.stringify(wanted);
     if (entry.Image !== image || config.User !== '65534:65534' || !exact(config.Entrypoint, ['python']) || !exact(config.Cmd, entrypoint)
       || host.NetworkMode !== 'none' || host.ReadonlyRootfs !== true || host.PidsLimit !== GENERAL_IMAGE_DOCKER_LIMITS.pids
-      || host.Memory !== memoryBytes || host.MemorySwap !== memoryBytes || host.NanoCpus !== 1_000_000_000
+      || host.Memory !== memoryBytes || host.MemorySwap !== memoryBytes || host.NanoCpus !== cpus * 1_000_000_000
       || host.Privileged !== false || !exact(host.CapDrop, ['ALL']) || !empty(host.CapAdd) || !empty(host.Binds) || !empty(host.Devices) || !empty(host.DeviceRequests)
       || !empty(host.PortBindings) || !empty(host.VolumesFrom) || !empty(host.Links) || !empty(entry.Mounts)
       || (host.PidMode !== '' && host.PidMode !== 'private') || (host.IpcMode !== 'private' && host.IpcMode !== '') || host.UTSMode !== ''
