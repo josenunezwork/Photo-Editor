@@ -185,6 +185,32 @@ describe('lifecycle', () => {
     expect(JSON.stringify(h.events)).not.toContain(TOKEN);
   });
 
+  it('never logs a token split across the 64 KB residue flush, on either stream', async () => {
+    const h = harness();
+    await h.supervisor.start();
+    const { child } = h.spawned[0]!;
+    const halves = [TOKEN.slice(0, 32), TOKEN.slice(32)];
+    const send = (stream: 'stdout' | 'stderr', text: string) => child[stream].emit('data', Buffer.from(text));
+    for (const stream of ['stdout', 'stderr'] as const) {
+      // Short filler then the first half, so the flush lands inside the token.
+      for (const filler of [65530, 65537, 70000]) {
+        send(stream, 'x'.repeat(filler) + halves[0]);
+        send(stream, `${halves[1]}\n`);
+      }
+      // The token continues a hex run that is already 64+ long when the flush happens.
+      send(stream, 'x'.repeat(65500) + 'f'.repeat(80) + halves[0]);
+      send(stream, `${halves[1]} tail\n`);
+      // The token arrives in many tiny pieces after an overflowing filler.
+      send(stream, 'x'.repeat(65537));
+      for (let i = 0; i < TOKEN.length; i += 4) send(stream, TOKEN.slice(i, i + 4));
+      send(stream, '\n');
+    }
+    const rotated = nodePath.join(userData, 'logs', 'engine.log.1');
+    const log = (existsSync(rotated) ? readFileSync(rotated, 'utf8') : '') + logText();
+    for (const half of halves) expect(log).not.toContain(half);
+    expect(log).toContain('<token> tail');
+  });
+
   it('rotates the log at 1 MB', async () => {
     mkdirSync(nodePath.join(userData, 'logs'), { recursive: true });
     writeFileSync(nodePath.join(userData, 'logs', 'engine.log'), 'x'.repeat(ENGINE_LOG_MAX_BYTES + 1));

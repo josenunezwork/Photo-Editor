@@ -26,6 +26,9 @@ export const ENGINE_LOG_MAX_BYTES = 1024 * 1024;
 const SYSTEM_PATH = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 const PAIRING_LINE = /^Open the editor connected to it: gimpshop:\/\/app\/#engine=([0-9a-f]{64})$/u;
 const HEX_RUN = /[0-9a-fA-F]{64,}/gu;
+const TOKEN_HEX_LENGTH = 64;
+const LEADING_HEX = /^[0-9a-fA-F]+/u;
+const TRAILING_HEX = /[0-9a-fA-F]+$/u;
 const HOLDOUT = /held-?out|hold-?out/iu;
 
 /** Why the last start failed, for the log and the tests; the bridge carries only the state. */
@@ -228,8 +231,17 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
   function readLines(stream: ReadableLike | null, name: string): void {
     if (stream === null) return;
     let buffered = '';
+    // True after a flush that ended inside a hex run of 64+: the run's continuation is part of the redacted token.
+    let continuesToken = false;
     stream.on('data', (chunk) => {
-      buffered += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+      let text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+      if (continuesToken) {
+        const lead = LEADING_HEX.exec(text)?.[0].length ?? 0;
+        if (lead < text.length) continuesToken = false;
+        text = text.slice(lead);
+        if (lead > 0 && buffered === '') buffered = '<token>';
+      }
+      buffered += text;
       let newline = buffered.indexOf('\n');
       while (newline >= 0) {
         const line = buffered.slice(0, newline).replace(/\r$/u, '');
@@ -245,8 +257,20 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
         }
         newline = buffered.indexOf('\n');
       }
-      // A line longer than 64 KB is logged in pieces; it can never be the pairing line.
-      if (buffered.length > 64 * 1024) { log(`${name}: ${buffered}`); buffered = ''; }
+      // A line longer than 64 KB is logged in pieces; it can never be the pairing line. A piece never ends
+      // inside a token: a trailing hex run shorter than a token waits for the rest of the line, and a
+      // longer one (already redacted) has its continuation dropped from the next chunks.
+      if (buffered.length > 64 * 1024) {
+        const tail = TRAILING_HEX.exec(buffered)?.[0].length ?? 0;
+        if (tail < TOKEN_HEX_LENGTH) {
+          log(`${name}: ${buffered.slice(0, buffered.length - tail)}`);
+          buffered = buffered.slice(buffered.length - tail);
+        } else {
+          log(`${name}: ${buffered}`);
+          buffered = '';
+          continuesToken = true;
+        }
+      }
     });
   }
 
