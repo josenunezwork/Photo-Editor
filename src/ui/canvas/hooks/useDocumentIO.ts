@@ -1,4 +1,5 @@
-import { recentLibraryHandle } from '@/lib/library/recentAssetView';
+import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
@@ -3857,6 +3858,29 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           rememberedAccessFailed = true;
         } catch (error) {
           rememberedAccessFailed = !readCompleted && !isFsAccessAbort(error);
+        }
+      } else {
+        // A desktop folder photo (live or kept) has no handle: read it from its folder grant,
+        // query-only. Any failed read takes the missing-handle path below (notice, then picker).
+        const link = recentLibraryLink(entry, useLibraryStore.getState().projects);
+        if (link) {
+          try {
+            const read = await readLinkedFile(link, { prompt: false });
+            if (read.ok) {
+              readCompleted = true;
+              if (asset?.thumbnail && useEditorStore.getState().hubOpen) {
+                setHubOpenTransitionFrame({ src: asset.thumbnail, width: 0, height: 0 });
+              }
+              const opened = await openFileByMode(read.file, 'open', {});
+              if (!opened.opened) {
+                clearHubOpenTransitionFrame();
+              }
+              return;
+            }
+            rememberedAccessFailed = true;
+          } catch {
+            rememberedAccessFailed = !readCompleted;
+          }
         }
       }
 

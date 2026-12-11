@@ -14,6 +14,7 @@ import {
   formatRecentRelativeTime,
   recentAssetHasHandle,
   recentLibraryHandle,
+  recentLibraryLink,
   recentAssetThumbnail,
 } from '@/lib/library/recentAssetView';
 import type { LibraryProject, RecentAsset } from '@/lib/library/types';
@@ -124,7 +125,7 @@ export function RecentsSection({
       <div className="mt-3 grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 lg:grid-cols-4">
         {recentPreview.map((entry) => {
           const thumbnail = recentAssetThumbnail(recentAssets, entry);
-          const hasHandle = recentAssetHasHandle(recentAssets, entry) || !!recentLibraryHandle(entry, projects);
+          const hasHandle = recentAssetHasHandle(recentAssets, entry) || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects);
           const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
 
           return (
