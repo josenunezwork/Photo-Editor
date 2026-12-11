@@ -1,0 +1,6 @@
+{
+  "lane": "e-studioshadow",
+  "files": ["src/lib/automation/generalImage/studioShadowRaster.ts"],
+  "kind": "identity-change",
+  "reason": "Studio shadow on clipped white sweeps (>= 55% of floor samples at 253+ in every channel) is weaker again: the high-key headroom ramp from 717350c239 is restored. A saved Look with a studio-shadow layer on a pure-white floor renders a fainter shadow; every other floor is byte-identical. Re-pin note: editor-source.json release pin also covers this file."
+}

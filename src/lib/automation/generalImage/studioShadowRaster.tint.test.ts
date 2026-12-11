@@ -188,7 +188,8 @@ describe('studio shadow on mid-tone and tinted sweeps', () => {
 
 /**
  * Light sweeps take the unchanged original admission. These digests were recorded on main at 166187b8d
- * before the mid-tone admission existed; a change here means a light-sweep output moved.
+ * before the mid-tone admission existed; a change here means a light-sweep output moved. LIGHT_WHITE was
+ * re-recorded when the clipped-white cast took the high-key headroom ramp again (contact AO unchanged).
  */
 describe('studio shadow on light sweeps stays byte-identical', () => {
   const light: [string, Floor, string][] = [
@@ -203,7 +204,7 @@ describe('studio shadow on light sweeps stays byte-identical', () => {
   ];
   const digests: Record<string, string> = {
     LIGHT_FLAT: 'e5c903c985c27143cb33f46f86f08cc4c5fc18c90363339d15b46b3fab534eb4',
-    LIGHT_WHITE: '6581e0499bc1e1f394be4b663a64652ea0b85f9f10ff7e13014c67c0f7415a45',
+    LIGHT_WHITE: '08923ae5e79ac5c591e26c110a4f960db88ddeef59bee451d1dcb309358f7baf',
     LIGHT_WARM: '74edf40933efd8101acde859e76c2f8a27cb449933293c59bfaed96c27e760e9',
     LIGHT_SHADED: 'd24475b80ba9af28650a022e2a617ed2d22e78a2cca33043d61bb889ceb6f15a',
     LIGHT_VIGNETTE: 'bf9dc15f8311e82e50bba3a040891e82f8e2960b2c8d2f497a6d1099e6683f2b',
