@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "efc2e1f995d8c47eed2324e6f7b14b1479b8d60b",
-  "editorRevision": "efc2e1f995d8c47eed2324e6f7b14b1479b8d60b",
+  "qualifiedBase": "72cf5b8bfda6dcf6e195453032f370a4c5525251",
+  "editorRevision": "72cf5b8bfda6dcf6e195453032f370a4c5525251",
   "files": [
     {
       "path": "index.html",
@@ -15621,8 +15621,8 @@
     },
     {
       "path": "src/ui/hub/HubPhotoEntry.tsx",
-      "sha256": "b0b65e3269e014ed40e1dffa3761887b19435b3dda3b82e29316cdaffa98ed04",
-      "bytes": 5066
+      "sha256": "4994fb5bcaadadb5758e1a5539260c2a893a97d76d905cffffafa7b2382c580a",
+      "bytes": 6436
     },
     {
       "path": "src/ui/hub/HubSamplePhotos.tsx",
@@ -15766,8 +15766,8 @@
     },
     {
       "path": "src/ui/hub/startSectionCopy.ts",
-      "sha256": "d901459255aee2f896e16db0b8e2aae64b7dd4dfe21c17a5e4512b1c40a3e610",
-      "bytes": 2889
+      "sha256": "69628ce8c5f7099dc4dc47b4694d7b3597e9eca6d63b020877c5934a983326bb",
+      "bytes": 4364
     },
     {
       "path": "src/ui/layout/AgentWorkspaceModalFrame.tsx",
@@ -17371,8 +17371,8 @@
     },
     {
       "path": "src/ui/projects/ProjectAddMenu.tsx",
-      "sha256": "f1e8b7113c94c2ca612802d8087054846509a440e0a7099a1ce210d0bcd3d886",
-      "bytes": 2690
+      "sha256": "f860deb2dc5780f272a9b27c8ccea9b681752f7ebc93b42f44e4829dcb86214b",
+      "bytes": 4011
     },
     {
       "path": "src/ui/projects/ProjectArchiveReceiptNotice.tsx",
@@ -17416,8 +17416,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "064896a2769c1a555d6be38b36c4b15b34d83372376070be95561e356112ecf9",
-      "bytes": 221792
+      "sha256": "ff369dffe34de076d89a51d62790fe14efe91feb8c600cc6692cb35a7ae0de16",
+      "bytes": 224842
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
