@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8bd6c6070cdee05d81d39c9a125750242bf3a2f4",
-  "editorRevision": "8bd6c6070cdee05d81d39c9a125750242bf3a2f4",
+  "qualifiedBase": "8f9196e785f707a027000b6fc9fb9de59f6d6a99",
+  "editorRevision": "8f9196e785f707a027000b6fc9fb9de59f6d6a99",
   "files": [
     {
       "path": "index.html",
@@ -1826,8 +1826,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "aa2ace14d7cfc9939251aa4b3bad05e45b7faa85f7857f6461d6e00ae4087f6c",
-      "bytes": 263530
+      "sha256": "219e85bc2dd3310985184e2733635032f2bfa5f8930cd2d0c7b5b74d5510d6be",
+      "bytes": 263914
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -4981,8 +4981,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/client.ts",
-      "sha256": "87c34655aba6072fc430f86eeccf70748b963caf9a6e624b5593393b8e75b390",
-      "bytes": 51909
+      "sha256": "9bd59f451c20033f7777a26afb53ee76c51ed38a18e8d2937f189196105202a3",
+      "bytes": 54727
     },
     {
       "path": "src/lib/automation/generalImage/collateralFacts.ts",
