@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0b5393d3c1d1ee333126c79b0aab1b1e5259ace9",
-  "editorRevision": "0b5393d3c1d1ee333126c79b0aab1b1e5259ace9",
+  "qualifiedBase": "813102da3eee57b2b7aaf65ffd4948ee0a956fab",
+  "editorRevision": "813102da3eee57b2b7aaf65ffd4948ee0a956fab",
   "files": [
     {
       "path": "index.html",
@@ -2781,8 +2781,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageLocalGeometry.ts",
-      "sha256": "e984f8bad9eee12e8fdb6194c4483c6d16c72e4a2599e824bd35fbe984336435",
-      "bytes": 12890
+      "sha256": "cf09b4510786279802c40a1fe61cef902f0d040ba6dda21f5af346051eac33b0",
+      "bytes": 13246
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageLocalGeometryDelivery.ts",
@@ -2876,8 +2876,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskController.ts",
-      "sha256": "627869ad8ba3cd3483d65e302585f9233629a49c75457b403bef30b93b42d282",
-      "bytes": 96041
+      "sha256": "1aee7e28bbbb6b7d574565260b9ab30729bf875a145aca4bf96fe4a9439bbe44",
+      "bytes": 96063
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskDelivery.ts",
