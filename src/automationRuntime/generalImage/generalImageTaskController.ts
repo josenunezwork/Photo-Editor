@@ -15,7 +15,7 @@ import {
   GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY,
   type GeneralImageUpscaleKeep,
 } from '@/lib/automation/generalImage/upscale';
-import { GeneralImageUnsentModelRequestError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
+import { GeneralImageModelTurnError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import {
   GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY,
@@ -715,9 +715,11 @@ export function createGeneralImageTaskController(
     endRequest,
     applyWorkerLedger: spend.applyWorkerLedger,
     fail,
-    // Noted only once the worker port has sent the request: a refusal before sending (client validation, the
-    // host's source-changed abort, a stop) leaves no trace in turn memory. Noted before awaiting the caller's
-    // continuation, so the outcome recorded by that continuation finds it.
+    // An allowlist: noted only when the planner turn is proven to have reached the provider, that is the call
+    // resolved, or it failed with a model receipt (the worker binds one only once the provider was dispatched).
+    // Every other failure (client validation or packet size, the worker's budget or routing refusal, a
+    // provider-refused raised before dispatch, a transport error, an abort) leaves no trace, so a goal that may
+    // never have left the device never leaves later. Noted before the caller's continuation records the outcome.
     propose: async (request, signal) => {
       const taskId = view.taskId;
       try {
@@ -725,7 +727,7 @@ export function createGeneralImageTaskController(
         notePlannerSent(request, taskId);
         return result;
       } catch (error) {
-        if (!(error instanceof GeneralImageUnsentModelRequestError) && !((error instanceof Error || error instanceof DOMException) && error.name === 'AbortError')) notePlannerSent(request, taskId);
+        if (error instanceof GeneralImageModelTurnError && error.receipt !== null) notePlannerSent(request, taskId);
         throw error;
       }
     },
