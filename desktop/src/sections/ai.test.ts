@@ -271,3 +271,31 @@ describe('fix round 4: the codex own-home check runs per run, never at listing',
     expect(spawned).toHaveLength(1);
   });
 });
+
+// desk-ipcneedscheck: ai.list sends each CLI's status from the catalogue's needsCheck; the reply still passes the
+// contract and listing still never asks for the codex own-home check.
+describe('ai.list sends a per-CLI status', () => {
+  it('codex goes as needs-check, claude as offered, with no own-home probe and no path', async () => {
+    let asked = 0;
+    const section = createSection(context, {
+      detect: async () => ({
+        clis: [{ id: 'codex', version: '0.153.4' }, { id: 'claude', version: '2.1.0' }],
+        local: [{ id: 'ollama:llava:7b', label: 'llava (Ollama, on this Mac)' }],
+        needsCheck: ['codex'],
+        runnable: new Map<string, CatalogEntry>([
+          ['codex', { kind: 'codex', id: 'codex', path: '/opt/secret/codex', version: '0.153.4', check: 'at-run' }],
+          ['claude', { kind: 'claude', id: 'claude', path: '/opt/secret/claude', version: '2.1.0' }],
+        ]),
+      }),
+      codexCleared: async () => { asked += 1; return true; },
+    });
+    const value = await (section.handlers['ai.list'] as unknown as (r: unknown) => Promise<unknown>)({});
+    expect(value).toEqual({
+      clis: [{ id: 'codex', version: '0.153.4', status: 'needs-check' }, { id: 'claude', version: '2.1.0', status: 'offered' }],
+      local: [{ id: 'ollama:llava:7b', label: 'llava (Ollama, on this Mac)' }],
+    });
+    expect(asked).toBe(0);
+    expect(JSON.stringify(value)).not.toContain('/opt/secret');
+    expect(parseResponse('ai.list', { ok: true, value })).toEqual({ ok: true, value });
+  });
+});

@@ -221,3 +221,23 @@ describe('fix round 1: consent needs a live click', () => {
     }
   });
 });
+
+// desk-ipcneedscheck: the shell says which CLIs need the at-run tools check; the renderer reads it, and keeps its own
+// rule (codex) only for an older shell whose reply has no status.
+describe('availability comes from the ai.list status', () => {
+  const listing = (clis: { id: 'codex' | 'claude' | 'agy'; version: string; status?: 'offered' | 'needs-check' }[]) => {
+    const { ai } = fakeAi();
+    return { ...ai, list: vi.fn<PlatformAiSection['list']>(async () => ({ ok: true, value: { clis, local: [] } })) };
+  };
+  const availability = async (ai: PlatformAiSection) => (await desktopCliProviderSourcesV1(ai)).map(source => [source.id, source.availability, /checked when you run it/u.test(source.label)]);
+
+  it('follows the reply, not a hard-coded id', async () => {
+    expect(await availability(listing([{ id: 'codex', version: '1', status: 'offered' }, { id: 'claude', version: '2', status: 'needs-check' }])))
+      .toEqual([['codex', 'offered', false], ['claude', 'needs-check', true]]);
+  });
+
+  it('an older reply without status keeps today\'s rule: codex needs a check, the rest are offered', async () => {
+    expect(await availability(listing([{ id: 'codex', version: '1' }, { id: 'claude', version: '2' }])))
+      .toEqual([['codex', 'needs-check', true], ['claude', 'offered', false]]);
+  });
+});

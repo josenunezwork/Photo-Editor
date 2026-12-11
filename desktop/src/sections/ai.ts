@@ -4,8 +4,9 @@
 // What leaves the device is what the chosen CLI sends to its own provider, under the login the person set up in
 // that CLI (docs/adr/0267-draft-adr-the-person-s-own-ai-command-line-tools-as-an-ask.md). This section never reads a CLI's config or credentials.
 //
-// - `ai.list` answers the catalogue (aiCliCatalog.ts); paths never cross IPC. Listing never runs codex in the person's
-//   own codex home (that probe uses their sign-in); each codex `ai.run` does, immediately before the run.
+// - `ai.list` answers the catalogue (aiCliCatalog.ts) with each CLI's status (`needs-check` for codex); paths never
+//   cross IPC. Listing never runs codex in the person's own codex home (that probe uses their sign-in); each codex
+//   `ai.run` does, immediately before the run.
 // - `ai.run` starts only a runner the catalogue found, with `spawn(path, args, { shell: false })` and a fixed
 //   argument array per runner. The prompt goes on stdin, never argv. The environment is an allowlist: no provider
 //   key variable is inherited, so a CLI uses its own login rather than an API key the app happens to have.
@@ -298,7 +299,13 @@ export function createSection(_context: SectionContext, overrides: Partial<AiDep
     handlers: {
       'ai.list': async () => {
         const value = await currentCatalog(true).catch(() => { throw new DesktopSectionError('failed'); });
-        return { clis: value.clis, local: value.local };
+        // Status comes from the catalogue's needsCheck (filled at detection from the empty-home probe only); nothing
+        // new runs here, and only the closed status value crosses IPC.
+        const needsCheck = new Set<string>(value.needsCheck);
+        return {
+          clis: value.clis.map(cli => ({ id: cli.id, version: cli.version, status: needsCheck.has(cli.id) ? 'needs-check' as const : 'offered' as const })),
+          local: value.local,
+        };
       },
       'ai.run': request => run(request),
       'ai.cancel': ({ runId }) => {
