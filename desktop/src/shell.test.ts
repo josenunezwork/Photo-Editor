@@ -51,11 +51,12 @@ const electron = vi.hoisted(() => ({
   invoke: vi.fn(async (channel: string, payload: unknown) => ({ ok: true, value: { channel, payload } })),
   on: vi.fn(),
   removeListener: vi.fn(),
+  appendSwitch: vi.fn(),
 }));
 
 vi.mock('electron', () => ({
   // main.ts evaluates these at import; the instance lock is refused so `run()` never starts.
-  app: { enableSandbox: vi.fn(), getPath: () => '/tmp/none', setPath: vi.fn(), requestSingleInstanceLock: () => false, quit: vi.fn() },
+  app: { enableSandbox: vi.fn(), commandLine: { appendSwitch: electron.appendSwitch }, getPath: () => '/tmp/none', setPath: vi.fn(), requestSingleInstanceLock: () => false, quit: vi.fn() },
   protocol: { registerSchemesAsPrivileged: vi.fn() },
   BrowserWindow: {},
   ipcMain: {},
@@ -735,6 +736,13 @@ describe('preload bridge', () => {
 
 describe('quit and smoke (main process)', () => {
   const event = () => ({ preventDefault: vi.fn() });
+
+  it('sizes the renderer heap at module load, with exactly one js-flags switch', async () => {
+    await import('./main');
+    expect(electron.appendSwitch.mock.calls).toHaveLength(1);
+    expect(electron.appendSwitch.mock.calls[0]?.[0]).toBe('js-flags');
+    expect(electron.appendSwitch.mock.calls[0]?.[1]).toMatch(/^--max-old-space-size=\d+$/u);
+  });
 
   it('hides every window before the stops start, waits for them, then quits once', async () => {
     const { createBeforeQuitHandler } = await import('./main');

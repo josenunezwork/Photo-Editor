@@ -8,7 +8,7 @@
 // line, and exits 0 only when every check passes.
 
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
 import { app, BrowserWindow, ipcMain, protocol, session, shell } from 'electron';
@@ -27,6 +27,7 @@ import {
   type InvokeEventLike,
   type LoadedSections,
 } from './ipcRouter';
+import { applyMemoryFlags } from './memoryFlags';
 import {
   APP_ENTRY_URL,
   APP_SCHEME,
@@ -49,6 +50,9 @@ function argValue(name: string): string | undefined {
 }
 
 app.enableSandbox();
+// The renderer's V8 heap, sized from RAM (memoryFlags.ts). Command-line switches are read when the
+// renderer starts, so this must run at module load, before `ready`.
+applyMemoryFlags(app.commandLine, totalmem());
 // A smoke run never touches the person's app data: it gets a throwaway folder. Chromium writes its
 // last files there after the process can remove it, so each smoke run sweeps earlier smoke folders
 // (this prefix only, older than ten minutes) instead.
