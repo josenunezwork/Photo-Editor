@@ -1303,6 +1303,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...([
     'src/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus.tsx',
     'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx',
+    // The engine panel's desktop Start button reads the shell's engine state before any image task exists.
+    'src/ui/automation/agentRun/generalImage/desktopEngineStart.ts',
     // Ask reads the engine fail-fast pause and its line before any image task exists.
     'src/ui/automation/agentRun/generalImage/engineFailFastGuard.ts',
     'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts',
