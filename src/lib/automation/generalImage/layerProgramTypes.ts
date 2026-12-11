@@ -148,6 +148,10 @@ export type ReframeSpec =
       subject?: MatteExpr;
       expand?: LayerFrameExpansion;
       padding: Rgb | 'transparent' | 'auto';
+      /** Flips the photo before it is framed; absent keeps it unmirrored. */
+      mirror?: 'horizontal' | 'vertical';
+      /** Mark, text, label or logo parts that move to their mirrored place but keep their unflipped pixels. */
+      keepReadable?: readonly PartId[];
     }>
   | Readonly<{
       kind: 'straighten';

@@ -26,8 +26,11 @@ import {
   generalImageResizePreviewSize,
   layerPhotoReframeSize,
   layerPhotoReframeUsesWorkingGrid,
+  mirrorGeneralImageFrameMask,
+  mirrorGeneralImageFrameRgba,
   parseGeneralImageFrameTransform,
   planGeneralImageExpansion,
+  type GeneralImageFrameMirror,
   type GeneralImageRetainedFrame,
 } from './framing';
 import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, unwarpRetainedFrameMask, warpRetainedFrameMaskOnto } from './framingRaster';
@@ -737,6 +740,60 @@ function reframeCanvasRefusal(kind: ReframeCanvasRefusalKind, requested: Size): 
     : `${at}: the supported canvas is at most ${MAX_PROJECT_DIMENSION} pixels on a side and ${MAX_REFRAME_MEGAPIXELS} million pixels in all, so ask for a smaller size.`);
 }
 
+let frameMirrorReached = 0;
+/** How often a frame was mirrored before framing (test probe; 0 for every frame without `mirror`). */
+export function layerFrameMirrorCount(): number {
+  return frameMirrorReached;
+}
+
+const MIRROR_REFUSAL = 'This mirrored frame cannot be kept the same way it is drawn';
+const KEEP_READABLE_KINDS: ReadonlySet<string> = new Set(['mark', 'text', 'label', 'logo']);
+
+function mirrorRefusal(reason: string): SourceUnavailableError {
+  return new SourceUnavailableError('reframe:mirror', `${MIRROR_REFUSAL}: ${reason}.`);
+}
+
+/** Resolves keepReadable parts to pixel boxes on `size`, re-checking kind and product overlap on the atlas. */
+function resolveLayerFrameMirror(
+  reframe: Extract<ReframeSpec, { kind: 'frame' }>, atlas: PartAtlas, size: Size,
+): GeneralImageFrameMirror {
+  const parts = atlas.listPartMeta?.() ?? [];
+  const products = parts.filter(part => part.kind === 'product' && part.reliable);
+  const keepReadable = (reframe.keepReadable ?? []).map(id => {
+    const part = atlas.getPartMeta?.({ part: id }) ?? parts.find(candidate => candidate.id === id);
+    if (!part) throw mirrorRefusal(`the part ${id} to keep readable was not found in this photo`);
+    if (!KEEP_READABLE_KINDS.has(part.kind)) throw mirrorRefusal(`${id} is a ${part.kind}, and only marks, text, labels and logos are kept readable`);
+    const { box } = part;
+    if (products.some(({ box: p }) => p.left < box.right && box.left < p.right && p.top < box.bottom && box.top < p.bottom)) {
+      throw mirrorRefusal(`${id} overlaps the product`);
+    }
+    const x = Math.max(0, Math.floor(box.left * size.width / 10_000)), y = Math.max(0, Math.floor(box.top * size.height / 10_000));
+    const right = Math.min(size.width, Math.ceil(box.right * size.width / 10_000));
+    const bottom = Math.min(size.height, Math.ceil(box.bottom * size.height / 10_000));
+    if (right <= x || bottom <= y) throw mirrorRefusal(`${id} has no area in this photo`);
+    return Object.freeze({ x, y, width: right - x, height: bottom - y });
+  });
+  return Object.freeze({ axis: reframe.mirror!, keepReadable: Object.freeze(keepReadable) });
+}
+
+/** Mirrors the frame inputs (pixels, subject matte, marks) so the frame is planned on the mirrored photo. */
+function mirrorLayerReframeInputs(
+  source: Raster, mirror: GeneralImageFrameMirror, subjectMatte: ResolvedMatte | null, marks: readonly NormRect[],
+) {
+  const size: Size = { width: source.width, height: source.height };
+  const raster: Raster = { ...size, data: mirrorGeneralImageFrameRgba(source, mirror, size) };
+  const matte: ResolvedMatte | null = subjectMatte ? {
+    roi: { x: 0, y: 0, ...size },
+    alpha: mirrorGeneralImageFrameMask(expandRoiMatteToFull(subjectMatte, size), size, mirror, size),
+    band: mirrorGeneralImageFrameMask(expandRoiMatteToFull({ ...subjectMatte, alpha: subjectMatte.band }, size), size, mirror, size),
+    reliable: subjectMatte.reliable,
+  } : null;
+  const flipped = marks.map(mark => mirror.axis === 'horizontal'
+    ? { ...mark, left: 10_000 - mark.right, right: 10_000 - mark.left }
+    : { ...mark, top: 10_000 - mark.bottom, bottom: 10_000 - mark.top });
+  return { raster, matte, marks: flipped };
+}
+
 let frameMarkCentringReached = 0;
 /** How often a grounded mark outside the product moved a frame's centring box (test probe). */
 export function layerFrameMarkCentringCount(): number {
@@ -1164,6 +1221,7 @@ export function resolveGenerativeProgramRegion(
   const alpha = union(pre, atlas);
   if (post.length === 0) return alpha;
   const spec = program.reframe;
+  if (spec?.kind === 'frame' && spec.mirror) throw mirrorRefusal('edits after a mirrored frame are not supported yet');
   const marks = spec ? layerFrameMarks(spec, atlas) : [];
   const subject = spec ? layerFrameSubject(spec, atlas, marks) : null;
   const frame = spec && (retainedReframe?.(spec) ?? planLayerReframeFrame(source, spec,
@@ -2412,6 +2470,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     const spec = retained || input.executeReframe ? program.reframe
       : resolveHostReframe(program.reframe, program, input.workingSource, preReframe);
     const expansion = spec.kind === 'frame' && spec.expand;
+    const mirrorSpec = spec.kind === 'frame' && spec.mirror ? spec : null;
+    if (mirrorSpec && program.post.length > 0) throw mirrorRefusal('edits after a mirrored frame are not supported yet');
+    if (mirrorSpec && input.executeReframe) throw mirrorRefusal('this framing runs elsewhere and cannot carry the mirror');
+    if (mirrorSpec && retained && !retained.mirror) throw mirrorRefusal('the kept framing has no mirror');
+    const mirror = mirrorSpec && !retained ? resolveLayerFrameMirror(mirrorSpec, atlas, preReframe) : null;
     const perspective = spec.kind === 'perspective';
     const resolvedReframe = spec.kind === 'upscale' ? { ...spec, ...upscaleFrameSize(spec, atlas.nativeSize) }
       : expansion || perspective || spec.kind === 'crop' ? spec : { ...spec, ...layerPhotoReframeSize(spec, atlas.nativeSize) };
@@ -2422,10 +2485,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     // A marked face limits the perspective line search to the mask's bounding box (ag-perspmenu's reframe-only path).
     const perspectiveRegion = perspective && reframeOnly
       ? perspectiveMaskRegion(input.writePermissionMask ?? input.userPermissionMask, preReframe) : undefined;
+    const mirrorHash = mirror ? `${baseHash}:mirror:${canonicalJson(mirror)}` : baseHash;
     const reframeHash = retained ? `${baseHash}:retained`
       : perspective ? `${baseHash}:${atlas.nativeSize.width},${atlas.nativeSize.height}${perspectiveRegion
         ? `:region:${perspectiveRegion.x},${perspectiveRegion.y},${perspectiveRegion.width},${perspectiveRegion.height}` : ''}`
-      : model ? `${baseHash}:model` : baseHash;
+      : model ? `${baseHash}:model` : mirrorHash;
     const cacheReframe = !input.executeReframe && (!retained || target === 'preview');
     const cached = cacheReframe ? cache.get(parentDigest, reframeHash) : null;
     // A local frame can carry an admitted transform and masks beyond the serialized spec.
@@ -2453,6 +2517,13 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const raster = await renderLayerUpscaleRaster(preReframe, frame.requestedSize, model, signal ?? new AbortController().signal);
         retainLayerUpscale(frame, preReframe, raster, model);
         reframed = { raster, frame };
+      } else if (mirror) {
+        // The frame is planned and drawn on the mirrored photo; Keep replays the same flip before the same frame.
+        frameMirrorReached += 1;
+        const flipped = mirrorLayerReframeInputs(preReframe, mirror, subjectMatte, cropMarks);
+        const drawn = applyLayerReframe(flipped.raster, spec, flipped.matte, target, atlas.nativeSize, flipped.marks, perspectiveRegion);
+        if (!drawn.frame) throw mirrorRefusal('the framing could not be retained');
+        reframed = { raster: drawn.raster, frame: Object.freeze({ ...drawn.frame, mirror }) };
       } else {
         reframed = input.executeReframe
           ? await input.executeReframe(preReframe, program.reframe)
@@ -2461,7 +2532,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       reframeFrame = reframed.frame;
       if (cacheReframe && !isStale()) {
         cache.set(parentDigest, reframeHash, { raster: reframed.raster,
-          ...((retained || model || perspective) && reframeFrame ? { reframe: reframeFrame } : {}) });
+          ...((retained || model || perspective || mirror) && reframeFrame ? { reframe: reframeFrame } : {}) });
       }
       current = reframed.raster;
       parentDigest = await computeRasterDigest(current);
