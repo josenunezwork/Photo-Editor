@@ -166,6 +166,38 @@ describe('batchExportPresetsCanSave', () => {
     expect(storage.map.get(BATCH_EXPORT_PRESETS_STORAGE_KEY)).toBe('{not json');
   });
 
+  it('never writes the presets key, so a list another tab saves meanwhile is not overwritten', () => {
+    const oldValue = '[{"id":"old","name":"Old","settings":{}}]';
+    const newValue = '[{"id":"new","name":"New","settings":{}}]';
+    const storage = fullStorage({ [BATCH_EXPORT_PRESETS_STORAGE_KEY]: oldValue });
+    // Another tab saves its presets right after the probe's first storage call, whatever it is.
+    let otherTabSaved = false;
+    const afterFirstCall = () => {
+      if (otherTabSaved) return;
+      otherTabSaved = true;
+      storage.map.set(BATCH_EXPORT_PRESETS_STORAGE_KEY, newValue);
+    };
+    const realGet = storage.getItem;
+    const realSet = storage.setItem;
+    storage.getItem = (k: string) => { const observed = realGet(k); afterFirstCall(); return observed; };
+    storage.setItem = (k: string, v: string) => { realSet(k, v); afterFirstCall(); };
+    vi.stubGlobal('localStorage', storage);
+    expect(batchExportPresetsCanSave()).toBe(true);
+    expect(otherTabSaved).toBe(true);
+    expect(storage.map.get(BATCH_EXPORT_PRESETS_STORAGE_KEY)).toBe(newValue);
+  });
+
+  it('never touches the presets key and leaves no probe key behind', () => {
+    const storage = fullStorage({ 'gimpshop.other': 'kept' });
+    const touched: string[] = [];
+    const realSet = storage.setItem;
+    storage.setItem = (k: string, v: string) => { touched.push(k); realSet(k, v); };
+    vi.stubGlobal('localStorage', storage);
+    expect(batchExportPresetsCanSave()).toBe(true);
+    expect(touched).not.toContain(BATCH_EXPORT_PRESETS_STORAGE_KEY);
+    expect([...storage.map.entries()]).toEqual([['gimpshop.other', 'kept']]);
+  });
+
   it('says no when storage refuses writes or is missing', () => {
     const storage = fullStorage({});
     storage.setItem = () => { throw new Error('QuotaExceededError'); };

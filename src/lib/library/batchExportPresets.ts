@@ -103,19 +103,25 @@ export function writeBatchExportPresets(
 
 /**
  * Whether presets can be saved on this device (storage present and writable).
- * Probes only the presets key: its current value is written back unchanged, or an empty list when
- * absent (which reads the same as no presets). A separate probe key would overwrite, then remove,
- * whatever another writer had stored there; never call removeItem here.
+ * Never writes the presets key: a read-then-write-back there could overwrite a list another tab
+ * saved in between. It writes, then removes, a key unique to this call, which no other writer can
+ * hold, so removing it cannot lose anyone's record.
  */
 export function batchExportPresetsCanSave(): boolean {
   const storage = localStorageOrNull();
   if (!storage) return false;
+  const probeKey = `${BATCH_EXPORT_PRESETS_STORAGE_KEY}.probe.${newPresetId()}`;
   try {
-    storage.setItem(BATCH_EXPORT_PRESETS_STORAGE_KEY, storage.getItem(BATCH_EXPORT_PRESETS_STORAGE_KEY) ?? '[]');
-    return true;
+    storage.setItem(probeKey, '1');
   } catch {
     return false;
   }
+  try {
+    storage.removeItem(probeKey);
+  } catch {
+    // A leftover unique probe key is harmless: nothing reads it.
+  }
+  return true;
 }
 
 function newPresetId(): string {
