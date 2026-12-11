@@ -1,0 +1,77 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { chooseCompiler, compilerBinary, expandProjects, PROJECTS, runTypecheck, TSC_ENV, TSC_ONLY_PROJECTS } from './typecheck.mjs';
+
+const root = '/repo';
+
+function harness(options: { env?: NodeJS.ProcessEnv; tsgo?: boolean; fail?: string } = {}) {
+  const calls: { binary: string; args: readonly string[] }[] = [];
+  const result = runTypecheck({
+    root,
+    projects: ['typecheck', 'scripts', 'desktop'],
+    env: options.env ?? {},
+    exists: path => path === compilerBinary(root, 'tsgo') ? options.tsgo ?? true : true,
+    run: (binary, args) => { calls.push({ binary, args }); return options.fail && args.join(' ') === PROJECTS[options.fail].join(' ') ? 2 : 0; },
+    log: () => {},
+  });
+  return { result, calls };
+}
+
+describe('typecheck compiler choice', () => {
+  it('runs every project through tsgo by default, in the old order with the old flags', () => {
+    const { result, calls } = harness();
+    expect(result.status).toBe(0);
+    expect(calls.map(call => call.args.join(' '))).toEqual([
+      '-b tsconfig.app.json',
+      '--noEmit -p tsconfig.tests.automation.json',
+      '--noEmit -p tsconfig.tests.app.json',
+      '-p tsconfig.scripts.json',
+      '--noEmit -p desktop/tsconfig.json',
+    ]);
+    const expected = result.runs.map(run => TSC_ONLY_PROJECTS.has(run.project) ? 'tsc' : 'tsgo');
+    expect(result.runs.map(run => run.compiler)).toEqual(expected);
+    expect(calls.map(call => call.binary)).toEqual(expected.map(compiler => compilerBinary(root, compiler as 'tsc' | 'tsgo')));
+  });
+
+  it('the env switch picks tsc for all projects or for the named ones only', () => {
+    expect(harness({ env: { [TSC_ENV]: 'all' } }).result.runs.every(run => run.compiler === 'tsc')).toBe(true);
+    const named = harness({ env: { [TSC_ENV]: 'scripts, desktop' } }).result.runs;
+    expect(named.filter(run => run.compiler === 'tsc').map(run => run.project).sort()).toEqual(
+      [...new Set(['scripts', 'desktop', ...TSC_ONLY_PROJECTS])].sort());
+    expect(named.find(run => run.project === 'scripts')?.reason).toBe(`${TSC_ENV}=scripts, desktop`);
+  });
+
+  it('a project not held on tsc runs tsgo unless the env names it', () => {
+    expect(TSC_ONLY_PROJECTS.has('desktop')).toBe(false);
+    expect(chooseCompiler({ project: 'desktop', tsgoAvailable: true }).compiler).toBe('tsgo');
+    expect(chooseCompiler({ project: 'desktop', env: { [TSC_ENV]: 'desktop' }, tsgoAvailable: true }).compiler).toBe('tsc');
+    expect(chooseCompiler({ project: 'desktop', env: { [TSC_ENV]: 'all' }, tsgoAvailable: true }).compiler).toBe('tsc');
+    expect(chooseCompiler({ project: 'desktop', env: { [TSC_ENV]: 'scripts' }, tsgoAvailable: true }).compiler).toBe('tsgo');
+  });
+
+  it('a missing tsgo binary falls back to tsc for every project', () => {
+    const { result, calls } = harness({ tsgo: false });
+    expect(result.runs.every(run => run.compiler === 'tsc')).toBe(true);
+    expect(new Set(calls.map(call => call.binary))).toEqual(new Set([compilerBinary(root, 'tsc')]));
+    expect(chooseCompiler({ project: 'desktop', tsgoAvailable: false }).reason).toBe('tsgo binary not installed');
+  });
+
+  it('stops at the first failing project and returns its status, like the && chain', () => {
+    const { result, calls } = harness({ fail: 'tests.automation' });
+    expect(result.status).toBe(2);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('expands groups, rejects unknown names', () => {
+    expect(expandProjects(['typecheck'])).toEqual(['app', 'tests.automation', 'tests.app']);
+    expect(expandProjects(['scripts'])).toEqual(['scripts']);
+    expect(() => expandProjects(['nope'])).toThrow(/unknown typecheck project/);
+  });
+
+  it('the package scripts route through this runner', () => {
+    const scripts = JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf8')).scripts as Record<string, string>;
+    expect(scripts.typecheck).toBe('node scripts/gate/typecheck.mjs typecheck');
+    expect(scripts['typecheck:scripts']).toBe('node scripts/gate/typecheck.mjs scripts');
+  });
+});
