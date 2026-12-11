@@ -1,15 +1,15 @@
 {
-  "base": "d766a7648a73d0a29f9ef1ef842b77c8e516d9e194dece99096111e9cfb3552f",
-  "accepted": "96ead2110a86de44b1f6cf10c8f838fa3b857f8f0a048ed8640eb0e7ca74613e",
+  "base": "96ead2110a86de44b1f6cf10c8f838fa3b857f8f0a048ed8640eb0e7ca74613e",
+  "accepted": "f90fa78e5c9a3f392ec7534ebd3bf550de78df59ff8105f1689304dfd33cce31",
   "declarations": [
     {
-      "lane": "desk-gridreads",
+      "lane": "desk-folder-keepundo",
       "files": [
-        "src/lib/library/projectPhotoPrepStore.ts",
-        "src/lib/library/projectPhotoBrandRaster.ts"
+        "src/lib/automation/project/jobs/projectMethodLibrary.ts",
+        "src/lib/automation/project/jobs/projectMethodStorage.ts"
       ],
       "kind": "equivalent",
-      "reason": "The prep witness check and the brand-mark learn raster open linked files through readLinkedFile with a permission function reproducing the old queryPermission?.() === 'granted' test (no queryPermission = not read), and the learn raster still skips the check for a verified file; the File read, its bytes, the digest compare, the decode and every failure outcome (false / null) are unchanged (linkedSource.gridReads.test.ts compares each with main's copy). No saved Look can produce different output or holds."
+      "reason": "Keep/Undo parity for desktop folder-linked photos: every handle path runs the same code and writes the same rows (folder branches are reached only when source.kind is 'folder' or originalFolder is set, which no web or saved-Look row holds). The publication validator only widens (priorSourceKind 'folder'; a priorRef with originalFolder is refused like one with originalHandle), so records main writes validate as before. No saved Look reaches a folder ref yet, so no saved-Look output or hold changes."
     }
   ],
   "legacyIdentity": []
