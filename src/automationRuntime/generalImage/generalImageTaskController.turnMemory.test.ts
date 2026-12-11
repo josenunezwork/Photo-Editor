@@ -7,6 +7,7 @@ import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createAskTurnMemory, sharedAskTurnMemory, type AskTurnMemory } from './askTurnMemory';
 import { createGeneralImageTaskController } from './generalImageTaskController';
+import { GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 
 // ctx-askmemory: what the controller records into Ask turn memory, and that nothing happens while the option is off.
 const size = { width: 64, height: 64 };
@@ -36,7 +37,7 @@ const source = { id: 'source', name: 'Product', role: 'source' as const, ...enco
 afterEach(() => sharedAskTurnMemory.clear());
 
 async function controllerTurn(goal: string, askTurnMemory: AskTurnMemory | boolean | undefined, documentId: string,
-  end: 'leave' | 'keep' | 'fail' | 'status-down' = 'leave') {
+  end: 'leave' | 'keep' | 'fail' | 'status-down' | 'unsent' | 'host-abort' = 'leave') {
   const plans: GeneralImageModelRequest[] = [];
   const binding = { documentId, revision: 1, generation: 1 };
   const controller = createGeneralImageTaskController({
@@ -47,6 +48,9 @@ async function controllerTurn(goal: string, askTurnMemory: AskTurnMemory | boole
     propose: async request => {
       if (request.layerProgram?.mode === 'plan') plans.push(structuredClone(request));
       if (end === 'fail') throw new Error('The planner is unavailable.');
+      // The worker port refuses before anything is sent: client validation, or the host's source-changed abort.
+      if (end === 'unsent') throw new GeneralImageUnsentModelRequestError('invalid-request', 'Request exceeds the wire size limit.');
+      if (end === 'host-abort') throw new DOMException('Source changed.', 'AbortError');
       if (request.layerProgram?.mode === 'review') {
         return generalImageTestTurn(request, { kind: 'layer-program-review', summary: 'Clean.', findings: [] });
       }
@@ -106,6 +110,17 @@ describe('the controller and Ask turn memory', () => {
     expect(down.plans).toHaveLength(0);
     expect(next.plans[0]!.journal).toEqual([]);
     expect(memory.turns('doc-1').map(turn => turn.goal)).toEqual(['Remove the badge.']);
+  });
+
+  it.each(['unsent', 'host-abort'] as const)('remembers no turn whose planner request the worker port refused before sending (%s)', async end => {
+    const memory = createAskTurnMemory();
+    const refused = await controllerTurn('Private goal the worker refused to send.', memory, 'doc-1', end);
+    const next = await controllerTurn('Remove the badge.', memory, 'doc-1');
+    console.info(`controller refused (${end}): phase=${refused.snapshot.phase} plans=${refused.plans.length} `
+      + `turns=${memory.turns('doc-1').map(turn => `${turn.goal}:${turn.outcome}`).join('|')} nextJournal=${next.plans[0]?.journal.length}`);
+    expect(refused.plans).toHaveLength(1);
+    expect(memory.turns('doc-1').map(turn => turn.goal)).toEqual(['Remove the badge.']);
+    expect(next.plans[0]!.journal).toEqual([]);
   });
 
   it('keeps each document to its own turns, and `true` uses the shared memory', async () => {

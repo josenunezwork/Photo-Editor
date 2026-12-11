@@ -15,7 +15,7 @@ import {
   GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY,
   type GeneralImageUpscaleKeep,
 } from '@/lib/automation/generalImage/upscale';
-import { type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
+import { GeneralImageUnsentModelRequestError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import {
   GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY,
@@ -455,12 +455,11 @@ export function createGeneralImageTaskController(
   // Ask turn memory (off by default): never written while off, read only for this document and never for this task.
   const turnMemory = options.askTurnMemory === true ? sharedAskTurnMemory : options.askTurnMemory || null;
   const turnDocumentId = () => input?.binding?.documentId ?? null;
-  // The goal each task's planner was actually sent. A turn that ended before any planner request (status down,
-  // admission or route refusal, stop) is never remembered, so text that never left the device never leaves later.
+  // The goal each task's planner was actually sent. A turn that ended before any planner request was sent (status
+  // down, admission or route refusal, a worker refusal before sending, stop) is never remembered, so text that never left the device never leaves later.
   let plannerSent = null as { readonly taskId: string; readonly goal: string } | null;
-  const notePlannerSent = (request: GeneralImageModelRequest) => {
-    const taskId = view.taskId;
-    if (turnMemory && taskId && request.role === 'planner' && plannerSent?.taskId !== taskId) {
+  const notePlannerSent = (request: GeneralImageModelRequest, taskId: string | null) => {
+    if (turnMemory && taskId && taskId === view.taskId && request.role === 'planner' && plannerSent?.taskId !== taskId) {
       plannerSent = { taskId, goal: request.goal };
     }
   };
@@ -716,9 +715,19 @@ export function createGeneralImageTaskController(
     endRequest,
     applyWorkerLedger: spend.applyWorkerLedger,
     fail,
-    propose: (request, signal) => {
-      notePlannerSent(request);
-      return worker.propose(request, signal);
+    // Noted only once the worker port has sent the request: a refusal before sending (client validation, the
+    // host's source-changed abort, a stop) leaves no trace in turn memory. Noted before awaiting the caller's
+    // continuation, so the outcome recorded by that continuation finds it.
+    propose: async (request, signal) => {
+      const taskId = view.taskId;
+      try {
+        const result = await worker.propose(request, signal);
+        notePlannerSent(request, taskId);
+        return result;
+      } catch (error) {
+        if (!(error instanceof GeneralImageUnsentModelRequestError) && !((error instanceof Error || error instanceof DOMException) && error.name === 'AbortError')) notePlannerSent(request, taskId);
+        throw error;
+      }
     },
   });
 
