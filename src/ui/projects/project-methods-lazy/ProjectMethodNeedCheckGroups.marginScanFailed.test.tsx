@@ -42,6 +42,12 @@ describe('margin mark scan failure', () => {
     expect(scan).toHaveBeenCalledTimes(1);
   });
 
+  it('does not claim no marks were found when the scan rejects', async () => {
+    show(vi.fn().mockRejectedValue(new Error('boom')));
+    const status = (await screen.findByText(new RegExp(COPY.marginMarksScanFailed))).textContent ?? '';
+    expect(status).not.toContain(COPY.noReviewableMarginMarks);
+  });
+
   it('runs the scan again on Try Again, and a success then shows the marks', async () => {
     const scan = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(found);
     show(scan);

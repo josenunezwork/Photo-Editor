@@ -1249,7 +1249,7 @@ export function ProjectMethodNeedCheckGroups({
                 <div className="grid gap-2" data-project-method-margin-marks-review="true">
                   {currentMarginScan?.failed ? (
                     <div className="flex flex-wrap items-center gap-2" data-project-method-margin-marks-failed="true" role="status">
-                      <p className="text-[12px] text-secondary">{COPY.marginMarksScanFailed} {COPY.noReviewableMarginMarks}</p>
+                      <p className="text-[12px] text-secondary">{COPY.marginMarksScanFailed}</p>
                       <button className={BUTTON} disabled={busy} onClick={() => setMarginScanRetry(count => count + 1)} type="button">{COPY.marginMarksTryAgain}</button>
                     </div>
                   ) : currentMarginScan?.loading || !scannedMarginMarks ? (

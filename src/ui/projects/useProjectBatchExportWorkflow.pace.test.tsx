@@ -7,6 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import { useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
+import { isExportFinishing } from './projectBatchExportPace';
 
 const locks = vi.hoisted(() => [] as { acquire: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> }[]);
 vi.mock('@/lib/platform/runWakeLock', () => ({
@@ -69,8 +70,11 @@ it('shows no pace until the floor, then a steady pace, and drops it when the exp
   act(() => { pending = hook.result.current.run(project, 'All photos', documents, { resolveFile: steady.resolveFile, download: vi.fn() }, { current: () => true }); });
   await waitFor(() => expect(hook.result.current.view?.processed).toBe(12));
   const pace = hook.result.current.view?.pace;
-  expect(Math.round(pace!.perMinute)).toBe(40);
-  expect(Math.round(pace!.secondsLeft / 60)).toBe(7);
+  expect(pace).toBeTruthy();
+  expect(isExportFinishing(pace)).toBe(false);
+  if (!pace || isExportFinishing(pace)) throw new Error('expected a steady pace, not the finishing marker');
+  expect(Math.round(pace.perMinute)).toBe(40);
+  expect(Math.round(pace.secondsLeft / 60)).toBe(7);
   hook.result.current.stop();
   await waitFor(() => expect(hook.result.current.view?.phase).toBe('stopping'));
   expect(hook.result.current.view?.pace).toBeNull();

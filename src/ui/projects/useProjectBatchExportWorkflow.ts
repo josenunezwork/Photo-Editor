@@ -11,11 +11,11 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
-import { addExportPaceSample, exportPace, type ExportPace, type ExportPaceSample } from './projectBatchExportPace';
+import { addExportPaceSample, exportPace, isExportFinishing, type ExportFinishing, type ExportPace, type ExportPaceSample } from './projectBatchExportPace';
 
 type Destination = 'detail' | 'dock' | 'ask';
 export interface ProjectExportReservation { current: () => boolean; }
-export interface ProjectBatchExportView extends ControlledProjectExportProgress {
+export interface ProjectBatchExportView extends Omit<ControlledProjectExportProgress, 'finishing'> {
   projectId: string;
   projectName: string;
   scope: string;
@@ -24,7 +24,7 @@ export interface ProjectBatchExportView extends ControlledProjectExportProgress 
   firstFailure?: string;
   delivery?: ProjectExportDeliveryKind;
   /** Photos a minute and time left while running; null until enough photos are done to say. */
-  pace?: ExportPace | null;
+  pace?: ExportPace | ExportFinishing | null;
 }
 export interface ProjectBatchExportOutcome extends ControlledProjectExportResult {
   current: () => boolean;
@@ -213,10 +213,19 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
         sourceCurrent: ref => !unavailable.has(ref.id),
         pendingSourceCheck: ref => sourceChecks.get(ref.id),
         sourceChangedReason: COPY.sourceChanged,
-        progress: progress => {
+        progress: ({ finishing, ...progress }) => {
           settledCounts = { requested: progress.requested, failed: progress.failed };
           if (!attempt.current()) return;
           const running = !attempt.stopped;
+          if (running && isExportFinishing(attempt.view.pace) && !finishing) return;
+          if (running && finishing) {
+            // Saving the archive: no pace, no time left, and the marker holds until the result.
+            attempt.paceSamples = [];
+            attempt.view = { ...attempt.view, ...progress, phase: 'running', pace: { finishing } };
+            setView(attempt.view);
+            reportProgress?.(progress.processed);
+            return;
+          }
           attempt.paceSamples = running ? addExportPaceSample(attempt.paceSamples, Date.now(), progress.processed) : [];
           attempt.view = { ...attempt.view, ...progress, phase: running ? 'running' : 'stopping',
             pace: running ? exportPace(attempt.paceSamples, progress.total) : null };
