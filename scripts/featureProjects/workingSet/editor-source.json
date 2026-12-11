@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d6ffc14169000d6c5d23886bc7be5ed7ff84e85a",
-  "editorRevision": "d6ffc14169000d6c5d23886bc7be5ed7ff84e85a",
+  "qualifiedBase": "9d4d5aa27c10ef138f1dbc1a49017536794b4db7",
+  "editorRevision": "9d4d5aa27c10ef138f1dbc1a49017536794b4db7",
   "files": [
     {
       "path": "index.html",
@@ -9486,8 +9486,8 @@
     },
     {
       "path": "src/lib/marketplace/plainBackgroundCutout.ts",
-      "sha256": "9cfd3a5b48247c2d4c24fca621d8958ecd87ee9418727de47e6fcc2c5fc30b97",
-      "bytes": 66104
+      "sha256": "963f057ed8be4a24bb00764d9a581e6ed27ec593104406af47bbdc650771e6ef",
+      "bytes": 69540
     },
     {
       "path": "src/lib/marketplace/pointProductBackdrop.ts",

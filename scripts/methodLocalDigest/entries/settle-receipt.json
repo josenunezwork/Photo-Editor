@@ -1,14 +1,14 @@
 {
-  "base": "08911313b0aed69285d89052b68c44223533ae691f62e37d61d2790280a89376",
-  "accepted": "e7421392921750c8d72f40743668e726ea7a7021cb595e243d8217bb21c95c37",
+  "base": "e7421392921750c8d72f40743668e726ea7a7021cb595e243d8217bb21c95c37",
+  "accepted": "265fd7d3b5c02334d63fd92574737eca7076f48da47615badd20753c51bbfa9f",
   "declarations": [
     {
-      "lane": "a-classicalfast",
+      "lane": "e-sweepfield2",
       "files": [
-        "src/lib/automation/generalImage/methodLocalSubject.ts"
+        "src/lib/marketplace/plainBackgroundCutout.ts"
       ],
       "kind": "equivalent",
-      "reason": "deriveClassicalSubject's two alpha-plane copies (Uint8Array.from with a map callback) became a plain loop writing the same bytes (alpha channel of each RGBA pixel); no decision, route or threshold changed. methodLocalSubject.classicalFast.test.ts compares every returned field byte for byte with a frozen copy of main on 14 synthetic cases (studio, clipped, badge set aside, busy, contrast, glass, cut-out, trimmed cut-out), and the bench sha256 over every returned plane is identical on both trees at 768x576 and 4000x3000."
+      "reason": "estimateStudioSweepField fit sped up byte-identically (per-grid-row blend cache in markNearSweep with the same operand order, run-based border flood giving the same reached set, histogram quantiles equal to the sorted order statistic, typed-array numeric sorts, shadow growth seeded only from clean-region edges with order-independent result). plainBackgroundCutout.sweepField.test.ts compares every field member byte for byte with a frozen copy of the pre-change fit on captioned and plain synthetic sweeps at 1024x768, odd sizes and 12 MP, both profiles; sweepFast.test.ts (pre-w-sweepfit reference) stays green."
     }
   ],
   "legacyIdentity": []
