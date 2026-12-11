@@ -1,5 +1,9 @@
-import { beforeEach } from 'vitest';
+import { beforeEach, expect } from 'vitest';
 import { setResourceScope } from '@/lib/platform/resourceScope';
+import { typedArrayBytesEqual } from './typedArrayEquality';
+
+// Equal integer typed arrays (rasters) compare by bytes instead of element by element; see typedArrayEquality.ts.
+expect.addEqualityTesters([typedArrayBytesEqual]);
 
 // Vitest's common fork/thread bootstrap populates this before setup. The PID
 // separates processes, and the worker id separates fresh threads within one.
