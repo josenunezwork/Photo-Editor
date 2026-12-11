@@ -1,14 +1,14 @@
 {
-  "base": "41c7297f43e1e0189577813a5dbb4bbb56add5ac6c637ac707b377399e1ecc01",
-  "accepted": "a775ae9d3aeb3c6501564b435c7f6ebc9839360f3e1bb876f364edf1fa6fb5f2",
+  "base": "a775ae9d3aeb3c6501564b435c7f6ebc9839360f3e1bb876f364edf1fa6fb5f2",
+  "accepted": "fbb4d0e3f72886e23f4b57d3850d15764831b76868badab28e084909da77965e",
   "declarations": [
     {
-      "lane": "w-turbo2",
+      "lane": "w-fixclosure",
       "files": [
-        "scripts/marketplaceBatch/decode.ts"
+        "src/lib/automation/generalImage/groundCompositeFrame.ts"
       ],
-      "kind": "identity-change",
-      "reason": "decodeSource now decodes JPEG sources with mozjpeg's WASM decoder (@jsquash/jpeg, libjpeg's accurate IDCT and fancy upsampling, bit-exact with Pillow) and falls back to jpeg-js when the WASM does not load, throws or reports a libjpeg warning. Decoded sRGB pixels move by a mean of 0.105/255 on the 43 named mailbox photos (4:4:4) and 0.26/255 on the 98 named locker JPEGs (66 are 4:2:0; worst photo mean 1.0, max 34). Saved Looks proved on JPEG sources must be qualified again."
+      "kind": "equivalent",
+      "reason": "Newly listed, bytes unchanged: groundCompositeFrameRefusal decides whether layerProgramRunner holds a ground-composite under a reframe, reachable on the catalogue role-program route (op patches plus frame reframes), so it belongs on the list. No saved Look renders or holds differently."
     }
   ],
   "legacyIdentity": []

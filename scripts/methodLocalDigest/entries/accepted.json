@@ -1141,6 +1141,10 @@
       "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
       "row": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6",
       "accepted": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6"
+    },
+    {
+      "file": "src/lib/automation/generalImage/groundCompositeFrame.ts",
+      "accepted": "e233ba6a17f91e235b6cf9e3e9eb6ad7e648cda38b28ee6f8de10b644d5a81c5"
     }
   ]
 }
