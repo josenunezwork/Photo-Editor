@@ -7,7 +7,7 @@
 //! - `nlm_rgba`      = `nonLocalMeans` (src/lib/pixelOps/nlm.ts), within 1/255.
 //! - `kuwahara_rgba` = `anisotropicKuwahara` (src/lib/pixelOps/kuwahara.ts), within 1/255 (same bytes on every test cell).
 //! - `tv_rgba`       = `totalVariationDenoise` (src/lib/pixelOps/totalVariation.ts), within 1/255.
-//! - `anisotropic_rgba` = `anisotropicDiffusion` (src/lib/pixelOps/anisotropic.ts), within 1/255.
+//! - `anisotropic_rgba` = `anisotropicDiffusion` (src/lib/pixelOps/anisotropic.ts), same bytes.
 //! - `xdog_rgba`     = `xdog` (src/lib/pixelOps/xdog.ts), within 1/255 (tanh is libm, not fdlibm).
 //! - `bilateral_rgba` = `bilateral` (src/lib/pixelOps/bilateral.ts), same bytes.
 //! - `slic_rgba`     = `slicMosaic` (src/lib/pixelOps/slic.ts), same labels and bytes.
@@ -1683,15 +1683,19 @@ unsafe fn pm_flux(a: f32, b: f32, m: f32, lut: *const f32) -> f64 {
     *lut.add(i as usize) as f64 * e * m as f64
 }
 
-/// `pm_flux` for four edges: `a`, `b` and the visibility factors at `pa`, `pb`, results to `out[0..4]`. Without
-/// MASKED (every pixel visible) the factors are 1 and are not read.
+/// Lanes 2 and 3 of `v` moved to lanes 0 and 1.
 #[inline(always)]
-unsafe fn pm_flux4<const MASKED: bool>(pa: *const f32, pb: *const f32, va: *const f32, vb: *const f32, lut: *const f32, out: *mut f64) {
-    let a = v128_load(pa as *const v128);
-    let b = v128_load(pb as *const v128);
-    let hi = |v: v128| i32x4_shuffle::<2, 3, 0, 1>(v, v);
-    let e_lo = f64x2_sub(f64x2_promote_low_f32x4(b), f64x2_promote_low_f32x4(a));
-    let e_hi = f64x2_sub(f64x2_promote_low_f32x4(hi(b)), f64x2_promote_low_f32x4(hi(a)));
+fn pm_hi(v: v128) -> v128 {
+    i32x4_shuffle::<2, 3, 0, 1>(v, v)
+}
+
+/// `pm_flux` for four edges from `a` to `b`, both given as f64 halves (`a_lo`, `a_hi`: lanes 0-1 and 2-3), with
+/// visibility factors `va`, `vb` (not used without MASKED: every pixel visible, factor 1). Returns the four fluxes
+/// as two f64x2.
+#[inline(always)]
+unsafe fn pm_flux4<const MASKED: bool>(a_lo: v128, a_hi: v128, b_lo: v128, b_hi: v128, va: v128, vb: v128, lut: *const f32) -> (v128, v128) {
+    let e_lo = f64x2_sub(b_lo, a_lo);
+    let e_hi = f64x2_sub(b_hi, a_hi);
     let i_lo = i32x4_trunc_sat_f64x2_zero(f64x2_mul(e_lo, e_lo));
     let i_hi = i32x4_trunc_sat_f64x2_zero(f64x2_mul(e_hi, e_hi));
     let idx = u32x4_min(i32x4_shuffle::<0, 1, 4, 5>(i_lo, i_hi), u32x4_splat(65025));
@@ -1701,86 +1705,124 @@ unsafe fn pm_flux4<const MASKED: bool>(pa: *const f32, pb: *const f32, va: *cons
     g = v128_load32_lane::<2>(g, lut.add(u32x4_extract_lane::<2>(idx) as usize) as *const u32);
     g = v128_load32_lane::<3>(g, lut.add(u32x4_extract_lane::<3>(idx) as usize) as *const u32);
     let mut f_lo = f64x2_mul(f64x2_promote_low_f32x4(g), e_lo);
-    let mut f_hi = f64x2_mul(f64x2_promote_low_f32x4(hi(g)), e_hi);
+    let mut f_hi = f64x2_mul(f64x2_promote_low_f32x4(pm_hi(g)), e_hi);
     if MASKED {
-        let m = f32x4_mul(v128_load(va as *const v128), v128_load(vb as *const v128));
+        let m = f32x4_mul(va, vb);
         f_lo = f64x2_mul(f_lo, f64x2_promote_low_f32x4(m));
-        f_hi = f64x2_mul(f_hi, f64x2_promote_low_f32x4(hi(m)));
+        f_hi = f64x2_mul(f_hi, f64x2_promote_low_f32x4(pm_hi(m)));
     }
-    v128_store(out as *mut v128, f_lo);
-    v128_store(out.add(2) as *mut v128, f_hi);
+    (f_lo, f_hi)
 }
 
-/// One explicit Perona-Malik step of a channel, `cur` to `nxt` (see `anisotropic`).
+/// Vector (4-pixel block) and scalar pixel updates done by the last `anisotropic_rgba` call, for the host's tests.
+static mut PM_LANES: [f64; 2] = [0.0; 2];
+
+/// Writes `[vector pixel updates, scalar pixel updates]` of the last `anisotropic_rgba` call to `out[0..2]`.
+#[no_mangle]
+pub extern "C" fn anisotropic_lane_counts(out: *mut f64) {
+    unsafe {
+        *out = PM_LANES[0];
+        *out.add(1) = PM_LANES[1];
+    }
+}
+
+/// One explicit Perona-Malik step of a channel, `cur` to `nxt` (see `anisotropic`), in one pass per row: each
+/// 4-pixel block computes its east and south fluxes, keeps the east ones in registers for the block's west terms
+/// (the previous block's last east flux for its first pixel), stores the south ones as the next row's north and
+/// writes the four new values. Each row is promoted to f64 once (into `rows`, while the row above takes its south
+/// fluxes) and read from there as both ends of its east edges, so f64 values are exactly JS's. Returns the number
+/// of pixels done by the vector blocks (the rest of each row is scalar, same arithmetic).
 #[allow(clippy::too_many_arguments)]
 #[inline(never)]
 fn pm_iteration<const MASKED: bool>(
-    cur: &[f32], nxt: &mut [f32], vis: &[f32], north: &mut [f64], south: &mut [f64], east: &mut [f64],
+    cur: &[f32], nxt: &mut [f32], vis: &[f32], north: &mut [f64], south: &mut [f64], rows: &mut [f64],
     w: usize, h: usize, lut: *const f32, lambda: f64,
-) {
+) -> usize {
     let (cp, np, vp) = (cur.as_ptr(), nxt.as_mut_ptr(), vis.as_ptr());
+    // Row y of `cur` as f64 (`row`) and row y + 1 (`below`, filled while row y takes its south fluxes).
+    let (row_buf, below_buf) = rows.split_at_mut(w);
+    let (mut row, mut below) = (row_buf, below_buf);
+    for x in 0..w {
+        row[x] = cur[x] as f64;
+    }
     let lam = f64x2_splat(lambda);
+    let zero = f64x2_splat(0.0);
     let (mut north, mut south) = (north, south);
     north.fill(0.0);
+    let mut blocks = 0;
     for y in 0..h {
         let o = y * w;
+        let has_south = y + 1 < h;
+        let (nn, sp) = (north.as_ptr(), south.as_mut_ptr());
+        let (rp, bp) = (row.as_ptr(), below.as_mut_ptr());
         unsafe {
-            // east[1 + x] is the flux from x to x + 1; east[0] and east[w] stay 0.
-            let ep = east.as_mut_ptr().add(1);
+            // Lane 1: the flux from x - 1 to x (0 at the left border).
+            let mut west_hi = zero;
             let mut x = 0;
             while x + 4 < w {
-                pm_flux4::<MASKED>(cp.add(o + x), cp.add(o + x + 1), vp.add(o + x), vp.add(o + x + 1), lut, ep.add(x));
+                let p = o + x;
+                let a_lo = v128_load(rp.add(x) as *const v128);
+                let a_hi = v128_load(rp.add(x + 2) as *const v128);
+                let va = if MASKED { v128_load(vp.add(p) as *const v128) } else { zero };
+                let ve = if MASKED { v128_load(vp.add(p + 1) as *const v128) } else { zero };
+                let b_lo = v128_load(rp.add(x + 1) as *const v128);
+                let b_hi = v128_load(rp.add(x + 3) as *const v128);
+                let (e_lo, e_hi) = pm_flux4::<MASKED>(a_lo, a_hi, b_lo, b_hi, va, ve, lut);
+                let (s_lo, s_hi) = if has_south {
+                    let vs = if MASKED { v128_load(vp.add(p + w) as *const v128) } else { zero };
+                    let d = v128_load(cp.add(p + w) as *const v128);
+                    let d_lo = f64x2_promote_low_f32x4(d);
+                    let d_hi = f64x2_promote_low_f32x4(pm_hi(d));
+                    v128_store(bp.add(x) as *mut v128, d_lo);
+                    v128_store(bp.add(x + 2) as *mut v128, d_hi);
+                    let s = pm_flux4::<MASKED>(a_lo, a_hi, d_lo, d_hi, va, vs, lut);
+                    v128_store(sp.add(x) as *mut v128, s.0);
+                    v128_store(sp.add(x + 2) as *mut v128, s.1);
+                    s
+                } else {
+                    (zero, zero)
+                };
+                let w_lo = i64x2_shuffle::<1, 2>(west_hi, e_lo);
+                let w_hi = i64x2_shuffle::<1, 2>(e_lo, e_hi);
+                // JS's sum order: north (-north), south, east, west (-east of x - 1).
+                let sum_lo = f64x2_sub(f64x2_add(f64x2_sub(s_lo, v128_load(nn.add(x) as *const v128)), e_lo), w_lo);
+                let sum_hi = f64x2_sub(f64x2_add(f64x2_sub(s_hi, v128_load(nn.add(x + 2) as *const v128)), e_hi), w_hi);
+                let r_lo = f32x4_demote_f64x2_zero(f64x2_add(a_lo, f64x2_mul(lam, sum_lo)));
+                let r_hi = f32x4_demote_f64x2_zero(f64x2_add(a_hi, f64x2_mul(lam, sum_hi)));
+                let mut r = i32x4_shuffle::<0, 1, 4, 5>(r_lo, r_hi);
+                if MASKED {
+                    r = v128_bitselect(r, v128_load(cp.add(p) as *const v128), f32x4_ne(va, f32x4_splat(0.0)));
+                }
+                v128_store(np.add(p) as *mut v128, r);
+                west_hi = e_hi;
                 x += 4;
             }
-            while x < w - 1 {
-                let p = o + x;
-                *ep.add(x) = pm_flux(*cp.add(p), *cp.add(p + 1), *vp.add(p) * *vp.add(p + 1), lut);
-                x += 1;
-            }
-            *ep.add(w - 1) = 0.0;
-            if y + 1 < h {
-                let sp = south.as_mut_ptr();
-                let mut x = 0;
-                while x + 4 <= w {
-                    pm_flux4::<MASKED>(cp.add(o + x), cp.add(o + x + w), vp.add(o + x), vp.add(o + x + w), lut, sp.add(x));
-                    x += 4;
-                }
-                while x < w {
-                    let p = o + x;
-                    *sp.add(x) = pm_flux(*cp.add(p), *cp.add(p + w), *vp.add(p) * *vp.add(p + w), lut);
-                    x += 1;
-                }
-            } else {
-                south.fill(0.0);
-            }
-            // JS's sum order: north (-north), south, east, west (-east of x - 1).
-            let (nn, ss, ee) = (north.as_ptr(), south.as_ptr(), east.as_ptr());
-            let mut x = 0;
-            while x + 2 <= w {
-                let p = o + x;
-                let sum = f64x2_sub(
-                    f64x2_add(f64x2_sub(v128_load(ss.add(x) as *const v128), v128_load(nn.add(x) as *const v128)), v128_load(ee.add(x + 1) as *const v128)),
-                    v128_load(ee.add(x) as *const v128),
-                );
-                let c2 = f64x2_promote_low_f32x4(v128_load64_zero(cp.add(p) as *const u64));
-                let r = f32x4_demote_f64x2_zero(f64x2_add(c2, f64x2_mul(lam, sum)));
-                let keep = f32x4_ne(v128_load64_zero(vp.add(p) as *const u64), f32x4_splat(0.0));
-                let v = v128_bitselect(r, v128_load64_zero(cp.add(p) as *const u64), keep);
-                v128_store64_lane::<0>(v, np.add(p) as *mut u64);
-                x += 2;
-            }
+            blocks += x;
+            let mut west = f64x2_extract_lane::<1>(west_hi);
             while x < w {
                 let p = o + x;
                 let cv = *cp.add(p);
+                let east = if x + 1 < w { pm_flux(cv, *cp.add(p + 1), *vp.add(p) * *vp.add(p + 1), lut) } else { 0.0 };
+                let s = if has_south {
+                    *bp.add(x) = *cp.add(p + w) as f64;
+                    let f = pm_flux(cv, *cp.add(p + w), *vp.add(p) * *vp.add(p + w), lut);
+                    *sp.add(x) = f;
+                    f
+                } else {
+                    0.0
+                };
                 *np.add(p) = if *vp.add(p) == 0.0 { cv } else {
-                    let sum = -*nn.add(x) + *ss.add(x) + *ee.add(x + 1) - *ee.add(x);
+                    let sum = -*nn.add(x) + s + east - west;
                     (cv as f64 + lambda * sum) as f32
                 };
+                west = east;
                 x += 1;
             }
         }
         core::mem::swap(&mut north, &mut south);
+        core::mem::swap(&mut row, &mut below);
     }
+    blocks
 }
 
 /// `anisotropicDiffusion` (src/lib/pixelOps/anisotropic.ts): explicit Perona-Malik on the 4-neighbourhood,
@@ -1807,6 +1849,7 @@ fn anisotropic(src: *const u8, dst: *mut u8, w: usize, h: usize, iterations: usi
     let data = unsafe { core::slice::from_raw_parts(src, n * 4) };
     let out = unsafe { core::slice::from_raw_parts_mut(dst, n * 4) };
     out.copy_from_slice(data);
+    unsafe { PM_LANES = [0.0; 2] };
     if w < 2 || h < 2 {
         return Some(());
     }
@@ -1817,21 +1860,24 @@ fn anisotropic(src: *const u8, dst: *mut u8, w: usize, h: usize, iterations: usi
     }
     let mut cur = try_vec(n, 0f32)?;
     let mut nxt = try_vec(n, 0f32)?;
-    // East flux of row y (one spare slot so east[x - 1] at x = 0 reads 0), south flux of row y - 1 (north of
-    // row y) and of row y.
-    let mut east = try_vec(w + 1, 0f64)?;
+    // South flux of row y - 1 (north of row y) and of row y.
     let mut north = try_vec(w, 0f64)?;
     let mut south = try_vec(w, 0f64)?;
+    let mut rows = try_vec(2 * w, 0f64)?;
     for c in 0..3 {
         for p in 0..n {
             cur[p] = data[p * 4 + c] as f32;
         }
         let masked = vis.iter().any(|&v| v == 0.0);
         for _ in 0..iterations {
-            if masked {
-                pm_iteration::<true>(&cur, &mut nxt, &vis, &mut north, &mut south, &mut east, w, h, lut, lambda);
+            let blocks = if masked {
+                pm_iteration::<true>(&cur, &mut nxt, &vis, &mut north, &mut south, &mut rows, w, h, lut, lambda)
             } else {
-                pm_iteration::<false>(&cur, &mut nxt, &vis, &mut north, &mut south, &mut east, w, h, lut, lambda);
+                pm_iteration::<false>(&cur, &mut nxt, &vis, &mut north, &mut south, &mut rows, w, h, lut, lambda)
+            };
+            unsafe {
+                PM_LANES[0] += blocks as f64;
+                PM_LANES[1] += (n - blocks) as f64;
             }
             core::mem::swap(&mut cur, &mut nxt);
         }
