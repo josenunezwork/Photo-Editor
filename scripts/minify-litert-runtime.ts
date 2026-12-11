@@ -21,15 +21,32 @@ export async function minifyLiteRtLoader(source: string, name: keyof typeof LITE
   return result.code;
 }
 
-/** Minify copied loaders after Vite writes public assets; dev and upstream files stay untouched. */
-export function minifyLiteRtRuntime(outDir: string): Plugin {
+/**
+ * Minify copied loaders after Vite writes public assets; dev and upstream files stay untouched.
+ * The directory is the one Vite actually wrote to (`--outDir` included); `outDir` is only a fallback.
+ * A copy that is already the reviewed minified form (a re-run into the same directory) is left as is.
+ */
+export function minifyLiteRtRuntime(outDir?: string): Plugin {
+  let publicDir = null as string | null;
+  let resolvedOutDir = null as string | null;
   return {
     name: 'minify-litert-runtime',
     apply: 'build',
-    async writeBundle() {
+    configResolved(config) {
+      publicDir = config.publicDir || null;
+      resolvedOutDir = resolve(config.root, config.build.outDir);
+    },
+    async writeBundle(options) {
+      const directory = options.dir ?? resolvedOutDir ?? outDir;
+      if (!directory) throw new Error('LiteRT minifier could not determine the build output directory.');
+      const reviewedDir = publicDir ?? resolve(import.meta.dirname, '..', 'public');
       for (const name of Object.keys(LITERT_LOADER_SOURCE_SHA256) as (keyof typeof LITERT_LOADER_SOURCE_SHA256)[]) {
-        const path = resolve(outDir, 'litert-wasm', name);
+        const path = resolve(directory, 'litert-wasm', name);
         const source = await readFile(path, 'utf8');
+        if (createHash('sha256').update(source).digest('hex') !== LITERT_LOADER_SOURCE_SHA256[name]) {
+          const reviewed = await readFile(resolve(reviewedDir, 'litert-wasm', name), 'utf8');
+          if (source === (await minifyLiteRtLoader(reviewed, name))) continue;
+        }
         await writeFile(path, await minifyLiteRtLoader(source, name), 'utf8');
       }
     },

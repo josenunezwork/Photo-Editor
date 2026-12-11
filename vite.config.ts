@@ -211,11 +211,16 @@ function hostedArtifactBoundary() {
 // server (`playwright.agent.servers.mjs`, port 4187) must keep serving the
 // hosted document, and a transform writes nothing to disk.
 function hostedArtifactPostBuild() {
+  let resolvedDist = null as string | null;
   return {
     name: 'gimpshop-hosted-artifact-post-build',
     apply: 'build' as const,
+    // Follow the outDir Vite resolved, so `vite build --outDir <dir>` works too.
+    configResolved(config: { root: string; build: { outDir: string } }) {
+      resolvedDist = resolve(config.root, config.build.outDir);
+    },
     closeBundle() {
-      const dist = resolve(import.meta.dirname, buildOutDir);
+      const dist = resolvedDist ?? resolve(import.meta.dirname, buildOutDir);
       // public/_headers is copied before plugins run. Rewrite its CSP from the
       // same mode-aware policy used by index.html so Cloudflare's HTTP header
       // cannot retain permissions from the other build mode.
@@ -2016,7 +2021,7 @@ export default defineConfig(({ command }) => {
       },
     },
   },
-  plugins: [exportJpegEncoderPlugin(), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(resolve(import.meta.dirname, buildOutDir)), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
+  plugins: [exportJpegEncoderPlugin(), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: [
       AG_PSD_SOURCE_ALIAS,
