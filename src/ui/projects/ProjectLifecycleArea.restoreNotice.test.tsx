@@ -66,3 +66,13 @@ it('a view change clears the notice', async () => {
   rerender(<ProjectLifecycleList view="deleted" />);
   await waitFor(() => expect(status(container)).toBeNull());
 });
+it('a restore finishing after a view switch shows no notice in the new view', async () => {
+  let finish!: () => void;
+  wire(['a'], () => new Promise<void>(resolve => { finish = resolve; }));
+  const { container, rerender } = render(<ProjectLifecycleList view="archived" />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.unarchive }));
+  rerender(<ProjectLifecycleList view="deleted" />);
+  finish();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(status(container)).toBeNull();
+});

@@ -63,7 +63,8 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   const section = useRef<HTMLElement>(null);
   const notice = useRef<HTMLParagraphElement>(null);
   const focusAfter = useRef<{ id: string | null } | null>(null);
-  useEffect(() => { setRestored(null); }, [view]);
+  const viewNow = useRef(view);
+  useEffect(() => { viewNow.current = view; setRestored(null); }, [view]);
   useLayoutEffect(() => {
     const want = focusAfter.current;
     if (!want || !restored) return;
@@ -86,8 +87,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
     try {
       if (view === 'deleted') await useLibraryStore.getState().restoreDeletedProject(id);
       else await useLibraryStore.getState().archiveProject(id, false);
-      focusAfter.current = focusInside ? { id: neighbour } : null;
-      setRestored({ name, view });
+      if (viewNow.current === view) { focusAfter.current = focusInside ? { id: neighbour } : null; setRestored({ name, view }); }
     } catch { setError(true); }
     finally { setBusy(false); }
   };
