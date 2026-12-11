@@ -77,13 +77,16 @@ describe('release person check pool', () => {
     }
   }, 120_000);
 
-  it('caps the workers at four, at the photos, and at what free memory holds', () => {
+  it('caps the workers at the ceiling, at the photos, and at what free memory holds', () => {
     const GIB = 1024 ** 3;
     expect(releasePersonWorkerCount(8, 165, 64 * GIB)).toBe(RELEASE_PERSON_MAX_WORKERS);
     expect(releasePersonWorkerCount(2, 165, 64 * GIB)).toBe(2);
     expect(releasePersonWorkerCount(8, 3, 64 * GIB)).toBe(3);
+    // One 5.25 GiB shared child until a second one and its four 1.75 GiB workers fit: (25 - 1) / 12.25 = 1, (26 - 1) = 2.
+    expect(releasePersonWorkerCount(8, 165, 25 * GIB)).toBe(4);
+    expect(releasePersonWorkerCount(8, 165, 26 * GIB)).toBe(8);
     expect(releasePersonWorkerCount(8, 165, 16 * GIB)).toBe(4);
-    expect(releasePersonWorkerCount(8, 165, 12 * GIB)).toBe(2);
+    expect(releasePersonWorkerCount(8, 165, 12 * GIB)).toBe(3);
     expect(releasePersonWorkerCount(8, 165, 8 * GIB)).toBe(1);
     expect(releasePersonWorkerCount(8, 165, 1 * GIB)).toBe(1);
     expect(releasePersonWorkerCount(8, 0, 64 * GIB)).toBe(1);

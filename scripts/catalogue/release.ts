@@ -69,19 +69,25 @@ export interface ReleaseWorkerSizing {
   readonly cores?: number;
 }
 /**
- * Explicit numbers are returned as given. Otherwise one count for both stages: the cores, and the memory left after
- * 1 GiB of headroom and the run's one shared SAM 3.1 child, at Method's per-worker estimate for the folder's largest
- * original (never below the measured worker floor), capped at the fastest measured count for one shared child.
+ * Explicit numbers are returned as given. Otherwise one count for both stages (`samWorkerPlan`): as many shared SAM 3.1
+ * children as fit after 1 GiB of headroom, each with Method's group of workers at the per-worker estimate for the
+ * folder's largest original (never below the measured worker floor), capped by the cores and `MAX_RELEASE_WORKERS`.
  */
 export async function releaseWorkers(options: Pick<ReleaseOptions, 'concurrency' | 'jobs'>, sizing: ReleaseWorkerSizing = {}): Promise<{ concurrency: number; jobs: number }> {
   const concurrency = workerNumber('--concurrency', options.concurrency, 8);
   const jobs = workerNumber('--jobs', options.jobs, 32);
   if (concurrency !== undefined && jobs !== undefined) return { concurrency, jobs };
-  const { methodWorkerMemoryEstimate, SHARED_SAM_MAX_WORKERS, SHARED_SAM_RESERVE_BYTES } = await import('./methodWorker');
+  const { methodWorkerMemoryEstimate, SHARED_SAM_MAX_WORKERS } = await import('./methodWorker');
+  const { samWorkerPlan, SAM_METHOD_CHILD_BYTES } = await import('./samWorkerPlan');
   const perWorker = Math.max(RELEASE_METHOD_WORKER_MIN_BYTES, methodWorkerMemoryEstimate(await sizing.largestSourcePixels?.()));
-  const available = sizing.available ?? process.availableMemory?.() ?? freemem();
-  const cores = sizing.cores ?? availableParallelism();
-  const derived = Math.max(1, Math.min(MAX_RELEASE_WORKERS, SHARED_SAM_MAX_WORKERS, cores, Math.floor((available - GIB - SHARED_SAM_RESERVE_BYTES) / perWorker)));
+  // Measured 2026-12-10 (w-samscale, 16 synthetic photos that all needed SAM 3.1, median of 3 interleaved, MPS): 4
+  // workers on one child 204.6 s, 6 on one 191.2 s, 8 on one 180.6 s, 8 on two 151.7 s, 4 on four 129.9 s. More
+  // children, not more workers per child, made runs faster; a child per worker was fastest, but Method groups
+  // SHARED_SAM_MAX_WORKERS workers to a child (`shareMethodSegmenters`), so the plan uses that ratio.
+  const { workers: derived } = samWorkerPlan({
+    available: sizing.available ?? process.availableMemory?.() ?? freemem(), cores: sizing.cores ?? availableParallelism(),
+    perWorkerBytes: perWorker, childBytes: SAM_METHOD_CHILD_BYTES, ratio: SHARED_SAM_MAX_WORKERS, maxWorkers: MAX_RELEASE_WORKERS,
+  });
   return { concurrency: concurrency ?? derived, jobs: jobs ?? derived };
 }
 /** A folder's own sizing: its originals' headers, read only when a count is left to derive. */
