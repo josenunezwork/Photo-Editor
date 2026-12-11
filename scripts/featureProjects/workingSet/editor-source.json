@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "05f5bbcfb78a705817f42d9cbf0d9db82544e29a",
-  "editorRevision": "05f5bbcfb78a705817f42d9cbf0d9db82544e29a",
+  "qualifiedBase": "b7208645939a781c8d7f979f2a2b44bf9bdaf0df",
+  "editorRevision": "b7208645939a781c8d7f979f2a2b44bf9bdaf0df",
   "files": [
     {
       "path": "index.html",
@@ -5916,8 +5916,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSubject.ts",
-      "sha256": "792a51f900adac0432f780e3f3a0191ed2571e8c3a1bcabb05c3323ee29855ba",
-      "bytes": 99351
+      "sha256": "69cc8d87016fc107bce0d4fda4c86bfc76443a0ca70081c4a90aa0c4760f2dde",
+      "bytes": 100971
     },
     {
       "path": "src/lib/automation/generalImage/methodModelCopy.ts",

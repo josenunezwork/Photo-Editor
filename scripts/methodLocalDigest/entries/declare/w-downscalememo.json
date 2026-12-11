@@ -1,1 +1,0 @@
-{ "lane": "w-downscalememo", "files": ["src/lib/automation/generalImage/methodLocalSubject.ts"], "kind": "equivalent", "reason": "localMethodWorkingSource memoised per source buffer; results are byte-identical (test compares to an uncached reference), so no saved Look output or hold changes. Re-pin only." }

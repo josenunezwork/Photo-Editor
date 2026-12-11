@@ -1,15 +1,14 @@
 {
-  "base": "143d30c9a71bb4e246abd189a469c4f3879e73fddd9346c6541705aa9202e8d8",
-  "accepted": "6ea5174e55db4cc1b18b67dad860cd53f9023e0993d7c42cb4f434b78ebcd586",
+  "base": "6ea5174e55db4cc1b18b67dad860cd53f9023e0993d7c42cb4f434b78ebcd586",
+  "accepted": "f183d6c7f50d0ea8bd20fd0d6ead06f69432fe21d9e9133d219da3c2b0d9a9a3",
   "declarations": [
     {
-      "lane": "ctx-scenetighten",
+      "lane": "w-downscalememo",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-        "src/lib/automation/project/jobs/projectMethodPrepareItem.ts"
+        "src/lib/automation/generalImage/methodLocalSubject.ts"
       ],
       "kind": "equivalent",
-      "reason": "Shadow only: a released photo now also reports its native size and scene class to the optional onPhotoContext callback after its result is settled (inside the existing try/catch), and the serial executor records that scene to a localStorage shadow log after the photo's own write, behind the run's lease. No pixels, mattes, tones, holds, receipts, candidates or worker messages change; projectMethodExecutor.sceneLog.test.ts proves byte-identical item rows, receipts, candidate digests and summary with the shadow on and off."
+      "reason": "localMethodWorkingSource memoised per source buffer; results are byte-identical (test compares to an uncached reference), so no saved Look output or hold changes. Re-pin only."
     }
   ],
   "legacyIdentity": []
