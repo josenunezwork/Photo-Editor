@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/lib/shell/awayTitlePrefix';
-import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { getPlatformHost, type PlatformNotifySection } from '@/lib/platform/host/platformHost';
 
 /**
  * The system notice a long run sends when it ends while the person is away. The browser's own notification
@@ -156,6 +156,8 @@ export interface RunFinishNoticeEnvironment {
   readonly permission: () => RunNoticePermission;
   readonly createNotice: (title: string, options: { body: string; tag: string }) => RunFinishNoticeHandle;
   readonly focusWindow: () => void;
+  /** `false`: the notice never carries the project name (counts only), but a click still opens the run. */
+  readonly includeProjectName?: boolean;
 }
 
 export interface RunFinishNotifier {
@@ -193,7 +195,7 @@ export function createRunFinishNotifier(environment: RunFinishNoticeEnvironment)
       if (!marked) environment.document.addEventListener('visibilitychange', onVisibility);
       marked = true;
       if (environment.permission() !== 'granted') return true;
-      const content = runFinishNoticeContent(runId, ending, projectName);
+      const content = runFinishNoticeContent(runId, ending, environment.includeProjectName === false ? null : projectName);
       try {
         const sent = environment.createNotice(content.title, { body: content.body, tag: content.tag });
         sent.onclick = () => {
@@ -215,7 +217,36 @@ export function createRunFinishNotifier(environment: RunFinishNoticeEnvironment)
   };
 }
 
+/**
+ * The desktop shell's own notification: where the host offers a notify section, the notice goes through it
+ * (an operating-system notification with a Dock and menu-bar presence) and the shell needs no browser
+ * permission. A click reaches the notice's `onclick` through the section's click event, matched by tag.
+ * The text is counts only: a project name never goes into the system notice.
+ */
+export function desktopRunFinishEnvironment(notify: PlatformNotifySection): RunFinishNoticeEnvironment {
+  return {
+    document,
+    permission: () => 'granted',
+    includeProjectName: false,
+    createNotice: (title, options) => {
+      let off = null as (() => void) | null;
+      const handle: RunFinishNoticeHandle = {
+        onclick: null,
+        close: () => { off?.(); off = null; },
+      };
+      off = notify.onClicked((click) => {
+        if (click.tag === options.tag) handle.onclick?.(new Event('click'));
+      });
+      void notify.show({ title, body: options.body, tag: options.tag }).catch(() => undefined);
+      return handle;
+    },
+    focusWindow: () => getPlatformHost().window.focus(),
+  };
+}
+
 export function browserRunFinishEnvironment(): RunFinishNoticeEnvironment {
+  const notify = getPlatformHost().notify;
+  if (notify !== null) return desktopRunFinishEnvironment(notify);
   return {
     document,
     permission: readRunNoticePermission,
