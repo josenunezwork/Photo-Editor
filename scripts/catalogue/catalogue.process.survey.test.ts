@@ -17,16 +17,17 @@ async function cli(root: string, args: string[] = [], spec = join(fixtures, 'sho
 }
 
 
-// The round trip runs separate time-limited CLI processes for each prepare and retry.
+// The round trip runs separate time-limited CLI processes for each prepare and retry; the three first runs overlap.
 it('conducts six survey listings through actual shipped stages, with corruption, deterministic bytes and resumable selective retries', async () => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-process-')), first = join(base, 'first'), second = join(base, 'second');
-  const dry = await cli(join(base, 'dry'), ['--dry-run']);
+  // The dry run, `first` and `second` write to separate roots and share no lock or cache, so they run at once;
+  // `first` and `second` are still two independent processes for the byte-determinism check below.
+  const [dry, initial, repeat] = await Promise.all([cli(join(base, 'dry'), ['--dry-run']), cli(first), cli(second)]);
   expect(dry.stdout).toContain('Dry run');
   expect(dry.stdout).toContain('"action":"prepare"');
   expect(dry.stdout).toContain('"filenames":[');
   expect(dry.stdout).toContain('"width": 256');
   expect(await readdir(base)).not.toContain('dry');
-  const initial = await cli(first), repeat = await cli(second);
   expect(initial.stderr).toBe(''); expect(repeat.stderr).toBe('');
   const a = await read(first), b = await read(second);
   expect(new Set(a.rows.map(row => row.listingId)).size).toBe(6);
