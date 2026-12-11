@@ -1,14 +1,14 @@
 {
-  "base": "ccceded7c1849f8481015399898de01d020df50c21ebd3a11d4f6ff851206b66",
-  "accepted": "c4c3227ca1eba5198d374cc9ac9ee767ca770018c4c477c5091500ef9f3b0cd1",
+  "base": "c4c3227ca1eba5198d374cc9ac9ee767ca770018c4c477c5091500ef9f3b0cd1",
+  "accepted": "0c23b0cf924271d5c7f525c3bad7c0e37d1fa301e538f5e464ec4e5699e3fbec",
   "declarations": [
     {
-      "lane": "e-darkenreach",
+      "lane": "e-framefill",
       "files": [
         "src/lib/selection/subjectBackgroundFill.ts"
       ],
       "kind": "equivalent",
-      "reason": "On the fast path the kept-shadow darkening loops of replaceSubjectBackground and frameSubjectOnBackground, carryShadeUnderSoftEdge and applyShadowToBackground walk the reach box (distSq <= maxReach², integers) instead of the whole frame; darkening and srgbDrop are only written inside it, and the frame render keeps the whole frame when a cast shadow is present. Byte-identical to the whole-frame path (fast paths off) with shadows joined to the product only through the frame-edge row or column of the box, and with a cast shadow (subjectBackgroundFill.darkenReach.test.ts, box-edge and cast mutants red); the 200 seeded frames in subjectBackgroundFill.frameFast.test.ts still match."
+      "reason": "Frame render: the nearest-site colour fill and the kept-shadow distance transform run on the foreground box grown by their reach (8 steps; maxReach) instead of the whole output frame, with the whole-frame path kept when the box covers over half the frame or a cast shadow is present. Every pixel the breadth-first fill claims lies in the box and keeps its site; the boxed distance is exact inside the box and above maxReach squared outside, the only threshold any reader compares it with. subjectBackgroundFill.frameFill.test.ts proves the frame output byte-identical to the whole-frame path for products touching each frame edge, a product smaller than the reach, a cast shadow and a frame-filling product, and compares both helpers pixel by pixel with the whole-frame functions; a box 1 px short goes red."
     }
   ],
   "legacyIdentity": []

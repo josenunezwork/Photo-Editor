@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "07924bfa3c038c3e18556be374144da944ada690",
-  "editorRevision": "07924bfa3c038c3e18556be374144da944ada690",
+  "qualifiedBase": "618b1d07777cfad984cfff70e951c2be8bbaa822",
+  "editorRevision": "618b1d07777cfad984cfff70e951c2be8bbaa822",
   "files": [
     {
       "path": "index.html",
@@ -10306,8 +10306,8 @@
     },
     {
       "path": "src/lib/selection/subjectBackgroundFill.ts",
-      "sha256": "e08194cf1e85f1bab0fe042b6f0c4ea11f971dfacf4a23570bcdfa415468ad2b",
-      "bytes": 90053
+      "sha256": "bd744900d44a0359f03f846d90c014db5a39febd71e20f351e2e91b1c6c94b03",
+      "bytes": 94775
     },
     {
       "path": "src/lib/selection/subjectMask.ts",
