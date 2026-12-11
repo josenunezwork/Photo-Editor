@@ -638,6 +638,40 @@ export function staticSteps(options = { full: true }, scripts = JSON.parse(readF
     .filter((/** @type {{name: string}} */ step) => step.name !== 'hosted:check' || options.full || options.hosted);
 }
 
+/** Paths whose change selects the desktop step: the shell itself and the host contract its bridge implements. */
+export const DESKTOP_TRIGGER_PATHS = ['desktop/', 'src/lib/platform/host/'];
+/** Shown when `desktop/node_modules` is missing, so the red verdict names the fix. */
+export const DESKTOP_INSTALL_HINT = 'desktop/node_modules is missing. Install it with: cp -cR ~/.gimpshop-tools/cache/desktop_node_modules/<hash>/node_modules desktop/node_modules'
+  + ' (the hash is the one folder in that cache), or ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --prefix desktop';
+
+/** The desktop shell's own checks (tests, types, lint), each with its own exit code. A scoped landing runs them only
+ * when the change touches `desktop/**` or the host folder; `--full` always runs them. Missing dependencies are red, with
+ * the install hint, never a silent skip. CI never reaches this script (ci.yml has no gate step); under CI the step is
+ * skipped with a printed line so the Electron binary is never fetched.
+ * @param {{ full?: boolean, only?: string }} options @param {string[] | null} changed
+ * @param {string} [root] @param {Record<string, string | undefined>} [env]
+ * @returns {{ lines: string[], steps: import('./gate.mjs').GateStep[] }}
+ */
+export function desktopSteps(options, changed, root = ROOT, env = process.env) {
+  if (options.only) return { lines: [], steps: [] };
+  const trigger = changed?.find(file => DESKTOP_TRIGGER_PATHS.some(path => matches(file, path)));
+  const reason = options.full ? 'full' : changed === null ? 'changed files unknown' : trigger ? `changed: ${trigger}` : '';
+  if (!reason) return { lines: ['SKIP desktop: no desktop or host file changed'], steps: [] };
+  if (env.CI || env.GITHUB_ACTIONS) return { lines: ['SKIP desktop (ci)'], steps: [] };
+  const lines = [`SELECT desktop: ${reason}`];
+  if (!existsSync(resolve(root, 'desktop/node_modules'))) {
+    const script = `console.error(${JSON.stringify(`RED desktop: ${DESKTOP_INSTALL_HINT}`)}); process.exit(1);`;
+    return { lines, steps: [{ name: 'desktop:deps', command: process.execPath, args: ['-e', script], env: {}, deterministic: true }] };
+  }
+  const step = (/** @type {string} */ name, /** @type {string} */ command, /** @type {string[]} */ args) =>
+    ({ name: `desktop:${name}`, command, args, env: {}, deterministic: true, serialGroup: 'desktop' });
+  return { lines, steps: [
+    step('test', NPX, ['vitest', 'run', '--root', 'desktop', '--maxWorkers=2']),
+    step('tsc', NPX, ['tsc', '-p', 'desktop/tsconfig.json']),
+    step('eslint', NPX, ['eslint', 'desktop']),
+  ] };
+}
+
 /** A deterministic check reruns only when it crashed (signal, out of memory) rather than reporting a verdict.
  * @param {import('./gate.mjs').GateStep} step @param {number} code @param {string} output
  */
@@ -961,6 +995,8 @@ export async function main(argv = process.argv.slice(2)) {
   for (const group of plan) console.log(`${group.selected ? 'SELECT' : 'SKIP'} ${group.id}: ${group.selectionReason}. ${group.reason}`);
   const scriptPlan = scriptGroupSelection(selected, files, changed, unitFallback(options, changed, manifest) ?? (options.only ? `--only ${options.only}` : null));
   for (const line of scriptPlan.lines) console.log(line);
+  const desktop = desktopSteps(options, changed);
+  for (const line of desktop.lines) console.log(line);
   const stopOnRed = stopsOnRed(options);
   if (stopOnRed) console.log('STOP_ON_RED the first red step cancels the rest of the landing');
   const qualification = JSON.parse(readFileSync(resolve(ROOT, 'tests/runner/dependency-qualification.json'), 'utf8'));
@@ -1078,7 +1114,7 @@ export async function main(argv = process.argv.slice(2)) {
   let rest;
   if (overlapDiscovery) {
     const artifacts = buildChecks(true, []);
-    const initial = [...checks, ...artifacts].map(step => ({ ...step, overlapGroup: 'landing' }));
+    const initial = [...checks, ...artifacts, ...desktop.steps].map(step => ({ ...step, overlapGroup: 'landing' }));
     const pendingUnits = planUnitSteps(true, [...checks, ...artifacts].map(step => step.name)).then(() => ({
       steps: stopsEarly && discoveryFailures.length ? [] : unitSteps.map(step => ({ ...step, overlapGroup: 'landing' })),
       ...(stopsEarly && discoveryFailures.length ? { stop: 'unit-discovery' } : {}),
@@ -1088,7 +1124,7 @@ export async function main(argv = process.argv.slice(2)) {
     const parallelUnits = await planUnitSteps(false, []);
     const artifacts = buildChecks(parallelUnits, unitSteps.map(step => step.name));
     // Discovered first, so the static checks keep the serial order when units cannot shard.
-    const ordered = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: parallelUnits });
+    const ordered = options.only ? [] : [...staticSteps({ full: options.full, hosted, parallel: parallelUnits }), ...desktop.steps];
     const steps = [
       ...ordered,
       ...unitSteps.filter(step => !step.browser),
