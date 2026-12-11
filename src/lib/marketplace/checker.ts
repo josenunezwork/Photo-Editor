@@ -12,12 +12,11 @@
  * Text, props and packaging claims are not machine-checked and are always
  * listed under `notChecked`, never reported as passing.
  */
-import { deltaE2000Srgb8, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
-import { encodeLinear, percentileSorted, SRGB8_TO_LINEAR } from './color';
+import { type CieLab, deltaE2000Lab, encodeLinear, linearRgbToLab, percentileSorted, SRGB8_TO_LINEAR, srgbToLinear } from './color';
 import { alphaBoundingBox, type LayoutMode } from './layout';
-import { dilate, erode, labelComponents, nearestSiteIndex, squaredDistanceTransform } from './morphology';
+import { dilate, erode, type LabelledMask, type MaskComponent, nearestSiteIndex, squaredDistanceTransform } from './morphology';
 import type { MarketplaceProfile } from './profiles';
 import type { SourceSubjectEvidence } from './subject';
 import { SHADOW_PRESETS, type ShadowPresetId } from './shadowPresets';
@@ -226,6 +225,104 @@ export function shadowFootprintFromDarkening(shadow: ArrayLike<number>, threshol
   return out;
 }
 
+/**
+ * Linear light of an sRGB code exactly as `srgb8ToLab` computes it (`srgbToLinear(v / 255)`), through the shared table
+ * for bytes: `SRGB8_TO_LINEAR[v]` is that same double, so only the `pow` is skipped.
+ */
+function linearOf(v: number): number {
+  return v === (v & 255) ? SRGB8_TO_LINEAR[v]! : srgbToLinear(v / 255);
+}
+
+/** `srgb8ToLab` (agentColorDifference re-exports color.ts), without the per-channel `pow`. */
+function labOf(r: number, g: number, b: number): CieLab {
+  return linearRgbToLab(linearOf(r), linearOf(g), linearOf(b));
+}
+
+/** `deltaE2000Srgb8` (same primitives, same order), without the per-channel `pow`. */
+function deltaE2000Srgb8(r1: number, g1: number, b1: number, r2: number, g2: number, b2: number): number {
+  return deltaE2000Lab(labOf(r1, g1, b1), labOf(r2, g2, b2));
+}
+
+const PAIR_CACHE_BITS = 18;
+
+/**
+ * `deltaE2000Srgb8` for byte pairs behind a direct-mapped memo: a slot is reused only when its full 48-bit pair key
+ * matches, so every value returned is the one the formula gives. Product photos repeat pairs heavily (flat panels, the
+ * same JPEG error on the same colour); a miss costs one compare and two stores.
+ */
+function pairDeltaE(): (r1: number, g1: number, b1: number, r2: number, g2: number, b2: number) => number {
+  const size = 1 << PAIR_CACHE_BITS, mask = size - 1;
+  const keys = new Float64Array(size).fill(-1), values = new Float64Array(size);
+  return (r1, g1, b1, r2, g2, b2) => {
+    const first = (r1 << 16) | (g1 << 8) | b1, second = (r2 << 16) | (g2 << 8) | b2;
+    const key = first * 16777216 + second, slot = (Math.imul(first, 0x9e3779b1) ^ Math.imul(second, 0x85ebca77)) >>> (32 - PAIR_CACHE_BITS) & mask;
+    if (keys[slot] === key) return values[slot]!;
+    const value = deltaE2000Srgb8(r1, g1, b1, r2, g2, b2);
+    keys[slot] = key; values[slot] = value;
+    return value;
+  };
+}
+
+/**
+ * `values.sort((a, b) => a - b)` as a typed array: the numeric typed sort gives the same ascending order for every
+ * non-NaN value (no -0 can arise here: each value is a square root or a sum of non-negative terms). A NaN keeps the
+ * comparator sort, whose placement of it the typed sort would not reproduce.
+ */
+function sortAscending(values: number[], hasNaN: boolean): ArrayLike<number> {
+  if (hasNaN) return values.sort((a, b) => a - b);
+  return Float64Array.from(values).sort();
+}
+
+/** Times the fused per-pixel alpha pass ran; a test reads it to prove one pass per measure call. */
+export const checkerPassCounter = { alphaPlanes: 0 };
+
+/**
+ * `labelComponents` (pixelOps/connectedComponents) with a typed stack and unrolled neighbours. Labels are assigned in
+ * scan order of each component's first pixel and every pixel of a component gets its label whatever order the fill
+ * visits it in, so `labels`, the component order and each component's pixels, box and frame contact are the same.
+ */
+function labelComponents(mask: Uint8Array, width: number, height: number, connectivity: 4 | 8, stack: Int32Array): LabelledMask {
+  const N = width * height, labels = new Int32Array(N), components: MaskComponent[] = [];
+  const lastX = width - 1, lastY = height - 1, eight = connectivity === 8;
+  let next = 0;
+  for (let start = 0; start < N; start += 1) {
+    if (!mask[start] || labels[start]) continue;
+    next += 1; labels[start] = next;
+    let sp = 0;
+    stack[sp++] = start;
+    let count = 0, minX = width, minY = height, maxX = -1, maxY = -1, touchesFrame = false;
+    while (sp > 0) {
+      const i = stack[--sp]!, y = (i / width) | 0, x = i - y * width;
+      count += 1;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      const left = x > 0, right = x < lastX, up = y > 0, down = y < lastY;
+      if (!left || !up || !right || !down) touchesFrame = true;
+      let j: number;
+      if (left) { j = i - 1; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; } }
+      if (right) { j = i + 1; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; } }
+      if (up) {
+        j = i - width; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; }
+        if (eight) {
+          if (left) { j = i - width - 1; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; } }
+          if (right) { j = i - width + 1; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; } }
+        }
+      }
+      if (down) {
+        j = i + width; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; }
+        if (eight) {
+          if (left) { j = i + width - 1; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; } }
+          if (right) { j = i + width + 1; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; } }
+        }
+      }
+    }
+    components.push({ id: next, pixels: count, box: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }, touchesFrame });
+  }
+  return { labels, components };
+}
+
 function sortedStats(values: number[]): { mean: number; p95: number } {
   if (values.length === 0) return { mean: 0, p95: 0 };
   let sum = 0;
@@ -267,14 +364,29 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
   const footprint = input.shadowFootprint ?? new Uint8Array(N);
   assertPlane(footprint, output, 'Shadow footprint');
 
-  // Background: canvas minus dilate(alpha > 0) minus the shadow footprint.
+  // One pass over alpha for every plane and count built from it (and the subject counts, which read `half`).
+  checkerPassCounter.alphaPlanes += 1;
   const anyAlpha = new Uint8Array(N), half = new Uint8Array(N), opaque = new Uint8Array(N);
+  const notHalf = new Uint8Array(N), ink = new Uint8Array(N);
+  let alphaMass = 0, hasOpaque = false;
+  let opaquePixels = 0, visiblePixels = 0, productPixels = 0;
   for (let i = 0; i < N; i += 1) {
     const a = alpha[i]!;
-    anyAlpha[i] = a > 0 ? 1 : 0;
-    half[i] = a >= 0.5 ? 1 : 0;
-    opaque[i] = a === 1 ? 1 : 0;
+    alphaMass += a;
+    if (a > 0) anyAlpha[i] = 1;
+    if (a >= SPECK_MIN_ALPHA) ink[i] = 1;
+    if (a === 1) { opaque[i] = 1; hasOpaque = true; }
+    if (!(a >= 0.5)) { notHalf[i] = 1; continue; }
+    half[i] = 1;
+    // Subject presence: opaque pixels, and how many of them are visibly not the white canvas.
+    opaquePixels += 1;
+    const p = i * 4;
+    if (source[p + 3] !== 0) productPixels += 1;
+    if (255 - Math.min(out[p]!, out[p + 1]!, out[p + 2]!) > VISIBLE_DELTA) visiblePixels += 1;
   }
+  const stack = new Int32Array(N);
+
+  // Background: canvas minus dilate(alpha > 0) minus the shadow footprint.
   const near = dilate(anyAlpha, W, H, BACKGROUND_DILATE_PX);
   let bgChecked = 0, bgExact = 0, bgMin = 255;
   let footprintPixels = 0, maxDarkening = 0;
@@ -294,8 +406,6 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
   // Geometry.
   // Approved placement uses the same thin-part contour as wholeProductBounds on rounded alpha8.
   const bbox = alphaBoundingBox(alpha, output, input.expectedCentre ? 30.5 / 255 : 0.5);
-  let alphaMass = 0;
-  for (let i = 0; i < N; i += 1) alphaMass += alpha[i]!;
   const fillLongest = bbox ? Math.max(bbox.width / W, bbox.height / H) : 0;
   const centreOffset = bbox
     ? { x: (bbox.x + bbox.width / 2) / W - 0.5, y: (bbox.y + bbox.height / 2) / H - 0.5 }
@@ -304,21 +414,21 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
 
   // Edge: outer halo ring and inner fringe band, each against the nearest core colour.
   const distance = squaredDistanceTransform(half, W, H);
-  let hasOpaque = false;
-  for (let i = 0; i < N && !hasOpaque; i += 1) hasOpaque = opaque[i] === 1;
   const nearest = nearestSiteIndex(hasOpaque ? opaque : half, W, H, NEAREST_CORE_STEPS);
   const ringMin = HALO_RING_PX[0] ** 2, ringMax = HALO_RING_PX[1] ** 2;
   const residuals: number[] = [], darkenings: number[] = [], fringes: number[] = [];
+  // Every argument below is a byte (`encodeLinear` rounds and clamps), as the pair memo needs.
+  const edgeDeltaE = pairDeltaE();
   for (let i = 0; i < N; i += 1) {
     const a = alpha[i]!, p = i * 4;
     const d = distance[i]!;
     if (d >= ringMin && d <= ringMax && !footprint[i]) {
-      const lab = srgb8ToLab(out[p]!, out[p + 1]!, out[p + 2]!);
+      const lab = labOf(out[p]!, out[p + 1]!, out[p + 2]!);
       darkenings.push(Math.max(0, 100 - lab.l) + Math.hypot(lab.a, lab.b));
       const n = nearest[i]!;
       if (n >= 0) {
         const q = n * 4, white = 1 - a;
-        residuals.push(deltaE2000Srgb8(
+        residuals.push(edgeDeltaE(
           out[p]!, out[p + 1]!, out[p + 2]!,
           encodeLinear(a * SRGB8_TO_LINEAR[out[q]!]! + white),
           encodeLinear(a * SRGB8_TO_LINEAR[out[q + 1]!]! + white),
@@ -331,16 +441,14 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
       if (n < 0 || n === i) continue;
       const q = n * 4, white = 1 - a;
       const unmix = (c: number): number => encodeLinear((SRGB8_TO_LINEAR[out[p + c]!]! - white) / a);
-      fringes.push(deltaE2000Srgb8(unmix(0), unmix(1), unmix(2), out[q]!, out[q + 1]!, out[q + 2]!));
+      fringes.push(edgeDeltaE(unmix(0), unmix(1), unmix(2), out[q]!, out[q + 1]!, out[q + 2]!));
     }
   }
   const halo = sortedStats(residuals), dark = sortedStats(darkenings), fringe = sortedStats(fringes);
 
   // Holes: real ones (enclosed background) and ones the mask may have closed.
-  const notHalf = new Uint8Array(N);
-  for (let i = 0; i < N; i += 1) notHalf[i] = half[i] ? 0 : 1;
   let enclosedCount = 0, enclosedArea = 0;
-  for (const part of labelComponents(notHalf, W, H, 4).components) {
+  for (const part of labelComponents(notHalf, W, H, 4, stack).components) {
     if (part.touchesFrame) continue;
     enclosedCount += 1; enclosedArea += part.pixels;
   }
@@ -357,10 +465,16 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
       if (like === undefined) { like = deltaE2000Srgb8(r, g, b, br, bg, bb) <= FILLED_HOLE_DELTA_E; cache.set(key, like); }
       if (like) backgroundLike[i] = 1;
     }
-    const subjectEdge = dilate(notHalf, W, H, 1);
-    const { labels, components } = labelComponents(backgroundLike, W, H, 8);
+    const { labels, components } = labelComponents(backgroundLike, W, H, 8, stack);
     const touchesEdge = new Uint8Array(components.length + 1);
-    for (let i = 0; i < N; i += 1) if (labels[i] && subjectEdge[i]) touchesEdge[labels[i]!] = 1;
+    // `dilate(notHalf, 1)` at a labelled pixel: radius 1 reaches the pixel itself (never notHalf: it is in `half`) and its
+    // in-frame 4-neighbours, so only labelled pixels are looked at instead of dilating the whole background.
+    for (let i = 0; i < N; i += 1) {
+      const id = labels[i]!;
+      if (!id || touchesEdge[id]) continue;
+      const x = i % W;
+      if ((x > 0 && notHalf[i - 1]) || (x < W - 1 && notHalf[i + 1]) || (i >= W && notHalf[i - W]) || (i + W < N && notHalf[i + W])) touchesEdge[id] = 1;
+    }
     const minArea = FILLED_HOLE_MIN_BBOX_FRACTION * bboxArea;
     for (const part of components) {
       if (part.touchesFrame || touchesEdge[part.id] || part.pixels < minArea) continue;
@@ -368,20 +482,18 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
     }
   }
 
-  const backdropLeaks = measureBackdropLeaks(input, half, near, sourceBackground, bbox);
+  const backdropLeaks = measureBackdropLeaks(input, half, near, sourceBackground, bbox, stack);
   const backdropVisible = sourceBackground !== null
     && deltaE2000Srgb8(sourceBackground[0], sourceBackground[1], sourceBackground[2], 255, 255, 255) > NEAR_WHITE_BACKDROP_DE;
 
   // Prop-like separate parts.
   const minPart = COMPONENT_MIN_BBOX_FRACTION * bboxArea;
-  const components = bbox ? labelComponents(half, W, H, 8).components.filter((part) => part.pixels >= minPart).length : 0;
+  const components = bbox ? labelComponents(half, W, H, 8, stack).components.filter((part) => part.pixels >= minPart).length : 0;
 
   // Stray specks: detached inked parts below the prop-like size.
   let speckCount = 0, speckArea = 0;
   if (bbox) {
-    const ink = new Uint8Array(N);
-    for (let i = 0; i < N; i += 1) ink[i] = alpha[i]! >= SPECK_MIN_ALPHA ? 1 : 0;
-    const { labels, components: parts } = labelComponents(ink, W, H, 8);
+    const { labels, components: parts } = labelComponents(ink, W, H, 8, stack);
     const visible = new Uint8Array(parts.length + 1);
     for (let i = 0; i < N; i += 1) {
       if (!labels[i] || visible[labels[i]!]) continue;
@@ -394,20 +506,10 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
     }
   }
 
-  // Subject presence: opaque pixels, and how many of them are visibly not the white canvas.
-  let opaquePixels = 0, visiblePixels = 0, productPixels = 0;
-  for (let i = 0; i < N; i += 1) {
-    if (!half[i]) continue;
-    opaquePixels += 1;
-    if (source[i * 4 + 3] !== 0) productPixels += 1;
-    const p = i * 4;
-    if (255 - Math.min(out[p]!, out[p + 1]!, out[p + 2]!) > VISIBLE_DELTA) visiblePixels += 1;
-  }
-
   // Drift over the eroded core.
   const core = erode(opaque, W, H, DRIFT_ERODE_PX);
-  let corePixels = 0, changed = 0;
-  const nonZero: number[] = [];
+  let corePixels = 0, changed = 0, driftNaN = false;
+  const nonZeroValues: number[] = [], driftDeltaE = pairDeltaE();
   for (let i = 0; i < N; i += 1) {
     if (!core[i]) continue;
     const p = i * 4;
@@ -415,9 +517,11 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
     corePixels += 1;
     if (out[p] === source[p] && out[p + 1] === source[p + 1] && out[p + 2] === source[p + 2]) continue;
     changed += 1;
-    nonZero.push(deltaE2000Srgb8(out[p]!, out[p + 1]!, out[p + 2]!, source[p]!, source[p + 1]!, source[p + 2]!));
+    const value = driftDeltaE(out[p]!, out[p + 1]!, out[p + 2]!, source[p]!, source[p + 1]!, source[p + 2]!);
+    if (value !== value) driftNaN = true;
+    nonZeroValues.push(value);
   }
-  nonZero.sort((a, b) => a - b);
+  const nonZero = sortAscending(nonZeroValues, driftNaN);
   const zeros = corePixels - nonZero.length;
   const driftAt = (q: number): number => {
     if (corePixels === 0) return 0;
@@ -469,6 +573,7 @@ function measureBackdropLeaks(
   near: Uint8Array,
   globalBackground: readonly [number, number, number] | null,
   bbox: Rect | null,
+  stack: Int32Array,
 ): MarketplaceImageMetrics['backdropLeaks'] {
   const none = { count: 0, area: 0, maxEnclosure: 0, widestPx: 0 };
   if (!bbox) return none;
@@ -499,7 +604,7 @@ function measureBackdropLeaks(
     if (match === undefined) { match = deltaE2000Srgb8(r, g, b, br, bg, bb) <= FILLED_HOLE_DELTA_E; like.set(key, match); }
     if (match) candidate[i] = 1;
   }
-  const { labels, components } = labelComponents(candidate, W, H, 8);
+  const { labels, components } = labelComponents(candidate, W, H, 8, stack);
   if (components.length === 0) return none;
   const productSide = new Float64Array(components.length + 1), allSides = new Float64Array(components.length + 1);
   const opensOut = new Uint8Array(components.length + 1), radius2 = new Float64Array(components.length + 1);
