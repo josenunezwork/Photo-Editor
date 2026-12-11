@@ -51,6 +51,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/roleProgramTypes.ts',
   'src/lib/automation/generalImage/methodTypes.ts',
   'src/lib/automation/generalImage/layerProgramRunner.ts',
+  'src/lib/automation/generalImage/groundCompositeFrame.ts',
   'src/lib/automation/generalImage/matteExpr.ts',
   'src/lib/automation/generalImage/groundingConfirmation.ts',
   'src/lib/automation/generalImage/overlayBridgeClosure.ts',
