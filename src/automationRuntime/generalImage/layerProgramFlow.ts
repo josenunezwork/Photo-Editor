@@ -43,6 +43,7 @@ import {
 import { isFrameExtensionMatte } from '@/lib/automation/generalImage/frameExtensionMatte';
 import type { Layer, MatteExpr, PartId, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createFindingLedger, partitionReviewFindings } from './layerProgramFindings';
+import { isStillPresentClaim, measurementsContradictStillPresent, recheckStillPresentClaim, withoutContradictedClaims } from './criticClaimCheck';
 import { createPaidPatchCache, type PaidPatchCache } from './paidPatchCache';
 import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
@@ -866,6 +867,8 @@ export interface LayerProgramFlowInput {
 const ATTACHED_SHADOW_PART = 'attached-shadow\u0000';
 /** What a person reads when a repair pass's review could not finish and the last reviewed draft is kept. */
 const REVIEW_UNFINISHED_NOTE = 'The review of the repair could not finish, so the last reviewed draft is kept.';
+/** Journal line when a re-ask on the target alone contradicts a reviewer's "still there" finding the measurements also contradict. */
+const STILL_PRESENT_DROPPED_NOTE = 'A second look at the removed area alone found it gone, so the review finding that it was still there is dropped.';
 
 /**
  * Puts a target's shadow beside each positive `{ part }` leaf that has one: a bare part, the members of a union,
@@ -3103,6 +3106,46 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (!patch || !read) return null;
     return removalDraftDefectsUnder(read, removalWitnessRaster(active, draft, patch,
       patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster), { advisory: true });
+  };
+  /** Layer ids whose still-present claim was already re-asked on a draft: one re-ask per claim and draft. */
+  const stillPresentRechecked = new WeakMap<LayerProgramExecutionResult, Set<string>>();
+  /**
+   * Re-asks each gating "the target is still there" finding on a removal layer whose measurements contradict it
+   * (criticClaimCheck), and drops the ones both re-ask orders disagree with. No model call unless a finding has the
+   * still-present wording AND its layer's witness reads clean AND most of its matte changed.
+   */
+  const checkStillPresentClaims = async (
+    verdict: Verdict, active: LayerProgram, draft: LayerProgramExecutionResult,
+    layerEffects: Readonly<Record<string, LayerEffectMeasurement>>, rank: CandidateRankerFn,
+  ): Promise<{ verdict: Verdict; calls: number }> => {
+    let calls = 0;
+    const dropped = new Set<Doubt>();
+    for (const doubt of verdict.doubts) {
+      if (!isStillPresentClaim(doubt) || input.signal.aborted) continue;
+      const asked = stillPresentRechecked.get(draft) ?? new Set<string>();
+      if (asked.has(doubt.layerId)) continue;
+      const read = removalDraftRead(active, doubt.layerId, draft, undefined, { advisory: true });
+      if (!read || !measurementsContradictStillPresent(read.defects, layerEffects[doubt.layerId])) continue;
+      const layer = [...active.pre, ...active.post].find(item => item.id === doubt.layerId);
+      const patch = draft.retainedPatches.find(item => item.layerId === doubt.layerId);
+      if (!layer || !patch) continue;
+      asked.add(doubt.layerId);
+      stillPresentRechecked.set(draft, asked);
+      const noun = removalTargetNoun(active, layer);
+      const said = active.intent.filter(item => item.layerId === layer.id).map(item => item.say.trim()).filter(Boolean).join(' ');
+      const recheck = await recheckStillPresentClaim({
+        before: workingSource,
+        draft: removalWitnessRaster(active, draft, patch, patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster),
+        matte: read.matte, layerId: layer.id, request: said || (noun ? `Remove the ${noun}.` : 'Remove the marked object.'),
+        rank, signal: input.signal,
+      });
+      calls += recheck.calls;
+      if (recheck.disagrees) {
+        dropped.add(doubt);
+        input.onJournal?.('experiment', STILL_PRESENT_DROPPED_NOTE, 'observation');
+      }
+    }
+    return { verdict: withoutContradictedClaims(verdict, dropped), calls };
   };
   /** A witness read as receipt numbers: core and matte extent on the 0..10000 working grid, kinds and scores. */
   const witnessReadNumbers = (draft: 'local' | 'paid', read: RemovalWitnessRead, defects: RemovalDraftDefectWitness): RegionalRepairWitnessRead => {
@@ -5609,6 +5652,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   : reviewVerdict.state === 'clean' ? 'look' : reviewVerdict.state,
                 doubts: [...reviewVerdict.doubts, ...untouchedFindings],
               };
+            }
+            // A "the target is still there" finding on a removal the measurements say worked (witness clean, most of the
+            // matte changed) is re-asked once, order-balanced, on the target alone; both orders disagreeing drops it.
+            if (!reviewVerdict.reviewIncomplete && input.rankLayerCandidates) {
+              const recheck = await checkStillPresentClaims(reviewVerdict, activeProgram, execution, measured.measurements.layerEffects,
+                input.rankLayerCandidates);
+              reviewCalls += recheck.calls;
+              const recheckHalted = checkLive(program);
+              if (recheckHalted) return recheckHalted;
+              reviewVerdict = recheck.verdict;
             }
             if (!questions.length && !targets.length && !reviewVerdict.reviewIncomplete) visualReview = reviewVerdict;
             if (!reviewVerdict.reviewIncomplete) {
