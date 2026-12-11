@@ -8,7 +8,8 @@
  * not part of the boot bundle, and every failure (no SIMD, missing file, size
  * cap, allocation failure, trap) returns null so the JS path runs instead.
  *
- * Same input, same bytes, all session: resize, retinex, NLM and Kuwahara are only within a
+ * Same input, same bytes, all session: resize, retinex, NLM, Kuwahara, TV denoise and anisotropic
+ * diffusion are only within a
  * tolerance of JS, so each of them latches its path at its first call of the
  * session (WASM if ready then, else JS for the rest of the session) instead of
  * switching when a background load lands. Under Node (CLI, vitest) the module is
@@ -38,9 +39,12 @@ interface FiltersExports {
   resize_rgba(src: number, sw: number, sh: number, dst: number, tw: number, th: number, tables: number): number;
   nlm_rgba(src: number, dst: number, w: number, h: number, patchRadius: number, searchRadius: number, strength: number): number;
   kuwahara_rgba(src: number, dst: number, w: number, h: number, radius: number, tensorRadius: number, anisotropy: number): number;
+  tv_rgba(src: number, dst: number, w: number, h: number, lambda: number, iterations: number): number;
+  anisotropic_rgba(src: number, dst: number, w: number, h: number, iterations: number, lut: number, lambda: number): number;
 }
 
-const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba', 'nlm_rgba', 'kuwahara_rgba'] as const;
+const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba', 'nlm_rgba', 'kuwahara_rgba', 'tv_rgba',
+  'anisotropic_rgba'] as const;
 
 type ModuleSource = () => Promise<BufferSource>;
 
@@ -52,7 +56,7 @@ let disabled = false;
 let sourceOverride = null as ModuleSource | null;
 let calls = 0;
 /** Ops within a tolerance of JS (not bit-identical): their path, fixed at their first call of the session. */
-type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara';
+type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic';
 let latched = {} as Partial<Record<LatchedOp, boolean>>;
 
 const moduleUrl = () => new URL('../../../native/filters-wasm/filters.wasm', import.meta.url);
@@ -186,6 +190,8 @@ function run<T>(op: LatchedOp | null, body: (ex: FiltersExports) => T | null): T
     if (result !== null) calls += 1;
   } catch {
     failed = true;
+    // A trap would trap again on the same input: the op stays on JS for the session, so its bytes never switch.
+    if (op) latched[op] = false;
   }
   if (failed || ex.memory.buffer.byteLength > RETAIN_MEMORY_BYTES) retire();
   return failed ? null : result;
@@ -329,6 +335,62 @@ export function anisotropicKuwaharaWasm(
     const [src, dst] = ptrs as [number, number];
     new Uint8Array(ex.memory.buffer, src, len).set(data);
     const code = ex.kuwahara_rgba(src, dst, width, height, radius, tensorRadius, anisotropy);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/** Largest iteration count the WASM diffusion paths take (matches DIFFUSION_MAX_ITERATIONS in lib.rs). */
+const DIFFUSION_MAX_ITERATIONS = 1000;
+
+/** Copies `data` in, runs `kernel(src, dst)`, returns the output bytes (code 0) or null. */
+function runRgba(ex: FiltersExports, data: Uint8ClampedArray, kernel: (src: number, dst: number) => number): Uint8ClampedArray | null {
+  const len = data.length;
+  const lengths = [len, len];
+  const ptrs = allocAll(ex, lengths);
+  if (!ptrs) return null;
+  const [src, dst] = ptrs as [number, number];
+  new Uint8Array(ex.memory.buffer, src, len).set(data);
+  const code = kernel(src, dst);
+  const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
+  freeAll(ex, ptrs, lengths);
+  return out;
+}
+
+/**
+ * WASM `totalVariationDenoise` body (lambda and iterations already clamped by the caller). Returns the denoised
+ * bytes, or null to run the JS path (also for a non-finite lambda or an iteration count outside 1..1000).
+ */
+export function totalVariationWasm(
+  data: Uint8ClampedArray, width: number, height: number, lambda: number, iterations: number,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || data.length !== width * height * 4) return null;
+  if (!Number.isFinite(lambda) || !(lambda > 0)) return null;
+  if (!Number.isInteger(iterations) || iterations < 1 || iterations > DIFFUSION_MAX_ITERATIONS) return null;
+  return run('tv', (ex) => runRgba(ex, data, (src, dst) => ex.tv_rgba(src, dst, width, height, lambda, iterations)));
+}
+
+/**
+ * WASM `anisotropicDiffusion` body (iterations and lambda already clamped by the caller, `lut` its 255^2 + 1 entry
+ * conductance table). Same arithmetic and table as JS, so the same bytes. Returns null to run the JS path (also
+ * for an iteration count outside 1..1000).
+ */
+export function anisotropicDiffusionWasm(
+  data: Uint8ClampedArray, width: number, height: number, iterations: number, lut: Float32Array, lambda: number,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || data.length !== width * height * 4 || lut.length !== 255 * 255 + 1) return null;
+  if (!Number.isInteger(iterations) || iterations < 1 || iterations > DIFFUSION_MAX_ITERATIONS) return null;
+  if (!(lambda > 0) || lambda > 0.25) return null;
+  const len = data.length;
+  return run('anisotropic', (ex) => {
+    const lengths = [len, len, lut.byteLength];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const [src, dst, tab] = ptrs as [number, number, number];
+    new Uint8Array(ex.memory.buffer, src, len).set(data);
+    new Float32Array(ex.memory.buffer, tab, lut.length).set(lut);
+    const code = ex.anisotropic_rgba(src, dst, width, height, iterations, tab, lambda);
     const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
     freeAll(ex, ptrs, lengths);
     return out;
