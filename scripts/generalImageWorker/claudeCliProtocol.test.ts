@@ -227,6 +227,49 @@ describe('captured CLI 2.1.314 streams', () => {
   });
 });
 
+/**
+ * CLI 2.1.340 shapes, synthesised from live captures (identifiers, timestamps and reply text replaced): a leading
+ * system/ui_invalidate frame, a system/post_turn_summary frame, and a schema-retry answer without the <tool_use_error> wrapper.
+ */
+const uiInvalidate = { type: 'system', subtype: 'ui_invalidate', event: 'ui.render', session_id: 'fixture-session', uuid: 'fixture-uuid-0', written_at: '2026-01-01T00:00:00.000Z' };
+const postTurnSummary = { type: 'system', subtype: 'post_turn_summary', session_id: 'fixture-session', uuid: 'fixture-uuid-1', written_at: '2026-01-01T00:00:01.000Z' };
+const schemaRetry = (id: string) => ({ type: 'user', tool_use_result: 'Error: Output does not match required schema: /proposal: must have required property \'kind\'', tool_result_meta: [{ id, permission_decision: { decision: 'accept', source: 'config' } }],
+  message: { role: 'user', content: [{ type: 'tool_result', content: 'Output does not match required schema: /proposal: must have required property \'kind\'', is_error: true, tool_use_id: id }] } });
+function cli340(k = 1): Record<string, unknown>[] {
+  const f = retried(k);
+  for (let index = 0; index < k - 1; index += 1) f[2 + index * 2] = schemaRetry(`failed-id-${index}`);
+  f.unshift(uiInvalidate);
+  return f;
+}
+
+describe('CLI 2.1.340 streams', () => {
+  it.each([1, 2, 3])('admits a %i-attempt stream with ui_invalidate, schema retries and post_turn_summary', k => {
+    const f = cli340(k); f.splice(f.length - 1, 0, postTurnSummary);
+    const result = admit(f);
+    expect(result.diagnostic).toMatchObject({ admission: 'accepted', malformedEvents: 0, structuredOutputAttempts: k, failedStructuredOutputAttempts: k - 1, systemEventCounters: { unknownStringSubtype: 2 } });
+    expect(result.proposal).toEqual(proposal.proposal);
+    expect(JSON.stringify(result.diagnostic)).not.toMatch(/ui_invalidate|post_turn_summary|fixture-session/);
+  });
+  it('ignores a non-content system frame after the terminal', () => {
+    const f = cli340(); f.push(postTurnSummary);
+    expect(admit(f).diagnostic).toMatchObject({ admission: 'accepted', postTerminalMessages: 0 });
+  });
+  it.each([
+    ['a system frame carrying a message', () => { const f = cli340(); f.splice(1, 0, { ...postTurnSummary, message: { role: 'assistant', content: [] } }); return f; }],
+    ['a system frame carrying a result', () => { const f = cli340(); f.push({ ...postTurnSummary, result: 'text', structured_output: proposal }); return f; }],
+    ['a system frame naming a tool', () => { const f = cli340(); f.splice(1, 0, { ...uiInvalidate, tool_use_id: 'x' }); return f; }],
+    ['a task system subtype', () => { const f = cli340(); f.splice(1, 0, { ...uiInvalidate, subtype: 'task_started' }); return f; }],
+    ['a fallback system subtype', () => { const f = cli340(); f.splice(1, 0, { ...uiInvalidate, subtype: 'model_fallback' }); return f; }],
+    ['a non-identifier system subtype', () => { const f = cli340(); f.splice(1, 0, { ...uiInvalidate, subtype: 'Fixture Private Category' }); return f; }],
+    ['a system frame without a subtype', () => { const f = cli340(); const { subtype: _subtype, ...rest } = uiInvalidate; f.splice(1, 0, rest); return f; }],
+    ['a schema retry answering the final attempt', () => { const f = cli340(2); f.splice(5, 1, schemaRetry('fixture-id')); return f; }],
+    ['a schema retry for another tool ID', () => { const f = cli340(2); f[3] = schemaRetry('other-id'); return f; }],
+    ['a schema retry without the error flag', () => { const f = cli340(2); delete content(f[3])[0].is_error; return f; }],
+    ['a schema retry with other result text', () => { const f = cli340(2); f[3].tool_use_result = 'Error: Permission denied'; return f; }],
+    ['a schema retry for a non-serializer tool', () => { const f = cli340(2); content(f[2])[0].name = 'Bash'; return f; }],
+  ])('refuses %s', (_name, build) => { const result = admit(build()); expect(result.proposal).toBeNull(); expect(result.error).not.toBeNull(); });
+});
+
 describe('oversized requests', () => {
   it('refuse before any process starts and name a request too large to send', () => {
     expect(() => projectClaudeRequest({ ...request, feedback: 'f'.repeat(13 * 1024 * 1024) })).toThrow(expect.objectContaining({ reason: 'provider-refused', refusalCause: 'request-too-large' }));
