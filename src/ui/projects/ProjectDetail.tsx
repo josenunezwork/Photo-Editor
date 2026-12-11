@@ -33,7 +33,7 @@ import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 import type { BatchExportReviewRequest, ConfirmedBatchExportReview } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
 import type { ExportReviewedSelection } from './project-methods-lazy/projectMethodGroupDecisions';
 import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
-import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, type ProjectDocumentBatchOperation } from './projectDocumentBatch';
+import { batchExportResumeOf, captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, type ProjectDocumentBatchOperation } from './projectDocumentBatch';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { hasProjectContinueHistory, projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
 import { useProjectEditingSession } from './useProjectEditingSession';
@@ -1581,7 +1581,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         kind: 'export',
         scope: review.scope,
         ...(review.keptOnly ? { keptOnly: true } : {}),
-        resume: { settings: review.settings, names: review.names, destination: review.destination.kind },
+        resume: batchExportResumeOf(review),
       };
       if (guard) reviewedExportRun.current = { operation, guard };
       const reviewed = guard && review.auditContext ? {
@@ -2204,7 +2204,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     selection.run({
       kind: 'export',
       scope: review.scope,
-      resume: { settings: review.settings, names: review.names, destination: review.destination.kind },
+      resume: batchExportResumeOf(review),
     }, review.documents, runSelectedExportWithSettings(review));
   };
   // The Project options menu's secondary actions keep the names, refusals and data hooks they had as buttons.
