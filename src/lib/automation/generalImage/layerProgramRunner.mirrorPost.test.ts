@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { verifyGeneralImageFrameKeep } from './framing';
+import { retainedFrameTransform } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import {
   describeLayerProgramReplyRejection,
@@ -14,6 +15,7 @@ import * as runner from './layerProgramRunner';
 import type {
   AdjustmentNodeValue, Layer, LayerProgram, NormRect, PartAtlas, PartAtlasPartMeta, PartRef, Raster, ReframeSpec, ResolveMatteFn,
 } from './layerProgramTypes';
+import { renderRetainedOperationFrame } from './operationPlanRunner';
 import { encodeGeneralImagePixels } from './pixels';
 import { runSource } from './sources';
 
@@ -258,4 +260,38 @@ describe('mirror contract admits post layers (ag-mirrorpost)', () => {
       expect(verdict.reasons.join(' ')).toMatch(reason);
     }
   });
+});
+
+// Fix round 1: an expanded frame's native callbacks re-base the transform on the native grid, but keepReadable boxes
+// live on the retained frame's own grid. Native write limits / permission must land where Keep draws the pixels.
+describe('expanded mirrored frame on the native grid', () => {
+  const nativeFrameOf = (runner as { layerProgramNativeFrame?: typeof runner.layerProgramNativeFrame }).layerProgramNativeFrame
+    // Before the fix the runner spread the native transform onto the frame inline; reproduce that so the test is red.
+    ?? ((frame, nativeSize, output) => ({ ...frame, transform: retainedFrameTransform(frame, nativeSize, output) }));
+  for (const axis of ['horizontal', 'vertical'] as const) {
+    it(`native permission of a ${axis} keepReadable caption lands on Keep's caption pixels`, () => {
+      const working = { width: 20, height: 10 }, native = { width: 40, height: 20 };
+      const expand = axis === 'horizontal' ? { left: 4, top: 0, right: 4, bottom: 0 } : { left: 0, top: 3, right: 0, bottom: 3 };
+      const base = runner.planLayerFrameExpansion(working, native, { kind: 'frame', expand } as ReframeSpec, 'preview')!;
+      const frame = { ...base, mirror: { axis, keepReadable: [{ x: 2, y: 2, width: 4, height: 3 }] } };
+      const out = { width: native.width + expand.left + expand.right, height: native.height + expand.top + expand.bottom };
+      const mask = new Uint8Array(native.width * native.height);
+      const rgba = new Uint8Array(mask.length * 4);
+      for (let i = 0; i < mask.length; i += 1) rgba.set([0, 0, 0, 255], i * 4);
+      // The caption box on the native grid (2x the working box).
+      for (let y = 4; y < 10; y += 1) for (let x = 4; x < 12; x += 1) {
+        mask[y * native.width + x] = 255;
+        rgba.set([255, 0, 0, 255], (y * native.width + x) * 4);
+      }
+      const pixels = renderRetainedOperationFrame({ ...native, data: rgba }, out, frame);
+      const truth: number[] = [];
+      for (let i = 0; i < out.width * out.height; i += 1) if (pixels.data[i * 4]! > 200 && pixels.data[i * 4 + 1]! < 50) truth.push(i);
+      expect(truth.length).toBeGreaterThan(0);
+      const nativeFrame = nativeFrameOf(frame, native, out);
+      const placed = runner.reframeLayerProgramPermission({ alpha: mask, size: native }, nativeFrame, out, true)!.alpha;
+      const covered: number[] = [];
+      for (let i = 0; i < placed.length; i += 1) if (placed[i]! > 127) covered.push(i);
+      expect(covered).toEqual(truth);
+    });
+  }
 });

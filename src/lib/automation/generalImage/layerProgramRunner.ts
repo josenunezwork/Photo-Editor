@@ -309,6 +309,23 @@ export function layerFrameMirrorMappingCount(): number {
   return frameMirrorMappingReached;
 }
 
+/** keepReadable boxes live on the retained frame's own `transform.source`; a native frame keeps that grid here. */
+const nativeFrameMirrorGrids = new WeakMap<GeneralImageRetainedFrame, Size>();
+function layerFrameMirrorGrid(frame: GeneralImageRetainedFrame): Size {
+  return nativeFrameMirrorGrids.get(frame) ?? frame.transform.source;
+}
+
+/**
+ * The retained frame re-based on the native grid for an expanded frame (every other frame is returned as is). Its
+ * transform's source becomes the native size, so a mirror's keepReadable boxes keep the retained frame's own grid.
+ */
+export function layerProgramNativeFrame(frame: GeneralImageRetainedFrame, nativeSize: Size, output: Size): GeneralImageRetainedFrame {
+  if (!frame.nativeExpansion) return frame;
+  const native: GeneralImageRetainedFrame = { ...frame, transform: retainedFrameTransform(frame, nativeSize, output) };
+  if (frame.mirror) nativeFrameMirrorGrids.set(native, layerFrameMirrorGrid(frame));
+  return native;
+}
+
 /**
  * Places a source-grid mask on a retained frame's output. A mirrored frame flips its source (keepReadable boxes keep
  * their own pixel order) before the warp, so the mask follows the pixels it covers; every other frame is main's warp.
@@ -318,7 +335,7 @@ export function warpLayerFrameMaskOnto(
 ): Uint8Array {
   if (!frame.mirror) return warpRetainedFrameMaskOnto(mask, frame, source, output, inward);
   frameMirrorMappingReached += 1;
-  const placed = mirrorGeneralImageFrameMask(mask, source, frame.mirror, frame.transform.source);
+  const placed = mirrorGeneralImageFrameMask(mask, source, frame.mirror, layerFrameMirrorGrid(frame));
   return warpRetainedFrameMaskOnto(placed, frame, source, output, inward);
 }
 
@@ -1898,8 +1915,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         ? physicalRecolorSettings(layer.source, recolorTarget, Boolean(matte.edge)) : null;
       if (recolor) matte = { ...matte, writeScope: physicalRecolorWriteScope(layer, sectionAtlas, recolor.protectHardware, matte.writeScope) };
       const nativeProtection = protection && ((roi: PixelRect, output: Size) => {
-        const nativeFrame = frame?.nativeExpansion
-          ? { ...frame, transform: retainedFrameTransform(frame, atlas.nativeSize, output) } : frame;
+        const nativeFrame = frame && layerProgramNativeFrame(frame, atlas.nativeSize, output);
         const nativeAtlas = nativeFrame ? reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output) : atlas;
         const resolved = resolveMatte(protection, undefined, nativeAtlas, 'native-roi');
         return resolved.reliable ? extractMatteCrop(resolved, output, roi).alpha : null;
@@ -2028,8 +2044,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         && (removalSource || ('fill' in layer.source && layer.source.fill === 'match-ring'))
         ? resolveGroundedMarkTargets(markTarget ?? layer.where, sectionAtlas) : [];
       const measureTargets = (after: Raster) => measureGroundedMarkCoverage(groupedTargets, effectiveMatte, current, after, writeLimit);
-      const nativeFrameFor = (output: Size) => frame?.nativeExpansion
-        ? { ...frame, transform: retainedFrameTransform(frame, atlas.nativeSize, output) } : frame;
+      const nativeFrameFor = (output: Size) => frame && layerProgramNativeFrame(frame, atlas.nativeSize, output);
       const scopedNativeWriteLimit = scope && ((roi: PixelRect, output: Size) => {
         const nativeFrame = nativeFrameFor(output);
         if (!nativeFrame) return scope('native-roi', roi, output, softEdges);
