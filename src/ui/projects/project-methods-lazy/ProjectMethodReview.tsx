@@ -1658,6 +1658,23 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       : ranking.flagged ? REVIEW_COPY.differenceFound(ranking.flagged, total) : REVIEW_COPY.differenceNone(ranking.comparable),
     ...ranking.unreadable ? [REVIEW_COPY.differenceUnreadable(ranking.unreadable)] : []].join(' · ');
   };
+  // Ready tiles Most Different First flagged once the whole section is measured, still unheld and holdable.
+  const differingToHold = (state: ProjectMethodResultRow['state'], sectionRows: readonly ProjectMethodResultRow[]) => {
+    const ranking = differenceRankings.get(state);
+    if (state !== 'changed' || !terminal || !ranking || ranking.measured < sectionRows.length) return [];
+    const readyOrdinals = new Set(sectionRows.flatMap(row => row.state === 'changed' ? [row.ordinal] : []));
+    return [...ranking.results.keys()].filter(ordinal => readyOrdinals.has(ordinal) && !held.has(ordinal) && Boolean(targets?.[ordinal]?.documentRefId));
+  };
+  const holdDiffering = (ordinals: readonly number[]) => {
+    // Another tab can finish saving a Hold after this Review ranked the section, as Keep All Ready re-reads.
+    const saved = loadHolds(project, jobId);
+    setHolds(current => current.unreadable === !saved.ok ? current : { ...current, unreadable: !saved.ok });
+    if (!saved.ok) return;
+    for (const ordinal of ordinals) {
+      const documentRefId = targets?.[ordinal]?.documentRefId;
+      if (documentRefId && saved.holds.get(ordinal) !== documentRefId) changeHold(ordinal, documentRefId, true);
+    }
+  };
   const differenceOf = (state: ProjectMethodResultRow['state'], ordinal: number) => {
     const ranking = differenceRankings.get(state);
     const reason = ranking?.results.get(ordinal)?.reason;
@@ -1674,6 +1691,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const sectionViewControls = (state: ProjectMethodResultRow['state'], sectionRows: readonly ProjectMethodResultRow[]) => {
     const sectionView = sectionComparisonViews[state];
     const storefront = state === 'undone' ? undefined : storefrontSections[state];
+    const differing = storefront?.mostDifferent ? differingToHold(state, sectionRows) : [];
     const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || (previews.get(row.ordinal)?.key === comparisonKey(row) && previews.get(row.ordinal)?.pixels?.logo));
     const storefrontToggle = <button aria-pressed={Boolean(storefront)} className={GHOST_TOGGLE} type="button"
       onClick={() => setStorefrontSections(current => ({ ...current, [state]: current[state] ? undefined : { guides: false } }))}>
@@ -1698,6 +1716,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           {REVIEW_COPY.mostDifferentFirst}
         </button> : null}
         {storefront?.mostDifferent ? <span className="text-[11px] text-secondary" data-project-method-difference-status="true" role="status">{differenceStatus(state, sectionRows.length)}</span> : null}
+        {storefront?.mostDifferent && differing.length > 0 ? <button className={GHOST} type="button" data-project-method-hold-differing="true"
+          disabled={busy} onClick={() => holdDiffering(differing)}>{REVIEW_COPY.holdDiffering(differing.length)}</button> : null}
       </> : null}
     </div>;
   };
