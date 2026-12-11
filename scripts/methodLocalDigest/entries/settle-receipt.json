@@ -1,14 +1,15 @@
 {
-  "base": "1902067a40486f9db381b709ec311386cb3005e7598f1d12f5a8a28187945d20",
-  "accepted": "143d30c9a71bb4e246abd189a469c4f3879e73fddd9346c6541705aa9202e8d8",
+  "base": "143d30c9a71bb4e246abd189a469c4f3879e73fddd9346c6541705aa9202e8d8",
+  "accepted": "6ea5174e55db4cc1b18b67dad860cd53f9023e0993d7c42cb4f434b78ebcd586",
   "declarations": [
     {
-      "lane": "w-clickmatte",
+      "lane": "ctx-scenetighten",
       "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
+        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+        "src/lib/automation/project/jobs/projectMethodPrepareItem.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the review-time product-click path (pointCutoutEvidence, reached from preparePointCutoutInReview.retry) changes: on a person-or-animal hold whose photo's stored measurement is a plain backdrop (and route not busy-scene), a face in the click cut no longer refuses when the selfie model's own matte shows it is print on the clicked product (faceGridIsProductMarkV1 on the clicked cut-out, then: if the matte calls the face person, no person-matte pixel anywhere in the frame beyond a thin ring around the face and at most 2% of person pixels off the clicked cut-out; if the matte calls the face background, no person pixel on the clicked cut-out or within half a face side of the face). Saved-Look runs, proofs, runner output and automatic holds do not call this path; every other hold and the no-face branch run the old checks (personClick tests 'non-person hold', 'no plain backdrop', 'no matte')."
+      "reason": "Shadow only: a released photo now also reports its native size and scene class to the optional onPhotoContext callback after its result is settled (inside the existing try/catch), and the serial executor records that scene to a localStorage shadow log after the photo's own write, behind the run's lease. No pixels, mattes, tones, holds, receipts, candidates or worker messages change; projectMethodExecutor.sceneLog.test.ts proves byte-identical item rows, receipts, candidate digests and summary with the shadow on and off."
     }
   ],
   "legacyIdentity": []

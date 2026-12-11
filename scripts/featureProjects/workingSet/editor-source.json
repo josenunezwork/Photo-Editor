@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "06965d33c37d894045b289893b8c12ecd3cf1820",
-  "editorRevision": "06965d33c37d894045b289893b8c12ecd3cf1820",
+  "qualifiedBase": "0d4c36b31c24e61e9f0f2ca223a7176f1ab8b4d5",
+  "editorRevision": "0d4c36b31c24e61e9f0f2ca223a7176f1ab8b4d5",
   "files": [
     {
       "path": "index.html",
@@ -6940,6 +6940,11 @@
       "bytes": 4324
     },
     {
+      "path": "src/lib/automation/project/context/photoSceneLog.ts",
+      "sha256": "a059e27b7d959c20331a0dded9993a6e0b99fb5064f9488f85af6c99fe5bd896",
+      "bytes": 7054
+    },
+    {
       "path": "src/lib/automation/project/context/projectContext.ts",
       "sha256": "b3f81d003b5754704acec783007ac009397e376e0e1ecbbfb1d64e12f72338af",
       "bytes": 3556
@@ -6953,6 +6958,11 @@
       "path": "src/lib/automation/project/context/reviewLedgerStore.ts",
       "sha256": "5831e4d2ab95c0749bf173ed71826c81ad8166f26b4a8e39f0e966c1bfab7b55",
       "bytes": 7996
+    },
+    {
+      "path": "src/lib/automation/project/context/sceneTighten.ts",
+      "sha256": "e9d1114af6988cdf6f658dd7127ee5bb6fa0968e9e69b3b49758a7d0ba40d85d",
+      "bytes": 7423
     },
     {
       "path": "src/lib/automation/project/context/shadowNoteScore.ts",
@@ -7091,8 +7101,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-      "sha256": "d54ffcf090d57fcf6f52a2c5cf02f5d6cc0275fe66d20cd1f409cf17240d87a2",
-      "bytes": 37264
+      "sha256": "81bf13ade636f6d86f96a3dbbfd09af2d1c48959e97249c0a753a9cd22c6c887",
+      "bytes": 38734
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodFixedPhotos.ts",
@@ -7121,8 +7131,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
-      "sha256": "76405b97dfe3993b84768ac0f77fb27d25026425f6cf7ea756d212adf7fd1710",
-      "bytes": 6269
+      "sha256": "405c5fb2a3af8773e8ccc8544c586cd3bccf6c1afe4ff3f8f65b30fd36a2e0b3",
+      "bytes": 6499
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodResources.ts",
@@ -17983,6 +17993,11 @@
       "path": "src/ui/projects/project-methods-lazy/projectContextLearnedCopy.ts",
       "sha256": "73dc218262c5581753ed691f65ac86d179c4b4a45f6f4a3c7bdc8960d5d6b426",
       "bytes": 1193
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/projectContextReleasedFixes.ts",
+      "sha256": "f10f7756d6f70a1f92ac6a5190641278b87428d26ea5913af2ae1e2444222091",
+      "bytes": 6730
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectContextSceneCopy.ts",
