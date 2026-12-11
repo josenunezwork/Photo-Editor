@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "60d86abb77cc33c1b7696eeb93988dd455718dc4",
-  "editorRevision": "60d86abb77cc33c1b7696eeb93988dd455718dc4",
+  "qualifiedBase": "0b514ab436cd9c3f2a9b724440f74c8c26c65762",
+  "editorRevision": "0b514ab436cd9c3f2a9b724440f74c8c26c65762",
   "files": [
     {
       "path": "index.html",
@@ -1471,8 +1471,8 @@
     },
     {
       "path": "scripts/generalImageWorker/dockerRunner.ts",
-      "sha256": "172a23c5a5418abc7074ad26156eb0ed51706871306507407ede3e0d7ad0a2de",
-      "bytes": 52645
+      "sha256": "1cfc58c3ddc95e5ad390e3bf68b0aea0502bedc4488f0fc55a495450c4bcbf9d",
+      "bytes": 53870
     },
     {
       "path": "scripts/generalImageWorker/durableJournalDirectory.ts",
