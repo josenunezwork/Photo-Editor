@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "025ec87629b74ea861a9f731a0bc49704a7d4921",
-  "editorRevision": "025ec87629b74ea861a9f731a0bc49704a7d4921",
+  "qualifiedBase": "3bec2542f161c3b0ec5f61de93eda3e5d2292303",
+  "editorRevision": "3bec2542f161c3b0ec5f61de93eda3e5d2292303",
   "files": [
     {
       "path": "index.html",
@@ -5686,8 +5686,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "f86f5d3c5623a9c9b16b12952f23088aa6a051ad5d3c8aaa6d6b11e4a651a23d",
-      "bytes": 131519
+      "sha256": "ee7dd4881a7897b54bda82454d924f3b7d64c9df7e4cab85f35a6bba2c85a9fe",
+      "bytes": 133185
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -6251,8 +6251,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/perspectiveStraighten.ts",
-      "sha256": "096b8e171f5a9871d312ccb5706bda06e87b84f5aaa5cc8cfbb0b1d94ff7475e",
-      "bytes": 14092
+      "sha256": "0caeb7a497cbde32931b40eb81c7029f4b140c74921cfaeea7ab93fdf010aecf",
+      "bytes": 16719
     },
     {
       "path": "src/lib/automation/generalImage/perspectiveStraightenRequest.ts",

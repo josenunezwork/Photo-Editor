@@ -1,14 +1,14 @@
 {
-  "base": "056f3914d4c5f849e108594fad047245f65ebfc02750d52a61c6200c2c8c8b09",
-  "accepted": "444379450fb8f470006ef8d3b15662a2dbcc23f9204a552ee9668fb6eff85180",
+  "base": "444379450fb8f470006ef8d3b15662a2dbcc23f9204a552ee9668fb6eff85180",
+  "accepted": "3cda6ceb2f0f31b720087a6fadf6da748afca646f39656c8b663a1899a30ba8d",
   "declarations": [
     {
-      "lane": "ag-perspmenu",
+      "lane": "ag-persparea",
       "files": [
         "src/lib/automation/generalImage/layerProgramRunner.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the perspective-reframe scope guard in executeLayerProgram changes: a reframe-only perspective program now runs under a user or write permission mask. Saved Looks (methodLocalRunner) run a 'frame' reframe with no permission mask, so no saved Look can carry a masked perspective program; their execution is byte-identical."
+      "reason": "layerProgramRunner.ts passes a perspective search region only when a reframe-only perspective program runs under a user or write mask. Saved Looks never compile a perspective reframe (methodLocalCatalogClosure.test.ts lists perspectiveStraighten as 'perspective reframe only'), and every other reframe path passes no region and keeps its cache key, so no saved Look can produce different output or holds. perspectiveStraighten.ts is not a covered file."
     }
   ],
   "legacyIdentity": []
