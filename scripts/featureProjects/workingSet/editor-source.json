@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2643486e46b7a10f80c5cc4d16bf211871076fe9",
-  "editorRevision": "2643486e46b7a10f80c5cc4d16bf211871076fe9",
+  "qualifiedBase": "f787240095eebe4dd5fd39725b9c16add9704a0d",
+  "editorRevision": "f787240095eebe4dd5fd39725b9c16add9704a0d",
   "files": [
     {
       "path": "index.html",
@@ -2811,8 +2811,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageModelTurns.ts",
-      "sha256": "ece14471640b946d7f65ac8cb481483c1ecde573d6698852d87c26dc22f21748",
-      "bytes": 13805
+      "sha256": "976ec6c3bd99532f29399f49aa515a7fbccb0cdcdbb929f03deb3d0d0829b900",
+      "bytes": 14306
     },
     {
       "path": "src/automationRuntime/generalImage/generalImagePaidJournalCopy.ts",
@@ -2826,8 +2826,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "3fa69bdfb79e5f96b061467a59e7022bfd078d579ef865d006cafc78d0cc0f0a",
-      "bytes": 179626
+      "sha256": "8130506dafaad2f06f5fadd61958940e038ec971fb1911ed7ccdbc16c6a42a32",
+      "bytes": 180866
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -6051,8 +6051,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/modelRouting.ts",
-      "sha256": "4ef1a23783e5123a792fd0abaf9989fd3d28670175ea7df6f1f4262fcade2cd2",
-      "bytes": 17868
+      "sha256": "6c72acd88cf57cc7c8bf6699294e34a851d7b0ed441814b47df025fc1972366a",
+      "bytes": 18506
     },
     {
       "path": "src/lib/automation/generalImage/money.ts",
@@ -6766,8 +6766,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/types.ts",
-      "sha256": "111e8a71a05cdb80f235442037b88042f9e3387db5eb14f6e1f7a2287e7fcc13",
-      "bytes": 83882
+      "sha256": "39fdae33fe0b198a98f52c378b9ba28dfb0184dc0dc64ffe07e4e0ff6a9a058d",
+      "bytes": 84061
     },
     {
       "path": "src/lib/automation/generalImage/upscale.ts",
@@ -13061,8 +13061,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts",
-      "sha256": "65f5cb900f6faecc244f47c54752a97447f68147d63ec852fba2a2b7d3e01dba",
-      "bytes": 8362
+      "sha256": "2e24ccf8a0ccc60d81806b48e2eb9d5cca0db1c294bd3155303d20c4eed4bba9",
+      "bytes": 8797
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts",
