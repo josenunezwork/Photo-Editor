@@ -120,8 +120,8 @@ const main = {
 
 const queryOnly = async (handle: FileSystemFileHandle) => await handle.queryPermission?.({ mode: 'read' }) === 'granted';
 
-/** Runs `use` inside a real archive build started from the hook, while the visit is current. */
-async function withArchiveReader(use: (read: (ref: LibraryDocumentRef) => Promise<File | null>) => Promise<void>): Promise<void> {
+/** Runs `during` inside a real archive build started from the hook, while the visit is current. */
+async function withArchiveReader(during: (read: (ref: LibraryDocumentRef) => Promise<File | null>) => Promise<void>): Promise<void> {
   const project = { id: 'p', createdAt: 1, name: 'P', documents: [{ id: 'a' }] } as unknown as LibraryProject;
   useEditorStore.setState({ hubOpen: true });
   useCreativeStudioLayoutStore.setState({ open: false });
@@ -129,7 +129,7 @@ async function withArchiveReader(use: (read: (ref: LibraryDocumentRef) => Promis
   const ports = { reserveWork: () => ({ current: () => true, finish: () => undefined }), showFailure: () => undefined };
   const hook = renderHook(() => useProjectArchiveWorkflow('p', 1, ports));
   let ran = false;
-  seam.inBuild = async read => { ran = true; await use(read); };
+  seam.inBuild = async read => { ran = true; await during(read); };
   await act(async () => { await hook.result.current.begin(project, document.createElement('button')); });
   expect(ran).toBe(true);
 }
