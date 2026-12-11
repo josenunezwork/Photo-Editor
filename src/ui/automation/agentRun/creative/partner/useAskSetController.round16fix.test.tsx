@@ -126,8 +126,12 @@ const request = (words: string, count: number) => readAskSetRequest(words, { has
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
 
 const FACE: FaceConfidenceGridV1 = {
-  grid: new Float32Array(256 * 256),
-  portraitEvidence: true,
+  grid: Float32Array.from({ length: 256 * 256 }, (_, i) => {
+    // A face printed in the middle of the product: a weak face the selfie model calls background (no person).
+    const x = (i % 256 + 0.5) / 256, y = (Math.floor(i / 256) + 0.5) / 256;
+    return x >= 0.4 && x < 0.6 && y >= 0.4 && y < 0.6 ? 1 : 0;
+  }),
+  portraitEvidence: false,
   preprocess: {
     kind: 'rgba8-aspect-fit-letterbox-256-v1',
     sourceWidth: 20,
@@ -181,8 +185,10 @@ it('r16 point fix: a Retry of a point-fixed photo reproduces the fix\'s tone; bo
   storage.composite = id => productOf(levels[id]!, id !== 'tile-1');
   // A face is found only on photo 1: it asks the person to choose the product.
   vi.spyOn(await import('@/ui/projects/marketplace-batch-lazy/subjectCutout'), 'computeSubjectCutout').mockImplementation(
-    async (source: { documentId?: string }, _s: unknown, _i: unknown, options?: { onFaceGrid?: (f: FaceConfidenceGridV1 | null) => void }) => {
+    async (source: { documentId?: string }, _s: unknown, _i: unknown, options?: { onFaceGrid?: (f: FaceConfidenceGridV1 | null) => void; onPersonMatte?: (m: Uint8Array | null) => void }) => {
       options?.onFaceGrid?.(source.documentId === 'photo-1' ? FACE : null);
+      // The selfie model's person matte, when asked: all background (the face is print on the clicked product).
+      options?.onPersonMatte?.(new Uint8Array(20 * 20));
       return { alpha: alpha.slice(), seedAlpha: alpha.slice(), method: 'contrast' } as never;
     });
   const hook = renderHook(() => useAskSetController({ actions: null }));

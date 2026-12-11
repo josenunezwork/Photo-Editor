@@ -28,8 +28,10 @@ const segmentation = vi.hoisted(() => ({
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
   warmSubjectCutoutRuntime: async () => undefined,
   computeSubjectCutout: async (source: { width: number; height: number }, _signal: unknown, _inference: unknown,
-    options: { onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void }) => {
+    options: { onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void; onPersonMatte?: (matte: Uint8Array | null) => void }) => {
     options.onFaceGrid?.(segmentation.face);
+    // The selfie model's person matte, when asked: all background (the face is print on the clicked product).
+    options.onPersonMatte?.(new Uint8Array(source.width * source.height));
     return segmentation.cutout?.(source) ?? null;
   },
 }));
@@ -47,7 +49,11 @@ vi.mock('@/lib/automation/generalImage/client', () => ({ createGeneralImageWorke
 const project: LibraryProject = { id: 'project', name: 'Photos', createdAt: 1, updatedAt: 1,
   documents: Array.from({ length: 3 }, (_, i) => ({ id: `photo-${i + 1}`, title: `Photo ${i + 1}`, width: 4000, height: 3000,
     layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `tile-${i + 1}` } })) };
-const FACE: FaceConfidenceGridV1 = { grid: new Float32Array(256 * 256), portraitEvidence: true,
+const FACE: FaceConfidenceGridV1 = { grid: Float32Array.from({ length: 256 * 256 }, (_, i) => {
+    // A face printed in the middle of the product: a weak face the selfie model calls background (no person).
+    const x = (i % 256 + 0.5) / 256, y = (Math.floor(i / 256) + 0.5) / 256;
+    return x >= 0.4 && x < 0.6 && y >= 0.4 && y < 0.6 ? 1 : 0;
+  }), portraitEvidence: false,
   preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: 20, sourceHeight: 20,
     padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 } };
 
