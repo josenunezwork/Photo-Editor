@@ -103,7 +103,7 @@ function scenes(): Scene[] {
   out.push(scene('one blob', 80, 60, { x: 10, y: 8, width: 50, height: 40 }, (x, y) => (x - 25) ** 2 + (y - 20) ** 2 < 300));
   out.push(scene('one blob partly changed', 80, 60, { x: 10, y: 8, width: 50, height: 40 }, (x, y) => (x - 25) ** 2 + (y - 20) ** 2 < 300, (x, y) => x < 20 && y < 16));
   out.push(scene('many small blobs', 96, 72, { x: 0, y: 0, width: 96, height: 72 }, (x, y) => x % 9 < 5 && y % 7 < 4));
-  out.push(scene('many blobs half changed', 96, 72, { x: 0, y: 0, width: 96, height: 72 }, (x, y) => x % 9 < 5 && y % 7 < 4, (x, y) => ((x / 9) | 0) % 2 === 0));
+  out.push(scene('many blobs half changed', 96, 72, { x: 0, y: 0, width: 96, height: 72 }, (x, y) => x % 9 < 5 && y % 7 < 4, x => ((x / 9) | 0) % 2 === 0));
   out.push(scene('ring with hole', 80, 60, full, (x, y) => { const d = (x - 40) ** 2 + (y - 30) ** 2; return d < 600 && d > 150; }));
   out.push(scene('diagonal-only contact', 40, 40, { x: 0, y: 0, width: 40, height: 40 }, (x, y) => (x < 10 && y < 10) || (x >= 10 && x < 20 && y >= 10 && y < 20) || (x >= 21 && y >= 21)));
   out.push(scene('staircase diagonal', 40, 40, { x: 0, y: 0, width: 40, height: 40 }, (x, y) => x === y || x === y + 1 || (x === 39 - y)));
