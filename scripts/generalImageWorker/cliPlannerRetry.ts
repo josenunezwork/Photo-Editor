@@ -18,6 +18,9 @@ const PATH_HINTS: readonly (readonly [string, string])[] = [
   ['proposal.kind', 'Use a proposal kind the schema offers on this turn.'],
 ];
 
+/** The root refusal for a pick or part the request does not offer (proposalDiagnostic maps only that to proposal: invalid-value). */
+export const UNKNOWN_REFERENCE_HINT = 'Every pick or part you reference must be one of the numbered scene picks the request lists or one of your own query ids; do not invent ids.';
+
 /**
  * Formats the exact structural or capability refusal reason for a single in-turn retry prompt. When the reason projects
  * to a contract path (the closed diagnostic, field names only), the message also names that path, what it admits, and
@@ -27,6 +30,10 @@ export function formatInvalidProposalRetryMessage(role: 'planner' | 'critic', ra
   const detail = rawDetail?.trim() || 'The proposal did not match the output schema or request capabilities.';
   const base = `Your previous response was rejected by schema/contract validation: ${detail}. Return exactly one valid ${role} JSON object matching the output schema and allowed capabilities for this request.`;
   const diagnostic = rawDetail?.trim() ? proposalDiagnosticFromDetail(rawDetail.trim()) : null;
+  if (diagnostic?.path === 'proposal' && diagnostic.reason === 'invalid-value') {
+    // Only an unknown pick or part projects to the bare root with invalid-value; the hint is fixed text, never the reply's id.
+    return `${base} ${UNKNOWN_REFERENCE_HINT} Return the same ${role === 'planner' ? 'plan' : 'answer'} with only that reference corrected; keep everything else as it was.`;
+  }
   if (!diagnostic || diagnostic.path === 'proposal') return base;
   const hint = PATH_HINTS.find(([prefix]) => diagnostic.path === prefix || diagnostic.path.startsWith(`${prefix}.`) || diagnostic.path.startsWith(`${prefix}[`))?.[1];
   return `${base} The failing field is ${formatGeneralImageProposalDiagnostic(diagnostic)}.${hint ? ` ${hint}` : ''} Return the same ${role === 'planner' ? 'plan' : 'answer'} with only that field corrected; keep everything else as it was.`;

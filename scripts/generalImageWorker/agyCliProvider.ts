@@ -104,7 +104,10 @@ export interface AgyCliTurnDiagnostic {
   readonly continuationSent: boolean;
   /** JSON-format retries this turn spent (0 or 1): unparseable text or a reply without the proposal envelope. */
   readonly invalidJson: number;
-  /** Contract-refusal retries this turn spent (0 or 1): parsed JSON whose proposal the contract refused. */
+  /**
+   * Contract-refusal retries this turn spent (0, 1 or 2): parsed JSON whose proposal the contract refused. The second is
+   * spent only when the reply to the first cleared its failing contract path and failed on a different one.
+   */
   readonly invalidProposal: number;
   /** Silent-hang retries (0 or 1) and clean protocol-reset retries (0 or 1). */
   readonly inactivityRetries: number;
@@ -394,6 +397,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       let invalidProposalRetries = 0;
       let inactivityRetries = 0;
       let protocolErrorRetries = 0;
+      // The contract path the pending invalid-proposal retry asked to fix; cleared when a JSON-format retry replaces that note.
+      let retriedProposalPath = null as string | null;
       const firstDispatch = () => invalidJsonRetries + invalidProposalRetries + inactivityRetries + protocolErrorRetries === 0;
       inFlight += 1;
       let turnResult: { proposal: NonNullable<ReturnType<typeof admitAgyStream>['proposal']>; receipt: GeneralImageModelReceipt };
@@ -530,14 +535,19 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
               && admission.diagnostic.permissionRequests === 0;
             if (cleanBindingRefusalForRetry && invalidJsonRetries < 1 && !halted && !signal.aborted && performance.now() < deadline - 5000) {
               invalidJsonRetries += 1;
+              retriedProposalPath = null;
               const retryMessage = formatInvalidJsonRetryMessage(request.role, formatSchemaTopLevelReminder(projected.schemaText));
               const note = Object.freeze({ type: 'text' as const, text: retryMessage });
               currentPromptBlocks = Object.freeze([...projected.promptBlocks, note]);
               continuation = Object.freeze([note]);
               continue;
             }
-            if (error.reason === 'invalid-proposal' && invalidProposalRetries < 1 && !halted && !signal.aborted && performance.now() < deadline - 5000) {
+            // The reply to a contract retry that fixed that path but fails on another made progress: one more targeted retry.
+            const failingPath = error.reason === 'invalid-proposal' ? error.diagnostic?.path ?? null : null;
+            const progressed = invalidProposalRetries === 1 && retriedProposalPath !== null && failingPath !== null && failingPath !== retriedProposalPath;
+            if (error.reason === 'invalid-proposal' && (invalidProposalRetries < 1 || progressed) && !halted && !signal.aborted && performance.now() < deadline - 5000) {
               invalidProposalRetries += 1;
+              retriedProposalPath = failingPath;
               const retryMessage = formatInvalidProposalRetryMessage(request.role, error.detail);
               const note = Object.freeze({ type: 'text' as const, text: retryMessage });
               currentPromptBlocks = Object.freeze([...projected.promptBlocks, note]);
