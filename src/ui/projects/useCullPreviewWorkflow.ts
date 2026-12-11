@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef, LibraryDocumentSource } from '@/lib/library/types';
-import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { useLibraryStore, type CullRequest } from '@/state/libraryStore';
 
 import { CullPreviewCache, type CullPreviewPixels } from './cullPreviewCache';
@@ -48,17 +48,17 @@ function previewKey(cache: CullPreviewCache, document: LibraryDocumentRef, fullR
 }
 
 /** Automatic reads use granted permissions only; a retry gesture may renew them. */
-async function readPreview(document: LibraryDocumentRef, fullResolution: boolean, signal: AbortSignal, interactive: boolean) {
+export async function readPreview(document: LibraryDocumentRef, fullResolution: boolean, signal: AbortSignal, interactive: boolean) {
   signal.throwIfAborted();
   const source = document.source;
   if (source.kind === 'snapshot') return loadProjectDocumentComposite(source.tileDocumentId);
-  if (source.kind !== 'handle') return null;
-  const granted = interactive ? await ensureReadPermission(source.handle)
-    : typeof source.handle.queryPermission !== 'function' || await source.handle.queryPermission({ mode: 'read' }) === 'granted';
+  if (!isLinkedSource(source)) return null;
+  const read = await readLinkedFile(source, { prompt: interactive, stillWanted: () => !signal.aborted });
+  // A failed open rejects with its own error, as a direct getFile did.
+  if (!read.ok && (read.reason === 'missing' || read.reason === 'no-access')) throw read.error;
   signal.throwIfAborted();
-  if (!granted) throw new Error(CULL_PREVIEW_PERMISSION_DENIED);
-  const file = await source.handle.getFile();
-  signal.throwIfAborted();
+  if (!read.ok) throw new Error(CULL_PREVIEW_PERMISSION_DENIED);
+  const { file } = read;
   const { loadCullFilePreview } = await import('@/lib/library/cull-preview-lazy/cullFilePreview');
   signal.throwIfAborted();
   return loadCullFilePreview(file, fullResolution ? undefined : {

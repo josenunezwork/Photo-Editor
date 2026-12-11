@@ -3,7 +3,7 @@ import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import { projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
-import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -20,7 +20,7 @@ import { claimProjectVersionWorkLease, getProjectVersionWorkLease, releaseProjec
   subscribeProjectVersionWorkLease } from './projectVersionWorkLease';
 import { SECONDARY } from './projectButtonStyles';
 
-async function reloadLatest(actions: CanvasActions, project: LibraryProject, refId: string, source: Document, sourceTabId: string) {
+export async function reloadLatest(actions: CanvasActions, project: LibraryProject, refId: string, source: Document, sourceTabId: string) {
   const readTab = () => {
     const tabs = useDocumentTabsStore.getState();
     return tabs.activeTabId === sourceTabId ? useEditorStore.getState().document
@@ -39,8 +39,10 @@ async function reloadLatest(actions: CanvasActions, project: LibraryProject, ref
     ? await actions.openLibrarySnapshotInTab(sourceKind.tileDocumentId, ref.title, { preserveHubOnOpen })
     : await (async () => {
       const { handle } = sourceKind;
-      if (!await ensureReadPermission(handle)) throw new Error(COPY.reloadFailed);
-      const file = await handle.getFile();
+      const read = await readLinkedFile(sourceKind, { prompt: true });
+      if (!read.ok) throw read.reason === 'missing' || read.reason === 'no-access' ? read.error : new Error(COPY.reloadFailed);
+      const { file } = read;
+      // Checked after the read, as before: a tab change while the file opens still refuses.
       if (readTab() !== source || useEditorStore.getState().document !== before) throw new Error(COPY.reloadFailed);
       return actions.openFileByMode(file, 'open', { preserveHubOnOpen }, handle);
     })();
