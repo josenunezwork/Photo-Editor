@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { RgbCrop, Source } from '../layerProgramTypes';
-import { readLocalFrameRequest, type LocalFrameRequest } from '../localFrameRequest';
-import * as runner from '../localFrameRunner';
-import type { LocalPhotoFrameFacts } from '../localFrameRunner';
-import { localMethodWorkingSource } from '../methodLocalSubject';
+import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { readLocalFrameRequest, type LocalFrameRequest } from '@/lib/automation/generalImage/localFrameRequest';
+import * as runner from '@/lib/automation/generalImage/localFrameRunner';
+import type { LocalPhotoFrameFacts } from '@/lib/automation/generalImage/localFrameRunner';
+import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import { renderBackgroundLayerSource } from './opSource';
 import { SourceUnavailableError } from './types';
 
