@@ -172,7 +172,6 @@ import {
   createFullSelection,
   createSelectionFromMask,
   documentPairSelectionBuffers,
-  featherSelection,
   invertSelection as invertSelectionMask,
   rasterizePolygon,
   type Selection,
