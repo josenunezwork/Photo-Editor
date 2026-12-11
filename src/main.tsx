@@ -8,6 +8,7 @@ import { startProjectTabPresence } from './lib/library/libraryNotifications';
 import { consumeEngineOfferFromLocation } from './lib/shell/engineOffer';
 import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceMode';
 import { hostedAccessConfig } from './lib/hosted/config';
+import { bootPlatformHost } from './lib/platform/host/platformHost';
 import { markServiceWorkerUpdateReady, watchForServiceWorkerUpdate } from './lib/platform/swUpdate';
 import { AppErrorBoundary } from './ui/AppErrorBoundary';
 import './index.css';
@@ -59,13 +60,18 @@ if (import.meta.env.PROD && hostedAccessEnabled) {
   }
 }
 
-ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
-  <React.StrictMode>
-    <AppErrorBoundary>
-      <App />
-    </AppErrorBoundary>
-  </React.StrictMode>,
-);
+function mount(): void {
+  ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
+    <React.StrictMode>
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
+    </React.StrictMode>,
+  );
+}
+
+// A browser mounts synchronously, exactly as before; a desktop shell's host is installed first.
+void bootPlatformHost(mount);
 
 // Register the service worker in production builds only, so the dev server is
 // never shadowed by a cached shell. Resolved against BASE_URL so it works from
