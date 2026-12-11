@@ -8,11 +8,11 @@ import { setGlPerCallErrorChecks } from './glErrorPolicy';
 import { Texture } from './texture';
 import { createCreativePartnerGpuProofV1 } from './creativePartnerGpuProof';
 import { createSubjectCutoutGpuRefiner } from './subjectCutoutGpuRefine';
-import { TextureUploadVerifier } from '../TextureUploadVerifier';
-import { readTextureSrgbAsync, type AsyncReadbackPorts } from '../asyncTextureReadback';
-import { BoundedDocumentGeometry, GeometryTextureAllocationError, type GeometryCheckpoint } from '../boundedDocumentGeometry';
+import { TextureUploadVerifier } from '@/engine/TextureUploadVerifier';
+import { readTextureSrgbAsync, type AsyncReadbackPorts } from '@/engine/asyncTextureReadback';
+import { BoundedDocumentGeometry, GeometryTextureAllocationError, type GeometryCheckpoint } from '@/engine/boundedDocumentGeometry';
 import type { RawTextureTileSnapshot } from './rawTextureTileSnapshot';
-import type { ResourceManager } from '../ResourceManager';
+import type { ResourceManager } from '@/engine/ResourceManager';
 import type { FullscreenQuad } from './quad';
 
 vi.mock('@/engine/shaders/common', async importOriginal => ({
