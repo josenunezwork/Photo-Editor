@@ -64,8 +64,9 @@ const ROWS: readonly (readonly [string, string | null])[] = [
   ['Straighten the verticals without cropping. Allow transparent padding.', 'full-view'],
   ['Straighten the verticals but do not crop.', 'full-view-choice'],
   ['Slightly brighter.', null],
-  ['also make the front face perfectly rectangular', null],
-  ['make the front face perfectly rectangular too', null],
+  // Face-geometry wording reads 'unsupported-scope' since ag-perspreader (null before).
+  ['also make the front face perfectly rectangular', 'unsupported-scope'],
+  ['make the front face perfectly rectangular too', 'unsupported-scope'],
 ];
 
 describe('steeredPerspectiveScene', () => {
@@ -93,7 +94,7 @@ describe('steeredPerspectiveScene', () => {
     }
     // Rule 12 counter: the new branch moves output only on 'unsupported-scope' rows, and on every one of them
     // where main dropped the reframe (all three existing-program variants: main only kept it for null verdicts).
-    expect(unsupportedRows).toBe(15);
+    expect(unsupportedRows).toBe(21);
     expect(changedRows).toBe(unsupportedRows);
   });
 
