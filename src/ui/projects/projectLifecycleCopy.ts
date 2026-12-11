@@ -10,6 +10,8 @@ export const PROJECT_LIFECYCLE_COPY = {
   emptyDeletedDescription: 'Deleted projects stay here for at least 30 days.',
   permanent: 'Delete Permanently…', permanentTitle: 'Delete Project Permanently', permanentConfirm: 'Delete Permanently',
   permanentBody: (name: string) => `Permanently delete “${name}”, including its stored photos and saved versions? This cannot be undone. Original disk files are never touched.`,
+  restoredNotice: (name: string) => `“${name}” is restored and back in Projects.`,
+  unarchivedNotice: (name: string) => `“${name}” is back in Projects.`,
   failure: 'The project could not be updated. Try again.',
   photos: (count: number) => countNoun(count, 'photo'),
   deleting: 'Deleting…',
