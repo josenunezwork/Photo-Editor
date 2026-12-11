@@ -241,9 +241,170 @@ function labOf(r: number, g: number, b: number): CieLab {
   return linearRgbToLab(linearOf(r), linearOf(g), linearOf(b));
 }
 
-/** `deltaE2000Srgb8` (same primitives, same order), without the per-channel `pow`. */
+/** `deltaE2000Srgb8` (same primitives, same order), without the per-channel `pow`; any argument, byte or not. */
 function deltaE2000Srgb8(r1: number, g1: number, b1: number, r2: number, g2: number, b2: number): number {
   return deltaE2000Lab(labOf(r1, g1, b1), labOf(r2, g2, b2));
+}
+
+const DEG = Math.PI / 180;
+const POW25_7 = 6_103_515_625; // 25^7, as color.ts
+
+/**
+ * color.ts `deltaE2000Lab` with each colour's chroma `c = Math.sqrt(a * a + b * b)` passed in (the same expression, so
+ * the same double) and scalar arguments. Every other line is that function's, in its order, so the value is bit-identical.
+ */
+function deltaE2000Parts(l1: number, a1: number, b1: number, c1: number, l2: number, a2: number, b2: number, c2: number): number {
+  const meanC = (c1 + c2) / 2;
+  const meanC7 = meanC ** 7;
+  const g = 0.5 * (1 - Math.sqrt(meanC7 / (meanC7 + POW25_7)));
+
+  const a1p = (1 + g) * a1;
+  const a2p = (1 + g) * a2;
+  const c1p = Math.sqrt(a1p * a1p + b1 * b1);
+  const c2p = Math.sqrt(a2p * a2p + b2 * b2);
+
+  const h1p = c1p === 0 ? 0 : positiveDegrees(Math.atan2(b1, a1p));
+  const h2p = c2p === 0 ? 0 : positiveDegrees(Math.atan2(b2, a2p));
+
+  const deltaLp = l2 - l1;
+  const deltaCp = c2p - c1p;
+
+  let deltahp = 0;
+  if (c1p * c2p !== 0) {
+    deltahp = h2p - h1p;
+    if (deltahp > 180) deltahp -= 360;
+    else if (deltahp < -180) deltahp += 360;
+  }
+  const deltaHp = 2 * Math.sqrt(c1p * c2p) * Math.sin((deltahp / 2) * DEG);
+
+  const meanLp = (l1 + l2) / 2;
+  const meanCp = (c1p + c2p) / 2;
+
+  let meanhp = h1p + h2p;
+  if (c1p * c2p !== 0) {
+    if (Math.abs(h1p - h2p) > 180) meanhp += meanhp < 360 ? 360 : -360;
+    meanhp /= 2;
+  }
+
+  const t = 1
+    - 0.17 * Math.cos((meanhp - 30) * DEG)
+    + 0.24 * Math.cos(2 * meanhp * DEG)
+    + 0.32 * Math.cos((3 * meanhp + 6) * DEG)
+    - 0.2 * Math.cos((4 * meanhp - 63) * DEG);
+
+  const deltaTheta = 30 * Math.exp(-(((meanhp - 275) / 25) ** 2));
+  const meanCp7 = meanCp ** 7;
+  const rc = 2 * Math.sqrt(meanCp7 / (meanCp7 + POW25_7));
+  const meanLpSq = (meanLp - 50) ** 2;
+  const sl = 1 + (0.015 * meanLpSq) / Math.sqrt(20 + meanLpSq);
+  const sc = 1 + 0.045 * meanCp;
+  const sh = 1 + 0.015 * meanCp * t;
+  const rt = -Math.sin(2 * deltaTheta * DEG) * rc;
+
+  const termL = deltaLp / sl;
+  const termC = deltaCp / sc;
+  const termH = deltaHp / sh;
+  return Math.sqrt(termL * termL + termC * termC + termH * termH + rt * termC * termH);
+}
+
+function positiveDegrees(radians: number): number {
+  const degrees = radians / DEG;
+  return degrees >= 0 ? degrees : degrees + 360;
+}
+
+const LAB_MEMO_BITS = 17;
+
+/** Exact ΔE evaluations and Lab conversions the checker ran, for the speed guard (rule 12). */
+export const checkerColourCounter = { deltaE: 0, labConversions: 0 };
+
+/**
+ * One checker run's colour difference. A product frame has far fewer distinct colours than ΔE pairs (a 2000 px studio
+ * frame: ~160k colours, ~1M pairs), so each byte colour's Lab and chroma are kept in a direct-mapped memo; a slot is
+ * reused only when its full 24-bit key matches, so every value is the one `labOf` gives. Non-byte arguments (a
+ * caller-supplied background) skip the memo.
+ */
+class ColourDifference {
+  private readonly keys = new Int32Array(1 << LAB_MEMO_BITS).fill(-1);
+  private readonly lab = new Float64Array(4 << LAB_MEMO_BITS);
+
+  /** Offset of the byte colour's (L*, a*, b*, C*ab) in `lab`, valid until the next call. */
+  private slot(r: number, g: number, b: number): number {
+    const key = (r << 16) | (g << 8) | b, slot = Math.imul(key, 0x9e3779b1) >>> (32 - LAB_MEMO_BITS), o = slot * 4;
+    if (this.keys[slot] !== key) {
+      checkerColourCounter.labConversions += 1;
+      const { l, a, b: bb } = labOf(r, g, b);
+      this.keys[slot] = key;
+      this.lab[o] = l; this.lab[o + 1] = a; this.lab[o + 2] = bb; this.lab[o + 3] = Math.sqrt(a * a + bb * bb);
+    }
+    return o;
+  }
+
+  /** `labOf(r, g, b)` for a byte colour, read from the memo. */
+  labOf(r: number, g: number, b: number): CieLab {
+    const o = this.slot(r, g, b), v = this.lab;
+    return { l: v[o]!, a: v[o + 1]!, b: v[o + 2]! };
+  }
+
+  /** `deltaE2000Srgb8`, bit for bit. */
+  deltaE(r1: number, g1: number, b1: number, r2: number, g2: number, b2: number): number {
+    if (r1 !== (r1 & 255) || g1 !== (g1 & 255) || b1 !== (b1 & 255) || r2 !== (r2 & 255) || g2 !== (g2 & 255) || b2 !== (b2 & 255)) {
+      checkerColourCounter.deltaE += 1;
+      return deltaE2000Srgb8(r1, g1, b1, r2, g2, b2);
+    }
+    return this.byteDeltaE(r1, g1, b1, r2, g2, b2);
+  }
+
+  /**
+   * An upper bound on `byteDeltaE` without its trigonometry. In `deltaE2000Parts`' names, ΔE00² = x² + y² + z² + RT·y·z
+   * with x = ΔL'/SL, y = ΔC'/SC, z = ΔH'/SH. x and y are computed here as there (same G, a', C', SL, SC). For z:
+   * ΔH'² = 4·C1'·C2'·sin²(Δh'/2) = |(a1', b1) − (a2', b2)|² − ΔC'² (law of cosines; ΔH' = 0 = that difference when a
+   * chroma is 0), and SH = 1 + 0.015·C̄'·T with T ≥ 0.362 for every hue (its four cosines' minimum; 0.35 is used), so
+   * z² ≤ that difference over (1 + 0.00525·C̄')². |RT| ≤ 2 bounds the cross term by 2·|y|·|z|. Slack covers the rounding
+   * of the subtraction and of either side.
+   */
+  byteDeltaEBound(r1: number, g1: number, b1: number, r2: number, g2: number, b2: number): number {
+    const v = this.lab;
+    let o = this.slot(r1, g1, b1);
+    const l1 = v[o]!, a1 = v[o + 1]!, bb1 = v[o + 2]!, c1 = v[o + 3]!;
+    o = this.slot(r2, g2, b2);
+    const l2 = v[o]!, a2 = v[o + 1]!, bb2 = v[o + 2]!, c2 = v[o + 3]!;
+    const meanC = (c1 + c2) / 2;
+    const meanC7 = meanC ** 7;
+    const g = 0.5 * (1 - Math.sqrt(meanC7 / (meanC7 + POW25_7)));
+    const a1p = (1 + g) * a1, a2p = (1 + g) * a2;
+    const c1p = Math.sqrt(a1p * a1p + bb1 * bb1), c2p = Math.sqrt(a2p * a2p + bb2 * bb2);
+    const meanCp = (c1p + c2p) / 2, deltaCp = c2p - c1p;
+    const meanLpSq = ((l1 + l2) / 2 - 50) ** 2;
+    const sl = 1 + (0.015 * meanLpSq) / Math.sqrt(20 + meanLpSq);
+    const sc = 1 + 0.045 * meanCp, shLow = 1 + 0.015 * 0.35 * meanCp;
+    const da = a2p - a1p, db = bb2 - bb1, chord = da * da + db * db;
+    const hueSq = Math.max(0, chord - deltaCp * deltaCp) + 1e-12 * (meanCp * meanCp * 4 + chord) + 1e-18;
+    const x = (l2 - l1) / sl, y = deltaCp / sc, z = Math.sqrt(hueSq) / shLow;
+    const bound = Math.sqrt(x * x + y * y + z * z + 2 * Math.abs(y) * z) * (1 + 1e-6) + 1e-9;
+    return bound === bound ? bound : Infinity;
+  }
+
+  /** `deltaE` for arguments known to be bytes. */
+  byteDeltaE(r1: number, g1: number, b1: number, r2: number, g2: number, b2: number): number {
+    checkerColourCounter.deltaE += 1;
+    const v = this.lab;
+    // The first colour is read out before the second lookup, which may take the same slot.
+    let o = this.slot(r1, g1, b1);
+    const l1 = v[o]!, a1 = v[o + 1]!, bb1 = v[o + 2]!, c1 = v[o + 3]!;
+    o = this.slot(r2, g2, b2);
+    return deltaE2000Parts(l1, a1, bb1, c1, v[o]!, v[o + 1]!, v[o + 2]!, v[o + 3]!);
+  }
+}
+
+type ColourPairFn = (r1: number, g1: number, b1: number, r2: number, g2: number, b2: number) => number;
+
+/** For the bit-identity test: one run's ΔE and its bound, sharing one memo (slots are reused across calls, as in a run). */
+export function checkerDeltaE2000ForTest(): { deltaE: ColourPairFn; bound: ColourPairFn } {
+  const colours = new ColourDifference();
+  return {
+    deltaE: (r1, g1, b1, r2, g2, b2) => colours.deltaE(r1, g1, b1, r2, g2, b2),
+    bound: (r1, g1, b1, r2, g2, b2) => colours.byteDeltaEBound(r1, g1, b1, r2, g2, b2),
+  };
 }
 
 const PAIR_CACHE_BITS = 18;
@@ -253,14 +414,14 @@ const PAIR_CACHE_BITS = 18;
  * matches, so every value returned is the one the formula gives. Product photos repeat pairs heavily (flat panels, the
  * same JPEG error on the same colour); a miss costs one compare and two stores.
  */
-function pairDeltaE(): (r1: number, g1: number, b1: number, r2: number, g2: number, b2: number) => number {
+function pairDeltaE(colours: ColourDifference): ColourPairFn {
   const size = 1 << PAIR_CACHE_BITS, mask = size - 1;
   const keys = new Float64Array(size).fill(-1), values = new Float64Array(size);
   return (r1, g1, b1, r2, g2, b2) => {
     const first = (r1 << 16) | (g1 << 8) | b1, second = (r2 << 16) | (g2 << 8) | b2;
     const key = first * 16777216 + second, slot = (Math.imul(first, 0x9e3779b1) ^ Math.imul(second, 0x85ebca77)) >>> (32 - PAIR_CACHE_BITS) & mask;
     if (keys[slot] === key) return values[slot]!;
-    const value = deltaE2000Srgb8(r1, g1, b1, r2, g2, b2);
+    const value = colours.byteDeltaE(r1, g1, b1, r2, g2, b2);
     keys[slot] = key; values[slot] = value;
     return value;
   };
@@ -451,12 +612,13 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
   const ringMin = HALO_RING_PX[0] ** 2, ringMax = HALO_RING_PX[1] ** 2;
   const residuals: number[] = [], darkenings: number[] = [], fringes: number[] = [];
   // Every argument below is a byte (`encodeLinear` rounds and clamps), as the pair memo needs.
-  const edgeDeltaE = pairDeltaE();
+  const colours = new ColourDifference();
+  const edgeDeltaE = pairDeltaE(colours);
   for (let i = 0; i < N; i += 1) {
     const a = alpha[i]!, p = i * 4;
     const d = distance[i]!;
     if (d >= ringMin && d <= ringMax && !footprint[i]) {
-      const lab = labOf(out[p]!, out[p + 1]!, out[p + 2]!);
+      const lab = colours.labOf(out[p]!, out[p + 1]!, out[p + 2]!);
       darkenings.push(Math.max(0, 100 - lab.l) + Math.hypot(lab.a, lab.b));
       const n = nearest[i]!;
       if (n >= 0) {
@@ -495,7 +657,7 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
       if (!half[i] || source[i * 4 + 3] === 0) continue;
       const r = source[i * 4]!, g = source[i * 4 + 1]!, b = source[i * 4 + 2]!, key = (r << 16) | (g << 8) | b;
       let like = cache.get(key);
-      if (like === undefined) { like = deltaE2000Srgb8(r, g, b, br, bg, bb) <= FILLED_HOLE_DELTA_E; cache.set(key, like); }
+      if (like === undefined) { like = colours.deltaE(r, g, b, br, bg, bb) <= FILLED_HOLE_DELTA_E; cache.set(key, like); }
       if (like) backgroundLike[i] = 1;
     }
     const { labels, components } = labelComponents(backgroundLike, W, H, 8, stack);
@@ -515,9 +677,9 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
     }
   }
 
-  const backdropLeaks = measureBackdropLeaks(input, half, near, sourceBackground, bbox, stack, plane);
+  const backdropLeaks = measureBackdropLeaks(input, half, near, sourceBackground, bbox, stack, plane, colours);
   const backdropVisible = sourceBackground !== null
-    && deltaE2000Srgb8(sourceBackground[0], sourceBackground[1], sourceBackground[2], 255, 255, 255) > NEAR_WHITE_BACKDROP_DE;
+    && colours.deltaE(sourceBackground[0], sourceBackground[1], sourceBackground[2], 255, 255, 255) > NEAR_WHITE_BACKDROP_DE;
 
   // Prop-like separate parts.
   const minPart = COMPONENT_MIN_BBOX_FRACTION * bboxArea;
@@ -541,26 +703,18 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
 
   // Drift over the eroded core.
   const core = erode(opaque, W, H, DRIFT_ERODE_PX);
-  let corePixels = 0, changed = 0, driftNaN = false;
-  const nonZeroValues: number[] = [], driftDeltaE = pairDeltaE();
+  let corePixels = 0, changed = 0;
+  // `stack` is free again (labelComponents is done): it holds the changed pixels' offsets.
   for (let i = 0; i < N; i += 1) {
     if (!core[i]) continue;
     const p = i * 4;
     if (source[p + 3] === 0) continue;
     corePixels += 1;
     if (out[p] === source[p] && out[p + 1] === source[p + 1] && out[p + 2] === source[p + 2]) continue;
+    stack[changed] = p;
     changed += 1;
-    const value = driftDeltaE(out[p]!, out[p + 1]!, out[p + 2]!, source[p]!, source[p + 1]!, source[p + 2]!);
-    if (value !== value) driftNaN = true;
-    nonZeroValues.push(value);
   }
-  const nonZero = sortAscending(nonZeroValues, driftNaN);
-  const zeros = corePixels - nonZero.length;
-  const driftAt = (q: number): number => {
-    if (corePixels === 0) return 0;
-    const rank = Math.min(corePixels - 1, Math.max(0, Math.ceil(q * corePixels) - 1));
-    return rank < zeros ? 0 : nonZero[rank - zeros]!;
-  };
+  const driftTail = measureDriftTail(colours, out, source, stack, changed, corePixels);
 
   return {
     width: W,
@@ -583,7 +737,7 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
     backdropLeaks,
     specks: { count: speckCount, area: speckArea },
     drift: {
-      corePixels, changedPixels: changed, p99: driftAt(0.99), max: nonZero.length ? nonZero[nonZero.length - 1]! : 0,
+      corePixels, changedPixels: changed, p99: driftTail.p99, max: driftTail.max,
       productPixels, coreCoverage: productPixels ? corePixels / productPixels : 0,
     },
     subject: { opaquePixels, opaqueShare: opaquePixels / N, visibleFraction: opaquePixels ? visiblePixels / opaquePixels : 0 },
@@ -591,6 +745,67 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
     components,
     shadow: { footprintPixels, footprintFraction: footprintPixels / N, maxDarkening },
   };
+}
+
+/**
+ * Drift p99 (rank `ceil(0.99·core) − 1` over the core, unchanged pixels counting as 0) and max, as sorting every
+ * changed pixel's ΔE would give them, while computing ΔE only where it can reach the top. Each changed pixel gets an
+ * upper bound (`byteDeltaEBound`). Round one computes ΔE for the pixels with the largest bounds; the `need`-th largest of
+ * those values, `floor`, is at most the `need`-th largest of all. Round two computes ΔE wherever the bound is ≥ `floor`:
+ * every value that is ≥ `floor`, so every one of the `need` largest, is among them, and those are the values read.
+ */
+function measureDriftTail(
+  colours: ColourDifference, out: Uint8Array | Uint8ClampedArray, source: Uint8Array,
+  pixels: Int32Array, changed: number, corePixels: number,
+): { p99: number; max: number } {
+  if (changed === 0) return { p99: 0, max: 0 };
+  const zeros = corePixels - changed;
+  const rank = Math.min(corePixels - 1, Math.max(0, Math.ceil(0.99 * corePixels) - 1));
+  // How many of the largest values are read: the max, and the p99 when it is not one of the zeros.
+  const need = rank < zeros ? 1 : changed - (rank - zeros);
+  const bound = new Float64Array(changed);
+  let top = 0;
+  for (let k = 0; k < changed; k += 1) {
+    const p = pixels[k]!;
+    const u = colours.byteDeltaEBound(out[p]!, out[p + 1]!, out[p + 2]!, source[p]!, source[p + 1]!, source[p + 2]!);
+    bound[k] = u;
+    if (u > top) top = u;
+  }
+  const exact = new Float64Array(changed).fill(-1);
+  let nan = false;
+  const valuesFrom = (least: number): number[] => {
+    const values: number[] = [];
+    for (let k = 0; k < changed; k += 1) {
+      if (!(bound[k]! >= least)) continue;
+      if (exact[k]! < 0) {
+        const p = pixels[k]!;
+        exact[k] = colours.byteDeltaE(out[p]!, out[p + 1]!, out[p + 2]!, source[p]!, source[p + 1]!, source[p + 2]!);
+      }
+      if (exact[k] !== exact[k]) nan = true;
+      values.push(exact[k]!);
+    }
+    return values;
+  };
+  // Round one: about twice `need` of the largest bounds, picked through a histogram of the bounds.
+  let floor = -Infinity;
+  if (top < Infinity) {
+    const BINS = 1024, histogram = new Uint32Array(BINS), target = 2 * need + 256;
+    for (let k = 0; k < changed; k += 1) histogram[Math.min(BINS - 1, Math.floor((bound[k]! / top) * BINS))] += 1;
+    let bin = BINS - 1;
+    for (let count = histogram[bin]!; bin > 0 && count < target; count += histogram[bin]!) bin -= 1;
+    if (bin > 0) {
+      const first = valuesFrom((bin / BINS) * top);
+      if (!nan && first.length >= need) floor = Float64Array.from(first).sort()[first.length - need]!;
+    }
+  }
+  const picked = nan ? valuesFrom(-Infinity) : valuesFrom(floor);
+  if (nan && picked.length < changed) {
+    // A NaN keeps the comparator sort's placement, over every value in pixel order.
+    const all = sortAscending(valuesFrom(-Infinity), true);
+    return { p99: rank < zeros ? 0 : all[rank - zeros]!, max: all[changed - 1]! };
+  }
+  const sorted = sortAscending(picked, nan);
+  return { p99: rank < zeros ? 0 : sorted[sorted.length - need]!, max: sorted[sorted.length - 1]! };
 }
 
 /**
@@ -608,6 +823,7 @@ function measureBackdropLeaks(
   bbox: Rect | null,
   stack: Int32Array,
   plane: Int32Array,
+  colours: ColourDifference,
 ): MarketplaceImageMetrics['backdropLeaks'] {
   const none = { count: 0, area: 0, maxEnclosure: 0, widestPx: 0 };
   if (!bbox) return none;
@@ -631,11 +847,11 @@ function measureBackdropLeaks(
     if (Math.max(Math.abs(r - br), Math.abs(g - bg), Math.abs(b - bb)) > BACKDROP_CHANNEL_PREFILTER) continue;
     const backdrop = (br << 16) | (bg << 8) | bb;
     let white = whiteish.get(backdrop);
-    if (white === undefined) { white = deltaE2000Srgb8(br, bg, bb, 255, 255, 255) <= NEAR_WHITE_BACKDROP_DE; whiteish.set(backdrop, white); }
+    if (white === undefined) { white = colours.deltaE(br, bg, bb, 255, 255, 255) <= NEAR_WHITE_BACKDROP_DE; whiteish.set(backdrop, white); }
     if (white) continue;
     const key = ((r << 16) | (g << 8) | b) * 16777216 + backdrop;
     let match = like.get(key);
-    if (match === undefined) { match = deltaE2000Srgb8(r, g, b, br, bg, bb) <= FILLED_HOLE_DELTA_E; like.set(key, match); }
+    if (match === undefined) { match = colours.deltaE(r, g, b, br, bg, bb) <= FILLED_HOLE_DELTA_E; like.set(key, match); }
     if (match) candidate[i] = 1;
   }
   const { labels, components } = labelComponents(candidate, W, H, 8, stack);
@@ -678,7 +894,7 @@ function measureBackdropLeaks(
     const o = id * 8;
     if (!sums[o + 3] || !sums[o + 7]) return 0;
     const c = (k: number, n: number): number => Math.round(sums[o + k]! / sums[o + n]!);
-    return deltaE2000Srgb8(c(0, 3), c(1, 3), c(2, 3), c(4, 7), c(5, 7), c(6, 7));
+    return colours.deltaE(c(0, 3), c(1, 3), c(2, 3), c(4, 7), c(5, 7), c(6, 7));
   };
   const minArea = FILLED_HOLE_MIN_BBOX_FRACTION * bbox.width * bbox.height;
   const maxWidth = BACKDROP_LEAK_MAX_WIDTH_FRACTION * Math.max(bbox.width, bbox.height);
