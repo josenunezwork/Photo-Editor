@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   link: { current: undefined as undefined | { projectId: string; refId: string } },
   openProjectHub: vi.fn(),
   projectDocumentToFile: vi.fn(),
+  readLinkedFile: vi.fn(),
   rememberLink: vi.fn(),
 }));
 
@@ -110,6 +111,11 @@ vi.mock('@/lib/platform/fsAccess', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/platform/fsAccess')>()),
   ensureReadPermission: mocks.ensureReadPermission,
 }));
+vi.mock('@/lib/library/linkedSource', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/library/linkedSource')>();
+  mocks.readLinkedFile.mockImplementation(real.readLinkedFile);
+  return { ...real, readLinkedFile: mocks.readLinkedFile };
+});
 vi.mock('@/lib/library/projectDocuments', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/library/projectDocuments')>()),
   assessProjectSnapshotCapacity: mocks.assessCapacity,
@@ -589,6 +595,24 @@ describe('ProjectPanel', () => {
     await waitFor(() => expect(mocks.projectDocumentToFile).toHaveBeenCalledWith(ref));
     expect(mocks.downloadBlob).toHaveBeenCalledWith(file, 'Hero final.png');
     expect(actions.showToast).toHaveBeenCalledWith('Exported 1 document.', 'success');
+  });
+
+  it.each([[true, 1], [false, 0]] as const)('exports a linked file through readLinkedFile with one read check (granted %s)', async (granted, reads) => {
+    const ref = handleRef();
+    const source = ref.source as { handle: FileSystemFileHandle };
+    useLibraryStore.setState({ projects: [project({ documents: [ref] })] });
+    mocks.actions.current = makeActions();
+    mocks.ensureReadPermission.mockResolvedValue(granted);
+    mocks.readLinkedFile.mockClear();
+    const user = userEvent.setup();
+    render(<ProjectPanel />);
+
+    await user.click(screen.getByRole('button', { name: 'Export all documents in Campaign' }));
+
+    await waitFor(() => expect(mocks.readLinkedFile).toHaveBeenCalledExactlyOnceWith(ref.source, { prompt: true }));
+    await waitFor(() => expect(source.handle.getFile).toHaveBeenCalledTimes(reads));
+    expect(mocks.ensureReadPermission).toHaveBeenCalledExactlyOnceWith(source.handle);
+    expect(mocks.downloadBlob).toHaveBeenCalledTimes(reads);
   });
 });
 
