@@ -1,0 +1,233 @@
+/**
+ * Lazy WASM-SIMD fast path for whole-image filters (native/filters-wasm).
+ *
+ * The JS filters stay the reference and keep their synchronous signatures. Each
+ * one asks here first: if the module is compiled and instantiated, the call runs
+ * in WASM; otherwise the first ask starts a background load and the caller runs
+ * its JS path. The module is never fetched before a filter is used, so it is
+ * not part of the boot bundle, and every failure (no SIMD, missing file, size
+ * cap, allocation failure, trap) returns null so the JS path runs instead.
+ */
+
+/** Larger images run in JS: retinex scratch at this size is about 2.4 GB of the 4 GB wasm32 address space. */
+export const FILTERS_WASM_MAX_PIXELS = 40_000_000;
+/** After a call leaves linear memory above this, the instance is dropped (memory cannot shrink) and rebuilt. */
+const RETAIN_MEMORY_BYTES = 256 * 1024 * 1024;
+
+/** Smallest module using a v128 instruction (the wasm-feature-detect SIMD probe). */
+const SIMD_PROBE = new Uint8Array([
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11,
+]);
+
+interface FiltersExports {
+  memory: WebAssembly.Memory;
+  alloc(len: number): number;
+  free(ptr: number, len: number): void;
+  median_rgba(src: number, dst: number, w: number, h: number, radius: number): number;
+  retinex_rgba(src: number, dst: number, w: number, h: number, scales: number, count: number, alpha: number, beta: number, clip: number): number;
+  resize_rgba(src: number, sw: number, sh: number, dst: number, tw: number, th: number, tables: number): number;
+}
+
+const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba'] as const;
+
+type ModuleSource = () => Promise<BufferSource>;
+
+let state = 'idle' as 'idle' | 'loading' | 'ready' | 'unavailable';
+let compiled = null as WebAssembly.Module | null;
+let exportsReady = null as FiltersExports | null;
+let pending = null as Promise<boolean> | null;
+let disabled = false;
+let sourceOverride = null as ModuleSource | null;
+let calls = 0;
+
+async function defaultSource(): Promise<BufferSource> {
+  const url = new URL('../../../native/filters-wasm/filters.wasm', import.meta.url);
+  if (url.protocol === 'file:') {
+    // Node (vitest, CLI): read from disk. The specifier is a variable so browser builds never resolve node:fs.
+    const fsName = 'node:fs/promises', urlName = 'node:url';
+    const fs = await import(/* @vite-ignore */ fsName) as { readFile(path: string): Promise<Uint8Array> };
+    const nodeUrl = await import(/* @vite-ignore */ urlName) as { fileURLToPath(url: URL): string };
+    return fs.readFile(nodeUrl.fileURLToPath(url));
+  }
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`filters.wasm: HTTP ${response.status}`);
+  return response.arrayBuffer();
+}
+
+function asExports(instance: WebAssembly.Instance): FiltersExports {
+  for (const name of REQUIRED_EXPORTS) {
+    if (!(name in instance.exports)) throw new Error(`filters.wasm: missing export ${name}`);
+  }
+  return instance.exports as unknown as FiltersExports;
+}
+
+async function instantiate(): Promise<boolean> {
+  try {
+    if (!compiled) {
+      if (typeof WebAssembly !== 'object' || !WebAssembly.validate(SIMD_PROBE)) throw new Error('no wasm SIMD');
+      const bytes = await (sourceOverride ?? defaultSource)();
+      if (!WebAssembly.validate(bytes)) throw new Error('filters.wasm does not validate');
+      compiled = await WebAssembly.compile(bytes);
+    }
+    exportsReady = asExports(await WebAssembly.instantiate(compiled, {}));
+    state = 'ready';
+    return true;
+  } catch {
+    compiled = null;
+    exportsReady = null;
+    state = 'unavailable';
+    return false;
+  } finally {
+    pending = null;
+  }
+}
+
+/** Loads the module now (tests, benches, a CLI that wants the first image fast). Resolves false when unavailable. */
+export function loadFiltersWasm(): Promise<boolean> {
+  if (disabled) return Promise.resolve(false);
+  if (state === 'ready') return Promise.resolve(true);
+  if (state === 'unavailable') return Promise.resolve(false);
+  if (!pending) {
+    state = 'loading';
+    pending = instantiate();
+  }
+  return pending;
+}
+
+/** The instance to use for this call, or null (and a background load started) when it is not ready yet. */
+function readyExports(): FiltersExports | null {
+  if (disabled) return null;
+  if (state === 'ready' && exportsReady) return exportsReady;
+  if (state === 'idle') void loadFiltersWasm();
+  return null;
+}
+
+/** Drops the instance after a trap or a large call; the compiled module is kept and re-instantiated in the background. */
+function retire(): void {
+  exportsReady = null;
+  if (!compiled) { state = 'unavailable'; return; }
+  state = 'loading';
+  pending = instantiate();
+}
+
+function run<T>(body: (ex: FiltersExports) => T | null): T | null {
+  const ex = readyExports();
+  if (!ex) return null;
+  let result = null as T | null;
+  let failed = false;
+  try {
+    result = body(ex);
+    if (result !== null) calls += 1;
+  } catch {
+    failed = true;
+  }
+  if (failed || ex.memory.buffer.byteLength > RETAIN_MEMORY_BYTES) retire();
+  return failed ? null : result;
+}
+
+/** Allocates every length in order; frees and returns null if any allocation fails. */
+function allocAll(ex: FiltersExports, lengths: readonly number[]): number[] | null {
+  const ptrs: number[] = [];
+  for (const len of lengths) {
+    const ptr = ex.alloc(len);
+    if (ptr === 0) {
+      ptrs.forEach((p, i) => ex.free(p, lengths[i]!));
+      return null;
+    }
+    ptrs.push(ptr);
+  }
+  return ptrs;
+}
+
+function freeAll(ex: FiltersExports, ptrs: readonly number[], lengths: readonly number[]): void {
+  ptrs.forEach((p, i) => ex.free(p, lengths[i]!));
+}
+
+function withinCap(width: number, height: number): boolean {
+  return Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0
+    && width * height <= FILTERS_WASM_MAX_PIXELS;
+}
+
+/** WASM `medianFilter` body: returns the filtered bytes, or null to run the JS path. */
+export function medianFilterWasm(data: Uint8ClampedArray, width: number, height: number, radius: number): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || data.length !== width * height * 4) return null;
+  const len = data.length;
+  return run((ex) => {
+    const lengths = [len, len];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const [src, dst] = ptrs as [number, number];
+    new Uint8Array(ex.memory.buffer, src, len).set(data);
+    new Uint8Array(ex.memory.buffer, dst, len).set(data);
+    const code = ex.median_rgba(src, dst, width, height, radius);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/** WASM `multiScaleRetinex` body (scales already filtered to positive values). */
+export function multiScaleRetinexWasm(
+  data: Uint8ClampedArray, width: number, height: number, scales: readonly number[], alpha: number, beta: number, clip: number,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || data.length !== width * height * 4 || scales.length === 0) return null;
+  const len = data.length;
+  return run((ex) => {
+    const lengths = [len, len, scales.length * 8];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const [src, dst, sigmas] = ptrs as [number, number, number];
+    new Uint8Array(ex.memory.buffer, src, len).set(data);
+    new Uint8Array(ex.memory.buffer, dst, len).set(data);
+    new Float64Array(ex.memory.buffer, sigmas, scales.length).set(scales);
+    const code = ex.retinex_rgba(src, dst, width, height, sigmas, scales.length, alpha, beta, clip);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/**
+ * WASM `resizeExportPixels` body. `tables` is 256 sRGB-byte-to-linear values then 255 encode thresholds
+ * (see resize.ts). Returns the target RGBA bytes, or null to run the JS path.
+ */
+export function resizeExportPixelsWasm(
+  data: Uint8Array | Uint8ClampedArray, sourceWidth: number, sourceHeight: number, width: number, height: number, tables: Float32Array,
+): Uint8Array | null {
+  if (!withinCap(sourceWidth, sourceHeight) || !withinCap(width, height) || tables.length !== 511) return null;
+  const sourceLen = sourceWidth * sourceHeight * 4, targetLen = width * height * 4;
+  if (data.length !== sourceLen) return null;
+  return run((ex) => {
+    const lengths = [sourceLen, targetLen, tables.byteLength];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const [src, dst, tab] = ptrs as [number, number, number];
+    new Uint8Array(ex.memory.buffer, src, sourceLen).set(data);
+    new Float32Array(ex.memory.buffer, tab, tables.length).set(tables);
+    const code = ex.resize_rgba(src, sourceWidth, sourceHeight, dst, width, height, tab);
+    const out = code === 0 ? new Uint8Array(ex.memory.buffer.slice(dst, dst + targetLen)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/** Number of calls that ran in WASM since load (tests prove the fast path was reached). */
+export function filtersWasmCallCount(): number {
+  return calls;
+}
+
+/** Test and bench hook: force the JS path (`enabled: false`) or restore the default. */
+export function setFiltersWasmEnabled(enabled: boolean): void {
+  disabled = !enabled;
+}
+
+/** Test hook: forget the module and optionally load from another source next time. */
+export function resetFiltersWasmForTests(source: ModuleSource | null = null): void {
+  state = 'idle';
+  compiled = null;
+  exportsReady = null;
+  pending = null;
+  disabled = false;
+  sourceOverride = source;
+  calls = 0;
+}

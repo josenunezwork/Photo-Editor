@@ -27,6 +27,7 @@
  */
 
 import type { RgbaImage } from './rgbaImage';
+import { multiScaleRetinexWasm } from './filtersWasm';
 
 export interface RetinexOptions {
   /** Gaussian surround sigmas (px). Default [15, 80, 250] (fine / medium / coarse). */
@@ -274,6 +275,9 @@ function simplestColorBalance(
   }
 }
 
+/** Larger (or non-finite) surround sigmas stay on the JS path. */
+const MAX_WASM_SIGMA = 10_000;
+
 /**
  * Apply MSRCR. Returns a new image; the input is not mutated and alpha is
  * preserved.
@@ -289,6 +293,12 @@ export function multiScaleRetinex(img: RgbaImage, options: RetinexOptions = {}):
   const beta = options.beta ?? 46;
   const clip = Math.max(0, Math.min(20, options.clip ?? 1));
   const n = width * height;
+
+  // WASM-SIMD path (within 2/255 of this one, see filtersWasm.parity.test.ts) when loaded and the inputs are plain.
+  if (scales.every((s) => s <= MAX_WASM_SIGMA) && Number.isFinite(alpha) && Number.isFinite(beta) && Number.isFinite(clip)) {
+    const fast = multiScaleRetinexWasm(data, width, height, scales, alpha, beta, clip);
+    if (fast) return { width, height, data: fast };
+  }
 
   // Split channels to float, and note whether any pixel is even partly
   // transparent. A fully opaque layer — the overwhelmingly common case — has an
