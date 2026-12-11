@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 42,
+  "epoch": 43,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -185,7 +185,7 @@
     {
       "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
       "row": "a827008283dfc3e393b4b7cea596e4a0039c41797f26364f744fbcbdc907dc6f",
-      "accepted": "47e7249ed88999210044fba30796a1b5868020d0fd3026260bf30f3e3bab2af7"
+      "accepted": "a827008283dfc3e393b4b7cea596e4a0039c41797f26364f744fbcbdc907dc6f"
     },
     {
       "file": "src/lib/automation/generalImage/matteExpr.ts",
@@ -349,7 +349,7 @@
     },
     {
       "file": "src/lib/automation/project/jobs/database.ts",
-      "row": "83779e0fa1c9aec138f7fc6d190e2bb69614474a2ff51542587d7288d52c2c10",
+      "row": "967dab0ef84a32e82e588e54a2baef96a9e022605444d3c9d8bd9d784dcf3c42",
       "accepted": "967dab0ef84a32e82e588e54a2baef96a9e022605444d3c9d8bd9d784dcf3c42"
     },
     {
@@ -419,7 +419,7 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodStorage.ts",
-      "row": "d3ad937a7ffa0ef7c5ba5ced744e75b2849f83bfe05f8c5e5f6db2aa6c121d29",
+      "row": "2f23841fdc1959172eee3d555f2721cd53e99c2ba72637e36ca2d4f7e589ab12",
       "accepted": "2f23841fdc1959172eee3d555f2721cd53e99c2ba72637e36ca2d4f7e589ab12"
     },
     {
@@ -759,7 +759,7 @@
     },
     {
       "file": "src/lib/selection/subjectBackgroundFill.ts",
-      "row": "68e4242b4c2f6841ef8a703efd330968d204a611fb1a666ab7f44219ec68985b",
+      "row": "d208ea2acfc75fc928b354c43fc6cf0f37542d4e887bbf79ba0e3a6dd6e64f93",
       "accepted": "d208ea2acfc75fc928b354c43fc6cf0f37542d4e887bbf79ba0e3a6dd6e64f93"
     },
     {

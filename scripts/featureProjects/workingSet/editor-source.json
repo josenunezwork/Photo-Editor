@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fa796c58f819d09b3bf49a67e3d5bfa4a242da6f",
-  "editorRevision": "fa796c58f819d09b3bf49a67e3d5bfa4a242da6f",
+  "qualifiedBase": "5ae2f059fe22b723d801ad7ca91704a51758bd0f",
+  "editorRevision": "5ae2f059fe22b723d801ad7ca91704a51758bd0f",
   "files": [
     {
       "path": "index.html",
@@ -5590,11 +5590,6 @@
       "bytes": 13225
     },
     {
-      "path": "src/lib/automation/generalImage/groundCompositeFrame.ts",
-      "sha256": "e233ba6a17f91e235b6cf9e3e9eb6ad7e648cda38b28ee6f8de10b644d5a81c5",
-      "bytes": 2066
-    },
-    {
       "path": "src/lib/automation/generalImage/groundingConfirmation.ts",
       "sha256": "ceb8f055af3a337c03049a8fad7b7ae4244125e67ec7d3669c880789aabe914e",
       "bytes": 30146
@@ -5656,8 +5651,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "4bfb7078c5f27c080278a22fa29a91c4c1fc85e119576d8d96f1d7929b9644b8",
-      "bytes": 189801
+      "sha256": "3e684b09477fe263765a4671f06397f7ca15f19d39594c1f93e8b0c3b432f1e2",
+      "bytes": 189870
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
@@ -5686,8 +5681,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "47e7249ed88999210044fba30796a1b5868020d0fd3026260bf30f3e3bab2af7",
-      "bytes": 131201
+      "sha256": "a827008283dfc3e393b4b7cea596e4a0039c41797f26364f744fbcbdc907dc6f",
+      "bytes": 130652
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -5886,7 +5881,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "a33e0370ffa3b17ae238eced04d65d63d0df033c1ea7e2f6c5b62f1ecd31c937",
+      "sha256": "498516aa52df7f46299a641b0be976baddedcab34ff20faa99fb99bed1aac19d",
       "bytes": 19575
     },
     {
