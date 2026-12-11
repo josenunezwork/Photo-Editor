@@ -360,8 +360,8 @@ interface LibraryState {
   /**
    * Creates, persists, and caches a new project; returns the record. `documents` are written in the
    * same save, so a project made from already-read photos is never seen empty or half filled.
+   * `options.folderSource` (desktop folder import only) is saved in the same write as the project.
    */
-  /** `options.folderSource` (desktop folder import only) is saved in the same write as the project. */
   createProject: (
     name: string,
     documents?: readonly LibraryDocumentRef[],
