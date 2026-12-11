@@ -1454,6 +1454,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/findingScopedFootprint.ts',
     'src/lib/automation/generalImage/frameExtensionMatte.ts',
     'src/lib/automation/generalImage/graphicPrintServiceShape.ts',
+    'src/lib/automation/generalImage/groundCompositeFrame.ts',
     'src/lib/automation/generalImage/imageProviderRefusal.ts',
     'src/lib/automation/generalImage/imageReceipt.ts',
     'src/lib/automation/generalImage/imageServiceContext.ts',

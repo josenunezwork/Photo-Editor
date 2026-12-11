@@ -1138,6 +1138,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/generativeHallucination.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/glassContentsIntent.ts': ['agent-run', 'agent-image-task'],
   'src/lib/automation/generalImage/graphicPrintServiceShape.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/groundCompositeFrame.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/groundingConfirmation.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/imageProviderRefusal.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/imageReceipt.ts': ['project-method-contracts', 'agent-image-task'],
