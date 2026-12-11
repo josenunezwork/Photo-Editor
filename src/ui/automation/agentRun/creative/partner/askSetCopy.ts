@@ -138,6 +138,7 @@ export const ASK_SET_REVIEW_COPY = {
   noteSkippedManual: 'Skipped',
   noteKeptProject: 'Saved as new project version',
   noteKeptTab: 'Kept in open tab (1 History step)',
+  noteKeptTabUnconfirmed: 'Kept in open tab. To undo it, use Edit > Undo in that tab.',
   noteUndone: 'Reverted to previous state',
   noteUndoRefused: 'Not undone: this photo changed after it was kept. Its versions are in the project.',
   noteUndoFailed: 'This photo could not be undone. Check its versions in the project, then try again.',

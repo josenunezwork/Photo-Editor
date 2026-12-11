@@ -3114,10 +3114,13 @@ export function useAskSetController(options: {
         cutout: internal.cutout,
       };
       let engineUndoCommand: Command | null = null;
+      /** The engine published onto the target tab, but its History step could not be confirmed afterwards. */
+      let engineKeptUnconfirmed = false as boolean;
       let snapshotEstimate: number | undefined;
       const applyDraft = async (expectedDocument = useEditorStore.getState().document,
         expectedDocumentId = expectedDocument?.id ?? null, mutation?: DocumentMutationOptions,
         persist?: (document: Document, signal?: AbortSignal) => Promise<void>) => {
+        engineKeptUnconfirmed = false;
         if (!mayWrite() || internal.revision !== keptRevision) throw new Error(ASK_SET_COPY.changed);
         if (!internal.engineController) return await actions.applyAskSetFullSize!({
           ...applyRequest,
@@ -3139,10 +3142,16 @@ export function useAskSetController(options: {
           const publication = await internal.engineController.keep('human');
           if (write?.failure) throw write.failure.error;
           const state = useEditorStore.getState();
-          if (publication.status !== 'published' || publication.binding.documentId !== target.id || state.document?.id !== target.id
-            || state.document.revision !== publication.binding.revision + 1) return null;
+          if (publication.status !== 'published' || publication.binding.documentId !== target.id || state.document?.id !== target.id) return null;
+          if (state.document.revision !== publication.binding.revision + 1) {
+            engineKeptUnconfirmed = true;
+            return null;
+          }
           const command = commandPublishedForDocument(state.document);
-          if (!command || command !== state.history.undoStack.at(-1) || previousHistory.includes(command)) return null;
+          if (!command || command !== state.history.undoStack.at(-1) || previousHistory.includes(command)) {
+            engineKeptUnconfirmed = true;
+            return null;
+          }
           engineUndoCommand = command;
           return state.document;
         } finally { internal.engineExpectedTarget = undefined; internal.engineKeepWrite = undefined; }
@@ -3163,6 +3172,30 @@ export function useAskSetController(options: {
           const source = await reviewedSource();
           if (source.kind !== 'document') throw new Error(ASK_SET_COPY.changed);
           const published = await applyDraft(source.doc);
+          if (!published && engineKeptUnconfirmed) {
+            // The edit is on this tab, but its History step cannot be confirmed: never offer an Undo that could
+            // revert another step, and never leave the draft keepable, which would apply it a second time.
+            internal.undoReceipt = null;
+            if (isStillCurrent()) {
+              const nextTiles = commitTiles(current =>
+                current.map(item =>
+                  item.id === tileId
+                    ? {
+                        ...item,
+                        status: 'kept',
+                        checked: false,
+                        busyAction: null,
+                        canUndo: false,
+                        note: COPY.noteWithSubject(COPY.noteKeptTabUnconfirmed, subjectNote),
+                      }
+                    : item,
+                ),
+              );
+              const keptView = nextTiles.find(item => item.id === tileId);
+              if (keptView) keptRecordsRef.current.set(photoRecordKey(internal), { internal, view: keptView });
+            }
+            return true;
+          }
           if (!published) throw new Error(COPY.noteSaveFailed);
           internal.undoReceipt = {
             tabUndo: { tabId: internal.tabId, command: internal.engineController ? engineUndoCommand : useEditorStore.getState().history.undoStack.at(-1) ?? null },
