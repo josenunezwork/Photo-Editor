@@ -175,7 +175,7 @@ function altTextCells(csvBytes: Uint8Array): Map<string, string> {
   return cells;
 }
 
-const descriptionsReachingWriter = (spy: ReturnType<typeof vi.spyOn<typeof encoding, 'encodePixelsToBlob'>>) =>
+const descriptionsReachingWriter = (spy: { readonly mock: { readonly calls: readonly Parameters<typeof encoding.encodePixelsToBlob>[] } }) =>
   spy.mock.calls.filter(([, options]) => options.metadata?.description !== undefined).length;
 
 describe('alt text written as each file\'s Description', () => {
