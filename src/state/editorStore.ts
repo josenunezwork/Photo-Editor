@@ -2621,9 +2621,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (liveSelection === undefined || liveSelection === retired) return;
     const rollback = activeDocumentTransition?.rollbackSession.document;
     const searched = extraCommands.length ? { ...history, undoStack: [...history.undoStack, ...extraCommands] } : history;
-    const sharing = historyDocumentsSharingSelection(searched, retired).filter((document) => document !== live
-      && document !== rollback && !activeDocumentIsolation?.ownedDocuments.has(document));
-    if (sharing.length === 0) return;
+    const sharing = historyDocumentsSharingSelection(searched, retired).filter((document) => document !== live);
+    // A History document that may not be parked (the transition rollback, or one an isolation owns) keeps the Float32
+    // alive, so nothing is released: leave every document and billing descriptor as main holds them.
+    if (sharing.length === 0 || sharing.some((document) => document === rollback
+      || activeDocumentIsolation?.ownedDocuments.has(document))) return;
     let snapshot = historySnapshotsBySelection.get(retired) ?? null;
     if (!snapshot) {
       const endpoint = sharing.map(existingSelectionHistoryEndpoint)
@@ -2648,16 +2650,23 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
     const replacement = { buffer: snapshot.bytes.buffer, byteLength: snapshot.bytes.buffer.byteLength };
     const floatBuffer = retired.data.buffer;
+    let everyDocumentParked = true;
+    for (const document of sharing) {
+      if (!parkDocumentSelection(document, snapshot)) {
+        // Already parked on this snapshot is fine; any other refusal leaves that document's Float32 in History.
+        if (historyParkedSnapshots.get(document) !== snapshot) everyDocumentParked = false;
+        continue;
+      }
+      historyParkedSnapshots.set(document, snapshot);
+      historySelectionCompactionCounters.parkedDocuments += 1;
+    }
+    // Re-bill to the snapshot only when History no longer holds the Float32 through any document.
+    if (!everyDocumentParked) return;
     const estimateBefore = estimateRetainedMemory(history.undoStack, history.redoStack);
     for (const command of [...history.undoStack, ...history.redoStack, ...extraCommands]) {
       const buffers = command.retainedSelectionBuffers;
       if (!buffers?.some((descriptor) => descriptor.buffer === floatBuffer) || Object.isFrozen(command)) continue;
       command.retainedSelectionBuffers = buffers.map((descriptor) => (descriptor.buffer === floatBuffer ? replacement : descriptor));
-    }
-    for (const document of sharing) {
-      if (!parkDocumentSelection(document, snapshot)) continue;
-      historyParkedSnapshots.set(document, snapshot);
-      historySelectionCompactionCounters.parkedDocuments += 1;
     }
     // Correct the cached total in place, as tab parking does (the history object keeps its identity).
     const released = estimateBefore - estimateRetainedMemory(history.undoStack, history.redoStack);

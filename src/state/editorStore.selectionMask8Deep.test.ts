@@ -234,3 +234,31 @@ describe('older selections deeper in History are held as 8-bit snapshots', () =>
     expect(store().history.estimatedMemoryBytes).toBe(MASK_BYTES + 2 * SNAPSHOT_BYTES);
   });
 });
+
+describe('History bills what it actually retains when an isolation-owned document holds the replaced selection', () => {
+  // Review round 1: the source document of a command run under document isolation is never parked, so it keeps the
+  // replaced Float32 alive; History must keep billing that Float32 (as a compaction-off control does), not 8 bits.
+  async function isolatedRun(mode: 'permissive' | 'strict', enabled: boolean) {
+    setCompaction(enabled);
+    useEditorStore.setState({ document: null, history: createHistoryState() });
+    await collect();
+    openDocument();
+    select(0.1, 'Select A');
+    const replaced = new WeakRef(store().document!.selection!.data.buffer);
+    paint('resource', 1);
+    const token = store().acquireDocumentIsolation(store().document!.id, { mode });
+    if (mode === 'permissive') select(0.2, 'Select B');
+    else store().resizeCanvas(WIDTH - 16, HEIGHT - 16, 'top-left', { isolationToken: token });
+    store().releaseDocumentIsolation(token, () => true);
+    await collect();
+    return { alive: replaced.deref() !== undefined, estimate: store().history.estimatedMemoryBytes };
+  }
+
+  it.each(['permissive', 'strict'] as const)('%s isolation: the estimate matches the compaction-off control', async (mode) => {
+    const control = await isolatedRun(mode, false);
+    const compacted = await isolatedRun(mode, true);
+    expect(compacted.alive).toBe(control.alive);
+    expect(compacted.estimate).toBe(control.estimate);
+    if (compacted.alive) expect(compacted.estimate).toBeGreaterThanOrEqual(MASK_BYTES);
+  });
+});
