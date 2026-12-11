@@ -120,6 +120,10 @@ photos, run it on hundreds of photos on the device, review the results, then exp
   for example "Sits higher than the rest". **Hold the N That Differ** holds all of them in one press
   before **Keep All Ready**. **Undo the N That Differ** undoes the kept ones through each photo's own
   Undo, and **Stop** ends it after the photo in progress.
+
+  <img src="./docs/readme/clip-review-differ.gif" alt="The Sample Photos project of six product photos: Use This Look on All 6 is clicked and each tile goes from Working to Ready in turn. Review opens, Storefront Grid and Most Different First are turned on, the gift box and the mug move to the front with the lines “Has no shadow, unlike the rest” and “Shadow falls a different way from the rest”, and one press of Hold the 2 That Differ puts both on hold" width="800" />
+
+  *Run a look on the sample photos, then let review find the two results that do not match the rest and hold both in one press.*
 - With the image engine connected, **Teach a Step** lets the engine write an extra on-device step
   from labelled examples. Some photos are held back as an unseen test and are never sent to the
   engine.
