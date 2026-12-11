@@ -13,7 +13,7 @@ import type { OperationCorner } from '@/lib/automation/generalImage/operationReg
 import { executeLocalPhotoFrame, LOCAL_FRAME_REFUSALS, type LocalFrameRefusalCode } from '@/lib/automation/generalImage/localFrameRunner';
 import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
-import type { MatteGrid, PartAtlas, PixelRect, Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { MatteGrid, PartAtlas, PartAtlasPartMeta, PixelRect, Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { fillMatchRing } from './fillSource';
 import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin } from './types';
 
@@ -390,10 +390,61 @@ const WHOLE_WHERE_MARGIN_KINDS: ReadonlySet<string> = new Set(['mark', 'logo', '
 export const wholeWhereBackdropReached = { count: 0 };
 
 /**
+ * Scene part kinds that name a surface of the setting, not an object: `floor` and `wall` (Tier-0 plane estimates and
+ * any SAM-grounded floor or wall). `backdrop` is not one: Tier-0 builds it as the complement of its own product, so a
+ * product part lying on it measures disagreement with Tier-0's subject, not a surface.
+ */
+const WHOLE_WHERE_PLANE_KINDS: ReadonlySet<string> = new Set(['floor', 'wall']);
+/** A product part with at least this share of its pixels on admitted plane parts is the plane, not a product. */
+export const WHOLE_WHERE_PLANE_SHARE = 0.6;
+/** Rule-12 counter: whole-where calls where at least one plane-dominated product part was left out of the subject. */
+export const wholeWherePlaneDropped = { count: 0 };
+
+/**
+ * True when every row of the mask is entirely in or entirely out. Tier-0's floor/wall estimate is such a row split of
+ * the whole frame (it covers every pixel, product included), so it says nothing about which pixels are product.
+ */
+function isRowSplit(m: Uint8Array, width: number): boolean {
+  for (let row = 0; row < m.length; row += width) {
+    const first = m[row]! >= 128;
+    for (let x = 1; x < width; x++) if ((m[row + x]! >= 128) !== first) return false;
+  }
+  return true;
+}
+
+/**
+ * Product parts admitted to a whole-where subject. A part with at least `WHOLE_WHERE_PLANE_SHARE` of its pixels on
+ * the union of admitted floor/wall parts is left out, unless that would leave no product (then all are kept, as on
+ * main). Row-split planes are not admitted, so a scene whose only planes are Tier-0's split keeps main's union.
+ */
+function planeAdmittedProducts(products: readonly Uint8Array[], metas: readonly PartAtlasPartMeta[],
+  mask: (id: string) => Uint8Array | null, width: number): readonly Uint8Array[] {
+  let planes = null as Uint8Array | null;
+  for (const meta of metas) {
+    if (!WHOLE_WHERE_PLANE_KINDS.has(meta.kind) || !meta.reliable) continue;
+    const m = mask(meta.id);
+    if (!m || isRowSplit(m, width)) continue;
+    planes ??= new Uint8Array(m.length);
+    for (let i = 0; i < m.length; i++) if (m[i]! >= 128) planes[i] = 255;
+  }
+  if (!planes) return products;
+  const union = planes;
+  const kept = products.filter(m => {
+    let area = 0, onPlane = 0;
+    for (let i = 0; i < m.length; i++) if (m[i]! >= 128) { area++; if (union[i]) onPlane++; }
+    return onPlane < area * WHOLE_WHERE_PLANE_SHARE;
+  });
+  if (!kept.length || kept.length === products.length) return products;
+  wholeWherePlaneDropped.count++;
+  return kept;
+}
+
+/**
  * A background layer's `where` is the backdrop. When the planner aims it at the whole photo (every crop pixel 255),
  * main refuses with `empty-matte`. For `cutout-background` and `replace-background` only, take the subject from the
  * scene instead: the union of the reliable parts grounded as `product`, minus every person part and any margin mark,
- * logo, caption or label that does not sit on the product. Returns the backdrop matte (255 outside the subject), or
+ * logo, caption or label that does not sit on the product. A product part that mostly lies on a grounded floor or
+ * wall is left out (`planeAdmittedProducts`). Returns the backdrop matte (255 outside the subject), or
  * null to keep main's path: any other op, any `where` that is not whole-crop, no product part, or a subject that is
  * empty or covers more than 95% of the crop.
  */
@@ -409,16 +460,16 @@ export function wholeWhereBackdropAlpha(source: Source, alpha: Uint8Array, roi: 
     const m = atlas.getMask({ part: id }, grid, roi);
     return m && m.length === count ? m : null;
   };
-  const subject = new Uint8Array(count);
-  let products = 0;
+  const productMasks: Uint8Array[] = [];
   for (const meta of metas) {
     if (meta.kind !== 'product' || !meta.reliable) continue;
     const m = mask(meta.id);
-    if (!m) continue;
-    products++;
-    for (let i = 0; i < count; i++) if (m[i]! >= 128) subject[i] = 255;
+    if (m) productMasks.push(m);
   }
-  if (!products) return null;
+  if (!productMasks.length) return null;
+  const admitted = planeAdmittedProducts(productMasks, metas, mask, roi.width);
+  const subject = new Uint8Array(count);
+  for (const m of admitted) for (let i = 0; i < count; i++) if (m[i]! >= 128) subject[i] = 255;
   const product = subject.slice();
   for (const meta of metas) {
     const person = meta.kind === 'person';

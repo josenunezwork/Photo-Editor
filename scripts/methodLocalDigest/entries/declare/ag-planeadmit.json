@@ -1,0 +1,6 @@
+{
+  "lane": "ag-planeadmit",
+  "files": ["src/lib/automation/generalImage/sources/opSource.ts"],
+  "kind": "identity-change",
+  "reason": "wholeWhereBackdropAlpha (whole-photo where on cutout-background/replace-background) now leaves out a product part with >= 60% of its pixels on grounded floor/wall parts (row-split Tier-0 planes and unreliable planes not admitted; all kept if none would remain). A saved Look or Method can reach a whole-photo where on these ops with plane parts present (Tier-0 grounds floor/wall on every scene photo), so the subject matte can differ when a grounded non-split floor/wall is also present. Measured 0 changes on the 8 saved t3 whole-where programs."
+}
