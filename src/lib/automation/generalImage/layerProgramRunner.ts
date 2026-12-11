@@ -1,4 +1,3 @@
-import { groundCompositeFrameRefusal } from './groundCompositeFrame';
 import { isStructuralRemovalFill } from './structuralRemovalFill';
 import {
   detectStraightStructuralLines,
@@ -1535,22 +1534,19 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   if (program.reframe?.kind === 'crop') requireCropGeometry(atlas.nativeSize, program.reframe, cropMarks);
   const grounding = program.pre.find(isGroundCompositeLayer) ?? program.post.find(isGroundCompositeLayer);
   const product = grounding ? resolveCompositeProduct(atlas, grounding, [...program.pre, ...program.post], input.writePermissionMask) : null;
-  // Under a plain frame the product stays protected on the source grid through pre; the frame then resamples it.
-  if (grounding && (!product || groundCompositeFrameRefusal(program.pre, program.post, program.reframe))) {
+  if (grounding && (!product || program.reframe)) {
     throw new LayerSourceRefusedError(grounding.id, 'op:ground-composite', COPY.protectedContentUnresolved);
   }
-  const protectedProduct = product;
-  // A framed output is not on the source grid: no source-grid interior leaves the run for Keep to restore.
-  const productInterior = program.reframe ? undefined : protectedProduct?.interior;
-  const sourceInterior = protectedProduct?.interior;
+  const protectedProduct = program.reframe ? null : product;
+  const productInterior = protectedProduct?.interior;
   const sourceRoi = { x: 0, y: 0, width: source.width, height: source.height };
-  const previewInterior = sourceInterior && (sourceInterior.size.width === source.width && sourceInterior.size.height === source.height
-    ? sourceInterior.alpha : protectedProduct!.writeLimit(sourceRoi, source).map(value => value ? 0 : 255));
+  const previewInterior = productInterior && (productInterior.size.width === source.width && productInterior.size.height === source.height
+    ? productInterior.alpha : protectedProduct!.writeLimit(sourceRoi, source).map(value => value ? 0 : 255));
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
   // Adjust radii are in native pixels; the preview draws them at working size so Keep matches the draft.
   const workingRatio = Math.min(atlas.workingSize.width / atlas.nativeSize.width, atlas.workingSize.height / atlas.nativeSize.height);
   const spatialScale = target === 'preview' && workingRatio > 0 && workingRatio < 1 ? workingRatio : 1;
-  const sourcePermission = conservativeWritePermission(sourceInterior?.size ?? atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
+  const sourcePermission = conservativeWritePermission(productInterior?.size ?? atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
 
   let current: Raster = { width: source.width, height: source.height, data: source.data.slice() };
   let parentDigest = await computeRasterDigest(current);
@@ -1566,8 +1562,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const emitStepPartial = (layerId: string, raster: Raster) => {
     const stepIndex = completedSteps;
     completedSteps += 1;
-    // The product is byte-exact on the source grid; the framed step is the frame of those pixels.
-    if (previewInterior && layerId !== '__reframe__') assertCompositeProductBytes(source.data, raster.data, previewInterior);
+    if (previewInterior) assertCompositeProductBytes(source.data, raster.data, previewInterior);
     if (target !== 'preview' || !input.onPartialPreview || isStale()) return;
     const encoded = encodeGeneralImagePixels(raster.width, raster.height, raster.data);
     if (!encoded) return;
@@ -2378,7 +2373,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     }
   }
 
-  if (previewInterior && !program.reframe) {
+  if (previewInterior) {
     // The draft gets the same rim unmixing over the new ground that Keep applies.
     const finished = restoreCompositeProduct(source, current, { size: { width: source.width, height: source.height }, alpha: previewInterior });
     if (finished.data !== current.data) {

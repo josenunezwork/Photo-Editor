@@ -12,7 +12,6 @@ import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { Size } from '@/lib/marketplace/types';
 import type { AdjustmentOpType, AdjustmentParamValue, LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './frameExtensionMatte';
-import { groundCompositeFrameRefusal } from './groundCompositeFrame';
 import type {
   Attempt,
   AttemptOutcome,
@@ -2194,13 +2193,11 @@ function postFrameSourcesAdmitted(post: readonly Layer[], reframe: ReframeSpec |
   return true;
 }
 
-// Mirrors the runner: ground-composite in pre under a plain frame runs; every other reframe shape is refused by name.
-function groundCompositeFrameAdmitted(
-  pre: readonly Layer[], post: readonly Layer[], reframe: ReframeSpec | null, onRejection?: (reason: string) => void,
-): boolean {
-  const refusal = groundCompositeFrameRefusal(pre, post, reframe);
-  if (refusal) onRejection?.(refusal.message);
-  return !refusal;
+// The runner refuses ground-composite under any reframe: the product it protects is resolved on the source grid.
+function groundCompositeFrameAdmitted(layers: readonly Layer[], reframe: ReframeSpec | null, onRejection?: (reason: string) => void): boolean {
+  if (!reframe || !layers.some(layer => layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'ground-composite')) return true;
+  onRejection?.('ground-composite cannot be combined with a reframe. Drop the reframe or the ground-composite layer');
+  return false;
 }
 
 // Each list of a diff can be valid while the program it produces is not, so check the merged sections as they will run.
@@ -2527,7 +2524,7 @@ export function generalImageLayerProgramReplyAllowed(
     }
     if (reply.pre.length === 0 && reply.reframe === null && reply.post.length === 0) return reject(EMPTY_PROGRAM_REJECTION);
     if (!validateQueries(reply.queries, onRejection) || !postFrameSourcesAdmitted(reply.post, reply.reframe, onRejection)) return false;
-    if (!groundCompositeFrameAdmitted(reply.pre, reply.post, reply.reframe, onRejection)) return false;
+    if (!groundCompositeFrameAdmitted([...reply.pre, ...reply.post], reply.reframe, onRejection)) return false;
     if (reply.reframe && reply.pre.some(isReferenceLookLayer)) return reject(REFERENCE_LOOK_REFRAME_REJECTION);
     if (!layersOffered([...reply.pre, ...reply.post], offer, onRejection)) return false;
     if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed, offer, onRejection)) return false;
@@ -2586,7 +2583,7 @@ export function generalImageLayerProgramReplyAllowed(
       : repairProgram.post.flatMap(layer => layer === postTarget ? reply.replacementLayers : [layer]);
     if (post.length > LIMIT.maxPostLayers) return reject(`post layers exceed limit of ${LIMIT.maxPostLayers}`);
     if (!postFrameSourcesAdmitted(post, effectiveFrame, onRejection)
-      || !groundCompositeFrameAdmitted(pre, post, effectiveFrame, onRejection)) return false;
+      || !groundCompositeFrameAdmitted([...pre, ...post], effectiveFrame, onRejection)) return false;
     const repairParts = postTarget || reframeTarget ? postFrameParts(knownParts, effectiveFrame) : knownParts;
     if (!layersOffered(reply.replacementLayers, offer, onRejection)) return false;
     if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed, offer, onRejection)) return false;
@@ -2616,7 +2613,7 @@ export function generalImageLayerProgramReplyAllowed(
     const effectivePre = mergedDiffSection(baseProgram.pre, reply.upsertPre, reply.removeLayerIds);
     const effectivePost = mergedDiffSection(baseProgram.post, reply.upsertPost, reply.removeLayerIds);
     if (!mergedDiffSectionsAdmitted(effectivePre, effectivePost, onRejection)
-      || !groundCompositeFrameAdmitted(effectivePre, effectivePost, effectiveReframe, onRejection)) return false;
+      || !groundCompositeFrameAdmitted([...effectivePre, ...effectivePost], effectiveReframe, onRejection)) return false;
     if (context.mode === 'diff' && reply.keepReframe && effectiveReframe?.kind === 'perspective' && !context.scene.perspectiveCompound) {
       // A retained perspective frame can keep its supported tone layers without a new compound request.
       if (!perspectiveProgramScopeAllowed({ reframe: effectiveReframe, pre: effectivePre, post: effectivePost,
