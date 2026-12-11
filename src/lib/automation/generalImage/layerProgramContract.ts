@@ -1169,20 +1169,18 @@ function describeFrameMirrorRejection(mirror: unknown, keepReadable: unknown): s
 }
 
 /**
- * A mirrored frame flips the photo before it is framed. Layers after the frame would be placed through a transform
- * that has no mirror, so they are refused; a keepReadable part must be a known mark, text, label or logo clear of the
- * product, because its unflipped pixels are copied to the mirrored place.
+ * A mirrored frame flips the photo before it is framed. Layers after the frame are placed through the same flip (the
+ * runner mirrors parts and permission before the frame warp); a keepReadable part must be a known mark, text, label
+ * or logo clear of the product, because its unflipped pixels are copied to the mirrored place.
  */
 function mirrorAdmitted(
   reframe: ReframeSpec | null,
-  post: readonly Layer[],
   knownParts: ReadonlySet<PartId>,
   scene: LayerProgramWireScene,
   onRejection?: (reason: string) => void,
 ): boolean {
   if (reframe?.kind !== 'frame' || !reframe.mirror) return true;
   const reject = (reason: string) => { onRejection?.(reason); return false; };
-  if (post.length > 0) return reject('a mirrored frame cannot have post layers yet; put the edits in pre, before the mirror');
   const products = scene.parts.filter(part => part.kind === 'product' && part.reliable);
   for (const id of reframe.keepReadable ?? []) {
     const part = scene.parts.find(candidate => candidate.id === id);
@@ -2674,7 +2672,7 @@ export function generalImageLayerProgramReplyAllowed(
     if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed, offer, onRejection)) return false;
     const preIds = new Set(reply.pre.map(l => l.id));
     if (!reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene, onRejection)) return false;
-    if (!mirrorAdmitted(reply.reframe, reply.post, knownParts, context.scene, onRejection)) return false;
+    if (!mirrorAdmitted(reply.reframe, knownParts, context.scene, onRejection)) return false;
     if (!layersAdmitted(reply.post, preIds, knownPicks, postFrameParts(knownParts, reply.reframe), context, imageServicesAllowed, offer,
       onRejection)) return false;
     const allLayerIds = new Set([...preIds, ...reply.post.map(l => l.id), ...(reply.reframe ? ['reframe', '__reframe__'] : [])]);
@@ -2733,7 +2731,7 @@ export function generalImageLayerProgramReplyAllowed(
     if (!layersOffered(reply.replacementLayers, offer, onRejection)) return false;
     if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed, offer, onRejection)) return false;
     if (reply.reframe !== null && !reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene, onRejection)) return false;
-    if (!mirrorAdmitted(effectiveFrame, post, knownParts, context.scene, onRejection)) return false;
+    if (!mirrorAdmitted(effectiveFrame, knownParts, context.scene, onRejection)) return false;
     return true;
   }
 
@@ -2769,7 +2767,7 @@ export function generalImageLayerProgramReplyAllowed(
     }
     if (!postFrameSourcesAdmitted(effectivePost, effectiveReframe, onRejection)) return false;
     if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene, onRejection)) return false;
-    if (!mirrorAdmitted(effectiveReframe, effectivePost, knownParts, context.scene, onRejection)) return false;
+    if (!mirrorAdmitted(effectiveReframe, knownParts, context.scene, onRejection)) return false;
     const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
     if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, postFrameParts(knownParts, effectiveReframe), context, imageServicesAllowed,
       offer, onRejection, true)) return false;

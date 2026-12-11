@@ -154,9 +154,8 @@ describe('mirrored frame (ag-mirror2)', () => {
     expect(plain.reframeFromCache).toBe(false);
   });
 
-  it('runner refusals: post layers, an executed reframe, a retained frame without the mirror, and bad keepReadable parts', async () => {
-    const tone: Layer = { id: 'tone', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 0.1 }, opacity: 1 } };
-    await expect(execute(mirrored('horizontal'), PARTS, [tone])).rejects.toThrow(/edits after a mirrored frame/);
+  // ag-mirrorpost lifted the post-layer refusal (layerProgramRunner.mirrorPost.test.ts places them through the mirror).
+  it('runner refusals: an executed reframe, a retained frame without the mirror, and bad keepReadable parts', async () => {
     await expect(execute(mirrored('horizontal'), PARTS, [], {
       executeReframe: async source => ({ raster: source, frame: null }),
     })).rejects.toThrow(/cannot carry the mirror/);
@@ -227,6 +226,7 @@ describe('mirror contract (ag-mirror2)', () => {
 
   it('admits a mirrored frame with a readable caption and parses it with the two keys', () => {
     expect(admit(mirrored('horizontal', ['caption']))).toEqual({ parsed: true, admitted: true, reasons: [] });
+    expect(admit(mirrored('horizontal'), [tone])).toEqual({ parsed: true, admitted: true, reasons: [] });
     expect(parseReframeSpec(mirrored('vertical', ['caption']))).toMatchObject({ mirror: 'vertical', keepReadable: ['caption'] });
     expect(parseReframeSpec(FRAME)).toEqual(FRAME);
     expect(parseReframeSpec({ ...FRAME, mirror: null, keepReadable: null })).toEqual(FRAME);
@@ -240,7 +240,6 @@ describe('mirror contract (ag-mirror2)', () => {
       [{ ...FRAME, keepReadable: ['caption'] }, [], /keepReadable needs reframe.mirror/],
       [{ ...FRAME, mirror: 'horizontal', keepReadable: [] }, [], /must list 1 to 8 different part ids/],
       [{ ...FRAME, mirror: 'horizontal', keepReadable: ['caption', 'caption'] }, [], /must list 1 to 8 different part ids/],
-      [mirrored('horizontal'), [tone], /cannot have post layers yet/],
       [mirrored('horizontal', ['ghost']), [], /unknown part ghost/],
       [mirrored('horizontal', ['product']), [], /is a product; only marks, text, labels and logos/],
       [mirrored('horizontal', ['printed']), [], /overlaps the product/],

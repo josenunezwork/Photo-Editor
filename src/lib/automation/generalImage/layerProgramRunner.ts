@@ -32,6 +32,7 @@ import {
   planGeneralImageExpansion,
   type GeneralImageFrameMirror,
   type GeneralImageRetainedFrame,
+  unmirrorGeneralImageFrameMask,
 } from './framing';
 import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, unwarpRetainedFrameMask, warpRetainedFrameMaskOnto } from './framingRaster';
 import { groundedCropMarks, planSelectiveCrop } from './selectiveCrop';
@@ -302,6 +303,42 @@ export interface LayerProgramRunnerDeps {
 }
 
 // ── 2. Atlas Reframing and Renderer Inputs ─────────────────────────────────────
+let frameMirrorMappingReached = 0;
+/** How often a source-grid mask was mirrored before a frame warp (test probe; 0 for every frame without `mirror`). */
+export function layerFrameMirrorMappingCount(): number {
+  return frameMirrorMappingReached;
+}
+
+/** keepReadable boxes live on the retained frame's own `transform.source`; a native frame keeps that grid here. */
+const nativeFrameMirrorGrids = new WeakMap<GeneralImageRetainedFrame, Size>();
+function layerFrameMirrorGrid(frame: GeneralImageRetainedFrame): Size {
+  return nativeFrameMirrorGrids.get(frame) ?? frame.transform.source;
+}
+
+/**
+ * The retained frame re-based on the native grid for an expanded frame (every other frame is returned as is). Its
+ * transform's source becomes the native size, so a mirror's keepReadable boxes keep the retained frame's own grid.
+ */
+export function layerProgramNativeFrame(frame: GeneralImageRetainedFrame, nativeSize: Size, output: Size): GeneralImageRetainedFrame {
+  if (!frame.nativeExpansion) return frame;
+  const native: GeneralImageRetainedFrame = { ...frame, transform: retainedFrameTransform(frame, nativeSize, output) };
+  if (frame.mirror) nativeFrameMirrorGrids.set(native, layerFrameMirrorGrid(frame));
+  return native;
+}
+
+/**
+ * Places a source-grid mask on a retained frame's output. A mirrored frame flips its source (keepReadable boxes keep
+ * their own pixel order) before the warp, so the mask follows the pixels it covers; every other frame is main's warp.
+ */
+export function warpLayerFrameMaskOnto(
+  mask: Uint8Array, frame: GeneralImageRetainedFrame, source: Size, output: Size, inward = false,
+): Uint8Array {
+  if (!frame.mirror) return warpRetainedFrameMaskOnto(mask, frame, source, output, inward);
+  frameMirrorMappingReached += 1;
+  const placed = mirrorGeneralImageFrameMask(mask, source, frame.mirror, layerFrameMirrorGrid(frame));
+  return warpRetainedFrameMaskOnto(placed, frame, source, output, inward);
+}
+
 export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRetainedFrame, inputGrid: MatteGrid, size = frame.transform.output): PartAtlas {
   const inputSize = inputGrid === 'working' ? atlas.workingSize : atlas.nativeSize;
   const warped = new Map<string, Uint8Array | null>();
@@ -312,7 +349,7 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
         warped.set(key, generalImageFrameExtensionMask(frame.transform, size));
       } else {
         const sourceMask = field === 'edit' ? atlas.getMask(ref, inputGrid) : atlas.getMarkCore?.(ref, inputGrid);
-        warped.set(key, sourceMask ? warpRetainedFrameMaskOnto(sourceMask, frame, inputSize, size) : null);
+        warped.set(key, sourceMask ? warpLayerFrameMaskOnto(sourceMask, frame, inputSize, size) : null);
       }
     }
     const mask = warped.get(key) ?? null;
@@ -329,7 +366,7 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
     let mask = projectedScopes.get(key);
     if (!mask) {
       const input = scope(inputGrid, { x: 0, y: 0, ...inputSize }, inputSize, softEdges);
-      mask = warpRetainedFrameMaskOnto(input, frame, inputSize, size, true);
+      mask = warpLayerFrameMaskOnto(input, frame, inputSize, size, true);
       projectedScopes.set(key, mask);
     }
     return projectWriteScope(mask, size, size, roi);
@@ -383,7 +420,7 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
         atlas.getGroundedMarkTargets!(ref, includeSingle).flatMap(target => {
           const full = new Uint8Array(inputSize.width * inputSize.height);
           unionLayerProgramPatchMask(full, inputSize.width, target.roi, target.alpha);
-          const warpedTarget = warpRetainedFrameMaskOnto(full, frame, inputSize, size);
+          const warpedTarget = warpLayerFrameMaskOnto(full, frame, inputSize, size);
           const roi = alphaBoundingBox(warpedTarget, size, 128);
           return roi ? [{ id: target.id, roi, alpha: projectWriteScope(warpedTarget, size, size, roi) }] : [];
         }),
@@ -411,7 +448,7 @@ export function reframeLayerProgramPermission(
 ): LayerProgramRunnerDeps['userPermissionMask'] {
   if (!permission) return null;
   return Object.freeze({
-    alpha: warpRetainedFrameMaskOnto(permission.alpha, frame, permission.size, output, inward),
+    alpha: warpLayerFrameMaskOnto(permission.alpha, frame, permission.size, output, inward),
     size: output,
   });
 }
@@ -1221,16 +1258,20 @@ export function resolveGenerativeProgramRegion(
   const alpha = union(pre, atlas);
   if (post.length === 0) return alpha;
   const spec = program.reframe;
-  if (spec?.kind === 'frame' && spec.mirror) throw mirrorRefusal('edits after a mirrored frame are not supported yet');
+  // A mirrored frame is planned on the flipped photo, so only its retained frame (which carries the mirror) places it.
+  const mirrored = spec?.kind === 'frame' && !!spec.mirror;
+  if (mirrored && !retainedReframe?.(spec)?.mirror) throw mirrorRefusal('a generative edit after a mirrored frame needs the kept framing');
   const marks = spec ? layerFrameMarks(spec, atlas) : [];
   const subject = spec ? layerFrameSubject(spec, atlas, marks) : null;
   const frame = spec && (retainedReframe?.(spec) ?? planLayerReframeFrame(source, spec,
     subject ? resolveMatte(subject, undefined, atlas, 'working') : null, 'preview', atlas.nativeSize, marks));
   if (spec && !frame) throw new Error('Post-frame layers require a retained framing transform.');
-  const postAlpha = frame
+  const unwarped = frame
     ? unwarpRetainedFrameMask(union(post, reframeLayerProgramAtlas(atlas, frame, 'working'),
       reframeLayerProgramPermission(permission, frame, frame.transform.output, true)), frame)
-    : union(post, atlas);
+    : null;
+  const postAlpha = !frame || !unwarped ? union(post, atlas)
+    : frame.mirror ? unmirrorGeneralImageFrameMask(unwarped, frame.transform.source, frame.mirror, frame.transform.source) : unwarped;
   for (let index = 0; index < alpha.length; index += 1) alpha[index] = Math.max(alpha[index]!, postAlpha[index]!);
   return alpha;
 }
@@ -1874,8 +1915,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         ? physicalRecolorSettings(layer.source, recolorTarget, Boolean(matte.edge)) : null;
       if (recolor) matte = { ...matte, writeScope: physicalRecolorWriteScope(layer, sectionAtlas, recolor.protectHardware, matte.writeScope) };
       const nativeProtection = protection && ((roi: PixelRect, output: Size) => {
-        const nativeFrame = frame?.nativeExpansion
-          ? { ...frame, transform: retainedFrameTransform(frame, atlas.nativeSize, output) } : frame;
+        const nativeFrame = frame && layerProgramNativeFrame(frame, atlas.nativeSize, output);
         const nativeAtlas = nativeFrame ? reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output) : atlas;
         const resolved = resolveMatte(protection, undefined, nativeAtlas, 'native-roi');
         return resolved.reliable ? extractMatteCrop(resolved, output, roi).alpha : null;
@@ -2004,8 +2044,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         && (removalSource || ('fill' in layer.source && layer.source.fill === 'match-ring'))
         ? resolveGroundedMarkTargets(markTarget ?? layer.where, sectionAtlas) : [];
       const measureTargets = (after: Raster) => measureGroundedMarkCoverage(groupedTargets, effectiveMatte, current, after, writeLimit);
-      const nativeFrameFor = (output: Size) => frame?.nativeExpansion
-        ? { ...frame, transform: retainedFrameTransform(frame, atlas.nativeSize, output) } : frame;
+      const nativeFrameFor = (output: Size) => frame && layerProgramNativeFrame(frame, atlas.nativeSize, output);
       const scopedNativeWriteLimit = scope && ((roi: PixelRect, output: Size) => {
         const nativeFrame = nativeFrameFor(output);
         if (!nativeFrame) return scope('native-roi', roi, output, softEdges);
@@ -2471,7 +2510,6 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       : resolveHostReframe(program.reframe, program, input.workingSource, preReframe);
     const expansion = spec.kind === 'frame' && spec.expand;
     const mirrorSpec = spec.kind === 'frame' && spec.mirror ? spec : null;
-    if (mirrorSpec && program.post.length > 0) throw mirrorRefusal('edits after a mirrored frame are not supported yet');
     if (mirrorSpec && input.executeReframe) throw mirrorRefusal('this framing runs elsewhere and cannot carry the mirror');
     if (mirrorSpec && retained && !retained.mirror) throw mirrorRefusal('the kept framing has no mirror');
     const mirror = mirrorSpec && !retained ? resolveLayerFrameMirror(mirrorSpec, atlas, preReframe) : null;
