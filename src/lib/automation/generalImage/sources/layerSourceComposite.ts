@@ -15,7 +15,7 @@ import { fillMatchRing } from './fillSource';
 import { runDeviceDonorInpaint } from './inpaintSource';
 import { fillNativeRailExtrusion } from './railExtrusion';
 import { continueSeam } from './seamContinuation';
-import { backgroundLayerParameters } from './opSource';
+import { backgroundLayerParameters, wholeWhereBackdropAlpha } from './opSource';
 import { physicalRecolorSettings, renderPhysicalRecolor } from '@/lib/automation/generalImage/recolorLayer';
 import type { RecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
@@ -306,6 +306,10 @@ export async function renderLayerSource(
   excludeDetailMask?: Uint8Array,
   structuralExclusion?: Uint8Array,
 ): Promise<CompositedLayerSource> {
+  // A whole-photo `where` on a background op takes the backdrop as everything outside the scene's product parts, so
+  // the preview and the retained Keep matte agree. Any other `where` or op leaves `matte` untouched.
+  const wholeBackdrop = stage ? wholeWhereBackdropAlpha(source, matte.alpha, matte.roi, stage.atlas, stage.grid) : null;
+  if (wholeBackdrop) matte = { ...matte, alpha: wholeBackdrop };
   const target = stage?.recolorTarget ?? null;
   const settings = physicalRecolorSettings(source, target, Boolean(matte.edge));
   if (settings) {
