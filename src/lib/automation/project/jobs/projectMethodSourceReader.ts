@@ -36,9 +36,9 @@ export async function projectMethodSourceInput(project: Pick<LibraryProject, 'do
   // Background readers inject a query-only check; none means the caller already holds access.
   const read = await readLinkedFile(ref.source, { prompt: false, permission: ensureReadPermission ?? null, opened: openedFile });
   if (!read.ok) {
-    if (read.reason === 'unavailable') throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable');
     if (read.reason === 'denied') throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable', { unreadable: 'no-access' });
-    throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable', { cause: read.error, unreadable: read.reason });
+    if ('error' in read) throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable', { cause: read.error, unreadable: read.reason });
+    throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable');
   }
   const { file } = read;
   return { kind: 'handle', id: ref.id, file };
