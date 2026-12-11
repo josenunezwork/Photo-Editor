@@ -33,6 +33,10 @@ export type AskSetProjectRevertReceipt =
       readonly beforeLayerCount: number;
       readonly beforeRevisionAtAdd?: number;
       readonly beforeStorageBytes?: number;
+      /** The kept-from ref's recorded sha256 of its file bytes; Undo relinks only a file that still matches it. */
+      readonly beforeSourceByteHash?: string;
+      /** The byte length of the file Keep read; Undo relinks only a file of this size. */
+      readonly beforeFileSize?: number;
     }
   /** The 'handle' receipt's twin for a photo linked through a desktop folder grant. */
   | {
@@ -50,7 +54,43 @@ export type AskSetProjectRevertReceipt =
       readonly beforeLayerCount: number;
       readonly beforeRevisionAtAdd?: number;
       readonly beforeStorageBytes?: number;
+      /** The kept-from ref's recorded sha256 of its file bytes; Undo relinks only a file that still matches it. */
+      readonly beforeSourceByteHash?: string;
+      /** The byte length of the file Keep read; Undo relinks only a file of this size. */
+      readonly beforeFileSize?: number;
     };
+
+/** Shown when Undo of a linked photo finds its file gone, unreadable or different from the one kept from. */
+export const ASK_SET_REVERT_LINK_CHANGED_NOTE = 'Not undone: the original file changed or is no longer in its folder, so the kept version stays.';
+
+let linkedRevertChecks = 0;
+/** How many linked-file checks Undo ran: a guard test proves the production Undo reaches the check, and only for linked photos. */
+export function askSetLinkedRevertCheckCount(): number { return linkedRevertChecks; }
+
+/**
+ * Whether a set Keep's Undo may point the photo back at its linked file. A snapshot photo is not read. A linked
+ * photo's file is read query-only (never a permission prompt, nothing written) and must be readable, the size Keep
+ * read and, when the kept-from ref recorded one, the same sha256. Any other answer (missing, denied, unavailable,
+ * changed or a read error) is false, so the caller refuses and the kept version stays the head.
+ * Runs before the Library transaction, which cannot await a file read.
+ */
+export async function askSetRevertLinkHoldsOriginal(receipt: AskSetProjectRevertReceipt): Promise<boolean> {
+  if (receipt.kind === 'version') return true;
+  linkedRevertChecks++;
+  const source: LibraryDocumentSource = receipt.kind === 'handle' ? { kind: 'handle', handle: receipt.handle }
+    : { kind: 'folder', grantId: receipt.folder.grantId, path: receipt.folder.path };
+  try {
+    const { readLinkedFile } = await import('@/lib/library/linkedSource');
+    const read = await readLinkedFile(source, { prompt: false });
+    if (!read.ok) return false;
+    if (receipt.beforeFileSize !== undefined && read.file.size !== receipt.beforeFileSize) return false;
+    if (receipt.beforeSourceByteHash === undefined) return true;
+    const { sha256Bytes } = await import('@/lib/automation/core/digest');
+    return await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) === receipt.beforeSourceByteHash;
+  } catch {
+    return false;
+  }
+}
 
 export type AskSetProjectRevertRefusal = 'ref-missing' | 'head-moved' | 'version-missing' | 'version-slots-full';
 
