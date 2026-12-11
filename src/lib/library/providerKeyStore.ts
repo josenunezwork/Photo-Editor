@@ -35,7 +35,7 @@
  * layer, not here.
  */
 
-import { getPlatformHost, type PlatformKeysSection } from '../platform/host/platformHost';
+import { getPlatformHost, type PlatformKeysSection } from '@/lib/platform/host/platformHost';
 import { runProviderKeyStore } from './libraryDb';
 import { migrateProviderKeysToHost } from './providerKeyMigration';
 

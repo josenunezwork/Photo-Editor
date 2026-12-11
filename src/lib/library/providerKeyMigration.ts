@@ -18,7 +18,7 @@
  * types only from the platform seam.
  */
 
-import type { PlatformKeysSection } from '../platform/host/platformHost';
+import type { PlatformKeysSection } from '@/lib/platform/host/platformHost';
 import { runProviderKeyStore } from './libraryDb';
 
 type Provider = 'openai' | 'gemini';
