@@ -9,7 +9,8 @@ import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLo
 import { bytesToBase64, decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
-import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { decodeSourceSrgbOrRaw } from './rawSource';
 import { batchRead } from './batchJournal';
 import type { SharedMethodSamPort } from './methodWorker';
 import { samWorkerPlan, SAM_PERSON_WORKERS_PER_CHILD } from './samWorkerPlan';
@@ -164,7 +165,7 @@ export function openReleasePersonReader(input: string, method: unknown, sharedSe
         // The file first: a photo that cannot be read fails on its own account, before any model is loaded.
         const bytes = new Uint8Array(await batchRead(join(input, source), 128 * 1024 ** 2));
         const { ports } = await (opened ??= open());
-        const decoded = await decodeSourceSrgb(bytes, () => decoder ??= startBrowserColorDecoder());
+        const decoded = await decodeSourceSrgbOrRaw(bytes, () => decoder ??= startBrowserColorDecoder());
         if (!decoded.ok) throw new Error(decoded.reason);
         return await readReleasePerson(decoded.source, ports);
       } catch (error) {
