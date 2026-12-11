@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4df903a27c91f389c333c052f1354cadcf7a524c",
-  "editorRevision": "4df903a27c91f389c333c052f1354cadcf7a524c",
+  "qualifiedBase": "8efa425b24d2f5d125088ad6deebd5b6b4c14bfa",
+  "editorRevision": "8efa425b24d2f5d125088ad6deebd5b6b4c14bfa",
   "files": [
     {
       "path": "index.html",
@@ -6906,8 +6906,8 @@
     },
     {
       "path": "src/lib/automation/project/context/contextPreselect.ts",
-      "sha256": "ba9dbfe09f21b4bf45b0c774c09642772d52db2c4066d8fba67eefb802efb6d5",
-      "bytes": 6224
+      "sha256": "306ac5543eff9adc068942ebd35ac903a92ce16dc37026747a591d1d0d141327",
+      "bytes": 7322
     },
     {
       "path": "src/lib/automation/project/context/contextPreselectSetting.ts",
@@ -17786,8 +17786,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodContextSuggestions.tsx",
-      "sha256": "2dbb24d8dc1c53c6e044f0e031ab280ab8e241245da40d42c765387aaa9f5a03",
-      "bytes": 6887
+      "sha256": "e2c54d80f8031ae8b3b8e8d8a3b6051a33ed895b6382eab6053af51668ae9bf6",
+      "bytes": 7551
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodEngineCard.tsx",
@@ -18041,8 +18041,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodContextSuggestionsCopy.ts",
-      "sha256": "962044d8ff04ca9223a22ea108d93e1d0d5505d803c4b3a49426828b5256b999",
-      "bytes": 1059
+      "sha256": "5423ad859be3514b01a1f1fe1585959d81d951f0530189f0e9e8e35618514d7f",
+      "bytes": 2214
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodEditCopy.ts",
