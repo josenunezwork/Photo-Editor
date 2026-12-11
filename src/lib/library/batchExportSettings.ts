@@ -187,14 +187,16 @@ export function normalizeNameTemplate(value: unknown): string | undefined {
 }
 
 /**
- * The alt-text grammar: the file-name template without `{look}`, which the export list cannot fill yet.
- * A `{look}` reads as an unknown token, so the dialog gives the same reason as any other unknown name.
+ * The alt-text grammar: the file-name template without `{look}` and `{position}`, which the export list cannot fill yet.
+ * Either reads as an unknown token, so the dialog gives the same reason as any other unknown name.
  */
 export function parseAltTextTemplate(text: string): NameTemplateParse {
   const parsed = parseNameTemplate(text);
-  if (parsed.ok && nameTemplateUsesToken(parsed.parts, 'look')) {
+  if (!parsed.ok) return parsed;
+  if (nameTemplateUsesToken(parsed.parts, 'look')) {
     return { ok: false, error: { kind: 'unknown-token', token: '{look}' } };
   }
+  if (nameTemplateUsesToken(parsed.parts, 'position')) return { ok: false, error: { kind: 'unknown-token', token: '{position}' } };
   return parsed;
 }
 
