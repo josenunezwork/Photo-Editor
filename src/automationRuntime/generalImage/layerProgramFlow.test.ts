@@ -1969,7 +1969,7 @@ describe('runLayerProgramFlow', () => {
     ['protected-detail', COPY.partialDraftDetail],
     ['surface', COPY.partialDraftResidue],
     ['seam', COPY.partialDraftResidue],
-    ['edit-effect', COPY.partialDraftResidue],
+    ['edit-effect', 'Part of the change isn’t visible yet: Texture mismatch persists.'],
   ] as const)('keeps a draft with a specific note when a %s finding can’t be repaired', async (primitive, note) => {
     const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
     const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 46, 46, 60, 60) }, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });

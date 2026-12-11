@@ -223,7 +223,7 @@ describe('GeneralImageTaskPanel', () => {
 
   it.each([
     ['repair-failed', LAYER_PROGRAM_COPY.partialDraftDetail],
-    ['cannot-meet', LAYER_PROGRAM_COPY.partialDraftResidue],
+    ['cannot-meet', LAYER_PROGRAM_COPY.partialDraftEditEffect('No visible shadow under the product.')],
   ] as const)('shows the %s note once and leaves Keep enabled for the partial draft', async (stopReason, note) => {
     const retained = { ...candidate, layerProgram: true as const, review: 'revise' as const, reviewSummary: 'Original finding' };
     const task = controller({
