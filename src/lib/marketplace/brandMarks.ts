@@ -360,6 +360,7 @@ function canonicalPatch(image: BrandMarkRaster, box: BrandMarkBox): Uint8Array {
 
 function resampleImageBoxRgba(image: BrandMarkRaster, box: BrandMarkBox, dw: number, dh: number): Uint8Array {
   const out = new Uint8Array(dw * dh * 4);
+  const probe = brandMarkResampleProbe;
   if (box.width === dw && box.height === dh) {
     for (let cy = 0; cy < dh; cy++) {
       const sy = box.y + cy;
@@ -374,6 +375,7 @@ function resampleImageBoxRgba(image: BrandMarkRaster, box: BrandMarkBox, dw: num
         out[dp + 3] = 255;
       }
     }
+    probe.work += 3 * dw * dh;
     return out;
   }
   for (let cy = 0; cy < dh; cy++) {
@@ -387,11 +389,133 @@ function resampleImageBoxRgba(image: BrandMarkRaster, box: BrandMarkBox, dw: num
         const p = (y * image.width + x) * 4;
         r += image.rgba[p]!; g += image.rgba[p + 1]!; b += image.rgba[p + 2]!; n++;
       }
+      probe.work += 3 * n;
       const o = (cy * dw + cx) * 4;
       out[o] = Math.round(r / n); out[o + 1] = Math.round(g / n); out[o + 2] = Math.round(b / n); out[o + 3] = 255;
     }
   }
   return out;
+}
+
+/**
+ * Work counters for the scoped resample memo; only the patch-cache test reads them. `work` counts channel samples
+ * read (direct sums, summed-area lookups and table builds alike); `disabled` lets that test run main's direct path.
+ */
+const brandMarkResampleProbe = { work: 0, memoHits: 0, tableCells: 0, tableBuilds: 0, frameHits: 0, disabled: false };
+
+interface ResampleScope {
+  readonly image: BrandMarkRaster;
+  readonly patches: Map<string, Uint8Array>;
+  readonly frameParts: Map<string, FrameForegroundParts>;
+  /** A full search (findBrandMark) resamples hundreds of boxes, so it builds the table at its first eligible patch. */
+  readonly eagerTable: boolean;
+  /** Direct-path samples spent so far; the summed-area table is built once they exceed its own cost. */
+  directWork: number;
+  table: Float64Array | Uint32Array | null;
+}
+
+let resampleScope = null as ResampleScope | null;
+
+/**
+ * Runs `run` with a resample memo for `image`. The photo's pixels are only read inside one search, so a patch for the
+ * same box and size is the same bytes every time, and box sums can come from a summed-area table of the photo:
+ * integer sums, so every average and its rounding are exactly the direct loop's. Nested calls on the same photo share
+ * the outer memo; a different raster bypasses it.
+ */
+function withResampleScope<T>(image: BrandMarkRaster, run: () => T, eagerTable = false): T {
+  if (resampleScope || brandMarkResampleProbe.disabled) return run();
+  resampleScope = { image, patches: new Map(), frameParts: new Map(), eagerTable, directWork: 0, table: null };
+  try {
+    return run();
+  } finally {
+    resampleScope = null;
+  }
+}
+
+/** Interleaved RGB summed-area table with a zero first row and column: entry (y, x) sums pixels [0, y) × [0, x). */
+function buildSummedAreaTable(image: BrandMarkRaster, wide = 255 * image.width * image.height > 0xffffffff): Float64Array | Uint32Array {
+  const { width, height, rgba } = image;
+  const stride = (width + 1) * 3;
+  // Uint32 holds every sum when 255 × pixels fits; larger photos keep exact integers in Float64.
+  const table = wide ? new Float64Array(stride * (height + 1)) : new Uint32Array(stride * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let r = 0, g = 0, b = 0;
+    const row = (y + 1) * stride, above = y * stride;
+    for (let x = 0; x < width; x++) {
+      const p = (y * width + x) * 4;
+      r += rgba[p]!; g += rgba[p + 1]!; b += rgba[p + 2]!;
+      const t = row + (x + 1) * 3, u = above + (x + 1) * 3;
+      table[t] = table[u]! + r; table[t + 1] = table[u + 1]! + g; table[t + 2] = table[u + 2]! + b;
+    }
+  }
+  brandMarkResampleProbe.work += 3 * width * height;
+  brandMarkResampleProbe.tableBuilds++;
+  return table;
+}
+
+/** `resampleImageBoxRgba` with the same cell bounds and rounding, summing each cell from the table. */
+function resampleFromTable(image: BrandMarkRaster, table: Float64Array | Uint32Array, box: BrandMarkBox, dw: number, dh: number): Uint8Array {
+  const out = new Uint8Array(dw * dh * 4);
+  const stride = (image.width + 1) * 3;
+  // Column bounds are the same for every row of cells: the direct loop's expressions, evaluated once per column.
+  const xs0 = new Int32Array(dw), xs1 = new Int32Array(dw);
+  for (let cx = 0; cx < dw; cx++) {
+    const ix0 = Math.max(0, Math.floor(box.x + cx * box.width / dw));
+    xs0[cx] = ix0;
+    xs1[cx] = Math.min(image.width, Math.max(ix0 + 1, Math.ceil(box.x + (cx + 1) * box.width / dw)));
+  }
+  for (let cy = 0; cy < dh; cy++) {
+    const iy0 = Math.max(0, Math.floor(box.y + cy * box.height / dh));
+    const iy1 = Math.min(image.height, Math.max(iy0 + 1, Math.ceil(box.y + (cy + 1) * box.height / dh)));
+    const top = iy0 * stride, bottomRow = iy1 * stride;
+    for (let cx = 0; cx < dw; cx++) {
+      const ix0 = xs0[cx]!, ix1 = xs1[cx]!;
+      const o = (cy * dw + cx) * 4;
+      out[o + 3] = 255;
+      // An empty cell divides 0 by 0 in the direct loop; NaN stores as 0, which `out` already holds.
+      if (ix1 <= ix0 || iy1 <= iy0) continue;
+      const n = (ix1 - ix0) * (iy1 - iy0);
+      const a = top + ix0 * 3, b = top + ix1 * 3, c = bottomRow + ix0 * 3, d = bottomRow + ix1 * 3;
+      out[o] = Math.round((table[d]! - table[b]! - table[c]! + table[a]!) / n);
+      out[o + 1] = Math.round((table[d + 1]! - table[b + 1]! - table[c + 1]! + table[a + 1]!) / n);
+      out[o + 2] = Math.round((table[d + 2]! - table[b + 2]! - table[c + 2]! + table[a + 2]!) / n);
+    }
+  }
+  brandMarkResampleProbe.work += 12 * dw * dh;
+  brandMarkResampleProbe.tableCells += dw * dh;
+  return out;
+}
+
+/**
+ * The photo patch for a template comparison. Inside a scope on this photo it is memoised (callers only read it) and,
+ * once the search has spent a table's worth of direct sums, read from the summed-area table.
+ */
+function photoPatch(image: BrandMarkRaster, box: BrandMarkBox, dw: number, dh: number): Uint8Array {
+  const scope = resampleScope;
+  if (!scope || scope.image.rgba !== image.rgba || scope.image.width !== image.width || scope.image.height !== image.height) {
+    return resampleImageBoxRgba(image, box, dw, dh);
+  }
+  const key = `${box.x},${box.y},${box.width},${box.height},${dw},${dh}`;
+  const cached = scope.patches.get(key);
+  if (cached) { brandMarkResampleProbe.memoHits++; return cached; }
+  let patch: Uint8Array;
+  // Both paths give the same bytes; take the table only where its four corner reads per cell beat the direct sum
+  // (about the box plus one overlap row and column per cell), and build it once the search has paid for it.
+  const tableCheaper = 12 * dw * dh < 3 * (box.width + dw) * (box.height + dh);
+  if ((box.width === dw && box.height === dh) || !tableCheaper) {
+    patch = resampleImageBoxRgba(image, box, dw, dh);
+  } else {
+    if (!scope.table && (scope.eagerTable || scope.directWork >= 3 * image.width * image.height)) scope.table = buildSummedAreaTable(image);
+    if (scope.table) {
+      patch = resampleFromTable(image, scope.table, box, dw, dh);
+    } else {
+      const before = brandMarkResampleProbe.work;
+      patch = resampleImageBoxRgba(image, box, dw, dh);
+      scope.directWork += brandMarkResampleProbe.work - before;
+    }
+  }
+  scope.patches.set(key, patch);
+  return patch;
 }
 
 function resamplePatchRgba(src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array {
@@ -429,20 +553,23 @@ function blurPatchRgba(src: Uint8Array, w: number, h: number, sideWeight = 0.18)
 
 function gridAgreement(a: Uint8Array, b: Uint8Array, w: number, h: number): { correlation: number; difference: number } {
   const count = w * h;
+  // Grids are at most a patch (`prepareTemplateForBoxSize` caps them at `PW × PH`); luminances replay as in patchAgreement.
+  const lumA = count <= PW * PH ? agreementLumA : new Float64Array(count), lumB = count <= PW * PH ? agreementLumB : new Float64Array(count);
   let meanA = 0, meanB = 0, difference = 0;
   for (let i = 0; i < count; i++) {
     const p = i * 4;
-    meanA += luminance(a, p);
-    meanB += luminance(b, p);
+    const la = luminance(a, p), lb = luminance(b, p);
+    lumA[i] = la; lumB[i] = lb;
+    meanA += la;
+    meanB += lb;
     difference += (Math.abs(a[p]! - b[p]!) + Math.abs(a[p + 1]! - b[p + 1]!) + Math.abs(a[p + 2]! - b[p + 2]!)) / 3;
   }
   meanA /= count;
   meanB /= count;
   let num = 0, denA = 0, denB = 0;
   for (let i = 0; i < count; i++) {
-    const p = i * 4;
-    const da = luminance(a, p) - meanA;
-    const db = luminance(b, p) - meanB;
+    const da = lumA[i]! - meanA;
+    const db = lumB[i]! - meanB;
     num += da * db;
     denA += da * da;
     denB += db * db;
@@ -489,10 +616,10 @@ function patchAgreementForBox(
   box: BrandMarkBox,
   precomputed?: ScaleResampledTemplate | null,
 ): { correlation: number; difference: number } {
-  let best = patchAgreement(templatePatchRgba, canonicalPatch(image, box), 0, 0);
+  let best = patchAgreement(templatePatchRgba, photoPatch(image, box, PW, PH), 0, 0);
   const scaled = precomputed !== undefined ? precomputed : prepareTemplateForBoxSize(templatePatchRgba, box.width, box.height);
   if (!scaled) return best;
-  const photoAtScale = resampleImageBoxRgba(image, box, scaled.tw, scaled.th);
+  const photoAtScale = photoPatch(image, box, scaled.tw, scaled.th);
   best = pickBetterAgreement(best, gridAgreement(scaled.down, photoAtScale, scaled.tw, scaled.th));
   best = pickBetterAgreement(best, gridAgreement(scaled.blurred, photoAtScale, scaled.tw, scaled.th));
   return best;
@@ -501,21 +628,28 @@ function patchAgreementForBox(
 /** Counts patch comparisons so the assembly scaling test can measure work; production code never reads it. */
 const brandMarkAssemblyProbe = { patchAgreementCalls: 0 };
 
+/** Scratch luminances for `patchAgreement` (never re-entered), sized for a whole patch. */
+const agreementLumA = new Float64Array(PW * PH), agreementLumB = new Float64Array(PW * PH);
+
 /** Luminance correlation and mean colour difference of two patches, with `b` shifted by `(dx, dy)` patch pixels. */
 function patchAgreement(a: Uint8Array, b: Uint8Array, dx = 0, dy = 0): { correlation: number; difference: number } {
   brandMarkAssemblyProbe.patchAgreementCalls++;
   const x0 = Math.max(0, dx), x1 = Math.min(PW, PW + dx), y0 = Math.max(0, dy), y1 = Math.min(PH, PH + dy);
   const count = (x1 - x0) * (y1 - y0);
-  let meanA = 0, meanB = 0, difference = 0;
+  // Each luminance is computed once and replayed in the same order, so both passes see exactly the same values.
+  const lumA = agreementLumA, lumB = agreementLumB;
+  let meanA = 0, meanB = 0, difference = 0, k = 0;
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const pa = (y * PW + x) * 4, pb = ((y - dy) * PW + x - dx) * 4;
-    meanA += luminance(a, pa); meanB += luminance(b, pb);
+    const la = luminance(a, pa), lb = luminance(b, pb);
+    lumA[k] = la; lumB[k++] = lb;
+    meanA += la; meanB += lb;
     difference += (Math.abs(a[pa]! - b[pb]!) + Math.abs(a[pa + 1]! - b[pb + 1]!) + Math.abs(a[pa + 2]! - b[pb + 2]!)) / 3;
   }
   meanA /= count; meanB /= count;
   let num = 0, denA = 0, denB = 0;
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-    const da = luminance(a, (y * PW + x) * 4) - meanA, db = luminance(b, ((y - dy) * PW + x - dx) * 4) - meanB;
+  for (let i = 0; i < k; i++) {
+    const da = lumA[i]! - meanA, db = lumB[i]! - meanB;
     num += da * db; denA += da * da; denB += db * db;
   }
   const denominator = Math.sqrt(denA * denB);
@@ -1562,6 +1696,8 @@ function learnDifferenceRulesOut(tableA: Float64Array | null, tableB: Float64Arr
 /** Test-only access to the private helpers the assembly reference test replays; production code never reads it. */
 export const brandMarkAssemblyTestHooks = Object.freeze({
   probe: brandMarkAssemblyProbe,
+  resampleProbe: brandMarkResampleProbe,
+  resampleImageBoxRgba, buildSummedAreaTable, resampleFromTable,
   sameProduct, shiftedAgreement, patchAgreement, patchAgreementForBox, median, compareBytes, channelDistance, learnRepeatedOverlays,
 });
 
@@ -1851,6 +1987,10 @@ export function proposeDetachedCornerMarks(
 
 /** Finds one learned mark on a photo, or null. A transparent photo never carries one. */
 export function findBrandMark(image: BrandMarkRaster, set: BrandMarkSet): BrandMarkFinding | null {
+  return withResampleScope(image, () => findBrandMarkInScope(image, set), true);
+}
+
+function findBrandMarkInScope(image: BrandMarkRaster, set: BrandMarkSet): BrandMarkFinding | null {
   const R = BRAND_MARK_RULES;
   if (!set.templates.length || image.width < 80 || image.height < 80 || image.rgba.length !== image.width * image.height * 4) return null;
   let transparent = 0;
@@ -1954,6 +2094,34 @@ export interface VerifiedBrandMarkTemplate {
   readonly hasUnexplainedInk: boolean;
   readonly gapToProduct: number;
   readonly backgroundRgb: readonly [number, number, number];
+}
+
+type FrameForegroundParts = { readonly rawParts: ReturnType<typeof labelComponents>; readonly faintParts: ReturnType<typeof labelComponents> };
+
+/**
+ * The whole frame's foreground (beyond `faintLinkDistance`, and beyond the ink distance) from `backgroundRgb`, labelled.
+ * It depends only on the photo and those two values, so inside a resample scope on this photo neighbouring boxes
+ * that measure the same backdrop share one labelling (callers only read it).
+ */
+function frameForegroundParts(image: BrandMarkRaster, backgroundRgb: readonly [number, number, number], faintLinkDistance: number): FrameForegroundParts {
+  const scope = resampleScope;
+  const scoped = scope && scope.image.rgba === image.rgba && scope.image.width === image.width && scope.image.height === image.height;
+  const key = `${backgroundRgb[0]},${backgroundRgb[1]},${backgroundRgb[2]},${faintLinkDistance}`;
+  const cached = scoped ? scope.frameParts.get(key) : undefined;
+  if (cached) { brandMarkResampleProbe.frameHits++; return cached; }
+  const { width, height, rgba } = image;
+  const rawFg = new Uint8Array(width * height);
+  const faintFg = new Uint8Array(width * height);
+  for (let i = 0; i < width * height; i++) {
+    const dist = channelDistance(rgba, i * 4, backgroundRgb);
+    if (dist > faintLinkDistance) {
+      faintFg[i] = 1;
+      if (dist > BRAND_MARK_RULES.inkDistance) rawFg[i] = 1;
+    }
+  }
+  const parts = { rawParts: labelComponents(rawFg, width, height, 8), faintParts: labelComponents(faintFg, width, height, 8) };
+  if (scoped) scope.frameParts.set(key, parts);
+  return parts;
 }
 
 /**
@@ -2197,6 +2365,13 @@ export function verifyBrandMarkTemplateOnSource(
     readonly templatePatchInk: Uint8Array;
   },
 ): VerifiedBrandMarkTemplate | { readonly matched: false } {
+  return withResampleScope(image, () => verifyBrandMarkTemplateInScope(image, input));
+}
+
+function verifyBrandMarkTemplateInScope(
+  image: BrandMarkRaster,
+  input: Parameters<typeof verifyBrandMarkTemplateOnSource>[1],
+): VerifiedBrandMarkTemplate | { readonly matched: false } {
   const R = BRAND_MARK_RULES;
   const searchRadius = R.alignmentSearchRadiusPx;
   const { width, height, rgba } = image;
@@ -2306,32 +2481,27 @@ export function verifyBrandMarkTemplateOnSource(
 
   // Label unmasked foreground components across the whole frame BEFORE touching template ink so a cable fitting
   // or product leg connected to the main product can never be severed and erased by a template.
-  const rawFg = new Uint8Array(width * height);
-  const faintFg = new Uint8Array(width * height);
-  for (let i = 0; i < width * height; i++) {
-    const dist = channelDistance(rgba, i * 4, backgroundRgb);
-    if (dist > faintLinkDistance) {
-      faintFg[i] = 1;
-      if (dist > R.inkDistance) rawFg[i] = 1;
-    }
-  }
-  const rawParts = labelComponents(rawFg, width, height, 8);
+  const { rawParts, faintParts } = frameForegroundParts(image, backgroundRgb, faintLinkDistance);
   const extendsInward = (b: BrandMarkBox) =>
     (right(corner) ? b.x < box.x - 3 : b.x + b.width > box.x + box.width + 3)
     || (bottom(corner) ? b.y < box.y - 3 : b.y + b.height > box.y + box.height + 3);
   const productCompIds = new Set(rawParts.components.filter(c => c.pixels >= 12 && extendsInward(c.box)).map(c => c.id));
-  const faintParts = labelComponents(faintFg, width, height, 8);
-  const faintProductCompIds = new Set<number>();
+  // Membership by label as typed flags (label 0, the backdrop, is never a member): the same sets as before, read per
+  // pixel without hashing.
+  const productLabel = new Uint8Array(rawParts.components.length + 1);
+  for (const id of productCompIds) productLabel[id] = 1;
+  const faintProductLabel = new Uint8Array(faintParts.components.length + 1);
+  const rawLabels = rawParts.labels, faintLabels = faintParts.labels;
   for (let i = 0; i < width * height; i++) {
-    if (productCompIds.has(rawParts.labels[i]!)) {
-      const fl = faintParts.labels[i]!;
-      if (fl > 0) faintProductCompIds.add(fl);
+    if (productLabel[rawLabels[i]!]) {
+      const fl = faintLabels[i]!;
+      if (fl > 0) faintProductLabel[fl] = 1;
     }
   }
   const isProductComp = (x: number, y: number) =>
-    x >= 0 && x < width && y >= 0 && y < height && productCompIds.has(rawParts.labels[y * width + x]!);
+    x >= 0 && x < width && y >= 0 && y < height && productLabel[rawLabels[y * width + x]!] === 1;
   const isFaintConnectedToProduct = (x: number, y: number) =>
-    x >= 0 && x < width && y >= 0 && y < height && faintProductCompIds.has(faintParts.labels[y * width + x]!);
+    x >= 0 && x < width && y >= 0 && y < height && faintProductLabel[faintLabels[y * width + x]!] === 1;
 
   // Explain ink strictly where BOTH the template has derived ink AND the photo pixel matches the template's
   // colour there within tolerance. Any pixel belonging to a product connected component (including via a faint
@@ -3100,6 +3270,10 @@ export function matchReplacementMarkOnSource(
   image: BrandMarkRaster,
   mark: ReplacementMarkMatchInput,
 ): ReplacementMarkMatchResult | null {
+  return withResampleScope(image, () => matchReplacementMarkInScope(image, mark));
+}
+
+function matchReplacementMarkInScope(image: BrandMarkRaster, mark: ReplacementMarkMatchInput): ReplacementMarkMatchResult | null {
   const R = BRAND_MARK_RULES;
   if (image.width < 80 || image.height < 80 || image.rgba.length !== image.width * image.height * 4) return null;
   if (!CORNERS.includes(mark.corner) || mark.width < 4 || mark.height < 4
