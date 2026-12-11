@@ -2201,6 +2201,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // plain rather than flashing filled and back; it takes the primary once the suggestion says it does not apply, which
   // ends `lookProposalShown`.
   const bandFillsPrimary = catalogueBandFillsPrimary(stageModel) || (lookProposalShown && methodsOpen === null);
+  const refusedAddFolder: ProjectOptionsAction = {
+    key: 'add-folder', label: PROJECT_DETAIL_COPY.addFolder, ariaLabel: PROJECT_DETAIL_COPY.addFolderName,
+    detail: PROJECT_DETAIL_COPY.addFolderUnavailable, refused: true,
+    dataAttribute: 'data-project-ingest-add-folder-unavailable', onSelect: () => {},
+  };
   const projectOptionActions: ProjectOptionsAction[] = [
     {
       key: 'match-product-list',
@@ -2249,16 +2254,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       detail: working ? PROJECT_BUSY_REFUSAL : undefined,
       refused: !canAddCurrent, dataAttribute: 'data-project-add-current', onSelect: () => void handleAddCurrent(),
     }] : []),
-    {
+    // Once the project has photos the header's Add ▾ menu is the one place to add them, so Options drops its copies.
+    ...(hasPhotos ? [] : [{
       key: 'add-files', label: PROJECT_DETAIL_COPY.addFiles, ariaLabel: ingestBusy ? PROJECT_DETAIL_COPY.addFilesName : undefined,
       detail: ingestBusy ? 'Finish adding files before adding more.' : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name),
       refused: ingestBusy, dataAttribute: 'data-project-ingest-add-files', onSelect: () => void handleAddFiles(),
-    },
-    ...(!canPickFolder ? [{
-      key: 'add-folder', label: PROJECT_DETAIL_COPY.addFolder, ariaLabel: PROJECT_DETAIL_COPY.addFolderName,
-      detail: PROJECT_DETAIL_COPY.addFolderUnavailable, refused: true,
-      dataAttribute: 'data-project-ingest-add-folder-unavailable', onSelect: () => {},
-    }] : []),
+    }, ...(!canPickFolder ? [refusedAddFolder] : [])]),
     {
       key: 'export', label: exportBusy ? PROJECT_DETAIL_COPY.backupProjectBusy : PROJECT_DETAIL_COPY.backupProject,
       ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.backupProjectName, exportRefusal),
@@ -2279,7 +2280,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.addFolder, ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : null),
       detail: ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : addFolderTooltip(),
       refused: ingestBusy, dataAttribute: 'data-project-ingest-add-folder', onSelect: () => void handleAddFolder(),
-    }] : []),
+    }] : [refusedAddFolder]),
   ];
   if (continueInOptions) projectOptionActions.unshift({
     key: 'continue-project', label: PROJECT_CONTEXT_RETURN_COPY.continue, dataAttribute: 'data-project-continue',
