@@ -1,22 +1,14 @@
 {
-  "base": "f0443c3a2f5ac800d395e62fc0487bdaa7c2440fdc03c29d221d8971f6a283f5",
-  "accepted": "b8a9ca26ecd6fd977d729cfd9cdf26a0328d579eedf85773acfa43eafdbba5e9",
+  "base": "b8a9ca26ecd6fd977d729cfd9cdf26a0328d579eedf85773acfa43eafdbba5e9",
+  "accepted": "f4dac6ebcf7a0fc87a13d65f4311c0df25b96f7730ca8ebcb856ff44e9730b9c",
   "declarations": [
     {
-      "lane": "ag-framemarks",
+      "lane": "ag-reframerefuse",
       "files": [
         "src/lib/automation/generalImage/layerProgramRunner.ts"
       ],
-      "kind": "identity-change",
-      "reason": "A frame reframe (Methods and saved Looks use frame-subject through executeLayerProgram) now centres on the subject box without the pixels of grounded text/label/logo/mark parts that lie outside the product's mark-free core; a subjectless frame with such a mark and exactly one reliable product part centres on that product. The marks stay in the picture; output size, margins, scale rules and unit-scale snapping are unchanged. Frames without grounded marks, crop, perspective, straighten, upscale and expansion are byte-identical (layerProgramRunner.frameMarks.test.ts; 0 reaches over 186 existing runner/crop/perspective/roleProgramMemory tests). A saved Look whose atlas grounds a caption or corner logo inside its frame subject can place the product differently, so it must be qualified again."
-    },
-    {
-      "lane": "es-coversplit",
-      "files": [
-        "src/lib/automation/generalImage/criticCoverageKernel.ts"
-      ],
       "kind": "equivalent",
-      "reason": "Only coverReviewChangesWithRemainder changed (new splitTallRemainder step, reached only when the remainder merge left changes uncovered and the remainder is longer than 512 px). Its one product caller is the critic review request in generalImageProgramTask (which 1:1 crops the model sees); review crops never feed Method output: a saved Look replays its stored program on device with no critic call, so no saved Look output, matte, tone, hold or recorded proof can differ. Every other export of the file is byte-identical."
+      "reason": "Only the error class and message of a failed frame, straighten or expand render change (plain Error -> SourceUnavailableError 'reframe:frame' | 'reframe:straighten' | 'reframe:expand'); the throws are reached only when no canvas can be planned. Successful frame, straighten, expand and crop outputs are byte-identical to main at preview and native Keep (layerProgramRunner.reframeRefusal.test.ts pins main's sha256 and a counter shows the refusal helper is never reached on them)."
     }
   ],
   "legacyIdentity": []

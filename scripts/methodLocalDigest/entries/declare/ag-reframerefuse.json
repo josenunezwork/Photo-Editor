@@ -1,6 +1,0 @@
-{
-  "lane": "ag-reframerefuse",
-  "files": ["src/lib/automation/generalImage/layerProgramRunner.ts"],
-  "kind": "equivalent",
-  "reason": "Only the error class and message of a failed frame, straighten or expand render change (plain Error -> SourceUnavailableError 'reframe:frame' | 'reframe:straighten' | 'reframe:expand'); the throws are reached only when no canvas can be planned. Successful frame, straighten, expand and crop outputs are byte-identical to main at preview and native Keep (layerProgramRunner.reframeRefusal.test.ts pins main's sha256 and a counter shows the refusal helper is never reached on them)."
-}
