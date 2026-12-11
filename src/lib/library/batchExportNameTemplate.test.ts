@@ -72,7 +72,7 @@ describe('name template table', () => {
     ['{seq} token', '{seq}', ['001.jpg', '002.jpg', '003.jpg', '004.jpg']],
     ['{project} token', '{project}', ['Spring_Range.jpg', 'Spring_Range (2).jpg', 'Spring_Range (3).jpg', 'Spring_Range (4).jpg']],
     ['mixed text and padding', '{SKU}-{seq:2}-1600', ['SKU-7-01-1600.jpg', 'SKU-7-02-1600.jpg', 'desk-lamp-03-1600.jpg', 'No code-04-1600.jpg']],
-    ['unknown token', '{sku}-{width}', { kind: 'unknown-token', token: '{width}' }],
+    ['unknown token', '{sku}-{colour}', { kind: 'unknown-token', token: '{colour}' }],
     ['unclosed brace', '{sku', { kind: 'unclosed-brace' }],
     ['empty', '   ', { kind: 'empty' }],
     ['over-long', `{sku}${'x'.repeat(116)}`, { kind: 'too-long' }],

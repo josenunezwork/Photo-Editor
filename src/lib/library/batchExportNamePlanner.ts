@@ -17,6 +17,7 @@ import {
 import {
   batchExportUsesPrefix,
   DEFAULT_BATCH_EXPORT_SETTINGS,
+  resolveBatchExportLongEdgePx,
   type BatchExportDestination,
   type BatchExportSettings,
 } from './batchExportSettings';
@@ -201,6 +202,47 @@ function templateParts(settings: BatchExportSettings): readonly NameTemplatePart
   return parsed.ok ? parsed.parts : null;
 }
 
+/** Values a template may use that the subjects themselves do not carry. */
+export interface BatchExportNameTokenValues {
+  /** The Look name, when the export comes from a Look run. */
+  readonly look?: string;
+  /** Each photo's planned output size by id: the export's size settings applied to its stored dimensions. */
+  readonly outputSizes?: ReadonlyMap<string, { readonly width: number; readonly height: number }>;
+}
+
+/** What a template needs but was not given: no Look, or photos without a planned size. */
+export type BatchExportTemplateValueGap =
+  | { readonly kind: 'look' }
+  | { readonly kind: 'size'; readonly count: number };
+
+function knownLook(values: BatchExportNameTokenValues | undefined): string | undefined {
+  const look = values?.look?.trim();
+  return look ? look : undefined;
+}
+
+function templateUsesSize(parts: readonly NameTemplatePart[]): boolean {
+  return nameTemplateUsesToken(parts, 'width') || nameTemplateUsesToken(parts, 'height');
+}
+
+/**
+ * The first value the configured template needs and cannot fill for these photos, or null. Fixed patterns and
+ * templates without {look}, {width} or {height} never have a gap. Callers refuse the template before export.
+ */
+export function batchExportTemplateValueGap(
+  subjects: readonly NamedExportSubject[],
+  settings: BatchExportSettings,
+  values?: BatchExportNameTokenValues,
+): BatchExportTemplateValueGap | null {
+  const parts = templateParts(settings);
+  if (!parts) return null;
+  if (nameTemplateUsesToken(parts, 'look') && knownLook(values) === undefined) return { kind: 'look' };
+  if (templateUsesSize(parts)) {
+    const count = subjects.filter(subject => !values?.outputSizes?.has(subject.id)).length;
+    if (count > 0) return { kind: 'size', count };
+  }
+  return null;
+}
+
 /** Literal template text can hold anything, so the rendered stem goes through the same cleaning as every name. */
 function templateStem(
   parts: readonly NameTemplatePart[],
@@ -208,13 +250,18 @@ function templateStem(
   projectName: string,
   sequence: number,
   seqDigits: number,
+  values: BatchExportNameTokenValues | undefined,
 ): string {
+  const size = values?.outputSizes?.get(subject.id);
+  const look = knownLook(values);
   const rendered = renderNameTemplate(parts, {
     title: batchExportBaseName(subject.title),
     sku: skuOrTitleStem(subject),
     project: batchExportBaseName(projectName),
     seq: sequence,
     seqDigits,
+    ...(look === undefined ? {} : { look }),
+    ...(size ? { width: size.width, height: size.height } : {}),
   });
   return escapeWindowsReservedStem(sanitizeBatchExportStem(rendered)) || 'document';
 }
@@ -280,20 +327,29 @@ export function findBatchExportSkuPositionGaps(
   });
 }
 
+function sameOutputSize(left: BatchExportSettings, right: BatchExportSettings): boolean {
+  return resolveBatchExportLongEdgePx(left) === resolveBatchExportLongEdgePx(right)
+    && (left.longEdgePreset === 'square') === (right.longEdgePreset === 'square');
+}
+
 export function planConfiguredBatchExportNames(
   subjects: readonly NamedExportSubject[],
   projectName: string,
   settings: BatchExportSettings,
   previous?: BatchExportNamingPlan,
   namingContext?: readonly NamedExportSubject[],
+  tokenValues?: BatchExportNameTokenValues,
 ): BatchExportPlanEntry[] {
   const suffix = sanitizeBatchExportStem(settings.customSuffix ?? '');
+  const parts = templateParts(settings);
   if (previous
     && previous.settings.format === settings.format
     && previous.settings.namingPattern === settings.namingPattern
     && (!batchExportUsesPrefix(settings.namingPattern) || previous.settings.customPrefix === settings.customPrefix)
     && sanitizeBatchExportStem(previous.settings.customSuffix ?? '') === suffix
-    && (settings.namingPattern !== 'template' || previous.settings.nameTemplate === settings.nameTemplate)) {
+    && (settings.namingPattern !== 'template' || previous.settings.nameTemplate === settings.nameTemplate)
+    // A size in the name follows the size settings, so a changed size plans afresh.
+    && (parts === null || !templateUsesSize(parts) || sameOutputSize(previous.settings, settings))) {
     const namesById = new Map(previous.names.map(entry => [entry.id, entry.fileName]));
     const remaining = subjects.flatMap(({ id, title }) => {
       const fileName = namesById.get(id);
@@ -302,13 +358,13 @@ export function planConfiguredBatchExportNames(
     if (remaining.length === subjects.length) return remaining;
   }
   const { namingPattern } = settings;
-  const parts = templateParts(settings);
   // A template without {seq} names each photo the same whatever is selected, like the title patterns.
   const catalogueStable = namingPattern === 'sku' || namingPattern === 'title' || namingPattern === 'prefix-title'
     || (parts !== null && !nameTemplateUsesToken(parts, 'seq'));
-  if (namingContext && catalogueStable) {
-    const catalogue = catalogueNamingSubjects(subjects, namingContext);
-    const catalogueNames = planConfiguredBatchExportNames(catalogue, projectName, settings);
+  const catalogue = namingContext && catalogueStable ? catalogueNamingSubjects(subjects, namingContext) : null;
+  // A catalogue photo without a value would collide on an empty part, so then only the exported photos are planned.
+  if (catalogue && (parts === null || batchExportTemplateValueGap(catalogue, settings, tokenValues) === null)) {
+    const catalogueNames = planConfiguredBatchExportNames(catalogue, projectName, settings, undefined, undefined, tokenValues);
     const namesById = new Map(catalogueNames.map(entry => [entry.id, entry.fileName]));
     return subjects.map(({ id, title }) => ({ id, title, fileName: namesById.get(id)! }));
   }
@@ -323,7 +379,7 @@ export function planConfiguredBatchExportNames(
       id: subject.id,
       title: subject.title,
       stem: (parts
-        ? templateStem(parts, subject, projectName, index + 1, padWidth)
+        ? templateStem(parts, subject, projectName, index + 1, padWidth, tokenValues)
         : buildStem(subject.title, projectName, String(index + 1).padStart(padWidth, '0'), settings)) + suffixPart,
     })),
     extension,
