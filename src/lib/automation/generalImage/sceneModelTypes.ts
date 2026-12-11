@@ -285,7 +285,9 @@ export interface SceneModelTools {
 }
 
 export type ScenePartQuery =
-  | Readonly<{ kind: 'sam-text'; name: ScenePartName; partKind: ScenePartKind; text: string; within?: PartRef; near?: SceneNormalizedBox; minScore?: number; maxInstances?: number }>
+  | Readonly<{ kind: 'sam-text'; name: ScenePartName; partKind: ScenePartKind; text: string; within?: PartRef; near?: SceneNormalizedBox; minScore?: number; maxInstances?: number;
+      /** Register an instance only if it fits the mask budget without evicting any part; else stop (no part). */
+      ifRoom?: true }>
   | Readonly<{ kind: 'sam-box'; name: ScenePartName; partKind: ScenePartKind; box: SceneNormalizedBox; label?: string; minScore?: number }>
   | Readonly<{ kind: 'glass-panes' }>
   /** `box` (working grid) seeds the product prompts as a SAM box prompt; absent, the query is the text-only Tier-1 one. */

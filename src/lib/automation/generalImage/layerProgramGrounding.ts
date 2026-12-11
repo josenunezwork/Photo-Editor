@@ -481,13 +481,14 @@ export async function groundLayerProgramQueries(
     }
     // Arm the render rule's plane drop: with two or more products and no grounded floor/wall, ask SAM for each plane
     // by text (one shared image encode). A failed or empty answer adds no part, so the render is main's.
+    // `ifRoom`: on a scene at its mask budget a plane part is not added rather than evict a product or a program part.
     if (productAnswered && wholeWhereNeedsPlanes(scene)) {
       for (const plane of WHOLE_WHERE_PLANE_ASKS) {
         signal.throwIfAborted();
         wholeWherePlaneQueries.count++;
         try {
           await scene.ensurePart({ kind: 'sam-text', name: `whole-where-${plane}`, partKind: plane, text: plane,
-            maxInstances: WHOLE_WHERE_PLANE_MAX_INSTANCES }, signal);
+            maxInstances: WHOLE_WHERE_PLANE_MAX_INSTANCES, ifRoom: true }, signal);
         } catch (error) {
           if (signal.aborted) throw error;
         }

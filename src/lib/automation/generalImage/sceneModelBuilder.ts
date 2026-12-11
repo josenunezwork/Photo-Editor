@@ -806,6 +806,8 @@ type SamBoxChoice = { readonly alpha: Uint8Array; readonly score: number; readon
 
 /** Rule-12 counter: box-seeded product prompts sent to `segmentBox` by a boxed people-and-products query. */
 export const peopleAndProductsBoxSeeds = { count: 0 };
+/** Rule-12 counter: `ifRoom` sam-text asks that stopped because the next instance would have evicted a part. */
+export const samTextNoRoomSkips = { count: 0 };
 
 class SceneModelImpl implements SceneModel {
   readonly version = SCENE_MODEL_VERSION;
@@ -1016,6 +1018,15 @@ class SceneModelImpl implements SceneModel {
         this.pickToName.delete(evictedPick);
       }
     }
+  }
+
+  /** True when `part` fits the mask budget (bytes and part count) without evicting any part. */
+  private hasRoomFor(part: ScenePart): boolean {
+    const replaced = this.parts.get(part.name);
+    let totalBytes = part.mask.retainedBytes - (replaced?.mask.retainedBytes ?? 0);
+    for (const existing of this.parts.values()) totalBytes += existing.mask.retainedBytes;
+    return totalBytes <= SCENE_MODEL_LIMITS.maxMaskBytes
+      && this.parts.size + (replaced ? 0 : 1) <= SCENE_MODEL_LIMITS.maxParts;
   }
 
   registerPart(part: ScenePart): ScenePart {
@@ -1495,6 +1506,12 @@ class SceneModelImpl implements SceneModel {
             ...(raw.regionId ? { regionId: raw.regionId } : {}),
             ...(raw.alreadyGrown ? { alreadyGrown: raw.alreadyGrown } : {}),
           });
+          if (part && query.ifRoom && !this.hasRoomFor(part)) {
+            // An optional ask (whole-where floor/wall) never evicts what the scene already holds; later instances
+            // stop too, so a ':1' part never stands without its first instance.
+            samTextNoRoomSkips.count++;
+            break;
+          }
           if (part) {
             if (withinPart) this.partDependencies.set(name, [withinPart.name]);
             else this.partDependencies.delete(name);
