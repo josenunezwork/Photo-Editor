@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8d1c6995fef892bf2ee9226fd89b3ab1c64a7bcf",
-  "editorRevision": "8d1c6995fef892bf2ee9226fd89b3ab1c64a7bcf",
+  "qualifiedBase": "00064f486752da936716ad3cf84a1e397a644390",
+  "editorRevision": "00064f486752da936716ad3cf84a1e397a644390",
   "files": [
     {
       "path": "index.html",
@@ -5666,8 +5666,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "b64eb05e0685e9ff8f319cfb8e4d25270ff072bb7ab5e0d76615bbacfca92e17",
-      "bytes": 200461
+      "sha256": "ce7f5123c4816d3f95ac09cffa5f9817af4e543529c518d8147211d1fcae9e7f",
+      "bytes": 200296
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
@@ -5696,8 +5696,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "78e8144c4843b7587613302e7a3f414578533e5ce6beeacf6d9a70d6be53ea60",
-      "bytes": 142877
+      "sha256": "9ec23d33c5007510d714ebc2f4f3ac235e6943c5f9eef15638064e15f5585de3",
+      "bytes": 144982
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -9086,8 +9086,8 @@
     },
     {
       "path": "src/lib/library/batchExportNamePlanner.ts",
-      "sha256": "13471ea075984efeb23ee8af029770d6bd9a032cadb57daa3cd12a9a161c4ed2",
-      "bytes": 20607
+      "sha256": "9d2a4de33a8aeef5bbf9e287ae749f50f7bd6f4322947b4da1f05df962199673",
+      "bytes": 21162
     },
     {
       "path": "src/lib/library/batchExportNameTemplate.ts",
@@ -17426,8 +17426,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "e57cc5b231856aa736894321ee3ec6853de58b1f1e21ca08eb5926943946e76b",
-      "bytes": 225276
+      "sha256": "6ef293c72df57ae5e71c66bf6dac5edf0dd4b63a5655cbc4b84cfdaef22170ee",
+      "bytes": 225175
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -17616,13 +17616,13 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/ExportSeveralPresets.tsx",
-      "sha256": "e4c41ec2032b2c1d6e8f69f3c32a665c9d831f2e086f08e7cf5d0ba548ad13ef",
-      "bytes": 2869
+      "sha256": "570dd624a59870754964e045acbd97c680820582313a7d6d7a2fc27db0f67a82",
+      "bytes": 3017
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog.tsx",
-      "sha256": "a356ac60b455b716ed2e5a63d188d963c204dbee36821265b3b8b92173a535da",
-      "bytes": 63449
+      "sha256": "c1811949b9e7815b9ad2c982807f26748fe92c5917b73bf69aa6c71123b6dc06",
+      "bytes": 65290
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportAltTextCopy.ts",
@@ -17651,8 +17651,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportReviewCopy.ts",
-      "sha256": "ab6c77e2cbd5a9632944a1a23b8635a599e6a4549095caf0640413be8945afcd",
-      "bytes": 16213
+      "sha256": "b6a54c29bf6805171552bfad92d79465dbce42b3283c4bd708f1f5ebe98047f3",
+      "bytes": 16642
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/catalogueQuickExport.ts",
@@ -17666,8 +17666,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/exportPresetBatch.ts",
-      "sha256": "ad12124bd29b570425d1ae19353f00e763dcf32d614929cbfb9221ec694cde10",
-      "bytes": 5943
+      "sha256": "46abb889c0cc32e764e0fc57be6a6223d50f590705013080adce5e09429c8a2d",
+      "bytes": 6435
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/storedZip.ts",
@@ -18781,8 +18781,8 @@
     },
     {
       "path": "src/ui/projects/projectDocumentBatch.ts",
-      "sha256": "102155da344b85efba93b0c8bba0b5d51706eabcf7ef8e611e6c85768a6305c9",
-      "bytes": 4109
+      "sha256": "eb9bc2f68cfd1ea52ebbc2c186137e8c703b2c12a1f0d5c6b54369a04a30f6b0",
+      "bytes": 5314
     },
     {
       "path": "src/ui/projects/projectDocumentLinkState.ts",

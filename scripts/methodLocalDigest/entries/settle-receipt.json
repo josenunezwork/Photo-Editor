@@ -1,14 +1,14 @@
 {
-  "base": "d9fdecc069da3e4895cf1948826016caae20cf5374fc003b95f8a66cb6b37125",
-  "accepted": "b1a3247d3601e66163ffd641b8e0932c984d2232a1d483e58636657dcda4562e",
+  "base": "b1a3247d3601e66163ffd641b8e0932c984d2232a1d483e58636657dcda4562e",
+  "accepted": "da336ef48d52b00480bc53b25bda27ef4b1ce336ccd9f0fa4cb5f2b50f74bde1",
   "declarations": [
     {
-      "lane": "bs-envelopefast",
+      "lane": "ag-mirrorpost",
       "files": [
-        "src/lib/marketplace/qualification.ts"
+        "src/lib/automation/generalImage/layerProgramRunner.ts"
       ],
       "kind": "equivalent",
-      "reason": "measureSourceObjectEnvelope reuses one studio-sweep field for both arms and runs its fallback seed loop on typed arrays (integer squared gradient, sweep sample inlined bit-identically and skipped where the gradient fails); envelopes are deep-equal to main on every synthetic cell in qualification.envelopeSpeed.test.ts and on all 142 staged harness photos. Other exports are byte-identical."
+      "reason": "Every new branch sits behind GeneralImageRetainedFrame.mirror (warpLayerFrameMaskOnto returns main's warpRetainedFrameMaskOnto call verbatim when absent); layerProgramNativeFrame builds main's native transform unchanged and records the keepReadable grid only for a mirrored frame; saved Looks carry no mirrored frame (mirror was refused with post layers and no stored program has the key). layerProgramRunner.mirrorPost.test.ts pins unmirrored draft/native/no-permission digests recorded on main de23dacbe6 and the mirrored-mapping counter stays 0 for them."
     }
   ],
   "legacyIdentity": []
