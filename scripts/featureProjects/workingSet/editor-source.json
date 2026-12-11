@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "af5865b933002047c0746e64461fb4cf95f68241",
-  "editorRevision": "af5865b933002047c0746e64461fb4cf95f68241",
+  "qualifiedBase": "2643486e46b7a10f80c5cc4d16bf211871076fe9",
+  "editorRevision": "2643486e46b7a10f80c5cc4d16bf211871076fe9",
   "files": [
     {
       "path": "index.html",
@@ -6501,8 +6501,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelAnalysis.ts",
-      "sha256": "e67a1b571146bcc4d44e465d467b86ee54d6418278ba1966c88f38806f9a1b5d",
-      "bytes": 69324
+      "sha256": "b3f1e8173d1fd806e69696ae91f82484267168f4e2ff236939247d22ea4cd06a",
+      "bytes": 72901
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",

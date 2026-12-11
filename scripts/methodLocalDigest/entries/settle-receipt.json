@@ -1,15 +1,14 @@
 {
-  "base": "f4dac6ebcf7a0fc87a13d65f4311c0df25b96f7730ca8ebcb856ff44e9730b9c",
-  "accepted": "85050c928f7a402d7910bdc2744dba70d06fc5da5854369dea4f970f337e0045",
+  "base": "85050c928f7a402d7910bdc2744dba70d06fc5da5854369dea4f970f337e0045",
+  "accepted": "6d05aa529d29c3f7ddfe3ec91ea6b81cd6a226cdb542e84e49e20c78910c968c",
   "declarations": [
     {
-      "lane": "ag-cutoutwhole",
+      "lane": "es-tier0fast",
       "files": [
-        "src/lib/automation/generalImage/sources/opSource.ts",
-        "src/lib/automation/generalImage/sources/layerSourceComposite.ts"
+        "src/lib/automation/generalImage/sceneModelAnalysis.ts"
       ],
-      "kind": "identity-change",
-      "reason": "A cutout-background or replace-background layer whose where covers the whole crop used to refuse (empty-matte); it now takes the backdrop as everything outside the scene's reliable product parts (minus person parts and off-product marks, logos, captions, labels) when that subject is non-empty and at most 95% of the crop. Not shown impossible for a saved Method program to carry such a layer, so saved Looks are qualified again. Every other where and op is byte-identical (opSource.wholeWhere.test.ts)."
+      "kind": "equivalent",
+      "reason": "Host-time cuts with exact outputs only: the straighten Sobel edge field is built once and shared by both tilt axes, edges that cannot vote at any of the 121 angles are dropped by a conservative bound in original order (same vote sums), the line search reuses identical three-bin window sums, the straighten downsample copies bytes directly, maskBoundingBox scans fewer pixels for the same box, and extractDetachedMarginMarks visits only each component's window. No threshold, ordering or tie-break changed. Proof: sceneModelBuilder.tier0Fast.test.ts pins main's serialised scene-model digests (parts, masks, mark cores, geometry, relations, corner repairs, frame facts) on six synthetic scenes, and the serialised tier-0 model is deep-equal to main on all 12 engspeed1 captures."
     }
   ],
   "legacyIdentity": []
