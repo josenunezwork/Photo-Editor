@@ -1,0 +1,6 @@
+{
+  "lane": "bs-envelopefast",
+  "files": ["src/lib/marketplace/qualification.ts"],
+  "kind": "equivalent",
+  "reason": "measureSourceObjectEnvelope reuses one studio-sweep field for both arms and runs its fallback seed loop on typed arrays (integer squared gradient, sweep sample inlined bit-identically and skipped where the gradient fails); envelopes are deep-equal to main on every synthetic cell in qualification.envelopeSpeed.test.ts and on all 142 staged harness photos. Other exports are byte-identical."
+}
