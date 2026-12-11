@@ -23,8 +23,12 @@ export const SAM_SELECTION_MAX_CANDIDATES = 4;
 
 export type SamSelectionPoint = readonly [number, number];
 export type SamSelectionBox = readonly [SamSelectionPoint, SamSelectionPoint];
-/** An interactive candidate's score is the model's own predicted IoU, not measured accuracy. */
-export type SamSelectionScoreKind = 'predicted-iou';
+/**
+ * An interactive candidate's score is the model's own predicted IoU, not measured accuracy.
+ * 'none' means the model gave no score (the desktop shell's one-alpha reply); its score is always 0
+ * and is never shown. The paired worker only ever sends 'predicted-iou'.
+ */
+export type SamSelectionScoreKind = 'predicted-iou' | 'none';
 
 export interface SamSelectionPrompts {
   readonly foreground: readonly SamSelectionPoint[];
@@ -145,13 +149,13 @@ export function parseSamSelectionResponse(value: unknown): SamSelectionResponse 
   const masks: SamSelectionMask[] = [];
   for (const raw of record.masks) {
     const mask = exact(raw, ['alpha8Base64', 'score', 'scoreKind']);
-    if (!mask || typeof mask.alpha8Base64 !== 'string' || byteLength(mask.alpha8Base64) !== record.width * record.height || typeof mask.score !== 'number' || !Number.isFinite(mask.score) || mask.score < 0 || mask.score > 1 || mask.scoreKind !== 'predicted-iou') return null;
+    if (!mask || typeof mask.alpha8Base64 !== 'string' || byteLength(mask.alpha8Base64) !== record.width * record.height || typeof mask.score !== 'number' || !Number.isFinite(mask.score) || mask.score < 0 || mask.score > 1 || !(mask.scoreKind === 'predicted-iou' || mask.scoreKind === 'none' && mask.score === 0)) return null;
     const alpha = atob(mask.alpha8Base64);
     for (let index = 0; index < alpha.length; index += 1) {
       const value = alpha.charCodeAt(index);
       if (value !== 0 && value !== 255) return null;
     }
-    masks.push({ alpha8Base64: mask.alpha8Base64, score: mask.score, scoreKind: 'predicted-iou' });
+    masks.push({ alpha8Base64: mask.alpha8Base64, score: mask.score, scoreKind: mask.scoreKind });
   }
   const elapsed = exact(record.elapsedMs, ['encode', 'decode']);
   if (!elapsed || typeof elapsed.encode !== 'number' || typeof elapsed.decode !== 'number' || !Number.isFinite(elapsed.encode) || !Number.isFinite(elapsed.decode) || elapsed.encode < 0 || elapsed.decode < 0 || elapsed.encode > 90_000 || elapsed.decode > 90_000) return null;
