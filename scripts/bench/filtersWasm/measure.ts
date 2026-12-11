@@ -3,6 +3,11 @@
  * (native/filters-wasm), on synthetic 12 MP and 24 MP images, median of 3 runs each, plus the WASM output's
  * distance from JS and the process RSS after the call (the WASM copy in/out is inside it).
  * Run: npx vite-node scripts/bench/filtersWasm/measure.ts [WxH,WxH] [median,retinex,resize]
+ *
+ * `retinex-ab` instead times two builds of filters.wasm against each other on the raw `retinex_rgba` export: the
+ * module at BASE_WASM (e.g. main's, from `git show main:native/filters-wasm/filters.wasm`) and this checkout's,
+ * a fresh instance per call (as the loader retires one after a large call), interleaved, median of 5, opaque and
+ * partly transparent frames, plus the output distance between the two builds.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -31,6 +36,22 @@ function synthetic(width: number, height: number): RgbaImage {
     data[i + 1] = (y * 255) / height;
     data[i + 2] = s >>> 24;
     data[i + 3] = 255;
+  }
+  return { width, height, data };
+}
+
+// The parity test's frame (gradient + noise + a hard edge); `synthetic` above has too narrow a stretch for
+// retinex since the near-flat rule (both paths hand it back to JS with code 2).
+function gradientFrame(width: number, height: number, partial: boolean): RgbaImage {
+  const data = new Uint8ClampedArray(width * height * 4);
+  let s = 7;
+  const next = () => (s = (Math.imul(s, 1103515245) + 12345) >>> 0) >>> 24;
+  for (let p = 0, i = 0; p < width * height; p += 1, i += 4) {
+    const x = p % width, y = (p / width) | 0;
+    data[i] = ((x * 255) / (width - 1) + (next() & 31)) & 255;
+    data[i + 1] = x > width / 2 ? 230 - (next() & 15) : 20 + (next() & 15);
+    data[i + 2] = next();
+    data[i + 3] = !partial ? 255 : (x + y * 3) % 7 === 0 ? 0 : next();
   }
   return { width, height, data };
 }
@@ -91,8 +112,9 @@ for (const [w, h] of sizes) {
     row('median r1', js.ms, null, wasm, distance(js.out.data, wasm.out.data));
   }
   if (ops.includes('retinex')) {
-    const js = await median3(() => multiScaleRetinex(img), false);
-    const wasm = await median3(() => multiScaleRetinex(img), true);
+    const frame = gradientFrame(w, h, false);
+    const js = await median3(() => multiScaleRetinex(frame), false);
+    const wasm = await median3(() => multiScaleRetinex(frame), true);
     row('retinex', js.ms, null, wasm, distance(js.out.data, wasm.out.data));
   }
   if (resize32) {
@@ -102,6 +124,49 @@ for (const [w, h] of sizes) {
     const f32 = await median3(() => resize32(source, RESIZE_EDGE, th), false);
     const wasm = await median3(() => resizeExportPixels(source, RESIZE_EDGE, th), true);
     row(`resize ->${RESIZE_EDGE}`, js.ms, f32.ms, wasm, distance(js.out.data, wasm.out.data));
+  }
+}
+
+if (ops.includes('retinex-ab')) {
+  const basePath = process.env.BASE_WASM;
+  if (!basePath) throw new Error('retinex-ab needs BASE_WASM=<path to the baseline filters.wasm>');
+  const builds = [
+    { name: 'base', module: new WebAssembly.Module(readFileSync(basePath)), ms: [] as number[], out: null as Uint8Array | null },
+    { name: 'this', module: new WebAssembly.Module(readFileSync(join(repo, 'native/filters-wasm/filters.wasm'))), ms: [] as number[], out: null as Uint8Array | null },
+  ];
+  type RawExports = { memory: WebAssembly.Memory; alloc(n: number): number; retinex_rgba(...args: number[]): number };
+  const once = (module: WebAssembly.Module, img: RgbaImage) => {
+    const ex = new WebAssembly.Instance(module, {}).exports as unknown as RawExports;
+    const len = img.data.length;
+    const src = ex.alloc(len), dst = ex.alloc(len), sigmas = ex.alloc(24);
+    new Uint8Array(ex.memory.buffer, src, len).set(img.data);
+    new Uint8Array(ex.memory.buffer, dst, len).set(img.data);
+    new Float64Array(ex.memory.buffer, sigmas, 3).set([15, 80, 250]);
+    const start = performance.now();
+    const code = ex.retinex_rgba(src, dst, img.width, img.height, sigmas, 3, 125, 46, 1);
+    const ms = performance.now() - start;
+    if (code !== 0) throw new Error(`retinex_rgba returned ${code}`);
+    return { ms, out: new Uint8Array(ex.memory.buffer, dst, len).slice(), memoryMb: Math.round(ex.memory.buffer.byteLength / 2 ** 20) };
+  };
+  console.log(`retinex-ab | load ${(await import('node:os')).loadavg().map((v) => v.toFixed(1)).join(' ')}`);
+  console.log('size | alpha | base ms | this ms | speed-up | this vs base | wasm memory base/this MB');
+  for (const [w, h] of sizes) {
+    for (const alpha of ['opaque', 'partial'] as const) {
+      const img = gradientFrame(w, h, alpha === 'partial');
+      const memory: number[] = [];
+      for (const b of builds) b.ms = [];
+      for (let round = 0; round < 5; round += 1) {
+        for (const b of builds) {
+          const r = once(b.module, img);
+          b.ms.push(r.ms);
+          b.out = r.out;
+          if (round === 0) memory.push(r.memoryMb);
+        }
+      }
+      const med = (v: number[]) => [...v].sort((a, b) => a - b)[2]!;
+      const [base, mine] = [med(builds[0]!.ms), med(builds[1]!.ms)];
+      console.log(`${w}x${h} | ${alpha} | ${base.toFixed(0)} | ${mine.toFixed(0)} | ${(base / mine).toFixed(2)}x | ${distance(builds[0]!.out!, builds[1]!.out!)} | ${memory.join('/')}`);
+    }
   }
 }
 rmSync(join(repo, '.tmp', 'bench-filters-wasm'), { recursive: true, force: true });
