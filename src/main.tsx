@@ -9,6 +9,7 @@ import { consumeEngineOfferFromLocation } from './lib/shell/engineOffer';
 import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceMode';
 import { hostedAccessConfig } from './lib/hosted/config';
 import { bootPlatformHost } from './lib/platform/host/platformHost';
+import { startDesktopFileOpen } from './lib/platform/desktopFileOpen';
 import { markServiceWorkerUpdateReady, watchForServiceWorkerUpdate } from './lib/platform/swUpdate';
 import { AppErrorBoundary } from './ui/AppErrorBoundary';
 import './index.css';
@@ -68,6 +69,7 @@ function mount(): void {
       </AppErrorBoundary>
     </React.StrictMode>,
   );
+  startDesktopFileOpen();
 }
 
 // A browser mounts synchronously, exactly as before; a desktop shell's host is installed first.

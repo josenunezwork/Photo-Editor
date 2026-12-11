@@ -31,6 +31,33 @@ mac:
   hardenedRuntime: false
   gatekeeperAssess: false
   icon: ../public/icon-512.png
+# Document types the app can open from Finder. Rank Alternate: it appears in "Open With" and never
+# becomes anyone's default viewer unasked.
+fileAssociations:
+  - ext: [jpg, jpeg]
+    name: JPEG image
+    role: Editor
+    rank: Alternate
+  - ext: png
+    name: PNG image
+    role: Editor
+    rank: Alternate
+  - ext: webp
+    name: WebP image
+    role: Editor
+    rank: Alternate
+  - ext: [tif, tiff]
+    name: TIFF image
+    role: Editor
+    rank: Alternate
+  - ext: [heic, heif]
+    name: HEIF image
+    role: Editor
+    rank: Alternate
+  - ext: psd
+    name: Photoshop document
+    role: Editor
+    rank: Alternate
 # Electron fuses, flipped at package time and read back by the package script.
 electronFuses:
   runAsNode: false
