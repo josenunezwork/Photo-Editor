@@ -3,11 +3,9 @@ import { colorManagementGLSL } from '@/engine/shaders/common';
 import { Program } from './program';
 import type { FullscreenQuad } from './quad';
 import type { Texture } from './texture';
+import { GRADIENT_FILL_MAX_STOPS } from './gradientFillShape';
 
-/** Colour stops one gradient draw can carry as uniforms; a longer ramp keeps the CPU fill. */
-export const GRADIENT_FILL_MAX_STOPS = 16;
-
-export const GRADIENT_FILL_SHAPE = { linear: 0, reflected: 1, radial: 2, conical: 3 } as const;
+export { GRADIENT_FILL_MAX_STOPS, GRADIENT_FILL_SHAPE } from './gradientFillShape';
 
 /**
  * One Gradient tool fill, in the drawable's source pixels (row 0 at the top).
