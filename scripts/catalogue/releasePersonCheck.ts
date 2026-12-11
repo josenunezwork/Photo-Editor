@@ -12,6 +12,7 @@ import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubjec
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { batchRead } from './batchJournal';
 import type { SharedMethodSamPort } from './methodWorker';
+import { samWorkerPlan } from './samWorkerPlan';
 import { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
 type Frame = { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
@@ -261,26 +262,33 @@ export function forkReleasePersonReader(input: string, method: unknown, start: (
   };
 }
 
-/** Past 4 workers the check gains little: 165 photos took 221 s on 4 and 203 s on 8. */
-export const RELEASE_PERSON_MAX_WORKERS = 4;
+/**
+ * The most person-check workers. Measured 2026-12-10 (w-samscale, 20 synthetic person photos, median of 3 interleaved):
+ * 4 workers on one shared SAM 3.1 child 28.3 s, 8 on one 29.8 s, 8 on two children 25.0 s, 4 on four 31.6 s. More
+ * workers only help with a child per `RELEASE_PERSON_WORKERS_PER_CHILD` of them.
+ */
+export const RELEASE_PERSON_MAX_WORKERS = 8;
+/** Workers per shared SAM 3.1 child: 4 (8 on two children was the fastest arm; 8 on one, and one each, were slower). */
+export const RELEASE_PERSON_WORKERS_PER_CHILD = 4;
 /**
  * One worker's person model and object model: 1,682 MB peak running both on a 4:5 1K photo, rounded up. Its SAM 3.1
- * is the run's shared child (`RELEASE_PERSON_SAM_BYTES`). Measured 2026-12-10 (`ps` RSS every 100 ms).
+ * is a shared child (`RELEASE_PERSON_SAM_BYTES`). Measured 2026-12-10 (`ps` RSS every 100 ms).
  */
 const RELEASE_PERSON_WORKER_BYTES = 1.75 * 1024 ** 3;
 /**
- * The run's one SAM 3.1 child, shared by every worker: 6,908 MB peak at load, rounded up. When each worker started its
- * own, 4 workers peaked at 24,928-29,646 MB; sharing one, at 9,947-10,124 MB (20 photos, 3 runs each, 2026-12-10).
+ * One shared SAM 3.1 child: 4.47-5.05 GiB peak `top` footprint (MPS memory included) across the w-samscale person arms
+ * (2026-12-10), rounded up to a quarter GiB. It was 7 GiB (w-personsamshare: 6,908 MB RSS at load).
  */
-const RELEASE_PERSON_SAM_BYTES = 7 * 1024 ** 3;
+const RELEASE_PERSON_SAM_BYTES = 5.25 * 1024 ** 3;
 
 /**
- * Person-check workers for `count` photos: the release's --jobs, at most `RELEASE_PERSON_MAX_WORKERS`, and no more than
- * fit the memory free now after 1 GiB of headroom and the shared SAM 3.1 child. --jobs is sized for Method's workers.
+ * Person-check workers for `count` photos (`samWorkerPlan`): as many shared SAM 3.1 children as fit in the memory free
+ * now after 1 GiB of headroom, `RELEASE_PERSON_WORKERS_PER_CHILD` workers each, at most the release's --jobs, the
+ * photo count and `RELEASE_PERSON_MAX_WORKERS`. --jobs is sized for Method's workers.
  */
 export function releasePersonWorkerCount(jobs: number, count: number, available = process.availableMemory?.() ?? freemem()): number {
-  const fit = Math.floor((available - 1024 ** 3 - RELEASE_PERSON_SAM_BYTES) / RELEASE_PERSON_WORKER_BYTES);
-  return Math.max(1, Math.min(jobs, count, RELEASE_PERSON_MAX_WORKERS, fit));
+  return samWorkerPlan({ available, cores: Number.MAX_SAFE_INTEGER, perWorkerBytes: RELEASE_PERSON_WORKER_BYTES, childBytes: RELEASE_PERSON_SAM_BYTES,
+    ratio: RELEASE_PERSON_WORKERS_PER_CHILD, maxWorkers: Math.max(1, Math.min(jobs, count, RELEASE_PERSON_MAX_WORKERS)) }).workers;
 }
 
 type SubjectSupport = { readonly support: { readonly segmenter?: MethodSamPort }; close(): Promise<void> };
@@ -289,6 +297,8 @@ export interface ReleasePersonCheckOptions {
   readonly openSupport?: (method: unknown) => Promise<SubjectSupport>;
   readonly fork?: () => ChildProcess;
   readonly workers?: number;
+  /** Workers per shared SAM 3.1 child (`shareMethodSegmenters`); the bench varies it, the release uses the default. */
+  readonly perChild?: number;
 }
 
 /**
@@ -304,7 +314,7 @@ export async function runReleasePersonCheck(input: string, method: unknown, sour
   const openSupport = options.openSupport ?? (async (method: unknown) => (await import('./localMethod')).openCatalogueSubjectSupport({ method }));
   const subject = await openSupport(method).catch(() => undefined);
   const port = subject?.support.segmenter;
-  const segmenters = port ? (await import('./methodWorker')).shareMethodSegmenters(port, () => openSupport(method)) : undefined;
+  const segmenters = port ? (await import('./methodWorker')).shareMethodSegmenters(port, () => openSupport(method), options.perChild ?? RELEASE_PERSON_WORKERS_PER_CHILD) : undefined;
   let opened = 0;
   try {
     return await runReleasePersonPool(sources, workers,
