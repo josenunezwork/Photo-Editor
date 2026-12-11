@@ -333,6 +333,8 @@ type MetricsKey = Pick<ProjectMethodResultRow, 'ordinal' | 'documentRefId' | 'ca
  */
 export class ProjectMethodResultMetrics {
   private readonly entries = new Map<string, CatalogueSetRowMetrics | null>();
+  /** Rows sent to the measure worker by `fillVisible` and not answered yet. */
+  private readonly pending = new Set<string>();
 
   static key(row: MetricsKey): string | null {
     return row.candidateDigest ? JSON.stringify([row.ordinal, row.documentRefId, row.candidateDigest]) : null;
@@ -346,7 +348,7 @@ export class ProjectMethodResultMetrics {
 
   needs(row: MetricsKey): boolean {
     const key = ProjectMethodResultMetrics.key(row);
-    return !!key && !this.entries.has(key);
+    return !!key && !this.entries.has(key) && !this.pending.has(key);
   }
 
   /** Stores metrics measured elsewhere (the measure worker); returns false when the row already had an entry. */
@@ -367,5 +369,21 @@ export class ProjectMethodResultMetrics {
     }
     this.entries.set(key, metrics);
     return true;
+  }
+
+  /**
+   * The visible-row measure: a copy of `pixels` goes to `client`, since the tile keeps its own buffer. Measured here
+   * (`fill`) when there is no client or no pixels, or once the client fails. True or a promise of true when a new
+   * entry is stored; false when the row already had one or is in flight.
+   */
+  fillVisible(row: MetricsKey, pixels: ResultPixels | null, client: ResultMeasureClient | null): boolean | Promise<boolean> {
+    const key = ProjectMethodResultMetrics.key(row);
+    if (!key || this.entries.has(key) || this.pending.has(key)) return false;
+    if (!client || !pixels) return this.fill(row, pixels);
+    this.pending.add(key);
+    return client.measure(row.documentRefId, { width: pixels.width, height: pixels.height, rgba: pixels.rgba.slice() }).then(
+      metrics => { this.pending.delete(key); return this.record(row, metrics); },
+      () => { this.pending.delete(key); return this.fill(row, pixels); },
+    );
   }
 }
