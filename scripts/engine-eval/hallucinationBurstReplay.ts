@@ -4,8 +4,10 @@
  * the chance-aware minimum, and verdict flips are printed both ways. Saved replies hold photo-derived pixels, so they
  * are only read from the folders given, and flip planes are written outside the repository.
  *
- * usage: npx vite-node scripts/engine-eval/hallucinationBurstReplay.ts -- <out dir> <archive folder>...
- * An archive folder is walked for `call-*` directories holding `checks-0.json` and `plane-*.png`.
+ * usage: npx vite-node scripts/engine-eval/hallucinationBurstReplay.ts -- [--collateral-gate] [--only <text>] <out dir> <archive folder>...
+ * An archive folder is walked for `call-*` directories holding `checks-0.json` and `plane-*.png`. `--collateral-gate`
+ * recomposes with the collateral gate in report mode (target boxes parsed from the saved prompt); `--only` keeps calls
+ * whose label contains the text.
  */
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -29,18 +31,24 @@ async function findCalls(root: string, depth = 0): Promise<string[]> {
   return calls;
 }
 
-interface Arm { verdict: string; rejectedCheck: string | null; observations: AlignedBurstObservation[]; pixels: Uint8Array | null }
+interface Arm { verdict: string; rejectedCheck: string | null; observations: AlignedBurstObservation[]; pixels: Uint8Array | null; gate: string }
 
 function replay(cassette: PaidCarrierCassette, rule: AlignedBurstRule): Arm {
   const observations: AlignedBurstObservation[] = [];
   let pixels = null as Uint8Array | null;
   const report = withAlignedBurstRule(rule, () => replayPaidCarrierCassette(cassette, {
-    compose: input => { const out = composePaidCarrierResult(input); pixels = out.pixels; return out; },
+    compose: input => { const out = composePaidCarrierResult(collateralGate ? { ...input, gateMode: 'report' } : input); pixels = out.pixels; return out; },
   }), observation => observations.push(observation));
-  return { verdict: report.replay.verdict, rejectedCheck: report.replay.rejectedCheck, observations, pixels };
+  const measured = report.replay.measurements ?? {};
+  const gate = Object.entries(measured).filter(([key]) => /^collateral|^promptTargetBoxes/.test(key)).map(([key, value]) => `${key}=${value}`).join(',');
+  return { verdict: report.replay.verdict, rejectedCheck: report.replay.rejectedCheck, observations, pixels, gate };
 }
 
-const [outDir, ...roots] = process.argv.slice(2).filter(arg => arg !== '--');
+const args = process.argv.slice(2).filter(arg => arg !== '--');
+const collateralGate = args.includes('--collateral-gate');
+const onlyAt = args.indexOf('--only');
+const only = onlyAt >= 0 ? args.splice(onlyAt, 2)[1] ?? '' : '';
+const [outDir, ...roots] = args.filter(arg => arg !== '--collateral-gate');
 if (!outDir || roots.length === 0 || refused(outDir)) throw new Error('usage: hallucinationBurstReplay.ts -- <out dir> <archive folder>...');
 await mkdir(outDir, { recursive: true });
 const rows: Record<string, unknown>[] = [];
@@ -50,6 +58,7 @@ for (const root of roots) {
   for (const call of await findCalls(root)) {
     const id = relative(root, call).replaceAll('/', '__') || call;
     const label = `${root.split('/').filter(Boolean).pop()}:${id}`;
+    if (only && !label.includes(only)) continue;
     try {
       const cassette = await loadPaidCarrierCassette(call);
       calls++;
@@ -73,7 +82,8 @@ for (const root of roots) {
       }
       console.log(label, `recorded=${row.recorded}`, `fixed=${row.fixed}${row.fixedCheck ? `(${row.fixedCheck})` : ''}`,
         `chance=${row.chance}${row.chanceCheck ? `(${row.chanceCheck})` : ''}`,
-        last ? `strokes=${last.strokes} longest=${last.longest} pairs=${last.pairs} min=${last.base}->${last.minimum}` : 'burst=not-reached');
+        last ? `strokes=${last.strokes} longest=${last.longest} pairs=${last.pairs} min=${last.base}->${last.minimum}` : 'burst=not-reached',
+        collateralGate ? `gate[${chance.gate || 'not-run'}]` : '');
     } catch (error) {
       errors++;
       console.log(label, 'ERROR', error instanceof Error ? error.message : error);
