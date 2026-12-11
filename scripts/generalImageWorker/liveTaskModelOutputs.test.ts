@@ -153,7 +153,7 @@ describe('refused turns and the projected prompt size (tl9-agyrefused)', () => {
   afterEach(() => { vi.resetAllMocks(); });
 
   /** Runs one request through the real agy provider (process stubbed) and returns [bytes the process received, the sink entry]. */
-  async function throughProvider(request: GeneralImageModelRequest): Promise<{ sent: number; entry: LiveModelOutput }> {
+  async function throughProvider(request: GeneralImageModelRequest, sessionReuse?: 'task-role'): Promise<{ sent: number; entry: LiveModelOutput }> {
     let sent = 0;
     run.mockImplementation((async (turn: { systemAppend: string; promptBlocks: readonly { type: string; text?: string }[] }) => {
       sent = Buffer.byteLength(turn.systemAppend) + turn.promptBlocks.reduce((sum, block) => sum + (block.type === 'text' ? Buffer.byteLength(block.text ?? '') : 0), 0);
@@ -161,7 +161,7 @@ describe('refused turns and the projected prompt size (tl9-agyrefused)', () => {
     }) as never);
     const inbox = createAgyDiagnosticInbox();
     const config = agyConfig();
-    const backend = createAgyCliGeneralImageProviderBackend({ executablePath: '/fixture/agy', workerId: 'w', onDiagnostic: inbox.push });
+    const backend = createAgyCliGeneralImageProviderBackend({ executablePath: '/fixture/agy', workerId: 'w', onDiagnostic: inbox.push, ...(sessionReuse ? { sessionReuse } : {}) });
     const sink: LiveModelOutput[] = [];
     captureCliModelTurns(backend as never, config, () => 0, sink, inbox);
     await backend.propose(request, new AbortController().signal);
@@ -176,6 +176,13 @@ describe('refused turns and the projected prompt size (tl9-agyrefused)', () => {
     expect(entry.request!.requestStringBytes).toBeLessThan(sent / 2);
   });
 
+  it('writes the real provider\'s session fields and token split: stateless by default, keyed under task-role (es-agysession2)', async () => {
+    const stateless = (await throughProvider(baseRequest)).entry.agy!;
+    expect(stateless).toMatchObject({ sessionKeyed: false, sessionReused: false, continuationSent: false, cachedInputTokens: 0, uncachedInputTokens: 6 });
+    const keyed = (await throughProvider(baseRequest, 'task-role')).entry.agy!;
+    expect(keyed).toMatchObject({ sessionKeyed: true, continuationSent: false, cachedInputTokens: 0, uncachedInputTokens: 6 });
+  });
+
   it('does not move the projected size when refused attempts are added to a repair request', () => {
     const scene: LayerProgramWireScene = { native: { width: 100, height: 80 }, working: { width: 100, height: 80 }, backdrop: 'plain', subject: { x: 1, y: 1, width: 50, height: 50 }, tilt: 0, corners: [], logoReference: false, upscale: true, markRemoval: true, localSkills: 'qualified', localSkillSegmentation: true, inpaintDonorAvailable: true, inpaintLamaAvailable: true, generativeEditAvailable: true, parts: [{ pick: 1, id: 'subject', kind: 'product', label: 'Locker', box: { left: 1500, top: 1250, right: 6500, bottom: 8750 }, reliable: true }] };
     const attempt = (i: number): Attempt => ({ attemptId: `att-${String(i)}`, layerId: 'fix', rung: 'source:inpaint:donor', sourceKind: 'source:inpaint:donor', outcome: 'refused', reason: 'no-verified-patch', costMicros: 0 });
@@ -187,5 +194,40 @@ describe('refused turns and the projected prompt size (tl9-agyrefused)', () => {
     expect(none.projectedPromptBytes).toBeGreaterThan(500);
     expect(five.projectedPromptBytes).toBe(none.projectedPromptBytes);
     expect(five.requestStringBytes).toBeGreaterThan(none.requestStringBytes);
+  });
+});
+
+describe('session reuse fields in the agy block (es-agysession2)', () => {
+  const usage = (inputTokens: number, cachedInputTokens: number) => ({ inputTokens, outputTokens: 10, cachedInputTokens, cacheWriteTokens: 0, estimatedCostMicros: 0 });
+  // The diagnostic as the provider builds it; the keys main wrote are the first seven.
+  const diagnostic = (over: Record<string, unknown> = {}) => ({
+    version: 1, taskId: 't1', route: 'critic', model: 'm', effort: 'low', process: null, stream: null, chargedMicros: 0,
+    invalidJson: 0, invalidProposal: 0, inactivityRetries: 0, protocolErrorRetries: 0, proposalEnvelope: null, stage: 'validated', delivery: 'pending',
+    usage: usage(23_711, 14_956), sessionReused: false, sessionKeyed: false, continuationSent: false, ...over,
+  }) as unknown as AgyCliTurnDiagnostic;
+  const take = (value: AgyCliTurnDiagnostic) => { const inbox = createAgyDiagnosticInbox(); inbox.push(value); return inbox.take('critic', 't1'); };
+  const turn = { proposal: { kind: 'critique' }, receipt: { model: 'm' } };
+  const NEW_KEYS = ['sessionKeyed', 'sessionReused', 'continuationSent', 'cachedInputTokens', 'uncachedInputTokens'];
+  const MAIN_AGY = '{"invalidJson":0,"invalidProposal":0,"inactivityRetries":0,"protocolErrorRetries":0,"proposalEnvelope":null,"stage":"validated","delivery":"pending"}';
+
+  it('writes a continuation turn with sessionKeyed / sessionReused / continuationSent true and its cached and uncached input', () => {
+    // The B-t3-r1 second critic turn: 31,149 input of which 23,034 cached.
+    const out = cliModelOutput({ role: 'critic', routing: { route: 'critic' }, taskId: 't1' }, turn, 0, take(diagnostic({ sessionKeyed: true, sessionReused: true, continuationSent: true, usage: usage(31_149, 23_034) })));
+    expect(out.agy).toMatchObject({ sessionKeyed: true, sessionReused: true, continuationSent: true, cachedInputTokens: 23_034, uncachedInputTokens: 8_115 });
+  });
+
+  it('writes a stateless turn with sessionKeyed false, and every key main wrote byte-identical and in order', () => {
+    const out = cliModelOutput({ role: 'critic', routing: { route: 'critic' }, taskId: 't1' }, turn, 0, take(diagnostic()));
+    expect(out.agy).toMatchObject({ sessionKeyed: false, sessionReused: false, continuationSent: false, cachedInputTokens: 14_956, uncachedInputTokens: 8_755 });
+    const mainShape = JSON.parse(JSON.stringify(out)) as { agy: Record<string, unknown> };
+    for (const key of NEW_KEYS) delete mainShape.agy[key];
+    expect(JSON.stringify(mainShape.agy)).toBe(MAIN_AGY);
+    // The new keys only append: the record's text up to the old last key is unchanged.
+    expect(JSON.stringify(out.agy).startsWith(MAIN_AGY.slice(0, -1) + ',"sessionKeyed":false')).toBe(true);
+  });
+
+  it('writes null token counts for a turn that reported no usage', () => {
+    const out = cliModelOutput({ role: 'critic', routing: { route: 'critic' }, taskId: 't1' }, turn, 0, take(diagnostic({ usage: null, stage: 'process', delivery: 'refused' })));
+    expect(out.agy).toMatchObject({ sessionKeyed: false, cachedInputTokens: null, uncachedInputTokens: null });
   });
 });
