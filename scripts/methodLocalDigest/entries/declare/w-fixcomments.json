@@ -1,6 +1,0 @@
-{
-  "lane": "w-fixcomments",
-  "files": ["src/lib/marketplace/qualification.ts"],
-  "kind": "equivalent",
-  "reason": "Comment-only change: one doc block moved above the function it describes; no executable token changed, so no saved Look can produce different output."
-}

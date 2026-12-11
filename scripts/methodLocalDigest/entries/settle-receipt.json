@@ -1,14 +1,14 @@
 {
-  "base": "f183d6c7f50d0ea8bd20fd0d6ead06f69432fe21d9e9133d219da3c2b0d9a9a3",
-  "accepted": "7b282523a9f371bdf4d354555fdea4fd45b6d9266b2fecf45c3e232b7dc1f34d",
+  "base": "7b282523a9f371bdf4d354555fdea4fd45b6d9266b2fecf45c3e232b7dc1f34d",
+  "accepted": "0a327c301b7d9b043ecd6bf0ebf45b84452af6cab814b94563634e3b2e5dbbe5",
   "declarations": [
     {
-      "lane": "w-framejs",
+      "lane": "w-fixcomments",
       "files": [
-        "src/lib/selection/subjectBackgroundFill.ts"
+        "src/lib/marketplace/qualification.ts"
       ],
       "kind": "equivalent",
-      "reason": "findEnclosedBackdrop rewritten without per-pixel allocation (explicit left/right/up/down neighbour checks in the same order, queue and flood stack share one Int32 plane, sweep row weights hoisted with the same products in the same order); exported for its test. subjectBackgroundFill.frameAlloc.test.ts proves the mask byte-equal to the pre-change function on 6 synthetic scenes x 2 reaches; a 12 MP in-process A/B showed byte-equal frames. Re-pin: the lander settles the digest unchanged."
+      "reason": "Comment-only change: one doc block moved above the function it describes; no executable token changed, so no saved Look can produce different output."
     }
   ],
   "legacyIdentity": []
