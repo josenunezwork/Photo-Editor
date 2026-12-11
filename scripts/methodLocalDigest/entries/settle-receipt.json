@@ -1,14 +1,14 @@
 {
-  "base": "38fd29c3e30ac842ca788322426e03c49625f11d4598f7e60294f5b9dfe9eb90",
-  "accepted": "5d2e67985cc4230b55b7a3022af108d262363cc0722bab31270407e0d7ea268a",
+  "base": "5d2e67985cc4230b55b7a3022af108d262363cc0722bab31270407e0d7ea268a",
+  "accepted": "c31b7f926444aadbd1b4cb755e072f25212924dd4aac495a2554dae64df72830",
   "declarations": [
     {
-      "lane": "w-pngfilterspec",
+      "lane": "desk-folder-brandsum",
       "files": [
-        "src/lib/export/pngWriter.ts"
+        "src/lib/library/projectPhotoBrandRaster.ts"
       ],
-      "kind": "equivalent",
-      "reason": "filterScanlines split into per-filter scorers with a per-pixel early exit; encodeRgba8Png bytes identical to main's writer (copied as oracle) on 500 seeded images plus per-filter winner images at levels 0, 1, 6 and 9 (pngWriter.filterParity.test.ts); the fast path is unchanged"
+      "kind": "identity-change",
+      "reason": "decodeProjectPhotoForBrandMarks gains a folder branch that decodes the verified File idle prep passes, so a linked-folder photo's prep row now carries a brandSummary (main: always undefined). collectProjectBrandMarks reads prep brandSummary values, so a project's learned brand-mark set, and the Method/saved-Look output built on it, can now include folder photos. Moving the digest also re-prepares folder prep rows written without a summary. Snapshot and handle branches are byte-identical; a folder ref without a File still returns null."
     }
   ],
   "legacyIdentity": []

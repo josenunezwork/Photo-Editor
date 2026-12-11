@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6456f5923ce756cd22ff130737d326999ae57eaa",
-  "editorRevision": "6456f5923ce756cd22ff130737d326999ae57eaa",
+  "qualifiedBase": "7a5fc5ebb7a1613ffeb901d87a74fb86683c50ea",
+  "editorRevision": "7a5fc5ebb7a1613ffeb901d87a74fb86683c50ea",
   "files": [
     {
       "path": "index.html",
@@ -5896,7 +5896,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "a1da3deaa6d68a6b223846ce89d3c86182cf74c23efb4c8f67af3943d26bf1f5",
+      "sha256": "362272baee3824e4a554a8fdabd360d6fc6fe589f716dbc0819597e8b5fcccb8",
       "bytes": 19636
     },
     {
@@ -9331,8 +9331,8 @@
     },
     {
       "path": "src/lib/library/projectPhotoBrandRaster.ts",
-      "sha256": "0f75b3d95cd0635ef1776cdcc983d0e918e023a865a19870fa7353ab18f9edc6",
-      "bytes": 3713
+      "sha256": "42d4aabf405c7574bdfba365dda6315c200cf674495b2684b0b81639feaf3772",
+      "bytes": 4286
     },
     {
       "path": "src/lib/library/projectPhotoHead.ts",
@@ -9341,8 +9341,8 @@
     },
     {
       "path": "src/lib/library/projectPhotoMeasurements.ts",
-      "sha256": "b132be41d459e62719136323200e4fa3ffdcd18bc6ab14a0fe3549363863111c",
-      "bytes": 8161
+      "sha256": "9603af5ff5dc246e7875757b5ed3a6a3ae92d0dee398c22820ec0548238bb244",
+      "bytes": 8463
     },
     {
       "path": "src/lib/library/projectPhotoNames.ts",

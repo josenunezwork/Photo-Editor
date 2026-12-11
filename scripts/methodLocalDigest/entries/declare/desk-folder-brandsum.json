@@ -1,6 +1,0 @@
-{
-  "lane": "desk-folder-brandsum",
-  "files": ["src/lib/library/projectPhotoBrandRaster.ts"],
-  "kind": "identity-change",
-  "reason": "decodeProjectPhotoForBrandMarks gains a folder branch that decodes the verified File idle prep passes, so a linked-folder photo's prep row now carries a brandSummary (main: always undefined). collectProjectBrandMarks reads prep brandSummary values, so a project's learned brand-mark set, and the Method/saved-Look output built on it, can now include folder photos. Moving the digest also re-prepares folder prep rows written without a summary. Snapshot and handle branches are byte-identical; a folder ref without a File still returns null."
-}

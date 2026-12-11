@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 49,
+  "epoch": 50,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -184,7 +184,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "row": "78e8144c4843b7587613302e7a3f414578533e5ce6beeacf6d9a70d6be53ea60",
+      "row": "9ec23d33c5007510d714ebc2f4f3ac235e6943c5f9eef15638064e15f5585de3",
       "accepted": "9ec23d33c5007510d714ebc2f4f3ac235e6943c5f9eef15638064e15f5585de3"
     },
     {
@@ -564,8 +564,8 @@
     },
     {
       "file": "src/lib/library/projectPhotoBrandRaster.ts",
-      "row": "0f75b3d95cd0635ef1776cdcc983d0e918e023a865a19870fa7353ab18f9edc6",
-      "accepted": "0f75b3d95cd0635ef1776cdcc983d0e918e023a865a19870fa7353ab18f9edc6"
+      "row": "42d4aabf405c7574bdfba365dda6315c200cf674495b2684b0b81639feaf3772",
+      "accepted": "42d4aabf405c7574bdfba365dda6315c200cf674495b2684b0b81639feaf3772"
     },
     {
       "file": "src/lib/library/projectPhotoPrep.worker.ts",
@@ -589,7 +589,7 @@
     },
     {
       "file": "src/lib/export/pngWriter.ts",
-      "row": "c0c6de95f7cfbdf589797d72ac166323ce4b697e6bbdf6305fad1a12ef5f6739",
+      "row": "0a9e3bd55f5330741ae926de8e37b67537834a1a134d03cf612fcd8eb375e14f",
       "accepted": "0a9e3bd55f5330741ae926de8e37b67537834a1a134d03cf612fcd8eb375e14f"
     },
     {
@@ -659,7 +659,7 @@
     },
     {
       "file": "scripts/catalogue/methodRun.ts",
-      "row": "2798d67a4f005d9d9103daac3772ceef8c2fce5fb5e7fa39ae7131b858a8028b",
+      "row": "c6aef9e331a1a9cc644b150539a7c6cbb846fe37ac125d3aca33b25b0a4d757d",
       "accepted": "c6aef9e331a1a9cc644b150539a7c6cbb846fe37ac125d3aca33b25b0a4d757d"
     },
     {
@@ -729,7 +729,7 @@
     },
     {
       "file": "scripts/marketplaceBatch/liteRtNode.ts",
-      "row": "d12e0695c10ae7916277d85ef02b76fd7701a2c4c69425f3c4c15f811de1a438",
+      "row": "07a1b599b6d62721d054807c335a62c3df2e48234ad11a6445370e740f389651",
       "accepted": "07a1b599b6d62721d054807c335a62c3df2e48234ad11a6445370e740f389651"
     },
     {
@@ -824,7 +824,7 @@
     },
     {
       "file": "src/lib/marketplace/qualification.ts",
-      "row": "08bbedaea4d92e03374bcec8a350b9794c58b1072cc23895d9a095fe30c66405",
+      "row": "f89e56600582e7814eb16f1d9fccadef6d38a7643701a4b3e1f62edc130f5a57",
       "accepted": "f89e56600582e7814eb16f1d9fccadef6d38a7643701a4b3e1f62edc130f5a57"
     },
     {
