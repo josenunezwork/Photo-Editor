@@ -63,6 +63,9 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
   const preview = useRef<HTMLCanvasElement>(null);
   const version = useRef(sourceVersion);
   const reasonId = useId();
+  // The desktop model has no image engine address, so its lines must not ask for one. A probing shell keeps the
+  // web lines: the probe falls back to the web route whenever the shell lacks SAM 3.1, and Check stays disabled until it answers.
+  const routeCopy = route === 'desktop' ? copy.desktop : copy;
 
   const revoke = () => { operation.current?.abort(); operation.current = null; };
   const invalidate = () => { revoke(); setBusy(null); setResult(null); };
@@ -118,7 +121,7 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
       if (!current(controller)) return;
       const binding: LocalSegmentationSourceBinding = Object.freeze({ source: Object.freeze({}), document: captured.document, documentId: captured.documentId, revision: captured.revision, generation: captured.generation, sourceDigest: digest, width: captured.width, height: captured.height });
       setSource(Object.freeze({ binding, rgba, client })); setForeground([]); setBackground([]); setBox(null); setBoxStart(null); setMessage(copy.promptHelp);
-    } catch { if (current(controller)) setMessage(copy.unavailable); }
+    } catch { if (current(controller)) setMessage(routeCopy.unavailable); }
     finally { if (current(controller)) { operation.current = null; setBusy(null); } }
   };
   const generate = async () => {
@@ -175,7 +178,7 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
   return <div onPointerDown={containDialogGesture} onPointerMove={containDialogGesture}
     onPointerUp={containDialogGesture} onDoubleClick={containDialogGesture}
     onWheel={containDialogGesture} onContextMenu={containDialogGesture}>
-    <Dialog description={copy.description} onOpenChange={open => { if (!open) close(); }} open title={copy.title}>
+    <Dialog description={routeCopy.description} onOpenChange={open => { if (!open) close(); }} open title={copy.title}>
     <div className="mt-3 grid gap-3">
       {route === 'web' ? <label className="grid gap-1 text-[12px] text-secondary">{copy.pairing}<input autoComplete="off" className={input} onChange={event => { invalidate(); setSource(null); setPairing(event.target.value); }} spellCheck={false} type="password" value={pairing} /></label> : null}
       {source ? <>
@@ -186,7 +189,7 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
             : <div className="mt-2 grid grid-cols-2 gap-2">{([copy.pointX, copy.pointY] as const).map((label, index) => <label className="text-[11px] text-secondary" key={label}>{label}<input className={input} disabled={busy !== null} inputMode="decimal" onChange={event => { invalidate(); setCoordinates(values => index === 0 ? [event.target.value, values[1]] : [values[0], event.target.value]); }} value={coordinates[index]} /></label>)}<button className={button} disabled={busy !== null} onClick={() => { const next = point(...coordinates); if (next) addPoint(next); else setMessage(copy.invalidPoint); }} type="button">{copy.addPoint}</button></div>}
         </details>
       </> : null}
-      {result ? <div aria-label={copy.alternatives} className="flex flex-wrap gap-2" role="group">{result.masks.map((mask, index) => <button aria-pressed={selected === index} className={button} key={index} onClick={() => setSelected(index)} title={copy.score[mask.scoreKind](mask.score)} type="button">{copy.candidate(index)}</button>)}</div> : null}
+      {result ? <div aria-label={copy.alternatives} className="flex flex-wrap gap-2" role="group">{result.masks.map((mask, index) => <button aria-pressed={selected === index} className={button} key={index} onClick={() => setSelected(index)} title={copy.score[mask.scoreKind](mask.score) || undefined} type="button">{copy.candidate(index)}</button>)}</div> : null}
       {message ? <p aria-live="polite" className="text-[12px] leading-5 text-secondary" role="status">{message}</p> : null}
     </div>
     {/* `mt-4` pays back the body padding the sticky row is pinned inside, so
