@@ -119,7 +119,7 @@ describe('the runner passes a marked area as the perspective search region', () 
   const atlas: PartAtlas = { nativeSize: image, workingSize: image, getMask: () => null,
     isReliable: () => false, listPicks: () => [], listParts: () => [] };
   const reframeOnly: LayerProgram = Object.freeze({ programId: 'persp', sourceSha256: 'a'.repeat(64), steerEpoch: 0, attempts: [],
-    intent: [], queries: [], pre: [], reframe: { kind: 'perspective', width: 0, height: 0 }, post: [] });
+    intent: [], queries: [], pre: [], reframe: { kind: 'perspective' as const, width: 0, height: 0 }, post: [] });
   const tone = { id: 'tone', kind: 'adjust', where: { part: 'whole-photo' },
     node: { type: 'exposure', params: { exposure: 0.2, blackLevel: 0 } } } as const;
   const straighten = { ...reframeOnly, reframe: { kind: 'straighten', width: 0, height: 0, rotationDegrees: 2 } } as unknown as LayerProgram;
