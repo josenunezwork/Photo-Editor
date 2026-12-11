@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PhotoSceneV1 } from '@/lib/automation/project/context/contextTypes';
-import type { ReleasedSceneJobV1 } from '@/lib/automation/project/context/photoSceneLog';
+import {
+  photoSceneLogKey, readReleasedScenes, recordReleasedScene, type ReleasedSceneJobV1,
+} from '@/lib/automation/project/context/photoSceneLog';
 import { sceneCheckFirst, scoreSceneTighten } from '@/lib/automation/project/context/sceneTighten';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectMethodFix, ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
@@ -97,9 +99,34 @@ describe('readReleasedSceneFixes', () => {
   it('reads nothing for a job with no scene log, and nothing when the ledger is unreadable', async () => {
     const { deps, documents } = fixture();
     const read = await readReleasedSceneFixes({ ...project, documents }, LOOK, { ...deps, readScenes: () => null });
-    expect(read).toEqual({ events: [], counts: [], jobs: [] });
+    expect(read).toEqual({ events: [], counts: [], jobs: [], unreadableJobIds: [] });
     const noLedger = await readReleasedSceneFixes({ ...project, documents }, LOOK, { ...deps, loadFixes: () => ({ ok: false }) });
     expect(noLedger.events.every(event => event.outcome === 'released')).toBe(true);
     expect(noLedger.events).toHaveLength(7);
+  });
+
+  it('reports a job whose stored scene log is unreadable instead of silently dropping it (review round 2)', async () => {
+    const { deps, documents } = fixture();
+    const map = new Map<string, string>();
+    const local = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => { map.set(k, v); },
+      key: (i: number) => [...map.keys()][i] ?? null,
+      get length() { return map.size; },
+    };
+    const storage = () => local;
+    for (const ordinal of [0, 1, 2]) {
+      expect(recordReleasedScene(project.id, LOOK, 'job-2', { ordinal, scene: ordinal === 1 ? LIGHT : DARK }, 20, storage)).toBe(true);
+    }
+    map.set(photoSceneLogKey(project.id, LOOK, 'job-1'), '{not json');
+    const read = await readReleasedSceneFixes({ ...project, documents }, LOOK,
+      { ...deps, readScenes: (projectId, lookId, jobId) => readReleasedScenes(projectId, lookId, jobId, storage) });
+    expect(read.unreadableJobIds).toEqual(['job-1']);
+    expect(read.jobs.map(entry => entry.jobId)).toEqual(['job-2']);
+    // Reported, not recovered by overwriting: the bytes stay for the owner to inspect or remove.
+    expect(map.get(photoSceneLogKey(project.id, LOOK, 'job-1'))).toBe('{not json');
+    // A job with no log at all is not unreadable.
+    const none = await readReleasedSceneFixes({ ...project, documents }, LOOK, { ...deps, readScenes: () => null });
+    expect(none.unreadableJobIds).toEqual([]);
   });
 });

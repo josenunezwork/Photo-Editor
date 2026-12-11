@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PhotoSceneV1 } from './contextTypes';
 import {
-  MAX_SCENE_LOG_BYTES, MAX_SCENE_LOG_JOBS, photoSceneLogKey, readReleasedScenes, recordReleasedScene,
+  MAX_SCENE_LOG_BYTES, MAX_SCENE_LOG_JOBS, photoSceneLogKey, readReleasedScenes, recordReleasedScene, UNREADABLE_SCENE_LOG,
 } from './photoSceneLog';
 import { photoSceneClass } from './photoSceneClass';
 import { DENIED_ADJUSTMENT_REASONS, MIN_FIXES_TO_TIGHTEN } from './projectInference';
@@ -142,7 +142,7 @@ describe('photoSceneLog', () => {
     expect(readReleasedScenes('q', 'look', 'job-x', storage)).not.toBeNull();
   });
 
-  it('break and restore: a corrupt or other-version value is ignored, never thrown on, and kept until it is removed', () => {
+  it('break and restore: a corrupt or other-version value is reported unreadable, never thrown on, and kept until it is removed', () => {
     const { map, storage } = memoryStorage();
     const key = photoSceneLogKey('p', 'look', 'job-1');
     for (const bad of ['{not json', JSON.stringify({ version: 2, jobId: 'job-1', updatedAt: 1, entries: [] }),
@@ -151,7 +151,8 @@ describe('photoSceneLog', () => {
       JSON.stringify({ version: 1, jobId: 'job-2', updatedAt: 1, entries: [] }), 'null']) {
       map.set(key, bad);
       expect(() => readReleasedScenes('p', 'look', 'job-1', storage)).not.toThrow();
-      expect(readReleasedScenes('p', 'look', 'job-1', storage)).toBeNull();
+      // Distinguishable from a missing log (review round 2), so the reader can report it instead of dropping it.
+      expect(readReleasedScenes('p', 'look', 'job-1', storage)).toBe(UNREADABLE_SCENE_LOG);
       expect(recordReleasedScene('p', 'look', 'job-1', { ordinal: 3, scene: DARK }, 5, storage)).toBe(false);
       expect(map.get(key)).toBe(bad);
     }

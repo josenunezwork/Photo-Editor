@@ -5,8 +5,9 @@
  * running different jobs never read-modify-write the same value.
  * Bounds: a job's value stays at or under `MAX_SCENE_LOG_BYTES` (further photos are refused, the first ones kept), and a
  * project + Look holds at most `MAX_SCENE_LOG_JOBS` jobs (a further job is refused, the earlier logs kept). Nothing here
- * removes or overwrites a stored value it cannot read: such a value is ignored on read and its job's writes are refused,
- * so deleting stored scene history stays the owner's call. Nothing here throws.
+ * removes or overwrites a stored value it cannot read: such a value reads as `UNREADABLE_SCENE_LOG` (so readers report it
+ * rather than treat it as no log) and its job's writes are refused, so deleting stored scene history stays the owner's
+ * call. Nothing here throws.
  */
 import { isPhotoScene, type PhotoSceneV1 } from './contextTypes';
 
@@ -84,15 +85,22 @@ function decodeJob(raw: string, jobId: string): ReleasedSceneJobV1 | null {
   return { jobId, updatedAt: job.updatedAt, entries };
 }
 
-/** One job's released scenes, or null when there is no readable log for it (missing, corrupt or storage unavailable). */
+/** Read result for a job whose key holds a value that does not decode (corrupt, another version, over the cap). */
+export const UNREADABLE_SCENE_LOG = 'unreadable';
+
+/**
+ * One job's released scenes; null when there is no log (missing, or storage unavailable); `UNREADABLE_SCENE_LOG` when a
+ * value is stored but does not decode, so a caller can report that history instead of treating it as absent.
+ */
 export function readReleasedScenes(projectId: string, lookId: string, jobId: string,
-  storage: () => StorageLike = defaultStorage): ReleasedSceneJobV1 | null {
+  storage: () => StorageLike = defaultStorage): ReleasedSceneJobV1 | typeof UNREADABLE_SCENE_LOG | null {
+  let raw: string | null;
   try {
-    const raw = storage().getItem(photoSceneLogKey(projectId, lookId, jobId));
-    return raw === null ? null : decodeJob(raw, jobId);
+    raw = storage().getItem(photoSceneLogKey(projectId, lookId, jobId));
   } catch {
     return null;
   }
+  return raw === null ? null : decodeJob(raw, jobId) ?? UNREADABLE_SCENE_LOG;
 }
 
 /**

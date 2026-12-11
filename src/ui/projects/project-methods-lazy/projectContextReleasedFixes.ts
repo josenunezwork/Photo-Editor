@@ -1,5 +1,7 @@
 import type { PhotoSceneV1 } from '@/lib/automation/project/context/contextTypes';
-import { readReleasedScenes, type ReleasedSceneJobV1 } from '@/lib/automation/project/context/photoSceneLog';
+import {
+  readReleasedScenes, UNREADABLE_SCENE_LOG, type ReleasedSceneJobV1,
+} from '@/lib/automation/project/context/photoSceneLog';
 import { sceneKey, type ReleasedSceneEvent, type ReleasedSceneOutcome, type SceneTightenJob } from '@/lib/automation/project/context/sceneTighten';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectMethodJobs } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -20,7 +22,8 @@ export interface ReleasedFixSourceDeps {
   readonly database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>;
   readonly loadFixes?: (project: Pick<LibraryProject, 'id' | 'createdAt'>) => LoadedFixes;
   /** One job's logged released scenes. Defaults to `readReleasedScenes` (localStorage). */
-  readonly readScenes?: (projectId: string, lookId: string, jobId: string) => ReleasedSceneJobV1 | null;
+  readonly readScenes?: (projectId: string, lookId: string, jobId: string) =>
+    ReleasedSceneJobV1 | typeof UNREADABLE_SCENE_LOG | null;
   readonly signal?: AbortSignal;
 }
 
@@ -39,6 +42,8 @@ export interface ReleasedFixRead {
   readonly counts: readonly ReleasedSceneCount[];
   /** The same events grouped by run, for `scoreSceneTighten`. */
   readonly jobs: readonly SceneTightenJob[];
+  /** Jobs of this Look whose stored scene log does not read back: reported, left in storage, not counted. */
+  readonly unreadableJobIds: readonly string[];
 }
 
 const FIX_OUTCOME: Readonly<Record<ProjectMethodFixKind, Exclude<ReleasedSceneOutcome, 'released'>>> = {
@@ -71,9 +76,11 @@ export async function readReleasedSceneFixes(
 
   const jobs: SceneTightenJob[] = [];
   const counts: ReleasedSceneCount[] = [];
+  const unreadableJobIds: string[] = [];
   for (const job of lookJobs) {
     signal?.throwIfAborted();
     const log = readScenes(project.id, lookId, job.id);
+    if (log === UNREADABLE_SCENE_LOG) { unreadableJobIds.push(job.id); continue; }
     if (!log || !log.entries.length) continue;
     const { items } = await database.listItems(job.id);
     const rows = new Map((await projectMethodRowsFromItems(items)).map(row => [row.ordinal, row]));
@@ -109,5 +116,5 @@ export async function readReleasedSceneFixes(
     .map((job, i) => [job.jobId, i]));
   jobs.sort((a, b) => order.get(a.jobId)! - order.get(b.jobId)!);
   counts.sort((a, b) => order.get(a.jobId)! - order.get(b.jobId)!);
-  return { events: jobs.flatMap(job => job.events), counts, jobs };
+  return { events: jobs.flatMap(job => job.events), counts, jobs, unreadableJobIds: unreadableJobIds.sort() };
 }
