@@ -169,7 +169,8 @@ async function run(kind: Case, options: RunOptions = {}) {
         } else if (op === 'recolor-surface') {
           // A whole-surface pass misses the island; a pass over a small residue matte recolours everything it gets.
           if (island[g] && alpha.filter(Boolean).length > 200) continue;
-          data.set([operation.op === 'recolor-surface' ? Number(operation.params.red) : 0, BRONZE[1], BRONZE[2]], p * 4);
+          const red = 'op' in operation && operation.op === 'recolor-surface' ? Number((operation.params as Record<string, unknown>).red) : 0;
+          data.set([red, BRONZE[1], BRONZE[2]], p * 4);
         } else if (op === 'ground-composite') {
           if (!product[g] && (y + crop.roi.y >= 78 || (options.shadowOverPaid && cable[g]))) data.set([150, 150, 150], p * 4);
         }
