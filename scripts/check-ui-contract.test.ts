@@ -32,6 +32,7 @@ import {
   buildRules,
   collectViolations,
   collectUiContractViolations,
+  collectUiContractViolationsAsync,
   fixedPaletteColorPattern,
   readSourceFiles,
   readTailwindConfigSource,
@@ -195,8 +196,10 @@ describe('the shipping tree', () => {
   // This case walks every shipping source. It measures 13.6 s locally under
   // `vitest run --coverage`; a two-core CI runner is four to six times slower,
   // which puts it past vitest's 30 s default, so the ceiling is sized for that.
-  it('has no contract violations', () => {
-    expect(collectUiContractViolations(buildRules(CONFIG_SOURCE), readShippingSources())).toEqual([]);
+  // The async collector yields between steps, so a slow pass cannot starve the
+  // worker's RPC heartbeat the way one long synchronous call did.
+  it('has no contract violations', async () => {
+    expect(await collectUiContractViolationsAsync(buildRules(CONFIG_SOURCE), readShippingSources())).toEqual([]);
   }, 180_000);
 });
 
@@ -1114,7 +1117,7 @@ describe("rule 16's AST arm: the noun after an adjective", () => {
     expect(astFires("const label = countNoun(groups, 'empty group');")).toBe(false);
   });
 
-  it('holds the shipping tree at its recorded backlog, in both directions', () => {
+  it('holds the shipping tree at its recorded backlog, in both directions', async () => {
     // The rule subtracts its own backlog, so a clean tree IS the assertion in
     // one direction; the ratchet's other direction is the rule's own job, and
     // it reports a file that has dropped below its number as a violation. What
@@ -1126,7 +1129,14 @@ describe("rule 16's AST arm: the noun after an adjective", () => {
     for (const file of Object.keys(BARE_PLURAL_AST_BACKLOG)) {
       expect(paths.has(file), file + ' is recorded in the backlog but is not in the tree').toBe(true);
     }
-    expect(barePluralAfterAdjectiveViolations(shipping)).toEqual([]);
+    // One file per call, yielding between files: every hit and every ratchet
+    // entry depends on its own file only, so the union is the whole-tree result.
+    const found: ReturnType<typeof barePluralAfterAdjectiveViolations> = [];
+    for (const entry of shipping) {
+      await new Promise<void>((resolve) => { setImmediate(resolve); });
+      found.push(...barePluralAfterAdjectiveViolations([entry]));
+    }
+    expect(found).toEqual([]);
     // Parses every shipping source; on a loaded machine this takes well over the default 30 s.
   }, 120_000);
 });
