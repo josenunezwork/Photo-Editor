@@ -167,7 +167,9 @@ describe('catalogueStage: checks and Keep All Ready on the page', () => {
 
   it('shows a running Keep All Ready with Stop ahead of the waiting line', () => {
     const model = catalogueStage({ ...base, waiting: readyRun, canKeepReady: true, keeping: { done: 3, total: 8, stopping: false } });
-    expect(model).toMatchObject({ stage: 'keeping', headline: COPY.keeping(3, 8), primary: { kind: 'stop-keep', disabled: false } });
+    expect(model).toMatchObject({ stage: 'keeping', headline: 'Keeping 3 of 8 · Working out the time left…', primary: { kind: 'stop-keep', disabled: false } });
+    expect(catalogueStage({ ...base, waiting: readyRun, keeping: { done: 37, total: 300, stopping: false, pace: { perMinute: 12, secondsLeft: 1_315 } } })
+      .headline).toBe('Keeping 37 of 300 · about 12 a minute · about 22 min left');
     expect(catalogueStage({ ...base, waiting: readyRun, keeping: { done: 3, total: 8, stopping: true } }))
       .toMatchObject({ headline: COPY.stoppingKeep, primary: { kind: 'stop-keep', disabled: true } });
   });

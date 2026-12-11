@@ -12,7 +12,7 @@ import { lookProposalDismissed, setLookProposalDismissed, subscribeLookProposalD
 import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun';
 import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
 import { readCatalogueCheckSession, rememberCatalogueCheckReturn, rememberCatalogueCheckSession, takeCatalogueCheckReturn, type CatalogueCheckSession } from './catalogue-flow/catalogueCheckSession';
-import { beginCatalogueKeepAll, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
+import { beginCatalogueKeepAll, catalogueKeepAllEndToast, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
 import { PROJECT_METHOD_EXPORTED_FIX_KINDS, reviewedExportKeepsRequest } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
@@ -2065,8 +2065,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         signal, onProgress: (done, count) => reportCatalogueKeepAll(project.id, done, count),
       }))
       .then(result => {
-        if (!result) actions.showToast(CATALOGUE_BAND_COPY.keepUnavailable, 'error');
-        else if (result.kept < result.requested && !signal.aborted) actions.showToast(CATALOGUE_BAND_COPY.keptSome(result.kept, result.requested), 'error');
+        const toast = catalogueKeepAllEndToast(result, signal.aborted, catalogueKeepAllProgress(project.id));
+        if (toast) actions.showToast(toast.message, toast.tone);
       }, () => actions.showToast(CATALOGUE_BAND_COPY.keepUnavailable, 'error'))
       .finally(() => { endCatalogueKeepAll(project.id); focusCatalogueBand(); });
   };

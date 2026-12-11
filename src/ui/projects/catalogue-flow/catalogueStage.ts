@@ -1,3 +1,4 @@
+import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedgerCopy';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
@@ -84,7 +85,7 @@ export interface CatalogueStageInputs {
   /** The page can keep results (it has canvas actions), so a finished run's ready photos get Keep All Ready here. */
   readonly canKeepReady?: boolean;
   /** A Keep All Ready started from the band, while it runs. */
-  readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean } | null;
+  readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean; readonly pace?: ExportPace | null } | null;
   /** The page's suggested look: on show under the band, or put away with Not Now. Read only in the no-look stage. */
   readonly proposal?: 'showing' | 'dismissed' | null;
 }
@@ -147,8 +148,8 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       { kind: 'stop-export', label: COPY.stopExport, disabled: exportRun.stopping });
   }
   if (inputs.keeping) {
-    const { done, total, stopping } = inputs.keeping;
-    return { ...result('keeping', stopping ? COPY.stoppingKeep : COPY.keeping(done, total), 'active',
+    const { done, total, stopping, pace } = inputs.keeping;
+    return { ...result('keeping', stopping ? COPY.stoppingKeep : COPY.keeping(done, total, pace ?? null), 'active',
       { kind: 'stop-keep', label: COPY.stopKeep, disabled: stopping }), work: { progress: done / Math.max(1, total) } };
   }
   if (waiting) {

@@ -1,4 +1,12 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
+
+/** The export's pace words, so a keep and an export read their time left the same way. */
+const timeLeft = (seconds: number) => seconds > 3600 ? 'more than an hour left'
+  : seconds < 60 ? 'less than a minute left' : `about ${Math.round(seconds / 60)} min left`;
+const paceText = (pace: ExportPace | null) => pace
+  ? (pace.perMinute >= 1 ? `about ${Math.round(pace.perMinute)} a minute · ` : '') + timeLeft(pace.secondsLeft)
+  : 'Working out the time left…';
 
 /** The one band above a project's photos: what stage the catalogue is in and its one next step. */
 export const CATALOGUE_BAND_COPY = {
@@ -44,10 +52,15 @@ export const CATALOGUE_BAND_COPY = {
   upToDate: 'Every photo is in the last export',
   /** The same words Review's own button uses, so one action has one name. */
   keepAllReady: (count: number) => `Keep All Ready (${count})`,
-  keeping: (done: number, total: number) => `Keeping ${done} of ${total}…`,
+  /** The band passes its pace (null while working it out); Review's button passes none and keeps its short form. */
+  keeping: (done: number, total: number, pace?: ExportPace | null) =>
+    pace === undefined ? `Keeping ${done} of ${total}…` : `Keeping ${done} of ${total} · ${paceText(pace)}`,
   stoppingKeep: 'Stopping after this photo…',
   stopKeep: 'Stop',
   keptSome: (kept: number, requested: number) => `Kept ${kept} of ${countNoun(requested, 'photo')}. Review shows why the rest were not kept.`,
+  keptAll: (kept: number) => `Kept ${countNoun(kept, 'photo')}. Export when you are ready.`,
+  keepStopped: (kept: number, requested: number) => `Stopped. Kept ${kept} of ${countNoun(requested, 'photo')}; the rest are still ready to keep.`,
+  keepStoppedNone: 'Stopped. No photos were kept.',
   keepUnavailable: 'The ready photos could not be kept. Open Review to try again.',
   /** Names the check strip if it fails to load. */
   checksSurface: 'Photo Checks',
