@@ -1,6 +1,0 @@
-{
-  "lane": "w-folderundokeep",
-  "files": ["src/lib/automation/project/jobs/projectMethodKeep.ts", "src/lib/automation/project/jobs/projectMethodLibrary.ts"],
-  "kind": "equivalent",
-  "reason": "Only the Undo of a Method Keep changes: a linked photo is relinked only when its file still matches the run witness, otherwise the archived original stays the head. No method execution, decode, capability or saved-Look input changes; Keep and Apply paths are unchanged."
-}

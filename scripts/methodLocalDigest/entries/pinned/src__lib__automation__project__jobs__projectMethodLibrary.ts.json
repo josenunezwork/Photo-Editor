@@ -1,5 +1,5 @@
 {
   "file": "src/lib/automation/project/jobs/projectMethodLibrary.ts",
-  "sha256": "7459b36201f657e76cdc90017a71906601e601f1ff3e8e88dc839d795673f045",
-  "reason": "desk-folder-keep: Only the Keep source-revalidation gate changes, and only for folder-linked photos: projectMethodSourceMatches compares link, size, byte sha256 and pixels instead of the read-time lastModified. readProjectMethodPixels, the witness fields and every decode are byte-identical; projectMethodLibrary.ts changes only its foreground Keep revalidation the same way and imports the size helper it already had; the added helpers are pure comparisons not called by any run, proof or Look output path."
+  "sha256": "cd36c44c395902db13b7a9bcd6a8e2e668943179158a18e7312844150bad42d3",
+  "reason": "w-folderundokeep: Only the Undo of a Method Keep changes: a linked photo is relinked only when its file still matches the run witness, otherwise the archived original stays the head. No method execution, decode, capability or saved-Look input changes; Keep and Apply paths are unchanged."
 }

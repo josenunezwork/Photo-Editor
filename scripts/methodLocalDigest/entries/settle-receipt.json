@@ -1,14 +1,15 @@
 {
-  "base": "508cb7728bfb30d8f58756de1391089447f80369adfe857ae79216d2bb29a73d",
-  "accepted": "72f2e27db61d555994bba953411f7359041a2f580c64af1d11b33e316ebabf27",
+  "base": "72f2e27db61d555994bba953411f7359041a2f580c64af1d11b33e316ebabf27",
+  "accepted": "0d3b0206e66d222e0651e165a764d797be87282acfd0f3c919e25df2c51fe346",
   "declarations": [
     {
-      "lane": "bs-checkermorph",
+      "lane": "w-folderundokeep",
       "files": [
-        "src/lib/marketplace/morphology.ts"
+        "src/lib/automation/project/jobs/projectMethodKeep.ts",
+        "src/lib/automation/project/jobs/projectMethodLibrary.ts"
       ],
       "kind": "equivalent",
-      "reason": "nearestSiteIndex now keeps its breadth-first frontier in one Int32Array queue (same seeds, same pop order, same dy/dx neighbour order); morphology.checkerFast.test.ts compares it element-wise with main's copy on synthetic masks (empty, full, one pixel, ring, noise, 1xN, Nx1, 1x1, two 2000x2000 product masks) at step limits 1, 64 and unbounded. No other function in the file changed."
+      "reason": "Only the Undo of a Method Keep changes: a linked photo is relinked only when its file still matches the run witness, otherwise the archived original stays the head. No method execution, decode, capability or saved-Look input changes; Keep and Apply paths are unchanged."
     }
   ],
   "legacyIdentity": []
