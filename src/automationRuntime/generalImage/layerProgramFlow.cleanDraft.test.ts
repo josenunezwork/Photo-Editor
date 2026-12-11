@@ -140,3 +140,13 @@ it('a finding that is already advice (not gating) is left to main\'s path', asyn
   expect(calls.reviews).toBeGreaterThan(0);
   expect(advisory(calls.trace)).toHaveLength(0);
 });
+
+// The live t1 replay shape: the critic's finding comes back uncalibrated (not gating) but the review failed the draft,
+// so main's verdict is partial and the ladder runs.
+it('a failed review whose finding is not gating still takes the rule on a featureless draft', async () => {
+  const { input, calls } = setup('flat', { ...stillThere(INSIDE), gating: false });
+  const outcome = await runLayerProgramFlow(input);
+  expect(advisory(calls.trace)).toHaveLength(1);
+  expect([calls.reviews, calls.repairTurns, calls.paid.length]).toEqual([1, 0, 0]);
+  expect(outcome.status === 'completed' && outcome.externalPhase).toBe('ready');
+});
