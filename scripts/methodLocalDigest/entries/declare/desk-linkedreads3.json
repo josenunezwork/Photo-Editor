@@ -1,0 +1,6 @@
+{
+  "lane": "desk-linkedreads3",
+  "files": ["src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts"],
+  "kind": "equivalent",
+  "reason": "hashHandles now opens the linked file through readLinkedFile with a permission check that reproduces the old queryPermission?.() === 'granted' test; the File read, its bytes, the sha256 digest and the @fb cache-key part are unchanged, and every failure still leaves the photo unhashed. No saved Look can produce different output or holds."
+}

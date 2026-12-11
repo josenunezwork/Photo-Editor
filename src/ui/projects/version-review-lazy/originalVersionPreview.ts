@@ -1,6 +1,7 @@
 import type { PixelBuffer } from '@/lib/export/encode';
 import { probePlacedImageSourceSize } from '@/lib/image/open';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import { admittedVersionReviewDimensions, fittedVersionReviewSize, type VersionReviewSource } from './versionReviewModel';
 
 const files = new WeakMap<VersionReviewSource, Promise<File | null>>();
@@ -11,8 +12,12 @@ async function originalFile(source: VersionReviewSource): Promise<File | null> {
   if (!pending) {
     pending = (async () => {
       const handle = source.originalHandle;
-      if (!handle || (typeof handle.queryPermission === 'function' && await handle.queryPermission({ mode: 'read' }) !== 'granted')) return null;
-      return handle.getFile();
+      if (!handle) return null;
+      // Query only: a handle without queryPermission counts as granted. A failed open still rejects with its own error.
+      const read = await readLinkedFile({ kind: 'handle', handle }, { prompt: false });
+      if (read.ok) return read.file;
+      if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
+      return null;
     })();
     files.set(source, pending);
   }

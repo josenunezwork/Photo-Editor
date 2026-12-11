@@ -15,6 +15,7 @@ import { decodeProjectPhotoForBrandMarks } from '@/lib/library/projectPhotoBrand
 import { readValidPhotoPreps, type ProjectPhotoFileCheck } from '@/lib/library/projectPhotoPrepStore';
 import { assembleBrandMarkSetFromSummaries, summarizePhotoForBrandMarks, type BrandMarkPhotoSummary } from '@/lib/marketplace/brandMarks';
 import { isValidImportedSnapshotProvenance } from '@/lib/library/projectPhotoHead';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
   projectSampleFeatures,
@@ -70,11 +71,17 @@ async function resolveCacheKeyWithHandleVersions(
       const index = nextIndex++;
       const doc = docs[index]!;
       if (doc.source.kind !== 'handle') continue;
-      const handle = doc.source.handle;
       try {
-        if (await handle.queryPermission?.({ mode: 'read' }) === 'granted') {
-          signal?.throwIfAborted();
-          const file = await handle.getFile();
+        const read = await readLinkedFile(doc.source, {
+          prompt: false,
+          // Stricter than readLinkedFile's query-only check: a handle without queryPermission is not read here.
+          permission: async handle => await handle.queryPermission?.({ mode: 'read' }) === 'granted',
+          stillWanted: () => !signal?.aborted,
+        });
+        // As on main: an abort after the check, or a failed open, stops with the abort reason.
+        if (!read.ok && read.reason !== 'denied') signal?.throwIfAborted();
+        if (read.ok) {
+          const { file } = read;
           signal?.throwIfAborted();
           files.set(doc, { file, digest: null });
           const bytes = new Uint8Array(await file.arrayBuffer());
