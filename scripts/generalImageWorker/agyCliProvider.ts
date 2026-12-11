@@ -4,6 +4,7 @@ import { runWorkerRaster } from './computePool';
  * Pinned Antigravity CLI (`agy`) planner/critic backend: the same status/propose surface as the Codex and Claude CLI
  * backends, served by the local signed-in `agy acp --stdio` server. Turns cost metered ledgers nothing ($0 estimate).
  */
+import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { currentGeneralImageProviderState, generalImageProviderStateKindForCause, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
@@ -97,6 +98,10 @@ export interface AgyCliTurnDiagnostic {
   readonly stream: AgyCliStreamDiagnostic | null;
   readonly usage: GeneralImageModelUsage | null;
   readonly sessionReused: boolean;
+  /** Opt-in reuse only: this turn ran under a (task, role) session key; false on the default stateless route. */
+  readonly sessionKeyed: boolean;
+  /** The last dispatch reused the key's warm session and sent only the continuation blocks, not the full prompt. */
+  readonly continuationSent: boolean;
   /** JSON-format retries this turn spent (0 or 1): unparseable text or a reply without the proposal envelope. */
   readonly invalidJson: number;
   /** Contract-refusal retries this turn spent (0 or 1): parsed JSON whose proposal the contract refused. */
@@ -135,6 +140,24 @@ export interface AgyCliGeneralImageProviderOptions {
   readonly haltCooldownMs?: number;
   /** Eval replays only (plannerReplay variants): rewrites the projected prompt of a request. Unset in the product. */
   readonly projectionVariant?: (projected: AgyCliProjectedRequest, request: GeneralImageModelRequest) => AgyCliProjectedRequest;
+  /**
+   * Opt-in cross-turn ACP session reuse, for measurement. 'task-role' keeps one warm agy session per (task, intent epoch,
+   * role, model, effort, system text) so sequential turns of the same task and role hit agy's prompt cache and send only
+   * what changed. Default (unset): GIA_AGY_SESSION_REUSE, else 'off' (every turn stateless, as before).
+   */
+  readonly sessionReuse?: AgySessionReuseMode;
+}
+
+export type AgySessionReuseMode = 'off' | 'task-role';
+export const AGY_SESSION_REUSE_ENV = 'GIA_AGY_SESSION_REUSE';
+
+/** Explicit option wins; otherwise the environment may opt in with exactly 'task-role'; anything else is 'off'. */
+export function resolveAgySessionReuse(option: AgySessionReuseMode | undefined, environment: Readonly<Record<string, string | undefined>>): AgySessionReuseMode {
+  if (option !== undefined) {
+    if (option !== 'off' && option !== 'task-role') throw new Error('Invalid Antigravity CLI routing configuration.');
+    return option;
+  }
+  return environment[AGY_SESSION_REUSE_ENV]?.trim() === 'task-role' ? 'task-role' : 'off';
 }
 
 export const AGY_CLI_HALT_COOLDOWN_MS = 60_000;
@@ -220,6 +243,33 @@ export function resolveAgySessionKey(
   return null;
 }
 
+/**
+ * Opt-in reuse key: one task's turns never share a session with another task, another intent epoch, the other role,
+ * or a turn whose session would have been opened with a different model, effort or system text.
+ */
+export function agySessionReuseKey(request: GeneralImageModelRequest, model: string, effort: AgyCliEffort, systemAppend: string): string {
+  const digest = createHash('sha256')
+    .update(JSON.stringify([request.taskId, request.intentEpoch, request.role, model, effort, systemAppend]))
+    .digest('hex')
+    .slice(0, 32);
+  return `${request.role}:${digest}`;
+}
+
+const sameBlock = (a: AgyPromptBlock, b: AgyPromptBlock) => a.type === 'text'
+  ? b.type === 'text' && a.text === b.text
+  : b.type === 'image' && a.mimeType === b.mimeType && a.data === b.data;
+
+/**
+ * Blocks to send into a reused session whose history starts with `head`: the suffix of `next` after their longest
+ * common block prefix. Null when nothing leads in common or nothing new follows, so the caller opens a fresh session.
+ */
+export function agyContinuationBlocks(head: readonly AgyPromptBlock[], next: readonly AgyPromptBlock[]): readonly AgyPromptBlock[] | null {
+  let shared = 0;
+  while (shared < head.length && shared < next.length && sameBlock(head[shared]!, next[shared]!)) shared += 1;
+  if (shared === 0 || shared === next.length) return null;
+  return Object.freeze(next.slice(shared));
+}
+
 /** One verified `agy` executable serves every planner/critic route; image services remain separately composed. */
 export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralImageProviderOptions): GeneralImageProviderBackend {
   const path = options.executablePath ?? AGY_CLI_DEFAULT_EXECUTABLE;
@@ -268,6 +318,15 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   let verified: VerifiedClaudeExecutable | null = null;
   const executable = async (signal: AbortSignal, deadline: number) => verified ??= await verifyAgyExecutable(path, signal, deadline, profile);
   const warmRunner = createAgyAcpWarmRunner();
+  const sessionReuse = resolveAgySessionReuse(options.sessionReuse, process.env);
+  // Opt-in reuse bookkeeping: the live warm session per key and the full prompt its history starts with.
+  const liveSessions = new Map<string, { sessionId: string; head: readonly AgyPromptBlock[] }>();
+  // A key already in flight in this provider is never passed again until it settles: concurrent turns stay stateless.
+  const busyKeys = new Set<string>();
+  const forgetSession = async (key: string) => {
+    liveSessions.delete(key);
+    try { await warmRunner.closeSession?.(key); } catch { /* A failed close leaves the runner's own eviction rules in charge. */ }
+  };
   const reportedProviderState = (): GeneralImageProviderState | null => {
     if (halted) return { kind: 'halted', since: haltedAtEpoch, until: haltedAtEpoch + cooldownNow() };
     providerState = currentGeneralImageProviderState(providerState, Date.now());
@@ -327,6 +386,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       let stream: AgyCliStreamDiagnostic | null = null;
       let usage: GeneralImageModelUsage | null = null;
       let sessionReused = false;
+      let reuseKey = null as string | null;
+      let continuationSent = false;
       let stage: AgyCliTurnDiagnostic['stage'] = 'configuration';
       let delivered = false;
       let invalidJsonRetries = 0;
@@ -351,12 +412,29 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           throw new GeneralImageModelTurnError('model-provider-unavailable');
         }
         let currentPromptBlocks: readonly AgyPromptBlock[] = projected.promptBlocks;
+        let continuation = null as readonly AgyPromptBlock[] | null;
+        if (sessionReuse === 'task-role') {
+          const key = agySessionReuseKey(request, model, effort, projected.systemAppend);
+          if (!busyKeys.has(key)) {
+            busyKeys.add(key);
+            reuseKey = key;
+            const live = liveSessions.get(key);
+            if (live) {
+              continuation = agyContinuationBlocks(live.head, currentPromptBlocks);
+              if (continuation === null) await forgetSession(key);
+            }
+          }
+        }
         const proposalDiagnostics: GeneralImageProposalDiagnostic[] = [];
         for (;;) {
           stage = 'process';
           let result: AgyProcessResult;
+          const live = reuseKey !== null ? liveSessions.get(reuseKey) : undefined;
+          const sendContinuation = live !== undefined && continuation !== null;
           try {
             result = await warmRunner.runTurn({
+              ...(reuseKey !== null ? { sessionKey: reuseKey } : {}),
+              ...(sendContinuation ? { expectedSessionId: live.sessionId, continuationPromptBlocks: continuation! } : {}),
               executable: admitted,
               model,
               effort,
@@ -373,7 +451,16 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:setup');
           }
           processReceipt = result.receipt;
-          sessionReused = false;
+          sessionReused = result.sessionReused === true;
+          continuationSent = sendContinuation && sessionReused && result.sessionId === live.sessionId;
+          if (reuseKey !== null) {
+            if (processReceipt.failure !== null || processReceipt.exitCode !== 0 || result.sessionId === undefined) {
+              // The runner evicts a failed keyed session itself; forget its head so no delta is sent into a fresh one.
+              liveSessions.delete(reuseKey);
+            } else if (!sessionReused || live === undefined || result.sessionId !== live.sessionId) {
+              liveSessions.set(reuseKey, { sessionId: result.sessionId, head: currentPromptBlocks });
+            }
+          }
           if (!processReceipt.groupAbsent || !processReceipt.workspaceRemoved) halt();
           else if (!halted) consecutiveHalts = 0;
           if (processReceipt.failure === 'spawn-error' && processReceipt.pid === null) verified = null;
@@ -444,19 +531,17 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             if (cleanBindingRefusalForRetry && invalidJsonRetries < 1 && !halted && !signal.aborted && performance.now() < deadline - 5000) {
               invalidJsonRetries += 1;
               const retryMessage = formatInvalidJsonRetryMessage(request.role, formatSchemaTopLevelReminder(projected.schemaText));
-              currentPromptBlocks = Object.freeze([
-                ...projected.promptBlocks,
-                Object.freeze({ type: 'text' as const, text: retryMessage }),
-              ]);
+              const note = Object.freeze({ type: 'text' as const, text: retryMessage });
+              currentPromptBlocks = Object.freeze([...projected.promptBlocks, note]);
+              continuation = Object.freeze([note]);
               continue;
             }
             if (error.reason === 'invalid-proposal' && invalidProposalRetries < 1 && !halted && !signal.aborted && performance.now() < deadline - 5000) {
               invalidProposalRetries += 1;
               const retryMessage = formatInvalidProposalRetryMessage(request.role, error.detail);
-              currentPromptBlocks = Object.freeze([
-                ...projected.promptBlocks,
-                Object.freeze({ type: 'text' as const, text: retryMessage }),
-              ]);
+              const note = Object.freeze({ type: 'text' as const, text: retryMessage });
+              currentPromptBlocks = Object.freeze([...projected.promptBlocks, note]);
+              continuation = Object.freeze([note]);
               continue;
             }
             // A service notice (quota, rate limit, sign-in) read from the reply text is remembered and told like a process refusal.
@@ -488,6 +573,11 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         }
       } finally {
         inFlight -= 1;
+        if (reuseKey !== null) {
+          // A turn that did not deliver (tool attempt, refused reply, abort, deadline) never leaves its session for the next turn.
+          if (!delivered) await forgetSession(reuseKey);
+          busyKeys.delete(reuseKey);
+        }
         const diagnostic: AgyCliTurnDiagnostic = Object.freeze({
           version: 1,
           taskId: request.taskId,
@@ -499,6 +589,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           stream,
           usage,
           sessionReused,
+          sessionKeyed: reuseKey !== null,
+          continuationSent,
           invalidJson: invalidJsonRetries,
           invalidProposal: invalidProposalRetries,
           inactivityRetries,
