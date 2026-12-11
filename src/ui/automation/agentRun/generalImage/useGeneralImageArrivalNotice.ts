@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
 
 export interface GeneralImageArrivalNoticeInput {
@@ -128,7 +129,10 @@ export function useGeneralImageArrivalNotice({
     if (typeof Notification === 'function' && Notification.permission === 'granted') {
       const content = generalImageNoticeContent(notice);
       try {
-        activeNotification.current = new Notification(content.title, { body: content.body, tag: content.tag });
+        const notification = new Notification(content.title, { body: content.body, tag: content.tag });
+        // Clicking the notice brings the editor forward, as a finished run's notice does; the host's focus never throws.
+        notification.onclick = () => getPlatformHost().window.focus();
+        activeNotification.current = notification;
       } catch {
         activeNotification.current = null;
       }

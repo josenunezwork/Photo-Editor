@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Check, Copy, X } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -9,6 +9,7 @@ import {
   engineConnectionState, engineHostMismatch, engineImageServiceOff, engineProviderStateSentence, type EngineConnectionState,
 } from './generalImageConnectionCopy';
 import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
+import { DESKTOP_ENGINE_COPY, desktopEngineStart, useDesktopEngine, type DesktopEngineView } from './desktopEngineStart';
 
 /** How long a Copy button shows its check after a successful copy. */
 export const ENGINE_COPY_CONFIRM_MS = 2_000;
@@ -39,6 +40,8 @@ export function GeneralImageConnectionStatus({
   variant = 'inline', methodStatus, onUseOnDevice, onDismiss,
 }: GeneralImageConnectionStatusProps) {
   const state = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
+  // Null in a browser, so the web panel renders exactly as before.
+  const desktopEngine = useDesktopEngine();
   const [open, setOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const [setupOpen, setSetupOpen] = useState(setupRequest > 0);
@@ -94,14 +97,16 @@ export function GeneralImageConnectionStatus({
   const sentence = unavailable ? COPY.methodUnavailable
     : methodStatus === 'checking' && state.phase === 'connected' && !checking ? COPY.methodChecking : providerSentence ?? info.sentence;
   const imageServiceOff = phase === 'connected' && methodStatus === undefined && engineImageServiceOff(state);
-  const showSetup = !unavailable && (info.next === 'setup' || imageServiceOff);
+  // A desktop shell that supervises the engine offers Start instead of Terminal commands when it is unreachable.
+  const desktopAbsent = desktopEngine !== null && phase === 'absent' && !compact;
+  const showSetup = !desktopAbsent && !unavailable && (info.next === 'setup' || imageServiceOff);
   const setupVisible = showSetup && (setupOpen || phase === 'origin-refused');
   const capsAddress = !compact && state.worker !== null && variant !== 'project' && (!header || open)
     && (phase === 'connected' || phase === 'working')
     ? generalImageSessionAddress() : null;
 
   // One copyable command for every state that isn't ready; hidden while the setup panel already shows the same command (the doctor command stays: setup shows the start command, and Troubleshooting drops its doctor copy while this row is the fix).
-  const fixKind = compact || unavailable ? undefined : ENGINE_FIX_COMMANDS[phase];
+  const fixKind = compact || unavailable || desktopAbsent ? undefined : ENGINE_FIX_COMMANDS[phase];
   const fix = fixKind === undefined || (setupVisible && fixKind !== 'doctor') ? null
     : fixKind === 'doctor' ? { kind: fixKind, command: COPY.doctorCommand, label: COPY.copyDoctor }
       : { kind: fixKind, command: COPY.command, label: fixKind === 'restart' ? COPY.copyRestart : COPY.copy };
@@ -157,6 +162,7 @@ export function GeneralImageConnectionStatus({
       {imageServiceOff ? <p>{COPY.imageServiceOff}</p> : null}
       {capsAddress ? <GeneralImageWorkerCaps pairingAddress={capsAddress} /> : null}
       {phase === 'model-missing' ? <p>{COPY.providerSetup}</p> : null}
+      {desktopAbsent ? <DesktopEngineControls view={desktopEngine} onStart={event => void desktopEngineStart.start(event, () => void check())} /> : null}
       {fix ? <div className="grid gap-1" data-engine-fix={fix.kind}>
         <p className="font-medium text-primary">{COPY.fixIt}</p>
         <CopyCommand command={fix.command} label={fix.label} onOutcome={copied} />
@@ -206,6 +212,21 @@ export function GeneralImageConnectionStatus({
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>;
+}
+
+function DesktopEngineControls({ view, onStart }: Readonly<{ view: DesktopEngineView; onStart: (event: ReactMouseEvent<HTMLButtonElement>) => void }>) {
+  const state = view.pending && view.state !== 'draining' ? 'starting' : view.state;
+  const line = view.pairingFailed ? DESKTOP_ENGINE_COPY.pairingFailed : state === null ? null : DESKTOP_ENGINE_COPY[state];
+  // Starting and draining wait for the shell; every other state can be started (port-busy only once the other engine
+  // is gone, and the editor never offers to stop it).
+  const label = state === 'starting' || state === 'draining' ? null
+    : view.pairingFailed || state === 'failed' || state === 'port-busy' ? DESKTOP_ENGINE_COPY.tryAgain
+      : state === 'running' ? DESKTOP_ENGINE_COPY.connect : DESKTOP_ENGINE_COPY.start;
+  return <div className="grid gap-1" data-desktop-engine={state ?? 'unknown'}>
+    {line ? <p>{line}</p> : null}
+    {state === 'not-configured' && !view.pairingFailed ? <p>{DESKTOP_ENGINE_COPY.notConfiguredWhere}</p> : null}
+    {label ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={onStart}>{label}</button> : null}
+  </div>;
 }
 
 function CopyCommand({ command, label, onOutcome, children }: Readonly<{ command: string; label: string; onOutcome: (outcome: 'copied' | 'failed') => void; children?: ReactNode }>) {
