@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6e8cad57a0376149f990b451cba7582c63bdc82e",
-  "editorRevision": "6e8cad57a0376149f990b451cba7582c63bdc82e",
+  "qualifiedBase": "7c7d54b9faa4be32ad9a760eb751cceb838726e1",
+  "editorRevision": "7c7d54b9faa4be32ad9a760eb751cceb838726e1",
   "files": [
     {
       "path": "index.html",
@@ -17631,8 +17631,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportDelivery.ts",
-      "sha256": "7d09e5aa9f4912572ea58db509eb10de277488a3dfad7d514e942ac96dbd48f2",
-      "bytes": 27546
+      "sha256": "94026261d2d55ef629c66d937ae55978cd490238816905a1f145a9dc6641919b",
+      "bytes": 28553
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportDimensions.ts",
@@ -19121,8 +19121,8 @@
     },
     {
       "path": "src/ui/projects/useProjectBatchExportWorkflow.ts",
-      "sha256": "ddb66c59226219e5e1beafd8797a01700b0a51e6591dc1f3eb76f19f80091815",
-      "bytes": 16887
+      "sha256": "d94632112ccd5afbad8a4515016d854aee523117718e3ea8dcf5bcef633d481c",
+      "bytes": 18039
     },
     {
       "path": "src/ui/projects/useProjectCollectionAppendWorkflow.ts",
