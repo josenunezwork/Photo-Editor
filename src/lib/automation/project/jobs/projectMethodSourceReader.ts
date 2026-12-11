@@ -1,6 +1,7 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import { PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, loadProjectDocumentSnapshotResource, type ProjectSnapshotResourceCache } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
 
@@ -32,16 +33,14 @@ export async function projectMethodSourceInput(project: Pick<LibraryProject, 'do
   if (matches.length !== 1) throw new ProjectMethodSourceError('source-unavailable', matches.length ? 'project-photo-ambiguous' : 'project-photo-missing');
   const ref = matches[0]!;
   if (ref.source.kind === 'snapshot') return { kind: 'snapshot', id: ref.id, tileDocumentId: ref.source.tileDocumentId, revisionAtAdd: ref.revisionAtAdd };
-  if (ref.source.kind !== 'handle') throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable');
-  const handle = ref.source.handle;
-  if (ensureReadPermission && !await ensureReadPermission(handle)) throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable', { unreadable: 'no-access' });
-  const file = openedFile ?? await handle.getFile().catch((error: unknown) => {
-    if (error instanceof DOMException && ['NotFoundError', 'NotAllowedError', 'SecurityError'].includes(error.name)) {
-      throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable',
-        { cause: error, unreadable: error.name === 'NotFoundError' ? 'missing' : 'no-access' });
-    }
-    throw error;
-  });
+  // Background readers inject a query-only check; none means the caller already holds access.
+  const read = await readLinkedFile(ref.source, { prompt: false, permission: ensureReadPermission ?? null, opened: openedFile });
+  if (!read.ok) {
+    if (read.reason === 'denied') throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable', { unreadable: 'no-access' });
+    if ('error' in read) throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable', { cause: read.error, unreadable: read.reason });
+    throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable');
+  }
+  const { file } = read;
   return { kind: 'handle', id: ref.id, file };
 }
 

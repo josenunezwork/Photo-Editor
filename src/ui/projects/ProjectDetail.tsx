@@ -52,7 +52,6 @@ import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
-  ensureReadPermission,
   pickDirectory,
   pickOpenFiles,
   scanOpenableFilesInDirectory,
@@ -72,6 +71,7 @@ import { PROJECT_PRODUCT_LIST_MENU_COPY, useProjectProductListWorkflow } from '.
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
+import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import {
   editsSinceAdded,
   formatMegapixels,
@@ -289,6 +289,19 @@ export const PROJECT_BRIEF_CONSENT_COPY = PROJECT_DETAIL_COPY.projectBriefStorag
 function recipeRefusalReason(documentCount: number, ingestBusy: boolean): string | null {
   if (ingestBusy) return PROJECT_DETAIL_COPY.recipeIngestBusy;
   return documentCount === 0 ? PROJECT_DETAIL_COPY.recipeNeedsPhotos : null;
+}
+
+// Reconstruct a document ref into a File. Snapshot refs rebuild their composite
+// from the durable tile database; handle refs re-request read permission then
+// read the original file losslessly.
+export async function resolveProjectDocumentFile(ref: LibraryDocumentRef): Promise<File | null> {
+  if (isLinkedSource(ref.source)) {
+    const read = await readLinkedFile(ref.source, { prompt: true });
+    if (read.ok) return read.file;
+    if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
+    throw new Error('Permission to read the file was denied.');
+  }
+  return projectDocumentToFile(ref);
 }
 
 /** Records a project association only after native opening accepts the photo. */
@@ -681,7 +694,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (target.tileDocumentId) return actions.openLibrarySnapshotInTab(target.tileDocumentId, target.title, { preserveHubOnOpen: true });
       const ref = useLibraryStore.getState().projects.find(item => item.id === snapshotProjectId)?.documents.find(item => item.id === target.id);
       if (ref?.source.kind !== 'handle') return { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
-      const file = await resolveDocumentFile(ref);
+      const file = await resolveProjectDocumentFile(ref);
       if (!file) return { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
       const result = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, ref.source.handle);
       return result.opened ? { opened: true, fidelity: 'editable' } : { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
@@ -1223,20 +1236,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
   };
 
-  // Reconstruct a document ref into a File. Snapshot refs rebuild their composite
-  // from the durable tile database; handle refs re-request read permission then
-  // read the original file losslessly (mirrors ProjectPanel.resolveDocumentFile).
-  const resolveDocumentFile = async (ref: LibraryDocumentRef): Promise<File | null> => {
-    if (ref.source.kind === 'handle') {
-      const granted = await ensureReadPermission(ref.source.handle);
-      if (!granted) {
-        throw new Error('Permission to read the file was denied.');
-      }
-      return ref.source.handle.getFile();
-    }
-    return projectDocumentToFile(ref);
-  };
-
   const handleOpenDocument = async (ref: LibraryDocumentRef, requestedProject = project, keepHubOpen = false): Promise<boolean> => {
     if (!actions || documentWorkRef.current || ref.source.kind === 'placeholder') {
       return false;
@@ -1280,7 +1279,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           if (activeRef.source.kind !== 'handle') {
             return { opened: false, reason: PROJECT_DETAIL_COPY.openReplacedWhileOpening };
           }
-          const file = await resolveDocumentFile(activeRef);
+          const file = await resolveProjectDocumentFile(activeRef);
           if (!file) {
             return { opened: false, reason: PROJECT_DETAIL_COPY.openPixelsUnavailable };
           }
@@ -1452,7 +1451,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       // An explicit choice binds this request to the editor appearance or the original file.
       const choice = hasEdits([ref]) ? await exportChoice.choose() : 'originals';
       if (!choice) return;
-      const file = await projectEditExportFile(project.id, ref, choice, actions, resolveDocumentFile);
+      const file = await projectEditExportFile(project.id, ref, choice, actions, resolveProjectDocumentFile);
       if (!file) {
         actions.showToast('This document’s pixels are no longer available.', 'error');
         return;
@@ -1536,7 +1535,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       destination,
       auditContext,
       ...(look ? { look } : {}),
-      resolveDocumentFile,
+      resolveDocumentFile: resolveProjectDocumentFile,
       runBatch: batchExport.run,
       request,
       progress,

@@ -1,4 +1,4 @@
-import argparse, base64, gc, hashlib, json, os, re, statistics, sys, time
+import argparse, base64, gc, hashlib, json, os, re, select, statistics, sys, time
 
 import numpy as np
 import torch
@@ -421,15 +421,88 @@ def encode_tiles(encoder, image, cache, cache_key):
     tile_specs = compute_2x2_tiles(width, height)
     synchronize()
     started = time.perf_counter()
-    encoded_tiles = []
-    for x0, y0, x1, y1, interior_edges in tile_specs:
+    # Tiles the idle speculation already encoded for this photo are reused; only the rest are encoded here.
+    encoded_tiles = list(cache.get('partialTiles', ())) if cache.get('key') == cache_key else []
+    for x0, y0, x1, y1, interior_edges in tile_specs[len(encoded_tiles):]:
         crop = image[y0:y1, x0:x1]
         tile_encoded = encoder(crop)
         encoded_tiles.append((x0, y0, x1, y1, interior_edges, tile_encoded))
     tile_encode_ms = elapsed(started)
     if cache.get('key') == cache_key:
+        cache.pop('partialTiles', None)
         cache['tiles'] = encoded_tiles
     return encoded_tiles, tile_encode_ms
+
+# Idle speculation waits this long for a back-to-back request before encoding the first tile.
+SPECULATION_GRACE_S = 0.25
+
+def speculate_tiles(encoder, cache, waiting):
+    """Encodes the cached photo's 2x2 tiles while no request waits, one tile at a time.
+
+    Runs only between requests (StdinLines calls it before blocking on input) and only for a photo whose long side exceeds
+    TILE_MIN_LONG_SIDE, so a later tiling text query reads cache['tiles'] exactly as a warm cache does. Input is checked
+    before every tile and MPS is synchronized after it, so a request waits at most one tile encode. Partial tiles live in
+    the same one-slot cache, which encode() clears when the photo changes. Returns the number of tiles encoded.
+    """
+    image = cache.get('image')
+    if image is None or 'tiles' in cache or cache.get('speculationFailed'):
+        return 0
+    height, width = image.shape[:2]
+    if max(width, height) <= TILE_MIN_LONG_SIDE:
+        return 0
+    tile_specs = compute_2x2_tiles(width, height)
+    partial = cache.setdefault('partialTiles', [])
+    if waiting(SPECULATION_GRACE_S):
+        return 0
+    count = 0
+    while len(partial) < len(tile_specs) and not waiting(0):
+        x0, y0, x1, y1, interior_edges = tile_specs[len(partial)]
+        try:
+            tile_encoded = encoder(image[y0:y1, x0:x1])
+            synchronize()
+        except Exception:
+            # The request path encodes the tiles itself, as on main, and meets the same failure there.
+            cache.pop('partialTiles', None)
+            cache['speculationFailed'] = True
+            return count
+        partial.append((x0, y0, x1, y1, interior_edges, tile_encoded))
+        count += 1
+    if len(partial) == len(tile_specs):
+        cache['tiles'] = cache.pop('partialTiles')
+    return count
+
+class StdinLines:
+    """Request lines read straight from the stdin fd, so the idle check is exact.
+
+    Iterating sys.stdin would leave lines in Python's text buffer where select() cannot see them. Here the only
+    user-space buffer is self.buffer: a request is waiting exactly when that buffer holds bytes (a whole or partial
+    line) or the fd is readable (data or EOF). Before blocking on an empty buffer, `idle(waiting)` may use the time.
+    """
+    def __init__(self, fd, idle=None):
+        self.fd, self.idle, self.buffer = fd, idle, bytearray()
+
+    def waiting(self, timeout=0):
+        return bool(self.buffer) or bool(select.select([self.fd], [], [], timeout)[0])
+
+    def __iter__(self):
+        scanned = 0
+        while True:
+            end = self.buffer.find(b'\n', scanned)
+            if end >= 0:
+                line = bytes(self.buffer[:end + 1])
+                del self.buffer[:end + 1]
+                scanned = 0
+                yield line.decode('utf-8')
+                continue
+            scanned = len(self.buffer)
+            if not self.buffer and self.idle is not None:
+                self.idle(self.waiting)
+            chunk = os.read(self.fd, 1 << 20)
+            if not chunk:
+                if self.buffer:
+                    yield bytes(self.buffer).decode('utf-8')
+                return
+            self.buffer += chunk
 
 def refine_adaptive_text_detections(
     detector, encoder, image, cache, cache_key, text,
@@ -543,7 +616,8 @@ def main():
         encoder.load_coreml(args.coreml_cache)
     warm(detector, interactive, encoder)
     print(json.dumps(ready(encoder.name), separators=(',', ':')), flush=True)
-    for request, source, image in requests(sys.stdin, cache):
+    lines = StdinLines(sys.stdin.fileno(), lambda waiting: speculate_tiles(encoder, cache, waiting))
+    for request, source, image in requests(lines, cache):
         cache_key = source['sha256'] + ':' + str(source['width']) + 'x' + str(source['height'])
         if request['mode'] == 'interactive':
             encoded, encode_ms = encode(encoder, image, cache, cache_key)

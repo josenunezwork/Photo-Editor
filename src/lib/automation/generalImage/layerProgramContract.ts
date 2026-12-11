@@ -453,6 +453,14 @@ export interface GeneralImageLayerProgramContext {
   readonly review?: LayerProgramReviewContext;
 }
 
+/** Why the planner will not do one asked part while it still does the rest. */
+export type LayerProgramDeclinedKind = 'unsafe' | 'no-capability' | 'contradiction';
+export const LAYER_PROGRAM_DECLINED_KINDS: readonly LayerProgramDeclinedKind[] = /*#__PURE__*/ Object.freeze(['unsafe', 'no-capability', 'contradiction']);
+export const LAYER_PROGRAM_DECLINED_LIMITS = /*#__PURE__*/ Object.freeze({ maxEntries: 4, maxChars: 200 });
+
+/** One asked part the plan leaves out: `say` names the part as a verb phrase, `reason` says why. */
+export type LayerProgramDeclinedPart = Readonly<{ say: string; reason: string; kind: LayerProgramDeclinedKind }>;
+
 export type GeneralImageLayerProgramPlanReply = Readonly<{
   kind: 'layer-program-plan';
   intent: readonly LayerIntent[];
@@ -461,6 +469,8 @@ export type GeneralImageLayerProgramPlanReply = Readonly<{
   reframe: ReframeSpec | null;
   post: readonly Layer[];
   summary: string;
+  /** Present only when the planner declined at least one asked part; absent keeps the reply identical to a plan without it. */
+  declined?: readonly LayerProgramDeclinedPart[];
 }>;
 
 export type GeneralImageLayerProgramRepairReply = Readonly<{
@@ -510,7 +520,24 @@ export type GeneralImageLayerProgramCannotMeetReply = Readonly<{
   reason: string;
   deliverBestDraft: boolean;
   summary: string;
+  /**
+   * The planner's own judgement that the request needs new photographic pixels the offered on-device Sources cannot make.
+   * Offered only on a plan turn whose image service is configured but whose generative Source was not admitted
+   * (`layerProgramOffersNeedsNewPixels`); the host decides whether to re-plan with it (plannerGenerativeAdmission.ts).
+   */
+  needsNewPixels?: Readonly<{ reason: string }>;
 }>;
+
+/**
+ * Whether a turn's reply may carry `needsNewPixels`: a plan turn whose scene has the image service but whose generative
+ * Source was withheld. Every other context keeps main's cannot-meet schema, prompt and admission unchanged.
+ */
+export function layerProgramOffersNeedsNewPixels(
+  context: Pick<GeneralImageLayerProgramContext, 'mode' | 'scene' | 'refusedRungs'> | undefined,
+): boolean {
+  return context?.mode === 'plan' && context.scene.generativeEditAvailable === true
+    && context.refusedRungs.includes('source:generative');
+}
 
 export type GeneralImageLayerProgramReviewReply = Readonly<{
   kind: 'layer-program-review';
@@ -552,6 +579,38 @@ const finiteNum = (v: unknown, min: number, max: number): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 
 // ── 2. Payload parsers ────────────────────────────────────────────────────
+/**
+ * Reads a plan's optional `declined` list. Absent or null (the strict-envelope spelling of absent) and an empty list read as
+ * none (`undefined`); a malformed list is `null`. `describeDeclinedRejection` names the field for the same inputs.
+ */
+function parseDeclinedParts(value: unknown): readonly LayerProgramDeclinedPart[] | undefined | null {
+  if (value === undefined || value === null) return undefined;
+  if (describeDeclinedRejection(value) !== null) return null;
+  const rows = readDenseDataArray(value, LAYER_PROGRAM_DECLINED_LIMITS.maxEntries)!;
+  if (rows.length === 0) return undefined;
+  return Object.freeze(rows.map(row => {
+    const entry = row as Record<string, unknown>;
+    return Object.freeze({ say: entry.say as string, reason: entry.reason as string, kind: entry.kind as LayerProgramDeclinedKind });
+  }));
+}
+
+function describeDeclinedRejection(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  const { maxEntries, maxChars } = LAYER_PROGRAM_DECLINED_LIMITS;
+  const rows = readDenseDataArray(value, maxEntries);
+  if (!rows) return `declined must be a list of at most ${maxEntries} entries`;
+  for (let i = 0; i < rows.length; i++) {
+    const entry = readExactDataRecord(rows[i], { required: ['say', 'reason', 'kind'] });
+    if (!entry) return `declined[${i}] must have exactly say, reason and kind`;
+    if (!nonEmptyText(entry.say, maxChars)) return `declined[${i}].say must be 1..${maxChars} chars`;
+    if (!nonEmptyText(entry.reason, maxChars)) return `declined[${i}].reason must be 1..${maxChars} chars`;
+    if (typeof entry.kind !== 'string' || !(LAYER_PROGRAM_DECLINED_KINDS as readonly string[]).includes(entry.kind)) {
+      return `declined[${i}].kind must be one of ${LAYER_PROGRAM_DECLINED_KINDS.join(', ')}`;
+    }
+  }
+  return null;
+}
+
 function parseSize(value: unknown): Size | null {
   const v = readExactDataRecord(value, { required: ['width', 'height'] });
   if (!v || !safeInt(v.width, 1, MAX_PROJECT_DIMENSION) || !safeInt(v.height, 1, MAX_PROJECT_DIMENSION)) return null;
@@ -1817,9 +1876,11 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
       return 'decisions invalid';
     }
     case 'layer-program-plan': {
-      const v = readExactDataRecord(value, { required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'], optional: ['declined'] });
       if (!v) return 'unexpected or missing top-level keys';
       if (!nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return `summary must be 1..${LIMIT.maxSummaryChars} chars`;
+      const declinedErr = describeDeclinedRejection(v.declined);
+      if (declinedErr) return declinedErr;
       if (!parseLayerIntents(v.intent)) return 'intent invalid';
       if (!parseNamedPartQueries(v.queries)) return describeQueriesRejection(v.queries);
       const preErr = describeLayerList('pre', v.pre, LIMIT.maxPreLayers);
@@ -1854,8 +1915,10 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
   if (!isExactDataRecord(value)) return null;
   switch (value.kind) {
     case 'layer-program-plan': {
-      const v = readExactDataRecord(value, { required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'], optional: ['declined'] });
       if (!v || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
+      const declined = parseDeclinedParts(v.declined);
+      if (declined === null) return null;
       const intent = parseLayerIntents(v.intent);
       const queries = parseNamedPartQueries(v.queries);
       const rawPre = readDenseDataArray(v.pre, LIMIT.maxPreLayers);
@@ -1873,6 +1936,7 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
         reframe,
         post: Object.freeze(post as Layer[]),
         summary: v.summary,
+        ...(declined ? { declined } : {}),
       });
     }
     case 'layer-program-repair': {
@@ -1989,15 +2053,23 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
       return decision ? Object.freeze({ kind: 'layer-program-rank' as const, decision }) : null;
     }
     case 'layer-program-cannot-meet': {
-      const v = readExactDataRecord(value, { required: ['kind', 'layerId', 'reason', 'deliverBestDraft', 'summary'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'layerId', 'reason', 'deliverBestDraft', 'summary'], optional: ['needsNewPixels'] });
       if (!v || (v.layerId !== null && !safeId(v.layerId)) || !nonEmptyText(v.reason, LIMIT.maxReasonChars)
         || typeof v.deliverBestDraft !== 'boolean' || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
+      // The strict schema spells an absent optional field as null.
+      let needsNewPixels: Readonly<{ reason: string }> | null = null;
+      if (v.needsNewPixels !== undefined && v.needsNewPixels !== null) {
+        const need = readExactDataRecord(v.needsNewPixels, { required: ['reason'] });
+        if (!need || !nonEmptyText(need.reason, LIMIT.maxReasonChars)) return null;
+        needsNewPixels = Object.freeze({ reason: need.reason });
+      }
       return Object.freeze({
         kind: 'layer-program-cannot-meet' as const,
         layerId: v.layerId,
         reason: v.reason,
         deliverBestDraft: v.deliverBestDraft,
         summary: v.summary,
+        ...(needsNewPixels ? { needsNewPixels } : {}),
       });
     }
     default:
@@ -2508,6 +2580,7 @@ export function generalImageLayerProgramReplyAllowed(
 
   if (reply.kind === 'layer-program-cannot-meet') {
     if (context.mode === 'point' || context.mode === 'review') return false;
+    if (reply.needsNewPixels && !layerProgramOffersNeedsNewPixels(context)) return false;
     if (context.mode === 'repair' && reply.layerId !== null && reply.layerId !== context.repair?.targetLayerId) return false;
     return true;
   }
@@ -3367,6 +3440,37 @@ const CANNOT_MEET_SCHEMA = Object.freeze({
   },
 });
 
+/** CANNOT_MEET_SCHEMA plus the planner's structured need for new pixels (see `layerProgramOffersNeedsNewPixels`). */
+const CANNOT_MEET_NEEDS_NEW_PIXELS_SCHEMA = Object.freeze({
+  ...CANNOT_MEET_SCHEMA,
+  required: [...CANNOT_MEET_SCHEMA.required, 'needsNewPixels'],
+  properties: {
+    ...CANNOT_MEET_SCHEMA.properties,
+    needsNewPixels: { anyOf: [{ type: 'null' }, {
+      type: 'object',
+      additionalProperties: false,
+      required: ['reason'],
+      properties: { reason: { type: 'string', minLength: 1, maxLength: LIMIT.maxReasonChars } },
+    }] },
+  },
+});
+
+/** Optional on a plan: each asked part the plan leaves out, so the rest still runs. */
+const DECLINED_SCHEMA = Object.freeze({
+  type: 'array',
+  maxItems: LAYER_PROGRAM_DECLINED_LIMITS.maxEntries,
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['say', 'reason', 'kind'],
+    properties: {
+      say: { type: 'string', minLength: 1, maxLength: LAYER_PROGRAM_DECLINED_LIMITS.maxChars },
+      reason: { type: 'string', minLength: 1, maxLength: LAYER_PROGRAM_DECLINED_LIMITS.maxChars },
+      kind: { type: 'string', enum: LAYER_PROGRAM_DECLINED_KINDS },
+    },
+  },
+});
+
 const QUESTION_SCHEMA = Object.freeze({
   type: 'object',
   additionalProperties: false,
@@ -3453,10 +3557,11 @@ export function generalImageLayerProgramSchema(
           reframe: reframeSchema,
           post: { type: 'array', maxItems: LIMIT.maxPostLayers, items: layerSchema },
           summary: { type: 'string', minLength: 1, maxLength: LIMIT.maxSummaryChars },
+          declined: DECLINED_SCHEMA,
         },
       });
     }
-    proposals.push(CANNOT_MEET_SCHEMA);
+    proposals.push(layerProgramOffersNeedsNewPixels(context) ? CANNOT_MEET_NEEDS_NEW_PIXELS_SCHEMA : CANNOT_MEET_SCHEMA);
     proposals.push(QUESTION_SCHEMA);
   } else if (context.mode === 'repair' && context.repair?.openFindings) {
     const ids = context.repair.openFindings.map(finding => finding.findingId);

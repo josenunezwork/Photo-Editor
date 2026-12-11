@@ -1,3 +1,4 @@
+import { availableParallelism, freemem } from 'node:os';
 import { resolve } from 'node:path';
 import { CatalogueUsageError } from './spec';
 import type { Selection } from './identity';
@@ -13,7 +14,8 @@ npm run catalogue:prepare -- --program FILE --assets DIR --out NEW_DIR --local-o
   [--photo FILENAME …] [--dry-run] [--resume] [--on-error report-and-continue|fail]
 npm run catalogue:prepare -- audit-set --in DIR [--out DIR] [--limit N]   (audit a folder first; audit-set --help)
 Supply a spec, a hero photo, or both. Explicit spec fields win.
-Listing/spec preparation uses one editor session by default.
+Without --concurrency (or GIMPSHOP_PREPARE_CONCURRENCY), listing/spec preparation runs up to 4 editor sessions:
+  one per spare CPU and per 4 GiB of available memory, at least 1.
 Local candidate preparation; exceptions are reported with exit 0. Usage/environment errors exit 2.`;
 export function parseArgs(argv: string[]): Options {
   const values = new Map<string, string>(), flags = new Set<string>(), only: string[] = [];
@@ -66,12 +68,39 @@ export function parseArgs(argv: string[]): Options {
     only: [...new Set(only)], shard: match ? { index: Number(match[1]), count: Number(match[2]) } : null };
 }
 
-export function prepareConcurrency(requested?: number): number {
-  if (requested === undefined) return 1;
-  if (!Number.isInteger(requested) || requested < 1 || requested > 8) {
-    throw new CatalogueUsageError('--concurrency: expected an integer from 1 to 8');
+/** Pins the automatic Prepare session count (1–8) for a caller that must stay inside its own budget. */
+export const PREPARE_CONCURRENCY_ENV = 'GIMPSHOP_PREPARE_CONCURRENCY';
+/** Memory each editor session is sized at: measured about 3.5 GiB per extra session on 142 shop photos, plus headroom. */
+export const PREPARE_SESSION_BYTES = 4 * 1024 ** 3;
+const PREPARE_AUTO_MAX = 4;
+
+/** What the automatic count reads; absent fields mean this machine now. Readers are called only on the automatic route. */
+export interface PrepareMachine {
+  readonly parallelism?: () => number;
+  readonly availableBytes?: () => number;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+}
+
+function sessionCount(name: string, value: number): number {
+  if (!Number.isInteger(value) || value < 1 || value > 8) throw new CatalogueUsageError(name + ': expected an integer from 1 to 8');
+  return value;
+}
+
+/**
+ * An explicit `--concurrency` wins, then the env pin, then the machine: one session per spare CPU and per
+ * `PREPARE_SESSION_BYTES` of available memory, at most 4 and at least 1. Available memory is what the OS can hand
+ * back (macOS `os.freemem()` leaves out reclaimable cache and reads a fraction of it), as the release sizing reads it.
+ */
+export function prepareConcurrency(requested?: number, machine: PrepareMachine = {}): number {
+  if (requested !== undefined) return sessionCount('--concurrency', requested);
+  const pinned = (machine.env ?? process.env)[PREPARE_CONCURRENCY_ENV];
+  if (pinned !== undefined && pinned !== '') {
+    if (!/^[1-8]$/u.test(pinned)) throw new CatalogueUsageError(PREPARE_CONCURRENCY_ENV + ': expected an integer from 1 to 8');
+    return Number(pinned);
   }
-  return requested;
+  const cpus = (machine.parallelism ?? availableParallelism)();
+  const bytes = (machine.availableBytes ?? (() => process.availableMemory?.() ?? freemem()))();
+  return Math.max(1, Math.min(PREPARE_AUTO_MAX, cpus - 1, Math.floor(bytes / PREPARE_SESSION_BYTES)));
 }
 
 export interface RoleCatalogueOptions {

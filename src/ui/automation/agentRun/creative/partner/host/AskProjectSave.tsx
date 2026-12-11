@@ -1,6 +1,6 @@
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
-import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import { ProjectPhotoConflictCanvasContext, ProjectPhotoConflictLink, ProjectPhotoConflictNotice, useCanvasConflictTarget } from '@/ui/projects/projectPhotoConflictPlacement';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
@@ -67,9 +67,10 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
     let opened = false;
     if (latestNext.source.kind === 'snapshot') {
       opened = (await actions.openLibrarySnapshotInTab(latestNext.source.tileDocumentId, latestNext.title)).opened;
-    } else if (await ensureReadPermission(latestNext.source.handle)) {
-      const file = await latestNext.source.handle.getFile();
-      opened = (await actions.openFileByMode(file, 'open', undefined, latestNext.source.handle)).opened;
+    } else {
+      const read = await readLinkedFile(latestNext.source, { prompt: true });
+      if (!read.ok && 'error' in read) throw read.error;
+      if (read.ok) opened = (await actions.openFileByMode(read.file, 'open', undefined, latestNext.source.handle)).opened;
     }
     const nextDoc = useEditorStore.getState().document;
     if (!opened || !nextDoc || nextDoc === before) return false;

@@ -4,11 +4,13 @@
 //! - `median_rgba`   = `medianFilter` (src/lib/pixelOps/median.ts), bit-identical.
 //! - `retinex_rgba`  = `multiScaleRetinex` (src/lib/pixelOps/retinex.ts), within 2/255.
 //! - `resize_rgba`   = `resizeExportPixels` (src/lib/export/resize.ts), within 1/255.
+//! - `nlm_rgba`      = `nonLocalMeans` (src/lib/pixelOps/nlm.ts), within 1/255.
 //!
 //! Protocol: the host calls `alloc(len)` for every buffer it passes, copies the input in, calls the op, reads the
 //! output buffer, then drops the instance (a fresh instance per call, so linear memory never outlives one image).
 //! Ops return 0 on success and a non-zero code when an allocation fails; retinex returns 2 when a channel's
-//! stretch is too narrow to stay within 2/255 of JS (a near-flat channel), and the host runs JS instead.
+//! stretch is too narrow to stay within 2/255 of JS (a near-flat channel), and nlm returns 3 for a patch radius
+//! past the exact f32 range or a non-finite strength; the host runs JS instead.
 
 use core::arch::wasm32::*;
 use std::alloc::{alloc as raw_alloc, dealloc, Layout};
@@ -246,6 +248,15 @@ pub extern "C" fn median_rgba(src: *const u8, dst: *mut u8, w: u32, h: u32, radi
 
 // ---------------------------------------------------------------------------------------------------------------
 // Retinex
+//
+// Same arithmetic as retinex.ts (3-box Gaussian per scale, clamp-to-edge per box pass, alpha-weighted surround,
+// MSRCR, simplest colour balance), laid out for speed:
+// - one interleaved plane, 4 floats per pixel [R, G, B, weight] (3 when the layer is fully opaque, where the
+//   weight is 1 everywhere), so each box pass blurs every channel and the weight at once;
+// - all horizontal passes of a scale run per row in cache, straight from the source bytes (clamp-to-edge H and V
+//   passes act on different axes and commute, so this is the same cascade as H, V, H, V, H, V);
+// - vertical passes run in place, keeping r + 2 original rows in a ring; the last one multiplies
+//   (surround + 1) into a product plane, so ln runs once per pixel (every 4 scales) instead of once per scale.
 
 fn boxes_for_gauss(sigma: f64, n: usize) -> Vec<usize> {
     let nf = n as f64;
@@ -266,88 +277,128 @@ fn js_round_signed(v: f64) -> i64 {
     (v + 0.5).floor() as i64
 }
 
-fn box_blur_h(src: &[f32], dst: &mut [f32], w: usize, h: usize, r: usize) {
-    let norm = 1.0 / (2 * r + 1) as f64;
-    for y in 0..h {
-        let s = &src[y * w..(y + 1) * w];
-        let d = &mut dst[y * w..(y + 1) * w];
-        let mut sum = 0.0f64;
+/// Box radii of a scale; boxes narrower than 3 are skipped, as in retinex.ts.
+fn box_radii(sigma: f64) -> Vec<usize> {
+    boxes_for_gauss(sigma, 3).into_iter().filter(|&s| s >= 3).map(|s| (s - 1) / 2).collect()
+}
+
+/// One clamp-to-edge horizontal box pass over a row of `w` 4-float pixels, `src` -> `dst`.
+fn box_row4(src: &[f32], dst: &mut [f32], w: usize, r: usize) {
+    assert!(src.len() >= w * 4 && dst.len() >= w * 4);
+    let norm = f32x4_splat(1.0 / (2 * r + 1) as f32);
+    unsafe {
+        let sp = src.as_ptr();
+        let dp = dst.as_mut_ptr();
+        let ld = |x: usize| v128_load(sp.add(x * 4) as *const v128);
+        let mut sum = f32x4_splat(0.0);
         for t in -(r as isize)..=(r as isize) {
-            sum += s[t.clamp(0, w as isize - 1) as usize] as f64;
+            sum = f32x4_add(sum, ld(t.clamp(0, w as isize - 1) as usize));
         }
-        d[0] = (sum * norm) as f32;
-        for x in 1..w {
-            let add = (x + r).min(w - 1);
-            let sub = (x as isize - r as isize - 1).max(0) as usize;
-            sum += s[add] as f64 - s[sub] as f64;
-            d[x] = (sum * norm) as f32;
+        v128_store(dp as *mut v128, f32x4_mul(sum, norm));
+        // Left edge (the leaving pixel clamps to 0), interior (no clamps), right edge (the entering pixel clamps).
+        let mut x = 1;
+        while x < w && x <= r {
+            sum = f32x4_add(sum, f32x4_sub(ld((x + r).min(w - 1)), ld(0)));
+            v128_store(dp.add(x * 4) as *mut v128, f32x4_mul(sum, norm));
+            x += 1;
+        }
+        while x + r < w {
+            sum = f32x4_add(sum, f32x4_sub(ld(x + r), ld(x - r - 1)));
+            v128_store(dp.add(x * 4) as *mut v128, f32x4_mul(sum, norm));
+            x += 1;
+        }
+        while x < w {
+            sum = f32x4_add(sum, f32x4_sub(ld(w - 1), ld(x - r - 1)));
+            v128_store(dp.add(x * 4) as *mut v128, f32x4_mul(sum, norm));
+            x += 1;
         }
     }
 }
 
-#[inline]
-unsafe fn load_f32x2_as_f64x2(p: *const f32) -> v128 {
-    f64x2_promote_low_f32x4(v128_load64_zero(p as *const u64))
-}
-
-fn box_blur_v(src: &[f32], dst: &mut [f32], w: usize, h: usize, r: usize, col: &mut [f64]) {
-    let norm = 1.0 / (2 * r + 1) as f64;
-    let normv = f64x2_splat(norm);
-    col.fill(0.0);
+/// In-place clamp-to-edge vertical box pass over `h` rows of `len` floats (every float is its own column).
+/// `ring` holds r + 2 rows: each row's original values, kept for the later pass step that subtracts it. With
+/// `into`, the result is not stored in `buf` but multiplied into `into` as (v + 1), after dividing each pixel by
+/// max(its weight lane, 1e-4) when `weighted` (4 floats per pixel).
+fn box_v_inplace(buf: &mut [f32], len: usize, h: usize, r: usize, col: &mut [f32], ring: &mut [f32], into: Option<(&mut [f32], bool)>) {
+    let slots = r + 2;
+    assert!(buf.len() >= len * h && col.len() >= len && ring.len() >= len * slots.min(h).max(1));
+    let slots = slots.min(h).max(1);
+    let nf = 1.0 / (2 * r + 1) as f32;
+    let norm = f32x4_splat(nf);
+    let vec_end = len & !3;
+    col[..len].fill(0.0);
     for t in -(r as isize)..=(r as isize) {
-        let row = t.clamp(0, h as isize - 1) as usize * w;
-        for x in 0..w {
-            col[x] += src[row + x] as f64;
+        let row = t.clamp(0, h as isize - 1) as usize * len;
+        for i in 0..len {
+            col[i] += buf[row + i];
         }
     }
-    for x in 0..w {
-        dst[x] = (col[x] * norm) as f32;
-    }
-    let pairs = w & !1;
-    for y in 1..h {
-        let add = (y + r).min(h - 1) * w;
-        let sub = (y as isize - r as isize - 1).max(0) as usize * w;
-        let dr = y * w;
-        if add == sub {
-            for x in 0..w {
-                dst[dr + x] = (col[x] * norm) as f32;
-            }
-            continue;
+    let one = f32x4_splat(1.0);
+    let min_weight = f32x4_splat(1e-4);
+    let (mut target, weighted) = match into {
+        Some((t, weighted)) => {
+            assert!(t.len() >= len * h);
+            (Some(t), weighted)
         }
+        None => (None, false),
+    };
+    for y in 0..h {
+        let dr = y * len;
         unsafe {
-            let sp = src.as_ptr();
-            let dp = dst.as_mut_ptr();
+            let bp = buf.as_mut_ptr();
             let cp = col.as_mut_ptr();
-            let mut x = 0;
-            while x < pairs {
-                let c = v128_load(cp.add(x) as *const v128);
-                let a = load_f32x2_as_f64x2(sp.add(add + x));
-                let b = load_f32x2_as_f64x2(sp.add(sub + x));
-                let s = f64x2_sub(f64x2_add(c, a), b);
-                v128_store(cp.add(x) as *mut v128, s);
-                let o = f32x4_demote_f64x2_zero(f64x2_mul(s, normv));
-                v128_store64_lane::<0>(o, dp.add(dr + x) as *mut u64);
-                x += 2;
+            let rp = ring.as_mut_ptr();
+            if y > 0 {
+                let add = (y + r).min(h - 1);
+                let sub = (y as isize - r as isize - 1).max(0) as usize;
+                if add != sub {
+                    // `add` >= y is still original in `buf`; `sub` < y was overwritten and lives in the ring.
+                    let ap = bp.add(add * len) as *const f32;
+                    let sp = rp.add((sub % slots) * len) as *const f32;
+                    let mut i = 0;
+                    while i < vec_end {
+                        let s = f32x4_add(v128_load(cp.add(i) as *const v128), f32x4_sub(v128_load(ap.add(i) as *const v128), v128_load(sp.add(i) as *const v128)));
+                        v128_store(cp.add(i) as *mut v128, s);
+                        i += 4;
+                    }
+                    while i < len {
+                        *cp.add(i) += *ap.add(i) - *sp.add(i);
+                        i += 1;
+                    }
+                }
+            }
+            core::ptr::copy_nonoverlapping(bp.add(dr), rp.add((y % slots) * len), len);
+            match target.as_deref_mut() {
+                None => {
+                    let mut i = 0;
+                    while i < vec_end {
+                        v128_store(bp.add(dr + i) as *mut v128, f32x4_mul(v128_load(cp.add(i) as *const v128), norm));
+                        i += 4;
+                    }
+                    while i < len {
+                        *bp.add(dr + i) = *cp.add(i) * nf;
+                        i += 1;
+                    }
+                }
+                Some(t) => {
+                    let tp = t.as_mut_ptr();
+                    let mut i = 0;
+                    while i < vec_end {
+                        let mut v = f32x4_mul(v128_load(cp.add(i) as *const v128), norm);
+                        if weighted {
+                            v = f32x4_div(v, f32x4_max(i32x4_shuffle::<3, 3, 3, 3>(v, v), min_weight));
+                        }
+                        let q = v128_load(tp.add(dr + i) as *const v128);
+                        v128_store(tp.add(dr + i) as *mut v128, f32x4_mul(q, f32x4_add(v, one)));
+                        i += 4;
+                    }
+                    while i < len {
+                        *tp.add(dr + i) *= *cp.add(i) * nf + 1.0;
+                        i += 1;
+                    }
+                }
             }
         }
-        for x in pairs..w {
-            let s = col[x] + src[add + x] as f64 - src[sub + x] as f64;
-            col[x] = s;
-            dst[dr + x] = (s * norm) as f32;
-        }
-    }
-}
-
-/// Three box blurs of `src` into `a`, using `b` as scratch.
-fn approx_gaussian_into(src: &[f32], a: &mut [f32], b: &mut [f32], col: &mut [f64], w: usize, h: usize, sigma: f64) {
-    a.copy_from_slice(src);
-    for size in boxes_for_gauss(sigma, 3) {
-        if size < 3 {
-            continue;
-        }
-        let r = (size - 1) / 2;
-        box_blur_h(a, b, w, h, r);
-        box_blur_v(b, a, w, h, r, col);
     }
 }
 
@@ -377,84 +428,8 @@ fn ln_f32x4(x: v128) -> v128 {
 /// Below this many of the 4096 histogram bins between the clip quantiles, the stretch is set by bin
 /// quantisation and f32 rounding (a near-flat channel), where WASM and JS can differ far beyond 2/255.
 const MIN_STRETCH_BINS: usize = 512;
-
-/// Returns false when the stretch is too narrow to match the JS path (see MIN_STRETCH_BINS); the host
-/// then runs the JS retinex.
-fn simplest_color_balance(values: &[f32], data: &[u8], channel: usize, out: &mut [u8], clip_pct: f64) -> bool {
-    let n = values.len();
-    let mut min = f64::INFINITY;
-    let mut max = f64::NEG_INFINITY;
-    let mut opaque = 0usize;
-    for p in 0..n {
-        if data[p * 4 + 3] == 0 {
-            continue;
-        }
-        let v = values[p] as f64;
-        if v < min {
-            min = v;
-        }
-        if v > max {
-            max = v;
-        }
-        opaque += 1;
-    }
-    let passthrough = |out: &mut [u8]| {
-        for p in 0..n {
-            out[p * 4 + channel] = data[p * 4 + channel];
-        }
-    };
-    if opaque == 0 || !(max > min) {
-        passthrough(out);
-        return true;
-    }
-    const BINS: usize = 4096;
-    let mut hist = vec![0i32; BINS];
-    let scale = (BINS - 1) as f64 / (max - min);
-    for p in 0..n {
-        if data[p * 4 + 3] == 0 {
-            continue;
-        }
-        let bin = ((values[p] as f64 - min) * scale).floor();
-        let bin = if bin < 0.0 { 0 } else if bin >= BINS as f64 { BINS - 1 } else { bin as usize };
-        hist[bin] += 1;
-    }
-    let lo_target = (clip_pct / 100.0) * opaque as f64;
-    let hi_target = (1.0 - clip_pct / 100.0) * opaque as f64;
-    let mut cum = 0f64;
-    let mut lo_bin = 0usize;
-    let mut hi_bin = BINS - 1;
-    let mut lo_set = false;
-    for b in 0..BINS {
-        cum += hist[b] as f64;
-        if !lo_set && cum > lo_target {
-            lo_bin = b;
-            lo_set = true;
-        }
-        if cum >= hi_target {
-            hi_bin = b;
-            break;
-        }
-    }
-    if hi_bin < lo_bin + MIN_STRETCH_BINS {
-        return false;
-    }
-    let lo_val = min + lo_bin as f64 / scale;
-    let hi_val = min + hi_bin as f64 / scale;
-    if !(hi_val > lo_val) {
-        passthrough(out);
-        return true;
-    }
-    let span = 255.0 / (hi_val - lo_val);
-    for p in 0..n {
-        if data[p * 4 + 3] == 0 {
-            out[p * 4 + channel] = data[p * 4 + channel];
-            continue;
-        }
-        let v = ((values[p] as f64 - lo_val) * span).clamp(0.0, 255.0);
-        out[p * 4 + channel] = js_round(v) as u8;
-    }
-    true
-}
+/// Scales whose (surround + 1) values are multiplied before one ln: 256^4 stays far inside f32 range.
+const SCALES_PER_LN: usize = 4;
 
 /// `scales` points at `n_scales` f64 sigmas, already filtered to positive values by the host.
 #[no_mangle]
@@ -473,40 +448,21 @@ fn retinex(src: *const u8, dst: *mut u8, w: usize, h: usize, scales: *const f64,
     }
     let n = w * h;
     let data = unsafe { core::slice::from_raw_parts(src, n * 4) };
+    // `out` arrives holding the source bytes: passed-through channels and transparent pixels are left as they are.
     let out = unsafe { core::slice::from_raw_parts_mut(dst, n * 4) };
     let scales = unsafe { core::slice::from_raw_parts(scales, n_scales) };
 
-    let mut log1 = [0f32; 256];
-    let mut log_alpha = [0f64; 256];
-    for v in 0..256 {
-        log1[v] = ((v as f64) + 1.0).ln() as f32;
-        log_alpha[v] = (alpha * (v as f64 + 1.0)).ln();
-    }
-    let fully_opaque = (0..n).all(|p| data[p * 4 + 3] == 255);
-
-    let mut weight: Option<Vec<f32>> = None;
-    let mut blurred_weights: Vec<Vec<f32>> = Vec::new();
-    let mut a = try_vec(n, 0f32)?;
-    let mut b = try_vec(n, 0f32)?;
-    let mut col = try_vec(w, 0f64)?;
-    if !fully_opaque {
-        let mut wt = try_vec(n, 0f32)?;
-        for p in 0..n {
-            wt[p] = (data[p * 4 + 3] as f64 / 255.0) as f32;
-        }
-        for &sigma in scales {
-            approx_gaussian_into(&wt, &mut a, &mut b, &mut col, w, h, sigma);
-            blurred_weights.push(a.clone());
-        }
-        weight = Some(wt);
-    }
-
-    // As in retinex.ts: a channel with one value over every visible pixel passes through (its MSR is
-    // zero only up to rounding, which the stretch would blow up). Hidden RGB under alpha 0 does not count.
+    // As in retinex.ts: a channel with one value over every visible pixel passes through (its MSR is zero only up
+    // to rounding, which the stretch would blow up). Hidden RGB under alpha 0 does not count.
+    let mut fully_opaque = true;
     let mut flat = [true; 3];
     let mut first = [-1i32; 3];
     for p in 0..n {
-        if data[p * 4 + 3] == 0 {
+        let a = data[p * 4 + 3];
+        if a != 255 {
+            fully_opaque = false;
+        }
+        if a == 0 {
             continue;
         }
         for c in 0..3 {
@@ -518,75 +474,215 @@ fn retinex(src: *const u8, dst: *mut u8, w: usize, h: usize, scales: *const f64,
             }
         }
     }
+    if flat == [true; 3] {
+        return Some(true);
+    }
 
-    let mut msr = [try_vec(n, 0f32)?, try_vec(n, 0f32)?, try_vec(n, 0f32)?];
-    let mut channel = try_vec(n, 0f32)?;
-    let inv_n = 1.0 / n_scales as f32;
-    for c in 0..3 {
-        match &weight {
-            Some(wt) => {
-                for p in 0..n {
-                    channel[p] = data[p * 4 + c] as f32 * wt[p];
-                }
-            }
-            None => {
-                for p in 0..n {
-                    channel[p] = data[p * 4 + c] as f32;
-                }
-            }
-        }
-        for (s, &sigma) in scales.iter().enumerate() {
-            approx_gaussian_into(&channel, &mut a, &mut b, &mut col, w, h, sigma);
-            if let Some(bw) = blurred_weights.get(s) {
-                for p in 0..n {
-                    a[p] /= bw[p].max(1e-4);
-                }
-            }
-            let m = &mut msr[c];
-            let quads = n & !3;
+    // Floats per pixel in the full-size planes: R, G, B, plus the weight unless every pixel is opaque.
+    let fpp = if fully_opaque { 3 } else { 4 };
+    let len = w * fpp;
+    let mut weight_of = [0f32; 256];
+    for v in 0..256 {
+        weight_of[v] = (v as f64 / 255.0) as f32;
+    }
+    let max_r = scales.iter().flat_map(|&s| box_radii(s)).max().unwrap_or(0);
+    // +4 floats so a 4-lane load or store at the last pixel of a 3-float layout stays inside.
+    let mut plane = try_vec(n * fpp + 4, 0f32)?;
+    let mut prod = try_vec(n * fpp + 4, 1f32)?;
+    let mut ln_sum: Vec<f32> = Vec::new();
+    let mut row_a = try_vec(w * 4, 0f32)?;
+    let mut row_b = try_vec(w * 4, 0f32)?;
+    let mut ring = try_vec((max_r + 2).min(h) * len, 0f32)?;
+    let mut col = try_vec(len, 0f32)?;
+    let mut pending = 0;
+    for &sigma in scales {
+        let radii = box_radii(sigma);
+        for y in 0..h {
             unsafe {
-                let ap = a.as_ptr();
-                let mp = m.as_mut_ptr();
-                let one = f32x4_splat(1.0);
-                let invv = f32x4_splat(inv_n);
-                let mut p = 0;
-                while p < quads {
-                    let blur = v128_load(ap.add(p) as *const v128);
-                    let li = f32x4(
-                        log1[data[p * 4 + c] as usize],
-                        log1[data[(p + 1) * 4 + c] as usize],
-                        log1[data[(p + 2) * 4 + c] as usize],
-                        log1[data[(p + 3) * 4 + c] as usize],
-                    );
-                    let d = f32x4_mul(f32x4_sub(li, ln_f32x4(f32x4_add(blur, one))), invv);
-                    let acc = v128_load(mp.add(p) as *const v128);
-                    v128_store(mp.add(p) as *mut v128, f32x4_add(acc, d));
-                    p += 4;
+                let dp = data.as_ptr().add(y * w * 4);
+                let rp = row_a.as_mut_ptr();
+                for x in 0..w {
+                    let px = u32x4_extend_low_u16x8(u16x8_extend_low_u8x16(v128_load32_zero(dp.add(x * 4) as *const u32)));
+                    let mut v = f32x4_convert_u32x4(px);
+                    if !fully_opaque {
+                        // Premultiplied channels and the weight, as retinex.ts' premultiplied and weight planes.
+                        let wt = weight_of[*dp.add(x * 4 + 3) as usize];
+                        v = f32x4_replace_lane::<3>(f32x4_mul(v, f32x4_splat(wt)), wt);
+                    }
+                    v128_store(rp.add(x * 4) as *mut v128, v);
                 }
             }
-            for p in quads..n {
-                m[p] += (log1[data[p * 4 + c] as usize] - ((a[p] + 1.0) as f64).ln() as f32) * inv_n;
+            let (mut s, mut d) = (&mut row_a, &mut row_b);
+            for &r in &radii {
+                box_row4(s, d, w, r);
+                core::mem::swap(&mut s, &mut d);
+            }
+            unsafe {
+                let sp = s.as_ptr();
+                let pp = plane.as_mut_ptr().add(y * len);
+                if fpp == 4 {
+                    core::ptr::copy_nonoverlapping(sp, pp, len);
+                } else {
+                    // Overlapping 4-lane stores: each pixel's 4th lane is overwritten by the next pixel's R (the
+                    // last row's spills into the padding).
+                    for x in 0..w {
+                        v128_store(pp.add(x * 3) as *mut v128, v128_load(sp.add(x * 4) as *const v128));
+                    }
+                }
+            }
+        }
+        let k = radii.len();
+        for (i, &r) in radii.iter().enumerate() {
+            let into = if i + 1 == k { Some((&mut prod[..], !fully_opaque)) } else { None };
+            box_v_inplace(&mut plane, len, h, r, &mut col, &mut ring, into);
+        }
+        if k == 0 {
+            // No box wide enough: the surround is the pixel itself (divided by its weight, as JS).
+            unsafe {
+                let one = f32x4_splat(1.0);
+                let min_weight = f32x4_splat(1e-4);
+                let (sp, pp) = (plane.as_ptr(), prod.as_mut_ptr());
+                let mut i = 0;
+                while i < n * fpp {
+                    let mut v = v128_load(sp.add(i) as *const v128);
+                    if !fully_opaque {
+                        v = f32x4_div(v, f32x4_max(i32x4_shuffle::<3, 3, 3, 3>(v, v), min_weight));
+                    }
+                    let q = v128_load(pp.add(i) as *const v128);
+                    v128_store(pp.add(i) as *mut v128, f32x4_mul(q, f32x4_add(v, one)));
+                    i += 4;
+                }
+            }
+        }
+        pending += 1;
+        if pending == SCALES_PER_LN {
+            if ln_sum.is_empty() {
+                ln_sum = try_vec(n * fpp + 4, 0f32)?;
+            }
+            unsafe {
+                let (pp, lp) = (prod.as_ptr(), ln_sum.as_mut_ptr());
+                let mut i = 0;
+                while i < n * fpp {
+                    v128_store(lp.add(i) as *mut v128, f32x4_add(v128_load(lp.add(i) as *const v128), ln_f32x4(v128_load(pp.add(i) as *const v128))));
+                    i += 4;
+                }
+            }
+            prod.fill(1.0);
+            pending = 0;
+        }
+    }
+    drop(ring);
+    drop(col);
+    drop(row_a);
+    drop(row_b);
+
+    // MSRCR_c = (ln(I_c + 1) - mean_s ln(surround_s + 1)) * beta * (ln(alpha (I_c + 1)) - ln(R + G + B + 3)), in
+    // f32 from byte LUTs, written over `plane`, with each channel's min/max over visible pixels.
+    let mut log1 = [0f32; 256];
+    let mut beta_log_alpha = [0f32; 256];
+    for v in 0..256 {
+        log1[v] = ((v as f64) + 1.0).ln() as f32;
+        beta_log_alpha[v] = (beta * (alpha * (v as f64 + 1.0)).ln()) as f32;
+    }
+    let mut beta_log_sum = [0f32; 769];
+    for s in 3..769 {
+        beta_log_sum[s] = (beta * (s as f64).ln()) as f32;
+    }
+    let inv_n = f32x4_splat(1.0 / n_scales as f32);
+    let mut lo4 = f32x4_splat(f32::INFINITY);
+    let mut hi4 = f32x4_splat(f32::NEG_INFINITY);
+    let mut visible = 0usize;
+    unsafe {
+        let pp = prod.as_ptr();
+        let vp = plane.as_mut_ptr();
+        for p in 0..n {
+            let mut s = if pending > 0 { ln_f32x4(f32x4_replace_lane::<3>(v128_load(pp.add(p * fpp) as *const v128), 1.0)) } else { f32x4_splat(0.0) };
+            if !ln_sum.is_empty() {
+                s = f32x4_add(s, v128_load(ln_sum.as_ptr().add(p * fpp) as *const v128));
+            }
+            let (r, g, b) = (data[p * 4] as usize, data[p * 4 + 1] as usize, data[p * 4 + 2] as usize);
+            let msr = f32x4_sub(f32x4(log1[r], log1[g], log1[b], 0.0), f32x4_mul(s, inv_n));
+            let crf = f32x4_sub(f32x4(beta_log_alpha[r], beta_log_alpha[g], beta_log_alpha[b], 0.0), f32x4_splat(beta_log_sum[r + g + b + 3]));
+            let v = f32x4_mul(msr, crf);
+            v128_store(vp.add(p * fpp) as *mut v128, v);
+            if data[p * 4 + 3] != 0 {
+                lo4 = f32x4_pmin(lo4, v);
+                hi4 = f32x4_pmax(hi4, v);
+                visible += 1;
             }
         }
     }
-    drop(a);
-    drop(b);
-    drop(channel);
-    drop(blurred_weights);
-    drop(weight);
+    drop(ln_sum);
+    drop(prod);
+    if visible == 0 {
+        return Some(true);
+    }
 
-    for p in 0..n {
-        let (r, g, bb) = (data[p * 4] as usize, data[p * 4 + 1] as usize, data[p * 4 + 2] as usize);
-        let log_sum = ((r + g + bb + 3) as f64).ln();
-        for (c, v) in [r, g, bb].into_iter().enumerate() {
-            let crf = beta * (log_alpha[v] - log_sum);
-            msr[c][p] = (msr[c][p] as f64 * crf) as f32;
+    // Simplest colour balance per channel (as retinex.ts): clip `clip`% of each tail over visible pixels from a
+    // 4096-bin histogram and stretch to [0, 255].
+    let mins = [f32x4_extract_lane::<0>(lo4) as f64, f32x4_extract_lane::<1>(lo4) as f64, f32x4_extract_lane::<2>(lo4) as f64];
+    let maxs = [f32x4_extract_lane::<0>(hi4) as f64, f32x4_extract_lane::<1>(hi4) as f64, f32x4_extract_lane::<2>(hi4) as f64];
+    const BINS: usize = 4096;
+    let mut hist = vec![0u32; BINS * 3];
+    let mut binning = [None::<(f64, f64)>; 3];
+    for c in 0..3 {
+        if !flat[c] && maxs[c] > mins[c] {
+            binning[c] = Some((mins[c], (BINS - 1) as f64 / (maxs[c] - mins[c])));
         }
     }
+    let to_bin = |v: f32, (min, scale): (f64, f64)| {
+        let bin = ((v as f64 - min) * scale).floor();
+        if bin < 0.0 { 0 } else if bin >= BINS as f64 { BINS - 1 } else { bin as usize }
+    };
+    // One pass over the plane for all three histograms.
+    for p in 0..n {
+        if data[p * 4 + 3] == 0 {
+            continue;
+        }
+        let v = &plane[p * fpp..p * fpp + 3];
+        for c in 0..3 {
+            if let Some(b) = binning[c] {
+                hist[c * BINS + to_bin(v[c], b)] += 1;
+            }
+        }
+    }
+    let mut stretch = [None::<(f64, f64)>; 3];
     for c in 0..3 {
-        // `out` already holds the original bytes for a flat channel.
-        if !flat[c] && !simplest_color_balance(&msr[c], data, c, out, clip) {
+        let Some((min, scale)) = binning[c] else { continue };
+        let hc = &hist[c * BINS..(c + 1) * BINS];
+        let lo_target = (clip / 100.0) * visible as f64;
+        let hi_target = (1.0 - clip / 100.0) * visible as f64;
+        let (mut cum, mut lo_bin, mut hi_bin, mut lo_set) = (0f64, 0usize, BINS - 1, false);
+        for b in 0..BINS {
+            cum += hc[b] as f64;
+            if !lo_set && cum > lo_target {
+                lo_bin = b;
+                lo_set = true;
+            }
+            if cum >= hi_target {
+                hi_bin = b;
+                break;
+            }
+        }
+        if hi_bin < lo_bin + MIN_STRETCH_BINS {
             return Some(false);
+        }
+        let lo_val = min + lo_bin as f64 / scale;
+        let hi_val = min + hi_bin as f64 / scale;
+        if hi_val > lo_val {
+            stretch[c] = Some((lo_val, 255.0 / (hi_val - lo_val)));
+        }
+    }
+    // One pass for the stretched bytes of every stretched channel.
+    for p in 0..n {
+        if data[p * 4 + 3] == 0 {
+            continue;
+        }
+        for c in 0..3 {
+            if let Some((lo, span)) = stretch[c] {
+                let v = ((plane[p * fpp + c] as f64 - lo) * span).clamp(0.0, 255.0);
+                out[p * 4 + c] = js_round(v) as u8;
+            }
         }
     }
     Some(true)
@@ -748,6 +844,302 @@ fn resize(src: *const u8, sw: usize, sh: usize, dst: *mut u8, tw: usize, th: usi
                 orow[p + 2] = 0;
             }
             orow[p + 3] = js_round(a as f64 * 255.0).clamp(0.0, 255.0) as u8;
+        }
+    }
+    Some(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Non-Local Means
+
+/// Largest patch radius whose patch sums of squared differences stay exact in f32: 9^2 * 3 * 255^2 < 2^24.
+const NLM_MAX_PATCH_RADIUS: u32 = 4;
+/// e^-30 in f32: exponents below -80 are evaluated 30 higher and scaled down, so the product rounds into the
+/// f32 subnormal range (or to 0) the way JS rounds its f64 weight into its f32 sums.
+const EXP_M30: f32 = 9.357_623e-14;
+/// A pixel whose total weight is below this has weights in or near the f32 subnormal range, where JS's own
+/// rounding (f64 products into f32 sums) sets the result; such a pixel is recomputed the JS way (`nlm_pixel_js`).
+const NLM_MIN_TOTAL_WEIGHT: f64 = 1e-36;
+
+/// exp(x) for x <= 0 in the normal f32 range (x >= -87): Cephes range reduction and a degree-5 polynomial.
+#[inline(always)]
+fn exp_core(x: v128) -> v128 {
+    let fx = f32x4_nearest(f32x4_mul(x, f32x4_splat(core::f32::consts::LOG2_E)));
+    let r = f32x4_sub(f32x4_sub(x, f32x4_mul(fx, f32x4_splat(0.693_359_4))), f32x4_mul(fx, f32x4_splat(-2.121_944_4e-4)));
+    let mut p = f32x4_splat(1.987_569_1e-4);
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(1.398_199_9e-3));
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(8.333_452e-3));
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(4.166_579_6e-2));
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(1.666_666_5e-1));
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(0.5));
+    let y = f32x4_add(f32x4_add(f32x4_mul(p, f32x4_mul(r, r)), r), f32x4_splat(1.0));
+    let e = i32x4_shl(i32x4_add(i32x4_trunc_sat_f32x4(fx), i32x4_splat(127)), 23);
+    f32x4_mul(y, e)
+}
+
+/// exp(x) for x <= 0 down to the f32 subnormal floor; 0 below -110 (the f32 result is 0 below about -104).
+#[inline(always)]
+fn exp_neg_f32x4(x: v128) -> v128 {
+    let deep = f32x4_lt(x, f32x4_splat(-80.0));
+    let gone = f32x4_lt(x, f32x4_splat(-110.0));
+    let xs = f32x4_add(f32x4_max(x, f32x4_splat(-110.0)), v128_and(deep, f32x4_splat(30.0)));
+    let scale = v128_bitselect(f32x4_splat(EXP_M30), f32x4_splat(1.0), deep);
+    v128_andnot(f32x4_mul(exp_core(xs), scale), gone)
+}
+
+/// `dst[x] = sum_c (a_c[x] - b_c[x])^2` over three planar rows (exact: integers <= 195075).
+#[inline(always)]
+unsafe fn nlm_diff_row(dst: *mut f32, a: [*const f32; 3], b: [*const f32; 3], w: usize) {
+    let mut x = 0;
+    while x + 4 <= w {
+        let e0 = f32x4_sub(v128_load(a[0].add(x) as *const v128), v128_load(b[0].add(x) as *const v128));
+        let e1 = f32x4_sub(v128_load(a[1].add(x) as *const v128), v128_load(b[1].add(x) as *const v128));
+        let e2 = f32x4_sub(v128_load(a[2].add(x) as *const v128), v128_load(b[2].add(x) as *const v128));
+        let s = f32x4_add(f32x4_add(f32x4_mul(e0, e0), f32x4_mul(e1, e1)), f32x4_mul(e2, e2));
+        v128_store(dst.add(x) as *mut v128, s);
+        x += 4;
+    }
+    while x < w {
+        let e0 = *a[0].add(x) - *b[0].add(x);
+        let e1 = *a[1].add(x) - *b[1].add(x);
+        let e2 = *a[2].add(x) - *b[2].add(x);
+        *dst.add(x) = e0 * e0 + e1 * e1 + e2 * e2;
+        x += 1;
+    }
+}
+
+/// `col[x] += sign * row[x]` (exact: the column sums stay integers below 2^24).
+#[inline(always)]
+unsafe fn nlm_add_row(col: *mut f32, row: *const f32, sign: f32, w: usize) {
+    let s = f32x4_splat(sign);
+    let mut x = 0;
+    while x + 4 <= w {
+        let c = v128_load(col.add(x) as *const v128);
+        v128_store(col.add(x) as *mut v128, f32x4_add(c, f32x4_mul(s, v128_load(row.add(x) as *const v128))));
+        x += 4;
+    }
+    while x < w {
+        *col.add(x) += sign * *row.add(x);
+        x += 1;
+    }
+}
+
+/// Non-Local Means with the same weights, borders, alpha rule and centre weight as `nonLocalMeans`
+/// (src/lib/pixelOps/nlm.ts). Returns 3 for a patch radius past the exact f32 range or a non-finite strength.
+#[no_mangle]
+pub extern "C" fn nlm_rgba(src: *const u8, dst: *mut u8, w: u32, h: u32, patch_radius: u32, search_radius: u32, strength: f64) -> u32 {
+    if patch_radius > NLM_MAX_PATCH_RADIUS || !strength.is_finite() {
+        return 3;
+    }
+    match nlm(src, dst, w as usize, h as usize, patch_radius.max(1) as usize, search_radius.max(1) as usize, strength.max(1e-4)) {
+        Some(()) => 0,
+        None => 1,
+    }
+}
+
+/// One pixel exactly as nlm.ts computes it (f64 weights, f32 accumulators, the same displacement order), for
+/// pixels whose total weight is too small for the f32 SIMD path to round the way JS does.
+fn nlm_pixel_js(data: &[u8], w: usize, h: usize, x: usize, y: usize, r: usize, rr: usize, h2: f64) -> Option<[u8; 3]> {
+    let (wi, hi) = (w as isize, h as isize);
+    let px = |x: isize, y: isize| (y.clamp(0, hi - 1) as usize * w + x.clamp(0, wi - 1) as usize) * 4;
+    let (y0, y1) = (y.saturating_sub(r), (y + r + 1).min(h));
+    let (x0, x1) = (x.saturating_sub(r), (x + r + 1).min(w));
+    let area = ((x1 - x0) * (y1 - y0)) as f64;
+    let (mut acc, mut wsum, mut wmax) = ([0f32; 3], 0f32, 0f32);
+    let rr = rr as isize;
+    for dy in -rr..=rr {
+        for dx in -rr..=rr {
+            if dx == 0 && dy == 0 {
+                continue;
+            }
+            let mut sum = 0f64;
+            for py in y0..y1 {
+                for qx in x0..x1 {
+                    let i = (py * w + qx) * 4;
+                    let j = px(qx as isize + dx, py as isize + dy);
+                    for c in 0..3 {
+                        let e = data[i + c] as f64 - data[j + c] as f64;
+                        sum += e * e;
+                    }
+                }
+            }
+            let weight = (-(sum / (area * 3.0)) / h2).exp();
+            let j = px(x as isize + dx, y as isize + dy);
+            if data[j + 3] == 0 {
+                continue;
+            }
+            for c in 0..3 {
+                acc[c] = (acc[c] as f64 + weight * data[j + c] as f64) as f32;
+            }
+            wsum = (wsum as f64 + weight) as f32;
+            if weight > wmax as f64 {
+                wmax = weight as f32;
+            }
+        }
+    }
+    let cw = wmax as f64;
+    let total = wsum as f64 + cw;
+    if total <= 0.0 {
+        return None;
+    }
+    let i = (y * w + x) * 4;
+    Some([0, 1, 2].map(|c| js_round((acc[c] as f64 + cw * data[i + c] as f64) / total).clamp(0.0, 255.0) as u8))
+}
+
+/// Row-streaming form of the JS integral-image algorithm: for every displacement it keeps the column sums of
+/// the squared-difference image over rows [y-r, y+r] (clipped to the image), and a sliding horizontal box over
+/// them gives each patch sum, divided by the clipped patch area as in JS. Scratch is planar f32 copies padded
+/// by the search radius (clamp-to-edge shifted loads) plus O(width x displacements), not whole-image planes.
+fn nlm(src: *const u8, dst: *mut u8, w: usize, h: usize, r: usize, rr: usize, strength: f64) -> Option<()> {
+    let n = w * h;
+    let data = unsafe { core::slice::from_raw_parts(src, n * 4) };
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, n * 4) };
+    out.copy_from_slice(data);
+    if w < 2 || h < 2 {
+        return Some(());
+    }
+    let pw = w + 2 * rr;
+    let mut planes = try_vec(4 * pw * h, 0f32)?;
+    for y in 0..h {
+        for xp in 0..pw {
+            let i = (y * w + xp.saturating_sub(rr).min(w - 1)) * 4;
+            for c in 0..4 {
+                planes[(c * h + y) * pw + xp] = data[i + c] as f32;
+            }
+        }
+    }
+    let side = 2 * rr + 1;
+    let nd = side * side - 1;
+    let mut disp = try_vec(nd, (0isize, 0isize))?;
+    let mut k = 0;
+    for dy in -(rr as isize)..=rr as isize {
+        for dx in -(rr as isize)..=rr as isize {
+            if dx != 0 || dy != 0 {
+                disp[k] = (dx, dy);
+                k += 1;
+            }
+        }
+    }
+    let w4 = (w + 3) & !3;
+    let mut col = try_vec(nd * w4, 0f32)?;
+    let mut drow = try_vec(w4, 0f32)?;
+    let mut boxs = try_vec(w4, 0f32)?;
+    let mut wt = try_vec(w4, 0f32)?;
+    // Per-row accumulators: weighted R, G, B, weight sum, max weight.
+    let mut acc = try_vec(5 * w4, 0f32)?;
+
+    let base = planes.as_ptr();
+    let plane_row = |c: usize, y: usize| unsafe { base.add((c * h + y) * pw) };
+    let shifted = |y: usize, dy: isize| (y as isize + dy).clamp(0, h as isize - 1) as usize;
+    let diff_into = |drow: &mut [f32], y: usize, dx: isize, dy: isize| {
+        let sy = shifted(y, dy);
+        let off = (rr as isize + dx) as usize;
+        unsafe {
+            nlm_diff_row(
+                drow.as_mut_ptr(),
+                [plane_row(0, y).add(rr), plane_row(1, y).add(rr), plane_row(2, y).add(rr)],
+                [plane_row(0, sy).add(off), plane_row(1, sy).add(off), plane_row(2, sy).add(off)],
+                w,
+            );
+        }
+    };
+
+    for (k, &(dx, dy)) in disp.iter().enumerate() {
+        for yy in 0..r.min(h) {
+            diff_into(&mut drow, yy, dx, dy);
+            unsafe { nlm_add_row(col.as_mut_ptr().add(k * w4), drow.as_ptr(), 1.0, w) };
+        }
+    }
+
+    let inv_h2 = (1.0 / (strength * strength)) as f32;
+    for y in 0..h {
+        let rows = ((y + r + 1).min(h) - y.saturating_sub(r)) as f32;
+        acc.fill(0.0);
+        for (k, &(dx, dy)) in disp.iter().enumerate() {
+            let c = &mut col[k * w4..k * w4 + w];
+            if y + r < h {
+                diff_into(&mut drow, y + r, dx, dy);
+                unsafe { nlm_add_row(c.as_mut_ptr(), drow.as_ptr(), 1.0, w) };
+            }
+            if y > r {
+                diff_into(&mut drow, y - r - 1, dx, dy);
+                unsafe { nlm_add_row(c.as_mut_ptr(), drow.as_ptr(), -1.0, w) };
+            }
+            // Sliding box over [x-r, x+r] clipped to the image; the sums are exact integers in f32.
+            let mut s = 0f32;
+            for v in c.iter().take(r.min(w - 1) + 1) {
+                s += *v;
+            }
+            for x in 0..w {
+                if x > 0 {
+                    if x + r < w {
+                        s += c[x + r];
+                    }
+                    if x > r {
+                        s -= c[x - r - 1];
+                    }
+                }
+                let cols = ((x + r + 1).min(w) - x.saturating_sub(r)) as f32;
+                boxs[x] = -(s / (cols * rows * 3.0)) * inv_h2;
+            }
+            let mut x = 0;
+            while x < w4 {
+                unsafe { v128_store(wt.as_mut_ptr().add(x) as *mut v128, exp_neg_f32x4(v128_load(boxs.as_ptr().add(x) as *const v128))) };
+                x += 4;
+            }
+            let sy = shifted(y, dy);
+            let off = (rr as isize + dx) as usize;
+            let q = [plane_row(0, sy), plane_row(1, sy), plane_row(2, sy), plane_row(3, sy)].map(|p| unsafe { p.add(off) });
+            let a = acc.as_mut_ptr();
+            let (ar, ag, ab, ws, wm) = unsafe { (a, a.add(w4), a.add(2 * w4), a.add(3 * w4), a.add(4 * w4)) };
+            let mut x = 0;
+            unsafe {
+                while x + 4 <= w {
+                    let ld = |p: *const f32| v128_load(p.add(x) as *const v128);
+                    // A fully transparent neighbour carries arbitrary straight RGB: it gets no weight (as in JS).
+                    let wv = v128_and(ld(wt.as_ptr()), f32x4_ne(ld(q[3]), f32x4_splat(0.0)));
+                    v128_store(ar.add(x) as *mut v128, f32x4_add(ld(ar), f32x4_mul(wv, ld(q[0]))));
+                    v128_store(ag.add(x) as *mut v128, f32x4_add(ld(ag), f32x4_mul(wv, ld(q[1]))));
+                    v128_store(ab.add(x) as *mut v128, f32x4_add(ld(ab), f32x4_mul(wv, ld(q[2]))));
+                    v128_store(ws.add(x) as *mut v128, f32x4_add(ld(ws), wv));
+                    v128_store(wm.add(x) as *mut v128, f32x4_max(ld(wm), wv));
+                    x += 4;
+                }
+                while x < w {
+                    if *q[3].add(x) != 0.0 {
+                        let wv = wt[x];
+                        *ar.add(x) += wv * *q[0].add(x);
+                        *ag.add(x) += wv * *q[1].add(x);
+                        *ab.add(x) += wv * *q[2].add(x);
+                        *ws.add(x) += wv;
+                        if wv > *wm.add(x) {
+                            *wm.add(x) = wv;
+                        }
+                    }
+                    x += 1;
+                }
+            }
+        }
+        // Centre pixel takes the max neighbour weight; a pixel with no weighted neighbour keeps its RGB.
+        let orow = &mut out[y * w * 4..(y + 1) * w * 4];
+        let irow = &data[y * w * 4..(y + 1) * w * 4];
+        for x in 0..w {
+            let cw = acc[4 * w4 + x] as f64;
+            let total = acc[3 * w4 + x] as f64 + cw;
+            if total <= 0.0 {
+                // Every weight is below about e^-104, which JS's f32 sums also round to 0: keep the RGB.
+                continue;
+            }
+            if total < NLM_MIN_TOTAL_WEIGHT {
+                if let Some(rgb) = nlm_pixel_js(data, w, h, x, y, r, rr, strength * strength) {
+                    orow[x * 4..x * 4 + 3].copy_from_slice(&rgb);
+                }
+                continue;
+            }
+            for c in 0..3 {
+                let v = (acc[c * w4 + x] as f64 + cw * irow[x * 4 + c] as f64) / total;
+                orow[x * 4 + c] = js_round(v).clamp(0.0, 255.0) as u8;
+            }
         }
     }
     Some(())

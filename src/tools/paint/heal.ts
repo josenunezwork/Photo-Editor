@@ -6,7 +6,7 @@
  * the surrounding destination so the patch has no visible seam. This is the same
  * math GIMP's heal tool and Photoshop's healing brush use.
  *
- * Implementation reuses {@link solveLaplaceFill} (harmonic membrane solver):
+ * The membrane is the harmonic function of `solveLaplaceFill` in `@/lib/poisson`:
  *
  *   result = source + membrane
  *
@@ -16,18 +16,18 @@
  * ∇²source) untouched while forcing the boundary to match the destination
  * (result = source + (dest − source) = dest at the seam).
  *
- * The membrane is solved through the Uint8 Laplace solver by encoding the
- * boundary correction as `128 + (dest − source)` (clamped to a byte), solving
- * the hole harmonically, then subtracting the 128 bias. Corrections beyond ±127
+ * The sRGB membrane keeps that solver's byte semantics: the boundary
+ * correction is `dest − source` clamped to −128..127 (the `128 + d` byte
+ * encoding), and the solved membrane rounds to whole levels; a multigrid
+ * solve reaches it in a few cycles. Corrections beyond ±127
  * clamp, which is fine for a heal brush operating over similar-tone regions. The
  * membrane is low-frequency, so an optional working-resolution cap solves it
  * downscaled and bilinearly upsamples the result with negligible error.
  *
  * Pure, deterministic (no RNG), no GPU.
  */
-import { solveLaplaceFill, type PoissonImage } from '@/lib/poisson';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-import { solveHealMembraneMultigrid } from './healMembraneMultigrid';
+import { solveByteHealMembrane, solveHealMembraneMultigrid } from './healMembraneMultigrid';
 
 export interface HealOptions {
   /** Solve signed tone corrections and feather in linear light without byte clipping. */
@@ -47,7 +47,14 @@ export interface HealOptions {
   multigrid?: boolean;
 }
 
-/** Solve the harmonic correction membrane (dest − source) over the hole. */
+/**
+ * Solve the harmonic correction membrane (dest − source) over the hole.
+ *
+ * Same system and byte semantics as the plain `solveLaplaceFill` route (the
+ * correction clamps to −128..127, the result rounds to whole levels and
+ * clamps the same way), solved with {@link solveByteHealMembrane} so a wide
+ * brush dab settles in a few multigrid cycles instead of hundreds of sweeps.
+ */
 function solveMembrane(
   source: ArrayLike<number>,
   destination: ArrayLike<number>,
@@ -56,25 +63,46 @@ function solveMembrane(
   height: number,
 ): Float32Array {
   const total = width * height;
-  const diff = new Uint8ClampedArray(total * 4);
+  const values = new Float64Array(total * 3);
   for (let i = 0; i < total; i += 1) {
     for (let c = 0; c < 3; c += 1) {
       const d = (destination[i * 4 + c] ?? 0) - (source[i * 4 + c] ?? 0);
-      diff[i * 4 + c] = 128 + d;
+      // The byte encoding `128 + d` clamps to 0..255.
+      values[i * 3 + c] = d < -128 ? -128 : d > 127 ? 127 : d;
     }
-    diff[i * 4 + 3] = 255;
   }
-
-  const image: PoissonImage = { width, height, data: diff };
-  const solved = solveLaplaceFill(image, holeMask);
+  seedHole(values, holeMask, width, height);
+  solveByteHealMembrane(values, holeMask, width, height);
 
   const membrane = new Float32Array(total * 3);
-  for (let i = 0; i < total; i += 1) {
-    for (let c = 0; c < 3; c += 1) {
-      membrane[i * 3 + c] = (solved.data[i * 4 + c] ?? 128) - 128;
-    }
+  for (let i = 0; i < total * 3; i += 1) {
+    const v = Math.round(values[i]!);
+    membrane[i] = v < -128 ? -128 : v > 127 ? 127 : v;
   }
   return membrane;
+}
+
+/** Start each channel's hole at the mean of its boundary neighbours, as the plain solve does. */
+function seedHole(values: Float64Array, mask: Uint8Array, width: number, height: number): void {
+  const total = width * height;
+  for (let c = 0; c < 3; c += 1) {
+    let sum = 0;
+    let count = 0;
+    let first = -1;
+    for (let p = 0; p < total; p += 1) {
+      if (!mask[p]) continue;
+      if (first < 0) first = p;
+      const x = p % width;
+      const y = (p - x) / width;
+      if (x > 0 && !mask[p - 1]) { sum += values[(p - 1) * 3 + c]!; count += 1; }
+      if (x < width - 1 && !mask[p + 1]) { sum += values[(p + 1) * 3 + c]!; count += 1; }
+      if (y > 0 && !mask[p - width]) { sum += values[(p - width) * 3 + c]!; count += 1; }
+      if (y < height - 1 && !mask[p + width]) { sum += values[(p + width) * 3 + c]!; count += 1; }
+    }
+    if (first < 0) return;
+    const seed = count > 0 ? sum / count : values[first * 3 + c]!;
+    for (let p = 0; p < total; p += 1) if (mask[p]) values[p * 3 + c] = seed;
+  }
 }
 
 /** Nearest-neighbour downscale of an RGBA buffer; OR-combine for the mask. */

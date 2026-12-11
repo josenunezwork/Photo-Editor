@@ -83,6 +83,12 @@ export const DESKTOP_MAX_NOTICE_BODY_LENGTH = 1024;
 export const DESKTOP_MAX_PROGRESS_COUNT = 1_000_000;
 export const DESKTOP_MODELS = Object.freeze(['isnet', 'sam31'] as const);
 export type DesktopModel = (typeof DESKTOP_MODELS)[number];
+/**
+ * SHA-256 of the SAM 3.1 checkpoint the desktop `models` section downloads and verifies. A copy of
+ * `SAM31_CHECKPOINT_SHA256` in src/lib/segmentation/localSamIdentity.ts, because this file imports nothing;
+ * desktopBridgeContract.samIdentity.test.ts pins the two equal.
+ */
+export const DESKTOP_SAM31_CHECKPOINT_SHA256 = '0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6' as const;
 /** Widest or tallest picture `models.segment` takes; the transfer cap bounds the area. */
 export const DESKTOP_MAX_SEGMENT_EDGE = 16_384;
 export const DESKTOP_MAX_SEGMENT_POINTS = 64;

@@ -1,4 +1,5 @@
-import { GRADIENT_FILL_MAX_STOPS, GRADIENT_FILL_SHAPE, type GradientFillSpec } from '@/engine/gl/gradientFill';
+import type { GradientFillSpec } from '@/engine/gl/gradientFill';
+import { GRADIENT_FILL_MAX_STOPS, GRADIENT_FILL_SHAPE } from '@/engine/gl/gradientFillShape';
 import { hexToRgba, linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
 import { normalizeGradientStops, type GradientLine, type GradientOptions } from './gradient';

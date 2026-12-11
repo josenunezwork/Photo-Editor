@@ -3,7 +3,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
-import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from './projectEditorSession';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
@@ -13,8 +13,10 @@ export function projectExportOriginalHandle(ref: LibraryDocumentRef): FileSystem
 }
 
 export async function readProjectExportOriginal(handle: FileSystemFileHandle): Promise<File> {
-  if (!await ensureReadPermission(handle)) throw new Error(COPY.exportReadDenied);
-  return handle.getFile();
+  const read = await readLinkedFile({ kind: 'handle', handle }, { prompt: true });
+  if (read.ok) return read.file;
+  if (read.reason === 'denied') throw new Error(COPY.exportReadDenied);
+  throw 'error' in read ? read.error : new Error(COPY.exportReadDenied);
 }
 
 /**
