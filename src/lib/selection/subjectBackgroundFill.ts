@@ -321,6 +321,28 @@ function coverageBounds(coverage: Uint8Array, width: number, height: number, thr
 }
 
 /**
+ * Inclusive box around the pixels with `distSq <= reachSq`; empty (`y0 > y1`) when there are none. Scanned the way
+ * `coverageBounds` scans: rows from the top and bottom, then each row between only up to the box found so far.
+ */
+function reachBounds(distSq: Int32Array | Float64Array, width: number, height: number, reachSq: number): CoverageBox {
+  let y0 = -1, y1 = -1;
+  for (let y = 0; y < height && y0 < 0; y += 1) {
+    for (let i = y * width, end = i + width; i < end; i += 1) if (distSq[i]! <= reachSq) { y0 = y; break; }
+  }
+  if (y0 < 0) return { x0: 0, x1: -1, y0: 0, y1: -1 };
+  for (let y = height - 1; y >= y0 && y1 < 0; y -= 1) {
+    for (let i = y * width, end = i + width; i < end; i += 1) if (distSq[i]! <= reachSq) { y1 = y; break; }
+  }
+  let x0 = width, x1 = -1;
+  for (let y = y0; y <= y1; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < x0; x += 1) if (distSq[row + x]! <= reachSq) { x0 = x; break; }
+    for (let x = width - 1; x > x1; x -= 1) if (distSq[row + x]! <= reachSq) { x1 = x; break; }
+  }
+  return { x0, x1, y0, y1 };
+}
+
+/**
  * Marks (`1`) each pixel with `coverage >= threshold` exactly when its squared distance to the nearest pixel below it is
  * at most `reachSq`: `squaredDistanceTransform(coverage < threshold) <= reachSq` read at those pixels (others are
  * marked too; callers test coverage first). The
@@ -799,6 +821,10 @@ export function decontaminateSubjectForeground(input: {
  *
  * On-device limit: grey captions that touch the product silhouette or survive through the foreground matte are not
  * detected here; the review step is the check for those, and an engine-written capability is the planned route.
+ *
+ * Precondition: `darkening` is zero wherever `distSq > maxReach²` (both callers fade it to exactly 0 at `maxReach`).
+ * Every pass then works inside the reach box (the pixels with `distSq <= maxReach²`), and the connected flood inside
+ * that box grown by one so a faint matte pixel just outside it still seeds an edge shadow pixel.
  */
 function filterKeptStudioShadowField(input: {
   readonly darkening: Float32Array;
@@ -813,21 +839,25 @@ function filterKeptStudioShadowField(input: {
   readonly height: number;
 }): { readonly shadowStrokeDetected: boolean } {
   const { darkening, srgbDrop, alpha, distSq, maxReach, productTop, productBottom, refractiveTrimap = false, width, height } = input;
-  const n = width * height;
   const maxReachSq = maxReach * maxReach;
   const ridgeRadius = Math.max(7, Math.min(18, Math.round(Math.max(width, height) * 0.016)));
   // In a grounded studio-glass shot, refractive caustics sit in the foot band (bottom 10% and below) and are not text.
   const refractiveGroundTop = refractiveTrimap
     ? Math.floor(productTop + Math.max(0, productBottom - productTop) * 0.90)
     : height;
+  const reach = reachBounds(distSq, width, height, maxReachSq);
+  if (reach.y0 > reach.y1) return { shadowStrokeDetected: false };
+  const { x0: bx0, x1: bx1, y0: by0, y1: by1 } = reach;
+  const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
 
   // 1) Detect sharp bidirectional stroke structure strictly outside the product silhouette (`alpha === 0`).
-  const strokeMask = new Uint8Array(n);
+  // The stroke mask covers the reach box only (`(y - by0) * bw + (x - bx0)`).
+  const strokeMask = new Uint8Array(bw * bh);
   let anyStroke = false;
-  for (let y = 0; y < height; y += 1) {
+  for (let y = by0; y <= by1; y += 1) {
     if (refractiveTrimap && y >= refractiveGroundTop) continue;
     const row = y * width;
-    for (let x = 0; x < width; x += 1) {
+    for (let x = bx0; x <= bx1; x += 1) {
       const i = row + x;
       if (alpha[i]! > 0 || distSq[i]! <= 2 || distSq[i]! > maxReachSq) continue;
       const d0 = srgbDrop[i]!;
@@ -881,7 +911,7 @@ function filterKeptStudioShadowField(input: {
         isStroke = d0 - minU >= 12 && d0 - minD >= 12;
       }
       if (isStroke) {
-        strokeMask[i] = 1;
+        strokeMask[(y - by0) * bw + x - bx0] = 1;
         anyStroke = true;
       }
     }
@@ -889,7 +919,9 @@ function filterKeptStudioShadowField(input: {
 
   let shadowStrokeDetected = false;
   if (anyStroke) {
-    const labeled = labelComponents(strokeMask, width, height, 8);
+    // Box-relative labels: raster order and connectivity match the full frame (the mask is empty outside the box),
+    // and the glyph tests below use only sizes and coordinate differences.
+    const labeled = labelComponents(strokeMask, bw, bh, 8);
     const longest = Math.max(width, height);
     const minGlyphH = Math.max(5, Math.min(14, Math.round(longest * 0.012)));
     const maxGlyphH = Math.max(36, Math.round(longest * 0.15));
@@ -940,9 +972,9 @@ function filterKeptStudioShadowField(input: {
     }
     if (textLikeIds.size > 0) {
       shadowStrokeDetected = true;
-      for (let y = 0; y < height; y += 1) {
-        for (let x = 0; x < width; x += 1) {
-          if (!textLikeIds.has(labeled.labels[y * width + x]!)) continue;
+      for (let y = by0; y <= by1; y += 1) {
+        for (let x = bx0; x <= bx1; x += 1) {
+          if (!textLikeIds.has(labeled.labels[(y - by0) * bw + x - bx0]!)) continue;
           const y0 = Math.max(0, y - 2), y1 = Math.min(height - 1, y + 2);
           const x0 = Math.max(0, x - 2), x1 = Math.min(width - 1, x + 2);
           for (let ny = y0; ny <= y1; ny += 1) {
@@ -957,44 +989,55 @@ function filterKeptStudioShadowField(input: {
   }
 
   // 2) Never copy shadow darkening above the product's top (while leaving silhouette pixels untouched).
+  // Darkening outside the reach box is already zero (precondition); the text pass above only zeroes.
   const topCutoff = Math.max(0, Math.floor(productTop));
-  for (let i = 0; i < topCutoff * width; i += 1) {
-    if (alpha[i]! === 0) darkening[i] = 0;
+  for (let y = by0; y <= Math.min(by1, topCutoff - 1); y += 1) {
+    for (let i = y * width + bx0, end = y * width + bx1; i <= end; i += 1) {
+      if (alpha[i]! === 0) darkening[i] = 0;
+    }
   }
 
   // 3) Retain only darkening connected to the product silhouette through continuous darkening; never alter `alpha > 0`.
-  const connected = new Uint8Array(n);
-  const queue = new Int32Array(n);
-  let head = 0, tail = 0;
-  for (let y = topCutoff; y < height; y += 1) {
-    const row = y * width;
-    for (let x = 0; x < width; x += 1) {
-      const i = row + x;
-      if (alpha[i]! > 0) {
-        connected[i] = 1;
-        queue[tail++] = i;
-      }
-    }
-  }
-  while (head < tail) {
-    const cur = queue[head++]!;
-    const cx = cur % width;
-    const cy = (cur - cx) / width;
-    const y0 = Math.max(topCutoff, cy - 1), y1 = Math.min(height - 1, cy + 1);
-    const x0 = Math.max(0, cx - 1), x1 = Math.min(width - 1, cx + 1);
-    for (let ny = y0; ny <= y1; ny += 1) {
-      const nrow = ny * width;
-      for (let nx = x0; nx <= x1; nx += 1) {
-        const ni = nrow + nx;
-        if (!connected[ni] && darkening[ni]! > 0) {
-          connected[ni] = 1;
-          queue[tail++] = ni;
+  // The flood runs on the reach box grown by one (`(y - fy0) * fw + (x - fx0)`): a seed farther out has no darkened
+  // neighbour, so it reaches nothing.
+  const fx0 = Math.max(0, bx0 - 1), fx1 = Math.min(width - 1, bx1 + 1);
+  const fy0 = Math.max(topCutoff, by0 - 1), fy1 = Math.min(height - 1, by1 + 1);
+  if (fy0 <= fy1) {
+    const fw = fx1 - fx0 + 1;
+    const connected = new Uint8Array(fw * (fy1 - fy0 + 1));
+    const queue = new Int32Array(connected.length);
+    let head = 0, tail = 0;
+    for (let y = fy0; y <= fy1; y += 1) {
+      const row = y * width, frow = (y - fy0) * fw - fx0;
+      for (let x = fx0; x <= fx1; x += 1) {
+        if (alpha[row + x]! > 0) {
+          connected[frow + x] = 1;
+          queue[tail++] = frow + x;
         }
       }
     }
-  }
-  for (let i = topCutoff * width; i < n; i += 1) {
-    if (!connected[i] && alpha[i]! === 0) darkening[i] = 0;
+    while (head < tail) {
+      const cur = queue[head++]!;
+      const lx = cur % fw;
+      const ly = (cur - lx) / fw;
+      const y0 = Math.max(0, ly - 1), y1 = Math.min(fy1 - fy0, ly + 1);
+      const x0 = Math.max(0, lx - 1), x1 = Math.min(fw - 1, lx + 1);
+      for (let ny = y0; ny <= y1; ny += 1) {
+        const lrow = ny * fw, frameRow = (ny + fy0) * width + fx0;
+        for (let nx = x0; nx <= x1; nx += 1) {
+          if (!connected[lrow + nx] && darkening[frameRow + nx]! > 0) {
+            connected[lrow + nx] = 1;
+            queue[tail++] = lrow + nx;
+          }
+        }
+      }
+    }
+    for (let y = Math.max(fy0, by0); y <= by1; y += 1) {
+      const row = y * width, frow = (y - fy0) * fw - fx0;
+      for (let x = bx0; x <= bx1; x += 1) {
+        if (!connected[frow + x] && alpha[row + x]! === 0) darkening[row + x] = 0;
+      }
+    }
   }
 
   return { shadowStrokeDetected };
@@ -1128,10 +1171,15 @@ export function findEnclosedBackdrop(input: {
   readonly subjectBox?: CoverageBox;
 }): Uint8Array | null {
   const { width, height, rgba, subjectAlpha, sweep, reach } = input;
-  const n = width * height;
-  const diff = new Uint8Array(n).fill(255), label = new Int32Array(n), dist = new Uint8Array(n).fill(255);
   // Fast path: a patch is seeded only where the matte is at least 200, so only the subject's box is measured and seeded.
   const box = !frameFastPaths ? fullBox(width, height) : input.subjectBox ?? coverageBounds(subjectAlpha, width, height, 200, 0);
+  // Every plane covers the box grown by `reach` (`(y - wy0) * ww + (x - wx0)`): patches lie inside the box and the walk
+  // stops `reach` steps out, so it never leaves the grown box, and a step on its edge (a frame edge, or `reach` out)
+  // pushes nothing a full-frame plane would have.
+  const work = growBox(box, reach, width, height);
+  if (work.y0 > work.y1) return null;
+  const wx0 = work.x0, wy0 = work.y0, ww = work.x1 - work.x0 + 1, wn = ww * (work.y1 - work.y0 + 1);
+  const diff = new Uint8Array(wn).fill(255), label = new Int32Array(wn), dist = new Uint8Array(wn).fill(255);
   const threshold = sweep.sweepThreshold;
   const { gw, grid, x0T, x1T, fxT } = sweep;
   const sxScale = sweep.width / width, syScale = sweep.height / height;
@@ -1143,7 +1191,7 @@ export function findEnclosedBackdrop(input: {
   for (let y = box.y0; y <= box.y1; y += 1) {
     const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * syScale));
     const y0 = sweep.y0T[wy]!, y1 = sweep.y1T[wy]!, fy = sweep.fyT[wy]!, gy = 1 - fy;
-    const row = y * width;
+    const row = y * width, workRow = (y - wy0) * ww - wx0;
     for (let x = box.x0; x <= box.x1; x += 1) {
       const i = row + x;
       if (subjectAlpha[i]! < 200) continue;
@@ -1171,28 +1219,30 @@ export function findEnclosedBackdrop(input: {
           d = Math.max(d, Math.abs(rgba[i * 4 + c]! - b));
         }
       }
-      diff[i] = Math.min(254, Math.round(d));
+      diff[workRow + x] = Math.min(254, Math.round(d));
     }
   }
   // Label each close-matching patch, then walk outward `reach` pixels carrying the label, past the soft edge.
   // One Int32 plane holds both the visit queue (from the front) and the flood's stack (from the back): a pixel is on
   // at most one of them, so they never meet. Neighbours go left, right, up, down, the order labels and steps rely on.
-  const queue = new Int32Array(n);
-  let tail = 0, top = n, labels = 0;
-  for (let y = box.y0; y <= box.y1; y += 1) for (let seed = y * width + box.x0, end = y * width + box.x1; seed <= end; seed += 1) {
-    if (label[seed] || diff[seed]! > threshold) continue;
-    labels += 1;
-    label[seed] = labels;
-    queue[--top] = seed;
-    while (top < n) {
-      const i = queue[top++]!;
-      dist[i] = 0;
-      queue[tail++] = i;
-      const x = i % width;
-      if (x > 0 && !label[i - 1] && diff[i - 1]! <= threshold) { label[i - 1] = labels; queue[--top] = i - 1; }
-      if (x < width - 1 && !label[i + 1] && diff[i + 1]! <= threshold) { label[i + 1] = labels; queue[--top] = i + 1; }
-      if (i >= width && !label[i - width] && diff[i - width]! <= threshold) { label[i - width] = labels; queue[--top] = i - width; }
-      if (i + width < n && !label[i + width] && diff[i + width]! <= threshold) { label[i + width] = labels; queue[--top] = i + width; }
+  const queue = new Int32Array(wn);
+  let tail = 0, top = wn, labels = 0;
+  for (let y = box.y0; y <= box.y1; y += 1) {
+    for (let seed = (y - wy0) * ww + box.x0 - wx0, end = seed + box.x1 - box.x0; seed <= end; seed += 1) {
+      if (label[seed] || diff[seed]! > threshold) continue;
+      labels += 1;
+      label[seed] = labels;
+      queue[--top] = seed;
+      while (top < wn) {
+        const i = queue[top++]!;
+        dist[i] = 0;
+        queue[tail++] = i;
+        const x = i % ww;
+        if (x > 0 && !label[i - 1] && diff[i - 1]! <= threshold) { label[i - 1] = labels; queue[--top] = i - 1; }
+        if (x < ww - 1 && !label[i + 1] && diff[i + 1]! <= threshold) { label[i + 1] = labels; queue[--top] = i + 1; }
+        if (i >= ww && !label[i - ww] && diff[i - ww]! <= threshold) { label[i - ww] = labels; queue[--top] = i - ww; }
+        if (i + ww < wn && !label[i + ww] && diff[i + ww]! <= threshold) { label[i + ww] = labels; queue[--top] = i + ww; }
+      }
     }
   }
   if (!labels) return null;
@@ -1205,23 +1255,22 @@ export function findEnclosedBackdrop(input: {
       else if (diff[i]! > sweep.sweepThreshold + 24) product[label[i]!]! += 1;
       continue;
     }
-    const x = i % width, l = label[i]!, next = step + 1;
+    const x = i % ww, l = label[i]!, next = step + 1;
     if (x > 0 && dist[i - 1] === 255) { dist[i - 1] = next; label[i - 1] = l; queue[tail++] = i - 1; }
-    if (x < width - 1 && dist[i + 1] === 255) { dist[i + 1] = next; label[i + 1] = l; queue[tail++] = i + 1; }
-    if (i >= width && dist[i - width] === 255) { dist[i - width] = next; label[i - width] = l; queue[tail++] = i - width; }
-    if (i + width < n && dist[i + width] === 255) { dist[i + width] = next; label[i + width] = l; queue[tail++] = i + width; }
+    if (x < ww - 1 && dist[i + 1] === 255) { dist[i + 1] = next; label[i + 1] = l; queue[tail++] = i + 1; }
+    if (i >= ww && dist[i - ww] === 255) { dist[i - ww] = next; label[i - ww] = l; queue[tail++] = i - ww; }
+    if (i + ww < wn && dist[i + ww] === 255) { dist[i + ww] = next; label[i + ww] = l; queue[tail++] = i + ww; }
   }
-  // `diff` is not read again, so the result mask reuses it instead of a fifth plane.
-  const enclosed = diff.fill(0);
-  let any = false;
-  for (let i = 0; i < n; i += 1) {
+  let enclosed = null as Uint8Array | null;
+  for (let i = 0; i < wn; i += 1) {
     const l = label[i]!;
     if (!l || dist[i] === 255 || !ring[l]) continue;
     if (open[l]! > ring[l]! * ENCLOSED_BACKDROP_OPEN || product[l]! < ring[l]! * ENCLOSED_BACKDROP_CONTRAST) continue;
-    enclosed[i] = 1;
-    any = true;
+    enclosed ??= new Uint8Array(width * height);
+    const x = i % ww;
+    enclosed[(i - x) / ww * width + wy0 * width + wx0 + x] = 1;
   }
-  return any ? enclosed : null;
+  return enclosed;
 }
 
 /**
