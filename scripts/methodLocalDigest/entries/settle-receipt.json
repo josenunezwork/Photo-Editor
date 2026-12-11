@@ -1,14 +1,24 @@
 {
-  "base": "0df70a927923c01c53bf62086eabbf0d6606fe35954c6937f284b16e5d37cf60",
-  "accepted": "f54c122e5cd880961fc5ddb8eec01e81c8ef81d96108ac31e01f44d73e92a65c",
+  "base": "f54c122e5cd880961fc5ddb8eec01e81c8ef81d96108ac31e01f44d73e92a65c",
+  "accepted": "9913026f6d7d0aca957ddf0b3d6294df18a53071bad15c9daab7862082217bc2",
   "declarations": [
     {
-      "lane": "e-studioshadow",
+      "lane": "w-iccprofile",
       "files": [
-        "src/lib/automation/generalImage/studioShadowRaster.ts"
+        "scripts/marketplaceBatch/decode.ts",
+        "scripts/marketplaceBatch/iccConvert.ts"
       ],
       "kind": "identity-change",
-      "reason": "Studio shadow on clipped white sweeps (>= 55% of floor samples at 253+ in every channel) is weaker again: the high-key headroom ramp from 717350c239 is restored. A saved Look with a studio-shadow layer on a pure-white floor renders a fainter shadow; every other floor is byte-identical. Re-pin note: editor-source.json release pin also covers this file."
+      "reason": "The CLI decode now converts LUT and grey ICC profiles, WebP and profiled CMYK JPEGs through the pinned colour WASM (moxcms, image-webp, zune-jpeg) instead of Chromium/Pillow, and converts PNGs described only by cICP or gAMA/cHRM (previously read as sRGB). Source pixels for those inputs change (CMYK within dE 1.31, WebP within 0.22 of the old route; LUT tables, cICP and gAMA PNGs were not converted before), so Looks qualified on them must be qualified again. Untagged, sRGB and matrix-profile sources are byte-identical (decode.colourParity.test.ts pins). Release re-pin: editor-source.json pins these files and the new native/colour-wasm/colour.wasm must join the approved release.",
+      "runner": "pre-colour-wasm CLI decode"
+    },
+    {
+      "lane": "w-markscan",
+      "files": [
+        "src/lib/marketplace/brandMarks.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Speed-only rewrite of downscaleForBrandMarkLearning and proposeDetachedMarginMarks. The downscale sums the same integer boxes (packed 16-bit lanes or bytes) and is byte-equal to a verbatim copy of the old function at 12 MP, 24 MP, odd sizes, 768/769 edges, a strip, a custom edge and an unaligned buffer (brandMarks.scanFast.test.ts). The proposer computes the sweep backdrop with the same floating-point operations in the same order (60.7M samples on 40 fitted fields bit-identical, one-off check), returns the anchor-line reject earlier only when a superset of the glyphs it counts is already too small, and visits admitted components by box instead of the whole frame; its full output deep-equals goldens recorded from the old code on 16 synthetic scenes covering every early reject and threshold-edge pairs."
     }
   ],
   "legacyIdentity": []

@@ -1,7 +1,0 @@
-{
-  "lane": "w-iccprofile",
-  "files": ["scripts/marketplaceBatch/decode.ts", "scripts/marketplaceBatch/iccConvert.ts"],
-  "kind": "identity-change",
-  "runner": "pre-colour-wasm CLI decode",
-  "reason": "The CLI decode now converts LUT and grey ICC profiles, WebP and profiled CMYK JPEGs through the pinned colour WASM (moxcms, image-webp, zune-jpeg) instead of Chromium/Pillow, and converts PNGs described only by cICP or gAMA/cHRM (previously read as sRGB). Source pixels for those inputs change (CMYK within dE 1.31, WebP within 0.22 of the old route; LUT tables, cICP and gAMA PNGs were not converted before), so Looks qualified on them must be qualified again. Untagged, sRGB and matrix-profile sources are byte-identical (decode.colourParity.test.ts pins). Release re-pin: editor-source.json pins these files and the new native/colour-wasm/colour.wasm must join the approved release."
-}

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "09c7501512d9bf4ab64eb18d2dd8f278f12dd38d",
-  "editorRevision": "09c7501512d9bf4ab64eb18d2dd8f278f12dd38d",
+  "qualifiedBase": "3f079322ff8d1404f65f0b46b84cb65f9680b664",
+  "editorRevision": "3f079322ff8d1404f65f0b46b84cb65f9680b664",
   "files": [
     {
       "path": "index.html",
@@ -2001,8 +2001,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/decode.ts",
-      "sha256": "a08f9dcda6df7c9862e1acd89934fc13c3001c2ce236ba5836711da0a036aa9c",
-      "bytes": 26175
+      "sha256": "b924f46f3750cd9ee722255224fda259cb6522ef2bea55e1af2ec83aa03bb6a2",
+      "bytes": 30872
     },
     {
       "path": "scripts/marketplaceBatch/exportImage.ts",
@@ -5871,7 +5871,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "03684a8d9e66be304d23beccb05cf653e739a6a16e64c63b2d501bbd3f8f6f46",
+      "sha256": "1c9b8dc78837e1dcb0d1f5d634ccab2e96b298ca92dffbff5ff2c3a5f6e2c3be",
       "bytes": 19248
     },
     {
@@ -9401,8 +9401,8 @@
     },
     {
       "path": "src/lib/marketplace/brandMarks.ts",
-      "sha256": "31ee0a57f5a16ea8a3905fd2f94e54d7d1bd320aeb03dcbf9b0169cd8383d93b",
-      "bytes": 261188
+      "sha256": "7d299aabd4cfdb954c464304c51f242c06d70600dfdb2fdc96009930d34d9a75",
+      "bytes": 267632
     },
     {
       "path": "src/lib/marketplace/busySceneCutout.ts",
@@ -9468,6 +9468,11 @@
       "path": "src/lib/marketplace/productSeparation.ts",
       "sha256": "32732e7960750e1005e5cbdea3c62a71d62dc81948b4f6fa6fac7ab1bb9d4856",
       "bytes": 16575
+    },
+    {
+      "path": "src/lib/marketplace/productTilt.ts",
+      "sha256": "9a895415ef4e11a32ce37cd57f1d020d542e380151c5284dfc0fde53fcbf33d4",
+      "bytes": 12462
     },
     {
       "path": "src/lib/marketplace/profiles.ts",
@@ -17496,13 +17501,13 @@
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueCheckCopy.ts",
-      "sha256": "1d9d927f7a67984404edf19fbc61483a5bcfad3e041118e29d0219294e185525",
-      "bytes": 1969
+      "sha256": "02c67c0fdf68584e58c90717fc4ee982f664907baf4bfaba37b01f45c73c0a2f",
+      "bytes": 2012
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueFindings.ts",
-      "sha256": "203999dabdb62a50984978ee8e637169d4f49ae3d38297902b61b34f2e7cb383",
-      "bytes": 3495
+      "sha256": "57cbf53a80796a5f2cd9a32aeb7c899bdab0b0b0c8a764495886f6396ead14e1",
+      "bytes": 3908
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueLookResults.ts",
@@ -17511,8 +17516,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueMeasurement.ts",
-      "sha256": "304d9b35e8eaee5d682a4dc14184537c8ff2eb4948b43dfae6f35dc4e09e0afc",
-      "bytes": 3612
+      "sha256": "50b19610f2665e011b0081987998000ba409698beefe9a0abbaa059c083bd2dd",
+      "bytes": 3907
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueWorkerRequests.ts",
