@@ -188,6 +188,23 @@ async function publishLibraryHead(
   return { project: changed.project, receipt };
 }
 
+/**
+ * Undo relinks a kept photo only when its link still holds the exact bytes Keep archived: the same size and SHA-256
+ * as the run's witness. The read is query-only (never a permission prompt) and nothing is written to the file or folder.
+ * Any other answer (missing, denied, unavailable, changed, or a read error) keeps the archived original as the head.
+ */
+async function linkStillHoldsKeptOriginal(link: LibraryDocumentRef['source'] | null, target: ProjectMethodUndoRequest['target']): Promise<boolean> {
+  if (!link || !target) return false;
+  try {
+    const witness = projectMethodSource(target);
+    const read = await readLinkedFile(link, { prompt: false });
+    if (!read.ok || `${read.file.size}` !== linkedWitnessFileSize(witness.revision)) return false;
+    return await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) === witness.originalByteDigest;
+  } catch {
+    return false;
+  }
+}
+
 /** No implicit capture or head advancement: this adapter is handed only to explicit Keep. */
 export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) {
   const liveCommands = new Map<string, LiveMethodCommand>();
@@ -454,6 +471,14 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
       const original = open();
       const preflight = undoRefusal(request, original);
       if (preflight) return preflight;
+      // Read the kept-from link before the mutation; the Library transaction cannot await a file read.
+      let link = null as LibraryDocumentRef['source'] | null;
+      if (data.priorSourceKind !== 'snapshot') {
+        const kept = uniqueRef(await host.getProject(request.projectId), request.documentRefId);
+        link = data.priorSourceKind === 'handle' ? kept?.originalHandle ? { kind: 'handle', handle: kept.originalHandle } : null
+          : kept?.originalFolder ? { kind: 'folder', grantId: kept.originalFolder.grantId, path: kept.originalFolder.path } : null;
+      }
+      const relink = data.priorSourceKind !== 'snapshot' && await linkStillHoldsKeptOriginal(link, request.target);
       const restore = async (context?: ProjectMethodPhotoContext): Promise<boolean | ProjectMethodUndoRefusal> => {
         const current = open();
         const editor = useEditorStore.getState();
@@ -508,10 +533,20 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               && ref.originalFolder === undefined;
             const { importedSnapshot: _droppedImportedSnapshot, ...priorWithoutImportedSnapshot } = data.priorRef;
             const restoredBase = keepsImportedSnapshot ? data.priorRef : priorWithoutImportedSnapshot;
-            const restoredRef: LibraryDocumentRef = data.priorSourceKind === 'handle' ? { ...restoredBase, source: { kind: 'handle', handle: ref.originalHandle! } }
-              : data.priorSourceKind === 'folder' ? { ...restoredBase, source: { kind: 'folder', grantId: ref.originalFolder!.grantId, path: ref.originalFolder!.path } }
-                : { ...restoredBase, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}),
-                  ...(ref.originalFolder ? { originalFolder: ref.originalFolder } : {}) };
+            // The link verified above must still be the one on the row; a changed link refuses rather than guessing.
+            if (relink && data.priorSourceKind === 'folder' && link?.kind === 'folder'
+              && (ref.originalFolder!.grantId !== link.grantId || ref.originalFolder!.path !== link.path)) return null;
+            const archived = ref.versions?.find(v => v.id === data.operationId && v.tileDocumentId === request.receipt.priorHeadTileDocumentId);
+            if (!archived || data.priorRef.source.kind !== 'snapshot' || data.priorRef.source.tileDocumentId !== archived.tileDocumentId) return null;
+            const restoredRef: LibraryDocumentRef = relink && data.priorSourceKind === 'handle' ? { ...restoredBase, source: { kind: 'handle', handle: ref.originalHandle! } }
+              : relink && data.priorSourceKind === 'folder' ? { ...restoredBase, source: { kind: 'folder', grantId: ref.originalFolder!.grantId, path: ref.originalFolder!.path } }
+                // A linked photo whose file no longer holds the kept-from bytes keeps the archived original as its head,
+                // and its link stays in originalHandle/originalFolder for export-original paths.
+                : data.priorSourceKind !== 'snapshot' ? { ...restoredBase, source: data.priorRef.source, storageBytes: archived.estimatedBytes,
+                  revisionAtAdd: archived.revisionAtSave, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}),
+                  ...(ref.originalFolder ? { originalFolder: ref.originalFolder } : {}) }
+                  : { ...restoredBase, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}),
+                    ...(ref.originalFolder ? { originalFolder: ref.originalFolder } : {}) };
             const photo = open();
             const denied = undoRefusal(request, photo, isolation);
             if (denied) { refusal = denied; return null; }

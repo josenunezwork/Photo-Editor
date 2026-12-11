@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { loadProject, mutateProject, saveProject } from '@/lib/library/libraryDb';
 import type * as snapshots from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -14,7 +15,7 @@ import { keepProjectMethodResults, undoProjectMethodResult } from './projectMeth
 // `originalFolder` on Keep and back into `source` on Undo, the twin of `originalHandle`.
 const initial = useEditorStore.getState();
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
-afterEach(() => { useEditorStore.setState(initial, true); vi.unstubAllGlobals(); });
+afterEach(() => { useEditorStore.setState(initial, true); vi.unstubAllGlobals(); installPlatformHost(webPlatformHost); });
 
 async function setup(source: 'folder' | 'handle') {
   const s = await methodJobTestSetup(undefined, source === 'folder' ? 'folder' : true);
@@ -29,7 +30,19 @@ async function setup(source: 'folder' | 'handle') {
     uploadAndVerifyPixelsToLayerChecked: vi.fn(() => true), uploadMaskDataTopDown: () => undefined, disposeLayerResource: vi.fn(), invalidate: () => undefined };
   const captureSnapshot = vi.fn(async (_document: typeof before): Promise<snapshots.AuthoritativeSavedProjectDocumentSnapshot> =>
     ({ tileDocumentId: String(crypto.randomUUID()), estimatedBytes: 1000, fidelity: 'editable' }));
-  const ports = createProjectMethodLibraryPorts({ database: s.database, readSource: s.publication.readSource, getProject: loadProject,
+  // Undo re-reads the kept-from file (folder or handle), which still holds the witnessed bytes.
+  const refused = vi.fn(async () => ({ ok: false as const, code: 'failed' as const }));
+  installPlatformHost({ ...webPlatformHost, folders: { read: async () => ({ ok: true as const, value: sample.rgba.slice() }),
+    grants: async () => ({ ok: true as const, value: [{ id: 'a'.repeat(32), name: 'Shoots' }] }),
+    pick: refused, entries: refused, write: refused, reveal: refused, watch: refused, unwatch: refused, forget: refused,
+    onChanged: () => () => {} } as unknown as PlatformFoldersSection });
+  const getProject = async (id: string) => {
+    const project = await loadProject(id);
+    const handle = project?.documents[0]?.originalHandle;
+    if (handle) Object.defineProperty(handle, 'getFile', { value: async () => new File([sample.rgba.slice()], 'photo.png') });
+    return project;
+  };
+  const ports = createProjectMethodLibraryPorts({ database: s.database, readSource: s.publication.readSource, getProject,
     withPhoto: async (_projectId, _refId, run) => run({ document: useEditorStore.getState().document!, renderer, assertActive: () => true,
       captureSnapshot, captureThumbnail: async () => null }),
     openPhotoHistory: () => ({ document: useEditorStore.getState().document!, history: useEditorStore.getState().history }),
