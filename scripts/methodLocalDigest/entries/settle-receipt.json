@@ -1,16 +1,14 @@
 {
-  "base": "0a327c301b7d9b043ecd6bf0ebf45b84452af6cab814b94563634e3b2e5dbbe5",
-  "accepted": "db194513faaaec7d200e61de098a23acd20ebb13a40327887cc5f11a6815ef23",
+  "base": "db194513faaaec7d200e61de098a23acd20ebb13a40327887cc5f11a6815ef23",
+  "accepted": "48283f8de7ab3c54f3ed2fd74650e1906454791848e18367f4a4007eac687dca",
   "declarations": [
     {
-      "lane": "w-rustpng",
+      "lane": "w-framesweep",
       "files": [
-        "src/lib/automation/generalImage/methodOutputs.ts",
-        "scripts/catalogue/methodWorker.ts",
-        "scripts/catalogue/pngWasmEncoder.ts"
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
-      "kind": "identity-change",
-      "reason": "CLI Method saves encode result.png and the .gimpshop PNG entries with the pinned Rust/WASM encoder (native/png-wasm, its sha256 pinned in pngWasmEncoder.ts, which joins the digest list): PNG bytes and output sha256 change, decoded pixels are byte-identical (pngWasmEncoder.parity.test.ts). The browser route keeps the JS bytes; GIMPSHOP_PNG_ENCODER=js restores them on the CLI. Re-pin needed."
+      "kind": "equivalent",
+      "reason": "Speed only: the colour table and sweep sampler are read through module-local bindings, the frame resample skips source and output columns whose sums are exactly zero, the hasFg/half threshold planes are filled from the stored Float32 alpha inside the resample, per-column source/sweep/cast indices are computed once, and the backdrop is filled as 32-bit words. Every float operation is the same in the same order. subjectBackgroundFill.frameSweep.test.ts compares 216 frames (6 studio scenes, odd sizes; sweep, cast shadow, stroke filter, preserveFramingDetail, includeResampledSource, rebuild/none, tone LUTs, refractive trimap) byte for byte with a verbatim copy of the previous render, and the local sampler to the same double as sampleStudioSweepAt in every sweep cell; the existing frameFast, frameAlloc, keepShadowInt32 and leanPlanes byte-equality tests pass unchanged."
     }
   ],
   "legacyIdentity": []
