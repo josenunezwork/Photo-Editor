@@ -88,7 +88,9 @@ describe('automation and saved Methods never reach the native models', () => {
     let hits = '';
     try {
       hits = execFileSync('git', ['grep', '-l', '-E', String.raw`models\.(segment|status)\b|desktopNativeSegmentation`, '--',
-        'src/lib/automation', 'src/automationRuntime', 'src/ui/projects', 'src/ui/automation', 'scripts', 'src/lib/segmentation'], { encoding: 'utf8' }).trim();
+        'src/lib/automation', 'src/automationRuntime', 'src/ui/projects', 'src/ui/automation', 'scripts', 'src/lib/segmentation',
+        // Generated pin and size manifests list every source file by path; they are data, not callers.
+        ':(exclude)scripts/featureProjects/workingSet/editor-source.json', ':(exclude)scripts/bundle-baseline.json'], { encoding: 'utf8' }).trim();
     } catch (error) {
       // git grep exits 1 when nothing matches.
       if ((error as { status?: number }).status !== 1) throw error;
