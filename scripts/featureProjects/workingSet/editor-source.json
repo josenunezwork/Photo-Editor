@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4d715326614c61dc9ad6c6039f3559106c43cdcc",
-  "editorRevision": "4d715326614c61dc9ad6c6039f3559106c43cdcc",
+  "qualifiedBase": "447390659b38d179a5e771cf27b4f5fa48e596db",
+  "editorRevision": "447390659b38d179a5e771cf27b4f5fa48e596db",
   "files": [
     {
       "path": "index.html",
@@ -1581,7 +1581,7 @@
     },
     {
       "path": "scripts/generalImageWorker/liveTask.ts",
-      "sha256": "dd8b0dab22754c78bda3e6b0530ccc0c3219a30a8f6a6b6ca878609c011ceaa8",
+      "sha256": "6258bac13c13473a367bd6eb9be1537f45c8916e355e498a5264d2c023fc43b5",
       "bytes": 54350
     },
     {
@@ -1651,8 +1651,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "f5a83e2fe684cce712d8f1658bad0c04ab2ad68aae181c2472ed7bb93b11c49c",
-      "bytes": 308656
+      "sha256": "d319e8e7d6ecd64dd6a0a3a2fefddced4ee9b2c81463d49a607a7608480b9028",
+      "bytes": 308223
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -2826,8 +2826,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "c809921aa8abaa7697fd697361d2ae9bbf2fc7d04e29d20d86c2d378f17f4e20",
-      "bytes": 180171
+      "sha256": "3fa69bdfb79e5f96b061467a59e7022bfd078d579ef865d006cafc78d0cc0f0a",
+      "bytes": 179626
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -5656,13 +5656,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "459cb76854b09ee34d1bc6ded327724fe6fb2bf84cc11411a2135cefddd4c88b",
-      "bytes": 193388
+      "sha256": "e46f1abfb1d81ce51c42c3e79e30af87743d0e32b42d00fa7e11112de7fb99b6",
+      "bytes": 189801
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
-      "sha256": "cb95b75a4e59f9c8ae29b2742513b8bbc40f4c9525f5620b061f6dda1fb314c2",
-      "bytes": 10942
+      "sha256": "227f48e6042c37276e41e42ce4712834e3ac87438a07a0703fad2b13cc3f12f2",
+      "bytes": 9588
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramGrounding.ts",
