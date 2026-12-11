@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "53585c76e3372582fd313d553a53e082bd348bb9",
-  "editorRevision": "53585c76e3372582fd313d553a53e082bd348bb9",
+  "qualifiedBase": "d0082ffd967db6459dc25579f4fbe07bfe54f500",
+  "editorRevision": "d0082ffd967db6459dc25579f4fbe07bfe54f500",
   "files": [
     {
       "path": "index.html",
@@ -14621,8 +14621,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/strokeSamples.ts",
-      "sha256": "e4ed8d495a89a154dd09b03f8e961a8514f7e87eec60c0de04aa1aa88ce35532",
-      "bytes": 17318
+      "sha256": "728831aca4558169c92ea46b9b42e8e8b20a4ea805bc07c42fd8722b4abd52fa",
+      "bytes": 19804
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts",
