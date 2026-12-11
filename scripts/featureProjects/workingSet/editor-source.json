@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e0e27921cba4494c502f42d7e90bca6a6f91472e",
-  "editorRevision": "e0e27921cba4494c502f42d7e90bca6a6f91472e",
+  "qualifiedBase": "07924bfa3c038c3e18556be374144da944ada690",
+  "editorRevision": "07924bfa3c038c3e18556be374144da944ada690",
   "files": [
     {
       "path": "index.html",
@@ -4981,8 +4981,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/client.ts",
-      "sha256": "9bd59f451c20033f7777a26afb53ee76c51ed38a18e8d2937f189196105202a3",
-      "bytes": 54727
+      "sha256": "12e77e8dba0fcf78068015f8e36ccc6bce790b518c6acb1498caa31be1ae1066",
+      "bytes": 56603
     },
     {
       "path": "src/lib/automation/generalImage/collateralFacts.ts",
@@ -7396,8 +7396,8 @@
     },
     {
       "path": "src/lib/automation/provider/desktopCliProviderTurn.ts",
-      "sha256": "ca8c3576bb57f661f0c4b6ea38c1d153d1c30483c5f17a541bcd1f9a0ce8ed92",
-      "bytes": 18196
+      "sha256": "a6041517c1de1a0e32c645f5ca063be8f5888d16c2f958d05d14271db2eb411b",
+      "bytes": 18328
     },
     {
       "path": "src/lib/automation/provider/geminiNodeTransport.ts",
@@ -9841,8 +9841,8 @@
     },
     {
       "path": "src/lib/platform/host/desktopBridgeContract.ts",
-      "sha256": "718b9542a9fbe67d1651edf5f7e75e61421a24f08fe8caf92fe0d2ae735f6580",
-      "bytes": 36949
+      "sha256": "27d468ccd50a50715c4973be22ca86058e0fad26b4a1c94d55975f84593b9c29",
+      "bytes": 37616
     },
     {
       "path": "src/lib/platform/host/desktopPlatformHost.ts",
