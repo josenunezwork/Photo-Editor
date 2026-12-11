@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "da7eb9373cfd52dd3c2ddbf22f16b03f49c4502e",
-  "editorRevision": "da7eb9373cfd52dd3c2ddbf22f16b03f49c4502e",
+  "qualifiedBase": "c01535265dab8ce88d8bb8d46aa843642fda731a",
+  "editorRevision": "c01535265dab8ce88d8bb8d46aa843642fda731a",
   "files": [
     {
       "path": "index.html",
@@ -11276,8 +11276,8 @@
     },
     {
       "path": "src/tools/autoStraighten.ts",
-      "sha256": "7bb03e8aac6c77230c96057e32b3cd4228369aed44d37a68580d53d1d6b3baef",
-      "bytes": 15752
+      "sha256": "88f1a3b12145c0fc96c0019eeea1c75cc71d022f8ab9304f79d2fab84043c343",
+      "bytes": 17815
     },
     {
       "path": "src/tools/cropGeometry.ts",

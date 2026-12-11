@@ -1,6 +1,0 @@
-{
-  "lane": "es-straightenround",
-  "files": ["src/tools/autoStraighten.ts"],
-  "kind": "equivalent",
-  "reason": "proposeStraighten bins votes with Math.floor(v + .5) | 0, proven equal to Math.round(v) by enumerating every reachable (x, y, step) projection on both axes (520M values, 0 differ), and scoreLines skips window sums whose bins no edge can reach (exact zeros); autoStraighten.voteRound.test.ts shows bit-identical vote planes and deep-equal proposals and abstentions against main's copy."
-}

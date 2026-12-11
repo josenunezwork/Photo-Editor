@@ -1140,7 +1140,7 @@
     {
       "file": "src/tools/autoStraighten.ts",
       "row": "efb971f6de3052b35bd0d3331aad54b606ae5d37bc43bb6227d65ebdebc8b403",
-      "accepted": "7bb03e8aac6c77230c96057e32b3cd4228369aed44d37a68580d53d1d6b3baef"
+      "accepted": "88f1a3b12145c0fc96c0019eeea1c75cc71d022f8ab9304f79d2fab84043c343"
     },
     {
       "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",

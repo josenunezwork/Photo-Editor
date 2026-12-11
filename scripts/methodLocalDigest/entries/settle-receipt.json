@@ -1,14 +1,14 @@
 {
-  "base": "3d4c730d5f495856c943e82bf421e0dc46d026b1e9bcb84d2a737fabb989b5fb",
-  "accepted": "4242e7b8fd5d7bd46ca2c375f6d1d96cb4ef6083bcdc6f4edc2110706fe85868",
+  "base": "4242e7b8fd5d7bd46ca2c375f6d1d96cb4ef6083bcdc6f4edc2110706fe85868",
+  "accepted": "3da0b7b76062f888ce5949b34f0d5d9835ba2ea3022a03ff0e90660c9bd7e464",
   "declarations": [
     {
-      "lane": "es-edgepeel",
+      "lane": "es-straightenround",
       "files": [
-        "src/lib/automation/generalImage/compressionRepair.ts"
+        "src/tools/autoStraighten.ts"
       ],
       "kind": "equivalent",
-      "reason": "propagateDistance rewritten with peeled first row and edge columns and write-only-on-lower; byte-equal to main's passes on 165 synthetic distance planes x 5 caps (compressionRepair.edgePeel.test.ts oracle), and measure/dering/debleed outputs byte-equal (edgeFuse MAIN_REPAIR hashes plus two new caller-counted cells). No output changes."
+      "reason": "proposeStraighten bins votes with Math.floor(v + .5) | 0, proven equal to Math.round(v) by enumerating every reachable (x, y, step) projection on both axes (520M values, 0 differ), and scoreLines skips window sums whose bins no edge can reach (exact zeros); autoStraighten.voteRound.test.ts shows bit-identical vote planes and deep-equal proposals and abstentions against main's copy."
     }
   ],
   "legacyIdentity": []
