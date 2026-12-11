@@ -43,8 +43,7 @@ describe('perspective requests the reader cannot split', () => {
   });
 
   it('keep the selection refusal when an area is active', async () => {
-    // R03 reads as face geometry (ag-facedeadon), so with an area it goes to the planner; see faceArea.test.ts.
-    expect(await plan('Straighten the verticals and remove the corner badge', allowance, { areaEdit: true })).toEqual({ kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.scope });
+    expect(await plan(r03, allowance, { areaEdit: true })).toEqual({ kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.scope });
   });
 });
 
