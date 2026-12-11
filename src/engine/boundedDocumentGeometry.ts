@@ -6,6 +6,7 @@ import type { GLTextureFormats } from './gl/context';
 import { Texture } from './gl/texture';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
+import { glBatchClean, glCallClean } from './gl/glErrorPolicy';
 import { captureRawTextureSnapshot, restoreRawTextureSnapshot } from './gl/rawTextureSnapshot';
 import { rawTileGlY, rawTextureTilesEqual, restoreRawTextureTiles, type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
 import { BoundedGeometryCheckpoint, compactGeometryTile, geometryCheckpointSpill, packFloat32ToHalfWords } from './boundedGeometryCheckpoint';
@@ -259,17 +260,21 @@ export class BoundedDocumentGeometry {
   /** MAX_TEXTURE_SIZE does not expose ANGLE's separate per-allocation byte ceiling. */
   validateTargets(plan: readonly AgentDocumentGeometryResourcePlanEntry[]): void {
     const checked = new Set<string>();
+    let largest = null as AgentDocumentGeometryResourcePlanEntry | null;
     for (const entry of plan) for (const mask of [false, true]) {
       if (!(mask ? entry.mask : entry.source)) continue;
       const key = `${entry.width}:${entry.height}:${mask}`;
       if (checked.has(key)) continue;
       checked.add(key);
+      if (!largest || entry.width * entry.height > largest.width * largest.height) largest = entry;
       let texture: Texture | null = null;
       try {
         texture = this.create(entry, mask);
-        if (this.gl.isContextLost() || this.gl.getError() !== this.gl.NO_ERROR) throw new GeometryTextureAllocationError(entry.width, entry.height);
+        if (this.gl.isContextLost() || !glCallClean(this.gl)) throw new GeometryTextureAllocationError(entry.width, entry.height);
       } finally { texture?.destroy(); }
     }
+    // One boundary for every probe: error flags persist past destroy, and production blames the largest target.
+    if (largest && (this.gl.isContextLost() || !glBatchClean(this.gl))) throw new GeometryTextureAllocationError(largest.width, largest.height);
   }
 
   matchesPlan(plan: readonly AgentDocumentGeometryResourcePlanEntry[]): boolean {
@@ -323,7 +328,7 @@ export class BoundedDocumentGeometry {
       if (!isHalfTarget) {
         const data = new Uint8Array(rect.width * rect.height * 4);
         gl.readPixels(rect.x, glY, rect.width, rect.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
-        if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error('Geometry GPU readback failed.');
+        if (gl.isContextLost() || !glCallClean(gl)) throw new Error('Geometry GPU readback failed.');
         return { role, storage: 'rgba8', x: rect.x, y: rect.y, width: rect.width, height: rect.height, glY, data };
       }
       const data = new Uint16Array(rect.width * rect.height * 4);
@@ -342,7 +347,7 @@ export class BoundedDocumentGeometry {
           packFloat32ToHalfWords(view, data, localGlRow * rect.width * 4);
         }
       }
-      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error('Geometry GPU readback failed.');
+      if (gl.isContextLost() || !glCallClean(gl)) throw new Error('Geometry GPU readback failed.');
       return { role, storage: 'rgba16f-half', x: rect.x, y: rect.y, width: rect.width, height: rect.height, glY, data };
     } finally {
       gl.pixelStorei(gl.PACK_ALIGNMENT, previousPack);
@@ -395,6 +400,8 @@ export class BoundedDocumentGeometry {
             if (!isHalfTarget || supportsDirectHalfRead) {
               await step();
               snapshot = this.readStripRect(framebuffer, texture, isMask, { x: 0, y, width: entry.width, height }, null, supportsDirectHalfRead);
+              // Boundary before the next yield: the compositor shares this context.
+              if (gl.isContextLost() || !glBatchClean(gl)) throw new Error('Geometry GPU readback failed.');
             } else {
               const subRows = captureSubStripHeight(entry.width, height);
               const neededFloats = entry.width * subRows * 4;
@@ -413,7 +420,8 @@ export class BoundedDocumentGeometry {
                   gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
                   gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
                   gl.readPixels(0, glY + localGlRow, entry.width, rows, gl.RGBA, gl.FLOAT, view);
-                  if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error('Geometry GPU readback failed.');
+                  // Boundary before the next yield.
+                  if (gl.isContextLost() || !glBatchClean(gl)) throw new Error('Geometry GPU readback failed.');
                 } finally {
                   gl.pixelStorei(gl.PACK_ALIGNMENT, previousPack);
                   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousRead);
@@ -498,7 +506,12 @@ export class BoundedDocumentGeometry {
     program.setUniform('u_kind', { kind: 'int', value: params.kind });
     program.setUniform('u_nearest', { kind: 'int', value: params.nearest });
     quad.drawFullscreen(program);
-    if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error('Geometry GPU draw failed.');
+    if (gl.isContextLost() || !glCallClean(gl)) throw new Error('Geometry GPU draw failed.');
+  }
+
+  /** Batch boundary after GPU draws: before a layer is replaced and before any yield. */
+  private assertDrawsClean(): void {
+    if (this.gl.isContextLost() || !glBatchClean(this.gl)) throw new Error('Geometry GPU draw failed.');
   }
 
   /** Synchronous whole-layer GPU transform used by History Undo/Redo of invertible and deterministic geometry. */
@@ -526,6 +539,7 @@ export class BoundedDocumentGeometry {
               }
             }
           });
+          this.assertDrawsClean();
           this.resources.replaceDocumentGeometryLayer(after, next.source, next.mask);
           next.source = null;
           next.mask = null;
@@ -577,6 +591,7 @@ export class BoundedDocumentGeometry {
               withDrawState(gl, () => {
                 this.drawStripIntoOutput(pass, input, output, before, after, work.operation, y, height);
               });
+              this.assertDrawsClean();
             }
           }
           this.resources.replaceDocumentGeometryLayer(after, source, mask);
@@ -622,7 +637,7 @@ export class BoundedDocumentGeometry {
         layer.mask.forEach(tile => tiles.push(tile));
         restoreRawTextureTiles(this.gl, mask!, 'resource-mask', tiles);
       }
-      if (this.gl.isContextLost() || this.gl.getError() !== this.gl.NO_ERROR) {
+      if (this.gl.isContextLost() || !glBatchClean(this.gl)) {
         throw new Error('Geometry Undo texture upload failed.');
       }
       this.resources.replaceDocumentGeometryLayer(layer.entry, source, mask);
@@ -643,7 +658,7 @@ export class BoundedDocumentGeometry {
       if (layer.mask) {
         await layer.mask.forEachAsync(tile => restoreRawTextureTiles(this.gl, mask!, 'resource-mask', [tile]));
       }
-      if (this.gl.isContextLost() || this.gl.getError() !== this.gl.NO_ERROR) {
+      if (this.gl.isContextLost() || !glBatchClean(this.gl)) {
         throw new Error('Geometry rollback texture upload failed.');
       }
       this.resources.replaceDocumentGeometryLayer(layer.entry, source, mask);
@@ -665,17 +680,18 @@ export class BoundedDocumentGeometry {
     const framebuffer = this.gl.createFramebuffer();
     if (!framebuffer) return false;
     try {
+      let equal = true;
       for (const layer of checkpoint) for (const kind of ['source', 'mask'] as const) {
         const retained = layer[kind];
-        if (!retained) continue;
+        if (!retained || !equal) continue;
         const texture = this.texture(layer.entry, kind === 'mask');
-        let equal = true;
         retained.forEach(tile => {
           if (equal && !this.matchesTile(framebuffer, texture, kind === 'mask', tile)) equal = false;
         });
-        if (!equal) return false;
       }
-      return true;
+      // One boundary for every tile read: a failed read throws rather than passing as a mismatch or a match.
+      if (this.gl.isContextLost() || !glBatchClean(this.gl)) throw new Error('Geometry GPU readback failed.');
+      return equal;
     } finally {
       this.gl.deleteFramebuffer(framebuffer);
     }
@@ -691,7 +707,10 @@ export class BoundedDocumentGeometry {
         const texture = this.texture(layer.entry, kind === 'mask');
         let equal = true;
         await retained.forEachAsync(tile => {
-          if (equal && !this.matchesTile(framebuffer, texture, kind === 'mask', tile)) equal = false;
+          if (!equal) return;
+          if (!this.matchesTile(framebuffer, texture, kind === 'mask', tile)) equal = false;
+          // forEachAsync may yield after any tile: drain before it does.
+          if (this.gl.isContextLost() || !glBatchClean(this.gl)) throw new Error('Geometry GPU readback failed.');
         });
         if (!equal) return false;
       }

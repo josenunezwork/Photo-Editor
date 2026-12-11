@@ -1,5 +1,6 @@
 import type { Texture } from './texture';
 import { withCreativePartnerCaptureGlStateV1 } from './creativePartnerCaptureLease';
+import { glBatchClean, glCallClean } from './glErrorPolicy';
 import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 
@@ -372,7 +373,9 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
     readonly stillValid: () => boolean;
     dispose(): void;
   } | null => {
-    if (disposed || gl.isContextLost() || gl.getError() !== gl.NO_ERROR) return null;
+    // A pending error may come from the work that produced this texture: refuse, never discard. Production
+    // finds it at the boundary before the fence instead of paying a GPU sync here.
+    if (disposed || gl.isContextLost() || !glCallClean(gl)) return null;
     const srcWidth = texture.width;
     const srcHeight = texture.height;
     const handle = texture.handle;
@@ -405,7 +408,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
     return withCreativePartnerCaptureGlStateV1(gl, () => {
       const quadVao = ensureVao();
       const prog = ensureReduceProgram();
-      if (!quadVao || !prog || gl.getError() !== gl.NO_ERROR || !stillValid()) return null;
+      if (!quadVao || !prog || !glCallClean(gl) || !stillValid()) return null;
 
       let prevTarget: ScratchTarget | null = null;
       let nextTarget: ScratchTarget | null = null;
@@ -458,7 +461,8 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           passCount += 1;
         }
 
-        if (!prevTarget || gl.getError() !== gl.NO_ERROR || !stillValid()) return null;
+        // Boundary before the fence wait yields the context to other callers.
+        if (!prevTarget || !glBatchClean(gl) || !stillValid()) return null;
         const sync = typeof gl.fenceSync === 'function'
           ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
           : null;
@@ -508,14 +512,14 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
   } | null> => {
     try {
       const ready = await waitForGpuFence(gl, pending.sync, pending.stillValid);
-      if (!ready || gl.getError() !== gl.NO_ERROR || !pending.stillValid()) return null;
+      if (!ready || !glCallClean(gl) || !pending.stillValid()) return null;
       const pixels = pending.storage === 'rgba8'
         ? new Uint8Array(pending.target.width * pending.target.height * 4)
         : new Float32Array(pending.target.width * pending.target.height * 4);
       withCreativePartnerCaptureGlStateV1(gl, () => {
         readScratchPixels(gl, pending.target, pending.readType, pixels);
       });
-      if (gl.getError() !== gl.NO_ERROR || !pending.stillValid()) {
+      if (!glBatchClean(gl) || !pending.stillValid()) {
         pixels.fill(0);
         return null;
       }
@@ -603,7 +607,8 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
       input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowMaskedAlphaReduction?: boolean;
         allowMaskedAlphaIncrease?: boolean; allowMaskedAlphaRange?: boolean }>,
     ) {
-      if (disposed || gl.isContextLost() || gl.getError() !== gl.NO_ERROR) return null;
+      // Same rule as submitReduceTexture: a pending error refuses, at the latest at the pre-fence boundary.
+      if (disposed || gl.isContextLost() || !glCallClean(gl)) return null;
       const width = before.width;
       const height = before.height;
       if (
@@ -652,7 +657,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
         const quadVao = ensureVao();
         const pass0Prog = ensureComplementProgram();
         const reduce = ensureReduceProgram();
-        if (!quadVao || !pass0Prog || !reduce || gl.getError() !== gl.NO_ERROR || !stillValid()) return null;
+        if (!quadVao || !pass0Prog || !reduce || !glCallClean(gl) || !stillValid()) return null;
 
         let coverageTex: WebGLTexture | null = null;
         let prevTarget: ScratchTarget | null = null;
@@ -672,7 +677,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           } else {
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, width, height, 0, gl.RED, gl.FLOAT, coverageValues);
           }
-          if (gl.getError() !== gl.NO_ERROR) return null;
+          if (!glCallClean(gl)) return null;
 
           const strideX0 = width > MAX_REDUCED_EDGE ? REDUCTION_STRIDE : 1;
           const strideY0 = height > MAX_REDUCED_EDGE ? REDUCTION_STRIDE : 1;
@@ -734,7 +739,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
             curH = dstH;
           }
 
-          if (!prevTarget || gl.getError() !== gl.NO_ERROR || !stillValid()) return null;
+          if (!prevTarget || !glBatchClean(gl) || !stillValid()) return null;
           const sync = typeof gl.fenceSync === 'function'
             ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
             : null;
@@ -776,12 +781,12 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
     ): Promise<boolean> {
       try {
         const ready = await waitForGpuFence(gl, pending.sync, pending.stillValid);
-        if (!ready || gl.getError() !== gl.NO_ERROR || !pending.stillValid()) return false;
+        if (!ready || !glCallClean(gl) || !pending.stillValid()) return false;
         const pixels = new Uint8Array(pending.target.width * pending.target.height * 4);
         withCreativePartnerCaptureGlStateV1(gl, () => {
           readScratchPixels(gl, pending.target, gl.UNSIGNED_BYTE, pixels);
         });
-        if (gl.getError() !== gl.NO_ERROR || !pending.stillValid()) return false;
+        if (!glBatchClean(gl) || !pending.stillValid()) return false;
         for (let i = 0; i < pixels.length; i += 4) {
           if (pixels[i] !== 255 || pixels[i + 3] !== 255) return false;
         }
