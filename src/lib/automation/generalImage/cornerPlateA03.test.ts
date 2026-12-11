@@ -105,8 +105,8 @@ for (const task of ['A03', 'A01', 'P01']) it(`replays frozen ${task} through the
     expect(negated!.coreDelta).toBe(0);
   } else {
     // A01 re-pinned after 401a56013e (studio shadow contact from the local ground line): 1,257 shadow pixels under the base moved, none on the product, rim or corner box.
-    // Re-pinned again for e-shadowcontact: A01's floor is clipped white, so e02ce901ee faded its long cast; the contact band keeps its cast (contactWhite 20, bounds unchanged).
-    const baseline = task === 'A01' ? 'c276ef8f3f6e37d9aa262149f552c8e4c0558ec86b5cc47e3360a62e8390bbc0'
+    // Re-pinned again for e-shadowcontact: A01's floor is clipped white, so e02ce901ee faded its long cast; the contact band keeps 20% of its cast (contactWhite 340 -> 20, bounds unchanged).
+    const baseline = task === 'A01' ? '7827836e3a76fd2c41b11a632a4ab9231ee11761cf6c16964dc376771f31fa82'
       : '0e75dbbe257cc42327ceaf241024bb1f008c11af373982dd5838be50f1c98f0a';
     if (task === 'A01') {
       // Guard bounds at the current values, so a future re-pin cannot hide a corner-plate or contact regression.

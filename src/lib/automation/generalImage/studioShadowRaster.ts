@@ -25,6 +25,12 @@ const AMBIENT_FLOOR = 0.04;
  * is only one or two levels off opaque marks a product pixel, not a mixed one.
  */
 const MIN_EDGE_BACKDROP_SHARE = 26;
+/**
+ * Share of the unfaded cast a clipped white sweep keeps inside the contact band. Enough to lift every band pixel
+ * off pure white (census A01: 0.10 leaves 69 white band pixels, 0.15 and 0.20 leave the 20 the unfaded cast does);
+ * 0.20 for margin. The insertion bank's clipped sources pay 1.6-1.8 MAE for it against the full fade.
+ */
+const CONTACT_CAST_KEEP = 0.2;
 const SQRT2 = Math.SQRT2;
 const LUMA_R = 0.2126;
 const LUMA_G = 0.7152;
@@ -349,8 +355,8 @@ export function renderStudioShadowPatch(
   // (up to 1.5 EV-like headroom). The foot-contact AO is not ramped, so pure white keeps a readable contact.
   const sweepEv = clippedFraction >= 0.55 ? 1 + 0.50 * Math.min(1, (clippedFraction - 0.55) / 0.25) : 1;
   // The scene's contact-shadow band reaches 4.5% of product height below the base (3..18 working px), further
-  // than the AO's sigma. Inside that reach the cast keeps its full strength, so the band never stays pure white;
-  // the fade then ramps in over one more reach.
+  // than the AO's sigma. Inside that reach the faded cast keeps at least CONTACT_CAST_KEEP of its unfaded
+  // strength, so the band never stays pure white; that floor ramps out over one more reach.
   const contactReach = Math.max(3 * gridScale, Math.min(18 * gridScale, base.height * 0.045));
 
   const data = crop.data.slice();
@@ -464,9 +470,9 @@ export function renderStudioShadowPatch(
         }
       }
 
-      if (sweepEv > 1 && dy > contactReach) {
-        const ev = 1 + (sweepEv - 1) * Math.min(1, (dy - contactReach) / contactReach);
-        alphaCast = Math.max(0, 1 - ev * (1 - alphaCast));
+      if (sweepEv > 1) {
+        const keep = CONTACT_CAST_KEEP * Math.max(0, Math.min(1, 2 - Math.max(0, dy) / contactReach));
+        alphaCast = Math.max(keep * alphaCast, 1 - sweepEv * (1 - alphaCast));
       }
       const combined = 1 - (1 - alphaAo) * (1 - alphaCast);
       const eff = floorWeight * combined;
