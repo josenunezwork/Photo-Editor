@@ -152,11 +152,18 @@ describe('subfolder template: stored settings', () => {
   });
 });
 
+interface MemoryFolder {
+  readonly handle: FileSystemDirectoryHandle;
+  readonly files: Map<string, Blob>;
+  readonly children: Map<string, MemoryFolder>;
+  readonly getDirectoryHandle: ReturnType<typeof vi.fn<(name: string, options?: FileSystemGetDirectoryOptions) => Promise<FileSystemDirectoryHandle>>>;
+}
+
 /** A folder handle in memory: files by name, subfolders made on request and counted. */
-function memoryFolder(existing: readonly string[] = []) {
+function memoryFolder(existing: readonly string[] = []): MemoryFolder {
   const files = new Map<string, Blob>(existing.map(name => [name, new Blob(['old'])]));
-  const children = new Map<string, ReturnType<typeof memoryFolder>>();
-  const getDirectoryHandle = vi.fn(async (name: string, options?: FileSystemGetDirectoryOptions) => {
+  const children = new Map<string, MemoryFolder>();
+  const getDirectoryHandle = vi.fn(async (name: string, options?: FileSystemGetDirectoryOptions): Promise<FileSystemDirectoryHandle> => {
     let child = children.get(name);
     if (!child) {
       if (!options?.create) throw new DOMException('Missing', 'NotFoundError');
