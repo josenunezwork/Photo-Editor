@@ -28,6 +28,11 @@
  * module at BASE_WASM (e.g. main's, from `git show main:native/filters-wasm/filters.wasm`) and this checkout's,
  * a fresh instance per call (as the loader retires one after a large call), interleaved, median of 5, opaque and
  * partly transparent frames, plus the output distance between the two builds.
+ *
+ * `aniso-ab` (Edge-Preserving Smooth at the dialog defaults) times JS (`anisotropicDiffusion` with WASM off) against
+ * the raw `anisotropic_rgba` export of the module at BASE_WASM and of this checkout's, a fresh instance per call, at
+ * 1 MP and the 2048 working edge (2048x1365), opaque and partly transparent, three interleaved rounds, median of
+ * each, plus each build's distance from JS. WASM times are the export call alone (copy in/out excluded).
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -286,6 +291,50 @@ if (ops.includes('retinex-ab')) {
       const med = (v: number[]) => [...v].sort((a, b) => a - b)[2]!;
       const [base, mine] = [med(builds[0]!.ms), med(builds[1]!.ms)];
       console.log(`${w}x${h} | ${alpha} | ${base.toFixed(0)} | ${mine.toFixed(0)} | ${(base / mine).toFixed(2)}x | ${distance(builds[0]!.out!, builds[1]!.out!)} | ${memory.join('/')}`);
+    }
+  }
+}
+if (ops.includes('aniso-ab')) {
+  const basePath = process.env.BASE_WASM;
+  if (!basePath) throw new Error('aniso-ab needs BASE_WASM=<path to the baseline filters.wasm>');
+  const modules = [readFileSync(basePath), readFileSync(join(repo, 'native/filters-wasm/filters.wasm'))].map((b) => new WebAssembly.Module(b));
+  // anisotropic.ts's conductance table at the default kappa 20.
+  const lut = new Float32Array(255 * 255 + 1);
+  for (let d2 = 0; d2 < lut.length; d2 += 1) lut[d2] = Math.exp(-d2 * (1 / (20 * 20)));
+  type RawExports = { memory: WebAssembly.Memory; alloc(n: number): number; anisotropic_rgba(...args: number[]): number };
+  const once = (module: WebAssembly.Module, img: RgbaImage) => {
+    const ex = new WebAssembly.Instance(module, {}).exports as unknown as RawExports;
+    const len = img.data.length;
+    const src = ex.alloc(len), dst = ex.alloc(len), tab = ex.alloc(lut.byteLength);
+    new Uint8Array(ex.memory.buffer, src, len).set(img.data);
+    new Float32Array(ex.memory.buffer, tab, lut.length).set(lut);
+    const start = performance.now();
+    const code = ex.anisotropic_rgba(src, dst, img.width, img.height, 15, tab, 0.2);
+    const ms = performance.now() - start;
+    if (code !== 0) throw new Error(`anisotropic_rgba returned ${code}`);
+    return { ms, out: new Uint8Array(ex.memory.buffer, dst, len).slice() };
+  };
+  console.log(`aniso-ab | load ${(await import('node:os')).loadavg().map((v) => v.toFixed(1)).join(' ')}`);
+  console.log('size | alpha | JS ms | base ms | this ms | JS/base | JS/this | base/this | base vs JS | this vs JS');
+  for (const [w, h] of [[1000, 1000], [2048, 1365]] as const) {
+    for (const partial of [false, true]) {
+      const img = gradientFrame(w, h, partial);
+      const ms = [[], [], []] as number[][];
+      const outs = [null, null, null] as (ArrayLike<number> | null)[];
+      for (let round = 0; round < 3; round += 1) {
+        setFiltersWasmEnabled(false);
+        const start = performance.now();
+        outs[0] = anisotropicDiffusion(img).data;
+        ms[0]!.push(performance.now() - start);
+        setFiltersWasmEnabled(true);
+        for (const k of [0, 1]) {
+          const r = once(modules[k]!, img);
+          ms[k + 1]!.push(r.ms);
+          outs[k + 1] = r.out;
+        }
+      }
+      const [js, base, mine] = ms.map((v) => [...v].sort((a, b) => a - b)[1]!) as [number, number, number];
+      console.log(`${w}x${h} | ${partial ? 'partial' : 'opaque'} | ${js.toFixed(0)} | ${base.toFixed(0)} | ${mine.toFixed(0)} | ${(js / base).toFixed(2)}x | ${(js / mine).toFixed(2)}x | ${(base / mine).toFixed(2)}x | ${distance(outs[0]!, outs[1]!)} | ${distance(outs[0]!, outs[2]!)}`);
     }
   }
 }
