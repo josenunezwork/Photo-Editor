@@ -4,11 +4,13 @@
 //! - `median_rgba`   = `medianFilter` (src/lib/pixelOps/median.ts), bit-identical.
 //! - `retinex_rgba`  = `multiScaleRetinex` (src/lib/pixelOps/retinex.ts), within 2/255.
 //! - `resize_rgba`   = `resizeExportPixels` (src/lib/export/resize.ts), within 1/255.
+//! - `nlm_rgba`      = `nonLocalMeans` (src/lib/pixelOps/nlm.ts), within 1/255.
 //!
 //! Protocol: the host calls `alloc(len)` for every buffer it passes, copies the input in, calls the op, reads the
 //! output buffer, then drops the instance (a fresh instance per call, so linear memory never outlives one image).
 //! Ops return 0 on success and a non-zero code when an allocation fails; retinex returns 2 when a channel's
-//! stretch is too narrow to stay within 2/255 of JS (a near-flat channel), and the host runs JS instead.
+//! stretch is too narrow to stay within 2/255 of JS (a near-flat channel), and nlm returns 3 for a patch radius
+//! past the exact f32 range or a non-finite strength; the host runs JS instead.
 
 use core::arch::wasm32::*;
 use std::alloc::{alloc as raw_alloc, dealloc, Layout};
@@ -842,6 +844,302 @@ fn resize(src: *const u8, sw: usize, sh: usize, dst: *mut u8, tw: usize, th: usi
                 orow[p + 2] = 0;
             }
             orow[p + 3] = js_round(a as f64 * 255.0).clamp(0.0, 255.0) as u8;
+        }
+    }
+    Some(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Non-Local Means
+
+/// Largest patch radius whose patch sums of squared differences stay exact in f32: 9^2 * 3 * 255^2 < 2^24.
+const NLM_MAX_PATCH_RADIUS: u32 = 4;
+/// e^-30 in f32: exponents below -80 are evaluated 30 higher and scaled down, so the product rounds into the
+/// f32 subnormal range (or to 0) the way JS rounds its f64 weight into its f32 sums.
+const EXP_M30: f32 = 9.357_623e-14;
+/// A pixel whose total weight is below this has weights in or near the f32 subnormal range, where JS's own
+/// rounding (f64 products into f32 sums) sets the result; such a pixel is recomputed the JS way (`nlm_pixel_js`).
+const NLM_MIN_TOTAL_WEIGHT: f64 = 1e-36;
+
+/// exp(x) for x <= 0 in the normal f32 range (x >= -87): Cephes range reduction and a degree-5 polynomial.
+#[inline(always)]
+fn exp_core(x: v128) -> v128 {
+    let fx = f32x4_nearest(f32x4_mul(x, f32x4_splat(core::f32::consts::LOG2_E)));
+    let r = f32x4_sub(f32x4_sub(x, f32x4_mul(fx, f32x4_splat(0.693_359_4))), f32x4_mul(fx, f32x4_splat(-2.121_944_4e-4)));
+    let mut p = f32x4_splat(1.987_569_1e-4);
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(1.398_199_9e-3));
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(8.333_452e-3));
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(4.166_579_6e-2));
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(1.666_666_5e-1));
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(0.5));
+    let y = f32x4_add(f32x4_add(f32x4_mul(p, f32x4_mul(r, r)), r), f32x4_splat(1.0));
+    let e = i32x4_shl(i32x4_add(i32x4_trunc_sat_f32x4(fx), i32x4_splat(127)), 23);
+    f32x4_mul(y, e)
+}
+
+/// exp(x) for x <= 0 down to the f32 subnormal floor; 0 below -110 (the f32 result is 0 below about -104).
+#[inline(always)]
+fn exp_neg_f32x4(x: v128) -> v128 {
+    let deep = f32x4_lt(x, f32x4_splat(-80.0));
+    let gone = f32x4_lt(x, f32x4_splat(-110.0));
+    let xs = f32x4_add(f32x4_max(x, f32x4_splat(-110.0)), v128_and(deep, f32x4_splat(30.0)));
+    let scale = v128_bitselect(f32x4_splat(EXP_M30), f32x4_splat(1.0), deep);
+    v128_andnot(f32x4_mul(exp_core(xs), scale), gone)
+}
+
+/// `dst[x] = sum_c (a_c[x] - b_c[x])^2` over three planar rows (exact: integers <= 195075).
+#[inline(always)]
+unsafe fn nlm_diff_row(dst: *mut f32, a: [*const f32; 3], b: [*const f32; 3], w: usize) {
+    let mut x = 0;
+    while x + 4 <= w {
+        let e0 = f32x4_sub(v128_load(a[0].add(x) as *const v128), v128_load(b[0].add(x) as *const v128));
+        let e1 = f32x4_sub(v128_load(a[1].add(x) as *const v128), v128_load(b[1].add(x) as *const v128));
+        let e2 = f32x4_sub(v128_load(a[2].add(x) as *const v128), v128_load(b[2].add(x) as *const v128));
+        let s = f32x4_add(f32x4_add(f32x4_mul(e0, e0), f32x4_mul(e1, e1)), f32x4_mul(e2, e2));
+        v128_store(dst.add(x) as *mut v128, s);
+        x += 4;
+    }
+    while x < w {
+        let e0 = *a[0].add(x) - *b[0].add(x);
+        let e1 = *a[1].add(x) - *b[1].add(x);
+        let e2 = *a[2].add(x) - *b[2].add(x);
+        *dst.add(x) = e0 * e0 + e1 * e1 + e2 * e2;
+        x += 1;
+    }
+}
+
+/// `col[x] += sign * row[x]` (exact: the column sums stay integers below 2^24).
+#[inline(always)]
+unsafe fn nlm_add_row(col: *mut f32, row: *const f32, sign: f32, w: usize) {
+    let s = f32x4_splat(sign);
+    let mut x = 0;
+    while x + 4 <= w {
+        let c = v128_load(col.add(x) as *const v128);
+        v128_store(col.add(x) as *mut v128, f32x4_add(c, f32x4_mul(s, v128_load(row.add(x) as *const v128))));
+        x += 4;
+    }
+    while x < w {
+        *col.add(x) += sign * *row.add(x);
+        x += 1;
+    }
+}
+
+/// Non-Local Means with the same weights, borders, alpha rule and centre weight as `nonLocalMeans`
+/// (src/lib/pixelOps/nlm.ts). Returns 3 for a patch radius past the exact f32 range or a non-finite strength.
+#[no_mangle]
+pub extern "C" fn nlm_rgba(src: *const u8, dst: *mut u8, w: u32, h: u32, patch_radius: u32, search_radius: u32, strength: f64) -> u32 {
+    if patch_radius > NLM_MAX_PATCH_RADIUS || !strength.is_finite() {
+        return 3;
+    }
+    match nlm(src, dst, w as usize, h as usize, patch_radius.max(1) as usize, search_radius.max(1) as usize, strength.max(1e-4)) {
+        Some(()) => 0,
+        None => 1,
+    }
+}
+
+/// One pixel exactly as nlm.ts computes it (f64 weights, f32 accumulators, the same displacement order), for
+/// pixels whose total weight is too small for the f32 SIMD path to round the way JS does.
+fn nlm_pixel_js(data: &[u8], w: usize, h: usize, x: usize, y: usize, r: usize, rr: usize, h2: f64) -> Option<[u8; 3]> {
+    let (wi, hi) = (w as isize, h as isize);
+    let px = |x: isize, y: isize| (y.clamp(0, hi - 1) as usize * w + x.clamp(0, wi - 1) as usize) * 4;
+    let (y0, y1) = (y.saturating_sub(r), (y + r + 1).min(h));
+    let (x0, x1) = (x.saturating_sub(r), (x + r + 1).min(w));
+    let area = ((x1 - x0) * (y1 - y0)) as f64;
+    let (mut acc, mut wsum, mut wmax) = ([0f32; 3], 0f32, 0f32);
+    let rr = rr as isize;
+    for dy in -rr..=rr {
+        for dx in -rr..=rr {
+            if dx == 0 && dy == 0 {
+                continue;
+            }
+            let mut sum = 0f64;
+            for py in y0..y1 {
+                for qx in x0..x1 {
+                    let i = (py * w + qx) * 4;
+                    let j = px(qx as isize + dx, py as isize + dy);
+                    for c in 0..3 {
+                        let e = data[i + c] as f64 - data[j + c] as f64;
+                        sum += e * e;
+                    }
+                }
+            }
+            let weight = (-(sum / (area * 3.0)) / h2).exp();
+            let j = px(x as isize + dx, y as isize + dy);
+            if data[j + 3] == 0 {
+                continue;
+            }
+            for c in 0..3 {
+                acc[c] = (acc[c] as f64 + weight * data[j + c] as f64) as f32;
+            }
+            wsum = (wsum as f64 + weight) as f32;
+            if weight > wmax as f64 {
+                wmax = weight as f32;
+            }
+        }
+    }
+    let cw = wmax as f64;
+    let total = wsum as f64 + cw;
+    if total <= 0.0 {
+        return None;
+    }
+    let i = (y * w + x) * 4;
+    Some([0, 1, 2].map(|c| js_round((acc[c] as f64 + cw * data[i + c] as f64) / total).clamp(0.0, 255.0) as u8))
+}
+
+/// Row-streaming form of the JS integral-image algorithm: for every displacement it keeps the column sums of
+/// the squared-difference image over rows [y-r, y+r] (clipped to the image), and a sliding horizontal box over
+/// them gives each patch sum, divided by the clipped patch area as in JS. Scratch is planar f32 copies padded
+/// by the search radius (clamp-to-edge shifted loads) plus O(width x displacements), not whole-image planes.
+fn nlm(src: *const u8, dst: *mut u8, w: usize, h: usize, r: usize, rr: usize, strength: f64) -> Option<()> {
+    let n = w * h;
+    let data = unsafe { core::slice::from_raw_parts(src, n * 4) };
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, n * 4) };
+    out.copy_from_slice(data);
+    if w < 2 || h < 2 {
+        return Some(());
+    }
+    let pw = w + 2 * rr;
+    let mut planes = try_vec(4 * pw * h, 0f32)?;
+    for y in 0..h {
+        for xp in 0..pw {
+            let i = (y * w + xp.saturating_sub(rr).min(w - 1)) * 4;
+            for c in 0..4 {
+                planes[(c * h + y) * pw + xp] = data[i + c] as f32;
+            }
+        }
+    }
+    let side = 2 * rr + 1;
+    let nd = side * side - 1;
+    let mut disp = try_vec(nd, (0isize, 0isize))?;
+    let mut k = 0;
+    for dy in -(rr as isize)..=rr as isize {
+        for dx in -(rr as isize)..=rr as isize {
+            if dx != 0 || dy != 0 {
+                disp[k] = (dx, dy);
+                k += 1;
+            }
+        }
+    }
+    let w4 = (w + 3) & !3;
+    let mut col = try_vec(nd * w4, 0f32)?;
+    let mut drow = try_vec(w4, 0f32)?;
+    let mut boxs = try_vec(w4, 0f32)?;
+    let mut wt = try_vec(w4, 0f32)?;
+    // Per-row accumulators: weighted R, G, B, weight sum, max weight.
+    let mut acc = try_vec(5 * w4, 0f32)?;
+
+    let base = planes.as_ptr();
+    let plane_row = |c: usize, y: usize| unsafe { base.add((c * h + y) * pw) };
+    let shifted = |y: usize, dy: isize| (y as isize + dy).clamp(0, h as isize - 1) as usize;
+    let diff_into = |drow: &mut [f32], y: usize, dx: isize, dy: isize| {
+        let sy = shifted(y, dy);
+        let off = (rr as isize + dx) as usize;
+        unsafe {
+            nlm_diff_row(
+                drow.as_mut_ptr(),
+                [plane_row(0, y).add(rr), plane_row(1, y).add(rr), plane_row(2, y).add(rr)],
+                [plane_row(0, sy).add(off), plane_row(1, sy).add(off), plane_row(2, sy).add(off)],
+                w,
+            );
+        }
+    };
+
+    for (k, &(dx, dy)) in disp.iter().enumerate() {
+        for yy in 0..r.min(h) {
+            diff_into(&mut drow, yy, dx, dy);
+            unsafe { nlm_add_row(col.as_mut_ptr().add(k * w4), drow.as_ptr(), 1.0, w) };
+        }
+    }
+
+    let inv_h2 = (1.0 / (strength * strength)) as f32;
+    for y in 0..h {
+        let rows = ((y + r + 1).min(h) - y.saturating_sub(r)) as f32;
+        acc.fill(0.0);
+        for (k, &(dx, dy)) in disp.iter().enumerate() {
+            let c = &mut col[k * w4..k * w4 + w];
+            if y + r < h {
+                diff_into(&mut drow, y + r, dx, dy);
+                unsafe { nlm_add_row(c.as_mut_ptr(), drow.as_ptr(), 1.0, w) };
+            }
+            if y > r {
+                diff_into(&mut drow, y - r - 1, dx, dy);
+                unsafe { nlm_add_row(c.as_mut_ptr(), drow.as_ptr(), -1.0, w) };
+            }
+            // Sliding box over [x-r, x+r] clipped to the image; the sums are exact integers in f32.
+            let mut s = 0f32;
+            for v in c.iter().take(r.min(w - 1) + 1) {
+                s += *v;
+            }
+            for x in 0..w {
+                if x > 0 {
+                    if x + r < w {
+                        s += c[x + r];
+                    }
+                    if x > r {
+                        s -= c[x - r - 1];
+                    }
+                }
+                let cols = ((x + r + 1).min(w) - x.saturating_sub(r)) as f32;
+                boxs[x] = -(s / (cols * rows * 3.0)) * inv_h2;
+            }
+            let mut x = 0;
+            while x < w4 {
+                unsafe { v128_store(wt.as_mut_ptr().add(x) as *mut v128, exp_neg_f32x4(v128_load(boxs.as_ptr().add(x) as *const v128))) };
+                x += 4;
+            }
+            let sy = shifted(y, dy);
+            let off = (rr as isize + dx) as usize;
+            let q = [plane_row(0, sy), plane_row(1, sy), plane_row(2, sy), plane_row(3, sy)].map(|p| unsafe { p.add(off) });
+            let a = acc.as_mut_ptr();
+            let (ar, ag, ab, ws, wm) = unsafe { (a, a.add(w4), a.add(2 * w4), a.add(3 * w4), a.add(4 * w4)) };
+            let mut x = 0;
+            unsafe {
+                while x + 4 <= w {
+                    let ld = |p: *const f32| v128_load(p.add(x) as *const v128);
+                    // A fully transparent neighbour carries arbitrary straight RGB: it gets no weight (as in JS).
+                    let wv = v128_and(ld(wt.as_ptr()), f32x4_ne(ld(q[3]), f32x4_splat(0.0)));
+                    v128_store(ar.add(x) as *mut v128, f32x4_add(ld(ar), f32x4_mul(wv, ld(q[0]))));
+                    v128_store(ag.add(x) as *mut v128, f32x4_add(ld(ag), f32x4_mul(wv, ld(q[1]))));
+                    v128_store(ab.add(x) as *mut v128, f32x4_add(ld(ab), f32x4_mul(wv, ld(q[2]))));
+                    v128_store(ws.add(x) as *mut v128, f32x4_add(ld(ws), wv));
+                    v128_store(wm.add(x) as *mut v128, f32x4_max(ld(wm), wv));
+                    x += 4;
+                }
+                while x < w {
+                    if *q[3].add(x) != 0.0 {
+                        let wv = wt[x];
+                        *ar.add(x) += wv * *q[0].add(x);
+                        *ag.add(x) += wv * *q[1].add(x);
+                        *ab.add(x) += wv * *q[2].add(x);
+                        *ws.add(x) += wv;
+                        if wv > *wm.add(x) {
+                            *wm.add(x) = wv;
+                        }
+                    }
+                    x += 1;
+                }
+            }
+        }
+        // Centre pixel takes the max neighbour weight; a pixel with no weighted neighbour keeps its RGB.
+        let orow = &mut out[y * w * 4..(y + 1) * w * 4];
+        let irow = &data[y * w * 4..(y + 1) * w * 4];
+        for x in 0..w {
+            let cw = acc[4 * w4 + x] as f64;
+            let total = acc[3 * w4 + x] as f64 + cw;
+            if total <= 0.0 {
+                // Every weight is below about e^-104, which JS's f32 sums also round to 0: keep the RGB.
+                continue;
+            }
+            if total < NLM_MIN_TOTAL_WEIGHT {
+                if let Some(rgb) = nlm_pixel_js(data, w, h, x, y, r, rr, strength * strength) {
+                    orow[x * 4..x * 4 + 3].copy_from_slice(&rgb);
+                }
+                continue;
+            }
+            for c in 0..3 {
+                let v = (acc[c * w4 + x] as f64 + cw * irow[x * 4 + c] as f64) / total;
+                orow[x * 4 + c] = js_round(v).clamp(0.0, 255.0) as u8;
+            }
         }
     }
     Some(())

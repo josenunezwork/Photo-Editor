@@ -185,3 +185,29 @@ describe('whole-layer worker: filters WASM preload on first Retinex', () => {
     expect(wasm.filtersWasmCallCount()).toBe(3);
   });
 });
+
+describe('whole-layer worker: filters WASM preload on first Denoise (w-nlmwasm)', () => {
+  it('the first Denoise on a fresh worker runs in WASM within 1/255 of JS', async () => {
+    const w = 64, h = 48, params = { patchRadius: 2, searchRadius: 5, h: 32 };
+    const pixels = noise(w, h, 21);
+    vi.resetModules();
+    const ref = await import('@/lib/pixelOps/filtersWasm');
+    ref.setFiltersWasmEnabled(false);
+    const { WHOLE_LAYER_FILTERS } = await import('./wholeLayerFilterRegistry');
+    const expected = WHOLE_LAYER_FILTERS.denoiseImage.process({ width: w, height: h, data: pixels.slice() }, params).data;
+    ref.setFiltersWasmEnabled(true);
+
+    let loads = 0;
+    await freshWorker(async () => { loads += 1; await new Promise((r) => setTimeout(r, 5)); return WASM_BYTES; });
+    deliver(run('denoiseImage', pixels, w, h, 1, params));
+    await settle();
+
+    expect(loads).toBe(1);
+    expect(wasm.filtersWasmCallCount()).toBe(1);
+    expect(posted[0]?.message.kind).toBe('ok');
+    const out = new Uint8ClampedArray(posted[0]!.message.pixels as ArrayBuffer);
+    for (let i = 0; i < out.length; i += 1) {
+      expect(Math.abs(out[i]! - expected[i]!)).toBeLessThanOrEqual(i % 4 === 3 ? 0 : 1);
+    }
+  });
+});
