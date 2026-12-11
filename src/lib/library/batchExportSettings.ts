@@ -338,7 +338,7 @@ export { isTransparentLookBackground } from './transparentLookBackground';
 
 export const LOOK_EXPORT_CARRY_FIELDS = Object.freeze([
   'namingPattern', 'customPrefix', 'customSuffix', 'nameTemplate', 'includeExportListCsv', 'includeExportAuditCsv',
-  'altTextTemplate',
+  'altTextTemplate', 'fileAuthor', 'fileCopyright',
 ] as const satisfies readonly (keyof BatchExportSettings)[]);
 
 export function rememberLookExportChoices(
@@ -347,11 +347,11 @@ export function rememberLookExportChoices(
 ): BatchExportSettings {
   const {
     namingPattern, customPrefix, customSuffix, nameTemplate, includeExportListCsv, includeExportAuditCsv,
-    altTextTemplate,
+    altTextTemplate, fileAuthor, fileCopyright,
   } = normalizeBatchExportSettings(draft);
   const {
     customSuffix: _suffix, nameTemplate: _template, includeExportListCsv: _csv, includeExportAuditCsv: _audit,
-    altTextTemplate: _altText,
+    altTextTemplate: _altText, fileAuthor: _author, fileCopyright: _copyright,
     ...previousWithoutOptionalChoices
   } = previous;
   return {
@@ -363,6 +363,8 @@ export function rememberLookExportChoices(
     ...(includeExportListCsv ? { includeExportListCsv } : {}),
     ...(includeExportAuditCsv ? { includeExportAuditCsv } : {}),
     ...(altTextTemplate ? { altTextTemplate } : {}),
+    ...(fileAuthor ? { fileAuthor } : {}),
+    ...(fileCopyright ? { fileCopyright } : {}),
   };
 }
 
