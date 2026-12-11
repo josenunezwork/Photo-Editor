@@ -93,3 +93,47 @@ export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, pho
     isAskEditStep(step) && (readSubjectBackgroundRequest(step, 'local', source) !== null
     || generalImageUpscaleRequestForSource(step, source) !== null || autoCorrectionKind(step) !== null || readStraightenIntentV1(step) !== null));
 }
+
+type IdleScheduler = Readonly<{ request: (run: () => void) => number; cancel: (id: number) => void }>;
+
+const browserIdle: IdleScheduler = typeof requestIdleCallback === 'function'
+  ? { request: run => requestIdleCallback(run, { timeout: 500 }), cancel: id => cancelIdleCallback(id) }
+  : { request: run => setTimeout(run, 50) as unknown as number, cancel: id => clearTimeout(id) };
+
+/**
+ * `createAskOnDeviceGraphCacheV1` for readings nobody typed (the measured "enhance" starter): a new reading is
+ * worked out in idle time after the photo paints instead of inside the render that opens it. Until it arrives
+ * `read` returns null and `onSettled` fires once it is ready, so the caller renders again. `readNow` reads at once,
+ * cancelling a pending idle reading of the same request, for a caller that needs the answer before idle comes.
+ */
+export function createDeferredAskOnDeviceGraphCacheV1(onSettled: () => void, idle: IdleScheduler = browserIdle) {
+  const cache = createAskOnDeviceGraphCacheV1();
+  let settled = null as Readonly<{ text: string; photo: AskOnDevicePhotoV1; statistics: PhotoStatistics | null; graph: CreativeAssignmentGraphV1 | null }> | null;
+  let pending = null as Readonly<{ id: number; text: string; photo: AskOnDevicePhotoV1; statistics: PhotoStatistics | null }> | null;
+  const matches = (entry: { text: string; photo: AskOnDevicePhotoV1; statistics: PhotoStatistics | null } | null,
+    text: string, photo: AskOnDevicePhotoV1, statistics: PhotoStatistics | null) =>
+    entry !== null && entry.text === text && entry.statistics === statistics && samePhoto(entry.photo, photo);
+  const cancel = () => { if (pending) idle.cancel(pending.id); pending = null; };
+  const readNow = (text: string, photo: AskOnDevicePhotoV1, statistics: PhotoStatistics | null = null) => {
+    if (matches(settled, text, photo, statistics)) return settled!.graph;
+    cancel();
+    const graph = cache(text, photo, statistics);
+    settled = { text, photo, statistics, graph };
+    return graph;
+  };
+  const read = (text: string, photo: AskOnDevicePhotoV1, statistics: PhotoStatistics | null = null) => {
+    if (matches(settled, text, photo, statistics)) return settled!.graph;
+    if (!matches(pending, text, photo, statistics)) {
+      cancel();
+      const id = idle.request(() => {
+        if (pending?.id !== id) return;
+        pending = null;
+        readNow(text, photo, statistics);
+        onSettled();
+      });
+      pending = { id, text, photo, statistics };
+    }
+    return null;
+  };
+  return { read, readNow, dispose: cancel };
+}
