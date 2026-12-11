@@ -136,8 +136,8 @@ async function oneRun(out: string, look: string, input: string, mode: Mode, jobs
   const child = spawn(process.execPath, [join(repoRoot, 'node_modules/vite-node/vite-node.mjs'), join(repoRoot, 'scripts/method.ts'), 'run', '--method', look,
     '--in', input, '--out', output, '--catalogue-release', '--allow-smaller', '--jobs', String(jobs), '--brand-marks', 'off', '--json'],
   { cwd: repoRoot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIMPSHOP_SHARED_OBJECT_MODEL: mode === 'shared' ? 'on' : 'off' } });
-  let stdout = '', stderr = '';
-  child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
+  let stderr = '';
+  child.stdout.resume();
   child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
   const rootPid = child.pid!;
   const samples: PsSample[] = [];
