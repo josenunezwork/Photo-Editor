@@ -844,13 +844,13 @@ interface CohortCatalogueOptions {
 }
 
 /** How long one cleanup step (a child or decoder close, the batch-lock release) may take before it is reported. */
-export const CLEANUP_STAGE_MS = 20_000;
+const CLEANUP_STAGE_MS = 20_000;
 
 /**
  * Runs one named cleanup step under a deadline. A step that does not settle in time is logged by name and rejects, so
  * the caller moves on (and still releases the batch lock) instead of waiting on a promise nothing will resolve.
  */
-export function cleanupStage(stage: string, run: () => Promise<void>, log: (line: string) => void, timeoutMs = CLEANUP_STAGE_MS): Promise<void> {
+function cleanupStage(stage: string, run: () => Promise<void>, log: (line: string) => void, timeoutMs = CLEANUP_STAGE_MS): Promise<void> {
   return new Promise<void>((accept, reject) => {
     const timer = setTimeout(() => {
       const error = new Error(`Catalogue cleanup: ${stage} did not settle within ${timeoutMs / 1000} s`);
