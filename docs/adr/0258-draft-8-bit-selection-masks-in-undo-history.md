@@ -7,6 +7,8 @@ Draft 2026-12-10 (lane w-selection8bit). Spike result: the saving is large, but 
 
 Phase 1 built 2026-12-10 (lane w-sel8-history); see "Phase 1 result" below.
 
+Inactive tab sessions built 2026-12-10 (lane w-sel8-tabs); see "Inactive tabs result" below.
+
 ## Context
 
 `Selection.data` is a full-size `Float32Array`: 91.6 MB on a 6000 × 4000 (24 MP) document. Selection changes go
@@ -91,3 +93,66 @@ compound commands (crop/canvas resize/transform that also rewrite the mask), and
 `documentTabs.ts`. Move selection, fuzzy select, colour range, quick-mask paint and CanvasView reviewed selections
 already go through `setSelectionDirect`/`applySelection` and are covered by phase 1.
 
+
+## Phase 2 re-survey (lane w-sel8-paths, 2026-12-10)
+
+Every history path in the phase 2 file list already goes through `setSelectionDirect` or `applySelection`, so phase 1
+covers it; none builds its own command:
+
+- Quick mask: entering and leaving pushes no history; painting commits one `setSelectionDirect('Quick mask paint')`.
+- `selectionSlices.ts`: Load saved selection calls `applySelection`; save, rename and delete change metadata only.
+- `useCanvasInteraction.ts`: move selection, fuzzy select, lasso and marquee commit through `setSelectionDirect` or
+  `applySelection` once, at commit; nothing encodes per pointer event.
+- `CanvasView.tsx`: reviewed and refined selections commit through `setSelectionDirect`.
+
+Measured at 24 MP in one session (ellipse, quick mask paint, move selection, fuzzy select, a CanvasView commit, load
+saved selection; six commands): history plus the live mask retain 207.8 MB, which is one live Float32 mask (91.6 MB)
+plus five 8-bit snapshots (5 × 22.9 MB). A Float32 history would hold 549.6 MB. The extra saving left for these
+paths is 0 MB.
+
+What is left needs `editorStore.ts`:
+
+- Inactive tab sessions. The tab's `EditorDocumentSession` holds its live `document`, and the top Redo endpoint
+  holds that same Document. The Float32 mask can only be released if `captureDocumentSession` hands the tab a
+  document without the mask plus a snapshot, and `restoreDocumentSessionWithinTransaction` decodes it on
+  activation. `documentTabs.ts` only estimates bytes; it never builds or restores sessions. The saving is about
+  68.7 MB for each inactive 24 MP tab that has a selection, and decoding on activation costs about 16 to 18 ms
+  (phase 1 measured that). The tab estimate in `estimateDocumentRetainedBytes` would then charge the Uint8 bytes.
+- `pushCompletedCommand` selection commits and compound commands that rewrite the mask (crop, canvas resize,
+  transform), as phase 1 listed.
+
+## Inactive tabs result (lane w-sel8-tabs, 2026-12-10)
+
+Built with one change of shape from the re-survey: the tab does not get a different Document. A decoded or
+mask-less copy would be a new object, and about 150 readers in 37 files compare `session.document` by identity
+(savepoints in `documentTabsStore.ts`, session equality, the transition rollback check, Creative Studio publication,
+recovery coverage). Instead the inactive tab keeps its exact Document and only that object's own `selection`
+property is parked:
+
+- `editorStore.parkDocumentSession(session)` compacts `selectionHistoryEndpoint(document)` (if a selection command
+  had not already), so the tab and history share one Uint8 snapshot, and replaces `document.selection` with an
+  enumerable accessor (`parkDocumentSelection` in `documentTabs.ts`). The accessor returns the original Float32
+  Selection while anything else still holds it, otherwise one decoded copy, cached weakly. Spreads, `structuredClone`
+  and JSON read it like a plain property, so save, export, close review and recovery of an inactive tab see a valid
+  selection (within 0.5/255).
+- It refuses the live document, the active transition's rollback document and isolation-owned documents, so a
+  refused switch still restores byte for byte. `useDocumentIO` parks the tab left behind only after a switch (or a
+  new-tab open) published and released its transition; the active-tab sync never parks.
+- `restoreDocumentSessionWithinTransaction` un-parks first (decode once if the original was collected); a store
+  subscription un-parks a parked document published by any other path.
+- Billing: `estimateDocumentRetainedBytes` and `historyBilledLiveSelectionBytes` read the parked snapshot from a
+  side table (no decode in an estimate) and dedup it against history, which bills the same buffer once
+  compaction re-bills its commands; the session's cached `estimatedMemoryBytes` is corrected in place by the
+  compaction delta (the history object keeps its identity, which dirty tracking compares).
+
+Measured at 24 MP (`editorStore.tabSelection8.test.ts`, three inactive tabs: hard rectangle, antialiased ellipse,
+feather r10, with a selection step as their last history entry): retained heap 229.2 MB less than the same tabs held
+as Float32 (median of 3 rounds: 206.0 / 229.2 / 229.2 MB), about 76 MB per tab; each tab's estimate drops by
+68.7 MB (91.6 MB Float32 to 22.9 MB snapshot). Switch-away park (one encode) about 35 ms median; a main switch
+without parking 0.2 ms. Activation after the original was collected 24 to 37 ms median across runs including the decode,
+under test-runner load (phase 1 measured the decode alone at 16 to 18 ms). Ten park/activate cycles are byte-stable;
+nothing decodes while a parked tab is unread; no dirty change, no history push.
+
+Not covered: a tab whose last step is not a selection command whose older documents share the same Selection object
+(a paint after a selection) keeps the Float32 through those documents; a dirty inactive tab's recovery checkpoint
+decodes its mask when written.

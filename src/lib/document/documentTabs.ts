@@ -7,6 +7,94 @@ import type { EditorDocumentSession } from '@/state/editorStore';
 import { documentLutAssetBytes } from '@/model/LutAsset';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
+import type { Selection } from '@/model/Selection';
+import { decodeSelectionMask8, type SelectionMask8Snapshot } from '@/model/selectionMask8';
+
+// Parked inactive-tab selections (docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md, phase 2).
+//
+// An inactive tab keeps its exact Document object, so every identity check (savepoints, save receipts, session
+// equality, rollback) keeps holding. Only that document's own `selection` property is swapped for an enumerable
+// accessor backed by an 8-bit snapshot shared with the selection history endpoint: it returns the original Float32
+// Selection while anything else still holds it, otherwise one decoded copy (cached weakly, decoded once while held).
+// Activation turns the accessor back into the plain data property it was.
+interface ParkedDocumentSelection {
+  readonly snapshot: SelectionMask8Snapshot;
+  readonly original: WeakRef<Selection>;
+  decoded: WeakRef<Selection> | null;
+  decodes: number;
+  readonly writable: boolean;
+}
+
+const parkedSelections = new WeakMap<Document, ParkedDocumentSelection>();
+
+function resolveParkedSelection(parked: ParkedDocumentSelection): Selection {
+  const held = parked.original.deref() ?? parked.decoded?.deref();
+  if (held) return held;
+  const decoded = decodeSelectionMask8(parked.snapshot);
+  parked.decodes += 1;
+  parked.decoded = new WeakRef(decoded);
+  return decoded;
+}
+
+/**
+ * Parks `document.selection` behind the snapshot. Refuses (false) a document without a selection, an already parked
+ * one, a snapshot that does not match the mask, or a frozen/accessor `selection` property.
+ */
+export function parkDocumentSelection(document: Document, snapshot: SelectionMask8Snapshot): boolean {
+  if (parkedSelections.has(document)) return false;
+  const descriptor = Object.getOwnPropertyDescriptor(document, 'selection');
+  const selection = descriptor && 'value' in descriptor ? descriptor.value as Selection | null : null;
+  if (!descriptor || !selection || !descriptor.configurable || !descriptor.enumerable) return false;
+  if (snapshot.width !== selection.width || snapshot.height !== selection.height
+    || snapshot.bytes.length !== selection.data.length) return false;
+  const parked: ParkedDocumentSelection = {
+    snapshot,
+    original: new WeakRef(selection),
+    decoded: null,
+    decodes: 0,
+    writable: descriptor.writable === true,
+  };
+  parkedSelections.set(document, parked);
+  Object.defineProperty(document, 'selection', {
+    configurable: true,
+    enumerable: true,
+    get: () => resolveParkedSelection(parked),
+    set: (value: Selection | null) => {
+      parkedSelections.delete(document);
+      Object.defineProperty(document, 'selection', { configurable: true, enumerable: true, writable: parked.writable, value });
+    },
+  });
+  return true;
+}
+
+/** Turns a parked `selection` back into a plain data property (original if alive, else decoded). Idempotent. */
+export function unparkDocumentSelection(document: Document): boolean {
+  const parked = parkedSelections.get(document);
+  if (!parked) return false;
+  const selection = resolveParkedSelection(parked);
+  parkedSelections.delete(document);
+  Object.defineProperty(document, 'selection', {
+    configurable: true, enumerable: true, writable: parked.writable, value: selection,
+  });
+  return true;
+}
+
+export function documentSelectionIsParked(document: Document): boolean {
+  return parkedSelections.has(document);
+}
+
+/** Decodes this parked document has made so far (tests and the bench); 0 when not parked. */
+export function parkedDocumentSelectionDecodes(document: Document): number {
+  return parkedSelections.get(document)?.decodes ?? 0;
+}
+
+/** The selection allocation a document keeps alive, read without decoding a parked mask. */
+function documentSelectionRetainedBuffer(document: Document): { buffer: ArrayBufferLike; byteLength: number } | null {
+  const parked = parkedSelections.get(document);
+  if (parked) return { buffer: parked.snapshot.bytes.buffer, byteLength: parked.snapshot.bytes.byteLength };
+  const selection = document.selection;
+  return selection ? { buffer: selection.data.buffer, byteLength: selection.data.byteLength } : null;
+}
 
 /**
  * Count cap on open document tabs.
@@ -113,7 +201,7 @@ export function estimateLayerEffectCacheBytes(document: Document): number {
 
 /**
  * Document-model-only share of the retained-memory estimate: float16 RGBA
- * source textures, RGBA8 masks, the float32 CPU selection, the embedded ICC
+ * source textures, RGBA8 masks, the float32 CPU selection (its 8-bit snapshot while an inactive tab is parked), the embedded ICC
  * profile, and the compositor's effected-layer cache units. This is the single
  * arithmetic the tab-capture gate and the byte-admission seam
  * (`src/lib/document/documentByteAdmission.ts`) both consume — never fork a
@@ -147,9 +235,8 @@ export function estimateDocumentRetainedBytes(document: Document): number {
     }
   }
 
-  if (document.selection) {
-    bytes += document.selection.data.byteLength;
-  }
+  // A parked inactive tab is charged its 8-bit snapshot, never decoded here.
+  bytes += documentSelectionRetainedBuffer(document)?.byteLength ?? 0;
   bytes += embeddedColorProfileRetainedBytes(document.embeddedColorProfile);
   bytes += documentLutAssetBytes(document.lutAssets) + embeddedSourceBytes(document.originalEmbeddedSources);
 
@@ -190,11 +277,12 @@ export function historyBilledLiveSelectionBytes(
   history: Pick<EditorDocumentSession['history'], 'undoStack' | 'redoStack'>,
   document: Document,
 ): number {
-  const selection = document.selection;
-  if (!selection) return 0;
+  // A parked tab shares its snapshot with the compacted history endpoint: the overlap is that snapshot buffer.
+  const retained = documentSelectionRetainedBuffer(document);
+  if (!retained) return 0;
   return Math.min(
-    selection.data.byteLength,
-    historyRetainedBufferBytes(history.undoStack, history.redoStack, selection.data.buffer),
+    retained.byteLength,
+    historyRetainedBufferBytes(history.undoStack, history.redoStack, retained.buffer),
   );
 }
 
