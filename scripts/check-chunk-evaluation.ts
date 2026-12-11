@@ -174,7 +174,7 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     const imported = new Map<string, string>();
     for (const statement of source.statements) {
       if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly) continue;
-      const dependency = resolveSpecifier(module, (statement.moduleSpecifier as ts.StringLiteral).text);
+      const dependency = resolveSpecifier(module, (statement.moduleSpecifier as import('typescript').StringLiteral).text);
       const other = dependency === undefined ? undefined : chunkOf.get(dependency);
       if (dependency === undefined || other === undefined || other === file) continue;
       const clause = statement.importClause;
