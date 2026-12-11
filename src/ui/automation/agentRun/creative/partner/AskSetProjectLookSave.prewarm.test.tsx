@@ -6,8 +6,15 @@ import { methodSampleWitness, runMethodSampleTrial } from '@/lib/automation/gene
 import { sampleTestSources, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { runSampleTrialRequest, sampleTrialTransfers, type SampleTrialRequest } from '@/ui/projects/project-methods-lazy/projectMethodSampleTrial.worker';
 
-/** Every worker the page pool constructs; `loadMs` simulates the module load a real worker pays before its first message. */
-const workers = vi.hoisted(() => ({ made: [] as { terminated: boolean; trials: number }[], loadMs: 0, readMs: 5 }));
+/**
+ * Every worker the page pool constructs. A worker's module load finishes only when the test calls `finishLoad` (or when a
+ * trial is posted to a worker still loading, which then records `paidLoad`), so no assertion races a real timer.
+ * `read` gates the dialog's photo read before its first trial; null keeps the timer-based read of `readMs`.
+ */
+const workers = vi.hoisted(() => ({
+  made: [] as { terminated: boolean; trials: number; loaded: boolean; paidLoad: boolean; finishLoad: () => void }[],
+  readMs: 5, readStarted: 0, read: null as Promise<void> | null,
+}));
 /** What the dialog's trial step does: `hold` never resolves (dialog closed before a trial), `run` runs one real trial. */
 const trialStep = vi.hoisted(() => ({ mode: 'hold' as 'hold' | 'run', firstTrialMs: [] as number[], matched: [] as boolean[], workersAtTrial: [] as number[] }));
 
@@ -15,15 +22,16 @@ class FakeWorker {
   onmessage: ((event: MessageEvent) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
   onmessageerror: ((event: MessageEvent) => void) | null = null;
-  readonly record = { terminated: false, trials: 0 };
+  readonly record = { terminated: false, trials: 0, loaded: false, paidLoad: false, finishLoad: () => {} };
   private readonly ready: Promise<void>;
   constructor() {
     workers.made.push(this.record);
-    const loadMs = workers.loadMs;
-    this.ready = new Promise(resolve => setTimeout(resolve, loadMs));
+    this.ready = new Promise(resolve => { this.record.finishLoad = () => { this.record.loaded = true; resolve(); }; });
   }
   postMessage(message: SampleTrialRequest, transfer: Transferable[]) {
     this.record.trials++;
+    // A trial posted to a worker that has not finished loading waits for the load: it pays it.
+    if (!this.record.loaded) { this.record.paidLoad = true; this.record.finishLoad(); }
     const received = structuredClone(message, { transfer });
     void this.ready.then(() => runSampleTrialRequest(received)).then(reply => {
       const posted = structuredClone(reply, { transfer: 'trial' in reply ? sampleTrialTransfers(reply.trial) : [] });
@@ -46,7 +54,12 @@ vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodComparison', () => ({
 }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodBrandMarks', () => ({
   // Reading and decoding the samples before the first trial takes `readMs`; the prewarm loads the worker meanwhile.
-  learnProjectBrandMarks: () => new Promise(resolve => setTimeout(() => resolve({ templates: [], photos: 0, distinctPhotos: 0 }), workers.readMs)),
+  learnProjectBrandMarks: async () => {
+    workers.readStarted++;
+    if (workers.read) await workers.read;
+    else await new Promise(resolve => setTimeout(resolve, workers.readMs));
+    return { templates: [], photos: 0, distinctPhotos: 0 };
+  },
 }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodBrowserSubject', () => ({ browserProjectMethodSubjectEvidence: {} }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodPreviewThumb', () => ({ rgbaPreviewDataUrl: () => null }));
@@ -78,7 +91,7 @@ import AskSetProjectLookSave from './AskSetProjectLookSave';
 import { ASK_SET_PROJECT_LOOK_COPY as COPY } from './askSetProjectLookCopy';
 
 beforeEach(() => { vi.stubGlobal('Worker', FakeWorker); });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); workers.read = null; });
 
 const doc = (id: string) => ({ id, title: id, addedAt: 1, thumbnail: null, layerCount: 1, width: 8, height: 8,
   source: { kind: 'snapshot' as const, tileDocumentId: id } });
@@ -107,19 +120,31 @@ it('opening warms one worker; closing before any trial lets the idle timer close
   expect(workers.made[0]!.trials).toBe(0);
 });
 
+// Ordering, not wall-clock: the photo read is held open until the warm worker has finished loading, so the test asserts
+// what the product promises (worker made before the trial asks, no second worker, the trial never waits on a load)
+// identically on an idle or a loaded machine.
 it('the first trial after opening reuses the warm worker and skips its load', async () => {
   workers.made.length = 0;
-  workers.loadMs = 100;
-  workers.readMs = 120;
+  workers.readStarted = 0;
+  let finishRead = () => {};
+  workers.read = new Promise<void>(resolve => { finishRead = resolve; });
   trialStep.mode = 'run';
   open();
+  // The dialog is reading its photos and has not asked for a trial yet; the prewarm has already made the worker.
+  await waitFor(() => expect(workers.readStarted).toBe(1));
+  await waitFor(() => expect(workers.made).toHaveLength(1), { timeout: 1_000 });
+  expect(trialStep.workersAtTrial).toEqual([]);
+  expect(workers.made[0]!.trials).toBe(0);
+  // The warm worker finishes loading while the photos are still being read; then the read completes and the trial runs.
+  workers.made[0]!.finishLoad();
+  finishRead();
   const accept = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave });
   await waitFor(() => expect(accept.disabled).toBe(false), { timeout: 5_000 });
-  // The worker existed before the trial asked for one, and the trial created no other.
+  // The worker existed before the trial asked for one, the trial created no other, and it did not wait on a load.
   expect(trialStep.workersAtTrial).toEqual([1]);
   expect(workers.made).toHaveLength(1);
   expect(workers.made[0]!.trials).toBe(1);
+  expect(workers.made[0]!.paidLoad).toBe(false);
   expect(trialStep.matched).toEqual([true]);
-  expect(trialStep.firstTrialMs[0]!).toBeLessThan(workers.loadMs / 2);
-  console.info(`[ask-look prewarm] first trial ms after open: ${trialStep.firstTrialMs[0]!.toFixed(1)} (simulated load ${workers.loadMs} ms, photo read ${workers.readMs} ms)`);
+  console.info(`[ask-look prewarm] first trial ms after open: ${trialStep.firstTrialMs[0]!.toFixed(1)} (worker load finished before the photo read; no load paid)`);
 });
