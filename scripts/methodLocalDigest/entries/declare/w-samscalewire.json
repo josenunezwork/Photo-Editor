@@ -1,0 +1,1 @@
+{ "lane": "w-samscalewire", "files": ["scripts/catalogue/methodRun.ts"], "kind": "equivalent", "reason": "Only the automatic worker count for SAM 3.1 runs changes (methodRunSamWorkers, the release's plan); each photo's work and output are independent of the worker count, and the proof run's sha256 list on 16 synthetic photos is identical before and after." }

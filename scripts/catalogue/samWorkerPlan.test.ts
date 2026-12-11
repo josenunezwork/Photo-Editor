@@ -108,3 +108,17 @@ PID    PPID  MEM    COMMAND
     ]);
   });
 });
+
+describe('methodRunSamWorkers', () => {
+  it('plans with the measured 5.25 GiB child and the 2 GiB worker floor', async () => {
+    const { methodRunSamWorkers, SAM_METHOD_CHILD_BYTES, SAM_METHOD_WORKER_MIN_BYTES } = await import('./samWorkerPlan');
+    expect(SAM_METHOD_CHILD_BYTES).toBe(5.25 * GIB);
+    expect(SAM_METHOD_WORKER_MIN_BYTES).toBe(2 * GIB);
+    // (64 - 1) / (5.25 + 4 x 2) = 4 children fit; the ceiling of 8 needs 2. The old 6.75 GiB reserve gave 4 at most.
+    expect(methodRunSamWorkers({ available: 64 * GIB, cores: 18, largestSourcePixels: 1_000_000 })).toEqual({ children: 2, workers: 8, perChild: 4 });
+    // 22 GiB: (21 - 5.25) / 2 = 7 workers fit beside one 5.25 GiB child, so 4; the 6.75 GiB child would also give 4.
+    expect(methodRunSamWorkers({ available: 22 * GIB, cores: 18, largestSourcePixels: 1_000_000 }).workers).toBe(4);
+    // 27.5 GiB: 26.5 / 13.25 = 2 children only with the measured child; 26.5 / 14.75 = 1 with the old one.
+    expect(methodRunSamWorkers({ available: 27.5 * GIB, cores: 18, largestSourcePixels: 1_000_000 }).workers).toBe(8);
+  });
+});
