@@ -9,6 +9,11 @@
 // The libjpeg-turbo Node-API add-on (@julusian/jpeg-turbo) was measured and rejected: it hard-codes TJFLAG_FASTDCT, whose
 // inexact IDCT moved 99% of pure-white (255) backdrop pixels to 254 on the same photos.
 //
+// WASM memory only grows: one 64 MP decode leaves the instance's heap at about 263 MB (the RGBA size) for the rest of
+// the process. After a decode above JPEG_WASM_RESET_PIXELS the instance is dropped and the next file instantiates a fresh one
+// from the compiled module (scripts/bench/jpegWasmHeap/measure.ts has the numbers); smaller files keep one instance.
+// Pixels do not depend on the instance (libjpeg has no state between files), so they are identical either way.
+//
 // Neither backend colour-manages or reads EXIF orientation: callers get the stored raster and apply ICC and orientation
 // themselves. Only 8-bit 1- and 3-component JPEGs come here (decode.ts refuses the rest first); limits are the caller's.
 import { readFileSync } from 'node:fs';
@@ -26,23 +31,57 @@ export const jpegDecodeBackends = { wasm: 0, js: 0, wasmFallbacks: 0 };
 
 interface WasmDecoder { decode(bytes: Uint8Array, preserveOrientation: boolean): { width: number; height: number; data: Uint8ClampedArray } | null }
 
+/** Decodes with more pixels than this drop the WASM instance afterwards, so its grown heap can be collected. */
+export const JPEG_WASM_RESET_PIXELS = 24_000_000;
+
+/** WASM instances created in this process, and how many were dropped after a large decode (never reset). */
+export const jpegWasmInstances = { created: 0, dropped: 0 };
+
 const require = createRequire(import.meta.url);
 let wasm = undefined as WasmDecoder | null | undefined;
+/** Compiled once per process; instantiating from it is cheap. */
+let wasmModule = null as WebAssembly.Module | null;
+let wasmMemory = null as WebAssembly.Memory | null;
+let resetPixels = JPEG_WASM_RESET_PIXELS;
 /** libjpeg's warnings and errors for the decode in progress (emscripten routes its stderr through printErr). */
 const wasmMessages: string[] = [];
+
+/**
+ * The emscripten glue defines `globalThis.ImageData` itself when Node lacks it, as a class declared inside the factory:
+ * that class keeps the factory's whole scope, the first instance's grown memory included, alive for the process. The same
+ * three-field class defined here first holds nothing, so a dropped instance can be collected. Pixels never pass through
+ * this class's behaviour (decodeJpegRgbaFast reads width, height and data only).
+ */
+function installImageData(): void {
+  const scope = globalThis as { ImageData?: unknown };
+  if (scope.ImageData) return;
+  scope.ImageData = class ImageData {
+    data: Uint8ClampedArray;
+    width: number;
+    height: number;
+    constructor(data: Uint8ClampedArray, width: number, height: number) {
+      this.data = data;
+      this.width = width;
+      this.height = height;
+    }
+  };
+}
 
 /** Instantiates the mozjpeg decoder synchronously (decodeSource is synchronous); null when it does not load. */
 function loadWasm(): WasmDecoder | null {
   if (wasm !== undefined) return wasm;
+  installImageData();
   try {
     const factory = (require(JPEG_WASM_PACKAGE + '/codec/dec/mozjpeg_dec.js') as { default: (arg: object) => unknown }).default;
-    const module = new WebAssembly.Module(readFileSync(require.resolve(JPEG_WASM_PACKAGE + '/codec/dec/mozjpeg_dec.wasm')));
+    const module = wasmModule ?? new WebAssembly.Module(readFileSync(require.resolve(JPEG_WASM_PACKAGE + '/codec/dec/mozjpeg_dec.wasm')));
+    wasmModule = module;
     const arg = {
       noInitialRun: true,
       print: (text: string) => { wasmMessages.push(String(text)); },
       printErr: (text: string) => { wasmMessages.push(String(text)); },
       instantiateWasm: (imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance) => void) => {
         const instance = new WebAssembly.Instance(module, imports);
+        wasmMemory = Object.values(instance.exports).find((value): value is WebAssembly.Memory => value instanceof WebAssembly.Memory) ?? null;
         done(instance);
         return instance.exports;
       },
@@ -50,8 +89,27 @@ function loadWasm(): WasmDecoder | null {
     const ready = factory(arg) as Promise<unknown> | undefined;
     ready?.catch?.(() => undefined);
     wasm = typeof arg.decode === 'function' ? { decode: arg.decode } : null;
+    if (wasm) jpegWasmInstances.created += 1;
   } catch { wasm = null; }
   return wasm;
+}
+
+/** Bytes held by the current WASM instance's linear memory (0 when there is none). */
+export function jpegWasmHeapBytes(): number {
+  return wasm && wasmMemory ? wasmMemory.buffer.byteLength : 0;
+}
+
+/** For the bench and tests: the pixel count above which the instance is dropped (Infinity keeps one for the process). */
+export function setJpegWasmResetPixels(pixels: number): void {
+  resetPixels = pixels;
+}
+
+/** Drops the instance after a large decode; the next decode instantiates a fresh one from the compiled module. */
+function dropWasmAfter(pixels: number): void {
+  if (pixels <= resetPixels || !wasm) return;
+  wasm = undefined;
+  wasmMemory = null;
+  jpegWasmInstances.dropped += 1;
 }
 
 /** The backend GIMPSHOP_JPEG_DECODER asks for: `js` forces jpeg-js, anything else means the WASM decoder. */
@@ -79,12 +137,16 @@ export function decodeJpegRgbaFast(bytes: Uint8Array, options: FastJpegOptions =
     let result = null as ReturnType<WasmDecoder['decode']>;
     wasmMessages.length = 0;
     try { result = wasm!.decode(bytes, false); } catch { result = null; }
+    // The copy below is taken first: result.data may be a view of the instance's memory.
+    const pixels = result ? result.width * result.height : 0;
     if (result && wasmMessages.length === 0 && result.width > 0 && result.height > 0 && result.data.length === result.width * result.height * 4) {
       const data = new Uint8Array(result.data.length);
       data.set(result.data);
+      dropWasmAfter(pixels);
       jpegDecodeBackends.wasm += 1;
       return { width: result.width, height: result.height, data, backend: 'wasm' };
     }
+    dropWasmAfter(pixels);
     jpegDecodeBackends.wasmFallbacks += 1;
   }
   const decoded = decodeJpegRgba(bytes, options);
