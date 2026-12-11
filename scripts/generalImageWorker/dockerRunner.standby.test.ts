@@ -122,7 +122,7 @@ describe('standby layer-source container', () => {
   it('creates the standby with exactly the cold container\'s confinement, without a request id, and verifies it', async () => {
     const fake = fakeDocker();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true });
-    await withWorkerRequestReceipt(workerRequestId(), async () => { await frame(runner, 'a'); await settle(); }, () => 200);
+    await withWorkerRequestReceipt(workerRequestId('e1111111-1111-4111-8111-111111111111'), async () => { await frame(runner, 'a'); await settle(); }, () => 200);
     const [cold, standby] = fake.creates();
     expect(cold!.some(arg => arg.startsWith('GIMPSHOP_REQUEST_ID='))).toBe(true);
     expect(standby!.some(arg => arg.startsWith('GIMPSHOP_REQUEST_ID='))).toBe(false);
