@@ -950,7 +950,7 @@
     {
       "file": "src/lib/automation/generalImage/sources/opSource.ts",
       "row": "14b315f89c2c52bdb868e1aa601a6224571088254f402df5f43d49777f0dcd4b",
-      "accepted": "14b315f89c2c52bdb868e1aa601a6224571088254f402df5f43d49777f0dcd4b"
+      "accepted": "6309380d1dca3fac3145732233027a5105e7bc128a853870fb393666ac8d7cd6"
     },
     {
       "file": "src/lib/automation/generalImage/sources/assetSource.ts",
@@ -1085,7 +1085,7 @@
     {
       "file": "src/lib/automation/generalImage/operationDeviceSkill.ts",
       "row": "003255233db498b1f10dec825ea6104fbc7024e4592198b25022c313a4f5031f",
-      "accepted": "003255233db498b1f10dec825ea6104fbc7024e4592198b25022c313a4f5031f"
+      "accepted": "6a3e74de8282cd1c2e3d3f34e0ad74a93ecb80ce11ae3cc01a024609a9285ba9"
     },
     {
       "file": "src/lib/automation/generalImage/compressionRepair.ts",
@@ -1100,7 +1100,7 @@
     {
       "file": "src/lib/automation/generalImage/localFrameRunner.ts",
       "row": "5a621711be2b4257d77c6f0a11c3554fb703717d545d8bc6e29ee7fb3b78b1bd",
-      "accepted": "5a621711be2b4257d77c6f0a11c3554fb703717d545d8bc6e29ee7fb3b78b1bd"
+      "accepted": "3b2dc8626f345421c84439d34d5a686326dad7160d3789e0ee897386d096e92f"
     },
     {
       "file": "src/lib/automation/generalImage/assetPlacement.ts",

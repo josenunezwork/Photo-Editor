@@ -1,14 +1,16 @@
 {
-  "base": "444379450fb8f470006ef8d3b15662a2dbcc23f9204a552ee9668fb6eff85180",
-  "accepted": "3cda6ceb2f0f31b720087a6fadf6da748afca646f39656c8b663a1899a30ba8d",
+  "base": "3cda6ceb2f0f31b720087a6fadf6da748afca646f39656c8b663a1899a30ba8d",
+  "accepted": "f0443c3a2f5ac800d395e62fc0487bdaa7c2440fdc03c29d221d8971f6a283f5",
   "declarations": [
     {
-      "lane": "ag-persparea",
+      "lane": "ag-cutoutreason",
       "files": [
-        "src/lib/automation/generalImage/layerProgramRunner.ts"
+        "src/lib/automation/generalImage/localFrameRunner.ts",
+        "src/lib/automation/generalImage/operationDeviceSkill.ts",
+        "src/lib/automation/generalImage/sources/opSource.ts"
       ],
       "kind": "equivalent",
-      "reason": "layerProgramRunner.ts passes a perspective search region only when a reframe-only perspective program runs under a user or write mask. Saved Looks never compile a perspective reframe (methodLocalCatalogClosure.test.ts lists perspectiveStraighten as 'perspective reframe only'), and every other reframe path passes no region and keeps its cache key, so no saved Look can produce different output or holds. perspectiveStraighten.ts is not a covered file."
+      "reason": "Only refusal reporting changed: executeLocalPhotoFrame calls an optional onRefusal listener immediately before each existing `return null` (same checks, same order); renderLocalCutout only widens its options type to forward it; opSource only changes the SourceUnavailableError message text on the two background refusals. No non-null path reads the listener, so pixels, frames, mattes, holds and measured proofs are unchanged. opSource.cutoutReason.test.ts pins the rendered cutout and replace-background bytes with a sha256 that also passes on main's three files, and checks deep-equal executeLocalPhotoFrame results with and without the listener; 144 existing tests in 14 related files pass unchanged."
     }
   ],
   "legacyIdentity": []
