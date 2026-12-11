@@ -12,6 +12,8 @@ export async function methodJobTestSetup(now?: () => number, handleSource: boole
   const version = await sampleTestVersion(dimensions?.targetEdge);
   const { proof, sources: samples } = await sampleTestProof(version, 3, undefined, dimensions?.sourceScale);
   const sources = [...samples, ...extraSources];
+  // A linked photo's witness records its file as `file:<lastModified>:<size>`; the test file bytes are the sample's RGBA.
+  if (handleSource) sources[0] = { ...sources[0]!, revision: `file:1234:${sources[0]!.rgba.byteLength}` };
   const project: LibraryProject = { id: 'project', name: 'Photos', createdAt: 1, updatedAt: 1, documents: sources.map((source, index) => ({
     thumbnail: null, id: source.identity, title: `Photo ${index}`, addedAt: 1, width: source.width, height: source.height, layerCount: 1,
     revisionAtAdd: 1, source: { kind: 'snapshot' as const, tileDocumentId: `head-${index}`, fidelity: 'editable' as const }, versions: [],

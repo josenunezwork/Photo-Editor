@@ -83,6 +83,8 @@ export interface ProjectMethodUndoRequest {
   readonly documentRefId: string;
   readonly receipt: ProjectMethodPublicationReceipt;
   readonly reportStorageRefusal?: (detail: string) => void;
+  /** The job's plan target: a linked photo is relinked on Undo only when its file still holds the bytes it witnessed. */
+  readonly target?: ProjectMethodTarget;
 }
 export type ProjectMethodUndoRefusal = 'edited' | 'close-editor' | 'unavailable' | 'storage-refused' | 'undo-storage' | 'editor-check' | ProjectPhotoWriteRefusal;
 export type ProjectMethodUndoOutcome = 'undone' | 'uncertain' | 'journal-check' | ProjectMethodUndoRefusal;
@@ -577,6 +579,14 @@ function matchesKeptHead(ref: LibraryDocumentRef | undefined, target: ProjectMet
     && ref.versions.some(version => version.id === receipt.versionId && version.tileDocumentId === receipt.priorHeadTileDocumentId);
 }
 
+/** A linked photo whose file changed or went missing after Keep is undone onto the archived original, not relinked. */
+function restoredArchivedOriginal(project: LibraryProject | null, target: ProjectMethodTarget, receipt: ProjectMethodPublicationReceipt): boolean {
+  const refs = project?.documents.filter(row => row.id === target.documentRefId) ?? [];
+  const ref = refs.length === 1 ? refs[0] : undefined;
+  return target.headTileDocumentId === null && ref?.source.kind === 'snapshot' && !!(ref.originalHandle || ref.originalFolder)
+    && ref.source.tileDocumentId === receipt.priorHeadTileDocumentId && (ref.versions?.length ?? 0) === target.versionCount;
+}
+
 export function undoProjectMethodResult(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts): Promise<ProjectMethodUndoOutcome> {
   return createProjectMethodUndo(jobId, ports)(ordinal);
 }
@@ -609,7 +619,7 @@ async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       const project = await measureProjectMethodTiming('undo.head-read', () => ports.getProject(projectId));
       const refs = project?.documents.filter(row => row.id === item.documentRefId) ?? [];
       if (project?.createdAt !== scope.projectCreatedAt || refs.length !== 1 || !matchesKeptHead(refs[0], target, receipt)) return 'unavailable';
-      const request = { projectId, projectCreatedAt: scope.projectCreatedAt, documentRefId: item.documentRefId, receipt,
+      const request = { projectId, projectCreatedAt: scope.projectCreatedAt, documentRefId: item.documentRefId, receipt, target,
         reportStorageRefusal: (detail: string) => ports.onStorageRefusal?.(ordinal, detail) };
       const intent = { ...journal, state: 'undo-intent' } as const;
       let started = false;
@@ -630,7 +640,7 @@ async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
         return outcome;
       }
       const restored = await measureProjectMethodTiming('undo.head-read', () => ports.getProject(projectId));
-      if (!started || !projectMethodTargetCurrent(restored, scope, target)) return 'uncertain';
+      if (!started || !projectMethodTargetCurrent(restored, scope, target) && !restoredArchivedOriginal(restored, target, receipt)) return 'uncertain';
       if (ports.durableLibraryJournal) return 'undone';
       const undone = { ...intent, state: 'undone' } as const;
       if (settle) {

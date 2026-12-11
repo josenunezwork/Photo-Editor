@@ -68,7 +68,17 @@ async function setup(handleSource = false, storeOriginal = false, pauseAfterFirs
     ({ tileDocumentId: String(crypto.randomUUID()), estimatedBytes: 1000, fidelity: 'editable' }));
   const onProjectChanged = vi.fn();
   let transient = false;
-  const ports = createProjectMethodLibraryPorts({ database: s.database, readSource: s.publication.readSource, getProject: loadProject,
+  // A stored handle is a plain clone; Undo re-reads the kept-from file, which still holds the witnessed bytes.
+  const getProject = async (id: string) => {
+    const project = await loadProject(id);
+    for (const row of project?.documents ?? []) {
+      if (row.originalHandle && !('getFile' in row.originalHandle)) {
+        Object.defineProperty(row.originalHandle, 'getFile', { value: async () => new File([source.rgba.slice()], 'photo.png') });
+      }
+    }
+    return project;
+  };
+  const ports = createProjectMethodLibraryPorts({ database: s.database, readSource: s.publication.readSource, getProject,
     withPhoto: async (_projectId, _refId, run) => {
       if (editorConflict) throw editorConflict;
       if (!active) throw new Error('Editor tab switch refused');
