@@ -443,7 +443,12 @@ export const CORNER_MARK_PIECE = Object.freeze({
   maximumAspect: 4,
   /** Least share of its own box the piece fills: a compact mark, not a strap or cable curving out of view. */
   minimumBoxFill: 0.25,
-  /** Least share of the frame for a mark found only after a one-pixel opening (the badges measured 0.4% and up). */
+  /**
+   * Least share of the frame for a mark found only after a one-pixel opening (the badges measured 0.4% and up), and
+   * for a detached mark below the significant-piece share of the product (`SUBJECT_MATTE_ADMISSION.significantPiece`):
+   * released corner badges measured 1.56-1.90% of the product (0.4-0.6% of the frame) on four photos, uncounted and
+   * left in the matte as ink islands until they were set aside too.
+   */
   minimumBridgedFrameShare: 0.002,
 });
 
@@ -464,9 +469,21 @@ export function setsAsideCornerMarks(logosPolicy: 'keep' | 'remove' | 'replace' 
 export function setAsideCornerMarkPieces(mask: Uint8Array, width: number, height: number): { alpha: Uint8Array; aside: Uint8Array; pieces: number } | null {
   const { labels, components, largest, significant } = significantSubjectMatte(mask, width, height);
   if (!largest) return null;
-  if (significant.length < 2) return setAsideBridgedCornerMark(mask, width, height, labels, largest);
+  if (significant.length < 2) {
+    const bridged = setAsideBridgedCornerMark(mask, width, height, labels, largest);
+    if (bridged) return bridged;
+    // A detached badge too small to count as a piece still widens the product's bounds and renders as an island.
+    const minimum = CORNER_MARK_PIECE.minimumBridgedFrameShare * width * height;
+    const small = components.filter(c => c !== largest && c.pixels >= minimum && isCornerMarkPiece(c, labels, largest, width, height));
+    return small.length ? setAsideDetachedCornerMarks(mask, width, height, labels, components, largest, small) : null;
+  }
   const marks = significant.filter(c => c !== largest && isCornerMarkPiece(c, labels, largest, width, height));
   if (!marks.length || significant.length - marks.length !== 1) return null;
+  return setAsideDetachedCornerMarks(mask, width, height, labels, components, largest, marks);
+}
+
+function setAsideDetachedCornerMarks(mask: Uint8Array, width: number, height: number, labels: Int32Array,
+  components: readonly MaskComponent[], largest: MaskComponent, marks: readonly MaskComponent[]) {
   const ids = new Set(marks.map(c => c.id));
   // Specks too small to count (a JPEG fringe, a stroke split off the badge) go with the mark they sit beside.
   const reach = 2 * cornerMarkGap(width, height);
