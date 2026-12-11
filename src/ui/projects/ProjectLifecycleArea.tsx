@@ -59,20 +59,42 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   const [error, setError] = useState(false);
   const shown = projectsInView(projects, view);
   const searchHit = useRef<HTMLLIElement>(null);
+  const [restored, setRestored] = useState<{ name: string; view: 'archived' | 'deleted' } | null>(null);
+  const section = useRef<HTMLElement>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
+  const focusAfter = useRef<{ id: string | null } | null>(null);
+  const viewEpoch = useRef(0);
+  useEffect(() => { viewEpoch.current += 1; setRestored(null); }, [view]);
+  useLayoutEffect(() => {
+    const want = focusAfter.current;
+    if (!want || !restored) return;
+    focusAfter.current = null;
+    const row = want.id === null ? null : Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []).find(el => el.dataset.projectRow === want.id);
+    (row?.querySelector<HTMLElement>('button') ?? notice.current)?.focus();
+  }, [restored]);
   useLayoutEffect(() => {
     searchHit.current?.focus({ preventScroll: true });
     searchHit.current?.scrollIntoView?.({ block: 'nearest' });
   }, [searchHitId]);
   const restore = async (id: string) => {
     if (busy) return;
-    setBusy(true); setError(false);
+    setBusy(true); setError(false); setRestored(null);
+    const epoch = viewEpoch.current;
+    const index = shown.findIndex(item => item.id === id);
+    const name = shown[index]?.name ?? '';
+    const row = Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []).find(el => el.dataset.projectRow === id);
+    const focusInside = !!row && row.contains(document.activeElement);
+    const neighbour = (shown[index + 1] ?? shown[index - 1])?.id ?? null;
     try {
       if (view === 'deleted') await useLibraryStore.getState().restoreDeletedProject(id);
       else await useLibraryStore.getState().archiveProject(id, false);
+      if (viewEpoch.current === epoch) { focusAfter.current = focusInside ? { id: neighbour } : null; setRestored({ name, view }); }
     } catch { setError(true); }
     finally { setBusy(false); }
   };
-  return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-label={COPY[view]}>
+  return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-label={COPY[view]} ref={section}>
+    {restored ? <p className="mt-1 text-[12px] text-secondary outline-none" data-project-lifecycle-restored ref={notice} role="status" tabIndex={-1}>
+      {restored.view === 'deleted' ? COPY.restoredNotice(restored.name) : COPY.unarchivedNotice(restored.name)}</p> : null}
     {shown.length > 0 ? <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
     {error ? <p role="alert" className="mt-3 text-[12px] text-primary">{COPY.failure}</p> : null}
     {shown.length === 0 ? <HubEmptyState description={view === 'deleted' ? COPY.emptyDeletedDescription : COPY.emptyArchivedDescription}
@@ -80,6 +102,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
       wrapperProps={{ 'data-lifecycle-empty': view }} /> :
       <ul className="mt-5 max-w-3xl space-y-3">{shown.map(project => <li className="focus-ring flex flex-wrap items-center gap-3 rounded border border-border bg-panel-raised p-3"
         data-project-archive-search-hit={project.id === searchHitId ? true : undefined}
+        data-project-row={project.id}
         key={project.id} ref={project.id === searchHitId ? searchHit : undefined} tabIndex={project.id === searchHitId ? -1 : undefined}>
         <div className="min-w-0 flex-1"><p className="break-words text-[13px] font-medium text-primary">{project.name}</p>
           <p className="text-[12px] text-secondary">{COPY.photos(project.documents.length)}</p></div>
