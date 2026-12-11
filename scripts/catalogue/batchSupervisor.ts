@@ -2,6 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { resolve } from 'node:path';
 
 export const PHOTO_TIMEOUT_MS = 60_000;
+/** How long a worker whose IPC channel closed mid-photo may take to exit on its own before it is killed. */
+const DISCONNECT_GRACE_MS = 200;
 
 export function photoDeadline<T>(
   label: string, run: () => Promise<T>, stop: () => void | Promise<void>, timeoutMs = PHOTO_TIMEOUT_MS,
@@ -61,7 +63,7 @@ function drained(child: ChildProcess): Promise<void> {
 
 export class PersistentPhotoWorker<Work, Result> {
   private child: ChildProcess | undefined;
-  /** Workers whose death settled the pending photo; one per worker however many of error/exit/close fire. */
+  /** Workers whose death settled the pending photo; one per worker however many of error/exit/close/disconnect fire. */
   private deaths = 0;
   get deathCount(): number { return this.deaths; }
   private current: { resolve: (value: Result) => void; reject: (error: Error) => void } | undefined;
@@ -80,40 +82,77 @@ export class PersistentPhotoWorker<Work, Result> {
     this.child = child;
     this.stderr = '';
     child.stderr?.on('data', chunk => { if (this.child === child) this.stderr = (this.stderr + String(chunk)).slice(-2048); });
-    // First of error, exit and close settles the pending photo, once (the guard). 'exit' matters: a worker killed after
-    // its IPC channel is gone may never get 'close' (a grandchild still holds stderr), which stalled the batch.
+    // First of error, exit, close and disconnect settles the pending photo, once (the guard). 'exit' matters: a worker
+    // killed after its IPC channel is gone may never get 'close' (a grandchild still holds stderr), which stalled the batch.
+    let lostChannel = false;
     const dead = (reason: string) => {
       if (this.child !== child) return;
       this.child = undefined;
       this.deaths++;
       this.current?.reject(new Error(reason + (this.stderr.trim() ? ': ' + this.stderr.trim() : '')));
     };
-    const exitReason = () => 'Image worker exited (' + (child.signalCode ?? child.exitCode) + ')';
+    const exitReason = () => 'Image worker exited (' + (child.signalCode ?? child.exitCode) + ')'
+      + (lostChannel ? ' after its IPC channel closed mid-photo' : '');
     child.once('error', error => dead(error.message));
     child.once('close', () => dead(exitReason()));
     // A result sent just before exiting is still buffered on a live channel: wait for its end (bounded) so it wins.
     void exited(child).then(() => drained(child)).then(() => dead(exitReason()));
+    // A live worker whose channel is gone can never answer: kill it rather than hold the photo to its deadline. The exit
+    // path then settles it, naming the lost channel. A short grace first: a result sent just before the disconnect
+    // (already settled by 'message') wins, and a worker that is exiting anyway (a crash) keeps its own exit reason.
+    // With no photo pending this is close() or an idle drop: request() replaces such a worker.
+    child.once('disconnect', () => {
+      const grace = new Promise<void>(resolve => setTimeout(resolve, DISCONNECT_GRACE_MS).unref());
+      void Promise.race([exited(child), grace]).then(() => {
+        if (this.child !== child || !this.current || child.exitCode !== null || child.signalCode !== null) return;
+        lostChannel = true;
+        this.kill(child).catch((error: unknown) => dead('Image worker IPC channel closed mid-photo; kill failed: ' + String(error)));
+      });
+    });
     child.on('message', (message: WorkerResponse<Result>) => {
-      if (this.child !== child || !this.current) return;
-      if (message.error !== undefined) this.current.reject(new Error(message.error));
-      else this.current.resolve(message.result!);
+      const current = this.current;
+      if (this.child !== child || !current) return;
+      this.current = undefined;
+      if (message.error !== undefined) current.reject(new Error(message.error));
+      else current.resolve(message.result!);
     });
     return child;
   }
 
   async request(work: Work): Promise<Result> {
     if (this.current) throw new Error('Image worker already has a photo');
+    const first = await this.attempt(work);
+    if (!('unsent' in first)) return first.result;
+    // The photo never reached the worker (its channel closed after the last answer but before Node reported it): give
+    // it to a fresh worker once rather than fail the batch.
+    await this.stop(first.child);
+    const second = await this.attempt(work);
+    if ('unsent' in second) throw second.unsent;
+    return second.result;
+  }
+
+  private async attempt(work: Work): Promise<{ result: Result } | { unsent: Error; child: ChildProcess }> {
+    if (this.child && !this.child.connected) await this.stop(this.child);
     const child = this.child ?? this.start();
+    let unsent = null as Error | null;
     try {
-      return await photoDeadline(this.operation, () => new Promise<Result>((resolve, reject) => {
+      return { result: await photoDeadline(this.operation, () => new Promise<Result>((resolve, reject) => {
         this.current = { resolve, reject };
-        child.send({ operation: this.operation, work }, error => { if (error) reject(error); });
-      }), () => this.stop(child), this.timeoutMs);
+        child.send({ operation: this.operation, work }, error => { if (error) { unsent = error; reject(error); } });
+      }), () => this.stop(child), this.timeoutMs) };
+    } catch (error) {
+      if (unsent) return { unsent, child };
+      throw error;
     } finally { this.current = undefined; }
   }
 
   private async stop(child: ChildProcess): Promise<void> {
     if (this.child === child) this.child = undefined;
+    await this.kill(child);
+  }
+
+  /** Kills the worker's process group and settles once it has exited. Leaves `child` current, so death still settles. */
+  private async kill(child: ChildProcess): Promise<void> {
     if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
     const closed = exited(child);
     if (process.platform === 'win32') child.kill('SIGKILL');
