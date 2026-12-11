@@ -2386,6 +2386,16 @@ function layerProgramFindingRepairContext(
  * Authoritative client-and-worker admission check for every LayerProgram proposal.
  * Ensures the model never exceeds offered parts, capabilities, or consent/imageServicesAllowed bounds.
  */
+/**
+ * Planner-turn refusals that used to return false without a reason, so the one contract retry named nothing. Closed
+ * wording: `proposalDiagnosticFromDetail` projects each to a contract path; no model-supplied id is interpolated.
+ */
+const EMPTY_PROGRAM_REJECTION = 'program has no pre, reframe or post layer';
+const REFERENCE_LOOK_REFRAME_REJECTION = 'match-reference-look in pre cannot be combined with a reframe';
+const INTENT_EMPTY_REJECTION = 'intent is empty; add one intent for each layer';
+const intentLayerIdRejection = (hasReframe: boolean): string =>
+  `intent layerId must name a pre or post layer id${hasReframe ? ' or "reframe" for the reframe' : ''}`;
+
 export function generalImageLayerProgramReplyAllowed(
   proposal: { readonly kind: string },
   context: GeneralImageLayerProgramContext | undefined,
@@ -2508,14 +2518,14 @@ export function generalImageLayerProgramReplyAllowed(
   const offer = layerOffer(turnContext ?? context);
 
   if (reply.kind === 'layer-program-plan') {
-    if (context.mode !== 'plan') return false;
+    if (context.mode !== 'plan') return reject('layer-program-plan is not offered in this mode');
     if (!perspectivePlanAdmitted(context.scene, reply.reframe, reply.pre, reply.post, reply.queries.length)) {
       return reject(perspectiveRejection(context.scene, reply.reframe));
     }
-    if (reply.pre.length === 0 && reply.reframe === null && reply.post.length === 0) return false;
+    if (reply.pre.length === 0 && reply.reframe === null && reply.post.length === 0) return reject(EMPTY_PROGRAM_REJECTION);
     if (!validateQueries(reply.queries, onRejection) || !postFrameSourcesAdmitted(reply.post, reply.reframe, onRejection)) return false;
     if (!groundCompositeFrameAdmitted([...reply.pre, ...reply.post], reply.reframe, onRejection)) return false;
-    if (reply.reframe && reply.pre.some(isReferenceLookLayer)) return false;
+    if (reply.reframe && reply.pre.some(isReferenceLookLayer)) return reject(REFERENCE_LOOK_REFRAME_REJECTION);
     if (!layersOffered([...reply.pre, ...reply.post], offer, onRejection)) return false;
     if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed, offer, onRejection)) return false;
     const preIds = new Set(reply.pre.map(l => l.id));
@@ -2523,7 +2533,8 @@ export function generalImageLayerProgramReplyAllowed(
     if (!layersAdmitted(reply.post, preIds, knownPicks, postFrameParts(knownParts, reply.reframe), context, imageServicesAllowed, offer,
       onRejection)) return false;
     const allLayerIds = new Set([...preIds, ...reply.post.map(l => l.id), ...(reply.reframe ? ['reframe', '__reframe__'] : [])]);
-    if (reply.intent.length === 0 || reply.intent.some(item => !allLayerIds.has(item.layerId))) return false;
+    if (reply.intent.length === 0) return reject(INTENT_EMPTY_REJECTION);
+    if (reply.intent.some(item => !allLayerIds.has(item.layerId))) return reject(intentLayerIdRejection(reply.reframe !== null));
     return true;
   }
 
@@ -2586,7 +2597,7 @@ export function generalImageLayerProgramReplyAllowed(
       : context.mode === 'plan'
         ? context.startingProgram
         : undefined;
-    if (!baseProgram) return false;
+    if (!baseProgram) return reject('layer-program-diff is not offered in this mode');
     if (!validateQueries(reply.queries, onRejection)) return false;
     const existingPre = baseProgram.pre.filter(l => !reply.removeLayerIds.includes(l.id));
     const existingPost = baseProgram.post.filter(l => !reply.removeLayerIds.includes(l.id));
@@ -2598,7 +2609,7 @@ export function generalImageLayerProgramReplyAllowed(
     const allPreIds = new Set([...keptPreIds, ...upsertPreIds]);
     const effectiveReframe = reply.keepReframe ? baseProgram.reframe : reply.reframe;
     if (effectiveReframe && (existingPre.some(layer => !upsertPreIds.has(layer.id) && isReferenceLookLayer(layer))
-      || reply.upsertPre.some(isReferenceLookLayer))) return false;
+      || reply.upsertPre.some(isReferenceLookLayer))) return reject(REFERENCE_LOOK_REFRAME_REJECTION);
     const effectivePre = mergedDiffSection(baseProgram.pre, reply.upsertPre, reply.removeLayerIds);
     const effectivePost = mergedDiffSection(baseProgram.post, reply.upsertPost, reply.removeLayerIds);
     if (!mergedDiffSectionsAdmitted(effectivePre, effectivePost, onRejection)
@@ -2616,11 +2627,12 @@ export function generalImageLayerProgramReplyAllowed(
     if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, postFrameParts(knownParts, effectiveReframe), context, imageServicesAllowed,
       offer, onRejection, true)) return false;
     const allIds = new Set([...keptPostIds, ...upsertPostIds, ...(effectiveReframe ? ['reframe', '__reframe__'] : [])]);
-    if (allIds.size === 0 || reply.intent.some(item => !allIds.has(item.layerId))) return false;
+    if (allIds.size === 0) return reject(EMPTY_PROGRAM_REJECTION);
+    if (reply.intent.some(item => !allIds.has(item.layerId))) return reject(intentLayerIdRejection(effectiveReframe !== null));
     // Near-match startingProgram diffs must declare the current request's own intents rather than inheriting blank or stale ones.
-    if (context.mode === 'plan' && reply.intent.length === 0) return false;
+    if (context.mode === 'plan' && reply.intent.length === 0) return reject(INTENT_EMPTY_REJECTION);
     const survivingIntents = baseProgram.intent.filter(item => !reply.removeLayerIds.includes(item.layerId) && allIds.has(item.layerId));
-    if (survivingIntents.length + reply.intent.length === 0) return false;
+    if (survivingIntents.length + reply.intent.length === 0) return reject(INTENT_EMPTY_REJECTION);
     return true;
   }
 
