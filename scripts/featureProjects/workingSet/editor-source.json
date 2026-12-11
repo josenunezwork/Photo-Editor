@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "28cd8e698bd0408d5f8a4d4fbaa817d7bec43abb",
-  "editorRevision": "28cd8e698bd0408d5f8a4d4fbaa817d7bec43abb",
+  "qualifiedBase": "cca7108cbc2ab2c4169f9893e3404d5602bacb34",
+  "editorRevision": "cca7108cbc2ab2c4169f9893e3404d5602bacb34",
   "files": [
     {
       "path": "index.html",
@@ -5736,8 +5736,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/localFrameSubject.ts",
-      "sha256": "64e4a98f4d1e2a6315f28bbb69f49f2cbd1713f5cc42a48b36660b63efb8c5ef",
-      "bytes": 7557
+      "sha256": "d816298228b2c80a098aef3422b6f8671fcb4525507864b17c735879ff257f88",
+      "bytes": 8320
     },
     {
       "path": "src/lib/automation/generalImage/localRepairInputProtocol.ts",
@@ -11251,8 +11251,8 @@
     },
     {
       "path": "src/tools/autoStraighten.ts",
-      "sha256": "100bc3f95ed0207065e0c23c059a550d6990a9e86bb819902c6a6e5722c96707",
-      "bytes": 8486
+      "sha256": "cbc323332af2e7ce4b7aba0817c71d6c64735e4f929ced09dd5bfa395f0cb39f",
+      "bytes": 11520
     },
     {
       "path": "src/tools/cropGeometry.ts",
