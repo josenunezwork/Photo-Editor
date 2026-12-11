@@ -7,7 +7,7 @@
  * a TIFF too, so it is sniffed here, ahead of that routing, or the TIFF decoder would open its small
  * IFD0 preview instead of the photo.
  */
-import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import type { PlatformImageSection } from '@/lib/platform/host/platformHost';
 
 import type { ForeignImageDecodeReply, ForeignImageDecodeRequest } from './decodeWorkerClient';
 import { jpegFileWithXmpOrientation } from './jpegXmpOrientation';
@@ -133,12 +133,13 @@ export function hasForeignImageExtension(name: string): boolean {
 const decodable = new WeakMap<File, Promise<File>>();
 
 /**
- * Opt-in for the desktop editor's own open path: a HEIC goes to the host's system decoder first. Every
- * other caller (bulk ingest, project previews, workers, scripts) leaves it off and keeps libheif, so
- * Method output does not depend on the platform.
+ * Opt-in for the desktop editor's own open path, which passes `getPlatformHost().image`: a HEIC goes to
+ * the system decoder first. Every other caller (bulk ingest, project previews, workers, scripts) passes
+ * nothing and keeps libheif, so Method output does not depend on the platform. Taken as a parameter, not
+ * read from the host here, so the CLI's decode closure never reaches the platform seam.
  */
 export interface ForeignImageRouteOptions {
-  readonly systemHeicDecode?: boolean;
+  readonly systemImage?: PlatformImageSection | null;
 }
 
 /** Host-decoded PNGs, kept apart from `decodable` so a libheif caller of the same File never gets one. */
@@ -148,9 +149,7 @@ const systemDecoded = new WeakMap<File, Promise<File | null>>();
  * The host's sRGB PNG of a HEIC `file`, or null: no host image section, not HEIC, or any refusal,
  * throw or malformed reply. Null always means "decode it as the web does", silently.
  */
-function systemHeicPng(file: File): Promise<File | null> {
-  const image = getPlatformHost().image;
-  if (!image) return Promise.resolve(null);
+function systemHeicPng(file: File, image: PlatformImageSection): Promise<File | null> {
   let pending = systemDecoded.get(file);
   if (!pending) {
     pending = (async () => {
@@ -200,8 +199,8 @@ export async function decodeForeignImageOffThread(request: ForeignImageDecodeReq
  * orientation is XMP comes back with it as Exif, which is the only orientation browsers apply.
  */
 export async function toBrowserDecodableImageFile(file: File, options: ForeignImageRouteOptions = {}): Promise<File> {
-  if (options.systemHeicDecode) {
-    const system = await systemHeicPng(file);
+  if (options.systemImage) {
+    const system = await systemHeicPng(file, options.systemImage);
     if (system) return system;
   }
   return toWebDecodableImageFile(file);
@@ -254,7 +253,7 @@ export async function decodeForeignImageSurface(
   options: ForeignImageRouteOptions = {},
 ): Promise<ForeignImageSurface | null> {
   // A system-decoded HEIC opens from its PNG, through `toBrowserDecodableImageFile` with the same option.
-  if (options.systemHeicDecode && await systemHeicPng(file)) return null;
+  if (options.systemImage && await systemHeicPng(file, options.systemImage)) return null;
   if (decodable.has(file) || typeof document === 'undefined' || typeof Worker !== 'function' || !(await sniffFile(file))) return null;
   const reply = await decodeForeignImageOffThread({ foreign: 'surface', file, ...(maxTextureSize ? { maxTextureSize } : {}) });
   if (!reply || !('png' in reply)) return reply;

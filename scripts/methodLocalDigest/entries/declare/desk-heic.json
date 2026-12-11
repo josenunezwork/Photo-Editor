@@ -2,5 +2,5 @@
   "lane": "desk-heic",
   "files": ["src/lib/image/foreignImageFormat.ts"],
   "kind": "equivalent",
-  "reason": "Adds an opt-in systemHeicDecode route (desktop host image section) that no caller sets; every existing call keeps the libheif path byte for byte, and workers, scripts and the CLI have no host image section (webPlatformHost.image is null). Proven by foreignImageFormat.host.test.ts 'keeps libheif for every caller that does not opt in'."
+  "reason": "Adds an opt-in systemImage route option (the desktop host image section, passed by the caller) that no caller passes; every existing call keeps the libheif path byte for byte, and workers, scripts and the CLI have no host image section (webPlatformHost.image is null). Proven by foreignImageFormat.host.test.ts 'keeps libheif for every caller that does not opt in'."
 }
