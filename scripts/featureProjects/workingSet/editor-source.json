@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "bbaed0690b55a08a2bdfa198340c897f15a3266b",
-  "editorRevision": "bbaed0690b55a08a2bdfa198340c897f15a3266b",
+  "qualifiedBase": "687cb4db52acb330aa3e2911b14bc70ec943466b",
+  "editorRevision": "687cb4db52acb330aa3e2911b14bc70ec943466b",
   "files": [
     {
       "path": "index.html",
@@ -9928,6 +9928,11 @@
       "path": "src/lib/platform/perfStats.ts",
       "sha256": "d1a184ceb59a635f85847e6730f313d217ed757052e2cbca95df5a9ddb340fb5",
       "bytes": 4436
+    },
+    {
+      "path": "src/lib/platform/photosLibraryImport.ts",
+      "sha256": "75b6baa4966d096de9c4be288cf868722ae7c6231594ed9026661563a358feb7",
+      "bytes": 3168
     },
     {
       "path": "src/lib/platform/recoveryCheckpointPort.ts",
