@@ -87,7 +87,6 @@ export async function createDesktopPlatformHost(bridge: DesktopBridge): Promise<
         onChanged: (listener: (status: DesktopEventTable['engine.changed']) => void) => subscribe(bridge, 'engine.changed', listener),
       })
       : null,
-    image: has('image') ? Object.freeze({ decodeHeic: call('image.decodeHeic') }) : null,
   } satisfies PlatformHost;
   return Object.freeze(host);
 }

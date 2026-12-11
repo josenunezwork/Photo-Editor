@@ -1,0 +1,11 @@
+{
+  "lane": "revert-6522fa77f",
+  "files": [
+    "scripts/catalogue/localMethod.ts",
+    "scripts/catalogue/rawSource.ts",
+    "src/lib/image/foreignImageFormat.ts",
+    "src/lib/image/rawImageDecode.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Automatic revert of 6522fa77f (Merge branch cx/desk-heic) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+}
