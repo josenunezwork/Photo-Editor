@@ -16,6 +16,8 @@ import type { ReactNode } from 'react';
 import { currentAskProject, useEffectiveAskProjectScopeId } from './askProjectContext';
 import { askProjectConversationKey, useAskProjectConversation } from './askProjectConversations';
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
+import { isAskHoldWhyQuestion } from '@/ui/automation/agentRun/creative/partner/askProjectHoldWhy';
+import { readAskHoldWhyAnswer } from '@/ui/automation/agentRun/creative/partner/useAskProjectEarlierChoices';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
@@ -627,6 +629,23 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (message && !projectWorkspace?.thread) setDocumentMessages(current => [...current, message]);
     changeDraft({ text: '', context: null });
   };
+  // "Why was this held?" on a photo opened from a project is answered from its held note, read on the device and
+  // appended to the photo's thread; nothing reaches the runtime or the engine. A photo change mid-read drops it.
+  const holdWhyLinked = currentDocumentId !== null && getProjectDocumentLink(currentDocumentId) !== undefined;
+  const isHoldWhy = (text: string) => holdWhyLinked && isAskHoldWhyQuestion(text);
+  const answerHoldWhy = (text: string) => {
+    changeDraft({ text: '', context: null });
+    const documentId = currentDocumentId;
+    if (!documentId) return;
+    void readAskHoldWhyAnswer(documentId).then(reply => {
+      if (!mounted.current || useEditorStore.getState().document?.id !== documentId) return;
+      setMessages(current => [...current, { id: nextAskMessageId(current), role: 'user', text, reply, replyDrafted: false }]);
+    });
+  };
+  const projectRequest = projectWorkspace || holdWhyLinked ? {
+    matches: (text: string) => isHoldWhy(text) || (projectWorkspace !== null && askProjectExportRequest(text) !== null),
+    submit: (text: string) => (isHoldWhy(text) ? answerHoldWhy(text) : requestProjectExport(text)),
+  } : undefined;
   const projectThreadVisible = projectWorkspace?.thread != null;
   useLayoutEffect(() => {
     // Only the composer may follow the empty workspace into its first photo; the project thread stays separate.
@@ -1824,6 +1843,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           .catch(() => { if (mounted.current) setFailure(PHOTO_TRIAGE_COPY.failed); });
         return;
       }
+      if (isHoldWhy(input.text)) { answerHoldWhy(input.text); return; }
       if (projectWorkspace && askProjectExportRequest(input.text)) { requestProjectExport(input.text); return; }
       if (isNonPhotoRequest(input.text)) return onInput(input, scopeSettled, expectedSession);
       const reuse = askPhotoReuseRequest(input.text);
@@ -2451,7 +2471,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       </div> : null}
       {documentWorkspace.batchControls}
       <AskProjectSave actions={actions} active={active} />
-      <AskExperience canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectWorkspace ? { matches: text => askProjectExportRequest(text) !== null, submit: requestProjectExport } : undefined} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
+      <AskExperience canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
         acknowledged={acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: COPY.firstRequestWorking, onStop: stopFirstRequest } : null} checkingPhoto={checking && currentDocumentName !== null}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
