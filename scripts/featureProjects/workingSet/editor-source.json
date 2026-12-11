@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5411f8616a28e9e3ee590184d15694888321eb51",
-  "editorRevision": "5411f8616a28e9e3ee590184d15694888321eb51",
+  "qualifiedBase": "96bc55f0939721e09f44cf1978c92ed19b434c68",
+  "editorRevision": "96bc55f0939721e09f44cf1978c92ed19b434c68",
   "files": [
     {
       "path": "index.html",
@@ -5781,8 +5781,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/markResidue.ts",
-      "sha256": "f6a3ddc13d3456858a6909778c78232fbaa37028299991f01977d6fad7486e32",
-      "bytes": 8003
+      "sha256": "0889a8411dfaa871c675e3b638325001def28238f15c310b021f1d77a5de5047",
+      "bytes": 11213
     },
     {
       "path": "src/lib/automation/generalImage/markSegmentGrounding.ts",
