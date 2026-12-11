@@ -3,6 +3,7 @@ import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 import {
   MAX_NAME_TEMPLATE_LENGTH,
   nameTemplateUsesToken,
+  parseFolderTemplate,
   parseNameTemplate,
   renderNameTemplate,
   type NameTemplateParse,
@@ -53,6 +54,12 @@ export interface BatchExportSettings {
    * checked at export time, where only a Look export can fill it (altTextTemplateNeedsLook).
    */
   readonly altTextTemplate?: string;
+  /**
+   * One subfolder per photo for folder and ZIP exports, in the name `{token}` grammar limited to `{sku}`, `{project}`,
+   * `{look}` and `{title}` (parseFolderTemplate). Stored only when it parses; absent means every file at the top, as
+   * before. An older build ignores the key, so it is not bumped.
+   */
+  readonly folderTemplate?: string;
   readonly background?: BatchExportBackground;
   readonly sourceChoice: BatchExportSourceChoice;
   readonly includeExportListCsv?: boolean;
@@ -149,6 +156,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
       : DEFAULT_BATCH_EXPORT_SETTINGS.quality;
   const nameTemplate = normalizeNameTemplate(raw.nameTemplate);
   const altTextTemplate = normalizeAltTextTemplate(raw.altTextTemplate);
+  const folderTemplate = normalizeFolderTemplate(raw.folderTemplate);
   const admittedPattern = ADMITTED_NAMING_PATTERNS.find((item) => item === raw.namingPattern);
   // A missing or invalid template cannot name files, so the stored choice reads as the default pattern.
   const namingPattern = admittedPattern && (admittedPattern !== 'template' || nameTemplate)
@@ -179,6 +187,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     ...(customSuffix ? { customSuffix } : {}),
     ...(nameTemplate ? { nameTemplate } : {}),
     ...(altTextTemplate ? { altTextTemplate } : {}),
+    ...(folderTemplate ? { folderTemplate } : {}),
     ...(background ? { background } : {}),
     ...(includeExportListCsv ? { includeExportListCsv: true } : {}),
     ...(includeExportAuditCsv ? { includeExportAuditCsv: true } : {}),
@@ -193,6 +202,14 @@ export function normalizeNameTemplate(value: unknown): string | undefined {
   const trimmed = value.trim();
   if (trimmed.length > MAX_NAME_TEMPLATE_LENGTH) return undefined;
   return parseNameTemplate(trimmed).ok ? trimmed : undefined;
+}
+
+/** A trimmed subfolder template that parses, or undefined; never throws. */
+export function normalizeFolderTemplate(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length > MAX_NAME_TEMPLATE_LENGTH) return undefined;
+  return parseFolderTemplate(trimmed).ok ? trimmed : undefined;
 }
 
 /**

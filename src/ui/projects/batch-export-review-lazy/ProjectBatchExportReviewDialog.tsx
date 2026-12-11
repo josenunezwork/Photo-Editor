@@ -44,11 +44,14 @@ import {
 import {
   NAME_TEMPLATE_TOKENS,
   nameTemplateIsConstant,
+  parseFolderTemplate,
   parseNameTemplate,
   type NameTemplateToken,
 } from '@/lib/library/batchExportNameTemplate';
 import {
+  batchExportFolderTemplateGap,
   batchExportTemplateValueGap,
+  type BatchExportFolderTemplateGap,
   findBatchExportSkuPositionGaps,
   planConfiguredBatchExportNames,
   type BatchExportNameTokenValues,
@@ -73,6 +76,7 @@ import { plannedBatchExportOutput, summarizeBatchExportOutput } from './batchExp
 import { batchExportOutputHelp } from './batchExportDimensionsCopy';
 import { BATCH_EXPORT_ALT_TEXT_COPY as ALT_COPY, batchExportAltTextTokens, type AltTextToken } from './batchExportAltTextCopy';
 import { ExportFileSizeField } from './ExportFileSizeField';
+import { ExportFolderTemplateField } from './ExportFolderTemplateField';
 import { ExportSeveralPresets } from './ExportSeveralPresets';
 import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exportPresetBatch';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
@@ -117,6 +121,19 @@ function nameTokenValuesFor(
     }
   }
   return { ...(lookName ? { look: lookName } : {}), outputSizes };
+}
+
+/** The subfolder pattern's refusal in words, or null; an empty field is no pattern. */
+function folderTemplateProblemFor(
+  text: string | undefined,
+  gap: BatchExportFolderTemplateGap | null,
+): string | null {
+  if ((text ?? '').trim().length === 0) return null;
+  const parsed = parseFolderTemplate(text ?? '');
+  if (!parsed.ok) return COPY.folderTemplate.problem(parsed.error);
+  if (gap?.kind === 'look') return COPY.template.noLook;
+  if (gap?.kind === 'empty') return COPY.folderTemplate.emptyFolder(gap.title);
+  return null;
 }
 
 /** Replacing files is chosen for each export, so a resumed or supplied start never opens on it. */
@@ -354,6 +371,8 @@ export function ProjectBatchExportReviewDialog({
   const choseBroaderScope = chosenScopeId === activeScope?.id
     && chosenScopeId !== 'edited-kept' && chosenScopeId !== 'kept';
   const usesTemplate = draft.namingPattern === 'template';
+  // A subfolder pattern puts files in folders, which only a folder or a ZIP can hold.
+  const usesFolderTemplate = (draft.folderTemplate ?? '').trim().length > 0;
   const templateParse = useMemo(
     () => usesTemplate ? parseNameTemplate(draft.nameTemplate ?? '') : null,
     [draft.nameTemplate, usesTemplate],
@@ -365,8 +384,8 @@ export function ProjectBatchExportReviewDialog({
   const defaultWhere: WhereKind = resumeFolder ? 'folder' : individual ? 'downloads' : 'zip';
   // Several presets write one folder each, so they need a folder or a ZIP; downloads fall back to the ZIP.
   const severalActive = severalIds.length >= MIN_PRESET_BATCH && !lookOnlyMode && !resume;
-  const fallbackWhere: WhereKind = severalActive && defaultWhere === 'downloads' ? 'zip' : defaultWhere;
-  const where: WhereKind = whereChoice === 'downloads' && (!individual || severalActive) || whereChoice === 'folder' && !canPickFolder
+  const fallbackWhere: WhereKind = (severalActive || usesFolderTemplate) && defaultWhere === 'downloads' ? 'zip' : defaultWhere;
+  const where: WhereKind = whereChoice === 'downloads' && (!individual || severalActive || usesFolderTemplate) || whereChoice === 'folder' && !canPickFolder
     ? fallbackWhere : whereChoice ?? fallbackWhere;
   const appearance = useMemo(() => {
     let kept = 0;
@@ -461,8 +480,14 @@ export function ProjectBatchExportReviewDialog({
 
   const namingSettings = useMemo(() => normalizeBatchExportSettings(draft), [draft]);
   const nameTokenValues = useMemo<BatchExportNameTokenValues | undefined>(
-    () => usesTemplate ? nameTokenValuesFor(namingSettings, usesSavedAppearance, activeDocuments, namingUniverse, lookName) : undefined,
-    [activeDocuments, namingSettings, lookName, namingUniverse, usesSavedAppearance, usesTemplate],
+    () => usesTemplate || usesFolderTemplate
+      ? nameTokenValuesFor(namingSettings, usesSavedAppearance, activeDocuments, namingUniverse, lookName) : undefined,
+    [activeDocuments, namingSettings, lookName, namingUniverse, usesFolderTemplate, usesSavedAppearance, usesTemplate],
+  );
+  const folderTemplateProblem = useMemo(
+    () => folderTemplateProblemFor(draft.folderTemplate, usesFolderTemplate
+      ? batchExportFolderTemplateGap(activeDocuments, projectName, namingSettings, nameTokenValues) : null),
+    [activeDocuments, draft.folderTemplate, namingSettings, nameTokenValues, projectName, usesFolderTemplate],
   );
   const templateGap = useMemo(
     () => templateParse?.ok ? batchExportTemplateValueGap(activeDocuments, namingSettings, nameTokenValues) : null,
@@ -498,7 +523,7 @@ export function ProjectBatchExportReviewDialog({
       const savedAppearance = !canChooseSource || applied.sourceChoice === 'edited';
       const template = applied.namingPattern === 'template';
       const parsed = template ? parseNameTemplate(applied.nameTemplate ?? '') : null;
-      const values = template ? nameTokenValuesFor(applied, savedAppearance, activeDocuments, namingUniverse, lookName) : undefined;
+      const values = template || applied.folderTemplate !== undefined ? nameTokenValuesFor(applied, savedAppearance, activeDocuments, namingUniverse, lookName) : undefined;
       const gap = parsed?.ok ? batchExportTemplateValueGap(activeDocuments, applied, values) : null;
       const altText = applied.includeExportListCsv === true && (applied.altTextTemplate ?? '').trim().length > 0
         ? parseAltTextTemplate(applied.altTextTemplate ?? '') : null;
@@ -507,7 +532,7 @@ export function ProjectBatchExportReviewDialog({
           : gap?.kind === 'size' ? (savedAppearance ? COPY.template.sizesUnknown(gap.count) : COPY.template.originalSizesUnknown)
             : altText && !altText.ok ? ALT_COPY.problem(altText.error)
               : altText?.ok && altTextTemplateNeedsLook(altText.parts, lookName?.trim() || undefined) ? COPY.template.noLook
-                : null;
+                : folderTemplateProblemFor(applied.folderTemplate, batchExportFolderTemplateGap(activeDocuments, projectName, applied, values));
       if (problem) return { runs: [], problem: COPY.presets.several.templateProblem(preset.name, problem) };
       runs.push({
         presetId: preset.id,
@@ -521,7 +546,7 @@ export function ProjectBatchExportReviewDialog({
     }
     return runs.length >= MIN_PRESET_BATCH ? { runs, problem: null } : null;
   }, [activeDocuments, canChooseSource, draft, lookName, namingUniverse, projectName, resume, severalActive, severalIds]);
-  const exportProblem = templateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid : null)
+  const exportProblem = templateProblem ?? folderTemplateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid : null)
     ?? severalPlan?.problem ?? null;
   const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && exportProblem === null;
   const altTextPreview = useMemo(() => {
@@ -546,7 +571,8 @@ export function ProjectBatchExportReviewDialog({
     });
   }, [activeDocuments, altTextLook, altTextParse, namingSettings, projectName, usesSavedAppearance]);
   const previewNames = useMemo(
-    // Look and size values go to the planner only for a template, so the fixed patterns call it exactly as before.
+    // Look and size values go to the planner only for a template (name or subfolder), so the fixed patterns call it
+    // exactly as before.
     () => nameTokenValues
       ? planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, namingUniverse, nameTokenValues)
       : planConfiguredBatchExportNames(activeDocuments, projectName, namingSettings, resume, namingUniverse),
@@ -712,7 +738,9 @@ export function ProjectBatchExportReviewDialog({
   const whereSelectOptions = [
     severalActive
       ? { value: 'downloads', label: COPY.presets.several.downloadsRefused, disabled: true }
-      : { value: 'downloads', label: individual ? COPY.whereOptions.downloads : downloadsRefusal, disabled: !individual },
+      : usesFolderTemplate
+        ? { value: 'downloads', label: COPY.folderTemplate.downloadsRefused, disabled: true }
+        : { value: 'downloads', label: individual ? COPY.whereOptions.downloads : downloadsRefusal, disabled: !individual },
     { value: 'zip', label: COPY.whereOptions.zip },
     { value: 'folder', label: canPickFolder ? COPY.whereOptions.folder : COPY.whereFolderRefused, disabled: !canPickFolder },
   ];
@@ -751,7 +779,8 @@ export function ProjectBatchExportReviewDialog({
               className={`${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}`}
               data-batch-export-confirm="true"
               disabled={picking || !mayExport}
-              aria-describedby={templateProblem ? `${formId}-template-help` : altTextProblem ? `${formId}-alt-text-help`
+              aria-describedby={templateProblem ? `${formId}-template-help`
+                : folderTemplateProblem ? `${formId}-folder-template-help` : altTextProblem ? `${formId}-alt-text-help`
                 : fileSizeInvalid ? `${formId}-file-limit-help` : undefined}
               title={exportProblem ?? undefined}
               onClick={confirmWhere}
@@ -1121,6 +1150,17 @@ export function ProjectBatchExportReviewDialog({
             ) : null}
           </div>
         ) : null}
+
+        <ExportFolderTemplateField
+          fieldClassName={FIELD_CLASS}
+          id={`${formId}-folder-template`}
+          labelClassName={FIELD_LABEL_CLASS}
+          metaClassName={META_CLASS}
+          onChange={value => setDraft(current => ({ ...current, folderTemplate: value }))}
+          previewPaths={previewNames.map(entry => entry.fileName)}
+          problem={folderTemplateProblem}
+          value={draft.folderTemplate ?? ''}
+        />
 
         {previewExample && !usesTemplate ? (
           <div className="flex min-w-0 items-baseline gap-2 rounded-lg bg-panel-raised px-3 py-2">
