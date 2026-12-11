@@ -1,3 +1,6 @@
+import { addExportPaceSample, exportPace, type ExportPace, type ExportPaceSample } from '@/ui/projects/projectBatchExportPace';
+import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
+
 /**
  * A Keep All Ready started from the project page, per project, for as long as it runs. It lives outside the page
  * because keeping borrows each photo in a transient tab, which can remount the page mid-run: the band must still
@@ -7,9 +10,12 @@ export interface CatalogueKeepAllProgress {
   readonly done: number;
   readonly total: number;
   readonly stopping: boolean;
+  /** Photos a minute and time left, the export's measure; absent until enough photos and time have passed. */
+  readonly pace?: ExportPace | null;
 }
 
-interface Run { progress: CatalogueKeepAllProgress; readonly controller: AbortController }
+/** The pace samples live with the run, not the page, so a remount mid-run keeps the pace. */
+interface Run { progress: CatalogueKeepAllProgress; samples: ExportPaceSample[]; readonly controller: AbortController }
 
 const runs = new Map<string, Run>();
 const listeners = new Set<() => void>();
@@ -28,7 +34,7 @@ export function catalogueKeepAllProgress(projectId: string): CatalogueKeepAllPro
 export function beginCatalogueKeepAll(projectId: string, total: number): AbortSignal | null {
   if (runs.has(projectId)) return null;
   const controller = new AbortController();
-  runs.set(projectId, { progress: { done: 0, total, stopping: false }, controller });
+  runs.set(projectId, { progress: { done: 0, total, stopping: false }, samples: [{ at: Date.now(), processed: 0 }], controller });
   publish();
   return controller.signal;
 }
@@ -36,7 +42,10 @@ export function beginCatalogueKeepAll(projectId: string, total: number): AbortSi
 export function reportCatalogueKeepAll(projectId: string, done: number, total: number): void {
   const run = runs.get(projectId);
   if (!run) return;
-  run.progress = { ...run.progress, done, total };
+  run.samples = addExportPaceSample(run.samples, Date.now(), done);
+  // No pace key until there is one, so a reader comparing the old three fields sees them unchanged.
+  const pace = exportPace(run.samples, total);
+  run.progress = { ...run.progress, done, total, ...(pace ? { pace } : {}) };
   publish();
 }
 
@@ -51,4 +60,19 @@ export function stopCatalogueKeepAll(projectId: string): void {
 
 export function endCatalogueKeepAll(projectId: string): void {
   if (runs.delete(projectId)) publish();
+}
+
+/**
+ * The one toast that closes a band run, from what the keep returned, whether Stop was pressed and the last reported
+ * count. A stopped run counts what was reported kept, never the total. Null when there is nothing to say.
+ */
+export function catalogueKeepAllEndToast(result: { readonly requested: number; readonly kept: number } | null, stopped: boolean,
+  last: CatalogueKeepAllProgress | null): { readonly message: string; readonly tone: 'info' | 'error' } | null {
+  if (!result) return { message: COPY.keepUnavailable, tone: 'error' };
+  if (stopped && result.kept < result.requested) {
+    const done = Math.min(last?.done ?? 0, result.kept);
+    return { message: done > 0 ? COPY.keepStopped(done, result.requested) : COPY.keepStoppedNone, tone: 'info' };
+  }
+  if (result.kept < result.requested) return { message: COPY.keptSome(result.kept, result.requested), tone: 'error' };
+  return result.kept > 0 ? { message: COPY.keptAll(result.kept), tone: 'info' } : null;
 }
