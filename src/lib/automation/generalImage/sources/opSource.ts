@@ -13,7 +13,7 @@ import type { OperationCorner } from '@/lib/automation/generalImage/operationReg
 import { executeLocalPhotoFrame, LOCAL_FRAME_REFUSALS, type LocalFrameRefusalCode } from '@/lib/automation/generalImage/localFrameRunner';
 import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
-import type { Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { MatteGrid, PartAtlas, PixelRect, Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { fillMatchRing } from './fillSource';
 import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin } from './types';
 
@@ -376,6 +376,64 @@ function backgroundRefusalMessage(lead: string, refusal: { code: LocalFrameRefus
   if (!refusal) return lead;
   const cause = refusal.code === 'empty-matte' ? BACKGROUND_EMPTY_SUBJECT_CAUSE : LOCAL_FRAME_REFUSALS[refusal.code];
   return `${lead.slice(0, -1)}: ${cause}`;
+}
+
+/** Plain trace note for a background layer whose whole-photo `where` was resolved from the scene's product parts. */
+export const WHOLE_WHERE_BACKDROP_NOTE = 'The layer\'s where covered the whole photo, so the backdrop was taken as everything outside the product.';
+/** A product part covering more of the crop than this leaves no backdrop worth replacing: main's refusal stands. */
+export const WHOLE_WHERE_MAX_SUBJECT_SHARE = 0.95;
+/** Margin parts (a corner logo, a caption) are cut out of the subject unless at least this share lies on the product. */
+const WHOLE_WHERE_ON_PRODUCT_SHARE = 0.5;
+const WHOLE_WHERE_MARGIN_KINDS: ReadonlySet<string> = new Set(['mark', 'logo', 'text', 'label']);
+
+/** Rule-12 counter: how many calls reached the scene-product branch (a whole-crop `where` on a background op). */
+export const wholeWhereBackdropReached = { count: 0 };
+
+/**
+ * A background layer's `where` is the backdrop. When the planner aims it at the whole photo (every crop pixel 255),
+ * main refuses with `empty-matte`. For `cutout-background` and `replace-background` only, take the subject from the
+ * scene instead: the union of the reliable parts grounded as `product`, minus every person part and any margin mark,
+ * logo, caption or label that does not sit on the product. Returns the backdrop matte (255 outside the subject), or
+ * null to keep main's path: any other op, any `where` that is not whole-crop, no product part, or a subject that is
+ * empty or covers more than 95% of the crop.
+ */
+export function wholeWhereBackdropAlpha(source: Source, alpha: Uint8Array, roi: PixelRect,
+  atlas: PartAtlas | null | undefined, grid: MatteGrid): Uint8Array | null {
+  if (!('op' in source) || (source.op !== 'cutout-background' && source.op !== 'replace-background')) return null;
+  const count = roi.width * roi.height;
+  if (!atlas?.listPartMeta || count === 0 || alpha.length !== count) return null;
+  for (let i = 0; i < count; i++) if (alpha[i] !== 255) return null;
+  wholeWhereBackdropReached.count++;
+  const metas = atlas.listPartMeta();
+  const mask = (id: string) => {
+    const m = atlas.getMask({ part: id }, grid, roi);
+    return m && m.length === count ? m : null;
+  };
+  const subject = new Uint8Array(count);
+  let products = 0;
+  for (const meta of metas) {
+    if (meta.kind !== 'product' || !meta.reliable) continue;
+    const m = mask(meta.id);
+    if (!m) continue;
+    products++;
+    for (let i = 0; i < count; i++) if (m[i]! >= 128) subject[i] = 255;
+  }
+  if (!products) return null;
+  const product = subject.slice();
+  for (const meta of metas) {
+    const person = meta.kind === 'person';
+    if (!person && !WHOLE_WHERE_MARGIN_KINDS.has(meta.kind)) continue;
+    const m = mask(meta.id);
+    if (!m) continue;
+    let area = 0, onProduct = 0;
+    for (let i = 0; i < count; i++) if (m[i]! >= 128) { area++; if (product[i]) onProduct++; }
+    if (!area || (!person && onProduct >= area * WHOLE_WHERE_ON_PRODUCT_SHARE)) continue;
+    for (let i = 0; i < count; i++) if (m[i]! >= 128) subject[i] = 0;
+  }
+  let kept = 0;
+  for (let i = 0; i < count; i++) if (subject[i]) kept++;
+  if (!kept || kept > count * WHOLE_WHERE_MAX_SUBJECT_SHARE) return null;
+  return Uint8Array.from(subject, v => 255 - v);
 }
 
 /** A LayerProgram background Source renders on the supplied photo grid, including during Keep. */
