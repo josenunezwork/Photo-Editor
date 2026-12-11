@@ -1,0 +1,6 @@
+{
+  "lane": "e-shadowcontact",
+  "files": ["src/lib/automation/generalImage/studioShadowRaster.ts"],
+  "kind": "identity-change",
+  "reason": "Studio shadow on clipped white sweeps keeps at least 20% of the unfaded cast within the contact-band reach below the base (4.5% of product height, 3..18 working px), ramping that floor out over one more reach. A saved Look with a studio-shadow layer on a pure-white floor renders a darker contact band; every non-clipped floor is byte-identical. Release source pin (editor-source.json) also covers this file."
+}
