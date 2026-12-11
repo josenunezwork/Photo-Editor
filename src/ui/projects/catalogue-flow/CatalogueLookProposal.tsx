@@ -331,10 +331,11 @@ function LookWords({ inputRef, words, onWords, onSubmit }: {
  * The look the project page proposes on its own: three samples before and after, the look in one line, and one
  * button that uses it on every photo. It sits under the status band on the page's own surface, not over the grid.
  */
-export function CatalogueLookProposal({ project, onStarted, onAvailability, onChange, onNotNow, suspended = false, adopt = null }: {
+export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChange, onNotNow, suspended = false, adopt = null }: {
   readonly project: LibraryProject;
   readonly onStarted: (jobId: string) => void;
   readonly onAvailability?: (available: boolean) => void;
+  readonly onTrying?: (trying: boolean) => void;
   /** Opens the full dialog on its settings step with this suggestion's samples, size and settings. */
   readonly onChange: (handoff: ProjectLookProposalHandoff) => void;
   readonly onNotNow: () => void;
@@ -343,7 +344,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onCh
   /** Settings left in the dialog when it closed without saving; the panel takes them and tries them (`id` makes each one new). */
   readonly adopt?: { readonly id: number; readonly settings: HandBuiltMethodSettings } | null;
 }) {
-  const proposal = useCatalogueLookProposal({ project, onStarted, onAvailability });
+  const proposal = useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying });
   const { adoptSettings } = proposal;
   useEffect(() => { if (adopt) adoptSettings(adopt.settings); },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one adoption per dialog close.
