@@ -96,12 +96,20 @@ export function parseVersion(stdout: string): string | null {
 }
 
 const LOCAL_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,55}$/u;
+/** An Ollama cloud model (`gpt-oss:120b-cloud`, `qwen3-coder:cloud`): `ollama run` sends the prompt to ollama.com. */
+const OLLAMA_CLOUD_TAG = /(?:^|[:-])cloud$/iu;
 
-/** Model names from `ollama list` (first column, header skipped), each safe as an `ollama:<name>` id. */
+/**
+ * Model names from `ollama list` (first column, header skipped), each safe as an `ollama:<name>` id. Cloud models
+ * are left out: their tag ends in `cloud` and they have no local weights (SIZE is `-`), so they do not run on this Mac.
+ */
 export function parseOllamaList(stdout: string): string[] {
   const names: string[] = [];
   for (const line of stdout.split(/\r?\n/u).slice(1)) {
-    const name = line.trim().split(/\s+/u)[0] ?? '';
+    const columns = line.trim().split(/\s+/u);
+    const name = columns[0] ?? '';
+    const tag = name.includes(':') ? name.slice(name.lastIndexOf(':') + 1) : name;
+    if (OLLAMA_CLOUD_TAG.test(tag) || columns[2] === '-') continue;
     if (LOCAL_MODEL.test(name) && !names.includes(name)) names.push(name);
     if (names.length >= DESKTOP_MAX_AI_LOCAL) break;
   }
@@ -131,12 +139,19 @@ async function firstExecutable(deps: CatalogDeps, paths: readonly string[]): Pro
   return null;
 }
 
+/**
+ * CLIs whose planner turn runs with every agent tool off (no shell, file reads, MCP or browser), so only the request
+ * and its images leave. agy has no flag that turns its tools off (`--sandbox` only restricts its terminal), so it is
+ * not offered until one is proven.
+ */
+const TOOLS_OFF_PROVEN: ReadonlySet<DesktopAiCli> = new Set<DesktopAiCli>(['codex', 'claude']);
+
 /** Detects every runner in parallel; a runner that is absent, unsafe or does not answer is left out. */
 export async function detectAiCatalog(deps: CatalogDeps = nodeCatalogDeps()): Promise<AiCatalog> {
   const runnable = new Map<string, CatalogEntry>();
   if (deps.platform === 'win32') return { clis: [], local: [], runnable };
   const candidates = candidatePaths(deps.home);
-  const clis = await Promise.all(DESKTOP_AI_CLIS.map(async (id) => {
+  const clis = await Promise.all(DESKTOP_AI_CLIS.filter(id => TOOLS_OFF_PROVEN.has(id)).map(async (id) => {
     const path = await firstExecutable(deps, candidates[id]);
     if (path === null) return null;
     const version = await deps.probe(path, ['--version'], CATALOG_PROBE_TIMEOUT_MS).then(parseVersion, () => null);

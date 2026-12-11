@@ -206,3 +206,23 @@ describe('ai.run', () => {
     expect(readdirSync(root).filter(name => name.startsWith('run-'))).toEqual([]);
   });
 });
+
+describe('fix round 1: a planner turn gets no agent tools', () => {
+  it('codex: user config and rules ignored, shell/exec/apps/browser/MCP and other tools off', () => {
+    const args = planRun({ kind: 'codex', id: 'codex', path: '/x/codex' }, { prompt: 'p' }, ['image-1.png']).args;
+    expect(args).toContain('--ignore-user-config');
+    expect(args).toContain('--ignore-rules');
+    const overrides = args.flatMap((arg, i) => (args[i - 1] === '-c' ? [arg] : []));
+    for (const feature of ['shell_tool', 'unified_exec', 'apps', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser',
+      'memories', 'plugins', 'hooks', 'multi_agent', 'image_generation', 'code_mode', 'standalone_web_search', 'enable_mcp_apps', 'request_permissions_tool']) {
+      expect(overrides).toContain(`features.${feature}=false`);
+    }
+    expect(overrides).toContain('mcp_servers={}');
+    expect(overrides).toContain('web_search="disabled"');
+    expect(args).toEqual(expect.arrayContaining(['--sandbox', 'read-only']));
+  });
+  it('claude keeps its tools-off flags', () => {
+    const args = planRun({ kind: 'claude', id: 'claude', path: '/x/claude' }, { prompt: 'p' }, []).args;
+    expect(args).toEqual(expect.arrayContaining(['--tools', '', '--strict-mcp-config', '--max-turns', '1']));
+  });
+});

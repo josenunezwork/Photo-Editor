@@ -126,11 +126,11 @@ const liveUserActivation = (): UserActivationLike | undefined =>
 
 /**
  * Call from the arming card's click handler only. Refuses (null) unless the browser reports a live user activation,
- * so a timer, an agent step or an MCP tool cannot mint one. `userActivation` is a test seam.
+ * so a timer, an agent step or an MCP tool cannot mint one. The activation is read from the browser only; no caller
+ * can supply it (tests stub `navigator.userActivation`).
  */
-export function mintDesktopCliProviderGrantV1(input: { descriptor: unknown; userActivation?: UserActivationLike }): object | null {
-  const activation = input.userActivation ?? liveUserActivation();
-  if (activation?.isActive !== true) return null;
+export function mintDesktopCliProviderGrantV1(input: { descriptor: unknown }): object | null {
+  if (liveUserActivation()?.isActive !== true) return null;
   const descriptor = parseDescriptor(input.descriptor);
   if (!descriptor) return null;
   const grant = {};

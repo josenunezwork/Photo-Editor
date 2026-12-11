@@ -15,21 +15,27 @@ desktop person without the engine running, or without a pasted key, cannot use t
    ollama, at fixed locations only (`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.npm-global/bin`, plus
    the Ollama app bundle), never on the inherited PATH. A candidate must be a regular file, executable, and not
    group- or world-writable. Each is probed once with `--version` (ollama with `list`), an argument array, no shell,
-   a 5 s timeout. Nothing in a CLI's config or credential folders is opened.
+   a 5 s timeout. Nothing in a CLI's config or credential folders is opened. Ollama cloud models (tag ending in
+   `cloud`, no local size) are left out: `ollama run` sends them to ollama.com. agy is not offered: it has no flag
+   that turns its agent tools off (`--sandbox` only restricts its terminal).
 2. **Run** (`desktop/src/sections/ai.ts`). `ai.run` starts only a runner the catalogue found, by id; paths never
    cross IPC. `spawn(path, args, { shell: false, detached: true })` with a fixed argument array per runner; the
    prompt goes on stdin, never argv. The environment is an allowlist (HOME, USER, LOGNAME, LANG, LC_ALL, TMPDIR,
    SSL_CERT_FILE, NODE_EXTRA_CA_CERTS) plus a fixed PATH: no provider key variable is inherited, so each CLI uses
    its own login. Images are 0600 files in a private `mkdtemp` folder that is the run's working directory and is
    removed on every outcome. The timeout and `ai.cancel` send SIGTERM to the run's own process group, SIGKILL after
-   2 s; nothing else is signalled. stdout is capped at 4 MB (`too-large`), stderr is dropped, every failure is a
+   2 s; nothing else is signalled. Each runner's turn has no agent tools: claude runs `--tools ''` with an empty
+   strict MCP config and `--max-turns 1`; codex runs with `--ignore-user-config --ignore-rules`, `mcp_servers={}`,
+   web search off, and its shell, exec, apps, browser, computer-use, plugin, hook, memory and sub-agent features
+   off, so it cannot read files beyond the images or reach any host but its provider. stdout is capped at 4 MB (`too-large`), stderr is dropped, every failure is a
    contract code. At most two runs at once.
 3. **Renderer turn** (`src/lib/automation/provider/desktopCliProviderTurn.ts`). A creative planning/critique port
    that calls `host.ai.run`, parsing the reply with the same parsers as the browser path. Sources are listed only
    where `host.ai` exists (none on the web).
 4. **Consent and ceiling.** A CLI is a different recipient from the browser providers, so it never borrows their
    grant: it has its own `desktop-cli-provider-grant-v1`, bound to one run, one document and one source id, with
-   ADR 0046's semantics. It is minted only during a live user activation (the person's click on the arming card),
+   ADR 0046's semantics. It is minted only during a live user activation read from `navigator.userActivation` (the
+   person's click on the arming card; no caller can supply the activation),
    buys at most `maxTurns` (1-32) outbound turns, and spends one turn before dispatch that is never handed back.
    That allowance is the ceiling, as on the HTTP path, which also books planner turns as a turn allowance and not
    as money. A CLI reports no price for a turn, so each turn books the whole unit (the upper bound), never zero.
@@ -42,12 +48,15 @@ desktop person without the engine running, or without a pasted key, cannot use t
 
 The request text (goal, allowed templates, clauses; no document, session or file identifiers) and the preview
 images, sent by the chosen CLI to its own provider (OpenAI for codex, Anthropic for claude, Google for agy) under
-the person's own sign-in. A local model sends nothing off the Mac. Nothing is sent by default: this change wires no
+the person's own sign-in. With tools off, nothing else on the Mac is read or sent. A local model sends nothing
+off the Mac (cloud Ollama models are never listed). Nothing is sent by default: this change wires no
 source into the selector, so nothing is selectable until a follow-up adds the source behind its own consent card.
 
 ## Consequences
 
 - Defaults changed: none.
 - Live behaviour of each CLI's flags (agy reading the prompt from stdin in `-p` mode in particular) is unproven here:
-  tests use stub CLIs only. A live check per CLI is pending.
+  tests use stub CLIs only. A live check per CLI is pending, including that codex's tools-off overrides hold
+  (`codex features list` with the same overrides still shows `unified_exec` on, though `shell_tool` is off).
+- agy returns once a tools-off mode is proven for it.
 - If the money ledger later prices text planner turns, CLI turns must book the upper-bound quote there too.

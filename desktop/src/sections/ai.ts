@@ -109,6 +109,18 @@ export function claudeStreamResult(stdout: string): string | null {
   return result;
 }
 
+/**
+ * codex features that let a turn do more than answer: run commands (a read-only sandbox still reads the whole disk),
+ * reach apps, browsers, MCP servers, plugins, hooks, memories or sub-agents. A planner turn needs none of them, and
+ * with them off the turn ends at the model's reply (codex has no turn cap flag). Names checked against
+ * `codex features list` (0.153.4).
+ */
+export const CODEX_TOOLS_OFF = Object.freeze([
+  'shell_tool', 'unified_exec', 'apps', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser',
+  'memories', 'plugins', 'hooks', 'multi_agent', 'image_generation', 'code_mode', 'standalone_web_search',
+  'enable_mcp_apps', 'request_permissions_tool',
+] as const);
+
 /** Image files are referenced by their name inside the run folder (the working directory), never by full path. */
 export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 'model' | 'prompt'>, imageNames: readonly string[]): RunPlan {
   const model = request.model;
@@ -116,8 +128,9 @@ export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 
     case 'codex':
       return {
         args: [
-          'exec', '--ephemeral', '--skip-git-repo-check', '--color', 'never', '--sandbox', 'read-only',
-          '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
+          'exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', '--color', 'never',
+          '--sandbox', 'read-only', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}',
+          ...CODEX_TOOLS_OFF.flatMap(feature => ['-c', `features.${feature}=false`]),
           ...(model ? ['-m', model] : []),
           ...imageNames.flatMap(name => ['--image', name]),
           '--output-last-message', LAST_MESSAGE_FILE,

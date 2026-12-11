@@ -31,7 +31,6 @@ const DOC = 'doc-1';
 const CODEX: DesktopCliSourceV1 = { id: 'codex', kind: 'cli', label: 'Codex', billing: 'own-account' };
 const LOCAL: DesktopCliSourceV1 = { id: 'ollama:llava:7b', kind: 'local', label: 'llava', billing: 'free' };
 const PNG_URL = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]).toString('base64')}`;
-const active = { isActive: true };
 
 const planning: CreativePlanningRequestV1 = {
   version: 'creative-planning-request-v1', requestId: 'request-1', mode: 'initial', sessionId: 'session-1', source: SOURCE_STAMP,
@@ -58,11 +57,18 @@ function fakeAi(text = '```json\n' + JSON.stringify(PROPOSAL) + '\n```', code: '
   return { ai: { list, run, cancel } satisfies PlatformAiSection, run, cancel, list };
 }
 
+/** Mints during a stubbed live click, as the arming card's handler would. */
+function mintWith(isActive: boolean, descriptor: unknown) {
+  vi.stubGlobal('navigator', { userActivation: { isActive } });
+  try {
+    return mintDesktopCliProviderGrantV1({ descriptor });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}
+
 function arm(source: DesktopCliSourceV1 = CODEX, maxTurns = 2, overrides: Record<string, unknown> = {}) {
-  return mintDesktopCliProviderGrantV1({
-    descriptor: { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId: RUN, documentId: DOC, sourceId: source.id, billing: source.billing, maxTurns, ...overrides },
-    userActivation: active,
-  });
+  return mintWith(true, { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId: RUN, documentId: DOC, sourceId: source.id, billing: source.billing, maxTurns, ...overrides });
 }
 
 const turn = (ai: PlatformAiSection | null, grant: object | null, extra: Record<string, unknown> = {}) => runDesktopCliProviderTurnV1({
@@ -167,10 +173,10 @@ describe('desktop CLI provider turn', () => {
   it('a grant is minted only during a live user activation (Kept rule 3)', () => {
     const descriptor = { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId: RUN, documentId: DOC, sourceId: 'codex', billing: 'own-account', maxTurns: 1 };
     expect(mintDesktopCliProviderGrantV1({ descriptor })).toBeNull();
-    expect(mintDesktopCliProviderGrantV1({ descriptor, userActivation: { isActive: false } })).toBeNull();
-    expect(mintDesktopCliProviderGrantV1({ descriptor: { ...descriptor, maxTurns: 33 }, userActivation: active })).toBeNull();
-    expect(mintDesktopCliProviderGrantV1({ descriptor: { ...descriptor, sourceId: '--flag' }, userActivation: active })).toBeNull();
-    expect(mintDesktopCliProviderGrantV1({ descriptor, userActivation: active })).not.toBeNull();
+    expect(mintWith(false, descriptor)).toBeNull();
+    expect(mintWith(true, { ...descriptor, maxTurns: 33 })).toBeNull();
+    expect(mintWith(true, { ...descriptor, sourceId: '--flag' })).toBeNull();
+    expect(mintWith(true, descriptor)).not.toBeNull();
   });
 
   it('Kept rule 3: no other source file calls host.ai.run or names the ai.run channel', () => {
@@ -194,6 +200,19 @@ describe('desktop CLI provider turn', () => {
       const candidate = Object.fromEntries([['templateId', template], ...Object.keys(DESKTOP_CLI_TEMPLATE_FIELDS_V1[template]).map(field => [field, 0])]);
       expect(parseCreativeCandidateProposalV1({ version: 'creative-candidates-v1', requestId: 'request-1', candidates: [candidate] }, request)).not.toBeNull();
       expect(desktopCliPromptV1(request)).toContain(`"templateId":"${template}"`);
+    }
+  });
+});
+
+describe('fix round 1: consent needs a live click', () => {
+  it('a caller cannot mint a grant by passing its own activation object', () => {
+    vi.stubGlobal('navigator', { userActivation: { isActive: false } });
+    try {
+      const descriptor = { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId: RUN, documentId: DOC, sourceId: 'codex', billing: 'own-account', maxTurns: 1 };
+      const forged = { descriptor, userActivation: { isActive: true } } as Parameters<typeof mintDesktopCliProviderGrantV1>[0];
+      expect(mintDesktopCliProviderGrantV1(forged)).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

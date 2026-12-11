@@ -72,7 +72,7 @@ describe('aiCliCatalog', () => {
       stat: async (path) => { statted.push(path); return { isFile: true, mode: 0o100755 }; },
       probe: async (file, args, timeoutMs) => { probes.push({ file, args, timeoutMs }); return '1.0.0'; },
     });
-    expect(probes.filter(probe => probe.args[0] === '--version').map(probe => probe.timeoutMs)).toEqual([5000, 5000, 5000]);
+    expect(probes.filter(probe => probe.args[0] === '--version').map(probe => probe.timeoutMs)).toEqual([5000, 5000]); // codex, claude (agy is not offered)
     for (const path of [...statted, ...probes.map(probe => probe.file)]) {
       expect(path).not.toMatch(/\/\.(codex|claude|gemini|config|antigravity|ollama)\//u);
       expect(path).toMatch(/\/(codex|claude|agy|ollama)$/u);
@@ -100,5 +100,22 @@ describe('aiCliCatalog', () => {
     expect(Object.keys(env).sort()).toEqual(['HOME', 'LANG', 'PATH']);
     expect(env.PATH).not.toContain('/evil');
     expect(INHERITED_ENV_KEYS.some(key => /KEY|TOKEN|SECRET/u.test(key))).toBe(false);
+  });
+});
+
+describe('fix round 1: nothing a local entry runs leaves the Mac', () => {
+  const LIST = 'NAME  ID  SIZE  MODIFIED\nllava:7b  8dd30f6b0cb1  4.7 GB  2 days ago\ngpt-oss:120b-cloud  569662207105  -  1 day ago\nqwen3-coder:cloud  aa11bb22cc33  -  1 day ago\n';
+  it('an Ollama cloud model is not offered as a local, on-this-Mac source', async () => {
+    expect(parseOllamaList(LIST)).toEqual(['llava:7b']);
+    const catalog = await detectAiCatalog({ home: '/h', platform: 'darwin',
+      stat: async path => (path === '/opt/homebrew/bin/ollama' ? { isFile: true, mode: 0o755 } : null), probe: async () => LIST });
+    expect(catalog.local.map(entry => entry.id)).toEqual(['ollama:llava:7b']);
+    expect([...catalog.runnable.keys()]).toEqual(['ollama:llava:7b']);
+  });
+  it('agy is not offered until a tools-off mode is proven for it', async () => {
+    const catalog = await detectAiCatalog({ home: '/h', platform: 'darwin',
+      stat: async path => (/\/(agy|codex)$/u.test(path) ? { isFile: true, mode: 0o755 } : null), probe: async () => '1.2.3\n' });
+    expect(catalog.clis.map(cli => cli.id)).toEqual(['codex']);
+    expect(catalog.runnable.has('agy')).toBe(false);
   });
 });
