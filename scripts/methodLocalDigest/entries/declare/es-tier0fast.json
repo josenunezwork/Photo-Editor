@@ -1,0 +1,6 @@
+{
+  "lane": "es-tier0fast",
+  "files": ["src/lib/automation/generalImage/sceneModelAnalysis.ts"],
+  "kind": "equivalent",
+  "reason": "Host-time cuts with exact outputs only: the straighten Sobel edge field is built once and shared by both tilt axes, edges that cannot vote at any of the 121 angles are dropped by a conservative bound in original order (same vote sums), the line search reuses identical three-bin window sums, the straighten downsample copies bytes directly, maskBoundingBox scans fewer pixels for the same box, and extractDetachedMarginMarks visits only each component's window. No threshold, ordering or tie-break changed. Proof: sceneModelBuilder.tier0Fast.test.ts pins main's serialised scene-model digests (parts, masks, mark cores, geometry, relations, corner repairs, frame facts) on six synthetic scenes, and the serialised tier-0 model is deep-equal to main on all 12 engspeed1 captures."
+}
