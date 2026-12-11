@@ -430,6 +430,15 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onCh
               disabled={!proposal.canAdjust} key={words} onClick={() => { submitWords(words); wordsRef.current?.focus(); }} type="button">{words}</button>)}
           </span> : null}
           <p aria-live="polite" className="empty:-mr-3" role="status">{message}</p>
+          {/* After the automatic sizing fix: why the products sit smaller, and the two ways back to a fuller frame. */}
+          {proposal.marginWhy ? <p className="flex flex-wrap items-baseline gap-x-2" data-catalogue-look-proposal-margin-why>
+            <span>{COPY.marginWidened(proposal.marginWhy.percent)}</span>
+            {proposal.marginWhy.fillMore ? <button className={SUGGESTION} data-catalogue-look-proposal-fill-more disabled={!proposal.canAdjust}
+              onClick={() => { setReply(null); proposal.marginWhy?.fillMore?.(); }} type="button">{COPY.fillMore}</button> : null}
+            {proposal.marginWhy.smallerSize ? <button className={SUGGESTION} data-catalogue-look-proposal-smaller-size disabled={!proposal.canAdjust}
+              onClick={() => { setReply(null); proposal.marginWhy?.smallerSize?.choose(); }} type="button">
+              {COPY.smallerSize(sizeChipLabel(proposal.marginWhy.smallerSize.choice))}</button> : null}
+          </p> : null}
           {otherSizes ? <p>{COPY.otherSizes(otherSizes)}</p> : null}
         </div>
       </div>
