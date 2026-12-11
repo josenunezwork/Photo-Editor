@@ -129,8 +129,8 @@ it('relinks the folder exactly on Undo when the file still holds the witnessed b
 it.each([
   ['gone (NotFoundError)', () => Promise.reject(new DOMException('gone', 'NotFoundError'))],
   ['refused (NotAllowedError)', () => Promise.reject(new DOMException('refused', 'NotAllowedError'))],
-  ['rewritten with other bytes', (bytes: Uint8Array) => Promise.resolve(new File([new Uint8Array(bytes.length).fill(7)], 'photo.png'))],
-  ['rewritten with another size', (bytes: Uint8Array) => Promise.resolve(new File([bytes, new Uint8Array([0])], 'photo.png'))],
+  ['rewritten with other bytes', (bytes: Uint8Array<ArrayBuffer>) => Promise.resolve(new File([new Uint8Array(bytes.length).fill(7)], 'photo.png'))],
+  ['rewritten with another size', (bytes: Uint8Array<ArrayBuffer>) => Promise.resolve(new File([bytes, new Uint8Array([0])], 'photo.png'))],
 ] as const)('keeps the archived original on Undo when the handle file is %s', async (_name, file) => {
   const { s, ports, sample, original, keptRow, archived, getFile, setHandleFile } = await kept('handle');
   const host = folderHost(() => ({ ok: false, code: 'failed' }));
