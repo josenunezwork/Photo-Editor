@@ -1,25 +1,14 @@
 {
-  "base": "462ef290b1b9ba25161a532f37ea36ac599c458fccd02cddfc241b02d869ceef",
-  "accepted": "08911313b0aed69285d89052b68c44223533ae691f62e37d61d2790280a89376",
+  "base": "08911313b0aed69285d89052b68c44223533ae691f62e37d61d2790280a89376",
+  "accepted": "e7421392921750c8d72f40743668e726ea7a7021cb595e243d8217bb21c95c37",
   "declarations": [
     {
-      "lane": "e-morphfast",
+      "lane": "a-classicalfast",
       "files": [
-        "src/lib/marketplace/morphology.ts"
+        "src/lib/automation/generalImage/methodLocalSubject.ts"
       ],
       "kind": "equivalent",
-      "reason": "dilate, erode and squaredDistanceTransformInto rewritten for speed with byte-identical outputs (morphology.fast.test.ts compares them against frozen copies over every radius 0..64 and edge cases)."
-    },
-    {
-      "lane": "revert-6522fa77f",
-      "files": [
-        "scripts/catalogue/localMethod.ts",
-        "scripts/catalogue/rawSource.ts",
-        "src/lib/image/foreignImageFormat.ts",
-        "src/lib/image/rawImageDecode.ts"
-      ],
-      "kind": "identity-change",
-      "reason": "Automatic revert of 6522fa77f (Merge branch cx/desk-heic) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+      "reason": "deriveClassicalSubject's two alpha-plane copies (Uint8Array.from with a map callback) became a plain loop writing the same bytes (alpha channel of each RGBA pixel); no decision, route or threshold changed. methodLocalSubject.classicalFast.test.ts compares every returned field byte for byte with a frozen copy of main on 14 synthetic cases (studio, clipped, badge set aside, busy, contrast, glass, cut-out, trimmed cut-out), and the bench sha256 over every returned plane is identical on both trees at 768x576 and 4000x3000."
     }
   ],
   "legacyIdentity": []

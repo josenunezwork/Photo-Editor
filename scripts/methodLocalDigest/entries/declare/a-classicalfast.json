@@ -1,6 +1,0 @@
-{
-  "lane": "a-classicalfast",
-  "files": ["src/lib/automation/generalImage/methodLocalSubject.ts"],
-  "kind": "equivalent",
-  "reason": "deriveClassicalSubject's two alpha-plane copies (Uint8Array.from with a map callback) became a plain loop writing the same bytes (alpha channel of each RGBA pixel); no decision, route or threshold changed. methodLocalSubject.classicalFast.test.ts compares every returned field byte for byte with a frozen copy of main on 14 synthetic cases (studio, clipped, badge set aside, busy, contrast, glass, cut-out, trimmed cut-out), and the bench sha256 over every returned plane is identical on both trees at 768x576 and 4000x3000."
-}
