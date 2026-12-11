@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   FILTERS_WASM_MAX_PIXELS,
@@ -40,6 +41,17 @@ function sameBytes(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
 function jsOnly<T>(run: () => T): T {
   setFiltersWasmEnabled(false);
   try { return run(); } finally { setFiltersWasmEnabled(true); }
+}
+
+/** The real module behind an async-only source: how a browser sees it (no synchronous read). */
+const browserLikeSource = async () => new Uint8Array(await readFile(new URL('../../../native/filters-wasm/filters.wasm', import.meta.url)));
+
+function noise(width: number, height: number, seed: number): { width: number; height: number; data: Uint8Array } {
+  const data = new Uint8Array(width * height * 4);
+  let s = seed;
+  for (let i = 0; i < data.length; i += 1) { s = (Math.imul(s, 1103515245) + 12345) >>> 0; data[i] = s >>> 24; }
+  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  return { width, height, data };
 }
 
 function stats(a: ArrayLike<number>, b: ArrayLike<number>) {
@@ -159,7 +171,7 @@ describe('filters.wasm loader', () => {
   });
 
   it('falls back to JS on the first call before the module is ready, then uses it', async () => {
-    resetFiltersWasmForTests();
+    resetFiltersWasmForTests(browserLikeSource);
     const img = synthetic(30, 20, 'opaque', 3);
     expect(medianFilterWasm(img.data, 30, 20, 1)).toBeNull();
     expect(medianFilter(img).data).toHaveLength(img.data.length);
@@ -181,5 +193,104 @@ describe('filters.wasm loader', () => {
     expect(sameBytes(out.data, medianFilter(img).data)).toBe(true);
     resetFiltersWasmForTests();
     expect(await loadFiltersWasm()).toBe(true);
+  });
+});
+
+// Review round 1: an export's bytes must not depend on what ran earlier in the session.
+describe('filters.wasm session determinism', () => {
+  afterEach(async () => {
+    resetFiltersWasmForTests();
+    expect(await loadFiltersWasm()).toBe(true);
+  });
+
+  it('Node: the first export resize of a process already runs in WASM, so a later one gives the same bytes', async () => {
+    resetFiltersWasmForTests();
+    const src = noise(997, 701, 12345);
+    const first = resizeExportPixels(src, 300, 211);
+    expect(filtersWasmCallCount()).toBe(1);
+    await loadFiltersWasm();
+    const second = resizeExportPixels(src, 300, 211);
+    expect(filtersWasmCallCount()).toBe(2);
+    expect(sameBytes(second.data, first.data)).toBe(true);
+  });
+
+  it('an export right after a large retinex (instance retired) gives the same bytes as before it', async () => {
+    resetFiltersWasmForTests();
+    expect(await loadFiltersWasm()).toBe(true);
+    const src = noise(997, 701, 777);
+    const before = resizeExportPixels(src, 300, 211);
+    const big = { width: 6000, height: 4000, data: new Uint8ClampedArray(6000 * 4000 * 4).fill(200) };
+    const calls = filtersWasmCallCount();
+    multiScaleRetinex(big);
+    expect(filtersWasmCallCount()).toBe(calls + 1);
+    const after = resizeExportPixels(src, 300, 211);
+    expect(filtersWasmCallCount()).toBe(calls + 2);
+    expect(sameBytes(after.data, before.data)).toBe(true);
+  }, 120_000);
+
+  it('browser-like load: an op that ran JS before the module was ready stays JS for the session; exact ops switch', async () => {
+    resetFiltersWasmForTests(browserLikeSource);
+    const src = noise(301, 207, 99);
+    const img = synthetic(64, 48, 'holes', 21);
+    const firstResize = resizeExportPixels(src, 100, 69);
+    const firstRetinex = multiScaleRetinex(img);
+    expect(filtersWasmCallCount()).toBe(0);
+    expect(await loadFiltersWasm()).toBe(true);
+    expect(sameBytes(resizeExportPixels(src, 100, 69).data, firstResize.data)).toBe(true);
+    expect(sameBytes(multiScaleRetinex(img).data, firstRetinex.data)).toBe(true);
+    expect(filtersWasmCallCount()).toBe(0);
+    // Median is bit-identical, so it takes the fast path as soon as it is there.
+    medianFilter(img);
+    expect(filtersWasmCallCount()).toBe(1);
+  });
+
+  it('browser-like load: a host that preloads gets WASM for every op from the first call', async () => {
+    resetFiltersWasmForTests(browserLikeSource);
+    expect(await loadFiltersWasm()).toBe(true);
+    resizeExportPixels(noise(301, 207, 5), 100, 69);
+    multiScaleRetinex(synthetic(64, 48, 'opaque', 6));
+    expect(filtersWasmCallCount()).toBe(2);
+  });
+});
+
+// Review round 1: a channel with one value everywhere has zero retinex signal; both paths must agree on it.
+describe('filters.wasm retinex with a constant channel', () => {
+  it('matches the JS retinex within 2/255 and passes the constant channel through', async () => {
+    const failures: string[] = [];
+    let compared = 0;
+    for (const [w, h] of [[2, 2], [5, 3], [64, 48], [300, 200]] as const) {
+      for (const kind of ['opaque', 'holes'] as const) {
+        for (let channel = 0; channel < 3; channel += 1) {
+          for (const value of [0, 1, 128, 254, 255]) {
+            const img = synthetic(w, h, kind, w * 13 + h + channel + value);
+            for (let p = 0; p < w * h; p += 1) img.data[p * 4 + channel] = value;
+            await loadFiltersWasm();
+            const before = filtersWasmCallCount();
+            const actual = multiScaleRetinex(img);
+            expect(filtersWasmCallCount()).toBe(before + 1);
+            const expected = jsOnly(() => multiScaleRetinex(img));
+            const d = stats(actual.data, expected.data);
+            let kept = true;
+            for (let p = 0; p < w * h; p += 1) {
+              if (actual.data[p * 4 + channel] !== value || expected.data[p * 4 + channel] !== value) kept = false;
+            }
+            if (d.max > 2 || d.mean > 0.5 || !kept) failures.push(`${w}x${h} ${kind} ch${channel}=${value} max=${d.max} kept=${kept}`);
+            compared += 1;
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(compared).toBe(4 * 2 * 3 * 5);
+  });
+
+  it('a channel constant over the visible pixels only (hidden RGB differs) also passes through', async () => {
+    const img = synthetic(64, 48, 'holes', 8);
+    for (let p = 0; p < 64 * 48; p += 1) if (img.data[p * 4 + 3] !== 0) img.data[p * 4] = 255;
+    await loadFiltersWasm();
+    const actual = multiScaleRetinex(img);
+    const expected = jsOnly(() => multiScaleRetinex(img));
+    expect(stats(actual.data, expected.data).max).toBeLessThanOrEqual(2);
+    expect(sameBytes(actual.data.filter((_, i) => i % 4 === 0), img.data.filter((_, i) => i % 4 === 0))).toBe(true);
   });
 });

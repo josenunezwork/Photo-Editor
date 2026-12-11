@@ -7,6 +7,16 @@
  * its JS path. The module is never fetched before a filter is used, so it is
  * not part of the boot bundle, and every failure (no SIMD, missing file, size
  * cap, allocation failure, trap) returns null so the JS path runs instead.
+ *
+ * Same input, same bytes, all session: resize and retinex are only within a
+ * tolerance of JS, so each of them latches its path at its first call of the
+ * session (WASM if ready then, else JS for the rest of the session) instead of
+ * switching when a background load lands. Under Node (CLI, vitest) the module is
+ * read and instantiated synchronously at the first call, so batch runs use WASM
+ * from the first image; a browser host that wants the fast path for these ops
+ * awaits `loadFiltersWasm()` before their first use. A retired instance is
+ * rebuilt synchronously from the compiled module so a large call never flips the
+ * next one to JS. Median is bit-identical and switches as soon as it is ready.
  */
 
 /** Larger images run in JS: retinex scratch at this size is about 2.4 GB of the 4 GB wasm32 address space. */
@@ -39,9 +49,26 @@ let pending = null as Promise<boolean> | null;
 let disabled = false;
 let sourceOverride = null as ModuleSource | null;
 let calls = 0;
+/** Ops within a tolerance of JS (not bit-identical): their path, fixed at their first call of the session. */
+type LatchedOp = 'resize' | 'retinex';
+let latched = {} as Partial<Record<LatchedOp, boolean>>;
+
+const moduleUrl = () => new URL('../../../native/filters-wasm/filters.wasm', import.meta.url);
+
+/** Node only: the module bytes read synchronously, or null where that is impossible (browsers, workers). */
+function nodeSyncBytes(): Uint8Array<ArrayBuffer> | null {
+  const url = moduleUrl();
+  if (url.protocol !== 'file:') return null;
+  // `process.getBuiltinModule` (Node 22.3+) loads node:fs without an import a browser build would try to resolve.
+  const proc = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process;
+  const fs = proc?.getBuiltinModule?.('node:fs') as { readFileSync(path: string): Uint8Array } | undefined;
+  const nodeUrl = proc?.getBuiltinModule?.('node:url') as { fileURLToPath(url: URL): string } | undefined;
+  if (!fs || !nodeUrl) return null;
+  return new Uint8Array(fs.readFileSync(nodeUrl.fileURLToPath(url)));
+}
 
 async function defaultSource(): Promise<BufferSource> {
-  const url = new URL('../../../native/filters-wasm/filters.wasm', import.meta.url);
+  const url = moduleUrl();
   if (url.protocol === 'file:') {
     // Node (vitest, CLI): read from disk. The specifier is a variable so browser builds never resolve node:fs.
     const fsName = 'node:fs/promises', urlName = 'node:url';
@@ -82,7 +109,30 @@ async function instantiate(): Promise<boolean> {
   }
 }
 
-/** Loads the module now (tests, benches, a CLI that wants the first image fast). Resolves false when unavailable. */
+/**
+ * Synchronous load where the host can read the file synchronously (Node). Returns false, leaving the state
+ * for the async load, when it cannot; a test source override is async-only, so it models a browser.
+ */
+function loadSync(): boolean {
+  if (state !== 'idle' || sourceOverride) return false;
+  try {
+    if (typeof WebAssembly !== 'object' || !WebAssembly.validate(SIMD_PROBE)) throw new Error('no wasm SIMD');
+    const bytes = nodeSyncBytes();
+    if (!bytes) return false;
+    if (!WebAssembly.validate(bytes)) throw new Error('filters.wasm does not validate');
+    compiled = new WebAssembly.Module(bytes);
+    exportsReady = asExports(new WebAssembly.Instance(compiled, {}));
+    state = 'ready';
+    return true;
+  } catch {
+    compiled = null;
+    exportsReady = null;
+    state = 'unavailable';
+    return false;
+  }
+}
+
+/** Loads the module now (tests, benches, a browser host before its first resize or retinex). Resolves false when unavailable. */
 export function loadFiltersWasm(): Promise<boolean> {
   if (disabled) return Promise.resolve(false);
   if (state === 'ready') return Promise.resolve(true);
@@ -98,20 +148,34 @@ export function loadFiltersWasm(): Promise<boolean> {
 function readyExports(): FiltersExports | null {
   if (disabled) return null;
   if (state === 'ready' && exportsReady) return exportsReady;
+  if (state === 'idle' && loadSync()) return exportsReady;
   if (state === 'idle') void loadFiltersWasm();
   return null;
 }
 
-/** Drops the instance after a trap or a large call; the compiled module is kept and re-instantiated in the background. */
+/**
+ * Drops the instance after a trap or a large call and rebuilds it synchronously from the compiled module
+ * (allowed on a browser main thread up to 8 MB of module), so the next call does not fall back to JS.
+ */
 function retire(): void {
   exportsReady = null;
-  if (!compiled) { state = 'unavailable'; return; }
-  state = 'loading';
-  pending = instantiate();
+  try {
+    if (!compiled) throw new Error('not compiled');
+    exportsReady = asExports(new WebAssembly.Instance(compiled, {}));
+    state = 'ready';
+  } catch {
+    compiled = null;
+    state = 'unavailable';
+  }
 }
 
-function run<T>(body: (ex: FiltersExports) => T | null): T | null {
+function run<T>(op: LatchedOp | null, body: (ex: FiltersExports) => T | null): T | null {
+  if (disabled) return null;
   const ex = readyExports();
+  if (op) {
+    latched[op] ??= ex !== null;
+    if (!latched[op]) return null;
+  }
   if (!ex) return null;
   let result = null as T | null;
   let failed = false;
@@ -152,7 +216,7 @@ function withinCap(width: number, height: number): boolean {
 export function medianFilterWasm(data: Uint8ClampedArray, width: number, height: number, radius: number): Uint8ClampedArray | null {
   if (!withinCap(width, height) || data.length !== width * height * 4) return null;
   const len = data.length;
-  return run((ex) => {
+  return run(null, (ex) => {
     const lengths = [len, len];
     const ptrs = allocAll(ex, lengths);
     if (!ptrs) return null;
@@ -172,7 +236,7 @@ export function multiScaleRetinexWasm(
 ): Uint8ClampedArray | null {
   if (!withinCap(width, height) || data.length !== width * height * 4 || scales.length === 0) return null;
   const len = data.length;
-  return run((ex) => {
+  return run('retinex', (ex) => {
     const lengths = [len, len, scales.length * 8];
     const ptrs = allocAll(ex, lengths);
     if (!ptrs) return null;
@@ -197,7 +261,7 @@ export function resizeExportPixelsWasm(
   if (!withinCap(sourceWidth, sourceHeight) || !withinCap(width, height) || tables.length !== 511) return null;
   const sourceLen = sourceWidth * sourceHeight * 4, targetLen = width * height * 4;
   if (data.length !== sourceLen) return null;
-  return run((ex) => {
+  return run('resize', (ex) => {
     const lengths = [sourceLen, targetLen, tables.byteLength];
     const ptrs = allocAll(ex, lengths);
     if (!ptrs) return null;
@@ -230,4 +294,5 @@ export function resetFiltersWasmForTests(source: ModuleSource | null = null): vo
   disabled = false;
   sourceOverride = source;
   calls = 0;
+  latched = {};
 }

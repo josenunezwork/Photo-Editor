@@ -313,6 +313,19 @@ export function multiScaleRetinex(img: RgbaImage, options: RetinexOptions = {}):
     chan[2][p] = data[i + 2];
     if (data[i + 3] !== 255) fullyOpaque = false;
   }
+  // A channel with one value over every visible pixel has no retinex signal (its MSR is zero up to
+  // float rounding, which the final stretch would blow up to full range): it passes through unchanged,
+  // as on the WASM path. Hidden RGB under alpha 0 does not count.
+  const flat = [true, true, true];
+  const first = [-1, -1, -1];
+  for (let p = 0; p < n; p += 1) {
+    const i = p * 4;
+    if (data[i + 3] === 0) continue;
+    for (let c = 0; c < 3; c += 1) {
+      if (first[c] < 0) first[c] = data[i + c];
+      else if (data[i + c] !== first[c]) flat[c] = false;
+    }
+  }
 
   // The alpha plane and its per-scale blurs are channel-independent, so they are
   // computed once here instead of once per channel.
@@ -367,6 +380,7 @@ export function multiScaleRetinex(img: RgbaImage, options: RetinexOptions = {}):
 
   // Final per-channel stretch.
   for (let c = 0; c < 3; c += 1) {
+    if (flat[c]) continue; // `out` already holds the original bytes
     simplestColorBalance(msrcr[c], n, data, data, c, out.data, clip);
   }
   // alpha already copied from data in the out constructor.
