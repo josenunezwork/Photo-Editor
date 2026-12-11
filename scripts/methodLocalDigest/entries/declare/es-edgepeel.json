@@ -1,0 +1,6 @@
+{
+  "lane": "es-edgepeel",
+  "files": ["src/lib/automation/generalImage/compressionRepair.ts"],
+  "kind": "equivalent",
+  "reason": "propagateDistance rewritten with peeled first row and edge columns and write-only-on-lower; byte-equal to main's passes on 165 synthetic distance planes x 5 caps (compressionRepair.edgePeel.test.ts oracle), and measure/dering/debleed outputs byte-equal (edgeFuse MAIN_REPAIR hashes plus two new caller-counted cells). No output changes."
+}

@@ -188,41 +188,86 @@ export function edgeDistance(planes: Planes, plane: Float32Array, threshold: num
   return dist;
 }
 
+/** Calls of `propagateDistance` (each runs two passes); read by its test. */
+export const propagateDistanceCalls = { count: 0 };
+
 /**
  * The forward then backward chessboard raster passes of `edgeDistance`, in place over a seeded plane (0 at seeds,
- * cap + 1 elsewhere). Counts both passes in `edgeDistancePasses`.
+ * cap + 1 elsewhere). Counts both passes in `edgeDistancePasses`. The first row and the first and last columns of each
+ * pass are peeled out so the interior loop has no bounds tests; the three neighbours of the row already swept slide
+ * through locals, and a pixel is written only when it lowers. A seed is never lowered (every candidate is at least 1),
+ * so the result equals the plain per-pixel `Math.min` sweep byte for byte.
  */
-function propagateDistance(dist: Uint8Array, width: number, height: number): void {
+export function propagateDistance(dist: Uint8Array, width: number, height: number): void {
+  propagateDistanceCalls.count += 1;
   edgeDistancePasses.count += 1;
-  for (let yy = 0; yy < height; yy += 1) {
-    const row = yy * width;
-    for (let x = 0; x < width; x += 1) {
-      const i = row + x;
-      let v = dist[i]!;
-      if (v === 0) continue;
-      if (x > 0) v = Math.min(v, dist[i - 1]! + 1);
-      if (yy > 0) {
-        v = Math.min(v, dist[i - width]! + 1);
-        if (x > 0) v = Math.min(v, dist[i - width - 1]! + 1);
-        if (x + 1 < width) v = Math.min(v, dist[i - width + 1]! + 1);
-      }
-      dist[i] = v;
+  const last = width - 1;
+  // Forward: left, up-left, up, up-right.
+  let left = dist[0]!;
+  for (let x = 1; x < width; x += 1) {
+    const cur = dist[x]!, c = left + 1;
+    if (c < cur) { dist[x] = c; left = c; } else left = cur;
+  }
+  for (let yy = 1; yy < height; yy += 1) {
+    const row = yy * width, up = row - width;
+    let u = dist[up]!, ur = width > 1 ? dist[up + 1]! : 255;
+    let m = u < ur ? u : ur;
+    let cur = dist[row]!;
+    if (m + 1 < cur) { cur = m + 1; dist[row] = cur; }
+    left = cur;
+    let ul = u;
+    u = ur;
+    for (let x = 1; x < last; x += 1) {
+      ur = dist[up + x + 1]!;
+      m = left < ul ? left : ul;
+      if (u < m) m = u;
+      if (ur < m) m = ur;
+      cur = dist[row + x]!;
+      if (m + 1 < cur) { cur = m + 1; dist[row + x] = cur; }
+      left = cur;
+      ul = u;
+      u = ur;
+    }
+    if (last >= 1) {
+      m = left < ul ? left : ul;
+      if (u < m) m = u;
+      cur = dist[row + last]!;
+      if (m + 1 < cur) dist[row + last] = m + 1;
     }
   }
   edgeDistancePasses.count += 1;
-  for (let yy = height - 1; yy >= 0; yy -= 1) {
-    const row = yy * width;
-    for (let x = width - 1; x >= 0; x -= 1) {
-      const i = row + x;
-      let v = dist[i]!;
-      if (v === 0) continue;
-      if (x + 1 < width) v = Math.min(v, dist[i + 1]! + 1);
-      if (yy + 1 < height) {
-        v = Math.min(v, dist[i + width]! + 1);
-        if (x > 0) v = Math.min(v, dist[i + width - 1]! + 1);
-        if (x + 1 < width) v = Math.min(v, dist[i + width + 1]! + 1);
-      }
-      dist[i] = v;
+  // Backward: right, down-right, down, down-left.
+  const bottom = (height - 1) * width;
+  let right = dist[bottom + last]!;
+  for (let x = last - 1; x >= 0; x -= 1) {
+    const cur = dist[bottom + x]!, c = right + 1;
+    if (c < cur) { dist[bottom + x] = c; right = c; } else right = cur;
+  }
+  for (let yy = height - 2; yy >= 0; yy -= 1) {
+    const row = yy * width, down = row + width;
+    let d = dist[down + last]!, dl = width > 1 ? dist[down + last - 1]! : 255;
+    let m = d < dl ? d : dl;
+    let cur = dist[row + last]!;
+    if (m + 1 < cur) { cur = m + 1; dist[row + last] = cur; }
+    right = cur;
+    let dr = d;
+    d = dl;
+    for (let x = last - 1; x > 0; x -= 1) {
+      dl = dist[down + x - 1]!;
+      m = right < dr ? right : dr;
+      if (d < m) m = d;
+      if (dl < m) m = dl;
+      cur = dist[row + x]!;
+      if (m + 1 < cur) { cur = m + 1; dist[row + x] = cur; }
+      right = cur;
+      dr = d;
+      d = dl;
+    }
+    if (last >= 1) {
+      m = right < dr ? right : dr;
+      if (d < m) m = d;
+      cur = dist[row]!;
+      if (m + 1 < cur) dist[row] = m + 1;
     }
   }
 }
