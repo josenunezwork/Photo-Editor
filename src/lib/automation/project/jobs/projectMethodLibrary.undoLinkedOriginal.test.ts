@@ -170,3 +170,80 @@ it('keeps the archived original when the Undo request carries no plan target to 
   await expectArchiveKept(s.project.id, original, keptRow, archived);
   expect(host.reads).toHaveLength(0);
 });
+
+// Review round 1: the byte check must run after start() (the undo-intent write) and the photo borrow, as close to
+// the Library transaction as the async boundary allows, so a file changed in that window is not relinked.
+async function planTarget(s: Awaited<ReturnType<typeof kept>>['s']) {
+  const { readProjectMethodPlan } = await import('./projectMethodPlan');
+  const loaded = await s.database.loadItemWithJob('method-job', 0);
+  return { item: loaded.item!, target: (await readProjectMethodPlan(loaded.job!.plan)).scope.targets[0] };
+}
+
+it('keeps the archived original when the folder file is rewritten while Undo writes its intent', async () => {
+  const { s, ports, sample, original, keptRow, archived } = await kept('folder');
+  let changed = false;
+  const host = folderHost(() => changed ? { ok: true, value: new Uint8Array(sample.rgba.length).fill(7) } : { ok: true, value: sample.rgba.slice() });
+  const write = s.database.writeMethodKeepJournal.bind(s.database);
+  (s.database as { writeMethodKeepJournal: typeof write }).writeMethodKeepJournal = async (...args: Parameters<typeof write>) => {
+    if ((args[3] as { state?: string }).state === 'undo-intent') changed = true;
+    return write(...args);
+  };
+  expect(await undoProjectMethodResult('method-job', 0, ports)).toBe('undone');
+  await expectArchiveKept(s.project.id, original, keptRow, archived);
+  expect(host.reads).toHaveLength(1);
+  expect(host.write).not.toHaveBeenCalled();
+});
+
+it('keeps the archived original when the handle file is deleted while Undo writes its intent', async () => {
+  const { s, ports, original, keptRow, archived, getFile, setHandleFile } = await kept('handle');
+  const write = s.database.writeMethodKeepJournal.bind(s.database);
+  (s.database as { writeMethodKeepJournal: typeof write }).writeMethodKeepJournal = async (...args: Parameters<typeof write>) => {
+    if ((args[3] as { state?: string }).state === 'undo-intent') setHandleFile(() => Promise.reject(new DOMException('gone', 'NotFoundError')));
+    return write(...args);
+  };
+  expect(await undoProjectMethodResult('method-job', 0, ports)).toBe('undone');
+  await expectArchiveKept(s.project.id, original, keptRow, archived);
+  expect(getFile).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the archived original when the handle file is rewritten inside start()', async () => {
+  const { s, ports, sample, original, keptRow, archived, setHandleFile } = await kept('handle');
+  const { item, target } = await planTarget(s);
+  const outcome = await ports.undo({ projectId: s.project.id, projectCreatedAt: s.project.createdAt, documentRefId: original.id,
+    receipt: item.methodKeep!.publication!, target }, async () => {
+      setHandleFile(async () => new File([new Uint8Array(sample.rgba.length).fill(7)], 'photo.png'));
+      return true;
+    });
+  expect(outcome).toBe(true);
+  await expectArchiveKept(s.project.id, original, keptRow, archived);
+});
+
+it('keeps the archived original when the folder grant is forgotten inside start()', async () => {
+  const { s, ports, sample, original, keptRow, archived } = await kept('folder');
+  let gone = false;
+  // A forgotten grant answers the read as not-found (folderHost's grants list only drives the web fallback).
+  folderHost(() => gone ? { ok: false, code: 'not-found' } : { ok: true, value: sample.rgba.slice() });
+  const { item, target } = await planTarget(s);
+  const outcome = await ports.undo({ projectId: s.project.id, projectCreatedAt: s.project.createdAt, documentRefId: original.id,
+    receipt: item.methodKeep!.publication!, target }, async () => { gone = true; return true; });
+  expect(outcome).toBe(true);
+  await expectArchiveKept(s.project.id, original, keptRow, archived);
+});
+
+it('refuses to relink a handle that is not the one whose bytes were read', async () => {
+  // The row's handle is swapped for another file while Undo reads the kept-from file; Undo must not relink to it.
+  const { s, ports, sample, original, keptRow, archived, setHandleFile } = await kept('handle');
+  setHandleFile(async () => {
+    const project = (await loadProject(s.project.id))!;
+    await saveProject({ ...project, documents: project.documents.map(d => ({ ...d, originalHandle: { kind: 'file', name: 'someone-else.png' } as unknown as FileSystemFileHandle })) });
+    return new File([sample.rgba.slice()], 'photo.png');
+  });
+  const { item, target } = await planTarget(s);
+  const outcome = await ports.undo({ projectId: s.project.id, projectCreatedAt: s.project.createdAt, documentRefId: original.id,
+    receipt: item.methodKeep!.publication!, target }, async () => true);
+  expect(outcome).toBe('unavailable');
+  const after = await row(s.project.id);
+  expect(after.source).toEqual(keptRow.source);
+  expect(after.versions).toEqual(keptRow.versions);
+  expect(await journaledForDeletion(archived.tileDocumentId)).toBe(false);
+});
