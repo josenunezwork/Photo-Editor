@@ -28,6 +28,7 @@ export function batchExportResumeOf(review: BatchExportNamingPlan & {
   readonly presetRuns?: readonly {
     readonly presetId: string;
     readonly presetName: string;
+    readonly folderName: string;
     readonly settings: BatchExportSettings;
     readonly names: readonly BatchExportPlanEntry[];
   }[];
@@ -38,7 +39,9 @@ export function batchExportResumeOf(review: BatchExportNamingPlan & {
     names: review.names,
     destination: review.destination.kind,
     ...(runs && runs.length > 1
-      ? { presets: runs.map(run => ({ id: run.presetId, name: run.presetName, settings: run.settings, names: run.names })) }
+      ? { presets: runs.map(run => ({
+        id: run.presetId, name: run.presetName, folderName: run.folderName, settings: run.settings, names: run.names,
+      })) }
       : {}),
   };
 }

@@ -399,10 +399,14 @@ export interface BatchExportNamingPlan {
   readonly names: readonly BatchExportPlanEntry[];
 }
 
-/** One preset of a several-preset export as it ran: its id and name, and the settings and names it exported with. */
+/**
+ * One preset of a several-preset export as it ran: its id and name, the folder it wrote into, and the settings and
+ * names it exported with. Finishing the export writes into the same folder, even after a rename or a deletion.
+ */
 export interface BatchExportResumePreset extends BatchExportNamingPlan {
   readonly id: string;
   readonly name: string;
+  readonly folderName: string;
 }
 
 export type BatchExportResume = BatchExportNamingPlan & {

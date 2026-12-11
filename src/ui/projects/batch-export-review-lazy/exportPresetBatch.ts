@@ -3,7 +3,7 @@
  * Pure: the caller supplies the single-preset export, so a folder or a ZIP runs exactly the path one preset uses.
  */
 import type { BatchExportFailure, BatchExportPlanEntry, ControlledProjectExportResult } from '@/lib/library/batchExport';
-import { batchExportBaseName, reserveExportFileName, sanitizeBatchExportStem } from '@/lib/library/batchExportNames';
+import { batchExportBaseName, exportNameKey, reserveExportFileName, sanitizeBatchExportStem } from '@/lib/library/batchExportNames';
 import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
 
 /** Fewer ticked presets than this export as one ordinary export. */
@@ -23,10 +23,18 @@ export interface PresetExportRun {
  * Folder names for the ticked presets, in order, through the file-name planner's own rules: characters a file system
  * cannot hold become `_`, a name Windows reserves (CON, NUL…) gets a leading `_`, and two names that would land in one
  * folder get ` (2)`, ` (3)`… A dot in the name stays ("Site v1.2"): a folder has no extension to strip.
+ * Finishing a stopped export: a preset with a folder in `kept` (same order) writes into it again whatever its name is
+ * now, and every folder in `taken` (all the stopped export wrote, a deleted preset's included) is left to its preset.
  */
-export function presetFolderNames(presetNames: readonly string[]): string[] {
-  const used = new Set<string>();
-  return presetNames.map(name => {
+export function presetFolderNames(
+  presetNames: readonly string[],
+  kept: readonly (string | undefined)[] = [],
+  taken: readonly string[] = [],
+): string[] {
+  const used = new Set([...taken, ...kept.filter(folder => folder !== undefined)].map(exportNameKey));
+  return presetNames.map((name, index) => {
+    const folder = kept[index];
+    if (folder !== undefined) return folder;
     const stem = sanitizeBatchExportStem(name) || 'Preset';
     // The planner's base name prefixes `_` only for a reserved stem; the stem is already sanitised.
     const reserved = batchExportBaseName(stem).startsWith('_') && !stem.startsWith('_');

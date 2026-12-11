@@ -181,3 +181,46 @@ describe('records without presets resume exactly as main', () => {
     expect(review.names).toEqual(onlyLeft(resume.names));
   });
 });
+
+describe('a resumed preset writes into the folder it wrote before', () => {
+  // "Web/1" and "Web:1" both become the folder stem Web_1, so the second preset wrote into "Web_1 (2)".
+  const clashing: BatchExportPreset[] = [
+    { id: 'a', name: 'Web/1', settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png' } },
+    { id: 'b', name: 'Web:1', settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp' } },
+    { id: 'c', name: 'Other', settings: DEFAULT_BATCH_EXPORT_SETTINGS },
+  ];
+  const foldersOf = (review: ConfirmedBatchExportReview) => review.presetRuns?.map(run => [run.presetId, run.folderName]);
+
+  async function stoppedClashingExport(user: User) {
+    writeBatchExportPresets(clashing);
+    const recorded = await exportedRecord(user, 'Web/1', 'Web:1', 'Other');
+    expect(foldersOf(recorded.review)).toEqual([['a', 'Web_1'], ['b', 'Web_1 (2)'], ['c', 'Other']]);
+    return recorded;
+  }
+
+  it('after a preset whose name made the same folder is deleted', async () => {
+    const user = userEvent.setup();
+    const { resume } = await stoppedClashingExport(user);
+    writeBatchExportPresets(clashing.slice(1));
+    const review = await confirm(user, show(left, resume));
+    expect(foldersOf(review)).toEqual([['b', 'Web_1 (2)'], ['c', 'Other']]);
+  });
+
+  it('after the preset is renamed', async () => {
+    const user = userEvent.setup();
+    const { resume } = await stoppedClashingExport(user);
+    writeBatchExportPresets([clashing[0]!, { ...clashing[1]!, name: 'Fresh' }, { ...clashing[2]!, name: 'Web_1 (2)' }]);
+    const review = await confirm(user, show(left, resume));
+    expect(foldersOf(review)).toEqual([['a', 'Web_1'], ['b', 'Web_1 (2)'], ['c', 'Other']]);
+  });
+
+  it('and a preset ticked on resume never takes a folder the stopped export wrote, a deleted preset\'s included', async () => {
+    const user = userEvent.setup();
+    const { resume } = await stoppedClashingExport(user);
+    writeBatchExportPresets([...clashing.slice(1), { id: 'd', name: 'Web|1', settings: DEFAULT_BATCH_EXPORT_SETTINGS }]);
+    const onConfirm = show(left, resume);
+    await user.click(screen.getByRole('checkbox', { name: 'Web|1' }));
+    const review = await confirm(user, onConfirm);
+    expect(foldersOf(review)).toEqual([['b', 'Web_1 (2)'], ['c', 'Other'], ['d', 'Web_1 (3)']]);
+  });
+});

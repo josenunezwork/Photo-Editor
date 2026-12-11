@@ -534,7 +534,13 @@ export function ProjectBatchExportReviewDialog({
     if (!severalActive) return null;
     const ticked = new Set(severalIds);
     const presets = readBatchExportPresets().filter(preset => ticked.has(preset.id));
-    const folders = presetFolderNames(presets.map(preset => preset.name));
+    // A resumed preset writes into the folder it wrote before; a newly ticked one never takes a recorded folder.
+    const recorded = resume?.presets ?? [];
+    const folders = presetFolderNames(
+      presets.map(preset => preset.name),
+      presets.map(preset => recorded.find(entry => entry.id === preset.id)?.folderName),
+      recorded.map(entry => entry.folderName),
+    );
     const runs: PresetExportRun[] = [];
     for (const [index, preset] of presets.entries()) {
       const applied = normalizeBatchExportSettings(applyPresetToDraft(draft, preset));
