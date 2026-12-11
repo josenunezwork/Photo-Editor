@@ -18,6 +18,7 @@
  * first draft was delivered (the cost of the rule: each is listed); (c) seconds, model turns and paid micros after the
  * first review on the (a) tasks that are not (b).
  */
+import { isRecord } from '@/lib/guards';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
@@ -49,8 +50,6 @@ export interface TaskRow {
   readonly paidMicros: number;
   readonly paidCallsAfterReview: number;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export function refuseHeldOut(path: string): void {
   if (/held-?out|hold-?out/iu.test(path)) throw new Error(`Refusing a held-out path: ${path}`);
