@@ -1,9 +1,9 @@
 {
-  "base": "012826875587f45f217d20eb7ab8e1676ff86e84b7875d73ac3aeed3b2e8c5ac",
-  "accepted": "f65c12b7216a9fdb89062f853a4df2959fc601ea9dd1b33ffe59eafdb903c767",
+  "base": "f65c12b7216a9fdb89062f853a4df2959fc601ea9dd1b33ffe59eafdb903c767",
+  "accepted": "14af0409b9b7d0292fdb999f1399279acb5a865323aedb1ac0d7f61499ad7361",
   "declarations": [
     {
-      "lane": "w-heicraw",
+      "lane": "revert-66def6fb7",
       "files": [
         "scripts/catalogue/localMethod.ts",
         "scripts/catalogue/rawSource.ts",
@@ -11,7 +11,16 @@
         "src/lib/image/rawImageDecode.ts"
       ],
       "kind": "identity-change",
-      "reason": "RAW/.hif inputs only: the catalogue folder scan now admits .dng and .hif, and Method decodes a sniffed DNG through the new Rust/WASM RAW decoder (native/raw-wasm, sha256 pinned in rawImageDecode.ts) before decodeSourceSrgb. The decoded-source cache key gains the RAW decoder source and its wasm sha256 (keys change, a cache never outlives its run). PNG/JPEG/WebP/HEIC pixels and outputs are byte-identical. foreignImageFormat.ts (the sniff) and rawImageDecode.ts (whose RAW_WASM_SHA256 pins the binary) join the digest list because localMethod now imports them. Release re-pin needed (editor-source.json covers the changed sources). Review fix round 1: the DNG develop step moved from localMethod.ts into scripts/catalogue/rawSource.ts (same code) so the release person check, margin marks, release drift and consistency readers read a DNG original the way Method does."
+      "reason": "Automatic revert of 66def6fb7 (Merge branch cx/w-heicraw) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+    },
+    {
+      "lane": "s-trialworker",
+      "files": [
+        "src/lib/automation/generalImage/methodSampleProof.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "methodSampleProof.ts only adds admitWorkerMethodSampleTrial; runMethodSampleTrial, acceptMethodSampleTrial, proof issue and verify are unchanged. projectMethodFlow.ts runs the same runMethodSampleTrial in a worker (in-thread with run options, without Worker, or on any worker failure) and the page admits the reply only after recomputing every digest acceptance relies on. Same trials, same acceptance: methodSampleProof.workerTrial.test.ts (worker reply deep-equals the in-thread trial; each altered field refused) and projectMethodSampleTrial.offMain.test.ts."
     }
   ],
   "legacyIdentity": []

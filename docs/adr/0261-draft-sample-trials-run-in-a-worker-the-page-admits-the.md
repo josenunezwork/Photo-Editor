@@ -1,4 +1,4 @@
-# Draft: sample trials run in a worker; the page admits the reply
+# ADR 0261 — Draft: sample trials run in a worker; the page admits the reply
 
 Status: decided under the owner's delegation (2026-12-11). Lane s-trialworker.
 
