@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4f4af665786f4499e44aa308fb4e4f4232f10dcb",
-  "editorRevision": "4f4af665786f4499e44aa308fb4e4f4232f10dcb",
+  "qualifiedBase": "15e17a14add535e358875c90874ee10af2f7d663",
+  "editorRevision": "15e17a14add535e358875c90874ee10af2f7d663",
   "files": [
     {
       "path": "index.html",
@@ -5641,8 +5641,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "c3bbf63bb22be889f58d57b40fc5683015b26696fbc9c709a17101a9093106ff",
-      "bytes": 188756
+      "sha256": "3e684b09477fe263765a4671f06397f7ca15f19d39594c1f93e8b0c3b432f1e2",
+      "bytes": 189870
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
@@ -6341,8 +6341,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/proposalDiagnostic.ts",
-      "sha256": "73e259b66a4410a7562871f633fb62ec1b844d3b1307283020aaf4a7915884c5",
-      "bytes": 2639
+      "sha256": "6d6d38e9b2bc00214cbfdc7c459f2de3d15b9945897e0ecdacde271a419f9291",
+      "bytes": 5443
     },
     {
       "path": "src/lib/automation/generalImage/protocol.ts",
