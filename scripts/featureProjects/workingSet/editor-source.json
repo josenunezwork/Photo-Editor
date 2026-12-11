@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6079dcd3d71262440a5bb90641cb0fc751bbc900",
-  "editorRevision": "6079dcd3d71262440a5bb90641cb0fc751bbc900",
+  "qualifiedBase": "8bd6c6070cdee05d81d39c9a125750242bf3a2f4",
+  "editorRevision": "8bd6c6070cdee05d81d39c9a125750242bf3a2f4",
   "files": [
     {
       "path": "index.html",
@@ -11541,8 +11541,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetProjectLookSave.tsx",
-      "sha256": "c66ed22c3971c9c3a1aee7547284a03094b8e26cbb71ff91b1497bda322010dc",
-      "bytes": 11504
+      "sha256": "30e519b06a4bb21271d41a20a64af71cad4776951980e1c6a90b03c0dfc9c28e",
+      "bytes": 11877
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx",
