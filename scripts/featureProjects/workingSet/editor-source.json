@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "53d2174a3c49d6399f744313662771fd89fa3b47",
-  "editorRevision": "53d2174a3c49d6399f744313662771fd89fa3b47",
+  "qualifiedBase": "c56de315825195b5f65ea4b221b1f023a32794ea",
+  "editorRevision": "c56de315825195b5f65ea4b221b1f023a32794ea",
   "files": [
     {
       "path": "index.html",
@@ -6898,6 +6898,11 @@
       "path": "src/lib/automation/project/aiTreatmentRunApproval.ts",
       "sha256": "c4ce27e24ddd277c2a2bfc75dd5bbdc25929f7cbe65a04e737a1dc68037a6dc8",
       "bytes": 17136
+    },
+    {
+      "path": "src/lib/automation/project/context/contextForgetStore.ts",
+      "sha256": "90f054779ee24f9ff45787c8a1c9847a368211785396871a20f48922231998c2",
+      "bytes": 5478
     },
     {
       "path": "src/lib/automation/project/context/contextNotesStore.ts",
@@ -17770,6 +17775,11 @@
       "bytes": 4106
     },
     {
+      "path": "src/ui/projects/project-methods-lazy/ProjectContextLearnedPanel.tsx",
+      "sha256": "58ffbba01d6f18db5ad02bec5aca1bfaa64f91c60e5cc51c56e0526b4937617d",
+      "bytes": 7980
+    },
+    {
       "path": "src/ui/projects/project-methods-lazy/ProjectContextWhyLine.tsx",
       "sha256": "35bb2d55a4f81179f86f480dd3dfc22d139d6f4643cd485c045daefb7811fc33",
       "bytes": 1592
@@ -17941,8 +17951,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "3641f86abf4ed3d802ddbf932588f016c2c59f2fa6e6bdb99a26b1562f964f0d",
-      "bytes": 126241
+      "sha256": "c2d19981041de821967ad9966a08ea8e3387897f696fb65fa4e0d8bda25dc491",
+      "bytes": 126726
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
@@ -17970,14 +17980,19 @@
       "bytes": 3527
     },
     {
+      "path": "src/ui/projects/project-methods-lazy/projectContextLearnedCopy.ts",
+      "sha256": "73dc218262c5581753ed691f65ac86d179c4b4a45f6f4a3c7bdc8960d5d6b426",
+      "bytes": 1193
+    },
+    {
       "path": "src/ui/projects/project-methods-lazy/projectContextSceneCopy.ts",
       "sha256": "b4d982c80eed42bb191c94f9b7c72efffe2669ff40fb6cd015ad5ae2117098c9",
       "bytes": 1917
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectContextSources.ts",
-      "sha256": "b708dd9f818230e0569d5526ea0cab5405c5a0ff7ccc861c58f4e6f721664b57",
-      "bytes": 9599
+      "sha256": "84902b7f4d8dfc4774fac40ed785acd6167de474392056c6f004219bc6b1d3ba",
+      "bytes": 10380
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectContextWhyCopy.ts",
