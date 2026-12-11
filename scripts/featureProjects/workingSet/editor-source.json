@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ccca52665a9dfcc57ee285c1872d335ef45d2a45",
-  "editorRevision": "ccca52665a9dfcc57ee285c1872d335ef45d2a45",
+  "qualifiedBase": "4b950fa8066ba1c18f55642c32f5a6f8192367f5",
+  "editorRevision": "4b950fa8066ba1c18f55642c32f5a6f8192367f5",
   "files": [
     {
       "path": "index.html",
@@ -7353,6 +7353,11 @@
       "path": "src/lib/automation/project/projectVisualAnalysisPlanning.ts",
       "sha256": "c3f6af9533618269fd38f9ec5758e6b32bbeb911fd20115eed736640d8e55f0e",
       "bytes": 10902
+    },
+    {
+      "path": "src/lib/automation/project/schedule/runSchedule.ts",
+      "sha256": "4255c5fb2b9ef7c904ff09fd827e2b70f1ec0fc4e9bd41975d99ad243f697923",
+      "bytes": 11955
     },
     {
       "path": "src/lib/automation/provider/agentBrowserProviderTurn.ts",
@@ -17361,8 +17366,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "0df828604f45be0b0711f509b08d72f3847cb7068a12e961f01d5a01ca2d16df",
-      "bytes": 221335
+      "sha256": "23840eb1ac38875bc81283fd21e4e3b533f95ac9afa713c50ae01be4343f7ceb",
+      "bytes": 221444
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -17518,6 +17523,11 @@
       "path": "src/ui/projects/ProjectWaitingNotice.tsx",
       "sha256": "43138e51760ed900b39cb94c382b10962b04943632b8fd55fc20c0a23c23c80e",
       "bytes": 7049
+    },
+    {
+      "path": "src/ui/projects/ScheduleRunDialog.tsx",
+      "sha256": "4f914590820d1c60254de0de5fc402ce0e2197cc4b0b70620b95bb8956bfcd3d",
+      "bytes": 11595
     },
     {
       "path": "src/ui/projects/SyncControls.tsx",
@@ -18943,6 +18953,11 @@
       "path": "src/ui/projects/saveProjectEdit.ts",
       "sha256": "196bd68674b20c1468469bce787f46b5ea2fceea0ffb514b7e659389ee9ceefb",
       "bytes": 7640
+    },
+    {
+      "path": "src/ui/projects/scheduleRunCopy.ts",
+      "sha256": "b5a2afc968ab2b2ea5792eb344119307c78075d202922b7124361168bb80b1d8",
+      "bytes": 1614
     },
     {
       "path": "src/ui/projects/snapshot-open-lazy/ProjectSnapshotOpenDialog.tsx",
