@@ -54,5 +54,10 @@ describe('perspective straighten and crop wording', () => {
     expect(await planLocalGeometry({ ...input, areaEdit: true }, source, signal)).toEqual({
       kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.scope,
     });
+    // With a model allowance the planner reads the request instead of a 0 s refusal; a selection still refuses.
+    expect(await planLocalGeometry({ ...input, maxModelCostMicros: 400_000 }, source, signal)).toBeNull();
+    expect(await planLocalGeometry({ ...input, maxModelCostMicros: 400_000, areaEdit: true }, source, signal)).toEqual({
+      kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.scope,
+    });
   });
 });

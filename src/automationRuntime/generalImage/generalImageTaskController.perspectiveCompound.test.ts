@@ -156,14 +156,18 @@ describe('compound perspective planning', () => {
     expect(worker.imageEdit).not.toHaveBeenCalled();
   });
 
+  const unsplit = [
+    'Straighten the verticals and brighten the photo while preserving the label.',
+    'Straighten the verticals and crop to 201 × 151 pixels, then crop to 151 × 201 pixels.',
+  ];
+
   it.each([
     { text: 'Straighten the verticals but do not crop.', selected: false, summary: PERSPECTIVE_STRAIGHTEN_COPY.fullViewChoice },
     { text: goal, selected: true },
-    { text: 'Straighten the verticals and brighten the photo while preserving the label.', selected: false, summary: PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination },
-    { text: 'Straighten the verticals and crop to 201 × 151 pixels, then crop to 151 × 201 pixels.', selected: false, summary: PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination },
-  ])('refuses incompatible scope for $text (selection $selected)', async ({ text, selected, summary = PERSPECTIVE_STRAIGHTEN_COPY.scope }) => {
+    ...unsplit.map(text => ({ text, selected: false, summary: PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination, maxModelCostMicros: 0 })),
+  ])('refuses incompatible scope for $text (selection $selected)', async ({ text, selected, summary = PERSPECTIVE_STRAIGHTEN_COPY.scope, maxModelCostMicros }) => {
     const { controller, worker, publish, start, originalDoc, raster, sourceHash } = await fixture({ selected });
-    await start(text);
+    await start(text, true, maxModelCostMicros);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'unsupported', summary, candidates: [] });
     expect(worker.propose).not.toHaveBeenCalled();
     expect(worker.status).not.toHaveBeenCalled();
@@ -172,6 +176,14 @@ describe('compound perspective planning', () => {
     expect(useEditorStore.getState().document).toBe(originalDoc);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(digest(raster.data)).toBe(sourceHash);
+  });
+
+  it.each(unsplit)('hands “%s” to the planner when the task has a model allowance', async text => {
+    const { controller, worker, publish, start } = await fixture();
+    await start(text);
+    expect(worker.propose.mock.calls.filter(([request]) => request.role === 'planner')).toHaveLength(1);
+    expect(controller.getSnapshot().summary).not.toBe(PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination);
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it('does not call the planner without a model allowance', async () => {
