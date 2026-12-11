@@ -1094,7 +1094,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       setActivity(null);
     }
   };
-  const undoAll = async (ordinals: readonly number[]) => {
+  // `dialog: false` runs without the Undo All Kept dialog (Undo the N That Differ); progress stays in the footer.
+  const undoAll = async (ordinals: readonly number[], { dialog = true }: { readonly dialog?: boolean } = {}) => {
     if (!actions || busy || reviewMutationInProgress.current || !ordinals.length) return;
     reviewMutationInProgress.current = true;
     refreshVersion.current += 1;
@@ -1103,7 +1104,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     setUndoAllSummary(null);
     setShowOnly(null);
     setOperationPins(new Set(ordinals));
-    setUndoAllPhase({ kind: 'running', done: 0, total: ordinals.length, stopping: false });
+    if (dialog) setUndoAllPhase({ kind: 'running', done: 0, total: ordinals.length, stopping: false });
+    else setUndoAllPhase(null);
     setActivity({ kind: 'undo-all', done: 0, total: ordinals.length });
     const outcomes = new Map<number, ProjectMethodUndoOutcome>();
     const storageDetails = new Map<number, string>();
@@ -1675,6 +1677,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (documentRefId && saved.holds.get(ordinal) !== documentRefId) changeHold(ordinal, documentRefId, true);
     }
   };
+  // Kept tiles Most Different First flagged once the whole Kept section is measured; each goes through the card's own Undo.
+  const differingToUndo = (state: ProjectMethodResultRow['state'], sectionRows: readonly ProjectMethodResultRow[]) => {
+    const ranking = differenceRankings.get(state);
+    if (state !== 'kept' || !terminal || !actions || !ranking || ranking.measured < sectionRows.length) return [];
+    const keptRows = new Set(sectionRows.flatMap(row => row.state === 'kept' ? [row.ordinal] : []));
+    return [...ranking.results.keys()].filter(ordinal => keptRows.has(ordinal)).sort((a, b) => a - b);
+  };
   const differenceOf = (state: ProjectMethodResultRow['state'], ordinal: number) => {
     const ranking = differenceRankings.get(state);
     const reason = ranking?.results.get(ordinal)?.reason;
@@ -1692,6 +1701,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const sectionView = sectionComparisonViews[state];
     const storefront = state === 'undone' ? undefined : storefrontSections[state];
     const differing = storefront?.mostDifferent ? differingToHold(state, sectionRows) : [];
+    const differingKept = storefront?.mostDifferent ? differingToUndo(state, sectionRows) : [];
     const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || (previews.get(row.ordinal)?.key === comparisonKey(row) && previews.get(row.ordinal)?.pixels?.logo));
     const storefrontToggle = <button aria-pressed={Boolean(storefront)} className={GHOST_TOGGLE} type="button"
       onClick={() => setStorefrontSections(current => ({ ...current, [state]: current[state] ? undefined : { guides: false } }))}>
@@ -1718,6 +1728,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         {storefront?.mostDifferent ? <span className="text-[11px] text-secondary" data-project-method-difference-status="true" role="status">{differenceStatus(state, sectionRows.length)}</span> : null}
         {storefront?.mostDifferent && differing.length > 0 ? <button className={GHOST} type="button" data-project-method-hold-differing="true"
           disabled={busy} onClick={() => holdDiffering(differing)}>{REVIEW_COPY.holdDiffering(differing.length)}</button> : null}
+        {differingKept.length > 0 ? <button className={GHOST} type="button" data-project-method-undo-differing="true"
+          disabled={busy} onClick={() => void undoAll(differingKept, { dialog: false })}>{REVIEW_COPY.undoDiffering(differingKept.length)}</button> : null}
       </> : null}
     </div>;
   };

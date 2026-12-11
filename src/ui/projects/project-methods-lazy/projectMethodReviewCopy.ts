@@ -22,6 +22,8 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   differenceTooFew: 'Too few to compare',
   /** Holds every Ready tile Most Different First flagged, in one press. */
   holdDiffering: (count: number) => `Hold the ${count} That Differ`,
+  /** Undoes every Kept tile Most Different First flagged, in one press, through each photo's own Undo. */
+  undoDiffering: (count: number) => `Undo the ${count} That Differ`,
   differenceUnreadable: (count: number) => `${count} could not be compared`,
   /** One line under a Storefront tile that differs from the rest of its section. */
   differenceReason: {
