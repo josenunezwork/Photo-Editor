@@ -1,6 +1,0 @@
-{
-  "lane": "ag-perspmenu",
-  "files": ["src/lib/automation/generalImage/layerProgramRunner.ts"],
-  "kind": "equivalent",
-  "reason": "Only the perspective-reframe scope guard in executeLayerProgram changes: a reframe-only perspective program now runs under a user or write permission mask. Saved Looks (methodLocalRunner) run a 'frame' reframe with no permission mask, so no saved Look can carry a masked perspective program; their execution is byte-identical."
-}
