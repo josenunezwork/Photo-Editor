@@ -106,6 +106,7 @@ import {
   repairLayerLineage,
   repairLayerProgramDraft,
   repairRemovalFallbackDraft,
+  residueMattePartId,
   surgicalCandidateWins,
   surgicalScopeAt,
   stageSurgicalServiceResult,
@@ -154,6 +155,7 @@ import {
 } from '@/lib/automation/generalImage/matteExpr';
 import { admitsSoftWithin, conservativeWritePermission, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, paidZoneWriteScope, reliableEdgeProtectedMask, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import { ablateLayerBlame, blameAblationEligible, describeLayerBlame } from './layerBlameAblation';
+import { measureRecolorResidueMatte } from '@/lib/automation/generalImage/residueMatte';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
 import { measureAttachedShadowConfidence } from '@/lib/automation/generalImage/objectShadowGrounding';
@@ -985,6 +987,52 @@ export function attachedShadowUnion(
       };
     },
   };
+}
+
+/**
+ * The flow's atlas with host-measured parts on top (a recolour's residue matte, `residueMattePartId`). A registered
+ * part is a full working-grid mask, reliable by construction, projected onto the native grid like an attached shadow.
+ * Every other ref goes to `base` unchanged, so with nothing registered the atlas answers exactly as `base` does.
+ */
+export function hostPartsAtlas(base: PartAtlas, parts: ReadonlyMap<PartId, Uint8Array>): PartAtlas {
+  const own = (ref: PartRef) => ('part' in ref ? parts.get(ref.part) : undefined);
+  return {
+    ...base,
+    getMask(ref, grid, roi) {
+      const mask = own(ref);
+      if (!mask) return base.getMask(ref, grid, roi);
+      const size = grid === 'working' ? base.workingSize : base.nativeSize;
+      return projectWriteScope(mask, base.workingSize, size, roi ?? { x: 0, y: 0, ...size });
+    },
+    isReliable: ref => own(ref) !== undefined || base.isReliable(ref),
+  };
+}
+
+/** Floor band under a subject when the scene has no measured floor: the base's lower fifth down past the base. */
+const CONTACT_FLOOR_BASE_SHARE = 0.2;
+const CONTACT_FLOOR_BELOW_SHARE = 0.25;
+const CONTACT_FLOOR_SIDE_SHARE = 0.25;
+
+/**
+ * Subject and floor boxes (0-10000 grid) for the repair ladder's ground-composite contact-shadow rung. The subject is
+ * the scene's measured subject box; the floor is a reliable measured `floor` part, else (plain studio backdrop only)
+ * the band around the subject's base: the worker resolves its own product and floor masks first and reads these
+ * boxes only without them, and it never counts subject pixels as floor. Null when either cannot be grounded.
+ */
+export function contactShadowBoxesFor(scene: LayerProgramWireScene): Readonly<{ subject: NormRect; floor: NormRect }> | null {
+  if (!scene.subject || scene.subject.width <= 0 || scene.subject.height <= 0) return null;
+  const subject = pixelRectToNormRect(scene.subject, scene.working.width, scene.working.height);
+  const measured = scene.parts.find(part => part.kind === 'floor' && part.reliable)?.box;
+  if (measured) return Object.freeze({ subject, floor: measured });
+  if (scene.backdrop !== 'plain') return null;
+  const w = subject.right - subject.left, h = subject.bottom - subject.top;
+  const floor = {
+    left: Math.max(0, Math.round(subject.left - w * CONTACT_FLOOR_SIDE_SHARE)),
+    top: Math.max(0, Math.round(subject.bottom - h * CONTACT_FLOOR_BASE_SHARE)),
+    right: Math.min(NORM_RECT_GRID, Math.round(subject.right + w * CONTACT_FLOOR_SIDE_SHARE)),
+    bottom: Math.min(NORM_RECT_GRID, Math.round(subject.bottom + h * CONTACT_FLOOR_BELOW_SHARE)),
+  };
+  return floor.right > floor.left && floor.bottom > floor.top ? Object.freeze({ subject, floor }) : null;
 }
 
 /**
@@ -1983,7 +2031,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     sourceSha256,
     workingSource,
     nativeSource,
-    atlas,
+    atlas: inputAtlas,
     pace,
     sharePreviews,
     imageServicesAllowed,
@@ -2001,6 +2049,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     onDraftArrived,
     onVerdict,
   } = input;
+  // Parts the host measures mid-flow (a recolour's residue matte) join the atlas every render and check reads.
+  const hostParts = new Map<PartId, Uint8Array>();
+  const atlas = hostPartsAtlas(inputAtlas, hostParts);
   let scene = input.scene;
   if (input.steerDirection && scene.perspective) {
     // The initial compound describes one turn. A later turn can retain the frame, replace it, or drop it.
@@ -6094,6 +6145,32 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       collars.set(layerId, collar);
       return 'measured';
     };
+    // A recolour's leftover surface colour in the reviewed draft, measured on the working grid and registered as the
+    // layer's residue part so the ladder's residue-matte touch-up can write it. Called by the ladder only after the same
+    // recolour failed twice; a post layer on a reframed grid is left alone (the matte lives on the source grid).
+    const measureResidueForTarget = (layerId: string): false | 'measured' => {
+      const layer = program!.pre.find(item => item.id === layerId);
+      const draft = execution ?? bestExecution;
+      const raster = draft?.reframeFrame ? draft.preReframeRaster : draft?.raster;
+      const { width, height } = workingSource;
+      if (layer?.kind !== 'patch' || !raster || raster.width !== width || raster.height !== height) return false;
+      // The layer's own matte (where minus protect), not its written alpha: the residue is where it did NOT write.
+      const matte = baseResolveMatte(layer.where, layer.protect, atlas, 'working');
+      const part = resolvedMatteWriteAlpha(matte, workingSource, { x: 0, y: 0, width, height });
+      if (!part?.some(Boolean)) return false;
+      // Edge-protected parts (hardware, printed detail) are never residue: the recolour keeps them on purpose.
+      let exclude = null as Uint8Array | null;
+      for (const id of atlas.listEdgeProtectedParts?.() ?? []) {
+        const mask = atlas.getMask({ part: id }, 'working');
+        if (mask?.length !== width * height) continue;
+        exclude ??= new Uint8Array(width * height);
+        for (let i = 0; i < mask.length; i++) if (mask[i]) exclude[i] = 255;
+      }
+      const residue = measureRecolorResidueMatte({ source: workingSource, draft: raster, box: matte.roi, part, exclude });
+      if (!residue) return false;
+      hostParts.set(residueMattePartId(layerId), residue.alpha);
+      return 'measured';
+    };
     const surgicalScope = surgery?.layerId === repairDoubt.layerId && repairDoubt.about === 'what'
       ? surgery.remaining : undefined;
     const targetedSurgery = surgicalScope && sharePreviews && input.rankLayerCandidates
@@ -6127,6 +6204,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           activeDoubtsForLayer: verdict.doubts.filter(doubt => doubt.layerId === repairDoubt!.layerId),
           triedForFinding: findings.tried(repairDoubt),
           markCollar: measureCollarForTarget,
+          recolorResidue: measureResidueForTarget,
+          contactShadowBoxes: () => contactShadowBoxesFor(scene),
         });
     // A failed scoped fallback closes unscoped model redos. The paid regional step stays open: it is bound to the
     // layer's registered matte, pixel-locked, and kept only if it beats the local draft.
