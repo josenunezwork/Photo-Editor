@@ -24,7 +24,15 @@ const stillThere = (box: NormRect | null, primitive: Doubt['primitive'] = 'edit-
 
 type Surface = 'flat' | 'textured';
 
-function setup(surface: Surface, finding: Doubt | null) {
+/**
+ * Logo pixels outside the grounded matte (the witness measures only the matte): left on every draft. A finding box that
+ * spans them reaches past what the witness read, so the measurement cannot contradict it.
+ */
+const LEFTOVER = [rect(1, 30, 6, 20), rect(89, 30, 6, 20)];
+/** A box across the whole width whose centre lies inside the matte, covering both leftovers. */
+const ACROSS: NormRect = { left: 0, top: 3000, right: 10000, bottom: 5300 };
+
+function setup(surface: Surface, finding: Doubt | null, options: { leftover?: boolean } = {}) {
   const f = createFixture('single');
   const mask = rect(20, 22, 56, 44);
   f.masks.s1 = mask;
@@ -32,10 +40,11 @@ function setup(surface: Surface, finding: Doubt | null) {
   const surround = (i: number) => surface === 'flat' ? 236 : 130 + ((i * 7) % 13) - 6;
   for (let i = 0; i < mask.length; i++) {
     const tone = surround(i);
-    f.source.data.set(mask[i] ? [200, 30, 40, 255] : [tone, tone, tone, 255], i * 4);
+    const left = options.leftover && LEFTOVER.some(part => part[i]);
+    f.source.data.set(mask[i] || left ? [200, 30, 40, 255] : [tone, tone, tone, 255], i * 4);
   }
   const calls = { paid: [] as Source[], reviews: 0, repairTurns: 0, trace: [] as RegionalRepairTraceEvent[], ran: [] as string[],
-    journal: [] as string[] };
+    journal: [] as string[], ranksAfterReview: 0 };
   const input: LayerProgramFlowInput = {
     ...f.flowInput,
     goal: 'Remove the corner logo.',
@@ -51,6 +60,10 @@ function setup(surface: Surface, finding: Doubt | null) {
       if (context.mode === 'plan') return plan;
       calls.repairTurns++;
       return { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain the local result.', deliverBestDraft: true, summary: 'Retain result.' };
+    },
+    rankLayerCandidates: async (...args) => {
+      if (calls.reviews > 0) calls.ranksAfterReview++;
+      return f.flowInput.rankLayerCandidates!(...args);
     },
     review: async () => {
       calls.reviews++;
@@ -151,4 +164,27 @@ it('a failed review whose finding is not gating still takes the rule on a featur
   expect(advisory(calls.trace)).toHaveLength(1);
   expect([calls.reviews, calls.repairTurns, calls.paid.length]).toEqual([1, 0, 0]);
   expect(outcome.status === 'completed' && outcome.externalPhase).toBe('ready');
+});
+
+// Review round 1 (opus, high): the rule checked only that the finding box was centred in the matte. The witness measures
+// the matte alone, so a correct "logo still there" finding about remnants outside it was dropped and the draft with the
+// remnants delivered Ready (exit 0). A finding box that reaches past the witnessed matte keeps main's path.
+it('a finding box reaching past the witnessed matte keeps main\'s path: remnants outside the matte are not delivered Ready', async () => {
+  const { input, calls } = setup('flat', stillThere(ACROSS), { leftover: true });
+  const outcome = await runLayerProgramFlow(input);
+  expect(advisory(calls.trace), 'the measurement does not cover the finding').toHaveLength(0);
+  expect(calls.repairTurns + calls.paid.length + calls.reviews - 1, 'main\'s ladder ran after the first review').toBeGreaterThan(0);
+  expect(outcome.status === 'completed' && outcome.externalPhase).not.toBe('ready');
+});
+
+// Review round 1 (opus, low): the still-present re-ask is skipped only when the clean-first-draft rule will deliver the
+// draft at the decision point. Where the rule does not fire, the re-ask runs as on main.
+it.each([
+  ['the rule fires: no re-ask', stillThere(INSIDE), false, 1, 0],
+  ['the rule does not fire: the re-ask runs', stillThere(ACROSS), true, 0, 1],
+] as const)('still-present re-ask follows the decision-point rule (%s)', async (_label, finding, leftover, advised, reasked) => {
+  const { input, calls } = setup('flat', finding, { leftover });
+  await runLayerProgramFlow(input);
+  expect(advisory(calls.trace)).toHaveLength(advised);
+  expect(calls.ranksAfterReview > 0 ? 1 : 0, 'ranker calls after the first review (the re-ask)').toBe(reasked);
 });

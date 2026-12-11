@@ -1721,6 +1721,23 @@ function regionalRemovalInstruction(
   return paidRemovalBrief(noun ? { ...fields, target: noun, keep: fields.keep.filter(label => label !== noun.toLowerCase()) } : fields);
 }
 
+/**
+ * Slack, on the 0..10000 grid, a review finding box may reach past the witnessed matte box and still count as inside
+ * it: the critic draws boxes by eye around the matte it was shown. Mirrored in scripts/engine-eval/postDraftWaste.ts.
+ */
+export const MEASURED_FLAT_FINDING_MARGIN = 250;
+
+/**
+ * Whether a review finding box lies wholly inside the witnessed matte box, widened by MEASURED_FLAT_FINDING_MARGIN on
+ * each side. The removal witness measures only the matte, so a finding that reaches past it (a remnant outside the
+ * grounded matte) is not contradicted by a clean read.
+ */
+export function findingBoxWithinWitnessedMatte(box: NormRect | null, matte: NormRect | null): boolean {
+  if (!box || !matte) return false;
+  const m = MEASURED_FLAT_FINDING_MARGIN;
+  return box.left >= matte.left - m && box.top >= matte.top - m && box.right <= matte.right + m && box.bottom <= matte.bottom + m;
+}
+
 /** One removal-witness read of a draft and the footprint it was read on (the grounded core, null when none, and the matte). */
 interface RemovalWitnessRead {
   readonly defects: RemovalDraftDefectWitness;
@@ -3180,8 +3197,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
    * The clean-first-draft rule: the witness reads that back delivering a first draft with its review findings as advice,
    * or null to keep today's path. Holds only when the repair ladder would run next (`failed`), before any rung ran on the program (no attempts), with no gating measured doubt and no
    * removal layer the witness flags, when every review finding sits on a removal layer whose draft the witness measures
-   * featureless (removalDraftMeasuresFlat) and actually edited, with its box centred inside that layer's witnessed
-   * matte. A protected-detail finding, a finding without a box, or a named next repair keep today's path.
+   * featureless (removalDraftMeasuresFlat) and actually edited, with its whole box inside that layer's witnessed matte
+   * (findingBoxWithinWitnessedMatte): the witness reads only the matte, so a box reaching past it names pixels the
+   * measurement never saw. A protected-detail finding, a finding without a box, or a named next repair keep today's path.
    */
   const measuredFlatAdvisory = (
     failed: boolean, doubts: readonly Doubt[], active: LayerProgram, draft: LayerProgramExecutionResult,
@@ -3200,9 +3218,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         numbers = witnessReadNumbers('local', read, read.defects);
         reads.set(doubt.layerId, numbers);
       }
-      const matte = numbers.matte.box;
-      const x = (doubt.box.left + doubt.box.right) / 2, y = (doubt.box.top + doubt.box.bottom) / 2;
-      if (!matte || x < matte.left || x > matte.right || y < matte.top || y > matte.bottom) return null;
+      if (!findingBoxWithinWitnessedMatte(doubt.box, numbers.matte.box)) return null;
     }
     return reads;
   };

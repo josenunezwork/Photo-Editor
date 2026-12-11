@@ -10,7 +10,7 @@
  * Rule levels, narrowest last (the last one is the shipped rule):
  * - `clean`: every pass-1 witness on the first draft reads clean and the first review failed at least one finding, all on
  *   witnessed layers.
- * - `covered`: `clean`, and every failed finding's box is centred inside its layer's witnessed matte.
+ * - `covered`: `clean`, and every failed finding's box lies wholly inside its layer's witnessed matte (FINDING_MARGIN slack).
  * - `flat`: `covered`, and every witness read measures the matte featureless against its surround (FLAT_SCORE_KEYS ~ 0,
  *   retained contour exactly 0).
  *
@@ -109,10 +109,14 @@ export function readIsFlat(read: WitnessRead): boolean {
   });
 }
 
-export function boxCentredInside(box: Box | null | undefined, matte: Box | null | undefined): boolean {
+/** Grid slack past the matte box (mirrors MEASURED_FLAT_FINDING_MARGIN in layerProgramFlow). */
+export const FINDING_MARGIN = 250;
+
+/** Whether a finding box lies wholly inside the matte box widened by FINDING_MARGIN (mirrors findingBoxWithinWitnessedMatte). */
+export function boxWithinMatte(box: Box | null | undefined, matte: Box | null | undefined): boolean {
   if (!box || !matte) return false;
-  const x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2;
-  return x >= matte.left && x <= matte.right && y >= matte.top && y <= matte.bottom;
+  const m = FINDING_MARGIN;
+  return box.left >= matte.left - m && box.top >= matte.top - m && box.right <= matte.right + m && box.bottom <= matte.bottom + m;
 }
 
 /** Rule levels the first draft meets, or null when the first review's findings are unreadable. */
@@ -123,7 +127,7 @@ export function ruleLevels(batch: ReadonlyMap<string, TraceEvent>, findings: rea
   if (!failed.length || !failed.every(finding => typeof finding.layerId === 'string' && batch.has(finding.layerId))) return [];
   const levels: RuleLevel[] = ['clean'];
   const readsFor = (finding: Finding) => batch.get(finding.layerId!)?.reads ?? [];
-  if (!failed.every(finding => readsFor(finding).some(read => boxCentredInside(finding.box, read.matte?.box)))) return levels;
+  if (!failed.every(finding => readsFor(finding).some(read => boxWithinMatte(finding.box, read.matte?.box)))) return levels;
   levels.push('covered');
   const reads = [...batch.values()].flatMap(event => event.reads ?? []);
   if (reads.length && reads.every(readIsFlat)) levels.push('flat');

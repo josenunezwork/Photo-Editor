@@ -81,6 +81,9 @@ describe('postDraftWaste', () => {
       .toEqual(['clean', 'covered']);
     expect(analyseTask(writeTask(root, 'outside', { findings: [finding({ left: 100, top: 100, right: 900, bottom: 900 })] }), root)!.levels)
       .toEqual(['clean']);
+    // Centred in the matte but reaching past it (review round 1): the witness never read the far part.
+    expect(analyseTask(writeTask(root, 'across', { findings: [finding({ left: 0, top: 9300, right: 10000, bottom: 9800 })] }), root)!.levels)
+      .toEqual(['clean']);
   });
 
   it('a flagged witness, an accepted first review or an unreadable review never fires', () => {
