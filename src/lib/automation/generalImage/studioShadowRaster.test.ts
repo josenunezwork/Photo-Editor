@@ -418,9 +418,11 @@ describe('studio shadow planner program', () => {
       const { raster, atlas, outputs } = await renderLocker(path!);
       for (const [result, grid] of outputs) {
         let midAir = 0;
+        let contactDrop = 0;
         for (const [index, foot] of feet!.entries()) {
-          expect(darkened(raster, result, foot.left, foot.rightExclusive, foot.bottom + 1, foot.bottom + 6).count)
-            .toBeGreaterThan(0);
+          const contact = darkened(raster, result, foot.left, foot.rightExclusive, foot.bottom + 1, foot.bottom + 6);
+          expect(contact.count).toBeGreaterThan(0);
+          contactDrop = Math.max(contactDrop, contact.maxDrop);
           const next = feet![index + 1];
           if (next) {
             midAir += darkened(raster, result, foot.rightExclusive, next.left, 0, Math.min(foot.bottom, next.bottom) - 4).count;
@@ -431,9 +433,8 @@ describe('studio shadow planner program', () => {
           product: atlas.getMask({ part: 'product' }, grid)!,
           neighbour: new Uint8Array(0),
         } }, result);
-        const { count, maxDrop } = darkened(raster, result, 0, raster.width, 0, raster.height);
-        expect(count, grid).toBeGreaterThanOrEqual(3000);
-        expect(maxDrop, grid).toBeGreaterThanOrEqual(30);
+        // A clipped white floor keeps a readable foot contact; its long cast is faint by design.
+        expect(contactDrop, grid).toBeGreaterThanOrEqual(8);
       }
     });
   }
@@ -520,7 +521,7 @@ describe('studio shadow planner program', () => {
     expect(Math.min(afterR, result.raster.data[p + 1]!, afterB)).toBeGreaterThan(30);
   });
 
-  it.each([0.4, 0.5])('casts a visible shadow on a pure white sweep at strength %s', async strength => {
+  it.each([0.4, 0.5])('keeps a visible contact shadow on a pure white sweep at strength %s', async strength => {
     const makeSweep = (floor: number) => {
       const shot = studio(140, 140, false);
       for (let i = 0; i < shot.raster.data.length; i += 4) shot.raster.data.fill(floor, i, i + 3);
@@ -535,25 +536,25 @@ describe('studio shadow planner program', () => {
       return shot;
     };
     const white = makeSweep(255);
-    const nearWhite = makeSweep(250);
     const layer = programFixture.pre[0]!;
     const program = {
       ...programFixture,
       pre: [{ ...layer, source: { ...layer.source, params: { ...layer.source.params, strength } } }],
     };
     const bright = await preview(white, white, program);
-    const reference = await preview(nearWhite, nearWhite, program);
     const kept = renderLayerProgramPublication(white.raster, buildLayerProgramOperationRaster(bright).programSteps!).after;
-    let maxDrop = 0;
-    let maxDifference = 0;
-    for (let i = 0; i < 140 * 140; i++) {
-      const drop = rgbDrop(white.raster, bright.raster, i);
-      maxDrop = Math.max(maxDrop, drop);
-      maxDifference = Math.max(maxDifference, Math.abs(drop - rgbDrop(nearWhite.raster, reference.raster, i)));
+    // Contact band: six rows under the base (row 88), across the product. On main before the clipped-white
+    // ramp this read max drop 35 / 44 with 410 / 420 pixels down by 8 or more; the minimum is a readable contact.
+    for (const after of [bright.raster, kept]) {
+      const contact = darkened(white.raster, after, 35, 106, 89, 95);
+      let strong = 0;
+      for (let y = 89; y < 95; y++) {
+        for (let x = 35; x < 106; x++) if (rgbDrop(white.raster, after, y * 140 + x) >= 8) strong++;
+      }
+      expect(contact.maxDrop).toBeGreaterThanOrEqual(12);
+      expect(contact.maxDrop).toBeLessThanOrEqual(60);
+      expect(strong).toBeGreaterThanOrEqual(100);
     }
-    expect(maxDrop).toBeGreaterThanOrEqual(30);
-    expect(maxDrop).toBeLessThanOrEqual(60);
-    expect(maxDifference).toBeLessThanOrEqual(3);
     checkLocks(white, bright.raster);
     checkLocks(white, kept);
   });

@@ -198,6 +198,7 @@ export function baseContour(alpha: Uint8Array, roi: PixelRect, sourceHeight: num
 
 interface FloorEnvironment {
   readonly backdrop: Rgb;
+  readonly clippedFraction: number;
   readonly ambientTint: readonly [number, number, number];
 }
 
@@ -224,6 +225,7 @@ function floorSampleRow(subject: SubjectCrop, base: BaseContour, x: number, offs
 function sampleFloorEnvironment(image: Raster, base: BaseContour, subject: SubjectCrop): FloorEnvironment | null {
   const samples: [number[], number[], number[]] = [[], [], []];
   const linSamples: { y: number; r: number; g: number; b: number }[] = [];
+  let clipped = 0;
   const stride = Math.max(1, Math.floor((base.last - base.first) / 40));
   for (let x = base.first; x <= base.last; x += stride) {
     if (base.raw[x]! < 0) continue;
@@ -236,6 +238,7 @@ function sampleFloorEnvironment(image: Raster, base: BaseContour, subject: Subje
       samples[0].push(r);
       samples[1].push(g);
       samples[2].push(b);
+      if (Math.min(r, g, b) >= 253) clipped++;
       const lr = SRGB8_TO_LINEAR[r]!, lg = SRGB8_TO_LINEAR[g]!, lb = SRGB8_TO_LINEAR[b]!;
       linSamples.push({ y: LUMA_R * lr + LUMA_G * lg + LUMA_B * lb, r: lr, g: lg, b: lb });
     }
@@ -279,7 +282,7 @@ function sampleFloorEnvironment(image: Raster, base: BaseContour, subject: Subje
       }
     }
   }
-  return { backdrop: [red, green, blue], ambientTint };
+  return { backdrop: [red, green, blue], clippedFraction: clipped / count, ambientTint };
 }
 
 /** Admits a darker or tinted sweep only when it is bright enough to show a shadow and densely plain. */
@@ -322,7 +325,7 @@ export function renderStudioShadowPatch(
   if (!base) throw refuse();
   const env = sampleFloorEnvironment(image, base, subject);
   if (!env) throw refuse();
-  const { backdrop, ambientTint } = env;
+  const { backdrop, clippedFraction, ambientTint } = env;
 
   const { light, strength } = (source.params ?? {}) as { light?: string; strength?: number };
   const power = typeof strength === 'number' && Number.isFinite(strength)
@@ -341,6 +344,10 @@ export function renderStudioShadowPatch(
   const maxCastY = Math.ceil(2.6 * castLen);
   const maxSigma = sigma0 + kPen * maxCastY;
   const maxShear = Math.abs(shearX) * maxCastY;
+  // A clipped white sweep is overexposed: the studio light that blew it out also fills most of the cast
+  // shadow, so photographed shadows there are faint. Raise the cast's exposure with the clipped share
+  // (up to 1.5 EV-like headroom). The foot-contact AO is not ramped, so pure white keeps a readable contact.
+  const sweepEv = clippedFraction >= 0.55 ? 1 + 0.50 * Math.min(1, (clippedFraction - 0.55) / 0.25) : 1;
 
   const data = crop.data.slice();
   const { roi } = crop;
@@ -453,6 +460,7 @@ export function renderStudioShadowPatch(
         }
       }
 
+      if (sweepEv > 1) alphaCast = Math.max(0, 1 - sweepEv * (1 - alphaCast));
       const combined = 1 - (1 - alphaAo) * (1 - alphaCast);
       const eff = floorWeight * combined;
       if (eff <= 1e-4) continue;
