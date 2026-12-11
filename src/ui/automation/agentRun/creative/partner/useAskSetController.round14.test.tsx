@@ -87,8 +87,10 @@ const segmentation = vi.hoisted(() => ({
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
   warmSubjectCutoutRuntime: async () => undefined,
   computeSubjectCutout: async (_source: unknown, _signal: unknown, _inference: unknown,
-    options: { onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void }) => {
+    options: { onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void; onPersonMatte?: (matte: Uint8Array | null) => void }) => {
     options.onFaceGrid?.(segmentation.face);
+    // The selfie model's person matte, when asked: all background (the face is print on the clicked product).
+    options.onPersonMatte?.(new Uint8Array(20 * 20));
     return segmentation.cutout?.() ?? null;
   },
 }));
@@ -220,7 +222,11 @@ const keepActions = () => ({
   withTransientLibrarySnapshotDocument: vi.fn(async (_source: unknown, callback: () => Promise<unknown>) => callback()),
 } as unknown as CanvasActions);
 
-const FACE: FaceConfidenceGridV1 = { grid: new Float32Array(256 * 256), portraitEvidence: true,
+const FACE: FaceConfidenceGridV1 = { grid: Float32Array.from({ length: 256 * 256 }, (_, i) => {
+    // A face printed in the middle of the product: a weak face the selfie model calls background (no person).
+    const x = (i % 256 + 0.5) / 256, y = (Math.floor(i / 256) + 0.5) / 256;
+    return x >= 0.4 && x < 0.6 && y >= 0.4 && y < 0.6 ? 1 : 0;
+  }), portraitEvidence: false,
   preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: 20, sourceHeight: 20,
     padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 } };
 

@@ -50,6 +50,7 @@ import type { Command } from '@/state/history';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { AskSetWorkingCutoutSeed } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
 import { projectAskPhotoStorageKey } from '@/ui/projects/projectAskPhotoMemory';
@@ -464,20 +465,34 @@ function cutoutFromSourceAlpha({ width, height, data }: WorkingPixels): AskSetWo
   };
 }
 
-/** Runs the on-device cutout and builds the seed full-size Keep refines; a point guides it to one product. */
+/** What a click cut's face check reads: the faces the cut found, its own cut-out and the selfie model's person matte. */
+type ClickFaceEvidence = {
+  readonly faces: readonly FaceConfidenceGridV1[];
+  readonly clicked: Uint8Array | null;
+  readonly personMatte: Uint8Array | null;
+};
+
+/**
+ * Runs the on-device cutout and builds the seed full-size Keep refines; a point guides it to one product. Only a
+ * caller that may release a face on the click (`withPersonMatte`) asks for the selfie model's matte and gets the
+ * face evidence back.
+ */
 async function cutTileSubject(
   segmentation: SubjectCutoutModule,
   working: WorkingPixels,
   documentId: string,
   signal: AbortSignal,
   point?: { readonly x: number; readonly y: number },
+  withPersonMatte = false,
 ): Promise<{
   readonly seed: AskSetWorkingCutoutSeed | null;
   readonly method: SubjectCutoutMethod | null;
   readonly refusal: 'more-than-one-product' | null;
   readonly hasFace: boolean;
+  readonly faceEvidence?: ClickFaceEvidence;
 }> {
-  let detectedFace = false;
+  let reportedFace = null as FaceConfidenceGridV1 | null;
+  let personMatte = null as Uint8Array | null;
   let refusal: 'more-than-one-product' | null = null;
   const outcome = await segmentation.computeSubjectCutout(
     { width: working.width, height: working.height, rgba: working.data, documentId, ...(point ? { hint: { point } } : {}) },
@@ -485,12 +500,20 @@ async function cutTileSubject(
     undefined,
     {
       retainRuntime: true,
-      onFaceGrid: face => { detectedFace = face !== null; },
+      onFaceGrid: face => { reportedFace = face; },
       onRefusalReason: reason => { refusal = reason; },
+      ...(withPersonMatte ? { onPersonMatte: (matte: Uint8Array | null) => { personMatte = matte; } } : {}),
     },
   );
-  const hasFace = detectedFace || Boolean(outcome?.faceGrid);
-  if (!outcome?.alpha) return { seed: null, method: null, refusal, hasFace };
+  const hasFace = reportedFace !== null || Boolean(outcome?.faceGrid);
+  const faceEvidence: ClickFaceEvidence | undefined = withPersonMatte
+    ? {
+      faces: [outcome?.faceGrid ?? null, reportedFace].filter((face): face is FaceConfidenceGridV1 => face !== null),
+      clicked: outcome?.alpha ?? null,
+      personMatte,
+    }
+    : undefined;
+  if (!outcome?.alpha) return { seed: null, method: null, refusal, hasFace, ...(faceEvidence ? { faceEvidence } : {}) };
   const rawSeed = outcome.seedAlpha;
   const seedMatchesWorking = outcome.method === 'plain-background' || rawSeed?.length === working.width * working.height;
   const { subjectCutoutGrid } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutGrid');
@@ -527,7 +550,19 @@ async function cutTileSubject(
     method: outcome.method,
     refusal,
     hasFace,
+    ...(faceEvidence ? { faceEvidence } : {}),
   };
+}
+
+/**
+ * True when every face the click cut found is print on the clicked product, by the project screens' rule
+ * (`clickedFaceIsProductPrint` on the selfie model's person matte). No matte, no cut-out or no face refuses.
+ */
+async function clickFaceIsProductPrint(evidence: ClickFaceEvidence | undefined, working: WorkingPixels): Promise<boolean> {
+  if (!evidence?.clicked || !evidence.personMatte || evidence.faces.length === 0) return false;
+  const { clickedFaceIsProductPrint } = await import('@/ui/projects/project-methods-lazy/projectMethodReviewResolve');
+  const { clicked, personMatte } = evidence;
+  return evidence.faces.every(face => clickedFaceIsProductPrint(face, working.width, working.height, clicked, personMatte));
 }
 
 export type AskSetReplanTileData = Pick<
@@ -4059,12 +4094,18 @@ export function useAskSetController(options: {
         const segmentation = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
         const working = { width: internal.workingWidth, height: internal.workingHeight, data: rgba };
         const clamped = { x: Math.min(1, Math.max(0, point.x)), y: Math.min(1, Math.max(0, point.y)) };
-        const cut = await cutTileSubject(segmentation, working, tileId, signal, clamped);
+        // Only a "Choose the Product" photo flagged for a person or pet may release a face on the click: only it asks
+        // for the selfie model's person matte.
+        const faceReleasable = tile.hasFace && tile.subjectReview === 'choose-product';
+        const cut = await cutTileSubject(segmentation, working, tileId, signal, clamped, faceReleasable);
         if (!isCurrent()) return;
         // Point repair isolates a single product; reject person/pet masks and respect the set's subject filter.
-        // A photo already flagged for a person or pet and offered as "Choose the Product" is the exception: the
-        // flag covers the whole photo, so the person's click on the product overrides it.
-        const faceOverridden = cut.hasFace && tile.hasFace && tile.subjectReview === 'choose-product';
+        // A photo already flagged for a person or pet and offered as "Choose the Product" is the exception, as on
+        // the project screens: a face the click cut finds is released only when it is print on the clicked product
+        // against the selfie model's matte (`clickedFaceIsProductPrint`). A real person clicked by mistake, a missing
+        // matte or a failed check keeps the face, and the photo keeps "Choose the Product".
+        const faceOverridden = cut.hasFace && faceReleasable && await clickFaceIsProductPrint(cut.faceEvidence, working);
+        if (!isCurrent()) return;
         if ((cut.hasFace && !faceOverridden) || activeIntent.subjectFilter === 'portrait') return;
         const pointedHasFace = cut.hasFace && !faceOverridden;
         const analyzed = await askPreparationWorkerClient.analyzeSetTile(
