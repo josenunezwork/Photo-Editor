@@ -1,7 +1,7 @@
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeSource } from '../graphicsPack/decode';
 import * as marketplaceDecode from '../marketplaceBatch/decode';
@@ -25,6 +25,26 @@ import { NO_HARDWARE_EVIDENCE } from './hardwareTone';
 vi.mock('node:os', async importOriginal => {
   const os = await importOriginal<typeof import('node:os')>();
   return { ...os, availableParallelism: vi.fn(os.availableParallelism), freemem: vi.fn(os.freemem) };
+});
+
+// One real headless editor session (Vite loopback server + Chromium) for the whole file. The editor separation stage
+// starts one per image when no session is passed in, and several cases here run it over four to ten images, so each
+// start is a browser launch. Cases share the one session through a wrapper whose close() is a no-op; afterAll closes
+// the real one. Its caches are keyed by the source sha, and every case that counts analysis or render calls does it on
+// its own wrapper around this session, so what a case asserts does not depend on what an earlier case warmed.
+const realStartEditorSession = editorSession.startCatalogueEditorSession;
+let sharedEditorSession = null as Promise<editorSession.CatalogueEditorSession> | null;
+beforeEach(() => {
+  vi.spyOn(editorSession, 'startCatalogueEditorSession').mockImplementation(async () => {
+    const pending = sharedEditorSession ??= realStartEditorSession();
+    const session = await pending.catch(error => { if (sharedEditorSession === pending) sharedEditorSession = null; throw error; });
+    return { ...session, close: async () => {} };
+  });
+});
+afterAll(async () => {
+  const pending = sharedEditorSession;
+  sharedEditorSession = null;
+  if (pending) await (await pending.catch(() => null))?.close();
 });
 
 const fixtures = resolve('scripts/catalogue/fixtures');
