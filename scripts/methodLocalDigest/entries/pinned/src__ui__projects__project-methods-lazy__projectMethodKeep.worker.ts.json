@@ -1,4 +1,5 @@
 {
   "file": "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts",
-  "sha256": "e4a644eb7a64988ca6c903b72fb3145c337dc236dad23d12fbe0f67483207ad9"
+  "sha256": "1c350a5e3741739fff2672121d8926e7b3ef34486e070ee3db718645a9c4ee20",
+  "reason": "desk-folder-prepkeep2: Keep publication only, not Method output: prepared (background) Keep now also prepares and publishes desktop folder-linked photos. Every new branch is reached only when source.kind is 'folder' (sourceFolder work items), which no web or saved-Look row holds; handle and tile items are posted, prepared and published by the same code with the same fields. No saved Look's pixels, holds or witnesses change."
 }

@@ -1,5 +1,5 @@
 {
   "file": "src/lib/automation/project/jobs/projectMethodLibrary.ts",
-  "sha256": "15d4e372b2b5c32ba33f74ca6da571062cba536a28bd0fe3977e2d0e7b706713",
-  "reason": "desk-folder-keepundo: Keep/Undo parity for desktop folder-linked photos: every handle path runs the same code and writes the same rows (folder branches are reached only when source.kind is 'folder' or originalFolder is set, which no web or saved-Look row holds). The publication validator only widens (priorSourceKind 'folder'; a priorRef with originalFolder is refused like one with originalHandle), so records main writes validate as before. No saved Look reaches a folder ref yet, so no saved-Look output or hold changes."
+  "sha256": "e3423e6f7b194203c0d2681a05588cf0bffc6f577a3d7178bcfa80598be0ee17",
+  "reason": "desk-folder-prepkeep2: Keep publication only, not Method output: prepared (background) Keep now also prepares and publishes desktop folder-linked photos. Every new branch is reached only when source.kind is 'folder' (sourceFolder work items), which no web or saved-Look row holds; handle and tile items are posted, prepared and published by the same code with the same fields. No saved Look's pixels, holds or witnesses change."
 }
