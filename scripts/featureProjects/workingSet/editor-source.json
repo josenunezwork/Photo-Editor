@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7a5fc5ebb7a1613ffeb901d87a74fb86683c50ea",
-  "editorRevision": "7a5fc5ebb7a1613ffeb901d87a74fb86683c50ea",
+  "qualifiedBase": "dfed9dac65ca8ab5425dd0f4c245ce04e0e122cd",
+  "editorRevision": "dfed9dac65ca8ab5425dd0f4c245ce04e0e122cd",
   "files": [
     {
       "path": "index.html",
@@ -9106,8 +9106,8 @@
     },
     {
       "path": "src/lib/library/batchExportSettings.ts",
-      "sha256": "b99251b97383d5bdb4413a400b93f27fa24a52696bc15cb4dd1a0096d06a484a",
-      "bytes": 18318
+      "sha256": "37451ca129663afe392f564e81f93f23c4dd7e177e4d706241e568f1582daf11",
+      "bytes": 18516
     },
     {
       "path": "src/lib/library/brandKitStore.ts",
