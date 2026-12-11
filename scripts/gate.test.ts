@@ -767,9 +767,11 @@ it('builds with Vite alone after the type checks cover tsc -b, and keeps the pac
   expect(parallel.find(step => step.name === 'build')?.deterministic).toBeUndefined();
   expect(parallel.filter(step => step.name !== 'build').every(step => step.deterministic === true)).toBe(true);
   const scripts = { verify: 'npm run typecheck && npm run typecheck:scripts && npm run build', typecheck: 'tsc -b tsconfig.app.json', 'typecheck:scripts': 'tsc -p tsconfig.scripts.json' };
-  expect(staticSteps({ full: true }, { ...scripts, build: 'tsc -b && vite build' }).find(step => step.name === 'build')?.args).toEqual(['scripts/gate/build.mjs']);
+  for (const build of ['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build']) {
+    expect(staticSteps({ full: true }, { ...scripts, build }).find(step => step.name === 'build')).toMatchObject({ command: process.execPath, args: ['scripts/gate/build.mjs'] });
+  }
   // A build script that does more, or a verify without the script typecheck first, keeps `npm run build` and its order.
-  for (const variant of [{ ...scripts, build: 'tsc -b && vite build && node stamp.mjs' }, { ...scripts, verify: 'npm run typecheck && npm run build', build: 'tsc -b && vite build' }]) {
+  for (const variant of [{ ...scripts, build: 'tsc -b && vite build && node stamp.mjs' }, { ...scripts, build: 'tsc -b && node node_modules/vite/bin/vite.js build --mode x' }, { ...scripts, verify: 'npm run typecheck && npm run build', build: 'tsc -b && vite build' }]) {
     const build = staticSteps({ full: true, parallel: true }, variant).find(step => step.name === 'build');
     expect(build).toMatchObject({ args: ['run', 'build'], after: ['typecheck'] });
   }
