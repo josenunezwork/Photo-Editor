@@ -178,7 +178,6 @@ export interface CapturedMethodJournalWrite extends Omit<MethodJournalWrite, 'ex
 const CANDIDATE_STORAGE_TOTAL_ID = 'method-candidate-storage-total-v1';
 const MAX_CANDIDATE_STORAGE_BYTES = 4 * 1024 ** 3;
 
-/** Staging adds one refusal of its own: the prepared-results limit, with the sizes a person needs to act on it. */
 /**
  * The serial run's own plan and its `readProjectMethodPlan` result, built once per run from the same plan object. Staging
  * with it skips only the per-photo job reload and plan parse: the candidate is still checked against `parsed`, and the
@@ -186,6 +185,7 @@ const MAX_CANDIDATE_STORAGE_BYTES = 4 * 1024 ** 3;
  */
 export interface ProjectMethodRunPlan { readonly plan: AutomationJobPlan; readonly parsed: ParsedProjectMethodPlan }
 
+/** Staging adds one refusal of its own: the prepared-results limit, with the sizes a person needs to act on it. */
 export type ProjectMethodStageResult = AutomationJobMutationResult
   | { status: 'storage-full'; neededBytes: number; heldByOtherJobs: number };
 
