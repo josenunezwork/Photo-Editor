@@ -15,24 +15,28 @@ import { decodeSelectionMask8, type SelectionMask8Snapshot } from '@/model/selec
 // An inactive tab keeps its exact Document object, so every identity check (savepoints, save receipts, session
 // equality, rollback) keeps holding. Only that document's own `selection` property is swapped for an enumerable
 // accessor backed by an 8-bit snapshot shared with the selection history endpoint: it returns the original Float32
-// Selection while anything else still holds it, otherwise one decoded copy (cached weakly, decoded once while held).
+// Selection while anything else still holds it, otherwise one decoded copy (cached weakly per snapshot, decoded once
+// while held). History documents that share the tab's Selection object are parked on the same snapshot.
 // Activation turns the accessor back into the plain data property it was.
 interface ParkedDocumentSelection {
   readonly snapshot: SelectionMask8Snapshot;
   readonly original: WeakRef<Selection>;
-  decoded: WeakRef<Selection> | null;
   decodes: number;
   readonly writable: boolean;
 }
 
 const parkedSelections = new WeakMap<Document, ParkedDocumentSelection>();
+// One decoded copy per snapshot buffer, shared by every document parked on it (the tab and the history documents a
+// paint step left on the same Selection), so Undo across such a step keeps one Selection object and decodes once.
+const decodedBySnapshotBuffer = new WeakMap<ArrayBufferLike, WeakRef<Selection>>();
 
 function resolveParkedSelection(parked: ParkedDocumentSelection): Selection {
-  const held = parked.original.deref() ?? parked.decoded?.deref();
+  const key = parked.snapshot.bytes.buffer;
+  const held = parked.original.deref() ?? decodedBySnapshotBuffer.get(key)?.deref();
   if (held) return held;
   const decoded = decodeSelectionMask8(parked.snapshot);
   parked.decodes += 1;
-  parked.decoded = new WeakRef(decoded);
+  decodedBySnapshotBuffer.set(key, new WeakRef(decoded));
   return decoded;
 }
 
@@ -50,7 +54,6 @@ export function parkDocumentSelection(document: Document, snapshot: SelectionMas
   const parked: ParkedDocumentSelection = {
     snapshot,
     original: new WeakRef(selection),
-    decoded: null,
     decodes: 0,
     writable: descriptor.writable === true,
   };

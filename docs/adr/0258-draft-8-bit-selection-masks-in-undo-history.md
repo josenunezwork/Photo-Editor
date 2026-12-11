@@ -9,6 +9,8 @@ Phase 1 built 2026-12-10 (lane w-sel8-history); see "Phase 1 result" below.
 
 Inactive tab sessions built 2026-12-10 (lane w-sel8-tabs); see "Inactive tabs result" below.
 
+Paint after a selection built 2026-12-11 (lane w-sel8-paintshare); see "Paint after a selection" below.
+
 ## Context
 
 `Selection.data` is a full-size `Float32Array`: 91.6 MB on a 6000 × 4000 (24 MP) document. Selection changes go
@@ -156,3 +158,42 @@ nothing decodes while a parked tab is unread; no dirty change, no history push.
 Not covered: a tab whose last step is not a selection command whose older documents share the same Selection object
 (a paint after a selection) keeps the Float32 through those documents; a dirty inactive tab's recovery checkpoint
 decodes its mask when written.
+
+## Paint after a selection (lane w-sel8-paintshare, 2026-12-11)
+
+Re-confirmed first: three inactive 24 MP tabs, each "select, then one paint step" (a resource command) or "select,
+then one adjustment" (a document-pair command). Parking saved nothing and added the snapshot: retained heap 68.7 MB
+*more* than the Float32 control, because the paint step's documents (its predecessor, which is also the selection
+command's Redo endpoint, its published and Redo documents) share the same `Selection` object and keep it alive, and
+the paint command bills the Float32 buffer directly through `documentPairSelectionBuffers`.
+
+Built at switch-away only (`parkDocumentSession`); nothing runs on the paint record path:
+
+- History documents reachable through command witnesses (`completedDocumentCommandWitnesses`,
+  `completedResourceCommandWitnesses`) whose own `selection` data property is the tab's exact Selection object are
+  parked on the same snapshot as the tab. The descriptor is read, so a parked document is never decoded.
+- One encode: the endpoint a selection command already made for one of those documents is compacted (the phase-1
+  shape: the selection command's Redo endpoint and the paint's Undo document are one endpoint), else the tab
+  document's own endpoint, as before.
+- Commands that billed the Float32 buffer directly are re-billed to the snapshot (the descriptor holds the buffer
+  strongly); the session's cached total is corrected in place, as before. The snapshot is billed once.
+- Parked documents share one weakly cached decoded copy per snapshot buffer (`documentTabs.ts`), so Undo across the
+  paint step after activation returns the same Selection object as the live tab, with no second decode. The store
+  subscription already un-parks any parked document Undo/Redo publishes.
+- Not reached: commands built only from closures with no witness (some `executeCommand` paths); their documents keep
+  the Float32 as before.
+
+Measured at 24 MP (`editorStore.tabSelectionPaint8.test.ts`): retained heap 229.2 MB less than Float32 for three tabs
+ending on a paint step, and the same ending on an adjustment (rounds 206.0 / 229.2 / 229.2 MB, 76.4 MB per tab); each
+tab's estimate drops by 68.7 MB. Activation after paint (decode included) 23 to 32 ms median when the machine was
+loaded but not saturated, 114 ms at load average 49. Undo/redo across the paint step over 10 park/activate cycles:
+hard mask exact, antialiased and feather r10 within 0.5/255 max and 0.03/255 mean, bounds and feather equal,
+byte-stable. Paint record 0.07 ms median, unchanged (nothing added to that path).
+
+Checkpoints: a dirty parked tab's first recovery checkpoint decoded the mask twice (the weak copy was collected
+between the write's awaits); later writes of the unchanged tab return `unchanged` without reading the selection.
+Decision: the writer (`sessionRecovery.ts`) holds the selection it read for the whole write, so one write decodes
+once. Reusing the snapshot bytes directly would save that one decode but needs the writer to know about parking and
+must not transfer the shared buffer to the encoder worker; not worth it for one decode per dirty-tab write. The
+record is unchanged: same selection tile content hash and metadata as the unparked document's checkpoint.
+
