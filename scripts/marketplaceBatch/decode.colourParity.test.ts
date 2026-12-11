@@ -320,7 +320,10 @@ describe('CLI colour decode without Chromium or Python', () => {
     const source = readFileSync(new URL('decode.ts', import.meta.url), 'utf8');
     expect(source).toContain(`'${decode.COLOUR_WASM_SHA256}'`);
     const local = readFileSync(new URL('../catalogue/localMethod.ts', import.meta.url), 'utf8');
-    expect(local).toMatch(/\['\.\.\/marketplaceBatch\/decode\.ts', '\.\.\/marketplaceBatch\/iccConvert\.ts'\]/);
+    // decode.ts and iccConvert.ts lead the identity list; the RAW decoder sources may follow them.
+    expect(local).toMatch(/\['\.\.\/marketplaceBatch\/decode\.ts', '\.\.\/marketplaceBatch\/iccConvert\.ts'(, '[^']+')*\]/);
+    const identity = local.slice(local.indexOf('function colourDecoderIdentity'));
+    expect(identity.slice(0, identity.indexOf('\n}'))).toMatch(/rawSource\.ts[\s\S]*RAW_WASM_SHA256|RAW_WASM_SHA256[\s\S]*rawSource\.ts/);
     const wasm = readFileSync(new URL('../../native/colour-wasm/colour.wasm', import.meta.url));
     expect(createHash('sha256').update(wasm).digest('hex')).toBe(decode.COLOUR_WASM_SHA256);
   });
