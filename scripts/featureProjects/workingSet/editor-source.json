@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6ba99dca4addb79ee4320aa93b3e8b048208654a",
-  "editorRevision": "6ba99dca4addb79ee4320aa93b3e8b048208654a",
+  "qualifiedBase": "8d1c6995fef892bf2ee9226fd89b3ab1c64a7bcf",
+  "editorRevision": "8d1c6995fef892bf2ee9226fd89b3ab1c64a7bcf",
   "files": [
     {
       "path": "index.html",
@@ -11931,8 +11931,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts",
-      "sha256": "bd19b333a8455c0a3651983ac0db3f442f1671275cff450d8fbfcb70e167c92a",
-      "bytes": 8850
+      "sha256": "7d080b001d2fb28f8a9a7d9bfe442fd633227884311a2e581023524616173eb6",
+      "bytes": 9447
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetProjectScope.ts",
@@ -12426,8 +12426,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskSetController.ts",
-      "sha256": "198087ff8464f75dea2cef98771b07ad02f2b0f0c59b22113b3aab4891e8bb84",
-      "bytes": 271150
+      "sha256": "be34e9e35dd8e28ebd923568daa349bc2fcd98b80d293af78789026a146341bf",
+      "bytes": 272195
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useDeferredAskSet.tsx",
