@@ -1,0 +1,6 @@
+{
+  "lane": "ag-framemarks",
+  "files": ["src/lib/automation/generalImage/layerProgramRunner.ts"],
+  "kind": "identity-change",
+  "reason": "A frame reframe (Methods and saved Looks use frame-subject through executeLayerProgram) now centres on the subject box without the pixels of grounded text/label/logo/mark parts that lie outside the product's mark-free core; a subjectless frame with such a mark and exactly one reliable product part centres on that product. The marks stay in the picture; output size, margins, scale rules and unit-scale snapping are unchanged. Frames without grounded marks, crop, perspective, straighten, upscale and expansion are byte-identical (layerProgramRunner.frameMarks.test.ts; 0 reaches over 186 existing runner/crop/perspective/roleProgramMemory tests). A saved Look whose atlas grounds a caption or corner logo inside its frame subject can place the product differently, so it must be qualified again."
+}

@@ -31,6 +31,7 @@ import {
 } from './framing';
 import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, unwarpRetainedFrameMask, warpRetainedFrameMaskOnto } from './framingRaster';
 import { groundedCropMarks, planSelectiveCrop } from './selectiveCrop';
+import { GENERAL_IMAGE_REMOVAL_GRID } from './operationRemoval';
 import { assertCompositeProductBytes, bindCompositeProductPreview, isGroundCompositeLayer, resolveCompositeProduct, restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
@@ -576,6 +577,7 @@ export function computeReframeHash(
     reframe,
     subjectMatteDigest,
     ...(reframe.kind === 'crop' && native ? { native, cropMarks } : {}),
+    ...(reframe.kind === 'frame' && cropMarks.length > 0 ? { frameMarks: cropMarks } : {}),
     ...(workingGrid ? { workingGrid } : {}),
   });
 }
@@ -708,12 +710,74 @@ function expandRoiMatteToFull(matte: ResolvedMatte, fullSize: Size): Uint8Array 
   return full;
 }
 
+let frameMarkCentringReached = 0;
+/** How often a grounded mark outside the product moved a frame's centring box (test probe). */
+export function layerFrameMarkCentringCount(): number {
+  return frameMarkCentringReached;
+}
+
+function markPixelRect(mark: NormRect, size: Size) {
+  const grid = GENERAL_IMAGE_REMOVAL_GRID;
+  const x0 = Math.max(0, Math.floor(mark.left * size.width / grid));
+  const y0 = Math.max(0, Math.floor(mark.top * size.height / grid));
+  const x1 = Math.min(size.width, Math.ceil(mark.right * size.width / grid));
+  const y1 = Math.min(size.height, Math.ceil(mark.bottom * size.height / grid));
+  return { x0, y0, x1, y1 };
+}
+
+function withoutMarkPixels(alpha: Uint8Array, size: Size, rects: readonly ReturnType<typeof markPixelRect>[]): Uint8Array {
+  const out = alpha.slice();
+  for (const { x0, y0, x1, y1 } of rects) {
+    for (let y = y0; y < y1; y += 1) out.fill(0, y * size.width + x0, y * size.width + Math.max(x0, x1));
+  }
+  return out;
+}
+
+/**
+ * A baked-in caption or corner logo inside the subject matte would pull the centring: the box ignores the pixels of
+ * grounded marks that lie outside the product's mark-free core. The marks stay in the picture. Null keeps main's box.
+ */
+function frameMarkCentringBox(fullSubject: Uint8Array, size: Size, marks: readonly NormRect[]) {
+  if (marks.length === 0) return null;
+  const rects = marks.map(mark => markPixelRect(mark, size));
+  const core = alphaBoundingBox(withoutMarkPixels(fullSubject, size, rects), size, 128);
+  if (!core) return null;
+  const outside = rects.filter(({ x0, y0, x1, y1 }) =>
+    x1 <= core.x || x0 >= core.x + core.width || y1 <= core.y || y0 >= core.y + core.height);
+  if (outside.length === 0) return null;
+  const box = alphaBoundingBox(withoutMarkPixels(fullSubject, size, outside), size, 128);
+  const main = alphaBoundingBox(fullSubject, size, 128);
+  if (!box || !main || (box.x === main.x && box.y === main.y && box.width === main.width && box.height === main.height)) return null;
+  frameMarkCentringReached += 1;
+  return box;
+}
+
+/** Marks a frame centres around: none for an expansion or without grounded marks (ag-framemarks). */
+function layerFrameMarks(reframe: ReframeSpec | undefined, atlas: PartAtlas): readonly NormRect[] {
+  return reframe?.kind === 'crop' || (reframe?.kind === 'frame' && !reframe.expand)
+    ? groundedCropMarks(atlas.listPartMeta?.() ?? [], atlas.workingSize) : [];
+}
+
+/** A subjectless frame centres on the one grounded product when a grounded mark lies outside that product. */
+function layerFrameSubject(reframe: ReframeSpec, atlas: PartAtlas, marks: readonly NormRect[]): MatteExpr | null {
+  if (reframe.kind !== 'frame') return null;
+  if (reframe.subject) return reframe.subject;
+  if (reframe.expand || marks.length === 0) return null;
+  const products = (atlas.listPartMeta?.() ?? []).filter(part => part.kind === 'product' && part.reliable);
+  if (products.length !== 1) return null;
+  const { box, id } = products[0]!;
+  if (!marks.some(mark => mark.right <= box.left || mark.left >= box.right || mark.bottom <= box.top || mark.top >= box.bottom)) return null;
+  frameMarkCentringReached += 1;
+  return { part: id };
+}
+
 function planLayerSubjectFrame(
   source: Raster,
   reframe: Extract<ReframeSpec, { kind: 'frame' }>,
   subjectMatte: ResolvedMatte | null,
   target: RenderTarget,
   native: Size,
+  marks: readonly NormRect[] = [],
 ) {
   const sourceSize: Size = { width: source.width, height: source.height };
   const requestedSize = layerPhotoReframeSize(reframe, native);
@@ -721,7 +785,8 @@ function planLayerSubjectFrame(
   if (!outputSize) throw new Error('Could not plan subject frame for requested dimensions.');
 
   const fullSubject = subjectMatte ? expandRoiMatteToFull(subjectMatte, sourceSize) : null;
-  const subjectBox = fullSubject ? alphaBoundingBox(fullSubject, sourceSize, 128) : null;
+  const subjectBox = fullSubject
+    ? frameMarkCentringBox(fullSubject, sourceSize, marks) ?? alphaBoundingBox(fullSubject, sourceSize, 128) : null;
   const box = subjectBox ?? { x: 0, y: 0, width: sourceSize.width, height: sourceSize.height };
 
   const shortEdge = Math.min(outputSize.width, outputSize.height);
@@ -996,7 +1061,7 @@ export function planLayerReframeFrame(
     return planLayerStraightenFrame(sourceSize, resolveLayerStraightenAngle(reframe, source), target, native);
   }
   return reframe.expand ? planLayerFrameExpansion(sourceSize, native, reframe, target)
-    : planLayerSubjectFrame(source, reframe, subjectMatte, target, native).frame;
+    : planLayerSubjectFrame(source, reframe, subjectMatte, target, native, cropMarks).frame;
 }
 
 // ── 5. Generative Scope and Local Write Limits ─────────────────────────────────
@@ -1072,8 +1137,10 @@ export function resolveGenerativeProgramRegion(
   const alpha = union(pre, atlas);
   if (post.length === 0) return alpha;
   const spec = program.reframe;
+  const marks = spec ? layerFrameMarks(spec, atlas) : [];
+  const subject = spec ? layerFrameSubject(spec, atlas, marks) : null;
   const frame = spec && (retainedReframe?.(spec) ?? planLayerReframeFrame(source, spec,
-    spec.kind === 'frame' && spec.subject ? resolveMatte(spec.subject, undefined, atlas, 'working') : null, 'preview', atlas.nativeSize, spec.kind === 'crop' ? groundedCropMarks(atlas.listPartMeta?.() ?? [], atlas.workingSize) : []));
+    subject ? resolveMatte(subject, undefined, atlas, 'working') : null, 'preview', atlas.nativeSize, marks));
   if (spec && !frame) throw new Error('Post-frame layers require a retained framing transform.');
   const postAlpha = frame
     ? unwarpRetainedFrameMask(union(post, reframeLayerProgramAtlas(atlas, frame, 'working'),
@@ -1162,7 +1229,7 @@ export function applyLayerReframe(
     const data = renderGeneralImageFrameExtension(source, output, frame.transform, frame.localRaster?.padding ?? null);
     return { raster: { ...output, data }, frame };
   }
-  const { layout, frame, paddingRgb } = planLayerSubjectFrame(source, reframe, subjectMatte, target, native);
+  const { layout, frame, paddingRgb } = planLayerSubjectFrame(source, reframe, subjectMatte, target, native, cropMarks);
   const data = resampleFramingRgba(source, layout, paddingRgb);
   return { raster: { ...layout.canvas, data }, frame };
 }
@@ -1555,7 +1622,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   }
   const recolorTargets = input.recolorTargets ?? resolveProgramRecolorTargets(program, atlas, input.recolorGoal ?? (() => input.goal));
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
-  const cropMarks = program.reframe?.kind === 'crop' ? groundedCropMarks(atlas.listPartMeta?.() ?? [], atlas.workingSize) : [];
+  const cropMarks = layerFrameMarks(program.reframe, atlas);
   if (program.reframe?.kind === 'crop') requireCropGeometry(atlas.nativeSize, program.reframe, cropMarks);
   const grounding = program.pre.find(isGroundCompositeLayer) ?? program.post.find(isGroundCompositeLayer);
   const product = grounding ? resolveCompositeProduct(atlas, grounding, [...program.pre, ...program.post], input.writePermissionMask) : null;
@@ -2308,9 +2375,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     const preReframe = current;
     preReframeRaster = Object.freeze({ width: preReframe.width, height: preReframe.height, data: preReframe.data.slice() });
     const retained = input.retainedReframe?.(program.reframe);
-    const subjectMatte = !retained && !input.executeReframe && program.reframe.kind === 'frame' && program.reframe.subject
-      ? resolveMatte(program.reframe.subject, undefined, atlas, matteGrid)
-      : null;
+    const frameSubject = !retained && !input.executeReframe ? layerFrameSubject(program.reframe, atlas, cropMarks) : null;
+    const subjectMatte = frameSubject ? resolveMatte(frameSubject, undefined, atlas, matteGrid) : null;
     const subjectMatteDigest = subjectMatte ? await computeMatteDigest(subjectMatte) : null;
     // Values the contract leaves to the host resolve once here, so the cache key, the retained frame and Keep share them.
     const spec = retained || input.executeReframe ? program.reframe
