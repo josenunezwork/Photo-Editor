@@ -1,14 +1,16 @@
 {
-  "base": "62f31892300b0e1181b09b2f17e863db0fcf36431085d6a1f5471f0185cca1d2",
-  "accepted": "e4975c838d7e67292f1c68681febd6a9a647acdebe859b2c33e34ac30174904c",
+  "base": "e4975c838d7e67292f1c68681febd6a9a647acdebe859b2c33e34ac30174904c",
+  "accepted": "d81dcbc0517ece947379bd10cba315205acba9d740a4d131c4ccbfa9779837a2",
   "declarations": [
     {
-      "lane": "w-samcoremlratio",
+      "lane": "w-iccprofile",
       "files": [
-        "scripts/catalogue/methodRun.ts"
+        "scripts/marketplaceBatch/decode.ts",
+        "scripts/marketplaceBatch/iccConvert.ts"
       ],
-      "kind": "equivalent",
-      "reason": "methodRun.ts passes SAM_METHOD_WORKERS_PER_CHILD (4, equal to the old default SHARED_SAM_MAX_WORKERS) as the third argument of shareMethodSegmenters; only which worker shares which SAM 3.1 child is named, the grouping is unchanged, and no pixel, matte, hold or saved-Look identity depends on it."
+      "kind": "identity-change",
+      "reason": "The CLI decode now converts LUT and grey ICC profiles, WebP and profiled CMYK JPEGs through the pinned colour WASM (moxcms, image-webp, zune-jpeg) instead of Chromium/Pillow, and converts PNGs described only by cICP or gAMA/cHRM (previously read as sRGB). Source pixels for those inputs change (CMYK within dE 1.31, WebP within 0.22 of the old route; LUT tables, cICP and gAMA PNGs were not converted before), so Looks qualified on them must be qualified again. Untagged, sRGB and matrix-profile sources are byte-identical (decode.colourParity.test.ts pins). Release re-pin: editor-source.json pins these files and the new native/colour-wasm/colour.wasm must join the approved release.",
+      "runner": "pre-colour-wasm CLI decode"
     }
   ],
   "legacyIdentity": []
