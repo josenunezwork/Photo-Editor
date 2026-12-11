@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, renderHook } from '@testing-library/react';
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { createEmptyDocumentTab, MAX_DOCUMENT_TABS, type DocumentTabSession } from '@/lib/document/documentTabs';
+import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -51,6 +54,7 @@ function deferred<T>() {
 }
 
 afterEach(() => {
+  installPlatformHost(webPlatformHost);
   cleanup();
   clearPendingDropProjects();
   vi.unstubAllGlobals();
@@ -210,6 +214,122 @@ describe('pickFolderAsProject', () => {
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history).toBe(history);
     expect(useLibraryStore.getState().projects).toBe(projects);
+  });
+});
+
+describe('pickFolderAsProject on the desktop host', () => {
+  function shellFolders(pick: () => Promise<unknown>, entries: () => Promise<unknown>) {
+    const folders = { pick: vi.fn(pick), entries: vi.fn(entries), read: vi.fn() } as unknown as PlatformFoldersSection;
+    installPlatformHost({ ...webPlatformHost, folders });
+    return folders;
+  }
+
+  it('uses the shell picker, never the browser one, and a cancel requests nothing', async () => {
+    const browserPicker = stubPicker();
+    const folders = shellFolders(async () => ({ ok: false, code: 'cancelled' }), async () => ({ ok: true, value: [] }));
+    const deps = ports();
+    expect(await pickFolderAsProject(deps)).toBe('cancelled');
+    expect(folders.pick).toHaveBeenCalledOnce();
+    expect(folders.entries).not.toHaveBeenCalled();
+    expect(browserPicker).not.toHaveBeenCalled();
+    expect(getPendingDropProjectCount()).toBe(0);
+    expect(deps.showToast).not.toHaveBeenCalled();
+  });
+
+  it('reports an empty folder and a failed listing as the browser pick does', async () => {
+    const id = 'a'.repeat(32);
+    shellFolders(async () => ({ ok: true, value: { id, name: 'Shelf' } }), async () => ({ ok: true, value: [{ path: 'notes.txt', kind: 'file', size: 1, modified: 1 }] }));
+    const empty = ports();
+    expect(await pickFolderAsProject(empty)).toBe('empty');
+    expect(empty.showToast).toHaveBeenCalledExactlyOnceWith(PROJECTS_SECTION_COPY.importFolderEmpty, 'info');
+
+    shellFolders(async () => ({ ok: true, value: { id, name: 'Shelf' } }), async () => ({ ok: false, code: 'gone' }));
+    const failed = ports();
+    expect(await pickFolderAsProject(failed)).toBe('failed');
+    expect(failed.showToast).toHaveBeenCalledExactlyOnceWith(PROJECTS_SECTION_COPY.importFolderFailed, 'error');
+    expect(getPendingDropProjectCount()).toBe(0);
+  });
+
+  it('caps at 5,000 photos, reports the limit and the unread deeper folders', async () => {
+    const id = 'b'.repeat(32);
+    const listed = [
+      // 5,000 names in all: the most one reply may carry.
+      ...Array.from({ length: 4_999 }, (_, index) => ({ path: `p/${index.toString()}.jpg`, kind: 'file', size: 1, modified: 1 })),
+      { path: 'a/b/c/d/e/f', kind: 'folder', size: 0, modified: 1 },
+    ];
+    const folders = shellFolders(async () => ({ ok: true, value: { id, name: 'Big' } }), async () => ({ ok: true, value: listed }));
+    const deps = ports();
+    expect(await pickFolderAsProject(deps)).toBe('requested');
+    expect(folders.entries).toHaveBeenCalledExactlyOnceWith({ grantId: id, maxDepth: 5, maxFiles: 5_000 });
+    expect(folders.read).not.toHaveBeenCalled();
+    const request = takeDropProjectRequest();
+    expect(request?.paths).toHaveLength(4_999);
+    expect(request?.folderScan).toEqual({ limitReached: true });
+    expect(request?.folderSource).toEqual({ kind: 'grant', grantId: id, name: 'Big' });
+    expect(deps.showToast).toHaveBeenCalledWith(folderScanDepthNotice(1, 6), 'info');
+    expect(deps.showToast).toHaveBeenCalledWith(folderScanLimitNotice('ingest', 5_000), 'info');
+  });
+
+  // The shell's reply holds at most 5,000 names (folders and non-photos included; the contract
+  // refuses longer ones), so a full reply means the listing was cut, whatever it holds.
+  it('a full 5,000-name reply of photos reports the limit', async () => {
+    const listed = Array.from({ length: 5_000 }, (_, index) => ({ path: `${index.toString()}.jpg`, kind: 'file', size: 1, modified: 1 }));
+    shellFolders(async () => ({ ok: true, value: { id: 'e'.repeat(32), name: 'Huge' } }), async () => ({ ok: true, value: listed }));
+    const deps = ports();
+    expect(await pickFolderAsProject(deps)).toBe('requested');
+    const request = takeDropProjectRequest();
+    expect(request?.paths).toHaveLength(5_000);
+    expect(request?.folderScan).toEqual({ limitReached: true });
+    expect(deps.showToast).toHaveBeenCalledExactlyOnceWith(folderScanLimitNotice('ingest', 5_000), 'info');
+  });
+
+  it('a full reply of mixed names reports the limit for the photos it kept', async () => {
+    const listed = Array.from({ length: 5_000 }, (_, index) => ({ path: `${index.toString()}.${index % 2 === 0 ? 'jpg' : 'xmp'}`, kind: 'file', size: 1, modified: 1 }));
+    shellFolders(async () => ({ ok: true, value: { id: 'e'.repeat(32), name: 'Mixed' } }), async () => ({ ok: true, value: listed }));
+    const deps = ports();
+    expect(await pickFolderAsProject(deps)).toBe('requested');
+    const request = takeDropProjectRequest();
+    expect(request?.paths).toHaveLength(2_500);
+    expect(request?.folderScan).toEqual({ limitReached: true });
+    expect(deps.showToast).toHaveBeenCalledExactlyOnceWith(folderScanLimitNotice('ingest', 5_000), 'info');
+  });
+
+  it('a full reply with no photos in it is not called empty', async () => {
+    const listed = Array.from({ length: 5_000 }, (_, index) => ({ path: `${index.toString()}.txt`, kind: 'file', size: 1, modified: 1 }));
+    shellFolders(async () => ({ ok: true, value: { id: 'e'.repeat(32), name: 'Sidecars' } }), async () => ({ ok: true, value: listed }));
+    const deps = ports();
+    expect(await pickFolderAsProject(deps)).toBe('empty');
+    expect(getPendingDropProjectCount()).toBe(0);
+    expect(deps.showToast).not.toHaveBeenCalledWith(PROJECTS_SECTION_COPY.importFolderEmpty, 'info');
+    expect(deps.showToast).toHaveBeenCalledExactlyOnceWith(folderScanLimitNotice('ingest', 5_000), 'info');
+  });
+
+  it('a reply one short of the cap is complete: no limit notice', async () => {
+    const listed = Array.from({ length: 4_999 }, (_, index) => ({ path: `${index.toString()}.jpg`, kind: 'file', size: 1, modified: 1 }));
+    shellFolders(async () => ({ ok: true, value: { id: 'e'.repeat(32), name: 'Nearly' } }), async () => ({ ok: true, value: listed }));
+    const deps = ports();
+    expect(await pickFolderAsProject(deps)).toBe('requested');
+    expect(takeDropProjectRequest()?.folderScan).toEqual({ limitReached: false });
+    expect(deps.showToast).not.toHaveBeenCalled();
+  });
+});
+
+describe('createProject and the folder source (stored data)', () => {
+  it('saves folderSource in the same write, and a project without it is stored exactly as before', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    useLibraryStore.setState({ projects: [] });
+    const grantId = 'c'.repeat(32);
+    const doc = { id: 'd1', title: 'a', width: 2, height: 2, layerCount: 1, thumbnail: null, addedAt: 1 } as const;
+    const plain = await useLibraryStore.getState().createProject('Plain', [{ ...doc, source: { kind: 'snapshot', tileDocumentId: 'head' } }]);
+    const linked = await useLibraryStore.getState().createProject('Linked', [{ ...doc, id: 'd2', source: { kind: 'folder', grantId, path: 'a.png' } }], undefined, {
+      folderSource: { kind: 'grant', grantId, name: 'Shelf' },
+    });
+    const storedPlain = await loadProjectStrict(plain.id);
+    expect(storedPlain).not.toBeNull();
+    expect(Object.keys(storedPlain!)).not.toContain('folderSource');
+    const storedLinked = await loadProjectStrict(linked.id);
+    expect(storedLinked?.folderSource).toEqual({ kind: 'grant', grantId, name: 'Shelf' });
+    expect(storedLinked?.documents[0]?.source).toEqual({ kind: 'folder', grantId, path: 'a.png' });
   });
 });
 

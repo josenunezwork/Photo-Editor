@@ -13,6 +13,7 @@ import {
   scanOpenableFilesInDirectory,
   supportsDirectoryPicker,
 } from '@/lib/platform/fsAccess';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
 import { isRasterImageFileName } from '@/lib/image/openableImageFile';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
@@ -65,7 +66,7 @@ import { projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaiting
 import { rememberProjectMethodsFlow } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_GRID_SIZES } from '@/ui/projects/projectGridViewState';
 import type { ProjectPhotoQuery } from '@/ui/projects/projectPhotoQueryModel';
-import { DROP_PREVIEW_LIMIT, DROP_STAGING_PROJECT_ID, clearPendingDropProjects, createDropPreviews, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropPreviews, type DropProjectRequest } from './hubDropProject';
+import { DROP_PREVIEW_LIMIT, DROP_STAGING_PROJECT_ID, clearPendingDropProjects, createDropPreviews, dropIngestSources, dropProjectFolderSource, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropPreviews, type DropProjectRequest } from './hubDropProject';
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
@@ -397,7 +398,8 @@ export function ProjectsSection() {
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const addDocumentsToProject = useLibraryStore((state) => state.addDocumentsToProject);
   const actions = useCanvasActions();
-  const hasDirectoryPicker = supportsDirectoryPicker();
+  // The desktop shell's own folder picker counts, whatever the browser engine offers.
+  const hasDirectoryPicker = supportsDirectoryPicker() || getPlatformHost().folders !== null;
   const canImportFolder = Boolean(actions) && hasDirectoryPicker;
   const [importingFolder, setImportingFolder] = useState(false);
   const duplicate = useProjectDuplicateWorkflow();
@@ -752,7 +754,8 @@ export function ProjectsSection() {
   // Stage sources before publishing the new project so a failed import or a
   // switch to tabs during staging leaves no empty project behind.
   const startDropProject = async (drop: DropProjectRequest) => {
-    const previews = createDropPreviews(drop.files);
+    // A granted folder's files hold no bytes until the import reads them: grey tiles until each stored thumbnail.
+    const previews = drop.folderSource ? createDropPreviews(drop.files, null) : createDropPreviews(drop.files);
     try {
       await landDrop(drop, previews);
     } finally {
@@ -814,10 +817,8 @@ export function ProjectsSection() {
     const staged: LibraryDocumentRef[] = [];
     // Pixels saved for photos without a file handle; reclaimed if the project is never saved.
     const receipts: AuthoritativeSavedProjectDocumentSnapshot[] = [];
-    const sources: IngestSource[] = drop.files.map((file, index) => {
-      const handle = drop.handles[index];
-      return handle ? { file, handle } : { file };
-    });
+    const sources: IngestSource[] = dropIngestSources(drop);
+    const folderSource = dropProjectFolderSource(drop);
     let bulkIngest: typeof import('@/lib/library/bulkIngest') | null = null;
     const abandon = async () => {
       reservation.release();
@@ -872,7 +873,9 @@ export function ProjectsSection() {
     setDropLanding((current) => (current?.id === landingId ? { ...current, phase: 'saving' } : current));
     let project: LibraryProject;
     try {
-      project = await useLibraryStore.getState().createProject(reservation.name, staged, reservation);
+      project = folderSource
+        ? await useLibraryStore.getState().createProject(reservation.name, staged, reservation, { folderSource })
+        : await useLibraryStore.getState().createProject(reservation.name, staged, reservation);
     } catch (error) {
       const cause = await bulkIngest.ingestSaveFailureSentence(error, new TextEncoder().encode(JSON.stringify(staged)).byteLength);
       await abandon();
