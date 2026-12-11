@@ -724,6 +724,9 @@ function collectClassBindings(sourceFile: ts.SourceFile): ClassBinding[] {
   return bindings;
 }
 
+/** The `const` keyword; a word boundary keeps `constant` in a line comment from forcing a full collection. */
+const CONST_KEYWORD = /\bconst\b/;
+
 /**
  * The expander a collector's fused walk uses: it learns class constants from
  * the walk itself instead of walking the tree a second time beforehand.
@@ -738,9 +741,6 @@ function collectClassBindings(sourceFile: ts.SourceFile): ClassBinding[] {
  * expander collects the whole file once and answers from that, so the result is
  * always the eager expander's.
  */
-/** The `const` keyword; a word boundary keeps `constant` in a line comment from forcing a full collection. */
-const CONST_KEYWORD = /\bconst\b/;
-
 function walkClassTextExpander(sourceFile: ts.SourceFile): {
   visitor: TreeVisitor<true>;
   expand: (node: ts.Node) => string;
