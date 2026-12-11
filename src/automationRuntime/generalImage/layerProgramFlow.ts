@@ -1495,9 +1495,10 @@ export function postPaidRefinementFinding(
 
 /**
  * The single reviewed finding a paid draft may answer with one $0 mechanism rung (a recolour's residue matte, a
- * ground-contact shadow), or null. It must be the verdict's only gating doubt, on a layer outside the lineage of the
- * program's one paid patch; protected detail and composition never qualify. Whether a rung applies is the ladder's call
- * (image services off); the zone is the paid patch's written alpha, which that rung must leave as reviewed.
+ * ground-contact shadow), or null. It must be the verdict's only gating doubt, on a layer outside the lineage of every
+ * paid patch in the program (a compound request may have several); protected detail and composition never qualify.
+ * Whether a rung applies is the ladder's call (image services off); the zone is the union of the paid patches' written
+ * alphas, which that rung must leave as reviewed.
  */
 export function postPaidMechanismFinding(
   verdict: Verdict, program: LayerProgram, draft: LayerProgramExecutionResult, size: Readonly<{ width: number; height: number }>,
@@ -1509,11 +1510,34 @@ export function postPaidMechanismFinding(
   if (verdict.doubts.some(other => other.primitive === 'protected-detail')) return null;
   if (![...program.pre, ...program.post].some(layer => layer.id === doubt.layerId)) return null;
   const paid = program.pre.filter(layer => layer.kind === 'patch' && 'generative' in layer.source);
-  if (paid.length !== 1 || repairLayerLineage(program, doubt.layerId).has(paid[0]!.id)) return null;
-  const patch = draft.retainedPatches.find(item => item.layerId === paid[0]!.id && item.section === 'pre');
-  if (!patch || patch.sourceSize.width !== size.width || patch.sourceSize.height !== size.height) return null;
-  return Object.freeze({ doubt, paidLayerId: paid[0]!.id, zone: Object.freeze({ roi: patch.roi, alpha: patch.alpha }),
+  const lineage = repairLayerLineage(program, doubt.layerId);
+  if (!paid.length || paid.some(layer => lineage.has(layer.id))) return null;
+  const patches = paid.map(layer => draft.retainedPatches.find(item => item.layerId === layer.id && item.section === 'pre'));
+  if (patches.some(patch => !patch || patch.sourceSize.width !== size.width || patch.sourceSize.height !== size.height)) return null;
+  const zone = paidZoneUnion(patches as readonly RetainedProgramPatchLayer[]);
+  return Object.freeze({ doubt, paidLayerId: paid[0]!.id, zone,
     box: Object.freeze({ x: 0, y: 0, width: size.width, height: size.height }), mechanism: true as const });
+}
+
+/**
+ * The paid zone of one or more paid patches on the working grid: one patch's own roi and alpha as they are; several
+ * patches' written alphas OR-ed into their bounding roi, so the mechanism fence and zone check keep every paid pixel.
+ */
+function paidZoneUnion(patches: readonly RetainedProgramPatchLayer[]): PostPaidRefinement['zone'] {
+  if (patches.length === 1) return Object.freeze({ roi: patches[0]!.roi, alpha: patches[0]!.alpha });
+  const left = Math.min(...patches.map(p => p.roi.x)), top = Math.min(...patches.map(p => p.roi.y));
+  const right = Math.max(...patches.map(p => p.roi.x + p.roi.width)), bottom = Math.max(...patches.map(p => p.roi.y + p.roi.height));
+  const roi = Object.freeze({ x: left, y: top, width: right - left, height: bottom - top });
+  const alpha = new Uint8Array(roi.width * roi.height);
+  for (const { roi: from, alpha: written } of patches) {
+    for (let i = 0; i < written.length; i++) {
+      const value = written[i]!;
+      if (!value) continue;
+      const at = (from.y - top + Math.floor(i / from.width)) * roi.width + from.x - left + i % from.width;
+      alpha[at] = Math.max(alpha[at]!, value);
+    }
+  }
+  return Object.freeze({ roi, alpha });
 }
 
 /** Working-grid mask (full frame) of everything outside the paid zone: where a mechanism rung may write. */
