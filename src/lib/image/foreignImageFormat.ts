@@ -1,14 +1,16 @@
 /**
- * HEIC/HEIF (iPhone photos), which Chromium cannot decode itself, sniffed from the first bytes so
- * a mislabelled or extension-less file still routes correctly. This file stays tiny and
- * decoder-free: it is on the open path. The decoder lives in `foreignImageDecode.ts`, which is only
- * fetched once such a file is actually opened. TIFF is not handled here: it has its own on-demand
- * decoder (`tiffDecoder.ts`, routed by `openableImageFile.ts`).
+ * HEIC/HEIF (iPhone photos) and camera RAW (DNG), which Chromium cannot decode itself, sniffed from
+ * the first bytes so a mislabelled or extension-less file still routes correctly. This file stays tiny
+ * and decoder-free: it is on the open path. The decoders live in `foreignImageDecode.ts` and
+ * `rawImageDecode.ts`, which are only fetched once such a file is actually opened. TIFF is not handled
+ * here: it has its own on-demand decoder (`tiffDecoder.ts`, routed by `openableImageFile.ts`). A DNG is
+ * a TIFF too, so it is sniffed here, ahead of that routing, or the TIFF decoder would open its small
+ * IFD0 preview instead of the photo.
  */
 import type { ForeignImageDecodeReply, ForeignImageDecodeRequest } from './decodeWorkerClient';
 import { jpegFileWithXmpOrientation } from './jpegXmpOrientation';
 
-export type ForeignImageFormat = 'heic';
+export type ForeignImageFormat = 'heic' | 'raw';
 export type ForeignImageSurface = Exclude<ForeignImageDecodeReply, { png: File }>;
 
 /** Brands that say the picture is HEVC-coded (still, sequence and their multi-layer and scalable forms). */
@@ -23,14 +25,28 @@ const AVIF_BRANDS = new Set(['avif', 'avis']);
  */
 export const FOREIGN_IMAGE_EXTENSIONS = ['.heic', '.heif', '.hif'] as const;
 
-/** How much of the file `sniffForeignImageFormat` can use: the `ftyp` box with its compatible brands. */
+/** How much of the file `sniffForeignImageFormat` can use for HEIC: the `ftyp` box with its compatible brands. */
 export const FOREIGN_IMAGE_SNIFF_BYTES = 256;
 
+/** How much of a TIFF-signed file a RAW sniff reads: DNG and the TIFF-based containers keep IFD0 near the start. */
+export const RAW_SNIFF_BYTES = 64 * 1024;
+
+/** Extensions of the camera RAW containers the editor decodes (`rawImageDecode.ts`, proven on generated DNGs). */
+export const RAW_DECODED_EXTENSIONS = ['.dng'] as const;
+/** Camera RAW extensions recognised but not decoded: reported as unsupported, never dropped silently. */
+export const RAW_UNDECODED_EXTENSIONS = ['.raw', '.cr2', '.cr3', '.crw', '.nef', '.nrw', '.arw', '.srf', '.sr2', '.orf', '.rw2', '.raf', '.pef', '.srw', '.3fr', '.iiq', '.erf', '.kdc', '.mrw', '.x3f'] as const;
+
+export type RawContainer = 'dng' | 'cr2' | 'cr3' | 'nef' | 'arw' | 'orf' | 'rw2' | 'raf' | 'pef';
+
 /**
- * Reads the `ftyp` box. A shorter head (16 bytes holds only the major brand) still works: the
- * compatible brands are then unknown and a generic major brand is taken as HEIC, as libheif would try.
+ * Reads the `ftyp` box, or a DNG's first IFD. For HEIC a shorter head (16 bytes holds only the major
+ * brand) still works: the compatible brands are then unknown and a generic major brand is taken as
+ * HEIC, as libheif would try. A DNG is recognised only when its `DNGVersion` tag lies inside `head`
+ * (`RAW_SNIFF_BYTES` always holds it for a real file); the proprietary RAW containers are not decoded,
+ * so they are not a foreign format here.
  */
 export function sniffForeignImageFormat(head: Uint8Array): ForeignImageFormat | null {
+  if (sniffRawContainer(head) === 'dng') return 'raw';
   if (head.length < 12 || brandAt(head, 4) !== 'ftyp') return null;
   const major = brandAt(head, 8);
   if (HEVC_BRANDS.has(major)) return 'heic';
@@ -48,6 +64,61 @@ export function sniffForeignImageFormat(head: Uint8Array): ForeignImageFormat | 
   return avif ? null : 'heic';
 }
 
+const DNG_VERSION_TAG = 50706;
+const MAKE_TAG = 0x010f;
+
+/**
+ * The camera RAW container `head` starts, or null, without decoding anything. DNG is a TIFF whose
+ * first IFD carries `DNGVersion` (tag 50706). The other TIFF-based containers are told apart by their
+ * header (CR2 `CR\x02` at byte 8) or the first IFD's `Make`; RAF, CR3, ORF and RW2 by their magic.
+ */
+export function sniffRawContainer(head: Uint8Array): RawContainer | null {
+  if (head.length < 16) return null;
+  const ascii = (at: number, length: number) => String.fromCharCode(...head.subarray(at, at + length));
+  if (ascii(0, 15) === 'FUJIFILMCCD-RAW') return 'raf';
+  if (ascii(4, 8) === 'ftypcrx ') return 'cr3';
+  const order = ascii(0, 2);
+  if (order === 'II' && head[2] === 0x55 && head[3] === 0x00) return 'rw2';
+  if ((order === 'II' && (ascii(2, 2) === 'RO' || ascii(2, 2) === 'RS')) || (order === 'MM' && ascii(2, 2) === 'OR')) return 'orf';
+  const little = order === 'II';
+  if (!(little || order === 'MM')) return null;
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  if (view.getUint16(2, little) !== 42) return null;
+  if (ascii(8, 3) === 'CR\x02') return 'cr2';
+  const ifd = view.getUint32(4, little);
+  if (ifd < 8 || ifd + 2 > head.length) return null;
+  const count = view.getUint16(ifd, little);
+  let make = '';
+  for (let index = 0; index < count; index += 1) {
+    const entry = ifd + 2 + index * 12;
+    if (entry + 12 > head.length) break;
+    const tag = view.getUint16(entry, little);
+    if (tag === DNG_VERSION_TAG) return 'dng';
+    if (tag === MAKE_TAG) make = tiffAscii(head, view, entry, little);
+  }
+  const upper = make.toUpperCase();
+  if (upper.startsWith('NIKON')) return 'nef';
+  if (upper.startsWith('SONY')) return 'arw';
+  if (upper.startsWith('PENTAX') || upper.startsWith('RICOH')) return 'pef';
+  return null;
+}
+
+/** An ASCII TIFF entry's value, inline or at its offset when it lies inside `head`; empty otherwise. */
+function tiffAscii(head: Uint8Array, view: DataView, entry: number, little: boolean): string {
+  if (view.getUint16(entry + 2, little) !== 2) return '';
+  const length = view.getUint32(entry + 4, little);
+  const at = length <= 4 ? entry + 8 : view.getUint32(entry + 8, little);
+  if (length > 256 || at + length > head.length) return '';
+  let text = '';
+  for (let i = 0; i < length && head[at + i] !== 0; i += 1) text += String.fromCharCode(head[at + i]!);
+  return text;
+}
+
+export function hasRawImageExtension(name: string): boolean {
+  const lower = name.toLowerCase();
+  return [...RAW_DECODED_EXTENSIONS, ...RAW_UNDECODED_EXTENSIONS].some(ext => lower.endsWith(ext));
+}
+
 function brandAt(bytes: Uint8Array, at: number): string {
   return String.fromCharCode(bytes[at]!, bytes[at + 1]!, bytes[at + 2]!, bytes[at + 3]!);
 }
@@ -59,9 +130,16 @@ export function hasForeignImageExtension(name: string): boolean {
 
 const decodable = new WeakMap<File, Promise<File>>();
 
-async function sniffFile(file: File): Promise<ForeignImageFormat | null> {
-  return sniffForeignImageFormat(new Uint8Array(await file.slice(0, FOREIGN_IMAGE_SNIFF_BYTES).arrayBuffer()));
+/** The format of `file`; a TIFF-signed head is read further so a DNG's first IFD is in view. */
+export async function sniffForeignImageFile(file: Blob): Promise<ForeignImageFormat | null> {
+  const head = new Uint8Array(await file.slice(0, FOREIGN_IMAGE_SNIFF_BYTES).arrayBuffer());
+  const tiff = head.length >= 4 && ((head[0] === 0x49 && head[1] === 0x49 && head[2] === 0x2a && head[3] === 0)
+    || (head[0] === 0x4d && head[1] === 0x4d && head[2] === 0 && head[3] === 0x2a));
+  if (!tiff || file.size <= head.length) return sniffForeignImageFormat(head);
+  return sniffForeignImageFormat(new Uint8Array(await file.slice(0, RAW_SNIFF_BYTES).arrayBuffer()));
 }
+
+const sniffFile = sniffForeignImageFile;
 
 /**
  * Decodes in a worker of the page's own. Null means decode in place: there is no page here (code
@@ -80,7 +158,7 @@ export async function decodeForeignImageOffThread(request: ForeignImageDecodeReq
 
 /**
  * Returns `file` unchanged when the browser can decode it, or a lossless PNG of its first image
- * (same name, `image/png`) when it is HEIC. One conversion per `File` object, made in a worker
+ * (same name, `image/png`) when it is HEIC or a DNG. One conversion per `File` object, made in a worker
  * where there is one: on the page's thread a phone photo blocks input for seconds. A JPEG whose only
  * orientation is XMP comes back with it as Exif, which is the only orientation browsers apply.
  */
@@ -106,8 +184,8 @@ function remember(file: File, pending: Promise<File>): void {
 }
 
 /**
- * The opened surface of a HEIC, decoded and colour-converted in a worker with no PNG crossing to the
- * page. Null sends the caller to `toBrowserDecodableImageFile`: the file is not HEIC, was already
+ * The opened surface of a HEIC or DNG, decoded and colour-converted in a worker with no PNG crossing
+ * to the page. Null sends the caller to `toBrowserDecodableImageFile`: the file is neither, was already
  * converted, is larger than `maxTextureSize` (its PNG is then ready for the resize), or there is no worker.
  */
 export async function decodeForeignImageSurface(file: File, maxTextureSize: number | undefined): Promise<ForeignImageSurface | null> {
