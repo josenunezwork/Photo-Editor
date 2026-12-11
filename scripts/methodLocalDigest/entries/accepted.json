@@ -805,12 +805,12 @@
     {
       "file": "src/lib/marketplace/contrastSubjectCutout.ts",
       "row": "fa8d90236315ed41314f065bbeb16c5184c1ab8800b55e2648cfdda5a4f33f6c",
-      "accepted": "fa8d90236315ed41314f065bbeb16c5184c1ab8800b55e2648cfdda5a4f33f6c"
+      "accepted": "e9853f7f566199b04f7684774fae94d15fcab0396b92cae0de793c5e5fa48809"
     },
     {
       "file": "src/lib/marketplace/busySceneCutout.ts",
       "row": "89df317fc2e93e8afafe38ba3260794c5eeceb2bd1aa8b3d344dfc0caaceaea9",
-      "accepted": "89df317fc2e93e8afafe38ba3260794c5eeceb2bd1aa8b3d344dfc0caaceaea9"
+      "accepted": "ec1d60d216687a1429e7ee407ebc96ddedb88c7662a93877760b3fe74fac92b0"
     },
     {
       "file": "src/lib/marketplace/subject.ts",

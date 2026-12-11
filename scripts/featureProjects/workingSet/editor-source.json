@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5ca64be7b243cfebef35d2fdfd7bb6d56516d8a7",
-  "editorRevision": "5ca64be7b243cfebef35d2fdfd7bb6d56516d8a7",
+  "qualifiedBase": "c492ea026fd97ffeed6f0e22eebf24ca81b345e4",
+  "editorRevision": "c492ea026fd97ffeed6f0e22eebf24ca81b345e4",
   "files": [
     {
       "path": "index.html",
@@ -9441,8 +9441,8 @@
     },
     {
       "path": "src/lib/marketplace/busySceneCutout.ts",
-      "sha256": "89df317fc2e93e8afafe38ba3260794c5eeceb2bd1aa8b3d344dfc0caaceaea9",
-      "bytes": 74137
+      "sha256": "ec1d60d216687a1429e7ee407ebc96ddedb88c7662a93877760b3fe74fac92b0",
+      "bytes": 75354
     },
     {
       "path": "src/lib/marketplace/checker.ts",
@@ -9456,8 +9456,8 @@
     },
     {
       "path": "src/lib/marketplace/contrastSubjectCutout.ts",
-      "sha256": "fa8d90236315ed41314f065bbeb16c5184c1ab8800b55e2648cfdda5a4f33f6c",
-      "bytes": 11648
+      "sha256": "e9853f7f566199b04f7684774fae94d15fcab0396b92cae0de793c5e5fa48809",
+      "bytes": 13622
     },
     {
       "path": "src/lib/marketplace/cornerGraphic.ts",
@@ -9798,6 +9798,11 @@
       "path": "src/lib/platform/autosaveStatus.ts",
       "sha256": "83ddcb81eb194b4e22b6a80d9bd9bd0ced8149c2fb2358289bb18613fb7fd297",
       "bytes": 12435
+    },
+    {
+      "path": "src/lib/platform/deviceMemoryBudget.ts",
+      "sha256": "d8e6fae26b5bccb6b8ae1d42d15bc95e938d6d0a8a3fd08261166645ea3261d4",
+      "bytes": 2563
     },
     {
       "path": "src/lib/platform/errorLog.ts",
@@ -11046,8 +11051,8 @@
     },
     {
       "path": "src/state/history.ts",
-      "sha256": "9641e8b14c7e453c04198fff63e9becccb256441e8db86c00a851a7104fe3cb3",
-      "bytes": 34520
+      "sha256": "340494bd77c8a7755a757e15db407a763711d7e15b68ceac7d10fdfb5636bf1e",
+      "bytes": 34628
     },
     {
       "path": "src/state/layerOpacityDraft.ts",
