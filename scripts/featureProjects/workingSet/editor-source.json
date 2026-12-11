@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9904d4e5bea531ce7a5166623164fbd32f935a91",
-  "editorRevision": "9904d4e5bea531ce7a5166623164fbd32f935a91",
+  "qualifiedBase": "3b59927e77ca71cc79373c6b1d6f8e87dcf1b596",
+  "editorRevision": "3b59927e77ca71cc79373c6b1d6f8e87dcf1b596",
   "files": [
     {
       "path": "index.html",
@@ -17186,8 +17186,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDocumentSelectionToolbar.tsx",
-      "sha256": "3a3f51937af07188bb70d9e6b07301fdd3cd8c356b3e429f4bd4dd9758953e1f",
-      "bytes": 13287
+      "sha256": "e80ee81a9910cb9718d0b3ba3a81370b4d02451d89b192f5b14f8b0f8b13287f",
+      "bytes": 13571
     },
     {
       "path": "src/ui/projects/ProjectDuplicateDialog.tsx",
@@ -18441,8 +18441,8 @@
     },
     {
       "path": "src/ui/projects/projectDetailCopy.ts",
-      "sha256": "1c67fa14c003cf10ad76ebee9ad7977c0521a7bf599591217933ec0592e4cdb0",
-      "bytes": 13471
+      "sha256": "1a36932363107bfdd7cea62d1c506d432239803ead2a2ffbc90652295d59cdeb",
+      "bytes": 13639
     },
     {
       "path": "src/ui/projects/projectDetailEscape.ts",
