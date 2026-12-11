@@ -654,13 +654,6 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
 export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint', 'automation-panel', 'clear-history', 'project-photo-conflict', 'desktop-host', 'automation-jobs-dialog'] as const);
 
 /**
- * The desktop platform host and the bridge contract runtime it validates with. `bootPlatformHost`
- * imports this pair only when a v1 desktop bridge exists, so a browser never runs it; before this
- * pin every install still downloaded it. The desktop app serves from `gimpshop://app` with service
- * workers off, so keeping it out of the install precache cannot affect desktop. The files stay in
- * `src/lib/platform/host/` (the seam contract test pins that folder).
- */
-/**
  * The automation Jobs dialog and the modules only it uses. `AutomationWorkspaceHost` loads it through
  * `lazy(() => import(...))` when a person opens the Jobs launcher, so no first paint (editor, project
  * hub, Ask) and no open/edit/export of a photo needs it. Precaching it cost every install ~31 kB gzip.
@@ -690,6 +683,13 @@ export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/automation/jobs/useAutomationJobStartReview.ts',
 ] as const);
 
+/**
+ * The desktop platform host and the bridge contract runtime it validates with. `bootPlatformHost`
+ * imports this pair only when a v1 desktop bridge exists, so a browser never runs it; before this
+ * pin every install still downloaded it. The desktop app serves from `gimpshop://app` with service
+ * workers off, so keeping it out of the install precache cannot affect desktop. The files stay in
+ * `src/lib/platform/host/` (the seam contract test pins that folder).
+ */
 export const DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/platform/host/desktopBridgeContract.ts',
   'src/lib/platform/host/desktopPlatformHost.ts',
