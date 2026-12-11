@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import * as morphology from '@/lib/marketplace/morphology';
 import { estimateStudioSweepField, sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
-import { decontaminateSubjectForeground, encodeLinearFrameFast } from './subjectBackgroundFill';
+import { decontaminateSubjectForeground, encodeLinearFrameFast, setFrameFastPathsForTest } from './subjectBackgroundFill';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
 
 // `decontaminateSubjectForeground` holds fewer planes at its peak: the enclosed-backdrop search runs before the output
@@ -116,6 +116,7 @@ function reachEdgeFrame(): Input {
 
 describe('decontaminateSubjectForeground with fewer planes', () => {
   beforeEach(() => { vi.mocked(morphology.squaredDistanceTransformInto).mockClear(); vi.mocked(morphology.squaredDistanceTransform).mockClear(); });
+  afterEach(() => setFrameFastPathsForTest(true));
 
   it('gives the same bytes as the old function on 200 seeded synthetic frames', () => {
     const seen = new Map<string, number>();
@@ -133,11 +134,15 @@ describe('decontaminateSubjectForeground with fewer planes', () => {
     }
     expect(seen.get('glassChanged') ?? 0).toBeGreaterThanOrEqual(20);
     expect(seen.get('enclosedGlass') ?? 0).toBeGreaterThanOrEqual(5);
-    expect(vi.mocked(morphology.squaredDistanceTransformInto).mock.calls.length).toBeGreaterThan(50);
+    // The opaque-interior plane is Int32; the look runner's body check stamps discs along the outline instead of a
+    // transform on the fast path (subjectBackgroundFill.decontam.test.ts), so only the interior frames count here.
+    expect(vi.mocked(morphology.squaredDistanceTransformInto).mock.calls.length).toBeGreaterThan(10);
   });
 
   it('counts a pixel at exactly the body reach as edge, not body (the Int32 depth plane is compared with <=)', () => {
     const input = reachEdgeFrame();
+    expect(expectSame(input, 'reach edge (disc stamps)').bodyAltered).toBeUndefined();
+    setFrameFastPathsForTest(false);
     const out = expectSame(input, 'reach edge');
     expect(out.bodyAltered).toBeUndefined();
     expect(vi.mocked(morphology.squaredDistanceTransformInto)).toHaveBeenCalled();
@@ -152,6 +157,10 @@ describe('decontaminateSubjectForeground with fewer planes', () => {
       subjectAlpha[i] = x < 1003 ? 120 : 255;
       rgba[i * 4] = 30; rgba[i * 4 + 1] = 60; rgba[i * 4 + 2] = 90;
     }
+    expectSame({ width, height, rgba, subjectAlpha, glassBodyOnlyWhenRecognised: true }, 'wide strip (disc stamps)');
+    vi.mocked(morphology.squaredDistanceTransform).mockClear();
+    // Without the fast paths the look runner's body check runs the transform, so both planes take the Float64 fallback.
+    setFrameFastPathsForTest(false);
     expectSame({ width, height, rgba, subjectAlpha, glassBodyOnlyWhenRecognised: true }, 'wide strip');
     expectSame({ width, height, rgba, subjectAlpha, preserveOpaqueInterior: true }, 'wide strip interior');
     expect(vi.mocked(morphology.squaredDistanceTransformInto)).not.toHaveBeenCalled();
