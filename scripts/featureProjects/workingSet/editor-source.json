@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0b8c54c404364a6861d5960b1bd7c1acf8aa1b18",
-  "editorRevision": "0b8c54c404364a6861d5960b1bd7c1acf8aa1b18",
+  "qualifiedBase": "a64be8dbd0a7c9e3fe0dca6989e1ef3a6765f62b",
+  "editorRevision": "a64be8dbd0a7c9e3fe0dca6989e1ef3a6765f62b",
   "files": [
     {
       "path": "index.html",
@@ -17701,8 +17701,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
-      "sha256": "1d58b2a738e91f442de87d2ca58ddee80e2f816cd8d8af91ea03c9c6e3c7a6c9",
-      "bytes": 32823
+      "sha256": "6a84bcee8e7abcab755946baf2a90ee2358835a93087e1a9483b0dd6c509a39e",
+      "bytes": 33804
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueBandCopy.ts",
@@ -17741,8 +17741,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalCopy.ts",
-      "sha256": "6e9db8244ddb1cb669517ef637ab54dc0d92ca52af9dc67237a6f22357bd8e75",
-      "bytes": 6008
+      "sha256": "e4dad43d6f72d0dac82f50dcf9b19a4f768696974a847d7e22e12ea1462ca0bc",
+      "bytes": 6484
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalMemory.ts",
@@ -17781,8 +17781,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueLookProposal.ts",
-      "sha256": "b723c7ebcf9c4bd5aa5cc85f8aec5e9217c2c8bd0cc63270cb3d2d3402dc6060",
-      "bytes": 14131
+      "sha256": "877a8ce13b60fb65685e325454c66a1f05811c88c5f49e4bc29cffc35490af5d",
+      "bytes": 19481
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueQuickExport.ts",
