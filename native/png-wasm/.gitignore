@@ -1,3 +1,2 @@
-# Build products. The wasm is committed only once its wiring lands (see build.sh).
+# Build products. png_encoder.wasm is committed (its sha256 is pinned in scripts/catalogue/pngWasmEncoder.ts).
 /target/
-/png_encoder.wasm

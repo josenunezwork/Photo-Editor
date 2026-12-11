@@ -148,6 +148,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'scripts/catalogue/methodRecurringCaptions.ts',
   'scripts/catalogue/methodSubjectAdmission.ts',
   'scripts/catalogue/methodWorker.ts',
+  'scripts/catalogue/pngWasmEncoder.ts',
   'scripts/catalogue/lifestyleSource.ts',
   'scripts/catalogue/methodBrandMarkFile.ts',
   'scripts/catalogue/roleProgramCatalogue.ts',
