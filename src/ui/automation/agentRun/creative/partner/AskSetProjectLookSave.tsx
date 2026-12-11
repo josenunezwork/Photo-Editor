@@ -10,7 +10,7 @@ import { ProjectMethodComparison, prepareMethodComparison } from '@/ui/projects/
 import { learnProjectBrandMarks } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
 import {
-  acceptProjectSample, proveProjectMethod, tryProjectMethodOnSamples, type ProjectMethodSourceReader, type ProjectSampleTrial,
+  acceptProjectSample, prewarmProjectMethodSampleTrials, proveProjectMethod, tryProjectMethodOnSamples, type ProjectMethodSourceReader, type ProjectSampleTrial,
 } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { rgbaPreviewDataUrl } from '@/ui/projects/project-methods-lazy/projectMethodPreviewThumb';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
@@ -62,6 +62,10 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
   const canSave = samples.length >= ASK_SET_LOOK_MIN_SAMPLES && prepared?.pickKey === pickKey
     && prepared.trials.length === samples.length
     && prepared.trials.every(sample => sample.trial?.result.status === 'checks-passed');
+
+  // Trials start as soon as the project is read, so warm the worker on the next task rather than at an idle moment
+  // (no `requestIdleCallback` in the scope). An unused worker closes on the pool's idle timer after the dialog shuts.
+  useEffect(() => prewarmProjectMethodSampleTrials(undefined, { document: globalThis.document }), []);
 
   useEffect(() => {
     const abort = new AbortController();
