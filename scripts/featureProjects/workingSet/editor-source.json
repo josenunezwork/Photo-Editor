@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6f041aaff356a814e75cd6524b6efa4201d22f3c",
-  "editorRevision": "6f041aaff356a814e75cd6524b6efa4201d22f3c",
+  "qualifiedBase": "a90e05919afaebf92f79dc61e8e23a76faa4a9f4",
+  "editorRevision": "a90e05919afaebf92f79dc61e8e23a76faa4a9f4",
   "files": [
     {
       "path": "index.html",
@@ -1471,8 +1471,8 @@
     },
     {
       "path": "scripts/generalImageWorker/dockerRunner.ts",
-      "sha256": "4cfac7b3e5d2e9d39433fe8543ab26b9510bcdc6d3cd2ba08ca4ec4b219d1452",
-      "bytes": 42405
+      "sha256": "73f5cd4f931eb15a6d965b06e7f67d0337991dc96b5b1ca418f70b32a076968a",
+      "bytes": 44641
     },
     {
       "path": "scripts/generalImageWorker/durableJournalDirectory.ts",
@@ -2996,8 +2996,8 @@
     },
     {
       "path": "src/engine/TextureUploadVerifier.ts",
-      "sha256": "97ad2f6268b6dc5901ecf4ce899241ba1a0ba67ff189db92a81c530f6a861f0b",
-      "bytes": 5775
+      "sha256": "5c34bb90f03c1db775badeda283401001252b2d3790b26b14d457f5ea7f7cde8",
+      "bytes": 5992
     },
     {
       "path": "src/engine/agentDocumentGeometryResourceCodec.ts",
@@ -3021,8 +3021,8 @@
     },
     {
       "path": "src/engine/asyncTextureReadback.ts",
-      "sha256": "eb4004b0dc433cfc25d356d1af2fcb68d9fb6544548934d78412b1a4a952cd98",
-      "bytes": 16207
+      "sha256": "cae7d6b24ec2ad5053cfea04a9bb11683cde499e5120f36d37a3bf1ff67a3251",
+      "bytes": 16411
     },
     {
       "path": "src/engine/blendModes.ts",
@@ -3036,8 +3036,8 @@
     },
     {
       "path": "src/engine/boundedDocumentGeometry.ts",
-      "sha256": "bb25407996a6fbc2cb4b1b4da3b903f6686c25aefe656af535130d365221ca29",
-      "bytes": 32047
+      "sha256": "e0fd7ccb99c0cdf4d0189a44b8239a0229e60c9fdb6106a11a28619b2b984f01",
+      "bytes": 33403
     },
     {
       "path": "src/engine/boundedGeometryCheckpoint.ts",
@@ -3071,8 +3071,8 @@
     },
     {
       "path": "src/engine/gl/creativePartnerGpuProof.ts",
-      "sha256": "b7c095fa78453665207c49990eef00e5e3a90bab28a1879a4c7a3773900b8337",
-      "bytes": 30734
+      "sha256": "70b9d9299afa7f3ad9e04715be980d4b245dbd943aa42a20471bf09c56be11dc",
+      "bytes": 31036
     },
     {
       "path": "src/engine/gl/creativePartnerTileReadback.ts",
@@ -3146,8 +3146,8 @@
     },
     {
       "path": "src/engine/gl/subjectCutoutGpuRefine.ts",
-      "sha256": "0b71d6d808f7057650e5b8bed064de124a0a89bd1c7d1efbe934db34d26ce0c5",
-      "bytes": 32363
+      "sha256": "6a239a6aa3187af1637f38a952d3be2ccb05c823ca2ba6f4fdad95aad38166f3",
+      "bytes": 32389
     },
     {
       "path": "src/engine/gl/texture.ts",
