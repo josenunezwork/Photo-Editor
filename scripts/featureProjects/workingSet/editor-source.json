@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "836da154c3c16cd038d5257db099f014a0de82df",
-  "editorRevision": "836da154c3c16cd038d5257db099f014a0de82df",
+  "qualifiedBase": "9a345ae4cdaec8b169372c48543a33f2c9f91fac",
+  "editorRevision": "9a345ae4cdaec8b169372c48543a33f2c9f91fac",
   "files": [
     {
       "path": "index.html",
@@ -9116,13 +9116,13 @@
     },
     {
       "path": "src/lib/library/bulkIngest.ts",
-      "sha256": "c9d4da1ae770e26636f339dd8a3a56714110d286be702ba3c5ee68e177713e97",
-      "bytes": 32214
+      "sha256": "04fcb0af31d44e9b2ddb0cce2f37b0e1e2dec710d0605db17bc2fd08e8cb57de",
+      "bytes": 28902
     },
     {
       "path": "src/lib/library/bulkIngestDuplicates.ts",
-      "sha256": "f9dda418bdd551bfa581c871643f21a8c6f15344d9943f2f1ee78627c7cc82c5",
-      "bytes": 42069
+      "sha256": "470af52d29241fc83e4875866c2c7d14064d12c3d1257a79577bd9b024d08002",
+      "bytes": 40949
     },
     {
       "path": "src/lib/library/bulkIngestRead.ts",
@@ -11151,8 +11151,8 @@
     },
     {
       "path": "src/state/libraryStore.ts",
-      "sha256": "06f7b8041fdb3088e42a7d30ec5196a3f971c527e78341cd6cbb6897a26582e9",
-      "bytes": 70896
+      "sha256": "56238e16bd351d8c8b52c4538286f4b3376e8d05b4fd87d180b2381d7d8144cf",
+      "bytes": 70579
     },
     {
       "path": "src/state/projectPhotoKeepHistory.ts",
@@ -15651,8 +15651,8 @@
     },
     {
       "path": "src/ui/hub/ProjectsSection.tsx",
-      "sha256": "d9fcfa06e83a6060dadd4fde81235765a429a3d144e1f7a8b03a54fa1b5d8142",
-      "bytes": 86482
+      "sha256": "58084eef952884bb8defde2dbdffcdd4268d3b8ce8289e6aeeb3d2535ce32c1c",
+      "bytes": 85988
     },
     {
       "path": "src/ui/hub/RecentsSection.tsx",
@@ -15681,8 +15681,8 @@
     },
     {
       "path": "src/ui/hub/hubDropProject.ts",
-      "sha256": "602ea3cc82f9768f3ffe3ccdb54b40d537a16d7ab5371d8dda3e0cb12989ff78",
-      "bytes": 12256
+      "sha256": "2321fc73a12aa717051dc09c58f6ea379dab06c6f824f8bf7be67f356815fe38",
+      "bytes": 10183
     },
     {
       "path": "src/ui/hub/hubFirstRun.ts",
@@ -15691,8 +15691,8 @@
     },
     {
       "path": "src/ui/hub/hubFolderMatch.ts",
-      "sha256": "094871604ee41592a9c9c58f06ede89fa67e115bf8aa2a9347cece7903392aa5",
-      "bytes": 4014
+      "sha256": "483d867c9f5058fbf9a0163137b5136c8f2be8b25e0c39cc27eb4fe8c541de8b",
+      "bytes": 2816
     },
     {
       "path": "src/ui/hub/hubFolderMatchCopy.ts",
@@ -15731,8 +15731,8 @@
     },
     {
       "path": "src/ui/hub/pickFolderAsProject.ts",
-      "sha256": "c50c109ac21e8d1446f2fdba5a641f7b0f4dfdf4152bc4dc63809341ca973ce2",
-      "bytes": 8086
+      "sha256": "120b5559fd633c234318abd81d860d303a4eaa0cba89b558011b138ac0a323ee",
+      "bytes": 2947
     },
     {
       "path": "src/ui/hub/projectExportActivityCopy.ts",
