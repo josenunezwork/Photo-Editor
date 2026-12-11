@@ -50,8 +50,7 @@ function refuseHeldOut(path: string): string {
  * The decode orders: "mixed" is a 64 MP file first and every fourth file after it, 12 MP otherwise; "12", "24" and "36"
  * repeat one size (36 MP is above the reset threshold, so it re-instantiates on every file: the worst case for speed).
  */
-const MIXES = ['mixed', '12', '24', '36'] as const;
-type Mix = (typeof MIXES)[number];
+type Mix = 'mixed' | '12' | '24' | '36';
 function sequence(length: number, mix: Mix): Size[] {
   return Array.from({ length }, (_, i) => (mix === 'mixed' ? (i % 4 === 0 ? '64' : '12') : mix));
 }
