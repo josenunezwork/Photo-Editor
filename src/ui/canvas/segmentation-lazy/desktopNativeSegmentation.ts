@@ -2,7 +2,8 @@
 // is absent, does not list the model, answers `{ ok: false }`, throws, or runs past the deadline, the caller's web
 // path runs instead, silently, and its answer is exactly today's. On the web `host.models` is null and nothing here
 // runs. Automation and saved Methods never use this file: their object model stays the LiteRT WASM worker
-// (AutomationJobCoordinatorProvider.tsx:827-829, projectMethodBatch.worker.ts:136, scripts/marketplaceBatch/localObjectModel.ts),
+// (`connectObjectSegmentation` in AutomationJobCoordinatorProvider.tsx, `ObjectSegmentationPort` in projectMethodBatch.worker.ts,
+// `openLocalModelRunner` in scripts/marketplaceBatch/localObjectModel.ts),
 // so Method output does not change on desktop.
 
 import type { DesktopModel } from '@/lib/platform/host/desktopBridgeContract';
