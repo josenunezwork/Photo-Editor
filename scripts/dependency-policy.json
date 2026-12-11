@@ -16,6 +16,7 @@
     "prettier"
   ],
   "allowed": {
+    "@jsquash/jpeg": "mozjpeg's JPEG decoder as WASM: the CLI/Method source decoder (libjpeg's accurate IDCT, about 4x faster than jpeg-js, which stays as its fallback); scripts only, never the editor bundle.",
     "@litertjs/core": "On-device (WebGPU/Wasm) model runtime for local segmentation; keeps inference in the browser.",
     "@radix-ui/react-context-menu": "Accessible context menus for the editor UI.",
     "@radix-ui/react-dialog": "Accessible modal dialogs.",

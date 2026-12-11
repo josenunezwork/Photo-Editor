@@ -138,6 +138,7 @@
     "test:fast": "vitest run --changed"
   },
   "dependencies": {
+    "@jsquash/jpeg": "1.6.0",
     "@litertjs/core": "2.5.3",
     "@radix-ui/react-context-menu": "^2.2.16",
     "@radix-ui/react-dialog": "^1.1.15",

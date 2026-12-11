@@ -10,13 +10,13 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "4078addc43770fa3d4716869af0d55803dd1a716f876b9af4caf8da600a6f074",
-      "bytes": 322119
+      "sha256": "0eea9d9b49b2a8d5b777e35c8191b22da496538621e42efddd3017383670dd22",
+      "bytes": 322449
     },
     {
       "path": "package.json",
-      "sha256": "9090b1479e579dc75088496e81c80089e6434f2219655f0f6d846255caf5d6f3",
-      "bytes": 1565,
+      "sha256": "bd5c84295ea5369bed644ee5b2273c8f164f38027a0fb2bdcfb707cdba13e5f9",
+      "bytes": 1589,
       "projection": "ordered-non-scripts-v1"
     },
     {
@@ -2001,8 +2001,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/decode.ts",
-      "sha256": "b924f46f3750cd9ee722255224fda259cb6522ef2bea55e1af2ec83aa03bb6a2",
-      "bytes": 30872
+      "sha256": "d68ec9accee37c16d66e0689e24dd592686ef510bc6e9038a6d78536338ce775",
+      "bytes": 31298
     },
     {
       "path": "scripts/marketplaceBatch/exportImage.ts",

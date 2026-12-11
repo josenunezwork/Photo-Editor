@@ -89,6 +89,8 @@ describe('decodeJpegRgba matches jpeg-js byte for byte', () => {
   });
 
   it('decodeSource reaches the vendored decoder and returns the same RGBA as jpeg-js', () => {
+    // The default JPEG backend is mozjpeg WASM (jpegWasmDecode.ts); this checks the jpeg-js route it falls back to.
+    vi.stubEnv('GIMPSHOP_JPEG_DECODER', 'js');
     const names = Object.keys(corpus).filter(n => /^\d+-(rgb-s[012]-(base|prog)|grey-base)-(17x15|33x20)$/.test(n));
     expect(names.length).toBeGreaterThanOrEqual(6);
     calls.count = 0;

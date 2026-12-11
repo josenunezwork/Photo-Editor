@@ -282,6 +282,9 @@ describe('CLI colour decode without Chromium or Python', () => {
   });
 
   it('keeps untagged, sRGB-tagged and matrix-profile pixels byte-identical to the pre-WASM decoder', () => {
+    // The pins are jpeg-js rasters; the mozjpeg WASM default moves JPEG pixels by IDCT/upsampling rounding
+    // (jpegWasmDecode.test.ts), so the colour routes are pinned on the jpeg-js backend.
+    vi.stubEnv('GIMPSHOP_JPEG_DECODER', 'js');
     const plain = chart(i => pattern.rgba[i]!);
     const srgbJpeg = encodeJpeg(plain, [iccSegment(buildIccProfile(SPACES.srgb))]);
     const set = {

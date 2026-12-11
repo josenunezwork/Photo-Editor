@@ -221,9 +221,12 @@ describe('marketplace batch drift reference', () => {
     expect(output.metrics.drift.changedPixels).toBeGreaterThan(0);
     expect(output.verdict).toMatchObject({ overall: 'fail', driftOverride: true });
     expect(run.report.summary.driftFailures).toBeGreaterThanOrEqual(1);
-    // The unedited run of the same image does not drift.
+    // The unedited run of the same image does not drift. Under the mozjpeg WASM decode one core pixel of 796,601 rounds
+    // differently (dE2000 0.19, max limit 2); jpeg-js gave 0. The edited run above changes a core pixel by far more.
     const clean = png.report.images.find(image => image.stem === 'a-white')!.outputs.find(entry => entry.profileId === 'amazon-main')!;
-    expect(clean.metrics.drift.changedPixels).toBe(0);
+    expect(clean.metrics.drift.changedPixels).toBeLessThanOrEqual(1);
+    expect(clean.metrics.drift.max).toBeLessThan(0.5);
+    expect(clean.verdict.driftOverride).toBe(false);
   });
 });
 

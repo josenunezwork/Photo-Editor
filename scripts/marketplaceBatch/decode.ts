@@ -19,7 +19,7 @@ import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../cli/loopbackEgress';
 import { loadColourWasm, type ColourWasm } from './colourWasm';
 import { inspectEmbeddedColorTransform, type IccInspectOutcome } from './iccConvert';
-import { decodeJpegRgba } from './jpegDecodeRgba';
+import { decodeJpegRgbaFast } from './jpegWasmDecode';
 
 export interface DecodedSource {
   readonly format: 'jpeg' | 'png' | 'webp' | 'heic';
@@ -46,6 +46,13 @@ const MAX_PIXELS = 64_000_000;
 const PIXEL_TRANSFER_CHUNK_BYTES = 1024 * 1024;
 const CMYK_ICC_NEEDS_MANAGED_DECODE = 'cmyk-icc-requires-managed-decode: ';
 const exec = promisify(execFile);
+
+/**
+ * The JPEG decoders behind `decodeJpegRgbaFast` (mozjpeg WASM, then the vendored jpeg-js),
+ * by exact package version. The decode cache identity (`colourDecoderIdentity`) hashes this file, so a decoder upgrade
+ * edits this line and retires cached pixels; jpegWasmDecode.test.ts fails when it disagrees with what is installed.
+ */
+export const JPEG_DECODER_IDENTITY = '@jsquash/jpeg@1.6.0 > jpeg-js(vendored)';
 
 /**
  * sha256 of native/colour-wasm/colour.wasm as built by native/colour-wasm/build.sh. Pinned here because the decode
@@ -212,7 +219,7 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
       return { ok: false, reason: 'icc-lut-requires-browser: ' + icc.profileName };
     }
     let decoded;
-    try { decoded = decodeJpegRgba(bytes, { maxResolutionInMP: MAX_PIXELS / 1e6, maxMemoryUsageInMB: 2048 }); }
+    try { decoded = decodeJpegRgbaFast(bytes, { maxResolutionInMP: MAX_PIXELS / 1e6, maxMemoryUsageInMB: 2048 }); }
     catch { return { ok: false, reason: 'decode-failed: invalid JPEG data' }; }
     const orientation = parseCaptureMetadata(bytes.subarray(0, Math.min(bytes.length, 256 * 1024)))?.orientation ?? 1;
     const upright = applyOrientation(decoded.data, decoded.width, decoded.height, orientation);
