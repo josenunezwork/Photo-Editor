@@ -43,6 +43,18 @@ import { checkPresentationMarkInkClearance, presentationMarkReference, type Appr
 import { LIFESTYLE_SOURCE_ACTION } from './lifestyleSource';
 import { inProcessQualifier, startQualifyWorker, type OutputQualifier } from './releaseQualifyWorkerPool';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Revisions and Limits                            — Render, separation and mark revisions that invalidate saved candidates, plus the source size cap.
+//   2. Resume and Retained Rows                        — JSON inputs, source identity, previous-run rows, retained-row repair and attempt recovery.
+//   3. Metadata Parsing and Qualification              — Planned-image metadata parsers and per-output qualification feed the release verdicts.
+//   4. Exceptions, Triage Evidence and Relative Marks  — Exception rows, branding-detail crops, triage variants and relative-mark preparation.
+//   5. Row Processing                                  — processRow renders, marks, qualifies and records one planned image.
+//   6. Batch Entry Point                               — Cohort options, bounded cleanup stages and runCatalogue for every batch mode.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Revisions and Limits ──────────────────────────────────────────────────
+
 const REVISION = 'catalogue-prepare-v1';
 // Bump when shared rendering, encoding or QC can change a saved candidate or verdict.
 const RENDER_REVISION: number = 1;
@@ -50,6 +62,8 @@ const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
 // Revisit retained variants that may have used an out-of-bounds or overlapping mark.
 const ASPECT_MARK_SEPARATION_REVISION = 'editor-cutout-v1-aspect-mark-v1';
 const MAX_SOURCE_BYTES = 128 * 1024 ** 2;
+
+// ── 2. Resume and Retained Rows ──────────────────────────────────────────────
 
 async function readJson(path: string, maxBytes = 32 * 1024 ** 2): Promise<unknown> {
   await batchInput(path);
@@ -223,6 +237,8 @@ function rowFor(item: PlannedImage, identity: CatalogueRenderIdentity, sourceSha
   };
 }
 
+// ── 3. Metadata Parsing and Qualification ────────────────────────────────────
+
 function finiteNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
@@ -332,6 +348,8 @@ function rowOcclusionCrop(assets: string, row: ImageRow): TriageOcclusionCrop | 
 }
 
 /** The cleaned-source digest a row was rendered from, when its corner vendor mark was removed. */
+// ── 4. Exceptions, Triage Evidence and Relative Marks ────────────────────────
+
 function cleanedSourceOf(row: ImageRow): string | null {
   const removed = row.exceptions.find(entry => entry.stage === 'mark' && entry.reason === 'vendor-mark-removed' && !entry.blocking);
   return removed && isRecord(removed.evidence) && typeof removed.evidence.cleanedSha256 === 'string' ? removed.evidence.cleanedSha256 : null;
@@ -431,6 +449,8 @@ function reportRelativeMarkReview(
   if (!reviewReason || (clearanceReported && (reviewReason === 'mark-clearance' || reviewReason === 'placement-out-of-bounds'))) return;
   exception(row, 'mark', reviewReason, { size: name, markPolicy: evidence });
 }
+
+// ── 5. Row Processing ────────────────────────────────────────────────────────
 
 async function processRow(
   item: PlannedImage,
@@ -836,6 +856,8 @@ async function processRow(
   }
   row.complete = true;
 }
+
+// ── 6. Batch Entry Point ─────────────────────────────────────────────────────
 
 interface CohortCatalogueOptions {
   readonly cohort: { readonly input: string; readonly out: string; readonly census: string;
