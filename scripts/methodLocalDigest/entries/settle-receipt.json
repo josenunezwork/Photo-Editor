@@ -1,14 +1,14 @@
 {
-  "base": "6ea5174e55db4cc1b18b67dad860cd53f9023e0993d7c42cb4f434b78ebcd586",
-  "accepted": "f183d6c7f50d0ea8bd20fd0d6ead06f69432fe21d9e9133d219da3c2b0d9a9a3",
+  "base": "f183d6c7f50d0ea8bd20fd0d6ead06f69432fe21d9e9133d219da3c2b0d9a9a3",
+  "accepted": "7b282523a9f371bdf4d354555fdea4fd45b6d9266b2fecf45c3e232b7dc1f34d",
   "declarations": [
     {
-      "lane": "w-downscalememo",
+      "lane": "w-framejs",
       "files": [
-        "src/lib/automation/generalImage/methodLocalSubject.ts"
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
       "kind": "equivalent",
-      "reason": "localMethodWorkingSource memoised per source buffer; results are byte-identical (test compares to an uncached reference), so no saved Look output or hold changes. Re-pin only."
+      "reason": "findEnclosedBackdrop rewritten without per-pixel allocation (explicit left/right/up/down neighbour checks in the same order, queue and flood stack share one Int32 plane, sweep row weights hoisted with the same products in the same order); exported for its test. subjectBackgroundFill.frameAlloc.test.ts proves the mask byte-equal to the pre-change function on 6 synthetic scenes x 2 reaches; a 12 MP in-process A/B showed byte-equal frames. Re-pin: the lander settles the digest unchanged."
     }
   ],
   "legacyIdentity": []

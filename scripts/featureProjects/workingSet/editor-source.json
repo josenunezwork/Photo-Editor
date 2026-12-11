@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6d5d8dfddaae6663c53b19686e0eb34455f7576f",
-  "editorRevision": "6d5d8dfddaae6663c53b19686e0eb34455f7576f",
+  "qualifiedBase": "a39705c0a21879fb9573d5f1fd89b8ef3d570fe1",
+  "editorRevision": "a39705c0a21879fb9573d5f1fd89b8ef3d570fe1",
   "files": [
     {
       "path": "index.html",
@@ -9871,8 +9871,8 @@
     },
     {
       "path": "src/lib/platform/runWakeLock.ts",
-      "sha256": "7491021776f14465add947cbf918404e9af8fb4d20424095e2a4abee1b1d633b",
-      "bytes": 2932
+      "sha256": "5a2acceb12f5c43ca0c74c3b338577bb3e46469e9ce260fb6eb17f75b9de5546",
+      "bytes": 4980
     },
     {
       "path": "src/lib/platform/sessionRecovery.ts",
@@ -10221,8 +10221,8 @@
     },
     {
       "path": "src/lib/selection/subjectBackgroundFill.ts",
-      "sha256": "f849c481a58588b1e198c8bdbfa8ad4e90c334d18d5b07a0c3bbbf3fb52ac8bd",
-      "bytes": 67681
+      "sha256": "745e10769535de61241a38d2fd35a9317737ba884926736df02b972037b06309",
+      "bytes": 69019
     },
     {
       "path": "src/lib/selection/subjectMask.ts",
