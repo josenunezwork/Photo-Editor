@@ -193,7 +193,7 @@ export function baseContour(alpha: Uint8Array, roi: PixelRect, sourceHeight: num
     const hi = Math.min(last + 1, x + radius + 1);
     curve[x] = (prefix[hi]! - prefix[lo]!) / (hi - lo);
   }
-  return { raw, curve, nearest, segments: kept, first, last, x: roi.x + box.x, scale };
+  return { raw, curve, nearest, segments: kept, first, last, x: roi.x + box.x, scale, height: box.height };
 }
 
 interface FloorEnvironment {
@@ -348,6 +348,10 @@ export function renderStudioShadowPatch(
   // shadow, so photographed shadows there are faint. Raise the cast's exposure with the clipped share
   // (up to 1.5 EV-like headroom). The foot-contact AO is not ramped, so pure white keeps a readable contact.
   const sweepEv = clippedFraction >= 0.55 ? 1 + 0.50 * Math.min(1, (clippedFraction - 0.55) / 0.25) : 1;
+  // The scene's contact-shadow band reaches 4.5% of product height below the base (3..18 working px), further
+  // than the AO's sigma. Inside that reach the cast keeps its full strength, so the band never stays pure white;
+  // the fade then ramps in over one more reach.
+  const contactReach = Math.max(3 * gridScale, Math.min(18 * gridScale, base.height * 0.045));
 
   const data = crop.data.slice();
   const { roi } = crop;
@@ -460,7 +464,10 @@ export function renderStudioShadowPatch(
         }
       }
 
-      if (sweepEv > 1) alphaCast = Math.max(0, 1 - sweepEv * (1 - alphaCast));
+      if (sweepEv > 1 && dy > contactReach) {
+        const ev = 1 + (sweepEv - 1) * Math.min(1, (dy - contactReach) / contactReach);
+        alphaCast = Math.max(0, 1 - ev * (1 - alphaCast));
+      }
       const combined = 1 - (1 - alphaAo) * (1 - alphaCast);
       const eff = floorWeight * combined;
       if (eff <= 1e-4) continue;
