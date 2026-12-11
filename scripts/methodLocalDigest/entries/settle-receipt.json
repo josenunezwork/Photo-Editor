@@ -1,14 +1,14 @@
 {
-  "base": "c8b28367cd49ff014e6613523f772eda2b00d0e1cf531c83d5086b1e3a215d1c",
-  "accepted": "54697bb4129546af31967da2527383f4620578e25bce862274d4701c7f5ae78b",
+  "base": "54697bb4129546af31967da2527383f4620578e25bce862274d4701c7f5ae78b",
+  "accepted": "2efd4b94a516548ccd01c86eb1f40643abf367372cf5b8d831bb97a7878dbdfb",
   "declarations": [
     {
-      "lane": "bs-markguardfast",
+      "lane": "desk-linkedreads3",
       "files": [
-        "src/lib/marketplace/brandMarks.ts"
+        "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts"
       ],
       "kind": "equivalent",
-      "reason": "Speed only: per-call memo of photo patches and frame labelling, summed-area box sums with the same integer cell bounds and rounding, and cached luminances replayed in the same order. Every patch, agreement, finding and verification is bit-identical (brandMarks.patchCache.test.ts compares against main's direct path on six scene kinds; both shop batches give identical guard findings and cleaned-source hashes), so no saved Look can produce different output."
+      "reason": "hashHandles now opens the linked file through readLinkedFile with a permission check that reproduces the old queryPermission?.() === 'granted' test; the File read, its bytes, the sha256 digest and the @fb cache-key part are unchanged, and every failure still leaves the photo unhashed. No saved Look can produce different output or holds."
     }
   ],
   "legacyIdentity": []

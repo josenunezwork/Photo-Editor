@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b997bf6312a28cc66c0b66ddcba7165f7489838b",
-  "editorRevision": "b997bf6312a28cc66c0b66ddcba7165f7489838b",
+  "qualifiedBase": "4947ca6b769f5e3a6abb2ec94be3acb6cfc76b26",
+  "editorRevision": "4947ca6b769f5e3a6abb2ec94be3acb6cfc76b26",
   "files": [
     {
       "path": "index.html",
@@ -18261,8 +18261,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts",
-      "sha256": "323aef2bd6833bc93020d30f237935fecaea97b2dec758cceefda60943cea20d",
-      "bytes": 18576
+      "sha256": "9c5fdd860980fb2d7f3f7d99d4ebffd56c2794a53bbeee328b10bb6bcc3781a9",
+      "bytes": 19019
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.worker.ts",
@@ -18936,8 +18936,8 @@
     },
     {
       "path": "src/ui/projects/projectTriageReview.ts",
-      "sha256": "2e360b7bded59ada68bdf646f00da4500b4f1e58b766e81dc4b79287cdc7f24a",
-      "bytes": 5290
+      "sha256": "ec179b4e7c57804e4e9cdd442d6ab8d3de87454b417fac346d799a6bc1519cc1",
+      "bytes": 5728
     },
     {
       "path": "src/ui/projects/projectVersionInspectionRequest.ts",
@@ -19201,8 +19201,8 @@
     },
     {
       "path": "src/ui/projects/version-review-lazy/originalVersionPreview.ts",
-      "sha256": "9b6045eb9fa24d726641b3dccce2e0ebc328628157ef6c6bbc3aefe4d153d13b",
-      "bytes": 3098
+      "sha256": "62aac105960400e96740d367cb0f4b73d726f75716e350fbebfe7ae66f594057",
+      "bytes": 3365
     },
     {
       "path": "src/ui/projects/version-review-lazy/quickLookBeforePreview.ts",
