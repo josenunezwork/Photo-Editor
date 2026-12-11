@@ -40,7 +40,7 @@ import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/cl
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageTaskView } from '@/lib/automation/generalImage/types';
-import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { encodeRgba8Png, encodeRgba8PngFastBytes, type Rgba8Pixels } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { isRecord } from '@/lib/guards';
 import {
@@ -391,8 +391,81 @@ function boundedPointPrompt(prompt: Record<string, unknown>): { foreground: [num
  * What grounding saw, kept beside the receipt: each scene text query with its masks (PNG per mask, box and score),
  * and each image the paid provider returned. A missed target otherwise leaves no trace of which step dropped it.
  */
+/** A SAM mask as the grey RGBA the evidence PNG shows: the mask value in R, G and B, opaque. */
+export function maskRgba(alpha: Uint8Array): Uint8Array {
+  const rgba = new Uint8Array(alpha.length * 4);
+  for (let i = 0; i < alpha.length; i++) { const value = alpha[i]!; rgba[i * 4] = value; rgba[i * 4 + 1] = value; rgba[i * 4 + 2] = value; rgba[i * 4 + 3] = 255; }
+  return rgba;
+}
+
+/** Mask bytes (1 per pixel) the live task holds to write after `wallMs`; past this a mask is written in-task, fast. */
+export const LIVE_TASK_DEFERRED_PNG_BYTES = 64 * 1024 * 1024;
+
+/** PNG writing on the task clock, kept outside `events` in timeline.json so gap attribution can see it. */
+export interface LiveTaskPngWriteEvent { readonly kind: 'png-write'; readonly phase: 'in-task' | 'after-wall'; readonly startMs: number; readonly endMs: number; readonly files: number; readonly bytes: number }
+
+export interface LiveTaskPngEncoders { readonly encode: (pixels: Rgba8Pixels) => Uint8Array; readonly fastEncode: (pixels: Rgba8Pixels) => Uint8Array }
+
+export interface LiveTaskPngWriter {
+  /** A SAM evidence mask: held until `flush` while under the byte cap, otherwise written now with the fast encoder. */
+  mask(file: string, width: number, height: number, alpha: Uint8Array): Promise<void>;
+  /** A file whose pixels the caller already holds (a candidate, the result): decoded and written at `flush`. */
+  later(file: string, width: number, height: number, rgba: () => Uint8Array | null): void;
+  /** Writes everything held, at the default level, as one after-wall event. Call it after `wallMs` is taken. */
+  flush(): Promise<void>;
+  readonly events: readonly LiveTaskPngWriteEvent[];
+  /** The most mask bytes held at once. */
+  peakHeldBytes(): number;
+}
+
+/**
+ * Receipt PNGs (SAM evidence, candidates, result) are written after the timed task, so speed baselines no longer
+ * charge the engine for receipt encoding that Ask never does. Pixels are unchanged; only when bytes are encoded moves.
+ */
+export function createLiveTaskPngWriter(
+  out: string, ms: () => number,
+  options: Readonly<{ encoders?: LiveTaskPngEncoders; deferredBytes?: number; write?: (path: string, bytes: Uint8Array) => Promise<void> }> = {},
+): LiveTaskPngWriter {
+  const encoders = options.encoders ?? { encode: pixels => encodeRgba8Png(pixels), fastEncode: encodeRgba8PngFastBytes };
+  const cap = options.deferredBytes ?? LIVE_TASK_DEFERRED_PNG_BYTES;
+  const write = options.write ?? ((path: string, bytes: Uint8Array) => writeFile(path, bytes));
+  const pending: { file: string; width: number; height: number; rgba: () => Uint8Array | null; held: number }[] = [];
+  const events: LiveTaskPngWriteEvent[] = [];
+  let held = 0, peak = 0;
+  return {
+    async mask(file, width, height, alpha) {
+      if (held + alpha.length <= cap) {
+        pending.push({ file, width, height, rgba: () => maskRgba(alpha), held: alpha.length });
+        held += alpha.length; peak = Math.max(peak, held);
+        return;
+      }
+      const startMs = ms(), bytes = encoders.fastEncode({ width, height, data: maskRgba(alpha) });
+      await write(join(out, file), bytes);
+      events.push({ kind: 'png-write', phase: 'in-task', startMs, endMs: ms(), files: 1, bytes: bytes.length });
+    },
+    later(file, width, height, rgba) { pending.push({ file, width, height, rgba, held: 0 }); },
+    async flush() {
+      if (pending.length === 0) return;
+      const startMs = ms();
+      let files = 0, bytes = 0;
+      for (const item of pending.splice(0)) {
+        const data = item.rgba();
+        held -= item.held;
+        if (!data) continue;
+        const png = encoders.encode({ width: item.width, height: item.height, data });
+        await write(join(out, item.file), png);
+        files++; bytes += png.length;
+      }
+      events.push({ kind: 'png-write', phase: 'after-wall', startMs, endMs: ms(), files, bytes });
+    },
+    events,
+    peakHeldBytes: () => peak,
+  };
+}
+
 export async function keepGroundingEvidence(
   out: string, route: string, body: unknown, text: string, diagnostics: { evidence: unknown[]; images: number },
+  pngs?: Pick<LiveTaskPngWriter, 'mask'>,
 ): Promise<void> {
   try {
     if (route === 'sam/scene-query' && typeof body === 'string') {
@@ -405,17 +478,16 @@ export async function keepGroundingEvidence(
         const alpha = typeof mask.alpha8Base64 === 'string' ? Buffer.from(mask.alpha8Base64, 'base64') : null;
         if (!alpha || alpha.length !== width * height) continue;
         let left = width, top = height, right = -1, bottom = -1, area = 0;
-        const rgba = new Uint8Array(width * height * 4);
         for (let i = 0; i < alpha.length; i++) {
           const value = alpha[i]!;
-          rgba.set([value, value, value, 255], i * 4);
           if (value < 128) continue;
           area++;
           const x = i % width, y = (i - x) / width;
           left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
         }
         const file = `sam-${String(index)}-${String(maskIndex)}.png`;
-        await writeFile(join(out, file), encodeRgba8Png({ width, height, data: rgba }));
+        if (pngs) await pngs.mask(file, width, height, alpha);
+        else await writeFile(join(out, file), encodeRgba8Png({ width, height, data: maskRgba(alpha) }));
         masks.push({ file, score: mask.score, label: mask.label ?? null, unreliable: mask.unreliable === true, area, box: area ? { left, top, right, bottom } : null });
       }
       // A points query is kept with its clicks and label (numbers and a short label only), so a miss can be read against what was aimed at.
@@ -458,6 +530,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   const diagnostics = { evidence: [] as unknown[], images: 0 };
   let timelineZero = Date.now();
   const ms = (): number => Date.now() - timelineZero;
+  const pngs = createLiveTaskPngWriter(options.out, ms);
   const original = globalThis.fetch;
   const workerOrigin = `http://127.0.0.1:${String(WORKER_PORT)}`;
   // Installed before the backend exists, because the provider keeps the fetch it was created with.
@@ -476,7 +549,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     timeline.push({ kind: worker ? 'worker' : 'provider', route, startMs, headersMs, endMs: ms(), status: response.status, requestBytes, responseBytes: Buffer.byteLength(text), ...asked, ...(worker ? {} : providerUsage(text) ?? {}) });
     // What the model answered, kept beside the timeline: a refused proposal otherwise shows only as a failed turn.
     if (!worker && route === '/v1/responses') { try { const output = (JSON.parse(text) as { output_text?: unknown; output?: { content?: { type?: string; text?: string }[] }[] }); providerOutputs.push({ startMs, previews: previewMetadata(init?.body), text: typeof output.output_text === 'string' ? output.output_text : (output.output ?? []).flatMap(item => item.content ?? []).filter(part => part.type === 'output_text').map(part => part.text).join('') }); } catch { /* not JSON */ } }
-    await keepGroundingEvidence(options.out, route, init?.body, text, diagnostics);
+    await keepGroundingEvidence(options.out, route, init?.body, text, diagnostics, pngs);
     if (worker && response.status !== 200 && !url.endsWith('/cancel')) steps.push({ kind: 'refused', seconds: at(), route, status: response.status, body: text.slice(0, 4000), asked: refusedRequest(init?.body) });
     return response;
   }) as typeof fetch;
@@ -601,12 +674,12 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const view = controller.getSnapshot();
     const delivered = view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null;
     // Every candidate is kept, not only the delivered one: a result the task declined to deliver is often the one to look at.
-    for (const candidate of view.candidates) {
-      const pixels = decodeGeneralImagePixels(candidate.pixels);
-      if (pixels) await writeFile(join(options.out, `${candidate.id}.png`), encodeRgba8Png({ width: candidate.pixels.width, height: candidate.pixels.height, data: pixels }));
-    }
+    // They are encoded after `wallMs`: the view already holds their pixels, so deferring holds nothing extra.
+    for (const candidate of view.candidates) pngs.later(`${candidate.id}.png`, candidate.pixels.width, candidate.pixels.height, () => decodeGeneralImagePixels(candidate.pixels));
     const bytes = delivered ? decodeGeneralImagePixels(delivered.pixels) : null;
-    if (delivered && bytes) await writeFile(join(options.out, 'result.png'), encodeRgba8Png({ width: delivered.pixels.width, height: delivered.pixels.height, data: bytes }));
+    if (delivered && bytes) pngs.later('result.png', delivered.pixels.width, delivered.pixels.height, () => bytes);
+    // The task's wall time ends here: the replay capture, the receipt and the PNGs above are writing, not product time.
+    const wallMs = Date.now() - started, inTask = timeline.filter(event => event.endMs > 0).sort((a, b) => a.startMs - b.startMs);
     // A capture fault never fails the task: the receipt says why there is none.
     let replayCapture: string | null = null, replayCaptureSkipped: string | null = capture.refused;
     if (recorder && sourceRgba) {
@@ -634,15 +707,17 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       diagnostics: { regionalRepairTrace: view.regionalRepairTrace ?? null, programAttempts: view.layerProgram?.attempts ?? null, workerSourceOutcomes: view.workerSourceOutcomes ?? null, fringeGrowth: view.fringeGrowth ?? null, failureCause: (view as { failureCause?: unknown }).failureCause ?? null, imageRouteAvailable: controller.imageRouteAvailable?.() ?? null },
     }, steers);
     await writeFile(join(options.out, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
-    const wallMs = Date.now() - started, inTask = timeline.filter(event => event.endMs > 0).sort((a, b) => a.startMs - b.startMs);
+    await pngs.flush();
     await writeFile(join(options.out, 'model-outputs.json'), JSON.stringify(providerOutputs, null, 2) + '\n');
     await writeFile(join(options.out, 'programs.json'), JSON.stringify(programs, null, 2) + '\n');
     await writeFile(join(options.out, 'grounding-evidence.json'), JSON.stringify(diagnostics.evidence, null, 2) + '\n');
-    await writeFile(join(options.out, 'timeline.json'), JSON.stringify({ wallMs, ...liveTimelineGaps(inTask, wallMs), events: inTask, setupEvents: timeline.filter(event => event.endMs <= 0) }, null, 2) + '\n');
+    await writeFile(join(options.out, 'timeline.json'), JSON.stringify({ wallMs, ...liveTimelineGaps(inTask, wallMs), events: inTask, setupEvents: timeline.filter(event => event.endMs <= 0), pngWrites: pngs.events }, null, 2) + '\n');
     process.stdout.write(JSON.stringify({ ...receipt, steps: steps.length }) + '\n');
     controller.dispose();
   } finally {
     globalThis.fetch = original;
+    // A task that failed still leaves the evidence masks it gathered, as before; a write fault never hides the error.
+    await pngs.flush().catch(() => undefined);
     await closeLiveTask({ service, runner, sam31, lamaNative });
   }
 }
