@@ -293,4 +293,43 @@ describe('filters.wasm retinex with a constant channel', () => {
     expect(stats(actual.data, expected.data).max).toBeLessThanOrEqual(2);
     expect(sameBytes(actual.data.filter((_, i) => i % 4 === 0), img.data.filter((_, i) => i % 4 === 0))).toBe(true);
   });
+
+  it('flat and near-flat channels under partial alpha (1..254) match the JS retinex within 2/255', async () => {
+    const failures: string[] = [];
+    let compared = 0;
+    for (const [w, h] of [[5, 3], [64, 48], [300, 200], [17, 1000]] as const) {
+      for (let channel = 0; channel < 3; channel += 1) {
+        for (const value of [0, 1, 37, 128, 254, 255]) {
+          for (const mode of ['flat', 'near'] as const) {
+            const img = synthetic(w, h, 'ramp', w * 7 + h + channel + value);
+            for (let p = 0; p < w * h; p += 1) img.data[p * 4 + channel] = value;
+            if (mode === 'near') {
+              let q = 0;
+              while (img.data[q * 4 + 3] === 0) q += 1;
+              img.data[q * 4 + channel] = value === 255 ? 254 : value + 1;
+            }
+            await loadFiltersWasm();
+            const before = filtersWasmCallCount();
+            const actual = multiScaleRetinex(img);
+            // A flat channel stays in WASM; a near-flat one may hand back to JS (too narrow a stretch).
+            if (mode === 'flat') expect(filtersWasmCallCount()).toBe(before + 1);
+            const expected = jsOnly(() => multiScaleRetinex(img));
+            const d = stats(actual.data, expected.data);
+            if (d.max > 2 || d.mean > 0.5) failures.push(`${w}x${h} ch${channel}=${value} ${mode} max=${d.max}`);
+            if (mode === 'flat') {
+              for (let p = 0; p < w * h; p += 1) {
+                if (actual.data[p * 4 + channel] !== value || expected.data[p * 4 + channel] !== value) {
+                  failures.push(`${w}x${h} ch${channel}=${value} flat not kept`);
+                  break;
+                }
+              }
+            }
+            compared += 1;
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(compared).toBe(4 * 3 * 6 * 2);
+  }, 300_000);
 });

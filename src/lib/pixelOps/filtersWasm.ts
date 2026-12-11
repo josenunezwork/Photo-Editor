@@ -230,7 +230,10 @@ export function medianFilterWasm(data: Uint8ClampedArray, width: number, height:
   });
 }
 
-/** WASM `multiScaleRetinex` body (scales already filtered to positive values). */
+/**
+ * WASM `multiScaleRetinex` body (scales already filtered to positive values). Null (run JS) also when a
+ * channel is near-flat: its stretch is then set by rounding, and only the JS path gives the JS bytes.
+ */
 export function multiScaleRetinexWasm(
   data: Uint8ClampedArray, width: number, height: number, scales: readonly number[], alpha: number, beta: number, clip: number,
 ): Uint8ClampedArray | null {

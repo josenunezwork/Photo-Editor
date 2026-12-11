@@ -7,7 +7,8 @@
 //!
 //! Protocol: the host calls `alloc(len)` for every buffer it passes, copies the input in, calls the op, reads the
 //! output buffer, then drops the instance (a fresh instance per call, so linear memory never outlives one image).
-//! Ops return 0 on success and a non-zero code when an allocation fails.
+//! Ops return 0 on success and a non-zero code when an allocation fails; retinex returns 2 when a channel's
+//! stretch is too narrow to stay within 2/255 of JS (a near-flat channel), and the host runs JS instead.
 
 use core::arch::wasm32::*;
 use std::alloc::{alloc as raw_alloc, dealloc, Layout};
@@ -373,7 +374,13 @@ fn ln_f32x4(x: v128) -> v128 {
     f32x4_add(r, f32x4_mul(ef, f32x4_splat(0.693_359_4)))
 }
 
-fn simplest_color_balance(values: &[f32], data: &[u8], channel: usize, out: &mut [u8], clip_pct: f64) {
+/// Below this many of the 4096 histogram bins between the clip quantiles, the stretch is set by bin
+/// quantisation and f32 rounding (a near-flat channel), where WASM and JS can differ far beyond 2/255.
+const MIN_STRETCH_BINS: usize = 512;
+
+/// Returns false when the stretch is too narrow to match the JS path (see MIN_STRETCH_BINS); the host
+/// then runs the JS retinex.
+fn simplest_color_balance(values: &[f32], data: &[u8], channel: usize, out: &mut [u8], clip_pct: f64) -> bool {
     let n = values.len();
     let mut min = f64::INFINITY;
     let mut max = f64::NEG_INFINITY;
@@ -398,7 +405,7 @@ fn simplest_color_balance(values: &[f32], data: &[u8], channel: usize, out: &mut
     };
     if opaque == 0 || !(max > min) {
         passthrough(out);
-        return;
+        return true;
     }
     const BINS: usize = 4096;
     let mut hist = vec![0i32; BINS];
@@ -428,11 +435,14 @@ fn simplest_color_balance(values: &[f32], data: &[u8], channel: usize, out: &mut
             break;
         }
     }
+    if hi_bin < lo_bin + MIN_STRETCH_BINS {
+        return false;
+    }
     let lo_val = min + lo_bin as f64 / scale;
     let hi_val = min + hi_bin as f64 / scale;
     if !(hi_val > lo_val) {
         passthrough(out);
-        return;
+        return true;
     }
     let span = 255.0 / (hi_val - lo_val);
     for p in 0..n {
@@ -443,21 +453,23 @@ fn simplest_color_balance(values: &[f32], data: &[u8], channel: usize, out: &mut
         let v = ((values[p] as f64 - lo_val) * span).clamp(0.0, 255.0);
         out[p * 4 + channel] = js_round(v) as u8;
     }
+    true
 }
 
 /// `scales` points at `n_scales` f64 sigmas, already filtered to positive values by the host.
 #[no_mangle]
 pub extern "C" fn retinex_rgba(src: *const u8, dst: *mut u8, w: u32, h: u32, scales: *const f64, n_scales: u32, alpha: f64, beta: f64, clip: f64) -> u32 {
     match retinex(src, dst, w as usize, h as usize, scales, n_scales as usize, alpha, beta, clip) {
-        Some(()) => 0,
+        Some(true) => 0,
+        Some(false) => 2,
         None => 1,
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn retinex(src: *const u8, dst: *mut u8, w: usize, h: usize, scales: *const f64, n_scales: usize, alpha: f64, beta: f64, clip: f64) -> Option<()> {
+fn retinex(src: *const u8, dst: *mut u8, w: usize, h: usize, scales: *const f64, n_scales: usize, alpha: f64, beta: f64, clip: f64) -> Option<bool> {
     if w < 2 || h < 2 || n_scales == 0 {
-        return Some(());
+        return Some(true);
     }
     let n = w * h;
     let data = unsafe { core::slice::from_raw_parts(src, n * 4) };
@@ -487,6 +499,24 @@ fn retinex(src: *const u8, dst: *mut u8, w: usize, h: usize, scales: *const f64,
             blurred_weights.push(a.clone());
         }
         weight = Some(wt);
+    }
+
+    // As in retinex.ts: a channel with one value over every visible pixel passes through (its MSR is
+    // zero only up to rounding, which the stretch would blow up). Hidden RGB under alpha 0 does not count.
+    let mut flat = [true; 3];
+    let mut first = [-1i32; 3];
+    for p in 0..n {
+        if data[p * 4 + 3] == 0 {
+            continue;
+        }
+        for c in 0..3 {
+            let v = data[p * 4 + c] as i32;
+            if first[c] < 0 {
+                first[c] = v;
+            } else if v != first[c] {
+                flat[c] = false;
+            }
+        }
     }
 
     let mut msr = [try_vec(n, 0f32)?, try_vec(n, 0f32)?, try_vec(n, 0f32)?];
@@ -554,9 +584,12 @@ fn retinex(src: *const u8, dst: *mut u8, w: usize, h: usize, scales: *const f64,
         }
     }
     for c in 0..3 {
-        simplest_color_balance(&msr[c], data, c, out, clip);
+        // `out` already holds the original bytes for a flat channel.
+        if !flat[c] && !simplest_color_balance(&msr[c], data, c, out, clip) {
+            return Some(false);
+        }
     }
-    Some(())
+    Some(true)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
