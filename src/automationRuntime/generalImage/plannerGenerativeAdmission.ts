@@ -1,0 +1,57 @@
+import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
+import { readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
+import { requestedRecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
+
+/**
+ * Paid-generation admission on a plan turn.
+ *
+ * Two routes open the generative Source to the planner. The person's own wording (the leading-verb reader in
+ * generalImageProgramTask.ts, unchanged) admits it before the first plan. Otherwise the planner judges: on a plan turn
+ * whose image service is configured but whose generative Source was withheld, its cannot-meet reply may carry
+ * `needsNewPixels` (layerProgramContract.ts). The host then re-plans once with the Source offered when the cheap
+ * conditions below hold. Neither route spends anything by itself: holds, the spend ceiling, consent and capacity are
+ * checked for every call at dispatch.
+ */
+
+/**
+ * The person's instruction asks for an edit with an on-device route (removal, recolour, frame, resize, tone, crop,
+ * straighten, upscale, cut-out, replacing a badge or logo). Such a request never opens the generative Source on the first
+ * plan, whoever asks for it. Moved unchanged from layerProgramFlow.ts.
+ */
+export function admitsInitialGenerativeSource(goal: string): boolean {
+  const request = goal.trim().replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/iu, '');
+  // An explicit request to use the image model carries authority beyond its availability.
+  if (/^use\s+(?:the\s+)?(?:image (?:service|model)|generative (?:AI|fill))\b/iu.test(request)) return true;
+  return !(isRemovalRequest(request) || requestedRecolorTarget(request) !== null
+    || readLocalFrameRequest(request) !== null || readLocalResizeRequest(request) !== null
+    || /^(?:paint out|hide|cover up|wipe|recolou?r|brighten|darken|adjust|tone|crop|frame|straighten|upscale|cut[ -]?out|studio[ -]cutout)\b/iu.test(request)
+    || /^replace\b[^.!?]*\b(?:badge|label|logo|watermark|attached|provided)\b/iu.test(request));
+}
+
+export type PlannerGenerativeNeedDecision =
+  | Readonly<{ admitted: true }>
+  | Readonly<{ admitted: false; refusal: 'no-need' | 'already-asked' | 'starting-program' | 'service' | 'on-device-request' }>;
+
+/**
+ * Whether the planner's `needsNewPixels` judgement opens the generative Source for one re-plan. `goal` is the person's own
+ * instruction (steer direction or goal), never planner text.
+ */
+export function decidePlannerGenerativeNeed(input: Readonly<{
+  goal: string;
+  needsNewPixels: Readonly<{ reason: string }> | null | undefined;
+  /** The flow's own image-service state now: service allowed, scene offers generation, capacity left. */
+  serviceUsable: boolean;
+  /** A needsNewPixels reply already re-planned this task. */
+  alreadyAsked: boolean;
+  /** The plan turn was a diff of a near-match starting program. */
+  startingProgram: boolean;
+}>): PlannerGenerativeNeedDecision {
+  const refuse = (refusal: Extract<PlannerGenerativeNeedDecision, { admitted: false }>['refusal']) =>
+    Object.freeze({ admitted: false as const, refusal });
+  if (!input.needsNewPixels || input.needsNewPixels.reason.trim() === '') return refuse('no-need');
+  if (input.alreadyAsked) return refuse('already-asked');
+  if (input.startingProgram) return refuse('starting-program');
+  if (!input.serviceUsable) return refuse('service');
+  if (!admitsInitialGenerativeSource(input.goal)) return refuse('on-device-request');
+  return Object.freeze({ admitted: true as const });
+}

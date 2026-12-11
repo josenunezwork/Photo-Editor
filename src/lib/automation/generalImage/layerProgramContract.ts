@@ -510,7 +510,24 @@ export type GeneralImageLayerProgramCannotMeetReply = Readonly<{
   reason: string;
   deliverBestDraft: boolean;
   summary: string;
+  /**
+   * The planner's own judgement that the request needs new photographic pixels the offered on-device Sources cannot make.
+   * Offered only on a plan turn whose image service is configured but whose generative Source was not admitted
+   * (`layerProgramOffersNeedsNewPixels`); the host decides whether to re-plan with it (plannerGenerativeAdmission.ts).
+   */
+  needsNewPixels?: Readonly<{ reason: string }>;
 }>;
+
+/**
+ * Whether a turn's reply may carry `needsNewPixels`: a plan turn whose scene has the image service but whose generative
+ * Source was withheld. Every other context keeps main's cannot-meet schema, prompt and admission unchanged.
+ */
+export function layerProgramOffersNeedsNewPixels(
+  context: Pick<GeneralImageLayerProgramContext, 'mode' | 'scene' | 'refusedRungs'> | undefined,
+): boolean {
+  return context?.mode === 'plan' && context.scene.generativeEditAvailable === true
+    && context.refusedRungs.includes('source:generative');
+}
 
 export type GeneralImageLayerProgramReviewReply = Readonly<{
   kind: 'layer-program-review';
@@ -1989,15 +2006,23 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
       return decision ? Object.freeze({ kind: 'layer-program-rank' as const, decision }) : null;
     }
     case 'layer-program-cannot-meet': {
-      const v = readExactDataRecord(value, { required: ['kind', 'layerId', 'reason', 'deliverBestDraft', 'summary'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'layerId', 'reason', 'deliverBestDraft', 'summary'], optional: ['needsNewPixels'] });
       if (!v || (v.layerId !== null && !safeId(v.layerId)) || !nonEmptyText(v.reason, LIMIT.maxReasonChars)
         || typeof v.deliverBestDraft !== 'boolean' || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
+      // The strict schema spells an absent optional field as null.
+      let needsNewPixels: Readonly<{ reason: string }> | null = null;
+      if (v.needsNewPixels !== undefined && v.needsNewPixels !== null) {
+        const need = readExactDataRecord(v.needsNewPixels, { required: ['reason'] });
+        if (!need || !nonEmptyText(need.reason, LIMIT.maxReasonChars)) return null;
+        needsNewPixels = Object.freeze({ reason: need.reason });
+      }
       return Object.freeze({
         kind: 'layer-program-cannot-meet' as const,
         layerId: v.layerId,
         reason: v.reason,
         deliverBestDraft: v.deliverBestDraft,
         summary: v.summary,
+        ...(needsNewPixels ? { needsNewPixels } : {}),
       });
     }
     default:
@@ -2508,6 +2533,7 @@ export function generalImageLayerProgramReplyAllowed(
 
   if (reply.kind === 'layer-program-cannot-meet') {
     if (context.mode === 'point' || context.mode === 'review') return false;
+    if (reply.needsNewPixels && !layerProgramOffersNeedsNewPixels(context)) return false;
     if (context.mode === 'repair' && reply.layerId !== null && reply.layerId !== context.repair?.targetLayerId) return false;
     return true;
   }
@@ -3367,6 +3393,21 @@ const CANNOT_MEET_SCHEMA = Object.freeze({
   },
 });
 
+/** CANNOT_MEET_SCHEMA plus the planner's structured need for new pixels (see `layerProgramOffersNeedsNewPixels`). */
+const CANNOT_MEET_NEEDS_NEW_PIXELS_SCHEMA = Object.freeze({
+  ...CANNOT_MEET_SCHEMA,
+  required: [...CANNOT_MEET_SCHEMA.required, 'needsNewPixels'],
+  properties: {
+    ...CANNOT_MEET_SCHEMA.properties,
+    needsNewPixels: { anyOf: [{ type: 'null' }, {
+      type: 'object',
+      additionalProperties: false,
+      required: ['reason'],
+      properties: { reason: { type: 'string', minLength: 1, maxLength: LIMIT.maxReasonChars } },
+    }] },
+  },
+});
+
 const QUESTION_SCHEMA = Object.freeze({
   type: 'object',
   additionalProperties: false,
@@ -3456,7 +3497,7 @@ export function generalImageLayerProgramSchema(
         },
       });
     }
-    proposals.push(CANNOT_MEET_SCHEMA);
+    proposals.push(layerProgramOffersNeedsNewPixels(context) ? CANNOT_MEET_NEEDS_NEW_PIXELS_SCHEMA : CANNOT_MEET_SCHEMA);
     proposals.push(QUESTION_SCHEMA);
   } else if (context.mode === 'repair' && context.repair?.openFindings) {
     const ids = context.repair.openFindings.map(finding => finding.findingId);

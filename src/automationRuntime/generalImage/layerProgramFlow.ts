@@ -160,9 +160,8 @@ import { ablateLayerBlame, blameAblationEligible, describeLayerBlame } from './l
 import { measureRecolorResidueMatte } from '@/lib/automation/generalImage/residueMatte';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
+import { admitsInitialGenerativeSource, decidePlannerGenerativeNeed } from './plannerGenerativeAdmission';
 import { measureAttachedShadowConfidence } from '@/lib/automation/generalImage/objectShadowGrounding';
-import { readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
-import { requestedRecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 import type { NativeMarkRead } from '@/lib/automation/generalImage/nativeMarkGrounding';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import { repairGeneralImageCorner } from '@/lib/automation/generalImage/operationRaster';
@@ -2029,16 +2028,6 @@ export function regionalRemovalBrief(program: LayerProgram, layerId: string, sce
   return `the surrounding surface continuing where ${target} was${keep}`;
 }
 
-function admitsInitialGenerativeSource(goal: string): boolean {
-  const request = goal.trim().replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/iu, '');
-  // An explicit request to use the image model carries authority beyond its availability.
-  if (/^use\s+(?:the\s+)?(?:image (?:service|model)|generative (?:AI|fill))\b/iu.test(request)) return true;
-  return !(isRemovalRequest(request) || requestedRecolorTarget(request) !== null
-    || readLocalFrameRequest(request) !== null || readLocalResizeRequest(request) !== null
-    || /^(?:paint out|hide|cover up|wipe|recolou?r|brighten|darken|adjust|tone|crop|frame|straighten|upscale|cut[ -]?out|studio[ -]cutout)\b/iu.test(request)
-    || /^replace\b[^.!?]*\b(?:badge|label|logo|watermark|attached|provided)\b/iu.test(request));
-}
-
 export function resolveCornerRepairWitness({
   layer, sceneModel, base, matteRoi, frame,
 }: {
@@ -2195,8 +2184,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const shadowResolve = (active: LayerProgram, resolve: ResolveMatteFn): ResolveMatteFn => shadowUnionFor(active)?.resolve(resolve) ?? resolve;
   const shadowAtlas = (active: LayerProgram, base: PartAtlas): PartAtlas => shadowUnionFor(active)?.atlas(base) ?? base;
   const prefersLocalRemoval = imageServicesAllowed && scene.markRemoval === true;
-  const initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission === true
+  // `let`: the planner's needsNewPixels judgement may open it for one re-plan (decidePlannerGenerativeNeed).
+  let initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission === true
     && admitsInitialGenerativeSource(input.steerDirection ?? goal);
+  let plannerNeedAsked = false;
   const sourcePort = input.runSource ?? defaultRunSource;
   const paidCache = input.paidPatchCache ?? createPaidPatchCache();
   const recipient = input.paidPatchRecipient ?? '';
@@ -2350,6 +2341,23 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       });
     }
     if (parsed.kind === 'layer-program-cannot-meet') {
+      const need = parsed.needsNewPixels ? decidePlannerGenerativeNeed({
+        goal: input.steerDirection ?? goal,
+        needsNewPixels: parsed.needsNewPixels,
+        serviceUsable: imageServicesAllowed && scene.generativeEditAvailable === true && input.hasImageServiceCapacity?.() !== false,
+        alreadyAsked: plannerNeedAsked,
+        startingProgram: startingProgram !== undefined,
+      }) : null;
+      if (need) {
+        plannerNeedAsked = true;
+        input.onJournal?.('experiment', need.admitted
+          ? `Planner asked for new pixels: ${parsed.needsNewPixels!.reason} Re-planning with the image service offered.`
+          : `Planner asked for new pixels; not offered (${need.refusal}).`, need.admitted ? 'observation' : 'refused');
+        if (need.admitted) {
+          initialImageServicesAllowed = true;
+          return runInitialPlanCall(false);
+        }
+      }
       if (startingProgram) recordStartingProgramFailure(parsed.reason);
       const verdict: Verdict = Object.freeze({ state: 'partial', doubts: Object.freeze([]) });
       onVerdict?.(verdict);
