@@ -1,15 +1,14 @@
 {
-  "base": "8451343e81846b38941654f65f9abf99ce2263b6a95ce3523cbd100ec45133be",
-  "accepted": "93b1ed77560e20c3cc2a69ab6bc9b31d45fc278c23ec9eb439c513283d01e37a",
+  "base": "93b1ed77560e20c3cc2a69ab6bc9b31d45fc278c23ec9eb439c513283d01e37a",
+  "accepted": "1902067a40486f9db381b709ec311386cb3005e7598f1d12f5a8a28187945d20",
   "declarations": [
     {
-      "lane": "ctx-photoscene",
+      "lane": "w-badgeaside",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-        "src/lib/automation/project/jobs/projectMethodPrepareItem.ts"
+        "src/lib/automation/generalImage/methodLocalSubject.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Shadow-only scene class: computed in prepareProjectMethodItem only on held paths when onPhotoContext is set, passed only to that callback, and copied by projectMethodContextNote into the shadow note. No result, hold, receipt, worker message or pixel changes; photoSceneClass.test.ts proves byte-identical methodJobJson for held results and toEqual for passed results, and 0 scene calls on passed photos."
+      "kind": "identity-change",
+      "reason": "setAsideCornerMarkPieces also sets aside a detached corner badge below the significant-piece share (>= 0.2% of the frame, passing the unchanged isCornerMarkPiece) when only one significant piece exists and the bridged split finds nothing. Looks that set corner marks aside (remove/replace, and the keep-logo release retry of a remove Look) can now release a photo they held as detached-ink-islands or adjacent-text-or-marks, and record cornerMarksSetAside; keep Looks and mattes without such a badge are unchanged. Saved Looks must be re-qualified (re-pin)."
     }
   ],
   "legacyIdentity": []

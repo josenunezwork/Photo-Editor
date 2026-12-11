@@ -1,6 +1,0 @@
-{
-  "lane": "w-badgeaside",
-  "files": ["src/lib/automation/generalImage/methodLocalSubject.ts"],
-  "kind": "identity-change",
-  "reason": "setAsideCornerMarkPieces also sets aside a detached corner badge below the significant-piece share (>= 0.2% of the frame, passing the unchanged isCornerMarkPiece) when only one significant piece exists and the bridged split finds nothing. Looks that set corner marks aside (remove/replace, and the keep-logo release retry of a remove Look) can now release a photo they held as detached-ink-islands or adjacent-text-or-marks, and record cornerMarksSetAside; keep Looks and mattes without such a badge are unchanged. Saved Looks must be re-qualified (re-pin)."
-}
