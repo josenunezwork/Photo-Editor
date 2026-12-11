@@ -158,6 +158,9 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'scripts/marketplaceBatch/iccConvert.ts',
   'scripts/marketplaceBatch/liteRtNode.ts',
   'scripts/marketplaceBatch/localObjectModel.ts',
+  // Camera RAW (DNG) decode on the catalogue CLI (localMethod.decodeRawSource); the wasm sha256 is pinned in rawImageDecode.ts.
+  'src/lib/image/foreignImageFormat.ts',
+  'src/lib/image/rawImageDecode.ts',
   'src/lib/selection/subjectMask.ts',
   'src/lib/selection/subjectMattePreparation.ts',
   'src/lib/selection/subjectBackgroundFill.ts',

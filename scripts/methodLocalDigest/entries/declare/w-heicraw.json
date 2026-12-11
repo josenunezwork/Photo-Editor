@@ -1,8 +1,10 @@
 {
   "lane": "w-heicraw",
   "files": [
-    "scripts/catalogue/localMethod.ts"
+    "scripts/catalogue/localMethod.ts",
+    "src/lib/image/foreignImageFormat.ts",
+    "src/lib/image/rawImageDecode.ts"
   ],
   "kind": "identity-change",
-  "reason": "RAW/.hif inputs only: the catalogue folder scan now admits .dng and .hif, and Method decodes a sniffed DNG through the new Rust/WASM RAW decoder (native/raw-wasm, sha256 pinned in rawImageDecode.ts) before decodeSourceSrgb. The decoded-source cache key gains the RAW decoder source and its wasm sha256 (keys change, a cache never outlives its run). PNG/JPEG/WebP/HEIC pixels and outputs are byte-identical. Release re-pin needed (editor-source.json covers the changed sources)."
+  "reason": "RAW/.hif inputs only: the catalogue folder scan now admits .dng and .hif, and Method decodes a sniffed DNG through the new Rust/WASM RAW decoder (native/raw-wasm, sha256 pinned in rawImageDecode.ts) before decodeSourceSrgb. The decoded-source cache key gains the RAW decoder source and its wasm sha256 (keys change, a cache never outlives its run). PNG/JPEG/WebP/HEIC pixels and outputs are byte-identical. foreignImageFormat.ts (the sniff) and rawImageDecode.ts (whose RAW_WASM_SHA256 pins the binary) join the digest list because localMethod now imports them. Release re-pin needed (editor-source.json covers the changed sources)."
 }
