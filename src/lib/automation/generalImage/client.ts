@@ -9,6 +9,11 @@ import {
 import {
   parseGeneralImageSceneSamRequest,
   parseGeneralImageSceneSamResult,
+  SCENE_SAM_SOURCE_UNKNOWN,
+  SceneSamAnswerCache,
+  sceneSamRequestAnswerKey,
+  sceneSamSourceRef,
+  type GeneralImageSceneSamResult,
 } from './sceneSamProtocol';
 import { isProjectMethodAuthoringRunId, parseProjectMethodAuthoringProgress, parseProjectMethodAuthoringReceipt, parseProjectMethodAuthoringRequest, parseProjectMethodAuthoringResult, parseProjectMethodAuthoringStatus, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest, type ProjectMethodAuthoringStatus } from './methodAuthoringProtocol';
 import {
@@ -89,6 +94,18 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
  * receipts (it cannot deduplicate a resend).
  */
 class LayerSourceUnretriedError extends LayerSourceTransportError {}
+
+/**
+ * A scene-query refusal a source reference can cause: the worker does not hold the source (409
+ * `scene-source-unknown`), or it predates source references and refuses the shape (400 `invalid-request`). The message
+ * is the generic refusal's, so a caller that is not resending sees exactly what it saw before.
+ */
+class SceneSamSourceRefusedError extends Error {
+  constructor(message: string, readonly status: number, readonly code: string) { super(message); }
+}
+
+/** Source digests a scene-query sent in full and the worker accepted; later questions name them instead. */
+const SCENE_SOURCES_REMEMBERED = 16;
 
 /** How a request's connection failure is typed: not a layer-source call, a receipted one (resent once), or one without receipts (never resent). */
 type LocalFill = false | 'receipted' | 'unreceipted';
@@ -200,6 +217,9 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     }
     const named = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? value.code : null;
     const code = named ? ` (${status} ${named})` : ` (${status})`;
+    if (path === 'sam/scene-query' && (status === 409 && named === SCENE_SAM_SOURCE_UNKNOWN || status === 400 && named === 'invalid-request')) {
+      throw new SceneSamSourceRefusedError(`The local image worker refused the request${code}.`, status, named);
+    }
     // A worker whose compute failed has answered: this candidate failed, not the request or the connection.
     if (path === 'layer-source' && status >= 500) throw new LayerSourceUnretriedError(`The local fill worker failed${code}.`, { cause: { status, code: named } });
     throw new Error(`The local image worker refused the request${code}.`);
@@ -581,6 +601,11 @@ export function createGeneralImageWorkerCapsClient(pairingUri: string) {
 /** Pairing remains memory-only and cannot select a remote recipient or follow a redirect. */
 export function createGeneralImageWorkerClient(pairingUri: string, onTransportFailure?: () => void): GeneralImageWorkerPort {
   const { request, requestImageEdit, admitted, sendable, statusRequest } = createTransport(pairingUri, onTransportFailure);
+  // Scene questions: the worker keeps a source it was sent in full, so a repeat names it by digest; answers already
+  // received are reused without a request. Both are per pairing, like the worker's own memo and source store.
+  const sceneSamAnswers = new SceneSamAnswerCache();
+  const sceneSourcesSent = new Set<string>();
+  let sceneSourceRefs = true;
   let localCriticAdvertised = false;
   return {
     ...createGeneralImageNativeAdjustmentClient(request),
@@ -669,7 +694,29 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
     },
     async sceneSamQuery(input, signal) {
       const sent = sendable(parseGeneralImageSceneSamRequest(input));
-      return admitted(parseGeneralImageSceneSamResult(await request('sam/scene-query', sent, signal)));
+      signal.throwIfAborted();
+      const key = sceneSamRequestAnswerKey(sent);
+      const known = key === null ? undefined : sceneSamAnswers.get(key);
+      if (known) return known;
+      const ask = async (body: unknown) => admitted(parseGeneralImageSceneSamResult(await request('sam/scene-query', body, signal)));
+      const remember = (result: GeneralImageSceneSamResult) => {
+        if (key !== null) sceneSamAnswers.set(key, result);
+        return result;
+      };
+      if (sceneSourceRefs && sceneSourcesSent.has(sent.sourceSha256)) {
+        try {
+          return remember(await ask(sceneSamSourceRef(sent)));
+        } catch (error) {
+          if (!(error instanceof SceneSamSourceRefusedError)) throw error;
+          // A named miss (evicted, or a restarted worker): send the source once. A worker without references: stop naming.
+          sceneSourcesSent.delete(sent.sourceSha256);
+          if (error.status === 400) sceneSourceRefs = false;
+        }
+      }
+      const result = await ask(sent);
+      if (sceneSourcesSent.size >= SCENE_SOURCES_REMEMBERED) sceneSourcesSent.delete(sceneSourcesSent.values().next().value!);
+      sceneSourcesSent.add(sent.sourceSha256);
+      return remember(result);
     },
     async imageEdit(input, signal, onPartial, onDispatch) {
       const sent = input.framedInput === undefined && input.surgicalCheckpoint === undefined && input.reference === undefined

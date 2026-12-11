@@ -20,13 +20,16 @@ import {
 } from '@/lib/automation/generalImage/layerSourceProtocol';
 import {
   parseGeneralImageSceneSamRequest,
+  parseGeneralImageSceneSamSourceRefRequest,
+  SCENE_SAM_SOURCE_UNKNOWN,
+  withSceneSamSource,
   type GeneralImageSceneSamResult,
 } from '@/lib/automation/generalImage/sceneSamProtocol';
 import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
 import { availableWorkerLayerSources, executeWorkerLayerSource } from './layerSourceExecutor';
 import type { NativeLamaInpainter } from './lamaNativeRunner';
 import type { SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModelTypes';
-import { createWorkerSceneModelTools, rememberedSceneSamAnswer, SceneSamMemo, type SceneSamQuestion } from './sceneModelWorkerAdapter';
+import { createWorkerSceneModelTools, rememberedSceneSamAnswer, SceneSamMemo, SceneSamSourceStore, type SceneSamQuestion } from './sceneModelWorkerAdapter';
 import { framedMaskCoversOriginal, prepareFramedImageEdit } from './framedImageEdit';
 import { isIdentityGeneralImageFrameTransform, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
 import { GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
@@ -191,7 +194,7 @@ export interface GeneralImageWorkerServiceOptions {
   readonly measuredRemovalVentGuard?: boolean;
   readonly computePool?: WorkerComputePool;
   readonly maxActiveTasks?: number;
-  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number; /** Tests inject a smaller memo; the service otherwise makes its own. */ readonly sceneSamMemo?: SceneSamMemo }
+  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number; /** Tests inject a smaller memo; the service otherwise makes its own. */ readonly sceneSamMemo?: SceneSamMemo; /** Tests inject a smaller source store. */ readonly sceneSamSources?: SceneSamSourceStore }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void>; unconfirmedOnStartup?(): readonly ImageReservationRecord[]; spendLedgerSnapshot?(assignmentId: string): import('@/lib/automation/generalImage/types').GeneralImageSpendLedgerSnapshot; allUnconfirmedHolds?(): readonly ImageReservationRecord[] }
 /** Maximum time a graceful worker stop keeps the ledger lock while waiting for in-flight upstream image calls to settle. */
 export const WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS = 120_000;
@@ -892,6 +895,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const imageCache = new ImagePacketCache();
   // Repeated identical scene SAM questions on the same photo reuse the completed answer (bounded LRU).
   const sceneSamMemo = options.sceneSamMemo ?? new SceneSamMemo();
+  // Scene-query sources already received and digest-checked, so later questions about the photo can name it by digest.
+  const sceneSamSources = options.sceneSamSources ?? new SceneSamSourceStore();
   const retireGrant = (grant: TaskGrant): void => { grant.revoked = true;clearWholePhotoGrantForGrant(grant);grant.regions = null; grant.preparations.revoke(); grant.working?.revoke(); grant.working=null; grant.workingContext=null; };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
   const sweepExpired = (): void => { const now = Date.now(); imageCache.prune(now); for (const [id, entry] of wholePhotoGrants) if (entry.expiresAt <= now || entry.taskGrant.revoked) wholePhotoGrants.delete(id); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
@@ -1787,12 +1792,23 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       let value = await (path === '/v1/turn' ? timeImageWorkerPhase('turn-body', readOperationBody) : readOperationBody());
       if (!beforeDeadline()) throw new Error('cancelled');
       if (path === '/v1/sam/scene-query') {
-        const parsed = parseGeneralImageSceneSamRequest(value);
-        if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        const inline = parseGeneralImageSceneSamRequest(value);
+        const sourceRef = inline ? null : parseGeneralImageSceneSamSourceRefRequest(value);
+        if (!inline && !sourceRef) { send(response, 400, { code: 'invalid-request' }, origin); return; }
         const sam = options.sam31;
         if (!sam) { send(response, 503, { code: 'sam-unavailable' }, origin); return; }
-        const actualSha = sourceDigest(parsed.source);
-        if (!actualSha || actualSha !== parsed.sourceSha256) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        let parsed = inline;
+        if (sourceRef) {
+          // Only a source this route digest-checked is held, so a hit needs no second check; a miss is named, never guessed.
+          const held = sceneSamSources.get(sourceRef.sourceSha256);
+          if (!held) { send(response, 409, { code: SCENE_SAM_SOURCE_UNKNOWN }, origin); return; }
+          parsed = withSceneSamSource(sourceRef, held);
+        } else {
+          const actualSha = sourceDigest(inline!.source);
+          if (!actualSha || actualSha !== inline!.sourceSha256) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+          sceneSamSources.set(actualSha, inline!.source);
+        }
+        if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
         const maskResult = (rawMasks: readonly SceneRawSegmentMask[] | null): GeneralImageSceneSamResult => Object.freeze({
           kind: 'masks' as const,
           ...(rawMasks === null ? { unavailable: true as const } : {}),
