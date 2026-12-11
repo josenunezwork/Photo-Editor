@@ -22,9 +22,12 @@ import { homedir } from 'node:os';
 import * as nodePath from 'node:path';
 
 import {
+  DESKTOP_MAX_SEGMENT_MASKS,
+  DESKTOP_MAX_TRANSFER_BYTES,
   DESKTOP_MODELS,
   type DesktopErrorCode,
   type DesktopModel,
+  type DesktopSegmentMask,
   type DesktopSegmentRequest,
 } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
@@ -37,7 +40,7 @@ export const STOP_GRACE_MS = 2000;
 /** IS-Net answers its model plane: 1024 square, as `salientObjectProbability`. */
 export const ISNET_PLANE = 1024;
 const HEADER_LINE_LIMIT = 4096;
-const SAM_MAX_MASKS = 4;
+const SAM_MAX_MASKS = DESKTOP_MAX_SEGMENT_MASKS;
 const SAM_VERSION = 'sam3.1-selection-v1';
 const HOLDOUT = /held-?out|hold-?out/iu;
 
@@ -125,7 +128,12 @@ const CHILD_ENV = Object.freeze({ PATH: '/usr/bin:/bin', LANG: 'C' });
 
 // --- Wire formats ----------------------------------------------------------------------------
 
-export interface SegmentAnswer { readonly width: number; readonly height: number; readonly alpha: Uint8Array }
+export interface SegmentAnswer {
+  readonly width: number;
+  readonly height: number;
+  readonly alpha: Uint8Array;
+  readonly masks?: readonly DesktopSegmentMask[];
+}
 
 /** What one request writes and how its reply is read: a line, then optionally a fixed number of raw bytes. */
 interface Exchange {
@@ -146,6 +154,8 @@ function parseLine(line: string): Record<string, unknown> {
 }
 
 export function isnetExchange(id: number, request: DesktopSegmentRequest): Exchange {
+  // IS-Net has no prompts; a box it would ignore is refused rather than dropped.
+  if (request.box !== undefined) throw codeError('bad-request');
   return {
     frames: [`${JSON.stringify({ id, width: request.width, height: request.height })}\n`, request.rgba],
     lineLimit: HEADER_LINE_LIMIT,
@@ -165,17 +175,31 @@ export function samLineLimit(width: number, height: number): number {
   return SAM_MAX_MASKS * Math.ceil((width * height) / 3) * 4 + 64 * 1024;
 }
 
+/**
+ * How many alternatives a reply carries at this frame size: all four unless `alpha` plus four masks would pass the
+ * transfer cap. At the largest frame the 512 MiB `rgba` cap admits (16,384 x 8,192, 128 MiB a mask) that is three:
+ * 128 MiB + 3 x 128 MiB = 512 MiB; four fit up to 107,374,182 pixels.
+ */
+export function samAlternativeCap(width: number, height: number): number {
+  return Math.max(0, Math.min(SAM_MAX_MASKS, Math.floor(DESKTOP_MAX_TRANSFER_BYTES / (width * height)) - 1));
+}
+
 export function samExchange(id: number, request: DesktopSegmentRequest): Exchange {
   const points = request.points ?? [];
-  if (!points.some(point => point.positive)) throw codeError('bad-request');
-  const { width, height } = request;
+  const { width, height, box } = request;
+  if (box === undefined && !points.some(point => point.positive)) throw codeError('bad-request');
   const requestId = `desktop-${id}`;
   const sha256 = createHash('sha256').update(request.rgba).digest('hex');
   const normalise = (point: { readonly x: number; readonly y: number }) => [point.x / width, point.y / height];
   const line = JSON.stringify({
     version: SAM_VERSION, requestId, mode: 'interactive',
     source: { width, height, rgbaBase64: Buffer.from(request.rgba.buffer, request.rgba.byteOffset, request.rgba.byteLength).toString('base64'), sha256 },
-    prompts: { foreground: points.filter(p => p.positive).map(normalise), background: points.filter(p => !p.positive).map(normalise), box: null },
+    prompts: {
+      foreground: points.filter(p => p.positive).map(normalise),
+      background: points.filter(p => !p.positive).map(normalise),
+      // The child's box is two normalised corners, as the editor's own SAM box.
+      box: box === undefined ? null : [normalise({ x: box.x0, y: box.y0 }), normalise({ x: box.x1, y: box.y1 })],
+    },
   });
   return {
     frames: [`${line}\n`],
@@ -183,16 +207,27 @@ export function samExchange(id: number, request: DesktopSegmentRequest): Exchang
     onLine: (text) => {
       const reply = parseLine(text);
       if (reply.requestId !== requestId || reply.sourceSha256 !== sha256 || reply.width !== width || reply.height !== height || !Array.isArray(reply.masks)) throw codeError('bad-reply');
-      let best = null as { alpha: string; score: number } | null;
+      const masks: DesktopSegmentMask[] = [];
+      let best = -1;
       for (const mask of reply.masks.slice(0, SAM_MAX_MASKS) as unknown[]) {
         const entry = mask as { alpha8Base64?: unknown; score?: unknown } | null;
         if (typeof entry?.alpha8Base64 !== 'string' || typeof entry.score !== 'number' || !Number.isFinite(entry.score)) throw codeError('bad-reply');
-        if (best === null || entry.score > best.score) best = { alpha: entry.alpha8Base64, score: entry.score };
+        if (entry.score < 0 || entry.score > 1) throw codeError('bad-reply');
+        const alpha = new Uint8Array(Buffer.from(entry.alpha8Base64, 'base64'));
+        if (alpha.byteLength !== width * height) throw codeError('bad-reply');
+        if (best < 0 || entry.score > masks[best]!.score) best = masks.length;
+        masks.push({ alpha, score: entry.score });
       }
-      if (best === null) throw codeError('failed');
-      const alpha = new Uint8Array(Buffer.from(best.alpha, 'base64'));
-      if (alpha.byteLength !== width * height) throw codeError('bad-reply');
-      return { width, height, alpha };
+      if (best < 0) throw codeError('failed');
+      // The best mask is its own copy, so a page that edits one alternative never edits `alpha`.
+      const alpha = masks[best]!.alpha.slice();
+      // Over the cap, keep the highest-scored alternatives (the best always among them), in the child's order.
+      const cap = samAlternativeCap(width, height);
+      const kept = masks.length <= cap ? masks : (() => {
+        const keep = new Set(masks.map((entry, at) => ({ at, score: entry.score })).sort((a, b) => b.score - a.score || a.at - b.at).slice(0, cap).map(entry => entry.at));
+        return masks.filter((_, at) => keep.has(at));
+      })();
+      return kept.length === 0 ? { width, height, alpha } : { width, height, alpha, masks: kept };
     },
     onBytes: () => { throw codeError('bad-reply'); },
   };

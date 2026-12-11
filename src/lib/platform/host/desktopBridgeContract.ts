@@ -86,6 +86,8 @@ export type DesktopModel = (typeof DESKTOP_MODELS)[number];
 /** Widest or tallest picture `models.segment` takes; the transfer cap bounds the area. */
 export const DESKTOP_MAX_SEGMENT_EDGE = 16_384;
 export const DESKTOP_MAX_SEGMENT_POINTS = 64;
+/** Most alternative masks one `models.segment` reply may carry (SAM's interactive alternatives). */
+export const DESKTOP_MAX_SEGMENT_MASKS = 4;
 /** Most files one `files.takeOpened` reply (or `files.opened` event) may carry. */
 export const DESKTOP_MAX_OPENED_FILES = 100;
 export const DESKTOP_AI_CLIS = Object.freeze(['codex', 'claude', 'agy'] as const);
@@ -104,12 +106,27 @@ export const DESKTOP_MAX_PHOTOS = 100;
 export interface DesktopProgress { readonly done: number; readonly total: number; readonly held: number }
 export interface DesktopNamedFile { readonly name: string; readonly bytes: Uint8Array }
 export interface DesktopSegmentPoint { readonly x: number; readonly y: number; readonly positive: boolean }
+/** A box prompt in whole pixels: edges, so `0 <= x0 < x1 <= width` and `0 <= y0 < y1 <= height`. */
+export interface DesktopSegmentBox { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
 export interface DesktopSegmentRequest {
   readonly model: DesktopModel;
   readonly width: number;
   readonly height: number;
   readonly rgba: Uint8Array;
   readonly points?: readonly DesktopSegmentPoint[];
+  readonly box?: DesktopSegmentBox;
+}
+/** One alternative: `alpha` is width x height bytes, `score` the model's own confidence in 0..1. */
+export interface DesktopSegmentMask { readonly alpha: Uint8Array; readonly score: number }
+/**
+ * `alpha` is the best mask. `masks` (1 to DESKTOP_MAX_SEGMENT_MASKS, in the model's order) are its alternatives when
+ * the model has them; `alpha` and every mask together stay within the transfer cap.
+ */
+export interface DesktopSegmentReply {
+  readonly width: number;
+  readonly height: number;
+  readonly alpha: Uint8Array;
+  readonly masks?: readonly DesktopSegmentMask[];
 }
 /**
  * Per-CLI listing status the shell sends with `ai.list`. `needs-check`: listed, but the shell checks the CLI's tools
@@ -314,6 +331,18 @@ function isSegmentPoint(value: unknown, width: number, height: number): value is
     && typeof value.x === 'number' && Number.isFinite(value.x) && value.x >= 0 && value.x < width
     && typeof value.y === 'number' && Number.isFinite(value.y) && value.y >= 0 && value.y < height
     && typeof value.positive === 'boolean';
+}
+
+function isSegmentBox(value: unknown, width: number, height: number): value is DesktopSegmentBox {
+  return hasExactKeys(value, ['x0', 'y0', 'x1', 'y1'])
+    && isCount(value.x0, width) && isCount(value.x1, width) && value.x0 < value.x1
+    && isCount(value.y0, height) && isCount(value.y1, height) && value.y0 < value.y1;
+}
+
+function isSegmentMask(value: unknown, pixels: number): value is DesktopSegmentMask {
+  return hasExactKeys(value, ['alpha', 'score'])
+    && isBytes(value.alpha) && value.alpha.byteLength === pixels
+    && typeof value.score === 'number' && Number.isFinite(value.score) && value.score >= 0 && value.score <= 1;
 }
 
 function isAiId(value: unknown): value is string {
@@ -558,23 +587,33 @@ export const DESKTOP_CHANNELS = Object.freeze({
   'models.segment': {
     section: 'models',
     request: (input: unknown): DesktopSegmentRequest | undefined => {
-      if (!hasExactKeys(input, ['model', 'width', 'height', 'rgba'], ['points'])) return undefined;
+      if (!hasExactKeys(input, ['model', 'width', 'height', 'rgba'], ['points', 'box'])) return undefined;
       const { model, width, height, rgba } = input;
       if (!isOneOf(DESKTOP_MODELS, model)) return undefined;
       if (!isPositiveCount(width, DESKTOP_MAX_SEGMENT_EDGE) || !isPositiveCount(height, DESKTOP_MAX_SEGMENT_EDGE)) return undefined;
       if (!isBytes(rgba) || rgba.byteLength !== width * height * 4) return undefined;
-      if (!Object.prototype.hasOwnProperty.call(input, 'points')) return { model, width, height, rgba };
+      const has = (key: string) => Object.prototype.hasOwnProperty.call(input, key);
       const inside = (entry: unknown): entry is DesktopSegmentPoint => isSegmentPoint(entry, width, height);
-      if (!arrayOf(input.points, DESKTOP_MAX_SEGMENT_POINTS, inside)) return undefined;
-      return { model, width, height, rgba, points: input.points.map(point => ({ x: point.x, y: point.y, positive: point.positive })) };
+      if (has('points') && !arrayOf(input.points, DESKTOP_MAX_SEGMENT_POINTS, inside)) return undefined;
+      if (has('box') && !isSegmentBox(input.box, width, height)) return undefined;
+      const points = input.points as readonly DesktopSegmentPoint[] | undefined, box = input.box as DesktopSegmentBox | undefined;
+      return {
+        model, width, height, rgba,
+        ...(points === undefined ? {} : { points: points.map(point => ({ x: point.x, y: point.y, positive: point.positive })) }),
+        ...(box === undefined ? {} : { box: { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 } }),
+      };
     },
-    response: (input: unknown): { readonly width: number; readonly height: number; readonly alpha: Uint8Array } | undefined => (
-      hasExactKeys(input, ['width', 'height', 'alpha'])
-        && isPositiveCount(input.width, DESKTOP_MAX_SEGMENT_EDGE) && isPositiveCount(input.height, DESKTOP_MAX_SEGMENT_EDGE)
-        && isBytes(input.alpha) && input.alpha.byteLength === input.width * input.height
-        ? { width: input.width, height: input.height, alpha: input.alpha }
-        : undefined
-    ),
+    response: (input: unknown): DesktopSegmentReply | undefined => {
+      if (!hasExactKeys(input, ['width', 'height', 'alpha'], ['masks'])) return undefined;
+      const { width, height, alpha } = input;
+      if (!isPositiveCount(width, DESKTOP_MAX_SEGMENT_EDGE) || !isPositiveCount(height, DESKTOP_MAX_SEGMENT_EDGE)) return undefined;
+      if (!isBytes(alpha) || alpha.byteLength !== width * height) return undefined;
+      if (!Object.prototype.hasOwnProperty.call(input, 'masks')) return { width, height, alpha };
+      const fits = (entry: unknown): entry is DesktopSegmentMask => isSegmentMask(entry, width * height);
+      if (!arrayOf(input.masks, DESKTOP_MAX_SEGMENT_MASKS, fits) || input.masks.length === 0) return undefined;
+      if (!withinTransferCap([{ bytes: alpha }, ...input.masks.map(entry => ({ bytes: entry.alpha }))])) return undefined;
+      return { width, height, alpha, masks: input.masks.map(entry => ({ alpha: entry.alpha, score: entry.score })) };
+    },
   },
   'files.dragOut': {
     section: 'files',
