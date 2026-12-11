@@ -29,6 +29,7 @@ import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/libr
 import type {
   LibraryDocumentRef,
   LibraryDocumentVersion,
+  LibraryFolderFileLink,
   LibraryImportedSnapshotProvenance,
   LibraryPhotoReplacement,
   LibraryProject,
@@ -98,6 +99,8 @@ export interface ImportUpgradeSkippedPair {
 export interface ImportUpgradeUndoHeadState {
   readonly source: LibraryDocumentRef['source'];
   readonly originalHandle?: FileSystemFileHandle;
+  /** `originalHandle`'s twin for a kept photo linked through a desktop folder grant. */
+  readonly originalFolder?: LibraryFolderFileLink;
   readonly width: number;
   readonly height: number;
   readonly layerCount: number;
@@ -579,6 +582,7 @@ export async function replaceProjectImportUpgrades(
             capturedPriorHeadState = {
               source: structuredClone(liveExisting.source),
               ...(liveExisting.originalHandle !== undefined ? { originalHandle: liveExisting.originalHandle } : {}),
+              ...(liveExisting.originalFolder !== undefined ? { originalFolder: structuredClone(liveExisting.originalFolder) } : {}),
               width: liveExisting.width,
               height: liveExisting.height,
               layerCount: liveExisting.layerCount,
@@ -732,6 +736,7 @@ function applyUndoHeadState(
   }
   const next: LibraryDocumentRef & {
     originalHandle?: FileSystemFileHandle;
+    originalFolder?: LibraryFolderFileLink;
     revisionAtAdd?: number;
     storageBytes?: number;
     versions?: readonly LibraryDocumentVersion[];
@@ -751,6 +756,8 @@ function applyUndoHeadState(
   delete next.photoMeasurements;
   if (priorHeadState.originalHandle !== undefined) next.originalHandle = priorHeadState.originalHandle;
   else delete next.originalHandle;
+  if (priorHeadState.originalFolder !== undefined) next.originalFolder = structuredClone(priorHeadState.originalFolder);
+  else delete next.originalFolder;
   if (priorHeadState.revisionAtAdd !== undefined) next.revisionAtAdd = priorHeadState.revisionAtAdd;
   else delete next.revisionAtAdd;
   if (priorHeadState.storageBytes !== undefined) next.storageBytes = priorHeadState.storageBytes;

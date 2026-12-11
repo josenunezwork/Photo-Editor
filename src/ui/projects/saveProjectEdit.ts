@@ -82,6 +82,17 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
         } : item) };
         return postimage;
       }
+      if (target.source.kind === 'folder') {
+        // `originalHandle`'s twin: the folder link moves into `originalFolder` so Undo can restore it.
+        const { grantId, path } = target.source;
+        const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...editedBase } = target;
+        postimage = { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(item => item.id === ref.id ? {
+          ...editedBase, source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
+          originalFolder: { grantId, path }, thumbnail, storageBytes: saved.estimatedBytes,
+          width: document.width, height: document.height, layerCount: document.layers.length, revisionAtAdd: document.revision,
+        } : item) };
+        return postimage;
+      }
       const next = { ...saved, thumbnail, width: document.width, height: document.height,
         layerCount: document.layers.length, revision: document.revision };
       const plan = planCapacitySafeProjectDocumentVersionV1(fresh, ref.id, next, createId('library-doc-version'), now, MAX_DOCUMENT_VERSIONS);
