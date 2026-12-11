@@ -8,9 +8,8 @@
  * not part of the boot bundle, and every failure (no SIMD, missing file, size
  * cap, allocation failure, trap) returns null so the JS path runs instead.
  *
- * Same input, same bytes, all session: resize, retinex, NLM, Kuwahara, TV denoise and anisotropic
- * diffusion are only within a
- * tolerance of JS, so each of them latches its path at its first call of the
+ * Same input, same bytes, all session: resize, retinex, NLM, Kuwahara, TV denoise, anisotropic
+ * diffusion, XDoG and bilateral are latched (most are only within a tolerance of JS), so each of them latches its path at its first call of the
  * session (WASM if ready then, else JS for the rest of the session) instead of
  * switching when a background load lands. Under Node (CLI, vitest) the module is
  * read and instantiated synchronously at the first call, so batch runs use WASM
@@ -41,10 +40,13 @@ interface FiltersExports {
   kuwahara_rgba(src: number, dst: number, w: number, h: number, radius: number, tensorRadius: number, anisotropy: number): number;
   tv_rgba(src: number, dst: number, w: number, h: number, lambda: number, iterations: number): number;
   anisotropic_rgba(src: number, dst: number, w: number, h: number, iterations: number, lut: number, lambda: number): number;
+  xdog_rgba(src: number, dst: number, w: number, h: number, k1: number, n1: number, k2: number, n2: number,
+    sharpen: number, epsilon: number, phi: number, luma: number): number;
+  bilateral_rgba(src: number, dst: number, w: number, h: number, radius: number, spatial: number, range: number): number;
 }
 
 const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba', 'nlm_rgba', 'kuwahara_rgba', 'tv_rgba',
-  'anisotropic_rgba'] as const;
+  'anisotropic_rgba', 'xdog_rgba', 'bilateral_rgba'] as const;
 
 type ModuleSource = () => Promise<BufferSource>;
 
@@ -56,7 +58,7 @@ let disabled = false;
 let sourceOverride = null as ModuleSource | null;
 let calls = 0;
 /** Ops within a tolerance of JS (not bit-identical): their path, fixed at their first call of the session. */
-type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic';
+type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic' | 'xdog' | 'bilateral';
 let latched = {} as Partial<Record<LatchedOp, boolean>>;
 
 const moduleUrl = () => new URL('../../../native/filters-wasm/filters.wasm', import.meta.url);
@@ -391,6 +393,69 @@ export function anisotropicDiffusionWasm(
     new Uint8Array(ex.memory.buffer, src, len).set(data);
     new Float32Array(ex.memory.buffer, tab, lut.length).set(lut);
     const code = ex.anisotropic_rgba(src, dst, width, height, iterations, tab, lambda);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/** Largest Gaussian radius the WASM XDoG path takes (matches XDOG_MAX_RADIUS in lib.rs). */
+const XDOG_MAX_RADIUS = 4096;
+
+/**
+ * WASM `xdog` body (sigma and k already clamped, kernels built by the caller with JS's Math.exp). Returns the ink
+ * bytes, or null to run the JS path (also for a non-finite sharpen, epsilon or phi, or a kernel past the cap).
+ */
+export function xdogWasm(
+  data: Uint8ClampedArray, width: number, height: number, k1: Float64Array, k2: Float64Array,
+  sharpen: number, epsilon: number, phi: number, luma: readonly [number, number, number],
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || data.length !== width * height * 4) return null;
+  if (!Number.isFinite(sharpen) || !Number.isFinite(epsilon) || !Number.isFinite(phi)) return null;
+  const okKernel = (k: Float64Array) => k.length % 2 === 1 && k.length <= 2 * XDOG_MAX_RADIUS + 1 && k.every(Number.isFinite);
+  if (!okKernel(k1) || !okKernel(k2)) return null;
+  const len = data.length;
+  return run('xdog', (ex) => {
+    const lengths = [len, len, k1.byteLength, k2.byteLength, 24];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const [src, dst, p1, p2, pl] = ptrs as [number, number, number, number, number];
+    new Uint8Array(ex.memory.buffer, src, len).set(data);
+    new Float64Array(ex.memory.buffer, p1, k1.length).set(k1);
+    new Float64Array(ex.memory.buffer, p2, k2.length).set(k2);
+    new Float64Array(ex.memory.buffer, pl, 3).set(luma);
+    const code = ex.xdog_rgba(src, dst, width, height, p1, k1.length, p2, k2.length, sharpen, epsilon, phi, pl);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/** Largest bilateral radius the WASM path takes (matches BILATERAL_MAX_RADIUS in lib.rs). */
+const BILATERAL_MAX_RADIUS = 64;
+
+/**
+ * WASM `bilateral` body: `spatial` is the caller's (2r+1)^2 spatial table and `range` its 3*255^2 + 1 range table
+ * (JS's own Math.exp values), so the bytes are JS's. Returns null to run the JS path (also for a radius outside
+ * 1..64 or a table with a non-finite value).
+ */
+export function bilateralWasm(
+  data: Uint8ClampedArray, width: number, height: number, radius: number, spatial: Float64Array, range: Float64Array,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || data.length !== width * height * 4) return null;
+  if (!Number.isInteger(radius) || radius < 1 || radius > BILATERAL_MAX_RADIUS) return null;
+  if (spatial.length !== (2 * radius + 1) ** 2 || range.length !== 3 * 255 * 255 + 1) return null;
+  if (!spatial.every(Number.isFinite) || !range.every(Number.isFinite)) return null;
+  const len = data.length;
+  return run('bilateral', (ex) => {
+    const lengths = [len, len, spatial.byteLength, range.byteLength];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const [src, dst, ps, pr] = ptrs as [number, number, number, number];
+    new Uint8Array(ex.memory.buffer, src, len).set(data);
+    new Float64Array(ex.memory.buffer, ps, spatial.length).set(spatial);
+    new Float64Array(ex.memory.buffer, pr, range.length).set(range);
+    const code = ex.bilateral_rgba(src, dst, width, height, radius, ps, pr);
     const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
     freeAll(ex, ptrs, lengths);
     return out;

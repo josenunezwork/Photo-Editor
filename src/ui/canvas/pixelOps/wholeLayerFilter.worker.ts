@@ -81,7 +81,7 @@ function isMatchColorRequest(value: unknown): value is WholeLayerMatchColorReque
  * runs as before; a failed load resolves false and the kernel runs its JS path.
  */
 const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set([
-  'retinexImage', 'denoiseImage', 'oilPaintImage', 'tvDenoise', 'anisotropicSmooth',
+  'retinexImage', 'denoiseImage', 'oilPaintImage', 'tvDenoise', 'anisotropicSmooth', 'inkSketch', 'surfaceBlur',
 ]);
 
 /** True once the filters module load has been attempted and settled; later requests run synchronously. */

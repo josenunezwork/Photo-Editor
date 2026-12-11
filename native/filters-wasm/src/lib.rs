@@ -8,6 +8,8 @@
 //! - `kuwahara_rgba` = `anisotropicKuwahara` (src/lib/pixelOps/kuwahara.ts), within 1/255 (same bytes on every test cell).
 //! - `tv_rgba`       = `totalVariationDenoise` (src/lib/pixelOps/totalVariation.ts), within 1/255.
 //! - `anisotropic_rgba` = `anisotropicDiffusion` (src/lib/pixelOps/anisotropic.ts), within 1/255.
+//! - `xdog_rgba`     = `xdog` (src/lib/pixelOps/xdog.ts), within 1/255 (tanh is libm, not fdlibm).
+//! - `bilateral_rgba` = `bilateral` (src/lib/pixelOps/bilateral.ts), same bytes.
 //!
 //! Protocol: the host calls `alloc(len)` for every buffer it passes, copies the input in, calls the op, reads the
 //! output buffer, then drops the instance (a fresh instance per call, so linear memory never outlives one image).
@@ -1839,4 +1841,340 @@ fn anisotropic(src: *const u8, dst: *mut u8, w: usize, h: usize, iterations: usi
         }
     }
     Some(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// XDoG (Ink Sketch)
+//
+// `xdog` (src/lib/pixelOps/xdog.ts): luminance in f32, two separable clamp-to-edge Gaussian blurs (f64 sums of
+// f32 samples times f64 taps, stored as f32), visible-weight normalisation when the layer has alpha-0 pixels,
+// then the sharpened difference and the tanh ink ramp. The kernels arrive from the host (JS's own Math.exp
+// values), and every sum adds its taps in JS's order with no fused multiply-add, so the blurred planes are JS's
+// bits; only `tanh` (libm here, fdlibm in V8) can differ by an ulp, within 1/255 after rounding.
+
+/// Largest Gaussian radius the host passes (sigma * k far above the dialog's 15 px).
+const XDOG_MAX_RADIUS: usize = 4096;
+
+/// One clamp-to-edge horizontal pass over a row: `dst[x] = f32(sum_t src[clamp(x + t - r)] * k[t])`.
+fn gauss_h_row(src: &[f32], dst: &mut [f32], k: &[f64]) {
+    let w = src.len();
+    let r = (k.len() - 1) / 2;
+    let scalar = |x: usize| -> f32 {
+        let mut acc = 0f64;
+        for (t, &kt) in k.iter().enumerate() {
+            let sx = (x + t).saturating_sub(r).min(w - 1);
+            acc += src[sx] as f64 * kt;
+        }
+        acc as f32
+    };
+    // Interior: x - r >= 0 and x + r <= w - 1.
+    let lo = r.min(w);
+    let hi = if w > 2 * r { w - r } else { lo };
+    for x in 0..lo {
+        dst[x] = scalar(x);
+    }
+    let mut x = lo;
+    while x + 4 <= hi {
+        let mut a0 = f64x2_splat(0.0);
+        let mut a1 = f64x2_splat(0.0);
+        for (t, &kt) in k.iter().enumerate() {
+            let v = unsafe { v128_load(src.as_ptr().add(x + t - r) as *const v128) };
+            let kv = f64x2_splat(kt);
+            a0 = f64x2_add(a0, f64x2_mul(f64x2_promote_low_f32x4(v), kv));
+            a1 = f64x2_add(a1, f64x2_mul(f64x2_promote_low_f32x4(i64x2_shuffle::<1, 1>(v, v)), kv));
+        }
+        let o = i64x2_shuffle::<0, 2>(f32x4_demote_f64x2_zero(a0), f32x4_demote_f64x2_zero(a1));
+        unsafe { v128_store(dst.as_mut_ptr().add(x) as *mut v128, o) };
+        x += 4;
+    }
+    for x in x..w {
+        dst[x] = scalar(x);
+    }
+}
+
+/// Separable Gaussian, `src` -> `out` through `tmp`, clamp-to-edge borders, as xdog.ts `blurSeparable`.
+fn gauss_separable(src: &[f32], tmp: &mut [f32], out: &mut [f32], w: usize, h: usize, k: &[f64], rows: &mut [usize]) {
+    let r = (k.len() - 1) / 2;
+    for y in 0..h {
+        gauss_h_row(&src[y * w..(y + 1) * w], &mut tmp[y * w..(y + 1) * w], k);
+    }
+    for y in 0..h {
+        for (t, row) in rows.iter_mut().enumerate() {
+            *row = (y + t).saturating_sub(r).min(h - 1) * w;
+        }
+        let o = &mut out[y * w..(y + 1) * w];
+        let mut x = 0;
+        while x + 4 <= w {
+            let mut a0 = f64x2_splat(0.0);
+            let mut a1 = f64x2_splat(0.0);
+            for (t, &kt) in k.iter().enumerate() {
+                let v = unsafe { v128_load(tmp.as_ptr().add(rows[t] + x) as *const v128) };
+                let kv = f64x2_splat(kt);
+                a0 = f64x2_add(a0, f64x2_mul(f64x2_promote_low_f32x4(v), kv));
+                a1 = f64x2_add(a1, f64x2_mul(f64x2_promote_low_f32x4(i64x2_shuffle::<1, 1>(v, v)), kv));
+            }
+            let v = i64x2_shuffle::<0, 2>(f32x4_demote_f64x2_zero(a0), f32x4_demote_f64x2_zero(a1));
+            unsafe { v128_store(o.as_mut_ptr().add(x) as *mut v128, v) };
+            x += 4;
+        }
+        for x in x..w {
+            let mut acc = 0f64;
+            for (t, &kt) in k.iter().enumerate() {
+                acc += tmp[rows[t] + x] as f64 * kt;
+            }
+            o[x] = acc as f32;
+        }
+    }
+}
+
+/// `xdog` (src/lib/pixelOps/xdog.ts). `k1`/`k2` are the normalised kernels of sigma and k*sigma (odd lengths
+/// `2r + 1`, r <= XDOG_MAX_RADIUS), `luma` the three REC709 weights. Returns 3 for a bad kernel or a non-finite
+/// parameter.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn xdog_rgba(
+    src: *const u8, dst: *mut u8, w: u32, h: u32, k1: *const f64, n1: u32, k2: *const f64, n2: u32,
+    sharpen: f64, epsilon: f64, phi: f64, luma: *const f64,
+) -> u32 {
+    let ok = |n: u32| n % 2 == 1 && (n as usize) <= 2 * XDOG_MAX_RADIUS + 1;
+    if !ok(n1) || !ok(n2) || !sharpen.is_finite() || !epsilon.is_finite() || !phi.is_finite() {
+        return 3;
+    }
+    let k1 = unsafe { core::slice::from_raw_parts(k1, n1 as usize) };
+    let k2 = unsafe { core::slice::from_raw_parts(k2, n2 as usize) };
+    let luma = unsafe { core::slice::from_raw_parts(luma, 3) };
+    match xdog(src, dst, w as usize, h as usize, k1, k2, sharpen, epsilon, phi, [luma[0], luma[1], luma[2]]) {
+        Some(()) => 0,
+        None => 1,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn xdog(src: *const u8, dst: *mut u8, w: usize, h: usize, k1: &[f64], k2: &[f64], p: f64, epsilon: f64, phi: f64, luma: [f64; 3]) -> Option<()> {
+    let n = w * h;
+    let data = unsafe { core::slice::from_raw_parts(src, n * 4) };
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, n * 4) };
+    out.copy_from_slice(data);
+    if w < 2 || h < 2 {
+        return Some(());
+    }
+    let mut lum = try_vec(n, 0f32)?;
+    let mut weight = try_vec(n, 0f32)?;
+    let mut hidden = false;
+    for i in 0..n {
+        let j = i * 4;
+        if data[j + 3] == 0 {
+            hidden = true;
+            continue;
+        }
+        weight[i] = 1.0;
+        lum[i] = ((data[j] as f64 * luma[0] + data[j + 1] as f64 * luma[1] + data[j + 2] as f64 * luma[2]) / 255.0) as f32;
+    }
+    let mut tmp = try_vec(n, 0f32)?;
+    let mut g1 = try_vec(n, 0f32)?;
+    let mut g2 = try_vec(n, 0f32)?;
+    let mut rows = try_vec(k1.len().max(k2.len()), 0usize)?;
+    gauss_separable(&lum, &mut tmp, &mut g1, w, h, k1, &mut rows[..k1.len()]);
+    gauss_separable(&lum, &mut tmp, &mut g2, w, h, k2, &mut rows[..k2.len()]);
+    if hidden {
+        // Normalised convolution, as JS: `g[i] /= wb[i]` in f64 stored as f32, visible pixels only.
+        drop(lum);
+        let mut wb = try_vec(n, 0f32)?;
+        for (g, k) in [(&mut g1, k1), (&mut g2, k2)] {
+            gauss_separable(&weight, &mut tmp, &mut wb, w, h, k, &mut rows[..k.len()]);
+            for i in 0..n {
+                if weight[i] != 0.0 {
+                    g[i] = (g[i] as f64 / wb[i] as f64) as f32;
+                }
+            }
+        }
+    }
+    let p1 = 1.0 + p;
+    for i in 0..n {
+        if weight[i] == 0.0 {
+            continue;
+        }
+        let s = p1 * g1[i] as f64 - p * g2[i] as f64;
+        let mut t = if s >= epsilon { 1.0 } else { 1.0 + (phi * (s - epsilon)).tanh() };
+        if t < 0.0 {
+            t = 0.0;
+        } else if t > 1.0 {
+            t = 1.0;
+        }
+        let v = js_round(t * 255.0) as u8;
+        let j = i * 4;
+        out[j] = v;
+        out[j + 1] = v;
+        out[j + 2] = v;
+    }
+    Some(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Bilateral (Surface Blur)
+//
+// `bilateral` (src/lib/pixelOps/bilateral.ts): cross-channel range weight from JS's own range table (indexed by the
+// integer squared RGB distance) times JS's own spatial table, window clipped at the borders, alpha-0 neighbours
+// skipped, alpha-0 centres left as found, `sr / sumW` stored with Uint8ClampedArray rounding (ties to even). Every
+// sum is f64 in JS's window order; interior pixels run four at a time, one pixel per f64 lane, and a skipped
+// neighbour becomes an exact +0 weight (x + 0 = x, n * +0 = +0), so the bytes are JS's.
+
+/// Largest window radius the host passes.
+const BILATERAL_MAX_RADIUS: usize = 64;
+const BILATERAL_RANGE_LEN: usize = 3 * 255 * 255 + 1;
+
+/// Uint8ClampedArray conversion of a finite or NaN value: NaN and <= 0 to 0, >= 255 to 255, else ties to even.
+#[inline]
+fn u8_clamped(v: f64) -> u8 {
+    if !(v > 0.0) {
+        0
+    } else if v >= 255.0 {
+        255
+    } else {
+        v.round_ties_even() as u8
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn bilateral_rgba(src: *const u8, dst: *mut u8, w: u32, h: u32, radius: u32, spatial: *const f64, range: *const f64) -> u32 {
+    let r = radius as usize;
+    if r < 1 || r > BILATERAL_MAX_RADIUS {
+        return 3;
+    }
+    let size = 2 * r + 1;
+    let spatial = unsafe { core::slice::from_raw_parts(spatial, size * size) };
+    let range = unsafe { core::slice::from_raw_parts(range, BILATERAL_RANGE_LEN) };
+    let (w, h) = (w as usize, h as usize);
+    let n = w * h;
+    let data = unsafe { core::slice::from_raw_parts(src, n * 4) };
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, n * 4) };
+    out.copy_from_slice(data);
+    let masked = data.chunks_exact(4).any(|p| p[3] == 0);
+    for y in 0..h {
+        let interior_y = y >= r && y + r < h;
+        let mut x = 0;
+        while x < w {
+            if interior_y && x >= r && x + 3 + r < w {
+                if masked {
+                    bilateral_block::<true>(data, out, w, x, y, r, spatial, range);
+                } else {
+                    bilateral_block::<false>(data, out, w, x, y, r, spatial, range);
+                }
+                x += 4;
+            } else {
+                bilateral_pixel(data, out, w, h, x, y, r, spatial, range);
+                x += 1;
+            }
+        }
+    }
+    0
+}
+
+/// One pixel exactly as bilateral.ts (clipped window).
+#[allow(clippy::too_many_arguments)]
+fn bilateral_pixel(data: &[u8], out: &mut [u8], w: usize, h: usize, x: usize, y: usize, r: usize, spatial: &[f64], range: &[f64]) {
+    let ci = (y * w + x) * 4;
+    if data[ci + 3] == 0 {
+        return;
+    }
+    let size = 2 * r + 1;
+    let (cr, cg, cb) = (data[ci] as i32, data[ci + 1] as i32, data[ci + 2] as i32);
+    let (mut sum_w, mut sr, mut sg, mut sb) = (0f64, 0f64, 0f64, 0f64);
+    let (y0, y1) = (y.saturating_sub(r), (y + r).min(h - 1));
+    let (x0, x1) = (x.saturating_sub(r), (x + r).min(w - 1));
+    for yy in y0..=y1 {
+        for xx in x0..=x1 {
+            let ni = (yy * w + xx) * 4;
+            if data[ni + 3] == 0 {
+                continue;
+            }
+            let (nr, ng, nb) = (data[ni] as i32, data[ni + 1] as i32, data[ni + 2] as i32);
+            let (dr, dg, db) = (nr - cr, ng - cg, nb - cb);
+            let range_w = range[(dr * dr + dg * dg + db * db) as usize];
+            let wgt = spatial[(yy + r - y) * size + (xx + r - x)] * range_w;
+            sum_w += wgt;
+            sr += nr as f64 * wgt;
+            sg += ng as f64 * wgt;
+            sb += nb as f64 * wgt;
+        }
+    }
+    if sum_w > 0.0 {
+        out[ci] = u8_clamped(sr / sum_w);
+        out[ci + 1] = u8_clamped(sg / sum_w);
+        out[ci + 2] = u8_clamped(sb / sum_w);
+    }
+}
+
+/// Four interior pixels (x..x+3, full window in bounds), one per f64 lane, same order and arithmetic as JS.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn bilateral_block<const MASKED: bool>(data: &[u8], out: &mut [u8], w: usize, x: usize, y: usize, r: usize, spatial: &[f64], range: &[f64]) {
+    let ci = (y * w + x) * 4;
+    let base = data.as_ptr();
+    let c = unsafe { v128_load(base.add(ci) as *const v128) };
+    let c_lo = u16x8_extend_low_u8x16(c);
+    let c_hi = u16x8_extend_high_u8x16(c);
+    let rgb_only = i16x8(-1, -1, -1, 0, -1, -1, -1, 0);
+    const Z: u8 = 0x80;
+    let sel_r = u8x16(0, Z, Z, Z, 4, Z, Z, Z, 8, Z, Z, Z, 12, Z, Z, Z);
+    let sel_g = u8x16(1, Z, Z, Z, 5, Z, Z, Z, 9, Z, Z, Z, 13, Z, Z, Z);
+    let sel_b = u8x16(2, Z, Z, Z, 6, Z, Z, Z, 10, Z, Z, Z, 14, Z, Z, Z);
+    let zero = f64x2_splat(0.0);
+    let (mut w0, mut w1) = (zero, zero);
+    let (mut r0, mut r1, mut g0, mut g1, mut b0, mut b1) = (zero, zero, zero, zero, zero, zero);
+    let size = 2 * r + 1;
+    let rp = range.as_ptr();
+    for dy in 0..size {
+        let row = ((y + dy - r) * w + x - r) * 4;
+        let srow = &spatial[dy * size..(dy + 1) * size];
+        for (dx, &sp) in srow.iter().enumerate() {
+            let nb = unsafe { v128_load(base.add(row + dx * 4) as *const v128) };
+            let d_lo = v128_and(i16x8_sub(u16x8_extend_low_u8x16(nb), c_lo), rgb_only);
+            let d_hi = v128_and(i16x8_sub(u16x8_extend_high_u8x16(nb), c_hi), rgb_only);
+            let s_lo = i32x4_dot_i16x8(d_lo, d_lo);
+            let s_hi = i32x4_dot_i16x8(d_hi, d_hi);
+            let d2 = i32x4_add(i32x4_shuffle::<0, 2, 4, 6>(s_lo, s_hi), i32x4_shuffle::<1, 3, 5, 7>(s_lo, s_hi));
+            let (q0, q1, q2, q3) = unsafe {
+                (
+                    *rp.add(i32x4_extract_lane::<0>(d2) as usize),
+                    *rp.add(i32x4_extract_lane::<1>(d2) as usize),
+                    *rp.add(i32x4_extract_lane::<2>(d2) as usize),
+                    *rp.add(i32x4_extract_lane::<3>(d2) as usize),
+                )
+            };
+            let spv = f64x2_splat(sp);
+            let mut wa = f64x2_mul(spv, f64x2(q0, q1));
+            let mut wb = f64x2_mul(spv, f64x2(q2, q3));
+            if MASKED {
+                let vis = i32x4_ne(u32x4_shr(nb, 24), i32x4_splat(0));
+                wa = v128_and(wa, i64x2_extend_low_i32x4(vis));
+                wb = v128_and(wb, i64x2_extend_high_i32x4(vis));
+            }
+            w0 = f64x2_add(w0, wa);
+            w1 = f64x2_add(w1, wb);
+            let cr = i8x16_swizzle(nb, sel_r);
+            let cg = i8x16_swizzle(nb, sel_g);
+            let cb = i8x16_swizzle(nb, sel_b);
+            r0 = f64x2_add(r0, f64x2_mul(f64x2_convert_low_i32x4(cr), wa));
+            r1 = f64x2_add(r1, f64x2_mul(f64x2_convert_low_i32x4(i64x2_shuffle::<1, 1>(cr, cr)), wb));
+            g0 = f64x2_add(g0, f64x2_mul(f64x2_convert_low_i32x4(cg), wa));
+            g1 = f64x2_add(g1, f64x2_mul(f64x2_convert_low_i32x4(i64x2_shuffle::<1, 1>(cg, cg)), wb));
+            b0 = f64x2_add(b0, f64x2_mul(f64x2_convert_low_i32x4(cb), wa));
+            b1 = f64x2_add(b1, f64x2_mul(f64x2_convert_low_i32x4(i64x2_shuffle::<1, 1>(cb, cb)), wb));
+        }
+    }
+    let sums: [[f64; 2]; 8] = unsafe { core::mem::transmute([w0, w1, r0, r1, g0, g1, b0, b1]) };
+    for lane in 0..4 {
+        let o = ci + lane * 4;
+        if data[o + 3] == 0 {
+            continue;
+        }
+        let (half, l) = (lane / 2, lane % 2);
+        let sum_w = sums[half][l];
+        if sum_w > 0.0 {
+            out[o] = u8_clamped(sums[2 + half][l] / sum_w);
+            out[o + 1] = u8_clamped(sums[4 + half][l] / sum_w);
+            out[o + 2] = u8_clamped(sums[6 + half][l] / sum_w);
+        }
+    }
 }
