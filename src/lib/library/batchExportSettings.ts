@@ -1,6 +1,14 @@
 import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 
-import { MAX_NAME_TEMPLATE_LENGTH, parseNameTemplate } from './batchExportNameTemplate';
+import {
+  MAX_NAME_TEMPLATE_LENGTH,
+  nameTemplateUsesToken,
+  parseNameTemplate,
+  renderNameTemplate,
+  type NameTemplateParse,
+  type NameTemplatePart,
+  type NameTemplateValues,
+} from './batchExportNameTemplate';
 import { localStorageOrNull } from './localRecordList';
 
 export type BatchExportFormat = 'jpeg' | 'png' | 'webp';
@@ -38,6 +46,11 @@ export interface BatchExportSettings {
    * reads 'template' as the default pattern, so the key is not bumped.
    */
   readonly nameTemplate?: string;
+  /**
+   * The export list CSV's optional trailing "Alt Text" column, in the file-name `{token}` grammar without `{look}`.
+   * Stored only when it parses; an older build ignores the key, so it is not bumped.
+   */
+  readonly altTextTemplate?: string;
   readonly background?: BatchExportBackground;
   readonly sourceChoice: BatchExportSourceChoice;
   readonly includeExportListCsv?: boolean;
@@ -128,6 +141,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
       ? clampBatchExportQuality(raw.quality)
       : DEFAULT_BATCH_EXPORT_SETTINGS.quality;
   const nameTemplate = normalizeNameTemplate(raw.nameTemplate);
+  const altTextTemplate = normalizeAltTextTemplate(raw.altTextTemplate);
   const admittedPattern = ADMITTED_NAMING_PATTERNS.find((item) => item === raw.namingPattern);
   // A missing or invalid template cannot name files, so the stored choice reads as the default pattern.
   const namingPattern = admittedPattern && (admittedPattern !== 'template' || nameTemplate)
@@ -156,6 +170,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     sourceChoice,
     ...(customSuffix ? { customSuffix } : {}),
     ...(nameTemplate ? { nameTemplate } : {}),
+    ...(altTextTemplate ? { altTextTemplate } : {}),
     ...(background ? { background } : {}),
     ...(includeExportListCsv ? { includeExportListCsv: true } : {}),
     ...(includeExportAuditCsv ? { includeExportAuditCsv: true } : {}),
@@ -169,6 +184,34 @@ export function normalizeNameTemplate(value: unknown): string | undefined {
   const trimmed = value.trim();
   if (trimmed.length > MAX_NAME_TEMPLATE_LENGTH) return undefined;
   return parseNameTemplate(trimmed).ok ? trimmed : undefined;
+}
+
+/**
+ * The alt-text grammar: the file-name template without `{look}`, which the export list cannot fill yet.
+ * A `{look}` reads as an unknown token, so the dialog gives the same reason as any other unknown name.
+ */
+export function parseAltTextTemplate(text: string): NameTemplateParse {
+  const parsed = parseNameTemplate(text);
+  if (parsed.ok && nameTemplateUsesToken(parsed.parts, 'look')) {
+    return { ok: false, error: { kind: 'unknown-token', token: '{look}' } };
+  }
+  return parsed;
+}
+
+/** A trimmed alt-text template that parses, or undefined; never throws. */
+export function normalizeAltTextTemplate(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length > MAX_NAME_TEMPLATE_LENGTH) return undefined;
+  return parseAltTextTemplate(trimmed).ok ? trimmed : undefined;
+}
+
+export const MAX_BATCH_EXPORT_ALT_TEXT_LENGTH = 250;
+
+/** Plain text, not a file name: no sanitising, whitespace collapsed, at most 250 characters. */
+export function renderBatchExportAltText(parts: readonly NameTemplatePart[], values: NameTemplateValues): string {
+  const text = renderNameTemplate(parts, values).replace(/\s+/gu, ' ').trim();
+  return Array.from(text).slice(0, MAX_BATCH_EXPORT_ALT_TEXT_LENGTH).join('').trimEnd();
 }
 
 export function readRememberedBatchExportSettings(
@@ -219,6 +262,7 @@ export { isTransparentLookBackground } from './transparentLookBackground';
 
 export const LOOK_EXPORT_CARRY_FIELDS = Object.freeze([
   'namingPattern', 'customPrefix', 'customSuffix', 'nameTemplate', 'includeExportListCsv', 'includeExportAuditCsv',
+  'altTextTemplate',
 ] as const satisfies readonly (keyof BatchExportSettings)[]);
 
 export function rememberLookExportChoices(
@@ -227,9 +271,11 @@ export function rememberLookExportChoices(
 ): BatchExportSettings {
   const {
     namingPattern, customPrefix, customSuffix, nameTemplate, includeExportListCsv, includeExportAuditCsv,
+    altTextTemplate,
   } = normalizeBatchExportSettings(draft);
   const {
     customSuffix: _suffix, nameTemplate: _template, includeExportListCsv: _csv, includeExportAuditCsv: _audit,
+    altTextTemplate: _altText,
     ...previousWithoutOptionalChoices
   } = previous;
   return {
@@ -240,6 +286,7 @@ export function rememberLookExportChoices(
     ...(nameTemplate ? { nameTemplate } : {}),
     ...(includeExportListCsv ? { includeExportListCsv } : {}),
     ...(includeExportAuditCsv ? { includeExportAuditCsv } : {}),
+    ...(altTextTemplate ? { altTextTemplate } : {}),
   };
 }
 
@@ -264,6 +311,8 @@ export interface BatchExportListRow {
   readonly sku: string;
   readonly width: number;
   readonly height: number;
+  /** Written only when the list has an alt-text column. */
+  readonly altText?: string;
 }
 
 export function quoteCsvCell(value: string): string {
@@ -273,10 +322,15 @@ export function quoteCsvCell(value: string): string {
 
 /**
  * Formats the optional exported-files manifest CSV (`File Name`, `SKU`, `Width`,
- * `Height`, `Pixel Size`) with RFC 4180 quoting and spreadsheet formula protection.
+ * `Height`, `Pixel Size`, and `Alt Text` last when asked) with RFC 4180 quoting and spreadsheet formula protection.
  */
-export function serializeBatchExportListCsv(rows: readonly BatchExportListRow[]): string {
-  const header = ['File Name', 'SKU', 'Width', 'Height', 'Pixel Size'].map(quoteCsvCell).join(',');
+export function serializeBatchExportListCsv(
+  rows: readonly BatchExportListRow[],
+  options: { readonly altText?: boolean } = {},
+): string {
+  const altText = options.altText === true;
+  const header = ['File Name', 'SKU', 'Width', 'Height', 'Pixel Size', ...(altText ? ['Alt Text'] : [])]
+    .map(quoteCsvCell).join(',');
   const body = rows.map((row) =>
     [
       row.fileName,
@@ -284,6 +338,7 @@ export function serializeBatchExportListCsv(rows: readonly BatchExportListRow[])
       row.width.toString(),
       row.height.toString(),
       [row.width, row.height].join('x'),
+      ...(altText ? [row.altText ?? ''] : []),
     ]
       .map(quoteCsvCell)
       .join(','),

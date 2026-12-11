@@ -14,7 +14,9 @@ import {
   MIN_BATCH_EXPORT_LONG_EDGE_PX,
   MIN_BATCH_EXPORT_QUALITY,
   normalizeBatchExportSettings,
+  parseAltTextTemplate,
   readRememberedBatchExportSettings,
+  renderBatchExportAltText,
   rememberLookExportChoices,
   writeRememberedBatchExportSettings,
   type BatchExportBackground,
@@ -68,6 +70,7 @@ import type { ProjectPhotoLookStatus } from '@/ui/projects/useProjectPhotoLookSt
 import type { BatchExportAuditContext } from './batchExportAudit';
 import { plannedBatchExportOutput, summarizeBatchExportOutput } from './batchExportDimensions';
 import { batchExportOutputHelp } from './batchExportDimensionsCopy';
+import { BATCH_EXPORT_ALT_TEXT_COPY as ALT_COPY, BATCH_EXPORT_ALT_TEXT_TOKENS, type AltTextToken } from './batchExportAltTextCopy';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { GHOST, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
@@ -443,7 +446,35 @@ export function ProjectBatchExportReviewDialog({
     : templateGap?.kind === 'look' ? COPY.template.noLook
       : templateGap?.kind === 'size' ? (usesSavedAppearance ? COPY.template.sizesUnknown(templateGap.count) : COPY.template.originalSizesUnknown)
         : null;
-  const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && templateProblem === null;
+  // An empty alt-text field means no column; text that does not parse stops the export like a bad name pattern.
+  const usesAltText = draft.includeExportListCsv === true && (draft.altTextTemplate ?? '').trim().length > 0;
+  const altTextParse = useMemo(
+    () => usesAltText ? parseAltTextTemplate(draft.altTextTemplate ?? '') : null,
+    [draft.altTextTemplate, usesAltText],
+  );
+  const altTextProblem = altTextParse && !altTextParse.ok ? ALT_COPY.problem(altTextParse.error) : null;
+  const exportProblem = templateProblem ?? altTextProblem;
+  const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && exportProblem === null;
+  const altTextPreview = useMemo(() => {
+    if (!altTextParse?.ok) return [];
+    const seqDigits = Math.max(3, String(activeDocuments.length).length);
+    return activeDocuments.slice(0, 2).map((photo, index) => {
+      const known = usesSavedAppearance && Number.isSafeInteger(photo.width) && photo.width > 0
+        && Number.isSafeInteger(photo.height) && photo.height > 0;
+      const output = known ? plannedBatchExportOutput(photo.width, photo.height, namingSettings) : null;
+      return {
+        id: photo.id,
+        text: renderBatchExportAltText(altTextParse.parts, {
+          title: photo.title,
+          sku: photo.product?.sku ?? photo.product?.handle ?? '',
+          project: projectName,
+          seq: index + 1,
+          seqDigits,
+          ...(output ? { width: output.width, height: output.height } : {}),
+        }),
+      };
+    });
+  }, [activeDocuments, altTextParse, namingSettings, projectName, usesSavedAppearance]);
   const previewNames = useMemo(
     // Look and size values go to the planner only for a template, so the fixed patterns call it exactly as before.
     () => nameTokenValues
@@ -493,6 +524,20 @@ export function ProjectBatchExportReviewDialog({
     const end = field?.selectionEnd ?? start;
     const text = `{${token}}`;
     setDraft(previous => ({ ...previous, nameTemplate: current.slice(0, start) + text + current.slice(end) }));
+    requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(start + text.length, start + text.length);
+    });
+  };
+
+  const altTextField = useRef<HTMLInputElement>(null);
+  const insertAltTextToken = (token: AltTextToken) => {
+    const field = altTextField.current;
+    const current = draft.altTextTemplate ?? '';
+    const start = field?.selectionStart ?? current.length;
+    const end = field?.selectionEnd ?? start;
+    const text = `{${token}}`;
+    setDraft(previous => ({ ...previous, altTextTemplate: current.slice(0, start) + text + current.slice(end) }));
     requestAnimationFrame(() => {
       field?.focus();
       field?.setSelectionRange(start + text.length, start + text.length);
@@ -632,8 +677,8 @@ export function ProjectBatchExportReviewDialog({
               className={`${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}`}
               data-batch-export-confirm="true"
               disabled={picking || !mayExport}
-              aria-describedby={templateProblem ? `${formId}-template-help` : undefined}
-              title={templateProblem ?? undefined}
+              aria-describedby={templateProblem ? `${formId}-template-help` : altTextProblem ? `${formId}-alt-text-help` : undefined}
+              title={exportProblem ?? undefined}
               onClick={confirmWhere}
               type="button"
             >
@@ -1072,6 +1117,53 @@ export function ProjectBatchExportReviewDialog({
             <span className={`block ${META_CLASS}`}>{COPY.includeExportListHelp}</span>
           </span>
         </label>
+        {draft.includeExportListCsv ? (
+          <div className="grid gap-1 pl-6" data-batch-export-alt-text="true">
+            <label className={FIELD_LABEL_CLASS} htmlFor={`${formId}-alt-text`}>{ALT_COPY.label}</label>
+            <div className="flex min-w-0 items-center gap-2">
+              <input
+                aria-describedby={`${formId}-alt-text-help`}
+                aria-invalid={altTextProblem ? true : undefined}
+                className={`${FIELD_CLASS} min-w-0 grow`}
+                id={`${formId}-alt-text`}
+                onChange={event => setDraft(current => ({ ...current, altTextTemplate: event.target.value }))}
+                placeholder={ALT_COPY.placeholder}
+                ref={altTextField}
+                type="text"
+                value={draft.altTextTemplate ?? ''}
+              />
+              <select
+                aria-label={ALT_COPY.insertLabel}
+                className={`${FIELD_CLASS} !w-auto shrink-0`}
+                onChange={(event) => {
+                  const token = BATCH_EXPORT_ALT_TEXT_TOKENS.find(item => item === event.target.value);
+                  if (token) insertAltTextToken(token);
+                }}
+                value=""
+              >
+                <option value="">{ALT_COPY.insertPrompt}</option>
+                {BATCH_EXPORT_ALT_TEXT_TOKENS.map(token => (
+                  <option key={token} value={token}>{ALT_COPY.tokens[token]}</option>
+                ))}
+              </select>
+            </div>
+            {altTextProblem ? (
+              <p className="text-[11px] leading-4 text-primary" id={`${formId}-alt-text-help`} role="alert">{altTextProblem}</p>
+            ) : (
+              <p className={META_CLASS} id={`${formId}-alt-text-help`}>{ALT_COPY.help}</p>
+            )}
+            {altTextPreview.length > 0 ? (
+              <div className="grid gap-0.5 rounded-lg bg-panel-raised px-3 py-2" data-batch-export-alt-text-preview="true">
+                <span className={META_CLASS}>{ALT_COPY.firstRows}</span>
+                <ul aria-live="polite" className="grid gap-0.5" role="list">
+                  {altTextPreview.map(row => (
+                    <li className="break-words font-medium text-primary" key={row.id}>{row.text}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         <label className="flex items-start gap-2">
           <input
