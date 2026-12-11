@@ -40,6 +40,15 @@ export async function superviseBatch<T, R>(
 
 interface WorkerResponse<T> { result?: T; error?: string }
 
+/**
+ * Settles when the child has exited. Not 'close': once the parent disconnects the IPC channel, Node never emits
+ * 'close' for the child, so waiting on it cost every shutdown its full deadline and, after a kill, hung forever.
+ */
+function exited(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise<void>(resolve => child.once('exit', () => resolve()));
+}
+
 export class PersistentPhotoWorker<Work, Result> {
   private child: ChildProcess | undefined;
   private current: { resolve: (value: Result) => void; reject: (error: Error) => void } | undefined;
@@ -87,7 +96,7 @@ export class PersistentPhotoWorker<Work, Result> {
   private async stop(child: ChildProcess): Promise<void> {
     if (this.child === child) this.child = undefined;
     if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
-    const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
+    const closed = exited(child);
     if (process.platform === 'win32') child.kill('SIGKILL');
     else {
       try { process.kill(-child.pid, 'SIGKILL'); }
@@ -99,9 +108,10 @@ export class PersistentPhotoWorker<Work, Result> {
   async close(): Promise<void> {
     const child = this.child;
     if (!child) return;
-    await photoDeadline('Image worker shutdown', () => new Promise<void>(resolve => {
-      child.once('close', () => resolve());
+    await photoDeadline('Image worker shutdown', () => {
+      const done = exited(child);
       if (child.connected) child.disconnect();
-    }), () => this.stop(child), 5000).catch(() => undefined);
+      return done;
+    }, () => this.stop(child), 5000).catch(() => undefined);
   }
 }
