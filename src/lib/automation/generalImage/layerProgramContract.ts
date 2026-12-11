@@ -2386,10 +2386,6 @@ function layerProgramFindingRepairContext(
 }
 
 /**
- * Authoritative client-and-worker admission check for every LayerProgram proposal.
- * Ensures the model never exceeds offered parts, capabilities, or consent/imageServicesAllowed bounds.
- */
-/**
  * Planner-turn refusals that used to return false without a reason, so the one contract retry named nothing. Closed
  * wording: `proposalDiagnosticFromDetail` projects each to a contract path; no model-supplied id is interpolated.
  */
@@ -2399,6 +2395,10 @@ const INTENT_EMPTY_REJECTION = 'intent is empty; add one intent for each layer';
 const intentLayerIdRejection = (hasReframe: boolean): string =>
   `intent layerId must name a pre or post layer id${hasReframe ? ' or "reframe" for the reframe' : ''}`;
 
+/**
+ * Authoritative client-and-worker admission check for every LayerProgram proposal.
+ * Ensures the model never exceeds offered parts, capabilities, or consent/imageServicesAllowed bounds.
+ */
 export function generalImageLayerProgramReplyAllowed(
   proposal: { readonly kind: string },
   context: GeneralImageLayerProgramContext | undefined,
