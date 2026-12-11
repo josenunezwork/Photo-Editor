@@ -1,0 +1,6 @@
+{
+  "lane": "es-mattecopy",
+  "files": ["src/lib/automation/generalImage/criticCoverageKernel.ts"],
+  "kind": "equivalent",
+  "reason": "rankCropsWithOptions' matte pass moved into resolveMatteMasks: each alpha/band buffer's layout (ROI-packed when length == roi area > 0, else full-frame when length == frame area, else 0) is chosen once per buffer exactly as sampleResolvedMatteBuffer decides, and rows are walked with the same index expressions hoisted per row; sampleResolvedMatteBuffer and its other callers are unchanged. criticCoverageKernel.matteCopy.test.ts deep-equals main's per-pixel pass (copied as oracle) for every alpha x band layout pair over in-frame, negative, past-edge, wholly-outside and empty ROIs, 1xN/Nx1 frames and 40 random overlapping matte sets; ranking output deep-equal on all 12 engspeed1 captures (84 cases). Adds an exported counter field; no saved Look output changes."
+}
