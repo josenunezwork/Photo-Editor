@@ -1,7 +1,7 @@
 import { deflateSync } from 'fflate';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { deriveClassicalSubject, localObjectModelMayAnswer } from '@/lib/automation/generalImage/methodLocalSubject';
-import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { readProjectMethodPixels, readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { summarizePhotoForBrandMarks } from '@/lib/marketplace/brandMarks';
 import { photoMeasurementFileKey, photoMeasurementSourceKey, reusablePhotoMeasurements } from './photoMeasurementCache';
 import { measurePhotoMessage } from './photoMeasurementWorker';
@@ -19,6 +19,8 @@ const THUMBNAIL_EDGE = 320;
 export interface ProjectPhotoPrepRequest {
   readonly ref: LibraryDocumentRef;
   readonly thumbnail: boolean;
+  /** A desktop folder photo's File, read query-only by the scheduler on the host (a worker has no platform host). */
+  readonly folderFile?: File;
 }
 
 export type ProjectPhotoPrepSkipReason = 'no-access' | 'unreadable' | 'too-large' | 'changed';
@@ -34,7 +36,7 @@ export type ProjectPhotoPrepResponse =
 
 const skipped = (reason: ProjectPhotoPrepSkipReason): ProjectPhotoPrepResponse => ({ kind: 'skipped', reason });
 
-export async function prepareProjectPhoto({ ref, thumbnail }: ProjectPhotoPrepRequest): Promise<ProjectPhotoPrepResponse> {
+export async function prepareProjectPhoto({ ref, thumbnail, folderFile }: ProjectPhotoPrepRequest): Promise<ProjectPhotoPrepResponse> {
   if (ref.width * ref.height > MAX_IDLE_PHOTO_PIXELS) return skipped('too-large');
   // A handle may be replaced without a Library write. Work from one File snapshot and verify its hash before returning.
   let file: File | undefined;
@@ -42,8 +44,14 @@ export async function prepareProjectPhoto({ ref, thumbnail }: ProjectPhotoPrepRe
     const handle = ref.source.handle;
     if (await handle.queryPermission?.({ mode: 'read' }) !== 'granted') return skipped('no-access');
     file = await handle.getFile();
+  } else if (ref.source.kind === 'folder') {
+    if (!folderFile) return skipped('no-access');
+    file = folderFile;
   }
-  const source = await readProjectMethodSource({ documents: [ref] }, ref.id, { maxPixels: MAX_IDLE_PHOTO_PIXELS, file });
+  // The folder File is already read: decode it directly (projectMethodSourceInput would ask the absent host again).
+  const source = ref.source.kind === 'folder' && file
+    ? await readProjectMethodPixels({ kind: 'handle', id: ref.id, file }, { maxPixels: MAX_IDLE_PHOTO_PIXELS })
+    : await readProjectMethodSource({ documents: [ref] }, ref.id, { maxPixels: MAX_IDLE_PHOTO_PIXELS, file });
   const witness = await methodSampleWitness(ref.id, source);
   if (!witness) return skipped('unreadable');
   if (file && witness.originalByteDigest !== ref.sourceByteHash) return skipped('changed');
@@ -73,7 +81,8 @@ export async function prepareProjectPhoto({ ref, thumbnail }: ProjectPhotoPrepRe
     witness,
     ...(measurement && 'evidence' in measurement ? {
       measurements: measurement.evidence,
-      ...(file && previewFile === file ? { measurementFileKey: photoMeasurementFileKey(file) } : {}),
+      // A folder File's lastModified is its read time, so its file key could never match again.
+      ...(file && previewFile === file && ref.source.kind !== 'folder' ? { measurementFileKey: photoMeasurementFileKey(file) } : {}),
     } : {}),
     ...(brandSummary ? { brandSummary } : {}),
     sampleSubjects,
