@@ -199,6 +199,15 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     rawBudgetBytes: 160 * KB,
     gzipBudgetBytes: 64 * KB,
   },
+  {
+    // Full-quality (q >= 0.90) 4:4:4 JPEG export (w-jpegexportwasm), the same binary the CLI exports use:
+    // jpeg-encoder 0.7.1, 52,889 B raw / ~19.7 kB gzip. Under the precache ceiling, so offline export keeps it.
+    feature: 'jpeg-export',
+    sourcePath: 'native/jpeg-wasm/jpeg_encoder.wasm',
+    sha256: 'd78521c684a19c9f0279e43a4c5a79e3309af255eecdcfee5f66fa6d4819c6e5',
+    rawBudgetBytes: 80 * KB,
+    gzipBudgetBytes: 32 * KB,
+  },
 ];
 
 /** Exact same-origin LiteRT distribution; extra loader variants fail closed. */

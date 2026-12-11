@@ -273,9 +273,18 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   if (options.format === 'jpeg' && quality !== undefined && quality >= 0.90) {
     // Browser JPEG quality does not control chroma sampling. The full-chroma
     // writer preserves colored detail at high quality; lower settings favor size.
-    const { default: encodeJpeg } = await import('jpeg-js/lib/encoder.js');
-    const { data } = encodeJpeg(raster, Math.round(quality * 100));
-    encoded = new Blob([data as BlobPart], { type: mimeType });
+    // The pinned WASM encoder (the CLI's, same mode) writes it about 2x faster; jpeg-js
+    // writes it when the module is unavailable, fails to load, or traps.
+    const jpegQuality = Math.round(quality * 100);
+    const { encodeJpegWasm } = await import('./jpegWasmEncode');
+    const fast = await encodeJpegWasm(raster.data, raster.width, raster.height, jpegQuality);
+    if (fast) {
+      encoded = new Blob([fast as BlobPart], { type: mimeType });
+    } else {
+      const { default: encodeJpeg } = await import('jpeg-js/lib/encoder.js');
+      const { data } = encodeJpeg(raster, jpegQuality);
+      encoded = new Blob([data as BlobPart], { type: mimeType });
+    }
   } else if (options.format === 'webp' && quality === 1) {
     encoded = await encodeFullQualityWebp(raster, alpha);
   } else {

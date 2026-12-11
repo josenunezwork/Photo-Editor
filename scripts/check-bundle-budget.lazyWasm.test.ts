@@ -23,13 +23,19 @@ const FILTERS = LAZY_WASM_MODULES.find((module) => module.feature === 'filters')
 const LITERT_SIZE = { rawBytes: 9_000 * KB, gzipBytes: 2_800 * KB } as const;
 const liteRtFiles = (): WasmReport['files'] =>
   Object.fromEntries(Object.entries(APPROVED_WASM_ARTIFACTS).map(([path, sha256]) => [path, { ...LITERT_SIZE, sha256 }]));
+const JPEG = LAZY_WASM_MODULES.find((module) => module.feature === 'jpeg-export')!;
 const filtersSize = { rawBytes: 52_843, gzipBytes: 21_466, sha256: FILTERS.sha256 };
-/** main's browser build emits the filters module twice: for the main thread and for the filter worker. */
+const jpegSize = { rawBytes: 52_889, gzipBytes: 19_700, sha256: JPEG.sha256 };
+/**
+ * main's browser build emits the filters module twice (main thread and filter worker) and the JPEG export module
+ * once (the export encode worker).
+ */
 const mainBuild = (): WasmReport => ({
   files: {
     ...liteRtFiles(),
     'assets/filters-BvgGWjci.wasm': { ...filtersSize },
     'worker-lazy/filters-BvgGWjci.wasm': { ...filtersSize },
+    'worker-lazy/jpeg_encoder-Ab3dEf_h.wasm': { ...jpegSize },
   },
 });
 const budget = (lazyModules?: readonly LazyWasmModule[]): WasmBudget => ({
@@ -52,6 +58,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     expect(Object.keys(matchLazyWasmModules(report, LAZY_WASM_MODULES).matched)).toEqual([
       'assets/filters-BvgGWjci.wasm',
       'worker-lazy/filters-BvgGWjci.wasm',
+      'worker-lazy/jpeg_encoder-Ab3dEf_h.wasm',
     ]);
     expect(gate(report)).toEqual([]);
   });
@@ -156,5 +163,15 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     const { readFileSync } = await import('node:fs');
     const bytes = readFileSync(new URL('../native/filters-wasm/filters.wasm', import.meta.url));
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(FILTERS.sha256);
+  });
+
+  it('pins the committed JPEG export binary to the CLI loader\'s and the browser loader\'s digest', async () => {
+    const { createHash } = await import('node:crypto');
+    const { readFileSync } = await import('node:fs');
+    const { JPEG_WASM_SHA256: cli } = await import('./marketplaceBatch/jpegWasmEncoder');
+    const { JPEG_WASM_SHA256: browser } = await import('../src/lib/export/jpegWasmEncode');
+    const bytes = readFileSync(new URL('../native/jpeg-wasm/jpeg_encoder.wasm', import.meta.url));
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(JPEG.sha256);
+    expect([cli, browser]).toEqual([JPEG.sha256, JPEG.sha256]);
   });
 });
