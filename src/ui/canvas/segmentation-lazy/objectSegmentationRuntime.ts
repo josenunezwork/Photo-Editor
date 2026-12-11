@@ -10,11 +10,20 @@ interface CompiledModel extends Disposable { run(input: Disposable): Promise<Ten
 /** Cache Storage bucket for downloaded model files; entries are keyed by their pinned URL and re-hashed on every load. */
 export const LOCAL_MODEL_CACHE = 'gimpshop-local-models-v1';
 
-/** Asks the page's object-segmentation worker to load and compile the model ahead of the first request (see `warm`). */
-export interface ObjectSegmentationWarm { readonly kind: 'warm' }
+/**
+ * Asks the page's object-segmentation worker to load and compile the model ahead of the first request (see `warm`).
+ * `download` also fetches it when it is not cached; `warm-stop` cancels such a fetch while no request has joined it.
+ */
+export type ObjectSegmentationWarm = { readonly kind: 'warm'; readonly download?: true } | { readonly kind: 'warm-stop' };
 
 /** A warm found no intact model in this browser's cache; it never downloads. */
 class ModelNotCachedError extends Error {}
+
+/** A load a warm started failed or was stopped; a request that met it loads again on its own, exactly as cold. */
+class WarmLoadError extends Error {}
+
+/** `cached`: a warm that reads the cache only. `early`: a warm that may download. `request`: a request's own load. */
+type LoadMode = 'request' | 'cached' | 'early';
 
 export class LocalObjectModelCorruptError extends Error {
   constructor(message = 'The local object segmentation model failed its integrity check.') { super(message); this.name = 'LocalObjectModelCorruptError'; }
@@ -118,11 +127,15 @@ export class ObjectSegmentationRuntime {
   private compiled: Promise<CompiledState> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private disposed = false;
+  /** Stops an early download that no request has joined yet; null once one has (or there is none). */
+  private earlyStop: AbortController | null = null;
   constructor(private readonly options: ObjectSegmentationRuntimeOptions = {}) {}
 
-  private ready(signal?: AbortSignal, cachedOnly = false): Promise<CompiledState> {
+  private ready(signal?: AbortSignal, mode: LoadMode = 'request'): Promise<CompiledState> {
     if (this.disposed) return Promise.reject(new Error('Local object segmentation runtime is disposed.'));
-    this.compiled ??= (async () => {
+    if (this.compiled) return this.compiled;
+    const cachedOnly = mode === 'cached';
+    const loading = (async () => {
       const module = await (this.options.loadModule ?? (async () => (await import('@litertjs/core')) as unknown as LiteRtModule))();
       await loadWasmOnce(module, this.options.wasmUrl ?? browserUrl('litert-wasm/'));
       // A warm reads the cache only; a test loader stands in for the cache as it does for the download.
@@ -137,13 +150,15 @@ export class ObjectSegmentationRuntime {
       if (this.disposed) { model.delete(); throw new Error('Local object segmentation runtime is disposed.'); }
       if (backend !== 'webgpu') return { module, model, bytes: null };
       // A warm also compiles the CPU model the first WebGPU answer is checked against, so that check only infers.
-      if (!cachedOnly) return { module, model, bytes };
+      if (mode === 'request') return { module, model, bytes };
       const cpu = module.loadAndCompile(bytes, { accelerator: 'wasm' }) as unknown as Promise<CompiledModel>;
       void cpu.catch(() => undefined);
       return { module, model, bytes, cpu };
     })();
-    void this.compiled.catch(() => { this.compiled = null; });
-    return this.compiled;
+    const compiled = mode === 'request' ? loading : loading.catch((error: unknown) => Promise.reject(new WarmLoadError(String(error))));
+    this.compiled = compiled;
+    void compiled.catch(() => { if (this.compiled === compiled) this.compiled = null; });
+    return compiled;
   }
 
   private async infer(module: LiteRtModule, model: CompiledModel, input: Float32Array): Promise<SalientObjectProbability> {
@@ -162,12 +177,22 @@ export class ObjectSegmentationRuntime {
 
   /**
    * Loads and compiles the model before the first request, when this browser already holds an intact copy. It never
-   * downloads and never runs the model, so every answer (the first one's CPU check included) is the one a cold runtime
-   * gives; it only moves the load and compile earlier. Resolves false when nothing was warmed.
+   * runs the model, so every answer (the first one's CPU check included) is the one a cold runtime gives; it only
+   * moves the load and compile earlier. Resolves false when nothing was warmed.
+   *
+   * With `download`, a model that is not cached is fetched now instead of by the first request: the same load that
+   * request would run (pinned URL, integrity check, cache, progress). A request that arrives meanwhile joins it, so
+   * there is one download; `warm-stop` aborts it only while no request has joined. If it fails or is stopped, the next
+   * request loads (and downloads) on its own, exactly as cold.
    */
-  warm(): Promise<boolean> {
+  warm(request: ObjectSegmentationWarm = { kind: 'warm' }): Promise<boolean> {
+    if (request.kind === 'warm-stop') { this.earlyStop?.abort(); this.earlyStop = null; return Promise.resolve(false); }
     if (this.disposed) return Promise.resolve(false);
-    return (this.compiled ?? this.ready(undefined, true)).then(() => true, () => false);
+    if (this.compiled || !request.download) return (this.compiled ?? this.ready(undefined, 'cached')).then(() => true, () => false);
+    const stop = this.earlyStop = new AbortController();
+    const loading = this.ready(stop.signal, 'early');
+    const settled = () => { if (this.earlyStop === stop) this.earlyStop = null; };
+    return loading.then(() => { settled(); return true; }, () => { settled(); return false; });
   }
 
   segment(source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, signal?: AbortSignal): Promise<SalientObjectProbability> {
@@ -182,10 +207,13 @@ export class ObjectSegmentationRuntime {
   }
 
   private enqueue(prepareInput: () => Float32Array, signal?: AbortSignal): Promise<SalientObjectProbability> {
+    // A request relies on an early download in flight from now on, so it is no longer stopped with the warm's screen.
+    this.earlyStop = null;
     const work = async () => {
       signal?.throwIfAborted();
-      // A warm that found no cached model leaves this request to load (and download) exactly as a cold runtime does.
-      const state = await this.ready(signal).catch(error => error instanceof ModelNotCachedError ? this.ready(signal) : Promise.reject(error));
+      // A warm that found no cached model, or whose download failed or was stopped, leaves this request to load (and
+      // download) exactly as a cold runtime does.
+      const state = await this.ready(signal).catch(error => error instanceof WarmLoadError ? this.ready(signal) : Promise.reject(error));
       signal?.throwIfAborted();
       const input = prepareInput();
       if (state.bytes === null) return this.infer(state.module, state.model, input);

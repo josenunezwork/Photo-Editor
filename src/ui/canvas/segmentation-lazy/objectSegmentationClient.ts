@@ -68,3 +68,15 @@ export function warmPageObjectSegmentation(): void {
   pageObjectSegmentation();
   worker?.postMessage({ kind: 'warm' } satisfies ObjectSegmentationWarm);
 }
+
+/**
+ * Starts the object model's load in the page's worker now, downloading it if this browser does not hold it: the load
+ * the first request would otherwise start (same file, checks, cache and progress line). For a screen that is about to
+ * make that request on its own. The returned stop cancels the download only while no request has joined it.
+ */
+export function fetchPageObjectModelEarly(): () => void {
+  pageObjectSegmentation();
+  const started = worker;
+  started?.postMessage({ kind: 'warm', download: true } satisfies ObjectSegmentationWarm);
+  return () => { if (worker === started) started?.postMessage({ kind: 'warm-stop' } satisfies ObjectSegmentationWarm); };
+}
