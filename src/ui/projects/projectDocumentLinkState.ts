@@ -2,6 +2,7 @@ import { subscribeLocalProjectWrites } from '@/lib/library/libraryNotifications'
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoConflictOrigin, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
+import { DocumentIdentityWeakMap } from '@/model/selectionMask8';
 import { create } from 'zustand';
 
 /**
@@ -29,7 +30,7 @@ export interface ProjectDocumentLink {
 }
 
 export const projectDocumentLinks = new Map<string, ProjectDocumentLink>();
-export const projectDocumentsAtOpen = new WeakMap<Document, ProjectDocumentLink>();
+export const projectDocumentsAtOpen = new DocumentIdentityWeakMap<ProjectDocumentLink>();
 
 export function projectDocumentMatchesOpenHead(document: Document, project: LibraryProject, ref: LibraryDocumentRef): boolean {
   const opened = projectDocumentsAtOpen.get(document);

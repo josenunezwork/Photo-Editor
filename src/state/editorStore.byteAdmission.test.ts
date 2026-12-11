@@ -374,8 +374,9 @@ describe('the live selection mask is charged once beside history', () => {
 
     const { document, history } = store();
     if (!document) throw new Error('document missing');
-    // History holds four distinct masks, one of which is the live selection.
-    expect(history.estimatedMemoryBytes).toBe(4 * MASK);
+    // History holds four distinct masks: the live selection, and three older ones
+    // kept as 8-bit snapshots (one byte per pixel, selectionMask8.ts).
+    expect(history.estimatedMemoryBytes).toBe(MASK + 3 * (W * H));
     expect(historyBilledLiveSelectionBytes(history, document)).toBe(MASK);
     const session = { ...store(), document, history } as unknown as Parameters<typeof estimateDocumentSessionBytes>[0];
     // Before the fix this summed to history + document, charging the live mask twice.

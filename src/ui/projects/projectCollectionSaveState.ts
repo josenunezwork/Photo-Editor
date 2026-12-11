@@ -3,6 +3,7 @@ import { create } from 'zustand';
 
 import type { LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
+import { DocumentIdentityWeakMap } from '@/model/selectionMask8';
 import { useDocumentTabsStore, type DocumentTabsState } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -34,9 +35,9 @@ export interface ProjectCollectionSaveReceipt {
   readonly savedAt: number;
 }
 
-const receipts = new WeakMap<Document, Readonly<ProjectCollectionSaveReceipt>>();
+const receipts = new DocumentIdentityWeakMap<Readonly<ProjectCollectionSaveReceipt>>();
 export type LinkedProjectSaveAttempt = { state: 'saving' } | { state: 'failed'; reason: string };
-const attempts = new WeakMap<Document, LinkedProjectSaveAttempt>();
+const attempts = new DocumentIdentityWeakMap<LinkedProjectSaveAttempt>();
 const EMPTY_TAB_IDS: ReadonlySet<string> = new Set();
 
 export const useProjectCollectionSaveStore = create<{ readonly epoch: number }>(() => ({

@@ -53,7 +53,10 @@ import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from '.
 import { createViewportSlice, fitViewport, fitViewportForDocument, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
 import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
 import { estimateDocumentRetainedBytes, type DocumentSaveDestination } from '@/lib/document/documentTabs';
-import { billRetainedSelectionMask } from './selectionMemoryBilling';
+import { billRetainedSelectionMask, inheritSelectionCommandEndpoints, registerSelectionCommandEndpoints } from './selectionMemoryBilling';
+import {
+  DocumentIdentityWeakMap, existingSelectionHistoryEndpoint, selectionHistoryEndpoint, type SelectionHistoryEndpoint,
+} from '@/model/selectionMask8';
 import {
   colorSamplerContext,
   customPresetLabel,
@@ -1163,9 +1166,9 @@ const commandsByDocumentCommitWitness = new WeakMap<DocumentCommitWitness, WeakR
 // This deliberately keys by object identity, not document id/revision. Agent
 // receipts need to prove which command published the exact reviewed document;
 // a subscriber may otherwise replace it with an indistinguishable clone.
-const publishedCommandsByDocument = new WeakMap<Document, Command>();
+const publishedCommandsByDocument = new DocumentIdentityWeakMap<Command>();
 /** Opaque lineage labels are weakly associated with exact published documents. */
-const publishedDocumentLineage = new WeakMap<Document, object>();
+const publishedDocumentLineage = new DocumentIdentityWeakMap<object>();
 // File ancestry is separate from command ownership and History checkpoints.
 // Replay carries only the label established by native publication; an
 // unproven current replacement cannot donate ancestry to a command target.
@@ -1175,7 +1178,7 @@ const publishedFileLineageByCommand = new WeakMap<Command, object>();
 // restores the checkpoint belonging to its exact native target. Content edits
 // receive separate identities; opened-file lineage spans those edits and cannot
 // serve as this replay fence.
-const documentHistoryCheckpoints = new WeakMap<Document, object>();
+const documentHistoryCheckpoints = new DocumentIdentityWeakMap<object>();
 
 function linkDocumentHistoryCheckpoint(target: Document, wrapper: Document): void {
   const checkpoint = documentHistoryCheckpoints.get(target) ?? Object.freeze({});
@@ -2494,6 +2497,32 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     });
   };
 
+  // Selection history (docs/adr/draft-w-selection8bit.md). The command holds its endpoints through shared
+  // `SelectionHistoryEndpoint`s rather than the Documents. When a document a selection command produced becomes the
+  // Undo endpoint of the next one, it has left the live document for good, so its mask is compacted to an 8-bit
+  // snapshot (one encode, here, before billing) and the Float32 is released from both commands. A document any other
+  // command produced is held as is: that command keeps its Float32 alive anyway. The closures below reference only
+  // the endpoints, never `before`/`after`, so the compacted Float32 is unreachable from history.
+  const selectionHistoryCommand = (label: string, before: Document, after: Document): Command => {
+    const beforeEndpoint = existingSelectionHistoryEndpoint(before);
+    if (beforeEndpoint && !beforeEndpoint.compacted) beforeEndpoint.compact();
+    const afterEndpoint = selectionHistoryEndpoint(after);
+    const command = selectionEndpointCommand(label, beforeEndpoint ? () => beforeEndpoint.resolve() : constantDocument(before),
+      afterEndpoint);
+    registerSelectionCommandEndpoints(command, { before: beforeEndpoint, after: afterEndpoint });
+    return command;
+  };
+  const constantDocument = (document: Document) => () => document;
+  const selectionEndpointCommand = (
+    label: string,
+    resolveBefore: () => Document,
+    afterEndpoint: SelectionHistoryEndpoint,
+  ): Command => ({
+    label,
+    do: () => setDocumentFromCommand(afterEndpoint.resolve()),
+    undo: () => setDocumentFromCommand(resolveBefore()),
+  });
+
   const executeCommand = (command: Command, options?: DocumentMutationOptions) => {
     assertHistoryTransactionIdle();
     flushPendingRasterCommit();
@@ -2501,6 +2530,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const contextualCommand = commandWithFreshCanvasLifecycle(command, options).command;
     const nativeWitness = completedDocumentCommandWitnesses.get(command);
     if (nativeWitness) completedDocumentCommandWitnesses.set(contextualCommand, nativeWitness);
+    inheritSelectionCommandEndpoints(command, contextualCommand);
     const source = get();
     const publicationAttempt: CommandDocumentPublicationAttempt = {
       command: contextualCommand,
@@ -4918,13 +4948,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const combined = selection.width === before.width && selection.height === before.height
         ? combineSelectionsOwned(before.selection, selection, resolvedMode, before.width, before.height)
         : combineSelections(before.selection, selection, resolvedMode, before.width, before.height);
-      const after = setDocumentSelection(before, combined);
-
-      executeCommand({
-        label,
-        do: () => setDocumentFromCommand(after),
-        undo: () => setDocumentFromCommand(before),
-      });
+      executeCommand(selectionHistoryCommand(label, before, setDocumentSelection(before, combined)));
     },
     setSelectionDirect: (selection, label = 'Change selection') => {
       flushPendingRasterCommit();
@@ -4934,13 +4958,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const after = setDocumentSelection(before, selection);
-
-      executeCommand({
-        label,
-        do: () => setDocumentFromCommand(after),
-        undo: () => setDocumentFromCommand(before),
-      });
+      executeCommand(selectionHistoryCommand(label, before, setDocumentSelection(before, selection)));
     },
     selectAll: () => {
       const document = get().document;
