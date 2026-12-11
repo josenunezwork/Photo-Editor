@@ -3399,6 +3399,17 @@ function buildReframeSchema(scene: LayerProgramWireScene, matteSchema = MATTE_EX
   const frameRequired = ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'];
   const frameKind = { type: 'string', enum: ['frame'] };
   const framePadding = { anyOf: [leaves.rgb, { type: 'string', enum: ['transparent', 'auto'] }] };
+  // ag-mirrorplan: optional, so a frame without them is main's frame; parseFrameMirror reads null as absent.
+  const frameMirror = {
+    mirror: {
+      type: 'string', enum: [...FRAME_MIRROR_AXES],
+      description: 'Flips the whole photo on this axis before it is framed (horizontal swaps left and right).',
+    },
+    keepReadable: {
+      type: 'array', minItems: 1, maxItems: MAX_KEEP_READABLE_PARTS, items: { type: 'string' },
+      description: 'Text, logo, label or mark part ids, clear of the product, whose pixels stay unflipped so they still read in a mirrored frame.',
+    },
+  };
   variants.push({
     type: 'object',
     additionalProperties: false,
@@ -3413,6 +3424,7 @@ function buildReframeSchema(scene: LayerProgramWireScene, matteSchema = MATTE_EX
       subject: { anyOf: [{ type: 'null' }, matteSchema] },
       padding: framePadding,
       expand: { type: 'null' },
+      ...frameMirror,
     },
   });
   variants.push({
@@ -3435,6 +3447,7 @@ function buildReframeSchema(scene: LayerProgramWireScene, matteSchema = MATTE_EX
         properties: Object.fromEntries(['left', 'top', 'right', 'bottom'].map(side =>
           [side, { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION }])),
       },
+      ...frameMirror,
     },
   });
   variants.push({
