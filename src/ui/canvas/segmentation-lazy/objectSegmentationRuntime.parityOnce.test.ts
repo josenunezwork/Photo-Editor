@@ -165,6 +165,57 @@ describe('remembering the first-answer check per device', () => {
     expect(noLocation.calls).toEqual(['compile:webgpu', 'run:webgpu', 'compile:wasm', 'run:wasm']);
   });
 
+  it('runs the check again when the full browser or OS version changed under the same reduced user agent', async () => {
+    const { caches } = fakeCacheStorage([[SALIENT_OBJECT_MODEL.url, 'model bytes']]);
+    const ua = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
+    const uaData = (full: string, os: string) => ({ brands: [], mobile: false, platform: 'macOS',
+      getHighEntropyValues: async () => ({ fullVersionList: [{ brand: 'Google Chrome', version: full }], platformVersion: os }) });
+    vi.stubGlobal('navigator', { userAgent: ua, userAgentData: uaData('143.0.7499.40', '26.1.0') });
+    await runtime(fakeLiteRt(), caches).segment(photo(200));
+    // Same full versions: the stored pass is used.
+    const same = fakeLiteRt();
+    await runtime(same, caches).segment(photo(200));
+    expect(same.cpuCompiles()).toBe(0);
+    // A Chrome patch (new Dawn/Tint) and a macOS update (new Metal compiler) leave the reduced UA string unchanged.
+    vi.stubGlobal('navigator', { userAgent: ua, userAgentData: uaData('143.0.7499.110', '26.2.0') });
+    const updated = fakeLiteRt({ gpuOffset: 40 });
+    expect((await runtime(updated, caches).segment(photo(200))).alpha[0]).toBe(expected(200));
+    expect(updated.cpuCompiles()).toBe(1);
+  });
+
+  it('falls back to the reduced user agent when the high-entropy values throw', async () => {
+    const { caches } = fakeCacheStorage();
+    vi.stubGlobal('navigator', { userAgent: 'Browser/1.0', userAgentData: { getHighEntropyValues: async () => { throw new Error('NotAllowedError'); } } });
+    await runtime(fakeLiteRt(), caches).segment(photo(200));
+    const lite = fakeLiteRt();
+    await runtime(lite, caches).segment(photo(200));
+    expect(lite.cpuCompiles()).toBe(0);
+  });
+
+  it('runs the check again once a stored verdict is older than 7 days, and refreshes the record', async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const start = Date.parse('2026-12-01T00:00:00Z');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    const { caches, stored } = fakeCacheStorage();
+    await runtime(fakeLiteRt(), caches).segment(photo(200));
+    now.mockReturnValue(start + 7 * day - 1);
+    const fresh = fakeLiteRt();
+    await runtime(fresh, caches).segment(photo(200));
+    expect(fresh.cpuCompiles()).toBe(0);
+    // A driver update no web API exposes: after 7 days the check runs again and catches it.
+    now.mockReturnValue(start + 7 * day + 1);
+    const stale = fakeLiteRt({ gpuOffset: 40 });
+    expect((await runtime(stale, caches).segment(photo(200))).alpha[0]).toBe(expected(200));
+    expect(stale.cpuCompiles()).toBe(1);
+    expect(JSON.parse([...stored][0]![1])).toMatchObject({ verdict: 'fail', storedAt: start + 7 * day + 1 });
+    // A clock set back before the record also runs the check.
+    now.mockReturnValue(start);
+    const backwards = fakeLiteRt();
+    await runtime(backwards, caches).segment(photo(200));
+    expect(backwards.calls).toEqual(['compile:webgpu', 'run:webgpu', 'compile:wasm', 'run:wasm']);
+    now.mockRestore();
+  });
+
   it('without WebGPU compiles WASM only and never reads or writes a record', async () => {
     const { caches, cache } = fakeCacheStorage();
     const lite = fakeLiteRt({ webgpu: false });

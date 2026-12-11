@@ -120,25 +120,50 @@ export async function loadSalientObjectModelBytes(options: { readonly fetch?: ty
 export const LITERT_CORE_VERSION = '2.5.3';
 
 /** Everything that could change whether this device's WebGPU answer matches the CPU one. */
-type ParityKey = { readonly modelSha256: string; readonly litert: string; readonly vendor: string; readonly architecture: string; readonly device: string; readonly description: string; readonly userAgent: string };
+type ParityKey = {
+  readonly modelSha256: string; readonly litert: string; readonly vendor: string; readonly architecture: string; readonly device: string;
+  readonly description: string; readonly userAgent: string; readonly browserVersions: string; readonly platformVersion: string;
+};
+/**
+ * A stored verdict is trusted for 7 days, then the check runs again and refreshes it: GPU driver updates (Windows
+ * especially) change WebGPU answers without changing anything a web API reports.
+ */
+const PARITY_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 type ParityVerdict = 'pass' | 'fail';
 /** Where this device's parity verdict is remembered: the model cache, under a synthetic same-origin key (never the model URL). */
 interface ParityRecord { readonly cache: Cache; readonly url: string; readonly key: ParityKey }
 
 type AdapterInfoLike = { readonly vendor?: unknown; readonly architecture?: unknown; readonly device?: unknown; readonly description?: unknown };
+type UserAgentDataLike = { readonly getHighEntropyValues?: (hints: string[]) => Promise<{ readonly fullVersionList?: unknown; readonly platformVersion?: unknown }> };
+
+/**
+ * Chromium's `navigator.userAgent` is reduced (build, patch and OS version frozen), so a browser patch or OS update
+ * would keep the same key. Where `navigator.userAgentData` exists (Chromium pages and workers) its full browser and
+ * platform versions join the key; elsewhere, or when it throws, both are empty and the reduced string is all there is.
+ */
+async function highEntropyVersions(): Promise<{ browserVersions: string; platformVersion: string }> {
+  try {
+    const data = typeof navigator === 'undefined' ? undefined : (navigator as Navigator & { userAgentData?: UserAgentDataLike }).userAgentData;
+    if (typeof data?.getHighEntropyValues !== 'function') return { browserVersions: '', platformVersion: '' };
+    const values = await data.getHighEntropyValues(['fullVersionList', 'platformVersion']);
+    const list = Array.isArray(values.fullVersionList) ? values.fullVersionList as { brand?: unknown; version?: unknown }[] : [];
+    const browserVersions = list.map(entry => `${String(entry?.brand)}/${String(entry?.version)}`).join(';');
+    return { browserVersions, platformVersion: typeof values.platformVersion === 'string' ? values.platformVersion : '' };
+  } catch { return { browserVersions: '', platformVersion: '' }; }
+}
 
 /**
  * The record key for this runtime: the model, the LiteRT version, the adapter LiteRT's own WebGPU device reports, and
- * the browser. Null when any piece is unknown, which leaves the runtime checking its first answer as it always has.
+ * the browser and OS versions. Null when any piece is unknown, which leaves the runtime checking its first answer as it always has.
  */
-function parityKey(module: LiteRtModule): ParityKey | null {
+async function parityKey(module: LiteRtModule): Promise<ParityKey | null> {
   try {
     const info = (module as LiteRtModule & { getWebGpuDevice?: () => { readonly adapterInfo?: AdapterInfoLike } | null }).getWebGpuDevice?.()?.adapterInfo;
     const userAgent = typeof navigator === 'undefined' ? undefined : navigator.userAgent;
     if (!info || typeof userAgent !== 'string' || !userAgent) return null;
     const { vendor, architecture, device, description } = info;
     if (typeof vendor !== 'string' || typeof architecture !== 'string' || typeof device !== 'string' || typeof description !== 'string') return null;
-    return { modelSha256: SALIENT_OBJECT_MODEL.sha256, litert: LITERT_CORE_VERSION, vendor, architecture, device, description, userAgent };
+    return { modelSha256: SALIENT_OBJECT_MODEL.sha256, litert: LITERT_CORE_VERSION, vendor, architecture, device, description, userAgent, ...await highEntropyVersions() };
   } catch { return null; }
 }
 
@@ -155,19 +180,21 @@ function sameKey(a: ParityKey, b: unknown): boolean {
   return (Object.keys(a) as (keyof ParityKey)[]).every(field => other[field] === a[field]) && Object.keys(other).length === Object.keys(a).length;
 }
 
-/** The stored verdict for exactly this key; anything missing, unreadable or keyed differently is null. */
+/** The stored verdict for exactly this key, stored under 7 days ago; anything missing, unreadable, stale or keyed differently is null. */
 async function readParityVerdict(record: ParityRecord): Promise<ParityVerdict | null> {
   try {
     const hit = await record.cache.match(record.url);
     if (!hit) return null;
-    const stored = JSON.parse(await hit.text()) as { version?: unknown; key?: unknown; verdict?: unknown };
+    const stored = JSON.parse(await hit.text()) as { version?: unknown; key?: unknown; verdict?: unknown; storedAt?: unknown };
     if (stored.version !== 1 || !sameKey(record.key, stored.key)) return null;
+    const age = typeof stored.storedAt === 'number' ? Date.now() - stored.storedAt : NaN;
+    if (!(age >= 0 && age < PARITY_MAX_AGE_MS)) return null;
     return stored.verdict === 'pass' || stored.verdict === 'fail' ? stored.verdict : null;
   } catch { return null; }
 }
 
 async function writeParityVerdict(record: ParityRecord, verdict: ParityVerdict): Promise<void> {
-  try { await record.cache.put(record.url, new Response(JSON.stringify({ version: 1, key: record.key, verdict }), { headers: { 'content-type': 'application/json' } })); } catch { /* the next runtime checks again */ }
+  try { await record.cache.put(record.url, new Response(JSON.stringify({ version: 1, key: record.key, verdict, storedAt: Date.now() }), { headers: { 'content-type': 'application/json' } })); } catch { /* the next runtime checks again */ }
 }
 
 async function deleteParityVerdict(record: ParityRecord): Promise<void> {
@@ -236,7 +263,7 @@ export class ObjectSegmentationRuntime {
   }
 
   private async parityRecord(module: LiteRtModule): Promise<ParityRecord | null> {
-    const key = parityKey(module), url = parityRecordUrl();
+    const key = await parityKey(module), url = parityRecordUrl();
     if (!key || !url) return null;
     const cache = await openModelCache(this.options.caches);
     return cache ? { cache, url, key } : null;
