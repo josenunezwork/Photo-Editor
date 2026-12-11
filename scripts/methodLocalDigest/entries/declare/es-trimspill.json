@@ -1,0 +1,6 @@
+{
+  "lane": "es-trimspill",
+  "files": ["src/lib/marketplace/cutoutDetails.ts"],
+  "kind": "equivalent",
+  "reason": "trimStudioWhiteMatteSpill speed cut only: fused first pass (same alpha early exit over the full frame, same paper map and thresholds), byte table instead of Set for frame-touching ids (ids run 1..n), keep pass and output conversion bounded to the subject bounding box (outside it main writes 0 into fresh arrays; removeEnclosedBackground only zeroes), Uint8Array.from closure replaced by a typed loop with the same ToUint8 store. cutoutDetails.trimSpill.test.ts deep-equals main's verbatim copy on 11 synthetic cells including the input-identity return; trimmed mattes deep-equal main on all 6 engspeed1 captures that reach it and the serialised tier-0 scene model is identical on all 12. No other export changed."
+}
