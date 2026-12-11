@@ -3714,6 +3714,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     // A refused reframe carries the id 'reframe' (or the host's REFRAME_LAYER_ID); omitting it drops the reframe.
     const reframeRefused = current.reframe !== null && (doubt.layerId === REFRAME_LAYER_ID || doubt.layerId === 'reframe');
     if (reframeRefused) for (const id of [REFRAME_LAYER_ID, 'reframe']) omitted.add(id);
+    // A post layer that fills the expansion's added canvas has nothing to fill once the reframe goes: it goes with it.
+    if (reframeRefused) for (const layer of current.post) if (isFrameExtensionMatte(layer.where)) omitted.add(layer.id);
     for (const layer of [...current.pre, ...current.post]) {
       if (layer.kind === 'patch' && layer.over && omitted.has(layer.over)) omitted.add(layer.id);
     }
