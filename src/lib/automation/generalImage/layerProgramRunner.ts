@@ -19,6 +19,7 @@ import { screenedPoissonBlend } from './screenedPoissonBlend';
 import { computePhotoPhysicsProfile } from './photoPhysicsProfile';
 import { detectOpenBevelRim } from './sources/bevelRimCleanup';
 import { renderLayerSource, type CompositedLayerSource } from './sources/layerSourceComposite';
+import { MAX_PROJECT_DIMENSION, MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 import {
   generalImageFrameMarginPixels,
   generalImageFramePreviewSize,
@@ -710,6 +711,32 @@ function expandRoiMatteToFull(matte: ResolvedMatte, fullSize: Size): Uint8Array 
   return full;
 }
 
+type ReframeCanvasRefusalKind = 'reframe:frame' | 'reframe:straighten' | 'reframe:expand';
+const REFRAME_CANVAS_ACTION: Readonly<Record<ReframeCanvasRefusalKind, string>> = Object.freeze({
+  'reframe:frame': 'frame the photo',
+  'reframe:straighten': 'straighten the photo',
+  'reframe:expand': 'expand the canvas',
+});
+const MAX_REFRAME_MEGAPIXELS = Math.floor(MAX_RGBA8_BUFFER_BYTES / 4 / 1_000_000);
+
+let reframeCanvasRefusalReached = 0;
+/** How often a frame, straighten or expand reframe refused because no canvas could be planned (test probe). */
+export function layerReframeCanvasRefusalCount(): number {
+  return reframeCanvasRefusalReached;
+}
+
+/**
+ * A frame, straighten or expand whose canvas cannot be planned is the reframe's refusal (the planner can repair it),
+ * not an internal failure. The sentence names the requested size and, when that is the cause, the supported limit.
+ */
+function reframeCanvasRefusal(kind: ReframeCanvasRefusalKind, requested: Size): SourceUnavailableError {
+  reframeCanvasRefusalReached += 1;
+  const at = `Could not ${REFRAME_CANVAS_ACTION[kind]} at width ${requested.width}, height ${requested.height}`;
+  return new SourceUnavailableError(kind, generalImageFramePreviewSize(requested)
+    ? `${at}; ask for a different size.`
+    : `${at}: the supported canvas is at most ${MAX_PROJECT_DIMENSION} pixels on a side and ${MAX_REFRAME_MEGAPIXELS} million pixels in all, so ask for a smaller size.`);
+}
+
 let frameMarkCentringReached = 0;
 /** How often a grounded mark outside the product moved a frame's centring box (test probe). */
 export function layerFrameMarkCentringCount(): number {
@@ -782,7 +809,7 @@ function planLayerSubjectFrame(
   const sourceSize: Size = { width: source.width, height: source.height };
   const requestedSize = layerPhotoReframeSize(reframe, native);
   const outputSize = layerPhotoReframeOutput(reframe, sourceSize, requestedSize, target);
-  if (!outputSize) throw new Error('Could not plan subject frame for requested dimensions.');
+  if (!outputSize) throw reframeCanvasRefusal('reframe:frame', requestedSize);
 
   const fullSubject = subjectMatte ? expandRoiMatteToFull(subjectMatte, sourceSize) : null;
   const subjectBox = fullSubject
@@ -1213,7 +1240,7 @@ export function applyLayerReframe(
 
   if (reframe.kind === 'straighten') {
     const frame = planLayerStraightenFrame(sourceSize, resolveLayerStraightenAngle(reframe, source), target, native);
-    if (!frame) throw new Error('Could not plan straighten transform for requested dimensions.');
+    if (!frame) throw reframeCanvasRefusal('reframe:straighten', layerPhotoReframeSize(reframe, native));
     const { output } = frame.transform;
     const data = renderGeneralImageFrame(source, output, frame.transform, null);
     return {
@@ -1224,7 +1251,10 @@ export function applyLayerReframe(
 
   if (reframe.expand) {
     const frame = planLayerFrameExpansion(sourceSize, native, reframe, target);
-    if (!frame) throw new Error('Could not expand the canvas to the requested dimensions.');
+    if (!frame) {
+      const { left, top, right, bottom } = reframe.expand;
+      throw reframeCanvasRefusal('reframe:expand', { width: native.width + left + right, height: native.height + top + bottom });
+    }
     const { output } = frame.transform;
     const data = renderGeneralImageFrameExtension(source, output, frame.transform, frame.localRaster?.padding ?? null);
     return { raster: { ...output, data }, frame };
