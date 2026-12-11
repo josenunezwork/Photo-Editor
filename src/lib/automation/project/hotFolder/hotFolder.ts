@@ -2,7 +2,7 @@
 // Look (Method). While it is on, each new photo dropped into the folder is added to the project and
 // run through the Look by the existing run entry; when a result is kept, it is written into the
 // hot folder's output subfolder. Writes happen only inside that subfolder; originals are never moved,
-// replaced or deleted. Only a person's click in the project page switches it on (docs/adr/draft-desk-hotfolder.md):
+// replaced or deleted. Only a person's click in the project page switches it on (docs/adr/0268-draft-a-watched-hot-folder-on-desktop.md):
 // nothing in automation, Ask or MCP imports this module, and a test holds that.
 //
 // This module knows nothing about React, the library or the Method code: the caller passes them in

@@ -1,4 +1,4 @@
-# Draft: a watched (hot) folder on desktop
+# ADR 0268 — Draft: a watched (hot) folder on desktop
 
 Status: draft, 2026-12-10. Builds on ADR 0255 (one platform seam for a desktop shell).
 
