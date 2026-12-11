@@ -1,7 +1,6 @@
 {
   "lane": "ag-boxbudget",
   "files": [
-    "src/lib/automation/generalImage/layerProgramGrounding.ts",
     "src/lib/automation/generalImage/sceneModelBuilder.ts",
     "src/lib/automation/generalImage/sceneModelTypes.ts"
   ],
