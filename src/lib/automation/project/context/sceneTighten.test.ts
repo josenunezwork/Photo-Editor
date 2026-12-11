@@ -121,7 +121,7 @@ describe('photoSceneLog', () => {
     expect(accepted).toBeGreaterThan(250);
     expect(accepted).toBeLessThan(1000);
     expect(map.get(photoSceneLogKey('p', 'look', 'job-1'))!.length).toBeLessThanOrEqual(MAX_SCENE_LOG_BYTES);
-    expect(readReleasedScenes('p', 'look', 'job-1', storage)!.entries).toHaveLength(accepted);
+    expect(readReleasedScenes('p', 'look', 'job-1', storage)).toMatchObject({ entries: { length: accepted } });
     // The first photos stay; a resumed ordinal still replaces.
     expect(recordReleasedScene('p', 'look', 'job-1', { ordinal: 0, scene: LIGHT }, 11, storage)).toBe(true);
   });
