@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   dialogSurfaceClass,
   DIALOG_BODY_CLASS,
@@ -21,6 +21,7 @@ interface Props {
 }
 
 export function ProjectMethodGroupDecision({ snapshot, busy, onConfirm, onClose, returnFocus }: Props) {
+  const waitingId = useId();
   const pending = useRef(false);
   const cancel = useRef<HTMLButtonElement>(null);
   const [working, setWorking] = useState(false);
@@ -69,14 +70,16 @@ export function ProjectMethodGroupDecision({ snapshot, busy, onConfirm, onClose,
           <Dialog.Description className="text-[12px] leading-5 text-secondary">
             {snapshot.kind === 'original' ? COPY.originalEffect(count) : COPY.omitEffect(count)}
           </Dialog.Description>
+          {working && !error ? <p className="mt-2 text-[12px] text-secondary" data-group-decision-saving="" role="status">{COPY.savingStatus(count)}</p> : null}
+          {busy && !working && !error ? <p className="mt-2 text-[12px] text-secondary" data-group-decision-waiting="" id={waitingId}>{COPY.waitingBusy}</p> : null}
           {error ? <p className="mt-2 text-[12px] text-primary" role="alert">{COPY[error]}</p> : null}
         </div>
         <div aria-busy={working} className={`${DIALOG_PINNED_FOOTER_CLASS} flex-wrap`}>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={working} onClick={onClose} ref={cancel} type="button">
             {COPY.cancel}
           </button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={working || busy || error === 'stale'} onClick={() => void confirm()} type="button">
-            {label}
+          <button aria-describedby={busy && !working && !error ? waitingId : undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={working || busy || error === 'stale'} onClick={() => void confirm()} style={{ minWidth: `${label.length + 2}ch` }} type="button">
+            {working ? COPY.saving : label}
           </button>
         </div>
       </Dialog.Content>
