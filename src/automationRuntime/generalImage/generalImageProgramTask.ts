@@ -1202,7 +1202,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       const perspectiveCompound = typeof perspectiveRequest === 'object' ? perspectiveRequest : null;
       if (captured.assets.length === 1 && !captured.areaEdit && !captured.canonicalRegionKey && !captured.canonicalRegion
         && !userMask && !captured.selectedMethods?.length
-        && (perspectiveRequest === 'crop' || perspectiveCompound)) {
+        && (perspectiveRequest === 'crop' || perspectiveRequest === 'unsupported-scope' || perspectiveCompound)) {
+        // An unsplit request ('unsupported-scope') still offers the perspective reframe; the planner decides the rest.
         scene = Object.freeze({ ...scene, perspective: true, ...(perspectiveCompound ? { perspectiveCompound } : {}) });
       }
       const memoryTier = Boolean(worker.runLayerSource && status.layerSources?.length) || hasWorkerSam ? 'paired-worker' : 'browser-only';
