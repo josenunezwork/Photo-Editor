@@ -418,7 +418,10 @@ it('measures --reference-photo without embedding paths and delivers an editable 
   expect(exposure).toMatchObject({ enabled: true, params: { blackLevel: 0 } });
   expect(exposure?.params.exposure).toBeGreaterThan(0);
   expect(exposure?.params.exposure).toBeLessThanOrEqual(1);
-  expect(Buffer.from(archive['layers/source.png']!).equals(fixture.sourceBytes)).toBe(true);
+  // The archive re-encodes the hidden source layer (deflate level 1), so compare decoded pixels, not bytes.
+  const archived = await decodeRgba8Png(archive['layers/source.png']!), expected = await decodeRgba8Png(fixture.sourceBytes);
+  expect([archived.width, archived.height]).toEqual([expected.width, expected.height]);
+  expect(Buffer.from(archived.data).equals(Buffer.from(expected.data))).toBe(true);
   expect((await readFile(fixture.source)).equals(fixture.sourceBytes)).toBe(true);
   expect((await readFile(fixture.reference)).equals(fixture.referenceBytes)).toBe(true);
   expect(await readdir(fixture.sourceDir)).toEqual(['source.png']);
