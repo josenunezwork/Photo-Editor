@@ -18,7 +18,7 @@ import {
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from '@/lib/library/batchExportCopy';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
-import { createProjectExportRecordHold, recordStoppedArchiveReceipt, type ProjectBatchExportOutcome, type ProjectExportRecordHold, type ProjectExportReservation } from '@/ui/projects/useProjectBatchExportWorkflow';
+import { createProjectExportRecordHold, recordDroppedArchiveReceipt, type ProjectBatchExportOutcome, type ProjectExportRecordHold, type ProjectExportReservation } from '@/ui/projects/useProjectBatchExportWorkflow';
 
 import { BATCH_EXPORT_AUDIT_FILE_NAME, buildExportAuditCsv, type BatchExportAuditContext } from './batchExportAudit';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
@@ -430,8 +430,9 @@ async function runPresetBatchExport(
   // forgotten when it is stopped or fails. A folder writes per file, so each preset records as it ends.
   const recordHold = destination.kind === 'zip' ? createProjectExportRecordHold() : null;
   let archiveSaved = false;
-  // Set only when the ZIP is dropped because the export was stopped (not when it failed or wrote nothing).
-  let stoppedBeforeSave = false;
+  // How a ZIP dropped before it was saved ended, for its one receipt; null records nothing (it failed to save, wrote
+  // nothing, or the preset that ended it never settled).
+  let droppedOutcome = null as 'stopped' | 'unconfirmed' | null;
   try {
     const sequence = await runPresetSequence(runs, async (run, index) => {
       if (!request.current()) return null;
@@ -453,13 +454,13 @@ async function runPresetBatchExport(
       const anyWritten = sequence.outcomes.some(outcome => (outcome?.delivery?.written.length ?? 0) > 0);
       if (stopped || !archive || !anyWritten) {
         zipIssue = 'stopped';
-        stoppedBeforeSave = stopped;
+        if (stopped && recordHold) droppedOutcome = endingOutcome(recordHold, sequence.outcomes.length, request);
       } else {
         const fence = async () => request.current() && (last?.current() ?? false);
         try {
           if (!await (await archive).publish(fence)) {
             zipIssue = 'stopped';
-            stoppedBeforeSave = true;
+            droppedOutcome = 'stopped';
           } else archiveSaved = true;
         } catch {
           zipIssue = 'failed';
@@ -467,7 +468,7 @@ async function runPresetBatchExport(
       }
     }
     if (archiveSaved) recordHold?.release();
-    else if (stoppedBeforeSave && recordHold) recordStoppedArchiveReceipt(recordHold);
+    else if (droppedOutcome && recordHold) recordDroppedArchiveReceipt(recordHold, droppedOutcome);
     const merged = mergePresetOutcomes(sequence.outcomes, {
       stopped,
       ...(zipIssue ? { discardDelivered: zipIssue === 'stopped' ? DELIVERY_COPY.zipStopped : DELIVERY_COPY.failed } : {}),
@@ -482,6 +483,19 @@ async function runPresetBatchExport(
     recordHold?.drop();
     if (archive) await archive.then(opened => opened.dispose(), () => {});
   }
+}
+
+/**
+ * How a several-preset ZIP ended when a preset did not complete, read from what the preset that ended it recorded:
+ * its export gave no outcome ('unconfirmed', as a one-preset ZIP records), or it was stopped or left ('stopped').
+ * A preset that never reached the export records nothing of its own: 'stopped' only when the request was withdrawn,
+ * otherwise null (it failed before exporting, and the dropped ZIP records nothing, as before).
+ */
+function endingOutcome(recordHold: ProjectExportRecordHold, ran: number, request: ProjectExportReservation): 'stopped' | 'unconfirmed' | null {
+  const held = recordHold.receipts();
+  if (held.length === 0) return null;
+  if (held.length >= ran) return held.at(-1)?.outcome === 'unconfirmed' ? 'unconfirmed' : 'stopped';
+  return request.current() ? null : 'stopped';
 }
 
 interface SingleExportResult {

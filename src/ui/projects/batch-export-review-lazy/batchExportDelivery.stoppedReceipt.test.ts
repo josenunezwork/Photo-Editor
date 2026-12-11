@@ -4,6 +4,7 @@ import { File as NodeFile } from 'node:buffer';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as batchExport from '@/lib/library/batchExport';
 import { DEFAULT_BATCH_EXPORT_SETTINGS, type BatchExportDestination } from '@/lib/library/batchExportSettings';
 import { readProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { readProjectExportActivity } from '@/lib/library/projectExportActivity';
@@ -102,7 +103,10 @@ function setupHook() {
   return renderHook(() => workflow.useProjectBatchExportWorkflow('detail', project.id));
 }
 
-async function exportWith(destination: BatchExportDestination, request: { current: () => boolean }, presetRuns?: readonly PresetExportRun[]) {
+type RunBatch = Parameters<typeof runConfiguredBatchExport>[0]['runBatch'];
+
+async function exportWith(destination: BatchExportDestination, request: { current: () => boolean }, presetRuns?: readonly PresetExportRun[],
+  wrapRun: (run: RunBatch) => RunBatch = run => run) {
   const hook = setupHook();
   const summaries: string[] = [];
   let outcome = null as Awaited<ReturnType<typeof runConfiguredBatchExport>>;
@@ -110,7 +114,7 @@ async function exportWith(destination: BatchExportDestination, request: { curren
     outcome = await runConfiguredBatchExport({
       project, scope: 'All photos', refs: photos, names, settings: DEFAULT_BATCH_EXPORT_SETTINGS, destination,
       resolveDocumentFile: async () => null,
-      runBatch: hook.result.current.run,
+      runBatch: wrapRun(hook.result.current.run),
       request,
       ...(presetRuns ? { presetRuns, onPresetsSettled: (line: string) => summaries.push(line) } : {}),
     });
@@ -180,8 +184,8 @@ afterEach(() => {
  * counts nothing and the tests that pin main's records still run unchanged.
  */
 function countStoppedArchiveReceipts(): { calls: () => number } {
-  if (!('recordStoppedArchiveReceipt' in workflow)) return { calls: () => 0 };
-  const spy = vi.spyOn(workflow, 'recordStoppedArchiveReceipt');
+  if (!('recordDroppedArchiveReceipt' in workflow)) return { calls: () => 0 };
+  const spy = vi.spyOn(workflow, 'recordDroppedArchiveReceipt');
   return { calls: () => spy.mock.calls.length };
 }
 /** The first photo of preset `preset` (1-based) in a several-preset export. */
@@ -243,6 +247,55 @@ describe('everything else records exactly what main records', () => {
     mockConversion();
     disk.closeFails = true;
     await exportWith({ kind: 'zip' }, { current: () => true }, runs);
+    expect(recorded()).toEqual({ receipts: [], heads: [] });
+  });
+});
+
+/** The hook's export throws on its `call`th run (1-based), so that preset gives no outcome; other runs call through. */
+function throwOnExport(call: number) {
+  const real = batchExport.runControlledProjectExport;
+  let count = 0;
+  vi.spyOn(batchExport, 'runControlledProjectExport').mockImplementation(async (...args) => {
+    count += 1;
+    if (count === call) throw new Error('export lost');
+    return real(...args);
+  });
+}
+const unconfirmedNothingSaved = { ...stoppedNothingSaved, outcome: 'unconfirmed' };
+
+describe('a several-preset ZIP that ends without Stop never records a stopped receipt', () => {
+  it('reference: a one-preset ZIP whose export throws records unconfirmed', async () => {
+    mockConversion();
+    throwOnExport(1);
+    await exportWith({ kind: 'zip' }, { current: () => true });
+    expect(recorded().receipts.map(receipt => receipt.outcome)).toEqual(['unconfirmed']);
+  });
+
+  it('preset 2 of 3 throws: the dropped ZIP records one unconfirmed receipt, nothing requested, no heads', async () => {
+    const reached = countStoppedArchiveReceipts();
+    mockConversion();
+    throwOnExport(2);
+    await exportWith({ kind: 'zip' }, { current: () => true }, runs);
+    expect(downloads.names).toEqual([]);
+    expect(recorded()).toEqual({ receipts: [unconfirmedNothingSaved], heads: [] });
+    expect(reached.calls()).toBe(1);
+  });
+
+  it('preset 1 of 3 throws: one unconfirmed receipt', async () => {
+    mockConversion();
+    throwOnExport(1);
+    await exportWith({ kind: 'zip' }, { current: () => true }, runs);
+    expect(recorded()).toEqual({ receipts: [unconfirmedNothingSaved], heads: [] });
+  });
+
+  it('preset 2 fails before the hook runs (nothing of its own held): no receipt, as main', async () => {
+    mockConversion();
+    let calls = 0;
+    await exportWith({ kind: 'zip' }, { current: () => true }, runs, run => async (...args) => {
+      calls += 1;
+      if (calls === 2) throw new Error('planning failed');
+      return run(...args);
+    });
     expect(recorded()).toEqual({ receipts: [], heads: [] });
   });
 });

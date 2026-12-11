@@ -39,37 +39,39 @@ export interface ProjectExportRecordHold {
   hold: (write: () => void, receipt?: ProjectExportReceipt) => void;
   release: () => void;
   drop: () => void;
-  /** The first export receipt held since the last release or drop; null when none was. */
-  firstReceipt: () => ProjectExportReceipt | null;
+  /** Every export receipt held since the last release or drop, oldest first (one per preset that settled). */
+  receipts: () => readonly ProjectExportReceipt[];
 }
 export function createProjectExportRecordHold(): ProjectExportRecordHold {
   let pending: (() => void)[] = [];
-  let first = null as ProjectExportReceipt | null;
+  let receipts: ProjectExportReceipt[] = [];
   return {
     hold: (write, receipt) => {
       pending.push(write);
-      if (receipt && !first) first = receipt;
+      if (receipt) receipts.push(receipt);
     },
     release: () => {
       const writes = pending;
       pending = [];
-      first = null;
+      receipts = [];
       for (const write of writes) write();
     },
-    drop: () => { pending = []; first = null; },
-    firstReceipt: () => first,
+    drop: () => { pending = []; receipts = []; },
+    receipts: () => receipts,
   };
 }
 /**
- * A several-preset ZIP stopped before its archive was saved: the held records are forgotten (nothing was delivered,
- * so no photo is recorded as delivered), and one stopped receipt with nothing requested takes their place, so
- * Activity still shows the export was tried. Records nothing when no export settled into the hold.
+ * A several-preset ZIP dropped before its archive was saved: the held records are forgotten (nothing was delivered,
+ * so no photo is recorded as delivered), and one receipt with nothing requested takes their place, so Activity still
+ * shows the export was tried. `outcome` is how it ended: 'stopped' (Stop, or the request was withdrawn) or
+ * 'unconfirmed' (a preset gave no outcome), as a one-preset ZIP would record. Records nothing when no export
+ * settled into the hold.
  */
-export function recordStoppedArchiveReceipt(recordHold: ProjectExportRecordHold): void {
-  const first = recordHold.firstReceipt();
+export function recordDroppedArchiveReceipt(recordHold: ProjectExportRecordHold, outcome: 'stopped' | 'unconfirmed'): void {
+  const first = recordHold.receipts()[0] ?? null;
   recordHold.drop();
   if (!first) return;
-  recordProjectExportReceipt({ ...first, id: newProjectExportReceiptId(), at: Date.now(), outcome: 'stopped',
+  recordProjectExportReceipt({ ...first, id: newProjectExportReceiptId(), at: Date.now(), outcome,
     requested: 0, failed: 0, unrequested: first.total });
 }
 interface ExportOwner {
