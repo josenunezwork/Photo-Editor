@@ -1,13 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { downscaleRgba, type RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
+// Type-only: a value import from `project-methods-lazy/` would pull that on-demand folder into this chunk.
+import type { RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
 import type { CatalogueCheckEntry } from './useCatalogueCheckQueue';
 
 /** The draft's display size: small enough that a handful of them cost little, big enough to judge at strip size. */
 export const DRAFT_EDGE = 360;
 /** Drafts kept at once: the shown photo, the three read ahead, and two just left behind. */
 export const DRAFT_CACHE_LIMIT = 6;
+
+/**
+ * A box-averaged display copy, byte-equal to `downscaleRgba` in `project-methods-lazy/RgbaView` (a test pins
+ * that). Kept here because this hook ships with the install, and importing the lazy folder's copy pinned that
+ * folder into it.
+ */
+export function downscaleDraftRgba(pixels: RgbaPixels, maxEdge: number): RgbaPixels {
+  const scale = Math.min(1, maxEdge / Math.max(pixels.width, pixels.height));
+  const width = Math.max(1, Math.round(pixels.width * scale)), height = Math.max(1, Math.round(pixels.height * scale));
+  if (width === pixels.width && height === pixels.height) return pixels;
+  const out = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const x0 = Math.floor(x * pixels.width / width), x1 = Math.max(x0 + 1, Math.floor((x + 1) * pixels.width / width));
+    const y0 = Math.floor(y * pixels.height / height), y1 = Math.max(y0 + 1, Math.floor((y + 1) * pixels.height / height));
+    const sum = [0, 0, 0, 0];
+    for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++) for (let c = 0; c < 4; c++) sum[c]! += pixels.rgba[(sy * pixels.width + sx) * 4 + c]!;
+    const count = (x1 - x0) * (y1 - y0);
+    for (let c = 0; c < 4; c++) out[(y * width + x) * 4 + c] = Math.round(sum[c]! / count);
+  }
+  return { width, height, rgba: out };
+}
 
 export interface CatalogueCheckDraft {
   /** The downscaled draft, once read. */
@@ -108,7 +130,7 @@ export function useCatalogueCheckDraft(jobId: string, entries: readonly Catalogu
       let pixels = null as RgbaPixels | null;
       try {
         const preview = (await automationJobsDatabase.readMethodCandidate(cache.jobId, item))?.candidate.preview;
-        if (preview) pixels = downscaleRgba(preview, DRAFT_EDGE);
+        if (preview) pixels = downscaleDraftRgba(preview, DRAFT_EDGE);
       } catch { pixels = null; }
       if (cache.generation !== generation || store.current !== cache) return;
       cache.reading.delete(item);

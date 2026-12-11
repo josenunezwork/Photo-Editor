@@ -603,6 +603,7 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'photoshop-vendor-',
   'gpu-paint-',
   'automation-panel-',
+  'automation-jobs-dialog-',
   'clear-history-',
   'project-photo-conflict-',
 ] as const;
@@ -670,6 +671,7 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   // offline before the first fetch; it is not an install cost.
   'gpu-paint-lazy/',
   'automation-panel-lazy/',
+  'automation-jobs-dialog-lazy/',
   'clear-history-lazy/',
   'project-photo-conflict-lazy/',
   'text-format-lazy/',
@@ -798,6 +800,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'photoshop-vendor-lazy',
   'gpu-paint-lazy',
   'automation-panel-lazy',
+  'automation-jobs-dialog-lazy',
   'clear-history-lazy',
   'project-photo-conflict-lazy',
   'text-format-lazy',

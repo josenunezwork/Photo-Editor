@@ -651,7 +651,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
 ] as const);
 
 /** Independent first-use chunks share accounting, never a static implementation bundle. */
-export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint', 'automation-panel', 'clear-history', 'project-photo-conflict', 'desktop-host'] as const);
+export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint', 'automation-panel', 'clear-history', 'project-photo-conflict', 'desktop-host', 'automation-jobs-dialog'] as const);
 
 /**
  * The desktop platform host and the bridge contract runtime it validates with. `bootPlatformHost`
@@ -660,6 +660,36 @@ export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-awar
  * workers off, so keeping it out of the install precache cannot affect desktop. The files stay in
  * `src/lib/platform/host/` (the seam contract test pins that folder).
  */
+/**
+ * The automation Jobs dialog and the modules only it uses. `AutomationWorkspaceHost` loads it through
+ * `lazy(() => import(...))` when a person opens the Jobs launcher, so no first paint (editor, project
+ * hub, Ask) and no open/edit/export of a photo needs it. Precaching it cost every install ~31 kB gzip.
+ * A first-ever open while offline fails into the Automation Workspace `LazySurfaceBoundary` (Retry);
+ * once opened online the service worker's runtime cache keeps it. A file left off this list still
+ * ships, just in a precached `assets/` chunk.
+ */
+export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
+  'src/ui/automation/jobs/AutomationJobsDialog.tsx',
+  'src/ui/automation/jobs/AutomationJobsHistorySearch.tsx',
+  'src/ui/automation/jobs/automationJobsHistoryFilter.ts',
+  'src/ui/automation/jobs/AutomationJobControlOutcome.tsx',
+  'src/ui/automation/jobs/automationJobControlOutcomes.ts',
+  'src/ui/automation/jobs/useAutomationJobControlOutcomes.ts',
+  'src/ui/automation/jobs/automationJobCriticDigest.ts',
+  'src/ui/automation/jobs/AutomationJobCriticDisclosure.tsx',
+  'src/ui/automation/jobs/automationJobSeriesCopy.ts',
+  'src/ui/automation/jobs/automationJobTargetResults.ts',
+  'src/ui/automation/jobs/automationJobTargetResultsCopy.ts',
+  'src/ui/automation/jobs/useAutomationJobTargetResults.ts',
+  'src/ui/automation/jobs/interactiveRunCheckpointReview.ts',
+  'src/ui/automation/jobs/interactiveRunCheckpointReviewCopy.ts',
+  'src/ui/automation/jobs/useInteractiveRunCheckpointReview.ts',
+  'src/ui/automation/jobs/jobHistoryReviewCopy.ts',
+  'src/ui/automation/jobs/useAutomationJobHistoryReview.ts',
+  'src/ui/automation/jobs/jobStartReviewCopy.ts',
+  'src/ui/automation/jobs/useAutomationJobStartReview.ts',
+] as const);
+
 export const DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/platform/host/desktopBridgeContract.ts',
   'src/lib/platform/host/desktopPlatformHost.ts',
