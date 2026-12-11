@@ -43,7 +43,7 @@ export interface Planes {
 }
 
 /** JPEG (JFIF, BT.601 full-range) Y'CbCr, the space the encoder quantized in. */
-function toPlanes(image: Raster): Planes {
+export function toPlanes(image: Raster): Planes {
   const { width, height, data } = image;
   const n = width * height;
   const y = new Float32Array(n), cb = new Float32Array(n), cr = new Float32Array(n), opaque = new Uint8Array(n);
@@ -57,7 +57,7 @@ function toPlanes(image: Raster): Planes {
   return { width, height, y, cb, cr, opaque };
 }
 
-interface AxisPhase {
+export interface AxisPhase {
   readonly phase: number | null;
   readonly ratio: number;
   readonly excess: number;
@@ -87,6 +87,10 @@ function measureAxis(planes: Planes, horizontal: boolean): AxisPhase {
       counts[t & 7]! += 1;
     }
   }
+  return axisPhase(sums, counts);
+}
+
+function axisPhase(sums: Float64Array, counts: Uint32Array): AxisPhase {
   const means = Array.from(sums, (sum, phase) => sum / Math.max(1, counts[phase]!));
   const peak = means.indexOf(Math.max(...means));
   let others = 0;
@@ -97,6 +101,58 @@ function measureAxis(planes: Planes, horizontal: boolean): AxisPhase {
   const excess = means[peak]! - others;
   const enough = counts.every(count => count >= MIN_PHASE_SAMPLES);
   return { phase: enough && ratio >= MIN_PHASE_RATIO && excess >= MIN_PHASE_EXCESS ? peak : null, ratio, excess };
+}
+
+/** Calls of `measureAxes`, and how many of them took the per-axis fallback; read by its test. */
+export const measureAxesCalls = { count: 0, fallback: 0 };
+
+/**
+ * Both axes of `measureAxis` in one row-major pass (the vertical axis no longer walks columns with a stride of
+ * `width`). The horizontal sums keep their order. The vertical sums are added row by row instead of column by
+ * column, which leaves them bit-identical: toPlanes' luma is a float32 that is 0 or at least 0.114, so every step is
+ * a multiple of 2^-27 below `STRUCTURE_STEP`, and float64 adds such values exactly while the total stays under 2^26.
+ * Frames large enough to break that bound measure each axis with `measureAxis` instead. Only for toPlanes' planes.
+ */
+export function measureAxes(planes: Planes): readonly [AxisPhase, AxisPhase] {
+  const { width, height, y, opaque } = planes;
+  measureAxesCalls.count += 1;
+  if (STRUCTURE_STEP * width * Math.ceil(height / 8) >= 2 ** 26) {
+    measureAxesCalls.fallback += 1;
+    return [measureAxis(planes, true), measureAxis(planes, false)];
+  }
+  const hSums = new Float64Array(8), hCounts = new Uint32Array(8);
+  const vSums = new Float64Array(8), vCounts = new Uint32Array(8);
+  for (let yy = 0; yy < height; yy += 1) {
+    const row = yy * width;
+    for (let x = 2; x < width - 1; x += 1) {
+      const i = row + x;
+      if (!opaque[i - 2] || !opaque[i - 1] || !opaque[i] || !opaque[i + 1]) continue;
+      const d0 = Math.abs(y[i]! - y[i - 1]!);
+      if (d0 >= STRUCTURE_STEP) continue;
+      const dl = Math.abs(y[i - 1]! - y[i - 2]!);
+      if (dl >= STRUCTURE_STEP) continue;
+      const dr = Math.abs(y[i + 1]! - y[i]!);
+      if (dr >= STRUCTURE_STEP) continue;
+      hSums[x & 7]! += d0;
+      hCounts[x & 7]! += 1;
+    }
+    if (yy < 2 || yy >= height - 1) continue;
+    const above2 = row - 2 * width, above = row - width, below = row + width;
+    let sum = 0, count = 0;
+    for (let x = 0; x < width; x += 1) {
+      if (!opaque[above2 + x] || !opaque[above + x] || !opaque[row + x] || !opaque[below + x]) continue;
+      const v = y[row + x]!, va = y[above + x]!;
+      const d0 = Math.abs(v - va);
+      if (d0 >= STRUCTURE_STEP) continue;
+      if (Math.abs(va - y[above2 + x]!) >= STRUCTURE_STEP) continue;
+      if (Math.abs(y[below + x]! - v) >= STRUCTURE_STEP) continue;
+      sum += d0;
+      count += 1;
+    }
+    vSums[yy & 7]! += sum;
+    vCounts[yy & 7]! += count;
+  }
+  return [axisPhase(hSums, hCounts), axisPhase(vSums, vCounts)];
 }
 
 /** Full-frame propagation passes run by `edgeDistance` (two per call); read by its test. */
@@ -184,31 +240,30 @@ function measureRinging(planes: Planes, strong: Uint8Array): number {
   return (halo / haloCount + 1) / (flat / flatCount + 1);
 }
 
-function chromaStep(planes: Planes, i: number, x: number, yy: number): number {
-  const { width, height, cb, cr, opaque } = planes;
-  let best = 0;
-  const probe = (j: number) => {
-    if (!opaque[j]) return;
-    best = Math.max(best, Math.abs(cb[i]! - cb[j]!), Math.abs(cr[i]! - cr[j]!));
-  };
-  if (x > 0) probe(i - 1);
-  if (x + 1 < width) probe(i + 1);
-  if (yy > 0) probe(i - width);
-  if (yy + 1 < height) probe(i + width);
-  return best;
-}
+/** Calls of `measureBleed`; read by its test. */
+export const measureBleedCalls = { count: 0 };
 
-function measureBleed(planes: Planes, lumaEdges: Uint8Array): { score: number; samples: number } {
-  const { width, height, opaque } = planes;
+/** Chroma gradient (largest Cb or Cr step to an opaque 4-neighbour) on and just off sharp luma edges. */
+export function measureBleed(planes: Planes, lumaEdges: Uint8Array): { score: number; samples: number } {
+  const { width, height, cb, cr, opaque } = planes;
+  measureBleedCalls.count += 1;
   let on = 0, off = 0, samples = 0;
   for (let yy = 0; yy < height; yy += 1) {
+    const row = yy * width;
+    const up = yy > 0, down = yy + 1 < height;
     for (let x = 0; x < width; x += 1) {
-      const i = yy * width + x;
-      if (!opaque[i] || lumaEdges[i]! > BLEED_BAND) continue;
-      const g = chromaStep(planes, i, x, yy);
+      const i = row + x;
+      const edge = lumaEdges[i]!;
+      if (!opaque[i] || edge > BLEED_BAND) continue;
+      const b = cb[i]!, r = cr[i]!;
+      let g = 0;
+      if (x > 0 && opaque[i - 1]) g = Math.max(g, Math.abs(b - cb[i - 1]!), Math.abs(r - cr[i - 1]!));
+      if (x + 1 < width && opaque[i + 1]) g = Math.max(g, Math.abs(b - cb[i + 1]!), Math.abs(r - cr[i + 1]!));
+      if (up && opaque[i - width]) g = Math.max(g, Math.abs(b - cb[i - width]!), Math.abs(r - cr[i - width]!));
+      if (down && opaque[i + width]) g = Math.max(g, Math.abs(b - cb[i + width]!), Math.abs(r - cr[i + width]!));
       if (g < CHROMA_STEP) continue;
       samples += 1;
-      if (lumaEdges[i] === 0) on += g; else off += g;
+      if (edge === 0) on += g; else off += g;
     }
   }
   return { score: on + off > 0 ? off / (on + off) : 0, samples };
@@ -224,7 +279,7 @@ interface Measured {
 
 function measure(image: Raster): Measured {
   const planes = toPlanes(image);
-  const axes = [measureAxis(planes, true), measureAxis(planes, false)] as const;
+  const axes = measureAxes(planes);
   const grid = axes[0].phase !== null && axes[1].phase !== null;
   const strong = edgeDistance(planes, planes.y, STRONG_EDGE, RING_BAND + 2);
   const ringing = measureRinging(planes, strong);
