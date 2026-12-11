@@ -690,7 +690,7 @@ export function ProjectBatchExportReviewDialog({
               data-batch-export-confirm="true"
               disabled={picking || !mayExport}
               aria-describedby={templateProblem ? `${formId}-template-help` : altTextProblem ? `${formId}-alt-text-help`
-                : fileSizeInvalid ? `${formId}-file-size-help` : undefined}
+                : fileSizeInvalid ? `${formId}-file-limit-help` : undefined}
               title={exportProblem ?? undefined}
               onClick={confirmWhere}
               type="button"
@@ -946,7 +946,7 @@ export function ProjectBatchExportReviewDialog({
           </button>
         </div> : null}
         <ExportFileSizeField
-          fieldClassName={FIELD_CLASS} format={draft.format} id={`${formId}-file-size`} labelClassName={FIELD_LABEL_CLASS}
+          fieldClassName={FIELD_CLASS} format={draft.format} id={`${formId}-file-limit`} labelClassName={FIELD_LABEL_CLASS}
           maxFileKb={draft.maxFileKb} metaClassName={META_CLASS} onInvalidChange={setFileSizeInvalid}
           onChange={maxFileKb => setDraft(({ maxFileKb: _previous, ...current }) => maxFileKb === undefined ? current : { ...current, maxFileKb })}
         />

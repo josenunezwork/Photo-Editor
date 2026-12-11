@@ -126,7 +126,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
       const shown = names.slice(0, 5).map(name => `“${name}”`);
       const more = names.length - shown.length;
       const list = more > 0 ? `${shown.join(', ')} and ${countNoun(more, 'other')}` : shown.join(', ');
-      return `${names.length === 1 ? '1 photo is' : `${names.length.toString()} photos are`} over ${capKb.toLocaleString('en-US')} KB: ${list}.`;
+      return `${countNoun(names.length, 'photo is', 'photos are')} over ${capKb.toLocaleString('en-US')} KB: ${list}.`;
     },
   },
   backgroundLabel: 'Background',
