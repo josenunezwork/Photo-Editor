@@ -5,9 +5,9 @@ import * as nodePath from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { parseRequest, parseResponse } from '../../../src/lib/platform/host/desktopBridgeContract';
-import type { AiCatalog, CatalogEntry } from '../aiCliCatalog';
+import { CODEX_CONFIG_OVERRIDES, CODEX_TOOLS_PROBE_ARGS, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import type { SectionContext } from '../ipcRouter';
-import { claudeStreamResult, createSection, imageExtension, KILL_GRACE_MS, MAX_IN_FLIGHT, MAX_STDOUT_BYTES, planRun, type AiDeps, type SpawnLike } from './ai';
+import { claudeStreamResult, CODEX_TOOLS_OFF, createSection, imageExtension, KILL_GRACE_MS, MAX_IN_FLIGHT, MAX_STDOUT_BYTES, planRun, type AiDeps, type SpawnLike } from './ai';
 
 // Every CLI here is a tiny /bin/sh stub in its own temp folder: no live CLI and no paid call is ever made.
 const context = {} as SectionContext;
@@ -214,12 +214,16 @@ describe('fix round 1: a planner turn gets no agent tools', () => {
     expect(args).toContain('--ignore-rules');
     const overrides = args.flatMap((arg, i) => (args[i - 1] === '-c' ? [arg] : []));
     for (const feature of ['shell_tool', 'unified_exec', 'apps', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser',
-      'memories', 'plugins', 'hooks', 'multi_agent', 'image_generation', 'code_mode', 'standalone_web_search', 'enable_mcp_apps', 'request_permissions_tool']) {
+      'memories', 'plugins', 'hooks', 'multi_agent', 'image_generation', 'code_mode', 'standalone_web_search', 'enable_mcp_apps', 'request_permissions_tool', 'view_image']) {
       expect(overrides).toContain(`features.${feature}=false`);
     }
     expect(overrides).toContain('mcp_servers={}');
     expect(overrides).toContain('web_search="disabled"');
     expect(args).toEqual(expect.arrayContaining(['--sandbox', 'read-only']));
+    // Fix round 2: the run carries exactly the overrides the tools probe proved (aiCliCatalog.ts judgeCodexTools).
+    const at = args.indexOf(CODEX_CONFIG_OVERRIDES[0]!);
+    expect(args.slice(at, at + CODEX_CONFIG_OVERRIDES.length)).toEqual([...CODEX_CONFIG_OVERRIDES]);
+    expect(CODEX_TOOLS_PROBE_ARGS.filter(arg => arg.startsWith('features.')).length).toBe(CODEX_TOOLS_OFF.length);
   });
   it('claude keeps its tools-off flags', () => {
     const args = planRun({ kind: 'claude', id: 'claude', path: '/x/claude' }, { prompt: 'p' }, []).args;

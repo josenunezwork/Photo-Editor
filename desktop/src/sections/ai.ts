@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 
 import { DESKTOP_MAX_AI_REPLY_LENGTH, type DesktopAiRunRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
-import { detectAiCatalog, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
+import { CODEX_CONFIG_OVERRIDES, detectAiCatalog, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 
 export const MAX_IN_FLIGHT = 2;
@@ -109,17 +109,8 @@ export function claudeStreamResult(stdout: string): string | null {
   return result;
 }
 
-/**
- * codex features that let a turn do more than answer: run commands (a read-only sandbox still reads the whole disk),
- * reach apps, browsers, MCP servers, plugins, hooks, memories or sub-agents. A planner turn needs none of them, and
- * with them off the turn ends at the model's reply (codex has no turn cap flag). Names checked against
- * `codex features list` (0.153.4).
- */
-export const CODEX_TOOLS_OFF = Object.freeze([
-  'shell_tool', 'unified_exec', 'apps', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser',
-  'memories', 'plugins', 'hooks', 'multi_agent', 'image_generation', 'code_mode', 'standalone_web_search',
-  'enable_mcp_apps', 'request_permissions_tool',
-] as const);
+/** codex runs with these features off; defined beside the tools probe that proves them (aiCliCatalog.ts). */
+export { CODEX_TOOLS_OFF } from '../aiCliCatalog';
 
 /** Image files are referenced by their name inside the run folder (the working directory), never by full path. */
 export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 'model' | 'prompt'>, imageNames: readonly string[]): RunPlan {
@@ -129,8 +120,7 @@ export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 
       return {
         args: [
           'exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', '--color', 'never',
-          '--sandbox', 'read-only', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}',
-          ...CODEX_TOOLS_OFF.flatMap(feature => ['-c', `features.${feature}=false`]),
+          '--sandbox', 'read-only', ...CODEX_CONFIG_OVERRIDES,
           ...(model ? ['-m', model] : []),
           ...imageNames.flatMap(name => ['--image', name]),
           '--output-last-message', LAST_MESSAGE_FILE,

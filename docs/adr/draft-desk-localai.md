@@ -26,8 +26,13 @@ desktop person without the engine running, or without a pasted key, cannot use t
    removed on every outcome. The timeout and `ai.cancel` send SIGTERM to the run's own process group, SIGKILL after
    2 s; nothing else is signalled. Each runner's turn has no agent tools: claude runs `--tools ''` with an empty
    strict MCP config and `--max-turns 1`; codex runs with `--ignore-user-config --ignore-rules`, `mcp_servers={}`,
-   web search off, and its shell, exec, apps, browser, computer-use, plugin, hook, memory and sub-agent features
-   off, so it cannot read files beyond the images or reach any host but its provider. stdout is capped at 4 MB (`too-large`), stderr is dropped, every failure is a
+   web search off, and its shell, exec, `view_image`, apps, browser, computer-use, plugin, hook, memory and
+   sub-agent features off, so it cannot read files beyond the images or reach any host but its provider. Because
+   codex can ignore a feature flag (0.174.0 keeps `unified_exec` and `code_mode` on in `features list`), the
+   catalogue offers codex only after `codex debug prompt-input` (no model call) with exactly the same overrides, in
+   an empty throwaway CODEX_HOME, renders a tool list that passes an allowlist: no command, `view_image`, browser,
+   MCP-server or unknown tool, and `apply_patch` only under a read-only sandbox with approval never. The verdict is
+   cached per codex path and version; a failed or unreadable probe withholds codex. stdout is capped at 4 MB (`too-large`), stderr is dropped, every failure is a
    contract code. At most two runs at once.
 3. **Renderer turn** (`src/lib/automation/provider/desktopCliProviderTurn.ts`). A creative planning/critique port
    that calls `host.ai.run`, parsing the reply with the same parsers as the browser path. Sources are listed only
@@ -56,7 +61,8 @@ source into the selector, so nothing is selectable until a follow-up adds the so
 
 - Defaults changed: none.
 - Live behaviour of each CLI's flags (agy reading the prompt from stdin in `-p` mode in particular) is unproven here:
-  tests use stub CLIs only. A live check per CLI is pending, including that codex's tools-off overrides hold
-  (`codex features list` with the same overrides still shows `unified_exec` on, though `shell_tool` is off).
+  tests use stub CLIs only. A live check per CLI is pending. codex's tools-off is now checked by codex's own tool
+  rendering at detection, not by argv text; residual: the probe renders the default model's tool set, and the
+  sub-agent tools stay listed (sub-agents get the same tool list).
 - agy returns once a tools-off mode is proven for it.
 - If the money ledger later prices text planner turns, CLI turns must book the upper-bound quote there too.
