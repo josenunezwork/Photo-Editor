@@ -55,6 +55,11 @@ undo can therefore differ by that much from the same operation before the change
 `plainBackgroundCutout.ts`, `subjectBackgroundPreparation.ts`) do not use history and are unaffected; `Selection.ts`
 and the saved-Look digest need no change. Gain is interactive only: a 300-photo batch run sees none.
 
+Document identity: once the original is collected, Undo publishes a decoded copy, a new object. Side tables keyed
+by exact Document identity (published-command proofs, file lineage, History checkpoints, project save receipts and
+open links) use `DocumentIdentityWeakMap` from `selectionMask8.ts`, which follows the endpoint, so the copy keeps
+the original's entries. Pure caches keyed by Document (previews, crop and subject caches) just recompute.
+
 ## Phase 1 result (lane w-sel8-history)
 
 Built as planned, with one change of shape: the two commands that touch one document (the command that produced it,

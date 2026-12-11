@@ -71,6 +71,55 @@ export function decodeSelectionMask8(snapshot: SelectionMask8Snapshot): Selectio
 
 const endpointsByDocument = new WeakMap<Document, SelectionHistoryEndpoint>();
 
+const identityMaps: Array<DocumentIdentityWeakMap<unknown>> = [];
+
+/**
+ * A WeakMap keyed by Document identity that also follows a selection history endpoint across compaction. Once an
+ * endpoint is compacted, Undo/Redo may publish a decoded copy in place of the collected original; a plain
+ * `WeakMap<Document, V>` would lose the original's entry there. Every document-identity side table whose entry must
+ * survive that swap (published-command proofs, lineage, History checkpoints, save receipts) uses this instead.
+ */
+export class DocumentIdentityWeakMap<V> {
+  private readonly byDocument = new WeakMap<Document, V>();
+  private readonly byEndpoint = new WeakMap<SelectionHistoryEndpoint, V>();
+
+  constructor() {
+    identityMaps.push(this as DocumentIdentityWeakMap<unknown>);
+  }
+
+  has(document: Document): boolean {
+    if (this.byDocument.has(document)) return true;
+    const endpoint = endpointsByDocument.get(document);
+    return endpoint !== undefined && this.byEndpoint.has(endpoint);
+  }
+
+  get(document: Document): V | undefined {
+    if (this.byDocument.has(document)) return this.byDocument.get(document);
+    const endpoint = endpointsByDocument.get(document);
+    return endpoint ? this.byEndpoint.get(endpoint) : undefined;
+  }
+
+  set(document: Document, value: V): this {
+    this.byDocument.set(document, value);
+    const endpoint = endpointsByDocument.get(document);
+    if (endpoint) this.byEndpoint.set(endpoint, value);
+    return this;
+  }
+
+  delete(document: Document): boolean {
+    const endpoint = endpointsByDocument.get(document);
+    const removedEndpoint = endpoint ? this.byEndpoint.delete(endpoint) : false;
+    return this.byDocument.delete(document) || removedEndpoint;
+  }
+
+  /** Copies the original's entry onto the endpoint, for entries set before the endpoint existed. */
+  adopt(document: Document, endpoint: SelectionHistoryEndpoint): void {
+    if (this.byDocument.has(document) && !this.byEndpoint.has(endpoint)) {
+      this.byEndpoint.set(endpoint, this.byDocument.get(document) as V);
+    }
+  }
+}
+
 /** The endpoint a selection command produced or decoded for this exact document, if any. */
 export function existingSelectionHistoryEndpoint(document: Document): SelectionHistoryEndpoint | null {
   return endpointsByDocument.get(document) ?? null;
@@ -143,6 +192,7 @@ export class SelectionHistoryEndpoint {
     if (!document || !document.selection) return false;
     const floatBuffer = document.selection.data.buffer;
     this.snapshot = encodeSelectionMask8(document.selection);
+    for (const map of identityMaps) map.adopt(document, this);
     this.shell = { ...document, selection: null };
     this.weak = new WeakRef(document);
     this.strong = null;

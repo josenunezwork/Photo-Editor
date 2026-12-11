@@ -8,7 +8,9 @@ import { createRasterLayer } from '@/model/Layer';
 import { rasterizeEllipse, type Selection } from '@/model/Selection';
 import { encodeSelectionMask8 } from '@/model/selectionMask8';
 
-import { useEditorStore } from './editorStore';
+import { readProjectCollectionSaveReceipt, recordProjectCollectionSave } from '@/ui/projects/projectCollectionSaveState';
+
+import { commandPublishedForDocument, documentsSharePublishedLineage, useEditorStore } from './editorStore';
 import { createHistoryState } from './history';
 
 // 8-bit selection history at 24 MP (docs/adr/draft-w-selection8bit.md, phase 1).
@@ -167,5 +169,32 @@ describe('selection history keeps older masks as 8-bit snapshots', () => {
     expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
     expect(useEditorStore.getState().document!.selection!.data[2000 * WIDTH + 3000]).toBe(1);
     expect(useEditorStore.getState().document!.selection!.data[10 * WIDTH + 10]).toBe(0);
+  });
+
+  it('keeps document-identity side tables on the decoded copy after the original is collected', async () => {
+    openDocument();
+    const opened = useEditorStore.getState().document!;
+    useEditorStore.getState().setSelectionDirect(ellipse(), 'Ellipse select');
+    const selected = new WeakRef(useEditorStore.getState().document!);
+    recordProjectCollectionSave(selected.deref()!, {
+      projectId: 'p1', projectName: 'Shop', refId: 'r1', tileDocumentId: 't1', fidelity: 'editable', savedAt: 1,
+    });
+    useEditorStore.getState().invertSelection();
+    await collect();
+    expect(selected.deref() === undefined).toBe(true);
+    useEditorStore.getState().undo();
+    const decoded = useEditorStore.getState().document!;
+    const history = useEditorStore.getState().history;
+    // The published-command proof, file lineage and save receipt the original carried follow the decoded copy.
+    // Compare by identity into a boolean: a failing toBe on a Command would diff a 24 MP document and exhaust the heap.
+    expect(commandPublishedForDocument(decoded) === history.undoStack.at(-1)).toBe(true);
+    expect(commandPublishedForDocument(decoded)?.label).toBe('Ellipse select');
+    expect(documentsSharePublishedLineage(opened, decoded)).toBe(true);
+    expect(readProjectCollectionSaveReceipt(decoded, 'p1', 'r1')?.savedAt).toBe(1);
+    // Redo and Undo again: the endpoint's entries hold for every later decode too.
+    useEditorStore.getState().redo();
+    expect(commandPublishedForDocument(useEditorStore.getState().document)?.label).toBe('Invert selection');
+    useEditorStore.getState().undo();
+    expect(commandPublishedForDocument(useEditorStore.getState().document)?.label).toBe('Ellipse select');
   });
 });

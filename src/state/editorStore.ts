@@ -54,7 +54,9 @@ import { createViewportSlice, fitViewport, fitViewportForDocument, hasMeasuredCa
 import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
 import { estimateDocumentRetainedBytes, type DocumentSaveDestination } from '@/lib/document/documentTabs';
 import { billRetainedSelectionMask, inheritSelectionCommandEndpoints, registerSelectionCommandEndpoints } from './selectionMemoryBilling';
-import { existingSelectionHistoryEndpoint, selectionHistoryEndpoint, type SelectionHistoryEndpoint } from '@/model/selectionMask8';
+import {
+  DocumentIdentityWeakMap, existingSelectionHistoryEndpoint, selectionHistoryEndpoint, type SelectionHistoryEndpoint,
+} from '@/model/selectionMask8';
 import {
   colorSamplerContext,
   customPresetLabel,
@@ -1164,9 +1166,9 @@ const commandsByDocumentCommitWitness = new WeakMap<DocumentCommitWitness, WeakR
 // This deliberately keys by object identity, not document id/revision. Agent
 // receipts need to prove which command published the exact reviewed document;
 // a subscriber may otherwise replace it with an indistinguishable clone.
-const publishedCommandsByDocument = new WeakMap<Document, Command>();
+const publishedCommandsByDocument = new DocumentIdentityWeakMap<Command>();
 /** Opaque lineage labels are weakly associated with exact published documents. */
-const publishedDocumentLineage = new WeakMap<Document, object>();
+const publishedDocumentLineage = new DocumentIdentityWeakMap<object>();
 // File ancestry is separate from command ownership and History checkpoints.
 // Replay carries only the label established by native publication; an
 // unproven current replacement cannot donate ancestry to a command target.
@@ -1176,7 +1178,7 @@ const publishedFileLineageByCommand = new WeakMap<Command, object>();
 // restores the checkpoint belonging to its exact native target. Content edits
 // receive separate identities; opened-file lineage spans those edits and cannot
 // serve as this replay fence.
-const documentHistoryCheckpoints = new WeakMap<Document, object>();
+const documentHistoryCheckpoints = new DocumentIdentityWeakMap<object>();
 
 function linkDocumentHistoryCheckpoint(target: Document, wrapper: Document): void {
   const checkpoint = documentHistoryCheckpoints.get(target) ?? Object.freeze({});
