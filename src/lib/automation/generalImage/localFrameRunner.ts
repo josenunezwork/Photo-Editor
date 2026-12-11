@@ -158,10 +158,10 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
   const requestedSize = request.size ?? (!aspect ? { width: native.width, height: native.height }
     : { width: units * aspect.width, height: units * aspect.height });
   const output = options?.sourceGrid ? sourceSize : generalImageFramePreviewSize(requestedSize);
-  if (!output) return refuse('output-size', `${requestedSize.width}x${requestedSize.height}`);
+  if (!output) return refuse('output-size', `width ${requestedSize.width}, height ${requestedSize.height}`);
   const { matte, renderedMatte, separated, primary, border, sweep, backdrop } = measureLocalFrameSubject(facts, sourceSize);
   const box = wholeProductBounds(matte, sourceSize);
-  if (!box) return refuse('empty-matte', `${sourceSize.width}x${sourceSize.height}`);
+  if (!box) return refuse('empty-matte', `width ${sourceSize.width}, height ${sourceSize.height}`);
   const limitingEdge = output.width / box.width <= output.height / box.height ? requestedSize.width : requestedSize.height;
   const pixelMargin = explicitGeneralImageFramePixelMargin(request);
   let margin = request.margin ?? (pixelMargin === null ? 0.075 : pixelMargin / limitingEdge);
