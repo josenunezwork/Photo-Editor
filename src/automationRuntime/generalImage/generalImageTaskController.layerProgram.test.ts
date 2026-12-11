@@ -11,6 +11,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { runSourceWithContext } from '@/lib/automation/generalImage/sources';
 import { renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { REVIEW_DIET_OVERVIEW_EDGE } from '@/lib/automation/generalImage/reviewContract';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageCanvasPort, GeneralImageDeliveryGateResult, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
@@ -287,16 +288,20 @@ describe('generalImageTaskController LayerProgram integration', () => {
     expect(parseGeneralImageModelRequest(review)).not.toBeNull();
     if (!review) throw new Error('Visual review was not sent.');
     expect(review.layerProgram?.review?.instructions).toContain('Outside the edit matte: 0 changed pixels');
+    // Every changed pixel of the whole-photo edit is inside a 1:1 crop, so the preview diet sends a 768 px overview.
+    const shown = wholePhoto ? REVIEW_DIET_OVERVIEW_EDGE : edge;
     expect(review.previews.slice(0, 2)).toMatchObject([
-      { assetId: 'overview-before', width: edge, height: edge },
-      { assetId: 'overview-after', width: edge, height: edge },
+      { assetId: 'overview-before', width: shown, height: shown },
+      { assetId: 'overview-after', width: shown, height: shown },
     ]);
     if (wholePhoto) {
       const original = await decodePngPixels(Buffer.from(review.previews[0]!.dataUrl.split(',')[1]!, 'base64'));
       const draft = await decodePngPixels(Buffer.from(review.previews[1]!.dataUrl.split(',')[1]!, 'base64'));
-      expect(draft.data[(50 * edge + 50) * 4]).toBe(original.data[(50 * edge + 50) * 4]);
+      expect(draft).toMatchObject({ width: shown, height: shown });
+      const at = (x: number, y: number): number => (Math.round(y * shown / edge) * shown + Math.round(x * shown / edge)) * 4;
+      expect(draft.data[at(50, 50)]).toBe(original.data[at(50, 50)]);
       for (const [x, y] of [[256, 256], [900, 900]] as const) {
-        expect(draft.data[(y * edge + x) * 4]).toBeLessThan(original.data[(y * edge + x) * 4]!);
+        expect(draft.data[at(x, y)]).toBeLessThan(original.data[at(x, y)]!);
       }
     }
     expect(review.layerProgram?.review?.instructions).toContain('full draft’s 0..10000 grid');
