@@ -205,6 +205,51 @@ export function rankResults<K>(rows: readonly { readonly key: K; readonly metric
   };
 }
 
+/**
+ * One row measured against a pinned reference instead of the set: the set summary runs on the row beside three copies
+ * of the reference, so every median (and the shadow consensus) is the reference's own value and each limit falls to
+ * the summary's physical floor. Null when nothing differs.
+ */
+export function compareWithReference(row: CatalogueSetRowMetrics, reference: CatalogueSetRowMetrics): RankedResult | null {
+  const summary = summarizeCatalogueSetMetrics([row, reference, reference, reference]);
+  const flags = summary.rows[0]!.flags;
+  if (!flags.length) return null;
+  return { flags, score: flagExcess(sortFlags(flags)[0]!), reason: largestDifference(flags, row, reference.backdropLab) };
+}
+
+/**
+ * `rankResults` with a pinned reference as the centre. Falls back to `rankResults` (and says so with
+ * `reference: false`) when the reference is not in `rows` or cannot be compared. The reference itself is never flagged.
+ */
+export function rankResultsAgainst<K>(
+  rows: readonly { readonly key: K; readonly metrics: CatalogueSetRowMetrics | null | undefined }[],
+  referenceKey: K,
+): ResultRanking<K> & { readonly reference: boolean } {
+  const reference = rows.find(row => row.key === referenceKey)?.metrics;
+  const comparable = rows.filter(row => !!row.metrics).length;
+  if (!reference || comparable < RESULT_DIFFERENCE_MIN_ROWS) return { ...rankResults(rows), reference: false };
+  const measured = rows.filter(row => row.metrics !== undefined).length;
+  const results = new Map<K, RankedResult>();
+  for (const row of rows) {
+    if (row.key === referenceKey || !row.metrics) continue;
+    const ranked = compareWithReference(row.metrics, reference);
+    if (ranked) results.set(row.key, ranked);
+  }
+  const position = new Map(rows.map((row, index) => [row.key, index] as const));
+  const flaggedKeys = [...results.keys()].sort((a, b) => results.get(b)!.score - results.get(a)!.score || position.get(a)! - position.get(b)!);
+  return {
+    measured, comparable, unreadable: measured - comparable, ranked: true, reference: true,
+    order: [...flaggedKeys, ...rows.flatMap(row => results.has(row.key) ? [] : [row.key])],
+    results, flagged: results.size,
+  };
+}
+
+/** The line for a reason measured against the pinned reference. */
+export function referenceDifferenceLine(reason: ResultDifferenceReason): string {
+  const key = 'direction' in reason ? `${reason.kind}:${reason.direction}` : reason.kind;
+  return REVIEW_COPY.referenceDifferenceReason[key as keyof typeof REVIEW_COPY.referenceDifferenceReason];
+}
+
 type MetricsKey = Pick<ProjectMethodResultRow, 'ordinal' | 'documentRefId' | 'candidateDigest'>;
 
 /**

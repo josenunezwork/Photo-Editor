@@ -6,8 +6,11 @@ import { ToggleGroup } from '@/ui/primitives';
 import { ProjectMethodGuideLines, type ProjectMethodGuides } from './projectMethodGuides';
 
 export type InspectorMode = 'actual' | 'fit';
-/** `split` shows Before left of the view's centre line and After right of it, on the same aligned plane. */
-export type InspectorSide = 'before' | 'after' | 'split';
+/**
+ * `split` shows Before left of the view's centre line and After right of it, on the same aligned plane. `reference`
+ * shows a pinned result beside this one (`ProjectMethodInspectorReferencePair`); a single viewport shows it as After.
+ */
+export type InspectorSide = 'before' | 'after' | 'split' | 'reference';
 
 /** The pixels a full-frame view needs: the original, the result on the output grid and the layout between them. */
 export interface InspectorViewportCandidate {
@@ -22,7 +25,7 @@ export interface InspectorViewportCandidate {
  * Presentation only: Fit/100%, pan and the aligned Before/After plane for pixels a wrapper already holds.
  * It never loads, copies or resamples the buffers; 100% shows one result pixel per CSS pixel.
  */
-export function ProjectMethodInspectorViewport({ candidate, mode, side, centerOnProduct = false, guides = null }: {
+export function ProjectMethodInspectorViewport({ candidate, mode, side: chosenSide, centerOnProduct = false, guides = null }: {
   readonly candidate: InspectorViewportCandidate;
   readonly mode: InspectorMode;
   readonly side: InspectorSide;
@@ -30,6 +33,7 @@ export function ProjectMethodInspectorViewport({ candidate, mode, side, centerOn
   /** Drawn on the output plane, so they line up with the result at every zoom and on Before too. */
   readonly guides?: ProjectMethodGuides | null;
 }) {
+  const side = chosenSide === 'reference' ? 'after' : chosenSide;
   // The mode this photo's pan was last computed for. A new photo starts in the inspector's current mode.
   const [shownMode, setShownMode] = useState(mode);
   const [panState, setPanState] = useState<{ readonly candidate: InspectorViewportCandidate; readonly pan: InspectorPoint | null }>(
@@ -113,11 +117,92 @@ export function ProjectMethodInspectorViewport({ candidate, mode, side, centerOn
   </div>;
 }
 
+/** A point on a result as a share of its width and height, so results of different sizes pan together. */
+export interface InspectorShare { readonly x: number; readonly y: number }
+const clampShare = (value: number) => Math.min(1, Math.max(0, value));
+
+/** Where pane `size` puts a result's plane so `centre` sits in the middle, clamped (and letterboxed) like the main view. */
+export function referencePanePan(candidate: { readonly width: number; readonly height: number }, size: { readonly width: number; readonly height: number }, zoom: number, centre: InspectorShare): InspectorPoint {
+  return clampInspectorPan({ x: size.width / 2 - centre.x * candidate.width * zoom, y: size.height / 2 - centre.y * candidate.height * zoom }, candidate, size, zoom);
+}
+
+/** The shared centre after moving one pane's plane by `delta` screen pixels; the other pane follows in result shares. */
+export function moveReferenceCentre(centre: InspectorShare, delta: InspectorPoint, candidate: { readonly width: number; readonly height: number }, zoom: number): InspectorShare {
+  return { x: clampShare(centre.x - delta.x / (candidate.width * zoom)), y: clampShare(centre.y - delta.y / (candidate.height * zoom)) };
+}
+
+/**
+ * The pinned Reference beside the open result, each in its own half at the same zoom mode. One drag or arrow key moves
+ * both: the centre is shared as a share of each result, so equal sizes move by the same result pixels and a smaller
+ * result is letterboxed in its half. Presentation only, like the viewport.
+ */
+export function ProjectMethodInspectorReferencePair({ left, right, leftLabel, rightLabel, mode }: {
+  readonly left: InspectorViewportCandidate;
+  readonly right: InspectorViewportCandidate;
+  readonly leftLabel: string;
+  readonly rightLabel: string;
+  readonly mode: InspectorMode;
+}) {
+  const [centre, setCentre] = useState<InspectorShare>({ x: 0.5, y: 0.5 });
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const container = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ pointer: number; x: number; y: number; centre: InspectorShare; candidate: InspectorViewportCandidate } | null>(null);
+  useLayoutEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    const measure = () => setSize({ width: element.clientWidth, height: element.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  // Two halves with a 2 px seam between them.
+  const pane = { width: Math.max(0, Math.floor((size.width - 2) / 2)), height: size.height };
+  const zoomOf = (candidate: InspectorViewportCandidate) => mode === 'actual' || !pane.width || !pane.height ? 1
+    : Math.min(1, pane.width / candidate.width, pane.height / candidate.height);
+  const move = (from: InspectorShare, delta: InspectorPoint, candidate: InspectorViewportCandidate) => setCentre(moveReferenceCentre(from, delta, candidate, zoomOf(candidate)));
+  const half = (candidate: InspectorViewportCandidate, label: string, which: 'left' | 'right') => {
+    const zoom = zoomOf(candidate);
+    const position = referencePanePan(candidate, pane, zoom, centre);
+    return <div className="relative min-w-0 flex-1 overflow-hidden" data-inspector-reference-pane={which}
+      onPointerDown={event => {
+        if (event.button !== 0) return;
+        container.current?.focus(); event.currentTarget.setPointerCapture?.(event.pointerId);
+        drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, centre, candidate };
+      }}
+      onPointerMove={event => {
+        const start = drag.current;
+        if (!start || start.pointer !== event.pointerId) return;
+        move(start.centre, { x: event.clientX - start.x, y: event.clientY - start.y }, start.candidate);
+      }}
+      onLostPointerCapture={() => { drag.current = null; }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
+      <div data-inspector-plane style={{ position: 'relative', width: candidate.width, height: candidate.height, transformOrigin: '0 0',
+        transform: `translate(${position.x}px, ${position.y}px) scale(${zoom})`, overflow: 'hidden' }}>
+        <RgbaView actual className="block max-w-none" label={label} pixels={candidate.preview} />
+      </div>
+      <span aria-hidden className="pointer-events-none absolute left-2 top-2 rounded-full bg-[var(--bg-floating)] px-2 py-0.5 text-[11px] leading-4 text-secondary backdrop-blur-sm">{label}</span>
+    </div>;
+  };
+  return <div aria-label={COPY.viewport} className="focus-ring relative flex min-h-0 flex-1 touch-none gap-0.5 overflow-hidden bg-canvas" ref={container} role="region" tabIndex={0}
+    data-inspector-reference-pair
+    onKeyDown={event => {
+      const step = event.shiftKey ? Math.max(pane.width, pane.height) : 80;
+      const delta = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[event.key];
+      if (!delta) return;
+      event.preventDefault(); event.stopPropagation();
+      move(centre, { x: delta[0]!, y: delta[1]! }, right);
+    }}>
+    {half(left, leftLabel, 'left')}
+    {half(right, rightLabel, 'right')}
+  </div>;
+}
+
 /**
  * The two either/or choices of an inspector's top bar: Fit | 100% and Before | After (| Split when the caller has an
- * S shortcut). The shortcut letters live in the tooltips, not in a line of text above the photo.
+ * S shortcut, | Reference when a result is pinned). The shortcut letters live in the tooltips, not in a line of text
+ * above the photo.
  */
-export function ProjectMethodInspectorViewControls({ mode, side, onMode, onSide, allowSplit = false, actualDisabledReason }: {
+export function ProjectMethodInspectorViewControls({ mode, side, onMode, onSide, allowSplit = false, actualDisabledReason, reference = null }: {
   readonly mode: InspectorMode;
   readonly side: InspectorSide;
   readonly onMode: (mode: InspectorMode) => void;
@@ -126,6 +211,8 @@ export function ProjectMethodInspectorViewControls({ mode, side, onMode, onSide,
   readonly allowSplit?: boolean;
   /** When set, 100% is disabled and this sentence is its reason (only a draft is on screen). */
   readonly actualDisabledReason?: string;
+  /** Offers the Reference item while a result is pinned and another photo is open; a reason disables it. */
+  readonly reference?: { readonly disabledReason?: string } | null;
 }) {
   return <div className="flex items-center gap-2">
       <ToggleGroup label={COPY.zoomGroup} value={mode} onValueChange={value => onMode(value as InspectorMode)} items={[
@@ -137,6 +224,8 @@ export function ProjectMethodInspectorViewControls({ mode, side, onMode, onSide,
         { value: 'before', label: COPY.before, tooltip: 'Show the original (B)' },
         { value: 'after', label: COPY.after, tooltip: 'Show the result (B)' },
         ...(allowSplit ? [{ value: 'split', label: COPY.split, tooltip: 'Original left of centre, result right of it (S)' }] : []),
+        ...(reference ? [{ value: 'reference', label: COPY.reference, tooltip: COPY.referenceTip,
+          ...(reference.disabledReason ? { disabled: true, disabledReason: reference.disabledReason } : {}) }] : []),
       ]} />
   </div>;
 }
