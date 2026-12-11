@@ -6,7 +6,7 @@ import { methodJobJson, projectMethodTargetHead, sameProjectMethodSourceHead } f
 import { buildProjectMethodResources, sameVisibleProjectMethodPixels } from '@/lib/automation/project/jobs/projectMethodResultResources';
 import { measureProjectMethodTiming, startProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
 import { projectMethodSource, type MaterializedProjectMethodCandidate, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
-import { PROJECT_METHOD_FILE_DECODER, PROJECT_METHOD_SNAPSHOT_DECODER } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { linkedWitnessFileSize, PROJECT_METHOD_FILE_DECODER, PROJECT_METHOD_SNAPSHOT_DECODER } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { decodeImageSurface } from '@/lib/image/decodeImageSurface';
@@ -99,7 +99,7 @@ async function loadSnapshotSource(renderer: Compositor, tileId: string, target: 
  * last field) and the sha256 of its bytes must, which is stronger than the handle's lastModified:size check.
  */
 async function folderFileMatchesWitness(file: File, expected: ReturnType<typeof projectMethodSource>): Promise<boolean> {
-  return `${file.size}` === /^file:-?\d+:(\d+)$/.exec(expected.revision)?.[1]
+  return `${file.size}` === linkedWitnessFileSize(expected.revision)
     && await sha256Bytes(new Uint8Array(await file.arrayBuffer())) === expected.originalByteDigest;
 }
 
