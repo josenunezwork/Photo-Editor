@@ -19,7 +19,7 @@ vi.mock('@/lib/automation/generalImage/areaEdit', async (importOriginal) => {
 
 const { ensureFeatheredAreaMask } = await import('@/lib/automation/generalImage/areaEdit');
 const { AskAreaCanvasOverlay } = await import('./AskAreaCanvasOverlay');
-const { askAreaClearedBySize, hasMarkedAskAreaBefore, resetMarkedAskAreaMemory, rebindAskMarkedAreaAfterKeep, rebindAskMarkedAreaAfterUndo, resetAskAreaState, resolveActiveAskArea, selectionWashMask, setAskMarkedArea, useActiveAskArea } = await import('./askAreaState');
+const { askAreaClearedBySize, hasMarkedAskAreaBefore, resetMarkedAskAreaMemory, rebindAskMarkedAreaAfterKeep, rebindAskMarkedAreaAfterUndo, resetAskAreaState, resolveActiveAskArea, setAskMarkedArea, useActiveAskArea } = await import('./askAreaState');
 
 // Larger than the overlay's display-size wash, so a photo-size feather is distinguishable from the wash's.
 const W = 2000;
@@ -80,15 +80,6 @@ describe('Ask area from an editor selection', () => {
     mask[5] = 1;
     const selection = { ...createSelectionFromMask(W, H, mask), bounds: { x: 1000, y: 1000, w: 10, h: 10 } };
     expect(resolveActiveAskArea({ ...createBlankDocument(W, H, 'Product'), selection }).hasArea).toBe(true);
-  });
-
-  it('builds the canvas wash at display size, never at photo size', () => {
-    const doc = documentWithRectangle();
-    const wash = selectionWashMask(doc.selection!, W, H, 100)!;
-    expect([wash.width, wash.height]).toEqual([100, 75]);
-    expect(wash.data[42 * 100 + 56]).toBeCloseTo(1);
-    expect(wash.data[0]).toBe(0);
-    expect(fullSizeFeathers()).toBe(0);
   });
 
   it('draws the selection wash on the canvas without feathering the full-size mask', async () => {

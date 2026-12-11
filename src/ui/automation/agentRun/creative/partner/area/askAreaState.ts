@@ -408,45 +408,6 @@ export interface AskAreaWashMask {
   readonly height: number;
 }
 
-const selectionWashCache = new WeakMap<Selection, Map<number, AskAreaWashMask | null>>();
-
-/**
- * The Ask wash for an editor selection, feathered at display size (longest edge `maxEdge`) instead of photo size.
- * Feathering a 24 MP selection takes hundreds of milliseconds; the downsampled wash takes a few, and looks the
- * same at canvas scale. Requests still read the full-size `featheredMask`.
- */
-export function selectionWashMask(
-  selection: Selection,
-  width: number,
-  height: number,
-  maxEdge: number,
-): AskAreaWashMask | null {
-  if (!selectionMarksPartOfPhoto(selection, width, height)) return null;
-  let byEdge = selectionWashCache.get(selection);
-  if (!byEdge) { byEdge = new Map(); selectionWashCache.set(selection, byEdge); }
-  const cached = byEdge.get(maxEdge);
-  if (cached !== undefined) return cached;
-  const scale = Math.min(1, maxEdge / Math.max(width, height));
-  const washW = Math.max(1, Math.round(width * scale));
-  const washH = Math.max(1, Math.round(height * scale));
-  const small = new Float32Array(washW * washH);
-  const data = selection.data;
-  for (let y = 0; y < washH; y += 1) {
-    const srcRow = Math.min(height - 1, Math.floor(((y + 0.5) * height) / washH)) * width;
-    const dstRow = y * washW;
-    for (let x = 0; x < washW; x += 1) {
-      small[dstRow + x] = data[srcRow + Math.min(width - 1, Math.floor(((x + 0.5) * width) / washW))]!;
-    }
-  }
-  const wash = Object.freeze({
-    data: ensureFeatheredAreaMask(small, washW, washH, { alreadyFeathered: (selection.feather ?? 0) > 0 }),
-    width: washW,
-    height: washH,
-  });
-  byEdge.set(maxEdge, wash);
-  return wash;
-}
-
 const MARKED_ONCE_KEY = 'gimpshop.askArea.markedOnce';
 let markedOnceThisSession = false;
 
