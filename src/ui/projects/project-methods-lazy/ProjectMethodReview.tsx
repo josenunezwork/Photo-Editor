@@ -314,6 +314,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   // Numbers only; survives the pixel cache's eviction and re-measures a new candidate digest.
   const resultMetrics = useRef(new ProjectMethodResultMetrics());
   const [metricsRevision, setMetricsRevision] = useState(0);
+  // The only reader of the metrics is Most Different First (a pinned reference ranks inside it; the inspector measures
+  // its own pair). With no section reading, a visible row is not copied or measured; the idle pass fills it once one does.
+  const mostDifferentStates = (['changed', 'kept'] as const).filter(state => storefrontSections[state]?.mostDifferent).join();
+  const metricsRead = useRef(false);
+  metricsRead.current = mostDifferentStates !== '';
   // One measure worker for the review's life, made on the first row measured; null once it cannot run.
   const measureWorker = useRef<ResultMeasureClient | null | undefined>(undefined);
   const resultMeasurer = useCallback((): ResultMeasureClient | null => {
@@ -769,8 +774,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (!stillInReview()) return;
       let comparison: ReturnType<typeof prepareMethodComparison> | null = null;
       const matchingRecord = record && (!next.candidateDigest || record.payloadDigest === next.candidateDigest) ? record : null;
-      // The tile keeps the preview, so the worker measures a copy; the page measures when no worker runs.
-      const filled = matchingRecord ? resultMetrics.current.fillVisible(next, matchingRecord.candidate.preview, resultMeasurer()) : false;
+      // The tile keeps the preview, so the worker measures a copy; the page measures when no worker runs. Read at
+      // settle time, so a toggle flipped during the read counts.
+      const filled = matchingRecord && metricsRead.current ? resultMetrics.current.fillVisible(next, matchingRecord.candidate.preview, resultMeasurer()) : false;
       if (filled === true) setMetricsRevision(revision => revision + 1);
       else if (filled) void filled.then(stored => { if (stored && comparisonLifetime.current === lifetime) setMetricsRevision(revision => revision + 1); });
       if (matchingRecord && previews.get(next.ordinal)?.key !== comparisonKey(next)) {
@@ -795,7 +801,6 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (operationId) setUndoneChecks(current => new Map(current).set(next.ordinal, { operationId, refusal }));
     })();
   }, [actions, busy, jobId, rows, previews, projectId, resultMeasurer, scope, settlingPhotos, targets, terminal, undoneCheckCurrent, visibilityRevision]);
-  const mostDifferentStates = (['changed', 'kept'] as const).filter(state => storefrontSections[state]?.mostDifferent).join();
   const pinnedRow = referencePin ? rows.find(row => row.ordinal === referencePin.ordinal) : undefined;
   if (referencePin && rows.length && (pinnedRow?.candidateDigest !== referencePin.digest || (pinnedRow.state !== 'changed' && pinnedRow.state !== 'kept'))) {
     // Undone, fixed or re-run: the pinned pixels are gone, so is the pin.
