@@ -1,5 +1,5 @@
 import { planRestoreProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
-import type { LibraryDocumentRef, LibraryDocumentVersion, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryDocumentSource, LibraryDocumentVersion, LibraryFolderFileLink, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 
 /**
  * What a set Keep saved on one project item, so Undo can point the item back at what it was.
@@ -23,6 +23,23 @@ export type AskSetProjectRevertReceipt =
       readonly projectId: string;
       readonly refId: string;
       readonly handle: FileSystemFileHandle;
+      readonly keptTileDocumentId: string;
+      readonly keptFidelity?: SnapshotFidelity;
+      readonly keptStorageBytes?: number;
+      readonly keptRevision: number;
+      readonly beforeThumbnail: string | null;
+      readonly beforeWidth: number;
+      readonly beforeHeight: number;
+      readonly beforeLayerCount: number;
+      readonly beforeRevisionAtAdd?: number;
+      readonly beforeStorageBytes?: number;
+    }
+  /** The 'handle' receipt's twin for a photo linked through a desktop folder grant. */
+  | {
+      readonly kind: 'folder';
+      readonly projectId: string;
+      readonly refId: string;
+      readonly folder: LibraryFolderFileLink;
       readonly keptTileDocumentId: string;
       readonly keptFidelity?: SnapshotFidelity;
       readonly keptStorageBytes?: number;
@@ -95,9 +112,13 @@ export function planAskSetProjectRevert(
     layerCount: target.layerCount,
   };
   const versions = [...existing, keptVersion].sort((left, right) => (left.savedAt - right.savedAt) || left.id.localeCompare(right.id));
+  // The link goes back to `source`, so neither retained-original field may stay on the row.
+  const { originalFolder: _keptOriginalFolder, ...targetBase } = target;
+  const source: LibraryDocumentSource = receipt.kind === 'handle' ? { kind: 'handle', handle: receipt.handle }
+    : { kind: 'folder', grantId: receipt.folder.grantId, path: receipt.folder.path };
   const reverted: LibraryDocumentRef = {
-    ...target,
-    source: { kind: 'handle', handle: receipt.handle },
+    ...targetBase,
+    source,
     originalHandle: undefined,
     thumbnail: receipt.beforeThumbnail,
     width: receipt.beforeWidth,

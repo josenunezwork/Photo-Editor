@@ -32,7 +32,8 @@ export interface ProjectMethodPublicationData {
   readonly operationId: string;
   readonly commandId: string;
   readonly priorRef: LibraryDocumentRef;
-  readonly priorSourceKind: 'snapshot' | 'handle';
+  /** 'folder' (a desktop folder link) is the twin of 'handle'; rows main wrote hold only the other two. */
+  readonly priorSourceKind: 'snapshot' | 'handle' | 'folder';
   readonly nextTileDocumentId: string;
   readonly nextRevision: number;
 }
@@ -136,11 +137,11 @@ async function publishLibraryHead(
   const { ref } = source;
   const priorHeadTileDocumentId = ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : originalSnapshot?.tileDocumentId;
   if (!priorHeadTileDocumentId) throw new Error(COPY.captureRefused);
-  const { originalHandle: _originalHandle, ...priorRef } = { ...ref, thumbnail: priorThumbnail };
+  const { originalHandle: _originalHandle, originalFolder: _originalFolder, ...priorRef } = { ...ref, thumbnail: priorThumbnail };
   const data: ProjectMethodPublicationData = { id: projectMethodPublicationId(request.operationId),
     jobId: source.jobId, ordinal: source.ordinal, projectId: request.projectId, operationId: request.operationId, commandId: request.operationId,
     priorRef: ref.source.kind === 'snapshot' ? structuredClone(priorRef) : { ...structuredClone(priorRef), source: { kind: 'snapshot', tileDocumentId: priorHeadTileDocumentId, fidelity: 'editable' } },
-    priorSourceKind: ref.source.kind === 'handle' ? 'handle' : 'snapshot', nextTileDocumentId: saved.tileDocumentId, nextRevision: after.revision };
+    priorSourceKind: ref.source.kind === 'handle' ? 'handle' : ref.source.kind === 'folder' ? 'folder' : 'snapshot', nextTileDocumentId: saved.tileDocumentId, nextRevision: after.revision };
   const recorded = recordPublication ? await recordPublication(data)
     : await measureProjectMethodTiming('keep.publication-marker', () => host.database.writeMethodPublicationData(data), source.ordinal);
   if (!recorded) throw new Error(COPY.publicationStorage);
@@ -157,9 +158,12 @@ async function publishLibraryHead(
     // The receipt above records this exact row; any other change since (a rename, a new thumbnail) refuses.
     const currentRef = uniqueRef(fresh, ref.id);
     if (!currentRef || rowJson(currentRef) !== preimage) return null;
-    if (currentRef.source.kind === 'handle' && originalSnapshot) {
+    if ((currentRef.source.kind === 'handle' || currentRef.source.kind === 'folder') && originalSnapshot) {
       const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...currentBase } = currentRef;
-      const nextRef: LibraryDocumentRef = { ...currentBase, ...(thumbnail ? { thumbnail } : {}), originalHandle: currentRef.source.handle,
+      // A folder link moves into `originalFolder`, the twin of `originalHandle`.
+      const original = currentRef.source.kind === 'handle' ? { originalHandle: currentRef.source.handle }
+        : { originalFolder: { grantId: currentRef.source.grantId, path: currentRef.source.path } };
+      const nextRef: LibraryDocumentRef = { ...currentBase, ...(thumbnail ? { thumbnail } : {}), ...original,
         source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: 'editable' },
         storageBytes: saved.estimatedBytes, width: after.width, height: after.height,
         layerCount: after.layers.length, revisionAtAdd: after.revision,
@@ -354,7 +358,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             staged.push(snapshot);
             return snapshot;
           };
-          const originalSnapshot = ref.source.kind === 'handle' ? await capture(context.document) : null;
+          const originalSnapshot = ref.source.kind === 'handle' || ref.source.kind === 'folder' ? await capture(context.document) : null;
           if (originalSnapshot && originalSnapshot.fidelity !== 'editable' || !context.assertActive() || useEditorStore.getState().document !== context.document) throw new Error(COPY.captureRefused);
           applying = true;
           // Project Undo identifies this command; History verifies the exact documents it replays.
@@ -471,10 +475,12 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             // Any metadata change after Keep requires review; restoring an old row must not erase a later rating or note.
             // Keep clears import provenance when installing a new head, so the post-Keep row must not carry it.
             const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...priorWithoutProvenance } = data.priorRef;
-            const expectedCurrent = { ...priorWithoutProvenance, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}), thumbnail: ref.thumbnail, source: ref.source, width: ref.width, height: ref.height, layerCount: ref.layerCount,
+            const expectedCurrent = { ...priorWithoutProvenance, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}),
+              ...(ref.originalFolder ? { originalFolder: ref.originalFolder } : {}), thumbnail: ref.thumbnail, source: ref.source, width: ref.width, height: ref.height, layerCount: ref.layerCount,
               storageBytes: ref.storageBytes, revisionAtAdd: ref.revisionAtAdd, versions: ref.versions };
             if (methodJobJson(JSON.parse(JSON.stringify(ref))) !== methodJobJson(JSON.parse(JSON.stringify(expectedCurrent)))) return null;
             if (data.priorSourceKind === 'handle' && !ref.originalHandle) return null;
+            if (data.priorSourceKind === 'folder' && !ref.originalFolder) return null;
             const keepsImportedSnapshot = data.priorSourceKind === 'snapshot'
               && data.priorRef.source.kind === 'snapshot'
               && isValidImportedSnapshotProvenance(data.priorRef.importedSnapshot)
@@ -483,11 +489,14 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               && (data.priorRef.versions === undefined || data.priorRef.versions.length === 0)
               && data.priorRef.replacedSource === undefined
               && data.priorRef.layerCount === 1
-              && ref.originalHandle === undefined;
+              && ref.originalHandle === undefined
+              && ref.originalFolder === undefined;
             const { importedSnapshot: _droppedImportedSnapshot, ...priorWithoutImportedSnapshot } = data.priorRef;
             const restoredBase = keepsImportedSnapshot ? data.priorRef : priorWithoutImportedSnapshot;
             const restoredRef: LibraryDocumentRef = data.priorSourceKind === 'handle' ? { ...restoredBase, source: { kind: 'handle', handle: ref.originalHandle! } }
-              : { ...restoredBase, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}) };
+              : data.priorSourceKind === 'folder' ? { ...restoredBase, source: { kind: 'folder', grantId: ref.originalFolder!.grantId, path: ref.originalFolder!.path } }
+                : { ...restoredBase, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}),
+                  ...(ref.originalFolder ? { originalFolder: ref.originalFolder } : {}) };
             const photo = open();
             const denied = undoRefusal(request, photo, isolation);
             if (denied) { refusal = denied; return null; }

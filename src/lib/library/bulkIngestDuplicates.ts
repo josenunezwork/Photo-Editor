@@ -129,6 +129,7 @@ export function buildExistingPhotoCandidateIndex(
       && (doc.versions === undefined || doc.versions.length === 0)
       && doc.replacedSource === undefined
       && doc.originalHandle === undefined
+      && doc.originalFolder === undefined
       && doc.layerCount === 1
     ) {
       const candidate: ExistingPhotoCandidate = {
@@ -302,6 +303,7 @@ async function isProvingCandidateStillCurrent(
     && (currentDoc.versions === undefined || currentDoc.versions.length === 0)
     && currentDoc.replacedSource === undefined
     && currentDoc.originalHandle === undefined
+    && currentDoc.originalFolder === undefined
     && normalizeExactFileName(currentDoc.title) === normalizedIncomingName
   );
 }
@@ -455,6 +457,7 @@ async function reconcileSidewaysHandle(
     && (doc.versions === undefined || doc.versions.length === 0)
     && doc.replacedSource === undefined
     && doc.originalHandle === undefined
+    && doc.originalFolder === undefined
   );
   const now = Date.now();
   const gated = await withProjectPhotoWrite(projectId, fix.docId, () => mutateProject(projectId, (project) => {
@@ -493,6 +496,7 @@ function holdsSidewaysSnapshot(doc: LibraryDocumentRef, fix: SidewaysRecordFix, 
     && (doc.versions === undefined || doc.versions.length === 0)
     && doc.replacedSource === undefined
     && doc.originalHandle === undefined
+    && doc.originalFolder === undefined
   );
 }
 
@@ -655,6 +659,7 @@ export async function reconcileHandleLayerCount(projectId: string, fix: HandleLa
     && (doc.versions === undefined || doc.versions.length === 0)
     && doc.replacedSource === undefined
     && doc.originalHandle === undefined
+    && doc.originalFolder === undefined
   );
   const now = Date.now();
   const gated = await withProjectPhotoWrite(projectId, fix.docId, () => mutateProject(projectId, (project) => {

@@ -104,7 +104,7 @@ export function photoHasKeptEdits(ref: LibraryDocumentRef): boolean {
   if ((ref.revisionAtAdd ?? 1) > 1) return true;
   const replacement = readPhotoReplacement(ref);
   if (!replacement) {
-    return (ref.versions?.length ?? 0) > 0 || ref.originalHandle !== undefined;
+    return (ref.versions?.length ?? 0) > 0 || ref.originalHandle !== undefined || ref.originalFolder !== undefined;
   }
   const activeEpoch = replacement.lineage?.activeEpoch ?? 1;
   return (ref.versions ?? []).some(

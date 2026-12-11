@@ -265,8 +265,8 @@ export async function runControlledProjectExport(
           else failed.push({ id: ref.id, title: ref.title, reason: DELIVERY_COPY.unreadable });
         } else {
           fileBytes = file.size;
-          const hasLinkedOriginal = ref.source.kind === 'handle'
-            || (Boolean(ref.originalHandle) && photoReplacementEpoch(ref) === 0);
+          const hasLinkedOriginal = ref.source.kind === 'handle' || ref.source.kind === 'folder'
+            || (Boolean(ref.originalHandle || ref.originalFolder) && photoReplacementEpoch(ref) === 0);
           const fileName = !deps.extension && !deps.planFileNames && hasLinkedOriginal
             ? entry.fileName.slice(0, -PNG_EXTENSION.length) + linkedFileExportExtension(file.name)
             : entry.fileName;

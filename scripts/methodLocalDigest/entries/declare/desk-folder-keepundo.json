@@ -1,0 +1,9 @@
+{
+  "lane": "desk-folder-keepundo",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodLibrary.ts",
+    "src/lib/automation/project/jobs/projectMethodStorage.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Keep/Undo parity for desktop folder-linked photos: every handle path runs the same code and writes the same rows (folder branches are reached only when source.kind is 'folder' or originalFolder is set, which no web or saved-Look row holds). The publication validator only widens (priorSourceKind 'folder'; a priorRef with originalFolder is refused like one with originalHandle), so records main writes validate as before. No saved Look reaches a folder ref yet, so no saved-Look output or hold changes."
+}

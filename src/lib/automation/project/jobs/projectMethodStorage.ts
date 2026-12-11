@@ -227,7 +227,7 @@ function nextMarginTextRevealedFailureValid(nextFailureJson: string, expectedPix
 }
 
 function validMethodPublicationData(data: ProjectMethodPublicationData): boolean {
-  return !data.priorRef.originalHandle && ['handle', 'snapshot'].includes(data.priorSourceKind)
+  return !data.priorRef.originalHandle && !data.priorRef.originalFolder && ['handle', 'folder', 'snapshot'].includes(data.priorSourceKind)
     && !!data.operationId && !!data.commandId && !!data.nextTileDocumentId
     && Number.isSafeInteger(data.nextRevision) && data.nextRevision >= 0
     && data.id === projectMethodPublicationId(data.operationId);
@@ -237,7 +237,7 @@ function methodPublicationMatchesTarget(job: AutomationJobRecord, intent: Projec
   const target = job.plan.projectMethod?.targets[data.ordinal];
   return job.id === data.jobId && job.plan.target.kind === 'project' && job.plan.target.projectId === data.projectId
     && !!target && intent.state === 'intent' && intent.operationId === data.operationId && data.priorRef.id === target.documentRefId
-    && data.priorRef.source.kind === 'snapshot' && (target.headTileDocumentId === null ? data.priorSourceKind === 'handle'
+    && data.priorRef.source.kind === 'snapshot' && (target.headTileDocumentId === null ? (data.priorSourceKind === 'handle' || data.priorSourceKind === 'folder')
       : data.priorSourceKind === 'snapshot' && data.priorRef.source.tileDocumentId === target.headTileDocumentId)
     && (data.priorRef.revisionAtAdd ?? null) === target.revisionAtAdd && (data.priorRef.versions?.length ?? 0) === target.versionCount;
 }
@@ -328,7 +328,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         await requestResult(store(AUTOMATION_METHOD_PUBLICATIONS_STORE).index('byOperationId').get(operationId)) as (ProjectMethodPublicationData & { digest: string }) | undefined);
       if (!stored) return null;
       const { digest, ...data } = stored;
-      return data.operationId === operationId && !data.priorRef.originalHandle && await sha256Text(canonicalJson(data)) === digest ? data : null;
+      return data.operationId === operationId && !data.priorRef.originalHandle && !data.priorRef.originalFolder && await sha256Text(canonicalJson(data)) === digest ? data : null;
     },
 
     /** Candidate bytes and their successful item receipt settle together, without a Library write. */

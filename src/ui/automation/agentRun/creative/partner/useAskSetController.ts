@@ -3320,6 +3320,23 @@ export function useAskSetController(options: {
             beforeRevisionAtAdd: beforeRef.revisionAtAdd,
             beforeStorageBytes: beforeRef.storageBytes,
           };
+        } else if (beforeRef.source.kind === 'folder' && savedRef.source.kind === 'snapshot') {
+          projectRestore = {
+            kind: 'folder',
+            projectId: project.id,
+            refId: beforeRef.id,
+            folder: { grantId: beforeRef.source.grantId, path: beforeRef.source.path },
+            keptTileDocumentId: savedRef.source.tileDocumentId,
+            keptFidelity: savedRef.source.fidelity,
+            keptStorageBytes: savedRef.storageBytes,
+            keptRevision: savedRef.revisionAtAdd ?? 1,
+            beforeThumbnail,
+            beforeWidth: beforeRef.width,
+            beforeHeight: beforeRef.height,
+            beforeLayerCount: beforeRef.layerCount,
+            beforeRevisionAtAdd: beforeRef.revisionAtAdd,
+            beforeStorageBytes: beforeRef.storageBytes,
+          };
         }
 
         internal.undoReceipt = {
