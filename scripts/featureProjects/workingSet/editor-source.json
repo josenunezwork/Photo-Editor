@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9a11a7be94d65c1701cbf4bf8e98c5212698a814",
-  "editorRevision": "9a11a7be94d65c1701cbf4bf8e98c5212698a814",
+  "qualifiedBase": "181aa732d480d1b16a6a0d434d4a6e72327f5ff7",
+  "editorRevision": "181aa732d480d1b16a6a0d434d4a6e72327f5ff7",
   "files": [
     {
       "path": "index.html",
@@ -5891,7 +5891,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "bffbd828db96d074ae5b9b4a3787866b7052df6397e02c5cbd1cbd9573080e6f",
+      "sha256": "a95ffc312804557a9ce44b7437d326781f71d74a8e5750f70a443dc9a37eb153",
       "bytes": 19636
     },
     {
@@ -6646,8 +6646,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
-      "sha256": "1c1b798ddd625f5d39ee7a8b475d91988d361baafc20f1c665027c1ed3ffb423",
-      "bytes": 25244
+      "sha256": "4134ed3bcfa177ccd31376f53cffadbc95e799a848a37044f78aec70ebf96728",
+      "bytes": 28017
     },
     {
       "path": "src/lib/automation/generalImage/sources/outerMarkInk.ts",
@@ -9506,8 +9506,8 @@
     },
     {
       "path": "src/lib/marketplace/cutoutDetails.ts",
-      "sha256": "2d80913a1d1f9f55f24400f9b095ee5c436b8ea4d57bfe3be64c8d7dc6541bf2",
-      "bytes": 12179
+      "sha256": "7acf5b23c02979fce6fa0af70cef7f05c9c8c9294aa6728365f5d795fafd17fa",
+      "bytes": 13363
     },
     {
       "path": "src/lib/marketplace/index.ts",
