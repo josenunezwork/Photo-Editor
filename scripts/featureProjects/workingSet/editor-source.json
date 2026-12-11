@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8b75d20231b1434ce912d4fd22770b4db0b56158",
-  "editorRevision": "8b75d20231b1434ce912d4fd22770b4db0b56158",
+  "qualifiedBase": "10b2bfb318277f7a4b2c08bdc3a4479251699d53",
+  "editorRevision": "10b2bfb318277f7a4b2c08bdc3a4479251699d53",
   "files": [
     {
       "path": "index.html",
@@ -2041,8 +2041,8 @@
     },
     {
       "path": "scripts/minify-litert-runtime.ts",
-      "sha256": "5437a549ce1f15aa20e2ad4ab4ea71534003418f65852090248390afc0e34663",
-      "bytes": 1844
+      "sha256": "89c968e4a39c61e1688185791f2f0513798f3b27935de1725da2b0e9f36a4a69",
+      "bytes": 2840
     },
     {
       "path": "scripts/openai-automation-edit.ts",
@@ -19051,8 +19051,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "cd7d0bcb9d6e03d36b44cb154e07fe2ab91e33e74e45d7d352dd18211461e5f8",
-      "bytes": 157517
+      "sha256": "6e8d78237a586e1ce56d795fdcb1ec083cd511dec23b714c2c96f8bbe9f46f33",
+      "bytes": 157763
     }
   ]
 }
