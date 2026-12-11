@@ -28,7 +28,7 @@ function setup(sources: readonly LibraryDocumentSource[]) {
     plan: { kind: PROJECT_METHOD_JOB_KIND, target: { kind: 'project', projectId: project.id },
       projectMethod: { projectCreatedAt: 1, targets: project.documents.map(ref => ({ documentRefId: ref.id })) } },
     batchSummary: { nextOrdinal: 0, resumeSafety: 'safe' },
-  } as AutomationJobRecord;
+  } as unknown as AutomationJobRecord;
   useLibraryStore.setState({ projects: [project] });
   useAutomationJobsStore.setState({ jobs: [job] });
   let renders = 0;
