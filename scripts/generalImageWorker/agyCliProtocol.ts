@@ -10,6 +10,7 @@ import {
   type GeneralImageProposal,
 } from '@/lib/automation/generalImage/types';
 import { agyWirePreview } from './agyPreviewJpeg';
+import { repairAgyJsonText, type AgyJsonRepairKind } from './agyJsonRepair';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
 /** Engine planner and critic default (owner, 2026-12-05): Gemini 4 Hydrogen at low effort. */
@@ -290,6 +291,8 @@ export interface AgyCliStreamDiagnostic {
    * wrapped as `{"proposal": ...}`, passed the unchanged contract admission; `missing` when it did not.
    */
   readonly proposalEnvelope?: 'host-wrapped' | 'missing';
+  /** Set only when the strict reader refused the reply text and a syntax-only repair produced the object that was checked. */
+  readonly jsonRepairs?: readonly AgyJsonRepairKind[];
 }
 
 export type AgyCliAdmission = Readonly<{
@@ -333,8 +336,12 @@ export function agyRefusalCause(failure: Readonly<{ notSignedIn?: boolean; usage
 
 /** Longest reply text read as an agy refusal notice; a longer non-JSON reply is model output, not a service error. */
 const MAX_REFUSAL_NOTICE_BYTES = 2048;
-/** agy's own service-error prefix; a reply text is read as a refusal notice only when it starts with it. */
-const AGY_ERROR_NOTICE = /^\s*AGY_ERROR\b/u;
+/**
+ * agy's own service-notice prefixes: `AGY_ERROR`, or the warning sign agy prints before a quota or sign-in notice
+ * (2026-12-10: "⚠ Individual quota reached. … Resets in 44h9m1s." as the whole reply of a turn with no usage). A reply
+ * text is read as a refusal notice only when it starts with one of them.
+ */
+const AGY_ERROR_NOTICE = /^\s*(?:AGY_ERROR\b|\u26A0)/u;
 /**
  * Suffix on a refusal's operator detail when the provider knows no model turn ran in that call: the first and only
  * dispatch met agy's own refusal (an AGY_ERROR notice or a prompt JSON-RPC error), not a deadline or inactivity.
@@ -358,6 +365,7 @@ export function admitAgyStream(
   let thoughtTokens: number | null = null;
   let stopReason: string | null = null;
   let usage: GeneralImageModelUsage | null = null;
+  let jsonRepairs = null as readonly AgyJsonRepairKind[] | null;
 
   const buildDiagnostic = (
     admission: AgyCliStreamDiagnostic['admission'],
@@ -374,6 +382,7 @@ export function admitAgyStream(
     thoughtTokens,
     stopReason,
     ...(proposalEnvelope ? { proposalEnvelope } : {}),
+    ...(jsonRepairs ? { jsonRepairs } : {}),
   });
 
   const refuse = (
@@ -518,18 +527,29 @@ export function admitAgyStream(
 
   const messageText = messageParts.join('');
   // agy can end a turn with its service error (a 429 quota notice, a sign-in prompt) as the reply text. Only a short,
-  // non-JSON, AGY_ERROR-prefixed reply from a turn that reported no usage is read as that notice; anything else (prose
+  // non-JSON, AGY_ERROR- or ⚠-prefixed reply from a turn that reported no usage is read as that notice; anything else (prose
   // that merely mentions a quota included) stays the model's reply and keeps its JSON retry.
   const notice = () => usage === null && messageBytes <= MAX_REFUSAL_NOTICE_BYTES && AGY_ERROR_NOTICE.test(messageText)
     ? agyRefusalCause(classifyAgyFailureText(messageText))
     : null;
   const jsonText = extractAgyJsonText(messageText);
-  if (jsonText === null) return refuse('binding-refused', 'invalid-json', notice());
   let parsed: unknown;
-  try {
-    parsed = JSON.parse(jsonText);
-  } catch {
-    return refuse('binding-refused', 'invalid-json', notice());
+  let strictParsed = false;
+  if (jsonText !== null) {
+    try {
+      parsed = JSON.parse(jsonText);
+      strictParsed = true;
+    } catch { /* Read below as a notice or a mechanical defect. */ }
+  }
+  if (!strictParsed) {
+    // A service notice is a refusal with its cause and is never repaired; only then may a syntax-only repair read the
+    // text. A repaired object is checked by the same contract below, so a repair can change syntax, never the plan.
+    const cause = notice();
+    if (cause !== null) return refuse('binding-refused', 'invalid-json', cause);
+    const repaired = AGY_ERROR_NOTICE.test(messageText) ? null : repairAgyJsonText(messageText);
+    if (repaired === null) return refuse('binding-refused', 'invalid-json');
+    parsed = repaired.value;
+    jsonRepairs = repaired.repairs;
   }
   if (!usage) return refuse('usage-missing');
 

@@ -459,7 +459,17 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
               ]);
               continue;
             }
-            // An AGY_ERROR notice on the first and only dispatch, with no usage: agy refused before any model turn ran.
+            // A service notice (quota, rate limit, sign-in) read from the reply text is remembered and told like a process refusal.
+            const noticeState = generalImageProviderStateKindForCause(error.refusalCause);
+            if (noticeState) providerState = { kind: noticeState, since: Date.now() };
+            if (error.refusalCause === 'provider-auth' && reported !== AGY_CLI_NOT_SIGNED_IN) {
+              reported = AGY_CLI_NOT_SIGNED_IN;
+              options.onUnavailable?.(AGY_CLI_NOT_SIGNED_IN);
+            } else if ((error.refusalCause === 'provider-quota' || error.refusalCause === 'provider-rate-limited') && reported !== AGY_CLI_USAGE_LIMIT) {
+              reported = AGY_CLI_USAGE_LIMIT;
+              options.onUnavailable?.(AGY_CLI_USAGE_LIMIT);
+            }
+            // An agy notice on the first and only dispatch, with no usage: agy refused before any model turn ran.
             const noTurnRan = firstDispatch() && error.refusalCause !== null && usage === null;
             throw new GeneralImageModelTurnError(error.reason, receipt, noTurnRan ? `${error.detail ?? ''}${AGY_REFUSED_BEFORE_ANY_TURN}` : error.detail, error.refusalCause);
           }
