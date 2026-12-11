@@ -1,0 +1,2 @@
+# Build products. jpeg_encoder.wasm is committed (its sha256 is pinned in scripts/marketplaceBatch/jpegWasmEncoder.ts).
+/target/
