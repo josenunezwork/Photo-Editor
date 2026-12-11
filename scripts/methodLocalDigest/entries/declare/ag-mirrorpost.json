@@ -1,0 +1,6 @@
+{
+  "lane": "ag-mirrorpost",
+  "files": ["src/lib/automation/generalImage/layerProgramRunner.ts"],
+  "kind": "equivalent",
+  "reason": "Every new branch sits behind GeneralImageRetainedFrame.mirror (warpLayerFrameMaskOnto returns main's warpRetainedFrameMaskOnto call verbatim when absent); saved Looks carry no mirrored frame (mirror was refused with post layers and no stored program has the key). layerProgramRunner.mirrorPost.test.ts pins unmirrored draft/native/no-permission digests recorded on main de23dacbe6 and the mirrored-mapping counter stays 0 for them."
+}
