@@ -97,6 +97,8 @@ function installFolders() {
 }
 
 let digest = '';
+/** Set once the mocked Library write has committed the kept head. */
+const library = { committed: false };
 // jsdom's Blob has no arrayBuffer(); browsers do, and the folder read builds a real File.
 const blobArrayBuffer = Object.getOwnPropertyDescriptor(Blob.prototype, 'arrayBuffer');
 beforeAll(() => {
@@ -117,6 +119,7 @@ afterAll(() => { Object.setPrototypeOf(DOMException.prototype, domExceptionProto
 
 beforeEach(() => {
   disk.state = 'original';
+  library.committed = false;
   requestPermission.mockClear();
   folderWrite.mockClear();
   useAgentWorkspaceStore.setState({ projectScopeId: null });
@@ -161,6 +164,7 @@ async function keptPhoto(kind: Kind, withDigest = true, initial: FileState = 'or
         : ref.versions };
     useLibraryStore.setState(state => ({ projects: state.projects.map(p => p.id === projectId
       ? { ...p, updatedAt: 6, documents: p.documents.map(d => (d.id === ref.id ? saved : d)) } : p) }));
+    library.committed = true;
     return saved;
   });
   const transient = async (_input: unknown, cb: (lease: { documentId: string; assertActive: () => void }) => Promise<unknown>) => {
@@ -274,6 +278,22 @@ for (const kind of ['handle', 'folder'] as const) {
     back.hook.unmount();
   });
 }
+
+it('handle: a file read failing after the Library write committed still records the Keep and its Undo', async () => {
+  // Chrome throws NotReadableError reading a getFile() File once the file on disk changed: nothing that reads the file
+  // may run between the committed write and the undo receipt.
+  const read = Blob.prototype.arrayBuffer;
+  vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(function (this: Blob) {
+    return library.committed ? Promise.reject(new DOMException('changed', 'NotReadableError')) : read.call(this);
+  });
+  const { hook, before, kept } = await keptPhoto('handle', false);
+  expect(kept.documents[0]!.source).toMatchObject({ kind: 'snapshot' });
+  library.committed = false;
+  const reverted = await undo(hook, 'original');
+  expect(reverted).toMatchObject({ checks: 1, tile: { status: 'ready', note: REVIEW.noteUndone } });
+  expect(reverted.project).toEqual(mainPlan(kept, before, reverted.project));
+  hook.unmount();
+});
 
 it('snapshot: Undo never reads a file', async () => {
   const { hook } = await keptPhoto('snapshot');

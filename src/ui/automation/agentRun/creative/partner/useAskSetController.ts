@@ -3216,6 +3216,24 @@ export function useAskSetController(options: {
         // Undo writes this thumbnail back after the save below has replaced its stored record, so keep its bytes.
         const beforeThumbnail = await libraryThumbnailDataUrl(beforeRef.thumbnail);
         const boundSource = await reviewedSource();
+        // Undo relinks only the bytes Keep read: a linked file edited after ingest is checked against what was kept
+        // from, not the ingest digest. An open-tab Keep did not read the file, so it falls back to the ref's digest.
+        // Read before the Library write, so nothing that can throw runs between the write and the undo receipt; a
+        // failed read records no digest and Undo then checks readability and size only.
+        let keptFromFile: { beforeSourceByteHash: string | undefined; beforeFileSize: number | undefined } = {
+          beforeSourceByteHash: beforeRef.sourceByteHash, beforeFileSize: undefined,
+        };
+        if (boundSource.kind === 'handle') {
+          let byteHash: string | undefined = boundSource.byteHash ?? undefined;
+          if (!byteHash) {
+            try {
+              byteHash = await (await import('@/lib/automation/core/digest')).sha256Bytes(new Uint8Array(await boundSource.file.arrayBuffer()));
+            } catch {
+              byteHash = undefined;
+            }
+          }
+          keptFromFile = { beforeSourceByteHash: byteHash, beforeFileSize: boundSource.file.size };
+        }
         let savedRef: LibraryDocumentRef;
         let tabUndoReceipt: AskSetUndoReceipt['tabUndo'] | undefined;
         const persistProjectDraft = async (beforePhoto: Document | null, expectedDocumentId: string | null, open: boolean) => {
@@ -3295,13 +3313,6 @@ export function useAskSetController(options: {
         }
 
         let projectRestore: AskSetUndoReceipt['projectRestore'];
-        // Undo relinks only the bytes Keep read: a linked file edited after ingest is checked against what was kept
-        // from, not the ingest digest. An open-tab Keep did not read the file, so it falls back to the ref's digest.
-        const keptFromFile = async () => boundSource.kind === 'handle' ? {
-          beforeSourceByteHash: boundSource.byteHash
-            ?? await (await import('@/lib/automation/core/digest')).sha256Bytes(new Uint8Array(await boundSource.file.arrayBuffer())),
-          beforeFileSize: boundSource.file.size,
-        } : { beforeSourceByteHash: beforeRef.sourceByteHash, beforeFileSize: undefined };
         if (beforeRef.source.kind === 'snapshot' && savedRef.source.kind === 'snapshot') {
           // Versions are kept oldest first: find the one holding the previous head, never assume an index.
           const { findArchivedHeadVersion } = await import('./askSetProjectRevert');
@@ -3333,7 +3344,7 @@ export function useAskSetController(options: {
             beforeLayerCount: beforeRef.layerCount,
             beforeRevisionAtAdd: beforeRef.revisionAtAdd,
             beforeStorageBytes: beforeRef.storageBytes,
-            ...await keptFromFile(),
+            ...keptFromFile,
           };
         } else if (beforeRef.source.kind === 'folder' && savedRef.source.kind === 'snapshot') {
           projectRestore = {
@@ -3351,7 +3362,7 @@ export function useAskSetController(options: {
             beforeLayerCount: beforeRef.layerCount,
             beforeRevisionAtAdd: beforeRef.revisionAtAdd,
             beforeStorageBytes: beforeRef.storageBytes,
-            ...await keptFromFile(),
+            ...keptFromFile,
           };
         }
 
