@@ -1,8 +1,0 @@
-{
-  "lane": "bs-guardlabels",
-  "files": [
-    "src/lib/marketplace/brandMarks.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Speed only: a new withBrandMarkPhotoScope lets several top-level calls on one photo (the prepare mark guard's detection, evidence and validation) share the per-call memo of patches and whole-frame labellings that bs-markguardfast added; the scope is keyed by the photo's rgba buffer and size, and calls on any other raster (including the guard's cleaned copy) keep their own per-call scope as before. Memoised patches and labellings are the same bytes the direct path computes, so every finding, box, cleaned PNG and cleanedSha256 is identical (prepareMarkGuard.photoScope.test.ts compares against main's direct and per-call paths on seven scenes; both shop batches give identical guard findings and cleaned-source hashes); outside a photo scope the code path is main's, so no saved Look can produce different output."
-}

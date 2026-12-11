@@ -1,14 +1,14 @@
 {
-  "base": "597b1abec2031af95afea88619f577ab946ee2d42e2903e87c160076f70c2df6",
-  "accepted": "f175acf4eb3b317c35dcfcad789bb552af60563f51201f6ad1140995941d955b",
+  "base": "f175acf4eb3b317c35dcfcad789bb552af60563f51201f6ad1140995941d955b",
+  "accepted": "3d4c730d5f495856c943e82bf421e0dc46d026b1e9bcb84d2a737fabb989b5fb",
   "declarations": [
     {
-      "lane": "bs-blobuploads",
+      "lane": "bs-guardlabels",
       "files": [
-        "scripts/marketplaceBatch/decode.ts"
+        "src/lib/marketplace/brandMarks.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the in-page upload body of the Chromium colour decoder changes from a 1 MiB Uint8Array view to a Blob of the same view; chunk bounds, offsets, server checks and received bytes are unchanged (decode.transfer.process.test.ts pins the decoded pixels in real Chromium; decode.test.ts checks exact bytes and size bounds)."
+      "reason": "Speed only: a new withBrandMarkPhotoScope lets several top-level calls on one photo (the prepare mark guard's detection, evidence and validation) share the per-call memo of patches and whole-frame labellings that bs-markguardfast added; the scope is keyed by the photo's rgba buffer and size, and calls on any other raster (including the guard's cleaned copy) keep their own per-call scope as before. Memoised patches and labellings are the same bytes the direct path computes, so every finding, box, cleaned PNG and cleanedSha256 is identical (prepareMarkGuard.photoScope.test.ts compares against main's direct and per-call paths on seven scenes; both shop batches give identical guard findings and cleaned-source hashes); outside a photo scope the code path is main's, so no saved Look can produce different output."
     }
   ],
   "legacyIdentity": []
