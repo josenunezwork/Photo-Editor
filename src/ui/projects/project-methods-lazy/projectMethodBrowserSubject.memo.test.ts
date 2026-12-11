@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import * as methodLocalSam from '@/lib/automation/generalImage/methodLocalSam';
 import { sampleTestSources, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
@@ -13,7 +13,7 @@ import { tryProjectMethodOnSamples } from './projectMethodFlow';
 type Evidence = NonNullable<LocalMethodSource['evidence']>;
 const realResolve = methodLocalSam.resolveMethodSubject;
 
-let resolve: ReturnType<typeof vi.spyOn<typeof methodLocalSam, 'resolveMethodSubject'>>;
+let resolve: MockInstance<typeof methodLocalSam.resolveMethodSubject>;
 let segmentObject: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   clearBrowserSubjectEvidenceMemo();
