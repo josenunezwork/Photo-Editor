@@ -29,7 +29,6 @@ const scene: LayerProgramWireScene = {
   tilt: 0,
   corners: ['top-right'],
   logoReference: false,
-  toneReference: false,
   upscale: false,
   markRemoval: true,
   parts: [
