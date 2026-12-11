@@ -5,6 +5,7 @@ import type {
   BatchExportLongEdgePreset,
   BatchExportNamingPattern,
 } from '@/lib/library/batchExportSettings';
+import type { NameTemplateError, NameTemplateToken } from '@/lib/library/batchExportNameTemplate';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 interface DimensionBucket {
@@ -130,7 +131,31 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     'title-seq': 'Photo name + sequence — name_001.ext',
     'prefix-title': 'Custom prefix + photo name — prefix_name.ext',
     'prefix-seq': 'Custom prefix + sequence — prefix_001.ext',
+    template: 'Custom — build your own name',
   } satisfies Record<BatchExportNamingPattern, string>,
+  template: {
+    label: 'Name pattern',
+    defaultText: '{title}-{seq}',
+    insertLabel: 'Insert',
+    insertPrompt: 'Insert a part…',
+    tokens: {
+      title: 'Photo name',
+      sku: 'SKU (photo name when there is none)',
+      seq: 'Sequence number',
+      project: 'Project name',
+    } satisfies Record<NameTemplateToken, string>,
+    help: 'Type text and insert parts. {seq:2} pads the number to 2 digits.',
+    firstNames: 'First names',
+    sameName: 'Every photo gets the same name, so a number is added: name (2), name (3)…',
+    problem: (error: NameTemplateError) => {
+      switch (error.kind) {
+        case 'empty': return 'Type a name pattern, or insert a part.';
+        case 'too-long': return 'Use 120 characters or fewer.';
+        case 'unclosed-brace': return 'Each { needs a matching }.';
+        case 'unknown-token': return `${error.token} isn’t a part you can use. Choose one from Insert.`;
+      }
+    },
+  },
   skuNamingHelp: 'Uses the matched SKU and CSV Image Position. Position 1 gets the plain SKU, and later positions add their number.',
   missingSkuPositions: (count: number) => `Missing CSV image positions for ${countNoun(count, 'product')}`,
   skuPositionGapsFor: (sku: string, gaps: readonly { first: number; last: number }[]) =>

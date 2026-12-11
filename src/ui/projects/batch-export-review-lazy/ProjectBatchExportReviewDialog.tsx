@@ -39,6 +39,12 @@ import {
   type BatchExportPreset,
 } from '@/lib/library/batchExportPresets';
 import {
+  NAME_TEMPLATE_TOKENS,
+  nameTemplateIsConstant,
+  parseNameTemplate,
+  type NameTemplateToken,
+} from '@/lib/library/batchExportNameTemplate';
+import {
   findBatchExportSkuPositionGaps,
   planConfiguredBatchExportNames,
   type BatchExportResume,
@@ -310,7 +316,13 @@ export function ProjectBatchExportReviewDialog({
   const count = activeDocuments.length;
   const choseBroaderScope = chosenScopeId === activeScope?.id
     && chosenScopeId !== 'edited-kept' && chosenScopeId !== 'kept';
-  const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope);
+  const usesTemplate = draft.namingPattern === 'template';
+  const templateParse = useMemo(
+    () => usesTemplate ? parseNameTemplate(draft.nameTemplate ?? '') : null,
+    [draft.nameTemplate, usesTemplate],
+  );
+  const templateProblem = templateParse && !templateParse.ok ? COPY.template.problem(templateParse.error) : null;
+  const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && templateProblem === null;
   const canPickFolder = typeof window.showDirectoryPicker === 'function';
   const resumeFolder = resume?.destination === 'folder' && canPickFolder;
   const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT && resume?.destination !== 'zip' && !resumeFolder;
@@ -446,6 +458,19 @@ export function ProjectBatchExportReviewDialog({
     || lossyWebp && draft.background === 'white';
   const qualityValue = losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : COPY.qualityValue(draft.quality);
   const usesPrefix = batchExportUsesPrefix(draft.namingPattern);
+  const templateField = useRef<HTMLInputElement>(null);
+  const insertToken = (token: NameTemplateToken) => {
+    const field = templateField.current;
+    const current = draft.nameTemplate ?? '';
+    const start = field?.selectionStart ?? current.length;
+    const end = field?.selectionEnd ?? start;
+    const text = `{${token}}`;
+    setDraft(previous => ({ ...previous, nameTemplate: current.slice(0, start) + text + current.slice(end) }));
+    requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(start + text.length, start + text.length);
+    });
+  };
 
   const captureAuditContext = (): BatchExportAuditContext | undefined => {
     if (draft.includeExportAuditCsv !== true) return undefined;
@@ -580,6 +605,8 @@ export function ProjectBatchExportReviewDialog({
               className={`${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}`}
               data-batch-export-confirm="true"
               disabled={picking || !mayExport}
+              aria-describedby={templateProblem ? `${formId}-template-help` : undefined}
+              title={templateProblem ?? undefined}
               onClick={confirmWhere}
               type="button"
             >
@@ -849,6 +876,7 @@ export function ProjectBatchExportReviewDialog({
                 setDraft((current) => ({
                   ...current,
                   namingPattern: value as BatchExportNamingPattern,
+                  ...(value === 'template' && !current.nameTemplate ? { nameTemplate: COPY.template.defaultText } : {}),
                 }))
               }
               options={namingSelectOptions}
@@ -887,7 +915,58 @@ export function ProjectBatchExportReviewDialog({
           </div>
         ) : null}
 
-        {previewExample ? (
+        {usesTemplate ? (
+          <div className="grid gap-1" data-batch-export-template="true">
+            <label className={FIELD_LABEL_CLASS} htmlFor={`${formId}-template`}>{COPY.template.label}</label>
+            <div className="flex min-w-0 items-center gap-2">
+              <input
+                aria-describedby={`${formId}-template-help`}
+                aria-invalid={templateProblem ? true : undefined}
+                className={`${FIELD_CLASS} min-w-0 grow font-mono`}
+                id={`${formId}-template`}
+                onChange={event => setDraft(current => ({ ...current, nameTemplate: event.target.value }))}
+                placeholder={COPY.template.defaultText}
+                ref={templateField}
+                spellCheck={false}
+                type="text"
+                value={draft.nameTemplate ?? ''}
+              />
+              <select
+                aria-label={COPY.template.insertLabel}
+                className={`${FIELD_CLASS} !w-auto shrink-0`}
+                onChange={(event) => {
+                  const token = NAME_TEMPLATE_TOKENS.find(item => item === event.target.value);
+                  if (token) insertToken(token);
+                }}
+                value=""
+              >
+                <option value="">{COPY.template.insertPrompt}</option>
+                {NAME_TEMPLATE_TOKENS.map(token => (
+                  <option key={token} value={token}>{COPY.template.tokens[token]}</option>
+                ))}
+              </select>
+            </div>
+            {templateProblem ? (
+              <p className="text-[11px] leading-4 text-primary" id={`${formId}-template-help`} role="alert">{templateProblem}</p>
+            ) : (
+              <p className={META_CLASS} id={`${formId}-template-help`}>
+                {templateParse?.ok && nameTemplateIsConstant(templateParse.parts) ? COPY.template.sameName : COPY.template.help}
+              </p>
+            )}
+            {templateProblem === null && previewNames.length > 0 ? (
+              <div className="grid gap-0.5 rounded-lg bg-panel-raised px-3 py-2" data-batch-export-template-names="true">
+                <span className={META_CLASS}>{COPY.template.firstNames}</span>
+                <ul aria-live="polite" className="grid gap-0.5" role="list">
+                  {previewNames.slice(0, 3).map(entry => (
+                    <li className="break-words font-medium text-primary" key={entry.id}>{entry.fileName}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {previewExample && !usesTemplate ? (
           <div className="flex min-w-0 items-baseline gap-2 rounded-lg bg-panel-raised px-3 py-2">
             <span className={`shrink-0 ${META_CLASS}`}>{COPY.previewLabel}</span>
             <p className="min-w-0 break-words font-medium text-primary" data-batch-export-preview="true">
