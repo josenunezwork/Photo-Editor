@@ -14,7 +14,7 @@ import { projectAskFixHeadKey, rememberProjectAskFixNote, resetProjectAskFixNote
 import { PROJECT_METHOD_NEED_CHECK_GROUPS } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { askHeldPhotoAnswer, askHeldPhotoReason } from './askStartingPointsCopy';
-import { ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS } from './askCopy';
+import { ASK_CLEAN_UP_TEXT_STARTER, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, askRemovalTarget, isOpenEndedStarter } from './askCopy';
 import { ASK_SET_START_COPY } from './askSetCopy';
 
 const THUMB = 'data:image/jpeg;base64,/9j/AA==';
@@ -263,7 +263,7 @@ it('moves an answering starter to the front only when the starters on offer have
 
 it('words every need-a-check reason as the strip does and names only starters Ask has', () => {
   const kinds = [...Object.keys(PROJECT_METHOD_NEED_CHECK_GROUPS), 'storage-full'] as ProjectMethodNeedCheckGroupKind[];
-  const offered = new Set([...ASK_SET_STARTERS, ...ASK_SHOP_SET_STARTERS].map(starter => starter.id));
+  const offered = new Set([...ASK_SET_STARTERS, ...ASK_SHOP_SET_STARTERS, ASK_CLEAN_UP_TEXT_STARTER].map(starter => starter.id));
   for (const kind of kinds) {
     const answer = askHeldPhotoAnswer(kind);
     expect(answer.reason.length, kind).toBeGreaterThan(0);
@@ -276,4 +276,47 @@ it('words every need-a-check reason as the strip does and names only starters As
   expect(askHeldPhotoAnswer('busy-background').starterId).toBe('set-white-background');
   expect(askHeldPhotoAnswer('outline-uncertain').line).toBeTruthy();
   expect(askHeldPhotoAnswer('no-product-found').line).toBeTruthy();
+});
+
+const TEXT_KINDS = ['overlay-text', 'possible-overlay-text', 'margin-text', 'edge-text-or-marks', 'adjacent-text-or-marks'] as const;
+
+it('answers every text or marks hold with Clean up text, which is a paid removal request written into the box', () => {
+  for (const kind of TEXT_KINDS) expect(askHeldPhotoAnswer(kind).starterId, kind).toBe(ASK_CLEAN_UP_TEXT_STARTER.id);
+  expect(ASK_CLEAN_UP_TEXT_STARTER.paid).toBe(true);
+  expect(isOpenEndedStarter(ASK_CLEAN_UP_TEXT_STARTER.text)).toBe(true);
+  expect(askRemovalTarget(ASK_CLEAN_UP_TEXT_STARTER.text)).toBe('text or marks');
+});
+
+it('offers Clean up text first, with the paid flag, for a held text photo when the image route is open', () => {
+  const p = project(4);
+  useLibraryStore.setState({ projects: [p] });
+  holdNote(p, 'overlay-text');
+  rememberProjectPhotoSelection(p.id, ['p1']);
+  const seen: { id: string; paid?: true }[] = [];
+  const view = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} imageRouteAvailable
+    renderChip={starter => { seen.push(starter); return chip(starter); }} />);
+  const offer = view.container.querySelector('[data-ask-clean-up-text]')!;
+  expect(offer.textContent).toBe('Clean up text');
+  expect(seen[0]).toMatchObject({ id: 'clean-up-text', paid: true });
+  expect(view.container.querySelector('[data-ask-set-starters]')!.compareDocumentPosition(offer) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+});
+
+it('does not offer Clean up text when the image route is closed, for a set, or for a non-text hold', () => {
+  const p = project(4);
+  useLibraryStore.setState({ projects: [p] });
+  holdNote(p, 'margin-text');
+  rememberProjectPhotoSelection(p.id, ['p1']);
+  const closed = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={chip} />);
+  expect(closed.container.querySelector('[data-ask-clean-up-text]')).toBeNull();
+  expect(closed.container.querySelector('[data-ask-held-reason]')).not.toBeNull();
+  closed.unmount();
+  rememberProjectPhotoSelection(p.id, ['p1', 'p2']);
+  const set = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} imageRouteAvailable renderChip={chip} />);
+  expect(set.container.querySelector('[data-ask-clean-up-text]')).toBeNull();
+  set.unmount();
+  resetProjectAskFixNotes();
+  holdNote(p, 'low-contrast');
+  rememberProjectPhotoSelection(p.id, ['p1']);
+  const other = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} imageRouteAvailable renderChip={chip} />);
+  expect(other.container.querySelector('[data-ask-clean-up-text]')).toBeNull();
 });

@@ -1336,7 +1336,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* A set's photos and starting points load as their own small chunk; selecting photos in a project warms it. */}
         {!view.source && canAdmitProjectSet && !setReviewOpen && !hasRequests ? <Suspense fallback={null}><AskSetStartingPoints
           label={projectSetLabel} sendable={starterSendable} onChoose={chooseStarter}
-          onMakeConsistent={props.onMakeConsistent} renderChip={starterButton} /></Suspense> : null}
+          onMakeConsistent={props.onMakeConsistent} renderChip={starterButton} imageRouteAvailable={props.imageRouteAvailable === true} /></Suspense> : null}
         {!view.source && !unboundAdmission && !checkingPhoto ? <div className="grid gap-2">
           {draft.text ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noSourceDraft}</p> : null}
           {/* The window drop handler owns importing; this card only opens the file picker. */}

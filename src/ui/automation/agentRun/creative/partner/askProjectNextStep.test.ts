@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ContextHoldReason, ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
 import { askProjectNextStep, type AskProjectNextStepInput } from './askProjectNextStepModel';
-import { ASK_PROJECT_NEXT_STEP_COPY } from './askProjectNextStepCopy';
+import { ASK_PROJECT_NEXT_STEP_COPY, askProjectHoldPhrase } from './askProjectNextStepCopy';
+import { holdReasonPhrase } from '@/lib/automation/project/context/contextWhyCopy';
 
 const note = (ordinal: number, holdReason: ContextHoldReason, jobId = 'job-1'): ContextNoteV1 => ({
   jobId, ordinal, holdReason, wouldApply: 'none',
@@ -46,6 +47,16 @@ describe('askProjectNextStep', () => {
   it('counts nothing for an unknown reason', () => {
     const step = askProjectNextStep(base({ notes: [note(2, 'unknown'), note(3, 'unknown')] }));
     expect(step).toEqual({ label: ASK_PROJECT_NEXT_STEP_COPY.unknown, jobId: 'job-1', remaining: null, reason: 'unknown' });
+  });
+
+  it.each([
+    ['product-body-altered', 'a change to the product itself'],
+    ['method-check-failed', 'a look step that did not pass'],
+    ['failed-checks', 'a result that did not pass its checks'],
+  ] as const)('names the check reason %s in its own words', (reason, words) => {
+    expect(askProjectHoldPhrase(reason)).toBe(words);
+    expect(askProjectHoldPhrase(reason)).toBe(holdReasonPhrase(reason));
+    expect(askProjectNextStep(base({ notes: [note(2, reason), note(3, reason)] }))?.label).toBe(`1 more photo in this run is held for ${words}.`);
   });
 
   it('names a reason with no plain name as the same reason', () => {

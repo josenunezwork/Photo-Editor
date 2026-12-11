@@ -18,6 +18,9 @@ export const ASK_STARTING_POINTS_COPY = Object.freeze({
 /** What Ask suggests for a photo a look held: a starter it already offers, or a line saying what to do. */
 export type AskHeldPhotoAnswer = Readonly<{ reason: string; starterId?: string; line?: string }>;
 
+/** Matches `ASK_CLEAN_UP_TEXT_STARTER.id` in askCopy (a test pins it). */
+export const CLEAN_UP_TEXT_ID = 'clean-up-text';
+
 const POINT_AND_SAY = 'Use Point on the product, then say what to keep.';
 
 /**
@@ -31,12 +34,12 @@ export function askHeldPhotoAnswer(kind: ProjectMethodNeedCheckGroupKind): AskHe
     case 'outline-uncertain': return { reason: 'product outline wasn’t clear', line: POINT_AND_SAY };
     case 'no-product-found': return { reason: 'no single product found', line: POINT_AND_SAY };
     case 'multiple-products': return { reason: 'more than one product in the photo', line: 'Use Point on the one product to keep.' };
-    // No set starter cleans up text or marks yet, so these get the reason alone.
-    case 'overlay-text': return { reason: 'text over the product' };
-    case 'possible-overlay-text': return { reason: 'possible text over the product' };
-    case 'margin-text': return { reason: 'text beside the product' };
-    case 'edge-text-or-marks': return { reason: 'text or marks at the edge of the photo' };
-    case 'adjacent-text-or-marks': return { reason: 'text or marks beside the product' };
+    // Text and marks are answered by Clean up text, which uses the removal route (paid, with its own consent).
+    case 'overlay-text': return { reason: 'text over the product', starterId: CLEAN_UP_TEXT_ID };
+    case 'possible-overlay-text': return { reason: 'possible text over the product', starterId: CLEAN_UP_TEXT_ID };
+    case 'margin-text': return { reason: 'text beside the product', starterId: CLEAN_UP_TEXT_ID };
+    case 'edge-text-or-marks': return { reason: 'text or marks at the edge of the photo', starterId: CLEAN_UP_TEXT_ID };
+    case 'adjacent-text-or-marks': return { reason: 'text or marks beside the product', starterId: CLEAN_UP_TEXT_ID };
     case 'low-contrast': return { reason: 'product blends into the background' };
     case 'person-or-animal': return { reason: 'may show a person or animal' };
     case 'would-enlarge': return { reason: 'too small for this size' };
