@@ -2738,6 +2738,19 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     hostParts.set(residueMattePartId(layerId), residue.alpha);
     return 'measured';
   };
+  /** Residue pixels (measureRecolorResidue) inside `box` on the working grid; null when no residue is measured. */
+  const measureRecolorResidueInBox = (active: LayerProgram, draft: LayerProgramExecutionResult | null, layerId: string,
+    box: NormRect): number | null => {
+    if (measureRecolorResidue(active, draft, layerId) !== 'measured') return null;
+    const alpha = hostParts.get(residueMattePartId(layerId));
+    if (!alpha) return null;
+    const { width, height } = workingSource;
+    const x0 = Math.max(0, Math.floor(box.left * width / NORM_RECT_GRID)), x1 = Math.min(width, Math.ceil(box.right * width / NORM_RECT_GRID));
+    const y0 = Math.max(0, Math.floor(box.top * height / NORM_RECT_GRID)), y1 = Math.min(height, Math.ceil(box.bottom * height / NORM_RECT_GRID));
+    let inside = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (alpha[y * width + x]) inside++;
+    return inside;
+  };
   const nearMissSetting = resolveNearMissSecondPaidSetting(input.nearMissSecondPaid);
   /** Paid layers that made their near-miss call: at most one per removal layer per task, and never a loop. */
   const nearMissRefined = new Set<string>();
@@ -6302,9 +6315,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       collars.set(layerId, collar);
       return 'measured';
     };
-    // A recolour's leftover surface colour in the reviewed draft (measureRecolorResidue). Called by the ladder only after
-    // the same recolour failed twice.
+    // A recolour's leftover surface colour in the reviewed draft (measureRecolorResidue). Called by the ladder after the
+    // same recolour failed twice, and (in-box count) on a recolour's first boxed residue finding (residue-first rung).
     const measureResidueForTarget = (layerId: string) => measureRecolorResidue(program!, execution ?? bestExecution, layerId);
+    const measureResidueInBoxForTarget = (layerId: string, box: NormRect) =>
+      measureRecolorResidueInBox(program!, execution ?? bestExecution, layerId, box);
     const surgicalScope = surgery?.layerId === repairDoubt.layerId && repairDoubt.about === 'what'
       ? surgery.remaining : undefined;
     const targetedSurgery = surgicalScope && sharePreviews && input.rankLayerCandidates
@@ -6339,6 +6354,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           triedForFinding: findings.tried(repairDoubt),
           markCollar: measureCollarForTarget,
           recolorResidue: measureResidueForTarget,
+          recolorResidueInBox: measureResidueInBoxForTarget,
           contactShadowBoxes: () => contactShadowBoxesFor(scene),
         });
     // A failed scoped fallback closes unscoped model redos. The paid regional step stays open: it is bound to the
