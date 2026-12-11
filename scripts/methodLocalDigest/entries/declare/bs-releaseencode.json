@@ -1,0 +1,6 @@
+{
+  "lane": "bs-releaseencode",
+  "files": ["scripts/catalogue/run.ts"],
+  "kind": "equivalent",
+  "reason": "Parallel Prepare (concurrency > 1) now runs the release-candidate encodeOutput and the evidence encodeRgba8Png calls in a worker_threads pool (scripts/catalogue/releaseEncodePool.ts) that imports the same exportImage.ts and pngWriter.ts modules; each result is awaited where the inline value was used, and any worker failure re-encodes in-thread. Serial Prepare is unchanged. releaseEncodePool.test.ts proves byte equality with the in-thread encode for opaque, transparent, 1xN, Nx1 and 4000x3000 RGBA at png and jpeg q1/74/85/95/100, crash/refusal/start-failure fallbacks to identical bytes, and a parallel runCatalogue whose released candidates and recorded sha256/encoder match the serial run byte for byte."
+}
