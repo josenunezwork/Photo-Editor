@@ -8,11 +8,11 @@ let browser: Browser;
 beforeAll(async () => {
   host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
   browser = host.browser;
-});
+}, 60_000);
 
 afterAll(async () => {
   await host?.close();
-});
+}, 60_000);
 
 describe('upstream effect caching and fast histogram readback', () => {
   it('never recomputes unchanged upstream nodes or upstream adjustment layers on downstream edits', async () => {
