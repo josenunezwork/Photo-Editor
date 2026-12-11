@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   emptyHotFolderLedger,
+  HotFolderLedgerDamagedError,
   isHotFolderOwnOutput,
   isNewToHotFolderLedger,
   parseHotFolderLedger,
@@ -23,17 +24,25 @@ describe('hot folder ledger', () => {
     expect(ledger.entries['a.jpg']).toEqual({ size: 1, modified: 2, state: 'failed', updatedAt: 3 });
   });
 
-  it('turns unreadable bytes into an empty ledger and drops malformed entries', () => {
+  it('reads a missing or empty file as an empty ledger', () => {
     expect(parseHotFolderLedger(null)).toEqual(emptyHotFolderLedger());
-    expect(parseHotFolderLedger(bytes('{not json'))).toEqual(emptyHotFolderLedger());
-    expect(parseHotFolderLedger(bytes({ version: 2, entries: {} }))).toEqual(emptyHotFolderLedger());
-    const ledger = parseHotFolderLedger(bytes({ version: 1, entries: {
-      good: { size: 1, modified: 2, state: 'done', updatedAt: 3 },
-      badState: { size: 1, modified: 2, state: 'maybe', updatedAt: 3 },
-      badSize: { size: -1, modified: 2, state: 'done', updatedAt: 3 },
-      badSubmitted: { size: 1, modified: 2, state: 'queued', submitted: 'yes', updatedAt: 3 },
-    } }));
-    expect(Object.keys(ledger.entries)).toEqual(['good']);
+    expect(parseHotFolderLedger(new Uint8Array())).toEqual(emptyHotFolderLedger());
+  });
+
+  it('refuses damaged or unsupported bytes and malformed entries instead of forgetting them', () => {
+    const good = { size: 1, modified: 2, state: 'done', updatedAt: 3 };
+    for (const damaged of [
+      bytes('{not json'),
+      bytes('null'),
+      bytes({ version: 2, entries: {} }),
+      bytes({ version: 1 }),
+      bytes({ version: 1, entries: [] }),
+      bytes({ version: 1, entries: { good, badState: { size: 1, modified: 2, state: 'maybe', updatedAt: 3 } } }),
+      bytes({ version: 1, entries: { good, badSize: { size: -1, modified: 2, state: 'done', updatedAt: 3 } } }),
+      bytes({ version: 1, entries: { good, badSubmitted: { size: 1, modified: 2, state: 'queued', submitted: 'yes', updatedAt: 3 } } }),
+    ]) {
+      expect(() => parseHotFolderLedger(damaged)).toThrow(HotFolderLedgerDamagedError);
+    }
   });
 
   it('treats a new path, size or modified time as new', () => {

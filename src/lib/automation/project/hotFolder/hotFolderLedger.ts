@@ -1,8 +1,9 @@
 // The hot folder's ledger: what it has done with each photo it found, kept as a small JSON file inside
 // the hot folder's own output subfolder, so a relaunch never runs a finished photo again and no
 // IndexedDB schema changes. Keyed by the photo's relative path; a new size or modified time makes
-// the photo new again. Parsing is tolerant: an entry that is not exactly the documented shape is
-// dropped, never trusted.
+// the photo new again. Parsing is strict: bytes that are not exactly the documented shape, down to a
+// single entry, are refused as damaged, never trusted and never read as an empty ledger (that would
+// forget finished photos and run them again).
 
 export const HOT_FOLDER_LEDGER_FILE = '.gimpshop-hotfolder.json';
 export const HOT_FOLDER_LEDGER_VERSION = 1 as const;
@@ -58,21 +59,28 @@ function readEntry(value: unknown): HotFolderLedgerEntry | null {
   };
 }
 
-/** Bytes from the ledger file become a ledger; anything unreadable becomes an empty one. */
+/** The saved ledger exists but is not a version-1 ledger in the documented shape. */
+export class HotFolderLedgerDamagedError extends Error {
+  constructor(detail: string) {
+    super(`The hot folder's ledger is damaged: ${detail}`);
+    this.name = 'HotFolderLedgerDamagedError';
+  }
+}
+
+/** Bytes from the ledger file become a ledger; no bytes (no file yet) an empty one. Throws `HotFolderLedgerDamagedError` otherwise. */
 export function parseHotFolderLedger(bytes: Uint8Array | null): HotFolderLedger {
   if (!bytes || bytes.byteLength === 0) return emptyHotFolderLedger();
   let parsed: unknown;
-  try { parsed = JSON.parse(new TextDecoder().decode(bytes)); } catch { return emptyHotFolderLedger(); }
-  if (typeof parsed !== 'object' || parsed === null) return emptyHotFolderLedger();
+  try { parsed = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new HotFolderLedgerDamagedError('not JSON'); }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new HotFolderLedgerDamagedError('not an object');
   const raw = parsed as Record<string, unknown>;
-  if (raw.version !== HOT_FOLDER_LEDGER_VERSION || typeof raw.entries !== 'object' || raw.entries === null || Array.isArray(raw.entries)) {
-    return emptyHotFolderLedger();
-  }
+  if (raw.version !== HOT_FOLDER_LEDGER_VERSION) throw new HotFolderLedgerDamagedError('unsupported version');
+  if (typeof raw.entries !== 'object' || raw.entries === null || Array.isArray(raw.entries)) throw new HotFolderLedgerDamagedError('no entries');
   const entries: Record<string, HotFolderLedgerEntry> = {};
   for (const [path, value] of Object.entries(raw.entries as Record<string, unknown>)) {
-    if (!isShortString(path)) continue;
-    const entry = readEntry(value);
-    if (entry) entries[path] = entry;
+    const entry = isShortString(path) ? readEntry(value) : null;
+    if (!entry) throw new HotFolderLedgerDamagedError('a malformed entry');
+    entries[path] = entry;
   }
   return { version: HOT_FOLDER_LEDGER_VERSION, entries };
 }

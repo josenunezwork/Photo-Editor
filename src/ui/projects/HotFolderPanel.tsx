@@ -36,6 +36,18 @@ function headOf(ref: LibraryDocumentRef): string {
   return `${head?.tileDocumentId ?? ref.source.kind}:${head?.revisionAtAdd ?? ''}`;
 }
 
+/**
+ * The untouched project photo the import path matched `file` against: same exact name and the same
+ * source bytes, from the import path's own duplicate index. Null when it cannot be told.
+ */
+async function untouchedProjectCopy(file: File, documents: readonly LibraryDocumentRef[] | undefined): Promise<LibraryDocumentRef | null> {
+  const { buildExistingPhotoCandidateIndex, computeSourceByteHash, normalizeExactFileName } = await import('@/lib/library/bulkIngestDuplicates');
+  const hash = await computeSourceByteHash(file);
+  const candidates = hash ? buildExistingPhotoCandidateIndex(documents)?.get(normalizeExactFileName(file.name)) ?? [] : [];
+  const match = candidates.find(candidate => (candidate.kind === 'handle' ? candidate.hintHash : candidate.sourceByteHash) === hash);
+  return match ? documents?.find(ref => ref.id === match.docId) ?? null : null;
+}
+
 /** The real collaborators: the existing import path and the existing Look run entry, loaded on first use. */
 function hotFolderDeps(folders: PlatformFoldersSection, projectId: string, methodId: string,
   submit: ReturnType<typeof useAutomationJobCoordinator>['submitProjectMethod']): HotFolderDeps {
@@ -55,7 +67,10 @@ function hotFolderDeps(folders: PlatformFoldersSection, projectId: string, metho
       if (ref) {
         return { kind: 'added', documentId: ref.id, head: headOf(ref) };
       }
-      return (summary.alreadyInProject ?? 0) > 0 ? { kind: 'already-in-project' } : { kind: 'failed' };
+      if ((summary.alreadyInProject ?? 0) === 0) return { kind: 'failed' };
+      // Already there untouched (for example added just before the app closed): find which photo, so it still gets the Look.
+      const existing = await untouchedProjectCopy(file, currentProject(projectId)?.documents);
+      return existing ? { kind: 'already-in-project', documentId: existing.id, head: headOf(existing) } : { kind: 'failed' };
     },
     async runLook(documentIds) {
       const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([

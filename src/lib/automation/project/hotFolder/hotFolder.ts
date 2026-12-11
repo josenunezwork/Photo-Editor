@@ -13,6 +13,7 @@ import type { PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import {
   emptyHotFolderLedger,
   HOT_FOLDER_LEDGER_FILE,
+  HotFolderLedgerDamagedError,
   isHotFolderOwnOutput,
   isNewToHotFolderLedger,
   parseHotFolderLedger,
@@ -52,7 +53,8 @@ export interface HotFolderConfig {
   readonly outputSubfolder: string;
 }
 
-export type HotFolderPauseReason = 'person' | 'gone' | 'too-many' | 'no-output-folder' | 'failed';
+/** `ledger-damaged`: the saved ledger could not be understood; it is left untouched and nothing runs. */
+export type HotFolderPauseReason = 'person' | 'gone' | 'too-many' | 'no-output-folder' | 'ledger-damaged' | 'failed';
 
 export type HotFolderStatus =
   | { readonly kind: 'off' }
@@ -61,8 +63,12 @@ export type HotFolderStatus =
 /** What adding one photo to the project gave. */
 export type HotFolderAddResult =
   | { readonly kind: 'added'; readonly documentId: string; readonly head: string }
-  /** The same photo is already in the project (for example added just before the app closed). */
-  | { readonly kind: 'already-in-project' }
+  /**
+   * The same photo is already in the project, untouched (for example added just before the app closed,
+   * before the ledger was saved): it is queued for the Look like a new one. A caller that cannot say
+   * which project photo it is returns `failed`.
+   */
+  | { readonly kind: 'already-in-project'; readonly documentId: string; readonly head: string }
   | { readonly kind: 'failed' };
 
 export type HotFolderRunResult = 'started' | 'busy' | 'failed';
@@ -206,8 +212,14 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   const loadLedger = async (): Promise<boolean> => {
     if (ledgerLoaded) return true;
     const read = await folders.read({ grantId, path: ledgerPath });
-    if (read.ok) ledger = parseHotFolderLedger(read.value);
-    else if (read.code === 'not-found') ledger = emptyHotFolderLedger();
+    if (read.ok) {
+      try { ledger = parseHotFolderLedger(read.value); } catch (error) {
+        // A damaged ledger is never replaced or read as empty: the person sees why it paused.
+        if (!(error instanceof HotFolderLedgerDamagedError)) throw error;
+        await pauseFor('ledger-damaged');
+        return false;
+      }
+    } else if (read.code === 'not-found') ledger = emptyHotFolderLedger();
     else {
       // Never start from an empty ledger when the saved one could not be read: that would run finished photos again.
       await pauseFor(reasonFor(read.code));
@@ -296,8 +308,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       const previous = ledger.entries[entry.path]?.output;
       const base = { size: entry.size, modified: entry.modified, ...(previous ? { output: previous } : {}) };
       // Recorded even if a pause arrived meanwhile: the photo is in the project now.
-      record(entry.path, added.kind === 'added' ? { ...base, state: 'queued', documentId: added.documentId, head: added.head }
-        : added.kind === 'already-in-project' ? { ...base, state: 'done' } : { ...base, state: 'failed' });
+      record(entry.path, added.kind === 'failed' ? { ...base, state: 'failed' }
+        : { ...base, state: 'queued', documentId: added.documentId, head: added.head });
       if (!running) break;
     }
     if (!await saveLedger() || !running) return;

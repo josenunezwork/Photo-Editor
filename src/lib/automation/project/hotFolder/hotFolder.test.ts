@@ -290,15 +290,34 @@ describe('hot folder', () => {
     expect(h.added).toEqual([]);
   });
 
-  it('crash between adding a photo and saving the ledger: the next start does not add or run it twice', async () => {
+  it('crash between adding a photo and saving the ledger: the next start runs the Look on the photo already in the project', async () => {
     // State on disk after the crash: the photo is in the project, the ledger has no entry for it.
     const folder = new FakeFolder();
     folder.put('a.jpg', 'aaa');
-    const h = harness(folder, { add: () => ({ kind: 'already-in-project' }) });
+    const h = harness(folder, { add: () => ({ kind: 'already-in-project', documentId: 'doc7', head: 'h0' }) });
+    h.heads.set('doc7', 'h0');
     await h.hot.start();
     await h.tick();
-    expect(h.runs).toEqual([]);
-    expect(parseHotFolderLedger(folder.files.get(LEDGER)!.bytes).entries['a.jpg']).toMatchObject({ state: 'done' });
+    expect(h.runs).toEqual([['doc7']]);
+    expect(parseHotFolderLedger(folder.files.get(LEDGER)!.bytes).entries['a.jpg'])
+      .toMatchObject({ state: 'queued', documentId: 'doc7', head: 'h0', submitted: true });
+    // Its kept result is then written out like any other.
+    h.heads.set('doc7', 'h1');
+    await h.hot.collectKept();
+    expect(parseHotFolderLedger(folder.files.get(LEDGER)!.bytes).entries['a.jpg']).toMatchObject({ state: 'done', output: `${OUT}/a.png` });
+  });
+
+  it('a damaged saved ledger pauses instead of starting over, and is left as it was', async () => {
+    const folder = new FakeFolder();
+    folder.put(LEDGER, '{"version":1,"entries":{"a.jpg":{"size":3,"modified":1,"state":"done","updatedAt":1}');
+    folder.put('a.jpg', 'aaa');
+    const before = folder.files.get(LEDGER)!.bytes;
+    const h = harness(folder);
+    await h.hot.start();
+    await h.tick();
+    expect(h.hot.status()).toMatchObject({ kind: 'paused', reason: 'ledger-damaged' });
+    expect(h.added).toEqual([]);
+    expect(folder.files.get(LEDGER)!.bytes).toBe(before);
   });
 
   it('an unreadable saved ledger pauses instead of starting over', async () => {

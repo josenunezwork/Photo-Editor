@@ -17,7 +17,10 @@ output folder inside it (default `GIMPshop output`).
   only files it wrote itself. It never moves, replaces or deletes an original.
 - The ledger (path, size, modified time, state) lives in the output folder, so no IndexedDB schema
   changes and a relaunch never runs a finished photo again. A file with a new size or modified time
-  counts as new.
+  counts as new. A ledger that exists but is damaged or of another version is never read as empty or
+  rewritten: the hot folder pauses and says so. A photo the import path finds already in the project,
+  untouched (added just before a crash, before the ledger was saved), is queued for the Look like a
+  new one rather than counted as done.
 - After a relaunch the hot folder comes back paused; the person presses Resume. It never starts in a
   browser (there is no `host.folders`).
 - The run uses the same entry and policy as applying a Look to photos it has not covered yet: on this
