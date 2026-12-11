@@ -11,7 +11,7 @@ import { ProjectMethodInspector, type ProjectMethodInspectorPrefetch } from './P
 import { ProjectMethodStorefrontTile } from './ProjectMethodStorefrontTile';
 import { projectMethodBackdropOf, projectMethodGuidesOf } from './projectMethodGuides';
 import { ProjectMethodComparisonCache } from './projectMethodComparisonCache';
-import { differenceLine, ProjectMethodResultMetrics, rankResults, rankResultsAgainst, referenceDifferenceLine, RESULT_DIFFERENCE_MIN_ROWS } from './projectMethodResultDifference';
+import { differenceLine, ProjectMethodResultMetrics, rankResults, rankResultsAgainst, referenceDifferenceLine, RESULT_DIFFERENCE_MIN_ROWS, startResultMeasureWorker, type ResultMeasureClient } from './projectMethodResultDifference';
 import { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { buildApprovedMarginTextSetting, deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { isMethodCapabilityBindingEnabled, type GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -314,6 +314,17 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   // Numbers only; survives the pixel cache's eviction and re-measures a new candidate digest.
   const resultMetrics = useRef(new ProjectMethodResultMetrics());
   const [metricsRevision, setMetricsRevision] = useState(0);
+  // One measure worker for the review's life, made on the idle pass's first row; null once it cannot run.
+  const measureWorker = useRef<ResultMeasureClient | null | undefined>(undefined);
+  const resultMeasurer = useCallback((): ResultMeasureClient | null => {
+    if (measureWorker.current === undefined) {
+      measureWorker.current = typeof Worker === 'function'
+        ? startResultMeasureWorker(() => new Worker(new URL('./projectMethodResultMeasure.worker.ts', import.meta.url), { type: 'module' }))
+        : null;
+    }
+    return measureWorker.current?.failed ? null : measureWorker.current;
+  }, []);
+  useEffect(() => () => { measureWorker.current?.dispose(); measureWorker.current = undefined; }, []);
   // Belongs to Review, not the inspector, so it holds across opening and closing the inspector.
   const [inspectorAutoAdvance, setInspectorAutoAdvance] = useState(false);
   const comparisonCache = useRef(new ProjectMethodComparisonCache());
@@ -803,10 +814,16 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (loading.current || comparisonLifetime.current !== lifetime) return;
       started = true;
       loading.current = true;
-      void automationJobsDatabase.readMethodCandidate(jobId, next.ordinal).catch(() => null).then(record => {
+      void automationJobsDatabase.readMethodCandidate(jobId, next.ordinal).catch(() => null).then(async record => {
+        const pixels = record && record.payloadDigest === next.candidateDigest ? record.candidate.preview : null;
+        // The record is this pass's own read, so the worker takes its pixels; a failed worker leaves the row unmeasured
+        // and the next pass reads it again and measures it here.
+        const worker = pixels && comparisonLifetime.current === lifetime ? resultMeasurer() : null;
+        const offPage = worker && pixels ? await worker.measure(next.documentRefId, pixels).then(metrics => ({ metrics }), () => null) : null;
         loading.current = false;
         if (comparisonLifetime.current !== lifetime) return;
-        resultMetrics.current.fill(next, record && record.payloadDigest === next.candidateDigest ? record.candidate.preview : null);
+        if (offPage) resultMetrics.current.record(next, offPage.metrics);
+        else if (!worker) resultMetrics.current.fill(next, pixels);
         setMetricsRevision(revision => revision + 1);
         setVisibilityRevision(revision => revision + 1);
       });
@@ -818,7 +835,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (idle !== null) cancelIdleCallback(idle);
       if (timer !== null) clearTimeout(timer);
     };
-  }, [jobId, metricsRevision, mostDifferentStates, previews, rows, settlingPhotos, terminal, visibilityRevision]);
+  }, [jobId, metricsRevision, mostDifferentStates, previews, resultMeasurer, rows, settlingPhotos, terminal, visibilityRevision]);
   const changed = useMemo(() => terminal ? passingOrdinals(rows) : [], [rows, terminal]);
   const warmKeep = useRef<ReturnType<typeof warmProjectMethodKeepWorker> | null>(null);
   const canWarmKeep = !!actions && !!profile && changed.length > 1;
