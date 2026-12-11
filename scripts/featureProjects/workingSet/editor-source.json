@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9a345ae4cdaec8b169372c48543a33f2c9f91fac",
-  "editorRevision": "9a345ae4cdaec8b169372c48543a33f2c9f91fac",
+  "qualifiedBase": "170d2a79abd9c0ea13e99fa9b10f26771f464b1c",
+  "editorRevision": "170d2a79abd9c0ea13e99fa9b10f26771f464b1c",
   "files": [
     {
       "path": "index.html",
@@ -736,8 +736,8 @@
     },
     {
       "path": "scripts/check-ui-contract.ts",
-      "sha256": "f81a4548d52f82b76fcf719f5d7c27535a9e20704bdab569ce8df4c10e20d09e",
-      "bytes": 92621
+      "sha256": "1bc6543e1e258d4e7edb77b4f39a389729b7afbc08451db53e8cd89ad3164881",
+      "bytes": 98790
     },
     {
       "path": "scripts/check-vendor-bundle-digest.ts",
