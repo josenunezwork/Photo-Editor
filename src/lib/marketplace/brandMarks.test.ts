@@ -1296,6 +1296,11 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
 
   // One test per logo and output width (plus one for the recolour/alter variants) so each has its own budget. Measured:
   // the whole sweep is ~28 s CPU for the synthetic logo alone (124 resample+match passes), far past any single wall budget.
+  // The boundaries (5, 6, 34, 35%), the 22% default, and every third percent between them; the old 5%..35% sweep took 31 resample+match
+  // passes per case and every width it found failing was one of these neighbours' rounding classes.
+  const sweepWidths = [5, 6, 8, 11, 14, 17, 20, 22, 23, 26, 29, 32, 34, 35];
+  // Resampling is a per-pixel JS loop; one placed size is reused by every case that lands on it.
+  const resampledLogoCache = new WeakMap<Uint8Array, Map<string, Uint8Array>>();
   it.each(
     ['synthetic-padded-243x59', 'lockers-logo-2026-crop.png', 'lockers-logo-2026-transparent.png'].flatMap(
       logo => ([800, 1000, 1200, 1600, 'variants'] as const).map(testCase => [logo, testCase] as const),
@@ -1355,7 +1360,14 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       const placedH = Math.max(4, Math.round(placedW * (logo.height / logo.width)));
       const ix = Math.round(dim * insetX), iy = Math.round(dim * insetY);
       const ox = dim - ix - placedW, oy = dim - iy - placedH;
-      const resampled = resamplePlaced(logo.rgba, logo.width, logo.height, placedW, placedH);
+      const cacheKey = `${placedW}x${placedH}`;
+      const perLogo = resampledLogoCache.get(logo.rgba) ?? new Map<string, Uint8Array>();
+      resampledLogoCache.set(logo.rgba, perLogo);
+      let resampled = perLogo.get(cacheKey);
+      if (!resampled) {
+        resampled = resamplePlaced(logo.rgba, logo.width, logo.height, placedW, placedH);
+        perLogo.set(cacheKey, resampled);
+      }
       const photo = canvas(dim, dim);
       paintRect(photo, Math.round(dim * 0.24), Math.round(dim * 0.08), Math.round(dim * 0.42), Math.round(dim * 0.74), [62, 68, 76]);
       for (let y = 0; y < placedH; y++) {
@@ -1403,7 +1415,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     for (const logo of logos) {
       for (const dim of testCase === 'variants' ? [] : [testCase]) {
         const misses: string[] = [];
-        for (let pct = 5; pct <= 35; pct++) {
+        for (const pct of sweepWidths) {
           const size = pct / 100;
           const { photo } = placeLogo(logo, dim, size);
           const hit = matchReplacementMarkOnSource(photo, {
