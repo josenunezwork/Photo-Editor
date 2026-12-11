@@ -14,8 +14,8 @@ import {
 } from '@/lib/segmentation/sam31Protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
-import { SceneSamMemo } from '../../../../scripts/generalImageWorker/sceneModelWorkerAdapter';
-import { createGeneralImageWorkerService } from '../../../../scripts/generalImageWorker/service';
+import { SceneSamMemo } from '@/../scripts/generalImageWorker/sceneModelWorkerAdapter';
+import { createGeneralImageWorkerService } from '@/../scripts/generalImageWorker/service';
 
 // Concurrent first scene questions about a photo that was never warmed: one sends the photo, the rest name it.
 
