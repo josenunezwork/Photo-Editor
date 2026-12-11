@@ -1,6 +1,0 @@
-{
-  "lane": "es-edgering",
-  "files": ["src/lib/automation/generalImage/compressionRepair.ts"],
-  "kind": "equivalent",
-  "reason": "lumaEdgeDistances seeds from each opaque-pair step once (same Math.abs on the same float32 values, threshold compares only) and propagates both planes in one paired sweep (propagateDistancePair, same per-pixel minimum as propagateDistance); measureRinging hoists row offsets with main's pixel set, Laplacian term order and summation order. Byte-equal planes and identical measure() reports vs main's copied oracles on 16 synthetic images (compressionRepair.ringing.test.ts) and on 2 synthetic + 12 engspeed1 captures offline; dering repair bytes equal main's. No output changes."
-}

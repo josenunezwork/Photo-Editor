@@ -1,14 +1,14 @@
 {
-  "base": "3da0b7b76062f888ce5949b34f0d5d9835ba2ea3022a03ff0e90660c9bd7e464",
-  "accepted": "1133d48b5eb8d14883bcba882a8a872dd6f769eed0e6446994a99bb13fb76bf1",
+  "base": "1133d48b5eb8d14883bcba882a8a872dd6f769eed0e6446994a99bb13fb76bf1",
+  "accepted": "e6808d8f97912c3d577c1f0d7785991dfeaa7bcb93d3d1bf3b8b99381af76b49",
   "declarations": [
     {
-      "lane": "es-controlcrop",
+      "lane": "es-edgering",
       "files": [
-        "src/lib/automation/generalImage/criticCoverageKernel.ts"
+        "src/lib/automation/generalImage/compressionRepair.ts"
       ],
       "kind": "equivalent",
-      "reason": "findControlCrop's per-pixel luma edge energy of `before` is memoised per source buffer (sharing the null-subject rim's WeakMap entry: a hit needs equal width/height and a byte-equal snapshot, so a mutated or new buffer recomputes every plane). The stored Float32 values are the ones the old pass wrote, blocked pixels still add nothing to the energy integral in the same order, and the window search, thresholds and tie-breaks are unchanged; criticCoverageKernel.controlCrop.test.ts compares the control box to the pre-change findControlCrop on synthetic pairs, and the offline bench deep-equals the ranked output on all 12 engspeed1 captures. No saved Look can produce different output."
+      "reason": "lumaEdgeDistances seeds from each opaque-pair step once (same Math.abs on the same float32 values, threshold compares only) and propagates both planes in one paired sweep (propagateDistancePair, same per-pixel minimum as propagateDistance); measureRinging hoists row offsets with main's pixel set, Laplacian term order and summation order. Byte-equal planes and identical measure() reports vs main's copied oracles on 16 synthetic images (compressionRepair.ringing.test.ts) and on 2 synthetic + 12 engspeed1 captures offline; dering repair bytes equal main's. No output changes."
     }
   ],
   "legacyIdentity": []
