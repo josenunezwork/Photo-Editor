@@ -1,0 +1,43 @@
+# Desktop packaging. Unsigned in the Apple sense: the app is signed ad hoc ("-") so arm64 will run
+# it on this Mac, and nothing is notarised or published. Every path is relative to `desktop/`.
+appId: app.gimpshop.desktop
+productName: GIMPshop
+asar: true
+# Use the Electron build already installed under desktop/node_modules; nothing is downloaded.
+electronDist: node_modules/electron/dist
+electronVersion: 45.7.0
+directories:
+  output: ../.tmp/desktop-out
+# Only the esbuild bundle goes into the app archive; `extraMetadata.main` points into it.
+files:
+  - package.json
+  - from: ../.tmp/desktop-build
+    to: .
+    filter:
+      - "**/*"
+      - "!package.json"
+extraMetadata:
+  main: main.js
+# The web build is served from the app resources, outside the archive.
+extraResources:
+  - from: ../.tmp/desktop-web
+    to: web
+mac:
+  target:
+    - target: dir
+      arch:
+        - arm64
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  icon: ../public/icon-512.png
+# Electron fuses, flipped at package time and read back by the package script.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  loadBrowserProcessSpecificV8Snapshot: false
+  grantFileProtocolExtraPrivileges: false

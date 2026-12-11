@@ -148,7 +148,7 @@ describe('desktop host', () => {
       { ok: true, value: [{ id: GRANT, name: 'Shoots' }], extra: 1 },
       { ok: true, value: [{ id: 'not-hex', name: 'Shoots' }] },
       { ok: false, code: 'boom' },
-      { ok: false, code: 'denied', stack: '/Users/x' },
+      { ok: false, code: 'denied', stack: '/Users/dev' },
       undefined,
     ];
     const { bridge } = fakeBridge((channel) => (channel === 'capabilities'
@@ -263,7 +263,7 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
   'folders.pick': {
     good: {}, badRequests: [{ path: '/' }],
     goodReply: { id: GRANT, name: 'Shoots' },
-    badReplies: [{ id: GRANT, name: 'a/b' }, { id: GRANT, name: '' }, { id: GRANT, name: 'x', path: '/Users/x' }, { id: 'nope', name: 'x' }],
+    badReplies: [{ id: GRANT, name: 'a/b' }, { id: GRANT, name: '' }, { id: GRANT, name: 'x', path: '/Users/dev' }, { id: 'nope', name: 'x' }],
   },
   'folders.grants': {
     good: {}, badRequests: [{ all: true }],
@@ -285,7 +285,7 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
       [{ path: 'b.jpg', kind: 'link', size: 10, modified: 0 }],
       [{ path: 'b.jpg', kind: 'file', size: -1, modified: 0 }],
       [{ path: 'b.jpg', kind: 'file', size: 1, modified: Number.NaN }],
-      [{ path: 'b.jpg', kind: 'file', size: 1, modified: 0, absolute: '/Users/x/b.jpg' }],
+      [{ path: 'b.jpg', kind: 'file', size: 1, modified: 0, absolute: '/Users/dev/b.jpg' }],
       new Array(DESKTOP_MAX_FILES + 1).fill({ path: 'b.jpg', kind: 'file', size: 1, modified: 0 }),
     ],
   },

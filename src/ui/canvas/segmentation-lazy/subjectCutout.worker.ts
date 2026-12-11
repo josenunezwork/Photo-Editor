@@ -86,6 +86,7 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
     return;
   }
   let response: SubjectCutoutWorkerResponse;
+  let personMatte = null as Uint8Array | null;
   try {
     configure(data.wasmUrl);
     await configureSubjectCutoutRuntime(data.wasmUrl);
@@ -99,6 +100,8 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
           onFaceGrid: face => { faceGrid = face; },
           onRefusalReason: reason => { refusalReason = reason; },
           ...(data.reportBusyScene ? { onBusyScene: scene => { busyScene = scene; } } : {}),
+          // Copied by the cutout for this caller alone, so its buffer moves to the page instead of being cloned.
+          ...(data.reportPersonMatte ? { onPersonMatte: matte => { personMatte = matte; } } : {}),
         });
     response = {
       id: data.id,
@@ -107,11 +110,14 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
       ...(faceGrid ? { faceGrid } : {}),
       ...(refusalReason ? { refusalReason } : {}),
       ...(busyScene ? { busyScene } : {}),
+      ...(data.kind === 'cutout' && data.reportPersonMatte ? { personMatte } : {}),
     };
   } catch (error) {
     response = { id: data.id, ok: false, error: error instanceof Error ? error.message : 'subject-cutout-unavailable' };
   } finally {
     jobs.delete(data.id);
   }
-  self.postMessage(response);
+  const matteBuffer = response.ok && 'result' in response ? response.personMatte?.buffer : undefined;
+  if (matteBuffer instanceof ArrayBuffer) self.postMessage(response, { transfer: [matteBuffer] });
+  else self.postMessage(response);
 };

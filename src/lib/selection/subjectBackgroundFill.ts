@@ -970,46 +970,55 @@ const ENCLOSED_BACKDROP_OPEN = 0.1;
  * matches the measured backdrop closely and is ringed by product that plainly does not. A pale product on a pale
  * backdrop fails the second test (its surround is nearly the backdrop colour too), so its body is never marked.
  */
-function findEnclosedBackdrop(input: {
+export function findEnclosedBackdrop(input: {
   readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray;
   readonly subjectAlpha: Uint8Array; readonly sweep: StudioSweepField; readonly reach: number;
 }): Uint8Array | null {
   const { width, height, rgba, subjectAlpha, sweep, reach } = input;
   const n = width * height;
   const diff = new Uint8Array(n), label = new Int32Array(n), dist = new Uint8Array(n).fill(255);
-  const bPix = new Float64Array(3);
+  const threshold = sweep.sweepThreshold;
+  const { gw, grid, x0T, x1T, fxT } = sweep;
   const sxScale = sweep.width / width, syScale = sweep.height / height;
-  const queue = new Int32Array(n);
-  let tail = 0;
+  // The sweep is sampled as `sampleStudioSweepAt` does, with the same products in the same order, but the row's grid
+  // rows and weights are read once per row.
   for (let y = 0; y < height; y += 1) {
     const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * syScale));
+    const y0 = sweep.y0T[wy]!, y1 = sweep.y1T[wy]!, fy = sweep.fyT[wy]!, gy = 1 - fy;
+    const row = y * width;
     for (let x = 0; x < width; x += 1) {
-      const i = y * width + x;
+      const i = row + x;
       if (subjectAlpha[i]! < 200) { diff[i] = 255; continue; }
-      sampleStudioSweepAt(sweep, Math.min(sweep.width - 1, Math.floor((x + 0.5) * sxScale)), wy, bPix);
+      const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sxScale));
+      const x0 = x0T[wx]!, x1 = x1T[wx]!, fx = fxT[wx]!, gx = 1 - fx;
+      const i00 = (y0 * gw + x0) * 3, i01 = (y0 * gw + x1) * 3, i10 = (y1 * gw + x0) * 3, i11 = (y1 * gw + x1) * 3;
       let d = 0;
-      for (let c = 0; c < 3; c += 1) d = Math.max(d, Math.abs(rgba[i * 4 + c]! - bPix[c]!));
+      for (let c = 0; c < 3; c += 1) {
+        const b = (grid[i00 + c]! * gx + grid[i01 + c]! * fx) * gy + (grid[i10 + c]! * gx + grid[i11 + c]! * fx) * fy;
+        d = Math.max(d, Math.abs(rgba[i * 4 + c]! - b));
+      }
       diff[i] = Math.min(254, Math.round(d));
     }
   }
   // Label each close-matching patch, then walk outward `reach` pixels carrying the label, past the soft edge.
-  let labels = 0;
-  const stack: number[] = [];
+  // One Int32 plane holds both the visit queue (from the front) and the flood's stack (from the back): a pixel is on
+  // at most one of them, so they never meet. Neighbours go left, right, up, down, the order labels and steps rely on.
+  const queue = new Int32Array(n);
+  let tail = 0, top = n, labels = 0;
   for (let seed = 0; seed < n; seed += 1) {
-    if (label[seed] || diff[seed]! > sweep.sweepThreshold) continue;
+    if (label[seed] || diff[seed]! > threshold) continue;
     labels += 1;
     label[seed] = labels;
-    stack.push(seed);
-    while (stack.length) {
-      const i = stack.pop()!;
+    queue[--top] = seed;
+    while (top < n) {
+      const i = queue[top++]!;
       dist[i] = 0;
       queue[tail++] = i;
       const x = i % width;
-      for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) {
-        if (j < 0 || j >= n || label[j] || diff[j]! > sweep.sweepThreshold) continue;
-        label[j] = labels;
-        stack.push(j);
-      }
+      if (x > 0 && !label[i - 1] && diff[i - 1]! <= threshold) { label[i - 1] = labels; queue[--top] = i - 1; }
+      if (x < width - 1 && !label[i + 1] && diff[i + 1]! <= threshold) { label[i + 1] = labels; queue[--top] = i + 1; }
+      if (i >= width && !label[i - width] && diff[i - width]! <= threshold) { label[i - width] = labels; queue[--top] = i - width; }
+      if (i + width < n && !label[i + width] && diff[i + width]! <= threshold) { label[i + width] = labels; queue[--top] = i + width; }
     }
   }
   if (!labels) return null;
@@ -1022,13 +1031,11 @@ function findEnclosedBackdrop(input: {
       else if (diff[i]! > sweep.sweepThreshold + 24) product[label[i]!]! += 1;
       continue;
     }
-    const x = i % width;
-    for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) {
-      if (j < 0 || j >= n || dist[j] !== 255) continue;
-      dist[j] = step + 1;
-      label[j] = label[i]!;
-      queue[tail++] = j;
-    }
+    const x = i % width, l = label[i]!, next = step + 1;
+    if (x > 0 && dist[i - 1] === 255) { dist[i - 1] = next; label[i - 1] = l; queue[tail++] = i - 1; }
+    if (x < width - 1 && dist[i + 1] === 255) { dist[i + 1] = next; label[i + 1] = l; queue[tail++] = i + 1; }
+    if (i >= width && dist[i - width] === 255) { dist[i - width] = next; label[i - width] = l; queue[tail++] = i - width; }
+    if (i + width < n && dist[i + width] === 255) { dist[i + width] = next; label[i + width] = l; queue[tail++] = i + width; }
   }
   // `diff` is not read again, so the result mask reuses it instead of a fifth plane.
   const enclosed = diff.fill(0);

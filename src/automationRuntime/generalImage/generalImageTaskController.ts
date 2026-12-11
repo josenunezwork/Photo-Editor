@@ -15,7 +15,7 @@ import {
   GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY,
   type GeneralImageUpscaleKeep,
 } from '@/lib/automation/generalImage/upscale';
-import { type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
+import { GeneralImageModelTurnError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import {
   GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY,
@@ -47,6 +47,7 @@ import {
   type GeneralImageTaskPhase,
   type GeneralImageTaskTerminalReason,
   type GeneralImageTaskView,
+  type GeneralImageModelRequest,
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
   generalImageModelCallCap,
@@ -71,6 +72,7 @@ import {
   loadGeneralImageTaskMethods, prepareGeneralImageApprovedTaskReferences, validateGeneralImageTaskInput,
 } from './generalImageTaskAdmission';
 import { createGeneralImageTaskTrace } from './generalImageTaskTrace';
+import { askTurnOutcomeOfPhase, sharedAskTurnMemory, type AskTurnMemory } from './askTurnMemory';
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
 import { readImageRouteBlocker, regionalImageCallCeilingMicros, regionalImageDisclosedHoldMicros } from './imageRouteAvailability';
@@ -92,13 +94,22 @@ import { GeneralImageMethods } from './generalImageMethods';
 // ── 1. Contracts and pixel helpers ────────────────────────────────────
 export type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 
+/**
+ * Engine option, off unless set: `true` (the page's shared memory) or a given memory gives the planner the earlier
+ * Ask turns on the same document (goal plus outcome word, askTurnMemory.ts). That sends earlier text the person typed
+ * to the planner provider again, so a default of on is the owner's decision.
+ */
+export interface GeneralImageAskTurnMemoryOption {
+  readonly askTurnMemory?: AskTurnMemory | boolean;
+}
+
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing', 'publishing']);
 /** Coordinates the bounded, non-publishing LayerProgram flow for one submitted image task. */
 // ── 2. Assignment state and request lifetime ──────────────────────────
 export function createGeneralImageTaskController(
   worker: GeneralImageWorkerPort,
   canvas: GeneralImageCanvasPort,
-  options: GeneralImageTaskControllerOptions = {},
+  options: GeneralImageTaskControllerOptions & GeneralImageAskTurnMemoryOption = {},
 ): GeneralImageTaskController {
   const now = options.now ?? Date.now;
   const makeTaskId = options.createTaskId ?? newGeneralImageTaskId;
@@ -434,13 +445,38 @@ export function createGeneralImageTaskController(
 
   const live = (run: number): boolean => !disposed && run === lifecycle.epoch && lifecycle.abort !== null && !lifecycle.abort.signal.aborted && now() < deadline;
   const activeTaskId = () => view.taskId;
-  const { beginRequest, endRequest, recordTask, journal } = createGeneralImageTaskTrace({
+  const { beginRequest, endRequest, recordTask: traceRecordTask, journal } = createGeneralImageTaskTrace({
     view: () => view,
     set,
     now,
     lifecycle,
     endDeadline: () => endDeadline(),
   });
+  // Ask turn memory (off by default): never written while off, read only for this document and never for this task.
+  const turnMemory = options.askTurnMemory === true ? sharedAskTurnMemory : options.askTurnMemory || null;
+  const turnDocumentId = () => input?.binding?.documentId ?? null;
+  // The goal each task's planner was actually sent. A turn that ended before any planner request was sent (status
+  // down, admission or route refusal, a worker refusal before sending, stop) is never remembered, so text that never left the device never leaves later.
+  let plannerSent = null as { readonly taskId: string; readonly goal: string } | null;
+  const notePlannerSent = (request: GeneralImageModelRequest, taskId: string | null) => {
+    if (turnMemory && taskId && taskId === view.taskId && request.role === 'planner' && plannerSent?.taskId !== taskId) {
+      plannerSent = { taskId, goal: request.goal };
+    }
+  };
+  const recordTask: typeof traceRecordTask = (outcome, keptStep) => {
+    traceRecordTask(outcome, keptStep);
+    const documentId = turnDocumentId();
+    const taskId = view.taskId;
+    if (!turnMemory || !documentId || !taskId || plannerSent?.taskId !== taskId) return;
+    // The trace's own record decides (a Keep is final, a stop is not overwritten by a late result).
+    const recorded = view.tasks.find(task => task.taskId === taskId)?.outcome;
+    const turnOutcome = recorded ? askTurnOutcomeOfPhase(recorded, view.candidates.length > 0) : null;
+    if (turnOutcome) turnMemory.record(documentId, { taskId, goal: plannerSent.goal, outcome: turnOutcome, at: now() });
+  };
+  const priorTurns = () => {
+    const documentId = turnDocumentId();
+    return turnMemory && documentId ? turnMemory.turns(documentId, view.taskId) : [];
+  };
 
   const releaseHeld = () => {
     const waiter = held;
@@ -679,7 +715,22 @@ export function createGeneralImageTaskController(
     endRequest,
     applyWorkerLedger: spend.applyWorkerLedger,
     fail,
-    propose: (request, signal) => worker.propose(request, signal),
+    // An allowlist: noted only when the planner turn is proven to have reached the provider, that is the call
+    // resolved, or it failed with a model receipt (the worker binds one only once the provider was dispatched).
+    // Every other failure (client validation or packet size, the worker's budget or routing refusal, a
+    // provider-refused raised before dispatch, a transport error, an abort) leaves no trace, so a goal that may
+    // never have left the device never leaves later. Noted before the caller's continuation records the outcome.
+    propose: async (request, signal) => {
+      const taskId = view.taskId;
+      try {
+        const result = await worker.propose(request, signal);
+        notePlannerSent(request, taskId);
+        return result;
+      } catch (error) {
+        if (error instanceof GeneralImageModelTurnError && error.receipt !== null) notePlannerSent(request, taskId);
+        throw error;
+      }
+    },
   });
 
   const candidateRequirements = (met: readonly string[], _candidateId?: string | null): readonly GeneralImageRequirement[] =>
@@ -1092,6 +1143,7 @@ export function createGeneralImageTaskController(
   });
 
   const runLayerProgram = createGeneralImageProgramTask(worker, canvas, options, {
+    ...(turnMemory ? { priorTurns } : {}),
     lifecycle,
     spend,
     modelTurns,

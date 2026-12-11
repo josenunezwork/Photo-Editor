@@ -1,15 +1,14 @@
 {
-  "base": "8451343e81846b38941654f65f9abf99ce2263b6a95ce3523cbd100ec45133be",
-  "accepted": "93b1ed77560e20c3cc2a69ab6bc9b31d45fc278c23ec9eb439c513283d01e37a",
+  "base": "f183d6c7f50d0ea8bd20fd0d6ead06f69432fe21d9e9133d219da3c2b0d9a9a3",
+  "accepted": "7b282523a9f371bdf4d354555fdea4fd45b6d9266b2fecf45c3e232b7dc1f34d",
   "declarations": [
     {
-      "lane": "ctx-photoscene",
+      "lane": "w-framejs",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-        "src/lib/automation/project/jobs/projectMethodPrepareItem.ts"
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
       "kind": "equivalent",
-      "reason": "Shadow-only scene class: computed in prepareProjectMethodItem only on held paths when onPhotoContext is set, passed only to that callback, and copied by projectMethodContextNote into the shadow note. No result, hold, receipt, worker message or pixel changes; photoSceneClass.test.ts proves byte-identical methodJobJson for held results and toEqual for passed results, and 0 scene calls on passed photos."
+      "reason": "findEnclosedBackdrop rewritten without per-pixel allocation (explicit left/right/up/down neighbour checks in the same order, queue and flood stack share one Int32 plane, sweep row weights hoisted with the same products in the same order); exported for its test. subjectBackgroundFill.frameAlloc.test.ts proves the mask byte-equal to the pre-change function on 6 synthetic scenes x 2 reaches; a 12 MP in-process A/B showed byte-equal frames. Re-pin: the lander settles the digest unchanged."
     }
   ],
   "legacyIdentity": []
