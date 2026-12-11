@@ -2101,6 +2101,26 @@ export function removalSpendLineage(program: LayerProgram, layerId: string): Rea
 }
 
 /**
+ * The scene a steer turn plans against. The initial compound describes one turn; a later turn can retain the
+ * perspective frame, replace it, or drop it. An unsplit perspective request ('unsupported-scope') keeps the reframe
+ * on the planner's menu, without a compound, as the first turn does.
+ */
+export function steeredPerspectiveScene(
+  scene: LayerProgramWireScene, steerDirection: string | null | undefined, existingProgram: LayerProgram | null | undefined,
+): LayerProgramWireScene {
+  if (!steerDirection || !scene.perspective) return scene;
+  const { perspective: _perspective, perspectiveCompound: _compound, ...facts } = scene;
+  const requested = readPerspectiveStraightenRequest(steerDirection);
+  const keepsPerspectiveAvailable = (requested === null && existingProgram?.reframe?.kind === 'perspective')
+    || requested === 'unsupported-scope';
+  const compound = requested && typeof requested === 'object' ? requested : null;
+  return Object.freeze({ ...facts,
+    ...(keepsPerspectiveAvailable || requested === 'crop' || compound ? { perspective: true as const } : {}),
+    ...(compound ? { perspectiveCompound: compound } : {}),
+  });
+}
+
+/**
  * Thin LayerProgram flow controller (§3 Flow):
  * 1. Plan (or 0-token parametric / 1-call model Diff)
  * 2. Ground queries ($0, pausing for Ask pick or 1 unattended Point call if ambiguous; missing -> skip with Doubt)
@@ -2135,18 +2155,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   // Parts the host measures mid-flow (a recolour's residue matte) join the atlas every render and check reads.
   const hostParts = new Map<PartId, Uint8Array>();
   const atlas = hostPartsAtlas(inputAtlas, hostParts);
-  let scene = input.scene;
-  if (input.steerDirection && scene.perspective) {
-    // The initial compound describes one turn. A later turn can retain the frame, replace it, or drop it.
-    const { perspective: _perspective, perspectiveCompound: _compound, ...facts } = scene;
-    const requested = readPerspectiveStraightenRequest(input.steerDirection);
-    const keepsPerspectiveAvailable = requested === null && input.existingProgram?.reframe?.kind === 'perspective';
-    const compound = requested && typeof requested === 'object' ? requested : null;
-    scene = Object.freeze({ ...facts,
-      ...(keepsPerspectiveAvailable || requested === 'crop' || compound ? { perspective: true as const } : {}),
-      ...(compound ? { perspectiveCompound: compound } : {}),
-    });
-  }
+  const scene = steeredPerspectiveScene(input.scene, input.steerDirection, input.existingProgram);
   const groundQuery: PartQueryResolver = userPermissionMask || input.writePermissionMask || personMask
     ? (entry, signal, context) => input.groundQuery(entry, signal, { ...context, hasExternalWriteScope: true })
     : input.groundQuery;
