@@ -68,7 +68,7 @@ async function runTarget(p: LibraryProject, readSource: (p: LibraryProject, id: 
 const BYTES = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
 
 async function keepFolder(latest: Uint8Array, link = folder()) {
-  let bytes = BYTES;
+  let bytes: Uint8Array = BYTES;
   const host = fakeFolders(() => bytes.slice());
   const { prompt, readSource } = reader();
   const started = project(folder());
