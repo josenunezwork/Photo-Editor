@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "78a3aa4887547d3915ca0b1637e316176e140f77",
-  "editorRevision": "78a3aa4887547d3915ca0b1637e316176e140f77",
+  "qualifiedBase": "4a9b60a07ea41db92ecfc88733125cf43c2f9dcd",
+  "editorRevision": "4a9b60a07ea41db92ecfc88733125cf43c2f9dcd",
   "files": [
     {
       "path": "index.html",
@@ -8981,8 +8981,8 @@
     },
     {
       "path": "src/lib/library/batchExport.ts",
-      "sha256": "5edfcb09e6d8092d9cbcd21d0228a95da80dfbab230a4419c4ef77265559c6f1",
-      "bytes": 14574
+      "sha256": "3b5a5ad9556d2622a67208496e18a90369483ba92bad76fcea87c6cc101b338e",
+      "bytes": 14838
     },
     {
       "path": "src/lib/library/batchExportCopy.ts",
@@ -17851,8 +17851,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups.tsx",
-      "sha256": "285d72ae0116a94f32a85e17ddcffd64cfed7776a238084efa35193222faf3e7",
-      "bytes": 85585
+      "sha256": "4d169aa3d20063263ae99577589daa101a8d8a61d148b7068ccc43eea5c6bde8",
+      "bytes": 85554
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodProof.tsx",
@@ -18351,13 +18351,13 @@
     },
     {
       "path": "src/ui/projects/projectBatchExportCopy.ts",
-      "sha256": "f47c69c79c825135ab6d04be3500c104bd5678596133c4d7a4508d1e8981385d",
-      "bytes": 4085
+      "sha256": "50245c4bac4e73612160733d3049a04d464159cb002de36d1bffa115d4bd1a6d",
+      "bytes": 4329
     },
     {
       "path": "src/ui/projects/projectBatchExportPace.ts",
-      "sha256": "0e861b15ee62b08a87978b3a2449949d5873474ddc76e6b70a5b8fede7479a1e",
-      "bytes": 2814
+      "sha256": "60f17c1e7ff4bcad805825403a2b1de0df1e4717a0cd04786f63d44aa599ec0b",
+      "bytes": 3211
     },
     {
       "path": "src/ui/projects/projectButtonStyles.ts",
@@ -18786,8 +18786,8 @@
     },
     {
       "path": "src/ui/projects/useProjectBatchExportWorkflow.ts",
-      "sha256": "5e511c2c4e4fd4736931da9f400d57d6ab7b7c676ed798723a2072c565780c03",
-      "bytes": 16187
+      "sha256": "297691553a56d4291b201bd954e825fd15cf6c5fab24fa7c2669750fd65ce4b8",
+      "bytes": 16760
     },
     {
       "path": "src/ui/projects/useProjectCollectionAppendWorkflow.ts",
