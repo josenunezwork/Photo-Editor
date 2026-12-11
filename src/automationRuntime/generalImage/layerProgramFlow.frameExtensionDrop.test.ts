@@ -20,7 +20,7 @@ const atlas: PartAtlas = {
   isReliable: ref => 'part' in ref && ref.part === 'whole-photo', listPicks: () => [], listParts: () => ['whole-photo'],
 };
 const scene: LayerProgramWireScene = { native: size, working: size, backdrop: 'uncertain', subject: null, tilt: null, corners: [],
-  logoReference: false, upscale: false, perspective: false, parts: [
+  logoReference: false, upscale: false, parts: [
     { id: 'whole-photo', kind: 'backdrop', label: 'Whole photo', reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }] };
 const PLANNER_REASON = 'The canvas cannot be widened on this photo.';
 const REFUSAL = 'The frame expansion was refused.';
