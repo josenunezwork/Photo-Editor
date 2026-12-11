@@ -1,17 +1,14 @@
 {
-  "base": "151cc84b0e6cdb7ff70f30f113b3524d071f1d5c020395a15b4e4894e7fcd105",
-  "accepted": "62f31892300b0e1181b09b2f17e863db0fcf36431085d6a1f5471f0185cca1d2",
+  "base": "62f31892300b0e1181b09b2f17e863db0fcf36431085d6a1f5471f0185cca1d2",
+  "accepted": "e4975c838d7e67292f1c68681febd6a9a647acdebe859b2c33e34ac30174904c",
   "declarations": [
     {
-      "lane": "revert-98c7ad7cb",
+      "lane": "w-samcoremlratio",
       "files": [
-        "scripts/catalogue/localMethod.ts",
-        "scripts/catalogue/rawSource.ts",
-        "src/lib/image/foreignImageFormat.ts",
-        "src/lib/image/rawImageDecode.ts"
+        "scripts/catalogue/methodRun.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Automatic revert of 98c7ad7cb (Merge branch revert/ed8936c26) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+      "kind": "equivalent",
+      "reason": "methodRun.ts passes SAM_METHOD_WORKERS_PER_CHILD (4, equal to the old default SHARED_SAM_MAX_WORKERS) as the third argument of shareMethodSegmenters; only which worker shares which SAM 3.1 child is named, the grouping is unchanged, and no pixel, matte, hold or saved-Look identity depends on it."
     }
   ],
   "legacyIdentity": []
