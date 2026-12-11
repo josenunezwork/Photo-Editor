@@ -1165,6 +1165,35 @@ interface CompletedResourceCommandWitness {
 // pre-publication resource failure.
 const completedResourceCommandWitnesses = new WeakMap<Command, CompletedResourceCommandWitness>();
 
+/**
+ * Documents History holds through command witnesses whose own `selection` data property is this exact Selection
+ * object (read through the descriptor, so a parked document is never decoded). A command built only from closures,
+ * with no witness, is not reached.
+ */
+function historyDocumentsSharingSelection(history: HistoryState, selection: Selection): Document[] {
+  const found = new Set<Document>();
+  const consider = (document: Document | null | undefined): void => {
+    if (document && Object.getOwnPropertyDescriptor(document, 'selection')?.value === selection) found.add(document);
+  };
+  for (const command of [...history.undoStack, ...history.redoStack]) {
+    const documentWitness = completedDocumentCommandWitnesses.get(command);
+    if (documentWitness) {
+      consider(documentWitness.before);
+      consider(documentWitness.after);
+      consider(documentWitness.initialPublishedAfter);
+      consider(documentWitness.resourceReplayPublication?.target);
+    }
+    const resourceWitness = completedResourceCommandWitnesses.get(command);
+    if (resourceWitness) {
+      consider(resourceWitness.predecessor);
+      consider(resourceWitness.initialPublishedAfter);
+      consider(resourceWitness.undoDocument);
+      consider(resourceWitness.redoDocument);
+    }
+  }
+  return [...found];
+}
+
 // A commit witness is created inside the Zustand updater before synchronous
 // subscribers can replace the document or history. Retain its exact command
 // identity so callers can later distinguish a live History owner from a
@@ -4086,29 +4115,42 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (!document || !selection || document === get().document) return false;
       const rollback = activeDocumentTransition?.rollbackSession;
       if (rollback?.document === document || activeDocumentIsolation?.ownedDocuments.has(document)) return false;
-      const endpoint = selectionHistoryEndpoint(document);
-      if (!endpoint.compacted) {
-        const { history } = session;
-        const before = estimateRetainedMemory(history.undoStack, history.redoStack);
-        if (!endpoint.compact()) return false;
-        // Compaction re-billed the commands that held this mask; correct the session's cached total in place (the
-        // history object keeps its identity, which dirty tracking and session equality compare).
-        const released = before - estimateRetainedMemory(history.undoStack, history.redoStack);
-        if (released > 0 && Number.isSafeInteger(history.estimatedMemoryBytes) && !Object.isFrozen(history)) {
-          history.estimatedMemoryBytes = Math.max(0, history.estimatedMemoryBytes - released);
-        }
-      }
+      const { history } = session;
+      // History documents a paint or other non-selection step left on this same Selection object (ADR 0258 draft,
+      // "Paint after a selection"). They are parked on the same snapshot, so none keeps the Float32 alive. Reuse the
+      // endpoint a selection command already made for one of them: one encode, and it already bills its commands.
+      const sharing = historyDocumentsSharingSelection(history, selection)
+        .filter((shared) => shared !== document && shared !== get().document && rollback?.document !== shared
+          && !activeDocumentIsolation?.ownedDocuments.has(shared));
+      const endpoint = [document, ...sharing].map(existingSelectionHistoryEndpoint)
+        .find((existing): existing is SelectionHistoryEndpoint => existing !== null) ?? selectionHistoryEndpoint(document);
+      const estimateBefore = estimateRetainedMemory(history.undoStack, history.redoStack);
+      if (!endpoint.compacted && !endpoint.compact()) return false;
       const retained = endpoint.retainedBuffer();
       if (!retained) return false;
-      const bytes = new Uint8Array(retained.buffer);
-      return parkDocumentSelection(document, {
+      // Commands that billed the Float32 directly (documentPairSelectionBuffers) would keep its buffer alive.
+      const floatBuffer = selection.data.buffer;
+      for (const command of [...history.undoStack, ...history.redoStack]) {
+        const buffers = command.retainedSelectionBuffers;
+        if (!buffers?.some((descriptor) => descriptor.buffer === floatBuffer) || Object.isFrozen(command)) continue;
+        command.retainedSelectionBuffers = buffers.map((descriptor) => (descriptor.buffer === floatBuffer ? retained : descriptor));
+      }
+      // Correct the session's cached total in place (the history object keeps its identity, which dirty tracking and
+      // session equality compare).
+      const released = estimateBefore - estimateRetainedMemory(history.undoStack, history.redoStack);
+      if (released > 0 && Number.isSafeInteger(history.estimatedMemoryBytes) && !Object.isFrozen(history)) {
+        history.estimatedMemoryBytes = Math.max(0, history.estimatedMemoryBytes - released);
+      }
+      const snapshot = {
         width: selection.width,
         height: selection.height,
         bounds: selection.bounds ? { ...selection.bounds } : null,
         feather: selection.feather,
         blockSummary: getSelectionBlockSummary(selection),
-        bytes,
-      });
+        bytes: new Uint8Array(retained.buffer),
+      };
+      for (const shared of sharing) parkDocumentSelection(shared, snapshot);
+      return parkDocumentSelection(document, snapshot);
     },
     restoreDocumentSession: (session, isolationToken, transitionToken) => {
       assertHistoryTransactionIdle();
