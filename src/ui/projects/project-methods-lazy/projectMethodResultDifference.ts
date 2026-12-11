@@ -75,6 +75,81 @@ export function measureResult(id: string, pixels: ResultPixels): CatalogueSetRow
   return row.backdropPlain && row.subjectBox ? row : null;
 }
 
+/** One row for the measure worker; `rgba` arrives transferred. */
+export interface ResultMeasureTask {
+  readonly id: number;
+  readonly rowId: string;
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+}
+export interface ResultMeasureReply {
+  readonly id: number;
+  readonly metrics: CatalogueSetRowMetrics | null;
+}
+
+/** The worker's whole job: the same `measureResult` the page runs, with the same "a throw is not comparable". */
+export function measureResultTask(task: ResultMeasureTask): ResultMeasureReply {
+  try { return { id: task.id, metrics: measureResult(task.rowId, task) }; } catch { return { id: task.id, metrics: null }; }
+}
+
+export interface ResultMeasureClient {
+  /** Rejects once the worker has failed; the caller then measures on the page. Takes ownership of `pixels`. */
+  measure(rowId: string, pixels: ResultPixels): Promise<CatalogueSetRowMetrics | null>;
+  readonly failed: boolean;
+  /** Rows the worker answered. */
+  readonly measured: number;
+  dispose(): void;
+}
+
+/**
+ * Most Different First's measure off the main thread: one worker for the review's life. Null when no worker can be
+ * made; a worker that fails later rejects every pending and future request, and the page measures in its place.
+ */
+export function startResultMeasureWorker(create: () => Worker): ResultMeasureClient | null {
+  let worker: Worker;
+  try { worker = create(); } catch { return null; }
+  const pending = new Map<number, { resolve: (metrics: CatalogueSetRowMetrics | null) => void; reject: (error: Error) => void }>();
+  let failure = null as Error | null;
+  let nextId = 0;
+  let measured = 0;
+  const fail = (error: Error) => {
+    failure ??= error;
+    for (const request of pending.values()) request.reject(failure);
+    pending.clear();
+    worker.terminate();
+  };
+  worker.onerror = event => { event.preventDefault(); fail(new Error('Result measure worker failed.')); };
+  worker.onmessageerror = () => fail(new Error('Result measure worker returned unreadable data.'));
+  worker.onmessage = (event: MessageEvent<ResultMeasureReply>) => {
+    const request = pending.get(event.data.id);
+    if (!request) return;
+    pending.delete(event.data.id);
+    measured++;
+    request.resolve(event.data.metrics);
+  };
+  return {
+    measure(rowId, { width, height, rgba }) {
+      if (failure) return Promise.reject(failure);
+      // Transfer the caller's buffer when the view is all of it; otherwise transfer a copy of just the view.
+      const owned = rgba.byteOffset === 0 && rgba.byteLength === rgba.buffer.byteLength && rgba.buffer instanceof ArrayBuffer
+        ? new Uint8Array(rgba.buffer) : new Uint8Array(rgba);
+      const id = nextId++;
+      return new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        try {
+          worker.postMessage({ id, rowId, width, height, rgba: owned } satisfies ResultMeasureTask, [owned.buffer as ArrayBuffer]);
+        } catch (error) {
+          fail(error instanceof Error ? error : new Error('Result measure worker refused the row.'));
+        }
+      });
+    },
+    get failed() { return !!failure; },
+    get measured() { return measured; },
+    dispose() { fail(new Error('Result measure worker closed.')); },
+  };
+}
+
 export type ResultDifferenceReason =
   | { readonly kind: 'backdrop'; readonly direction: 'darker' | 'lighter' | 'tinted' | 'greyer' }
   | { readonly kind: 'horizontal-margin'; readonly direction: 'left' | 'right' | 'smaller' | 'larger' }
@@ -272,6 +347,14 @@ export class ProjectMethodResultMetrics {
   needs(row: MetricsKey): boolean {
     const key = ProjectMethodResultMetrics.key(row);
     return !!key && !this.entries.has(key);
+  }
+
+  /** Stores metrics measured elsewhere (the measure worker); returns false when the row already had an entry. */
+  record(row: MetricsKey, metrics: CatalogueSetRowMetrics | null): boolean {
+    const key = ProjectMethodResultMetrics.key(row);
+    if (!key || this.entries.has(key)) return false;
+    this.entries.set(key, metrics);
+    return true;
   }
 
   /** Measures and stores; returns false when the row already had an entry. `null` pixels record "could not be read". */
