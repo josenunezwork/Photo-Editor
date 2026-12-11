@@ -301,13 +301,19 @@ matching is selected. Optional SAM, tone backends and web delivery are separate 
 Prepare never selects them automatically. The `web:delivery` pipeline requires Node major 24.
 
 For listing/spec preparation, `--concurrency N` selects 1–8 supervised editor sessions within
-one invocation. The default is one session, so omitting the flag runs serially. The pool never
-exceeds the number of photos needing that pass. The log shows the resolved session count.
+one invocation. Without the flag, Prepare sizes the pool from the machine: one session per spare
+CPU and per 4 GiB of available memory, at most 4 and at least 1 (an 18-core, 64 GB Mac gets 4).
+Set `GIMPSHOP_PREPARE_CONCURRENCY=1` (any 1–8) to pin the automatic count, for example when a
+scheduler gives the run one browser slot; an explicit `--concurrency` still wins. The pool never
+exceeds the number of photos needing that pass. The log shows the resolved session count and
+`requested auto` when no flag was given. On the 142 development photos, 4 sessions took Prepare
+from 269.6 s to 123.4 s with byte-identical candidates and the same release decisions.
 
 On the development batches, one session peaked at 4.96 GiB of aggregate resident memory for
 43 mailbox photos and 5.66 GiB for 99 locker photos. With `--concurrency 2`, those peaks rose to
-8.46 GiB and 9.17 GiB. The second session added about 3.5 GiB in each batch. Use these figures to
-budget headroom for a higher `--concurrency` on a machine with more memory, then measure a
+8.46 GiB and 9.17 GiB. The second session added about 3.5 GiB in each batch, which is why the
+automatic count budgets 4 GiB per session. Use these figures to budget headroom for a higher
+`--concurrency` on a machine with more memory, then measure a
 representative batch. The measurements include the CLI and its child processes, count shared pages
 in each process, and vary with the input photos and output sizes.
 
@@ -317,7 +323,8 @@ new analysis. Rows and journal records publish in input order even when photos f
 Resume verifies the same identities and outputs at any concurrency. Concurrency changes execution
 time, not the presentation spec, image bytes or release rules. Real manifest timings can differ.
 The entire `marketplace-cpu` separation path stays serial, including with `--only`. The separate
-`--program` route does not accept this flag. Batch scheduling still uses one `browser` slot per invocation.
+`--program` route does not accept this flag. Batch scheduling still uses one `browser` slot per invocation,
+so a scheduled run that must stay within one Chromium sets the pin above.
 
 ## Inputs
 
