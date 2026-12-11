@@ -72,6 +72,7 @@ import type { BatchExportAuditContext } from './batchExportAudit';
 import { plannedBatchExportOutput, summarizeBatchExportOutput } from './batchExportDimensions';
 import { batchExportOutputHelp } from './batchExportDimensionsCopy';
 import { BATCH_EXPORT_ALT_TEXT_COPY as ALT_COPY, batchExportAltTextTokens, type AltTextToken } from './batchExportAltTextCopy';
+import { ExportFileSizeField } from './ExportFileSizeField';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { GHOST, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
@@ -461,7 +462,8 @@ export function ProjectBatchExportReviewDialog({
     : altTextParse?.ok && altTextTemplateNeedsLook(altTextParse.parts, altTextLook) ? COPY.template.noLook
       : null;
   const altTextTokens = batchExportAltTextTokens(altTextLook !== undefined);
-  const exportProblem = templateProblem ?? altTextProblem;
+  const [fileSizeInvalid, setFileSizeInvalid] = useState(false);
+  const exportProblem = templateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid : null);
   const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && exportProblem === null;
   const altTextPreview = useMemo(() => {
     if (!altTextParse?.ok || altTextTemplateNeedsLook(altTextParse.parts, altTextLook)) return [];
@@ -687,7 +689,8 @@ export function ProjectBatchExportReviewDialog({
               className={`${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}`}
               data-batch-export-confirm="true"
               disabled={picking || !mayExport}
-              aria-describedby={templateProblem ? `${formId}-template-help` : altTextProblem ? `${formId}-alt-text-help` : undefined}
+              aria-describedby={templateProblem ? `${formId}-template-help` : altTextProblem ? `${formId}-alt-text-help`
+                : fileSizeInvalid ? `${formId}-file-size-help` : undefined}
               title={exportProblem ?? undefined}
               onClick={confirmWhere}
               type="button"
@@ -942,6 +945,11 @@ export function ProjectBatchExportReviewDialog({
             {EXPORT_CODEC_COPY.useLosslessWebp}
           </button>
         </div> : null}
+        <ExportFileSizeField
+          fieldClassName={FIELD_CLASS} format={draft.format} id={`${formId}-file-size`} labelClassName={FIELD_LABEL_CLASS}
+          maxFileKb={draft.maxFileKb} metaClassName={META_CLASS} onInvalidChange={setFileSizeInvalid}
+          onChange={maxFileKb => setDraft(({ maxFileKb: _previous, ...current }) => maxFileKb === undefined ? current : { ...current, maxFileKb })}
+        />
         </div>
 
         <div aria-labelledby={`${formId}-group-names`} className={GROUP_CLASS} role="group">

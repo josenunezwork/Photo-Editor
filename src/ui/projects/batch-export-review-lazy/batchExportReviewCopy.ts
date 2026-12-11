@@ -115,6 +115,20 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   qualityLabel: 'Quality',
   qualityValue: (quality: number) => `${quality.toString()}%`,
   losslessNote: 'PNG exports lossless pixels without compression loss.',
+  fileSize: {
+    label: 'Keep each file under (KB)',
+    placeholder: 'No limit',
+    help: 'Lowers quality first, then size, keeping the shorter side at 1000 px or more. A photo that still does not fit is saved at its smallest and named when the export ends.',
+    pngNote: 'PNG is lossless, so its file size cannot be limited. Choose JPEG or WebP to set a limit.',
+    invalid: 'Enter a whole number of KB from 1 to 100,000, or leave it empty for no limit.',
+    /** The end-of-export line naming photos that could not meet the limit. */
+    overCapSummary: (names: readonly string[], capKb: number) => {
+      const shown = names.slice(0, 5).map(name => `“${name}”`);
+      const more = names.length - shown.length;
+      const list = more > 0 ? `${shown.join(', ')} and ${countNoun(more, 'other')}` : shown.join(', ');
+      return `${names.length === 1 ? '1 photo is' : `${names.length.toString()} photos are`} over ${capKb.toLocaleString('en-US')} KB: ${list}.`;
+    },
+  },
   backgroundLabel: 'Background',
   backgrounds: {
     auto: 'Automatic',
