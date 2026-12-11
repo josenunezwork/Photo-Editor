@@ -2,13 +2,11 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
-import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
@@ -23,11 +21,6 @@ const effects = vi.hoisted(() => ({
   createSession: vi.fn(),
   connection: null as null | { phase: 'found' | 'connected'; worker: GeneralImageWorkerStatus | null; needsReconnect: boolean },
 }));
-const status: GeneralImageWorkerStatus = {
-  version: GENERAL_IMAGE_PROTOCOL, workerId: 'route-line', runtime: 'ready',
-  provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true,
-  modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null,
-};
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
   const real = actual.generalImageConnection;
