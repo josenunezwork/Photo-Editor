@@ -14,6 +14,7 @@ import {
   MIN_BATCH_EXPORT_LONG_EDGE_PX,
   MIN_BATCH_EXPORT_QUALITY,
   normalizeBatchExportSettings,
+  altTextTemplateNeedsLook,
   parseAltTextTemplate,
   readRememberedBatchExportSettings,
   renderBatchExportAltText,
@@ -70,7 +71,7 @@ import type { ProjectPhotoLookStatus } from '@/ui/projects/useProjectPhotoLookSt
 import type { BatchExportAuditContext } from './batchExportAudit';
 import { plannedBatchExportOutput, summarizeBatchExportOutput } from './batchExportDimensions';
 import { batchExportOutputHelp } from './batchExportDimensionsCopy';
-import { BATCH_EXPORT_ALT_TEXT_COPY as ALT_COPY, BATCH_EXPORT_ALT_TEXT_TOKENS, type AltTextToken } from './batchExportAltTextCopy';
+import { BATCH_EXPORT_ALT_TEXT_COPY as ALT_COPY, batchExportAltTextTokens, type AltTextToken } from './batchExportAltTextCopy';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { GHOST, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
@@ -221,6 +222,8 @@ export interface ConfirmedBatchExportReview {
   readonly keptOnly?: true;
   readonly names: readonly BatchExportPlanEntry[];
   readonly auditContext?: BatchExportAuditContext;
+  /** The Look name of a Look export, for `{look}` in the alt text; absent for other exports. */
+  readonly look?: string;
 }
 
 export interface BatchExportReviewRequest {
@@ -452,11 +455,16 @@ export function ProjectBatchExportReviewDialog({
     () => usesAltText ? parseAltTextTemplate(draft.altTextTemplate ?? '') : null,
     [draft.altTextTemplate, usesAltText],
   );
-  const altTextProblem = altTextParse && !altTextParse.ok ? ALT_COPY.problem(altTextParse.error) : null;
+  // `{look}` needs a Look, as in the name pattern; refused with the name pattern's reason rather than rendered empty.
+  const altTextLook = lookName?.trim() || undefined;
+  const altTextProblem = altTextParse && !altTextParse.ok ? ALT_COPY.problem(altTextParse.error)
+    : altTextParse?.ok && altTextTemplateNeedsLook(altTextParse.parts, altTextLook) ? COPY.template.noLook
+      : null;
+  const altTextTokens = batchExportAltTextTokens(altTextLook !== undefined);
   const exportProblem = templateProblem ?? altTextProblem;
   const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && exportProblem === null;
   const altTextPreview = useMemo(() => {
-    if (!altTextParse?.ok) return [];
+    if (!altTextParse?.ok || altTextTemplateNeedsLook(altTextParse.parts, altTextLook)) return [];
     const seqDigits = Math.max(3, String(activeDocuments.length).length);
     return activeDocuments.slice(0, 2).map((photo, index) => {
       const known = usesSavedAppearance && Number.isSafeInteger(photo.width) && photo.width > 0
@@ -471,10 +479,11 @@ export function ProjectBatchExportReviewDialog({
           seq: index + 1,
           seqDigits,
           ...(output ? { width: output.width, height: output.height } : {}),
+          ...(altTextLook ? { look: altTextLook } : {}),
         }),
       };
     });
-  }, [activeDocuments, altTextParse, namingSettings, projectName, usesSavedAppearance]);
+  }, [activeDocuments, altTextLook, altTextParse, namingSettings, projectName, usesSavedAppearance]);
   const previewNames = useMemo(
     // Look and size values go to the planner only for a template, so the fixed patterns call it exactly as before.
     () => nameTokenValues
@@ -570,6 +579,7 @@ export function ProjectBatchExportReviewDialog({
       settings, destination, documents: activeDocuments, scope: activeLabel, names: previewNames,
       ...(auditContext ? { auditContext } : {}),
       ...(activeScope?.id === 'kept' ? { keptOnly: true } : {}),
+      ...(altTextLook ? { look: altTextLook } : {}),
     });
   };
 
@@ -1136,13 +1146,13 @@ export function ProjectBatchExportReviewDialog({
                 aria-label={ALT_COPY.insertLabel}
                 className={`${FIELD_CLASS} !w-auto shrink-0`}
                 onChange={(event) => {
-                  const token = BATCH_EXPORT_ALT_TEXT_TOKENS.find(item => item === event.target.value);
+                  const token = altTextTokens.find(item => item === event.target.value);
                   if (token) insertAltTextToken(token);
                 }}
                 value=""
               >
                 <option value="">{ALT_COPY.insertPrompt}</option>
-                {BATCH_EXPORT_ALT_TEXT_TOKENS.map(token => (
+                {altTextTokens.map(token => (
                   <option key={token} value={token}>{ALT_COPY.tokens[token]}</option>
                 ))}
               </select>

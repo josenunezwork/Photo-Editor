@@ -1525,7 +1525,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   if (program.reframe?.kind === 'upscale' && (input.userPermissionMask || input.writePermissionMask)) {
     throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
   }
-  if (program.reframe?.kind === 'perspective' && (input.userPermissionMask || input.writePermissionMask
+  // A reframe-only program may run under a marked area: the area names the face, the frame rewrites the whole photo
+  // and no layer writes on the source grid. Any layer under a mask keeps the refusal.
+  const reframeOnly = !program.queries.length && !program.pre.length && !program.post.length;
+  if (program.reframe?.kind === 'perspective' && (((input.userPermissionMask || input.writePermissionMask) && !reframeOnly)
     || !perspectiveProgramScopeAllowed(program))) {
     throw new SourceUnavailableError('reframe:perspective', PERSPECTIVE_STRAIGHTEN_COPY.scope);
   }

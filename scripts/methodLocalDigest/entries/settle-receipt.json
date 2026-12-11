@@ -1,14 +1,14 @@
 {
-  "base": "13d794471b2919382745fe0dddc7ece1cf059b46dc879b94fafc469f1f10a19b",
-  "accepted": "e028ee4cb94ee40be86e49f92caebd7e7d1d357b789fd860e10c8e025241e616",
+  "base": "056f3914d4c5f849e108594fad047245f65ebfc02750d52a61c6200c2c8c8b09",
+  "accepted": "444379450fb8f470006ef8d3b15662a2dbcc23f9204a552ee9668fb6eff85180",
   "declarations": [
     {
-      "lane": "w-fixcomments2",
+      "lane": "ag-perspmenu",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodStorage.ts"
+        "src/lib/automation/generalImage/layerProgramRunner.ts"
       ],
       "kind": "equivalent",
-      "reason": "Comment-only move: one existing doc comment line moved from above ProjectMethodRunPlan's doc onto ProjectMethodStageResult; no code, wording or behaviour change, so no saved Look can produce different output or holds."
+      "reason": "Only the perspective-reframe scope guard in executeLayerProgram changes: a reframe-only perspective program now runs under a user or write permission mask. Saved Looks (methodLocalRunner) run a 'frame' reframe with no permission mask, so no saved Look can carry a masked perspective program; their execution is byte-identical."
     }
   ],
   "legacyIdentity": []

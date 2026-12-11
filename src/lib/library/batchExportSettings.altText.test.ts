@@ -95,8 +95,8 @@ describe('export list alt-text column', () => {
     expect(text.endsWith(' ')).toBe(false);
   });
 
-  it('refuses {look}, which the export list cannot fill', () => {
-    expect(parseAltTextTemplate('{look} photo')).toEqual({ ok: false, error: { kind: 'unknown-token', token: '{look}' } });
+  it('refuses {position}, which the export list cannot fill; {look} parses and is checked at export time', () => {
+    expect(parseAltTextTemplate('{look} photo').ok).toBe(true);
     expect(parseAltTextTemplate('{sku} {position:2}')).toEqual({ ok: false, error: { kind: 'unknown-token', token: '{position}' } });
     expect(parseAltTextTemplate('{title}').ok).toBe(true);
   });
@@ -118,7 +118,7 @@ describe('stored altTextTemplate', () => {
     ['a number', 42],
     ['an object', { text: '{title}' }],
     ['an unknown token', '{colour} box'],
-    ['{look}', '{look} shot'],
+    ['{position}', '{position} shot'],
     ['an unclosed brace', '{title'],
     ['too long', 'a'.repeat(121)],
     ['blank', '   '],

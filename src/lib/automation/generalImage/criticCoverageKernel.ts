@@ -534,7 +534,68 @@ export function coverReviewChangesWithRemainder(
 ): Readonly<{ crops: readonly CropPair[]; uncovered: readonly UncoveredChange[] }> {
   const chosen = coverSelection(before, after, ranked, limit, layerId);
   const missed = unshownHotspots(before, after, suppliedHotspots(ranked), chosen.crops, chosen.uncovered);
-  return missed.length === 0 ? chosen : { crops: chosen.crops, uncovered: [...chosen.uncovered, ...missed.map(({ roi, changedPixels }) => ({ roi, changedPixels }))] };
+  const main = missed.length === 0 ? chosen : { crops: chosen.crops, uncovered: [...chosen.uncovered, ...missed.map(({ roi, changedPixels }) => ({ roi, changedPixels }))] };
+  return main.uncovered.length === 0 ? main : mergeForRemainder(before, after, ranked, main, layerId);
+}
+
+/** Calls of the remainder merge (only reached when the slots left changes uncovered), for tests. */
+export const coverageRemainderMergeStats = { calls: 0, covered: 0 };
+
+/**
+ * A non-control crop without a difference panel, hotspot, cut box or unshown-hotspot list: merging it into a union
+ * rect still shows its whole box at 1:1 and keeps its id, reason and score (the earlier crop of a pair wins).
+ */
+const mergeableCrop = (crop: CropPair): boolean => {
+  const pair = crop as ReviewCropPair;
+  return crop.reason !== 'control' && !pair.difference && !pair.hotspot && !pair.uncutRoi && !pair.unshownHotspots;
+};
+
+/**
+ * When the full slots left changed regions uncovered: merge the two mergeable crops whose union rect is
+ * smallest (at most `MAX_TILE` a side, so its review pair stays native 1:1) and spend the freed slot on the densest
+ * native window over the changed pixels still outside every non-control crop; repeat until nothing changed is outside
+ * the crops and every supplied hotspot is inside one, or no merge fits. Anything short of full coverage returns
+ * `main` unchanged (same object), so a request the merge cannot fix is byte-identical.
+ */
+function mergeForRemainder(
+  before: Raster, after: Raster, ranked: readonly CropPair[],
+  main: Readonly<{ crops: readonly CropPair[]; uncovered: readonly UncoveredChange[] }>, layerId: string,
+): Readonly<{ crops: readonly CropPair[]; uncovered: readonly UncoveredChange[] }> {
+  coverageRemainderMergeStats.calls++;
+  const { width, height } = after;
+  const hotspots = suppliedHotspots(ranked);
+  const whole: PixelRect = { x: 0, y: 0, width, height };
+  let crops = [...main.crops];
+  let next = crops.reduce((max, crop) => Math.max(max, Number(/^coverage-(\d+)$/.exec(crop.id)?.[1] ?? 0)), 0);
+  for (let round = 0; round < main.crops.length; round++) {
+    let best = null as { i: number; j: number; roi: PixelRect } | null;
+    for (let i = 0; i < crops.length; i++) {
+      if (!mergeableCrop(crops[i]!)) continue;
+      for (let j = i + 1; j < crops.length; j++) {
+        if (!mergeableCrop(crops[j]!)) continue;
+        const a = crops[i]!.roi, b = crops[j]!.roi;
+        const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+        const roi = { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+        if (roi.width > MAX_TILE || roi.height > MAX_TILE) continue;
+        if (!best || roi.width * roi.height < best.roi.width * best.roi.height) best = { i, j, roi };
+      }
+    }
+    if (!best) return main;
+    const { i, j, roi } = best;
+    const merged: CropPair = {
+      ...crops[i]!, roi, normRect: pixelRectToNormRect(roi, width, height),
+      before: extractRgbCrop(before, roi), after: extractRgbCrop(after, roi),
+    };
+    crops = crops.flatMap((crop, k) => (k === i ? [merged] : k === j ? [] : [crop]));
+    const extra = spareWindows(before, after, [whole], crops, 1, layerId, next);
+    next += extra.crops.length;
+    crops = [...crops, ...extra.crops];
+    if (extra.uncovered.length === 0 && unshownHotspots(before, after, hotspots, crops, []).length === 0) {
+      coverageRemainderMergeStats.covered++;
+      return { crops, uncovered: [] };
+    }
+  }
+  return main;
 }
 
 /** The ranked box of a cut difference crop, which coverage counts as shown (its cut-off columns are reported apart). */

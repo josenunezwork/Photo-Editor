@@ -47,8 +47,9 @@ export interface BatchExportSettings {
    */
   readonly nameTemplate?: string;
   /**
-   * The export list CSV's optional trailing "Alt Text" column, in the file-name `{token}` grammar without `{look}`.
-   * Stored only when it parses; an older build ignores the key, so it is not bumped.
+   * The export list CSV's optional trailing "Alt Text" column, in the file-name `{token}` grammar without `{position}`.
+   * Stored only when it parses; an older build ignores the key, so it is not bumped. A `{look}` template is kept and
+   * checked at export time, where only a Look export can fill it (altTextTemplateNeedsLook).
    */
   readonly altTextTemplate?: string;
   readonly background?: BatchExportBackground;
@@ -187,17 +188,20 @@ export function normalizeNameTemplate(value: unknown): string | undefined {
 }
 
 /**
- * The alt-text grammar: the file-name template without `{look}` and `{position}`, which the export list cannot fill yet.
- * Either reads as an unknown token, so the dialog gives the same reason as any other unknown name.
+ * The alt-text grammar: the file-name template without `{position}`, which the export list cannot fill yet; it reads
+ * as an unknown token, so the dialog gives the same reason as any other unknown name. `{look}` parses: whether this
+ * export has a Look to fill it is a separate check (altTextTemplateNeedsLook).
  */
 export function parseAltTextTemplate(text: string): NameTemplateParse {
   const parsed = parseNameTemplate(text);
   if (!parsed.ok) return parsed;
-  if (nameTemplateUsesToken(parsed.parts, 'look')) {
-    return { ok: false, error: { kind: 'unknown-token', token: '{look}' } };
-  }
   if (nameTemplateUsesToken(parsed.parts, 'position')) return { ok: false, error: { kind: 'unknown-token', token: '{position}' } };
   return parsed;
+}
+
+/** True when the parts use `{look}` and this export has no Look name, so the alt text cannot be rendered. */
+export function altTextTemplateNeedsLook(parts: readonly NameTemplatePart[], look: string | undefined): boolean {
+  return nameTemplateUsesToken(parts, 'look') && !look?.trim();
 }
 
 /** A trimmed alt-text template that parses, or undefined; never throws. */
