@@ -1,15 +1,14 @@
 {
-  "base": "f8cc6ce0f77b8c38f25ef438ff04cb4764f9f38d9f582e2f7c00edc43c75a73d",
-  "accepted": "3a3e3de763cf1519f7413d3c8253f1c3e2a9d692080087dc4b86af1af6853040",
+  "base": "3a3e3de763cf1519f7413d3c8253f1c3e2a9d692080087dc4b86af1af6853040",
+  "accepted": "41c7297f43e1e0189577813a5dbb4bbb56add5ac6c637ac707b377399e1ecc01",
   "declarations": [
     {
-      "lane": "e-busyscenefast",
+      "lane": "w-sectionmap2",
       "files": [
-        "src/lib/marketplace/busySceneCutout.ts",
-        "src/lib/marketplace/contrastSubjectCutout.ts"
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
       "kind": "equivalent",
-      "reason": "Speed-only rewrite: Uint8Array.from map callbacks, per-pixel four-value sort, number[] sorts, per-pixel sample-index arithmetic and the byte-wise opacity scan replaced by plain loops, a second-smallest selection, Float64Array numeric sorts, hoisted indices and a 32-bit word scan with a byte fallback. busySceneCutout.fast.test.ts freezes sha256 of segmentBusySceneSubject and contrastSubjectCutout output on 8 synthetic scenes (cutout, ambiguous, pair, point and region hints, one-side touch) recorded before the change and goes red on four mutants; 13 busy 12 MP development photos gave identical output sha before and after."
+      "reason": "Comments only: a SECTION MAP header and nine section banners (// lines) added; no code line changed, so no saved Look can produce different output or holds."
     }
   ],
   "legacyIdentity": []

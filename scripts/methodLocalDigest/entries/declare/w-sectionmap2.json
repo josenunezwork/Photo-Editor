@@ -1,6 +1,0 @@
-{
-  "lane": "w-sectionmap2",
-  "files": ["src/lib/selection/subjectBackgroundFill.ts"],
-  "kind": "equivalent",
-  "reason": "Comments only: a SECTION MAP header and nine section banners (// lines) added; no code line changed, so no saved Look can produce different output or holds."
-}
