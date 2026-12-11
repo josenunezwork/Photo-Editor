@@ -5,7 +5,7 @@ import { dilate, erode, labelComponents } from './morphology';
 import { maskSanity } from './maskSanity';
 import {
   assessCutout, estimateStudioSweepField, resetStudioSweepMemoryForTests, sampleStudioSweepAt, studioSweepCutout,
-  sweepLinearLuminance, sweepShadowWeight, type StudioSweepField, type StudioSweepFieldOptions,
+  sweepShadowWeight, type StudioSweepField, type StudioSweepFieldOptions,
 } from './plainBackgroundCutout';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -17,7 +17,7 @@ const MID_TONE_SWEEP_MIN_LUMINANCE = 0.1;
 const MID_TONE_SWEEP_MAX_CHROMA = 96;
 
 /** Linear relative luminance of an sRGB colour (0-255 channels). */
-export function sweepLinearLuminance(rgb: ArrayLike<number>): number {
+function sweepLinearLuminance(rgb: ArrayLike<number>): number {
   const lin = (v: number) => { const c = Math.max(0, Math.min(255, v)) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
   return 0.2126 * lin(rgb[0]!) + 0.7152 * lin(rgb[1]!) + 0.0722 * lin(rgb[2]!);
 }
