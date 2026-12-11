@@ -16,7 +16,7 @@
 import { RAW_SNIFF_BYTES, sniffRawContainer } from './foreignImageFormat';
 
 /** sha256 of native/raw-wasm/raw_decoder.wasm as built by native/raw-wasm/build.sh. */
-export const RAW_WASM_SHA256 = 'f8b45b673b8eece82d1bb356c7583e922dcbbbd1f51150ec591e84c77d01c717';
+export const RAW_WASM_SHA256 = 'c72c3ec5dacf5a6a34a35d232b50f6ace1544918194c81ed472e95115375e4f5';
 /** The committed binary, relative to the repository root (Node callers read it from here). */
 export const RAW_WASM_SOURCE_PATH = 'native/raw-wasm/raw_decoder.wasm';
 /** Where the page fetches the binary, relative to the app's base URL: ADR 0011's on-demand decoder root. */
