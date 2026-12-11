@@ -598,6 +598,7 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'image-codecs-',
   'export-dialog-',
   'wand-select-host-',
+  'desktop-host-',
   'photoshop-',
   'photoshop-vendor-',
   'gpu-paint-',
@@ -661,6 +662,7 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'native-selection-lazy/', 'photo-action-preview-lazy/', 'image-codecs-lazy/',
   'export-dialog-lazy/',
   'wand-select-host-lazy/',
+  'desktop-host-lazy/',
   'photoshop-lazy/',
   'photoshop-vendor-lazy/',
   // GPU brush and Clone dab evaluation, fetched when a paint tool is first chosen.
@@ -791,6 +793,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'native-selection-lazy', 'photo-action-preview-lazy', 'image-codecs-lazy',
   'export-dialog-lazy',
   'wand-select-host-lazy',
+  'desktop-host-lazy',
   'photoshop-lazy',
   'photoshop-vendor-lazy',
   'gpu-paint-lazy',

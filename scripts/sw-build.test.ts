@@ -445,6 +445,18 @@ describe('standalonePrecachePaths', () => {
     expect(list).toContain('./assets/app.js');
   });
 
+  it('keeps the desktop host out of the install precache but keeps its web neighbour', () => {
+    const list = JSON.parse(buildPrecacheManifest([
+      'desktop-host-lazy/desktopPlatformHost-abc123.js',
+      'assets/platformHost-abc123.js',
+      'assets/desktop-host-lazy/lookalike.js',
+    ])) as string[];
+    expect(list).not.toContain('./desktop-host-lazy/desktopPlatformHost-abc123.js');
+    expect(list).toContain('./assets/platformHost-abc123.js');
+    // Only the exact top-level root is excluded; a lookalike nested below assets is install surface.
+    expect(list).toContain('./assets/desktop-host-lazy/lookalike.js');
+  });
+
   it('enumerates and omits the recipe runner and provider roots', () => {
     const list = JSON.parse(standalonePrecachePaths(
       [
