@@ -8,7 +8,7 @@ export function projectDocumentSelectionPage(documents: readonly LibraryDocument
   const pages = Math.max(1, Math.ceil(ordered.length / 50));
   const page = Math.max(0, Math.min(requestedPage, pages - 1));
   return { page, pages, total: ordered.length, rows: ordered.slice(page * 50, (page + 1) * 50).map((ref, index) => ({
-    id: ref.id, title: ref.title, width: ref.width, height: ref.height, source: ref.source.kind,
+    id: ref.id, title: ref.title, width: ref.width, height: ref.height, source: ref.source.kind === 'folder' ? 'handle' as const : ref.source.kind,
     rating: documentRating(ref), flag: documentFlag(ref), shown: visible.has(ref.id), position: page * 50 + index + 1,
   })) };
 }

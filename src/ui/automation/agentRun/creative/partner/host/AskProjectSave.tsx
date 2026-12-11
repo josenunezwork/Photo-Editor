@@ -1,6 +1,6 @@
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
-import { readLinkedFile } from '@/lib/library/linkedSource';
+import { linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
 import { ProjectPhotoConflictCanvasContext, ProjectPhotoConflictLink, ProjectPhotoConflictNotice, useCanvasConflictTarget } from '@/ui/projects/projectPhotoConflictPlacement';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
@@ -70,7 +70,7 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
     } else {
       const read = await readLinkedFile(latestNext.source, { prompt: true });
       if (!read.ok && 'error' in read) throw read.error;
-      if (read.ok) opened = (await actions.openFileByMode(read.file, 'open', undefined, latestNext.source.handle)).opened;
+      if (read.ok) opened = (await actions.openFileByMode(read.file, 'open', undefined, linkedFileHandle(latestNext.source))).opened;
     }
     const nextDoc = useEditorStore.getState().document;
     if (!opened || !nextDoc || nextDoc === before) return false;

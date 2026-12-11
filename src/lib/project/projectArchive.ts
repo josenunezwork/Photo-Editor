@@ -295,7 +295,7 @@ export async function buildProjectArchiveWithManifest(
           ...(deps.encodePixels ? { encodePixels: deps.encodePixels } : {}),
         });
         addDocument(ref, storedThumbnail, 'snapshot', `documents/${ref.id}.gimpshop`, bytes);
-      } else if (ref.source.kind === 'handle') {
+      } else if (ref.source.kind === 'handle' || ref.source.kind === 'folder') {
         const file = await deps.resolveHandleFile(ref);
 
         if (!file) {

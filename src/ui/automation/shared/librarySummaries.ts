@@ -78,7 +78,7 @@ export interface AutomationLibraryDocumentSummary {
   layerCount: number;
   hasThumbnail: boolean;
   /** Retained for back-compat; identical to {@link sourceKind}. */
-  source: LibraryDocumentRef['source']['kind'];
+  source: 'handle' | 'snapshot' | 'placeholder';
   /** How the document's pixels are reachable from this device. */
   sourceKind: 'handle' | 'snapshot' | 'placeholder';
   addedAt: number;
@@ -108,6 +108,8 @@ function finiteOrNull(value: number | undefined): number | null {
 
 /** Strip a project document ref to its serializable, handle-free summary. */
 export function toLibraryDocumentSummary(ref: LibraryDocumentRef): AutomationLibraryDocumentSummary {
+  // A desktop folder file is reported as a linked device file; its grant and path stay local.
+  const kind = ref.source.kind === 'folder' ? 'handle' : ref.source.kind;
   return {
     id: ref.id,
     title: ref.title,
@@ -115,8 +117,8 @@ export function toLibraryDocumentSummary(ref: LibraryDocumentRef): AutomationLib
     height: ref.height,
     layerCount: ref.layerCount,
     hasThumbnail: ref.thumbnail !== null,
-    source: ref.source.kind,
-    sourceKind: ref.source.kind,
+    source: kind,
+    sourceKind: kind,
     addedAt: ref.addedAt,
     lastOpenedAt: finiteOrNull(ref.lastOpenedAt),
     storageBytes: finiteOrNull(ref.storageBytes),

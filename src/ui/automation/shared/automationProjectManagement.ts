@@ -7,7 +7,7 @@ import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '
 import { automationProjectExportNames } from './automationProjectExportNames';
 import { automationSourceImageFileFromDataUrl } from '@/lib/automation/recipe/sourceImage';
 import { materializeProjectDocuments, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
-import { parseProjectManagementRequest, type ProjectLookCommand, type ProjectLookCommandResults, type ProjectManagementCommand, type ProjectManagementPanelCommand, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
+import { parseProjectManagementRequest, projectPhotoSourceKind, type ProjectPhotoSourceKind, type ProjectLookCommand, type ProjectLookCommandResults, type ProjectManagementCommand, type ProjectManagementPanelCommand, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -19,7 +19,7 @@ import { ensureLibraryHydrated } from './automationProjectCommands';
 export interface ProjectPhotoSummary {
   id: string; displayName: string; width: number; height: number; rating: number | null;
   flag: 'pick' | 'reject' | null; edited: boolean; versionsCount: number;
-  source: LibraryDocumentRef['source']['kind']; thumbnail?: string | null;
+  source: ProjectPhotoSourceKind; thumbnail?: string | null;
 }
 export interface ProjectManagementResult {
   projectId: string;
@@ -56,7 +56,7 @@ function summary(ref: LibraryDocumentRef, projectId: string, thumbnails = false)
   const live = useEditorStore.getState().document;
   const link = live ? getProjectDocumentLink(live.id) : null;
   return { id: ref.id, displayName: ref.title, width: ref.width, height: ref.height,
-    rating: ref.rating ?? null, flag: ref.flag ?? null, source: ref.source.kind,
+    rating: ref.rating ?? null, flag: ref.flag ?? null, source: projectPhotoSourceKind(ref.source),
     edited: (ref.versions?.length ?? 0) > 0 || (ref.revisionAtAdd ?? 0) > 0
       || (link?.projectId === projectId && link.refId === ref.id && live !== null && live.revision !== ref.revisionAtAdd),
     versionsCount: ref.versions?.length ?? 0, ...(thumbnails ? { thumbnail: ref.thumbnail } : {}) };
@@ -66,7 +66,8 @@ async function sourceMatches(left: LibraryDocumentRef, right: LibraryDocumentRef
   if (!right || left.id !== right.id || left.addedAt !== right.addedAt || left.revisionAtAdd !== right.revisionAtAdd) return false;
   return left.source.kind === 'snapshot' ? right.source.kind === 'snapshot' && left.source.tileDocumentId === right.source.tileDocumentId
     : left.source.kind === 'handle' ? right.source.kind === 'handle' && await left.source.handle.isSameEntry(right.source.handle)
-      : right.source.kind === 'placeholder' && left.source.reason === right.source.reason;
+      : left.source.kind === 'folder' ? right.source.kind === 'folder' && left.source.grantId === right.source.grantId && left.source.path === right.source.path
+        : right.source.kind === 'placeholder' && left.source.reason === right.source.reason;
 }
 
 async function assertSource(project: LibraryProject, ref: LibraryDocumentRef): Promise<void> {

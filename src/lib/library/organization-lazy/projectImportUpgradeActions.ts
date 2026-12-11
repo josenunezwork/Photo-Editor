@@ -336,9 +336,10 @@ export async function replaceProjectImportUpgrades(
         }
         const existingRef = uniqueRef(currentProject, pair.existingId);
         const incomingRef = uniqueRef(currentProject, pair.incomingId);
+        // Folder-linked photos have no upgrade path until their Keep/Undo twin lands.
         if (!existingRef || !incomingRef
-          || existingRef.source.kind === 'placeholder'
-          || incomingRef.source.kind === 'placeholder') {
+          || existingRef.source.kind === 'placeholder' || existingRef.source.kind === 'folder'
+          || incomingRef.source.kind === 'placeholder' || incomingRef.source.kind === 'folder') {
           return COPY.refusal.changed;
         }
         if (!matchesProjectPhotoHead(existingRef, pair.existingHead)
@@ -458,8 +459,8 @@ export async function replaceProjectImportUpgrades(
             const liveExisting = uniqueRef(fresh, pair.existingId);
             const liveIncoming = uniqueRef(fresh, pair.incomingId);
             if (!liveExisting || !liveIncoming
-              || liveExisting.source.kind === 'placeholder'
-              || liveIncoming.source.kind === 'placeholder') {
+              || liveExisting.source.kind === 'placeholder' || liveExisting.source.kind === 'folder'
+              || liveIncoming.source.kind === 'placeholder' || liveIncoming.source.kind === 'folder') {
               return null;
             }
             if (!matchesProjectPhotoHead(liveExisting, pair.existingHead)

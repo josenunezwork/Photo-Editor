@@ -67,6 +67,7 @@ function sourceMatches(captured: LibraryDocumentRef, live: LibraryDocumentRef | 
     // IndexedDB can give the same file a new JavaScript wrapper after a project refresh.
     return typeof source.handle.isSameEntry === 'function' && sameLinkedFile(source.handle, next.handle);
   }
+  if (source.kind === 'folder') return next.kind === 'folder' && source.grantId === next.grantId && source.path === next.path;
   return source.kind === 'snapshot' ? next.kind === 'snapshot' && source.tileDocumentId === next.tileDocumentId && source.fidelity === next.fidelity
     : next.kind === 'placeholder' && source.reason === next.reason;
 }

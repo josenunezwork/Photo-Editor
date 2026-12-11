@@ -63,6 +63,7 @@ export function notesCharsRemaining(
 export function documentSourceBadge(ref: LibraryDocumentRef): string {
   switch (ref.source.kind) {
     case 'handle':
+    case 'folder':
       return 'File';
     case 'snapshot':
       return 'Snapshot';
