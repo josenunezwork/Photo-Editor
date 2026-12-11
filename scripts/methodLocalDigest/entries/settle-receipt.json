@@ -1,14 +1,14 @@
 {
-  "base": "e114201afe269b65e3bbee367ae225d6ec99cd99c1b4fbb10d3535d722321218",
-  "accepted": "010c3495ce062d28ac2b1aaa9d9831a8d2cbb2cf82c01b8208f287e90125a2e2",
+  "base": "010c3495ce062d28ac2b1aaa9d9831a8d2cbb2cf82c01b8208f287e90125a2e2",
+  "accepted": "7ad748fdb9740323bcb94a2745d97e02131db277813796af3f54d183149c2ec0",
   "declarations": [
     {
-      "lane": "es-critickernel",
+      "lane": "desk-linkedsource-seam",
       "files": [
-        "src/lib/automation/generalImage/criticCoverageKernel.ts"
+        "src/lib/automation/project/jobs/projectMethodSourceReader.ts"
       ],
       "kind": "equivalent",
-      "reason": "Speed only: the crop ranker shares one delta pass with its change atlas, one alpha pass per matte with the unchanged-target search, and one summed-area table per weight plane across its exclusion passes (exact for those planes' integer/quarter/float32>=64 weights); the atlas labels components by runs with a union-find in the same seed order; dilateSquare's vertical pass runs row-major. criticCoverageKernel.speed.test.ts pins ranked crops, coverage remainder, atlas and critic coverage on nine synthetic scenes to the digests main produced, and the offline bench on the 12 engspeed1 captures (84 rankings) was deep-equal to main."
+      "reason": "projectMethodSourceInput now opens the linked file through readLinkedFile (src/lib/library/linkedSource.ts) with the caller's injected permission check passed through unchanged (none -> no check), the opened File honoured, and the same NotFoundError/NotAllowedError/SecurityError mapping; readProjectMethodPixels is untouched, so no saved Look can see different pixels, digests or holds. linkedSource.test.ts compares queryPermission/requestPermission/getFile counts and results with main's body on granted, prompt, denied, missing and revoked handles for no-check, query-only and prompting callers."
     }
   ],
   "legacyIdentity": []
