@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { encodeGeneralImagePixels } from './pixels';
 import * as analysis from './sceneModelAnalysis';
 import { buildTier0SceneModel } from './sceneModelBuilder';
+import type { ScenePart } from './sceneModelTypes';
 
 // The tier-0 speed cuts (es-tier0fast) must leave every scene model bit-identical. The digests below were recorded from
 // main's sceneModelAnalysis.ts (e2c556629a) on these synthetic scenes; each scene reaches a changed helper.
@@ -90,8 +91,8 @@ function build(name: string) {
 
 /** Parts (bounds, surfaces, masks, mark cores), picks, geometry, relations, corner repairs and frame facts. */
 function serialise(model: ReturnType<typeof build>) {
-  const s = model as unknown as Record<string, any>;
-  const parts = [...(s.parts as Map<string, any>).values()].map(part => ({
+  const s = model as unknown as Record<string, unknown> & { parts: Map<string, ScenePart> };
+  const parts = [...s.parts.values()].map(part => ({
     ...(ser({ ...part, mask: undefined }) as object),
     mask: { ...(ser(part.mask) as object), working: ser(part.mask.resolveWorkingMask()) },
   }));
