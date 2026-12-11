@@ -54,7 +54,7 @@ describe('typecheck compiler choice', () => {
     const { result, calls } = harness({ tsgo: false });
     expect(result.runs.every(run => run.compiler === 'tsc')).toBe(true);
     expect(new Set(calls.map(call => call.binary))).toEqual(new Set([compilerBinary(root, 'tsc')]));
-    expect(chooseCompiler({ project: 'app', tsgoAvailable: false }).reason).toBe('tsgo binary not installed');
+    expect(chooseCompiler({ project: 'desktop', tsgoAvailable: false }).reason).toBe('tsgo binary not installed');
   });
 
   it('stops at the first failing project and returns its status, like the && chain', () => {
