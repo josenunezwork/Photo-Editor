@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
@@ -13,6 +11,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
+import { isolateHubTest } from './hubTestIsolation';
 import { ProjectsSection } from './ProjectsSection';
 
 vi.mock('@/lib/library/projectDocuments', async (importOriginal) => ({
@@ -53,29 +52,29 @@ async function renderHub() {
   await screen.findByRole('button', { name: PROJECT_GRID_COPY.select('Mailbox 1') }, { timeout: 15_000 });
 }
 
-const scrollIntoView = Element.prototype.scrollIntoView;
+let restore = () => {};
 
 beforeEach(() => {
-  localStorage.clear();
-  Element.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal('ResizeObserver', class {
-    disconnect() {}
-    observe() {}
-    unobserve() {}
-  });
-  useEditorStore.setState({ hubOpen: true, document: null });
-  useAgentWorkspaceStore.setState({ open: false, surface: 'legacy', liveRunGuard: false });
+  restore = isolateHubTest();
   useLibraryStore.setState({ hydrated: true, hydrationStatus: 'ready', projects: [project], hubSection: 'projects', hubProjectId: project.id,
     hubAdaptiveLandingPending: false, cullRequest: null, projectAutomationProjectId: null });
 });
 
 afterEach(() => {
   cleanup();
-  Element.prototype.scrollIntoView = scrollIntoView;
-  vi.unstubAllGlobals();
+  restore();
 });
 
 describe('Hub rail Projects entry', () => {
+  it('keeps the project page up when the suggested look loads before any job coordinator is published', async () => {
+    // Load the lazy card first, so it mounts as soon as the page asks for it instead of whenever the runner gets there.
+    await import('@/ui/projects/catalogue-flow/CatalogueLookProposal');
+    await renderHub();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    expect(document.querySelector(`[data-project-detail="${project.id}"]`)).not.toBeNull();
+    expect(screen.getByRole('button', { name: PROJECT_GRID_COPY.select('Mailbox 1') })).toBeTruthy();
+  });
+
   it('returns from a project page to all projects when Projects is clicked again', { timeout: 30_000 }, async () => {
     await renderHub();
     const rail = document.querySelector<HTMLButtonElement>('[data-hub-nav="projects"]')!;

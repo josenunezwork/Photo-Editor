@@ -58,7 +58,12 @@ export interface ProjectLookApplyHost {
 }
 
 export function useProjectLookApply({ project, live, setMessage }: ProjectLookApplyHost) {
-  const coordinator = useAutomationJobCoordinator();
+  // The suggested-look card is a small lazy chunk and the coordinator is published by the much larger lazy automation
+  // root, so the card can mount first. The hook throws then, and a seat with no Close hands that to the application
+  // boundary. Both hooks it uses have already run when it throws, so catching keeps the hook order and the card still
+  // re-renders when the coordinator is published. Applying before that refuses instead of taking the page down.
+  let coordinator = null as ReturnType<typeof useAutomationJobCoordinator> | null;
+  try { coordinator = useAutomationJobCoordinator(); } catch { /* not published yet */ }
   const [runTarget, setRunTarget] = useState<ProjectLookRunTarget | null>(null);
   /**
    * Starts the run of `target` on `ids`. Resolves with the run-start outcome, or null when nothing was started
@@ -66,6 +71,7 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
    */
   const applyLook = async (target: ProjectLookRunTarget, ids: readonly string[], scope: ProjectLookApplyScope) => {
     if (!ids.length) return null;
+    if (!coordinator) { setMessage(COPY.runFailed); return null; }
     try {
       await requireCurrentProjectLook(target.version);
     } catch (error) {
