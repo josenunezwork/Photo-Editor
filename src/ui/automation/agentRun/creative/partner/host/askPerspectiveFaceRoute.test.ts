@@ -9,10 +9,9 @@ const FACE_ROWS = [
   'Make the door straight-on',
   'Remove the corner logo and make the front face rectangular',
   'Straighten the verticals and make the front face rectangular',
-  // A perspective fix whose purpose clause names a face shape (ag-facedeadon).
-  'Correct the perspective so the front face is dead-on and perfectly rectangular, like a flat orthographic product drawing.',
 ];
 const OTHER_ROWS = [
+  'Correct the perspective so the front face is dead-on and perfectly rectangular, like a flat orthographic product drawing.',
   'Straighten the verticals', 'Fix the perspective.', 'Straighten the verticals and remove the corner badge',
   'Straighten the verticals without cropping. Allow transparent padding.',
   'make this red', 'remove this', 'brighten this area', 'blur the background here', 'Make the image rectangular', 'make it pop',

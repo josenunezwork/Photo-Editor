@@ -109,9 +109,8 @@ describe('scenes that were already decided keep their shape', () => {
   it.each([
     ['full-view', 'Straighten the verticals without cropping. Allow transparent padding.', {}],
     ['full-view-choice', 'Straighten the verticals but do not crop.', {}],
-    // R03 reads as face geometry since ag-facedeadon; over an area it is planned with the reframe (perspectiveFaceArea).
-    ['area', 'Straighten the verticals and remove the corner badge', { areaEdit: true }],
-    ['canonical region', 'Straighten the verticals and remove the corner badge', { canonicalRegionKey: 'region-1' }],
+    ['area', r03, { areaEdit: true }],
+    ['canonical region', r03, { canonicalRegionKey: 'region-1' }],
   ] as const)('leaves %s requests without the flag', async (_label, goal, extra) => {
     // These stop before the planner (a local frame, a canvas question or the selection refusal), as on main.
     const scenes = await planScenes(goal, extra);
