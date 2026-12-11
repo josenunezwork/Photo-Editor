@@ -1,0 +1,6 @@
+{
+  "lane": "ag-persparea",
+  "files": ["src/lib/automation/generalImage/layerProgramRunner.ts"],
+  "kind": "equivalent",
+  "reason": "layerProgramRunner.ts passes a perspective search region only when a reframe-only perspective program runs under a user or write mask. Saved Looks never compile a perspective reframe (methodLocalCatalogClosure.test.ts lists perspectiveStraighten as 'perspective reframe only'), and every other reframe path passes no region and keeps its cache key, so no saved Look can produce different output or holds. perspectiveStraighten.ts is not a covered file."
+}

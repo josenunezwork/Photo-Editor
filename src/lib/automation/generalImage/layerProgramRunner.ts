@@ -45,7 +45,7 @@ import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { measureGroundedMarkCoverage, resolveGroundedMarkTargets, type GroundedMarkCoverage } from './measuredVerification';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
-import { planPerspectiveFrame } from './perspectiveStraighten';
+import { planPerspectiveFrame, type PerspectiveSearchRegion } from './perspectiveStraighten';
 import { perspectiveProgramScopeAllowed, PERSPECTIVE_STRAIGHTEN_COPY } from './perspectiveStraightenRequest';
 import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
 import { renderLayerUpscaleRaster, retainLayerUpscale, type GeneralImageUpscaler } from './upscaleRaster';
@@ -943,6 +943,25 @@ export function applyLayerPhotoResize(source: Raster, requestedSize: Size, nativ
   };
 }
 
+/** The mask's bounding box scaled from its own grid onto `source`, or undefined for no mask or an empty one. */
+export function perspectiveMaskRegion(mask: Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined, source: Size): PerspectiveSearchRegion | undefined {
+  if (!mask || mask.alpha.length !== mask.size.width * mask.size.height) return undefined;
+  let left = mask.size.width, top = mask.size.height, right = -1, bottom = -1;
+  for (let y = 0; y < mask.size.height; y++) {
+    for (let x = 0; x < mask.size.width; x++) {
+      if (!mask.alpha[y * mask.size.width + x]) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  if (right < 0) return undefined;
+  const sx = source.width / mask.size.width, sy = source.height / mask.size.height;
+  const x = Math.floor(left * sx), y = Math.floor(top * sy);
+  return Object.freeze({ x, y, width: Math.ceil((right + 1) * sx) - x, height: Math.ceil((bottom + 1) * sy) - y });
+}
+
 export function planLayerReframeFrame(
   source: Raster,
   reframe: ReframeSpec,
@@ -950,11 +969,12 @@ export function planLayerReframeFrame(
   target: RenderTarget,
   native: Size,
   cropMarks: readonly NormRect[] = [],
+  perspectiveRegion?: PerspectiveSearchRegion,
 ): GeneralImageRetainedFrame | null {
   const sourceSize: Size = { width: source.width, height: source.height };
   if (reframe.kind === 'crop') return planLayerCropFrame(source, reframe, target, native, cropMarks);
   if (reframe.kind === 'perspective') return planPerspectiveFrame(source, native, target === 'preview',
-    reframe.width || reframe.height ? { width: reframe.width, height: reframe.height } : undefined);
+    reframe.width || reframe.height ? { width: reframe.width, height: reframe.height } : undefined, perspectiveRegion);
   if (reframe.kind === 'upscale') {
     const requestedSize = upscaleFrameSize(reframe, native);
     const previewSize = generalImageFramePreviewSize(requestedSize);
@@ -1084,6 +1104,7 @@ export function applyLayerReframe(
   target: RenderTarget,
   native: Size = source,
   cropMarks: readonly NormRect[] = [],
+  perspectiveRegion?: PerspectiveSearchRegion,
 ): Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }> {
   const sourceSize: Size = { width: source.width, height: source.height };
 
@@ -1094,7 +1115,7 @@ export function applyLayerReframe(
   }
 
   if (reframe.kind === 'perspective') {
-    const frame = planLayerReframeFrame(source, reframe, null, target, native);
+    const frame = planLayerReframeFrame(source, reframe, null, target, native, [], perspectiveRegion);
     if (!frame) throw new SourceUnavailableError('reframe:perspective', reframe.width > 0
       ? PERSPECTIVE_STRAIGHTEN_COPY.outputUnavailable : PERSPECTIVE_STRAIGHTEN_COPY.unavailable);
     const { output } = frame.transform;
@@ -2302,8 +2323,12 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       && layerPhotoReframeUsesWorkingGrid(spec, preReframe);
     const model = program.reframe.kind === 'upscale' ? input.upscaleReframe : undefined;
     const baseHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target, workingGrid, atlas.nativeSize, cropMarks);
+    // A marked face limits the perspective line search to the mask's bounding box (ag-perspmenu's reframe-only path).
+    const perspectiveRegion = perspective && reframeOnly
+      ? perspectiveMaskRegion(input.writePermissionMask ?? input.userPermissionMask, preReframe) : undefined;
     const reframeHash = retained ? `${baseHash}:retained`
-      : perspective ? `${baseHash}:${atlas.nativeSize.width},${atlas.nativeSize.height}`
+      : perspective ? `${baseHash}:${atlas.nativeSize.width},${atlas.nativeSize.height}${perspectiveRegion
+        ? `:region:${perspectiveRegion.x},${perspectiveRegion.y},${perspectiveRegion.width},${perspectiveRegion.height}` : ''}`
       : model ? `${baseHash}:model` : baseHash;
     const cacheReframe = !input.executeReframe && (!retained || target === 'preview');
     const cached = cacheReframe ? cache.get(parentDigest, reframeHash) : null;
@@ -2313,7 +2338,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       reframeFromCache = true;
       cacheHits += 1;
       // Reconstruct retained frame metadata from the pre-reframe source grid without mutating cached pixels.
-      reframeFrame = cachedReframe.reframe ?? planLayerReframeFrame(preReframe, spec, subjectMatte, target, atlas.nativeSize, cropMarks);
+      reframeFrame = cachedReframe.reframe ?? planLayerReframeFrame(preReframe, spec, subjectMatte, target, atlas.nativeSize, cropMarks, perspectiveRegion);
       current = cachedReframe.raster;
       parentDigest = await computeRasterDigest(current);
     } else {
@@ -2335,7 +2360,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       } else {
         reframed = input.executeReframe
           ? await input.executeReframe(preReframe, program.reframe)
-          : applyLayerReframe(preReframe, spec, subjectMatte, target, atlas.nativeSize, cropMarks);
+          : applyLayerReframe(preReframe, spec, subjectMatte, target, atlas.nativeSize, cropMarks, perspectiveRegion);
       }
       reframeFrame = reframed.frame;
       if (cacheReframe && !isStale()) {

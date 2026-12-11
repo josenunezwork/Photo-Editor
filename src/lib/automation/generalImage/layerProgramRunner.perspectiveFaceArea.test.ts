@@ -3,6 +3,7 @@ import { perspectiveRoomFixture } from '@/test/perspectiveRoomFixture';
 import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
 import type { LayerProgram, PartAtlas } from './layerProgramTypes';
+import { planPerspectiveFrame } from './perspectiveStraighten';
 import { PERSPECTIVE_STRAIGHTEN_COPY } from './perspectiveStraightenRequest';
 
 // The planner's reply from a recorded live run (R03-r1, model-outputs.json entry 0); the intent wording is generic here.
@@ -40,15 +41,15 @@ describe('a reframe-only perspective program under a marked face', () => {
     ['writePermissionMask', { writePermissionMask: face }],
     ['userPermissionMask', { userPermissionMask: face }],
     ['both masks', { writePermissionMask: face, userPermissionMask: face }],
-  ] as const)('%s: runs and gives the unmasked frame byte for byte', async (_label, masks) => {
+  ] as const)('%s: runs a whole-photo frame measured inside the marked face (ag-persparea)', async (_label, masks) => {
     const unmasked = await run({});
     expect(unmasked.reframeFrame?.transform.perspective).toBeDefined();
     const masked = await run(masks);
     console.log(`[perspective-face-runner] ${_label} reached=1 bytesEqual=${String(Buffer.from(masked.raster.data).equals(Buffer.from(unmasked.raster.data)))}`);
     expect(masked.aborted).toBe(false);
-    expect([masked.raster.width, masked.raster.height]).toEqual([unmasked.raster.width, unmasked.raster.height]);
-    expect(Buffer.from(masked.raster.data).equals(Buffer.from(unmasked.raster.data))).toBe(true);
-    expect(masked.reframeFrame).toEqual(unmasked.reframeFrame);
+    expect(masked.reframeFrame?.transform.perspective).toBeDefined();
+    // The face's bounding box is the line-search region; the frame still rewrites the whole photo.
+    expect(masked.reframeFrame).toEqual(planPerspectiveFrame(source, source, true, undefined, { x: 150, y: 90, width: 200, height: 180 }));
     expect(masked.traces).toEqual([]);
     expect(masked.retainedPatches).toEqual([]);
     expect(masked.retainedAdjustments).toEqual([]);
