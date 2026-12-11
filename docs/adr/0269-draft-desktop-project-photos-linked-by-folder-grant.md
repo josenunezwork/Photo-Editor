@@ -1,4 +1,4 @@
-# Draft: desktop project photos linked by folder grant
+# ADR 0269 — Draft: desktop project photos linked by folder grant
 
 Status: draft, 2026-12-11. Amends ADR 0255 (one platform seam for a desktop shell) for project storage.
 

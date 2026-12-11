@@ -153,7 +153,7 @@ folderSource?: { kind: 'grant'; grantId: string; name: string };
 5. Kept rule 3: automation gets `readLinkedFile`, never the `folders` section. `pick`, `watch`, `reveal`, `forget` and `write` happen only behind a person's action.
 6. Held-out and photo data: cards use synthetic pixels and a fake `PlatformFoldersSection` in tests. They never read a real folder.
 
-## 6. Draft ADR amendment (card 3 writes it as `docs/adr/draft-desktop-folder-sources.md`)
+## 6. Draft ADR amendment (card 3 writes it as `docs/adr/0269-draft-desktop-project-photos-linked-by-folder-grant.md`)
 
 > Desktop project photos may be linked by grant: `{ kind: 'folder', grantId, path }`. Reading such a photo through `folders.read` is allowed wherever reading a linked `handle` photo is allowed today, including Method and Look runs, through `readLinkedFile` only. Automation, agent and MCP surfaces are never handed the `folders` section. `pick`, `watch`, `reveal`, `write` and `forget` stay behind a person's action. Opening a project counts as one for `watch`, which only offers new photos and never adds them.
 
@@ -182,7 +182,7 @@ LANE: desk-foldersource-iface | MODEL: opus | AFTER: none | OWNS: src/lib/platfo
 
 ### Card 3: folder ref in the store (stored-data)
 
-LANE: desk-folderref-store | MODEL: opus | AFTER: desk-linkedsource-seam | OWNS: src/lib/library/types.ts, src/lib/library/libraryRecordGuards.ts, src/lib/library/libraryRecordGuards.test.ts, src/lib/library/linkedSource.ts, src/lib/library/linkedSource.test.ts, src/lib/hosted/syncEngine.ts, src/lib/automation/recipe/projectManagement.ts, docs/adr/draft-desktop-folder-sources.md
+LANE: desk-folderref-store | MODEL: opus | AFTER: desk-linkedsource-seam | OWNS: src/lib/library/types.ts, src/lib/library/libraryRecordGuards.ts, src/lib/library/libraryRecordGuards.test.ts, src/lib/library/linkedSource.ts, src/lib/library/linkedSource.test.ts, src/lib/hosted/syncEngine.ts, src/lib/automation/recipe/projectManagement.ts, docs/adr/0269-draft-desktop-project-photos-linked-by-folder-grant.md
 
 - §4 types and guards. Add the `folder` branch in `readLinkedFile` (via `getPlatformHost().folders?.read`), the sync `case 'folder'`, the recipe mapping and the §6 draft ADR.
 - Risk: medium, stored-data. Flag `stored-data`.
