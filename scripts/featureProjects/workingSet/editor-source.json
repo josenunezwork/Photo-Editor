@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2cc9f83b5deb810f9956aad06afd6387a7047635",
-  "editorRevision": "2cc9f83b5deb810f9956aad06afd6387a7047635",
+  "qualifiedBase": "05f5bbcfb78a705817f42d9cbf0d9db82544e29a",
+  "editorRevision": "05f5bbcfb78a705817f42d9cbf0d9db82544e29a",
   "files": [
     {
       "path": "index.html",
@@ -10135,6 +10135,11 @@
       "bytes": 727
     },
     {
+      "path": "src/lib/selection/featherSelectionFast.ts",
+      "sha256": "57590bc5715138a208a8c35a0d2526bf513415978bc0fae4a8dd253a112c51f7",
+      "bytes": 6758
+    },
+    {
       "path": "src/lib/selection/groundedContactShadow.ts",
       "sha256": "76a2279203309803af470cd45b4b4cc36d7ca5bcedd4f6648c8bb26ca8ddab4b",
       "bytes": 11001
@@ -10926,8 +10931,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "41525dc25457228fae3a2d5f41f83d6fb1a036baebe0d8995fd4e11a7a725b01",
-      "bytes": 336476
+      "sha256": "566ff4398c5bee10d169a056e7be649e6b980ac3c40923e98af30d5fb003c9f0",
+      "bytes": 336537
     },
     {
       "path": "src/state/effectDraft.ts",
