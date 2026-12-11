@@ -26,8 +26,8 @@ async function segmentPeople(frame: Extract<ObjectSegmentationRequest, { kind: '
 }
 
 self.onmessage = ({ data }: MessageEvent<ObjectSegmentationControl | ObjectSegmentationWarm>) => {
-  // Sent after an attach, so the runtime exists; it loads a cached model only and never answers.
-  if (data.kind === 'warm') { void objectModel?.warm(); return; }
+  // Sent after an attach, so the runtime exists; it loads (a cached model, or with `download` any) and never answers.
+  if (data.kind === 'warm' || data.kind === 'warm-stop') { void objectModel?.warm(data); return; }
   if (data.kind === 'detach') {
     const connection = connections.get(data.id);
     connection?.controller.abort();

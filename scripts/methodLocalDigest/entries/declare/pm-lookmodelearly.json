@@ -1,0 +1,6 @@
+{
+  "lane": "pm-lookmodelearly",
+  "files": ["src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"],
+  "kind": "equivalent",
+  "reason": "Only when the model is loaded changes: a warm may now download it (same loadSalientObjectModelBytes: pinned URL, length and sha256 check, cache) before the first request, which joins that load; a failed or stopped warm load leaves the request to load as before. No inference is added or moved: the first request still runs the CPU parity check and returns its answer (pm-lookwarm's byte-identity test, projectMethodSampleTrialClient.modelWarm.test.ts, passes unchanged)."
+}

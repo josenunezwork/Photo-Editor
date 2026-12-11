@@ -166,7 +166,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
   };
   const projectPhotoIdsRef = useRef<readonly string[]>([]);
   const authoring = useProjectLookAuthoring({
-    project, selectedIds: [], view: availability === 'available' ? view : 'idle', setView, setMessage,
+    project, selectedIds: [], view: availability === 'available' ? view : 'idle', setView, setMessage, fetchObjectModelEarly: true,
     rereadSaved: async () => readSavedProjectMethods(project.id),
     onLookSaved: saved => { lookSaved.current = true; void startRun(saved, projectPhotoIdsRef.current); },
   });
