@@ -774,7 +774,6 @@ export function encodeTilesInline(
 
 /** Writes whose tiles total less than this stay on the calling thread; the worker round trip would cost more. */
 const TILE_ENCODE_WORKER_MIN_RAW_BYTES = 1024 * 1024;
-let tileEncodeFallbackLogged = false;
 
 async function encodeTilesForSave(
   tiles: readonly RasterTile[],
@@ -787,11 +786,8 @@ async function encodeTilesForSave(
       const { encodeTilesInWorker } = await import('./tileEncodeClient');
       const results = await encodeTilesInWorker(tiles, previousFingerprints);
       if (results) return results;
-    } catch (error) {
-      if (!tileEncodeFallbackLogged) {
-        tileEncodeFallbackLogged = true;
-        console.warn('Tile encode worker failed; encoding on the calling thread.', error);
-      }
+    } catch {
+      // A failed worker is retried inline once below (no logging in src/**: no-console).
     }
   }
   return encodeTilesInline(tiles, previousFingerprints);

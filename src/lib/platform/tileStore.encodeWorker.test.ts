@@ -138,15 +138,13 @@ describe('tile encode worker path', () => {
     expect(second.unchanged).toBe(tiles.length - 1);
   });
 
-  it('falls back inline once, logged once, when the worker errors', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  it('falls back inline when the worker errors', async () => {
     const tiles = syntheticLayer(2048, 1024);
     configureTileEncodeClientForTests({ factory: () => fakeWorker('error') });
     const store = new IndexedDbTileStore({ databaseName: 'err' } as never);
     const result = await save(store, tiles);
     expect(result.written).toBe(tiles.length);
     await save(store, tiles, 2);
-    expect(warn.mock.calls.filter(([m]) => String(m).includes('Tile encode worker failed')).length).toBeLessThanOrEqual(1);
   });
 
   it('keeps the previous checkpoint when encoding fails everywhere', async () => {
