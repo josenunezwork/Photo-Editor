@@ -22,6 +22,9 @@ extraMetadata:
 extraResources:
   - from: ../.tmp/desktop-web
     to: web
+  # The Photos picker helper (scripts/buildPhotosPicker.mjs); the folder is empty when swiftc was missing.
+  - from: ../.tmp/desktop-native
+    to: native
 mac:
   target:
     - target: dir
@@ -31,6 +34,9 @@ mac:
   hardenedRuntime: false
   gatekeeperAssess: false
   icon: ../public/icon-512.png
+  # Shown by macOS only if the app ever asks for Photos library access; the picker itself needs none.
+  extendInfo:
+    NSPhotoLibraryUsageDescription: GIMPshop opens only the photos you pick, to import them into your project.
 # Document types the app can open from Finder. Rank Alternate: it appears in "Open With" and never
 # becomes anyone's default viewer unasked.
 fileAssociations:
