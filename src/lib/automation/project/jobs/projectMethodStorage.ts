@@ -236,7 +236,8 @@ function methodPublicationMatchesTarget(job: AutomationJobRecord, intent: Projec
 }
 
 // Each staged photo reads the job record, decodes it, and validates the record it writes back; the plan carries every
-// target, so decoding it twice per photo made a run O(photos²). Staging therefore reuses a plan it already proved, as
+// target, so decoding it twice per photo made a run O(photos²). Staging, and every other writer here that writes back
+// the plan it read (review, raster, mark learning, Keep journals), therefore reuses a plan it already proved, as
 // the per-photo settle does (database.ts `decodeSettleRecord`): the stored plan must be strictly equal to a private
 // snapshot of a stored plan the full decoder accepted and returned unchanged. The stage then uses the plan object
 // IndexedDB just returned (owned by this transaction; the snapshot is never handed out); only the plan decoder and its
@@ -245,12 +246,13 @@ function methodPublicationMatchesTarget(job: AutomationJobRecord, intent: Projec
 const MAX_PROVEN_STAGE_PLANS = 4;
 const MIN_PROVEN_STAGE_PLAN_BYTES = 16 * 1024;
 interface ProvenStagePlan { readonly snapshot: unknown; readonly bytes: number }
+interface DecodedJobRow { readonly record: AutomationJobRecord; readonly planBytes: number | null }
 
 /** Detached result storage opens only on a method operation, before any IndexedDB transaction starts. */
 export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
   const provenStagePlans = new Map<string, ProvenStagePlan>();
-  /** A stored job row decoded for a stage, with its plan byte count when the plan is (now) proven. */
-  const decodeStageRecord = (raw: unknown): { readonly record: AutomationJobRecord; readonly planBytes: number | null } | null => {
+  /** A stored job row decoded for a write, with its plan byte count when the plan is (now) proven. */
+  const decodeStageRecord = (raw: unknown): DecodedJobRow | null => {
     const stored = raw !== null && typeof raw === 'object' ? raw as { readonly id?: unknown; readonly plan?: unknown } : null;
     const id = typeof stored?.id === 'string' ? stored.id : null;
     const proven = id === null ? undefined : provenStagePlans.get(id);
@@ -271,6 +273,14 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
     provenStagePlans.set(id, { snapshot, bytes: planBytes });
     return { record, planBytes };
   };
+  /**
+   * Validates `next` before it is written back. A proven plan skips only its decoder and byte count, and only when
+   * `next` carries the very plan object `decoded` read (the writer did not change the plan); anything else is
+   * validated in full.
+   */
+  const validateWriteBack = (decoded: DecodedJobRow, next: AutomationJobRecord): AutomationJobRecord =>
+    decoded.planBytes !== null && ports.validateRecordWithProvenPlan && next.plan === decoded.record.plan
+      ? ports.validateRecordWithProvenPlan(next, decoded.planBytes) : ports.validateRecord(next);
   const settledUndoRows = async (jobId: string) => new Map((await ports.listItems(jobId)).items.flatMap(item =>
     item.methodKeep?.state === 'undone' ? [[item.ordinal, ports.canonicalJson(item.methodKeep)] as const] : []));
   const hasActiveKeep = (item: AutomationJobItem, undone: ReadonlyMap<number, string>): boolean => {
@@ -396,8 +406,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           : artifact) : record.artifacts;
         const nextRecord = { ...record, updatedAt: bumpedTime(record, now), batchSummary: nextSummary, artifacts };
         // The plan is the one read above and is not changed here; a proven plan skips only its decoder and byte count.
-        const next = decoded!.planBytes !== null && ports.validateRecordWithProvenPlan
-          ? ports.validateRecordWithProvenPlan(nextRecord, decoded!.planBytes) : validateRecord(nextRecord);
+        const next = validateWriteBack(decoded!, nextRecord);
         await requestResult(candidates.add(storedRow));
         await requestResult(candidates.put({ id: CANDIDATE_STORAGE_TOTAL_ID, bytes: storedBytes + bytes }));
         await requestResult(items.put(nextItem));
@@ -467,7 +476,8 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         return ports.transact<AutomationJobMutationResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
           const jobs = store(AUTOMATION_JOBS_STORE);
           const items = store(AUTOMATION_JOB_ITEMS_STORE);
-          const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+          const decoded = decodeStageRecord(await requestResult(jobs.get(jobId)));
+          const record = decoded?.record;
           const now = ports.now();
           if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease
             || !['succeeded', 'interrupted', 'cancelled'].includes(record.status)) return { status: 'fenced' };
@@ -486,7 +496,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
             methodFailureSourceHead: expectedHead,
           };
           if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
-          const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now) });
+          const next = validateWriteBack(decoded!, { ...record, updatedAt: bumpedTime(record, now) });
           await requestResult(items.put(nextItem));
           await requestResult(jobs.put(next));
           return { status: 'updated', job: next };
@@ -507,7 +517,8 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           const jobs = store(AUTOMATION_JOBS_STORE);
           const items = store(AUTOMATION_JOB_ITEMS_STORE);
           const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
-          const job = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+          const decoded = decodeStageRecord(await requestResult(jobs.get(jobId)));
+          const job = decoded?.record;
           const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
           const target = job?.plan.projectMethod?.targets[ordinal];
           const summary = job?.batchSummary;
@@ -530,7 +541,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
             ? { ...artifact, summary: automationJobPhotoCountsLabel(nextSummary, 'prepared'),
               metrics: { processed: nextSummary.processed, skipped: nextSummary.skipped, exported: nextSummary.exported } }
             : artifact);
-          const next = validateRecord({ ...job, updatedAt: bumpedTime(job, now), batchSummary: nextSummary, artifacts });
+          const next = validateWriteBack(decoded!, { ...job, updatedAt: bumpedTime(job, now), batchSummary: nextSummary, artifacts });
           await requestResult(candidates.delete(item.methodResult.candidateId));
           await requestResult(candidates.put({ id: CANDIDATE_STORAGE_TOTAL_ID, bytes: storedBytes - bytes }));
           await requestResult(items.put(nextItem));
@@ -567,7 +578,8 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       previous: ProjectMethodKeepJournal | null): Promise<AutomationJobMutationResult> {
       const result = await ports.transact<AutomationJobMutationResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE), items = store(AUTOMATION_JOB_ITEMS_STORE), publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
-        const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+        const decoded = decodeStageRecord(await requestResult(jobs.get(jobId)));
+        const record = decoded?.record;
         const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
         const intent = item?.methodKeep;
         if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease || !item || !intent
@@ -577,7 +589,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         if (marker && (!confirmedNoOp || marker.jobId !== jobId || marker.ordinal !== ordinal || marker.operationId !== operationId)) return { status: 'invalid-transition' };
         if (marker) await requestResult(publications.delete(marker.id));
         const { methodKeep: _withdrawn, ...rest } = item;
-        const next = validateRecord({ ...record, updatedAt: bumpedTime(record, ports.now()) });
+        const next = validateWriteBack(decoded!, { ...record, updatedAt: bumpedTime(record, ports.now()) });
         await requestResult(items.put(previous ? { ...rest, methodKeep: previous } : rest));
         await requestResult(jobs.put(next));
         return { status: 'updated', job: next };
@@ -600,7 +612,8 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           requestResult(jobs.get(jobId)),
           Promise.all(writes.map(({ ordinal }) => requestResult(items.get([jobId, ordinal])))),
         ]);
-        const record = decodeAutomationJobRecord(rawJob);
+        // Only the revision changes (`advanceJournalRevision`), so a proven plan needs no decode here either.
+        const record = decodeStageRecord(rawJob)?.record;
         if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease
           || !['succeeded', 'interrupted', 'cancelled', 'failed', 'paused'].includes(record.status)) return writes.map(() => invalid);
         const updated = await Promise.all(writes.map(async ({ ordinal, expectedJson, journal, undoTarget, expectedCandidateDigest, committedPreimage }, index) => {
@@ -693,7 +706,8 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
         const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
-        const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+        const decoded = decodeStageRecord(await requestResult(jobs.get(jobId)));
+        const record = decoded?.record;
         const now = ports.now();
         if (!record) return { status: 'missing' };
         if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
@@ -784,7 +798,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         } else if (markSetJson === null) {
           await requestResult(candidates.delete(markSetKey));
         }
-        const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now), methodMarkLearning: parsed, batchSummary: nextSummary });
+        const next = validateWriteBack(decoded!, { ...record, updatedAt: bumpedTime(record, now), methodMarkLearning: parsed, batchSummary: nextSummary });
         await requestResult(jobs.put(next));
         return { status: 'updated', job: next };
       });
@@ -833,7 +847,8 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
         const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
-        const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+        const decoded = decodeStageRecord(await requestResult(jobs.get(jobId)));
+        const record = decoded?.record;
         const now = ports.now();
         if (!record) return { status: 'missing' };
         if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
@@ -917,7 +932,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           activeOrdinal: null,
           activeTimeMs: null,
         };
-        const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now), methodMarkLearning: outcome, batchSummary: nextSummary });
+        const next = validateWriteBack(decoded!, { ...record, updatedAt: bumpedTime(record, now), methodMarkLearning: outcome, batchSummary: nextSummary });
         await requestResult(jobs.put(next));
         return { status: 'updated', job: next };
       });
