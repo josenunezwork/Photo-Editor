@@ -11,6 +11,7 @@
  *     [--image-provider gemini --image-cost-micros <per call> --max-image-cost-micros <per task>]
  *     [--no-paid-graphic-print]   (with --reference and an image provider, a placed graphic is offered to the paid print: up to two calls)
  *     [--no-layer-source-standby] (run without the engine server's warm standby sandbox, for the off arm of an A/B)
+ *     [--steer "<text>" ...]      (up to 3: after the first turn settles, each is sent as the panel's Send does, in order)
  *
  * The receipt retains reservations and actual image charges with their reported provider usage
  * and when each step happened, in seconds since the task started. `timeline.json` beside it times every model call
@@ -80,6 +81,26 @@ export interface LiveTaskOptions {
   readonly lamaNative: LamaNativeConfiguration | null;
   /** The engine server's warm standby sandbox; on unless `--no-layer-source-standby` (the off arm of an A/B). */
   readonly layerSourceStandby: boolean;
+  /** `--steer "<text>"` in the order given (at most LIVE_TASK_MAX_STEERS): goal text sent after the first turn settles. */
+  readonly steers: readonly string[];
+}
+
+/** How many `--steer` texts one live task takes. */
+export const LIVE_TASK_MAX_STEERS = 3;
+
+/** Every `--steer` value in order. A steer is goal text, never a path: a bare absolute path is refused. */
+export function liveTaskSteers(args: readonly string[]): readonly string[] {
+  const steers: string[] = [];
+  args.forEach((arg, at) => {
+    if (arg !== '--steer') return;
+    const text = args[at + 1];
+    if (text === undefined || text.startsWith('--')) throw new Error('Invalid --steer value.');
+    if (text.trim().length === 0 || text.length > 4000) throw new Error('--steer must be 1 to 4000 characters.');
+    if (isAbsolute(text.trim()) && !/\s/.test(text.trim())) throw new Error('--steer is goal text, not a path.');
+    steers.push(text);
+  });
+  if (steers.length > LIVE_TASK_MAX_STEERS) throw new Error(`At most ${String(LIVE_TASK_MAX_STEERS)} --steer values.`);
+  return Object.freeze(steers);
 }
 
 /** Parses this tool's own flags; the launcher's planner and image flags are read from the same argument list separately. */
@@ -104,7 +125,7 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   return Object.freeze({
     image, mask, reference, paidGraphicPrint: !args.includes('--no-paid-graphic-print'), markedArea: args.includes('--marked-area'), goal, out, port, prewarmPhoto: args.includes('--prewarm-photo'), dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
     sam31: sam.every(Boolean) ? Object.freeze({ python: sam[0]!, checkpoint: sam[1]!, codeRoot: sam[2]! }) : null,
-    lamaNative: lamaNativeConfiguration(value), layerSourceStandby: !args.includes('--no-layer-source-standby'),
+    lamaNative: lamaNativeConfiguration(value), layerSourceStandby: !args.includes('--no-layer-source-standby'), steers: liveTaskSteers(args),
   });
 }
 
@@ -215,7 +236,7 @@ export function refusedRequest(body: unknown): unknown {
   } catch { return null; }
 }
 
-export interface LiveTimelineEvent { readonly kind: 'model-turn' | 'provider' | 'worker' | 'sam' | 'docker' | 'experiment' | 'lama-native'; readonly startMs: number; readonly endMs: number; readonly [detail: string]: unknown }
+export interface LiveTimelineEvent { readonly kind: 'model-turn' | 'provider' | 'worker' | 'sam' | 'docker' | 'experiment' | 'lama-native' | 'steer'; readonly startMs: number; readonly endMs: number; readonly [detail: string]: unknown }
 
 export function rebaseLiveTimelineEvent(event: LiveTimelineEvent, offsetMs: number): LiveTimelineEvent {
   return { ...event, startMs: event.startMs - offsetMs, endMs: event.endMs - offsetMs, ...(typeof event.headersMs === 'number' ? { headersMs: event.headersMs - offsetMs } : {}) };
@@ -249,6 +270,88 @@ export function providerUsage(text: string): Record<string, number | string> | n
     if (typeof reasoning === 'number') out.reasoningTokens = reasoning;
     return Object.keys(out).length ? out : null;
   } catch { return null; }
+}
+
+/** The layers of a held program as programs.json records them (no pixels, no program text). */
+export function liveTaskProgramLayers(program: NonNullable<GeneralImageTaskView['layerProgram']>): unknown[] {
+  return [...program.pre, ...program.post].map(layer => layer.kind === 'patch'
+    ? { id: layer.id, kind: layer.kind, where: layer.where, source: layer.source, ...(layer.over ? { over: layer.over } : {}), detail: layer.detail, ...(layer.blend ? { blend: layer.blend } : {}) }
+    : { id: layer.id, kind: layer.kind });
+}
+
+/** One steered turn as receipt.json records it. */
+export interface LiveTaskSteerRecord {
+  readonly index: number; readonly text: string;
+  /** What controller.steer answered; a 'refused' steer is recorded and never retried. */
+  readonly outcome: 'queued' | 'replaced' | 'started' | 'refused';
+  /** Seconds since the task started when the steer was sent, and how long its turn took to settle. */
+  readonly atSeconds: number; readonly seconds: number;
+  /** False when the turn did not settle within the wait; the rest of the record is the state at the timeout. */
+  readonly settled: boolean;
+  /** Model calls the steered turn made (the task's count after it, less the count before). */
+  readonly modelCalls: number;
+  readonly phase: GeneralImageTaskView['phase']; readonly terminalReason: GeneralImageTaskView['terminalReason'] | null; readonly summary: string;
+  readonly selectedCandidateId: string | null; readonly candidates: number;
+  /** The program the steered turn held when it settled: its layers, queries and attempt count; null without one. */
+  readonly program: Readonly<{ steerEpoch: number | null; layers: unknown[]; queries: unknown; attempts: number }> | null;
+}
+
+/** The default wait for one steered turn to settle; the task's own deadline still ends it sooner. */
+export const LIVE_TASK_STEER_WAIT_MS = 20 * 60_000;
+const SETTLED_PHASES: readonly GeneralImageTaskView['phase'][] = ['ready', 'partial', 'unsupported', 'needs-input', 'failed', 'stopped', 'expired', 'published'];
+
+type LiveTaskSteerController = Pick<ReturnType<typeof createGeneralImageTaskController>, 'steer' | 'getSnapshot' | 'subscribe'>;
+
+/**
+ * Sends each `--steer` text with controller.steer (the call the panel's Send makes) once the previous turn settled,
+ * waits for the steered turn to settle, and records it. A steered turn counts as settled once a busy phase was seen
+ * after the steer and the phase is settled again; a steer that left the intent unchanged settles at once. With no
+ * steers it touches nothing.
+ */
+export async function runLiveTaskSteers(
+  controller: LiveTaskSteerController, steers: readonly string[],
+  clock: Readonly<{ at: () => number; ms: () => number; timeline: LiveTimelineEvent[]; waitMs?: number; afterSettle?: () => Promise<void> }>,
+): Promise<LiveTaskSteerRecord[]> {
+  const records: LiveTaskSteerRecord[] = [];
+  for (const [index, text] of steers.entries()) {
+    const before = controller.getSnapshot(), atSeconds = clock.at(), startMs = clock.ms(), started = Date.now();
+    let busySeen = false;
+    const settledNow = (): boolean => {
+      const view = controller.getSnapshot();
+      if (!SETTLED_PHASES.includes(view.phase)) busySeen = true;
+      return busySeen && SETTLED_PHASES.includes(view.phase);
+    };
+    let settled = true;
+    // Subscribed before the steer, so a busy phase set synchronously by it is seen.
+    let wake = (): void => undefined;
+    const unsubscribe = controller.subscribe(() => { if (settledNow()) wake(); });
+    const outcome = controller.steer(text);
+    try {
+      if (outcome === 'queued' || outcome === 'replaced' || (outcome === 'started' && controller.getSnapshot().intentRevision !== before.intentRevision)) {
+        settled = await new Promise<boolean>(resolve => {
+          const timer = setTimeout(() => resolve(false), clock.waitMs ?? LIVE_TASK_STEER_WAIT_MS);
+          wake = () => { clearTimeout(timer); resolve(true); };
+          if (settledNow()) wake();
+        });
+        if (settled) await clock.afterSettle?.();
+      }
+    } finally { unsubscribe(); }
+    const view = controller.getSnapshot(), program = view.layerProgram ?? null;
+    const record: LiveTaskSteerRecord = {
+      index, text, outcome, atSeconds, seconds: Math.round((Date.now() - started) / 100) / 10, settled,
+      modelCalls: view.modelCalls - before.modelCalls, phase: view.phase, terminalReason: view.terminalReason ?? null, summary: view.summary,
+      selectedCandidateId: view.selectedCandidateId ?? null, candidates: view.candidates.length,
+      program: program ? { steerEpoch: view.steerEpoch ?? null, layers: liveTaskProgramLayers(program), queries: program.queries, attempts: program.attempts.length } : null,
+    };
+    records.push(record);
+    clock.timeline.push({ kind: 'steer', index, outcome, settled, startMs, endMs: clock.ms(), modelCalls: record.modelCalls, phase: record.phase });
+  }
+  return records;
+}
+
+/** The receipt with the steered turns appended after every existing key; without steers it is the receipt unchanged. */
+export function liveTaskReceiptWithSteers<T extends object>(receipt: T, steers: readonly LiveTaskSteerRecord[]): T | (T & { steers: readonly LiveTaskSteerRecord[] }) {
+  return steers.length === 0 ? receipt : { ...receipt, steers };
 }
 
 /** The preview metadata lines a provider request carried (their text only, never the images). */
@@ -465,9 +568,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       recorder?.observeView(snapshot);
       const program = snapshot.layerProgram;
       if (!program) return;
-      const layers = [...program.pre, ...program.post].map(layer => layer.kind === 'patch'
-        ? { id: layer.id, kind: layer.kind, where: layer.where, source: layer.source, ...(layer.over ? { over: layer.over } : {}), detail: layer.detail, ...(layer.blend ? { blend: layer.blend } : {}) }
-        : { id: layer.id, kind: layer.kind });
+      const layers = liveTaskProgramLayers(program);
       const key = JSON.stringify([layers, program.attempts.length, snapshot.selectedCandidateId, snapshot.candidates.length]);
       if (key === lastProgramKey) return;
       lastProgramKey = key;
@@ -486,11 +587,16 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     // A marked-area run whose edit must send the whole photo stops to ask under the larger hold. Here the hold the
     // operator agreed to is --image-cost-micros on the command line, so the run records the stop and answers yes.
     // It can only happen with --marked-area.
-    const paused = controller.getSnapshot();
-    if (paused.phase === 'needs-input' && paused.question?.text === PIXEL_LOCK_COPY.wholePhotoHoldHeadline) {
-      console.log(`[live-task] ${PIXEL_LOCK_COPY.wholePhotoHoldHeadline}: answering "${PIXEL_LOCK_COPY.wholePhotoHoldOption}" (held ${String(paused.imageHeldMicros)}, sent 0 so far)`);
-      await controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
-    }
+    const answerWholePhotoHold = async (): Promise<void> => {
+      const paused = controller.getSnapshot();
+      if (paused.phase === 'needs-input' && paused.question?.text === PIXEL_LOCK_COPY.wholePhotoHoldHeadline) {
+        console.log(`[live-task] ${PIXEL_LOCK_COPY.wholePhotoHoldHeadline}: answering "${PIXEL_LOCK_COPY.wholePhotoHoldOption}" (held ${String(paused.imageHeldMicros)}, sent 0 so far)`);
+        await controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
+      }
+    };
+    await answerWholePhotoHold();
+    // Each --steer is sent once the turn before it settled, under the same allowances; the receipt describes the end state.
+    const steers = await runLiveTaskSteers(controller, options.steers, { at, ms, timeline, afterSettle: answerWholePhotoHold });
     watch();
     const view = controller.getSnapshot();
     const delivered = view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null;
@@ -515,7 +621,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
         if (!replayCapture) replayCaptureSkipped = 'the task held no LayerProgram';
       } catch (error) { replayCaptureSkipped = error instanceof Error ? error.message : 'capture failed'; }
     }
-    const receipt = {
+    const receipt = liveTaskReceiptWithSteers({
       replayCapture, replayCaptureSkipped,
       // Which runner made LaMa tiles: native (MPS child, with its tile counts and peak memory) or the sandbox.
       lamaRunner: lamaNative ? { mode: 'native', ...lamaNative.stats() } : { mode: 'docker' },
@@ -526,7 +632,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       candidates: view.candidates.map(candidate => ({ id: candidate.id, file: `${candidate.id}.png`, review: candidate.review, hardChecks: candidate.hardChecks, reviewSummary: candidate.reviewSummary })),
       regions: (view.regions ?? []).map(region => ({ id: region.id, coverage: region.coverage, bounds: region.bounds })), steps,
       diagnostics: { regionalRepairTrace: view.regionalRepairTrace ?? null, programAttempts: view.layerProgram?.attempts ?? null, workerSourceOutcomes: view.workerSourceOutcomes ?? null, fringeGrowth: view.fringeGrowth ?? null, failureCause: (view as { failureCause?: unknown }).failureCause ?? null, imageRouteAvailable: controller.imageRouteAvailable?.() ?? null },
-    };
+    }, steers);
     await writeFile(join(options.out, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
     const wallMs = Date.now() - started, inTask = timeline.filter(event => event.endMs > 0).sort((a, b) => a.startMs - b.startMs);
     await writeFile(join(options.out, 'model-outputs.json'), JSON.stringify(providerOutputs, null, 2) + '\n');
