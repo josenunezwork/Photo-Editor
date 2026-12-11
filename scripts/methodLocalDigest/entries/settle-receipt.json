@@ -1,14 +1,15 @@
 {
-  "base": "54e3c56bd39cceb671019f384a9c13e8c58630b9483aa36d3bbdc6fc679adbd4",
-  "accepted": "8eca103929a97d16600417e8452bf92920ad1a323a0c27d7a88d07f9935862f2",
+  "base": "8eca103929a97d16600417e8452bf92920ad1a323a0c27d7a88d07f9935862f2",
+  "accepted": "49bbf97f3a916ef0ffef7471a8e6d7fc20fc5d36776cedbd92f848421c6ba615",
   "declarations": [
     {
-      "lane": "pm-lookmodelearly",
+      "lane": "desk-folder-prepcache",
       "files": [
-        "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
+        "src/lib/library/projectPhotoPrep.worker.ts",
+        "src/lib/library/projectPhotoPrepStore.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only when the model is loaded changes: a warm may now download it (same loadSalientObjectModelBytes: pinned URL, length and sha256 check, cache) before the first request, which joins that load; a failed or stopped warm load leaves the request to load as before. No inference is added or moved: the first request still runs the CPU parity check and returns its answer (pm-lookwarm's byte-identity test, projectMethodSampleTrialClient.modelWarm.test.ts, passes unchanged)."
+      "reason": "Snapshot and handle photos take the same code as before (keys, witnesses, rows and the exact canonical-JSON compare are unchanged; projectPhotoPrep.folderCache.test.ts pins main's key strings and reads rows written in main's shape). Folder photos now get prep rows: the worker decodes the posted folder File through the same readProjectMethodPixels decoder and deriveClassicalSubject, and a cached classical matte is served only when the stored witness equals the live verified witness in every field but the read-time lastModified (same byte length, same sha256, same pixelDigest, enforced again by the mattes pixelDigest check), so a Look reads the same matte it would compute. No saved Look output or hold can differ."
     }
   ],
   "legacyIdentity": []
