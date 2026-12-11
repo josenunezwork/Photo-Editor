@@ -10,6 +10,7 @@
  *     --planner-provider codex-cli [--mask mask.png] [--reference graphic.png] [--toolkit-image <tag>] [--sam31-python ... --sam31-checkpoint ... --sam31-code-root ...]
  *     [--image-provider gemini --image-cost-micros <per call> --max-image-cost-micros <per task>]
  *     [--no-paid-graphic-print]   (with --reference and an image provider, a placed graphic is offered to the paid print: up to two calls)
+ *     [--no-layer-source-standby] (run without the engine server's warm standby sandbox, for the off arm of an A/B)
  *
  * The receipt retains reservations and actual image charges with their reported provider usage
  * and when each step happened, in seconds since the task started. `timeline.json` beside it times every model call
@@ -46,7 +47,7 @@ import {
   LIVE_TASK_CAPTURE_RUN_KEY, writeLiveTaskReplayCapture, type FrozenReplayRecorder,
 } from '../engine-eval/frozenCapture';
 import { captureCliModelTurns, createAgyDiagnosticInbox, type LiveModelOutput } from './liveTaskModelOutputs';
-import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
+import { GeneralImageDockerRunner, type GeneralImageDockerRunnerOptions, type GeneralImageSpawn } from './dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration } from './launcherBackend';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from './pythonToolContext';
 import { TOOLKIT_INSPECT_FORMAT, parseToolkitInspect } from './toolkitInspect';
@@ -77,6 +78,8 @@ export interface LiveTaskOptions {
   readonly prewarmPhoto: boolean;
   /** Big LaMa on MPS for inpaint:lama tiles (`--lama-python`, `--lama-weights`); null runs every tile in the sandbox. */
   readonly lamaNative: LamaNativeConfiguration | null;
+  /** The engine server's warm standby sandbox; on unless `--no-layer-source-standby` (the off arm of an A/B). */
+  readonly layerSourceStandby: boolean;
 }
 
 /** Parses this tool's own flags; the launcher's planner and image flags are read from the same argument list separately. */
@@ -101,8 +104,39 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   return Object.freeze({
     image, mask, reference, paidGraphicPrint: !args.includes('--no-paid-graphic-print'), markedArea: args.includes('--marked-area'), goal, out, port, prewarmPhoto: args.includes('--prewarm-photo'), dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
     sam31: sam.every(Boolean) ? Object.freeze({ python: sam[0]!, checkpoint: sam[1]!, codeRoot: sam[2]! }) : null,
-    lamaNative: lamaNativeConfiguration(value),
+    lamaNative: lamaNativeConfiguration(value), layerSourceStandby: !args.includes('--no-layer-source-standby'),
   });
+}
+
+/** The engine server's standby settings (scripts/general-image-worker.ts): one warm sandbox and a 120 s parked window. */
+export const LIVE_TASK_LAYER_SOURCE_IDLE_MS = 120_000;
+
+/** The sandbox runner's options for this task: the engine server's standby values unless the off arm was asked for. */
+export function liveTaskRunnerOptions(
+  options: Pick<LiveTaskOptions, 'dockerSocket' | 'port' | 'layerSourceStandby'>,
+  toolkit: Pick<GeneralImageDockerRunnerOptions, 'image' | 'pythonToolQualification'>,
+  spawn: GeneralImageSpawn,
+): GeneralImageDockerRunnerOptions {
+  const namespace = liveTaskWorkerNamespace(options.port);
+  return {
+    dockerSocket: options.dockerSocket, ...toolkit, spawn, ...(namespace ? { namespace } : {}),
+    ...(options.layerSourceStandby ? { layerSourceStandby: true, layerSourceIdleMs: LIVE_TASK_LAYER_SOURCE_IDLE_MS } : {}),
+  };
+}
+
+/**
+ * Tears a live task down. The runner is drained whatever else fails, so the standby (and any parked container) is
+ * removed before the process exits; the first failure is rethrown afterwards.
+ */
+export async function closeLiveTask(parts: Readonly<{
+  service: { close(): Promise<void> }; runner: { drain(): Promise<void> };
+  sam31?: { close(): Promise<void> } | undefined; lamaNative?: { close(): Promise<void> } | undefined;
+}>): Promise<void> {
+  const failures: unknown[] = [];
+  await parts.service.close().catch((error: unknown) => { failures.push(error); });
+  await parts.runner.drain().catch((error: unknown) => { failures.push(error); });
+  await parts.sam31?.close().catch(() => undefined); await parts.lamaNative?.close().catch(() => undefined);
+  if (failures.length > 0) throw failures[0];
 }
 
 /** The live task runs with the near-miss second call on (its own slot, within --max-image-cost); the product UI leaves it off. */
@@ -354,8 +388,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     child.once('close', code => { timeline.push({ kind: 'docker', command: args.slice(2, args[2] === 'container' || args[2] === 'image' ? 4 : 3).join(' '), startMs, endMs: ms(), code }); });
     return child;
   };
-  const namespace = liveTaskWorkerNamespace(options.port);
-  const runner = new GeneralImageDockerRunner({ dockerSocket: options.dockerSocket, ...toolkit, spawn: spawnDocker, ...(namespace ? { namespace } : {}) });
+  const runner = new GeneralImageDockerRunner(liveTaskRunnerOptions(options, toolkit, spawnDocker));
   if (!await runner.available()) throw new Error('The sandbox is unavailable: start the container runtime and check --docker-socket and --toolkit-image.');
   const steps: unknown[] = [];
   // Set just before the task starts; each step carries its seconds since then.
@@ -486,6 +519,8 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       replayCapture, replayCaptureSkipped,
       // Which runner made LaMa tiles: native (MPS child, with its tile counts and peak memory) or the sandbox.
       lamaRunner: lamaNative ? { mode: 'native', ...lamaNative.stats() } : { mode: 'docker' },
+      // The warm standby sandbox (on unless --no-layer-source-standby), and how often a first frame leased it.
+      layerSourceStandby: { enabled: options.layerSourceStandby, ...runner.standbyStats() },
       plannerProvider: planner.plannerProvider, goal: options.goal, seconds: Math.round((Date.now() - started) / 1000), phase: view.phase, terminalReason: view.terminalReason ?? null, summary: view.summary,
       modelCalls: view.modelCalls, ...liveTaskSpend(view, options), paidShownBeforeStart, journal: view.journal.map(entry => ({ stage: entry.stage, summary: entry.summary })), firstCandidateSeconds, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
       candidates: view.candidates.map(candidate => ({ id: candidate.id, file: `${candidate.id}.png`, review: candidate.review, hardChecks: candidate.hardChecks, reviewSummary: candidate.reviewSummary })),
@@ -502,7 +537,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     controller.dispose();
   } finally {
     globalThis.fetch = original;
-    await service.close(); await runner.drain(); await sam31?.close().catch(() => undefined); await lamaNative?.close().catch(() => undefined);
+    await closeLiveTask({ service, runner, sam31, lamaNative });
   }
 }
 
