@@ -36,6 +36,8 @@ export const RUNNING_RECENT_LIMIT = 6;
 /** Settled photos the pace needs before it is shown, so one fast or slow photo does not set it. */
 export const RUNNING_PACE_SETTLE = 3;
 const PACE_SMOOTHING = 0.3;
+/** Quiet time after the first photo before the pace line says the next one is still being worked on. */
+export const RUNNING_STALL_MS = 20_000;
 
 export interface RunPace {
   readonly at: number;
@@ -69,6 +71,17 @@ export function runPaceText(pace: RunPace | null, total: number): string {
   return COPY.pace(perMinute, Math.max(0, total - pace.completed) * pace.msPerPhoto / 1000);
 }
 
+/**
+ * The pace line: a starting note before the first photo, "Almost done." when too few photos remain for a pace to
+ * settle, the pace once it has, and a still-working note after a quiet spell. Settled paces read as before.
+ */
+export function runPaceLine(pace: RunPace | null, completed: number, total: number, stalled: boolean): string {
+  if (completed === 0) return COPY.starting;
+  const settled = Boolean(pace?.msPerPhoto) && (pace?.settled ?? 0) >= RUNNING_PACE_SETTLE;
+  const base = !settled && total - completed < RUNNING_PACE_SETTLE ? COPY.almostDone : runPaceText(pace, total);
+  return stalled ? `${base} ${COPY.stillOnNext}` : base;
+}
+
 /** "Cancel Run" in the live footer: a ghost in the danger hue, kept away from the forward action. */
 const CHIP = 'inline-flex h-6 items-center gap-1.5 rounded-full bg-input px-2 text-[12px] tabular-nums text-primary';
 const DOT = 'h-1.5 w-1.5 rounded-full';
@@ -84,6 +97,13 @@ export function ProjectMethodRunningView({ summary, recent }: {
   const { completed, total, ready, needsCheck, holdReasons, retried } = summary;
   const [pace, setPace] = useState<RunPace | null>(null);
   useEffect(() => { setPace(current => nextRunPace(current, completed, Date.now())); }, [completed]);
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    setStalled(false);
+    if (completed === 0) return undefined;
+    const timer = setTimeout(() => setStalled(true), RUNNING_STALL_MS);
+    return () => clearTimeout(timer);
+  }, [completed]);
   const percent = Math.min(100, Math.round((completed / Math.max(1, total)) * 100));
   const reasons = holdReasons.slice(0, RUNNING_REASON_LIMIT);
   const shown = recent.slice(0, RUNNING_RECENT_LIMIT);
@@ -91,7 +111,7 @@ export function ProjectMethodRunningView({ summary, recent }: {
   return <section className="mx-auto grid w-full max-w-[560px] gap-4 py-6" data-project-method-running="true">
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <p className="text-[20px] font-semibold tabular-nums text-primary" data-project-method-running-count="true">{COPY.progressCount(completed, total)}</p>
-      <p className="text-[13px] tabular-nums text-secondary" data-project-method-running-pace="true">{runPaceText(pace, total)}</p>
+      <p className="text-[13px] tabular-nums text-secondary" data-project-method-running-pace="true">{runPaceLine(pace, completed, total, stalled)}</p>
     </div>
     <div aria-label={COPY.progressLabel} aria-valuemax={total} aria-valuemin={0} aria-valuenow={completed}
       className="h-1 w-full overflow-hidden rounded-full bg-[var(--control-track-fill)]" role="progressbar">
