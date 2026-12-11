@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8d102206e857ed557f128b3ff37b02b39b556dfc",
-  "editorRevision": "8d102206e857ed557f128b3ff37b02b39b556dfc",
+  "qualifiedBase": "14f239b00855ee2842144a087c64915d3379ee09",
+  "editorRevision": "14f239b00855ee2842144a087c64915d3379ee09",
   "files": [
     {
       "path": "index.html",
@@ -5361,8 +5361,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/compressionRepair.ts",
-      "sha256": "7c82b98f4824a3c34234f13a212b7102d5d6d174fbe8473b7646c3a84c4c7d88",
-      "bytes": 23829
+      "sha256": "8d5a6973dc65000935fb8fd781ad1a1fc83c43fa75fa1a1df253579caa7c315d",
+      "bytes": 24576
     },
     {
       "path": "src/lib/automation/generalImage/contactSheet.ts",
@@ -9848,6 +9848,11 @@
       "path": "src/lib/platform/eyeDropper.ts",
       "sha256": "8dd0cc87509d41288cfe520606c7e258054a28a4cf41d941a80b960ec3d59654",
       "bytes": 1854
+    },
+    {
+      "path": "src/lib/platform/folderSource.ts",
+      "sha256": "043fd070f7e66f2d3a3b5e86fa4d8b9344fa3f8e7971795cc7ec0b758508ea04",
+      "bytes": 11052
     },
     {
       "path": "src/lib/platform/fsAccess.ts",
