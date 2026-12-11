@@ -60,7 +60,9 @@ const REDECODE_MAX_PIXELS = 100 * 1000 * 1000;
  * extended or progressive grey/YCbCr JPEG within `redecode`'s 100 MP limit, else `redecode` itself. Any fast-path throw
  * or warning (a corrupt file) also goes to `redecode`, which then accepts or fails exactly as before. libjpeg's pixels can
  * differ from jpeg-js by a few levels, so only the checker uses this: `redecode` stays jpeg-js for every caller whose
- * pixels feed output (presentation marks, the export stages).
+ * pixels feed output (presentation marks, the export stages). jpeg-js truncates its YCbCr->RGB conversion where libjpeg
+ * rounds, so halo and residual metrics read slightly lower here (about 0.1 median, under 0.8 at most on the release
+ * photos); a check sitting that close to its limit can pass where jpeg-js held it.
  */
 export function redecodeForCheck(image: ExportedImage): { width: number; height: number; rgba: Uint8Array } {
   if (image.format !== 'jpeg' || activeJpegDecoder() === 'js') return redecode(image);
