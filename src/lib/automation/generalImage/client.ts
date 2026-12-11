@@ -107,6 +107,40 @@ class SceneSamSourceRefusedError extends Error {
 /** Source digests a scene-query sent in full and the worker accepted; later questions name them instead. */
 const SCENE_SOURCES_REMEMBERED = 16;
 
+/** One scene question on its way to the worker, shared by every identical question asked before it settles. */
+interface SceneSamFlight {
+  readonly answer: Promise<GeneralImageSceneSamResult>;
+  readonly controller: AbortController;
+  waiting: number;
+}
+
+/**
+ * Waits for a shared scene question on this caller's own signal. A caller that stops waiting leaves the request running
+ * for the others; only when no caller is left is the request itself cancelled and forgotten, so a later identical
+ * question starts a fresh one instead of joining a cancelled one.
+ */
+async function waitForSceneSamFlight(
+  flights: Map<string, SceneSamFlight>, key: string, flight: SceneSamFlight, signal: AbortSignal,
+): Promise<GeneralImageSceneSamResult> {
+  signal.throwIfAborted();
+  flight.waiting += 1;
+  let onAbort = null as (() => void) | null;
+  try {
+    return await new Promise<GeneralImageSceneSamResult>((resolve, reject) => {
+      onAbort = () => reject(signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+      signal.addEventListener('abort', onAbort, { once: true });
+      flight.answer.then(resolve, reject);
+    });
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+    flight.waiting -= 1;
+    if (signal.aborted && flight.waiting === 0) {
+      if (flights.get(key) === flight) flights.delete(key);
+      flight.controller.abort();
+    }
+  }
+}
+
 /** How a request's connection failure is typed: not a layer-source call, a receipted one (resent once), or one without receipts (never resent). */
 type LocalFill = false | 'receipted' | 'unreceipted';
 
@@ -605,6 +639,13 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
   // received are reused without a request. Both are per pairing, like the worker's own memo and source store.
   const sceneSamAnswers = new SceneSamAnswerCache();
   const sceneSourcesSent = new Set<string>();
+  const rememberSceneSource = (sourceSha256: string) => {
+    sceneSourcesSent.delete(sourceSha256);
+    if (sceneSourcesSent.size >= SCENE_SOURCES_REMEMBERED) sceneSourcesSent.delete(sceneSourcesSent.values().next().value!);
+    sceneSourcesSent.add(sourceSha256);
+  };
+  // Identical mask questions asked while one is already on its way share that request (keyed as the answer cache is).
+  const sceneSamInFlight = new Map<string, SceneSamFlight>();
   let sceneSourceRefs = true;
   let localCriticAdvertised = false;
   return {
@@ -625,6 +666,9 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       const [value, digest] = await Promise.all([request('sam/prewarm', warmup, signal, SHORT_REQUEST_TIMEOUT_MS), digestGeneralImagePixels(warmup.source)]);
       const result = admitted(parseGeneralImagePhotoWarmupResult(value, warmup.source));
       if (result.sourceSha256 !== digest) throw new Error('The image worker warmed a different photo.');
+      // The worker keeps the warmed photo for scene questions, so the first one names it too; a worker that does not
+      // (older, restarted, evicted) answers the reference with a named miss and the question sends the source once.
+      rememberSceneSource(digest);
       return result;
     },
     // Only a worker whose status advertised the local critic is sent its feature: an older worker matches image-edit features exactly.
@@ -698,25 +742,38 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       const key = sceneSamRequestAnswerKey(sent);
       const known = key === null ? undefined : sceneSamAnswers.get(key);
       if (known) return known;
-      const ask = async (body: unknown) => admitted(parseGeneralImageSceneSamResult(await request('sam/scene-query', body, signal)));
-      const remember = (result: GeneralImageSceneSamResult) => {
-        if (key !== null) sceneSamAnswers.set(key, result);
-        return result;
-      };
-      if (sceneSourceRefs && sceneSourcesSent.has(sent.sourceSha256)) {
-        try {
-          return remember(await ask(sceneSamSourceRef(sent)));
-        } catch (error) {
-          if (!(error instanceof SceneSamSourceRefusedError)) throw error;
-          // A named miss (evicted, or a restarted worker): send the source once. A worker without references: stop naming.
-          sceneSourcesSent.delete(sent.sourceSha256);
-          if (error.status === 400) sceneSourceRefs = false;
+      const askScene = async (askSignal: AbortSignal) => {
+        const ask = async (body: unknown) => admitted(parseGeneralImageSceneSamResult(await request('sam/scene-query', body, askSignal)));
+        const remember = (result: GeneralImageSceneSamResult) => {
+          if (key !== null) sceneSamAnswers.set(key, result);
+          return result;
+        };
+        if (sceneSourceRefs && sceneSourcesSent.has(sent.sourceSha256)) {
+          try {
+            return remember(await ask(sceneSamSourceRef(sent)));
+          } catch (error) {
+            if (!(error instanceof SceneSamSourceRefusedError)) throw error;
+            // A named miss (evicted, or a restarted worker): send the source once. A worker without references: stop naming.
+            sceneSourcesSent.delete(sent.sourceSha256);
+            if (error.status === 400) sceneSourceRefs = false;
+          }
         }
+        const result = await ask(sent);
+        rememberSceneSource(sent.sourceSha256);
+        return remember(result);
+      };
+      if (key === null) return askScene(signal);
+      let flight = sceneSamInFlight.get(key);
+      if (!flight) {
+        const controller = new AbortController();
+        const answer = askScene(controller.signal);
+        const created: SceneSamFlight = { answer, controller, waiting: 0 };
+        flight = created;
+        sceneSamInFlight.set(key, created);
+        // Settled: later identical questions are answered by the cache (or asked again after a failure).
+        answer.then(() => undefined, () => undefined).finally(() => { if (sceneSamInFlight.get(key) === created) sceneSamInFlight.delete(key); });
       }
-      const result = await ask(sent);
-      if (sceneSourcesSent.size >= SCENE_SOURCES_REMEMBERED) sceneSourcesSent.delete(sceneSourcesSent.values().next().value!);
-      sceneSourcesSent.add(sent.sourceSha256);
-      return remember(result);
+      return await waitForSceneSamFlight(sceneSamInFlight, key, flight, signal);
     },
     async imageEdit(input, signal, onPartial, onDispatch) {
       const sent = input.framedInput === undefined && input.surgicalCheckpoint === undefined && input.reference === undefined
