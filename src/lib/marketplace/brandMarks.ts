@@ -401,14 +401,24 @@ function resampleImageBoxRgba(image: BrandMarkRaster, box: BrandMarkBox, dw: num
  * Work counters for the scoped resample memo; only the patch-cache test reads them. `work` counts channel samples
  * read (direct sums, summed-area lookups and table builds alike); `disabled` lets that test run main's direct path.
  */
-const brandMarkResampleProbe = { work: 0, memoHits: 0, tableCells: 0, tableBuilds: 0, frameHits: 0, disabled: false };
+const brandMarkResampleProbe = {
+  work: 0, memoHits: 0, tableCells: 0, tableBuilds: 0, frameHits: 0, disabled: false,
+  /** Whole-frame foreground labellings computed (`frameForegroundParts` misses). */
+  frameLabellings: 0,
+  /** Top-level calls that ran inside a registered photo scope instead of a fresh per-call one. */
+  photoScopeCalls: 0,
+  /** Lets the photo-scope test run main's one-scope-per-call path. */
+  photoDisabled: false,
+  /** When set, every whole-frame labelling is logged with its raster and whether a photo scope kept it. */
+  frameLog: null as { readonly rgba: Uint8Array; readonly key: string; readonly photo: boolean }[] | null,
+};
 
 interface ResampleScope {
   readonly image: BrandMarkRaster;
   readonly patches: Map<string, Uint8Array>;
   readonly frameParts: Map<string, FrameForegroundParts>;
   /** A full search (findBrandMark) resamples hundreds of boxes, so it builds the table at its first eligible patch. */
-  readonly eagerTable: boolean;
+  eagerTable: boolean;
   /** Direct-path samples spent so far; the summed-area table is built once they exceed its own cost. */
   directWork: number;
   table: Float64Array | Uint32Array | null;
@@ -417,18 +427,50 @@ interface ResampleScope {
 let resampleScope = null as ResampleScope | null;
 
 /**
+ * Photo scopes open around several top-level calls on one photo, keyed by its rgba buffer. `resampleScope` is only set
+ * inside one synchronous call, so no await can see it; a call finds a photo scope only through its own buffer (and
+ * the same size), so an interleaved second photo or a cleaned copy never reads another photo's entries.
+ */
+const photoScopes = new Map<Uint8Array, ResampleScope>();
+
+/**
  * Runs `run` with a resample memo for `image`. The photo's pixels are only read inside one search, so a patch for the
  * same box and size is the same bytes every time, and box sums can come from a summed-area table of the photo:
  * integer sums, so every average and its rounding are exactly the direct loop's. Nested calls on the same photo share
- * the outer memo; a different raster bypasses it.
+ * the outer memo; a different raster bypasses it. Inside `withBrandMarkPhotoScope` on this raster, the photo's memo is
+ * used instead of a fresh one.
  */
 function withResampleScope<T>(image: BrandMarkRaster, run: () => T, eagerTable = false): T {
   if (resampleScope || brandMarkResampleProbe.disabled) return run();
-  resampleScope = { image, patches: new Map(), frameParts: new Map(), eagerTable, directWork: 0, table: null };
+  const photo = photoScopes.get(image.rgba);
+  if (photo && photo.image.width === image.width && photo.image.height === image.height) {
+    brandMarkResampleProbe.photoScopeCalls++;
+    if (eagerTable) photo.eagerTable = true;
+    resampleScope = photo;
+  } else {
+    resampleScope = { image, patches: new Map(), frameParts: new Map(), eagerTable, directWork: 0, table: null };
+  }
   try {
     return run();
   } finally {
     resampleScope = null;
+  }
+}
+
+/**
+ * Runs `run` (sync or async) with one resample memo and frame labelling cache shared by every top-level call
+ * (findBrandMark, verifyBrandMarkTemplateOnSource, matchReplacementMarkOnSource) on `photo` until it settles. The
+ * caller promises not to write `photo.rgba` meanwhile. Calls on any other raster get their own per-call scope; a
+ * nested scope on the same buffer reuses the outer one. Dropped in `finally`, also on throw.
+ */
+export async function withBrandMarkPhotoScope<T>(photo: BrandMarkRaster, run: () => Promise<T> | T): Promise<T> {
+  if (brandMarkResampleProbe.disabled || brandMarkResampleProbe.photoDisabled || photoScopes.has(photo.rgba)) return await run();
+  const image = { width: photo.width, height: photo.height, rgba: photo.rgba };
+  photoScopes.set(photo.rgba, { image, patches: new Map(), frameParts: new Map(), eagerTable: false, directWork: 0, table: null });
+  try {
+    return await run();
+  } finally {
+    photoScopes.delete(photo.rgba);
   }
 }
 
@@ -1697,6 +1739,7 @@ function learnDifferenceRulesOut(tableA: Float64Array | null, tableB: Float64Arr
 export const brandMarkAssemblyTestHooks = Object.freeze({
   probe: brandMarkAssemblyProbe,
   resampleProbe: brandMarkResampleProbe,
+  photoScopeCount: () => photoScopes.size,
   resampleImageBoxRgba, buildSummedAreaTable, resampleFromTable,
   sameProduct, shiftedAgreement, patchAgreement, patchAgreementForBox, median, compareBytes, channelDistance, learnRepeatedOverlays,
 });
@@ -2120,6 +2163,8 @@ function frameForegroundParts(image: BrandMarkRaster, backgroundRgb: readonly [n
     }
   }
   const parts = { rawParts: labelComponents(rawFg, width, height, 8), faintParts: labelComponents(faintFg, width, height, 8) };
+  brandMarkResampleProbe.frameLabellings++;
+  brandMarkResampleProbe.frameLog?.push({ rgba: image.rgba, key, photo: !!scoped && photoScopes.get(image.rgba) === scope });
   if (scoped) scope.frameParts.set(key, parts);
   return parts;
 }

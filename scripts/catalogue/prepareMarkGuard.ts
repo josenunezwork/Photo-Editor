@@ -6,7 +6,7 @@ import {
 import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { applyCapabilityExclusionMask, validateLocalMethodMarkEvidence, type ValidatedLocalMethodMark } from '@/lib/automation/generalImage/methodLocalSubject';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { proposeDetachedCornerMarks, type BrandMarkBox, type BrandMarkRaster } from '@/lib/marketplace/brandMarks';
+import { proposeDetachedCornerMarks, withBrandMarkPhotoScope, type BrandMarkBox, type BrandMarkRaster } from '@/lib/marketplace/brandMarks';
 import { decodeSource, decodeSourceSrgb, startBrowserColorDecoder } from '../marketplaceBatch/decode';
 import { hash } from './identity';
 
@@ -168,8 +168,15 @@ function findings({ overlay, boxes, markEvidence }: ReturnType<typeof detect>, e
  * check proves they sit on plain backdrop away from the product. The cleaned raster must show no learned, detached
  * or overlay mark at all. Anything else returns the blocking findings the photo is held for.
  * Pure given the decoded photo and the learned marks, so it runs the same in the coordinator or a worker process.
+ * Detection, evidence and validation all search the same photo, so they share one brand-mark photo scope (memoised
+ * patches and frame labellings; nothing here writes `photo.rgba`). The cleaned copy is a different buffer and is
+ * searched in its own scope.
  */
-async function cleanDecodedSource(photo: BrandMarkRaster, marks: BrandMarkSet | null, tally: PrepareMarkFallbackTally): Promise<CleanSourceResult> {
+function cleanDecodedSource(photo: BrandMarkRaster, marks: BrandMarkSet | null, tally: PrepareMarkFallbackTally): Promise<CleanSourceResult> {
+  return withBrandMarkPhotoScope(photo, () => cleanDecodedSourceInScope(photo, marks, tally));
+}
+
+async function cleanDecodedSourceInScope(photo: BrandMarkRaster, marks: BrandMarkSet | null, tally: PrepareMarkFallbackTally): Promise<CleanSourceResult> {
   const found = detect(photo, marks);
   if (!found.boxes.length && !found.overlay) return NOTHING_TO_CLEAN;
   // Overlay text is not a corner mark; a photo carrying it is never cleaned here.
