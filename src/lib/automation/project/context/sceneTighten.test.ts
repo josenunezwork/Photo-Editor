@@ -126,22 +126,23 @@ describe('photoSceneLog', () => {
     expect(recordReleasedScene('p', 'look', 'job-1', { ordinal: 0, scene: LIGHT }, 11, storage)).toBe(true);
   });
 
-  it('keeps the newest 20 jobs per project and Look and never touches another Look or project', () => {
+  it('holds at most 20 jobs per project and Look, refusing further ones, and never touches another Look or project', () => {
     const { map, storage } = memoryStorage();
     recordReleasedScene('p', 'look-b', 'job-x', { ordinal: 0, scene: DARK }, 1, storage);
     recordReleasedScene('q', 'look', 'job-x', { ordinal: 0, scene: DARK }, 1, storage);
     for (let j = 0; j < MAX_SCENE_LOG_JOBS + 5; j++) {
-      expect(recordReleasedScene('p', 'look', `job-${j}`, { ordinal: 0, scene: DARK }, 100 + j, storage)).toBe(true);
+      expect(recordReleasedScene('p', 'look', `job-${j}`, { ordinal: 0, scene: DARK }, 100 + j, storage))
+        .toBe(j < MAX_SCENE_LOG_JOBS);
     }
     const kept = [...map.keys()].filter(k => k.includes('"look"') && k.includes('["p"'));
     expect(kept).toHaveLength(MAX_SCENE_LOG_JOBS);
-    expect(readReleasedScenes('p', 'look', 'job-0', storage)).toBeNull();
-    expect(readReleasedScenes('p', 'look', `job-${MAX_SCENE_LOG_JOBS + 4}`, storage)).not.toBeNull();
+    expect(readReleasedScenes('p', 'look', 'job-0', storage)).not.toBeNull();
+    expect(readReleasedScenes('p', 'look', `job-${MAX_SCENE_LOG_JOBS + 4}`, storage)).toBeNull();
     expect(readReleasedScenes('p', 'look-b', 'job-x', storage)).not.toBeNull();
     expect(readReleasedScenes('q', 'look', 'job-x', storage)).not.toBeNull();
   });
 
-  it('break and restore: a corrupt or other-version value is ignored, never thrown on, and the next write recovers', () => {
+  it('break and restore: a corrupt or other-version value is ignored, never thrown on, and kept until it is removed', () => {
     const { map, storage } = memoryStorage();
     const key = photoSceneLogKey('p', 'look', 'job-1');
     for (const bad of ['{not json', JSON.stringify({ version: 2, jobId: 'job-1', updatedAt: 1, entries: [] }),
@@ -151,8 +152,51 @@ describe('photoSceneLog', () => {
       map.set(key, bad);
       expect(() => readReleasedScenes('p', 'look', 'job-1', storage)).not.toThrow();
       expect(readReleasedScenes('p', 'look', 'job-1', storage)).toBeNull();
-      expect(recordReleasedScene('p', 'look', 'job-1', { ordinal: 3, scene: DARK }, 5, storage)).toBe(true);
-      expect(readReleasedScenes('p', 'look', 'job-1', storage)).toEqual({ jobId: 'job-1', updatedAt: 5, entries: [{ ordinal: 3, scene: DARK }] });
+      expect(recordReleasedScene('p', 'look', 'job-1', { ordinal: 3, scene: DARK }, 5, storage)).toBe(false);
+      expect(map.get(key)).toBe(bad);
+    }
+    // Once the value is gone (the owner's call), the job logs again.
+    map.delete(key);
+    expect(recordReleasedScene('p', 'look', 'job-1', { ordinal: 3, scene: DARK }, 5, storage)).toBe(true);
+    expect(readReleasedScenes('p', 'look', 'job-1', storage)).toEqual({ jobId: 'job-1', updatedAt: 5, entries: [{ ordinal: 3, scene: DARK }] });
+  });
+});
+
+describe('photoSceneLog never deletes or overwrites a stored value on its own (review round 1)', () => {
+  const fill = (storage: ReturnType<typeof memoryStorage>['storage']) => {
+    for (let j = 0; j < MAX_SCENE_LOG_JOBS; j++) {
+      expect(recordReleasedScene('p', 'look', `job-${j}`, { ordinal: 0, scene: DARK }, 100 + j, storage)).toBe(true);
+    }
+  };
+
+  it('does not delete earlier stored job records without a request: a new job past the cap is refused', () => {
+    const { map, storage } = memoryStorage();
+    fill(storage);
+    const before = new Map(map);
+    expect(recordReleasedScene('p', 'look', 'job-new', { ordinal: 0, scene: DARK }, 500, storage)).toBe(false);
+    expect(map).toEqual(before);
+    expect(map.has(photoSceneLogKey('p', 'look', 'job-0'))).toBe(true);
+    // A job already logged still takes further photos at the cap.
+    expect(recordReleasedScene('p', 'look', 'job-0', { ordinal: 1, scene: LIGHT }, 501, storage)).toBe(true);
+  });
+
+  it('keeps earlier records if the new record write fails', () => {
+    const { map, storage } = memoryStorage();
+    fill(storage);
+    const before = new Map(map);
+    const failing = () => ({ ...storage(), setItem: () => { throw new Error('quota'); },
+      key: storage().key, get length() { return storage().length; } });
+    expect(recordReleasedScene('p', 'look', 'job-new', { ordinal: 0, scene: DARK }, 500, failing)).toBe(false);
+    expect(map).toEqual(before);
+  });
+
+  it('does not silently replace a corrupt saved record when appending fails', () => {
+    const { map, storage } = memoryStorage();
+    const key = photoSceneLogKey('p', 'look', 'job-1');
+    for (const bad of ['{not json', JSON.stringify({ version: 2, jobId: 'job-1', updatedAt: 1, entries: [] }), 'null']) {
+      map.set(key, bad);
+      expect(recordReleasedScene('p', 'look', 'job-1', { ordinal: 3, scene: DARK }, 5, storage)).toBe(false);
+      expect(map.get(key)).toBe(bad);
     }
   });
 });
