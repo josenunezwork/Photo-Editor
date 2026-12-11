@@ -191,10 +191,11 @@ export const LAZY_WASM_PRECACHE_MAX_GZIP_BYTES = 64 * KB;
 export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
   {
     // Median radius 1, multi-scale retinex (rewritten by w-retinexfast), export resize (w-wasmfilters) and
-    // Non-Local Means denoise (w-nlmwasm): 63,770 B raw / 25,505 B gzip.
+    // Non-Local Means denoise (w-nlmwasm) and anisotropic Kuwahara oil paint (w-oilpaintwasm): 74,938 B raw /
+    // 30,076 B gzip.
     feature: 'filters',
     sourcePath: 'native/filters-wasm/filters.wasm',
-    sha256: '3cc9484c9f3a59403ce8cde5c17ea32ff18f552e2e09defa350737b983120f10',
+    sha256: '46e3e6988ff22e6bd5b4a6c6edfe495facaaea42e6a260af62eef8968e42a9f2',
     rawBudgetBytes: 160 * KB,
     gzipBudgetBytes: 64 * KB,
   },

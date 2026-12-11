@@ -5,6 +5,7 @@
 //! - `retinex_rgba`  = `multiScaleRetinex` (src/lib/pixelOps/retinex.ts), within 2/255.
 //! - `resize_rgba`   = `resizeExportPixels` (src/lib/export/resize.ts), within 1/255.
 //! - `nlm_rgba`      = `nonLocalMeans` (src/lib/pixelOps/nlm.ts), within 1/255.
+//! - `kuwahara_rgba` = `anisotropicKuwahara` (src/lib/pixelOps/kuwahara.ts), within 1/255.
 //!
 //! Protocol: the host calls `alloc(len)` for every buffer it passes, copies the input in, calls the op, reads the
 //! output buffer, then drops the instance (a fresh instance per call, so linear memory never outlives one image).
@@ -1139,6 +1140,227 @@ fn nlm(src: *const u8, dst: *mut u8, w: usize, h: usize, r: usize, rr: usize, st
             for c in 0..3 {
                 let v = (acc[c * w4 + x] as f64 + cw * irow[x * 4 + c] as f64) / total;
                 orow[x * 4 + c] = js_round(v).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    Some(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Anisotropic Kuwahara (Filters > Oil Paint)
+
+/// Largest sampling radius the WASM path takes (the dialog caps it at 8); larger radii run in JS.
+const KUWAHARA_MAX_RADIUS: u32 = 64;
+const REC709: [f64; 3] = [0.2126, 0.7152, 0.0722];
+
+/// `boxBlur` from kuwahara.ts: f64 running sum of f32 values, clamp-to-edge per pass, f32 output.
+fn kuwahara_box_blur(src: &[f32], w: usize, h: usize, r: usize) -> Option<Vec<f32>> {
+    let norm = 1.0 / (2 * r + 1) as f64;
+    let (wi, hi, ri) = (w as isize, h as isize, r as isize);
+    let mut tmp = try_vec(w * h, 0f32)?;
+    let mut out = try_vec(w * h, 0f32)?;
+    for y in 0..h {
+        let off = y * w;
+        let mut sum = 0f64;
+        for t in -ri..=ri {
+            sum += src[off + t.clamp(0, wi - 1) as usize] as f64;
+        }
+        tmp[off] = (sum * norm) as f32;
+        for x in 1..wi {
+            let add = (x + ri).min(wi - 1) as usize;
+            let sub = (x - ri - 1).max(0) as usize;
+            sum += src[off + add] as f64 - src[off + sub] as f64;
+            tmp[off + x as usize] = (sum * norm) as f32;
+        }
+    }
+    for x in 0..w {
+        let mut sum = 0f64;
+        for t in -ri..=ri {
+            sum += tmp[t.clamp(0, hi - 1) as usize * w + x] as f64;
+        }
+        out[x] = (sum * norm) as f32;
+        for y in 1..hi {
+            let add = (y + ri).min(hi - 1) as usize;
+            let sub = (y - ri - 1).max(0) as usize;
+            sum += tmp[add * w + x] as f64 - tmp[sub * w + x] as f64;
+            out[y as usize * w + x] = (sum * norm) as f32;
+        }
+    }
+    Some(out)
+}
+
+/// `anisotropicKuwahara` (src/lib/pixelOps/kuwahara.ts) with the same f32 fields and f64 arithmetic in the same
+/// order, so every ellipse, sector and variance decision matches JS. Radii arrive already clamped by the host
+/// (radius >= 2, tensor radius >= 1, anisotropy finite and >= 0). Returns 3 for a radius past
+/// KUWAHARA_MAX_RADIUS or a non-finite anisotropy.
+#[no_mangle]
+pub extern "C" fn kuwahara_rgba(src: *const u8, dst: *mut u8, w: u32, h: u32, radius: u32, tensor_radius: u32, anisotropy: f64) -> u32 {
+    if radius < 2 || radius > KUWAHARA_MAX_RADIUS || tensor_radius < 1 || !anisotropy.is_finite() || anisotropy < 0.0 {
+        return 3;
+    }
+    match kuwahara(src, dst, w as usize, h as usize, radius as usize, tensor_radius as usize, anisotropy) {
+        Some(()) => 0,
+        None => 1,
+    }
+}
+
+fn kuwahara(src: *const u8, dst: *mut u8, w: usize, h: usize, radius: usize, tr: usize, elong: f64) -> Option<()> {
+    let n = w * h;
+    let data = unsafe { core::slice::from_raw_parts(src, n * 4) };
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, n * 4) };
+    out.copy_from_slice(data);
+    if w < 2 || h < 2 {
+        return Some(());
+    }
+    // Per-pixel luminance as f64 (the inner loop's `lv`, same expression) and its f32 copy (the tensor's field).
+    let mut lv = try_vec(n, 0f64)?;
+    let mut lum = try_vec(n, 0f32)?;
+    for p in 0..n {
+        let i = p * 4;
+        let v = data[i] as f64 * REC709[0] + data[i + 1] as f64 * REC709[1] + data[i + 2] as f64 * REC709[2];
+        lv[p] = v;
+        lum[p] = v as f32;
+    }
+    let mut exx = try_vec(n, 0f32)?;
+    let mut eyy = try_vec(n, 0f32)?;
+    let mut exy = try_vec(n, 0f32)?;
+    for y in 0..h {
+        let ym = y.saturating_sub(1);
+        let yp = (y + 1).min(h - 1);
+        for x in 0..w {
+            let xm = x.saturating_sub(1);
+            let xp = (x + 1).min(w - 1);
+            let gx = (lum[y * w + xp] as f64 - lum[y * w + xm] as f64) * 0.5;
+            let gy = (lum[yp * w + x] as f64 - lum[ym * w + x] as f64) * 0.5;
+            let p = y * w + x;
+            exx[p] = (gx * gx) as f32;
+            eyy[p] = (gy * gy) as f32;
+            exy[p] = (gx * gy) as f32;
+        }
+    }
+    drop(lum);
+    let sxx = kuwahara_box_blur(&exx, w, h, tr)?;
+    drop(exx);
+    let syy = kuwahara_box_blur(&eyy, w, h, tr)?;
+    drop(eyy);
+    let sxy = kuwahara_box_blur(&exy, w, h, tr)?;
+    drop(exy);
+
+    // Orientation and anisotropy, kept as f32 like the JS Float32Arrays, then widened once for the inner loop.
+    let mut frame = try_vec(n * 3, 0f64)?;
+    for p in 0..n {
+        let a = sxx[p] as f64;
+        let b = sxy[p] as f64;
+        let c = syy[p] as f64;
+        let diff = a - c;
+        let disc = (diff * diff + 4.0 * b * b).sqrt();
+        let l1 = (a + c + disc) * 0.5;
+        let l2 = (a + c - disc) * 0.5;
+        let sum = l1 + l2;
+        let aniso = if sum > 1e-6 { ((l1 - l2) / sum) as f32 } else { 0.0 };
+        let phi = 0.5 * (2.0 * b).atan2(diff);
+        frame[p * 3] = phi.cos() as f32 as f64;
+        frame[p * 3 + 1] = phi.sin() as f32 as f64;
+        frame[p * 3 + 2] = 1.0 + elong * aniso as f64;
+    }
+    drop((sxx, syy, sxy));
+
+    // Offsets inside the radius disk, row-major as JS visits them. A rotation keeps |(g, t)| = |(dx, dy)| and the
+    // ellipse only compresses g, so an integer offset with dx² + dy² > r² (at least r² + 1) is always outside.
+    let r2 = (radius * radius) as f64;
+    let ri = radius as isize;
+    let mut offs: Vec<(f64, f64, isize, isize)> = Vec::new();
+    for dy in -ri..=ri {
+        for dx in -ri..=ri {
+            if dx * dx + dy * dy <= ri * ri {
+                offs.push((dx as f64, dy as f64, dx, dy));
+            }
+        }
+    }
+    let px = unsafe { core::slice::from_raw_parts(src as *const u32, n) };
+    let (wi, hi) = (w as isize, h as isize);
+    let mut lin: Vec<isize> = offs.iter().map(|o| o.3 * wi + o.2).collect();
+    lin.shrink_to_fit();
+
+    for y in 0..h {
+        let interior_y = y >= radius && y + radius < h;
+        for x in 0..w {
+            let p = y * w + x;
+            let cphi = frame[p * 3];
+            let sphi = frame[p * 3 + 1];
+            let gscale = frame[p * 3 + 2];
+            let mut sum_rgb = [[0u32; 3]; 8];
+            let mut sum_l = [0f64; 8];
+            let mut sum_l2 = [0f64; 8];
+            let mut cnt = [0u32; 8];
+            let interior = interior_y && x >= radius && x + radius < w;
+            for (k, &(dxf, dyf, dx, dy)) in offs.iter().enumerate() {
+                let g = dxf * cphi + dyf * sphi;
+                let t = -dxf * sphi + dyf * cphi;
+                let gg = g * gscale;
+                if gg * gg + t * t > r2 {
+                    continue;
+                }
+                let s = if g >= 0.0 {
+                    if t >= 0.0 { if g >= t { 0 } else { 1 } } else if g >= -t { 7 } else { 6 }
+                } else if t >= 0.0 {
+                    if -g >= t { 3 } else { 2 }
+                } else if -g >= -t { 4 } else { 5 };
+                let q = if interior {
+                    (p as isize + lin[k]) as usize
+                } else {
+                    let sy = (y as isize + dy).clamp(0, hi - 1);
+                    let sx = (x as isize + dx).clamp(0, wi - 1);
+                    (sy * wi + sx) as usize
+                };
+                let v = u32::from_le(unsafe { core::ptr::read_unaligned(px.as_ptr().add(q)) });
+                if v >> 24 == 0 {
+                    continue;
+                }
+                let l = lv[q];
+                let acc = &mut sum_rgb[s];
+                acc[0] += v & 0xff;
+                acc[1] += (v >> 8) & 0xff;
+                acc[2] += (v >> 16) & 0xff;
+                sum_l[s] += l;
+                sum_l2[s] += l * l;
+                cnt[s] += 1;
+            }
+            const MIN_SECTOR: u32 = 4;
+            let mut best_var = f64::INFINITY;
+            let mut best = usize::MAX;
+            let mut fallback = usize::MAX;
+            let mut fallback_cnt = 0;
+            for s in 0..8 {
+                let c = cnt[s];
+                if c == 0 {
+                    continue;
+                }
+                if c > fallback_cnt {
+                    fallback_cnt = c;
+                    fallback = s;
+                }
+                if c < MIN_SECTOR {
+                    continue;
+                }
+                let cf = c as f64;
+                let mean = sum_l[s] / cf;
+                let variance = sum_l2[s] / cf - mean * mean;
+                if variance < best_var {
+                    best_var = variance;
+                    best = s;
+                }
+            }
+            if best == usize::MAX {
+                best = fallback;
+            }
+            if best == usize::MAX {
+                continue;
+            }
+            let cf = cnt[best] as f64;
+            let o = p * 4;
+            for ch in 0..3 {
+                out[o + ch] = js_round(sum_rgb[best][ch] as f64 / cf) as u8;
             }
         }
     }

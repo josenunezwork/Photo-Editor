@@ -80,7 +80,7 @@ function isMatchColorRequest(value: unknown): value is WholeLayerMatchColorReque
  * methods the first request awaits the load once (fetched on that first use, never at start), then
  * runs as before; a failed load resolves false and the kernel runs its JS path.
  */
-const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set(['retinexImage', 'denoiseImage']);
+const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set(['retinexImage', 'denoiseImage', 'oilPaintImage']);
 
 /** True once the filters module load has been attempted and settled; later requests run synchronously. */
 let filtersLoadSettled = false;
