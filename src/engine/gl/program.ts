@@ -12,36 +12,6 @@ export type UniformValue =
 
 export type ProgramState = 'issued' | 'ready' | 'failed' | 'lost' | 'disposed';
 
-let deferDepth = 0;
-const issuedPrograms = new Set<Program>();
-
-/**
- * Programs constructed inside `fn` are issued without reading their link status, so a driver with
- * KHR_parallel_shader_compile links them off the main thread. The first `use()` still settles
- * synchronously; without the extension construction checks the link as before.
- */
-export function deferProgramLinks<T>(fn: () => T): T {
-  const end = beginDeferredProgramLinks();
-  try { return fn(); } finally { end(); }
-}
-
-/** `deferProgramLinks` for constructors that assign readonly fields: call the returned function in a `finally`. */
-export function beginDeferredProgramLinks(): () => void {
-  deferDepth += 1;
-  let ended = false;
-  return () => { if (!ended) { ended = true; deferDepth -= 1; } };
-}
-
-/** Settles deferred programs whose parallel link has finished; returns how many are still linking. */
-export function pollIssuedPrograms(gl: WebGL2RenderingContext): number {
-  let pending = 0;
-  for (const program of issuedPrograms) {
-    if (!program.ownedBy(gl)) continue;
-    if (program.poll() === 'issued') pending += 1;
-  }
-  return pending;
-}
-
 export class Program {
   private readonly gl: WebGL2RenderingContext;
   readonly handle: WebGLProgram;
@@ -56,8 +26,7 @@ export class Program {
   constructor(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string, key = 'compositor', defer = false) {
     this.gl = gl;
     this.timing = startProgramTiming(key);
-    this.completion = (defer || deferDepth > 0) && typeof gl.getExtension === 'function'
-      ? gl.getExtension('KHR_parallel_shader_compile')?.COMPLETION_STATUS_KHR : undefined;
+    this.completion = defer ? gl.getExtension('KHR_parallel_shader_compile')?.COMPLETION_STATUS_KHR : undefined;
     let program: WebGLProgram | null = null;
     try {
       const vertex = this.compile(gl.VERTEX_SHADER, vertexSource);
@@ -70,7 +39,6 @@ export class Program {
       this.handle = program;
       if (this.timing) this.timing.issueMs = performance.now() - this.timing.issuedAt;
       if (this.completion === undefined) this.ensureReady();
-      else issuedPrograms.add(this);
     } catch (error) {
       this.releaseShaders();
       if (program && !this.deleted) gl.deleteProgram(program);
@@ -80,12 +48,10 @@ export class Program {
 
   get state(): ProgramState { return this.status; }
 
-  ownedBy(gl: WebGL2RenderingContext): boolean { return this.gl === gl; }
-
   /** Completion becomes true on context loss too; check the context before the extension. */
   poll(): ProgramState {
     if (this.status !== 'issued') return this.status;
-    if (this.gl.isContextLost()) { this.status = 'lost'; issuedPrograms.delete(this); return this.status; }
+    if (this.gl.isContextLost()) { this.status = 'lost'; return this.status; }
     if (this.completion !== undefined && !this.gl.getProgramParameter(this.handle, this.completion)) return this.status;
     this.settle();
     return this.status;
@@ -93,7 +59,7 @@ export class Program {
 
   /** A caller that needs the program now retains the synchronous correctness boundary. */
   ensureReady(): void {
-    if (this.status !== 'failed' && this.status !== 'disposed' && this.gl.isContextLost()) { this.status = 'lost'; issuedPrograms.delete(this); }
+    if (this.status !== 'failed' && this.status !== 'disposed' && this.gl.isContextLost()) this.status = 'lost';
     if (this.status === 'issued') this.settle();
     if (this.status === 'failed') throw this.failure;
     if (this.status !== 'ready') throw new Error(`WebGL program is ${this.status}; its context or owner is unavailable.`);
@@ -109,7 +75,6 @@ export class Program {
   }
 
   private settle(): void {
-    issuedPrograms.delete(this);
     const start = this.timing ? performance.now() : 0;
     const gl = this.gl;
     try {
@@ -195,7 +160,6 @@ export class Program {
   }
 
   destroy(): void {
-    issuedPrograms.delete(this);
     this.releaseShaders();
     if (!this.deleted) this.gl.deleteProgram(this.handle);
     this.deleted = true;
