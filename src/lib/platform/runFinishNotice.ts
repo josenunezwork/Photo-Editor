@@ -1,5 +1,4 @@
 import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/lib/shell/awayTitlePrefix';
-import { getPlatformHost } from '@/lib/platform/host/platformHost';
 
 /**
  * The system notice a long run sends when it ends while the person is away. The browser's own notification
@@ -220,7 +219,6 @@ export function browserRunFinishEnvironment(): RunFinishNoticeEnvironment {
     document,
     permission: readRunNoticePermission,
     createNotice: (title, options) => new Notification(title, options),
-    // The host's focus never throws: a browser may refuse it, and the notice still closes.
-    focusWindow: () => getPlatformHost().window.focus(),
+    focusWindow: () => { try { window.focus(); } catch { /* A browser may refuse focus; the notice still closes. */ } },
   };
 }
