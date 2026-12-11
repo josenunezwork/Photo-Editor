@@ -63,8 +63,8 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   const section = useRef<HTMLElement>(null);
   const notice = useRef<HTMLParagraphElement>(null);
   const focusAfter = useRef<{ id: string | null } | null>(null);
-  const viewNow = useRef(view);
-  useEffect(() => { viewNow.current = view; setRestored(null); }, [view]);
+  const viewEpoch = useRef(0);
+  useEffect(() => { viewEpoch.current += 1; setRestored(null); }, [view]);
   useLayoutEffect(() => {
     const want = focusAfter.current;
     if (!want || !restored) return;
@@ -79,6 +79,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   const restore = async (id: string) => {
     if (busy) return;
     setBusy(true); setError(false); setRestored(null);
+    const epoch = viewEpoch.current;
     const index = shown.findIndex(item => item.id === id);
     const name = shown[index]?.name ?? '';
     const row = Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []).find(el => el.dataset.projectRow === id);
@@ -87,7 +88,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
     try {
       if (view === 'deleted') await useLibraryStore.getState().restoreDeletedProject(id);
       else await useLibraryStore.getState().archiveProject(id, false);
-      if (viewNow.current === view) { focusAfter.current = focusInside ? { id: neighbour } : null; setRestored({ name, view }); }
+      if (viewEpoch.current === epoch) { focusAfter.current = focusInside ? { id: neighbour } : null; setRestored({ name, view }); }
     } catch { setError(true); }
     finally { setBusy(false); }
   };
