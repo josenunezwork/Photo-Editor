@@ -185,7 +185,7 @@
     {
       "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
       "row": "db7d4997dee08f03a7379b0981a5be4538c5e40d95b55b471c9af7fc722e24f0",
-      "accepted": "db7d4997dee08f03a7379b0981a5be4538c5e40d95b55b471c9af7fc722e24f0"
+      "accepted": "78e8144c4843b7587613302e7a3f414578533e5ce6beeacf6d9a70d6be53ea60"
     },
     {
       "file": "src/lib/automation/generalImage/groundCompositeFrame.ts",
@@ -215,7 +215,7 @@
     {
       "file": "src/lib/automation/generalImage/framing.ts",
       "row": "ced8a1e1cc098ceff752f06aa81a48f414ed92d6452a3a565df031057652daab",
-      "accepted": "ced8a1e1cc098ceff752f06aa81a48f414ed92d6452a3a565df031057652daab"
+      "accepted": "13595485672ee3385d50d3475fccdb3d745a1b7ed932ee7bb65e750bbd036ced"
     },
     {
       "file": "src/lib/automation/generalImage/matteWriteScope.ts",

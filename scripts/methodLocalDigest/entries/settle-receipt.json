@@ -1,14 +1,15 @@
 {
-  "base": "0d3b0206e66d222e0651e165a764d797be87282acfd0f3c919e25df2c51fe346",
-  "accepted": "33a58efb95ecd4e5b64063dc80e07db9a0b925eb106f46f7c8887a3258402672",
+  "base": "33a58efb95ecd4e5b64063dc80e07db9a0b925eb106f46f7c8887a3258402672",
+  "accepted": "54e3c56bd39cceb671019f384a9c13e8c58630b9483aa36d3bbdc6fc679adbd4",
   "declarations": [
     {
-      "lane": "pm-lookwarm",
+      "lane": "ag-mirror2",
       "files": [
-        "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
+        "src/lib/automation/generalImage/layerProgramRunner.ts",
+        "src/lib/automation/generalImage/framing.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds ObjectSegmentationRuntime.warm(): a cache-only load and compile ahead of the first request (never downloads, never infers). loadSalientObjectModelBytes is split into helpers with the same steps. Every answer, including the first request's CPU parity check and its returned CPU answer, is unchanged: projectMethodSampleTrialClient.modelWarm.test.ts compares six warm answers with six cold-runtime answers byte for byte (WebGPU agreeing and disagreeing) and the same run order; the existing objectSegmentationRuntime.test.ts passes unchanged."
+      "reason": "Adds an optional frame mirror; every new branch runs only when a frame reframe carries `mirror`, a key no saved Look, stored program or retained frame has on main. Unmirrored frames are byte-identical to main (layerProgramRunner.mirror.test.ts pins draft and native Keep digests recorded on main f5f1a69a4d) and the mirror counters stay 0 on them."
     }
   ],
   "legacyIdentity": []
