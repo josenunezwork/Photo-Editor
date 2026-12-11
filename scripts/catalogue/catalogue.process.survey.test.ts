@@ -37,7 +37,9 @@ it('conducts six survey listings through actual shipped stages, with corruption,
     status: 'held',
     exceptions: expect.arrayContaining([
       expect.objectContaining({ stage: 'qc', blocking: true, reason: 'segmentation:fail', evidence: expect.anything() }),
-      expect.objectContaining({ stage: 'qc', reason: 'debris:fail', evidence: expect.anything() }),
+      // The Pillow-exact JPEG decode no longer trips debris on this photo; the hold now carries fringe and components warnings.
+      expect.objectContaining({ stage: 'qc', blocking: false, reason: 'fringe:warn', evidence: expect.anything() }),
+      expect.objectContaining({ stage: 'qc', blocking: false, reason: 'components:warn', evidence: expect.anything() }),
     ]),
   });
   const corrupt = a.rows.find(row => row.sourceImage.endsWith('SKU-020__03.png'))!;
