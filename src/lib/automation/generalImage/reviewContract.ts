@@ -182,6 +182,72 @@ export interface BuildReviewPromptOptions {
   readonly checks?: readonly Check[];
   readonly hasReference?: boolean;
   readonly packedCropPairs?: boolean;
+  /** `false` builds main's pre-diet request (size comparisons only); the runtime never sets it. */
+  readonly previewDiet?: boolean;
+}
+
+/**
+ * Overview edge of a packed, aligned review whose every changed pixel is inside an attached 1:1 crop: the overview
+ * then only places the crops, so it drops from 1024 to 768 px (one 768 px tile instead of up to four).
+ */
+export const REVIEW_DIET_OVERVIEW_EDGE = 768;
+
+type DietCrop = CropPair & Readonly<{ difference?: unknown }>;
+
+const rectInside = (inner: PixelRect, outer: PixelRect): boolean =>
+  inner.x >= outer.x && inner.y >= outer.y
+  && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
+
+/**
+ * Changed pixels (any channel differs) of an aligned `before`/`after` that no non-control crop ROI contains;
+ * `Infinity` when the rasters are not on one grid.
+ */
+export function changedPixelsOutsideCrops(before: Raster, after: Raster, crops: readonly CropPair[]): number {
+  const { width, height } = before;
+  if (width !== after.width || height !== after.height || before.data.length !== after.data.length) return Infinity;
+  const covered = new Uint8Array(width * height);
+  for (const { roi, reason } of crops) {
+    if (reason === 'control') continue;
+    const x0 = Math.max(0, roi.x), y0 = Math.max(0, roi.y);
+    const x1 = Math.min(width, roi.x + roi.width), y1 = Math.min(height, roi.y + roi.height);
+    for (let y = y0; y < y1; y += 1) if (x1 > x0) covered.fill(1, y * width + x0, y * width + x1);
+  }
+  let outside = 0;
+  const a = before.data, b = after.data;
+  for (let i = 0, o = 0; i < covered.length; i += 1, o += 4) {
+    if (!covered[i] && (a[o] !== b[o] || a[o + 1] !== b[o + 1] || a[o + 2] !== b[o + 2] || a[o + 3] !== b[o + 3])) outside += 1;
+  }
+  return outside;
+}
+
+/**
+ * Spends preview slots by need on a packed, aligned review (the runtime's default critic request): a trailing crop
+ * whose ROI lies inside an earlier attached crop repeats pixels already shown 1:1 and is dropped (control crops and a
+ * crop adding a difference panel its container lacks are kept; only the tail is trimmed, so the kept crops stay a
+ * prefix of `attached` in the same order), and the overview pair is sized to 768 px when every changed pixel is inside
+ * a kept crop and no changed region or flagged spot is listed as uncovered. Anything else returns main's request.
+ */
+export function reviewPreviewDiet(
+  overview: ReviewOverview & Readonly<{ uncovered?: readonly UncoveredChange[] }>,
+  attached: readonly CropPair[],
+): Readonly<{ crops: readonly CropPair[]; overviewEdge: number }> {
+  const kept = [...attached] as DietCrop[];
+  while (kept.length > 1) {
+    const last = kept[kept.length - 1]!;
+    if (last.reason === 'control') break;
+    const container = kept.slice(0, -1).find(crop => crop.reason !== 'control' && rectInside(last.roi, crop.roi)
+      && (!last.difference || Boolean(crop.difference)));
+    if (!container) break;
+    kept.pop();
+  }
+  const shrink = (overview.uncovered?.length ?? 0) === 0
+    && kept.some(crop => crop.reason !== 'control')
+    && Math.max(overview.after.width, overview.after.height) > REVIEW_DIET_OVERVIEW_EDGE
+    && changedPixelsOutsideCrops(overview.before, overview.after, kept) === 0;
+  return {
+    crops: kept.length === attached.length ? attached : kept,
+    overviewEdge: shrink ? REVIEW_DIET_OVERVIEW_EDGE : overview.maxEdge,
+  };
 }
 
 const DEFECT_FIELDS = ['l', 'd', 'b', 'n'] as const;
@@ -280,7 +346,10 @@ export function buildReviewPromptPayload(
   const filtered = arm === 'matched-pairs-only'
     ? crops.filter(crop => crop.reason !== 'control')
     : crops;
-  const attached = filtered.slice(0, maxPairs);
+  const diet = arm !== 'four-up-strip' && options.packedCropPairs && overview.aligned && options.previewDiet !== false
+    ? reviewPreviewDiet(overview, filtered.slice(0, maxPairs))
+    : null;
+  const attached = diet ? diet.crops : filtered.slice(0, maxPairs);
   const previewCount = arm === 'four-up-strip'
     ? Math.min(GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, overviewCount + Math.min(4, attached.length))
     : Math.min(GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, overviewCount + attached.length * (options.packedCropPairs ? 1 : 2));
@@ -330,7 +399,7 @@ export function buildReviewPromptPayload(
       beforeHeight: overview.before.height,
       afterWidth: overview.after.width,
       afterHeight: overview.after.height,
-      maxEdge: Math.min(overview.maxEdge, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE),
+      maxEdge: Math.min(diet ? diet.overviewEdge : overview.maxEdge, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE),
     }),
     crops: Object.freeze(attached.map(crop => Object.freeze({
       id: crop.id,
