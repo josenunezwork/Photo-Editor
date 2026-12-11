@@ -1,10 +1,11 @@
 /**
  * The mozjpeg WASM decoder's heap and process memory across a run of mixed 12 MP / 64 MP JPEGs (synthetic, encoded
- * here), with the instance kept for the whole process ("keep", the pre-reset behaviour) versus dropped after a decode
- * above JPEG_WASM_RESET_PIXELS ("reset"). Each arm and run length runs in its own child process, so peak RSS is that
+ * here). Arms: "keep" keeps one instance for the process and copies every frame (before desk-wasmheap); "copy" drops
+ * the instance after a decode above JPEG_WASM_RESET_PIXELS and copies every frame (before desk-decodeview); "view"
+ * drops it and returns those large frames without a second copy (today's default). Each arm and run length runs in its own child process, so peak RSS is that
  * run's own. Reports the WASM heap and RSS after the run (after a forced GC), peak RSS, and per-decode ms for 12 MP and
  * 64 MP files; the whole matrix repeats --runs times and the medians are printed.
- * Run: npx vite-node scripts/bench/jpegWasmHeap/measure.ts [--runs 3] [--cache <dir>] [--out <file.json>]
+ * Run: npx vite-node scripts/bench/jpegWasmHeap/measure.ts [--runs 3] [--arms keep,copy,view] [--cache <dir>] [--out <file.json>]
  * Inputs are synthetic only; a path containing "holdout" or "heldout" is refused.
  */
 import { spawnSync } from 'node:child_process';
@@ -22,8 +23,10 @@ import {
   JPEG_WASM_PACKAGE,
   JPEG_WASM_RESET_PIXELS,
   decodeJpegRgbaFast,
+  jpegWasmFrames,
   jpegWasmHeapBytes,
   jpegWasmInstances,
+  setJpegWasmLargeFrameView,
   setJpegWasmResetPixels,
 } from '../../marketplaceBatch/jpegWasmDecode';
 
@@ -32,7 +35,7 @@ const VITE_NODE = join(dirname(require.resolve('vite-node/package.json')), 'vite
 const SIZES = { '12': [4000, 3000], '24': [6000, 4000], '36': [7200, 5000], '64': [8000, 8000] } as const;
 type Size = keyof typeof SIZES;
 const LENGTHS = [1, 5, 20] as const;
-const ARMS = ['keep', 'reset'] as const;
+const ARMS = ['keep', 'copy', 'view'] as const;
 type Arm = (typeof ARMS)[number];
 const MB = 1024 * 1024;
 
@@ -80,12 +83,14 @@ interface ChildResult {
   heapMB: number; rssBeforeMB: number; rssAfterGcMB: number; peakRssMB: number;
   ms: Partial<Record<Size, number[]>>;
   instances: { created: number; dropped: number };
+  frames: { copied: number; views: number };
 }
 
 async function child(arm: Arm, mix: Mix, length: number, cache: string): Promise<void> {
   setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc') as () => void;
   setJpegWasmResetPixels(arm === 'keep' ? Infinity : JPEG_WASM_RESET_PIXELS);
+  setJpegWasmLargeFrameView(arm === 'view');
   delete process.env.GIMPSHOP_JPEG_DECODER;
   const order = sequence(length, mix);
   const files: Partial<Record<Size, Uint8Array>> = {};
@@ -113,6 +118,7 @@ async function child(arm: Arm, mix: Mix, length: number, cache: string): Promise
     peakRssMB: process.resourceUsage().maxRSS / 1024,
     ms,
     instances: { ...jpegWasmInstances },
+    frames: { ...jpegWasmFrames },
   };
   process.stdout.write('\nRESULT ' + JSON.stringify(result) + '\n');
 }
@@ -129,6 +135,8 @@ const MAX_LOAD = 20;
 
 async function parent(): Promise<void> {
   const runs = Number(arg('--runs') ?? 3);
+  const arms = (arg('--arms')?.split(',') ?? [...ARMS]) as Arm[];
+  if (arms.length === 0 || arms.some((a) => !ARMS.includes(a))) throw new Error(`--arms takes a comma list of ${ARMS.join(', ')}`);
   const cache = refuseHeldOut(resolve(arg('--cache') ?? join(tmpdir(), 'gimpshop-jpeg-wasm-heap')));
   const out = arg('--out');
   if (out) refuseHeldOut(out);
@@ -143,7 +151,7 @@ async function parent(): Promise<void> {
   for (let run = 0; run < runs; run += 1) {
     for (const c of cases) {
       // Arms alternate order run to run, so drift in machine load does not favour one.
-      for (const arm of run % 2 ? [...ARMS].reverse() : ARMS) {
+      for (const arm of run % 2 ? [...arms].reverse() : arms) {
         let load = loadavg()[0]!;
         while (load >= MAX_LOAD) {
           console.log(`load ${load.toFixed(1)} >= ${MAX_LOAD}; waiting`);
@@ -159,7 +167,7 @@ async function parent(): Promise<void> {
         const result = JSON.parse(line.slice(7)) as ChildResult;
         all.push({ ...result, run, load });
         const times = Object.entries(result.ms).map(([size, list]) => `${size}MP ${mean(list).toFixed(0)} ms`).join(', ');
-        console.log(`run ${run + 1} load ${load.toFixed(1)} ${arm.padEnd(5)} ${c.mix} x${c.length}: heap ${result.heapMB.toFixed(0)} MB, rss ${result.rssBeforeMB.toFixed(0)} -> ${result.rssAfterGcMB.toFixed(0)} MB after gc, peak ${result.peakRssMB.toFixed(0)} MB, ${times}, instances ${result.instances.created}/${result.instances.dropped}`);
+        console.log(`run ${run + 1} load ${load.toFixed(1)} ${arm.padEnd(5)} ${c.mix} x${c.length}: heap ${result.heapMB.toFixed(0)} MB, rss ${result.rssBeforeMB.toFixed(0)} -> ${result.rssAfterGcMB.toFixed(0)} MB after gc, peak ${result.peakRssMB.toFixed(0)} MB, ${times}, instances ${result.instances.created}/${result.instances.dropped}, frames copied/view ${result.frames.copied}/${result.frames.views}`);
       }
     }
   }
@@ -167,7 +175,7 @@ async function parent(): Promise<void> {
   console.log('case         arm    heap MB  rss before  rss after gc  peak rss   12MP ms  24MP ms  36MP ms  64MP ms  created/dropped');
   const summary = [];
   for (const c of cases) {
-    for (const arm of ARMS) {
+    for (const arm of arms) {
       const rows = all.filter((r) => r.arm === arm && r.mix === c.mix && r.length === c.length);
       const ms = Object.fromEntries((Object.keys(SIZES) as Size[]).map((size) => [size, median(rows.filter((r) => r.ms[size]).map((r) => mean(r.ms[size]!)))])) as Record<Size, number>;
       const row = {
@@ -178,6 +186,7 @@ async function parent(): Promise<void> {
         peakRssMB: median(rows.map((r) => r.peakRssMB)),
         ms,
         instances: rows[0]!.instances,
+        frames: rows[0]!.frames,
         maxLoad: Math.max(...rows.map((r) => r.load)),
       };
       summary.push(row);

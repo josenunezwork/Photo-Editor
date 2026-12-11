@@ -14,6 +14,11 @@
 // from the compiled module (scripts/bench/jpegWasmHeap/measure.ts has the numbers); smaller files keep one instance.
 // Pixels do not depend on the instance (libjpeg has no state between files), so they are identical either way.
 //
+// The glue already copies the RGBA out of the WASM heap into a fresh JS Uint8ClampedArray. For a decode above the reset
+// threshold that array is returned as is (a Uint8Array over the same private buffer), so a 64 MP frame is not copied a
+// second time while the heap is still alive; smaller decodes keep their own copy. The no-copy path is taken only when
+// the array is not a view of the instance's memory and owns its whole buffer, so it can never alias a reused heap.
+//
 // Neither backend colour-manages or reads EXIF orientation: callers get the stored raster and apply ICC and orientation
 // themselves. Only 8-bit 1- and 3-component JPEGs come here (decode.ts refuses the rest first); limits are the caller's.
 import { readFileSync } from 'node:fs';
@@ -37,12 +42,16 @@ export const JPEG_WASM_RESET_PIXELS = 24_000_000;
 /** WASM instances created in this process, and how many were dropped after a large decode (never reset). */
 export const jpegWasmInstances = { created: 0, dropped: 0 };
 
+/** WASM frames returned as a fresh copy, and large frames returned over the glue's own buffer without one (never reset). */
+export const jpegWasmFrames = { copied: 0, views: 0 };
+
 const require = createRequire(import.meta.url);
 let wasm = undefined as WasmDecoder | null | undefined;
 /** Compiled once per process; instantiating from it is cheap. */
 let wasmModule = null as WebAssembly.Module | null;
 let wasmMemory = null as WebAssembly.Memory | null;
 let resetPixels = JPEG_WASM_RESET_PIXELS;
+let largeFrameView = true;
 /** libjpeg's warnings and errors for the decode in progress (emscripten routes its stderr through printErr). */
 const wasmMessages: string[] = [];
 
@@ -104,6 +113,23 @@ export function setJpegWasmResetPixels(pixels: number): void {
   resetPixels = pixels;
 }
 
+/** For the bench and tests: false copies every frame, as before the no-copy path existed. */
+export function setJpegWasmLargeFrameView(enabled: boolean): void {
+  largeFrameView = enabled;
+}
+
+/**
+ * The glue's array returned without a copy, when allowed: a decode above the reset threshold (its instance is dropped
+ * next), and an array that owns its whole private buffer, which is not the instance's memory. Null means copy.
+ */
+function largeFrameWithoutCopy(data: Uint8ClampedArray, pixels: number): Uint8Array | null {
+  if (!largeFrameView || pixels <= resetPixels) return null;
+  const buffer = data.buffer;
+  if (!(buffer instanceof ArrayBuffer) || buffer === wasmMemory?.buffer) return null;
+  if (data.byteOffset !== 0 || data.byteLength !== buffer.byteLength) return null;
+  return new Uint8Array(buffer, 0, data.length);
+}
+
 /** Drops the instance after a large decode; the next decode instantiates a fresh one from the compiled module. */
 function dropWasmAfter(pixels: number): void {
   if (pixels <= resetPixels || !wasm) return;
@@ -137,11 +163,16 @@ export function decodeJpegRgbaFast(bytes: Uint8Array, options: FastJpegOptions =
     let result = null as ReturnType<WasmDecoder['decode']>;
     wasmMessages.length = 0;
     try { result = wasm!.decode(bytes, false); } catch { result = null; }
-    // The copy below is taken first: result.data may be a view of the instance's memory.
+    // The frame is settled before the drop: result.data could be a view of the instance's memory.
     const pixels = result ? result.width * result.height : 0;
     if (result && wasmMessages.length === 0 && result.width > 0 && result.height > 0 && result.data.length === result.width * result.height * 4) {
-      const data = new Uint8Array(result.data.length);
-      data.set(result.data);
+      let data = largeFrameWithoutCopy(result.data, pixels);
+      if (data) jpegWasmFrames.views += 1;
+      else {
+        data = new Uint8Array(result.data.length);
+        data.set(result.data);
+        jpegWasmFrames.copied += 1;
+      }
       dropWasmAfter(pixels);
       jpegDecodeBackends.wasm += 1;
       return { width: result.width, height: result.height, data, backend: 'wasm' };
