@@ -1,6 +1,0 @@
-{
-  "lane": "w-sweepfit",
-  "files": ["src/lib/marketplace/plainBackgroundCutout.ts"],
-  "kind": "equivalent",
-  "reason": "Speed-only rewrite of the studio sweep fit, studioSweepCutout and peelAttachedShade: Int32Array ring, one-pass prefix sums, sampleStudioSweepAt inlined with operands in the same order, hypot(gx,gy)>=6 replaced by the exact integer test gx*gx+gy*gy>=36, per-pixel shade weight cached, closure and TypedArray.from callbacks removed. plainBackgroundCutout.sweepFast.test.ts compares a frozen copy of the pre-change functions byte for byte (every field array, alpha and unfeathered) on six synthetic scenes at several sizes, both profiles, odd sizes with a hand-built field, and a full 4001x2999 frame."
-}
