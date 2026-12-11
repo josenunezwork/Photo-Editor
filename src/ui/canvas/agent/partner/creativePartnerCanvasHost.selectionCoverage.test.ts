@@ -70,7 +70,7 @@ describe('selectionCoverageV1', () => {
     for (let y = 3003; y < 3006; y += 1) data.fill(1, y * width + 5003, y * width + 5006);
     const stats = { sampled: 0, scanned: 0 };
     expect(selectionCoverageV1(selectionOf(width, height, data), width, height, stats)).toEqual({ edited: true, protected: true });
-    expect(stats.sampled).toBeGreaterThan(1_000_000);
+    expect(stats.sampled).toBe(800 * 1200); // the whole grid: the sample never saw the square
     expect(stats.scanned).toBe(1);
   });
 });
