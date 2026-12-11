@@ -1,0 +1,260 @@
+// The `keys` section: the person's BYO provider keys, held by main instead of the page's IndexedDB.
+//
+// - Each key is encrypted with Electron `safeStorage`, whose own encryption key lives in the macOS
+//   login Keychain ("<app> Safe Storage"), and only the ciphertext (base64) is written, to
+//   `<userData>/provider-keys.json`: 0600, atomic (temp file, fsync, rename). Copying the profile
+//   folder copies ciphertext only.
+// - `safeStorage.isEncryptionAvailable()` false answers `unavailable`. There is no plaintext fallback.
+// - A ciphertext that no longer decrypts (an ad-hoc rebuild changed the app's identity, or the
+//   Keychain item was removed) answers `unavailable` on `get` and is left out of `list`: the person
+//   re-enters the key, and `set` overwrites the entry. It never crashes main.
+// - A file that does not parse fails closed (no keys) and is moved aside, never deleted, before the
+//   next write.
+// - Every failure is a contract code. A key value, a ciphertext or a path never crosses IPC in an
+//   error, and nothing here logs.
+//
+// Who may call: `keys.set` and `keys.forget` answer the settings screen (and the one-time move of
+// the page's own stored keys); `keys.get` answers the existing provider turn's read. The router has
+// already refused any sender that is not the app window's main frame (ADR 0263).
+//
+// Spike (docs/adr/draft-desk-keychain.md): Keychain items written directly through
+// `/usr/bin/security add-generic-password` take the secret either in argv (`-w <secret>`, visible to
+// `ps`) or from an interactive tty prompt; the native API needs a native module. `safeStorage` needs
+// neither, so it is the one used.
+
+import { randomBytes } from 'node:crypto';
+import * as nodeFs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import * as nodePath from 'node:path';
+
+import {
+  DESKTOP_KEY_PROVIDERS,
+  DESKTOP_MAX_KEY_LENGTH,
+  DESKTOP_MIN_KEY_LENGTH,
+  type DesktopKeyProvider,
+} from '../../../src/lib/platform/host/desktopBridgeContract';
+import { writeFileAtomic } from '../folderGrants';
+import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
+
+export const KEYS_FILE_NAME = 'provider-keys.json';
+export const KEYS_FILE_VERSION = 1;
+/** A ciphertext's base64 length bound: a 512-character key encrypts to well under this. */
+const MAX_CIPHERTEXT_BASE64 = 8192;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/u;
+const FORBIDDEN_KEY_CHARACTER = /[\s\p{Cc}\p{Cf}]/u;
+
+/** The part of Electron's `safeStorage` this section uses. */
+export interface SafeStorageLike {
+  isEncryptionAvailable(): boolean;
+  encryptString(plainText: string): Buffer;
+  decryptString(encrypted: Buffer): string;
+}
+
+export interface KeysDeps {
+  readonly safeStorage: SafeStorageLike;
+}
+
+function isProvider(value: unknown): value is DesktopKeyProvider {
+  return typeof value === 'string' && (DESKTOP_KEY_PROVIDERS as readonly string[]).includes(value);
+}
+
+function isStorableKey(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= DESKTOP_MIN_KEY_LENGTH && value.length <= DESKTOP_MAX_KEY_LENGTH
+    && !FORBIDDEN_KEY_CHARACTER.test(value);
+}
+
+type Ciphertexts = Partial<Record<DesktopKeyProvider, string>>;
+
+/** The stored entries, or null when the text is not exactly a version-1 keys file. */
+export function parseKeysFile(text: string): Ciphertexts | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+  const file = parsed as { version?: unknown; keys?: unknown };
+  if (Object.keys(file).sort().join(',') !== 'keys,version' || file.version !== KEYS_FILE_VERSION) return null;
+  if (typeof file.keys !== 'object' || file.keys === null || Array.isArray(file.keys)) return null;
+  const entries: Ciphertexts = {};
+  for (const [provider, ciphertext] of Object.entries(file.keys as Record<string, unknown>)) {
+    if (!isProvider(provider)) return null;
+    if (typeof ciphertext !== 'string' || ciphertext.length === 0 || ciphertext.length > MAX_CIPHERTEXT_BASE64 || !BASE64.test(ciphertext)) return null;
+    entries[provider] = ciphertext;
+  }
+  return entries;
+}
+
+export interface KeyStore {
+  list(): Promise<DesktopKeyProvider[]>;
+  get(provider: DesktopKeyProvider): Promise<string | null>;
+  set(provider: DesktopKeyProvider, value: string): Promise<void>;
+  forget(provider: DesktopKeyProvider): Promise<void>;
+}
+
+/** The encrypted store in `<directory>/provider-keys.json`. Every failure is a `DesktopSectionError`. */
+export function createKeyStore(directory: string, safeStorage: SafeStorageLike): KeyStore {
+  const file = nodePath.join(directory, KEYS_FILE_NAME);
+  let corrupt = false;
+  // Serialises read-modify-write so a `set` and a `forget` never lose each other's change.
+  let queue: Promise<unknown> = Promise.resolve();
+  const serial = <T>(task: () => Promise<T>): Promise<T> => {
+    const next = queue.then(task, task);
+    queue = next.catch(() => undefined);
+    return next;
+  };
+
+  const requireEncryption = (): void => {
+    let available = false;
+    try { available = safeStorage.isEncryptionAvailable() === true; } catch { available = false; }
+    if (!available) throw new DesktopSectionError('unavailable');
+  };
+
+  const load = async (): Promise<Ciphertexts> => {
+    let text: string;
+    try {
+      text = await nodeFs.readFile(file, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+      throw new DesktopSectionError('failed');
+    }
+    const parsed = parseKeysFile(text);
+    corrupt = parsed === null;
+    return parsed ?? {};
+  };
+
+  const save = async (entries: Ciphertexts): Promise<void> => {
+    if (corrupt) {
+      // Fail closed kept the entries out; keep the bytes too, beside the new file (still 0600).
+      await nodeFs.rename(file, `${file}.corrupt-${Date.now()}`).catch(() => undefined);
+      corrupt = false;
+    }
+    const keys: Ciphertexts = {};
+    for (const provider of DESKTOP_KEY_PROVIDERS) if (entries[provider] !== undefined) keys[provider] = entries[provider];
+    try {
+      await writeFileAtomic(file, `${JSON.stringify({ version: KEYS_FILE_VERSION, keys })}\n`);
+    } catch {
+      throw new DesktopSectionError('failed');
+    }
+  };
+
+  /** The plaintext, or null when it does not decrypt to a storable key. Never throws. */
+  const decrypt = (ciphertext: string): string | null => {
+    try {
+      const value = safeStorage.decryptString(Buffer.from(ciphertext, 'base64'));
+      return isStorableKey(value) ? value : null;
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    list: () => serial(async () => {
+      requireEncryption();
+      const entries = await load();
+      return DESKTOP_KEY_PROVIDERS.filter(provider => entries[provider] !== undefined && decrypt(entries[provider]) !== null);
+    }),
+    get: provider => serial(async () => {
+      requireEncryption();
+      if (!isProvider(provider)) throw new DesktopSectionError('bad-request');
+      const ciphertext = (await load())[provider];
+      if (ciphertext === undefined) return null;
+      const value = decrypt(ciphertext);
+      if (value === null) throw new DesktopSectionError('unavailable');
+      return value;
+    }),
+    set: (provider, value) => serial(async () => {
+      requireEncryption();
+      if (!isProvider(provider) || !isStorableKey(value)) throw new DesktopSectionError('bad-request');
+      let ciphertext: string;
+      try {
+        ciphertext = safeStorage.encryptString(value).toString('base64');
+      } catch {
+        throw new DesktopSectionError('unavailable');
+      }
+      // Only a ciphertext that decrypts back to the same value is worth writing.
+      if (decrypt(ciphertext) !== value) throw new DesktopSectionError('unavailable');
+      const entries = await load();
+      await save({ ...entries, [provider]: ciphertext });
+    }),
+    forget: provider => serial(async () => {
+      if (!isProvider(provider)) throw new DesktopSectionError('bad-request');
+      const entries = await load();
+      if (entries[provider] === undefined && !corrupt) return;
+      const rest: Ciphertexts = { ...entries };
+      delete rest[provider];
+      await save(rest);
+    }),
+  };
+}
+
+export interface ElectronKeysLike {
+  readonly safeStorage: SafeStorageLike;
+  readonly app: { readonly commandLine: { appendSwitch(name: string): void } };
+}
+
+export function electronDeps(isSmoke: boolean, electron?: ElectronKeysLike): KeysDeps {
+  // A runtime require keeps `electron` out of this bundle and out of module load in tests.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- electron is external to the section bundle.
+  electron ??= require('electron') as ElectronKeysLike;
+  // A smoke run is unattended and must never touch the person's login Keychain: an ad-hoc rebuild
+  // changes the app's identity, and the Keychain then holds main on an "allow access" dialog.
+  if (isSmoke) electron.app.commandLine.appendSwitch('use-mock-keychain');
+  return { safeStorage: electron.safeStorage };
+}
+
+/**
+ * Smoke: a random synthetic key (never a real one) round-trips through a store in its own temp
+ * folder, so a smoke run never reads or writes the person's key file. Under a shared smoke data
+ * folder (`--smoke-user-data`) a synthetic entry left by an earlier run is read back first, which is
+ * how a rebuild's effect on an existing ciphertext is measured.
+ */
+export async function keysSmoke(safeStorage: SafeStorageLike, smokeDirectory: string): Promise<Record<string, boolean>> {
+  const checks: Record<string, boolean> = {};
+  let available = false;
+  try { available = safeStorage.isEncryptionAvailable() === true; } catch { available = false; }
+  checks['encryption-available'] = available;
+  await nodeFs.mkdir(smokeDirectory, { recursive: true, mode: 0o700 }).catch(() => undefined);
+  const persistent = createKeyStore(smokeDirectory, safeStorage);
+  try {
+    const earlier = parseKeysFile(await nodeFs.readFile(nodePath.join(smokeDirectory, KEYS_FILE_NAME), 'utf8'));
+    if (earlier?.gemini !== undefined) checks['earlier-entry-readable'] = (await persistent.get('gemini').catch(() => null)) !== null;
+  } catch {
+    // No earlier smoke entry: nothing to read back.
+  }
+  const scratch = await nodeFs.mkdtemp(nodePath.join(tmpdir(), 'gimpshop-keys-smoke-'));
+  try {
+    const store = createKeyStore(scratch, safeStorage);
+    const synthetic = `SMOKE-${randomBytes(16).toString('hex')}`;
+    await store.set('openai', synthetic);
+    const read = await store.get('openai');
+    const onDisk = await nodeFs.readFile(nodePath.join(scratch, KEYS_FILE_NAME), 'utf8');
+    const mode = (await nodeFs.stat(nodePath.join(scratch, KEYS_FILE_NAME))).mode & 0o777;
+    await store.forget('openai');
+    const after = await store.list();
+    checks['round-trip'] = read === synthetic && !onDisk.includes(synthetic) && mode === 0o600 && !after.includes('openai');
+  } catch {
+    checks['round-trip'] = false;
+  } finally {
+    await nodeFs.rm(scratch, { recursive: true, force: true }).catch(() => undefined);
+  }
+  // Leave a synthetic entry in the smoke data folder for the next smoke run to read back.
+  await persistent.set('gemini', `SMOKE-${randomBytes(16).toString('hex')}`).catch(() => undefined);
+  return checks;
+}
+
+export function createSection(context: SectionContext, deps?: KeysDeps): DesktopSection {
+  const { safeStorage } = deps ?? electronDeps(context.isSmoke);
+  const store = createKeyStore(context.userDataPath, safeStorage);
+  return {
+    handlers: {
+      'keys.list': async () => ({ providers: await store.list() }),
+      'keys.get': async ({ provider }) => ({ value: await store.get(provider) }),
+      'keys.set': async ({ provider, value }) => { await store.set(provider, value); return null; },
+      'keys.forget': async ({ provider }) => { await store.forget(provider); return null; },
+    },
+    // Only a smoke run, whose data folder is a throwaway (or a shared smoke folder), ever runs this.
+    smoke: () => (context.isSmoke ? keysSmoke(safeStorage, nodePath.join(context.userDataPath, 'keys-smoke')) : {}),
+  };
+}
