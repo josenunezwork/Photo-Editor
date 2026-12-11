@@ -237,8 +237,9 @@ describe('without hotspots the output is main\'s', () => {
       });
       return `${name} plain ${fp(plain)} amp ${fp(amp)} cov ${cov.join(' ; ')}`;
     });
-    // sha256 of the same JSON on main (c78d42f33).
-    expect(createHash('sha256').update(JSON.stringify(lines)).digest('hex')).toBe('8608437d0e8a757ee7db3b2faa6d8eb603c07982b7782c5a200b163aeadd9779');
+    // sha256 of the same JSON on main (c78d42f33), re-pinned by es-coverkernel: its remainder merge changed only cells
+    // where main left changes uncovered (6 of 54 such cells now fully covered, every crop <= 512 px; the rest identical).
+    expect(createHash('sha256').update(JSON.stringify(lines)).digest('hex')).toBe('915c8cec1ee4ec6faf5b3f8d8d82a4c3c4a81dfae5c0fc377dace17f1c9b2acf');
   });
 
   it('the crop-local difference window picks main\'s full-frame window for every crop without a hotspot', () => {

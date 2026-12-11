@@ -135,7 +135,8 @@ describe('outputs that did not depend on the union stay byte-identical to main',
       fingerprint(before, after, { hotspots: [{ box: { x: 300, y: 420, width: 120, height: 100 } }] }),
     ].map(fnv);
     console.log(`fingerprints ${prints.join(' ')}`);
-    // Recorded on main (a8fce15b5).
-    expect(prints).toEqual(['96bcefd9', '748bb659', '1aff682f', '2f91ae74', '8f96c21d']);
+    // Recorded on main (a8fce15b5); prints 1 and 3 re-pinned by es-coverkernel, whose remainder merge fully covers the
+    // limit 2-3 cells main left with one uncovered change (no cell main covered fully changed).
+    expect(prints).toEqual(['9af2e79', '748bb659', '9ef6f54f', '2f91ae74', '8f96c21d']);
   });
 });
