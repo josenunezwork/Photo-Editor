@@ -600,13 +600,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/lib/automation/generalImage/markedSpotHeal.ts' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx' },
   // The saved project-method library and its proof/version models load with Make These Consistent; on the generalImage/
-  // prefix they would join agent-image-task and charge the Agent Run budget for a flow that runs without it. They sit
-  // in project-method, not project-methods: the image task reads them statically, and project-methods would pull the
-  // whole Project Methods UI (and its export dialog) into the image task's first-use closure.
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrary.ts' },
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrarySidecar.ts' },
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodQualification.ts' },
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodUnavailable.ts' },
+  // prefix they would join agent-image-task and charge the Agent Run budget for a flow that runs without it. The four
+  // the image task reads statically sit in project-method-contracts, not project-method: project-method would pull the
+  // Project Methods jobs layer, the batch dialog and photo prep into the image task's first-use closure (w-bundlereds2:
+  // that closure was 1507 kB gzip against the 1500 kB ceiling).
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrary.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrarySidecar.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodQualification.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodUnavailable.ts' },
   // Set review's Compare view and the set measurements behind it download on the first switch to Compare.
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx' },
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetCompare.ts' },
@@ -840,6 +841,19 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderAdmission.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderTurn.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativePartnerBrowserTurn.ts' },
+  // The creative-partner provider stage (request, response, validation, coverage, ledger, composition) is what
+  // creativePartnerBrowserTurn above runs; every importer of this chunk already reaches agent-run, so moving it here
+  // shrinks the agent-run chunk without changing any first-use closure. Hosted keeps its frozen placement.
+  ...([
+    'src/lib/automation/agent/creativePartner/providerAdapter.ts',
+    'src/lib/automation/agent/creativePartner/providerCoverage.ts',
+    'src/lib/automation/agent/creativePartner/providerLedger.ts',
+    'src/lib/automation/agent/creativePartner/providerPrompt.ts',
+    'src/lib/automation/agent/creativePartner/providerRequest.ts',
+    'src/lib/automation/agent/creativePartner/providerResponse.ts',
+    'src/lib/automation/agent/creativePartner/providerStageComposition.ts',
+    'src/lib/automation/agent/creativePartner/providerValidation.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-provider', match: 'exact', modes: ['standalone', 'agentic'], path })),
   // CR9 (2026-09-04, north-star §11 item 7 — the orchestrator's per-wave pin commit): the
   // rollout plan and the library-version output are reached only through the grant-gated
   // coordinator's dynamic import; unpinned, Rollup dropped them into a precached `assets/`
@@ -920,8 +934,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-size-pack', match: 'prefix', path: 'src/ui/projects/image-size-pack-lazy/' },
   { chunk: 'image-size-pack', match: 'prefix', path: 'src/lib/export/pngSizePack/' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts' },
-  // Saved looks and local mark removal share the detector without loading the marketplace dialog.
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/marketplace/brandMarks.ts' },
+  // Saved looks and local mark removal share the detector without loading the marketplace dialog. It sits with the
+  // Method engine in project-method-contracts (see the methodLocalRunner pins), which Ask's image task already loads.
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/marketplace/brandMarks.ts' },
+  // Two leaves the Method runner reads; on the marketplace/ prefix they made project-method-contracts and
+  // marketplace-batch import each other (a static cycle) and kept the batch dialog in the image task's closure.
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/marketplace/cornerGraphic.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/marketplace/outlineSpecks.ts' },
   // The patch is loaded for a draft. The broader Ask pin would load its pixel helpers when Ask opens.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/agent/creativePartner/markRemovalPatch.ts' },
   // Shared cutout and fill math has worker-safe identities above; batch UI keeps its own first-use boundary.
@@ -1034,6 +1053,19 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
 
   { chunk: 'cull-mode', match: 'exact', path: 'src/ui/projects/CullMode.tsx' },
   { chunk: 'cull-mode', match: 'exact', path: 'src/ui/projects/CullFilmstrip.tsx' },
+  // Cull's preview pane and its helpers are read only by CullMode; unpinned, Rollup gave them an install-precached
+  // `assets/` chunk that is useless offline without cull-mode itself (6.6 kB gzip of precache for nothing).
+  ...([
+    'src/ui/projects/CullPreviewCanvas.tsx',
+    'src/ui/projects/CullPreviewPane.tsx',
+    'src/ui/projects/cullModeCopy.ts',
+    'src/ui/projects/cullPersistenceCopy.ts',
+    'src/ui/projects/cullPreviewCache.ts',
+    'src/ui/projects/cullPreviewCopy.ts',
+    'src/ui/projects/useCullArrivalHighlight.ts',
+    'src/ui/projects/useCullPaneZoom.ts',
+    'src/ui/projects/useCullPreviewWorkflow.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'cull-mode', match: 'exact', path })),
   // Ask's project photo review measures, ranks and flags at first use; the installed grid keeps only its results view.
   { chunk: 'project-photo-review', match: 'exact', path: 'src/ui/projects/projectTriageReview.ts' },
   { chunk: 'project-photo-review', match: 'exact', path: 'src/ui/projects/projectPhotoSubjectEvidence.ts' },
@@ -1363,19 +1395,21 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodStorage.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodSourceReader.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodAutomation.ts' },
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodInvocation.ts' },
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodBrandMarks.ts' },
+  // The Method engine the image task reads statically (runner, subject, brand marks, sample proof, set summary,
+  // escalation) joins project-method-contracts; the jobs layer stays in project-method (w-bundlereds2).
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodInvocation.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodBrandMarks.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodCapabilitySessions.ts' },
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalRunner.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalRunner.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSam.ts' },
   // Only methodLocalSam reads the smooth-backdrop route; on the generalImage/ prefix it made project-method import agent-image-task back.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts' },
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSubject.ts' },
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodModelCopy.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSubject.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodModelCopy.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSamProtocol.ts' },
   // The object fallback reads saved-method matte checks. Warming selection must not load that graph.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/segmentation/localObjectSubject.ts' },
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleProof.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleProof.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleSelection.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodVersionModel.ts' },
   // The Hub compares saved look identities without loading the pixel runner or the image task.
@@ -1510,8 +1544,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodOutputs.ts' },
   // The local method runner summarises a set with these two pure modules; on the generalImage/ prefix
   // they would tie project-method (and Project Methods) statically to agent-image-task.
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/catalogueSetSummary.ts' },
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodEscalation.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/catalogueSetSummary.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodEscalation.ts' },
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/lib/automation/generalImage/' },
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/automationRuntime/generalImage/' },
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/canvas/agent/generalImage/' },

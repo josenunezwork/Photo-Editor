@@ -400,9 +400,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         expect(manualChunkForPinnedSource(`/project/src/lib/automation/project/jobs/${file}.ts`, mode))
           .toBe('project-method');
       }
-      for (const file of ['methodAutomation', 'methodInvocation', 'methodLocalRunner']) {
+      expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodAutomation.ts', mode))
+        .toBe('project-method');
+      // The Method engine the image task reads statically sits beside the contracts it already loads (w-bundlereds2).
+      for (const file of ['methodInvocation', 'methodLocalRunner']) {
         expect(manualChunkForPinnedSource(`/project/src/lib/automation/generalImage/${file}.ts`, mode))
-          .toBe('project-method');
+          .toBe('project-method-contracts');
       }
       expect(manualChunkForPinnedSource('/project/src/lib/segmentation/localObjectSubject.ts', mode))
         .toBe('project-method');
@@ -435,18 +438,22 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     }
   });
 
-  it('loads the saved method SAM adapter, brand marks and raster with project-method at first use', () => {
+  it('loads the saved method SAM adapter and raster with project-method, and brand marks with its contracts, at first use', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const path of [
         'src/lib/segmentation/localSamRaster.ts',
         'src/lib/automation/generalImage/methodSamProtocol.ts',
         'src/lib/automation/generalImage/methodLocalSam.ts',
         'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts',
-        'src/lib/automation/generalImage/methodBrandMarks.ts',
-        'src/lib/marketplace/brandMarks.ts',
         'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts',
       ]) {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('project-method');
+      }
+      for (const path of [
+        'src/lib/automation/generalImage/methodBrandMarks.ts',
+        'src/lib/marketplace/brandMarks.ts',
+      ]) {
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('project-method-contracts');
       }
     }
     expect(emittedChunkFileName('project-method')).toBe('project-method-lazy/[name]-[hash].js');
@@ -1054,6 +1061,14 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/markRemovalPatch.ts': ['project-method', 'agent-run'],
   'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/providerAdapter.ts': ['agent-provider', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/providerCoverage.ts': ['agent-provider', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/providerLedger.ts': ['agent-provider', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/providerPrompt.ts': ['agent-provider', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/providerRequest.ts': ['agent-provider', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/providerResponse.ts': ['agent-provider', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/providerStageComposition.ts': ['agent-provider', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/providerValidation.ts': ['agent-provider', 'agent-run'],
   'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts': ['agent-ask-set', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts': ['segmentation-worker-math', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts': ['local-segmentation', 'agent-run'],
@@ -1100,7 +1115,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/capability/capabilityStd.ts': ['project-method-capability', 'agent-image-task'],
   'src/lib/automation/generalImage/capability/capabilityWorkerSource.ts': ['project-method-capability', 'agent-image-task'],
   'src/lib/automation/generalImage/capabilityAuthoringLimits.ts': ['project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/catalogueSetSummary.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/catalogueSetSummary.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collateralFacts.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionExecuteProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionExecuteTypes.ts': ['project-method-contracts', 'agent-image-task'],
@@ -1179,28 +1194,28 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/measuredVerificationGeometry.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodAuthoringLimits.ts': ['agent-run-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodAutomation.ts': ['project-method', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodBrandMarks.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodBrandMarks.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodCapabilitySessions.ts': ['project-method', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodEscalation.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodEscalation.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodHandBuiltLimits.ts': ['project-method-catalog', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodInvocation.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodInvocation.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodJsonBudgets.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLearning.ts': ['project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodLibrary.ts': ['project-method', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodLibrarySidecar.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLibrary.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLibrarySidecar.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalCatalog.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalCompatibility.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalFraming.ts': ['agent-set-pixels', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalOperations.ts': ['agent-set-pixels', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalPixels.ts': ['agent-set-pixels', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodLocalRunner.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLocalRunner.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalSam.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts': ['project-method', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodLocalSubject.ts': ['project-method', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodModelCopy.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLocalSubject.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodModelCopy.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodOutputs.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodProtocol.ts': ['project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodQualification.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodQualification.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodRecipeProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodRecipeTypes.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodReferenceWitness.ts': ['project-method-contracts', 'agent-image-task'],
@@ -1208,12 +1223,12 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodRegionPreparationProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodRegionPreparationTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodSamProtocol.ts': ['project-method', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodSampleProof.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodSampleProof.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodSampleSelection.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodSupportSetPreparationProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodSupportSetPreparationTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodTypes.ts': ['project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodUnavailable.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodUnavailable.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodVersionModel.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/modelRouting.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/money.ts': ['agent-run', 'agent-image-task'],
@@ -1305,14 +1320,16 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/image/srgbSource.ts': ['worker-codec-core', 'image-open'],
   'src/lib/layer/layerQuad.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/layer/layerTransform.ts': ['worker-codec-core', 'editor-core'],
-  'src/lib/marketplace/brandMarks.ts': ['project-method', 'marketplace-batch'],
+  'src/lib/marketplace/brandMarks.ts': ['project-method-contracts', 'marketplace-batch'],
   'src/lib/marketplace/busySceneCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/color.ts': ['codec-worker-pack', 'marketplace-batch'],
   'src/lib/marketplace/contrastSubjectCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
+  'src/lib/marketplace/cornerGraphic.ts': ['project-method-contracts', 'marketplace-batch'],
   'src/lib/marketplace/cutoutDetails.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/layout.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/maskSanity.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/morphology.ts': ['segmentation-worker-math', 'marketplace-batch'],
+  'src/lib/marketplace/outlineSpecks.ts': ['project-method-contracts', 'marketplace-batch'],
   'src/lib/marketplace/plainBackgroundCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/pointProductBackdrop.ts': ['agent-set-pixels', 'marketplace-batch'],
   'src/lib/marketplace/qualification.ts': ['set-photo-math', 'marketplace-batch'],
@@ -1731,7 +1748,9 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
 ] as const;
 
 const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/marketplace/brandMarks.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/marketplace/brandMarks.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/marketplace/cornerGraphic.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/marketplace/outlineSpecks.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/marketplace/pointProductBackdrop.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
@@ -1883,6 +1902,15 @@ const AGENT_PROVIDER_SOURCES: readonly string[] = [
   'src/lib/automation/provider/creativeBrowserProviderAdmission.ts',
   'src/lib/automation/provider/creativeBrowserProviderTurn.ts',
   'src/lib/automation/provider/creativePartnerBrowserTurn.ts',
+  // The creative-partner provider stage that turn runs (standalone and agentic; w-bundlereds2 agent-run eviction).
+  'src/lib/automation/agent/creativePartner/providerAdapter.ts',
+  'src/lib/automation/agent/creativePartner/providerCoverage.ts',
+  'src/lib/automation/agent/creativePartner/providerLedger.ts',
+  'src/lib/automation/agent/creativePartner/providerPrompt.ts',
+  'src/lib/automation/agent/creativePartner/providerRequest.ts',
+  'src/lib/automation/agent/creativePartner/providerResponse.ts',
+  'src/lib/automation/agent/creativePartner/providerStageComposition.ts',
+  'src/lib/automation/agent/creativePartner/providerValidation.ts',
 ];
 
 /**
@@ -2231,10 +2259,102 @@ describe('the project-method-contracts load closure', () => {
  * which sat on the generalImage/ prefix). Rollup folds an unpinned module into the chunk that reaches it, so the walk
  * follows unpinned sources until it meets a pinned one; none of them may be agent-image-task.
  */
+/**
+ * w-bundlereds2 (2026-12-11): three bundle-budget reds after w-bundlereds, cleared by placement only (no ceiling moved).
+ * - agent-image-task's unprecached closure (1507 kB gzip on Node 24, ceiling 1500): the image task read 15 symbols from
+ *   the project-method chunk, which pulled the Project Methods jobs layer, the batch dialog and photo prep with it.
+ *   The Method engine it reads now sits in project-method-contracts, which the task already loads.
+ * - agent-run's own size (425.9 kB, ceiling 425): the creative-partner provider stage joins the provider seat
+ *   (agent-provider), which agent-run statically imports and every importer of which already reaches agent-run.
+ * - install precache (2502 kB under Node 26's zlib, ceiling 2500): Cull's preview pane, read only by CullMode, had its
+ *   own `assets/` chunk; it now loads with cull-mode.
+ */
+const IMAGE_TASK_METHOD_ENGINE_SOURCES: readonly string[] = [
+  'src/lib/automation/generalImage/catalogueSetSummary.ts',
+  'src/lib/automation/generalImage/methodBrandMarks.ts',
+  'src/lib/automation/generalImage/methodEscalation.ts',
+  'src/lib/automation/generalImage/methodInvocation.ts',
+  'src/lib/automation/generalImage/methodLibrary.ts',
+  'src/lib/automation/generalImage/methodLibrarySidecar.ts',
+  'src/lib/automation/generalImage/methodLocalRunner.ts',
+  'src/lib/automation/generalImage/methodLocalSubject.ts',
+  'src/lib/automation/generalImage/methodModelCopy.ts',
+  'src/lib/automation/generalImage/methodQualification.ts',
+  'src/lib/automation/generalImage/methodSampleProof.ts',
+  'src/lib/automation/generalImage/methodUnavailable.ts',
+  'src/lib/marketplace/brandMarks.ts',
+  'src/lib/marketplace/cornerGraphic.ts',
+  'src/lib/marketplace/outlineSpecks.ts',
+];
+
+const CULL_PREVIEW_SOURCES: readonly string[] = [
+  'src/ui/projects/CullPreviewCanvas.tsx',
+  'src/ui/projects/CullPreviewPane.tsx',
+  'src/ui/projects/cullModeCopy.ts',
+  'src/ui/projects/cullPersistenceCopy.ts',
+  'src/ui/projects/cullPreviewCache.ts',
+  'src/ui/projects/cullPreviewCopy.ts',
+  'src/ui/projects/useCullArrivalHighlight.ts',
+  'src/ui/projects/useCullPaneZoom.ts',
+  'src/ui/projects/useCullPreviewWorkflow.ts',
+];
+
+describe('w-bundlereds2 budget placements', () => {
+  it('loads the Method engine the image task reads with project-method-contracts, not project-method', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      for (const path of IMAGE_TASK_METHOD_ENGINE_SOURCES) {
+        expect(manualChunkForPinnedSource(`/repo/${path}`, mode), `${path} in ${mode}`).toBe('project-method-contracts');
+      }
+    }
+  });
+
+  it('keeps the image-task Method engine free of project-method and marketplace-batch at load', () => {
+    // Either edge would put the jobs layer or the batch dialog back in agent-image-task's first-use closure, and
+    // marketplace-batch -> project-method-contracts -> marketplace-batch is a static cycle.
+    const leaks: string[] = [];
+    for (const mode of ['standalone', 'hosted'] as const) {
+      const seen = new Set<string>();
+      const walk = (path: string, trail: readonly string[]): void => {
+        for (const dependency of runtimeImports(path)) {
+          const chunk = manualChunkForPinnedSource(`/repo/${dependency}`, mode);
+          if (chunk === 'project-method' || chunk === 'marketplace-batch') leaks.push(`${mode}: ${[...trail, dependency].join(' -> ')} (${chunk})`);
+          if (chunk !== undefined || seen.has(dependency)) continue;
+          seen.add(dependency);
+          walk(dependency, [...trail, dependency]);
+        }
+      };
+      for (const root of IMAGE_TASK_METHOD_ENGINE_SOURCES) walk(root, [root]);
+    }
+    expect(leaks).toEqual([]);
+  });
+
+  it('moves the creative-partner provider stage out of agent-run outside hosted builds', () => {
+    for (const path of AGENT_PROVIDER_SOURCES.filter(entry => entry.includes('/agent/creativePartner/provider'))) {
+      expect(manualChunkForPinnedSource(`/repo/${path}`, 'standalone'), path).toBe('agent-provider');
+      expect(manualChunkForPinnedSource(`/repo/${path}`, 'agentic'), path).toBe('agent-provider');
+      expect(manualChunkForPinnedSource(`/repo/${path}`, 'hosted'), path).toBe('agent-run');
+    }
+  });
+
+  it("loads Cull's preview pane with cull-mode instead of the install precache", () => {
+    const files = sourceFiles(resolve(process.cwd(), 'src'));
+    for (const path of CULL_PREVIEW_SOURCES) {
+      expect(files, path).toContain(path);
+      for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+        expect(manualChunkForPinnedSource(`/repo/${path}`, mode), `${path} in ${mode}`).toBe('cull-mode');
+      }
+    }
+  });
+});
+
 describe('the project-method load closure', () => {
   it('never reaches agent-image-task', () => {
-    const roots = (MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[])
-      .filter(pin => pin.chunk === 'project-method' && pin.match === 'exact').map(pin => pin.path);
+    // The Method engine moved to project-method-contracts (w-bundlereds2) loads with the same chunk family.
+    const roots = [
+      ...(MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[])
+        .filter(pin => pin.chunk === 'project-method' && pin.match === 'exact').map(pin => pin.path),
+      ...IMAGE_TASK_METHOD_ENGINE_SOURCES,
+    ];
     expect(roots.length).toBeGreaterThan(30);
     const leaks: string[] = [];
     for (const mode of ['standalone', 'hosted'] as const) {
