@@ -749,6 +749,8 @@ function photoNameTokens(photo: LibraryDocumentRef): {
         ? photo.originalHandle.name.trim()
         // A kept folder photo's original lives in `originalFolder`; its name is the path's last segment.
         : photo.originalFolder ? photo.originalFolder.path.split('/').pop()!.trim() || null
+        // A photo still linked live to its folder has its file name only in `source.path`.
+        : photo.source.kind === 'folder' ? photo.source.path.split('/').pop()!.trim() || null
         : null;
   const trimmedTitle = photo.title.trim();
   const titleHasExt = IMAGE_EXTENSION_PATTERN.test(trimmedTitle);

@@ -370,7 +370,9 @@ export function isProjectPhoto(ref: LibraryDocumentRef): boolean {
   // Saved titles are editable and import often strips the extension. A retained original name also survives a rename.
   const firstVersion = ref.versions?.[0];
   // A kept folder photo's original is `originalFolder`; its file name is the path's last segment.
-  const folderName = !handle && ref.originalFolder ? ref.originalFolder.path.split('/').pop() || undefined : undefined;
+  // A photo still linked live to its folder has its file name only in `source.path`.
+  const folderPath = handle ? undefined : ref.originalFolder?.path ?? (ref.source.kind === 'folder' ? ref.source.path : undefined);
+  const folderName = folderPath?.split('/').pop() || undefined;
   const name = handle?.name ?? folderName ?? firstVersion?.title ?? ref.title;
   // Keeping a look adds layers to the head. A handleless import keeps its original structure in the first saved version.
   const initialLayers = firstVersion?.layerCount ?? ref.layerCount;
