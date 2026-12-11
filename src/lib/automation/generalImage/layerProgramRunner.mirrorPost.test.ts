@@ -272,7 +272,7 @@ describe('expanded mirrored frame on the native grid', () => {
     it(`native permission of a ${axis} keepReadable caption lands on Keep's caption pixels`, () => {
       const working = { width: 20, height: 10 }, native = { width: 40, height: 20 };
       const expand = axis === 'horizontal' ? { left: 4, top: 0, right: 4, bottom: 0 } : { left: 0, top: 3, right: 0, bottom: 3 };
-      const base = runner.planLayerFrameExpansion(working, native, { kind: 'frame', expand } as ReframeSpec, 'preview')!;
+      const base = runner.planLayerFrameExpansion(working, native, { kind: 'frame', expand } as never, 'preview')!;
       const frame = { ...base, mirror: { axis, keepReadable: [{ x: 2, y: 2, width: 4, height: 3 }] } };
       const out = { width: native.width + expand.left + expand.right, height: native.height + expand.top + expand.bottom };
       const mask = new Uint8Array(native.width * native.height);
