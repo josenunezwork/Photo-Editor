@@ -33,7 +33,7 @@ export type AskSetProjectRevertReceipt =
       readonly beforeLayerCount: number;
       readonly beforeRevisionAtAdd?: number;
       readonly beforeStorageBytes?: number;
-      /** The kept-from ref's recorded sha256 of its file bytes; Undo relinks only a file that still matches it. */
+      /** The sha256 of the file bytes Keep read (the ref's ingest digest after an open-tab Keep); Undo relinks only a match. */
       readonly beforeSourceByteHash?: string;
       /** The byte length of the file Keep read; Undo relinks only a file of this size. */
       readonly beforeFileSize?: number;
@@ -54,7 +54,7 @@ export type AskSetProjectRevertReceipt =
       readonly beforeLayerCount: number;
       readonly beforeRevisionAtAdd?: number;
       readonly beforeStorageBytes?: number;
-      /** The kept-from ref's recorded sha256 of its file bytes; Undo relinks only a file that still matches it. */
+      /** The sha256 of the file bytes Keep read (the ref's ingest digest after an open-tab Keep); Undo relinks only a match. */
       readonly beforeSourceByteHash?: string;
       /** The byte length of the file Keep read; Undo relinks only a file of this size. */
       readonly beforeFileSize?: number;
@@ -70,7 +70,7 @@ export function askSetLinkedRevertCheckCount(): number { return linkedRevertChec
 /**
  * Whether a set Keep's Undo may point the photo back at its linked file. A snapshot photo is not read. A linked
  * photo's file is read query-only (never a permission prompt, nothing written) and must be readable, the size Keep
- * read and, when the kept-from ref recorded one, the same sha256. Any other answer (missing, denied, unavailable,
+ * read and, when one was recorded, the sha256 of the bytes Keep read. Any other answer (missing, denied, unavailable,
  * changed or a read error) is false, so the caller refuses and the kept version stays the head.
  * Runs before the Library transaction, which cannot await a file read.
  */

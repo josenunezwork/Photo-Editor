@@ -148,8 +148,8 @@ const projectWith = (kind: Kind, withDigest: boolean): LibraryProject => ({
 });
 
 /** Keeps photo-1 through the real controller (a set Keep stores a snapshot head) and returns the hook and kept project. */
-async function keptPhoto(kind: Kind, withDigest = true) {
-  disk.state = 'original';
+async function keptPhoto(kind: Kind, withDigest = true, initial: FileState = 'original') {
+  disk.state = initial;
   installFolders();
   const before = projectWith(kind, withDigest);
   useLibraryStore.setState({ projects: [before], hubProjectId: 'project' });
@@ -238,11 +238,17 @@ for (const kind of ['handle', 'folder'] as const) {
     expect(folderWrite).not.toHaveBeenCalled();
   });
 
-  it(`${kind}: a pre-Keep photo with no recorded digest is checked for readability and size only`, async () => {
-    const sameSize = await keptPhoto(kind, false);
-    const reverted = await undo(sameSize.hook, 'rewritten');
+  it(`${kind}: a photo with no ingest digest is checked against the sha256 of the bytes Keep read`, async () => {
+    const exact = await keptPhoto(kind, false);
+    const reverted = await undo(exact.hook, 'original');
     expect(reverted).toMatchObject({ checks: 1, tile: { status: 'ready', note: REVIEW.noteUndone } });
-    expect(reverted.project).toEqual(mainPlan(sameSize.kept, sameSize.before, reverted.project));
+    expect(reverted.project).toEqual(mainPlan(exact.kept, exact.before, reverted.project));
+    exact.hook.unmount();
+
+    const sameSize = await keptPhoto(kind, false);
+    const changed = await undo(sameSize.hook, 'rewritten');
+    expect(changed).toMatchObject({ checks: 1, tile: { status: 'kept', canUndo: true, note: ASK_SET_REVERT_LINK_CHANGED_NOTE } });
+    expect(changed.project.documents[0]).toBe(sameSize.kept.documents[0]);
     sameSize.hook.unmount();
 
     const otherSize = await keptPhoto(kind, false);
@@ -250,6 +256,22 @@ for (const kind of ['handle', 'folder'] as const) {
     expect(refused).toMatchObject({ checks: 1, tile: { status: 'kept', canUndo: true, note: ASK_SET_REVERT_LINK_CHANGED_NOTE } });
     expect(refused.project.documents[0]).toBe(otherSize.kept.documents[0]);
     otherSize.hook.unmount();
+  });
+
+  it(`${kind}: a file edited after ingest is checked against the bytes Keep read, not the ingest digest`, async () => {
+    // The ref's sourceByteHash is ORIGINAL's (ingest); the file held REWRITTEN when it was kept.
+    const edited = await keptPhoto(kind, true, 'rewritten');
+    const reverted = await undo(edited.hook, 'rewritten');
+    expect(reverted).toMatchObject({ checks: 1, tile: { status: 'ready', note: REVIEW.noteUndone } });
+    expect(reverted.project.documents[0]!.source).toMatchObject({ kind });
+    edited.hook.unmount();
+
+    // Going back to the ingest bytes is a change from what Keep read: refused, the row untouched.
+    const back = await keptPhoto(kind, true, 'rewritten');
+    const refused = await undo(back.hook, 'original');
+    expect(refused).toMatchObject({ checks: 1, tile: { status: 'kept', canUndo: true, note: ASK_SET_REVERT_LINK_CHANGED_NOTE } });
+    expect(refused.project.documents[0]).toBe(back.kept.documents[0]);
+    back.hook.unmount();
   });
 }
 

@@ -1471,6 +1471,8 @@ export function useAskSetController(options: {
           readonly project: LibraryProject;
           readonly ref: LibraryDocumentRef;
           readonly file: File;
+          /** The file's sha256 when the stamp needed it (folder sources), so Keep does not hash it twice. */
+          readonly byteHash: string | null;
         }
     > => {
       const actions = actionsRef.current;
@@ -1529,6 +1531,7 @@ export function useAskSetController(options: {
             project,
             ref,
             file,
+            byteHash: stampDigest,
           };
         }
       }
@@ -3292,6 +3295,13 @@ export function useAskSetController(options: {
         }
 
         let projectRestore: AskSetUndoReceipt['projectRestore'];
+        // Undo relinks only the bytes Keep read: a linked file edited after ingest is checked against what was kept
+        // from, not the ingest digest. An open-tab Keep did not read the file, so it falls back to the ref's digest.
+        const keptFromFile = async () => boundSource.kind === 'handle' ? {
+          beforeSourceByteHash: boundSource.byteHash
+            ?? await (await import('@/lib/automation/core/digest')).sha256Bytes(new Uint8Array(await boundSource.file.arrayBuffer())),
+          beforeFileSize: boundSource.file.size,
+        } : { beforeSourceByteHash: beforeRef.sourceByteHash, beforeFileSize: undefined };
         if (beforeRef.source.kind === 'snapshot' && savedRef.source.kind === 'snapshot') {
           // Versions are kept oldest first: find the one holding the previous head, never assume an index.
           const { findArchivedHeadVersion } = await import('./askSetProjectRevert');
@@ -3323,8 +3333,7 @@ export function useAskSetController(options: {
             beforeLayerCount: beforeRef.layerCount,
             beforeRevisionAtAdd: beforeRef.revisionAtAdd,
             beforeStorageBytes: beforeRef.storageBytes,
-            beforeSourceByteHash: beforeRef.sourceByteHash,
-            beforeFileSize: boundSource.kind === 'handle' ? boundSource.file.size : undefined,
+            ...await keptFromFile(),
           };
         } else if (beforeRef.source.kind === 'folder' && savedRef.source.kind === 'snapshot') {
           projectRestore = {
@@ -3342,8 +3351,7 @@ export function useAskSetController(options: {
             beforeLayerCount: beforeRef.layerCount,
             beforeRevisionAtAdd: beforeRef.revisionAtAdd,
             beforeStorageBytes: beforeRef.storageBytes,
-            beforeSourceByteHash: beforeRef.sourceByteHash,
-            beforeFileSize: boundSource.kind === 'handle' ? boundSource.file.size : undefined,
+            ...await keptFromFile(),
           };
         }
 
