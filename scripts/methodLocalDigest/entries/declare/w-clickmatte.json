@@ -1,0 +1,6 @@
+{
+  "lane": "w-clickmatte",
+  "files": ["src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"],
+  "kind": "equivalent",
+  "reason": "Only the review-time product-click path (pointCutoutEvidence, reached from preparePointCutoutInReview.retry) changes: on a person-or-animal hold whose photo's stored measurement is a plain backdrop (and route not busy-scene), a face in the click cut no longer refuses when the selfie model's own matte shows it is print on the clicked product (faceGridIsProductMarkV1 on the clicked cut-out, then: if the matte calls the face person, no person-matte pixel anywhere in the frame beyond a thin ring around the face and at most 2% of person pixels off the clicked cut-out; if the matte calls the face background, no person pixel on the clicked cut-out or within half a face side of the face). Saved-Look runs, proofs, runner output and automatic holds do not call this path; every other hold and the no-face branch run the old checks (personClick tests 'non-person hold', 'no plain backdrop', 'no matte')."
+}

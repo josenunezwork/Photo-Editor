@@ -23,5 +23,5 @@ export async function computeSubjectCutout(
   }
   const { runSubjectCutoutWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
   onInference();
-  return runSubjectCutoutWorker(pixels, signal, options?.onFaceGrid, options?.onRefusalReason, options?.onBusyScene);
+  return runSubjectCutoutWorker(pixels, signal, options?.onFaceGrid, options?.onRefusalReason, options?.onBusyScene, options?.onPersonMatte);
 }

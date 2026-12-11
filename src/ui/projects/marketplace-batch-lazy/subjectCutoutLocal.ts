@@ -37,6 +37,11 @@ export interface ComputeSubjectCutoutOptions {
   readonly refineNativeEdge?: boolean;
   readonly retainRuntime?: boolean;
   readonly onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void;
+  /**
+   * The selfie model's own subject matte (`width × height`, a copy taken before any hint or fallback uses it), or null
+   * when the model was unavailable. Only callers that ask for it pay for the copy.
+   */
+  readonly onPersonMatte?: (matte: Uint8Array | null) => void;
   readonly onRefusalReason?: (reason: SubjectCutoutRefusalReason | null) => void;
   readonly onBusyScene?: (scene: BusySubjectSceneEvidence) => void;
 }
@@ -216,6 +221,9 @@ export async function computeSubjectCutout(
     unavailable = true;
   }
   signal.throwIfAborted();
+  if (options?.onPersonMatte) {
+    options.onPersonMatte(!unavailable && alpha && alpha.length === pixels.width * pixels.height ? alpha.slice() : null);
+  }
   // A weak face-skin speck on a plain-backdrop product (a watch dial, jewellery) is not a person: it must not mark
   // the photo as a portrait or switch the cutout to person safety.
   if (faceGrid?.portraitEvidence === false) {

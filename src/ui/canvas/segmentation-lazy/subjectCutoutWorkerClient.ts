@@ -12,12 +12,12 @@ type SubjectCutoutResult = Awaited<ReturnType<typeof computeSubjectCutout>>;
 
 export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'warm' }
-  | { kind: 'cutout'; source: SubjectCutoutSource; reportBusyScene?: true }
+  | { kind: 'cutout'; source: SubjectCutoutSource; reportBusyScene?: true; reportPersonMatte?: true }
   | { kind: 'point-object'; job: PointObjectJobInput }
   | { kind: 'point-object-prepare'; job: Pick<PointObjectJobInput, 'sampleKey' | 'sample' | 'documentId'> }
 );
 export type SubjectCutoutWorkerResponse = { id: number } & (
-  | { ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null; refusalReason?: SubjectCutoutRefusalReason | null; busyScene?: BusySubjectSceneEvidence }
+  | { ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null; refusalReason?: SubjectCutoutRefusalReason | null; busyScene?: BusySubjectSceneEvidence; personMatte?: Uint8Array | null }
   | { ok: true; kind: 'point-object'; pick: PointObjectJobResult | 'sample-missing' }
   | { ok: true; kind: 'point-object-prepare'; prepared: boolean }
   | { ok: false; error: string }
@@ -114,6 +114,7 @@ export function runSubjectCutoutWorker(
   onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void,
   onRefusalReason?: (reason: SubjectCutoutRefusalReason | null) => void,
   onBusyScene?: (scene: BusySubjectSceneEvidence) => void,
+  onPersonMatte?: (matte: Uint8Array | null) => void,
 ): Promise<SubjectCutoutResult> {
   return post<SubjectCutoutResult>(cutoutLane, (id, wasmUrl) => ({
     request: source
@@ -122,6 +123,7 @@ export function runSubjectCutoutWorker(
           wasmUrl,
           kind: 'cutout',
           ...(onBusyScene ? { reportBusyScene: true } : {}),
+          ...(onPersonMatte ? { reportPersonMatte: true } : {}),
           source: {
             width: source.width,
             height: source.height,
@@ -138,6 +140,7 @@ export function runSubjectCutoutWorker(
     onFaceGrid?.(data.faceGrid ?? data.result?.faceGrid ?? null);
     onRefusalReason?.(reported);
     if (data.busyScene) onBusyScene?.(data.busyScene);
+    onPersonMatte?.(data.personMatte ?? null);
     resolve(data.result);
   });
 }
