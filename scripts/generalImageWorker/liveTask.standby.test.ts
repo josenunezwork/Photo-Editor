@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
+import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from './pythonToolContext';
 import { closeLiveTask, LIVE_TASK_LAYER_SOURCE_IDLE_MS, liveTaskOptions, liveTaskRunnerOptions } from './liveTask';
 
 const base = ['--allow-live', '--image', '/tmp/photo.png', '--goal', 'Ground the product.', '--out', '/tmp/run'];
@@ -26,7 +27,7 @@ describe('live task warm standby sandbox', () => {
   });
 
   it('keeps the toolkit image and the private-port namespace beside the standby', () => {
-    const qualification = { imageId: 'sha256:' + 'a'.repeat(64), revision: 'r1' };
+    const qualification = { imageId: 'sha256:' + 'a'.repeat(64), revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION };
     const runner = liveTaskRunnerOptions(liveTaskOptions([...base, '--port', '48800']), { image: 'worker:toolkit', pythonToolQualification: qualification }, spawn);
     expect(runner).toMatchObject({ image: 'worker:toolkit', pythonToolQualification: qualification, namespace: 'live-task-48800', layerSourceStandby: true });
   });
