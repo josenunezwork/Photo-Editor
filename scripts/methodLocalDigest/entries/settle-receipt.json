@@ -1,14 +1,14 @@
 {
-  "base": "f175acf4eb3b317c35dcfcad789bb552af60563f51201f6ad1140995941d955b",
-  "accepted": "3d4c730d5f495856c943e82bf421e0dc46d026b1e9bcb84d2a737fabb989b5fb",
+  "base": "3d4c730d5f495856c943e82bf421e0dc46d026b1e9bcb84d2a737fabb989b5fb",
+  "accepted": "4242e7b8fd5d7bd46ca2c375f6d1d96cb4ef6083bcdc6f4edc2110706fe85868",
   "declarations": [
     {
-      "lane": "bs-guardlabels",
+      "lane": "es-edgepeel",
       "files": [
-        "src/lib/marketplace/brandMarks.ts"
+        "src/lib/automation/generalImage/compressionRepair.ts"
       ],
       "kind": "equivalent",
-      "reason": "Speed only: a new withBrandMarkPhotoScope lets several top-level calls on one photo (the prepare mark guard's detection, evidence and validation) share the per-call memo of patches and whole-frame labellings that bs-markguardfast added; the scope is keyed by the photo's rgba buffer and size, and calls on any other raster (including the guard's cleaned copy) keep their own per-call scope as before. Memoised patches and labellings are the same bytes the direct path computes, so every finding, box, cleaned PNG and cleanedSha256 is identical (prepareMarkGuard.photoScope.test.ts compares against main's direct and per-call paths on seven scenes; both shop batches give identical guard findings and cleaned-source hashes); outside a photo scope the code path is main's, so no saved Look can produce different output."
+      "reason": "propagateDistance rewritten with peeled first row and edge columns and write-only-on-lower; byte-equal to main's passes on 165 synthetic distance planes x 5 caps (compressionRepair.edgePeel.test.ts oracle), and measure/dering/debleed outputs byte-equal (edgeFuse MAIN_REPAIR hashes plus two new caller-counted cells). No output changes."
     }
   ],
   "legacyIdentity": []
