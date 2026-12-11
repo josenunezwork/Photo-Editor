@@ -102,7 +102,8 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
  * error text can contain provider details, so the activity view omits failure summaries.
  */
 export const GENERAL_IMAGE_FAILURE_CAUSE_COPY: Readonly<Partial<Record<GeneralImageTaskTerminalReason, string>>> = Object.freeze({
-  'invalid-proposal': 'The model returned an edit plan the editor could not use.',
+  // The engine already repaired mechanical slips and retried once; what is left is one plain next step beside Try Again.
+  'invalid-proposal': 'The model’s plan couldn’t be used this time; try again or reword the request.',
   'provider-unavailable': 'No usable answer came back from the engine.',
   'model-allowance': 'The spending limit could not cover the next model request.',
   'model-call-limit': 'This request used all of its model calls.',
