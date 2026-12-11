@@ -1,0 +1,6 @@
+{
+  "lane": "w-framesweep",
+  "files": ["src/lib/selection/subjectBackgroundFill.ts"],
+  "kind": "equivalent",
+  "reason": "Speed only: the colour table and sweep sampler are read through module-local bindings, the frame resample skips source and output columns whose sums are exactly zero, the hasFg/half threshold planes are filled from the stored Float32 alpha inside the resample, per-column source/sweep/cast indices are computed once, and the backdrop is filled as 32-bit words. Every float operation is the same in the same order. subjectBackgroundFill.frameSweep.test.ts compares 216 frames (6 studio scenes, odd sizes; sweep, cast shadow, stroke filter, preserveFramingDetail, includeResampledSource, rebuild/none, tone LUTs, refractive trimap) byte for byte with a verbatim copy of the previous render, and the local sampler to the same double as sampleStudioSweepAt in every sweep cell; the existing frameFast, frameAlloc, keepShadowInt32 and leanPlanes byte-equality tests pass unchanged."
+}

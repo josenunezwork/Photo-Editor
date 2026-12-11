@@ -1,13 +1,19 @@
-import { encodeLinear as encodeLinearExact, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { encodeLinear as encodeLinearExact, SRGB8_TO_LINEAR as SRGB8_TO_LINEAR_TABLE } from '@/lib/marketplace/color';
 import { alphaBoundingBox, planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import {
   labelComponents, nearestSiteIndex, SQUARED_DISTANCE_NO_SITE, squaredDistanceTransform, squaredDistanceTransformInto,
 } from '@/lib/marketplace/morphology';
-import { sampleStudioSweepAt, sweepShadowWeight, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { sweepShadowWeight, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { resampleAxisWeights, resampleSourceOpaque } from '@/lib/marketplace/resample';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { buildRebuiltShadowField } from './groundedContactShadow';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
+
+/**
+ * The table held in a module binding: under vite-node (the CLI pipelines) an imported binding is a getter on the module
+ * namespace, and the per-pixel loops here read it hundreds of millions of times per 12 MP photo.
+ */
+const SRGB8_TO_LINEAR: Float64Array = SRGB8_TO_LINEAR_TABLE;
 
 export { buildRebuiltShadowField, type RebuiltShadowStats } from './groundedContactShadow';
 export { extractGroundedContactShadowAlpha8, tightenSubjectEdgeSpill, upsampleAlpha8Bilinear } from './subjectMattePreparation';
@@ -175,6 +181,27 @@ export function parseHexBackgroundColor(hex: string): [number, number, number] {
 
 type Rgb8 = readonly [number, number, number];
 const WHITE: Rgb8 = [255, 255, 255];
+
+/**
+ * `sampleStudioSweepAt` as a function of this module, so the per-pixel loops call it directly and not through the
+ * imported binding (a namespace getter under vite-node). The same operations in the same order: the same doubles.
+ */
+function sampleSweepAt(field: StudioSweepField, x: number, y: number, out: Float64Array): void {
+  const x0 = field.x0T[x]!, x1 = field.x1T[x]!, fx = field.fxT[x]!;
+  const y0 = field.y0T[y]!, y1 = field.y1T[y]!, fy = field.fyT[y]!;
+  const gw = field.gw, grid = field.grid;
+  const i00 = (y0 * gw + x0) * 3, i01 = (y0 * gw + x1) * 3, i10 = (y1 * gw + x0) * 3, i11 = (y1 * gw + x1) * 3;
+  for (let c = 0; c < 3; c += 1) {
+    out[c] = (grid[i00 + c]! * (1 - fx) + grid[i01 + c]! * fx) * (1 - fy)
+      + (grid[i10 + c]! * (1 - fx) + grid[i11 + c]! * fx) * fy;
+  }
+}
+
+/** Fills an RGBA8 plane with the opaque background, one 32-bit word per pixel (the same bytes on either byte order). */
+function fillOpaqueBackground(out: Uint8Array, background: Rgb8): void {
+  const word = new Uint32Array(new Uint8Array([background[0], background[1], background[2], 255]).buffer)[0]!;
+  new Uint32Array(out.buffer, out.byteOffset, out.length >> 2).fill(word);
+}
 
 function linearBackground(background: Rgb8): readonly [number, number, number] {
   return [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!];
@@ -377,7 +404,7 @@ export function decontaminateSubjectForeground(input: {
         const boundary = rim !== null && withinRefractiveRim(rim, x, y);
         if (sa < 200 && !boundary) continue;
         const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sxScale));
-        sampleStudioSweepAt(sweep, wx, wy, bPix);
+        sampleSweepAt(sweep, wx, wy, bPix);
         const p = i * 4;
         let srgbDiff = 0, rMax = 0, rMin = Infinity;
         for (let c = 0; c < 3; c += 1) {
@@ -466,7 +493,7 @@ export function decontaminateSubjectForeground(input: {
         if (sweep) {
           const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width));
           const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height));
-          sampleStudioSweepAt(sweep, wx, wy, bPix);
+          sampleSweepAt(sweep, wx, wy, bPix);
           for (let c = 0; c < 3; c += 1) bgArr[c] = SRGB8_TO_LINEAR[Math.max(0, Math.min(255, Math.round(bPix[c]!)))]!;
         } else {
           for (let c = 0; c < 3; c += 1) bgArr[c] = SRGB8_TO_LINEAR[rgba[bg * 4 + c]!]!;
@@ -551,7 +578,7 @@ export function decontaminateSubjectForeground(input: {
       if (sweep) {
         const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width));
         const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height));
-        sampleStudioSweepAt(sweep, wx, wy, bPix);
+        sampleSweepAt(sweep, wx, wy, bPix);
         bgLin0 = SRGB8_TO_LINEAR[Math.max(0, Math.min(255, Math.round(bPix[0]!)))]!;
         bgLin1 = SRGB8_TO_LINEAR[Math.max(0, Math.min(255, Math.round(bPix[1]!)))]!;
         bgLin2 = SRGB8_TO_LINEAR[Math.max(0, Math.min(255, Math.round(bPix[2]!)))]!;
@@ -1104,7 +1131,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
         const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width));
         const wi = wy * sweep.width + wx;
         if (!filterStrokes && !sweep.sweepShadow[wi]) continue;
-        sampleStudioSweepAt(sweep, wx, wy, bPix);
+        sampleSweepAt(sweep, wx, wy, bPix);
         const p = i * 4;
         measureAgainstSweep(rgba, p, bPix, measured);
         const ratioSum = measured[0]!, rMin = measured[1]!, rMax = measured[2]!;
@@ -1206,31 +1233,56 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
   const { width: dw, height: dh } = targetSize;
   const dn = dw * dh;
   const outRgba = new Uint8Array(dn * 4);
-  for (let i = 0; i < dn; i += 1) {
-    outRgba[i * 4] = background[0];
-    outRgba[i * 4 + 1] = background[1];
-    outRgba[i * 4 + 2] = background[2];
-    outRgba[i * 4 + 3] = 255;
-  }
+  fillOpaqueBackground(outRgba, background);
   const outAlpha = new Float32Array(dn);
   // Both planes start as the opaque backdrop.
   const outFg = outRgba.slice();
+  // The threshold planes are filled as the resample writes each covered pixel: `hasFg` for the edge colour fill and
+  // `half` for the kept shadow's distance field. Both read the stored Float32 alpha, as the separate passes did.
+  const keepShadow = shadow === 'keep' && !!(sweep || input.castShadow);
+  const hasFg = new Uint8Array(dn);
+  const half = keepShadow ? new Uint8Array(dn) : null;
 
   const bgLin = linearBackground(background);
   const xw = resampleAxisWeights(dw, sw, transform.scale, transform.translateX, input.preserveFramingDetail);
   const yw = resampleAxisWeights(dh, sh, transform.scale, transform.translateY, input.preserveFramingDetail);
 
   if (xw.hi >= 0 && yw.hi >= 0) {
-    const columns = xw.hi - xw.lo + 1;
+    const columns = xw.hi - xw.lo + 1, xLo = xw.lo, yLo = yw.lo;
+    const xWeights = xw.weights, xOffset = xw.offset, xStart = xw.start, xCount = xw.count;
+    const yWeights = yw.weights, yOffset = yw.offset, yStart = yw.start, yCount = yw.count;
     const rowColour = new Float64Array(columns * 3), rowAlpha = new Float64Array(columns);
+    // First and last column (from `xLo`) of each source row that holds a covered pixel. Columns outside that span add
+    // nothing (the loop below skips `a === 0`), so they are not visited.
+    const sourceRows = yw.hi - yLo + 1;
+    const spanFirst = new Int32Array(sourceRows), spanLast = new Int32Array(sourceRows);
+    for (let r = 0; r < sourceRows; r += 1) {
+      const rowBase = (yLo + r) * sw + xLo;
+      let first = 0, last = columns - 1;
+      while (first < columns && sourceAlpha[rowBase + first]! === 0) first += 1;
+      while (last > first && sourceAlpha[rowBase + last]! === 0) last -= 1;
+      spanFirst[r] = first; spanLast[r] = first < columns ? last : -1;
+    }
+    // Columns the last row accumulation wrote; only those are cleared, the rest are still zero.
+    let touchedLo = 0, touchedHi = columns - 1;
     for (let dy = 0; dy < dh; dy += 1) {
-      const ny = yw.count[dy]!;
+      const ny = yCount[dy]!;
       if (ny === 0) continue;
-      rowColour.fill(0); rowAlpha.fill(0);
+      if (touchedHi >= touchedLo) {
+        rowColour.fill(0, touchedLo * 3, (touchedHi + 1) * 3);
+        rowAlpha.fill(0, touchedLo, touchedHi + 1);
+      }
+      touchedLo = columns; touchedHi = -1;
+      const yBase = yOffset[dy]!, y0 = yStart[dy]!;
       for (let k = 0; k < ny; k += 1) {
-        const wy = yw.weights[yw.offset[dy]! + k]!, sy = yw.start[dy]! + k;
-        for (let c = 0; c < columns; c += 1) {
-          const sx = xw.lo + c, si = sy * sw + sx, a = sourceAlpha[si]!;
+        const wy = yWeights[yBase + k]!, sy = y0 + k;
+        const first = spanFirst[sy - yLo]!, last = spanLast[sy - yLo]!;
+        if (last < first) continue;
+        if (first < touchedLo) touchedLo = first;
+        if (last > touchedHi) touchedHi = last;
+        const rowBase = sy * sw + xLo;
+        for (let c = first; c <= last; c += 1) {
+          const si = rowBase + c, a = sourceAlpha[si]!;
           if (a === 0) continue;
           const wa = wy * a, p = si * 4;
           rowAlpha[c]! += wa;
@@ -1239,12 +1291,18 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
           rowColour[c * 3 + 2]! += wa * SRGB8_TO_LINEAR[sourceFg[p + 2]!]!;
         }
       }
+      // No covered source pixel under this output row: every sum below is zero and no pixel is written.
+      if (touchedHi < touchedLo) continue;
+      const outRow = dy * dw;
       for (let dx = 0; dx < dw; dx += 1) {
-        const nx = xw.count[dx]!;
+        const nx = xCount[dx]!;
         if (nx === 0) continue;
+        const c0 = xStart[dx]! - xLo;
+        if (c0 > touchedHi || c0 + nx - 1 < touchedLo) continue;
+        const xBase = xOffset[dx]!;
         let rawA = 0, r = 0, g = 0, b = 0;
         for (let k = 0; k < nx; k += 1) {
-          const wx = xw.weights[xw.offset[dx]! + k]!, c = xw.start[dx]! + k - xw.lo;
+          const wx = xWeights[xBase + k]!, c = c0 + k;
           rawA += wx * rowAlpha[c]!;
           r += wx * rowColour[c * 3]!;
           g += wx * rowColour[c * 3 + 1]!;
@@ -1252,8 +1310,11 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
         }
         const a = rawA < ALPHA_SNAP ? 0 : rawA > 1 - ALPHA_SNAP ? 1 : rawA;
         if (a === 0) continue;
-        const di = dy * dw + dx, p = di * 4;
+        const di = outRow + dx, p = di * 4;
         outAlpha[di] = a;
+        const stored = outAlpha[di]!;
+        if (stored >= 0.5) hasFg[di] = 1;
+        if (half && stored >= 0.25) half[di] = 1;
         if (a === 1 && frameFastPaths) {
           // Opaque: `r + (1 - 1) * bg` is `r` and `min(1, r / 1)` encodes as `r` does, so both planes take one code.
           outRgba[p] = outFg[p] = encodeLinear(r);
@@ -1272,8 +1333,6 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
   }
 
   // Fill nearest core foreground colour outside `a > 0` so edge-shadow blending never mixes background twice.
-  const hasFg = new Uint8Array(dn);
-  for (let i = 0; i < dn; i += 1) if (outAlpha[i]! >= 0.5) hasFg[i] = 1;
   const nearest = nearestSiteIndex(hasFg, dw, dh, 8);
   for (let i = 0; i < dn; i += 1) {
     if (outAlpha[i]! > 0 && outAlpha[i]! < 0.2 && nearest[i]! >= 0) {
@@ -1287,10 +1346,8 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
   if (shadow === 'rebuild') {
     const darkening = buildRebuiltShadowField(outAlpha, dw, dh, input.shadowStrength, input.allowNearBottomShadow === true);
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, input.allowNearBottomShadow);
-  } else if (shadow === 'keep' && (sweep || input.castShadow)) {
+  } else if (half) {
     const filterStrokes = !!sweep && input.filterStudioShadowStrokes === true;
-    const half = new Uint8Array(dn);
-    for (let i = 0; i < dn; i += 1) if (outAlpha[i]! >= 0.25) half[i] = 1;
     const distSq = squaredDistanceLean(half, dw, dh);
     const placedLongest = Math.max(
       transform.placedBox.right - transform.placedBox.left,
@@ -1304,6 +1361,19 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     const bPix = new Float64Array(3), measured = new Float64Array(3);
     const deadband = Math.max(0.018, ((sweep?.noiseSigma ?? 0) * 2.0) / 255);
     if (cast) bPix.set(cast.backdrop);
+    const alphaCut = cast ? 0.999 : 0.5;
+
+    // The source column under each output column, and the sweep-model and cast-matte columns under that, are the same
+    // on every row: work them out once.
+    const sourceColumn = new Int32Array(dw), sweepColumn = new Int32Array(dw), castColumn = new Int32Array(dw);
+    for (let dx = 0; dx < dw; dx += 1) {
+      const sx = Math.round((dx + 0.5 - transform.translateX) / transform.scale - 0.5);
+      sourceColumn[dx] = sx;
+      if (sx < 0 || sx >= sw) continue;
+      if (sweep) sweepColumn[dx] = Math.min(sweep.width - 1, Math.floor((sx + 0.5) * sweep.width / sw));
+      if (cast) castColumn[dx] = Math.floor((sx + 0.5) * cast.width / sw);
+    }
+    const sweepShadowCells = sweep ? sweep.sweepShadow : null, sweepWidth = sweep ? sweep.width : 0;
 
     for (let dy = 0; dy < dh; dy += 1) {
       const sy = Math.round((dy + 0.5 - transform.translateY) / transform.scale - 0.5);
@@ -1314,22 +1384,23 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
         ? smoothstep(0.92, 1, (sy - sourceBbox.y) / sourceBbox.height) : 1;
       if (grounding === 0) continue;
       const wy = sweep ? Math.min(sweep.height - 1, Math.floor((sy + 0.5) * sweep.height / sh)) : 0;
+      const sweepRow = wy * sweepWidth;
+      const castRow = cast ? Math.floor((sy + 0.5) * cast.height / sh) * cast.width : 0;
+      const sourceRow = sy * sw, outRow = dy * dw;
       for (let dx = 0; dx < dw; dx += 1) {
-        const di = dy * dw + dx;
-        if (outAlpha[di]! >= (cast ? 0.999 : 0.5)) continue;
+        const di = outRow + dx;
+        if (outAlpha[di]! >= alphaCut) continue;
         const d = Math.sqrt(distSq[di]!);
         if (d > maxReach && !cast) continue;
-        const sx = Math.round((dx + 0.5 - transform.translateX) / transform.scale - 0.5);
+        const sx = sourceColumn[dx]!;
         if (sx < 0 || sx >= sw) continue;
-        const wx = sweep ? Math.min(sweep.width - 1, Math.floor((sx + 0.5) * sweep.width / sw)) : 0;
-        const isSweepShadow = sweep?.sweepShadow[wy * sweep.width + wx];
-        const castX = cast ? Math.floor((sx + 0.5) * cast.width / sw) : 0;
-        const castY = cast ? Math.floor((sy + 0.5) * cast.height / sh) : 0;
-        const castCoverage = cast ? cast.alpha[castY * cast.width + castX]! / 255 : 0;
+        const wx = sweepColumn[dx]!;
+        const isSweepShadow = sweepShadowCells?.[sweepRow + wx];
+        const castCoverage = cast ? cast.alpha[castRow + castColumn[dx]!]! / 255 : 0;
         if (d > maxReach && !castCoverage) continue;
         if (!filterStrokes && !isSweepShadow && !castCoverage) continue;
-        if (sweep) sampleStudioSweepAt(sweep, wx, wy, bPix);
-        const sp = (sy * sw + sx) * 4;
+        if (sweep) sampleSweepAt(sweep, wx, wy, bPix);
+        const sp = (sourceRow + sx) * 4;
         measureAgainstSweep(rgba, sp, bPix, measured);
         const ratioSum = measured[0]!, rMin = measured[1]!, rMax = measured[2]!;
         if (srgbDrop && rMax <= 1.02 && rMax - rMin <= 0.08) srgbDrop[di] = lumaDropAgainstSweep(rgba, sp, bPix);
@@ -1402,3 +1473,9 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
   const resampledSource = resampleSourceOpaque({ width: sw, height: sh, data: sourceForResample }, transform);
   return { ...result, resampledSource };
 }
+
+/** Test hook: the private helpers the frame render calls, so a test can hold a reference copy of the render itself. */
+export const frameRenderHelpersForTest = {
+  applyShadowToBackground, carryShadeUnderSoftEdge, filterKeptStudioShadowField, keptShadeWeight, lumaDropAgainstSweep,
+  measureAgainstSweep, sampleSweepAt, squaredDistanceLean,
+} as const;
