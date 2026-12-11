@@ -1799,8 +1799,8 @@ export async function stageSurgicalServiceResult(
     const p = y * roi.width + x;
     if (evidence.scope[p] !== 255) continue;
     // Use a returned sample only when its entire native footprint was authorized at dispatch.
-    const wx = Math.floor((roi.x + x + 0.5) * raster.width / paid.sourceSize.width) - expected.x;
-    const wy = Math.floor((roi.y + y + 0.5) * raster.height / paid.sourceSize.height) - expected.y;
+    const wx: number = Math.floor((roi.x + x + 0.5) * raster.width / paid.sourceSize.width) - expected.x;
+    const wy: number = Math.floor((roi.y + y + 0.5) * raster.height / paid.sourceSize.height) - expected.y;
     if (wx < 0 || wx >= expected.width || wy < 0 || wy >= expected.height) continue;
     const sample = wy * expected.width + wx;
     if (dispatch.alpha[sample] !== 255) continue;

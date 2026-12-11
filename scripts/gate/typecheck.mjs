@@ -2,7 +2,8 @@
 // The `typecheck` and `typecheck:scripts` steps: each TypeScript project runs through `tsgo` (the native TypeScript
 // preview, several times faster) with the same flags and order as the old `tsc` chain, and falls back to `tsc` per
 // project when the binary is missing, when the project is listed in TSC_ONLY_PROJECTS (tsgo's diagnostics differed
-// from tsc's there), or when GIMPSHOP_TYPECHECK_TSC names it ("all", or a comma list of project names).
+// from tsc's there), when GATE_TSGO=0 (every project), or when GIMPSHOP_TYPECHECK_TSC names it ("all", or a comma
+// list of project names).
 // Usage: node scripts/gate/typecheck.mjs <project|group>...   (groups: typecheck, scripts; projects: see PROJECTS)
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -24,15 +25,16 @@ export const GROUPS = {
   scripts: ['scripts'],
 };
 
-// Projects whose tsgo diagnostics did not match tsc's (measured 2026-12-10, tsgo 7.0.0-dev.20260707.2); they stay on tsc.
-// All four extend tsconfig.json, whose `baseUrl` tsgo rejects (TS5102/TS5090). With `baseUrl` dropped in a throwaway
-// copy, app, tests.automation and scripts still reported clean-tree errors tsc does not (TS7022 circular inference,
-// TS2322 in structuredOutcome.ts and a FileSystemDirectoryHandle iterator test, TS2345 in localUpscaleRuntime.ts).
-// Remove a project from this set only after its tsgo and tsc file:line error sets match on the clean tree and a mutant.
+// Projects whose tsgo diagnostics do not match tsc's; they stay on tsc. Empty since 2026-12-11 (tsgo
+// 7.0.0-dev.20260707.2): `baseUrl` is gone from tsconfig.json and the tsgo-only diagnostics were fixed at their source;
+// every project then agreed with tsc on the clean tree and on an injected type error.
+// Add a project back here if a tsgo update makes its diagnostics differ from tsc's again.
 /** @type {ReadonlySet<string>} */
-export const TSC_ONLY_PROJECTS = new Set(['app', 'tests.automation', 'tests.app', 'scripts']);
+export const TSC_ONLY_PROJECTS = new Set();
 
 export const TSC_ENV = 'GIMPSHOP_TYPECHECK_TSC';
+/** `GATE_TSGO=0` routes every project to tsc (the gate-wide fallback switch). */
+export const TSGO_ENV = 'GATE_TSGO';
 
 /** @param {readonly string[]} names */
 export function expandProjects(names) {
@@ -52,6 +54,7 @@ export function expandProjects(names) {
  * @returns {{ compiler: 'tsgo' | 'tsc', reason: string }}
  */
 export function chooseCompiler({ project, env = {}, tsgoAvailable }) {
+  if ((env[TSGO_ENV] ?? '').trim() === '0') return { compiler: 'tsc', reason: `${TSGO_ENV}=0` };
   const forced = (env[TSC_ENV] ?? '').split(',').map(part => part.trim()).filter(Boolean);
   if (forced.includes('all') || forced.includes('1') || forced.includes(project)) return { compiler: 'tsc', reason: `${TSC_ENV}=${env[TSC_ENV]}` };
   if (TSC_ONLY_PROJECTS.has(project)) return { compiler: 'tsc', reason: 'tsgo diagnostics differ from tsc for this project' };

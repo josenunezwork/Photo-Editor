@@ -683,7 +683,7 @@ export function detectAttachedReflection(input: Readonly<{
   for (let x = x0; x <= x1; x++) {
     if (bottom[x] === -1) continue;
     const reach = Math.min(reflected, run[x]!);
-    for (let k = 0; k < reach; k++) for (let dx = -best.blur; dx <= best.blur; dx++) {
+    for (let k = 0; k < reach; k++) for (let dx: number = -best.blur; dx <= best.blur; dx++) {
       const nx = x + dx;
       if (nx >= x0 && nx <= x1 && bottom[nx] !== -1 && nx !== x) continue;
       take(nx, bottom[x]! + 1 + k);
