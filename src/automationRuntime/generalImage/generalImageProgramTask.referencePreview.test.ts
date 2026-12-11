@@ -5,9 +5,11 @@ import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automati
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PREVIEW_EDGE, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { describeGeneralImageSendRecipients } from '@/ui/automation/agentRun/generalImage/generalImageSendCardCopy';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
@@ -73,7 +75,8 @@ async function run(cell: Cell) {
   });
   const requests = propose.mock.calls.map(call => structuredClone(call[0]));
   const of = (mode: string) => requests.filter(request => request.layerProgram?.mode === mode);
-  return { plans: of('plan'), repairs: of('repair'), summary: controller.getSnapshot().summary };
+  const snapshot = controller.getSnapshot();
+  return { plans: of('plan'), repairs: of('repair'), summary: snapshot.summary, receipts: snapshot.modelReceipts };
 }
 
 const digest = (request: GeneralImageModelRequest | undefined) =>
@@ -114,6 +117,10 @@ describe('planner reference preview', () => {
       console.info(`refplanner identity ${name}: plan=${digest(cell.plans[0])} repair=${digest(cell.repairs[0])} plans=${cell.plans.length} repairs=${cell.repairs.length}`);
       for (const request of [...cell.plans, ...cell.repairs]) expect(request.previews.some(preview => preview.role === 'reference')).toBe(false);
     }
+    for (const cell of [none, unapproved, unshared]) {
+      expect(cell.receipts.length).toBeGreaterThan(0);
+      for (const receipt of cell.receipts) expect('referenceAssetIds' in receipt).toBe(false);
+    }
     // Pinned on main at 182993e1e5 (before the change), by running this test there.
     expect(digest(none.plans[0])).toBe(MAIN_NONE_PLAN);
     expect(digest(none.repairs[0])).toBe(MAIN_NONE_REPAIR);
@@ -121,6 +128,31 @@ describe('planner reference preview', () => {
     expect(digest(unapproved.repairs[0])).toBe(MAIN_UNAPPROVED_REPAIR);
     expect(digest(unshared.plans[0])).toBe(MAIN_UNSHARED_PLAN);
     expect(digest(unshared.repairs[0])).toBe(MAIN_UNSHARED_REPAIR);
+  });
+});
+
+describe('planner reference send is disclosed and recorded (review round 1)', () => {
+  it('records the reference sent to the planner in the plan and repair model receipts', async () => {
+    const { plans, repairs, receipts, summary } = await run({ withReference: true });
+    expect(plans.length + repairs.length, summary).toBe(2);
+    const routes = receipts.filter(receipt => receipt.referenceAssetIds !== undefined).map(receipt => `${receipt.route}:${receipt.referenceAssetIds!.join(',')}`);
+    console.info(`refplanner receipts: ${JSON.stringify(routes)} of ${receipts.length}`);
+    expect(routes).toEqual(['routine:reference-1', 'repair:reference-1']);
+    // A stored receipt (e.g. inside a method qualification) round-trips through the exact parser.
+    for (const receipt of receipts) expect(parseGeneralImageModelReceipt(JSON.parse(JSON.stringify(receipt)))).toEqual(receipt);
+  });
+
+  it('names the approved reference photos on the planner row, not only on the image-service row', () => {
+    const base = { plannerLabel: 'Planner model', plannerPaidLimit: null, imageServiceActive: true, serviceLabel: 'Image model' } as const;
+    const withRef = describeGeneralImageSendRecipients({ ...base, approvedReferenceNames: ['Post'] });
+    const without = describeGeneralImageSendRecipients(base);
+    console.info(`refplanner copy: "${withRef.plannerSentence}" / "${without.plannerSentence}"`);
+    expect(withRef.plannerSentence).toMatch(/1 reference photo/);
+    expect(without.plannerSentence).toBe('Your words and a small preview.');
+    // Words only: the planner sees no photo and no reference.
+    expect(withRef.plannerWordsOnlySentence).not.toMatch(/reference/);
+    // Off image service: no approval exists, so no reference goes to the planner either.
+    expect(describeGeneralImageSendRecipients({ ...base, imageServiceActive: false, approvedReferenceNames: ['Post'] }).plannerSentence).toBe('Your words and a small preview.');
   });
 });
 
