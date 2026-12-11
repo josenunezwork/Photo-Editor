@@ -1,14 +1,23 @@
 {
-  "base": "ffac80dbe49926175df740b6ff0394a4d5c3c1a2208e6f87088c3a8457d1085f",
-  "accepted": "b6a3847fc39b60d254f04ededdcadbf0dbc8a6872b16a9a3d48c4538206c4e12",
+  "base": "b6a3847fc39b60d254f04ededdcadbf0dbc8a6872b16a9a3d48c4538206c4e12",
+  "accepted": "97c13dc317b28139d676f2a09f07ed0b6a051cd7c1b3f1e2ecb39cd3357842a2",
   "declarations": [
     {
-      "lane": "bs-detectreuse",
+      "lane": "ag-boxbudget",
       "files": [
-        "src/lib/automation/generalImage/methodBrandMarks.ts"
+        "src/lib/automation/generalImage/sceneModelBuilder.ts",
+        "src/lib/automation/generalImage/sceneModelTypes.ts"
       ],
       "kind": "equivalent",
-      "reason": "buildLocalMethodMarkEvidence takes an optional precomputed analyzePhotoForBrandMarks answer, used only for the same rgba buffer object, same width/height and same set object (anything else recomputes, as before); analyzePhotoForBrandMarks gains a test counter. Without the new argument every caller runs exactly the old code. prepareMarkGuard.detectReuse.test.ts: guard results deep-equal to main's guard (copied as oracle) on 9 synthetic scenes incl. both template-fallback routes; lockers 99 + mailboxes 43 staged guard outputs digest-identical main vs branch."
+      "reason": "New opt-in `ifRoom` on people-and-products queries (type-only field); only grounding's whole-where product ask (text or box-seeded) sets it, and the new branch fires only when the next person/product part would push the scene past maxParts/maxMaskBytes, where it stops the ask unresolved (= main before ag-cutouttier1: no ask, the layer refuses). Under budget parts are byte-equal to main's ask (layerProgramGrounding.optionalBudget.test.ts). The auto-people protection ask and every program-named query keep main's eviction. No saved Look reaches it: the 52 replay goals have no background op, and saved whole-where programs ground on scenes far below the 48-part budget."
+    },
+    {
+      "lane": "es-mattecopy",
+      "files": [
+        "src/lib/automation/generalImage/criticCoverageKernel.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "rankCropsWithOptions' matte pass moved into resolveMatteMasks: each alpha/band buffer's layout (ROI-packed when length == roi area > 0, else full-frame when length == frame area, else 0) is chosen once per buffer exactly as sampleResolvedMatteBuffer decides, and rows are walked with the same index expressions hoisted per row; sampleResolvedMatteBuffer and its other callers are unchanged. criticCoverageKernel.matteCopy.test.ts deep-equals main's per-pixel pass (copied as oracle) for every alpha x band layout pair over in-frame, negative, past-edge, wholly-outside and empty ROIs, 1xN/Nx1 frames and 40 random overlapping matte sets; ranking output deep-equal on all 12 engspeed1 captures (84 cases). Adds an exported counter field; no saved Look output changes."
     }
   ],
   "legacyIdentity": []

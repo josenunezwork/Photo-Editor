@@ -1,9 +1,0 @@
-{
-  "lane": "ag-boxbudget",
-  "files": [
-    "src/lib/automation/generalImage/sceneModelBuilder.ts",
-    "src/lib/automation/generalImage/sceneModelTypes.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "New opt-in `ifRoom` on people-and-products queries (type-only field); only grounding's whole-where product ask (text or box-seeded) sets it, and the new branch fires only when the next person/product part would push the scene past maxParts/maxMaskBytes, where it stops the ask unresolved (= main before ag-cutouttier1: no ask, the layer refuses). Under budget parts are byte-equal to main's ask (layerProgramGrounding.optionalBudget.test.ts). The auto-people protection ask and every program-named query keep main's eviction. No saved Look reaches it: the 52 replay goals have no background op, and saved whole-where programs ground on scenes far below the 48-part budget."
-}
