@@ -2,8 +2,8 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import jpeg from 'jpeg-js';
 import { applyOrientation, decodeSource } from './decode';
 
-// These tests compare byte for byte with jpeg-js, so they pin decodeSource to its jpeg-js backend (the libjpeg-turbo
-// default's raster ownership is checked in jpegTurboDecode.test.ts).
+// These tests compare byte for byte with jpeg-js, so they pin decodeSource to its jpeg-js backend (the WASM default's
+// raster ownership is checked in jpegWasmDecode.test.ts).
 const previousDecoder = process.env.GIMPSHOP_JPEG_DECODER;
 process.env.GIMPSHOP_JPEG_DECODER = 'js';
 afterAll(() => { if (previousDecoder === undefined) delete process.env.GIMPSHOP_JPEG_DECODER; else process.env.GIMPSHOP_JPEG_DECODER = previousDecoder; });

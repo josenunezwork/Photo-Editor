@@ -15,7 +15,7 @@ import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../cli/loopbackEgress';
 import { inspectEmbeddedColorTransform } from './iccConvert';
-import { decodeJpegRgbaFast } from './jpegTurboDecode';
+import { decodeJpegRgbaFast } from './jpegWasmDecode';
 
 export interface DecodedSource {
   readonly format: 'jpeg' | 'png' | 'webp' | 'heic';
@@ -44,11 +44,11 @@ const CMYK_ICC_NEEDS_MANAGED_DECODE = 'cmyk-icc-requires-managed-decode: ';
 const exec = promisify(execFile);
 
 /**
- * The JPEG decoders behind `decodeJpegRgbaFast` (libjpeg-turbo add-on, then mozjpeg WASM, then the vendored jpeg-js),
+ * The JPEG decoders behind `decodeJpegRgbaFast` (mozjpeg WASM, then the vendored jpeg-js),
  * by exact package version. The decode cache identity (`colourDecoderIdentity`) hashes this file, so a decoder upgrade
- * edits this line and retires cached pixels; jpegTurboDecode.test.ts fails when it disagrees with what is installed.
+ * edits this line and retires cached pixels; jpegWasmDecode.test.ts fails when it disagrees with what is installed.
  */
-export const JPEG_DECODER_IDENTITY = '@julusian/jpeg-turbo@3.1.0 > @jsquash/jpeg@1.6.0 > jpeg-js(vendored)';
+export const JPEG_DECODER_IDENTITY = '@jsquash/jpeg@1.6.0 > jpeg-js(vendored)';
 
 export function sniffFormat(bytes: Uint8Array): 'jpeg' | 'png' | 'webp' | null {
   if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpeg';

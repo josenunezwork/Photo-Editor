@@ -35,7 +35,7 @@ export const CPU_SEPARATION_SOURCES = [
   'scripts/marketplaceBatch/decode.ts',
   'scripts/marketplaceBatch/iccConvert.ts',
   'scripts/marketplaceBatch/jpegDecodeRgba.ts',
-  'scripts/marketplaceBatch/jpegTurboDecode.ts',
+  'scripts/marketplaceBatch/jpegWasmDecode.ts',
   'scripts/marketplaceBatch/pipeline.ts',
   'scripts/marketplaceBatch/segmentation.ts',
   'src/lib/marketplace/productSeparation.ts',

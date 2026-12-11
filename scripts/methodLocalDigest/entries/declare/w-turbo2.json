@@ -2,5 +2,5 @@
   "lane": "w-turbo2",
   "files": ["scripts/marketplaceBatch/decode.ts"],
   "kind": "identity-change",
-  "reason": "decodeSource now decodes JPEG sources through libjpeg-turbo (optional Node-API add-on @julusian/jpeg-turbo) and falls back to the vendored jpeg-js when the add-on does not load. On the 43 named development mailbox photos the decoded sRGB pixels move by IDCT/upsampling rounding: mean 0.90/255 per channel, worst photo mean 1.00, max 15 levels. Saved Looks proved on JPEG sources must be qualified again."
+  "reason": "decodeSource now decodes JPEG sources with mozjpeg's WASM decoder (@jsquash/jpeg, libjpeg's accurate IDCT and fancy upsampling, bit-exact with Pillow) and falls back to jpeg-js when the WASM does not load, throws or reports a libjpeg warning. Decoded sRGB pixels move by a mean of 0.105/255 on the 43 named mailbox photos (4:4:4) and 0.26/255 on the 98 named locker JPEGs (66 are 4:2:0; worst photo mean 1.0, max 34). Saved Looks proved on JPEG sources must be qualified again."
 }
