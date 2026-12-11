@@ -1,9 +1,9 @@
-// Post-encode qualification of one written output: re-decode the bytes read back from disk (JPEG through the fast
-// libjpeg decoder, redecodeForCheck), check
-// them against the render, then run the marketplace qualification. Pure CPU work, so the catalogue
-// coordinator can run it in-process or hand it to a per-slot child (releaseQualifyWorker.ts).
+// Post-encode qualification of one written output: re-decode the bytes read back from disk (an unmarked JPEG through the
+// fast libjpeg decoder, redecodeForCheck; PNGs and marked outputs through `redecode`, because the mark reference and the
+// no-logo comparison were decoded with jpeg-js), check them against the render, then run the marketplace qualification.
+// Pure CPU work, so the catalogue coordinator can run it in-process or hand it to a per-slot child (releaseQualifyWorker.ts).
 import { qualifyEncodedProductImage, type ProductQualificationResult, type QualifyEncodedProductInput } from '@/lib/marketplace/qualification';
-import { redecodeForCheck } from '../marketplaceBatch/exportImage';
+import { redecode, redecodeForCheck } from '../marketplaceBatch/exportImage';
 import { hash } from './identity';
 import { StageFailure } from './stages';
 import { message } from './storage';
@@ -27,7 +27,9 @@ export type QualifyOutputOutcome =
 /** Throws exactly what the inline code did: StageFailure for decode mismatches, else the qualifier's own error. */
 export function qualifyOutput(job: QualifyOutputJob): ProductQualificationResult | null {
   const { encodedBytes, expectedFormat, ...rest } = job.input;
-  const decoded = redecodeForCheck({ format: expectedFormat, bytes: encodedBytes, encoder: { name: 'disk-reopen' } });
+  // The mark checks compare pixel for pixel against references decoded by `redecode`, so a marked output keeps it.
+  const fast = expectedFormat === 'jpeg' && job.marked === null && rest.markReference === undefined;
+  const decoded = (fast ? redecodeForCheck : redecode)({ format: expectedFormat, bytes: encodedBytes, encoder: { name: 'disk-reopen' } });
   if (job.marked && (decoded.width !== job.marked.width || decoded.height !== job.marked.height)) {
     throw new StageFailure('format', 'encoded-dimensions-mismatch', { size: job.size });
   }

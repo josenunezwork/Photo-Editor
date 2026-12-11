@@ -113,6 +113,19 @@ it('the release qualify job decodes a PNG exactly as main, without the fast deco
   expect(outcome).toEqual(mainOutcome(input));
 });
 
+it('a marked JPEG keeps the jpeg-js decode its mark reference was checked against', () => {
+  const base = job('jpeg');
+  for (const input of [
+    { ...base, marked: { width: 96, height: 96, pixelSha256: 'unused-for-jpeg' } },
+    { ...base, input: { ...base.input, markReference: null } },
+  ]) {
+    const before = { ...jpegDecodeBackends };
+    const outcome = qualifyOutputOutcome(input);
+    expect(jpegDecodeBackends).toEqual(before);
+    expect(outcome).toEqual(mainOutcome(input));
+  }
+});
+
 it('a corrupt JPEG falls back to jpeg-js and fails exactly as main', () => {
   const good = job('jpeg').input.encodedBytes;
   const truncated = good.slice(0, Math.floor(good.length / 2));
