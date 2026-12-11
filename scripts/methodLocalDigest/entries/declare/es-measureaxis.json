@@ -1,0 +1,6 @@
+{
+  "lane": "es-measureaxis",
+  "files": ["src/lib/automation/generalImage/compressionRepair.ts"],
+  "kind": "equivalent",
+  "reason": "measureAxis for both axes is replaced by measureAxes, one row-major pass: horizontal sums keep main's order; vertical sums are added row by row, which is bit-identical because toPlanes luma steps are multiples of 2^-27 below 24 and float64 sums them exactly under 2^26 (frames past that bound fall back to main's per-axis walk). measureBleed inlines chromaStep's closure with the same neighbours, order and max. No threshold, phase choice, score formula, sample count or tie-break change. compressionRepair.measureAxis.test.ts keeps main's measureAxis/measureBleed as oracles and asserts exact AxisPhase, bleed { score, samples } and measureCompressionArtefacts report equality on clean, flat, noise, 8x8 blocking at phases 0-7, odd sizes, 16x16 chroma blocking, chroma bleed, transparent holes, 1xN, Nx1, 1x1 and the fallback; on the 12 engspeed1 captures the full measure() output is deep-equal to main."
+}
