@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 29,
+  "epoch": 30,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -524,12 +524,12 @@
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts",
-      "row": "06de553e2264baecc6b264407b0d381fe6467d500db93cc509f456da65cd313c",
+      "row": "323aef2bd6833bc93020d30f237935fecaea97b2dec758cceefda60943cea20d",
       "accepted": "323aef2bd6833bc93020d30f237935fecaea97b2dec758cceefda60943cea20d"
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.worker.ts",
-      "row": "ea407dea09cce8cbb92261c22905edb78b82d0c6e5d00706c41f244b7ee95ead",
+      "row": "6cb7d4f6a6e6bcdf0f93e4655a3c5a498a533de2ffd8d3664f5e401971b50d6a",
       "accepted": "6cb7d4f6a6e6bcdf0f93e4655a3c5a498a533de2ffd8d3664f5e401971b50d6a"
     },
     {
@@ -654,7 +654,7 @@
     },
     {
       "file": "scripts/catalogue/methodRun.ts",
-      "row": "6ac121d392b32ed5a66c2ee8448ab5b0cd7115d2c9df90d80085391b620b1194",
+      "row": "07cd14519aaa954e339afae9dc5a0d1b3419afa15926d7d19fd97e38d1b53bd6",
       "accepted": "07cd14519aaa954e339afae9dc5a0d1b3419afa15926d7d19fd97e38d1b53bd6"
     },
     {
@@ -739,7 +739,7 @@
     },
     {
       "file": "src/lib/selection/subjectBackgroundFill.ts",
-      "row": "745e10769535de61241a38d2fd35a9317737ba884926736df02b972037b06309",
+      "row": "3685683da1b18849ae1f96b6cedbea34edc2abbf7e5920b938dc0c569d7bc116",
       "accepted": "3685683da1b18849ae1f96b6cedbea34edc2abbf7e5920b938dc0c569d7bc116"
     },
     {
@@ -774,7 +774,7 @@
     },
     {
       "file": "src/lib/marketplace/plainBackgroundCutout.ts",
-      "row": "56d2ea4c0a8f676c49fc9a24d9823fba11fae00ce795299e864354194ba15d98",
+      "row": "9cfd3a5b48247c2d4c24fca621d8958ecd87ee9418727de47e6fcc2c5fc30b97",
       "accepted": "9cfd3a5b48247c2d4c24fca621d8958ecd87ee9418727de47e6fcc2c5fc30b97"
     },
     {
@@ -984,8 +984,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/studioShadowRaster.ts",
-      "row": "6629c7479bd837206c8d7966684531e4aa471ac34bc8ff88b26b5e4fb9dcb2f7",
-      "accepted": "6629c7479bd837206c8d7966684531e4aa471ac34bc8ff88b26b5e4fb9dcb2f7"
+      "row": "2ce933e69b77b3fcb80968f12a5d3006beca1f867c4bb01b8eacf88c63c65784",
+      "accepted": "2ce933e69b77b3fcb80968f12a5d3006beca1f867c4bb01b8eacf88c63c65784"
     },
     {
       "file": "src/lib/automation/generalImage/recolorLayer.ts",
@@ -1094,7 +1094,7 @@
     },
     {
       "file": "src/lib/selection/areaMaskFeather.ts",
-      "row": "6ef90192024522b055fb55babef5d990fa22131663a9c0589b9ac4745ee967ea",
+      "row": "ddb4c050f6fba13dd11b886603e2cc4e456706ffe0b51281e7ba02b70fb3f7bd",
       "accepted": "ddb4c050f6fba13dd11b886603e2cc4e456706ffe0b51281e7ba02b70fb3f7bd"
     },
     {

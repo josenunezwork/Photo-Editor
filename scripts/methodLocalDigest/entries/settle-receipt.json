@@ -1,14 +1,14 @@
 {
-  "base": "f8f19ad5c20c7bb804a267de1815abc92c78ebab8b2669e7187d773f63d8ea79",
-  "accepted": "0df70a927923c01c53bf62086eabbf0d6606fe35954c6937f284b16e5d37cf60",
+  "base": "0df70a927923c01c53bf62086eabbf0d6606fe35954c6937f284b16e5d37cf60",
+  "accepted": "f54c122e5cd880961fc5ddb8eec01e81c8ef81d96108ac31e01f44d73e92a65c",
   "declarations": [
     {
-      "lane": "s-askselection",
+      "lane": "e-studioshadow",
       "files": [
-        "src/lib/selection/areaMaskFeather.ts"
+        "src/lib/automation/generalImage/studioShadowRaster.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Only additions: markEdgeDistance (moved verbatim from AskAreaCanvasOverlay.tsx), markEdgeSeeds, resampleAreaMaskNearest and areaMaskSelectionGeometry, used by Ask's canvas overlay and the new area-mask worker. ensureFeatheredAreaMask, boxBlurMaskOnce, defaultAreaFeatherRadiusPx and MASK_EPSILON are byte-for-byte unchanged, and no Method code path calls the added functions, so no saved Look can produce different output or holds."
+      "kind": "identity-change",
+      "reason": "Studio shadow on clipped white sweeps (>= 55% of floor samples at 253+ in every channel) is weaker again: the high-key headroom ramp from 717350c239 is restored. A saved Look with a studio-shadow layer on a pure-white floor renders a fainter shadow; every other floor is byte-identical. Re-pin note: editor-source.json release pin also covers this file."
     }
   ],
   "legacyIdentity": []
