@@ -1,5 +1,5 @@
 import { downloadBlob } from '@/lib/export/encode';
-import { FOLDER_EXPORT_LOCK, FolderConflictWriteError, folderNameKey, writeFolderFile } from '@/lib/export/folderConflictWriter';
+import { FOLDER_EXPORT_LOCK, FolderConflictWriteError, folderNameKey, isValidFolderFileName, writeFolderFile } from '@/lib/export/folderConflictWriter';
 import { batchExportPrepareWindow } from '@/lib/export/exportEncodePool';
 import { batchExportBaseName, reserveExportFileName, type BatchExportPlanEntry, type ProjectExportDeps, type ProjectExportFence, type ProjectExportWriter } from '@/lib/library/batchExport';
 import {
@@ -184,6 +184,8 @@ export async function createFolderDelivery(
     notifyWritten: boolean,
   ): Promise<boolean> => {
     const { folder, name: fileName } = splitBatchExportPath(plannedName);
+    // One level only, and never `..` or `.`: anything else is refused as the whole name before a folder is made.
+    if (folder && !isValidFolderFileName(folder)) throw new Error(COPY.folderInvalidName(plannedName));
     if (folder && !await current()) return false;
     const target = await targetFor(folder);
     const write = async () => {

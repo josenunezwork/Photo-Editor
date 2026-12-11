@@ -282,3 +282,13 @@ describe('subfolder template: delivery', () => {
     expect(strFromU8(entries['export-list.csv']!)).toContain('"SKU2/a.jpg"');
   });
 });
+
+describe('subfolder template: delivery refuses paths that leave the folder', () => {
+  it.each(['../escape.jpg', './a.jpg', 'a/b/c.jpg', 'a\\b/c.jpg'])('%s', async name => {
+    const root = memoryFolder();
+    const folder = await createFolderDelivery(root.handle, { plannedNames: [name] });
+    await expect(folder.write(new File(['x'], 'x.jpg'), name, () => true)).rejects.toThrow(/can’t be used as a file name/u);
+    expect(root.getDirectoryHandle).not.toHaveBeenCalled();
+    expect(root.files.size + root.children.size).toBe(0);
+  });
+});
