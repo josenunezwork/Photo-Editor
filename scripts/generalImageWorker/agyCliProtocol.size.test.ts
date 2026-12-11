@@ -27,7 +27,6 @@ const scene: LayerProgramWireScene = {
   localSkillSegmentation: true,
   inpaintDonorAvailable: true,
   inpaintLamaAvailable: true,
-  generativeEditAvailable: false,
   parts: [
     { pick: 1, id: 'subject', kind: 'product', label: 'Tan locker', box: { left: 1500, top: 1250, right: 6500, bottom: 8750 }, reliable: true },
     { pick: 2, id: 'backdrop', kind: 'backdrop', label: 'White studio backdrop', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, reliable: true },
