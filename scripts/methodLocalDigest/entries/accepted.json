@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 31,
+  "epoch": 32,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -649,7 +649,7 @@
     },
     {
       "file": "scripts/catalogue/localMethod.ts",
-      "row": "6ad5c978fd21ef913163d03cb3fa8978432d6762df314f4a3172076d70ef3bbe",
+      "row": "ca417fe093b630ee369f2a467ad3cdd633e325d56b6a213453e6c6817c7e643c",
       "accepted": "ca417fe093b630ee369f2a467ad3cdd633e325d56b6a213453e6c6817c7e643c"
     },
     {
@@ -709,13 +709,13 @@
     },
     {
       "file": "scripts/marketplaceBatch/decode.ts",
-      "row": "b924f46f3750cd9ee722255224fda259cb6522ef2bea55e1af2ec83aa03bb6a2",
-      "accepted": "b924f46f3750cd9ee722255224fda259cb6522ef2bea55e1af2ec83aa03bb6a2"
+      "row": "a08f9dcda6df7c9862e1acd89934fc13c3001c2ce236ba5836711da0a036aa9c",
+      "accepted": "a08f9dcda6df7c9862e1acd89934fc13c3001c2ce236ba5836711da0a036aa9c"
     },
     {
       "file": "scripts/marketplaceBatch/iccConvert.ts",
-      "row": "704aa5feed365b5d81af35799a2c8007f142b7dc58da63c97c51926b70361be3",
-      "accepted": "704aa5feed365b5d81af35799a2c8007f142b7dc58da63c97c51926b70361be3"
+      "row": "c6d653879694626c96a5fca8cd44229f30c068cf9699250f8b369ddcec0fda17",
+      "accepted": "c6d653879694626c96a5fca8cd44229f30c068cf9699250f8b369ddcec0fda17"
     },
     {
       "file": "scripts/marketplaceBatch/liteRtNode.ts",

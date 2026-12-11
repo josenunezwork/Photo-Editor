@@ -1,14 +1,23 @@
 {
-  "base": "9913026f6d7d0aca957ddf0b3d6294df18a53071bad15c9daab7862082217bc2",
-  "accepted": "b875aeae5658eaa81d11ef5684440f1d5e2bc45f1752f96ecfb855a068e87081",
+  "base": "b875aeae5658eaa81d11ef5684440f1d5e2bc45f1752f96ecfb855a068e87081",
+  "accepted": "89ecbc8cce1309a9d48b1f935247e9b5198bd49d79e5fcab8b9c264e70c9b665",
   "declarations": [
     {
-      "lane": "e-heldrecount",
+      "lane": "revert-3f079322f",
       "files": [
-        "scripts/catalogue/localMethod.ts"
+        "scripts/marketplaceBatch/decode.ts",
+        "scripts/marketplaceBatch/iccConvert.ts"
+      ],
+      "kind": "identity-change",
+      "reason": "Automatic revert of 3f079322f (Merge branch cx/w-iccprofile) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+    },
+    {
+      "lane": "w-markscan",
+      "files": [
+        "src/lib/marketplace/brandMarks.ts"
       ],
       "kind": "equivalent",
-      "reason": "prepareCatalogueMethod changes only under allowSmaller + catalogueRelease (catalogue release): when the smaller frame is refused for the 1000 px minimum and the first pass reports keepSizeEligible, it retries the Look's own frame with whenTooSmall keep-size (native scale, never enlarged) instead of holding. Saved Looks run without allowSmaller and catalogueRelease (Project Methods and Keep use their own path), so no saved-Look output, hold or proof changes; first-pass results are untouched. localMethod.releaseMinimum.test.ts and localMethod.test.ts cover both settings."
+      "reason": "Speed-only rewrite of downscaleForBrandMarkLearning and proposeDetachedMarginMarks. The downscale sums the same integer boxes (packed 16-bit lanes or bytes) and is byte-equal to a verbatim copy of the old function at 12 MP, 24 MP, odd sizes, 768/769 edges, a strip, a custom edge and an unaligned buffer (brandMarks.scanFast.test.ts). The proposer computes the sweep backdrop with the same floating-point operations in the same order (60.7M samples on 40 fitted fields bit-identical, one-off check), returns the anchor-line reject earlier only when a superset of the glyphs it counts is already too small, and visits admitted components by box instead of the whole frame; its full output deep-equals goldens recorded from the old code on 16 synthetic scenes covering every early reject and threshold-edge pairs."
     }
   ],
   "legacyIdentity": []

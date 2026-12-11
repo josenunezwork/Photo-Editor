@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7cfa747a5033c94db49d07f66d3ac9309bbd5675",
-  "editorRevision": "7cfa747a5033c94db49d07f66d3ac9309bbd5675",
+  "qualifiedBase": "1f0c04805e3de5189fc73ea4815799b1e4826f1c",
+  "editorRevision": "1f0c04805e3de5189fc73ea4815799b1e4826f1c",
   "files": [
     {
       "path": "index.html",
@@ -2001,8 +2001,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/decode.ts",
-      "sha256": "b924f46f3750cd9ee722255224fda259cb6522ef2bea55e1af2ec83aa03bb6a2",
-      "bytes": 30872
+      "sha256": "a08f9dcda6df7c9862e1acd89934fc13c3001c2ce236ba5836711da0a036aa9c",
+      "bytes": 26175
     },
     {
       "path": "scripts/marketplaceBatch/exportImage.ts",
@@ -5871,7 +5871,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "1c9b8dc78837e1dcb0d1f5d634ccab2e96b298ca92dffbff5ff2c3a5f6e2c3be",
+      "sha256": "5c2273ff365c651a60e172845b7ad027cffc0a7c608de16268ef6665d8b0f3d5",
       "bytes": 19248
     },
     {
