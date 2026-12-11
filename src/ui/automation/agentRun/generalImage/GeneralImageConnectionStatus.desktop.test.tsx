@@ -16,7 +16,7 @@ const host = vi.hoisted(() => ({ engine: null as unknown, focus: null as null | 
 vi.mock('@/lib/platform/host/platformHost', () => ({
   getPlatformHost: () => ({ window: { focus: () => host.focus?.() }, background: null, folders: null, engine: host.engine }),
 }));
-const absent = vi.hoisted(() => ({ phase: 'absent', worker: null } as { phase: string; worker: null }));
+const absent = vi.hoisted(() => ({ phase: 'absent', worker: null } as { phase: string; worker: null; working?: boolean }));
 vi.mock('./generalImageConnection', () => ({ generalImageSessionAddress: () => null, generalImageConnection: {
   subscribe: () => () => undefined,
   get: () => absent,
@@ -25,12 +25,12 @@ vi.mock('./generalImageConnection', () => ({ generalImageSessionAddress: () => n
 
 const render = (ui: ReactElement) => baseRender(ui, { wrapper: TooltipProvider });
 
-function fakeEngine(status: DesktopEngineState, start: DesktopEngineState = 'starting') {
+function fakeEngine(status: DesktopEngineState, start: DesktopEngineState = 'starting', stop: DesktopEngineState = 'stopped') {
   let emit = null as ((value: { state: DesktopEngineState }) => void) | null;
   const engine = {
     status: vi.fn(async () => ({ ok: true as const, value: { state: status } })),
     start: vi.fn(async () => ({ ok: true as const, value: { state: start } })),
-    stop: vi.fn(async () => ({ ok: true as const, value: { state: 'stopped' as const } })),
+    stop: vi.fn(async () => ({ ok: true as const, value: { state: stop } })),
     pairing: vi.fn(async () => ({ ok: true as const, value: { token: TOKEN } })),
     onChanged: vi.fn((listener: (value: { state: DesktopEngineState }) => void) => { emit = listener; return () => { emit = null; }; }),
   } satisfies PlatformEngineSection;
@@ -44,7 +44,7 @@ async function mountDesktop(fake: ReturnType<typeof fakeEngine>) {
   return view;
 }
 
-afterEach(() => { cleanup(); host.engine = null; generalImageSessionSetup.clear(); vi.clearAllMocks(); absent.phase = 'absent'; });
+afterEach(() => { cleanup(); host.engine = null; generalImageSessionSetup.clear(); vi.clearAllMocks(); absent.phase = 'absent'; delete absent.working; });
 
 describe('GeneralImageConnectionStatus with a desktop engine', () => {
   it('the web panel keeps its Terminal commands and has no Start button', () => {
@@ -105,5 +105,79 @@ describe('GeneralImageConnectionStatus with a desktop engine', () => {
     absent.phase = 'connected';
     await mountDesktop(fakeEngine('running'));
     expect(document.querySelector('[data-desktop-engine]')).toBeNull();
+  });
+});
+
+const RESTART_PHASES = ['origin-refused', 'proof-required', 'interrupted'] as const;
+
+describe('GeneralImageConnectionStatus restarts a desktop engine', () => {
+  it.each(RESTART_PHASES)('%s on the web keeps its Terminal restart command and has no Restart button', phase => {
+    absent.phase = phase;
+    render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+    expect(screen.getAllByText(COPY.command).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: COPY.copyRestart }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: DESK.restart })).toBeNull();
+    expect(document.querySelector('[data-desktop-engine-restart]')).toBeNull();
+  });
+
+  it.each(RESTART_PHASES)('%s on desktop shows Restart and a reason instead of the Terminal command', async phase => {
+    absent.phase = phase;
+    const fake = fakeEngine('running');
+    await mountDesktop(fake);
+    expect(screen.getByText(DESK.restartReason)).toBeTruthy();
+    expect(screen.getByRole('button', { name: DESK.restart })).toBeTruthy();
+    expect(screen.queryByText(COPY.command)).toBeNull();
+    expect(screen.queryByText(COPY.fixIt)).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.copyRestart })).toBeNull();
+    expect(document.querySelector('[data-engine-setup]')).toBeNull();
+    expect(fake.engine.stop).not.toHaveBeenCalled();
+    expect(fake.engine.start).not.toHaveBeenCalled();
+  });
+
+  it('mounting and changing phase never stops or starts the engine', async () => {
+    absent.phase = 'interrupted';
+    const fake = fakeEngine('running');
+    const view = await mountDesktop(fake);
+    for (const phase of ['origin-refused', 'proof-required', 'absent', 'interrupted']) {
+      absent.phase = phase;
+      view.rerender(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+      await fake.emit('stopped');
+      await fake.emit('running');
+    }
+    const button = screen.getByRole('button', { name: DESK.restart });
+    await act(async () => { fireEvent.keyDown(button, { key: 'Enter' }); fireEvent.pointerDown(button); fireEvent.focus(button); });
+    expect(fake.engine.stop).not.toHaveBeenCalled();
+    expect(fake.engine.start).not.toHaveBeenCalled();
+  });
+
+  it('a click stops, starts, pairs and rechecks', async () => {
+    absent.phase = 'proof-required';
+    const fake = fakeEngine('running', 'starting', 'draining');
+    const view = await mountDesktop(fake);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DESK.restart })); });
+    expect(fake.engine.stop).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(DESK.stopping)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: DESK.restart })).toBeNull();
+    expect(fake.engine.start).not.toHaveBeenCalled();
+    await fake.emit('stopped');
+    expect(fake.engine.start).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(DESK.starting)).toBeTruthy();
+    await fake.emit('running');
+    expect(fake.engine.pairing).toHaveBeenCalledTimes(1);
+    expect(generalImageSessionSetup.getOffer()).toBe(TOKEN);
+    expect(vi.mocked(generalImageConnection.discover)).toHaveBeenCalled();
+    expect(view.container.innerHTML).not.toContain(TOKEN);
+  });
+
+  it('with a run active the first click only warns and the second restarts', async () => {
+    absent.phase = 'interrupted';
+    absent.working = true;
+    const fake = fakeEngine('running');
+    await mountDesktop(fake);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DESK.restart })); });
+    expect(screen.getByText(DESK.restartStopsRun)).toBeTruthy();
+    expect(fake.engine.stop).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DESK.restartConfirm })); });
+    expect(fake.engine.stop).toHaveBeenCalledTimes(1);
   });
 });

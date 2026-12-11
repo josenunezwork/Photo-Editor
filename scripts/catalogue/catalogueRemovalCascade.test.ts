@@ -66,7 +66,7 @@ const mainFlags = ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/co
   '--input', 'development-input', '--out', 'new-output', '--remove-shared-overlay', '--text-census', 'census.json',
   '--text-artwork', 'example-text', '--cohort-mask-engine', 'local-test'];
 
-it.each([
+it.concurrent.each([
   [['--paid'], 'require --class-cascade'],
   [['--paid', '--spend-cap', '0.05'], 'require --class-cascade'],
   [['--no-paid'], 'require --class-cascade'],
@@ -137,7 +137,7 @@ it('reaches the native catalogue runner with registered cases and preserves all 
 }, 75_000);
 
 /** `opaqueSource` drops the one translucent source pixel, so the photo can take the Nano Banana 3 hard-mask crop. */
-async function routesFixture(opaqueSource = false) {
+async function routesFixture(opaqueSource = false, nativeRoiAudit = false) {
   await mkdir('.tmp', { recursive: true });
   const base = await mkdtemp(join(process.cwd(), '.tmp', 'class-cascade-routes-'));
   const input = join(base, 'input'), out = join(base, 'out'), census = join(base, 'census.json');
@@ -148,7 +148,11 @@ async function routesFixture(opaqueSource = false) {
   const ids = ['v2-catalogue-mask-0000', 'v2-catalogue-mask-0001', 'v2-catalogue-mask-0002'];
   const [opaque, sibling, localFailure] = ids;
   const inkRgb = [224, 36, 23] as const;
-  const width = 1600, height = 1280;
+  // Floors: the hard-mask crop is a 512 px window that must be at most half the photo (generatedCleanPlate
+  // prepareHardMaskPlate); the native-group case replays on a 1024 px working grid (rehearsalWorkingRaster), so the long
+  // edge must pass 1024 for the preview and native grids to differ (gridsFinished 2). Only the case that pins the
+  // 'roi-native' audit asks for more than shopReadyRubric's 2,000,000 working pixels, so it alone keeps the large scene.
+  const [width, height] = nativeRoiAudit ? [1600, 1280] : [1100, 640];
   const seedBox = [44, 24, 124, 96] as const;
   const cohorts = { opaque: { inkRgb, opacity: 1 }, translucent: { inkRgb, opacity: 0.64 } };
   const worker: GeneralImageWorkerPort = {
@@ -252,7 +256,7 @@ async function routesFixture(opaqueSource = false) {
 }
 
 it('holds an opaque plate, publishes a native sibling and sends only the remaining full-size failure to the stubbed carrier', async () => {
-  const { base, input, out, census, helper, run, close, send, reserve, finish, draft, width, height, sibling, localFailure } = await routesFixture();
+  const { base, input, out, census, helper, run, close, send, reserve, finish, draft, width, height, sibling, localFailure } = await routesFixture(false, true);
   try {
     await mkdir(input);
     await writeFile(census, '[]');

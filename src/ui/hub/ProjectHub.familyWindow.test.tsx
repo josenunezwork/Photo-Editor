@@ -70,6 +70,7 @@ vi.mock('@/ui/projects/useProjectGridInteraction', async importOriginal => {
 
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
 import { ProjectHub } from './ProjectHub';
+import { resetHubModuleState } from './hubTestIsolation';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 
 import { ProjectDetail } from '@/ui/projects/ProjectDetail';
@@ -79,7 +80,7 @@ import * as geometry from '@/ui/projects/families-lazy/productFamilyWindow';
 const target = (id: string) => document.querySelector<HTMLButtonElement>(`[data-project-photo-target="${id}"]`);
 
 beforeEach(() => {
-  localStorage.clear();
+  resetHubModuleState();
   controls.gate = null;
   controls.flatReveal.mockClear();
   useEditorStore.setState({ hubOpen: true });

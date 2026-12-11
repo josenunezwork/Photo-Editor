@@ -1,0 +1,21 @@
+[package]
+name = "jpeg-wasm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "RGBA8 baseline 4:4:4 JPEG encoder for the CLI exports, built to wasm32-unknown-unknown with plain extern \"C\" exports."
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+jpeg-encoder = { version = "=0.7.1", default-features = false, features = ["std"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = true

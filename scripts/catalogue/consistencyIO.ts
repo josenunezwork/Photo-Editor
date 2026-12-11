@@ -6,7 +6,8 @@ import { createBrandMarkLearner, downscaleForBrandMarkLearning, type BrandMarkSe
 import { isRecord } from '@/lib/guards';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { distinctToneCaptures, mixedToneGroups, subjectToneGroup, TONE_KEPT_FOLDER_UNVERIFIED, toneReferenceCounts } from '@/lib/marketplace/toneMatch';
-import { decodeSource, decodeSourceSrgb, startBrowserColorDecoder, type DecodeResult } from '../marketplaceBatch/decode';
+import { decodeSource, startBrowserColorDecoder, type DecodeResult } from '../marketplaceBatch/decode';
+import { decodeSourceSrgbOrRaw } from './rawSource';
 import { CONSISTENCY_MARK_POLICY, detectConsistencyMarks, isConsistencyMarkReason, pasteConsistencyMarks, planConsistencyMarks, prepareConsistencyMarks, type ConsistencyMarkEvidence } from './consistencyMarks';
 import { CONSISTENCY_CLEAN_SOURCE_SUFFIX, CONSISTENCY_ENLARGEMENT_MAX, consistencyBackdropTarget, correct, cutout, EVIDENCE_ONLY_TONE_REASONS, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Finding, type Measurement, type SetTarget } from './consistency';
 import { countNewClipping, planAnchorToneMatch, productToneGroup, type AnchorToneAdjustment, type ToneAnchorEvidence, type ToneScope, type ToneTarget } from './toneMatch';
@@ -45,7 +46,7 @@ type WorkerResult = { result: WorkResult; files: { path: string; bytes: Uint8Arr
 export async function worker(work: Work): Promise<WorkerResult> {
   const start = performance.now(), bytes = await batchRead(work.source), sha256 = hash(bytes);
   if (work.expectedHash && sha256 !== work.expectedHash) throw new Error('Source hash changed since report');
-  const decoded = await decodeSourceSrgb(bytes);
+  const decoded = await decodeSourceSrgbOrRaw(bytes);
   if (!decoded.ok) throw new Error(decoded.reason);
   const source = decoded.source, matte = cutout(source);
   const includeGroundline = work.spec?.framing.baseline !== undefined;
@@ -455,7 +456,7 @@ export async function learnConsistencyMarks(rows: readonly Pick<SourceRow, 'path
       const bytes = await batchRead(join(input, row.path));
       if (hash(bytes) !== row.sha256) throw new Error('Source hash changed since report');
       let result: DecodeResult;
-      try { result = await decodeSourceSrgb(bytes, () => decoder ??= startBrowserColorDecoder()); }
+      try { result = await decodeSourceSrgbOrRaw(bytes, () => decoder ??= startBrowserColorDecoder()); }
       catch { continue; }
       if (result.ok) { learner.add(downscaleForBrandMarkLearning(result.source)); decoded++; }
     }

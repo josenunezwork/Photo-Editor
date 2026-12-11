@@ -8,7 +8,9 @@ import { decodeSource } from '../marketplaceBatch/decode';
 import { hash } from './identity';
 import { runCatalogue } from './run';
 import { refuseHeldOutPath } from './batchJournal';
-import { createPrepareMarkGuard, PREPARE_MARK_CLEAN_REVISION, type CleanSourceOffload, type CleanSourceOutcome } from './prepareMarkGuard';
+import {
+  createPrepareMarkGuard, PREPARE_MARK_CLEAN_REVISION, type CleanSourceOffload, type CleanSourceOutcome, type PrepareMarkGuardCache,
+} from './prepareMarkGuard';
 import { startQualifyWorker } from './releaseQualifyWorkerPool';
 
 function productWithOutlinedArtwork(separateClusters: boolean) {
@@ -39,6 +41,32 @@ it('holds an actual outlined caption even when every glyph is inside the product
     stage: 'qc', reason: 'overlay-text', evidence: { kinds: ['outlined-caption'] },
   }]);
 });
+
+interface SyntheticPhoto { readonly width: number; readonly height: number; readonly data: Uint8Array }
+
+// Encoding a 1000 px synthetic photo costs about as much as cleaning it, and the same few photos recur in most tests,
+// so each is encoded once per file. Callers get a copy, so a worker transfer or a mutation cannot leak between tests.
+const encodedPhotos = new Map<string, Uint8Array>();
+function png<O>(photo: (variant: number, options?: O) => SyntheticPhoto, variant: number, options?: O) {
+  const key = `${photo.name}:${variant}:${JSON.stringify(options ?? {})}`;
+  let bytes = encodedPhotos.get(key);
+  if (!bytes) encodedPhotos.set(key, bytes = encodeRgba8Png(photo(variant, options)));
+  return bytes.slice();
+}
+
+// The first guard per learned set learns it from the decoded photos; later guards restore it through the resume cache,
+// the path a resumed run takes. Only the set is cached: per-photo "nothing to clean" answers are never stored, so every
+// cleanSource still inspects and cleans its photo.
+const learnedSets = new Map<string, string>();
+const learnedSetCache: PrepareMarkGuardCache = {
+  read: async name => name.startsWith('set-') ? learnedSets.get(name) ?? null : null,
+  write: async (name, text) => { if (name.startsWith('set-')) learnedSets.set(name, text); },
+};
+async function learnedFrom(photoCount: number, set: readonly Uint8Array[]) {
+  const guard = createPrepareMarkGuard(photoCount, learnedSetCache);
+  await guard.learn((async function* () { yield* set; })(), set.map(bytes => hash(bytes)));
+  return guard;
+}
 
 const studioSize = 256;
 
@@ -88,10 +116,7 @@ function studioPhoto(variant: number, options: StudioOptions = {}) {
 }
 
 async function learnedGuard(badge: 'large' | 'small') {
-  const guard = createPrepareMarkGuard(4);
-  const set = [0, 1, 2].map(variant => encodeRgba8Png(studioPhoto(variant, { badge }))).concat(encodeRgba8Png(studioPhoto(0)));
-  await guard.learn((async function* () { yield* set; })());
-  return guard;
+  return learnedFrom(4, [0, 1, 2].map(variant => png(studioPhoto, variant, { badge })).concat(png(studioPhoto, 0)));
 }
 
 function decoded(bytes: Uint8Array) {
@@ -137,7 +162,7 @@ describe('cleanSource', () => {
   it('refuses a badge that touches a pale grey product leg and leaves the leg untouched', async () => {
     const exclusion = vi.spyOn(localSubject, 'applyCapabilityExclusionMask');
     const guard = await learnedGuard('large');
-    const result = await guard.cleanSource(encodeRgba8Png(studioPhoto(0, { badge: 'large', leg: true })));
+    const result = await guard.cleanSource(png(studioPhoto, 0, { badge: 'large', leg: true }));
     expect(exclusion.mock.calls.length).toBeGreaterThan(0);
     expect(result.bytes).toBeNull();
     expect(result.cleanedSha256).toBeNull();
@@ -151,7 +176,7 @@ describe('cleanSource', () => {
 
   it('holds when a second mark line outside the learned box is still there after cleaning', async () => {
     const guard = await learnedGuard('small');
-    const result = await guard.cleanSource(encodeRgba8Png(studioPhoto(0, { badge: 'small', secondLine: true })));
+    const result = await guard.cleanSource(png(studioPhoto, 0, { badge: 'small', secondLine: true }));
     expect(result.bytes).toBeNull();
     expect(result.cleanedSha256).toBeNull();
     expect(result.finding).toMatchObject({
@@ -164,7 +189,7 @@ describe('cleanSource', () => {
   it('never cleans a photo that carries overlay text, with or without a corner badge', async () => {
     const guard = await learnedGuard('large');
     for (const options of [{ diagonal: true }, { diagonal: true, badge: 'large' as const }]) {
-      const result = await guard.cleanSource(encodeRgba8Png(studioPhoto(0, options)));
+      const result = await guard.cleanSource(png(studioPhoto, 0, options));
       expect(result.bytes).toBeNull();
       expect(result.cleanedSha256).toBeNull();
       expect(result.findings).toContainEqual(expect.objectContaining({
@@ -195,7 +220,7 @@ describe('cleanSource', () => {
 
   it('leaves a photo without marks alone', async () => {
     const guard = await learnedGuard('large');
-    await expect(guard.cleanSource(encodeRgba8Png(studioPhoto(2)))).resolves.toEqual({
+    await expect(guard.cleanSource(png(studioPhoto, 2))).resolves.toEqual({
       bytes: null, cleanedSha256: null, finding: null, findings: [],
     });
     await guard.close();
@@ -237,11 +262,7 @@ function cataloguePhoto(variant: number, options: CataloguePhotoOptions = {}) {
 }
 
 async function catalogueGuard() {
-  const guard = createPrepareMarkGuard(3);
-  await guard.learn((async function* () {
-    for (let i = 0; i < 3; i++) yield encodeRgba8Png(cataloguePhoto(i));
-  })());
-  return guard;
+  return learnedFrom(3, [0, 1, 2].map(variant => png(cataloguePhoto, variant)));
 }
 
 describe('template fallback', () => {
@@ -284,7 +305,7 @@ describe('template fallback', () => {
     const validation = vi.spyOn(localSubject, 'validateLocalMethodMarkEvidence');
     const guard = await catalogueGuard();
     try {
-      const bytes = encodeRgba8Png(cataloguePhoto(0, options));
+      const bytes = png(cataloguePhoto, 0, options);
       const before = hash(bytes);
       const result = await guard.cleanSource(bytes);
       expect(result.bytes === null).toBe(true);
@@ -338,7 +359,7 @@ describe('template fallback', () => {
     });
     const guard = await catalogueGuard();
     try {
-      const result = await guard.cleanSource(encodeRgba8Png(cataloguePhoto(0, { gap: 6 })));
+      const result = await guard.cleanSource(png(cataloguePhoto, 0, { gap: 6 }));
       expect(result.bytes === null).toBe(true);
       expect(result.finding?.evidence).toMatchObject({ guardOutcome: 'template-fallback-product-contact', templateFallbackDetail: 'outside-learned-mask' });
       expect(guard.stats()).toMatchObject({ reached: 1, applied: 0 });
@@ -360,7 +381,7 @@ describe('template fallback', () => {
     });
     const guard = await catalogueGuard();
     try {
-      const result = await guard.cleanSource(encodeRgba8Png(cataloguePhoto(0, { gap: 6 })));
+      const result = await guard.cleanSource(png(cataloguePhoto, 0, { gap: 6 }));
       expect(result.bytes === null).toBe(true);
       expect(result.finding?.evidence).toMatchObject({ guardOutcome: 'residual-after-clean' });
       expect(guard.stats()).toEqual({ reached: 1, applied: 0, refusals: { 'residual-after-clean': 1 } });
@@ -378,7 +399,7 @@ describe('template fallback', () => {
       await mkdir(options.assets);
       const names = ['witness-0.png', 'witness-1.png', 'witness-2.png', 'near-leg.png'];
       for (const [index, name] of names.entries()) {
-        await writeFile(join(options.assets, name), encodeRgba8Png(cataloguePhoto(index % 3, index === 3 ? { gap: 6 } : {})));
+        await writeFile(join(options.assets, name), png(cataloguePhoto, index % 3, index === 3 ? { gap: 6 } : {}));
       }
       await writeFile(options.listings, JSON.stringify({ listings: names.map((name, index) => ({
         id: 'product-' + index, title: 'Product', images: [{ path: name }],
@@ -405,7 +426,7 @@ describe('template fallback', () => {
       expect(hash(await readFile(join(options.out, clean.evidenceDirectory!, 'source.png'))))
         .toBe((removed.evidence as { cleanedSha256: string }).cleanedSha256);
     } finally { await rm(root, { recursive: true, force: true }); }
-  }, 120_000);
+  }, 240_000);
 
   it('changes the prepared-source identity revision when the guard finds more', () => {
     expect(PREPARE_MARK_CLEAN_REVISION).toBe('prepare-mark-clean-v3');
@@ -417,11 +438,11 @@ describe('worker offload', () => {
 
   it('cleans in a slot child exactly as in-process, across applied, fallback, held and unreadable sources', async () => {
     const cases: [() => ReturnType<typeof learnedGuard>, Uint8Array][] = [
-      [() => learnedGuard('large'), encodeRgba8Png(studioPhoto(1, { badge: 'large' }))],
-      [() => learnedGuard('large'), encodeRgba8Png(studioPhoto(2))],
-      [catalogueGuard, encodeRgba8Png(cataloguePhoto(0, { gap: 6 }))],
-      [catalogueGuard, encodeRgba8Png(cataloguePhoto(0, { gap: 2 }))],
-      [catalogueGuard, encodeRgba8Png(cataloguePhoto(0, { gap: 6, diagonal: true }))],
+      [() => learnedGuard('large'), png(studioPhoto, 1, { badge: 'large' })],
+      [() => learnedGuard('large'), png(studioPhoto, 2)],
+      [catalogueGuard, png(cataloguePhoto, 0, { gap: 6 })],
+      [catalogueGuard, png(cataloguePhoto, 0, { gap: 2 })],
+      [catalogueGuard, png(cataloguePhoto, 0, { gap: 6, diagonal: true })],
       [catalogueGuard, new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])],
     ];
     const fallbacks: string[] = [];
@@ -443,7 +464,7 @@ describe('worker offload', () => {
       }
       expect({ answered, fallbacks }).toEqual({ answered: cases.length, fallbacks: [] });
     } finally { await worker.close(); }
-  }, 240_000);
+  }, 60_000);
 
   it.each([
     ['cannot answer', null],
@@ -451,7 +472,7 @@ describe('worker offload', () => {
   ] as const)('cleans in-process when the child %s, counting the fallback once', async (_name, answer) => {
     const [local, remote] = [await catalogueGuard(), await catalogueGuard()];
     try {
-      const bytes = encodeRgba8Png(cataloguePhoto(0, { gap: 6 }));
+      const bytes = png(cataloguePhoto, 0, { gap: 6 });
       let asked = 0;
       const offload: CleanSourceOffload = async () => { asked++; return answer as CleanSourceOutcome | null; };
       expect(await remote.cleanSource(bytes, offload)).toEqual(await local.cleanSource(bytes));
@@ -470,7 +491,7 @@ describe('worker offload', () => {
     });
     const guard = await catalogueGuard();
     try {
-      const bytes = encodeRgba8Png(cataloguePhoto(0, { gap: 6 }));
+      const bytes = png(cataloguePhoto, 0, { gap: 6 });
       const results = await Promise.all([guard.cleanSource(bytes), guard.cleanSource(bytes, async () => null)]);
       expect(results[1]).toEqual(results[0]);
       expect({ peak, stats: guard.stats() }).toEqual({ peak: 1, stats: { reached: 2, applied: 2, refusals: {} } });

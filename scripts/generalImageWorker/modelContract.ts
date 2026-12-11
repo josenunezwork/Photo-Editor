@@ -2109,6 +2109,26 @@ function repairWireProgram(program: LayerProgram): LayerProgram {
 }
 
 /** Preview bytes remain separate so each transport can encode its own image parts. */
+type AdjustParamRule = (typeof LAYER_PROGRAM_ADJUST_PARAM_RULES)[keyof typeof LAYER_PROGRAM_ADJUST_PARAM_RULES][string];
+
+/** One parameter rule in the compact declaration form: `[min,max]` for a number, `["integer",min,max]`, or the choice list. */
+function compactAdjustParamRule(rule: AdjustParamRule): unknown {
+  if (rule.kind === 'choice') return rule.values;
+  return rule.kind === 'integer' ? ['integer', rule.min, rule.max] : [rule.min, rule.max];
+}
+
+/**
+ * The adjust-parameter declarations the compact (agy) contract sends as text. Every bound and choice of
+ * `LAYER_PROGRAM_ADJUST_PARAM_RULES` is kept; only the per-parameter `{"kind","min","max"}` objects are written as
+ * ranges, which halves the block (es-planprompt: 2,520 -> about 1,200 bytes on the plan turn).
+ */
+export function compactAdjustDeclarations(adjustParams: Readonly<Record<string, Readonly<Record<string, AdjustParamRule>>>>): string {
+  const compact = Object.fromEntries(Object.entries(adjustParams).map(([op, params]) =>
+    [op, Object.fromEntries(Object.entries(params).map(([name, rule]) => [name, compactAdjustParamRule(rule)]))]));
+  return 'Adjustment parameter declarations (use only operations allowed by this request’s schema; a number parameter is '
+    + `[min,max], an integer one ["integer",min,max], a choice the list of its values):\n${JSON.stringify({ adjustParams: compact })}`;
+}
+
 export function prepareGeneralImageModelContract(request: GeneralImageModelRequest, compactLayerProgramPrompt = false): GeneralImagePreparedModelContract {
   if (request.role !== 'planner' && request.role !== 'critic') throw new GeneralImageModelTurnError('wrong-role');
   if (request.layerProgram) {
@@ -2270,7 +2290,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
       turnGuidance: '',
       schema: generalImageLayerProgramSchema(lp, request.imageServicesAllowed, compactLayerProgramPrompt, offer),
       ...(compactLayerProgramPrompt && (lp.mode === 'plan' || lp.mode === 'diff' || lp.mode === 'repair')
-        ? { declarations: `Adjustment parameter declarations (use only operations allowed by this request’s schema):\n${JSON.stringify({ adjustParams })}` }
+        ? { declarations: compactAdjustDeclarations(adjustParams) }
         : {}),
     };
   }

@@ -102,7 +102,9 @@ function projectAgyRequestWith(request: GeneralImageModelRequest, shrinkReviewCr
   let totalBytes = Buffer.byteLength(systemAppend) + extraText.reduce((bytes, part) => bytes + Buffer.byteLength(part), 0);
   let pendingPreviewMetadata: string | null = null;
   const [metadata, ...inputParts] = generalImageModelInputParts(contract);
-  const parts = metadata ? [metadata, ...(request.layerProgram ? [{ text: contract.instructions }] : []), ...inputParts] : inputParts;
+  // LayerProgram turns send the instructions (task-independent up to their per-photo hints) before the per-task plan
+  // metadata, so the bytes-identical prefix every turn shares (declarations, schema, instructions) is as long as it can be.
+  const parts = metadata ? [...(request.layerProgram ? [{ text: contract.instructions }] : []), metadata, ...inputParts] : inputParts;
   for (const part of parts) {
     if ('text' in part) {
       totalBytes += Buffer.byteLength(part.text);

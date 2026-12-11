@@ -4,8 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
@@ -16,6 +14,7 @@ import { readProjectGridView } from '@/ui/projects/projectGridViewState';
 import { PROJECT_PHOTO_QUERY_COPY } from '@/ui/projects/projectPhotoQueryCopy';
 
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
+import { isolateHubTest } from './hubTestIsolation';
 import { ProjectsSection } from './ProjectsSection';
 
 vi.mock('@/lib/library/projectDocuments', async (importOriginal) => ({
@@ -27,13 +26,6 @@ vi.mock('@/lib/library/storageUsage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/library/storageUsage')>()),
   browserStoragePersisted: vi.fn(async () => null),
   estimateBrowserStorage: vi.fn(async () => null),
-}));
-
-// The project page can mount the suggested-look card, which reads the job coordinator. These tests never run a
-// job, so give it an inert one instead of depending on whether an earlier file published a real coordinator.
-vi.mock('@/automationRuntime/automationJobCoordinatorStore', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/automationRuntime/automationJobCoordinatorStore')>()),
-  useAutomationJobCoordinator: () => ({}),
 }));
 
 const photo = (index: number): LibraryDocumentRef => ({
@@ -66,26 +58,17 @@ async function renderHub() {
 const tile = (id: string) => document.querySelector<HTMLButtonElement>(`[data-project-photo-target="${id}"]`)!;
 const pressed = () => document.querySelectorAll('[data-project-photo-target][aria-pressed="true"]').length;
 const escape = (target: Element) => fireEvent.keyDown(target, { key: 'Escape' });
-const scrollIntoView = Element.prototype.scrollIntoView;
+let restore = () => {};
 
 beforeEach(() => {
-  localStorage.clear();
-  Element.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal('ResizeObserver', class {
-    disconnect() {}
-    observe() {}
-    unobserve() {}
-  });
-  useEditorStore.setState({ hubOpen: true, document: null });
-  useAgentWorkspaceStore.setState({ open: false, surface: 'legacy', liveRunGuard: false });
+  restore = isolateHubTest();
   useLibraryStore.setState({ hydrated: true, hydrationStatus: 'ready', projects: [project], hubSection: 'projects', hubProjectId: project.id,
     hubAdaptiveLandingPending: false, cullRequest: null, projectAutomationProjectId: null });
 });
 
 afterEach(() => {
   cleanup();
-  Element.prototype.scrollIntoView = scrollIntoView;
-  vi.unstubAllGlobals();
+  restore();
 });
 
 describe('Project Hub Escape on a project page', () => {

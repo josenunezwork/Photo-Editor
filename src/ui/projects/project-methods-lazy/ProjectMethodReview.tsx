@@ -11,7 +11,7 @@ import { ProjectMethodInspector, type ProjectMethodInspectorPrefetch } from './P
 import { ProjectMethodStorefrontTile } from './ProjectMethodStorefrontTile';
 import { projectMethodBackdropOf, projectMethodGuidesOf } from './projectMethodGuides';
 import { ProjectMethodComparisonCache } from './projectMethodComparisonCache';
-import { differenceLine, ProjectMethodResultMetrics, rankResults, RESULT_DIFFERENCE_MIN_ROWS } from './projectMethodResultDifference';
+import { differenceLine, ProjectMethodResultMetrics, rankResults, rankResultsAgainst, referenceDifferenceLine, RESULT_DIFFERENCE_MIN_ROWS } from './projectMethodResultDifference';
 import { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { buildApprovedMarginTextSetting, deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { isMethodCapabilityBindingEnabled, type GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -308,6 +308,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   // A section in storefront mode shows After-only tiles; guides draw the Look's margin over each one.
   // Most Different First is view state: it orders tiles and never changes History, row state or Keep All Ready.
   const [storefrontSections, setStorefrontSections] = useState<Partial<Record<ProjectMethodResultRow['state'], { readonly guides: boolean; readonly mostDifferent?: boolean }>>>({});
+  // Pin as Reference is view state too: one per review, gone when Review closes or the pinned result changes.
+  const [referencePin, setReferencePin] = useState<{ readonly ordinal: number; readonly digest: string } | null>(null);
+  const [referenceCleared, setReferenceCleared] = useState(false);
   // Numbers only; survives the pixel cache's eviction and re-measures a new candidate digest.
   const resultMetrics = useRef(new ProjectMethodResultMetrics());
   const [metricsRevision, setMetricsRevision] = useState(0);
@@ -779,6 +782,16 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     })();
   }, [actions, busy, jobId, rows, previews, projectId, scope, settlingPhotos, targets, terminal, undoneCheckCurrent, visibilityRevision]);
   const mostDifferentStates = (['changed', 'kept'] as const).filter(state => storefrontSections[state]?.mostDifferent).join();
+  const pinnedRow = referencePin ? rows.find(row => row.ordinal === referencePin.ordinal) : undefined;
+  if (referencePin && rows.length && (pinnedRow?.candidateDigest !== referencePin.digest || (pinnedRow.state !== 'changed' && pinnedRow.state !== 'kept'))) {
+    // Undone, fixed or re-run: the pinned pixels are gone, so is the pin.
+    setReferencePin(null);
+    setReferenceCleared(true);
+  }
+  const togglePin = (row: ProjectMethodResultRow) => {
+    setReferenceCleared(false);
+    setReferencePin(current => current?.ordinal === row.ordinal || !row.candidateDigest ? null : { ordinal: row.ordinal, digest: row.candidateDigest });
+  };
   useEffect(() => {
     // Most Different First measures rows nobody scrolled to: one candidate read per idle callback, serial with previews.
     const lifetime = comparisonLifetime.current;
@@ -1582,15 +1595,21 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const row = rows.find(candidate => candidate.documentRefId === card.dataset.projectMethodResult);
     if (row?.state === 'changed') inspect(row.ordinal, card);
   };
-  const differenceRankings = new Map(mostDifferentStates ? mostDifferentStates.split(',').map(state => [state, rankResults(
-    shownPrepared.flatMap(row => row.state === state ? [{ key: row.ordinal, metrics: resultMetrics.current.get(row) }] : []))] as const) : []);
+  const differenceRankings = new Map(mostDifferentStates ? mostDifferentStates.split(',').map(state => {
+    const measuredRows = shownPrepared.flatMap(row => row.state === state ? [{ key: row.ordinal, metrics: resultMetrics.current.get(row) }] : []);
+    // With a pin in this section, each row is measured against it instead of the set median.
+    return [state, referencePin && pinnedRow?.state === state ? rankResultsAgainst(measuredRows, referencePin.ordinal)
+      : { ...rankResults(measuredRows), reference: false }] as const;
+  }) : []);
   // Visible order: J/K and the roving tab stop step through cards as the section shows them.
   const orderedSectionRows = (state: ProjectMethodResultRow['state']) => {
     const sectionRows = shownPrepared.filter(row => row.state === state);
     const ranking = differenceRankings.get(state);
-    if (!ranking?.ranked) return sectionRows;
     const byOrdinal = new Map(sectionRows.map(row => [row.ordinal, row]));
-    return ranking.order.flatMap(ordinal => byOrdinal.get(ordinal) ?? []);
+    const ordered = ranking?.ranked ? ranking.order.flatMap(ordinal => byOrdinal.get(ordinal) ?? []) : sectionRows;
+    // The Reference tile takes the first cell of its Storefront Grid (a cell, never an overlay).
+    const pinned = state !== 'undone' && storefrontSections[state] && referencePin ? byOrdinal.get(referencePin.ordinal) : undefined;
+    return pinned ? [pinned, ...ordered.filter(row => row !== pinned)] : ordered;
   };
   const differenceStatus = (state: ProjectMethodResultRow['state'], total: number) => {
     const ranking = differenceRankings.get(state);
@@ -1601,8 +1620,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     ...ranking.unreadable ? [REVIEW_COPY.differenceUnreadable(ranking.unreadable)] : []].join(' · ');
   };
   const differenceOf = (state: ProjectMethodResultRow['state'], ordinal: number) => {
-    const reason = differenceRankings.get(state)?.results.get(ordinal)?.reason;
-    return reason ? differenceLine(reason) : null;
+    const ranking = differenceRankings.get(state);
+    const reason = ranking?.results.get(ordinal)?.reason;
+    return reason ? ranking.reference ? referenceDifferenceLine(reason) : differenceLine(reason) : null;
   };
   const sectionRefIds = (state: ProjectMethodResultRow['state']) => orderedSectionRows(state).map(row => row.documentRefId);
   // One tab stop per results section, so the footer stays a few Tabs away however many photos there are.
@@ -1694,7 +1714,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
                     guides={storefront.guides ? lookGuides : null} held={row.state === 'changed' && held.has(row.ordinal)} holdDisabled={busy}
                     difference={differenceOf(section.state, row.ordinal)}
                     onHold={row.state === 'changed' && terminal ? () => toggleHold(row.ordinal) : undefined}
-                    onInspect={row.state === 'changed' ? opener => inspect(row.ordinal, opener) : undefined} tabIndex={tab} />
+                    onInspect={row.state === 'changed' ? opener => inspect(row.ordinal, opener) : undefined} tabIndex={tab}
+                    pinned={referencePin?.ordinal === row.ordinal} onPin={row.candidateDigest ? () => togglePin(row) : undefined} />
                   {message ? <p className="text-[11px] text-secondary">{message}</p> : null}
                 </>;
               }
@@ -1910,6 +1931,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     {live ? <ProjectMethodRunningView recent={runningRecent} summary={{
       completed: done, total, ready: readyCount, needsCheck: allChecks.length, holdReasons: liveReasons, retried: workerStatus.retried,
     }} /> : null}
+    {referenceCleared && !live ? <p className="text-[11px] text-secondary" data-project-method-reference-cleared="true" role="status">{REVIEW_COPY.referenceCleared}</p> : null}
     {live ? null : renderPreparedSection(readySection)}
     {__AGENTIC_PROVIDERS__ && onTeachStep && terminal && !activeShowOnly ? <ProjectMethodFixLearn busy={busy} jobId={jobId} project={project}
       readyPhotoIds={prepared.map(row => row.documentRefId)} rows={rows} onTeach={(group, readyPhotoIds, opener) => onTeachStep({ group, opener, readyPhotoIds })} /> : null}
@@ -2122,6 +2144,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         onClose={() => setActiveInspectorOrdinal(null)}
         guides={lookGuides} autoAdvance={inspectorAutoAdvance} onAutoAdvance={setInspectorAutoAdvance}
         nextOrdinal={next?.ordinal} previousOrdinal={previous?.ordinal} prefetch={prefetch} onOpenInEditor={openActiveInEditor}
+        reference={referencePin ? { ordinal: referencePin.ordinal, title: pinnedRow ? refs.get(pinnedRow.documentRefId)?.title ?? pinnedRow.documentRefId : '' } : null}
         readDraft={ordinal => automationJobsDatabase.readMethodCandidate(jobId, ordinal).then(record =>
           record && (!activeRow?.candidateDigest || record.payloadDigest === activeRow.candidateDigest) ? record.candidate : null)}
         returnFocus={returnInspectorFocus} />;

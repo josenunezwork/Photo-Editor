@@ -1,4 +1,4 @@
-import jpeg from 'jpeg-js';
+import { encodeOutput } from '../marketplaceBatch/exportImage';
 import { decodeSource, inspectSource, type Raster } from '../graphicsPack/decode';
 import { outputIdentity } from '../graphicsPack/files';
 import { accuracy } from './quality';
@@ -55,7 +55,7 @@ export async function runRow(row: Row, folder: string, mode: 'prepare' | 'verify
       await running([dirname(row.path), folder]); memory();
       const file = 'q' + quality + '.jpg'; files.push(file);
       const encodeStart = performance.now();
-      const encoded = mode === 'prepare' ? jpeg.encode({ width: source.width, height: source.height, data: source.data }, quality).data
+      const encoded = mode === 'prepare' ? encodeOutput(source.data, source.width, source.height, 'jpeg', quality).bytes
         : await readFile(join(folder, file), LIMIT.image);
       const bytes = Buffer.from(encoded.buffer, encoded.byteOffset, encoded.byteLength);
       need(bytes.length > 0 && bytes.length <= LIMIT.image, 'encoded-buffer-ceiling');

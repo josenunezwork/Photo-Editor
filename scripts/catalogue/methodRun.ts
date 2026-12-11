@@ -23,7 +23,8 @@ import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, reportMethodExecutionError, type CatalogueFramingFallback } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
 import { methodRunSamWorkers } from './samWorkerPlan';
-import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, shareMethodSegmenters, type MethodWork, type MethodWorkResult } from './methodWorker';
+import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, shareMethodSegmenters, SHARED_SAM_MAX_WORKERS, type MethodWork, type MethodWorkResult } from './methodWorker';
+import { shareObjectModels } from './sharedObjectModel';
 import { runOrderedMethodBatch } from './methodBatch';
 import { learnRecurringCatalogueCaptions } from './methodRecurringCaptions';
 import { readRegularMethodFile as readOriginal } from './methodFileIO';
@@ -740,6 +741,15 @@ async function runAdmittedRoleProgramMethodFiles(
   }
 }
 
+/**
+ * Whether a run's workers share one object model per group: only a forked run of more than one worker whose support
+ * has the object model. `--jobs 1` and in-process runs keep their own session; GIMPSHOP_SHARED_OBJECT_MODEL=off keeps
+ * one per worker (for measuring the two side by side).
+ */
+export function methodRunSharesObjectModel(input: { readonly workers: number; readonly inProcess: boolean; readonly objectModel: boolean; readonly env: NodeJS.ProcessEnv }) {
+  return !input.inProcess && input.workers > 1 && input.objectModel && input.env.GIMPSHOP_SHARED_OBJECT_MODEL !== 'off';
+}
+
 export async function runMethodFiles(options: MethodRunOptions) {
   // An explicit job count is final and is refused before any path is read; the automatic count waits for the sources.
   const requestedJobs = options.jobs === undefined ? undefined : methodWorkerCount(options.jobs);
@@ -749,21 +759,30 @@ export async function runMethodFiles(options: MethodRunOptions) {
   // Up to SHARED_SAM_MAX_WORKERS workers share one child; a larger count (the automatic one from `methodRunSamWorkers`,
   // as many children as fit up to SAM_METHOD_MAX_WORKERS workers, or an explicit one) starts one more per group.
   let segmenters = null as ReturnType<typeof shareMethodSegmenters> | undefined | null;
+  // The same groups share one object model (IS-Net) each, started on the group's first object-model photo. A run of
+  // one worker keeps its own, as do in-process runs and GIMPSHOP_SHARED_OBJECT_MODEL=off.
+  let objectModels = null as ReturnType<typeof shareObjectModels> | undefined | null;
   try {
     return await runMethodFilesWithWorkers(options, requestedJobs, count => {
       if (segmenters === null) {
         const port = shared.subject?.support.segmenter;
         segmenters = port ? shareMethodSegmenters(port, () => openCatalogueSubjectSupport({ method: options.method })) : undefined;
       }
+      if (objectModels === null) {
+        objectModels = methodRunSharesObjectModel({ workers: count, inProcess: Boolean(options.execute), objectModel: Boolean(shared.subject?.support.objectModel), env: process.env })
+          ? shareObjectModels(SHARED_SAM_MAX_WORKERS) : undefined;
+      }
       while (workers.length < count) {
         const segmenter = segmenters?.forWorker(workers.length);
-        workers.push(options.execute ? undefined : createMethodWorker(segmenter ? { segmenter } : {}));
+        const objectModel = objectModels?.forWorker(workers.length);
+        workers.push(options.execute ? undefined : createMethodWorker({ ...(segmenter ? { segmenter } : {}), ...(objectModel ? { objectModel } : {}) }));
       }
       return workers;
     }, shared);
   } finally {
     await Promise.all(workers.map(worker => worker?.close()));
     await segmenters?.close();
+    await objectModels?.close();
     await shared.subject?.close();
   }
 }

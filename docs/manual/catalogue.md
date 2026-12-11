@@ -59,8 +59,9 @@ The Look must use `logos: remove`. Neither stage calls a provider.
 
 A photo too small for the frame (its product would need more than the Look's enlargement limit, 1.5x for the
 fallback Look) is released on a smaller frame of the same shape, no larger than the original, instead of being
-held. The smaller frame's shorter edge must be at least 1000 px, the marketplace zoom minimum; a photo below
-that stays held as `source-too-small` with the factor it needs. Its `report.json` row carries
+held. The smaller frame's shorter edge must be at least 1000 px, the marketplace zoom minimum. Below that, the
+product is placed at native scale (never enlarged) in the Look's own frame when it fills at least half the space the
+margin leaves; otherwise the photo stays held as `source-too-small` with the factor it needs. Its `report.json` row carries
 `smaller: { width, height, note }` (for example `released at 1200x1200, smaller than the 2000x2000 frame: source
 too small`). A source at least as large as the frame whose product is too small to enlarge is kept at native scale
 in the full frame instead (`released in the 1000x1000 frame at native scale, not enlarged (product spans 53% of

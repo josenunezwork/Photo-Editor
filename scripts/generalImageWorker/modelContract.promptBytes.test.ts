@@ -236,12 +236,15 @@ describe('LayerProgram operations offer', () => {
 // (this fixture has none) leaves the person-selection query out of the plan schema, -177 B; every other turn unchanged.
 // q4-reframepad (2026-12-09, main 90e67c7d18: plan 20558, plan-narrow 18468, diff 22758): the crop hint tells the planner
 // to pad with the backdrop when the whole subject and its margin must stay, instead of refusing by default, +199 B.
+// es-planprompt (2026-12-11, main 34e9536af: plan 20757, plan-narrow 18667, repair 12145, repair-findings 12812, diff
+// 22957): the adjust-parameter declarations write each bound as [min,max] instead of {"kind","min","max"}; every bound
+// and choice is kept (-1156 B on a whole-menu declaration, -206 B on the five tone ops). Point and review declare none.
 const PINNED = {
-  plan: { total: 20757, schema: 12322, declarations: 2522, metadata: 2830 },
-  'plan-narrow': { total: 18667, schema: 12191, declarations: 723, metadata: 2830 },
-  repair: { total: 12145, schema: 7434, declarations: 723, metadata: 2013 },
-  'repair-findings': { total: 12812, schema: 7622, declarations: 723, metadata: 2188 },
-  diff: { total: 22957, schema: 14177, declarations: 2522, metadata: 3328 },
+  plan: { total: 19601, schema: 12322, declarations: 1366, metadata: 2830 },
+  'plan-narrow': { total: 18461, schema: 12191, declarations: 517, metadata: 2830 },
+  repair: { total: 11939, schema: 7434, declarations: 517, metadata: 2013 },
+  'repair-findings': { total: 12606, schema: 7622, declarations: 517, metadata: 2188 },
+  diff: { total: 21801, schema: 14177, declarations: 1366, metadata: 3328 },
   point: { total: 2685, schema: 814, declarations: 0, metadata: 1228 },
   review: { total: 2670, schema: 994, declarations: 0, metadata: 100 },
 };
@@ -267,7 +270,8 @@ const PINNED = {
 // extension hint (-847 B more), and a frame-extension repair sends reframe null (-2722 B more).
 // tl11-personselgate (2026-12-08, main 88a6443f5: tone 11909, background 12143): without the person's mark the tone and
 // background repairs leave out person-selection, -177 B each; removal, mark, geometry, unscoped and extension unchanged.
-const FAMILY_PINNED = { removal: 12145, tone: 11732, mark: 13138, background: 11966, geometry: 10294, unscoped: 21843, extension: 8574 };
+// es-planprompt (2026-12-11): compact adjust declarations, -206 B on each five-tone-op family, -1156 B unscoped.
+const FAMILY_PINNED = { removal: 11939, tone: 10576, mark: 12932, background: 11760, geometry: 10088, unscoped: 20687, extension: 8368 };
 
 // tl4-surfacestats (main 23960286c: plan 23664, plan-narrow 21574, diff 23693; tone 13912, background 16076, unscoped
 // 22778): the fixture's locker and backdrop now carry measured luma/rgb (locker also periodic; the corner badge, a mark,
@@ -279,4 +283,4 @@ const FAMILY_PINNED = { removal: 12145, tone: 11732, mark: 13138, background: 11
 // existing repair-compression menu entry, its schema enum value and the one-sentence hint; the scene key itself is never
 // sent: +856 B over `plan` (schema +228, operations menu metadata +379, hint +249). Undetected photos are byte-identical
 // (every pin above unchanged).
-const COMPRESSION_MEASURED_PINNED = { total: 21613, schema: 12550, declarations: 2522, metadata: 3209 };
+const COMPRESSION_MEASURED_PINNED = { total: 20457, schema: 12550, declarations: 1366, metadata: 3209 };

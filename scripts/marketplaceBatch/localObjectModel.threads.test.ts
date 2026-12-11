@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { liteRtNodeThreadCount, liteRtWasmDirectory, localModelCacheDirectory, threadedLoaderScript } from './liteRtNode';
 
@@ -14,7 +14,8 @@ const personModelFile = join(here, '../../src/assets/models/selfie_multiclass_25
 const objectModelFile = join(localModelCacheDirectory(), SALIENT_OBJECT_MODEL.fileName);
 const objectModelCached = existsSync(objectModelFile);
 const roots: string[] = [];
-afterEach(async () => { await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
+// Removed once, after the file: the concurrent cases below each leave a child script here.
+afterAll(async () => { await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
 async function temporary() { const path = await mkdtemp(join(tmpdir(), 'gimpshop-litert-')); roots.push(path); return path; }
 
 interface ChildResult { code: number | null; stdout: string; stderr: string; exitAfterDoneMs: number }
@@ -45,17 +46,17 @@ function child(body: string, env: NodeJS.ProcessEnv = {}): Promise<ChildResult> 
   }));
 }
 
-/** Hashes of the person model (and, when cached, the object model) on `count` seeded inputs, one runtime per call. */
-function outputHashes(threads: number, count: number, withObject: boolean) {
+/** Hashes of the person model on `count` seeded inputs and, when `objectCount` > 0, the object model on the first `objectCount`, one runtime per call. */
+function outputHashes(threads: number, count: number, objectCount: number) {
   return child(`
     const module = await loadLiteRtInNode({ threads: ${threads} });
     const n = liteRtNodeThreads();
     const person = await module.loadAndCompile(new Uint8Array(readFileSync(${JSON.stringify(personModelFile)})), { accelerator: 'wasm', cpuOptions: { numThreads: n } });
-    const object = ${withObject} ? await module.loadAndCompile(new Uint8Array(readFileSync(${JSON.stringify(objectModelFile)})), { accelerator: 'wasm', cpuOptions: { numThreads: n } }) : null;
+    const object = ${objectCount > 0} ? await module.loadAndCompile(new Uint8Array(readFileSync(${JSON.stringify(objectModelFile)})), { accelerator: 'wasm', cpuOptions: { numThreads: n } }) : null;
     const hashes = [];
     for (let seed = 1; seed <= ${count}; seed += 1) {
       hashes.push(await run(module, person, seeded(seed, 256 * 256 * 3), [1, 256, 256, 3]));
-      if (object) hashes.push(await run(module, object, seeded(1000 + seed, 3 * 1024 * 1024), [1, 3, 1024, 1024]));
+      if (object && seed <= ${objectCount}) hashes.push(await run(module, object, seeded(1000 + seed, 3 * 1024 * 1024), [1, 3, 1024, 1024]));
     }
     console.log(JSON.stringify({ threads: n, hashes }));
   `);
@@ -82,7 +83,9 @@ describe('threads for the command-line LiteRT runtime', () => {
     expect((await readFile(path)).equals(original)).toBe(true);
   });
 
-  it('falls back to the single-thread build, with one stderr line, when the thread workers cannot start', async () => {
+  // The fallback and the parity case start their children together; the exit-time case below stays alone because it
+  // measures a wall-clock gap.
+  it.concurrent('falls back to the single-thread build, with one stderr line, when the thread workers cannot start', async () => {
     // The package's own ES-module-scoped loader is exactly the script that fails in a Node worker.
     const result = await child(`
       const module = await loadLiteRtInNode({ threads: 4, workerScript: ${JSON.stringify(join(liteRtWasmDirectory(), 'litert_wasm_threaded_internal.js'))} });
@@ -92,7 +95,21 @@ describe('threads for the command-line LiteRT runtime', () => {
     expect(result.code).toBe(0);
     expect(result.stderr.trim().split('\n')).toEqual([expect.stringMatching(/^LiteRT threads did not start \(.*require is not defined.*\); using the single-thread build\.$/)]);
     expect(JSON.parse(result.stdout).threads).toBe(1);
-  }, 60_000);
+  }, 300_000);
+
+  // 20 seeded inputs on the person model and 5 on the 1024x1024 object model (each of those costs far more than a
+  // person run, and a thread count either reproduces the single-thread bytes or it does not), single-thread build (main's
+  // runtime) against the threaded build at 1 and 4 threads. Without the cached object model (as in CI) only the bundled
+  // person model is compared.
+  it.concurrent(`computes identical outputs on the single-thread build and at 1 and 4 threads${objectModelCached ? '' : ' (person model only: the object model is not cached)'}`, async () => {
+    const [off, one, four] = await Promise.all([0, 1, 4].map(threads => outputHashes(threads, 20, objectModelCached ? 5 : 0)));
+    const parsed = [off, one, four].map(result => { expect(result.stderr).toBe(''); return JSON.parse(result.stdout) as { threads: number; hashes: string[] }; });
+    expect(parsed.map(result => result.threads)).toEqual([1, 1, 4]);
+    expect(parsed[0]!.hashes).toHaveLength(objectModelCached ? 25 : 20);
+    expect(new Set(parsed[0]!.hashes).size).toBe(parsed[0]!.hashes.length);
+    expect(parsed[1]!.hashes).toEqual(parsed[0]!.hashes);
+    expect(parsed[2]!.hashes).toEqual(parsed[0]!.hashes);
+  }, 600_000);
 
   it('lets a process that ran a threaded inference exit within 2 s', async () => {
     const result = await child(`
@@ -106,17 +123,6 @@ describe('threads for the command-line LiteRT runtime', () => {
     expect(result.exitAfterDoneMs).toBeLessThan(2000);
   }, 60_000);
 
-  // 20 seeded inputs, single-thread build (main's runtime) against the threaded build at 1 and 4 threads. Without the
-  // cached object model (as in CI) only the bundled person model is compared.
-  it(`computes identical outputs on the single-thread build and at 1 and 4 threads${objectModelCached ? '' : ' (person model only: the object model is not cached)'}`, async () => {
-    const [off, one, four] = await Promise.all([0, 1, 4].map(threads => outputHashes(threads, 20, objectModelCached)));
-    const parsed = [off, one, four].map(result => { expect(result.stderr).toBe(''); return JSON.parse(result.stdout) as { threads: number; hashes: string[] }; });
-    expect(parsed.map(result => result.threads)).toEqual([1, 1, 4]);
-    expect(parsed[0]!.hashes).toHaveLength(objectModelCached ? 40 : 20);
-    expect(new Set(parsed[0]!.hashes).size).toBe(parsed[0]!.hashes.length);
-    expect(parsed[1]!.hashes).toEqual(parsed[0]!.hashes);
-    expect(parsed[2]!.hashes).toEqual(parsed[0]!.hashes);
-  }, 600_000);
 });
 
 describe('the command-line object model', () => {

@@ -1,11 +1,11 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 31,
+  "epoch": 34,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "row": "63d1fc94f5884346fd2eb0788aff5aed578f8e134cd94571d2affaeb2c0e08e1",
-      "accepted": "63d1fc94f5884346fd2eb0788aff5aed578f8e134cd94571d2affaeb2c0e08e1"
+      "row": "9dfab0f48332a069840f6e66c6a6f6db7b8a9ab645777b597c8c146c600eda11",
+      "accepted": "9dfab0f48332a069840f6e66c6a6f6db7b8a9ab645777b597c8c146c600eda11"
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSubject.ts",
@@ -649,13 +649,13 @@
     },
     {
       "file": "scripts/catalogue/localMethod.ts",
-      "row": "6ad5c978fd21ef913163d03cb3fa8978432d6762df314f4a3172076d70ef3bbe",
-      "accepted": "6ad5c978fd21ef913163d03cb3fa8978432d6762df314f4a3172076d70ef3bbe"
+      "row": "2760da95f2915cc6ed801df7a778bd920c305785ad7c4c56a8ce29cb60d48c34",
+      "accepted": "2760da95f2915cc6ed801df7a778bd920c305785ad7c4c56a8ce29cb60d48c34"
     },
     {
       "file": "scripts/catalogue/methodRun.ts",
-      "row": "07cd14519aaa954e339afae9dc5a0d1b3419afa15926d7d19fd97e38d1b53bd6",
-      "accepted": "07cd14519aaa954e339afae9dc5a0d1b3419afa15926d7d19fd97e38d1b53bd6"
+      "row": "1856afa7c4bb826217571fd41cc02cbb61efc3091aabf2287a0d924a1defd144",
+      "accepted": "1856afa7c4bb826217571fd41cc02cbb61efc3091aabf2287a0d924a1defd144"
     },
     {
       "file": "scripts/catalogue/methodRecurringCaptions.ts",
@@ -669,8 +669,13 @@
     },
     {
       "file": "scripts/catalogue/methodWorker.ts",
-      "row": "28dab81e17564ba0d8d156f4547f4bc80d737ebd85ae4dd1570e7895da716009",
-      "accepted": "28dab81e17564ba0d8d156f4547f4bc80d737ebd85ae4dd1570e7895da716009"
+      "row": "bddf49063bd887a9607810be0eb6955f64599451c96c371140eeca0cc4b353c7",
+      "accepted": "bddf49063bd887a9607810be0eb6955f64599451c96c371140eeca0cc4b353c7"
+    },
+    {
+      "file": "scripts/catalogue/sharedObjectModel.ts",
+      "row": "8f0e41f55c9faca70086ec4144cb5f36417feebae82a9bb02d7af03007edc83e",
+      "accepted": "8f0e41f55c9faca70086ec4144cb5f36417feebae82a9bb02d7af03007edc83e"
     },
     {
       "file": "scripts/catalogue/pngWasmEncoder.ts",
@@ -709,13 +714,13 @@
     },
     {
       "file": "scripts/marketplaceBatch/decode.ts",
-      "row": "b924f46f3750cd9ee722255224fda259cb6522ef2bea55e1af2ec83aa03bb6a2",
-      "accepted": "b924f46f3750cd9ee722255224fda259cb6522ef2bea55e1af2ec83aa03bb6a2"
+      "row": "a08f9dcda6df7c9862e1acd89934fc13c3001c2ce236ba5836711da0a036aa9c",
+      "accepted": "a08f9dcda6df7c9862e1acd89934fc13c3001c2ce236ba5836711da0a036aa9c"
     },
     {
       "file": "scripts/marketplaceBatch/iccConvert.ts",
-      "row": "704aa5feed365b5d81af35799a2c8007f142b7dc58da63c97c51926b70361be3",
-      "accepted": "704aa5feed365b5d81af35799a2c8007f142b7dc58da63c97c51926b70361be3"
+      "row": "c6d653879694626c96a5fca8cd44229f30c068cf9699250f8b369ddcec0fda17",
+      "accepted": "c6d653879694626c96a5fca8cd44229f30c068cf9699250f8b369ddcec0fda17"
     },
     {
       "file": "scripts/marketplaceBatch/liteRtNode.ts",
@@ -724,8 +729,23 @@
     },
     {
       "file": "scripts/marketplaceBatch/localObjectModel.ts",
-      "row": "85940943b379946acee574f7d3ebbb69a80e00ec64c3d0e65e60e63f3350e390",
-      "accepted": "85940943b379946acee574f7d3ebbb69a80e00ec64c3d0e65e60e63f3350e390"
+      "row": "05bdd159c942d469c046c2405547cd02583d29a31b0ac67915fa20c96e900f1f",
+      "accepted": "05bdd159c942d469c046c2405547cd02583d29a31b0ac67915fa20c96e900f1f"
+    },
+    {
+      "file": "scripts/catalogue/rawSource.ts",
+      "row": "c20f87d80cecd061e090e47a28ea414a0e3c5f633b6139992e01791dc8d6c187",
+      "accepted": "c20f87d80cecd061e090e47a28ea414a0e3c5f633b6139992e01791dc8d6c187"
+    },
+    {
+      "file": "src/lib/image/foreignImageFormat.ts",
+      "row": "c19b454ad8a54d36c70607614260139fa56bf98e0ff9472613810610b9d10e9d",
+      "accepted": "c19b454ad8a54d36c70607614260139fa56bf98e0ff9472613810610b9d10e9d"
+    },
+    {
+      "file": "src/lib/image/rawImageDecode.ts",
+      "row": "bad6ea143714e700ede4b6d99a48c004f3ec3fa5e745b9308a35f486468e07ff",
+      "accepted": "bad6ea143714e700ede4b6d99a48c004f3ec3fa5e745b9308a35f486468e07ff"
     },
     {
       "file": "src/lib/selection/subjectMask.ts",
@@ -816,6 +836,11 @@
       "file": "src/lib/marketplace/morphology.ts",
       "row": "41dec6b5792321eb9ad3535ecb079f658a6bde9adcccc6a1816a60c236f1f019",
       "accepted": "41dec6b5792321eb9ad3535ecb079f658a6bde9adcccc6a1816a60c236f1f019"
+    },
+    {
+      "file": "src/lib/marketplace/outlineSpecks.ts",
+      "row": "c4efb18ef62011aaae10ae335262afc6795d430145be56261db480109cd12555",
+      "accepted": "c4efb18ef62011aaae10ae335262afc6795d430145be56261db480109cd12555"
     },
     {
       "file": "src/lib/pixelOps/connectedComponents.ts",

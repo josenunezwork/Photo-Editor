@@ -69,35 +69,71 @@ async function runOnce(module: LiteRtNodeModule, model: LiteRtNodeCompiledModel,
   } finally { outputs?.forEach(output => output.delete()); tensor.delete(); }
 }
 
+type Compiled = { module: LiteRtNodeModule; model: LiteRtNodeCompiledModel };
+// The model bytes are copied into the runtime's memory by the compile; nothing here keeps the JS copy alive.
+const compile = (bytes: () => Promise<Uint8Array>, threads: () => number) => async (): Promise<Compiled> => {
+  const module = await loadLiteRtInNode();
+  return { module, model: await module.loadAndCompile(await bytes(), { accelerator: 'wasm', cpuOptions: { numThreads: threads() } }) };
+};
+
+/** The two local models a command-line run uses: the object model (IS-Net) and the bundled person model. */
+export type LocalModelName = 'object' | 'people';
+/** Runs one preprocessed input through a local model and answers its raw output plane. */
+export type LocalModelRun = (model: LocalModelName, input: Float32Array) => Promise<Float32Array>;
+
+/**
+ * The local models, raw: a preprocessed input in, the model's output plane out. Each compiles on its first run: the
+ * object model on the runtime's threads (`liteRtNodeThreadCount`), the person model, as before, on one. The caller runs
+ * one input at a time. A Method run's shared object-model child (`scripts/catalogue/sharedObjectModel.ts`) serves its
+ * workers from one of these.
+ */
+export function openLocalModelRunner(options: EnsureModelOptions = {}): { run: LocalModelRun; close(): void } {
+  let object = null as Promise<Compiled> | null;
+  let person = null as Promise<Compiled> | null;
+  const objectReady = () => (object ??= compile(() => ensureSalientObjectModel(options), liteRtNodeThreads)().catch((error: unknown) => { object = null; throw error; }));
+  const personReady = () => (person ??= compile(readPersonModel, () => 1)().catch((error: unknown) => { person = null; throw error; }));
+  return {
+    run: async (name, input) => {
+      if (name === 'object') {
+        const { module, model } = await objectReady();
+        const size = SALIENT_OBJECT_MODEL.size;
+        return runOnce(module, model, input, [1, 3, size, size]);
+      }
+      const { module, model } = await personReady();
+      return runOnce(module, model, input, [1, 256, 256, 3]);
+    },
+    close: () => {
+      const pending = [object, person]; object = null; person = null;
+      for (const compiled of pending) void compiled?.then(({ model }) => model.delete(), () => undefined);
+    },
+  };
+}
+
+export interface LocalObjectModelOptions extends EnsureModelOptions {
+  /**
+   * Runs each model's preprocessed input somewhere else (a Method run's shared object-model child) and answers its
+   * raw output. Without it this process compiles its own models. Preprocessing and everything computed from the
+   * outputs (the probability plane, the person mask) happen here either way.
+   */
+  readonly runModel?: LocalModelRun;
+}
+
 /**
  * Object and person models for one command-line run. Each loads on first use, so a batch whose photos all pass the
  * classical routes never downloads or compiles anything, and a batch that only needs the object model never
  * compiles the person model. The object model runs on the runtime's threads (`liteRtNodeThreadCount`); the person
  * model, as before, on one. Calls run one at a time on the shared runtime.
  */
-export function openLocalObjectModel(options: EnsureModelOptions = {}): LocalObjectModelPorts & { close(): void } {
-  type Compiled = { module: LiteRtNodeModule; model: LiteRtNodeCompiledModel };
-  let object = null as Promise<Compiled> | null;
-  let person = null as Promise<Compiled> | null;
+export function openLocalObjectModel(options: LocalObjectModelOptions = {}): LocalObjectModelPorts & { close(): void } {
+  const own = options.runModel ? null : openLocalModelRunner(options);
+  const runModel = options.runModel ?? own!.run;
   let queue: Promise<unknown> = Promise.resolve();
-  // The model bytes are copied into the runtime's memory by the compile; nothing here keeps the JS copy alive.
-  const compile = (bytes: () => Promise<Uint8Array>, threads: () => number) => async (): Promise<Compiled> => {
-    const module = await loadLiteRtInNode();
-    return { module, model: await module.loadAndCompile(await bytes(), { accelerator: 'wasm', cpuOptions: { numThreads: threads() } }) };
-  };
-  const objectReady = () => (object ??= compile(() => ensureSalientObjectModel(options), liteRtNodeThreads)().catch((error: unknown) => { object = null; throw error; }));
-  const personReady = () => (person ??= compile(readPersonModel, () => 1)().catch((error: unknown) => { person = null; throw error; }));
   const serial = <T>(work: () => Promise<T>): Promise<T> => { const next = queue.then(work, work); queue = next.catch(() => undefined); return next; };
   return {
-    segmentObject: source => serial(async () => {
-      const { module, model } = await objectReady();
-      const size = SALIENT_OBJECT_MODEL.size;
-      return salientObjectProbability(await runOnce(module, model, preprocessForSalientObject(source.rgba, source.width, source.height), [1, 3, size, size]));
-    }),
+    segmentObject: source => serial(async () => salientObjectProbability(await runModel('object', preprocessForSalientObject(source.rgba, source.width, source.height)))),
     segmentPeople: working => serial(async () => {
-      const { module, model } = await personReady();
       const { input, preprocess } = preprocessRgba8ForLocalSegmentation(working.rgba, working.width, working.height);
-      const logits = await runOnce(module, model, input, [1, 256, 256, 3]);
+      const logits = await runModel('people', input);
       const binding = { source: working, document: working, documentId: 'command-line', revision: 0, generation: 0, sourceDigest: await sha256Bytes(working.rgba), width: working.width, height: working.height };
       try {
         const candidate = await createLocalSegmentationSelectionCandidate({ binding, kind: 'subject', threshold: 0.55, backend: 'wasm', preprocess, logits, rgba: working.rgba });
@@ -108,9 +144,6 @@ export function openLocalObjectModel(options: EnsureModelOptions = {}): LocalObj
         throw error;
       }
     }),
-    close: () => {
-      const pending = [object, person]; object = null; person = null;
-      for (const compiled of pending) void compiled?.then(({ model }) => model.delete(), () => undefined);
-    },
+    close: () => { own?.close(); },
   };
 }

@@ -148,6 +148,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'scripts/catalogue/methodRecurringCaptions.ts',
   'scripts/catalogue/methodSubjectAdmission.ts',
   'scripts/catalogue/methodWorker.ts',
+  'scripts/catalogue/sharedObjectModel.ts',
   'scripts/catalogue/pngWasmEncoder.ts',
   'scripts/catalogue/lifestyleSource.ts',
   'scripts/catalogue/methodBrandMarkFile.ts',
@@ -159,6 +160,10 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'scripts/marketplaceBatch/iccConvert.ts',
   'scripts/marketplaceBatch/liteRtNode.ts',
   'scripts/marketplaceBatch/localObjectModel.ts',
+  // Camera RAW (DNG) decode on the catalogue CLI (rawSource.decodeRawSource); the wasm sha256 is pinned in rawImageDecode.ts.
+  'scripts/catalogue/rawSource.ts',
+  'src/lib/image/foreignImageFormat.ts',
+  'src/lib/image/rawImageDecode.ts',
   'src/lib/selection/subjectMask.ts',
   'src/lib/selection/subjectMattePreparation.ts',
   'src/lib/selection/subjectBackgroundFill.ts',
@@ -177,6 +182,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/marketplace/cutoutDetails.ts',
   'src/lib/marketplace/color.ts',
   'src/lib/marketplace/morphology.ts',
+  'src/lib/marketplace/outlineSpecks.ts',
   'src/lib/pixelOps/connectedComponents.ts',
   'src/lib/marketplace/resample.ts',
   'src/lib/marketplace/toneMatch.ts',
@@ -239,7 +245,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/measuredVerificationGeometry.ts',
 ] as const;
 // Saved Looks bind source decoding and rendering so proof from different input pixels cannot qualify an output.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '6ad76113a6cdfdba8d849c274554275af32eaf59a23bf36b6df5a4d81a6f74a6';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '06dc8686e1c2e3a82514d783faef084da5978d6b04949f8c54dfaebb600bf969';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

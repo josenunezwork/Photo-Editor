@@ -99,14 +99,16 @@ export function GeneralImageConnectionStatus({
   const imageServiceOff = phase === 'connected' && methodStatus === undefined && engineImageServiceOff(state);
   // A desktop shell that supervises the engine offers Start instead of Terminal commands when it is unreachable.
   const desktopAbsent = desktopEngine !== null && phase === 'absent' && !compact;
-  const showSetup = !desktopAbsent && !unavailable && (info.next === 'setup' || imageServiceOff);
+  // ... and Restart instead of Terminal restart commands when the engine refuses or lost this window.
+  const desktopRestart = desktopEngine !== null && !compact && DESKTOP_RESTART_PHASES.has(phase);
+  const showSetup = !desktopAbsent && !desktopRestart && !unavailable && (info.next === 'setup' || imageServiceOff);
   const setupVisible = showSetup && (setupOpen || phase === 'origin-refused');
   const capsAddress = !compact && state.worker !== null && variant !== 'project' && (!header || open)
     && (phase === 'connected' || phase === 'working')
     ? generalImageSessionAddress() : null;
 
   // One copyable command for every state that isn't ready; hidden while the setup panel already shows the same command (the doctor command stays: setup shows the start command, and Troubleshooting drops its doctor copy while this row is the fix).
-  const fixKind = compact || unavailable || desktopAbsent ? undefined : ENGINE_FIX_COMMANDS[phase];
+  const fixKind = compact || unavailable || desktopAbsent || desktopRestart ? undefined : ENGINE_FIX_COMMANDS[phase];
   const fix = fixKind === undefined || (setupVisible && fixKind !== 'doctor') ? null
     : fixKind === 'doctor' ? { kind: fixKind, command: COPY.doctorCommand, label: COPY.copyDoctor }
       : { kind: fixKind, command: COPY.command, label: fixKind === 'restart' ? COPY.copyRestart : COPY.copy };
@@ -163,6 +165,8 @@ export function GeneralImageConnectionStatus({
       {capsAddress ? <GeneralImageWorkerCaps pairingAddress={capsAddress} /> : null}
       {phase === 'model-missing' ? <p>{COPY.providerSetup}</p> : null}
       {desktopAbsent ? <DesktopEngineControls view={desktopEngine} onStart={event => void desktopEngineStart.start(event, () => void check())} /> : null}
+      {desktopRestart ? <DesktopEngineRestart view={desktopEngine} runActive={working || state.working === true}
+        onRestart={event => void desktopEngineStart.restart(event, () => void check())} /> : null}
       {fix ? <div className="grid gap-1" data-engine-fix={fix.kind}>
         <p className="font-medium text-primary">{COPY.fixIt}</p>
         <CopyCommand command={fix.command} label={fix.label} onOutcome={copied} />
@@ -214,8 +218,12 @@ export function GeneralImageConnectionStatus({
   </Popover.Root>;
 }
 
+/** Phases a desktop engine fixes by restarting; the web panel shows a Terminal restart command for each. */
+const DESKTOP_RESTART_PHASES: ReadonlySet<EngineConnectionState> = new Set(['origin-refused', 'proof-required', 'interrupted']);
+
 function DesktopEngineControls({ view, onStart }: Readonly<{ view: DesktopEngineView; onStart: (event: ReactMouseEvent<HTMLButtonElement>) => void }>) {
   const state = view.pending && view.state !== 'draining' ? 'starting' : view.state;
+  if (view.stopping) return <div className="grid gap-1" data-desktop-engine="stopping"><p>{DESKTOP_ENGINE_COPY.stopping}</p></div>;
   const line = view.pairingFailed ? DESKTOP_ENGINE_COPY.pairingFailed : state === null ? null : DESKTOP_ENGINE_COPY[state];
   // Starting and draining wait for the shell; every other state can be started (port-busy only once the other engine
   // is gone, and the editor never offers to stop it).
@@ -226,6 +234,32 @@ function DesktopEngineControls({ view, onStart }: Readonly<{ view: DesktopEngine
     {line ? <p>{line}</p> : null}
     {state === 'not-configured' && !view.pairingFailed ? <p>{DESKTOP_ENGINE_COPY.notConfiguredWhere}</p> : null}
     {label ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={onStart}>{label}</button> : null}
+  </div>;
+}
+
+// Restart stops whatever the engine is doing, so with a run active the first click only says so and the second restarts.
+function DesktopEngineRestart({ view, runActive, onRestart }: Readonly<{
+  view: DesktopEngineView; runActive: boolean; onRestart: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+}>) {
+  const [confirming, setConfirming] = useState(false);
+  const busy = view.stopping || view.pending || view.state === 'starting' || view.state === 'draining';
+  const line = view.stopping ? DESKTOP_ENGINE_COPY.stopping
+    : view.pending || view.state === 'starting' ? DESKTOP_ENGINE_COPY.starting
+      : view.state === 'draining' ? DESKTOP_ENGINE_COPY.draining
+        : view.stopFailed ? DESKTOP_ENGINE_COPY.stopFailed
+          : view.pairingFailed ? DESKTOP_ENGINE_COPY.pairingFailed
+            : view.state === 'failed' || view.state === 'port-busy' || view.state === 'not-configured' ? DESKTOP_ENGINE_COPY[view.state] : null;
+  const confirm = confirming && runActive;
+  return <div className="grid gap-1" data-desktop-engine-restart={view.stopping ? 'stopping' : busy ? 'starting' : confirm ? 'confirm' : 'ready'}>
+    <p>{line ?? DESKTOP_ENGINE_COPY.restartReason}</p>
+    {busy ? null : <>
+      {confirm ? <p>{DESKTOP_ENGINE_COPY.restartStopsRun}</p> : null}
+      <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={event => {
+        if (runActive && !confirming) { setConfirming(true); return; }
+        setConfirming(false);
+        onRestart(event);
+      }}>{confirm ? DESKTOP_ENGINE_COPY.restartConfirm : DESKTOP_ENGINE_COPY.restart}</button>
+    </>}
   </div>;
 }
 

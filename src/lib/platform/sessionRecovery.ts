@@ -614,6 +614,10 @@ async function runTiledRecoverySave({
       if (!documentDimensionsHoldable(document)) {
         return { ...emptySaveResult('limit'), elapsedMs: elapsedMilliseconds(startedAt) };
       }
+      // A parked inactive tab (docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md) decodes its selection on
+      // read and caches the copy weakly. Holding it for the whole write makes every read below, across the awaits,
+      // see that one copy instead of decoding again.
+      const heldSelection = document.selection;
 
       const documentMetadata = cloneDocumentMetadata(document);
       const placeholderLayerResources = buildLayerReferences(document);
@@ -780,9 +784,9 @@ async function runTiledRecoverySave({
         layerMaskRevisions: captured.layerMaskRevisions,
         layerSourceRevisions: captured.layerSourceRevisions,
         savedSelections: savedSelectionsRef,
-        selectionData: document.selection ? new WeakRef(document.selection.data) : null,
-        selectionHeight: document.selection?.height ?? 0,
-        selectionWidth: document.selection?.width ?? 0,
+        selectionData: heldSelection ? new WeakRef(heldSelection.data) : null,
+        selectionHeight: heldSelection?.height ?? 0,
+        selectionWidth: heldSelection?.width ?? 0,
       });
       // A checkpoint now exists and this context is the live editor of it, so
       // a second window must not be offered — or allowed to discard — the

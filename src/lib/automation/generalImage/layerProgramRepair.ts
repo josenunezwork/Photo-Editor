@@ -92,7 +92,23 @@ export interface NextRepairContext {
    * or above FLAT_ALTERNATIVE_MAX_SURROUND_STD; unmeasured keeps the alternative (the rung as it was before the gate).
    */
   readonly surroundTexture?: (layerId: string) => number | null;
+  /**
+   * 'measured' when `measureRecolorResidueMatte` (residueMatte.ts) found leftover surface colour in the layer's
+   * reviewed draft and the host registered it as part `residueMattePartId(layerId)`. Absent keeps the ladder as before.
+   */
+  readonly recolorResidue?: (layerId: string) => false | 'measured';
+  /** Subject and floor boxes (0-10000 grid) for a contact-shadow ground-composite; null when the host cannot ground both. */
+  readonly contactShadowBoxes?: (layerId: string) => Readonly<{ subject: NormRect; floor: NormRect }> | null;
 }
+
+/** Rung that re-runs a recolour's own Source over only its measured residue (a distinct matte, not a parameter change). */
+export const RESIDUE_MATTE_RUNG = 'host:touch-up-over:residue-matte';
+/** Rung that swaps an invisible studio shadow for the ground-composite contact shadow (a distinct mechanism). */
+export const GROUND_CONTACT_RUNG = 'host:retry-source:ground-contact';
+/** Contact strength of the swapped-in ground-composite: the middle of the 0.4-0.6 contact range. */
+export const GROUND_CONTACT_STRENGTH = 0.5;
+/** Part id under which the host registers a recolour layer's measured residue matte. */
+export const residueMattePartId = (layerId: string): string => `${layerId}_residue`;
 
 /**
  * Surround texture (block-median high-pass std, 0..255 luma) at which a flat `match-ring` fill stamps a visibly flat
@@ -196,6 +212,16 @@ export function triedRungsForLayer(program: LayerProgram, layerId: string): Read
     }
   }
   return tried;
+}
+
+/**
+ * True when the layer's own op already ran twice: the first draft plus a non-refused repair attempt in its lineage
+ * that kept the same Source kind (a parameter change of the same op, e.g. studio-shadow 0.4 then 0.8).
+ */
+function sameOpRetried(program: LayerProgram, lineage: ReadonlySet<string>, layer: Layer): boolean {
+  const kind = describeLayerSourceKind(layer);
+  return program.attempts.some(attempt => lineage.has(attempt.layerId) && attempt.sourceKind === kind
+    && attempt.outcome !== 'refused' && attempt.outcome !== 'cannot-meet');
 }
 
 // ── 2. Deterministic and Competition Rungs ─────────────────────────────────────
@@ -625,6 +651,46 @@ export function nextRepairWithContext(
     return nextCompetitionAlternativeStep(layer, tried, layerAlternatives, context?.surroundTexture);
   };
 
+  // A distinct mechanism, offered only after the same op failed twice (first draft plus a same-op repair) and the
+  // model repair turn was spent: a parameter change of the same op is not a new attempt at the finding.
+  const tryDistinctMechanismStep = (): HostStep | null => {
+    if (layer.kind !== 'patch' || !('op' in layer.source) || !tried.has('model:repair-layer')
+      || !sameOpRetried(program, lineage, layer)) return null;
+    const { op } = layer.source;
+    // The contract refuses ground-composite under any reframe, so the swap is offered only without one.
+    if (op === 'studio-shadow' && doubt.primitive === 'edit-effect' && program.reframe === null
+      && !tried.has(GROUND_CONTACT_RUNG) && !tried.has('source:op:ground-composite')) {
+      const boxes = context?.contactShadowBoxes?.(layer.id);
+      if (boxes) {
+        const { subject, floor } = boxes;
+        return Object.freeze({
+          kind: 'host-step' as const,
+          layerId: layer.id,
+          action: 'retry-source' as const,
+          patch: Object.freeze({ source: Object.freeze({ op: 'ground-composite' as const, params: Object.freeze({
+            left: subject.left, top: subject.top, right: subject.right, bottom: subject.bottom,
+            floorLeft: floor.left, floorTop: floor.top, floorRight: floor.right, floorBottom: floor.bottom,
+            harmonize: 0, contact: GROUND_CONTACT_STRENGTH,
+          }) }) }),
+          rung: GROUND_CONTACT_RUNG,
+        });
+      }
+    }
+    if (op === 'recolor-surface' && (doubt.primitive === 'seam' || doubt.primitive === 'surface')
+      && !tried.has(RESIDUE_MATTE_RUNG) && context?.recolorResidue?.(layer.id) === 'measured') {
+      return Object.freeze({
+        kind: 'host-step' as const,
+        layerId: layer.id,
+        action: 'touch-up-over' as const,
+        patch: Object.freeze({
+          over: layer.id, where: Object.freeze({ part: residueMattePartId(layer.id) }), source: layer.source, detail: 'none' as const,
+        }),
+        rung: RESIDUE_MATTE_RUNG,
+      });
+    }
+    return null;
+  };
+
   // 0. Touch-up FIRST before any full-layer redo for localized `what` residue (seam/surface/edit-effect),
   //    keeping the base layer cached while compositing a targeted `over` touch-up grounded to `doubt.box`.
   if (canLocalTouchUpForWhat) {
@@ -666,6 +732,8 @@ export function nextRepairWithContext(
         rung: 'model:repair-layer',
       });
     }
+    const distinctWhere = tryDistinctMechanismStep();
+    if (distinctWhere) return distinctWhere;
     return cannotMeet(doubt, 'Matte adjustment and layer-scoped re-grounding did not resolve the boundary fault.');
   }
 
@@ -730,6 +798,9 @@ export function nextRepairWithContext(
       });
     }
 
+    const distinctWhat = tryDistinctMechanismStep();
+    if (distinctWhat) return distinctWhat;
+
     // Paid generative Source escalation (subject to consent and reservation at dispatch time).
     if (generativeStep) return generativeStep;
 
@@ -748,6 +819,8 @@ export function nextRepairWithContext(
       rung: 'model:repair-layer',
     });
   }
+  const distinctIntent = tryDistinctMechanismStep();
+  if (distinctIntent) return distinctIntent;
   return cannotMeet(doubt, 'Layer-scoped repair could not satisfy the stated intent.');
 }
 
@@ -811,19 +884,23 @@ export function applyHostRepairStep(
     const idx = layers.findIndex(l => l.id === step.layerId);
     if (idx < 0) return null;
     const target = layers[idx]!;
-    if (step.action === 'touch-up-over' && doubt.box !== null && target.kind === 'patch') {
+    // A residue-matte touch-up carries its own host-registered matte; every other touch-up grounds `doubt.box`.
+    const ownWhere = step.action === 'touch-up-over' && step.rung === RESIDUE_MATTE_RUNG ? step.patch.where : undefined;
+    if (step.action === 'touch-up-over' && (doubt.box !== null || ownWhere) && target.kind === 'patch') {
       const seq = program.attempts.length + 1;
       const touchQueryId = `${target.id}_touchup_${seq}`;
       const touchLayerId = `${target.id}_over_${seq}`;
-      queries.push(Object.freeze({
-        id: touchQueryId,
-        query: Object.freeze({ kind: 'mark-stroke' as const, near: doubt.box }),
-      }));
+      if (!ownWhere) {
+        queries.push(Object.freeze({
+          id: touchQueryId,
+          query: Object.freeze({ kind: 'mark-stroke' as const, near: doubt.box! }),
+        }));
+      }
       const touchPatch = step.patch as Partial<Extract<Layer, { kind: 'patch' }>>;
       const touchLayer: Layer = Object.freeze({
         id: touchLayerId,
         kind: 'patch' as const,
-        where: Object.freeze({ part: touchQueryId }),
+        where: ownWhere ?? Object.freeze({ part: touchQueryId }),
         ...(target.protect ? { protect: target.protect } : {}),
         over: target.id,
         source: touchPatch.source ?? Object.freeze({ fill: 'match-ring' as const }),

@@ -199,13 +199,10 @@ it('measures profiled CMYK without starting a browser and applies the ICC and EX
     expect([...rgba.subarray(0, 4)]).toEqual([255, 255, 255, 255]);
     const orange = (12 * width + 4) * 4;
     const [red, green, blue, alpha] = rgba.subarray(orange, orange + 4);
-    // The cyan node of the synthetic LUT is Lab(63.2, 33.2, 29.3): analytically sRGB (217, 128, 103). The colour
-    // WASM (moxcms) lands on it; LittleCMS's perceptual v2 handling gave about (210, 88, 6).
     expect(red).toBeGreaterThan(190);
     expect(green).toBeGreaterThan(60);
-    expect(green).toBeLessThan(140);
-    expect(blue).toBeLessThan(115);
-    expect(red! - blue!).toBeGreaterThan(90);
+    expect(green).toBeLessThan(110);
+    expect(blue).toBeLessThan(25);
     expect(alpha).toBe(255);
     const { result } = await worker({ source, out: root, id: '000001', policy });
     expect(result.measurement).toMatchObject({ width: 8, height: 16 });

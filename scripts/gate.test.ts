@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import ts from 'typescript';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
 import {
   unitGroups, TEST_GROUPS, assertClassified, changedFiles,
@@ -279,6 +279,14 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
     chmodSync(file, 0o755);
   }
+  // build.mjs runs the installed Vite package's bin with Node (never `npx vite`); this stand-in package hands the
+  // build to the fixture's `npx` stub as `npx vite build`, so every case keeps the build semantics it asserts.
+  const viteDir = resolve(root, 'node_modules/vite');
+  mkdirSync(viteDir, { recursive: true });
+  writeFileSync(resolve(viteDir, 'package.json'), JSON.stringify({ bin: { vite: 'bin.cjs' } }));
+  writeFileSync(resolve(viteDir, 'bin.cjs'), `const { spawnSync } = require('node:child_process');
+    const result = spawnSync(${JSON.stringify(resolve(root, 'npx'))}, ['vite', ...process.argv.slice(2)], { stdio: 'inherit' });
+    process.exit(result.status ?? 1);`);
   if (options.changedPath) {
     const changedFile = resolve(root, options.changedPath);
     if (!realCatalogue.includes(options.changedPath)) {
@@ -417,19 +425,47 @@ it('defaults blank unit selectors to the full corpus and rejects unknown or empt
   for (const value of ['unknown', 'ask-engine', 'editor-unit,', ',']) expect(() => unitGroups(value)).toThrow();
 });
 
-it.each(['', 'editor-unit', 'engine-worker', 'offline-pipelines'])('the actual parallel config preserves the selected file union for %j', async value => {
-  const discover = () => listParallelConfig({ GATE_UNIT_GROUPS: value });
-  // Unsupported platforms retain the runner's refusal instead of widening its admission.
-  if (!qualification.candidatePlatforms.includes(process.platform)
-    || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
-    await expect(discover()).rejects.toThrow('requires a qualified runtime');
-    return;
-  }
-  const discovered = (JSON.parse(await discover()) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort();
-  const expected = [...listFiles(), ...listFiles(undefined, 'src'), ...listFiles(undefined, 'tests/unit')]
-    .filter(file => /\.test\.tsx?$/.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
-  expect(discovered).toEqual(expected);
-}, LIST_TIMEOUT);
+describe('the actual parallel config preserves the selected file union', () => {
+  const groups = ['', 'editor-unit', 'engine-worker', 'offline-pipelines'];
+  // offline-pipelines excludes ~3,400 files; a real `vitest list` over that exclude list exhausts the child's 4 GB heap
+  // (the config refuses NODE_OPTIONS and execArgv, so the heap cannot be raised). For that group the config's own exclude
+  // computation (`excludedUnitTests`, exactly what vitest.parallel.config.ts calls) is applied in-process instead.
+  const inProcess = new Set(['offline-pipelines']);
+  const tree = () => [...listFiles(), ...listFiles(undefined, 'src'), ...listFiles(undefined, 'tests/unit')];
+  // One `vitest list` per remaining group, started together so the cases cost one wall slot; each case reads its own result.
+  // A failure names its group; the listing is never repeated per case.
+  const listings = new Map<string, Promise<string>>();
+  beforeAll(async () => {
+    for (const value of groups.filter(group => !inProcess.has(group))) {
+      const listing = listParallelConfig({ GATE_UNIT_GROUPS: value }).catch((error: unknown) => {
+        throw Object.assign(new Error(`vitest list failed for group ${JSON.stringify(value)}: ${error instanceof Error ? error.message : String(error)}`), { cause: error });
+      });
+      listing.catch(() => undefined);
+      listings.set(value, listing);
+    }
+    await Promise.allSettled(listings.values());
+  }, LIST_TIMEOUT);
+
+  it.each(groups.map(value => ({ value })))('for %j', async ({ value }) => {
+    const expected = tree()
+      .filter(file => /\.test\.tsx?$/.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
+    if (inProcess.has(value)) {
+      const excluded = new Set(excludedUnitTests(unitGroups(value), tree()));
+      expect(tree().filter(file => /\.test\.tsx?$/.test(file) && !excluded.has(file)).sort()).toEqual(expected);
+      expect(expected.length).toBeGreaterThan(0);
+      return;
+    }
+    const discover = () => listings.get(value)!;
+    // Unsupported platforms retain the runner's refusal instead of widening its admission.
+    if (!qualification.candidatePlatforms.includes(process.platform)
+      || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
+      await expect(discover()).rejects.toThrow('requires a qualified runtime');
+      return;
+    }
+    const discovered = (JSON.parse(await discover()) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort();
+    expect(discovered).toEqual(expected);
+  }, LIST_TIMEOUT);
+});
 
 
 describe('complete failure reporting', () => {
@@ -1143,7 +1179,9 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
   });
 
   it('stops a lander landing on a red discovery even though the checks already started', () => {
-    const result = gateCli([], 'exit 0', 'sleep 1; echo checked', 'exit 3', { env: lander, shardingHost: true });
+    // Only discovery is red: `desktop:test` (`npx vitest run --root desktop`) shares the stub and would race it.
+    const redDiscovery = 'for arg do if [ "$arg" = desktop ]; then exit 0; fi; done; exit 3';
+    const result = gateCli([], 'exit 0', 'sleep 1; echo checked', redDiscovery, { env: lander, shardingHost: true });
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('=== STOP unit-discovery is red');
     expect(result.stdout).toContain('GATE_RESULT=RED:unit-discovery');

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
+import { RAW_WASM_SHA256 } from '@/lib/image/rawImageDecode';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { methodErrorDiagnostic } from '@/lib/automation/generalImage/methodInvocation';
 import { runLocalMethod, type LocalMethodRunOptions, type LocalMethodCapabilitySessionHandle, type LocalMethodResult, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
@@ -27,7 +28,7 @@ import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProto
 import { SAM31_VERSION } from '@/lib/segmentation/sam31Protocol';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import {
-  BrowserColorDecoderUnavailableError, decodeSourceSrgb, type BrowserColorDecoder, type DecodedSource, type DecodeResult,
+  BrowserColorDecoderUnavailableError, type BrowserColorDecoder, type DecodedSource, type DecodeResult,
 } from '../marketplaceBatch/decode';
 import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/engineSettings';
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
@@ -35,6 +36,7 @@ import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubjec
 import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { hasLifestyleSceneEvidence, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { decodeSourceSrgbOrRaw } from './rawSource';
 
 export function reportMethodExecutionError(error: unknown): void {
   if (process.env.NODE_ENV === 'development') console.error('Method failed unexpectedly.', methodErrorDiagnostic(error));
@@ -215,10 +217,12 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
       const { artifact } = parsedMethod;
       const target = artifact.targetProfile;
       const smaller = smallerLocalMethodCanvas(target, methodSource);
-      // Below the release minimum the photo keeps its first-pass hold (there is no keep-size: the source is smaller than the frame).
+      // A release never ships a smaller frame below the minimum. There the product may still go on the Look's own frame
+      // at native scale (never enlarged) when it fills enough of it; otherwise the photo keeps its first-pass hold.
       const size = smaller && input.catalogueRelease && Math.min(smaller.width, smaller.height) < CATALOGUE_RELEASE_MIN_EDGE ? null : smaller;
-      const kind = smaller && !size ? null : size ? 'smaller-frame'
-        : methodSource.width >= target.width && methodSource.height >= target.height && result.receipt.keepSizeEligible === true
+      const keepSizeEligible = result.receipt.keepSizeEligible === true;
+      const kind = smaller && !size ? (keepSizeEligible ? 'keep-size' : null) : size ? 'smaller-frame'
+        : methodSource.width >= target.width && methodSource.height >= target.height && keepSizeEligible
           ? 'keep-size' : null;
       if (kind) {
         const retryArtifact = size ? { ...artifact, targetProfile: { ...target, ...size } }
@@ -328,15 +332,17 @@ export interface DecodedSourceCache {
 
 let decoderIdentity = null as string | null;
 /**
- * The colour decoder's identity: the decode and ICC conversion sources plus the runtime. Pixels cached by one build
- * of the decoder are never served to another, even though a cache directory never outlives its process tree.
+ * The colour decoder's identity: the decode and ICC conversion sources, the camera RAW decoder and its pinned binary,
+ * plus the runtime. Pixels cached by one build of the decoder are never served to another, even though a cache
+ * directory never outlives its process tree.
  */
 function colourDecoderIdentity(): string {
   if (decoderIdentity !== null) return decoderIdentity;
   const hash = createHash('sha256').update('decodeSourceSrgb-v1\0').update(process.version);
-  for (const name of ['../marketplaceBatch/decode.ts', '../marketplaceBatch/iccConvert.ts']) {
+  for (const name of ['../marketplaceBatch/decode.ts', '../marketplaceBatch/iccConvert.ts', './rawSource.ts', '../../src/lib/image/rawImageDecode.ts']) {
     hash.update('\0').update(readFileSync(fileURLToPath(new URL(name, import.meta.url))));
   }
+  hash.update('\0').update(RAW_WASM_SHA256);
   return decoderIdentity = hash.digest('hex');
 }
 
@@ -545,8 +551,10 @@ export function decodedSourceCacheForkEnv(): Record<string, string> {
   return cache ? { [DECODED_SOURCE_CACHE_ENV]: cache.directory } : {};
 }
 
+export { decodeRawSource } from './rawSource';
+
 /**
- * `decodeSourceSrgb` through the run's cache. A hit hands back a fresh buffer the caller owns; a miss (or no cache)
+ * `decodeSourceSrgb` (a DNG through `decodeRawSource`) through the run's cache. A hit hands back a fresh buffer the caller owns; a miss (or no cache)
  * decodes exactly as before. `consume` marks the photo's last decode in a run: a hit removes the entry and a miss is
  * not stored.
  */
@@ -556,12 +564,12 @@ export async function decodeSourceSrgbCached(
   use: DecodedSourceCacheUse = 'share',
   cache: DecodedSourceCache | null = activeDecodedSourceCache(),
 ): Promise<DecodeResult> {
-  if (!cache) return decodeSourceSrgb(bytes, getBrowserDecoder);
+  if (!cache) return decodeSourceSrgbOrRaw(bytes, getBrowserDecoder);
   let key = null as string | null;
-  try { key = decodedSourceKey(bytes); } catch { return decodeSourceSrgb(bytes, getBrowserDecoder); }
+  try { key = decodedSourceKey(bytes); } catch { return decodeSourceSrgbOrRaw(bytes, getBrowserDecoder); }
   const hit = cache.read(key, use);
   if (hit) return hit;
-  const decoded = await decodeSourceSrgb(bytes, getBrowserDecoder);
+  const decoded = await decodeSourceSrgbOrRaw(bytes, getBrowserDecoder);
   if (decoded.ok && use === 'share') cache.write(key, decoded.source);
   return decoded;
 }

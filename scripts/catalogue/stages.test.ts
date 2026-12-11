@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { decodeSource } from '../graphicsPack/decode';
+import { JPEG_WASM_ENCODER_NAME } from '../marketplaceBatch/jpegWasmEncoder';
 import { encodeFinal, sizeOutputs } from './stages';
 import { parseSpec } from './spec';
 import { manifestCsv, type ImageRow } from './report';
@@ -12,7 +13,7 @@ it('uses the shipped JPEG encoder at explicit quality and preserves dimensions',
   const spec = parseSpec(JSON.parse(await readFile('scripts/catalogue/fixtures/shop-presentation.json', 'utf8')));
   const output = await encodeFinal(input, { ...spec, format: 'jpeg', quality: 82 });
   const source = await decodeSource(await readFile(input)), decoded = await decodeSource(output.bytes);
-  expect(output.encoder).toEqual({ name: 'jpeg-js', quality: 82, subsampling: '4:4:4' });
+  expect(output.encoder).toEqual({ name: JPEG_WASM_ENCODER_NAME, quality: 82, subsampling: '4:4:4' });
   expect([decoded.width, decoded.height]).toEqual([source.width, source.height]);
   expect(output.bytes[0]).toBe(255); expect(output.bytes[1]).toBe(216);
 });

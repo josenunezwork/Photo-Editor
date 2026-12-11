@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { realpath } from 'node:fs/promises';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   assertDevelopmentPath,
   DAMAGE_SUBSET_IDS,
@@ -195,23 +195,19 @@ describe('runtime gate live offline checks', () => {
 
   it('blocks when a receipt verdict in the checked commit is blocked and fails when runtime budget is exceeded', async () => {
     const repo = resolve(import.meta.dirname, '../..');
-    const blocked = await runRuntimeGate({
-      repo,
-      only: ['guard-ratchet'],
+    // The refusal and the budget refusal share the cheapest check (guard-ratchet reads receipts, no pixel work), run together.
+    const ratchet = { repo, only: ['guard-ratchet'] as ['guard-ratchet'],
       // The cx/cf-b13c merge as it exists on main. The older id 1d1add7e2 was rewritten out of main's history and
       // survives only in old local clones, so a fresh checkout (CI) could not resolve it and the check read no receipts.
-      checkCommit: '00ae3838c64f',
-      budgetSeconds: 60,
-    });
+      checkCommit: '00ae3838c64f' };
+    const [blocked, overBudget] = await Promise.all([
+      runRuntimeGate({ ...ratchet, budgetSeconds: 60 }),
+      runRuntimeGate({ ...ratchet, budgetSeconds: 0.0001 }),
+    ]);
     expect(blocked.verdict).toBe('blocked');
     expect(blocked.passed).toBe(false);
     expect(blocked.failures[0]).toMatch(/b13-seam-refinements-receipt\.json.*verdict="blocked"/i);
 
-    const overBudget = await runRuntimeGate({
-      repo,
-      only: ['turn1-local-first-and-crop-hold'],
-      budgetSeconds: 0.0001,
-    });
     expect(overBudget.verdict).toBe('blocked');
     expect(overBudget.passed).toBe(false);
     expect(overBudget.failures.some(f => f.startsWith('runtime-budget:'))).toBe(true);
@@ -241,33 +237,57 @@ describe('live guard ratchet counts', () => {
 });
 
 describe('paid carrier cassette replay check', () => {
-  it('passes on the committed synthetic bank with every verdict pinned, offline', async () => {
-    const check = await runPaidCarrierCassetteReplayCheck();
+  // The synthetic bank is generated once; every replay case copies it instead of regenerating it, and the five replays
+  // (pass, two mutated compositions, two mutated generators) run together because each owns a temp dir.
+  let sharedDir = '';
+  let entries = [] as Awaited<ReturnType<typeof import('./generatePaidCarrierCassetteBank').generateBank>>;
+  let results = null as null | {
+    pass: Awaited<ReturnType<typeof runPaidCarrierCassetteReplayCheck>>;
+    stricter: Awaited<ReturnType<typeof runPaidCarrierCassetteReplayCheck>>;
+    looser: Awaited<ReturnType<typeof runPaidCarrierCassetteReplayCheck>>;
+    extra: Awaited<ReturnType<typeof runPaidCarrierCassetteReplayCheck>>;
+    missing: Awaited<ReturnType<typeof runPaidCarrierCassetteReplayCheck>>;
+  };
+  beforeAll(async () => {
+    const { composePaidCarrierResult } = await import('../generalImageWorker/composePaidCarrierResult');
+    const { generateBank } = await import('./generatePaidCarrierCassetteBank');
+    sharedDir = await mkdtemp(join(tmpdir(), 'paid-carrier-shared-'));
+    entries = await generateBank(sharedDir);
+    const shared = async (dir: string) => { await cp(sharedDir, dir, { recursive: true }); return entries; };
+    const [pass, stricter, looser, extra, missing] = await Promise.all([
+      runPaidCarrierCassetteReplayCheck({ generate: shared }),
+      runPaidCarrierCassetteReplayCheck({ generate: shared, compose: input => {
+        input.checkTrace!.rejectedCheck = 'drift';
+        throw new Error('stricter drift');
+      } }),
+      runPaidCarrierCassetteReplayCheck({ generate: shared, compose: input => composePaidCarrierResult({ ...input, checkTrace: undefined }) }),
+      runPaidCarrierCassetteReplayCheck({ generate: async dir => [...await shared(dir), { name: 'unpinned-extra', verdict: 'accepted' } as (typeof entries)[number]] }),
+      runPaidCarrierCassetteReplayCheck({ generate: async dir => (await shared(dir)).slice(1) }),
+    ]);
+    results = { pass, stricter, looser, extra, missing };
+  }, 300_000);
+  afterAll(async () => { if (sharedDir) await rm(sharedDir, { recursive: true, force: true }); });
+
+  it('passes on the committed synthetic bank with every verdict pinned, offline', () => {
+    const check = results!.pass;
     expect(check.reason).toBeNull();
     expect(check.executed).toMatchObject({ acceptedCassettes: 8, refusedCassettes: 4 });
     expect(check.metrics).toMatchObject({ cassetteVerdictChanges: 0, replayPixelsChanged: 0, networkCalls: 0 });
-  }, 90_000);
+  });
 
-  it('fails, naming the cassette and the re-record command, when a composition change flips a recorded verdict', async () => {
-    const { composePaidCarrierResult } = await import('../generalImageWorker/composePaidCarrierResult');
-    const stricter = await runPaidCarrierCassetteReplayCheck({ compose: input => {
-      input.checkTrace!.rejectedCheck = 'drift';
-      throw new Error('stricter drift');
-    } });
+  it('fails, naming the cassette and the re-record command, when a composition change flips a recorded verdict', () => {
+    const { stricter, looser } = results!;
     expect(stricter.passed).toBe(false);
     expect(stricter.reason).toMatch(/verdict changed on 12 cassette\(s\).*accepted-removal: recorded accepted\(-\) now replays refused\(drift\).*PAID_CARRIER_BANK_RECORD=1/s);
-    const looser = await runPaidCarrierCassetteReplayCheck({ compose: input => composePaidCarrierResult({ ...input, checkTrace: undefined }) });
     expect(looser.reason).toMatch(/alignment-outside-mask-refusal: recorded refused\(alignment-outside-mask\) now replays refused\(-\)/);
-  }, 120_000);
+  });
 
-  it('fails, naming the cassette, when the generator produces one the manifest does not pin, and still fails on one no longer generated', async () => {
-    const { generateBank } = await import('./generatePaidCarrierCassetteBank');
-    const extra = await runPaidCarrierCassetteReplayCheck({ generate: async dir => [...await generateBank(dir), { name: 'unpinned-extra', verdict: 'accepted' } as Awaited<ReturnType<typeof generateBank>>[number]] });
+  it('fails, naming the cassette, when the generator produces one the manifest does not pin, and still fails on one no longer generated', () => {
+    const { extra, missing } = results!;
     expect(extra.passed).toBe(false);
     expect(extra.reason).toMatch(/unpinned-extra: generated but not pinned in the manifest/);
-    const missing = await runPaidCarrierCassetteReplayCheck({ generate: async dir => (await generateBank(dir)).slice(1) });
     expect(missing.reason).toMatch(/in the manifest but no longer generated/);
-  }, 180_000);
+  });
 
   it('commits verdicts only: the manifest is synthetic and no image sits beside it', async () => {
     const { readdir } = await import('node:fs/promises');

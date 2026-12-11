@@ -9,7 +9,7 @@ const reads = vi.hoisted(() => ({ calls: [] as Pending[] }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   readMethodCandidate: (jobId: string, ordinal: number) => new Promise((resolve, reject) => { reads.calls.push({ jobId, ordinal, resolve, reject }); }),
 } }));
-const { CatalogueCheckDraftCache, DRAFT_CACHE_LIMIT, DRAFT_EDGE, catalogueCheckDraftNeighbours, useCatalogueCheckDraft } = await import('./useCatalogueCheckDraft');
+const { CatalogueCheckDraftCache, DRAFT_CACHE_LIMIT, DRAFT_EDGE, catalogueCheckDraftNeighbours, downscaleDraftRgba, useCatalogueCheckDraft } = await import('./useCatalogueCheckDraft');
 
 const entryFor = (ordinal: number, hasCandidate = true) => ({
   row: { ordinal, documentRefId: `p${ordinal}`, state: 'needs-check', reason: null, ...(hasCandidate ? { hasCandidate: true } : {}) },
@@ -39,6 +39,23 @@ describe('catalogueCheckDraftNeighbours', () => {
     expect(catalogueCheckDraftNeighbours(entries, 5)).toEqual([0, 1, 4]);
     expect(catalogueCheckDraftNeighbours([entryFor(0), entryFor(1)], 0)).toEqual([1]);
     expect(catalogueCheckDraftNeighbours([entryFor(0)], 0)).toEqual([]);
+  });
+});
+
+describe('downscaleDraftRgba', () => {
+  it('matches the review grid downscale byte for byte on noisy pixels of several shapes', async () => {
+    const { downscaleRgba } = await import('@/ui/projects/project-methods-lazy/RgbaView');
+    let state = 0x2468ace1;
+    const noise = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state >>> 24; };
+    const shapes = [[720, 540, DRAFT_EDGE], [541, 977, DRAFT_EDGE], [1001, 3, DRAFT_EDGE], [361, 360, DRAFT_EDGE], [200, 150, DRAFT_EDGE], [97, 61, 13]] as const;
+    for (const [width, height, edge] of shapes) {
+      const rgba = new Uint8Array(width * height * 4);
+      for (let i = 0; i < rgba.length; i++) rgba[i] = noise();
+      const source = { width, height, rgba };
+      const ours = downscaleDraftRgba(source, edge), theirs = downscaleRgba(source, edge);
+      expect([ours.width, ours.height]).toEqual([theirs.width, theirs.height]);
+      expect(Buffer.from(ours.rgba).equals(Buffer.from(theirs.rgba))).toBe(true);
+    }
   });
 });
 

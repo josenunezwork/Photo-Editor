@@ -82,6 +82,8 @@ describe('sealed local workflow', () => {
     const pin = sha256(json(scope)), review = { version: 1 as const, kind: 'web-delivery-review' as const, prepared: held, scopePin: pin, ids: [row.id] };
     expect(() => parseDecisions({ version: 1, kind: 'web-delivery-decisions', scopePin: pin, reviewPin: pin, examiner: 'Test only', acceptance: 'local-qa',
       items: [{ id: row.id, candidateSha256: null, decision: 'accept', fitted: true, native: true, rois: true, note: 'Test attempted promotion of an inexact hold.' }] }, review, pin, scope)).toThrow('acceptance-requires-selected-candidate-and-inspection');
+    // The injected failure goes through jpeg-js, so this block forces the JS encoder (encodeOutput reads the setting per call).
+    vi.stubEnv('GIMPSHOP_JPEG_ENCODER', 'js');
     const originalEncode = jpeg.encode;
     const encode = vi.spyOn(jpeg, 'encode').mockImplementation((image, quality) => {
       if (quality !== 98) throw new Error('injected-lower-profile-error');
@@ -94,7 +96,7 @@ describe('sealed local workflow', () => {
       expect(selected.notAttempted?.map(t => t.quality)).toEqual([95, 92, 88]);
       const all = join(f.root, 'all-error'); await mkdir(all);
       await expect(runRow(row, all, 'prepare', policyFor('all'))).rejects.toThrow('injected-lower-profile-error');
-    } finally { encode.mockRestore(); }
+    } finally { encode.mockRestore(); vi.unstubAllEnvs(); }
   });
   it('runs four real 4:4:4 trials, retains alpha bytes, publishes exact subset and verifies the strict ZIP', async () => {
     const f = await fixture(), p = await prepare(f.manifest, f.inputPin, f.prepared, 'all');

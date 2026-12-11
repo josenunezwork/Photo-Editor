@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import jpeg from 'jpeg-js';
+import { JPEG_WASM_ENCODER_NAME } from './jpegWasmEncoder';
 import { describe, expect, it } from 'vitest';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -147,7 +148,7 @@ describe('marketplace batch export', () => {
   it('writes 4:4:4 JPEG and re-decodes what was written', () => {
     const image = encodeOutput(solid(16, 16, [255, 255, 255]), 16, 16, 'jpeg', 92);
     expect(jpegSamplingFactors(image.bytes)).toEqual([0x11, 0x11, 0x11]);
-    expect(image.encoder).toEqual({ name: 'jpeg-js', quality: 92, subsampling: '4:4:4' });
+    expect(image.encoder).toEqual({ name: JPEG_WASM_ENCODER_NAME, quality: 92, subsampling: '4:4:4' });
     const back = redecode(image);
     expect([back.width, back.height]).toEqual([16, 16]);
     const png = encodeOutput(solid(3, 2, [7, 8, 9]), 3, 2, 'png', 0);

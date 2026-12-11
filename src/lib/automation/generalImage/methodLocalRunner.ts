@@ -7,6 +7,7 @@ import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkSt
   prepareBrandMark, retainedBrandMarkBox, type BrandMarkPlacementKind } from './logoPlacement';
 import { checkSourceCornerZonesEmpty, detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
+import { dropOutlineSpecks } from '@/lib/marketplace/outlineSpecks';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { frameSubjectOnBackground, parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
@@ -308,6 +309,8 @@ export interface LocalMethodFailedCapability {
   readonly expectedMin?: readonly number[];
   readonly expectedMax?: readonly number[];
 }
+/** Subject routes whose matte this device's classical cutout produced: the only ones the speck step edits. */
+const OUTLINE_SPECK_ROUTES: ReadonlySet<string> = new Set(['plain-background', 'contrast', STUDIO_GLASS_SUBJECT_ROUTE]);
 export interface LocalMethodReceipt {
   readonly logoRemoval?: { readonly cornerResidual: number };
   readonly methodDigest: string | null;
@@ -320,6 +323,8 @@ export interface LocalMethodReceipt {
   readonly checks: readonly LocalMethodCheckResult[];
   readonly subject?: Omit<LocalSubjectEvidence, 'alpha'>;
   readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
+  /** Detached outline specks dropped from a one-product matte before framing (`dropOutlineSpecks`); absent when none. */
+  readonly specksDropped?: number;
   /** Recorded on `source-enlargement-required` refusals: true when the product fills at least `keepSizeMinFill` at native size. */
   readonly keepSizeEligible?: boolean;
   /** Recorded on `source-enlargement-required` refusals: the scale the framing needs and the most the Look allows. */
@@ -1667,6 +1672,16 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       : subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour'
         ? 2
         : 1;
+    // Base flecks this device's own cutout kept widen the framing box and hold the photo as ink islands. Only tiny pieces
+    // within two wide gaps of the product go (the flecks measured on held photos); badges, far pieces and any matte a
+    // model or caller supplied (its pieces are deliberate) stay.
+    if (maxMainPieces === 1 && requiresSubject && subject && OUTLINE_SPECK_ROUTES.has(subject.route) && !subject.trimmedCutout) {
+      const specks = dropOutlineSpecks(mask, source.width, source.height, { nearTinyOnly: 2 });
+      if (specks.dropped > 0) {
+        mask.set(specks.mask);
+        receipt = { ...receipt, specksDropped: specks.dropped };
+      }
+    }
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;
     const box = frame ? wholeProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };

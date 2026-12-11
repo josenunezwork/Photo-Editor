@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
 import type { ProjectMethodInspection, ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
-import { ProjectMethodInspectorViewControls, ProjectMethodInspectorViewport, type InspectorMode, type InspectorSide } from './ProjectMethodInspectorViewport';
+import { ProjectMethodInspectorReferencePair, ProjectMethodInspectorViewControls, ProjectMethodInspectorViewport, type InspectorMode, type InspectorSide, type InspectorViewportCandidate } from './ProjectMethodInspectorViewport';
 import { ProjectMethodInspectorDraft, type ProjectMethodInspectorDraftReader } from './ProjectMethodInspectorDraft';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 import { ChevronLeft } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives';
 import { PROJECT_HEADER_PRIMARY, PROJECT_TOOLBAR_GHOST } from '@/ui/projects/projectToolbarStyles';
 import type { ProjectMethodGuides } from './projectMethodGuides';
+import { compareWithReference, measureResult, referenceDifferenceLine } from './projectMethodResultDifference';
 
 /**
  * Warms the neighbouring photos' full-size results (next first) while the person looks at this one. Review passes the
@@ -47,6 +48,22 @@ interface InspectorProps {
   readonly onOpenInEditor?: (opener: HTMLButtonElement) => void;
   /** Reads the prepared draft, shown when no full-size raster exists. */
   readonly readDraft?: ProjectMethodInspectorDraftReader;
+  /** The result pinned as Reference in Review; the Reference side is offered on every other photo. */
+  readonly reference?: { readonly ordinal: number; readonly title: string } | null;
+}
+
+/** The pinned result as the inspector holds it: undefined while loading, null when it has no full-size result. */
+interface ReferenceLoad {
+  readonly ordinal: number;
+  readonly candidate: InspectorViewportCandidate | null | undefined;
+  readonly reason?: string;
+}
+/** What the pixels need to draw the Reference side; `disabledReason` keeps the item but disables it. */
+interface ReferenceView {
+  readonly title: string;
+  readonly load: ReferenceLoad | null;
+  readonly swapped: boolean;
+  readonly disabledReason?: string;
 }
 const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
 const INTERACTIVE = 'button, a[href], summary, [role="button"], [role="link"]';
@@ -58,6 +75,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
     jobId, plan, ordinal, title, rasters, refresh, ready, previous, next,
     held = false, holdDisabled = false, onHold, keepDisabled = false, keeping = false, onKeep,
     onClose, returnFocus, guides = null, autoAdvance = false, onAutoAdvance, nextOrdinal, previousOrdinal, prefetch, onOpenInEditor, readDraft,
+    reference = null,
   } = props;
   const editorButton = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -75,6 +93,55 @@ export function ProjectMethodInspector(props: InspectorProps) {
   const [mode, setMode] = useState<InspectorMode>('actual');
   const [side, setSide] = useState<InspectorSide>('after');
   const [showGuides, setShowGuides] = useState(false);
+  // Reference: the pinned result beside this one. Swapping outlives Previous and Next, like the side itself.
+  const [swapped, setSwapped] = useState(false);
+  const [referenceLoad, setReferenceLoad] = useState<ReferenceLoad | null>(null);
+  const referenceOrdinal = reference && reference.ordinal !== ordinal ? reference.ordinal : null;
+  if (side === 'reference' && !reference) setSide('after');
+  // The ordinal a load was started for; reset when the pin moves so the new one loads.
+  const requested = useRef<number | null>(null);
+  if (referenceLoad && referenceLoad.ordinal !== reference?.ordinal) {
+    requested.current = null;
+    setReferenceLoad(null);
+  }
+  const referenceFailed = referenceLoad?.ordinal === referenceOrdinal && referenceLoad?.candidate === null;
+  const shownSide: InspectorSide = side === 'reference' && (referenceOrdinal === null || referenceFailed) ? 'after' : side;
+  const wantReference = shownSide === 'reference' && referenceOrdinal !== null && valid;
+  useEffect(() => {
+    // Loaded only once Reference is chosen, through the same loader as the open photo.
+    if (!wantReference || !rasters || referenceOrdinal === null || requested.current === referenceOrdinal) return;
+    requested.current = referenceOrdinal;
+    let active = true;
+    let settled = false;
+    setReferenceLoad({ ordinal: referenceOrdinal, candidate: undefined });
+    const settle = (load: ReferenceLoad) => { settled = true; if (active) setReferenceLoad(load); };
+    void rasters.inspect(referenceOrdinal).then(value => {
+      const result = value?.ordinal === referenceOrdinal ? value.result : undefined;
+      settle(result?.kind === 'full' ? { ordinal: referenceOrdinal, candidate: result.record.candidate }
+        : { ordinal: referenceOrdinal, candidate: null, reason: result ? COPY.referenceUnavailable : COPY.referenceDraft });
+    }).catch(() => settle({ ordinal: referenceOrdinal, candidate: null, reason: COPY.referenceUnavailable }));
+    return () => {
+      active = false;
+      if (settled) return;
+      // Left before it arrived: forget the request so choosing Reference again starts it afresh.
+      if (requested.current === referenceOrdinal) requested.current = null;
+      setReferenceLoad(current => current?.ordinal === referenceOrdinal && current.candidate === undefined ? null : current);
+    };
+  }, [wantReference, rasters, referenceOrdinal]);
+  // Two full results at most: the pinned one is let go on close and when the pin moves or clears.
+  const heldReference = referenceLoad?.candidate ? referenceLoad.ordinal : null;
+  const releaseState = useRef({ rasters, ordinal });
+  releaseState.current = { rasters, ordinal };
+  useEffect(() => {
+    if (heldReference === null) return;
+    return () => { if (releaseState.current.ordinal !== heldReference) releaseState.current.rasters?.release(heldReference); };
+  }, [heldReference]);
+  const referenceView: ReferenceView | null = referenceOrdinal === null || !reference ? null : {
+    title: reference.title,
+    load: referenceLoad?.ordinal === referenceOrdinal ? referenceLoad : null,
+    swapped,
+    disabledReason: !valid ? COPY.referenceDraft : referenceFailed ? referenceLoad?.reason ?? COPY.referenceUnavailable : undefined,
+  };
   // The view controls live in the bar but only exist while a full-size result is on screen (never 100% for a failed check).
   const [controlsSlot, setControlsSlot] = useState<HTMLElement | null>(null);
   const hold = () => {
@@ -105,7 +172,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
           const gridKey = key === 'j' || key === 'k' || key === 'h';
           // Review's grid listens for J/K/H too. It must never move or toggle behind the open inspector.
           if (gridKey) event.stopPropagation();
-          if (!gridKey && key !== 'f' && key !== 'b' && key !== 'enter' && key !== 'g' && key !== 'a' && key !== 's' && key !== 'e') return;
+          if (!gridKey && key !== 'f' && key !== 'b' && key !== 'enter' && key !== 'g' && key !== 'a' && key !== 's' && key !== 'e' && key !== 'r') return;
           if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.nativeEvent.isComposing
             || !(event.target instanceof Element) || event.target.closest(EDITABLE)) return;
           if (key === 'enter') {
@@ -123,7 +190,8 @@ export function ProjectMethodInspector(props: InspectorProps) {
             hold();
             return;
           }
-          if ((key === 'g' && !guides) || (key === 'a' && !onAutoAdvance) || (key === 'e' && (!onOpenInEditor || !editorButton.current))) return;
+          if ((key === 'g' && !guides) || (key === 'a' && !onAutoAdvance) || (key === 'e' && (!onOpenInEditor || !editorButton.current))
+            || (key === 'r' && shownSide !== 'reference')) return;
           event.preventDefault();
           event.stopPropagation();
           if (key === 'j') next?.();
@@ -133,6 +201,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
           else if (key === 'a') onAutoAdvance?.(!autoAdvance);
           else if (key === 's') setSide(current => current === 'split' ? 'after' : 'split');
           else if (key === 'e') onOpenInEditor?.(editorButton.current!);
+          else if (key === 'r') setSwapped(current => !current);
           else setSide(current => current === 'before' ? 'after' : 'before');
         }}>
         <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-border px-3">
@@ -157,15 +226,16 @@ export function ProjectMethodInspector(props: InspectorProps) {
         </div>
         <Dialog.Description className="sr-only" id="method-inspector-help">{COPY.help}</Dialog.Description>
         <InspectorPixels key={identity.sequence} jobId={jobId} ordinal={ordinal} rasters={valid ? rasters : null}
-          keeping={keeping} mode={mode} side={side} controlsSlot={controlsSlot} onMode={setMode} onSide={setSide} guides={showGuides ? guides : null}
+          keeping={keeping} mode={mode} side={shownSide} reference={referenceView} controlsSlot={controlsSlot} onMode={setMode} onSide={setSide} guides={showGuides ? guides : null}
           nextOrdinal={nextOrdinal} previousOrdinal={previousOrdinal} prefetch={prefetch} readDraft={readDraft} />
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
 }
 
-function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, controlsSlot, onMode, onSide, guides, nextOrdinal, previousOrdinal, prefetch, readDraft }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters' | 'nextOrdinal' | 'previousOrdinal' | 'prefetch' | 'readDraft'> & {
+function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, reference, controlsSlot, onMode, onSide, guides, nextOrdinal, previousOrdinal, prefetch, readDraft }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters' | 'nextOrdinal' | 'previousOrdinal' | 'prefetch' | 'readDraft'> & {
   readonly guides: ProjectMethodGuides | null;
+  readonly reference: ReferenceView | null;
   readonly keeping: boolean;
   readonly mode: InspectorMode;
   readonly side: InspectorSide;
@@ -194,11 +264,39 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, control
     const neighbours = [nextOrdinal, previousOrdinal].filter((value): value is number => value !== undefined);
     if (loaded && neighbours.length) prefetchRef.current?.(neighbours);
   }, [loaded, nextOrdinal, previousOrdinal]);
-  if ((!rasters && !(keeping && result)) || load === null) return <ProjectMethodInspectorDraft ordinal={ordinal} read={readDraft} mode={mode} side={side} controlsSlot={controlsSlot} onMode={onMode} onSide={onSide} guides={guides} />;
+  if ((!rasters && !(keeping && result)) || load === null) return <ProjectMethodInspectorDraft ordinal={ordinal} read={readDraft} mode={mode} side={side === 'reference' ? 'after' : side}
+    controlsSlot={controlsSlot} onMode={onMode} onSide={onSide} guides={guides} reference={reference ? { disabledReason: COPY.referenceDraft } : null} />;
   if (!result) return <p className="p-4 text-[13px]" role="status">{COPY.loading}</p>;
   if (result.kind === 'needs-check') return <p className="p-4 text-[13px]" role="status">{COPY.failed(result.receipt.failures)}</p>;
+  const controls = controlsSlot ? createPortal(<ProjectMethodInspectorViewControls allowSplit mode={mode} side={side} onMode={onMode} onSide={onSide}
+    reference={reference ? { disabledReason: reference.disabledReason } : null} />, controlsSlot) : null;
+  if (side === 'reference' && reference) {
+    const pinned = reference.load?.candidate;
+    if (!pinned) return <>{controls}<p className="p-4 text-[13px]" role="status">{COPY.referenceLoading}</p></>;
+    const current = result.record.candidate;
+    const pair = reference.swapped
+      ? { left: current, right: pinned, leftLabel: COPY.thisSide, rightLabel: COPY.referenceSide }
+      : { left: pinned, right: current, leftLabel: COPY.referenceSide, rightLabel: COPY.thisSide };
+    return <>
+      {controls}
+      <ProjectMethodInspectorReferencePair key={ordinal} {...pair} mode={mode} />
+      <ReferenceDifference current={current} pinned={pinned} />
+    </>;
+  }
   return <>
-    {controlsSlot ? createPortal(<ProjectMethodInspectorViewControls allowSplit mode={mode} side={side} onMode={onMode} onSide={onSide} />, controlsSlot) : null}
+    {controls}
     <ProjectMethodInspectorViewport candidate={result.record.candidate} centerOnProduct guides={guides} mode={mode} side={side} />
   </>;
+}
+
+/** One line under the pair, in the grid's words: how this result differs from the pinned one. */
+function ReferenceDifference({ current, pinned }: { readonly current: InspectorViewportCandidate; readonly pinned: InspectorViewportCandidate }) {
+  const line = useMemo(() => {
+    const row = measureResult('current', current.preview);
+    const reference = measureResult('reference', pinned.preview);
+    if (!row || !reference) return null;
+    const reason = compareWithReference(row, reference)?.reason;
+    return reason ? referenceDifferenceLine(reason) : COPY.referenceMatches;
+  }, [current, pinned]);
+  return line ? <p className="shrink-0 border-t border-border px-3 py-1.5 text-center text-[12px] text-primary" data-inspector-reference-difference role="status">{line}</p> : null;
 }

@@ -8,7 +8,6 @@ import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/
 import { ASK_AREA_COPY } from './askAreaCopy';
 import {
   markEdgeDistance,
-  markEdgeSeeds,
   resampleAreaMaskNearest,
 } from '@/lib/selection/areaMaskFeather';
 import { createLatestAreaMaskGeometry } from '@/lib/selection/areaMaskOffMain';
@@ -58,35 +57,60 @@ const QUIET_STROKE_OPACITY = 0.4;
 /** A selection's wash is feathered at this size; the canvas scales it to the photo frame. */
 const SELECTION_WASH_EDGE = 1024;
 const DEFAULT_ASK_RGB: readonly [number, number, number] = [255, 122, 80];
+/** The outline's outer tone. */
+const MARK_HALO_RGB_VALUES: readonly [number, number, number] = [18, 18, 24];
 
-interface PaintAskMarkOptions {
+export interface PaintAskMarkOptions {
   readonly documentWidth: number;
   readonly documentHeight: number;
   readonly zoom: number;
-  /** Marks with light: the photo outside the area dims a little, the inside keeps its own colour. */
-  readonly fill: boolean;
-  /** The two-tone edge: light core inside, dark halo outside. */
-  readonly contour: boolean;
-  /** The edge in dashes: an intermediate answer (the quick pick) while the object finder still works. */
-  readonly dashed?: boolean;
+}
+
+/** The rows a mark's weights touch, measured from `of` itself; first > last when no weight is set. */
+export interface MarkRows {
+  readonly of: Float32Array;
+  readonly first: number;
+  readonly last: number;
 }
 
 /** A mark's wash-size weights and edge distances, which every layer of that mark (wash, edge) paints from. */
-interface MarkGeometry {
+export interface MarkGeometry {
   readonly washW: number;
   readonly washH: number;
   readonly weights: Float32Array;
   readonly dist: Float32Array;
+  /** Rows with any weight; a paint skips the rows beyond them (plus the edge's width). Absent: every row is read. */
+  readonly rows?: MarkRows;
 }
 
 const markGeometryCache = new WeakMap<Float32Array, MarkGeometry>();
+
+/** The first and last rows holding any non-zero weight; stops at the first hit from each end. */
+export function markRows(weights: Float32Array, width: number, height: number): MarkRows {
+  let first = height;
+  let last = -1;
+  for (let y = 0; y < height && first === height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) if (weights[row + x] !== 0) { first = y; break; }
+  }
+  for (let y = height - 1; y >= first && last === -1; y -= 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) if (weights[row + x] !== 0) { last = y; break; }
+  }
+  return { of: weights, first, last };
+}
+
+/** A geometry with its row bounds, measured once per mark. */
+function withMarkRows(geometry: Omit<MarkGeometry, 'rows'>): MarkGeometry {
+  return { ...geometry, rows: markRows(geometry.weights, geometry.washW, geometry.washH) };
+}
 
 /** Resamples the mark to the wash and measures its edge once per mark, not once per canvas or zoom step. */
 function markGeometry(displayedMask: AskAreaWashMask, washW: number, washH: number): MarkGeometry {
   const cached = markGeometryCache.get(displayedMask.data);
   if (cached && cached.washW === washW && cached.washH === washH) return cached;
   const weights = resampleAreaMaskNearest(displayedMask.data, displayedMask.width, displayedMask.height, washW, washH);
-  const geometry = { washW, washH, weights, dist: markEdgeDistance(weights, washW, washH) };
+  const geometry = withMarkRows({ washW, washH, weights, dist: markEdgeDistance(weights, washW, washH) });
   markGeometryCache.set(displayedMask.data, geometry);
   return geometry;
 }
@@ -107,80 +131,207 @@ const latestSelectionGeometry = createLatestAreaMaskGeometry();
  * The release frame's wash: the selection resampled to the display wash, not yet feathered, with a 1 px outline
  * (the edge seeds without the chamfer). The feathered wash and the full outline replace it once the worker answers.
  */
-function hardSelectionWash(selection: Selection, documentWidth: number, documentHeight: number): AskAreaWashMask {
+export function hardSelectionWash(selection: Selection, documentWidth: number, documentHeight: number): AskAreaWashMask {
   const { washW, washH } = selectionWashSize(documentWidth, documentHeight);
   const data = resampleAreaMaskNearest(selection.data, documentWidth, documentHeight, washW, washH);
   const wash = Object.freeze({ data, width: washW, height: washH });
   const geom = markWashSize(documentWidth, documentHeight);
-  const weights = resampleAreaMaskNearest(data, washW, washH, geom.washW, geom.washH);
-  markGeometryCache.set(data, { washW: geom.washW, washH: geom.washH, weights, dist: markEdgeSeeds(weights, geom.washW, geom.washH) });
+  markGeometryCache.set(data, hardWashGeometry(data, washW, washH, geom.washW, geom.washH));
   return wash;
 }
 
-/** The display wash's size for a selection: longest edge SELECTION_WASH_EDGE, as `selectionWashMask` sizes it. */
+/**
+ * `resampleAreaMaskNearest` of the hard wash to the outline canvas and `markEdgeSeeds` of that, with its row bounds,
+ * reading only the rows the selection touches: rows with no weight stay zero and, a row beyond the bounds, hold no
+ * edge pixel (the seeds' large number).
+ */
+export function hardWashGeometry(small: Float32Array, smallW: number, smallH: number, outW: number, outH: number): MarkGeometry {
+  const smallRows = markRows(small, smallW, smallH);
+  const weights = new Float32Array(outW * outH);
+  const columns = new Int32Array(outW);
+  for (let x = 0; x < outW; x += 1) columns[x] = Math.min(smallW - 1, Math.floor(((x + 0.5) * smallW) / outW));
+  let first = outH;
+  let last = -1;
+  if (smallRows.first <= smallRows.last) {
+    for (let y = 0; y < outH; y += 1) {
+      const srcY = Math.min(smallH - 1, Math.floor(((y + 0.5) * smallH) / outH));
+      if (srcY < smallRows.first || srcY > smallRows.last) continue;
+      const srcRow = srcY * smallW;
+      const dstRow = y * outW;
+      let any = false;
+      for (let x = 0; x < outW; x += 1) {
+        const v = small[srcRow + columns[x]!]!;
+        weights[dstRow + x] = v;
+        if (v !== 0) any = true;
+      }
+      if (any) { if (first === outH) first = y; last = y; }
+    }
+  }
+  const dist = new Float32Array(outW * outH).fill(1e6);
+  // A pixel is an edge pixel when one of its four neighbours is on the other side of the half-weight edge; only rows
+  // inside the bounds or touching them can have an inside neighbour.
+  const lo = Math.max(0, first - 1);
+  const hi = Math.min(outH - 1, last + 1);
+  for (let y = lo; y <= hi; y += 1) {
+    const row = y * outW;
+    for (let x = 0; x < outW; x += 1) {
+      const i = row + x;
+      const here = weights[i]! > 0.5;
+      if ((x > 0 && (weights[i - 1]! > 0.5) !== here) || (x < outW - 1 && (weights[i + 1]! > 0.5) !== here)
+        || (y > 0 && (weights[i - outW]! > 0.5) !== here) || (y < outH - 1 && (weights[i + outW]! > 0.5) !== here)) {
+        dist[i] = 0;
+      }
+    }
+  }
+  return { washW: outW, washH: outH, weights, dist, rows: { of: weights, first, last } };
+}
+
+/** The display wash's size for a selection: longest edge SELECTION_WASH_EDGE, rounded per axis. */
 function selectionWashSize(width: number, height: number): { washW: number; washH: number } {
   const scale = Math.min(1, SELECTION_WASH_EDGE / Math.max(width, height));
   return { washW: Math.max(1, Math.round(width * scale)), washH: Math.max(1, Math.round(height * scale)) };
 }
 
-/** Paints one layer of a mark (its wash, its edge, or both) into a canvas the size of the photo frame. */
-function paintAskMark(element: HTMLCanvasElement, displayedMask: AskAreaWashMask, options: PaintAskMarkOptions): void {
-  let context: CanvasRenderingContext2D | null = null;
-  try {
-    context = element.getContext('2d');
-  } catch {
-    context = null;
+/** One canvas layer of a mark: its wash (`fill`), its edge (`contour`), or both. */
+export interface AskMarkLayer {
+  /** Marks with light: the photo outside the area dims a little, the inside keeps its own colour. */
+  readonly fill: boolean;
+  /** The two-tone edge: light core inside, dark halo outside. */
+  readonly contour: boolean;
+  /** The edge in dashes: an intermediate answer (the quick pick) while the object finder still works. */
+  readonly dashed?: boolean;
+}
+
+const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+/** An RGBA pixel as one 32-bit word of an ImageData's Uint32Array view. */
+function packRgba(r: number, g: number, b: number, a: number): number {
+  return LITTLE_ENDIAN ? ((a << 24) | (b << 16) | (g << 8) | r) >>> 0 : ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
+}
+
+const WHITE_RGB = packRgba(255, 255, 255, 0);
+const BLACK_RGB = packRgba(0, 0, 0, 0);
+const HALO_RGB = packRgba(MARK_HALO_RGB_VALUES[0], MARK_HALO_RGB_VALUES[1], MARK_HALO_RGB_VALUES[2], 0);
+/** A pixel's colour word with alpha `a` added (alpha sits in its own byte, so this is an or). */
+function withAlpha(rgb: number, a: number): number {
+  return (rgb | (LITTLE_ENDIAN ? a << 24 : a)) >>> 0;
+}
+
+/** One layer's pixel for weight `w` and edge distance `d` at (x, y). */
+function markPixel(layer: AskMarkLayer, w: number, d: number, x: number, y: number, line: number, dashCell: number): number {
+  // Two-tone contour: a light core inside the area's half-weight edge and a dark halo just outside it, and each tone's
+  // outer half pixel fades with its distance, so the line is smooth at screen scale rather than stepped.
+  const cover = layer.contour ? Math.min(1, Math.max(0, line + 0.5 - d)) : 0;
+  const gap = layer.dashed === true && cover > 0 && ((Math.floor(x / dashCell) + Math.floor(y / dashCell)) & 1) === 1;
+  if (cover > 0 && !gap) {
+    return w > 0.5 ? withAlpha(WHITE_RGB, Math.round(240 * cover)) : withAlpha(HALO_RGB, Math.round(215 * cover));
   }
-  if (!context) return;
-  const openDocument = { width: options.documentWidth, height: options.documentHeight };
-  const { zoom } = options;
+  if (!layer.fill) return 0;
+  // Light, not paint: a faint lift inside (a black or white object keeps its own colour) and the rest of the photo
+  // dimmed, so the marked part is the brightest thing on the canvas.
+  const lift = w * MARK_LIFT_ALPHA_MAX;
+  const dim = (1 - w) * MARK_DIM_ALPHA_MAX;
+  const alpha = lift >= dim ? Math.round(lift) : Math.round(dim);
+  if (alpha <= 0) return 0;
+  return withAlpha(lift >= dim ? WHITE_RGB : BLACK_RGB, alpha);
+}
 
-  const { scale, washW, washH } = markWashSize(openDocument.width, openDocument.height);
-  if (element.width !== washW) element.width = washW;
-  if (element.height !== washH) element.height = washH;
+let askMarkPixelPasses = 0;
+/** How many times a mark's pixels have been walked (one walk paints every layer of the mark); tests read it. */
+export function askMarkPixelPassCount(): number {
+  return askMarkPixelPasses;
+}
 
-  const image = context.createImageData(washW, washH);
-  const pixels = image.data;
-  const { weights, dist } = markGeometry(displayedMask, washW, washH);
-  // Two-tone contour: a light core inside the area's half-weight edge and a dark halo just outside it, so the mark
-  // reads on light, dark, warm and saturated photo content alike. Widths are held near MARK_LINE_SCREEN_PX on
-  // screen whatever the zoom, so a zoomed-out photo keeps a visible edge, and each tone's outer half pixel fades
-  // with its distance, so the line is smooth at screen scale rather than stepped.
-  const washPerScreenPx = scale / Math.max(0.05, zoom);
+/**
+ * Writes every pixel of each layer into its target (a Uint32Array over that layer's ImageData) in one walk. Rows
+ * beyond the mark's row bounds, widened by the edge's width, are the same in every column and are filled whole;
+ * without bounds measured from these very weights, every row is walked.
+ */
+export function paintAskMarkPixels(
+  targets: readonly Uint32Array[],
+  layers: readonly AskMarkLayer[],
+  geometry: MarkGeometry,
+  line: number,
+  dashCell: number,
+): void {
+  askMarkPixelPasses += 1;
+  const { washW, washH, weights, dist, rows } = geometry;
+  let lo = 0;
+  let hi = washH - 1;
+  if (rows && rows.of === weights) {
+    // Beyond the last weighted row there is no edge; the edge's distance grows at least a row per row, so a margin of
+    // the line's width plus its fading half pixel (and the edge pixel's own row) leaves nothing out.
+    const margin = Math.ceil(line + 0.5) + 1;
+    lo = Math.max(0, rows.first - margin);
+    hi = Math.min(washH - 1, rows.last + margin);
+  }
+  const count = layers.length;
+  for (let k = 0; k < count; k += 1) {
+    // A row with no weight and no edge: the dim of the fill, or nothing.
+    const empty = layers[k]!.fill ? withAlpha(BLACK_RGB, MARK_DIM_ALPHA_MAX) : 0;
+    const target = targets[k]!;
+    if (lo > hi) { target.fill(empty); continue; }
+    target.fill(empty, 0, lo * washW);
+    target.fill(empty, (hi + 1) * washW);
+  }
+  const first = layers[0];
+  const second = count > 1 ? layers[1] : undefined;
+  const firstTarget = targets[0];
+  const secondTarget = targets[1];
+  if (!first || !firstTarget) return;
+  for (let y = lo; y <= hi; y += 1) {
+    const row = y * washW;
+    for (let x = 0; x < washW; x += 1) {
+      const i = row + x;
+      const w = weights[i]!;
+      const d = dist[i]!;
+      firstTarget[i] = markPixel(first, w, d, x, y, line, dashCell);
+      if (second && secondTarget) secondTarget[i] = markPixel(second, w, d, x, y, line, dashCell);
+    }
+  }
+}
+
+/** Each canvas's ImageData and its 32-bit view, reused while the canvas keeps its size. */
+const markImageCache = new WeakMap<HTMLCanvasElement, { readonly image: ImageData; readonly words: Uint32Array }>();
+
+function markImage(element: HTMLCanvasElement, context: CanvasRenderingContext2D, width: number, height: number) {
+  const cached = markImageCache.get(element);
+  if (cached && cached.image.width === width && cached.image.height === height) return cached;
+  const image = context.createImageData(width, height);
+  const entry = { image, words: new Uint32Array(image.data.buffer, image.data.byteOffset, width * height) };
+  markImageCache.set(element, entry);
+  return entry;
+}
+
+export interface PaintAskMarkTarget {
+  readonly element: HTMLCanvasElement;
+  readonly layer: AskMarkLayer;
+}
+
+/** Paints the layers of one mark (at most two: its wash and its edge) into canvases the size of the photo frame. */
+export function paintAskMark(targets: readonly PaintAskMarkTarget[], displayedMask: AskAreaWashMask, options: PaintAskMarkOptions): void {
+  const { scale, washW, washH } = markWashSize(options.documentWidth, options.documentHeight);
+  const ready: Array<{ readonly context: CanvasRenderingContext2D; readonly image: ImageData; readonly words: Uint32Array; readonly layer: AskMarkLayer }> = [];
+  for (const { element, layer } of targets.slice(0, 2)) {
+    let context: CanvasRenderingContext2D | null = null;
+    try {
+      context = element.getContext('2d');
+    } catch {
+      context = null;
+    }
+    if (!context) continue;
+    if (element.width !== washW) element.width = washW;
+    if (element.height !== washH) element.height = washH;
+    ready.push({ context, ...markImage(element, context, washW, washH), layer });
+  }
+  if (ready.length === 0) return;
+  const geometry = markGeometry(displayedMask, washW, washH);
+  // Widths are held near MARK_LINE_SCREEN_PX on screen whatever the zoom, so a zoomed-out photo keeps a visible edge.
+  const washPerScreenPx = scale / Math.max(0.05, options.zoom);
   const line = Math.max(0.75, MARK_LINE_SCREEN_PX * washPerScreenPx);
   const dashCell = Math.max(2, Math.round(MARK_DASH_SCREEN_PX * washPerScreenPx));
-  for (let i = 0; i < weights.length; i += 1) {
-    const w = weights[i]!;
-    const isIn = w > 0.5;
-    const d = dist[i]!;
-    let r: number;
-    let g: number;
-    let b: number;
-    let alpha = 0;
-    const cover = options.contour ? Math.min(1, Math.max(0, line + 0.5 - d)) : 0;
-    const gap = options.dashed === true && cover > 0
-      && ((Math.floor((i % washW) / dashCell) + Math.floor(Math.floor(i / washW) / dashCell)) & 1) === 1;
-    if (cover > 0 && !gap) {
-      if (isIn) { r = 255; g = 255; b = 255; alpha = Math.round(240 * cover); }
-      else { r = MARK_HALO_RGB[0]; g = MARK_HALO_RGB[1]; b = MARK_HALO_RGB[2]; alpha = Math.round(215 * cover); }
-    } else if (!options.fill) {
-      continue;
-    } else {
-      // Light, not paint: a faint lift inside (a black or white object keeps its own colour) and the rest of the
-      // photo dimmed, so the marked part is the brightest thing on the canvas.
-      const lift = w * MARK_LIFT_ALPHA_MAX;
-      const dim = (1 - w) * MARK_DIM_ALPHA_MAX;
-      if (lift >= dim) { r = 255; g = 255; b = 255; alpha = Math.round(lift); }
-      else { r = 0; g = 0; b = 0; alpha = Math.round(dim); }
-      if (alpha <= 0) continue;
-    }
-    const idx = i * 4;
-    pixels[idx] = r;
-    pixels[idx + 1] = g;
-    pixels[idx + 2] = b;
-    pixels[idx + 3] = alpha;
-  }
-  context.putImageData(image, 0, 0);
+  paintAskMarkPixels(ready.map((entry) => entry.words), ready.map((entry) => entry.layer), geometry, line, dashCell);
+  for (const { context, image } of ready) context.putImageData(image, 0, 0);
 }
 
 /** The Ask accent from a CSS colour string (hex or rgb), or the default accent. */
@@ -219,7 +370,6 @@ const MARK_DIM_ALPHA_MAX = 64;
 /** The outline traces itself on along the real contour this long after a Point mark lands, then light runs round it once. */
 const TRACE_MS = 350;
 const SHIMMER_MS = 650;
-const MARK_HALO_RGB: readonly [number, number, number] = [18, 18, 24];
 
 /** Kept here for its callers; the function lives with the area-mask worker that also runs it. */
 export { markEdgeDistance };
@@ -507,7 +657,7 @@ export function AskAreaCanvasOverlay({
     })).then((geometry) => {
       if (!geometry) return;
       const wash = Object.freeze({ data: geometry.feathered, width: washW, height: washH });
-      markGeometryCache.set(geometry.feathered, { washW: geom.washW, washH: geom.washH, weights: geometry.weights, dist: geometry.dist });
+      markGeometryCache.set(geometry.feathered, withMarkRows({ washW: geom.washW, washH: geom.washH, weights: geometry.weights, dist: geometry.dist }));
       featheredSelectionWashCache.set(washedSelection, wash);
       if (current) setFeatheredWash({ selection: washedSelection, wash });
     });
@@ -565,11 +715,14 @@ export function AskAreaCanvasOverlay({
     if (!visible || !openDocument || !displayedMask) return;
     if (displayedMask.data.length !== displayedMask.width * displayedMask.height) return;
     const paint = { documentWidth: openDocument.width, documentHeight: openDocument.height, zoom };
-    if (fillCanvasRef.current) paintAskMark(fillCanvasRef.current, displayedMask, { ...paint, fill: !outline, contour: false });
-    if (canvasRef.current) paintAskMark(canvasRef.current, displayedMask, { ...paint, fill: false, contour: true });
+    // The wash and the edge are painted in one walk over the mark's pixels.
+    const layers: PaintAskMarkTarget[] = [];
+    if (fillCanvasRef.current) layers.push({ element: fillCanvasRef.current, layer: { fill: !outline, contour: false } });
+    if (canvasRef.current) layers.push({ element: canvasRef.current, layer: { fill: false, contour: true } });
+    paintAskMark(layers, displayedMask, paint);
     if (objectCanvasRef.current && objectMask) {
-      paintAskMark(objectCanvasRef.current, { data: objectMask, width: openDocument.width, height: openDocument.height },
-        { ...paint, fill: false, contour: true });
+      paintAskMark([{ element: objectCanvasRef.current, layer: { fill: false, contour: true } }],
+        { data: objectMask, width: openDocument.width, height: openDocument.height }, paint);
     }
   }, [displayedMask, objectMask, openDocument, outline, visible, zoom]);
 
@@ -578,8 +731,9 @@ export function AskAreaCanvasOverlay({
   useEffect(() => {
     if (!visible || !openDocument || !quickMask || !quickCanvasRef.current) return;
     if (quickMask.length !== openDocument.width * openDocument.height) return;
-    paintAskMark(quickCanvasRef.current, { data: quickMask, width: openDocument.width, height: openDocument.height },
-      { documentWidth: openDocument.width, documentHeight: openDocument.height, zoom, fill: false, contour: true, dashed: true });
+    paintAskMark([{ element: quickCanvasRef.current, layer: { fill: false, contour: true, dashed: true } }],
+      { data: quickMask, width: openDocument.width, height: openDocument.height },
+      { documentWidth: openDocument.width, documentHeight: openDocument.height, zoom });
   }, [openDocument, quickMask, visible, zoom]);
 
   // A Point mark that just landed traces its outline on, then light runs round it once; at once under reduced motion.
