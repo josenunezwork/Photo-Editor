@@ -254,6 +254,36 @@ export function generalImageSubjectRim(source: Uint8Array, width: number, height
       return rim;
     }
   }
+  return nullSubjectRim(source, width, height).slice();
+}
+/** Counts for the null-subject rim memo: `computed` Sobel passes, `memoHits` reuses of a verified-equal source. */
+export const subjectRimStats = { computed: 0, memoHits: 0 };
+type NullRimEntry = { width: number; height: number; snapshot: Uint8Array; rim: Uint8Array };
+// The `before` raster of a review is the same working source on every review turn of a task, so its null-subject rim
+// is kept per source buffer. A hit needs the same width/height and a byte-equal snapshot: a mutated buffer misses.
+const nullRimMemo = new WeakMap<Uint8Array, NullRimEntry>();
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  const words = a.length >>> 2;
+  if (a.byteOffset % 4 === 0 && b.byteOffset % 4 === 0) {
+    const a32 = new Uint32Array(a.buffer, a.byteOffset, words), b32 = new Uint32Array(b.buffer, b.byteOffset, words);
+    for (let i = 0; i < words; i++) if (a32[i] !== b32[i]) return false;
+    for (let i = words * 4; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+function nullSubjectRim(source: Uint8Array, width: number, height: number): Uint8Array {
+  const cached = nullRimMemo.get(source);
+  if (cached && cached.width === width && cached.height === height && sameBytes(cached.snapshot, source)) { subjectRimStats.memoHits++; return cached.rim; }
+  const rim = computeNullSubjectRim(source, width, height);
+  subjectRimStats.computed++;
+  nullRimMemo.set(source, { width, height, snapshot: source.slice(), rim });
+  return rim;
+}
+function computeNullSubjectRim(source: Uint8Array, width: number, height: number): Uint8Array {
+  const N = width * height;
   const lum = new Float32Array(N), magnitude = new Float32Array(N);
   for (let i = 0; i < N; i++) lum[i] = 0.299 * source[i * 4]! + 0.587 * source[i * 4 + 1]! + 0.114 * source[i * 4 + 2]!;
   const histogram = new Uint32Array(1024); let samples = 0;
