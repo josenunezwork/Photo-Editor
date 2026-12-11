@@ -7,7 +7,7 @@
 
 import type { RecentFileEntry } from '@/lib/recent/recent';
 
-import type { LibraryProject, RecentAsset } from './types';
+import type { LibraryDocumentFolderSource, LibraryDocumentRef, LibraryProject, RecentAsset } from './types';
 
 /**
  * A short, human-friendly "time since" label for a recent entry's timestamp,
@@ -79,4 +79,29 @@ export function recentLibraryHandle(entry: RecentFileEntry, projects: readonly L
   });
   if (refs.length !== 1) return undefined;
   return refs[0].source.kind === 'handle' ? refs[0].source.handle : refs[0].originalHandle;
+}
+
+// The folder file a photo reopens from: a live folder source, or a kept photo's `originalFolder`
+// (a handle original wins, as everywhere else a record carries both).
+function refFolderLink(ref: LibraryDocumentRef): LibraryDocumentFolderSource | undefined {
+  if (ref.source.kind === 'folder') return ref.source;
+  if (ref.source.kind === 'handle' || ref.originalHandle || !ref.originalFolder) return undefined;
+  return { kind: 'folder', grantId: ref.originalFolder.grantId, path: ref.originalFolder.path };
+}
+
+/**
+ * The desktop folder file a recent entry reopens from, when its Library photo is linked by folder
+ * grant (live or kept). Callers try `recentLibraryHandle` first; this answers only when that has no
+ * handle. Same name identity and ambiguity refusal: one matching photo, counting handle and folder
+ * photos together, or nothing. Read it with `readLinkedFile(link, { prompt: false })`.
+ */
+export function recentLibraryLink(entry: RecentFileEntry, projects: readonly LibraryProject[]): LibraryDocumentFolderSource | undefined {
+  if (entry.kind !== 'image') return undefined;
+  const refs = projects.flatMap(project => project.documents).filter(ref => {
+    const handle = ref.source.kind === 'handle' ? ref.source.handle : ref.originalHandle;
+    if (handle) return handle.name === entry.name || ref.title === entry.name;
+    const link = refFolderLink(ref);
+    return !!link && (link.path.slice(link.path.lastIndexOf('/') + 1) === entry.name || ref.title === entry.name);
+  });
+  return refs.length === 1 ? refFolderLink(refs[0]) : undefined;
 }
