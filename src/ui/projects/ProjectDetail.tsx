@@ -1538,6 +1538,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       auditContext,
       ...(look ? { look } : {}),
       ...(presetRuns ? { presetRuns, onPresetsSettled: (summary: string) => actions?.showToast(summary, 'info') } : {}),
+      onOverFileSizeCap: (summary: string) => actions?.showToast(summary, 'info'),
       resolveDocumentFile: resolveProjectDocumentFile,
       runBatch: batchExport.run,
       request,

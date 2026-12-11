@@ -369,6 +369,12 @@ export interface ConfiguredBatchExportInput {
   readonly presetRuns?: readonly PresetExportRun[];
   /** Called once a several-preset export ends, with one line naming each preset's count. */
   readonly onPresetsSettled?: (summary: string) => void;
+  /**
+   * Called once a one-preset export ends with photos the file-size limit could not bring under it, with the line
+   * naming them. Not called when no limit was set or every written photo met it. A several-preset export adds its
+   * presets' lines to the `onPresetsSettled` summary instead.
+   */
+  readonly onOverFileSizeCap?: (summary: string) => void;
   readonly resolveDocumentFile: (ref: LibraryDocumentRef) => Promise<File | null>;
   readonly runBatch: (
     project: Pick<LibraryProject, 'id' | 'name' | 'createdAt'>,
@@ -387,7 +393,17 @@ export async function runConfiguredBatchExport(input: ConfiguredBatchExportInput
   if (runs && runs.length >= MIN_PRESET_BATCH && input.destination.kind !== 'downloads') {
     return runPresetBatchExport(input, runs);
   }
-  return runSingleConfiguredBatchExport(input);
+  const single = await runSingleConfiguredBatchExport(input);
+  if (single.overCapSummary) input.onOverFileSizeCap?.(single.overCapSummary);
+  return single.outcome;
+}
+
+/** The photos this export actually handed over: a folder or ZIP lists them; downloads count only a completed run. */
+function writtenPhotoIds(refs: readonly LibraryDocumentRef[], outcome: ProjectBatchExportOutcome): ReadonlySet<string> {
+  if (outcome.delivery) return new Set(outcome.delivery.written);
+  if (outcome.termination !== 'completed' || outcome.unrequested !== 0) return new Set();
+  const failed = new Set(outcome.summary.failed.map(failure => failure.id));
+  return new Set(refs.filter(ref => !failed.has(ref.id)).map(ref => ref.id));
 }
 
 /**
@@ -402,7 +418,13 @@ async function runPresetBatchExport(
   const { destination, project, request } = input;
   let archive = null as Promise<StagedZipArchive> | null;
   const sharedArchive = () => archive ??= openStagedZipArchive(project.name);
+  // Each preset has its own limit, so each names its own photos on its own line.
+  const keepOverCap = (presetName: string, single: SingleExportResult) => {
+    if (single.overCapSummary) overCapLines.push(COPY.presets.several.templateProblem(presetName, single.overCapSummary));
+    return single.outcome;
+  };
   let zipIssue = null as 'stopped' | 'failed' | null;
+  const overCapLines: string[] = [];
   try {
     const sequence = await runPresetSequence(runs, async (run, index) => {
       if (!request.current()) return null;
@@ -411,11 +433,11 @@ async function runPresetBatchExport(
       if (destination.kind === 'folder') {
         const directory = await destination.directory.getDirectoryHandle(run.folderName, { create: true });
         if (!request.current()) return null;
-        return runSingleConfiguredBatchExport({ ...single, destination: { kind: 'folder', directory } });
+        return keepOverCap(run.presetName, await runSingleConfiguredBatchExport({ ...single, destination: { kind: 'folder', directory } }));
       }
-      return runSingleConfiguredBatchExport(single, {
+      return keepOverCap(run.presetName, await runSingleConfiguredBatchExport(single, {
         openZip: async options => zipSectionWriter(await sharedArchive(), run.folderName, options, false),
-      });
+      }));
     });
     const stopped = sequence.results.some(result => result.status !== 'completed');
     const last = sequence.outcomes.at(-1) ?? null;
@@ -435,17 +457,26 @@ async function runPresetBatchExport(
       stopped,
       ...(zipIssue ? { discardDelivered: zipIssue === 'stopped' ? DELIVERY_COPY.zipStopped : DELIVERY_COPY.failed } : {}),
     });
-    input.onPresetsSettled?.(COPY.presets.several.summary(sequence.results, zipIssue !== null && destination.kind === 'zip'));
+    const summary = COPY.presets.several.summary(sequence.results, zipIssue !== null && destination.kind === 'zip');
+    // A ZIP that was never downloaded wrote nothing, so it names no photo as over the limit.
+    const shownOverCap = destination.kind === 'zip' && zipIssue !== null ? [] : overCapLines;
+    input.onPresetsSettled?.([summary, ...shownOverCap].join(' '));
     return merged;
   } finally {
     if (archive) await archive.then(opened => opened.dispose(), () => {});
   }
 }
 
+interface SingleExportResult {
+  readonly outcome: ProjectBatchExportOutcome | null;
+  /** The end line naming written photos still over the file-size limit; null when there are none. */
+  readonly overCapSummary: string | null;
+}
+
 async function runSingleConfiguredBatchExport(
   input: ConfiguredBatchExportInput,
   part?: { readonly openZip?: (options: BatchExportDeliveryOptions | undefined) => Promise<ProjectExportWriter> },
-): Promise<ProjectBatchExportOutcome | null> {
+): Promise<SingleExportResult> {
   const { project, scope, refs, names: plan, settings, destination, resolveDocumentFile, runBatch, request, progress } = input;
   const longEdge = resolveBatchExportLongEdgePx(settings);
   const plannedNames = plan.map(entry => entry.fileName);
@@ -468,6 +499,8 @@ async function runSingleConfiguredBatchExport(
   const resolvedByPlannedName = new Map<string, ResolvedPhoto>();
   const writtenRows: BatchExportListRow[] = [];
   const written = new Map<string, string>();
+  // Photos exported at their smallest because the file-size limit could not be met, by photo id.
+  const overCapById = new Map<string, { readonly name: string; readonly capKb: number }>();
   const auditContext = settings.includeExportAuditCsv === true ? input.auditContext : undefined;
   const manifestNames = [
     ...(settings.includeExportListCsv ? [BATCH_EXPORT_LIST_FILE_NAME] : []),
@@ -539,6 +572,8 @@ async function runSingleConfiguredBatchExport(
           ref, splitBatchExportPath(plannedName).name, settings, resolveDocumentFile, current,
         );
         if (!detailed) return null;
+        if (detailed.overFileSizeCap) overCapById.set(ref.id, { name: plannedName, capKb: detailed.overFileSizeCap.capKb });
+        else overCapById.delete(ref.id);
         if (deliveryOptions) {
           const meta = {
             refId: ref.id,
@@ -558,16 +593,25 @@ async function runSingleConfiguredBatchExport(
     request,
     progress,
   );
+  let overCapSummary = null as string | null;
+  if (outcome && overCapById.size > 0) {
+    const writtenIds = writtenPhotoIds(refs, outcome);
+    const over = refs.flatMap(ref => {
+      const entry = writtenIds.has(ref.id) ? overCapById.get(ref.id) : undefined;
+      return entry ? [entry] : [];
+    });
+    if (over.length > 0) overCapSummary = COPY.fileSize.overCapSummary(over.map(entry => entry.name), over[0].capKb);
+  }
   if (!downloadsDeliverer || !outcome || !deliveryOptions || outcome.summary.succeeded === 0) {
-    return outcome;
+    return { outcome, overCapSummary };
   }
   if (outcome.termination === 'stopped' || !request.current() || !outcome.current()) {
-    return { ...outcome, manifestIssue: 'stopped' };
+    return { outcome: { ...outcome, manifestIssue: 'stopped' }, overCapSummary };
   }
   try {
     downloadsDeliverer.finish();
   } catch {
-    return { ...outcome, manifestIssue: 'failed' };
+    return { outcome: { ...outcome, manifestIssue: 'failed' }, overCapSummary };
   }
-  return outcome;
+  return { outcome, overCapSummary };
 }
