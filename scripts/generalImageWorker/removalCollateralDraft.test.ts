@@ -26,8 +26,9 @@ function measure(source: (x: number, y: number) => number[], reply: (x: number, 
   }
   const before = [Uint8Array.from(src), Uint8Array.from(out)];
   const report = measureRemovalCollateralDraft(src, out, zone, lock, W, H, options.softZone === false ? null : { core, protectedPixels: new Uint8Array(P) });
-  expect(src).toEqual(before[0]);
-  expect(out).toEqual(before[1]);
+  // Byte comparison: toEqual walks a 1 MiB typed array element by element (about 2.8 s each, most of this file's time).
+  expect(Buffer.compare(src, before[0]!)).toBe(0);
+  expect(Buffer.compare(out, before[1]!)).toBe(0);
   return report;
 }
 
