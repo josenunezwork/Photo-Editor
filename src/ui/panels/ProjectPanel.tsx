@@ -399,7 +399,7 @@ export function ProjectPanel() {
         </Tooltip>
       </div>
 
-      <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} />
+      <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss} />
       <ProjectCleanupNotice />
       <ProjectVersionSaveNotice view={versionSave.view} resultRef={versionSave.resultRef} onRetry={versionSave.retry} onDismiss={versionSave.dismiss} onViewVersions={versionSave.viewVersions} />
 

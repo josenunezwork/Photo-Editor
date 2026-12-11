@@ -57,8 +57,13 @@ export function ProjectBatchExportStatus({
   return <section aria-label={COPY.status} className="mt-2 min-w-0 max-w-full space-y-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="min-w-0 break-words font-medium text-primary">{COPY.scope(view.projectName, view.scope, view.total)}</p>
-      <button aria-disabled={!pending || view.phase === 'stopping'} className="focus-ring min-h-7 rounded border border-border bg-input px-2 py-1 hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-        onClick={pending ? onStop : undefined} type="button">{COPY[view.phase]}</button>
+      {pending
+        ? <button aria-disabled={view.phase === 'stopping'} className="focus-ring min-h-7 rounded border border-border bg-input px-2 py-1 hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          onClick={onStop} type="button">{COPY[view.phase]}</button>
+        : <span className="flex items-center gap-2">
+          <span data-export-phase="true">{COPY[view.phase]}</span>
+          {onDismiss ? <button className="focus-ring inline-flex h-6 items-center rounded border border-border bg-panel px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={onDismiss} type="button">{COPY.dismiss}</button> : null}
+        </span>}
     </div>
     <p aria-live="polite" aria-atomic="true" className="min-w-0 max-w-full break-words">{view.phase === 'running' ? COPY.exporting : COPY[view.phase]} · {pending ? projectBatchExportPendingLine(view, false)
       : view.phase === 'unconfirmed' ? COPY.unconfirmedDetail : COPY.result(view.requested, view.failed, view.unrequested)}</p>
