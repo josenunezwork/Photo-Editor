@@ -1,12 +1,15 @@
 // The `folders` section: file access limited to folders the person chose in main's own dialog.
 //
 // - `pick`: `dialog.showOpenDialog` (openDirectory), parented to the app window; makes or reuses a grant.
-// - `grants`, `forget` (drops the grant only, never files).
+// - `grants`, `forget` (drops the grant only, never files; works on a `gone` grant too).
 // - `entries`: an `lstat` walk that never follows symlinks, within the depth and file caps.
 // - `read`: size-capped, opened with `O_NOFOLLOW | O_NONBLOCK`; FIFOs, sockets and devices are refused.
 // - `write`: always via an exclusive temp file beside the target, published with `link` (never overwrites;
-//   `exists`) or, with `replace` (main-side only until the contract carries it), `rename`. A failed write
-//   never leaves a part under the name. There is no delete.
+//   `exists`) or, with the request's `replace: true`, `rename`. A failed write never leaves a part under
+//   the name. There is no delete.
+// - A grant whose folder was moved, deleted or replaced answers `gone` (not `not-found`, which stays for a
+//   missing file or an unknown grant id) on every channel that reaches the folder, so the UI can offer
+//   "pick the folder again". The root is never re-created.
 // - `reveal`: `shell.showItemInFolder` after the containment check.
 // - `watch`/`unwatch`: recursive `fs.watch`, a 250 ms window, at most 500 relative names per event,
 //   sent only to the app window, all closed when the window closes or the app stops.
@@ -216,8 +219,8 @@ const NO_HARD_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDE
 
 /**
  * Writes `bytes` inside the grant. Every write goes to an exclusive temp file beside the target first, so
- * a failure or crash mid-write never leaves a part under the requested name (the contract has no replace
- * or delete, so a part there could never be repaired). Exclusive by default: the temp file is published
+ * a failure or crash mid-write never leaves a part under the requested name (the contract has no delete,
+ * and an exclusive retry would be refused `exists`). Exclusive by default: the temp file is published
  * with `link`, which never overwrites (`exists` when the name is taken). With `replace`, it is renamed
  * over, so a reader sees the old file or the new one, never a part. The parent folder must exist. There
  * is no delete.
@@ -290,6 +293,15 @@ async function writeExclusiveDirect(resolved: ResolvedPath, bytes: Uint8Array): 
   }
 }
 
+/** Resolves when the grant's root is still the granted folder; otherwise `gone`. */
+export async function rootOrGone(grant: FolderGrantRecord): Promise<void> {
+  try {
+    await liveRoot(grant);
+  } catch {
+    throw new FolderError('gone');
+  }
+}
+
 // --- The section -----------------------------------------------------------------------------
 
 interface WatchState {
@@ -351,6 +363,22 @@ export function createFoldersSection(deps: FoldersDeps): FoldersSection {
 
   const grantFor = (id: string): Promise<FolderGrantRecord> => deps.store.get(id);
 
+  /**
+   * Runs `op` on a known grant. A root that no longer resolves to the granted folder, before the op or
+   * after it fails (the folder vanished mid-call, which the op sees as `not-found` or `denied`), becomes
+   * `gone`. An unknown grant id stays `not-found`. Only reads the root's state; never re-creates it.
+   */
+  const onGrant = async <T>(id: string, op: (grant: FolderGrantRecord) => Promise<T>): Promise<T> => {
+    const grant = await grantFor(id);
+    await rootOrGone(grant);
+    try {
+      return await op(grant);
+    } catch (error) {
+      if (error instanceof FolderError) await rootOrGone(grant);
+      throw error;
+    }
+  };
+
   const section: FoldersSection = {
     handlers: {
       'folders.pick': async (): Promise<DesktopFolderGrant> => {
@@ -362,20 +390,19 @@ export function createFoldersSection(deps: FoldersDeps): FoldersSection {
         return deps.store.add(chosen);
       },
       'folders.grants': () => deps.store.list(),
-      'folders.entries': async request => listEntries(await grantFor(request.grantId), request.maxDepth, request.maxFiles),
-      'folders.read': async request => readInside(await grantFor(request.grantId), request.path, deps.maxReadBytes),
-      'folders.write': async (request) => {
-        await writeInside(await grantFor(request.grantId), request.path, request.bytes);
+      'folders.entries': request => onGrant(request.grantId, grant => listEntries(grant, request.maxDepth, request.maxFiles)),
+      'folders.read': request => onGrant(request.grantId, grant => readInside(grant, request.path, deps.maxReadBytes)),
+      'folders.write': request => onGrant(request.grantId, async (grant) => {
+        await writeInside(grant, request.path, request.bytes, request.replace === true ? { replace: true } : {});
         return null;
-      },
-      'folders.reveal': async (request) => {
-        const grant = await grantFor(request.grantId);
+      }),
+      'folders.reveal': request => onGrant(request.grantId, async (grant) => {
         const absolute = request.path === undefined ? await liveRoot(grant) : (await resolveInside(grant, request.path)).absolute;
         deps.showItemInFolder(absolute);
         return null;
-      },
+      }),
       'folders.watch': async (request) => {
-        const root = await liveRoot(await grantFor(request.grantId));
+        const root = await onGrant(request.grantId, liveRoot);
         if (watches.has(request.grantId)) return null;
         hookWindowClose();
         const grantId = request.grantId;

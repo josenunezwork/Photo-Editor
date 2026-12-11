@@ -301,6 +301,13 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
       { grantId: GRANT, path: 'out/b.jpg', bytes: [1, 2] },
       { grantId: GRANT, path: 'out\\b.jpg', bytes: BYTES },
       { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, overwrite: true },
+      { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, replace: false },
+      { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, replace: 'true' },
+      { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, replace: 1 },
+      { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, replace: null },
+      { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, replace: undefined },
+      { grantId: GRANT, path: 'out/b.jpg', bytes: BYTES, replace: true, overwrite: true },
+      { grantId: GRANT, path: '../b.jpg', bytes: BYTES, replace: true },
     ],
     goodReply: null,
     badReplies: [{ written: 3 }],
@@ -351,6 +358,18 @@ describe('channel parsers', () => {
       expect(parseResponse(channel, { ok: true, value: cases.goodReply, extra: 1 })).toEqual({ ok: false, code: 'bad-reply' });
       expect(parseResponse(channel, { ok: 'true', value: cases.goodReply })).toEqual({ ok: false, code: 'bad-reply' });
     });
+  });
+
+  it('folders.write carries replace only as the literal true', () => {
+    expect(parseRequest('folders.write', { grantId: GRANT, path: 'a.jpg', bytes: BYTES, replace: true }))
+      .toEqual({ ok: true, value: { grantId: GRANT, path: 'a.jpg', bytes: BYTES, replace: true } });
+    const plain = parseRequest('folders.write', { grantId: GRANT, path: 'a.jpg', bytes: BYTES });
+    expect(plain).toEqual({ ok: true, value: { grantId: GRANT, path: 'a.jpg', bytes: BYTES } });
+    expect(plain.ok && Object.prototype.hasOwnProperty.call(plain.value, 'replace')).toBe(false);
+  });
+
+  it('carries the gone code for a grant whose folder vanished', () => {
+    expect(parseResponse('folders.read', { ok: false, code: 'gone' })).toEqual({ ok: false, code: 'gone' });
   });
 
   it('rejects an oversized write without copying it', () => {
