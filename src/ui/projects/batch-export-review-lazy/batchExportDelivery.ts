@@ -421,7 +421,7 @@ async function runPresetBatchExport(
   const sharedArchive = () => archive ??= openStagedZipArchive(project.name);
   // Each preset has its own limit, so each names its own photos on its own line.
   const keepOverCap = (presetName: string, single: SingleExportResult) => {
-    if (single.overCapSummary) overCapLines.push(COPY.presets.several.templateProblem(presetName, single.overCapSummary));
+    if (single.overCapSummary) overCapLines.push(COPY.presets.several.overCap(presetName, single.overCapSummary));
     return single.outcome;
   };
   let zipIssue = null as 'stopped' | 'failed' | null;
@@ -515,6 +515,10 @@ async function runSingleConfiguredBatchExport(
   const written = new Map<string, string>();
   // Photos exported at their smallest because the file-size limit could not be met, by photo id.
   const overCapById = new Map<string, { readonly name: string; readonly capKb: number }>();
+  // The name each photo was written under, which a clash rename makes differ from its planned name, by photo id.
+  const refIdByFile = new WeakMap<File, string>();
+  const refIdByPlannedName = new Map<string, string>();
+  const writtenNameById = new Map<string, string>();
   const auditContext = settings.includeExportAuditCsv === true ? input.auditContext : undefined;
   const manifestNames = [
     ...(settings.includeExportListCsv ? [BATCH_EXPORT_LIST_FILE_NAME] : []),
@@ -548,13 +552,25 @@ async function runSingleConfiguredBatchExport(
     }
     return manifests;
   };
+  const noteWrittenName = (plannedName: string, actualName: string, file?: File) => {
+    const refId = (file ? refIdByFile.get(file) : undefined) ?? refIdByPlannedName.get(plannedName);
+    if (refId !== undefined) writtenNameById.set(refId, actualName);
+  };
   const deliveryOptions = manifestNames.length > 0
-    ? { onFileWritten: recordWritten, buildManifests, manifestNames }
+    ? {
+      onFileWritten: (plannedName: string, actualName: string, file?: File) => {
+        noteWrittenName(plannedName, actualName, file);
+        recordWritten(plannedName, actualName, file);
+      },
+      buildManifests, manifestNames,
+    }
     : undefined;
+  // Without manifests the writers only report each written name; nothing else they do changes.
+  const writerOptions = deliveryOptions ?? { onFileWritten: noteWrittenName };
   const downloadsDeliverer = destination.kind === 'downloads'
     ? createDownloadsDeliverer(downloadBlob, {
       plannedNames,
-      ...deliveryOptions,
+      ...writerOptions,
     })
     : null;
   const delivery = destination.kind === 'downloads'
@@ -564,9 +580,9 @@ async function runSingleConfiguredBatchExport(
         kind: destination.kind,
         open: () => destination.kind === 'folder'
           ? createFolderDelivery(destination.directory, {
-            ...deliveryOptions, plannedNames, conflictPolicy: batchExportConflictPolicy(settings),
+            ...writerOptions, plannedNames, conflictPolicy: batchExportConflictPolicy(settings),
           })
-          : part?.openZip ? part.openZip(deliveryOptions) : createZipDelivery(project.name, deliveryOptions),
+          : part?.openZip ? part.openZip(writerOptions) : createZipDelivery(project.name, writerOptions),
       },
     };
   // Downloads hand files to the browser one by one, so it gains nothing from preparing ahead.
@@ -586,6 +602,8 @@ async function runSingleConfiguredBatchExport(
           ref, splitBatchExportPath(plannedName).name, settings, resolveDocumentFile, current,
         );
         if (!detailed) return null;
+        refIdByFile.set(detailed.file, ref.id);
+        refIdByPlannedName.set(plannedName, ref.id);
         if (detailed.overFileSizeCap) overCapById.set(ref.id, { name: plannedName, capKb: detailed.overFileSizeCap.capKb });
         else overCapById.delete(ref.id);
         if (deliveryOptions) {
@@ -614,7 +632,7 @@ async function runSingleConfiguredBatchExport(
     const writtenIds = writtenPhotoIds(refs, outcome);
     const over = refs.flatMap(ref => {
       const entry = writtenIds.has(ref.id) ? overCapById.get(ref.id) : undefined;
-      return entry ? [entry] : [];
+      return entry ? [{ ...entry, name: writtenNameById.get(ref.id) ?? entry.name }] : [];
     });
     if (over.length > 0) overCapSummary = COPY.fileSize.overCapSummary(over.map(entry => entry.name), over[0].capKb);
   }

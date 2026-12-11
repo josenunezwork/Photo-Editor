@@ -7,11 +7,6 @@ import { readLinkedFile } from '@/lib/library/linkedSource';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from './projectEditorSession';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
-export function projectExportOriginalHandle(ref: LibraryDocumentRef): FileSystemFileHandle | undefined {
-  if (ref.source.kind === 'handle') return ref.source.handle;
-  return photoReplacementEpoch(ref) === 0 ? ref.originalHandle : undefined;
-}
-
 export async function readProjectExportOriginal(handle: FileSystemFileHandle): Promise<File> {
   const read = await readLinkedFile({ kind: 'handle', handle }, { prompt: true });
   if (read.ok) return read.file;
@@ -23,8 +18,7 @@ export async function readProjectExportOriginal(handle: FileSystemFileHandle): P
 export type ProjectExportOriginalSource = LibraryDocumentHandleSource | LibraryDocumentFolderSource;
 
 /**
- * `projectExportOriginalHandle`'s folder-aware twin: the current linked source (handle or
- * folder file), else the retained `originalHandle` or `originalFolder` while the photo was
+ * The current linked source (handle or folder file), else the retained `originalHandle` or `originalFolder` while the photo was
  * never replaced (epoch 0). A ref holding both retained links reads the handle, as before.
  */
 export function projectExportOriginalSource(ref: LibraryDocumentRef): ProjectExportOriginalSource | undefined {
