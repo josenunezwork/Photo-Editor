@@ -242,6 +242,23 @@ export const wholeWhereBoxSeededQueries = { count: 0 };
 /** A layer box seeds the generic "product" prompt only when it leaves at least 10% of the working frame outside it. */
 const WHOLE_WHERE_BOX_MAX_AREA = 0.9;
 
+/** Plane kinds asked by text after the product ask, in this order (the render rule's `floor`/`wall` plane kinds). */
+const WHOLE_WHERE_PLANE_ASKS = ['floor', 'wall'] as const;
+/** Instances kept per plane ask: a floor or wall SAM answer can come back in two pieces; more only adds parts. */
+const WHOLE_WHERE_PLANE_MAX_INSTANCES = 2;
+/** Rule-12 counter: floor/wall text asks started after a whole-photo background layer's product ask. */
+export const wholeWherePlaneQueries = { count: 0 };
+
+/**
+ * True when the render rule's plane drop could fire but has no plane to read: at least two reliable product parts (one
+ * product is never dropped) and no reliable floor/wall other than Tier-0's row split (which the rule does not admit).
+ */
+function wholeWhereNeedsPlanes(scene: WholeWhereProductScene): boolean {
+  if (scene.getPartsByKind('product').filter(part => !part.unreliable).length < 2) return false;
+  return !WHOLE_WHERE_PLANE_ASKS.some(kind => scene.getPartsByKind(kind)
+    .some(part => !part.unreliable && part.provenance !== 'tier0-plane'));
+}
+
 /** The scene-model seam the whole-photo background step needs: the Tier-1 query and the parts it already holds. */
 export type WholeWhereProductScene = Pick<SceneModel, 'ensurePart' | 'getPartsByKind'>;
 
@@ -452,13 +469,29 @@ export async function groundLayerProgramQueries(
     signal.throwIfAborted();
     wholeWhereProductQueries.count++;
     if (productPrompt.box) wholeWhereBoxSeededQueries.count++;
+    let productAnswered = false;
     try {
       await scene.ensurePart(productPrompt.box
         ? { kind: 'people-and-products', productPrompts: [productPrompt.prompt], box: productPrompt.box }
         : { kind: 'people-and-products', productPrompts: [productPrompt.prompt] }, signal);
+      productAnswered = true;
     } catch (error) {
       // A failed query leaves the scene as it was, so the layer keeps main's refusal.
       if (signal.aborted) throw error;
+    }
+    // Arm the render rule's plane drop: with two or more products and no grounded floor/wall, ask SAM for each plane
+    // by text (one shared image encode). A failed or empty answer adds no part, so the render is main's.
+    if (productAnswered && wholeWhereNeedsPlanes(scene)) {
+      for (const plane of WHOLE_WHERE_PLANE_ASKS) {
+        signal.throwIfAborted();
+        wholeWherePlaneQueries.count++;
+        try {
+          await scene.ensurePart({ kind: 'sam-text', name: `whole-where-${plane}`, partKind: plane, text: plane,
+            maxInstances: WHOLE_WHERE_PLANE_MAX_INSTANCES }, signal);
+        } catch (error) {
+          if (signal.aborted) throw error;
+        }
+      }
     }
   }
 
