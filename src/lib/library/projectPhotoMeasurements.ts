@@ -55,8 +55,11 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
   options.progress?.(0, refs.length);
   try {
     options.signal?.throwIfAborted();
-    const preparedPhotos = options.subject ? null : await import('./projectPhotoPrepStore')
-      .then(({ readValidPhotoPreps }) => readValidPhotoPreps(project, refs.map(ref => ref.id), { signal: options.signal }))
+    // A folder prep never carries a measurementFileKey (its File time is the read time), so it is never reused here;
+    // verifying it would cost one whole-file host read per photo for nothing.
+    const preppedIds = options.subject ? [] : refs.filter(ref => ref.source.kind !== 'folder').map(ref => ref.id);
+    const preparedPhotos = !preppedIds.length ? null : await import('./projectPhotoPrepStore')
+      .then(({ readValidPhotoPreps }) => readValidPhotoPreps(project, preppedIds, { signal: options.signal }))
       .catch(() => null);
     for (const ref of refs) {
       options.signal?.throwIfAborted();
