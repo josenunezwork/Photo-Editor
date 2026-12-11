@@ -250,7 +250,7 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
       if (isBusySceneOrMultiObject(working, contrast, measured => { reading = measured; onBusyScene?.(measured); })) {
         busy = true;
         quietBusy = quietBusyScene(reading);
-        const scene = segmentBusySceneSubject(working);
+        const scene = segmentBusySceneSubject(working, null, undefined, { source: working, cutout: contrast });
         if (scene?.status === 'ambiguous') return result({ alpha: null, confidence: 0, reason: scene.reason, route: 'busy-scene', borderContact: 1 });
         if (scene?.status === 'cutout') { alpha = scene.alpha; route = 'busy-scene'; method = 'contrast'; }
       } else if (contrast) { alpha = contrast.alpha; route = 'contrast'; method = 'contrast'; }
