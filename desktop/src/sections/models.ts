@@ -6,6 +6,12 @@
 //   (`~/.cache/gimpshop/models/...`; the script checks its SHA-256 and length). SAM 3.1 runs the engine's own
 //   `<engineRepo>/scripts/generalImageWorker/sam31Native.py`, read-only, which checks its checkpoint the same way.
 //   Nothing is downloaded and nothing leaves the device: the children read stdin and write stdout only.
+// - SAM trust, as the engine's sam31Runner.ts: before a SAM child starts, the BPE vocabulary under `sam31CodeRoot` must
+//   be a plain file (not a link) with the pinned SHA-256 and the `muggled_sam` Python tree must have the pinned digest.
+//   Anything else leaves sam31 out of `models.status` (IS-Net unaffected). One verdict serves one spawn, not each request.
+// - Core ML: the child gets `--coreml-cache` under the same conditions the engine uses (macOS, a compiled encoder for
+//   this checkpoint and OS major under `~/Library/Caches/GIMPshop Web/sam31-coreml`, built by the coremltools version
+//   installed beside `modelsPython`); otherwise it encodes on MPS. The shell reads no engine setting or environment.
 // - Spawn: `execFile`-style argument arrays, `shell: false`, `python -I`, a two-entry PATH, no inherited environment.
 // - A child starts on the first `models.segment` (a person's editor action; ADR 0263), never on `status`, and stops
 //   after IDLE_STOP_MS without a request and on quit. Only children this section spawned are ever signalled: the
@@ -18,7 +24,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as nodeFs from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, release } from 'node:os';
 import * as nodePath from 'node:path';
 
 import {
@@ -30,6 +36,7 @@ import {
   type DesktopSegmentMask,
   type DesktopSegmentRequest,
 } from '../../../src/lib/platform/host/desktopBridgeContract';
+import { SAM31_CHECKPOINT_SHA256 } from '../../../src/lib/segmentation/localSamIdentity';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 
 export const IDLE_STOP_MS = 5 * 60_000;
@@ -79,6 +86,76 @@ export interface ModelsDeps {
   readonly now: () => number;
   readonly setTimer: (callback: () => void, ms: number) => unknown;
   readonly clearTimer: (timer: unknown) => void;
+  /** `os.release()`; the Core ML cache key carries its major. */
+  readonly osRelease?: string;
+  /** Whether the SAM code root may run; defaults to sam31RuntimeTrusted with the pinned digests. */
+  readonly verifySam31?: (codeRoot: string) => boolean;
+}
+
+// --- SAM trust and Core ML, ported from scripts/generalImageWorker/sam31Runner.ts (drift-guarded by models.coreml.test.ts)
+
+/** The pinned digests of the muggled_sam Python tree and its BPE vocabulary, as sam31Runner.ts. */
+export const MUGGLED_SAM_TREE_SHA256 = 'd3e32dddf3a621756a3eae268da87e1d1a20d99923b73605dccd8bf85329cf79';
+export const MUGGLED_SAM31_BPE_SHA256 = '0a2832453002b600dbf349ffed3ac7ed43b404da059b9229f2138313f473839b';
+/** `~/<segments>` is where sam31CoremlConvert.py writes `<key>/{encoder.mlmodelc,manifest.json}`. */
+export const SAM31_COREML_CACHE_SEGMENTS = Object.freeze(['Library', 'Caches', 'GIMPshop Web', 'sam31-coreml'] as const);
+
+export function sam31VocabularyPath(codeRoot: string): string {
+  return nodePath.resolve(codeRoot, 'muggled_sam', 'v3p1_sam', 'resources', 'samv3_bpe_vocab_table.txt.lzma');
+}
+
+/** sam31Runner's tree digest: every `.py` under `muggled_sam` (no `__pycache__`), sorted by path; a link throws. */
+export function sam31TreeDigest(codeRoot: string): string {
+  const root = nodePath.resolve(codeRoot, 'muggled_sam');
+  const paths: string[] = [];
+  const visit = (directory: string): void => {
+    for (const entry of nodeFs.readdirSync(directory, { withFileTypes: true })) {
+      const path = nodePath.resolve(directory, entry.name);
+      if (entry.isSymbolicLink()) throw new Error('untrusted-sam31-link');
+      if (entry.isDirectory() && entry.name !== '__pycache__') visit(path);
+      else if (entry.isFile() && entry.name.endsWith('.py')) paths.push(path);
+    }
+  };
+  visit(root);
+  const hash = createHash('sha256');
+  for (const path of paths.sort()) {
+    hash.update(path.slice(root.length + 1).replaceAll('\\', '/'));
+    hash.update('\0');
+    hash.update(nodeFs.readFileSync(path));
+    hash.update('\0');
+  }
+  return hash.digest('hex');
+}
+
+/** True when the vocabulary is a plain file with the expected digest and the tree digest matches; false on any error. */
+export function sam31RuntimeTrusted(codeRoot: string, expected: { readonly vocabulary: string; readonly tree: string } = { vocabulary: MUGGLED_SAM31_BPE_SHA256, tree: MUGGLED_SAM_TREE_SHA256 }): boolean {
+  try {
+    const vocabulary = sam31VocabularyPath(codeRoot);
+    const stat = nodeFs.lstatSync(vocabulary);
+    if (stat.isSymbolicLink() || !stat.isFile()) return false;
+    if (createHash('sha256').update(nodeFs.readFileSync(vocabulary)).digest('hex') !== expected.vocabulary) return false;
+    return sam31TreeDigest(codeRoot) === expected.tree;
+  } catch { return false; }
+}
+
+/**
+ * sam31Runner's `sam31CoremlCache`: the cache root when a compiled encoder exists for this checkpoint and OS major,
+ * built by a coremltools version installed beside `python` (a venv's `bin/python`); null means MPS.
+ */
+export function sam31CoremlCacheRoot(python: string, cacheRoot: string, platform: NodeJS.Platform, osRelease: string): string | null {
+  if (platform !== 'darwin') return null;
+  const prefix = `sam31-${SAM31_CHECKPOINT_SHA256.slice(0, 16)}-ct`, suffix = `-darwin${osRelease.split('.')[0]}`;
+  const venvLib = nodePath.join(nodePath.dirname(nodePath.dirname(python)), 'lib');
+  try {
+    const sitePackages = nodeFs.readdirSync(venvLib).filter(name => /^python3\.\d+$/.test(name)).map(name => nodePath.join(venvLib, name, 'site-packages'));
+    for (const name of nodeFs.readdirSync(cacheRoot)) {
+      if (!name.startsWith(prefix) || !name.endsWith(suffix)) continue;
+      const version = name.slice(prefix.length, -suffix.length);
+      if (!/^[0-9][0-9A-Za-z.+-]{0,40}$/.test(version) || !nodeFs.existsSync(nodePath.join(cacheRoot, name, 'manifest.json')) || !nodeFs.existsSync(nodePath.join(cacheRoot, name, 'encoder.mlmodelc'))) continue;
+      if (sitePackages.some(path => nodeFs.existsSync(nodePath.join(path, `coremltools-${version}.dist-info`)))) return cacheRoot;
+    }
+  } catch { return null; }
+  return null;
 }
 
 function isTrustedPath(value: unknown): value is string {
@@ -110,18 +187,25 @@ export function readModelsConfig(deps: Pick<ModelsDeps, 'userDataPath' | 'home' 
   };
 }
 
-/** The exact argument array for a model's child, or null when its files are not all there. */
-export function childCommand(model: DesktopModel, config: ModelsConfig, deps: Pick<ModelsDeps, 'isFile' | 'isDirectory'>): readonly string[] | null {
+/**
+ * The exact argument array for a model's child, or null when its files are not all there. For sam31, `sam31` says
+ * whether its code root is trusted and which Core ML cache to offer; without it SAM is not offered.
+ */
+export function childCommand(
+  model: DesktopModel, config: ModelsConfig, deps: Pick<ModelsDeps, 'isFile' | 'isDirectory'>,
+  sam31?: { readonly trusted: (codeRoot: string) => boolean; readonly coremlCache: () => string | null },
+): readonly string[] | null {
   if (!deps.isFile(config.python)) return null;
   if (model === 'isnet') {
     const script = nodePath.join(config.engineRepo, 'desktop', 'native', 'isnetNative.py');
     return deps.isFile(script) && deps.isFile(config.isnetModel) ? ['-I', script, '--model', config.isnetModel] : null;
   }
   const script = nodePath.join(config.engineRepo, 'scripts', 'generalImageWorker', 'sam31Native.py');
-  if (config.sam31Checkpoint === null || config.sam31CodeRoot === null) return null;
-  return deps.isFile(script) && deps.isFile(config.sam31Checkpoint) && deps.isDirectory(config.sam31CodeRoot)
-    ? ['-I', script, '--checkpoint', config.sam31Checkpoint, '--code-root', config.sam31CodeRoot]
-    : null;
+  if (config.sam31Checkpoint === null || config.sam31CodeRoot === null || sam31 === undefined) return null;
+  if (!(deps.isFile(script) && deps.isFile(config.sam31Checkpoint) && deps.isDirectory(config.sam31CodeRoot))) return null;
+  if (!sam31.trusted(config.sam31CodeRoot)) return null;
+  const coremlCache = sam31.coremlCache();
+  return ['-I', script, '--checkpoint', config.sam31Checkpoint, '--code-root', config.sam31CodeRoot, ...(coremlCache === null ? [] : ['--coreml-cache', coremlCache])];
 }
 
 const CHILD_ENV = Object.freeze({ PATH: '/usr/bin:/bin', LANG: 'C' });
@@ -465,14 +549,35 @@ function nodeDeps(context: SectionContext): ModelsDeps {
 export interface ModelsSection extends DesktopSection {
   /** For the tests: the supervisor of each model. */
   readonly supervisors: Readonly<Record<DesktopModel, ModelSupervisor>>;
+  /** For the tests: how many times the SAM code root was verified (once per spawn). */
+  readonly sam31Verifications: () => number;
 }
 
 export function createModelsSection(deps: ModelsDeps): ModelsSection {
   const config = () => (deps.platform === 'darwin' ? readModelsConfig(deps) : null);
   let nextId = 0;
-  const supervisors = Object.fromEntries(DESKTOP_MODELS.map(model => [model, new ModelSupervisor(
+  const verify = deps.verifySam31 ?? ((codeRoot: string) => sam31RuntimeTrusted(codeRoot));
+  const coremlRoot = nodePath.join(deps.home, ...SAM31_COREML_CACHE_SEGMENTS);
+  let verifications = 0;
+  // One verdict per spawn: taken before spawn N (while `spawned` is N - 1), it serves status and that spawn, and stays
+  // while child N runs; once child N has exited the next status or request verifies again.
+  let verdict = null as { readonly codeRoot: string; readonly spawned: number; readonly trusted: boolean } | null;
+  const sam31 = {
+    trusted: (codeRoot: string): boolean => {
+      const supervisor = supervisors.sam31;
+      const current = verdict !== null && verdict.codeRoot === codeRoot
+        && (verdict.spawned === supervisor.spawned || (supervisor.isRunning() && verdict.spawned === supervisor.spawned - 1));
+      if (!current) {
+        verifications += 1;
+        verdict = { codeRoot, spawned: supervisor.spawned, trusted: verify(codeRoot) };
+      }
+      return verdict!.trusted;
+    },
+  };
+  const samOptions = (python: string) => ({ trusted: sam31.trusted, coremlCache: () => sam31CoremlCacheRoot(python, coremlRoot, deps.platform, deps.osRelease ?? release()) });
+  const supervisors: Record<DesktopModel, ModelSupervisor> = Object.fromEntries(DESKTOP_MODELS.map(model => [model, new ModelSupervisor(
     model,
-    () => { const settings = config(); return settings === null ? null : childCommand(model, settings, deps); },
+    () => { const settings = config(); return settings === null ? null : childCommand(model, settings, deps, samOptions(settings.python)); },
     () => config()?.python ?? null,
     deps,
   )])) as Record<DesktopModel, ModelSupervisor>;
@@ -481,12 +586,13 @@ export function createModelsSection(deps: ModelsDeps): ModelsSection {
     if (deps.platform !== 'darwin') return { available: [], reason: 'unavailable' as const };
     const settings = config();
     if (settings === null) return { available: [], reason: 'not-configured' as const };
-    const available = DESKTOP_MODELS.filter(model => !supervisors[model].isDisabled() && childCommand(model, settings, deps) !== null);
+    const available = DESKTOP_MODELS.filter(model => !supervisors[model].isDisabled() && childCommand(model, settings, deps, samOptions(settings.python)) !== null);
     return available.length === 0 ? { available, reason: 'unavailable' as const } : { available };
   };
 
   return {
     supervisors,
+    sam31Verifications: () => verifications,
     handlers: {
       'models.status': () => status(),
       'models.segment': async (request) => {
