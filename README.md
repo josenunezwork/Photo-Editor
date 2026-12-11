@@ -52,7 +52,7 @@ offline.
 - **History**: undo and redo with retained GPU snapshots, named history snapshots, and crash
   recovery for open tabs.
 
-<img src="./docs/readme/clip-recolour.gif" alt="A desk lamp photo with Ask open: one Point click on the lampshade outlines the whole lamp, arm and base included, “make it green” is typed, and the whole lamp turns green. Then one brush stroke along a white sneaker outlines the whole shoe, “make this black” is typed, and the shoe turns black with its mesh and laces still visible" width="800" />
+<img src="./docs/readme/clip-recolour.gif" alt="A desk lamp photo with Ask open: one Point click on the lampshade outlines the whole lamp, arm and base included, “make it green” is typed, and the whole lamp turns green, with a Before and After divider sweeping across it. Then one brush stroke along a white sneaker outlines the whole shoe, “make this black” is typed, and the shoe turns black with its mesh and laces still visible" width="800" />
 
 *Point at an object and say the colour: one click selects all of it, base included, and [Ask](./docs/manual/ask.md) recolours it on the device. White objects go dark and keep their texture.*
 
