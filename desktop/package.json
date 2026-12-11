@@ -1,0 +1,19 @@
+{
+  "name": "gimpshop-desktop",
+  "productName": "GIMPshop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop shell for the GIMPshop editor.",
+  "main": "../.tmp/desktop-build/main.js",
+  "scripts": {
+    "build": "esbuild src/main.ts src/preload.ts $(ls src/sections/*.ts 2>/dev/null) --bundle --platform=node --format=cjs --external:electron --outbase=src --outdir=../.tmp/desktop-build && node -e \"require('fs').writeFileSync('../.tmp/desktop-build/package.json', '{\\\"type\\\":\\\"commonjs\\\"}')\"",
+    "start": "electron . --web-dir ../.tmp/desktop-web",
+    "smoke": "electron . --web-dir ../.tmp/desktop-web --smoke",
+    "package": "node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.25.12"
+  }
+}
