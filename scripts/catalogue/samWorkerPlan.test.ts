@@ -52,7 +52,7 @@ describe('samScale bench', () => {
     expect(() => parseArm('8')).toThrow(/workers\/children/);
     const args = parseBenchArgs(['--mode', 'method', '--look', '/x/look.json', '--in', '/x/in', '--work', '/x/w', '--arms', '4/1,8/8', '--rounds', '2', '--encoder', 'off']);
     expect(args).toMatchObject({ mode: 'method', rounds: 2, encoder: 'off', look: '/x/look.json', arms: [{ workers: 4, children: 1 }, { workers: 8, children: 8 }] });
-    expect(args.childBytes).toBe(6.75 * GIB);
+    expect(args.childBytes).toBe(5.25 * GIB);
     expect(parseBenchArgs(['--mode', 'person', '--method', '/x/m.json', '--in', '/x/in', '--work', '/x/w']).perWorkerBytes).toBe(1.75 * GIB);
     expect(() => parseBenchArgs(['--mode', 'method', '--in', '/x/in', '--work', '/x/w'])).toThrow(/--look is required/);
     expect(() => parseBenchArgs(['--rounds'])).toThrow(/needs a value/);
@@ -120,5 +120,32 @@ describe('methodRunSamWorkers', () => {
     expect(methodRunSamWorkers({ available: 22 * GIB, cores: 18, largestSourcePixels: 1_000_000 }).workers).toBe(4);
     // 27.5 GiB: 26.5 / 13.25 = 2 children only with the measured child; 26.5 / 14.75 = 1 with the old one.
     expect(methodRunSamWorkers({ available: 27.5 * GIB, cores: 18, largestSourcePixels: 1_000_000 }).workers).toBe(8);
+  });
+});
+
+describe('workers per shared SAM 3.1 child', () => {
+  it('plans Method and the person check at 4 workers a child, at every machine size', async () => {
+    const { methodRunSamWorkers, SAM_METHOD_WORKERS_PER_CHILD, SAM_PERSON_WORKERS_PER_CHILD } = await import('./samWorkerPlan');
+    expect(SAM_METHOD_WORKERS_PER_CHILD).toBe(4);
+    expect(SAM_PERSON_WORKERS_PER_CHILD).toBe(4);
+    const plan = (gib: number, cores = 18) => methodRunSamWorkers({ available: gib * GIB, cores, largestSourcePixels: 1_000_000 });
+    // (64 - 1) / (5.25 + 4 x 2) = 4 children fit; the ceiling of 8 workers needs 2.
+    expect(plan(64)).toEqual({ children: 2, workers: 8, perChild: 4 });
+    // 24 GiB: one child of 4. A ratio of 1 would start 3 workers on 3 children here (23 / 7.25), fewer workers.
+    expect(plan(24)).toEqual({ children: 1, workers: 4, perChild: 4 });
+    expect(samWorkerPlan({ available: 24 * GIB, cores: 18, perWorkerBytes: 2 * GIB, childBytes: 5.25 * GIB, ratio: 1, maxWorkers: 8 })).toEqual({ children: 3, workers: 3, perChild: 1 });
+    expect(plan(16)).toEqual({ children: 1, workers: 4, perChild: 4 });
+    // 9 GiB: (8 - 5.25) / 2 = 1 worker beside the child.
+    expect(plan(9)).toEqual({ children: 1, workers: 1, perChild: 4 });
+    expect(plan(64, 2)).toEqual({ children: 1, workers: 2, perChild: 4 });
+  });
+
+  it('groups Method workers onto children by the same number, explicit --jobs included', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const source = await readFile(new URL('./methodRun.ts', import.meta.url), 'utf8');
+    expect(source).toContain('shareMethodSegmenters(port, () => openCatalogueSubjectSupport({ method: options.method }), SAM_METHOD_WORKERS_PER_CHILD)');
+    const { RELEASE_PERSON_WORKERS_PER_CHILD } = await import('./releasePersonCheck');
+    const { SAM_PERSON_WORKERS_PER_CHILD } = await import('./samWorkerPlan');
+    expect(RELEASE_PERSON_WORKERS_PER_CHILD).toBe(SAM_PERSON_WORKERS_PER_CHILD);
   });
 });

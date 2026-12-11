@@ -4,7 +4,7 @@
  * product code.
  *
  *   npx vite-node scripts/bench/samScale/measure.ts --mode method --look <look.json> --in <dir> --work <dir> \
- *     --arms 4/1,8/1,8/2 --rounds 3 [--encoder auto|off] [--per-worker-gib 1.9 --child-gib 6.75]
+ *     --arms 4/1,8/1,8/2 --rounds 3 [--encoder auto|off] [--per-worker-gib 1.9 --child-gib 5.25]
  *   npx vite-node scripts/bench/samScale/measure.ts --mode person --method <method.json> --in <dir> --work <dir> --arms 4/1,8/2
  *
  * Method arms whose ratio is not 4 need the uncommitted ratio patch (it reads GIMPSHOP_SAMSCALE_PER_CHILD); the bench
@@ -70,7 +70,7 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
     input: required('in'), work: required('work'),
     ...(mode === 'method' ? { look: required('look') } : { method: required('method') }),
     perWorkerBytes: gib('per-worker-gib', mode === 'method' ? 1.9 : 1.75),
-    childBytes: gib('child-gib', mode === 'method' ? 6.75 : 7),
+    childBytes: gib('child-gib', 5.25),
     marginBytes: gib('margin-gib', 4),
   };
 }

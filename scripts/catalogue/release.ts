@@ -77,16 +77,16 @@ export async function releaseWorkers(options: Pick<ReleaseOptions, 'concurrency'
   const concurrency = workerNumber('--concurrency', options.concurrency, 8);
   const jobs = workerNumber('--jobs', options.jobs, 32);
   if (concurrency !== undefined && jobs !== undefined) return { concurrency, jobs };
-  const { methodWorkerMemoryEstimate, SHARED_SAM_MAX_WORKERS } = await import('./methodWorker');
-  const { samWorkerPlan, SAM_METHOD_CHILD_BYTES } = await import('./samWorkerPlan');
+  const { methodWorkerMemoryEstimate } = await import('./methodWorker');
+  const { samWorkerPlan, SAM_METHOD_CHILD_BYTES, SAM_METHOD_WORKERS_PER_CHILD } = await import('./samWorkerPlan');
   const perWorker = Math.max(RELEASE_METHOD_WORKER_MIN_BYTES, methodWorkerMemoryEstimate(await sizing.largestSourcePixels?.()));
   // Measured 2026-12-10 (w-samscale, 16 synthetic photos that all needed SAM 3.1, median of 3 interleaved, MPS): 4
   // workers on one child 204.6 s, 6 on one 191.2 s, 8 on one 180.6 s, 8 on two 151.7 s, 4 on four 129.9 s. More
-  // children, not more workers per child, made runs faster; a child per worker was fastest, but Method groups
-  // SHARED_SAM_MAX_WORKERS workers to a child (`shareMethodSegmenters`), so the plan uses that ratio.
+  // children, not more workers per child, made runs faster. The plan uses the ratio Method groups its workers by
+  // (`SAM_METHOD_WORKERS_PER_CHILD`, which says why it stays 4 with Core ML on).
   const { workers: derived } = samWorkerPlan({
     available: sizing.available ?? process.availableMemory?.() ?? freemem(), cores: sizing.cores ?? availableParallelism(),
-    perWorkerBytes: perWorker, childBytes: SAM_METHOD_CHILD_BYTES, ratio: SHARED_SAM_MAX_WORKERS, maxWorkers: MAX_RELEASE_WORKERS,
+    perWorkerBytes: perWorker, childBytes: SAM_METHOD_CHILD_BYTES, ratio: SAM_METHOD_WORKERS_PER_CHILD, maxWorkers: MAX_RELEASE_WORKERS,
   });
   return { concurrency: concurrency ?? derived, jobs: jobs ?? derived };
 }
