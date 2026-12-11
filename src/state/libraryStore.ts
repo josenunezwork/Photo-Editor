@@ -69,7 +69,6 @@ import type {
   LibraryProject,
   LibraryProjectBriefV1,
   LibraryProjectDecisionV1,
-  LibraryProjectFolderSource,
   LibraryProjectSyncMeta,
   ProjectColorTag,
   RecentAsset,
@@ -361,13 +360,7 @@ interface LibraryState {
    * Creates, persists, and caches a new project; returns the record. `documents` are written in the
    * same save, so a project made from already-read photos is never seen empty or half filled.
    */
-  /** `options.folderSource` (desktop folder import only) is saved in the same write as the project. */
-  createProject: (
-    name: string,
-    documents?: readonly LibraryDocumentRef[],
-    nameReservation?: ProjectNameReservation,
-    options?: { readonly folderSource?: LibraryProjectFolderSource },
-  ) => Promise<LibraryProject>;
+  createProject: (name: string, documents?: readonly LibraryDocumentRef[], nameReservation?: ProjectNameReservation) => Promise<LibraryProject>;
   /** Renames a project (bumps `updatedAt`) and persists it. No-op if missing. */
   renameProject: (id: string, name: string) => Promise<ProjectMutationResult>;
   /**
@@ -895,7 +888,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }
   },
 
-  createProject: async (name, documents = [], nameReservation, options) => {
+  createProject: async (name, documents = [], nameReservation) => {
     const now = Date.now();
     const project = await saveProject({
       id: createId('library-project'),
@@ -903,7 +896,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       createdAt: now,
       updatedAt: now,
       documents: [...documents],
-      ...(options?.folderSource ? { folderSource: { ...options.folderSource } } : {}),
     }, nameReservation);
     set((state) => ({ projects: upsertProject(state.projects, project) }));
     return project;
