@@ -13,7 +13,7 @@ import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import {
   loadPngWasmEncoder, PNG_WASM_FAST, PNG_WASM_MASK, PNG_WASM_RESULT, PNG_WASM_SHA256, PNG_WASM_URL, pngWasmMode,
-  wasmLocalMethodPngEncoders,
+  PngWasmEncodeError, wasmLocalMethodPngEncoders,
 } from './pngWasmEncoder';
 
 /** An independent PNG reader: node:zlib inflate plus the five PNG row filters, RGBA8 non-interlaced only. */
@@ -168,6 +168,38 @@ describe('png-wasm encoder parity', () => {
       expect(errors).toHaveBeenCalledTimes(2);
       expect(String(errors.mock.calls[0]![0])).toMatch(/^png-wasm: using the JS PNG encoder \(sha256 /);
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('turns a wasm trap (allocation failure under panic=abort) into the JS fallback and drops the trapped instance', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dir = mkdtempSync(join(tmpdir(), 'png-wasm-'));
+    const RealInstance = WebAssembly.Instance, instances: WebAssembly.Instance[] = [];
+    // Record every instance so the test can exhaust the first one's memory, the cheap way to make Rust's allocator
+    // fail (the review reproduced the same `unreachable` trap with a 14000x14000 photo).
+    WebAssembly.Instance = class extends RealInstance {
+      constructor(module: WebAssembly.Module, imports?: WebAssembly.Imports) { super(module, imports); instances.push(this); }
+    };
+    try {
+      const copy = join(dir, 'png_encoder.wasm');
+      copyFileSync(PNG_WASM_URL, copy);
+      const trapping = loadPngWasmEncoder(pathToFileURL(copy))!;
+      // A flat image sizes the input buffer but leaves the output buffer small; noise of the same size then has to
+      // grow the output buffer inside the wasm, which fails once every page is taken.
+      const flat = image('flat', 128, 128, 1), noise = image('noise', 128, 128, 7);
+      expect(same(trapping.encodeRgba8(flat, PNG_WASM_RESULT)!, encoder.encodeRgba8(flat, PNG_WASM_RESULT)!)).toBe(true);
+      const memory = instances[0]!.exports.memory as WebAssembly.Memory;
+      try { for (;;) memory.grow(1024); } catch { /* at the 4 GiB limit */ }
+      try { for (;;) memory.grow(1); } catch { /* every page taken */ }
+      // On the Method save route the trap surfaces as PngWasmEncodeError, the error methodWorker re-saves with JS.
+      expect(() => wasmLocalMethodPngEncoders(trapping).result(noise)).toThrow(PngWasmEncodeError);
+      expect(errors.mock.calls.map(call => String(call[0]))).toContainEqual(expect.stringMatching(/^png-wasm: the encoder trapped \(unreachable/));
+      // The next photo runs on a fresh instance, byte-identical to a clean encoder.
+      expect(same(trapping.encodeRgba8(noise, PNG_WASM_RESULT)!, encoder.encodeRgba8(noise, PNG_WASM_RESULT)!)).toBe(true);
+      expect(instances).toHaveLength(2);
+    } finally {
+      WebAssembly.Instance = RealInstance;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('is never imported by src/, so it cannot enter an editor chunk', () => {

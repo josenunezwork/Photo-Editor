@@ -1,8 +1,9 @@
 import { devPhotosPath } from '@/test/devPhotos';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import {
   createFallbackCataloguePorts,
@@ -82,16 +83,20 @@ describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/pho
     });
     await mkdir('.tmp', { recursive: true });
     const work = await mkdtemp(join('.tmp', 'default-catalogue-proof-'));
-    const hashes: string[][] = [];
+    const hashes: string[][] = [], pixelHashes: string[][] = [];
     const holds: string[] = [];
     try {
       for (let repeat = 0; repeat < 3; repeat++) {
         const out = join(work, `repeat-${repeat}`);
+        // Repeats 0 and 1 save with the CLI's pinned wasm PNG encoder; repeat 2 with GIMPSHOP_PNG_ENCODER=js, the
+        // browser's encoder, whose bytes stay pinned to the pre-wasm baseline. Decoded pixels must match across all three.
+        vi.stubEnv('GIMPSHOP_PNG_ENCODER', repeat === 2 ? 'js' : 'wasm');
         const receipt = await runMethodFiles({ method: savedLook.definition, input: dirname(E15_BATCH_PHOTOS[0]!), out,
           sources: E15_BATCH_PHOTOS.map(path => basename(path)), jobs: 1 });
         expect(receipt.providerRequests).toBe(0);
         expect(receipt.providerSpend).toBe(0);
-        const repeatHashes: string[] = [];
+        vi.unstubAllEnvs();
+        const repeatHashes: string[] = [], repeatPixels: string[] = [];
         for (const row of receipt.rows) {
           if (row.status !== 'written') {
             holds.push(`${row.source}: ${row.failures.join(', ')}`);
@@ -113,15 +118,21 @@ describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/pho
           expect(Math.abs((measurement.center?.[0] ?? 0) - 0.5)).toBeLessThanOrEqual(0.04);
           expect(Math.abs((measurement.center?.[1] ?? 0) - 0.5)).toBeLessThanOrEqual(0.04);
           repeatHashes.push(output.sha256);
+          repeatPixels.push(createHash('sha256').update(rendered.data).digest('hex'));
         }
         hashes.push(repeatHashes);
+        pixelHashes.push(repeatPixels);
       }
-      expect(hashes[0]).toEqual(baselineDigests.savedLook);
+      expect(hashes[0]).toEqual(baselineDigests.savedLookWasm);
       expect(holds).toEqual([]);
       expect(hashes[0]).toHaveLength(10);
       expect(hashes[1]).toEqual(hashes[0]);
-      expect(hashes[2]).toEqual(hashes[0]);
+      expect(hashes[2]).toEqual(baselineDigests.savedLook);
+      expect(pixelHashes[0]).toHaveLength(10);
+      expect(pixelHashes[1]).toEqual(pixelHashes[0]);
+      expect(pixelHashes[2]).toEqual(pixelHashes[0]);
     } finally {
+      vi.unstubAllEnvs();
       await rm(work, { recursive: true, force: true });
     }
   }, 180_000);

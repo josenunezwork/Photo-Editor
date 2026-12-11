@@ -20,7 +20,7 @@ export const PNG_WASM_MASK = pngWasmMode(2, 1);
 /** result.png and the result layer, the delivered file: adaptive filter, zlib level 3 (about +8% over JS level 6, 2.3x faster). */
 export const PNG_WASM_RESULT = pngWasmMode(5, 3);
 
-interface Exports {
+interface PngWasmExports {
   readonly memory: WebAssembly.Memory;
   alloc(len: number): number;
   free(ptr: number, len: number): void;
@@ -37,25 +37,51 @@ export interface PngWasmEncoder {
   encodeMask(mask: Uint8Array, width: number, height: number, mode?: number): Uint8Array | null;
 }
 
-function instantiate(bytes: Uint8Array<ArrayBuffer>): PngWasmEncoder {
-  const wasm = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports as unknown as Exports;
-  // One input allocation per process, grown on demand and reused across photos.
+/**
+ * An encoder over instances from `newInstance`. Anything the wasm throws (a trap such as `unreachable` after an
+ * allocation failure under panic=abort, or a JS RangeError while copying) is caught: that call returns null, so the
+ * caller falls back to JS, and the instance is dropped, because a trapped instance's allocator and output buffer may be
+ * half-updated. The next call starts a fresh instance.
+ */
+function pngWasmEncoderFrom(newInstance: () => PngWasmExports): PngWasmEncoder {
+  let wasm = null as PngWasmExports | null;
+  // One input allocation per instance, grown on demand and reused across photos.
   let inPtr = 0, inCap = 0;
-  const run = (data: Uint8Array, call: (ptr: number) => number): Uint8Array | null => {
-    if (data.length > inCap) {
-      if (inPtr) wasm.free(inPtr, inCap);
-      inPtr = wasm.alloc(data.length); inCap = inPtr ? data.length : 0;
-      if (!inPtr) return null;
+  const run = (data: Uint8Array, call: (wasm: PngWasmExports, ptr: number) => number): Uint8Array | null => {
+    try {
+      if (!wasm) { wasm = newInstance(); inPtr = 0; inCap = 0; }
+      if (data.length > inCap) {
+        if (inPtr) wasm.free(inPtr, inCap);
+        inPtr = wasm.alloc(data.length); inCap = inPtr ? data.length : 0;
+        if (!inPtr) return null;
+      }
+      new Uint8Array(wasm.memory.buffer, inPtr, data.length).set(data);
+      if (call(wasm, inPtr) !== 1) return null;
+      // Copy out: the next call reuses (and may move) the output buffer.
+      return new Uint8Array(wasm.memory.buffer, wasm.out_ptr(), wasm.out_len()).slice();
+    } catch (error) {
+      wasm = null;
+      if (!trapLogged) console.error(`png-wasm: the encoder trapped (${error instanceof Error ? error.message : String(error)}); starting a fresh instance`);
+      trapLogged = true;
+      return null;
     }
-    new Uint8Array(wasm.memory.buffer, inPtr, data.length).set(data);
-    if (call(inPtr) !== 1) return null;
-    // Copy out: the next call reuses (and may move) the output buffer.
-    return new Uint8Array(wasm.memory.buffer, wasm.out_ptr(), wasm.out_len()).slice();
   };
   return {
-    encodeRgba8: (pixels, mode) => run(pixels.data, ptr => wasm.encode_rgba8(ptr, pixels.data.length, pixels.width, pixels.height, mode)),
-    encodeMask: (mask, width, height, mode = PNG_WASM_MASK) => run(mask, ptr => wasm.encode_mask(ptr, mask.length, width, height, mode)),
+    encodeRgba8: (pixels, mode) => run(pixels.data, (wasm, ptr) => wasm.encode_rgba8(ptr, pixels.data.length, pixels.width, pixels.height, mode)),
+    encodeMask: (mask, width, height, mode = PNG_WASM_MASK) => run(mask, (wasm, ptr) => wasm.encode_mask(ptr, mask.length, width, height, mode)),
   };
+}
+let trapLogged = false;
+
+function instantiate(bytes: Uint8Array<ArrayBuffer>): PngWasmEncoder {
+  const module = new WebAssembly.Module(bytes);
+  // The first instance is made here so a binary that cannot instantiate is reported by the loader, not per photo.
+  let first: PngWasmExports | null = new WebAssembly.Instance(module, {}).exports as unknown as PngWasmExports;
+  return pngWasmEncoderFrom(() => {
+    const next = first ?? new WebAssembly.Instance(module, {}).exports as unknown as PngWasmExports;
+    first = null;
+    return next;
+  });
 }
 
 const cache = new Map<string, PngWasmEncoder | null>();

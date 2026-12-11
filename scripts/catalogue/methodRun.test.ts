@@ -83,14 +83,21 @@ it('executes identical method bytes through the command parser and CLI with veri
   expect(cli.rows[0]?.originalUnchanged).toBe(true);
   expect(browser.status).toBe('checks-passed');
   if (!('outputs' in browser)) throw new Error('Missing output');
-  // Native archives include intake witnesses, so compare visible PNG bytes across the two decoder identities.
-  const png = await readFile(join(fixture.out, '0001-product.png-result.png'));
-  expect(png).toEqual(Buffer.from(browser.outputs[0]!.base64, 'base64'));
-  for (const output of cli.rows[0]!.outputs) expect(hash(await readFile(join(fixture.out, output.path)))).toBe(output.sha256);
-  if (browser.status !== 'checks-passed' || !('outputs' in browser)) throw new Error('No detached output');
+  // Native archives include intake witnesses, so compare the visible PNG across the two decoder identities. The CLI
+  // saves with the pinned wasm PNG encoder (scripts/catalogue/pngWasmEncoder.ts): same decoded pixels, other bytes.
   const browserPng = browser.outputs.find(output => output.name === 'result.png')!;
-  expect(await readFile(join(fixture.out, '0001-product.png-result.png'))).toEqual(Buffer.from(browserPng.base64, 'base64'));
+  const browserBytes = Buffer.from(browserPng.base64, 'base64');
+  const png = await readFile(join(fixture.out, '0001-product.png-result.png'));
+  const [cliPixels, browserPixels] = await Promise.all([decodeRgba8Png(png), decodeRgba8Png(browserBytes)]);
+  expect({ width: cliPixels.width, height: cliPixels.height }).toEqual({ width: browserPixels.width, height: browserPixels.height });
+  expect(Buffer.from(cliPixels.data).equals(Buffer.from(browserPixels.data))).toBe(true);
   for (const output of cli.rows[0]!.outputs) expect(hash(await readFile(join(fixture.out, output.path)))).toBe(output.sha256);
+  // The GIMPSHOP_PNG_ENCODER=js opt-out keeps the browser's exact bytes.
+  vi.stubEnv('GIMPSHOP_PNG_ENCODER', 'js');
+  const jsFixture = await setup();
+  await runMethodFiles({ ...jsFixture, method: JSON.parse(methodJson) });
+  expect(await readFile(join(jsFixture.out, '0001-product.png-result.png'))).toEqual(browserBytes);
+  vi.unstubAllEnvs();
   const native = unzipSync(await readFile(join(fixture.out, '0001-product.png-result.gimpshop')));
   const manifest = JSON.parse(new TextDecoder().decode(native['manifest.json']));
   expect(manifest.layers).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'source', visible: false, hasMask: true })]));
