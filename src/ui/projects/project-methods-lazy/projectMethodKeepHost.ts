@@ -237,7 +237,7 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
     || projectSyncAuthorityProjection(useLibraryStore.getState(), project.id) !== 'local-only') return null;
   const profile = plan.version.definition.artifact.targetProfile;
   const refs = new Map<number, LibraryDocumentRef>();
-  const work = ordinals.map(ordinal => {
+  const work = ordinals.map((ordinal): ProjectMethodKeepWork | null => {
     const target = plan.scope.targets[ordinal];
     if (!target || !projectMethodTargetCurrent(project, plan.scope, target)) return null;
     const ref = project.documents.find(row => row.id === target.documentRefId);
