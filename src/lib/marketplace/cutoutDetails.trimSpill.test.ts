@@ -66,6 +66,7 @@ function render(width: number, height: number, backdrop: Rgba, paints: readonly 
 type Matte = (x: number, y: number) => number;
 const box = (x0: number, y0: number, x1: number, y1: number, value = 255): Matte =>
   (x, y) => (x >= x0 && x < x1 && y >= y0 && y < y1 ? value : 0);
+const round = (cx: number, cy: number, r: number): Matte => (x, y) => ((x - cx) ** 2 + (y - cy) ** 2 <= r * r ? 255 : 0);
 const union = (...mattes: Matte[]): Matte => (x, y) => mattes.reduce((m, f) => Math.max(m, f(x, y)), 0);
 const minus = (outer: Matte, hole: Matte): Matte => (x, y) => (hole(x, y) ? 0 : outer(x, y));
 
@@ -101,7 +102,7 @@ const CELLS: Record<string, Cell> = {
   'Nx1 frame': { width: 64, height: 1, paints: [rect(20, 0, 44, 1, INK)], matte: box(14, 0, 50, 1) },
   'soft matte spilling across the whole sweep': {
     width: 200, height: 150, paints: [disk(100, 75, 40, INK), rect(150, 20, 156, 26, INK)],
-    matte: union(box(4, 4, 196, 146, 90), disk(100, 75, 44, 255) as Matte, box(150, 20, 156, 26)),
+    matte: union(box(4, 4, 196, 146, 90), round(100, 75, 44), box(150, 20, 156, 26)),
   },
 };
 
