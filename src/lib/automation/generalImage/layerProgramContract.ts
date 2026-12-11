@@ -1141,12 +1141,74 @@ function parseFrameExpansion(value: unknown): import('./layerProgramTypes').Laye
     ? Object.freeze({ left: v.left, top: v.top, right: v.right, bottom: v.bottom }) : null;
 }
 
+const FRAME_OPTIONAL_KEYS = ['subject', 'expand', 'mirror', 'keepReadable'];
+const FRAME_MIRROR_AXES = ['horizontal', 'vertical'] as const;
+const MAX_KEEP_READABLE_PARTS = 8;
+const KEEP_READABLE_KINDS: ReadonlySet<string> = new Set(['mark', 'text', 'label', 'logo']);
+const MIRROR_FRAME_ONLY_REJECTION = 'mirror only goes on a frame reframe; crop, straighten, perspective and upscale cannot be mirrored';
+
+/** Absent (or null) mirror keys give an empty result, so an unmirrored frame parses to main's exact object. */
+function parseFrameMirror(mirror: unknown, keepReadable: unknown):
+  Readonly<{ mirror?: 'horizontal' | 'vertical'; keepReadable?: readonly PartId[] }> | null {
+  const axis = mirror === undefined || mirror === null ? undefined
+    : FRAME_MIRROR_AXES.find(value => value === mirror) ?? null;
+  if (axis === null) return null;
+  if (keepReadable === undefined || keepReadable === null) return axis ? { mirror: axis } : {};
+  const ids = readDenseDataArray(keepReadable, MAX_KEEP_READABLE_PARTS);
+  if (!axis || !ids || ids.length === 0 || !ids.every(safeId) || new Set(ids).size !== ids.length) return null;
+  return { mirror: axis, keepReadable: Object.freeze([...ids]) };
+}
+
+function describeFrameMirrorRejection(mirror: unknown, keepReadable: unknown): string | null {
+  if (parseFrameMirror(mirror, keepReadable)) return null;
+  if (mirror !== undefined && mirror !== null && !FRAME_MIRROR_AXES.some(value => value === mirror)) {
+    return 'reframe.mirror must be "horizontal" or "vertical"';
+  }
+  if (mirror === undefined || mirror === null) return 'reframe.keepReadable needs reframe.mirror; it only keeps text readable in a mirrored frame';
+  return `reframe.keepReadable must list 1 to ${MAX_KEEP_READABLE_PARTS} different part ids`;
+}
+
+/**
+ * A mirrored frame flips the photo before it is framed. Layers after the frame would be placed through a transform
+ * that has no mirror, so they are refused; a keepReadable part must be a known mark, text, label or logo clear of the
+ * product, because its unflipped pixels are copied to the mirrored place.
+ */
+function mirrorAdmitted(
+  reframe: ReframeSpec | null,
+  post: readonly Layer[],
+  knownParts: ReadonlySet<PartId>,
+  scene: LayerProgramWireScene,
+  onRejection?: (reason: string) => void,
+): boolean {
+  if (reframe?.kind !== 'frame' || !reframe.mirror) return true;
+  const reject = (reason: string) => { onRejection?.(reason); return false; };
+  if (post.length > 0) return reject('a mirrored frame cannot have post layers yet; put the edits in pre, before the mirror');
+  const products = scene.parts.filter(part => part.kind === 'product' && part.reliable);
+  for (const id of reframe.keepReadable ?? []) {
+    const part = scene.parts.find(candidate => candidate.id === id);
+    if (!part && !knownParts.has(id)) return reject(`keepReadable names unknown part ${id}`);
+    if (part && !KEEP_READABLE_KINDS.has(part.kind)) {
+      return reject(`keepReadable part ${id} is a ${part.kind}; only marks, text, labels and logos are kept readable`);
+    }
+    if (part && products.some(product => normRectsOverlap(product.box, part.box))) {
+      return reject(`keepReadable part ${id} overlaps the product; keeping it unflipped would move product pixels`);
+    }
+  }
+  return true;
+}
+
+function normRectsOverlap(a: NormRect, b: NormRect): boolean {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
 export function parseReframeSpec(value: unknown): ReframeSpec | null {
   if (!isExactDataRecord(value)) return null;
   switch (value.kind) {
     case 'frame': {
-      const v = readExactDataRecord(value, { required: ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'], optional: ['subject', 'expand'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'], optional: FRAME_OPTIONAL_KEYS });
       if (!v || !safeInt(v.width, 0, MAX_PROJECT_DIMENSION) || !safeInt(v.height, 0, MAX_PROJECT_DIMENSION) || typeof v.square !== 'boolean') return null;
+      const mirror = parseFrameMirror(v.mirror, v.keepReadable);
+      if (!mirror) return null;
       const margin = v.margin === null ? null : finiteNum(v.margin, 0, 0.49) ? v.margin : undefined;
       const marginPixels = v.marginPixels === null ? null : safeInt(v.marginPixels, 0, MAX_PROJECT_DIMENSION) ? v.marginPixels : undefined;
       if (margin === undefined || marginPixels === undefined) return null;
@@ -1167,6 +1229,8 @@ export function parseReframeSpec(value: unknown): ReframeSpec | null {
         ...(subject ? { subject } : {}),
         ...(expand ? { expand } : {}),
         padding,
+        ...(mirror.mirror ? { mirror: mirror.mirror } : {}),
+        ...(mirror.keepReadable ? { keepReadable: mirror.keepReadable } : {}),
       });
     }
     case 'crop': {
@@ -1745,10 +1809,12 @@ function describeReframeRejection(value: unknown): string {
     && (value.width === 0) !== (value.height === 0)) {
     return 'crop sets one of width and height but not the other; set both, or both to 0 to keep the size of the box';
   }
-  if (value.kind !== 'frame') return `${prefix} invalid`;
+  if (value.kind !== 'frame') {
+    return Object.hasOwn(value, 'mirror') || Object.hasOwn(value, 'keepReadable') ? MIRROR_FRAME_ONLY_REJECTION : `${prefix} invalid`;
+  }
   const required = ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'];
   for (const field of required) if (!Object.hasOwn(value, field)) return `${prefix}.${field} missing`;
-  const v = readExactDataRecord(value, { required, optional: ['subject', 'expand'] });
+  const v = readExactDataRecord(value, { required, optional: FRAME_OPTIONAL_KEYS });
   if (!v) return `${prefix} has unknown keys`;
   for (const field of ['width', 'height'] as const) {
     if (!safeInt(v[field], 0, MAX_PROJECT_DIMENSION)) return `${prefix}.${field} invalid`;
@@ -1763,6 +1829,8 @@ function describeReframeRejection(value: unknown): string {
       : `${prefix}.subject invalid`;
   }
   if (v.padding !== 'auto' && v.padding !== 'transparent' && !parseRgb(v.padding)) return `${prefix}.padding invalid`;
+  const mirror = describeFrameMirrorRejection(v.mirror, v.keepReadable);
+  if (mirror) return mirror;
   if (v.expand != null) {
     const sides = readExactDataRecord(v.expand, { required: ['left', 'top', 'right', 'bottom'] });
     if (sides && [sides.left, sides.top, sides.right, sides.bottom].every(side => side === 0)) {
@@ -2606,6 +2674,7 @@ export function generalImageLayerProgramReplyAllowed(
     if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed, offer, onRejection)) return false;
     const preIds = new Set(reply.pre.map(l => l.id));
     if (!reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene, onRejection)) return false;
+    if (!mirrorAdmitted(reply.reframe, reply.post, knownParts, context.scene, onRejection)) return false;
     if (!layersAdmitted(reply.post, preIds, knownPicks, postFrameParts(knownParts, reply.reframe), context, imageServicesAllowed, offer,
       onRejection)) return false;
     const allLayerIds = new Set([...preIds, ...reply.post.map(l => l.id), ...(reply.reframe ? ['reframe', '__reframe__'] : [])]);
@@ -2664,6 +2733,7 @@ export function generalImageLayerProgramReplyAllowed(
     if (!layersOffered(reply.replacementLayers, offer, onRejection)) return false;
     if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed, offer, onRejection)) return false;
     if (reply.reframe !== null && !reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene, onRejection)) return false;
+    if (!mirrorAdmitted(effectiveFrame, post, knownParts, context.scene, onRejection)) return false;
     return true;
   }
 
@@ -2699,6 +2769,7 @@ export function generalImageLayerProgramReplyAllowed(
     }
     if (!postFrameSourcesAdmitted(effectivePost, effectiveReframe, onRejection)) return false;
     if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene, onRejection)) return false;
+    if (!mirrorAdmitted(effectiveReframe, effectivePost, knownParts, context.scene, onRejection)) return false;
     const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
     if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, postFrameParts(knownParts, effectiveReframe), context, imageServicesAllowed,
       offer, onRejection, true)) return false;

@@ -3,7 +3,9 @@ import { restoreCompositeProduct, type CompositeProductInterior } from './compos
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import {
   issueGeneralImageFrameKeep,
+  mirrorGeneralImageFrameMask,
   parseGeneralImageFrameTransform,
+  unmirrorGeneralImageFrameMask,
   type GeneralImageRetainedFrame,
   type GeneralImageFrameKeep,
 } from './framing';
@@ -181,7 +183,8 @@ export function buildLayerProgramOperationRaster(
         const frame = section === 'pre' ? execution.reframeFrame : null;
         const mask = frame?.crop || frame?.resizeSource
           ? warpRetainedFrameMaskOnto(adj.mask, frame, adj.maskSize, frame.transform.output)
-          : frame ? warpGeneralImageFrameMask(adj.mask, frame.transform).mask : adj.mask;
+          : frame ? warpGeneralImageFrameMask(frame.mirror ? mirrorGeneralImageFrameMask(adj.mask, adj.maskSize, frame.mirror, frame.transform.source) : adj.mask,
+            frame.transform).mask : adj.mask;
         if (mask.some(value => value !== 0)) {
           const maskSize = frame?.transform.output ?? adj.maskSize;
           // Whole-photo adjustment-only Keep reads the native raster when a native limit is present.
@@ -312,7 +315,8 @@ export function layerProgramKeepRegion(execution: LayerProgramExecutionResult, s
     }
   }
   if (frame) {
-    const original = unwarpRetainedFrameMask(postAlpha, frame);
+    const unwarped = unwarpRetainedFrameMask(postAlpha, frame);
+    const original = frame.mirror ? unmirrorGeneralImageFrameMask(unwarped, frame.transform.source, frame.mirror, frame.transform.source) : unwarped;
     for (let index = 0; index < alpha.length; index += 1) alpha[index] = Math.max(alpha[index]!, original[index]!);
   }
   return alpha;
@@ -388,7 +392,9 @@ function* renderPublication(
   const retainedTransform = frame && framedSize ? retainedFrameTransform(frame, source, framedSize) : null;
   const frameMask = (mask: Uint8Array) => {
     if (frame?.resizeSource && framedSize) return warpRetainedFrameMaskOnto(mask, frame, source, framedSize, mask === permission);
-    return retainedTransform && framedSize ? warpGeneralImageFrameMaskOnto(mask, retainedTransform, source, framedSize) : mask;
+    // A mirrored frame flips the source first, so a source-grid mask follows its pixels before the warp.
+    const placed = frame?.mirror ? mirrorGeneralImageFrameMask(mask, source, frame.mirror, frame.transform.source) : mask;
+    return retainedTransform && framedSize ? warpGeneralImageFrameMaskOnto(placed, retainedTransform, source, framedSize) : placed;
   };
   const hasExteriorPatch = steps.some(step => step.kind === 'masked-patch' && step.patch.frameExteriorOnly);
   const exterior = hasExteriorPatch && frame?.nativeExpansion && retainedTransform && framedSize

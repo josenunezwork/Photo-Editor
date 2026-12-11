@@ -1,0 +1,9 @@
+{
+  "lane": "ag-mirror2",
+  "files": [
+    "src/lib/automation/generalImage/layerProgramRunner.ts",
+    "src/lib/automation/generalImage/framing.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Adds an optional frame mirror; every new branch runs only when a frame reframe carries `mirror`, a key no saved Look, stored program or retained frame has on main. Unmirrored frames are byte-identical to main (layerProgramRunner.mirror.test.ts pins draft and native Keep digests recorded on main f5f1a69a4d) and the mirror counters stay 0 on them."
+}
