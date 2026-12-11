@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7d6f792299aec3ddb6c5b1fecb6c0a8ba3cdb9fa",
-  "editorRevision": "7d6f792299aec3ddb6c5b1fecb6c0a8ba3cdb9fa",
+  "qualifiedBase": "54d21b6ccf7bd9ab663c3abd7cce174cbea942cb",
+  "editorRevision": "54d21b6ccf7bd9ab663c3abd7cce174cbea942cb",
   "files": [
     {
       "path": "index.html",
@@ -14786,18 +14786,18 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/objectSegmentation.worker.ts",
-      "sha256": "ff5cdc587e0c11a306b6320d11866bbfd65debb72a8a816648afd45fa554de8d",
-      "bytes": 3578
+      "sha256": "a4a05f844ea868bec8e4f0a68bd0cdd9621ce9fb79b64fb193ac27b63e113806",
+      "bytes": 3796
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/objectSegmentationClient.ts",
-      "sha256": "3dd6c38d543d4c882df01a414eb6cf1ce347a9915396059bd25ee1014832e600",
-      "bytes": 2203
+      "sha256": "c2caaca87bcdecc0491d7122136dd09efb57601b651d9e7fadbf9e9254d06a50",
+      "bytes": 2693
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts",
-      "sha256": "94eb5a36d2b29937c31ac30ef360d097cd953479ce28fd03b4eafd52f38440d9",
-      "bytes": 10949
+      "sha256": "dc5bd1bfa05812efded88c7e3ed94bcef0a0f1dc0b64b7219304b068bebeb579",
+      "bytes": 13449
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts",
@@ -17831,8 +17831,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/useProjectLookAuthoring.ts",
-      "sha256": "06022189800b9ca90c5edceb3d6ac3540077eefdab3d8cf39644248426ee4e03",
-      "bytes": 49605
+      "sha256": "d60413ae8c202a60dc166013a4a01e6ce9f61735ff32735851d11554cba0e42b",
+      "bytes": 50089
     },
     {
       "path": "src/ui/projects/catalogue-flow/useProjectRunTileState.ts",
@@ -18561,8 +18561,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodSampleTrialClient.ts",
-      "sha256": "bd982c6188f1fe68dcf9fe89871d9db8b74296c0e44f46c2db78f9cc46eda820",
-      "bytes": 8956
+      "sha256": "b035dd99ef17bc340695103d9f8dfa1351f4ae60ea3bfba243d2b77f3da65cbf",
+      "bytes": 11778
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodSavedLooks.ts",

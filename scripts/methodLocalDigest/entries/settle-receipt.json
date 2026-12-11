@@ -1,15 +1,14 @@
 {
-  "base": "72f2e27db61d555994bba953411f7359041a2f580c64af1d11b33e316ebabf27",
-  "accepted": "0d3b0206e66d222e0651e165a764d797be87282acfd0f3c919e25df2c51fe346",
+  "base": "0d3b0206e66d222e0651e165a764d797be87282acfd0f3c919e25df2c51fe346",
+  "accepted": "33a58efb95ecd4e5b64063dc80e07db9a0b925eb106f46f7c8887a3258402672",
   "declarations": [
     {
-      "lane": "w-folderundokeep",
+      "lane": "pm-lookwarm",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodKeep.ts",
-        "src/lib/automation/project/jobs/projectMethodLibrary.ts"
+        "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the Undo of a Method Keep changes: a linked photo is relinked only when its file still matches the run witness, otherwise the archived original stays the head. No method execution, decode, capability or saved-Look input changes; Keep and Apply paths are unchanged."
+      "reason": "Adds ObjectSegmentationRuntime.warm(): a cache-only load and compile ahead of the first request (never downloads, never infers). loadSalientObjectModelBytes is split into helpers with the same steps. Every answer, including the first request's CPU parity check and its returned CPU answer, is unchanged: projectMethodSampleTrialClient.modelWarm.test.ts compares six warm answers with six cold-runtime answers byte for byte (WebGPU agreeing and disagreeing) and the same run order; the existing objectSegmentationRuntime.test.ts passes unchanged."
     }
   ],
   "legacyIdentity": []
