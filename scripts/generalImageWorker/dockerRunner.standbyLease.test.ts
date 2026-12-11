@@ -137,6 +137,18 @@ describe('standby started at initialisation', () => {
     await runner.drain();
   });
 
+  it('first frames that wait on a starting standby still respect maxConcurrentJobs', async () => {
+    const fake = fakeDocker();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true, maxConcurrentJobs: 1 });
+    expect(await runner.available()).toBe(true);
+    const outcomes = await Promise.allSettled([frame(runner, 'a'), frame(runner, 'b')]);
+    expect(outcomes.filter(outcome => outcome.status === 'fulfilled')).toHaveLength(1);
+    // Only the standby was ever created: the second waiter was refused instead of cold-creating past the cap.
+    expect(fake.createsAtServe).toEqual([1]);
+    await runner.drain();
+    expect(fake.containers.size).toBe(0);
+  });
+
   it('a heavy first frame cold-starts, leaves the standby ready and counts heavySkipped', async () => {
     const fake = fakeDocker({ memTotal: 8 * 1024 ** 3 });
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true, layerSourceIdleMs: 120_000 });

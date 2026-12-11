@@ -564,6 +564,8 @@ export class GeneralImageDockerRunner {
         const aborted = new Promise<void>(resolve => { onAbort = resolve; signal.addEventListener('abort', onAbort, { once: true }); });
         await Promise.race([starting, aborted]).finally(() => signal.removeEventListener('abort', onAbort!));
         checkActive();
+        // Other first frames may have taken job slots during the wait; the cap is checked again before leasing or creating.
+        if (this.jobs.size >= this.maxConcurrentJobs) throw new GeneralImageRuntimeUnavailableError();
       }
       const standby = parkedWarm ? undefined : this.leaseStandby(taskId, this.standbyKey(image, entrypoint, cpus), limit);
       const warm = parkedWarm ?? standby;
