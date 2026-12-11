@@ -1,0 +1,6 @@
+{
+  "lane": "desk-folder-prepstore",
+  "files": ["src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"],
+  "kind": "equivalent",
+  "reason": "folderFileMatchesWitness now calls linkedWitnessFileSize from projectMethodSourceReader.ts (already imported by the worker) instead of an inline copy of the same regex /^file:-?\\d+:(\\d+)$/ capture 1; the comparison with `${file.size}` is unchanged, so no Keep or output can differ."
+}
