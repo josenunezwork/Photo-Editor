@@ -10,6 +10,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { projectDocumentHasEdits } from '@/ui/projects/projectEditExport';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { resultDragProps } from '@/lib/platform/desktopDragOut';
 import { ASK_PROJECT_COPY as COPY } from './askProjectCopy';
 import { askProjectExportFile } from './askProjectExportFile';
 
@@ -65,7 +66,7 @@ export function AskProjectExport({ plan, actions, active, onReply }: Readonly<{
     {!done ? <ProjectBatchExportStatus compact view={workflow.view} onStop={workflow.stop} /> : <p role="status" className="font-medium">{COPY.exported(workflow.view?.requested ?? 0)}</p>}
     {failed ? <p role="alert">{COPY.exportFailed}</p> : null}
     {!running && files.length ? <><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => setRevealed(value => !value)} aria-expanded={revealed}>{COPY.reveal}</button>
-      {revealed ? <div className="max-h-40 space-y-1 overflow-y-auto"><p>{COPY.revealMeaning}</p>{files.map(({ file, name }) => <button key={name} type="button" className="focus-ring block min-h-8 w-full truncate text-left underline" aria-label={`${COPY.downloadAgain}: ${name}`} onClick={() => { void import('@/lib/export/encode').then(({ downloadBlob }) => downloadBlob(file, name)); }}>{name}</button>)}</div> : null}
+      {revealed ? <div className="max-h-40 space-y-1 overflow-y-auto"><p>{COPY.revealMeaning}</p>{files.map(({ file, name }) => <button key={name} type="button" {...resultDragProps(file, name)} className="focus-ring block min-h-8 w-full truncate text-left underline" aria-label={`${COPY.downloadAgain}: ${name}`} onClick={() => { void import('@/lib/export/encode').then(({ downloadBlob }) => downloadBlob(file, name)); }}>{name}</button>)}</div> : null}
     </> : null}
   </section>;
 }

@@ -68,10 +68,62 @@ protocol.registerSchemesAsPrivileged([{
   privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true, codeCache: true },
 }]);
 
+/** The `app` event the `files` section listens for (the same string as `OPEN_PATHS_EVENT` in sections/files.ts). */
+export const OPEN_PATHS_EVENT = 'gimpshop-open-paths';
+const OPENABLE_EXTENSION = /\.(?:jpe?g|png|webp|tiff?|heic|heif|psd)$/iu;
+const MAX_QUEUED_OPEN_PATHS = 200;
+
+/** The absolute image paths in an argv; flags and relative or other names are ignored. */
+export function pathsFromArgv(args: readonly string[]): string[] {
+  return args.filter(arg => typeof arg === 'string' && !arg.startsWith('-') && nodePath.isAbsolute(arg) && OPENABLE_EXTENSION.test(arg));
+}
+
+export interface OpenPathRouter {
+  /** Paths the OS handed over; held until `attach`, then delivered at once. */
+  push(paths: readonly string[]): void;
+  /** Delivers everything held, then every later push. Called once the sections are loaded. */
+  attach(deliver: (paths: string[]) => void): void;
+}
+
+/** Queues OS-opened paths from before `ready` (and before the sections exist) so none is lost. */
+export function createOpenPathRouter(): OpenPathRouter {
+  let held = [] as string[];
+  let deliver = null as ((paths: string[]) => void) | null;
+  return {
+    push(paths) {
+      const accepted = paths.filter(path => typeof path === 'string' && path.length > 0);
+      if (accepted.length === 0) return;
+      if (deliver !== null) { deliver([...accepted]); return; }
+      held = [...held, ...accepted].slice(0, MAX_QUEUED_OPEN_PATHS);
+    },
+    attach(target) {
+      deliver = target;
+      const pending = held;
+      held = [];
+      if (pending.length > 0) target(pending);
+    },
+  };
+}
+
+export interface OpenEventApp {
+  on(event: 'open-file', listener: (event: { preventDefault: () => void }, path: string) => void): unknown;
+  on(event: 'second-instance', listener: (event: unknown, argv: string[]) => void): unknown;
+}
+
+/** `open-file` must be registered before `ready`, so this runs at module load. */
+export function registerOpenHandlers(target: OpenEventApp, router: OpenPathRouter): void {
+  target.on('open-file', (event, path) => { event.preventDefault(); router.push([path]); });
+  target.on('second-instance', (_event, args) => { router.push(pathsFromArgv(args.slice(1))); });
+}
+
+const openRouter = createOpenPathRouter();
+
 // Nothing runs for a second instance: it quits before `run()`, so it opens no window.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  registerOpenHandlers(app as unknown as OpenEventApp, openRouter);
+  if (!isSmoke) openRouter.push(pathsFromArgv(argv));
   void run();
 }
 
@@ -193,6 +245,8 @@ async function run(): Promise<void> {
   });
 
   for (const name of await startSections(sections)) process.stderr.write(`desktop: section ${name} did not start in time\n`);
+  // Paths Finder handed over before the sections existed are delivered now; the `files` section listens.
+  openRouter.attach(paths => { app.emit(OPEN_PATHS_EVENT, paths); });
   const hash = initialHash(sections);
 
   window = new BrowserWindow({
