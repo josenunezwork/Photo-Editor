@@ -84,6 +84,7 @@ import { useRovingResultSection } from './useRovingResultSection';
 import { ProjectMethodReviewShortcuts } from './ProjectMethodReviewShortcuts';
 import { ProjectMethodReviewMoreMenu, REVIEW_SEGMENT, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { contextPreselectMoreItem, ProjectMethodContextSuggestions, useContextPreselect } from './ProjectMethodContextSuggestions';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Module Constants and Props — Constants, digests, and the props contract shared by the review surface.
@@ -92,7 +93,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 //   4. Look Freshness and Profile Derivation — Method version, look freshness, logo policy, and transparency derived from the job plan.
 //   5. Group Resolution and Keep Refusals — Resolve-group, keep, and re-keep flows with their refusal handling.
 //   6. Progress Counts and Keep Readiness — Done and remaining counts, check reads, kept ids, and keep-all readiness.
-//   7. Prepared Sections and Review JSX — Roving section helpers, holds, per-state card sections, the live running view and paused or stopped banner, and the returned JSX.
+//   7. Prepared Sections and Review JSX — Roving section helpers, holds, per-state card sections, the live running view and paused or stopped banner, the past-choices suggestion strip, and the returned JSX.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1340,6 +1341,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const deliveryTerminal = job?.status === 'succeeded' || job?.status === 'failed' || job?.status === 'cancelled';
   const partition = splitNeedCheckDecisions(allChecks, groupDecisions.read, { project, scope, terminal: deliveryTerminal && terminal });
   const checks = partition.unresolved;
+  const preselect = useContextPreselect(project.id, jobId, checks);
   // Free… shows wherever the screen says prepared results filled the room: a storage-full group or a run paused for it.
   const storageHeld = job?.methodHold?.kind === 'storage-full' && (paused || resumeStopped);
   const storageRelease = useProjectMethodStorageRelease(automationJobsDatabase, project.id,
@@ -1717,6 +1719,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       hook: { 'data-project-method-show-all': 'true' }, onSelect: () => setShowOnly(null) }] : []),
     ...(runRestIds.length ? [{ key: 'run-rest', label: REVIEW_COPY.runRest(runRestIds.length), help: REVIEW_COPY.runRestHelp, disabled: busy,
       hook: { 'data-project-method-run-rest-item': 'true' }, onSelect: () => onRunRest?.(runRestIds) }] : []),
+    ...(terminal && preselect.offered ? [contextPreselectMoreItem(preselect, busy)] : []),
     ...(allowRerun && terminal && !staleLook && onChangeSettings ? [{ key: 'rerun', label: COPY.changeSettings, help: COPY.changeSettingsHelp, disabled: busy,
       hook: { 'data-project-method-change-settings': 'true' }, onSelect: onChangeSettings }] : []),
   ];
@@ -1851,6 +1854,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>
         {checks.length > 0 ? COPY.checksSection(checks.length) : GROUP_DECISION_COPY.decisionsSection}
       </h4>
+      <ProjectMethodContextSuggestions busy={busy} jobId={jobId} lookId={job?.plan.recipeId} onResolve={(override, ordinals) => void resolveGroup(override, ordinals)}
+        project={project} rows={checks} switchOn={preselect.on} terminal={terminal} />
       <ProjectMethodNeedCheckGroups
         busy={busy}
         connected={connected}

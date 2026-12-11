@@ -441,6 +441,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   tickAllMarginMarks: 'Tick All',
   clearMarginMarks: 'Clear',
   tooManyMarginMarks: 'Too many different marks to review here',
+  marginMarksScanFailed: 'Could not check the marks beside these photos.',
+  marginMarksTryAgain: 'Try Again',
   noReviewableMarginMarks: 'No detachable marks could be grouped here. Open these photos in the editor to clean them up.',
   marginMarksUnavailable: 'No complete set of marks is available to select for this photo. Its text still needs a check.',
   marginMarksHeld: (count: number) => count === 1
