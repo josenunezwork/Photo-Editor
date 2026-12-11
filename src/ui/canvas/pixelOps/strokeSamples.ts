@@ -10,7 +10,7 @@
  * a leaf that imports its coordinator is a boot-time cycle.
  */
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
-import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { prepareSourceToDocumentPoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { PaintCoverageEffect } from '@/model/EditorValueTypes';
 import { type Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
@@ -84,6 +84,11 @@ export function brushStampOptions(tool: EditorState['activeTool'], options: Edit
   };
 }
 /**
+ * Calls to {@link strokeToSourceSample}. The heal patch no longer goes through
+ * it per pixel, so a heal costs only the clone baseline's covered-pixel calls.
+ */
+export const strokeSourceSampleCalls = { count: 0 };
+/**
  * Map a stroke-buffer pixel to its integer source-buffer sample coordinate using
  * the clone/heal sample offset. Returns null when the sample lands outside the
  * source buffer.
@@ -98,6 +103,7 @@ function strokeToSourceSample(
   sourceHeight: number,
   sourceOrigin: LocalPoint = { x: 0, y: 0 },
 ): { sx: number; sy: number } | null {
+  strokeSourceSampleCalls.count += 1;
   const sourcePoint = sampleSpace === 'document' && layerGeometry
     ? (() => {
         const destinationPoint = sourceToDocumentPoint(layerGeometry, { x: x + 0.5, y: y + 0.5 });
@@ -271,6 +277,90 @@ export function convolveWholeDrawablePixels(session: ConvolveSession): Uint8Arra
   if (!source || source.width !== session.width || source.height !== session.height) return null;
   return convolveStroke(source.data, session.width, session.height, strokeCoverageSource(session.stroke), strokeDirtyRect(session.stroke), session.mode, session.rate);
 }
+/** What `sourceToDocumentPoint` answers for a point a perspective quad cannot project. */
+const UNPROJECTABLE_COORDINATE = -1e9;
+/** Patch builds through {@link buildHealPatch}; proves the heal reaches the hoisted path. */
+export const healPatchBuilds = { count: 0 };
+/**
+ * The heal membrane's inputs over `patch`: destination pixels, the source sampled
+ * at every patch pixel (ignoring coverage, so the boundary ring has real source
+ * values; destination where the sample is out of bounds, so the correction there
+ * is neutral) and the covered-pixel hole mask.
+ *
+ * Byte-equal to sampling each pixel through {@link strokeToSourceSample}: the
+ * document map is `prepareSourceToDocumentPoint`, which keeps the point helpers'
+ * arithmetic order, and the per-pixel coordinate is still computed from the
+ * pixel centre (never stepped), so floors at the source edge land the same way.
+ * Only per-dab and per-row work is hoisted. `destination` lines up with the stroke.
+ */
+function buildHealPatch(
+  stroke: BrushStroke,
+  source: ExportPixelBuffer,
+  destination: ExportPixelBuffer,
+  sampleOffset: LocalPoint,
+  sampleSpace: 'document' | 'layer',
+  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null,
+  patch: StrokeDirtyRect,
+): { srcPatch: Uint8ClampedArray; dstPatch: Uint8ClampedArray; holeMask: Uint8Array } {
+  healPatchBuilds.count += 1;
+  const { x: px0, y: py0, w: patchW, h: patchH } = patch;
+  const srcPatch = new Uint8ClampedArray(patchW * patchH * 4);
+  const dstPatch = new Uint8ClampedArray(patchW * patchH * 4);
+  const holeMask = new Uint8Array(patchW * patchH);
+  const coverage = readStrokeCoverageRegion(stroke, patch);
+  const mapPoint = sampleSpace === 'document' && layerGeometry ? prepareSourceToDocumentPoint(layerGeometry) : null;
+  const mapped = { x: 0, y: 0 };
+  const offsetX = sampleOffset.x;
+  const offsetY = sampleOffset.y;
+  const sourceWidth = source.width;
+  const sourceHeight = source.height;
+  const sourceData = source.data;
+  const destinationData = destination.data;
+
+  for (let y = 0; y < patchH; y += 1) {
+    const ly = py0 + y;
+    const rowStart = y * patchW;
+    // Destination row: a straight copy (`?? 0` past a short buffer = the zeros already there).
+    const destinationRow = (ly * destination.width + px0) * 4;
+    dstPatch.set(destinationData.subarray(destinationRow, destinationRow + patchW * 4), rowStart * 4);
+    // Layer space: the sample row depends on y alone.
+    const layerSy = Math.floor(ly + offsetY);
+
+    for (let x = 0; x < patchW; x += 1) {
+      const lx = px0 + x;
+      const i = rowStart + x;
+      const di = i * 4;
+      let sx: number;
+      let sy: number;
+      if (mapPoint) {
+        if (!mapPoint(lx + 0.5, ly + 0.5, mapped)) {
+          mapped.x = UNPROJECTABLE_COORDINATE;
+          mapped.y = UNPROJECTABLE_COORDINATE;
+        }
+        sx = Math.floor(mapped.x + offsetX);
+        sy = Math.floor(mapped.y + offsetY);
+      } else {
+        sx = Math.floor(lx + offsetX);
+        sy = layerSy;
+      }
+      if (sx < 0 || sy < 0 || sx >= sourceWidth || sy >= sourceHeight) {
+        srcPatch[di] = dstPatch[di]!;
+        srcPatch[di + 1] = dstPatch[di + 1]!;
+        srcPatch[di + 2] = dstPatch[di + 2]!;
+        srcPatch[di + 3] = dstPatch[di + 3]!;
+      } else {
+        const sourceOffset = (sy * sourceWidth + sx) * 4;
+        srcPatch[di] = sourceData[sourceOffset] ?? 0;
+        srcPatch[di + 1] = sourceData[sourceOffset + 1] ?? 0;
+        srcPatch[di + 2] = sourceData[sourceOffset + 2] ?? 0;
+        srcPatch[di + 3] = sourceData[sourceOffset + 3] ?? 0;
+      }
+      if (coverage[i]! > 0) holeMask[i] = 1;
+    }
+  }
+
+  return { srcPatch, dstPatch, holeMask };
+}
 /** Long-edge cap (px) for the per-continue heal membrane solve, bounding cost on long strokes. */
 const HEAL_SOLVE_CAP = 320;
 /** Extra ring (px) of destination boundary added around the stroke's covered rect for the solve. */
@@ -312,47 +402,9 @@ export function healPixelsFromStroke(
     return output;
   }
 
-  const srcPatch = new Uint8ClampedArray(patchW * patchH * 4);
-  const dstPatch = new Uint8ClampedArray(patchW * patchH * 4);
-  const holeMask = new Uint8Array(patchW * patchH);
-
-  for (let y = 0; y < patchH; y += 1) {
-    const ly = py0 + y;
-    for (let x = 0; x < patchW; x += 1) {
-      const lx = px0 + x;
-      const di = (y * patchW + x) * 4;
-      const dstOffset = (ly * destination.width + lx) * 4;
-      const dr = destination.data[dstOffset] ?? 0;
-      const dg = destination.data[dstOffset + 1] ?? 0;
-      const db = destination.data[dstOffset + 2] ?? 0;
-      const da = destination.data[dstOffset + 3] ?? 0;
-      dstPatch[di] = dr;
-      dstPatch[di + 1] = dg;
-      dstPatch[di + 2] = db;
-      dstPatch[di + 3] = da;
-
-      // Source sampled at every patch pixel (ignoring coverage) so the boundary
-      // ring has real source values. Where the source is out of bounds, fall
-      // back to the destination so the correction there is neutral (diff 0).
-      const sample = strokeToSourceSample(lx, ly, sampleOffset, sampleSpace, layerGeometry, source.width, source.height);
-      if (sample) {
-        const sourceOffset = (sample.sy * source.width + sample.sx) * 4;
-        srcPatch[di] = source.data[sourceOffset] ?? 0;
-        srcPatch[di + 1] = source.data[sourceOffset + 1] ?? 0;
-        srcPatch[di + 2] = source.data[sourceOffset + 2] ?? 0;
-        srcPatch[di + 3] = source.data[sourceOffset + 3] ?? 0;
-      } else {
-        srcPatch[di] = dr;
-        srcPatch[di + 1] = dg;
-        srcPatch[di + 2] = db;
-        srcPatch[di + 3] = da;
-      }
-
-      if (strokeCoverageAt(stroke, lx, ly) > 0) {
-        holeMask[y * patchW + x] = 1;
-      }
-    }
-  }
+  const { srcPatch, dstPatch, holeMask } = buildHealPatch(
+    stroke, source, destination, sampleOffset, sampleSpace, layerGeometry, { x: px0, y: py0, w: patchW, h: patchH },
+  );
 
   const healed = healRegion(srcPatch, dstPatch, holeMask, patchW, patchH, { cap: HEAL_SOLVE_CAP });
 
