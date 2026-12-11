@@ -30,7 +30,7 @@
     "campaign:changes": "vite-node scripts/campaignEditions/changes/cli.ts",
     "clean": "node scripts/clean.mjs",
     "native:jpeg-turbo": "node scripts/native/ensureJpegTurbo.mjs",
-    "postinstall": "node scripts/native/ensureJpegTurbo.mjs",
+    "postinstall": "node -e \"const f='./scripts/native/ensureJpegTurbo.mjs';if(require('fs').existsSync(f))import(f).then(m=>m.main(),()=>{})\"",
     "dev": "node node_modules/vite/bin/vite.js",
     "build": "tsc -b && node node_modules/vite/bin/vite.js build",
     "preview": "node node_modules/vite/bin/vite.js preview",
