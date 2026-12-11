@@ -1,15 +1,14 @@
 {
-  "base": "fbb4d0e3f72886e23f4b57d3850d15764831b76868badab28e084909da77965e",
-  "accepted": "22e5b1b21199e98d11f45d4f09b55717eba6ebffc44a18d76be59b82fed4bae9",
+  "base": "22e5b1b21199e98d11f45d4f09b55717eba6ebffc44a18d76be59b82fed4bae9",
+  "accepted": "ccceded7c1849f8481015399898de01d020df50c21ebd3a11d4f6ff851206b66",
   "declarations": [
     {
-      "lane": "e-busycontrast",
+      "lane": "p-provenreuse",
       "files": [
-        "src/lib/automation/generalImage/methodLocalSubject.ts",
-        "src/lib/marketplace/busySceneCutout.ts"
+        "src/lib/automation/project/jobs/projectMethodStorage.ts"
       ],
       "kind": "equivalent",
-      "reason": "deriveClassicalSubject passes its contrastSubjectCutout(working) result to segmentBusySceneSubject, which reuses it only for the same raster object with no model alpha and no hint, where the recomputation is a pure function of identical inputs. busySceneCutout.contrastReuse.test.ts freezes segment and deriveClassicalSubject digests recorded on main for 6 synthetic scenes (4 busy) and they hold; busySceneCutout.fast.test.ts frozen digests hold; 82 photos from two named development folders give identical deriveClassicalSubject digests before and after. Every other caller passes no candidate and keeps today's path."
+      "reason": "Job-record writers (Review failure update, raster failure, Keep intent release, Keep journals, mark learning) reuse the plan proof staging already had: a stored plan strictly equal to a private snapshot of a plan the full decoder accepted skips only the plan decoder and byte count; any other plan takes the full decoder. Stored rows are byte-identical to the full-decode path (projectMethodStorage.provenWriters.test.ts compares them); no Look recipe, helper, check or candidate pixel path is touched, so no saved Look can produce a different output."
     }
   ],
   "legacyIdentity": []

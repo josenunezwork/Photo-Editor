@@ -1,6 +1,0 @@
-{
-  "lane": "p-provenreuse",
-  "files": ["src/lib/automation/project/jobs/projectMethodStorage.ts"],
-  "kind": "equivalent",
-  "reason": "Job-record writers (Review failure update, raster failure, Keep intent release, Keep journals, mark learning) reuse the plan proof staging already had: a stored plan strictly equal to a private snapshot of a plan the full decoder accepted skips only the plan decoder and byte count; any other plan takes the full decoder. Stored rows are byte-identical to the full-decode path (projectMethodStorage.provenWriters.test.ts compares them); no Look recipe, helper, check or candidate pixel path is touched, so no saved Look can produce a different output."
-}
