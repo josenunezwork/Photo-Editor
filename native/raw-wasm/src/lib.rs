@@ -183,6 +183,12 @@ fn develop(raw: &RawImage) -> Option<(usize, usize, Vec<u8>)> {
     }
     let wb = white_balance(raw);
     let matrix = camera_to_srgb(raw);
+    // sRGB transfer through a 16384-step table: powf per channel dominated the develop time.
+    const STEPS: usize = 16384;
+    let table: Vec<u8> = (0..=STEPS).map(|i| srgb_encode(i as f32 / STEPS as f32)).collect();
+    let encode = |linear: f32| -> u8 {
+        if linear <= 0.0 { 0 } else if linear >= 1.0 { 255 } else { table[(linear * STEPS as f32 + 0.5) as usize] }
+    };
     let norm = |value: u16, colour: usize| -> f32 {
         let black = raw.blacklevels[colour.min(3)] as f32;
         let white = raw.whitelevels[colour.min(3)] as f32;
@@ -249,7 +255,7 @@ fn develop(raw: &RawImage) -> Option<(usize, usize, Vec<u8>)> {
             let o = (y * ow + x) * 4;
             for c in 0..3 {
                 let linear = matrix[c][0] * cam[0] + matrix[c][1] * cam[1] + matrix[c][2] * cam[2];
-                rgba[o + c] = srgb_encode(linear);
+                rgba[o + c] = encode(linear);
             }
             rgba[o + 3] = 255;
         }
