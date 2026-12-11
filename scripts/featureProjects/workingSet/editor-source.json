@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a5ffbe13122dfa42aa16cd0654840b589c190c17",
-  "editorRevision": "a5ffbe13122dfa42aa16cd0654840b589c190c17",
+  "qualifiedBase": "bcd7dfbfa44f68d345cdd36179c9393f9a2322ae",
+  "editorRevision": "bcd7dfbfa44f68d345cdd36179c9393f9a2322ae",
   "files": [
     {
       "path": "index.html",
@@ -6931,8 +6931,8 @@
     },
     {
       "path": "src/lib/automation/project/context/contextWhyCopy.ts",
-      "sha256": "80e92b6bed2e8ab89964819a3c05871bf4914a5876cbf50e94ded14b7b7b62e3",
-      "bytes": 2011
+      "sha256": "bbcda2edc7ba86031c2a0a2cfe2a9c123b10d9c131a754f32b0ed23e2ebd01b4",
+      "bytes": 3960
     },
     {
       "path": "src/lib/automation/project/context/photoContext.ts",
@@ -11416,8 +11416,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "d726b8982a3b6847d9794eece69ad4b02d060e25a61c0ae1f322df9d775530c1",
-      "bytes": 134126
+      "sha256": "4a1360b39b8dd12e789d29c4a392a89487fd39a2f60240fd0c2ec875262d4a2a",
+      "bytes": 134183
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskGlareOffer.tsx",
@@ -11481,8 +11481,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx",
-      "sha256": "5112e86abbbe872306ac37b875bdefb031b406a966f69793a4176949fd126520",
-      "bytes": 13984
+      "sha256": "fc5530dfe58aa13305015249128c187a9fd60ed9d85022c7f78f9dbde0eef2b7",
+      "bytes": 14586
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskStartingPoints.tsx",
@@ -11621,8 +11621,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "8b1608cf47db609c1d46af5ed66158e238836e98fdf9825c193c26cb7079a5ad",
-      "bytes": 41015
+      "sha256": "a7a09b9e28bd2b8bbca243da126b34011c583ef16a6217c3b113375e273ef162",
+      "bytes": 41425
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCropDraftCopy.ts",
@@ -11691,8 +11691,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askProjectNextStepCopy.ts",
-      "sha256": "6bc3dab34c03b1d4a91b224ae6b4a0ff3cccde8c8dd37562a5021f9819e624c1",
-      "bytes": 3188
+      "sha256": "9b8f1db7b337b4cf5fa41163c1a2f12ddef6c39f1d92bcd6964cee4af2c6678e",
+      "bytes": 1418
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askProjectNextStepModel.ts",
@@ -11816,8 +11816,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askStartingPointsCopy.ts",
-      "sha256": "08edf9f5ec11720c76285ba3154c8a866901eeb001d57cfb08f64bdf487417d2",
-      "bytes": 4388
+      "sha256": "c5a8754d49d37b778887b9600d6c5ed1877e88bf7891d27a175687f0337bae27",
+      "bytes": 4688
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSubmitLabel.ts",
