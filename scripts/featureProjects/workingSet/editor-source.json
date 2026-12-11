@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "96bc55f0939721e09f44cf1978c92ed19b434c68",
-  "editorRevision": "96bc55f0939721e09f44cf1978c92ed19b434c68",
+  "qualifiedBase": "b4ce60cc1a293225538aed95111f90d54aeceee9",
+  "editorRevision": "b4ce60cc1a293225538aed95111f90d54aeceee9",
   "files": [
     {
       "path": "index.html",
@@ -9231,8 +9231,8 @@
     },
     {
       "path": "src/lib/library/organization-lazy/productListMatch.ts",
-      "sha256": "9ed7212cb7cd414b0cf8cfc11908d3488d24f65ca183f260ab5d0125ead9c0ec",
-      "bytes": 38309
+      "sha256": "7c38653e873423174980326be6c8e363178a7612920877ebc98d0c137da5daf6",
+      "bytes": 38507
     },
     {
       "path": "src/lib/library/organization-lazy/projectCollectionAppendActions.ts",
@@ -17671,8 +17671,8 @@
     },
     {
       "path": "src/ui/projects/browserModel.ts",
-      "sha256": "6b7557771b281775b960757980a2aba81164394d8683892da154985106531770",
-      "bytes": 15999
+      "sha256": "3696d89f0faf0a6cf3f8b71224eb8f1fb430bf599e4840bf01a256cd0d78808a",
+      "bytes": 16232
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/CatalogueCheckDialog.tsx",
@@ -18436,8 +18436,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodNeedCheckModel.ts",
-      "sha256": "827321eded146dac31f674038efcdc67ff67157d63533940a536012cec6334da",
-      "bytes": 42043
+      "sha256": "13e55815fcdab28addfa70366c2a87eee466618efbf2c9f593d1ffc366a36e0e",
+      "bytes": 42253
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodPreviewThumb.ts",
