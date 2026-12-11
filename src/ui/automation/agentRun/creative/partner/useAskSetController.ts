@@ -63,6 +63,7 @@ import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { peekReusablePhotoLook } from './host/askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { askSetStorageFit } from './askSetStorage';
+import { askSetLinkedFileStamp, askSetLinkedReadUnchanged, askSetStampNeedsDigest } from './askSetSourceRevision';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, canKeepSetTile, canKeepSetTileInBatch, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetCopy';
@@ -1519,9 +1520,12 @@ export function useAskSetController(options: {
           const read = await readLinkedFile(ref.source, { prompt: true });
           if (!read.ok) throw 'error' in read ? read.error : new Error(COPY.noteSaveFailed);
           const file = read.file;
+          const stampDigest = askSetStampNeedsDigest(ref.source)
+            ? await (await import('@/lib/automation/core/digest')).sha256Bytes(new Uint8Array(await file.arrayBuffer()))
+            : null;
           return {
             kind: 'handle',
-            stamp: `file:${project.id}:${ref.id}:${file.name}:${file.size}:${file.lastModified}`,
+            stamp: askSetLinkedFileStamp(project.id, ref.id, ref.source, file, stampDigest),
             project,
             ref,
             file,
@@ -1709,7 +1713,7 @@ export function useAskSetController(options: {
               const file = read.file;
               const digest = await sha256Bytes(new Uint8Array(await file.arrayBuffer()));
               return witnessCurrent() && internalMapRef.current.get(tile.id) === internal
-                && file.size === source.file.size && file.lastModified === source.file.lastModified && digest === fileHash;
+                && askSetLinkedReadUnchanged({ source: source.ref.source, file: source.file, sha256: fileHash }, { source: ref.source, file, sha256: digest });
             };
             // A visit to the photo's source, scoped to whoever owns the work: the Run's capture checks the Run
             // (current), and the task's own previews, regions, crops and stages check the task (taskCurrent), so a
