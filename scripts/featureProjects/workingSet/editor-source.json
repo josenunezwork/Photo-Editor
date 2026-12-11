@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8195bfac740ec35a325be54e8373e02619f4d5f4",
-  "editorRevision": "8195bfac740ec35a325be54e8373e02619f4d5f4",
+  "qualifiedBase": "6d6c76ef7f4416d186507926c249baff98f21d15",
+  "editorRevision": "6d6c76ef7f4416d186507926c249baff98f21d15",
   "files": [
     {
       "path": "index.html",
@@ -7393,6 +7393,11 @@
       "path": "src/lib/automation/provider/creativePartnerBrowserTurn.ts",
       "sha256": "353307e403534793d7deb0466c186400589426a30667697608e21323380c0a91",
       "bytes": 8993
+    },
+    {
+      "path": "src/lib/automation/provider/desktopCliProviderTurn.ts",
+      "sha256": "ca8c3576bb57f661f0c4b6ea38c1d153d1c30483c5f17a541bcd1f9a0ce8ed92",
+      "bytes": 18196
     },
     {
       "path": "src/lib/automation/provider/geminiNodeTransport.ts",

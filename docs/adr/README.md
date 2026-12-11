@@ -273,3 +273,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0264 | [Draft ADR: a standby layer-source container and a 120 s parked window](0264-draft-adr-a-standby-layer-source-container-and-a-120-s.md) |
 | 0265 | [Draft ADR: provider keys on desktop live in the shell, encrypted with the system Keychain](0265-draft-adr-provider-keys-on-desktop-live-in-the-shell.md) |
 | 0266 | [A faster, exact JPEG decoder for the CLI and Method pipelines](0266-a-faster-exact-jpeg-decoder-for-the-cli-and-method-pipelines.md) |
+| 0267 | [Draft ADR: the person's own AI command-line tools as an Ask planner/critic source on the desktop](0267-draft-adr-the-person-s-own-ai-command-line-tools-as-an-ask.md) |

@@ -2,7 +2,7 @@
 // (ollama) for an Ask planner/critic turn, so a desktop person can use the CLIs they already signed in to.
 //
 // What leaves the device is what the chosen CLI sends to its own provider, under the login the person set up in
-// that CLI (docs/adr/draft-desk-localai.md). This section never reads a CLI's config or credentials.
+// that CLI (docs/adr/0267-draft-adr-the-person-s-own-ai-command-line-tools-as-an-ask.md). This section never reads a CLI's config or credentials.
 //
 // - `ai.list` answers the catalogue (aiCliCatalog.ts); paths never cross IPC. Listing never runs codex in the person's
 //   own codex home (that probe uses their sign-in); each codex `ai.run` does, immediately before the run.

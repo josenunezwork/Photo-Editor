@@ -1,4 +1,4 @@
-# Draft ADR: the person's own AI command-line tools as an Ask planner/critic source on the desktop
+# ADR 0267 — Draft ADR: the person's own AI command-line tools as an Ask planner/critic source on the desktop
 
 Status: draft (lane desk-localai, 2026-12-11). Builds on ADR 0263 (the `ai` bridge section) and ADR 0046 (consent
 for a BYO-key browser provider). Keeps ADR 0255's Kept rule 3 and its error rule.

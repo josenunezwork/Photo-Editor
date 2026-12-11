@@ -21,7 +21,7 @@ import { MAX_AGENT_TURNS } from '@/lib/automation/agent/run/agentRunLimits';
 import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
 
 /**
- * docs/adr/draft-desk-localai.md. A creative planner/critic turn answered by one of the person's own installed AI
+ * docs/adr/0267-draft-adr-the-person-s-own-ai-command-line-tools-as-an-ask.md. A creative planner/critic turn answered by one of the person's own installed AI
  * command-line tools (codex, claude, agy) or a local model (ollama), through the desktop shell's `ai` section.
  *
  * What leaves the device: the request text and its preview images, sent by the chosen CLI to its own provider under
