@@ -1,14 +1,14 @@
 {
-  "base": "28509c511a3175e0a5751aedd9bb33ef7cc545866abaa9fa8f73d9325c41c4ff",
-  "accepted": "597b1abec2031af95afea88619f577ab946ee2d42e2903e87c160076f70c2df6",
+  "base": "597b1abec2031af95afea88619f577ab946ee2d42e2903e87c160076f70c2df6",
+  "accepted": "f175acf4eb3b317c35dcfcad789bb552af60563f51201f6ad1140995941d955b",
   "declarations": [
     {
-      "lane": "es-straightenvote",
+      "lane": "bs-blobuploads",
       "files": [
-        "src/tools/autoStraighten.ts"
+        "scripts/marketplaceBatch/decode.ts"
       ],
       "kind": "equivalent",
-      "reason": "proposeStraighten speed cut only (exact): voting applies the unchanged per-step gate inward from each end of an edge's step range and votes every step between (the gate passes on one run of steps: concave/monotonic cosine, >1e-3 change per step near the thresholds), with the same Float32 additions in the same edge order; scoreLines picks its three lines from one pass over each step's votes by keeping the first 31 window sums in (value desc, bin asc) order, which provably contains all three greedy picks with the same tie-breaks; supportingOrientation reads only the axis's partition (edges outside it fail the gate at every step, as voting already relies on) against a bin mask instead of lines.some. Every threshold, gate, prior, step range, bin and tie-break is unchanged: src/tools/autoStraighten.voting.test.ts deep-equals main's proposeStraighten (copied as oracle) and its abstention counts on tilted lines -15..15 degrees in 0.25 degree steps, bands 6-10 px apart, equal-peak stripes, soft ramps, lines past the window, clutter, flat, noise, <20 edges, 8x8, 512x512 and transparent samples for every axis argument; vote planes byte-equal main on all 12 engspeed1 captures, and the serialised tier-0 scene model deep-equals main on all 12."
+      "reason": "Only the in-page upload body of the Chromium colour decoder changes from a 1 MiB Uint8Array view to a Blob of the same view; chunk bounds, offsets, server checks and received bytes are unchanged (decode.transfer.process.test.ts pins the decoded pixels in real Chromium; decode.test.ts checks exact bytes and size bounds)."
     }
   ],
   "legacyIdentity": []

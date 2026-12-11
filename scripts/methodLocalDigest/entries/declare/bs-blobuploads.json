@@ -1,6 +1,0 @@
-{
-  "lane": "bs-blobuploads",
-  "files": ["scripts/marketplaceBatch/decode.ts"],
-  "kind": "equivalent",
-  "reason": "Only the in-page upload body of the Chromium colour decoder changes from a 1 MiB Uint8Array view to a Blob of the same view; chunk bounds, offsets, server checks and received bytes are unchanged (decode.transfer.process.test.ts pins the decoded pixels in real Chromium; decode.test.ts checks exact bytes and size bounds)."
-}
