@@ -227,6 +227,8 @@ describe('asyncTextureReadback', () => {
   it('pays one drain at the end when it does not yield', async () => {
     const fake = createFakeGl();
     const texture = rgba8Texture(fake, 4096, 1024);
+    // A frozen clock: under machine load real time between strips can pass the 8 ms slice and yield.
+    vi.spyOn(performance, 'now').mockReturnValue(0);
     fake.resetCounts();
     const result = await readTextureSrgbAsync(ports(fake), texture, 4096, 1024, false);
     expect(result?.data.length).toBe(4096 * 1024 * 4);
