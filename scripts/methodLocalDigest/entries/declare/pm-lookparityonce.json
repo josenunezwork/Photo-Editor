@@ -1,6 +1,0 @@
-{
-  "lane": "pm-lookparityonce",
-  "files": ["src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"],
-  "kind": "identity-change",
-  "reason": "The object runtime remembers its first-answer WebGPU/CPU parity verdict per device (model sha256, LiteRT version, adapter info, user agent) in the model cache. With a stored pass, the first photo each runtime segments is answered by WebGPU instead of the CPU check path, so a saved Look's object probability for that photo may differ by up to 2/255 (the check's own agreement bound); answers 2..n are unchanged. With a stored fail, WebGPU is never compiled (CPU answers, as after a disagreement today)."
-}

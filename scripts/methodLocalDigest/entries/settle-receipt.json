@@ -1,14 +1,14 @@
 {
-  "base": "49bbf97f3a916ef0ffef7471a8e6d7fc20fc5d36776cedbd92f848421c6ba615",
-  "accepted": "0306ab4ebdd151ca1cfefd7243aaddafcb297b196baaa348ad593cdfb90b5220",
+  "base": "0306ab4ebdd151ca1cfefd7243aaddafcb297b196baaa348ad593cdfb90b5220",
+  "accepted": "d9fdecc069da3e4895cf1948826016caae20cf5374fc003b95f8a66cb6b37125",
   "declarations": [
     {
-      "lane": "pm-lookevidencememo",
+      "lane": "pm-lookparityonce",
       "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts"
+        "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Page-session memo of browserProjectMethodSubjectEvidence. A hit returns the evidence object the first resolveMethodSubject call produced for an identical key: source pixel sha256, width, height, mark evidence, and every artifact field resolveMethodSubject and analyzeLocalMethodPhotoMarks read (frame-subject edgeClipped, logos, marginText, subjectPrompt). Calls with capabilities, capability sessions, a sandbox factory or a prepared-matte reader bypass the memo and run main's code unchanged; aborted, rejected and model-unavailable results are never stored. projectMethodBrowserSubject.memo.test.ts shows second-pass evidence deep-equal to a cold computation and each key field forcing a new computation. Output pixels, mattes, holds and proofs are unchanged."
+      "kind": "identity-change",
+      "reason": "The object runtime remembers its first-answer WebGPU/CPU parity verdict per device (model sha256, LiteRT version, adapter info, user agent) in the model cache. With a stored pass, the first photo each runtime segments is answered by WebGPU instead of the CPU check path, so a saved Look's object probability for that photo may differ by up to 2/255 (the check's own agreement bound); answers 2..n are unchanged. With a stored fail, WebGPU is never compiled (CPU answers, as after a disagreement today)."
     }
   ],
   "legacyIdentity": []

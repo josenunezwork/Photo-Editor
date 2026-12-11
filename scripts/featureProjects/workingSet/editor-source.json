@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "523602e817290ef1939957653e0c6c2c7f8ef7d6",
-  "editorRevision": "523602e817290ef1939957653e0c6c2c7f8ef7d6",
+  "qualifiedBase": "d9bd373306aafbb5e2b5973e96569702484208a8",
+  "editorRevision": "d9bd373306aafbb5e2b5973e96569702484208a8",
   "files": [
     {
       "path": "index.html",
@@ -5896,7 +5896,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "6fe0e3d605c872ca917c9ab74ca413c615a3fbcdd715650cd9c7eb49567853d1",
+      "sha256": "a1da3deaa6d68a6b223846ce89d3c86182cf74c23efb4c8f67af3943d26bf1f5",
       "bytes": 19636
     },
     {
@@ -14796,8 +14796,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts",
-      "sha256": "d8ef4655901518c10bf23fd75fe6feb15f532072232a83fbfd7824d073e9dc8d",
-      "bytes": 15760
+      "sha256": "4ec48495dc4e3c1b4315a6a6b445ef7b2ae6fcea2b1cfc8c9d91b5a6caabad3e",
+      "bytes": 24191
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts",
