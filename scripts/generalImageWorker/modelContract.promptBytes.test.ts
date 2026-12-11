@@ -284,3 +284,26 @@ const FAMILY_PINNED = { removal: 11939, tone: 10576, mark: 12932, background: 11
 // sent: +856 B over `plan` (schema +228, operations menu metadata +379, hint +249). Undetected photos are byte-identical
 // (every pin above unchanged).
 const COMPRESSION_MEASURED_PINNED = { total: 20457, schema: 12550, declarations: 1366, metadata: 3209 };
+
+// ag-genadmit2: the needsNewPixels hint and schema field appear only on a plan turn whose generative Source was withheld
+// although the scene has the image service; every pinned turn above stays byte-identical.
+describe('needsNewPixels offer', () => {
+  const hint = 'return layer-program-cannot-meet with needsNewPixels';
+  const text = (req: GeneralImageModelRequest) => {
+    const projected = projectAgyRequest(req);
+    return { prompt: [projected.systemAppend, ...projected.promptBlocks.flatMap(block => block.type === 'text' ? [block.text] : [])].join('\n'), schema: projected.schemaText };
+  };
+  it('offers it on the withheld plan turn only', () => {
+    const withheld = request({ mode: 'plan', scene, refusedRungs: ['source:generative'] });
+    const offered = text(withheld);
+    expect(offered.prompt).toContain(hint);
+    expect(offered.schema).toContain('needsNewPixels');
+    const noService = text(request({ mode: 'plan', scene: (({ generativeEditAvailable: _omit, ...rest }) => rest)(scene), refusedRungs: ['source:generative'] }));
+    for (const other of [...Object.values(turns), ...Object.values(familyTurns)].map(text).concat(noService)) {
+      expect(other.prompt).not.toContain(hint);
+      expect(other.schema).not.toContain('needsNewPixels');
+    }
+    const plain = measure(request({ mode: 'plan', scene, refusedRungs: ['source:generative'] }));
+    console.info(`[prompt-bytes] needsNewPixels offer ${JSON.stringify(plain)} over plan +${plain.total - measure(turns.plan!).total}`);
+  });
+});
