@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodTypes';
+import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { ProjectMethodRequest } from './ProjectMethodRequest';
 import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
@@ -68,11 +68,11 @@ describe('Looks setup does not fail silently', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.removeApprovedMarginMarkLabel(0) }));
     await waitFor(() => expect(errorLine()?.textContent).toBe(EDIT_COPY.marginMarkNotRemoved));
     expect(mocks.build).toHaveBeenCalledTimes(1);
-    expect((current.marginText as { marks: unknown[] }).marks).toHaveLength(2);
+    expect((current.marginText as unknown as { marks: unknown[] }).marks).toHaveLength(2);
     mocks.build.mockResolvedValueOnce({ marks: [marks[1]] });
     fireEvent.click(screen.getByRole('button', { name: COPY.removeApprovedMarginMarkLabel(0) }));
     await waitFor(() => expect(errorLine()).toBeNull());
-    expect((current.marginText as { marks: unknown[] }).marks).toHaveLength(1);
+    expect((current.marginText as unknown as { marks: unknown[] }).marks).toHaveLength(1);
   });
 
   it('keeps an edit made while the toggle promise is pending', async () => {
@@ -94,7 +94,7 @@ describe('Looks setup does not fail silently', () => {
     act(() => setExternal({ name: 'Edited while waiting' }));
     await act(async () => { pending.resolve({ marks: [marks[1]] }); });
     expect(current.name).toBe('Edited while waiting');
-    expect((current.marginText as { marks: unknown[] }).marks).toHaveLength(1);
+    expect((current.marginText as unknown as { marks: unknown[] }).marks).toHaveLength(1);
   });
 
   it('does not show the line for a different Look', async () => {
