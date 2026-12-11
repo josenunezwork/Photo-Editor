@@ -10,6 +10,8 @@ import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePar
 import type { AskMessage } from './askPresentationTypes';
 import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
 import { askOperationChangesNothing } from './useAskKeep';
+import { AskProjectEarlierLine } from './AskProjectEarlierLine';
+import { useAskProjectEarlierChoices } from './useAskProjectEarlierChoices';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { EnergyMark, playEnergyDrain } from '@/ui/primitives/energyEdge';
@@ -300,6 +302,9 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   for (const message of listed) if (message.role === 'user') latestRequestId = message.id;
   const hasLaterOutcome = listed.length > 0 && listed[listed.length - 1]!.id !== latestRequestId;
   let requestOrdinal = 0;
+  // What the project chose before for photos held like this one: read only once Ask has replied in this thread.
+  const askReplied = reply !== null || messages.some(message => message.role === 'assistant' || !!message.reply);
+  const earlierLine = useAskProjectEarlierChoices(askReplied);
   // E1-3: the conversation reads top to bottom, oldest to newest; the frame anchors it to the bottom of the scroll area
   // so the newest exchange sits directly above the composer.
   return <div ref={threadRef} data-ask-conversation="true" className="grid min-w-0 grid-cols-1 gap-3 text-[13px] leading-5 text-primary">
@@ -343,6 +348,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
         {outcome.action}
       </div>
       : (messages.length || view.brief) && !question ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} /> : null}
+    {askReplied && !working && !question ? <AskProjectEarlierLine line={earlierLine} /> : null}
     {draftSteps.length > 1 || (draftSteps.length > 0 && unmet.length > 0) ? <section aria-label={ASK_COPY.draftSteps}
       data-ask-draft-steps="true" className="grid gap-1 rounded border border-border p-3">
       <h3 className="font-medium">{ASK_COPY.draftSteps}</h3>
