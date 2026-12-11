@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "dd37a7083bfeccece9e380df3be5ff39019079e7",
-  "editorRevision": "dd37a7083bfeccece9e380df3be5ff39019079e7",
+  "qualifiedBase": "4d09c31df97a4ad549c83ba0ee65a5eecbfd1f88",
+  "editorRevision": "4d09c31df97a4ad549c83ba0ee65a5eecbfd1f88",
   "files": [
     {
       "path": "index.html",
@@ -1651,8 +1651,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "a29c6c5f52282a79120ac9d304231933b3d974267c3f48d41d9f8c09b0638c8c",
-      "bytes": 307336
+      "sha256": "d319e8e7d6ecd64dd6a0a3a2fefddced4ee9b2c81463d49a607a7608480b9028",
+      "bytes": 308223
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -6783,6 +6783,11 @@
       "path": "src/lib/automation/generalImage/upscaleRaster.ts",
       "sha256": "1a3b0477aa14b221d12160fe313e2e050f8500c95c5bd4a9f4302f979e85e9a4",
       "bytes": 10121
+    },
+    {
+      "path": "src/lib/automation/generalImage/vagueTargetRequest.ts",
+      "sha256": "5da0205d12627a4c3dac0455ea81da8ec4aafbaac8efdecc858dba7618b467f5",
+      "bytes": 2864
     },
     {
       "path": "src/lib/automation/generalImage/verificationDossier.ts",
