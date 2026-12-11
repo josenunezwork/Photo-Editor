@@ -42,6 +42,12 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   trying: (done: number, total: number) => `Trying the look on sample ${Math.min(done + 1, total)} of ${total}…`,
   replacing: (from: string, to: string) => `${from} did not suit the look, so ${to} is tried instead.`,
   wideningMargin: 'Making room so no product is enlarged…',
+  /** Stays after the automatic sizing fix, so the wider margin is never unexplained. */
+  marginWidened: (percent: number) => `Margin widened to ${percent}% so no product is enlarged`,
+  /** Lets products be enlarged a little so they fill more of the frame; tried on the same samples. */
+  fillMore: 'Fill More',
+  /** A smaller size chip on which every product fits without enlarging, at the look's first margin. */
+  smallerSize: (chip: string) => `Smaller Size: ${chip}`,
   starting: (done: number, total: number) => `Starting · reading ${done} of ${countNoun(total, 'photo')}…`,
   saving: 'Saving the look…',
   waiting: 'Waiting',
