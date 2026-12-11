@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "70fb330dee7b7a3c7a0d932a1fb17c9ca64295db",
-  "editorRevision": "70fb330dee7b7a3c7a0d932a1fb17c9ca64295db",
+  "qualifiedBase": "60d86abb77cc33c1b7696eeb93988dd455718dc4",
+  "editorRevision": "60d86abb77cc33c1b7696eeb93988dd455718dc4",
   "files": [
     {
       "path": "index.html",
@@ -9846,8 +9846,8 @@
     },
     {
       "path": "src/lib/platform/host/desktopBridgeContract.ts",
-      "sha256": "6883ac1b769a6b5b568785323dcab3fdb714a0f42faaba806e4948c0b61a4cf9",
-      "bytes": 38174
+      "sha256": "d0ebf4798e5c3bff11f3d7e4f8f1147934c2e90c20e6b370db7739a1ba100a90",
+      "bytes": 40653
     },
     {
       "path": "src/lib/platform/host/desktopPlatformHost.ts",
