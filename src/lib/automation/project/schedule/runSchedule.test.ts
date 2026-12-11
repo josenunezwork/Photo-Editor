@@ -275,3 +275,29 @@ describe('who can schedule a run', () => {
     expect(renderToStaticMarkup(createElement(ScheduleRunDialog, { project }))).toBe('');
   });
 });
+
+describe('cancel while another scheduled run is starting', () => {
+  it('a run the person cancelled is never started', async () => {
+    let releaseFirst!: () => void;
+    const started: string[] = [];
+    const first = new Promise<void>(resolve => { releaseFirst = resolve; });
+    const seed: ScheduledRun[] = [
+      { id: 'r1', projectId: 'p1', methodId: 'm1', at: T0, runIfMissed: false, state: 'waiting' },
+      { id: 'r2', projectId: 'p2', methodId: 'm1', at: T0, runIfMissed: false, state: 'waiting' },
+    ];
+    const { scheduler, deps, states } = setup({ seed, startsAt: T0 + 60_000 });
+    (deps.start as ReturnType<typeof vi.fn>).mockImplementation(async (entry: ScheduledRun) => {
+      started.push(entry.id);
+      if (entry.id === 'r1') await first;
+      return 'started';
+    });
+    const pending = scheduler.wake();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    scheduler.cancel('r2');
+    expect(states()).toEqual(['r1:starting']);
+    releaseFirst();
+    await pending;
+    expect(started).toEqual(['r1']);
+    expect(states()).toEqual(['r1:started']);
+  });
+});

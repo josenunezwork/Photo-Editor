@@ -148,9 +148,18 @@ export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
     timer = deps.setTimer(() => { timer = null; void wake(); }, ms);
   };
 
+  /** Marks a stored `waiting` entry `starting`; false when it is gone (cancelled) or no longer waiting. */
+  const claim = (id: string): boolean => {
+    const list = readRunSchedule(deps.storage);
+    if (!list.some(entry => entry.id === id && entry.state === 'waiting')) return false;
+    save(list.map(entry => (entry.id === id ? { ...entry, state: 'starting' as const } : entry)));
+    return true;
+  };
+
   const runOne = async (entry: ScheduledRun): Promise<void> => {
+    // Re-read, not the loop's snapshot: a schedule cancelled while an earlier run was starting is never started.
     // Written first: a crash after this line leaves `starting`, never `waiting`, so the run is never started twice.
-    patch(entry.id, 'starting');
+    if (!claim(entry.id)) return;
     let release = null as (() => void) | null;
     try { release = await deps.hold(); } catch { /* No hold: the run still starts. */ }
     let result: ScheduledRunStartResult = 'failed';
