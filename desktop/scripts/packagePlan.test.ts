@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 
-import { EXPECTED_FUSES, asarPaths, isHoldoutPath, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
+import { EXPECTED_FUSES, VITE_CLI, asarPaths, isHoldoutPath, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
 
 const here = nodePath.dirname(fileURLToPath(import.meta.url));
 const desktopDir = nodePath.resolve(here, '..');
@@ -36,7 +36,9 @@ describe('desktop package plan', () => {
     const steps = packagePlan({ root, desktopDir });
     expect(steps.map(step => step.id)).toEqual([
       'refuse-holdout',
+      'web-typecheck',
       'web-build',
+      'web-privacy',
       'check-headers',
       'shell-build',
       'electron-builder',
@@ -48,11 +50,25 @@ describe('desktop package plan', () => {
       'report',
     ]);
     const web = steps.find(step => step.id === 'web-build');
-    expect(web?.args).toEqual(['run', 'agentic:build']);
     expect(web?.env?.GIMPSHOP_BUILD_OUT_DIR).toBe('.tmp/desktop-web');
+    expect(web?.env?.VITE_AGENTIC_BUILD).toBe('true');
+    const privacy = steps.find(step => step.id === 'web-privacy');
+    expect(privacy?.args).toEqual(['run', 'agentic:inspect:dist']);
+    expect(privacy?.env).toEqual(web?.env);
     expect(steps.find(step => step.id === 'smoke')?.args).toEqual(['--smoke']);
     const builder = steps.find(step => step.id === 'electron-builder');
     expect(builder?.args).not.toContain('--publish');
+  });
+
+  it('builds the web app with Vite by package path, never through the shared `vite` bin rolldown-vite also claims', () => {
+    const web = packagePlan({ root, desktopDir }).find(step => step.id === 'web-build');
+    expect(web?.command).toBe('node');
+    expect(web?.args).toEqual([`${root}/node_modules/vite/bin/vite.js`, 'build']);
+    expect(VITE_CLI).toBe('node_modules/vite/bin/vite.js');
+    // The path is Vite's declared `vite` bin, so a Vite upgrade that moves it fails here, not in a package run.
+    const manifest = JSON.parse(readFileSync(nodePath.join(root, 'node_modules/vite/package.json'), 'utf8')) as { name: string; bin: Record<string, string> };
+    expect(manifest.name).toBe('vite');
+    expect(`node_modules/vite/${manifest.bin.vite}`).toBe(VITE_CLI);
   });
 
   it('refuses held-out paths, and the real script stops at the guard before building', () => {
@@ -62,7 +78,7 @@ describe('desktop package plan', () => {
     const run = spawnSync(process.execPath, [nodePath.join(here, 'package.mjs'), '/Users/dev/holdout'], { encoding: 'utf8' });
     expect(run.status).toBe(1);
     expect(run.stdout).toContain('package: refuse-holdout');
-    expect(run.stdout).not.toContain('package: web-build');
+    expect(run.stdout).not.toContain('package: web-typecheck');
     expect(run.stderr).toContain('held-out');
   });
 
