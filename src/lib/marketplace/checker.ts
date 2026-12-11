@@ -440,51 +440,107 @@ function sortAscending(values: number[], hasNaN: boolean): ArrayLike<number> {
 /** Times the fused per-pixel alpha pass ran; a test reads it to prove one pass per measure call. */
 export const checkerPassCounter = { alphaPlanes: 0 };
 
+/** Label planes the checker's labeller wrote and component-only labellings it ran; a test reads it per call site. */
+export const checkerLabelCounter = { labelPlanes: 0, componentsOnly: 0 };
+
 /**
- * `labelComponents` (pixelOps/connectedComponents) with a typed stack and unrolled neighbours. Labels are assigned in
- * scan order of each component's first pixel and every pixel of a component gets its label whatever order the fill
- * visits it in, so `labels`, the component order and each component's pixels, box and frame contact are the same.
+ * Run storage for the run-length labeller, reused by every labelling of one measurement and grown by doubling: a run is
+ * a maximal horizontal span of mask pixels (`x0..x1` inclusive on row `y`) and `parent` its union-find link.
  */
-function labelComponents(mask: Uint8Array, width: number, height: number, connectivity: 4 | 8, stack: Int32Array): LabelledMask {
-  const N = width * height, labels = new Int32Array(N), components: MaskComponent[] = [];
-  const lastX = width - 1, lastY = height - 1, eight = connectivity === 8;
-  let next = 0;
-  for (let start = 0; start < N; start += 1) {
-    if (!mask[start] || labels[start]) continue;
-    next += 1; labels[start] = next;
-    let sp = 0;
-    stack[sp++] = start;
-    let count = 0, minX = width, minY = height, maxX = -1, maxY = -1, touchesFrame = false;
-    while (sp > 0) {
-      const i = stack[--sp]!, y = (i / width) | 0, x = i - y * width;
-      count += 1;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-      const left = x > 0, right = x < lastX, up = y > 0, down = y < lastY;
-      if (!left || !up || !right || !down) touchesFrame = true;
-      let j: number;
-      if (left) { j = i - 1; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; } }
-      if (right) { j = i + 1; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; } }
-      if (up) {
-        j = i - width; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; }
-        if (eight) {
-          if (left) { j = i - width - 1; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; } }
-          if (right) { j = i - width + 1; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; } }
-        }
-      }
-      if (down) {
-        j = i + width; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; }
-        if (eight) {
-          if (left) { j = i + width - 1; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; } }
-          if (right) { j = i + width + 1; if (mask[j] && !labels[j]) { labels[j] = next; stack[sp++] = j; } }
-        }
-      }
-    }
-    components.push({ id: next, pixels: count, box: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }, touchesFrame });
+class LabelRuns {
+  x0: Int32Array = new Int32Array(1024); x1: Int32Array = new Int32Array(1024);
+  y: Int32Array = new Int32Array(1024); parent: Int32Array = new Int32Array(1024);
+
+  grow(): void {
+    const size = this.x0.length * 2;
+    const widen = (from: Int32Array): Int32Array => { const to = new Int32Array(size); to.set(from); return to; };
+    this.x0 = widen(this.x0); this.x1 = widen(this.x1); this.y = widen(this.y); this.parent = widen(this.parent);
   }
-  return { labels, components };
+}
+
+/**
+ * `labelComponents` (pixelOps/connectedComponents) by runs: each row's runs are joined to the previous row's runs they
+ * touch (4-connected: shared columns; 8-connected: one column wider), always linking the later root to the earlier one,
+ * so every run's parent precedes it and a component's root is its first run in scan order, whose first pixel is the
+ * component's first pixel. Numbering roots in run order therefore gives the flood fill's labels, component order,
+ * pixel counts, boxes and frame contact. `labels`, when given (zeroed, `width * height`), gets every pixel's label.
+ */
+function labelRuns(
+  mask: Uint8Array, width: number, height: number, connectivity: 4 | 8, runs: LabelRuns, labels: Int32Array | null,
+): MaskComponent[] {
+  const reach = connectivity === 8 ? 1 : 0, lastX = width - 1, lastY = height - 1;
+  let n = 0, previous = 0, previousEnd = 0;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width, rowStart = n;
+    let x = 0, cursor = previous;
+    while (x < width) {
+      while (x < width && !mask[row + x]) x += 1;
+      if (x === width) break;
+      const x0 = x;
+      while (x < width && mask[row + x]) x += 1;
+      const x1 = x - 1;
+      if (n === runs.x0.length) runs.grow();
+      const { x0: starts, x1: ends, parent } = runs;
+      starts[n] = x0; ends[n] = x1; runs.y[n] = y; parent[n] = n;
+      // Previous-row runs are in x order: skip those ending left of the window, join every one starting inside it. The
+      // last joined run may also touch the next run on this row, so the cursor stays on it.
+      while (cursor < previousEnd && ends[cursor]! < x0 - reach) cursor += 1;
+      for (let k = cursor; k < previousEnd && starts[k]! <= x1 + reach; k += 1) {
+        let a = n, b = k;
+        while (parent[a] !== a) { parent[a] = parent[parent[a]!]!; a = parent[a]!; }
+        while (parent[b] !== b) { parent[b] = parent[parent[b]!]!; b = parent[b]!; }
+        if (a < b) parent[b] = a; else if (b < a) parent[a] = b;
+      }
+      n += 1;
+    }
+    previous = rowStart; previousEnd = n;
+  }
+  // Parents precede their runs, so one pass in run order turns `parent` into labels: a root takes the next label, any
+  // other run the label its (already numbered) parent got.
+  const { x0: starts, x1: ends, y: rows, parent } = runs;
+  let next = 0;
+  for (let r = 0; r < n; r += 1) {
+    const p = parent[r]!;
+    parent[r] = p === r ? ++next : parent[p]!;
+  }
+  const pixels = new Float64Array(next + 1), minX = new Int32Array(next + 1).fill(width), maxX = new Int32Array(next + 1).fill(-1);
+  const minY = new Int32Array(next + 1).fill(height), maxY = new Int32Array(next + 1).fill(-1), touches = new Uint8Array(next + 1);
+  for (let r = 0; r < n; r += 1) {
+    const id = parent[r]!, x0 = starts[r]!, x1 = ends[r]!, y = rows[r]!;
+    pixels[id] += x1 - x0 + 1;
+    if (x0 < minX[id]!) minX[id] = x0;
+    if (x1 > maxX[id]!) maxX[id] = x1;
+    if (y < minY[id]!) minY[id] = y;
+    if (y > maxY[id]!) maxY[id] = y;
+    if (x0 === 0 || x1 === lastX || y === 0 || y === lastY) touches[id] = 1;
+    if (labels) labels.fill(id, y * width + x0, y * width + x1 + 1);
+  }
+  const components: MaskComponent[] = [];
+  for (let id = 1; id <= next; id += 1) {
+    components.push({
+      id, pixels: pixels[id]!, box: { x: minX[id]!, y: minY[id]!, width: maxX[id]! - minX[id]! + 1, height: maxY[id]! - minY[id]! + 1 },
+      touchesFrame: touches[id] === 1,
+    });
+  }
+  return components;
+}
+
+/** Labels and components of `mask`, as `labelComponents` gives them. */
+function labelComponents(mask: Uint8Array, width: number, height: number, connectivity: 4 | 8, runs: LabelRuns): LabelledMask {
+  checkerLabelCounter.labelPlanes += 1;
+  const labels = new Int32Array(width * height);
+  return { labels, components: labelRuns(mask, width, height, connectivity, runs, labels) };
+}
+
+/** The components alone, for callers that never read a label plane (none is allocated or written). */
+function maskComponents(mask: Uint8Array, width: number, height: number, connectivity: 4 | 8, runs: LabelRuns): MaskComponent[] {
+  checkerLabelCounter.componentsOnly += 1;
+  return labelRuns(mask, width, height, connectivity, runs, null);
+}
+
+/** The checker's labeller, for the test that compares it with main's flood fill. */
+export function checkerLabelComponentsForTest(mask: Uint8Array, width: number, height: number, connectivity: 4 | 8): LabelledMask {
+  return labelComponents(mask, width, height, connectivity, new LabelRuns());
 }
 
 function sortedStats(values: number[]): { mean: number; p95: number } {
@@ -576,7 +632,7 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
     if (source[p + 3] !== 0) productPixels += 1;
     if (255 - Math.min(out[p]!, out[p + 1]!, out[p + 2]!) > VISIBLE_DELTA) visiblePixels += 1;
   }
-  const stack = new Int32Array(N);
+  const stack = new Int32Array(N), runs = new LabelRuns();
 
   // Background: canvas minus dilate(alpha > 0) minus the shadow footprint.
   const near = dilate(anyAlpha, W, H, BACKGROUND_DILATE_PX);
@@ -643,7 +699,7 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
 
   // Holes: real ones (enclosed background) and ones the mask may have closed.
   let enclosedCount = 0, enclosedArea = 0;
-  for (const part of labelComponents(notHalf, W, H, 4, stack).components) {
+  for (const part of maskComponents(notHalf, W, H, 4, runs)) {
     if (part.touchesFrame) continue;
     enclosedCount += 1; enclosedArea += part.pixels;
   }
@@ -660,7 +716,7 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
       if (like === undefined) { like = colours.deltaE(r, g, b, br, bg, bb) <= FILLED_HOLE_DELTA_E; cache.set(key, like); }
       if (like) backgroundLike[i] = 1;
     }
-    const { labels, components } = labelComponents(backgroundLike, W, H, 8, stack);
+    const { labels, components } = labelComponents(backgroundLike, W, H, 8, runs);
     const touchesEdge = new Uint8Array(components.length + 1);
     // `dilate(notHalf, 1)` at a labelled pixel: radius 1 reaches the pixel itself (never notHalf: it is in `half`) and its
     // in-frame 4-neighbours, so only labelled pixels are looked at instead of dilating the whole background.
@@ -677,18 +733,18 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
     }
   }
 
-  const backdropLeaks = measureBackdropLeaks(input, half, near, sourceBackground, bbox, stack, plane, colours);
+  const backdropLeaks = measureBackdropLeaks(input, half, near, sourceBackground, bbox, runs, plane, colours);
   const backdropVisible = sourceBackground !== null
     && colours.deltaE(sourceBackground[0], sourceBackground[1], sourceBackground[2], 255, 255, 255) > NEAR_WHITE_BACKDROP_DE;
 
   // Prop-like separate parts.
   const minPart = COMPONENT_MIN_BBOX_FRACTION * bboxArea;
-  const components = bbox ? labelComponents(half, W, H, 8, stack).components.filter((part) => part.pixels >= minPart).length : 0;
+  const components = bbox ? maskComponents(half, W, H, 8, runs).filter((part) => part.pixels >= minPart).length : 0;
 
   // Stray specks: detached inked parts below the prop-like size.
   let speckCount = 0, speckArea = 0;
   if (bbox) {
-    const { labels, components: parts } = labelComponents(ink, W, H, 8, stack);
+    const { labels, components: parts } = labelComponents(ink, W, H, 8, runs);
     const visible = new Uint8Array(parts.length + 1);
     for (let i = 0; i < N; i += 1) {
       if (!labels[i] || visible[labels[i]!]) continue;
@@ -704,7 +760,7 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
   // Drift over the eroded core.
   const core = erode(opaque, W, H, DRIFT_ERODE_PX);
   let corePixels = 0, changed = 0;
-  // `stack` is free again (labelComponents is done): it holds the changed pixels' offsets.
+  // `stack` holds the changed pixels' offsets.
   for (let i = 0; i < N; i += 1) {
     if (!core[i]) continue;
     const p = i * 4;
@@ -821,7 +877,7 @@ function measureBackdropLeaks(
   near: Uint8Array,
   globalBackground: readonly [number, number, number] | null,
   bbox: Rect | null,
-  stack: Int32Array,
+  runs: LabelRuns,
   plane: Int32Array,
   colours: ColourDifference,
 ): MarketplaceImageMetrics['backdropLeaks'] {
@@ -854,7 +910,7 @@ function measureBackdropLeaks(
     if (match === undefined) { match = colours.deltaE(r, g, b, br, bg, bb) <= FILLED_HOLE_DELTA_E; like.set(key, match); }
     if (match) candidate[i] = 1;
   }
-  const { labels, components } = labelComponents(candidate, W, H, 8, stack);
+  const { labels, components } = labelComponents(candidate, W, H, 8, runs);
   if (components.length === 0) return none;
   const productSide = new Float64Array(components.length + 1), allSides = new Float64Array(components.length + 1);
   const opensOut = new Uint8Array(components.length + 1), radius2 = new Float64Array(components.length + 1);
