@@ -106,7 +106,7 @@ describe('decodeRawImage', () => {
   it('refuses a binary that is not the pinned one, and an offline first use, with a plain reason', async () => {
     const { bytes } = writeSyntheticDng({ patches: PATCHES, columns: 3, patchSize: 8 });
     await expect(decodeRawImage(bytes, { maxPixels: MAX, wasm, expectedSha256: '0'.repeat(64) }))
-      .rejects.toThrow(/does not match the pinned/u);
+      .rejects.toMatchObject({ name: 'RawDecoderUnavailableError', message: expect.stringMatching(/is not the decoder/u) as unknown, cause: { message: expect.stringMatching(/is not the pinned/u) as unknown } });
     await expect(decodeRawImage(bytes, { maxPixels: MAX, expectedSha256: '3'.repeat(64) })).rejects.toThrow(/no page to load it from/u);
     vi.stubGlobal('location', new URL('http://127.0.0.1/app/'));
     const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
@@ -114,7 +114,7 @@ describe('decodeRawImage', () => {
       await expect(decodeRawImage(bytes, { maxPixels: MAX, expectedSha256: '1'.repeat(64) }))
         .rejects.toThrow(/network is unavailable/u);
       fetch.mockResolvedValue(new Response(null, { status: 404 }));
-      await expect(decodeRawImage(bytes, { maxPixels: MAX, expectedSha256: '2'.repeat(64) })).rejects.toThrow(/HTTP 404/u);
+      await expect(decodeRawImage(bytes, { maxPixels: MAX, expectedSha256: '2'.repeat(64) })).rejects.toMatchObject({ name: 'RawDecoderUnavailableError', cause: { message: 'HTTP 404' } });
       expect(String(fetch.mock.calls[0]![0])).toMatch(/^http:\/\/127\.0\.0\.1\/.*raw-wasm\/raw_decoder\.wasm$/u);
     } finally { fetch.mockRestore(); vi.unstubAllGlobals(); }
   });

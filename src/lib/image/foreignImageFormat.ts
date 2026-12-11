@@ -171,11 +171,26 @@ export function toBrowserDecodableImageFile(file: File): Promise<File> {
       const reply = await decodeForeignImageOffThread({ foreign: 'png', file });
       if (reply && 'png' in reply) return reply.png;
       const { decodeForeignImageToPngFile } = await import('./foreignImageDecode');
-      return decodeForeignImageToPngFile(file, format);
+      try {
+        return await decodeForeignImageToPngFile(file, format);
+      } catch (error) {
+        // No RAW decoder to be had (not served yet, offline, or not the pinned binary): the DNG keeps the route it had
+        // before RAW support, unchanged for the TIFF decoder, rather than failing the open.
+        if (format === 'raw' && isRawDecoderUnavailable(error)) return jpegFileWithXmpOrientation(file);
+        throw error;
+      }
     })();
     remember(file, pending);
   }
   return pending;
+}
+
+/** `rawImageDecode.RawDecoderUnavailableError`, by name: this file stays free of the decoder module. */
+function isRawDecoderUnavailable(error: unknown): boolean {
+  for (let at = error, depth = 0; at instanceof Error && depth < 4; at = at.cause, depth++) {
+    if (at.name === 'RawDecoderUnavailableError') return true;
+  }
+  return false;
 }
 
 function remember(file: File, pending: Promise<File>): void {

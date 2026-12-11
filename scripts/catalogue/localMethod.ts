@@ -8,7 +8,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
-import { RAW_SNIFF_BYTES, sniffRawContainer } from '@/lib/image/foreignImageFormat';
 import { RAW_WASM_SHA256 } from '@/lib/image/rawImageDecode';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { methodErrorDiagnostic } from '@/lib/automation/generalImage/methodInvocation';
@@ -29,7 +28,7 @@ import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProto
 import { SAM31_VERSION } from '@/lib/segmentation/sam31Protocol';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import {
-  BrowserColorDecoderUnavailableError, decodeSourceSrgb, type BrowserColorDecoder, type DecodedSource, type DecodeResult,
+  BrowserColorDecoderUnavailableError, type BrowserColorDecoder, type DecodedSource, type DecodeResult,
 } from '../marketplaceBatch/decode';
 import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/engineSettings';
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
@@ -37,6 +36,7 @@ import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubjec
 import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { hasLifestyleSceneEvidence, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { decodeSourceSrgbOrRaw } from './rawSource';
 
 export function reportMethodExecutionError(error: unknown): void {
   if (process.env.NODE_ENV === 'development') console.error('Method failed unexpectedly.', methodErrorDiagnostic(error));
@@ -339,7 +339,7 @@ let decoderIdentity = null as string | null;
 function colourDecoderIdentity(): string {
   if (decoderIdentity !== null) return decoderIdentity;
   const hash = createHash('sha256').update('decodeSourceSrgb-v1\0').update(process.version);
-  for (const name of ['../marketplaceBatch/decode.ts', '../marketplaceBatch/iccConvert.ts', '../../src/lib/image/rawImageDecode.ts']) {
+  for (const name of ['../marketplaceBatch/decode.ts', '../marketplaceBatch/iccConvert.ts', './rawSource.ts', '../../src/lib/image/rawImageDecode.ts']) {
     hash.update('\0').update(readFileSync(fileURLToPath(new URL(name, import.meta.url))));
   }
   hash.update('\0').update(RAW_WASM_SHA256);
@@ -551,31 +551,7 @@ export function decodedSourceCacheForkEnv(): Record<string, string> {
   return cache ? { [DECODED_SOURCE_CACHE_ENV]: cache.directory } : {};
 }
 
-/** The CLI's pixel limit, the same as `decodeSourceSrgb`'s for every other format. */
-const RAW_MAX_PIXELS = 64_000_000;
-const RAW_WASM_URL = new URL('../../native/raw-wasm/raw_decoder.wasm', import.meta.url);
-
-/**
- * A DNG developed by the editor's RAW decoder (`rawImageDecode.ts`: camera white balance as shot, sRGB, upright), or
- * null when `bytes` is not a DNG. The pixels enter Method as an untagged sRGB PNG's would (`format: 'png'`: the
- * `DecodedSource` format list lives in decode.ts). A file over the pixel limit is refused from its header.
- */
-export async function decodeRawSource(bytes: Uint8Array): Promise<DecodeResult | null> {
-  if (sniffRawContainer(bytes.subarray(0, RAW_SNIFF_BYTES)) !== 'dng') return null;
-  const { decodeRawImage } = await import('@/lib/image/rawImageDecode');
-  try {
-    const image = await decodeRawImage(bytes, { maxPixels: RAW_MAX_PIXELS, wasm: async () => new Uint8Array(await readFile(RAW_WASM_URL)) });
-    return { ok: true, source: { format: 'png', width: image.width, height: image.height, rgba: image.data, orientation: 1, alphaInput: false } };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return { ok: false, reason: /larger than/u.test(message) ? 'too-large' : 'decode-failed: ' + message };
-  }
-}
-
-/** `decodeSourceSrgb`, with a DNG developed by the RAW decoder first. */
-async function decodeSourceOrRaw(bytes: Uint8Array, getBrowserDecoder?: () => Promise<BrowserColorDecoder>): Promise<DecodeResult> {
-  return await decodeRawSource(bytes) ?? decodeSourceSrgb(bytes, getBrowserDecoder);
-}
+export { decodeRawSource } from './rawSource';
 
 /**
  * `decodeSourceSrgb` (a DNG through `decodeRawSource`) through the run's cache. A hit hands back a fresh buffer the caller owns; a miss (or no cache)
@@ -588,12 +564,12 @@ export async function decodeSourceSrgbCached(
   use: DecodedSourceCacheUse = 'share',
   cache: DecodedSourceCache | null = activeDecodedSourceCache(),
 ): Promise<DecodeResult> {
-  if (!cache) return decodeSourceOrRaw(bytes, getBrowserDecoder);
+  if (!cache) return decodeSourceSrgbOrRaw(bytes, getBrowserDecoder);
   let key = null as string | null;
-  try { key = decodedSourceKey(bytes); } catch { return decodeSourceOrRaw(bytes, getBrowserDecoder); }
+  try { key = decodedSourceKey(bytes); } catch { return decodeSourceSrgbOrRaw(bytes, getBrowserDecoder); }
   const hit = cache.read(key, use);
   if (hit) return hit;
-  const decoded = await decodeSourceOrRaw(bytes, getBrowserDecoder);
+  const decoded = await decodeSourceSrgbOrRaw(bytes, getBrowserDecoder);
   if (decoded.ok && use === 'share') cache.write(key, decoded.source);
   return decoded;
 }
