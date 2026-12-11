@@ -54,7 +54,9 @@ app.enableSandbox();
 // (this prefix only, older than ten minutes) instead.
 const SMOKE_PREFIX = 'gimpshop-desktop-smoke-';
 if (isSmoke) sweepSmokeFolders();
-const smokeUserData = isSmoke ? mkdtempSync(nodePath.join(tmpdir(), SMOKE_PREFIX)) : null;
+// `--smoke-user-data <dir>` (smoke only) shares one data folder between two smoke runs, so the
+// single-instance lock, which is keyed by that folder, can be exercised by the package script.
+const smokeUserData = isSmoke ? (argValue('--smoke-user-data') ?? mkdtempSync(nodePath.join(tmpdir(), SMOKE_PREFIX))) : null;
 app.setPath('userData', smokeUserData ?? nodePath.join(app.getPath('appData'), 'GIMPshop Desktop'));
 protocol.registerSchemesAsPrivileged([{
   scheme: APP_SCHEME,
@@ -62,10 +64,33 @@ protocol.registerSchemesAsPrivileged([{
   privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true, codeCache: true },
 }]);
 
+// Nothing runs for a second instance: it quits before `run()`, so it opens no window.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   void run();
+}
+
+/**
+ * The `before-quit` listener. The first quit that has to wait for the sections to stop hides every
+ * window at once (the engine drain can take minutes, and a visible, frozen window looks hung), then
+ * quits when every stop has finished. No stop is skipped; a second quit while waiting is ignored.
+ */
+export function createBeforeQuitHandler(deps: {
+  stop: () => Promise<void>;
+  hideWindows: () => void;
+  quit: () => void;
+}): (event: { preventDefault: () => void }) => void {
+  let stopping = false;
+  let stopped = false;
+  return (event) => {
+    if (stopped) return;
+    event.preventDefault();
+    if (stopping) return;
+    stopping = true;
+    deps.hideWindows();
+    void deps.stop().finally(() => { stopped = true; deps.quit(); });
+  };
 }
 
 function sweepSmokeFolders(): void {
@@ -150,15 +175,11 @@ async function run(): Promise<void> {
     handle: (channel, listener) => ipcMain.handle(channel, (event, payload: unknown) => listener(event as unknown as InvokeEventLike, payload)),
   }, route);
 
-  let stopping = false;
-  let stopped = false;
-  app.on('before-quit', (event) => {
-    if (stopped) return;
-    event.preventDefault();
-    if (stopping) return;
-    stopping = true;
-    void stopSections(sections).finally(() => { stopped = true; app.quit(); });
-  });
+  app.on('before-quit', createBeforeQuitHandler({
+    stop: () => stopSections(sections),
+    hideWindows: () => { for (const open of BrowserWindow.getAllWindows()) open.hide(); },
+    quit: () => app.quit(),
+  }));
   app.on('window-all-closed', () => app.quit());
   app.on('second-instance', () => {
     if (window === null || window.isDestroyed()) return;
@@ -206,7 +227,7 @@ async function run(): Promise<void> {
 // --- Smoke -----------------------------------------------------------------------------------
 
 /** Runs in the page's main world. Returns named booleans; never throws. */
-function rendererChecks(workerUrl: string | null): string {
+export function rendererChecks(workerUrl: string | null): string {
   return `(async () => {
     const checks = {};
     const attempt = async (name, fn) => { try { checks[name] = (await fn()) === true; } catch { checks[name] = false; } };
@@ -258,6 +279,16 @@ function rendererChecks(workerUrl: string | null): string {
       const result = await within(3000, new Promise(resolve => { worker.onerror = () => resolve(false); }));
       worker.terminate();
       return result === 'timeout';
+    });
+    await attempt('webgl2', () => document.createElement('canvas').getContext('webgl2') !== null);
+    // The editor's React root (the root element in index.html) has children once the app has mounted.
+    await attempt('editor-root-mounted', async () => {
+      for (let waited = 0; waited < 10000; waited += 100) {
+        const root = document.getElementById('root');
+        if (root !== null && root.childElementCount > 0) return true;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      return false;
     });
     await attempt('window-open-blocked', () => window.open('about:blank') === null);
     return checks;
