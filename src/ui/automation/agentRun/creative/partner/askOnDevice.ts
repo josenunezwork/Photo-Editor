@@ -96,9 +96,12 @@ export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, pho
 
 type IdleScheduler = Readonly<{ request: (run: () => void) => number; cancel: (id: number) => void }>;
 
-const browserIdle: IdleScheduler = typeof requestIdleCallback === 'function'
-  ? { request: run => requestIdleCallback(run, { timeout: 500 }), cancel: id => cancelIdleCallback(id) }
-  : { request: run => setTimeout(run, 50) as unknown as number, cancel: id => clearTimeout(id) };
+// Looked up on each call, not at module load, so a test that stubs requestIdleCallback controls when idle comes.
+const browserIdle: IdleScheduler = {
+  request: run => typeof requestIdleCallback === 'function'
+    ? requestIdleCallback(run, { timeout: 500 }) : setTimeout(run, 50) as unknown as number,
+  cancel: id => { if (typeof cancelIdleCallback === 'function') cancelIdleCallback(id); else clearTimeout(id); },
+};
 
 /**
  * `createAskOnDeviceGraphCacheV1` for readings nobody typed (the measured "enhance" starter): a new reading is
