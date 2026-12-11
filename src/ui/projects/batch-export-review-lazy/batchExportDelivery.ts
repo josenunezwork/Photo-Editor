@@ -18,7 +18,7 @@ import {
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from '@/lib/library/batchExportCopy';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
-import { createProjectExportRecordHold, type ProjectBatchExportOutcome, type ProjectExportRecordHold, type ProjectExportReservation } from '@/ui/projects/useProjectBatchExportWorkflow';
+import { createProjectExportRecordHold, recordStoppedArchiveReceipt, type ProjectBatchExportOutcome, type ProjectExportRecordHold, type ProjectExportReservation } from '@/ui/projects/useProjectBatchExportWorkflow';
 
 import { BATCH_EXPORT_AUDIT_FILE_NAME, buildExportAuditCsv, type BatchExportAuditContext } from './batchExportAudit';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
@@ -430,6 +430,8 @@ async function runPresetBatchExport(
   // forgotten when it is stopped or fails. A folder writes per file, so each preset records as it ends.
   const recordHold = destination.kind === 'zip' ? createProjectExportRecordHold() : null;
   let archiveSaved = false;
+  // Set only when the ZIP is dropped because the export was stopped (not when it failed or wrote nothing).
+  let stoppedBeforeSave = false;
   try {
     const sequence = await runPresetSequence(runs, async (run, index) => {
       if (!request.current()) return null;
@@ -449,18 +451,23 @@ async function runPresetBatchExport(
     const last = sequence.outcomes.at(-1) ?? null;
     if (destination.kind === 'zip') {
       const anyWritten = sequence.outcomes.some(outcome => (outcome?.delivery?.written.length ?? 0) > 0);
-      if (stopped || !archive || !anyWritten) zipIssue = 'stopped';
-      else {
+      if (stopped || !archive || !anyWritten) {
+        zipIssue = 'stopped';
+        stoppedBeforeSave = stopped;
+      } else {
         const fence = async () => request.current() && (last?.current() ?? false);
         try {
-          if (!await (await archive).publish(fence)) zipIssue = 'stopped';
-          else archiveSaved = true;
+          if (!await (await archive).publish(fence)) {
+            zipIssue = 'stopped';
+            stoppedBeforeSave = true;
+          } else archiveSaved = true;
         } catch {
           zipIssue = 'failed';
         }
       }
     }
     if (archiveSaved) recordHold?.release();
+    else if (stoppedBeforeSave && recordHold) recordStoppedArchiveReceipt(recordHold);
     const merged = mergePresetOutcomes(sequence.outcomes, {
       stopped,
       ...(zipIssue ? { discardDelivered: zipIssue === 'stopped' ? DELIVERY_COPY.zipStopped : DELIVERY_COPY.failed } : {}),
