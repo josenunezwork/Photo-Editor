@@ -161,7 +161,7 @@ describe('compound perspective planning', () => {
     'Straighten the verticals and crop to 201 × 151 pixels, then crop to 151 × 201 pixels.',
   ];
 
-  it.each([
+  it.each<{ text: string; selected: boolean; summary?: string; maxModelCostMicros?: number }>([
     { text: 'Straighten the verticals but do not crop.', selected: false, summary: PERSPECTIVE_STRAIGHTEN_COPY.fullViewChoice },
     { text: goal, selected: true },
     ...unsplit.map(text => ({ text, selected: false, summary: PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination, maxModelCostMicros: 0 })),
