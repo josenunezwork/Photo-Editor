@@ -1,0 +1,6 @@
+{
+  "lane": "es-coverkernel",
+  "files": ["src/lib/automation/generalImage/criticCoverageKernel.ts"],
+  "kind": "equivalent",
+  "reason": "Only coverReviewChangesWithRemainder changed (new mergeForRemainder step, reached only when the full crop slots leave changes uncovered). Its one product caller is the critic review request in generalImageProgramTask (which 1:1 crops the model sees); a saved Look replays its stored program on device with no critic call, so no saved Look output, matte, tone, hold or recorded proof can differ. Every other export of the file is byte-identical."
+}
