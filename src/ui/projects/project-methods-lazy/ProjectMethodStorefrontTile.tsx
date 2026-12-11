@@ -9,13 +9,15 @@ import { TOGGLE } from './projectMethodsStyles';
  * One finished photo as it would sit in a shop grid: the After only, on the Look's backdrop, at the output's shape.
  * Presentation only. Hold and Inspect call the same Review handlers as the Before/After card.
  */
-export function ProjectMethodStorefrontTile({ title, after, fallback, backdrop, guides, held, holdDisabled = false, onHold, onInspect, tabIndex }: {
+export function ProjectMethodStorefrontTile({ title, after, fallback, backdrop, guides, held, difference = null, holdDisabled = false, onHold, onInspect, tabIndex }: {
   readonly title: string;
   readonly after: RgbaPixels | null;
   readonly fallback: string;
   readonly backdrop: string | null;
   readonly guides: ProjectMethodGuides | null;
   readonly held: boolean;
+  /** Set by Most Different First: how this result differs from the rest of its section. */
+  readonly difference?: string | null;
   readonly holdDisabled?: boolean;
   readonly onHold?: () => void;
   readonly onInspect?: (opener: HTMLButtonElement) => void;
@@ -31,6 +33,7 @@ export function ProjectMethodStorefrontTile({ title, after, fallback, backdrop, 
       {held ? <span className="absolute right-1 top-1 rounded bg-black/70 px-1 text-[11px] font-medium text-white">{REVIEW_COPY.heldBadge}</span> : null}
     </div>
     <p className="truncate text-[11px] text-secondary" title={title}>{title}</p>
+    {difference ? <p className="text-[11px] font-medium text-primary" data-project-method-difference="true">{difference}</p> : null}
     {onInspect || onHold ? <div className="flex flex-wrap gap-1">
       {onInspect ? <button className={TOGGLE} onClick={event => onInspect(event.currentTarget)} tabIndex={tabIndex} type="button">{INSPECTOR_COPY.inspect}</button> : null}
       {onHold ? <button aria-pressed={held} className={TOGGLE} disabled={holdDisabled} onClick={onHold} tabIndex={tabIndex} type="button">{held ? REVIEW_COPY.held : REVIEW_COPY.hold}</button> : null}
