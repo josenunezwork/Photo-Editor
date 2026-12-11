@@ -31,12 +31,12 @@ import {
   DESKTOP_MAX_SEGMENT_MASKS,
   DESKTOP_MAX_TRANSFER_BYTES,
   DESKTOP_MODELS,
+  DESKTOP_SAM31_CHECKPOINT_SHA256,
   type DesktopErrorCode,
   type DesktopModel,
   type DesktopSegmentMask,
   type DesktopSegmentRequest,
 } from '../../../src/lib/platform/host/desktopBridgeContract';
-import { SAM31_CHECKPOINT_SHA256 } from '../../../src/lib/segmentation/localSamIdentity';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 
 export const IDLE_STOP_MS = 5 * 60_000;
@@ -144,7 +144,7 @@ export function sam31RuntimeTrusted(codeRoot: string, expected: { readonly vocab
  */
 export function sam31CoremlCacheRoot(python: string, cacheRoot: string, platform: NodeJS.Platform, osRelease: string): string | null {
   if (platform !== 'darwin') return null;
-  const prefix = `sam31-${SAM31_CHECKPOINT_SHA256.slice(0, 16)}-ct`, suffix = `-darwin${osRelease.split('.')[0]}`;
+  const prefix = `sam31-${DESKTOP_SAM31_CHECKPOINT_SHA256.slice(0, 16)}-ct`, suffix = `-darwin${osRelease.split('.')[0]}`;
   const venvLib = nodePath.join(nodePath.dirname(nodePath.dirname(python)), 'lib');
   try {
     const sitePackages = nodeFs.readdirSync(venvLib).filter(name => /^python3\.\d+$/.test(name)).map(name => nodePath.join(venvLib, name, 'site-packages'));
