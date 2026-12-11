@@ -1,9 +1,15 @@
 import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type EncodeOptions, type PixelBuffer } from '@/lib/export/encode';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
+import { exportResizeDimensions } from '@/lib/export/exportOptions';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
 import { inspectPlainPngBytes } from '@/lib/image/plainPng';
 import type { ProjectExportFence } from '@/lib/library/batchExport';
+import {
+  BATCH_EXPORT_FILE_KB_BYTES,
+  normalizeBatchExportMaxFileKb,
+  planBatchExportFileSize,
+} from '@/lib/library/batchExportFileSize';
 import {
   resolveBatchExportLongEdgePx,
   type BatchExportSettings,
@@ -87,10 +93,18 @@ function watchFence(current: ProjectExportFence): { readonly signal: AbortSignal
   };
 }
 
+/** A "keep each file under" cap this photo could not meet; the smallest file tried was exported. */
+export interface OverFileSizeCap {
+  readonly bytes: number;
+  readonly capKb: number;
+}
+
 export interface DetailedConfiguredExportPhoto {
   readonly file: File;
   readonly width: number;
   readonly height: number;
+  /** Set only when a file-size cap was asked for and missed. */
+  readonly overFileSizeCap?: OverFileSizeCap;
 }
 
 /**
@@ -140,22 +154,48 @@ export async function exportConfiguredProjectPhotoDetailed(
 
   if (!pixels || !await current()) return null;
 
-  const { resize, padToSquare, width, height } = plannedBatchExportOutput(pixels.width, pixels.height, settings);
+  const planned = plannedBatchExportOutput(pixels.width, pixels.height, settings);
+  const source = pixels;
+  const capKb = settings.format === 'png' ? undefined : normalizeBatchExportMaxFileKb(settings.maxFileKb);
   const watch = watchFence(current);
+  const encodeAt = (options: Pick<EncodeOptions, 'resize' | 'padToSquare'>, quality: number) => encodePixelsToBlob(
+    source,
+    {
+      format: settings.format,
+      ...(options.resize ? { resize: options.resize } : {}),
+      ...(options.padToSquare === undefined ? {} : { padToSquare: options.padToSquare }),
+      ...(settings.format === 'png' ? {} : { quality: quality / 100 }),
+      ...(matte ? { matte, flattenAlpha: true } : {}),
+    },
+    true,
+    watch.signal,
+  );
   let encoded: Blob;
+  let width = planned.width;
+  let height = planned.height;
+  let overFileSizeCap = null as OverFileSizeCap | null;
   try {
-    encoded = await encodePixelsToBlob(
-      pixels,
-      {
-        format: settings.format,
-        ...(resize ? { resize } : {}),
-        ...(padToSquare === undefined ? {} : { padToSquare }),
-        ...(settings.format === 'png' ? {} : { quality: settings.quality / 100 }),
-        ...(matte ? { matte, flattenAlpha: true } : {}),
-      },
-      true,
-      watch.signal,
-    );
+    if (capKb === undefined) {
+      // No cap: main's one encode, with the same arguments.
+      encoded = await encodeAt(planned, settings.quality);
+    } else {
+      const plannedLong = Math.max(planned.width, planned.height);
+      const found = await planBatchExportFileSize({
+        capBytes: capKb * BATCH_EXPORT_FILE_KB_BYTES,
+        quality: settings.quality,
+        width: planned.width,
+        height: planned.height,
+        encode: async ({ quality, longEdge }) => {
+          const size = longEdge === plannedLong ? planned : smallerOutput(source, longEdge, planned.padToSquare !== undefined);
+          const blob = await encodeAt(size, quality);
+          return { bytes: blob.size, result: { blob, width: size.width, height: size.height } };
+        },
+      });
+      encoded = found.result.blob;
+      width = found.result.width;
+      height = found.result.height;
+      if (!found.met) overFileSizeCap = { bytes: found.bytes, capKb };
+    }
   } catch (error) {
     // Stop ended a queued or running encode; a changed source still reports its own reason.
     if (watch.signal.aborted && !await current()) return null;
@@ -168,5 +208,20 @@ export async function exportConfiguredProjectPhotoDetailed(
     file: new File([encoded], fileName, { type: exportMimeType(settings.format) }),
     width,
     height,
+    ...(overFileSizeCap ? { overFileSizeCap } : {}),
+  };
+}
+
+/** A size step's encoder options and output size: the long edge (or square side) shrunk, never enlarged. */
+function smallerOutput(
+  pixels: Pick<PixelBuffer, 'width' | 'height'>, longEdge: number, square: boolean,
+): Pick<EncodeOptions, 'resize' | 'padToSquare'> & { width: number; height: number } {
+  const resize: EncodeOptions['resize'] = Math.max(pixels.width, pixels.height) > longEdge
+    ? { mode: 'long-edge', value: longEdge }
+    : undefined;
+  const fitted = resize ? exportResizeDimensions(pixels.width, pixels.height, resize) : pixels;
+  return {
+    ...(resize ? { resize } : {}),
+    ...(square ? { padToSquare: longEdge, width: longEdge, height: longEdge } : { width: fitted.width, height: fitted.height }),
   };
 }

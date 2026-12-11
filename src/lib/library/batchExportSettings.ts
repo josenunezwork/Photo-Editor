@@ -9,6 +9,7 @@ import {
   type NameTemplatePart,
   type NameTemplateValues,
 } from './batchExportNameTemplate';
+import { normalizeBatchExportMaxFileKb } from './batchExportFileSize';
 import { localStorageOrNull } from './localRecordList';
 
 export type BatchExportFormat = 'jpeg' | 'png' | 'webp';
@@ -58,6 +59,11 @@ export interface BatchExportSettings {
   readonly includeExportAuditCsv?: boolean;
   /** Stored only when not 'keep-both'; read it through batchExportConflictPolicy. */
   readonly conflictPolicy?: BatchExportConflictPolicy;
+  /**
+   * "Keep each file under N KB" (1 KB = 1000 bytes) for JPEG and WebP; PNG ignores it. Stored only when valid; an older
+   * build ignores the key, so it is not bumped. Absent means no cap.
+   */
+  readonly maxFileKb?: number;
 }
 
 export const BATCH_EXPORT_SETTINGS_STORAGE_KEY = 'gimpshop.batchExportSettings.v1';
@@ -160,6 +166,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
   const customSuffix = typeof raw.customSuffix === 'string' ? raw.customSuffix.trim().slice(0, 64) : '';
   const background = raw.background === 'white' || raw.background === 'black' ? raw.background : undefined;
   const conflictPolicy = batchExportConflictPolicy(raw);
+  const maxFileKb = normalizeBatchExportMaxFileKb(raw.maxFileKb);
 
   return Object.freeze({
     format,
@@ -176,6 +183,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     ...(includeExportListCsv ? { includeExportListCsv: true } : {}),
     ...(includeExportAuditCsv ? { includeExportAuditCsv: true } : {}),
     ...(conflictPolicy !== 'keep-both' ? { conflictPolicy } : {}),
+    ...(maxFileKb === undefined ? {} : { maxFileKb }),
   });
 }
 
