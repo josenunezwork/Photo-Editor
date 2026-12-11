@@ -464,6 +464,8 @@ export async function groundLayerProgramQueries(
   // A whole-photo background layer with no product part refuses on main. Ask the scene once for the product the layer's
   // intent names (Tier-1, people checked), so the render rule can take the subject from it. No product keeps the refusal.
   // With no subject noun, the layer's own partial box seeds the generic prompt, so a busy scene answers with its object.
+  // `ifRoom`: optional (absent = main's refusal), so on a scene at its mask budget it adds nothing rather than evict a
+  // part the program's own queries grounded.
   const productPrompt = scene ? wholeWherePrompt(program, scene, atlas) : null;
   if (scene && productPrompt) {
     signal.throwIfAborted();
@@ -472,8 +474,8 @@ export async function groundLayerProgramQueries(
     let productAnswered = false;
     try {
       await scene.ensurePart(productPrompt.box
-        ? { kind: 'people-and-products', productPrompts: [productPrompt.prompt], box: productPrompt.box }
-        : { kind: 'people-and-products', productPrompts: [productPrompt.prompt] }, signal);
+        ? { kind: 'people-and-products', productPrompts: [productPrompt.prompt], box: productPrompt.box, ifRoom: true }
+        : { kind: 'people-and-products', productPrompts: [productPrompt.prompt], ifRoom: true }, signal);
       productAnswered = true;
     } catch (error) {
       // A failed query leaves the scene as it was, so the layer keeps main's refusal.
