@@ -1,17 +1,33 @@
 import type { ComponentType } from 'react';
 import { MAX_IMAGE_DATA_DIMENSION, MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
-import type { SnapshotFidelity } from '@/lib/library/types';
+import type { LibraryDocumentSource, LibraryFolderFileLink, SnapshotFidelity } from '@/lib/library/types';
 
 export interface VersionReviewSource {
   readonly tileDocumentId: string;
   /** A linked original is read on demand and has no stored snapshot identity. */
   readonly originalHandle?: FileSystemFileHandle;
+  /** `originalHandle`'s twin: a kept original linked through a desktop folder grant. */
+  readonly originalFolder?: LibraryFolderFileLink;
   readonly title: string;
   readonly width?: number;
   readonly height?: number;
   readonly revision?: number;
   readonly fidelity?: SnapshotFidelity;
 }
+type OriginalLinks = Pick<VersionReviewSource, 'originalHandle' | 'originalFolder'>;
+
+/** True for the "Original" entry: a linked original file (handle or folder grant), not a stored version. */
+export function isOriginalVersionSource(source: OriginalLinks): boolean {
+  return Boolean(source.originalHandle || source.originalFolder);
+}
+
+/** The linked source to read for an Original entry; the handle wins when both are present. */
+export function originalVersionLinkedSource(source: OriginalLinks): LibraryDocumentSource | null {
+  if (source.originalHandle) return { kind: 'handle', handle: source.originalHandle };
+  if (source.originalFolder) return { kind: 'folder', grantId: source.originalFolder.grantId, path: source.originalFolder.path };
+  return null;
+}
+
 export interface VersionReviewChoice extends VersionReviewSource {
   readonly id: string;
   readonly savedAt: number;

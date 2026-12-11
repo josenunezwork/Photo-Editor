@@ -16,6 +16,7 @@ import { pinchWheelFactor, useNativeWheelRef } from '@/ui/hooks/useNativeWheelRe
 
 import {
   fittedVersionReviewSize,
+  isOriginalVersionSource,
   type VersionReviewMetadata,
   type VersionReviewPreview,
 } from './versionReviewModel';
@@ -375,7 +376,7 @@ export function useVersionReviewViewport(input: {
     };
 
     const headNeeds = Boolean(input.headTileId) && input.headPreview.status === 'ready' && needsDetail(headMeta);
-    const versionNeeds = Boolean(input.versionTileId || input.versionOriginal?.originalHandle) && input.versionPreview.status === 'ready' && needsDetail(versionMeta);
+    const versionNeeds = Boolean(input.versionTileId || (input.versionOriginal && isOriginalVersionSource(input.versionOriginal))) && input.versionPreview.status === 'ready' && needsDetail(versionMeta);
 
     if (!headNeeds && !versionNeeds) {
       headPatchImageRef.current = null;
@@ -414,7 +415,7 @@ export function useVersionReviewViewport(input: {
 
         const versionLoaded =
           versionNeeds && versionMeta
-            ? input.versionOriginal?.originalHandle
+            ? input.versionOriginal && isOriginalVersionSource(input.versionOriginal)
               ? await loadOriginalVersionRegion(input.versionOriginal, versionMeta, computeRegion(versionMeta)).catch(() => null)
               : await loadRegion(input.versionTileId, computeRegion(versionMeta))
             : null;

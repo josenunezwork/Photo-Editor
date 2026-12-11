@@ -14,6 +14,7 @@ import {
   dialogSurfaceClass,
 } from '@/ui/primitives/dialogLayout';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
+import { earlierVersionCount } from '@/ui/projects/projectPhotoCardMeta';
 import type { ProjectImportResultDialogProps } from './ProjectImportResultDialog';
 
 /**
@@ -138,7 +139,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                 const checked = activeSelectedIds.has(pair.existingId);
                 const existingRef = refsById.get(pair.existingId);
                 const incomingRef = refsById.get(pair.incomingId);
-                const versionCount = (existingRef?.versions?.length ?? 0) + (existingRef?.originalHandle ? 1 : 0);
+                const versionCount = existingRef ? earlierVersionCount(existingRef) : 0;
                 return (
                   <li
                     key={pair.existingId}
