@@ -902,6 +902,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/SelectionRefinementMount.tsx' },
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/selectionRefinementPlacement.ts' },
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
+  // w-precachetrim: read only by the refinement preview above; unpinned it was its own install-precached chunk.
+  { chunk: 'selection-refinement', match: 'exact', path: 'src/engine/gl/selectionRefinementPreview.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/historyRecorderCopy.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/HistoryRecorderDetails.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/useHistoryRecorderRange.ts' },
@@ -973,6 +975,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
   // Shared by the dialog and catalogue quick export: unpinned, Rollup gave it its own chunk that read batchExportSettings back.
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },
+  // w-precachetrim: read only by the batch export review; unpinned they shared an install-precached chunk.
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNameTemplate.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/folderConflictWriter.ts' },
   // Saved-look subject resolution uses the SAM adapter and raster on demand; keeping them in project-method
   // prevents Ask's agent-image-task chunk from statically pulling project-method and brand-mark code.
   { chunk: 'project-method', match: 'exact', path: 'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts' },
@@ -1068,6 +1073,17 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/projects/useCullPaneZoom.ts',
     'src/ui/projects/useCullPreviewWorkflow.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'cull-mode', match: 'exact', path })),
+  // w-precachetrim: each group below is read only by the first-use chunk it is pinned to; unpinned, Rollup gave each an
+  // install-precached `assets/` chunk that is useless offline without that chunk (7.3 kB gzip of precache on main).
+  ...([
+    'src/ui/projects/catalogue-flow/useCatalogueCheckDraft.ts',
+    'src/lib/automation/project/context/contextForgetStore.ts',
+    'src/lib/automation/project/context/contextPreselect.ts',
+    'src/lib/automation/project/context/contextPreselectSetting.ts',
+    'src/lib/automation/project/context/shadowNoteScore.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'project-methods', match: 'exact', path })),
+  // (batch-export-review and selection-refinement take theirs beside their own pins, in the reviewed-workflow inventory.)
+  { chunk: 'creative-studio-root', match: 'exact', path: 'src/ui/creativeStudio/creativeStudioCopy.ts' },
   // Ask's project photo review measures, ranks and flags at first use; the installed grid keeps only its results view.
   { chunk: 'project-photo-review', match: 'exact', path: 'src/ui/projects/projectTriageReview.ts' },
   { chunk: 'project-photo-review', match: 'exact', path: 'src/ui/projects/projectPhotoSubjectEvidence.ts' },
