@@ -11,6 +11,7 @@ import { ProjectMethodInspector, type ProjectMethodInspectorPrefetch } from './P
 import { ProjectMethodStorefrontTile } from './ProjectMethodStorefrontTile';
 import { projectMethodBackdropOf, projectMethodGuidesOf } from './projectMethodGuides';
 import { ProjectMethodComparisonCache } from './projectMethodComparisonCache';
+import { differenceLine, ProjectMethodResultMetrics, rankResults, RESULT_DIFFERENCE_MIN_ROWS } from './projectMethodResultDifference';
 import { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { buildApprovedMarginTextSetting, deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { isMethodCapabilityBindingEnabled, type GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -305,7 +306,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const [previews, setPreviews] = useState<ReadonlyMap<number, { key: string; pixels: ReturnType<typeof prepareMethodComparison> | null }>>(new Map());
   const [sectionComparisonViews, setSectionComparisonViews] = useState<Partial<Record<ProjectMethodResultRow['state'], ProjectMethodSectionComparisonView>>>({});
   // A section in storefront mode shows After-only tiles; guides draw the Look's margin over each one.
-  const [storefrontSections, setStorefrontSections] = useState<Partial<Record<ProjectMethodResultRow['state'], { readonly guides: boolean }>>>({});
+  // Most Different First is view state: it orders tiles and never changes History, row state or Keep All Ready.
+  const [storefrontSections, setStorefrontSections] = useState<Partial<Record<ProjectMethodResultRow['state'], { readonly guides: boolean; readonly mostDifferent?: boolean }>>>({});
+  // Numbers only; survives the pixel cache's eviction and re-measures a new candidate digest.
+  const resultMetrics = useRef(new ProjectMethodResultMetrics());
+  const [metricsRevision, setMetricsRevision] = useState(0);
   // Belongs to Review, not the inspector, so it holds across opening and closing the inspector.
   const [inspectorAutoAdvance, setInspectorAutoAdvance] = useState(false);
   const comparisonCache = useRef(new ProjectMethodComparisonCache());
@@ -750,6 +755,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (!stillInReview()) return;
       let comparison: ReturnType<typeof prepareMethodComparison> | null = null;
       const matchingRecord = record && (!next.candidateDigest || record.payloadDigest === next.candidateDigest) ? record : null;
+      if (matchingRecord && resultMetrics.current.fill(next, matchingRecord.candidate.preview)) setMetricsRevision(revision => revision + 1);
       if (matchingRecord && previews.get(next.ordinal)?.key !== comparisonKey(next)) {
         try { comparison = prepareMethodComparison(matchingRecord.candidate, 360, matchingRecord.receipt.measurements?.sourceBounds); }
         catch { /* A display failure does not invalidate the saved candidate. */ }
@@ -772,6 +778,34 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (operationId) setUndoneChecks(current => new Map(current).set(next.ordinal, { operationId, refusal }));
     })();
   }, [actions, busy, jobId, rows, previews, projectId, scope, settlingPhotos, targets, terminal, undoneCheckCurrent, visibilityRevision]);
+  const mostDifferentStates = (['changed', 'kept'] as const).filter(state => storefrontSections[state]?.mostDifferent).join();
+  useEffect(() => {
+    // Most Different First measures rows nobody scrolled to: one candidate read per idle callback, serial with previews.
+    const lifetime = comparisonLifetime.current;
+    if (!mostDifferentStates || !lifetime || settlingPhotos || !terminal || loading.current) return;
+    const next = rows.find(row => mostDifferentStates.split(',').includes(row.state) && resultMetrics.current.needs(row));
+    if (!next) return;
+    let started = false;
+    const run = () => {
+      if (loading.current || comparisonLifetime.current !== lifetime) return;
+      started = true;
+      loading.current = true;
+      void automationJobsDatabase.readMethodCandidate(jobId, next.ordinal).catch(() => null).then(record => {
+        loading.current = false;
+        if (comparisonLifetime.current !== lifetime) return;
+        resultMetrics.current.fill(next, record && record.payloadDigest === next.candidateDigest ? record.candidate.preview : null);
+        setMetricsRevision(revision => revision + 1);
+        setVisibilityRevision(revision => revision + 1);
+      });
+    };
+    const idle = typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 250 }) : null;
+    const timer = idle === null ? setTimeout(run, 0) : null;
+    return () => {
+      if (started) return;
+      if (idle !== null) cancelIdleCallback(idle);
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [jobId, metricsRevision, mostDifferentStates, previews, rows, settlingPhotos, terminal, visibilityRevision]);
   const changed = useMemo(() => terminal ? passingOrdinals(rows) : [], [rows, terminal]);
   const warmKeep = useRef<ReturnType<typeof warmProjectMethodKeepWorker> | null>(null);
   const canWarmKeep = !!actions && !!profile && changed.length > 1;
@@ -1548,7 +1582,29 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const row = rows.find(candidate => candidate.documentRefId === card.dataset.projectMethodResult);
     if (row?.state === 'changed') inspect(row.ordinal, card);
   };
-  const sectionRefIds = (state: ProjectMethodResultRow['state']) => shownPrepared.flatMap(row => row.state === state ? [row.documentRefId] : []);
+  const differenceRankings = new Map(mostDifferentStates ? mostDifferentStates.split(',').map(state => [state, rankResults(
+    shownPrepared.flatMap(row => row.state === state ? [{ key: row.ordinal, metrics: resultMetrics.current.get(row) }] : []))] as const) : []);
+  // Visible order: J/K and the roving tab stop step through cards as the section shows them.
+  const orderedSectionRows = (state: ProjectMethodResultRow['state']) => {
+    const sectionRows = shownPrepared.filter(row => row.state === state);
+    const ranking = differenceRankings.get(state);
+    if (!ranking?.ranked) return sectionRows;
+    const byOrdinal = new Map(sectionRows.map(row => [row.ordinal, row]));
+    return ranking.order.flatMap(ordinal => byOrdinal.get(ordinal) ?? []);
+  };
+  const differenceStatus = (state: ProjectMethodResultRow['state'], total: number) => {
+    const ranking = differenceRankings.get(state);
+    if (!ranking) return null;
+    if (ranking.measured < total) return REVIEW_COPY.differenceChecked(ranking.measured, total);
+    return [ranking.comparable < RESULT_DIFFERENCE_MIN_ROWS ? REVIEW_COPY.differenceTooFew
+      : ranking.flagged ? REVIEW_COPY.differenceFound(ranking.flagged, total) : REVIEW_COPY.differenceNone(ranking.comparable),
+    ...ranking.unreadable ? [REVIEW_COPY.differenceUnreadable(ranking.unreadable)] : []].join(' · ');
+  };
+  const differenceOf = (state: ProjectMethodResultRow['state'], ordinal: number) => {
+    const reason = differenceRankings.get(state)?.results.get(ordinal)?.reason;
+    return reason ? differenceLine(reason) : null;
+  };
+  const sectionRefIds = (state: ProjectMethodResultRow['state']) => orderedSectionRows(state).map(row => row.documentRefId);
   // One tab stop per results section, so the footer stays a few Tabs away however many photos there are.
   const roving = {
     changed: useRovingResultSection(sectionRefIds('changed')),
@@ -1574,15 +1630,21 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       {state !== 'undone' ? <>
         {state === 'changed' ? <Tooltip content={KEYS_COPY.readyKeys} side="bottom">{storefrontToggle}</Tooltip> : storefrontToggle}
         {storefront && lookGuides ? <button aria-pressed={storefront.guides} className={GHOST_TOGGLE} type="button"
-          onClick={() => setStorefrontSections(current => ({ ...current, [state]: { guides: !current[state]?.guides } }))}>
+          onClick={() => setStorefrontSections(current => ({ ...current, [state]: { ...current[state], guides: !current[state]?.guides } }))}>
           {REVIEW_COPY.guides}
         </button> : null}
+        {storefront ? <button aria-pressed={Boolean(storefront.mostDifferent)} className={GHOST_TOGGLE} type="button" data-project-method-most-different="true"
+          disabled={sectionRows.length < RESULT_DIFFERENCE_MIN_ROWS} title={sectionRows.length < RESULT_DIFFERENCE_MIN_ROWS ? REVIEW_COPY.mostDifferentNeedsThree : undefined}
+          onClick={() => setStorefrontSections(current => ({ ...current, [state]: { guides: current[state]?.guides ?? false, mostDifferent: !current[state]?.mostDifferent } }))}>
+          {REVIEW_COPY.mostDifferentFirst}
+        </button> : null}
+        {storefront?.mostDifferent ? <span className="text-[11px] text-secondary" data-project-method-difference-status="true" role="status">{differenceStatus(state, sectionRows.length)}</span> : null}
       </> : null}
     </div>;
   };
   const renderPreparedSection = (section: typeof sections[number]) => {
     const { onFocus: trackActiveCard, tabIndex: cardTabIndex } = roving[section.state];
-    const sectionRows = shownPrepared.filter(row => row.state === section.state);
+    const sectionRows = orderedSectionRows(section.state);
     if (!sectionRows.length) return null;
     const sectionView = sectionComparisonViews[section.state];
     const storefront = section.state === 'undone' ? undefined : storefrontSections[section.state];
@@ -1630,6 +1692,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
                   <ProjectMethodStorefrontTile title={title} after={comparison?.whole.after ?? null} backdrop={lookBackdrop}
                     fallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview}
                     guides={storefront.guides ? lookGuides : null} held={row.state === 'changed' && held.has(row.ordinal)} holdDisabled={busy}
+                    difference={differenceOf(section.state, row.ordinal)}
                     onHold={row.state === 'changed' && terminal ? () => toggleHold(row.ordinal) : undefined}
                     onInspect={row.state === 'changed' ? opener => inspect(row.ordinal, opener) : undefined} tabIndex={tab} />
                   {message ? <p className="text-[11px] text-secondary">{message}</p> : null}
