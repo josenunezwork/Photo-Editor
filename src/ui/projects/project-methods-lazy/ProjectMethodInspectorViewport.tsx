@@ -134,14 +134,17 @@ export function moveReferenceCentre(centre: InspectorShare, delta: InspectorPoin
 /**
  * The pinned Reference beside the open result, each in its own half at the same zoom mode. One drag or arrow key moves
  * both: the centre is shared as a share of each result, so equal sizes move by the same result pixels and a smaller
- * result is letterboxed in its half. Presentation only, like the viewport.
+ * result is letterboxed in its half. Presentation only, like the viewport. `guides` are drawn on each half's own plane in
+ * shares of that result, so a pinned result of another size gets the Look's margins at its own size.
  */
-export function ProjectMethodInspectorReferencePair({ left, right, leftLabel, rightLabel, mode }: {
+export function ProjectMethodInspectorReferencePair({ left, right, leftLabel, rightLabel, mode, guides = null }: {
   readonly left: InspectorViewportCandidate;
   readonly right: InspectorViewportCandidate;
   readonly leftLabel: string;
   readonly rightLabel: string;
   readonly mode: InspectorMode;
+  /** The Look's framing while Guides are on; null leaves the pair's markup as it is without them. */
+  readonly guides?: ProjectMethodGuides | null;
 }) {
   const [centre, setCentre] = useState<InspectorShare>({ x: 0.5, y: 0.5 });
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -179,6 +182,7 @@ export function ProjectMethodInspectorReferencePair({ left, right, leftLabel, ri
       <div data-inspector-plane style={{ position: 'relative', width: candidate.width, height: candidate.height, transformOrigin: '0 0',
         transform: `translate(${position.x}px, ${position.y}px) scale(${zoom})`, overflow: 'hidden' }}>
         <RgbaView actual className="block max-w-none" label={label} pixels={candidate.preview} />
+        {guides ? <ProjectMethodGuideLines guides={guides} /> : null}
       </div>
       <span aria-hidden className="pointer-events-none absolute left-2 top-2 rounded-full bg-[var(--bg-floating)] px-2 py-0.5 text-[11px] leading-4 text-secondary backdrop-blur-sm">{label}</span>
     </div>;

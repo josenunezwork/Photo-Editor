@@ -279,7 +279,7 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
       : { left: pinned, right: current, leftLabel: COPY.referenceSide, rightLabel: COPY.thisSide };
     return <>
       {controls}
-      <ProjectMethodInspectorReferencePair key={ordinal} {...pair} mode={mode} />
+      <ProjectMethodInspectorReferencePair key={ordinal} {...pair} guides={guides} mode={mode} />
       <ReferenceDifference current={current} pinned={pinned} />
     </>;
   }
