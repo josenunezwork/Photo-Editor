@@ -57,7 +57,8 @@ import {
 } from '@/lib/document/documentTabs';
 import { billRetainedSelectionMask, inheritSelectionCommandEndpoints, registerSelectionCommandEndpoints } from './selectionMemoryBilling';
 import {
-  DocumentIdentityWeakMap, existingSelectionHistoryEndpoint, selectionHistoryEndpoint, type SelectionHistoryEndpoint,
+  DocumentIdentityWeakMap, encodeSelectionMask8, existingSelectionHistoryEndpoint, selectionHistoryEndpoint,
+  type SelectionHistoryEndpoint, type SelectionMask8Snapshot,
 } from '@/model/selectionMask8';
 import {
   colorSamplerContext,
@@ -1190,8 +1191,48 @@ function historyDocumentsSharingSelection(history: HistoryState, selection: Sele
       consider(resourceWitness.undoDocument);
       consider(resourceWitness.redoDocument);
     }
+    for (const ref of historyCommandDocuments.get(command) ?? []) consider(ref.deref());
   }
   return [...found];
+}
+
+// Deeper selection history (ADR 0258 draft, "Older selections deeper in history"). A command built only from
+// closures has no witness, so the documents it published or started from are recorded here, weakly: the closures
+// already keep them alive while the command is in History, and the record must not keep anything alive itself.
+const historyCommandDocuments = new WeakMap<Command, Array<WeakRef<Document>>>();
+
+function recordHistoryCommandDocuments(command: Command, ...documents: ReadonlyArray<Document | null | undefined>): void {
+  let refs = historyCommandDocuments.get(command);
+  for (const document of documents) {
+    if (!document || refs?.some((ref) => ref.deref() === document)) continue;
+    refs ??= [];
+    refs.push(new WeakRef(document));
+  }
+  if (refs) historyCommandDocuments.set(command, refs);
+}
+
+/** The 8-bit snapshot a retired Selection (or a decoded copy of one) was parked on, so a later re-park never encodes. */
+const historySnapshotsBySelection = new WeakMap<Selection, SelectionMask8Snapshot>();
+/** History documents parked by the retire step, with their snapshot (read when the store unparks one). */
+const historyParkedSnapshots = new WeakMap<Document, SelectionMask8Snapshot>();
+
+let historySelectionCompactionEnabled = true;
+const historySelectionCompactionCounters = { parkedDocuments: 0, encodes: 0 };
+
+/** Test control: a run with this off keeps every history document's Float32 selection, as main did. */
+export function setHistorySelectionCompactionEnabled(enabled: boolean): void {
+  historySelectionCompactionEnabled = enabled;
+}
+
+/** History documents the retire step parked and the encodes it made, since load (tests and the bench). */
+export function historySelectionCompactionStats(): { parkedDocuments: number; encodes: number } {
+  return { ...historySelectionCompactionCounters };
+}
+
+/** The selection a document holds as a plain data property, or undefined when it is parked (never decodes). */
+function ownSelectionValue(document: Document): Selection | null | undefined {
+  const descriptor = Object.getOwnPropertyDescriptor(document, 'selection');
+  return descriptor && 'value' in descriptor ? descriptor.value as Selection | null : undefined;
 }
 
 // A commit witness is created inside the Zustand updater before synchronous
@@ -2039,6 +2080,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     refitViewport?: boolean,
   ) => {
     assertDocumentMutationAllowed(isolationToken);
+    const previousDocument = get().document;
     try {
       set((state) => {
         recordIsolationDocument(state, isolationToken, document);
@@ -2065,6 +2107,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (replay?.command === activeHistoryTransaction && replay.direction === 'undo'
         && replay.phase === 'replaying' && get().document === document) {
         replay.publishedUndoDocument = document;
+      }
+      if (activeHistoryTransaction && activeHistoryTransaction !== historyTransactionSentinel && get().document === document) {
+        recordHistoryCommandDocuments(activeHistoryTransaction, document);
+        // Undo/Redo across a selection step: the selection it leaves re-parks on its known snapshot (no encode).
+        if (replay?.command === activeHistoryTransaction && replay.phase === 'replaying') {
+          retireReplacedSelection(previousDocument, document, false);
+        }
       }
       const witness = replay && completedDocumentCommandWitnesses.get(replay.command);
       if (replay && witness?.requiresNativeReplayPublication && get().document === document
@@ -2551,6 +2600,96 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     registerSelectionCommandEndpoints(command, { before: beforeEndpoint, after: afterEndpoint });
     return command;
   };
+  // A Selection that stopped being the live one (ADR 0258 draft, "Older selections deeper in history"). Every History
+  // document still holding it as a plain property (a paint or adjustment step after the selection, reached through a
+  // witness or the documents recorded for a closure-only command) is parked in place on one 8-bit snapshot, so the
+  // same Document objects stay in History and Undo returns them; their selection reads the original while anything
+  // else holds it, otherwise one shared decoded copy. One encode per Selection: an endpoint a selection command made
+  // for one of these documents is compacted and its bytes reused, and a decoded copy re-parks on its known snapshot.
+  // `encode` is false on Undo/Redo, which only re-park on a known snapshot. Direct Float32 billing descriptors
+  // (History and `extraCommands`, the command about to be pushed) are re-billed to the snapshot.
+  const parkRetiredHistorySelection = (
+    retired: Selection | null | undefined,
+    history: HistoryState,
+    encode: boolean,
+    extraCommands: readonly Command[] = [],
+  ): void => {
+    if (!historySelectionCompactionEnabled || !retired) return;
+    const live = get().document;
+    // A live document still parked (between publication and the unparking subscriber) is left alone.
+    const liveSelection = live ? ownSelectionValue(live) : null;
+    if (liveSelection === undefined || liveSelection === retired) return;
+    const rollback = activeDocumentTransition?.rollbackSession.document;
+    const searched = extraCommands.length ? { ...history, undoStack: [...history.undoStack, ...extraCommands] } : history;
+    const sharing = historyDocumentsSharingSelection(searched, retired).filter((document) => document !== live);
+    // A History document that may not be parked (the transition rollback, or one an isolation owns) keeps the Float32
+    // alive, so nothing is released: leave every document and billing descriptor as main holds them.
+    if (sharing.length === 0 || sharing.some((document) => document === rollback
+      || activeDocumentIsolation?.ownedDocuments.has(document))) return;
+    let snapshot = historySnapshotsBySelection.get(retired) ?? null;
+    if (!snapshot) {
+      const endpoint = sharing.map(existingSelectionHistoryEndpoint)
+        .find((existing): existing is SelectionHistoryEndpoint => existing !== null) ?? null;
+      if (endpoint && !endpoint.compacted && encode && endpoint.compact()) historySelectionCompactionCounters.encodes += 1;
+      const retained = endpoint?.compacted ? endpoint.retainedBuffer() : null;
+      if (retained && retained.byteLength === retired.data.length) {
+        snapshot = {
+          width: retired.width,
+          height: retired.height,
+          bounds: retired.bounds ? { ...retired.bounds } : null,
+          feather: retired.feather,
+          blockSummary: getSelectionBlockSummary(retired),
+          bytes: new Uint8Array(retained.buffer),
+        };
+      } else if (encode) {
+        snapshot = encodeSelectionMask8(retired);
+        historySelectionCompactionCounters.encodes += 1;
+      }
+      if (!snapshot) return;
+      historySnapshotsBySelection.set(retired, snapshot);
+    }
+    const replacement = { buffer: snapshot.bytes.buffer, byteLength: snapshot.bytes.buffer.byteLength };
+    const floatBuffer = retired.data.buffer;
+    let everyDocumentParked = true;
+    for (const document of sharing) {
+      if (!parkDocumentSelection(document, snapshot)) {
+        // Already parked on this snapshot is fine; any other refusal leaves that document's Float32 in History.
+        if (historyParkedSnapshots.get(document) !== snapshot) everyDocumentParked = false;
+        continue;
+      }
+      historyParkedSnapshots.set(document, snapshot);
+      historySelectionCompactionCounters.parkedDocuments += 1;
+    }
+    // Re-bill to the snapshot only when History no longer holds the Float32 through any document.
+    if (!everyDocumentParked) return;
+    const estimateBefore = estimateRetainedMemory(history.undoStack, history.redoStack);
+    for (const command of [...history.undoStack, ...history.redoStack, ...extraCommands]) {
+      const buffers = command.retainedSelectionBuffers;
+      if (!buffers?.some((descriptor) => descriptor.buffer === floatBuffer) || Object.isFrozen(command)) continue;
+      command.retainedSelectionBuffers = buffers.map((descriptor) => (descriptor.buffer === floatBuffer ? replacement : descriptor));
+    }
+    // Correct the cached total in place, as tab parking does (the history object keeps its identity).
+    const released = estimateBefore - estimateRetainedMemory(history.undoStack, history.redoStack);
+    if (released > 0 && Number.isSafeInteger(history.estimatedMemoryBytes) && !Object.isFrozen(history)) {
+      history.estimatedMemoryBytes = Math.max(0, history.estimatedMemoryBytes - released);
+    }
+  };
+  /** Parks the selection `before` held when `after` (now live) holds another one. Memory only: never throws. */
+  const retireReplacedSelection = (
+    before: Document | null,
+    after: Document | null,
+    encode: boolean,
+    extraCommands: readonly Command[] = [],
+  ): void => {
+    if (!before || !after || get().document !== after) return;
+    const retired = ownSelectionValue(before);
+    if (!retired || retired === ownSelectionValue(after)) return;
+    try {
+      parkRetiredHistorySelection(retired, get().history, encode, extraCommands);
+    } catch {
+      // A refused park or a failed encode leaves History exactly as main holds it (Float32), which is still correct.
+    }
+  };
   const constantDocument = (document: Document) => () => document;
   const selectionEndpointCommand = (
     label: string,
@@ -2600,6 +2739,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         publicationAttempt.phase = 'recovering-from-notification';
       }
       billRetainedSelectionMask(contextualCommand, publicationAttempt.sourceDocument, publicationAttempt.publishedDocument);
+      recordHistoryCommandDocuments(contextualCommand, publicationAttempt.sourceDocument, publicationAttempt.publishedDocument);
+      retireReplacedSelection(publicationAttempt.sourceDocument, publicationAttempt.publishedDocument, true, [contextualCommand]);
       const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
       const planRef: { value: HistoryPushPlan | null } = { value: null };
       try {
@@ -2679,6 +2820,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     // identity the estimator compares is already decided here — and computing
     // it outside the updater keeps that updater free of side effects.
     billRetainedSelectionMask(contextual.command, completedEffectDraft?.before ?? completedOpacityDraft?.before ?? get().document, completedDocument ?? get().document);
+    recordHistoryCommandDocuments(contextual.command, completedEffectDraft?.before ?? completedOpacityDraft?.before ?? get().document,
+      completedDocument);
     const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
     const witnessRef: { value: DocumentCommitWitness | null } = { value: null };
     const planRef: { value: HistoryPushPlan | null } = { value: null };
@@ -2780,6 +2923,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return nextState;
         });
         if (predecessorMismatch) return null;
+        recordHistoryCommandDocuments(contextual.command, publishedDocumentRef.value);
       } catch (error) {
         const published = get();
         const plan = planRef.value;
@@ -7194,7 +7338,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 // A parked tab document (ADR 0258 phase 2) published by any path other than restore still reads a valid selection
 // through its accessor; making it plain here keeps the live selection one stable Float32 object.
 useEditorStore.subscribe((state) => {
-  if (state.document) unparkDocumentSelection(state.document);
+  if (!state.document) return;
+  const snapshot = historyParkedSnapshots.get(state.document);
+  if (unparkDocumentSelection(state.document) && snapshot) {
+    // A History document parked by the retire step became live: its (decoded or original) Selection re-parks on the
+    // same snapshot when it is replaced again, without encoding.
+    const selection = ownSelectionValue(state.document);
+    if (selection) historySnapshotsBySelection.set(selection, snapshot);
+  }
 });
 
 // ── 8. Publication lineage queries ───────────────────────────────────────────
