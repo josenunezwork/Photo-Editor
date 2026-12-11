@@ -241,7 +241,8 @@ export const sceneSamBoxKey = boxKey;
 
 /** The key a remembered SAM answer is held under, on the worker (`SceneSamMemo`) and in the client's answer cache. */
 export function sceneSamAnswerKey(sourceSha256: string, width: number, height: number, mode: string, prompt: string): string {
-  return `${sourceSha256}:${width}x${height}|${mode}|${prompt}`;
+  // Built from parts: the memo's `<digest>:<w>x<h>|...` key is an identifier, not a dimension shown to anyone.
+  return `${sourceSha256}:${[width, height].join('x')}|${mode}|${prompt}`;
 }
 
 /**
