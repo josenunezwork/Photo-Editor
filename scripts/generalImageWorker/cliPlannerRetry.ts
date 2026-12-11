@@ -1,14 +1,35 @@
 import { Buffer } from 'node:buffer';
+import { formatGeneralImageProposalDiagnostic, proposalDiagnosticFromDetail } from '@/lib/automation/generalImage/proposalDiagnostic';
 
 /** Shared retry constants and validation-feedback wording for local CLI planner/critic adapters. */
 
 /** Abort a silent CLI turn after this many ms with zero output activity; distinct from the overall turn timeout so slow streaming models are never cut short. */
 export const CLI_PLANNER_INACTIVITY_TIMEOUT_MS = 120_000;
 
-/** Formats the exact structural or capability refusal reason for a single in-turn retry prompt. */
+/** What each closed contract path admits, longest prefix first; the text is fixed here, never read from the reply. */
+const PATH_HINTS: readonly (readonly [string, string])[] = [
+  ['proposal.intent.layerId', 'Each intent layerId must be the id of one of your pre or post layers, or "reframe" for the reframe.'],
+  ['proposal.intent', 'Give at least one intent, each naming one of your layer ids or "reframe".'],
+  ['proposal.reframe.kind', 'Use the reframe kind the request\'s reframe description names.'],
+  ['proposal.reframe', 'Keep the reframe to the kinds, sizes and combinations the reframe description and schema allow.'],
+  ['proposal.node.type', 'Use only the adjust op types the schema lists for this request.'],
+  ['proposal.source', 'Use only the sources and ops the schema offers on this turn.'],
+  ['proposal.queries', 'Use only the query kinds the schema offers on this turn.'],
+  ['proposal.kind', 'Use a proposal kind the schema offers on this turn.'],
+];
+
+/**
+ * Formats the exact structural or capability refusal reason for a single in-turn retry prompt. When the reason projects
+ * to a contract path (the closed diagnostic, field names only), the message also names that path, what it admits, and
+ * asks for the same plan with only that field corrected, so the one retry is spent on the failing field.
+ */
 export function formatInvalidProposalRetryMessage(role: 'planner' | 'critic', rawDetail: string | null | undefined): string {
   const detail = rawDetail?.trim() || 'The proposal did not match the output schema or request capabilities.';
-  return `Your previous response was rejected by schema/contract validation: ${detail}. Return exactly one valid ${role} JSON object matching the output schema and allowed capabilities for this request.`;
+  const base = `Your previous response was rejected by schema/contract validation: ${detail}. Return exactly one valid ${role} JSON object matching the output schema and allowed capabilities for this request.`;
+  const diagnostic = rawDetail?.trim() ? proposalDiagnosticFromDetail(rawDetail.trim()) : null;
+  if (!diagnostic || diagnostic.path === 'proposal') return base;
+  const hint = PATH_HINTS.find(([prefix]) => diagnostic.path === prefix || diagnostic.path.startsWith(`${prefix}.`) || diagnostic.path.startsWith(`${prefix}[`))?.[1];
+  return `${base} The failing field is ${formatGeneralImageProposalDiagnostic(diagnostic)}.${hint ? ` ${hint}` : ''} Return the same ${role === 'planner' ? 'plan' : 'answer'} with only that field corrected; keep everything else as it was.`;
 }
 
 /** Formats a short in-session format correction when a model turn emits prose or malformed JSON instead of one raw JSON object. */

@@ -7,6 +7,7 @@
 import { layerProgramTurnUsesSurfaceFacts } from '@/lib/automation/generalImage/layerProgramContract';
 import type { GeneralImageLayerProgramContext } from '@/lib/automation/generalImage/layerProgramContract';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { formatGeneralImageProposalDiagnostic } from '@/lib/automation/generalImage/proposalDiagnostic';
 import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import type { AgyCliTurnDiagnostic } from './agyCliProvider';
 import { projectAgyRequest } from './agyCliProtocol';
@@ -16,6 +17,8 @@ import type { GeneralImageWorkerBackend } from './service';
 export const MODEL_OUTPUT_TEXT_LIMIT = 16_000;
 export const MODEL_OUTPUT_MAX_TURNS = 400;
 const GRADE_LIMIT = 64;
+/** Bound on the validator sentence kept on a refused turn. */
+export const REFUSAL_DETAIL_LIMIT = 512;
 /** Caps on the request-side record: at most this many ids, each this long, so a 2 MB request adds a record of a few hundred bytes. */
 export const REQUEST_FACT_LIST_LIMIT = 16;
 export const REQUEST_FACT_ID_CHARS = 64;
@@ -43,8 +46,12 @@ export interface LiveModelOutput {
   readonly startMs: number; readonly role: string; readonly route: string; readonly model: string; readonly kind: string | null;
   readonly text: string; readonly truncated: boolean; readonly grades: readonly LiveCriticGrade[];
   readonly request?: LiveRequestFacts; readonly agy?: LiveAgyTurnFacts;
-  /** Present only on a turn that threw: the provider's closed failure reason (never its text). The entry then has no reply text. */
-  readonly refusal?: { readonly reason: string };
+  /**
+   * Present only on a turn that threw: the provider's closed failure reason (never its text). The entry then has no reply
+   * text. `detail` is the validator's operator sentence (it names the failing check, never provider text; bounded) and
+   * `diagnostic` its closed path + reason, so a refused plan in this private receipt says which contract check fired.
+   */
+  readonly refusal?: { readonly reason: string; readonly detail?: string; readonly diagnostic?: string };
 }
 /** The request fields `cliModelOutput` may read: a structural subset of GeneralImageModelRequest, so the shared type is not widened. */
 export interface LiveModelRequest {
@@ -170,13 +177,20 @@ export function cliModelOutput(request: LiveModelRequest, result: { readonly pro
   };
 }
 
-/** The record of a turn that threw: request facts, the agy block when one belongs to this turn, the closed failure reason, and no reply text. */
+/** The record of a turn that threw: request facts, the agy block when one belongs to this turn, the closed failure reason with the validator's detail, and no reply text. */
 export function cliRefusedModelOutput(request: LiveModelRequest, error: unknown, startMs: number, agy?: LiveAgyTurnFacts, projectAgy = false): LiveModelOutput {
-  const reason = error instanceof GeneralImageModelTurnError ? error.reason : error instanceof Error && error.name === 'AbortError' ? 'aborted' : 'other';
-  const model = error instanceof GeneralImageModelTurnError && error.receipt ? error.receipt.model : 'unknown';
+  const turnError = error instanceof GeneralImageModelTurnError ? error : null;
+  const reason = turnError ? turnError.reason : error instanceof Error && error.name === 'AbortError' ? 'aborted' : 'other';
+  const model = turnError?.receipt ? turnError.receipt.model : 'unknown';
+  const detail = turnError?.detail?.trim();
   return {
     startMs, role: request.role, route: request.routing.route, model, kind: null, text: '', truncated: false, grades: [],
-    request: requestFacts(request, projectAgy), ...(agy ? { agy } : {}), refusal: { reason },
+    request: requestFacts(request, projectAgy), ...(agy ? { agy } : {}),
+    refusal: {
+      reason,
+      ...(detail ? { detail: detail.slice(0, REFUSAL_DETAIL_LIMIT) } : {}),
+      ...(turnError?.diagnostic ? { diagnostic: formatGeneralImageProposalDiagnostic(turnError.diagnostic) } : {}),
+    },
   };
 }
 
