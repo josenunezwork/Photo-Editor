@@ -6025,12 +6025,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             recolorResidue: layerId => measureRecolorResidue(activeProgram, execution, layerId),
             contactShadowBoxes: () => contactShadowBoxesFor(scene),
           }) : null;
-          const touchUpSource = step?.kind === 'host-step' && 'source' in step.patch ? step.patch.source : undefined;
+          const hostStep = step?.kind === 'host-step' ? step : null;
+          const touchUpSource = hostStep && 'source' in hostStep.patch ? hostStep.patch.source : undefined;
           // In-zone: a donor or LaMa `over` touch-up. Mechanism: only the residue-matte or ground-contact rung, whose
           // Source is a local op (never the image service).
-          const local = touchUpSource !== undefined && (refinement?.mechanism
-            ? POST_PAID_MECHANISM_RUNGS.has(step!.rung) && 'op' in touchUpSource
-            : step?.kind === 'host-step' && step.action === 'touch-up-over' && 'inpaint' in touchUpSource
+          const local = hostStep !== null && touchUpSource !== undefined && (refinement?.mechanism
+            ? POST_PAID_MECHANISM_RUNGS.has(hostStep.rung) && 'op' in touchUpSource
+            : hostStep.action === 'touch-up-over' && 'inpaint' in touchUpSource
               && (touchUpSource.inpaint === 'donor' || touchUpSource.inpaint === 'lama'));
           if (!refinement || step?.kind !== 'host-step' || !local || hostStepSourceUnavailableReason(step, scene)) {
             // No $0 touch-up for this draft: a small localized leftover may take the one near-miss paid call instead.
