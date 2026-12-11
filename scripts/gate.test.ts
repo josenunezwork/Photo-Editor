@@ -11,7 +11,7 @@ import {
   classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
-  retriesAfterFailure, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
+  retriesAfterFailure, desktopSteps, DESKTOP_INSTALL_HINT, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
 } from './gate.mjs';
 import type { GateStep } from './gate.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -242,9 +242,11 @@ async function listParallelConfig(env: Record<string, string>, extra: string[] =
 /** A host above the sharding floor for every qualified source-worker count (shardCapacity needs workers + 4 cores, 24 GiB). */
 const SHARDING_HOST = { cores: 16, memoryGiB: 64 } as const;
 
-function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string; catalogueParts?: string[]; shardingHost?: boolean } = {}) {
+function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string; catalogueParts?: string[]; shardingHost?: boolean; desktopDeps?: boolean } = {}) {
   const root = temporaryRoot();
   for (const folder of ['scripts/gate', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
+  // The desktop step is red without installed dependencies; a fixture has them unless a case says otherwise.
+  if (options.desktopDeps !== false) mkdirSync(resolve(root, 'desktop/node_modules'), { recursive: true });
   const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/gate/relatedTests.mjs', 'scripts/gate/build.mjs', 'scripts/gate/buildStamp.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
   for (const file of gateFiles) copyFileSync(resolve(file), resolve(root, file));
   if (options.requiredNode) {
@@ -1235,5 +1237,77 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
     expect(red.status).toBe(1);
     expect(red.stdout).toContain('one at a time');
     expect(red.stdout).toContain('unit=unproven');
+  }, 120_000);
+});
+
+describe('the desktop step', () => {
+  const root = '/nonexistent-root';
+  const names = (steps: { name: string }[]) => steps.map(step => step.name);
+
+  it('is selected by a desktop or host change and by --full, and by nothing else', () => {
+    for (const file of ['desktop/src/main.ts', 'src/lib/platform/host/desktopBridgeContract.ts']) {
+      expect(desktopSteps({}, [file], root, {}).lines).toEqual([`SELECT desktop: changed: ${file}`]);
+    }
+    expect(desktopSteps({ full: true }, ['docs/example.md'], root, {}).lines).toEqual(['SELECT desktop: full']);
+    expect(desktopSteps({}, null, root, {}).lines).toEqual(['SELECT desktop: changed files unknown']);
+    for (const file of ['src/lib/platform/hosting.ts', 'src/App.tsx', 'docs/desktop/notes.md', 'scripts/gate.mjs']) {
+      expect(desktopSteps({}, [file], root, {})).toEqual({ lines: ['SKIP desktop: no desktop or host file changed'], steps: [] });
+    }
+    expect(desktopSteps({ only: 'editor-unit', full: true }, ['desktop/src/main.ts'], root, {})).toEqual({ lines: [], steps: [] });
+  });
+
+  it('runs test, tsc and eslint as three steps, and under CI is skipped with a printed line', () => {
+    const present = temporaryRoot();
+    mkdirSync(resolve(present, 'desktop/node_modules'), { recursive: true });
+    const { steps } = desktopSteps({}, ['desktop/src/main.ts'], present, {});
+    expect(names(steps)).toEqual(['desktop:test', 'desktop:tsc', 'desktop:eslint']);
+    expect(steps.map(step => step.args.join(' '))).toEqual([
+      'vitest run --root desktop --maxWorkers=2', 'tsc -p desktop/tsconfig.json', 'eslint desktop']);
+    for (const env of [{ CI: 'true' }, { GITHUB_ACTIONS: 'true' }]) {
+      expect(desktopSteps({ full: true }, [], present, env)).toEqual({ lines: ['SKIP desktop (ci)'], steps: [] });
+    }
+  });
+
+  it('is red with the install hint when desktop/node_modules is missing, through the real runner', async () => {
+    const { steps } = desktopSteps({ full: true }, [], temporaryRoot(), {});
+    expect(names(steps)).toEqual(['desktop:deps']);
+    const result = await runSteps(steps, false);
+    expect(result.results.map(row => [row.name, row.code])).toEqual([['desktop:deps', 1]]);
+    expect(result.results[0].reasons.join('\n')).toContain('ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --prefix desktop');
+    expect(DESKTOP_INSTALL_HINT).toContain('cp -cR');
+  });
+
+  it('a failing desktop check reaches the runner result', async () => {
+    const present = temporaryRoot();
+    mkdirSync(resolve(present, 'desktop/node_modules'), { recursive: true });
+    const { steps } = desktopSteps({ full: true }, [], present, {});
+    const ran = await runSteps(steps, false, async step => ({ code: step.name === 'desktop:tsc' ? 2 : 0, output: step.name === 'desktop:tsc' ? 'Error: type error' : '' }));
+    expect(ran.results.map(row => [row.name, row.code])).toEqual([['desktop:test', 0], ['desktop:tsc', 2], ['desktop:eslint', 0]]);
+  });
+
+  it('keeps an unrelated landing from selecting the step, and a desktop landing runs all three', () => {
+    const quiet = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'docs/example.md' });
+    expect(quiet.stdout).toContain('SKIP desktop: no desktop or host file changed');
+    const touched = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/lib/platform/host/desktopBridgeContract.ts' });
+    expect(touched.stdout).toContain('SELECT desktop: changed: src/lib/platform/host/desktopBridgeContract.ts');
+  });
+
+  it('reaches the gate exit code: green when the checks pass, red naming the failing check when one fails', () => {
+    const green = gateCli([], 'exit 0', 'echo ok', undefined, { changedPath: 'desktop/src/main.ts' });
+    expect(green.status, green.stdout).toBe(0);
+    for (const name of ['desktop:test', 'desktop:tsc', 'desktop:eslint']) expect(green.stdout).toContain(`=== ${name} exit=0`);
+    const red = gateCli([], 'exit 0', 'if [ "$1" = tsc ]; then echo tsc-red; exit 3; fi', undefined, { changedPath: 'desktop/src/main.ts' });
+    expect(red.status).toBe(1);
+    expect(red.stdout).toContain('GATE_RESULT=RED:desktop:tsc');
+    const skipped = gateCli([], 'exit 0', 'if [ "$1" = tsc ]; then exit 3; fi', undefined, { changedPath: 'docs/example.md' });
+    expect(skipped.status, skipped.stdout).toBe(0);
+    expect(skipped.stdout).not.toContain('=== desktop:');
+  }, 120_000);
+
+  it('a full gate without desktop dependencies is red with the hint, never silent', () => {
+    const red = gateCli(['--full'], 'exit 0', 'echo ok', undefined, { desktopDeps: false });
+    expect(red.status).toBe(1);
+    expect(red.stdout).toContain('GATE_RESULT=RED:desktop:deps');
+    expect(`${red.stdout}${red.stderr}`).toContain(DESKTOP_INSTALL_HINT);
   }, 120_000);
 });
