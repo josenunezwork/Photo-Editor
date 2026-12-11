@@ -1,17 +1,17 @@
 {
-  "base": "1c60453d6a9db214dbd0b704e02a7bf6c65f8b1955bed60009a1fe6fd5f5a6c7",
-  "accepted": "012826875587f45f217d20eb7ab8e1676ff86e84b7875d73ac3aeed3b2e8c5ac",
+  "base": "012826875587f45f217d20eb7ab8e1676ff86e84b7875d73ac3aeed3b2e8c5ac",
+  "accepted": "f65c12b7216a9fdb89062f853a4df2959fc601ea9dd1b33ffe59eafdb903c767",
   "declarations": [
     {
-      "lane": "w-isnetshare",
+      "lane": "w-heicraw",
       "files": [
-        "scripts/catalogue/methodRun.ts",
-        "scripts/catalogue/methodWorker.ts",
-        "scripts/catalogue/sharedObjectModel.ts",
-        "scripts/marketplaceBatch/localObjectModel.ts"
+        "scripts/catalogue/localMethod.ts",
+        "scripts/catalogue/rawSource.ts",
+        "src/lib/image/foreignImageFormat.ts",
+        "src/lib/image/rawImageDecode.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Method runs of more than one forked worker run the object model (IS-Net) on one shared child per SAM worker group instead of one session per worker. Preprocessing and the probability plane stay in the worker; only model.run moves, on the same pinned bytes and thread count. Masks are byte-identical (methodWorker.sharedIsNet.test.ts compares the shared child with an own session on the real model; the isnetShare bench compares every output PNG and receipt of shared and per-worker runs). --jobs 1 and in-process runs are unchanged. scripts/catalogue/sharedObjectModel.ts is added to LOCAL_METHOD_IMPLEMENTATION_FILES (it carries the object model's input and output for the catalogue runner); adding it does not move the digest until the next bump."
+      "kind": "identity-change",
+      "reason": "RAW/.hif inputs only: the catalogue folder scan now admits .dng and .hif, and Method decodes a sniffed DNG through the new Rust/WASM RAW decoder (native/raw-wasm, sha256 pinned in rawImageDecode.ts) before decodeSourceSrgb. The decoded-source cache key gains the RAW decoder source and its wasm sha256 (keys change, a cache never outlives its run). PNG/JPEG/WebP/HEIC pixels and outputs are byte-identical. foreignImageFormat.ts (the sniff) and rawImageDecode.ts (whose RAW_WASM_SHA256 pins the binary) join the digest list because localMethod now imports them. Release re-pin needed (editor-source.json covers the changed sources). Review fix round 1: the DNG develop step moved from localMethod.ts into scripts/catalogue/rawSource.ts (same code) so the release person check, margin marks, release drift and consistency readers read a DNG original the way Method does."
     }
   ],
   "legacyIdentity": []

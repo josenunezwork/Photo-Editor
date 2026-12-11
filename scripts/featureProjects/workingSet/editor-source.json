@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "15e17a14add535e358875c90874ee10af2f7d663",
-  "editorRevision": "15e17a14add535e358875c90874ee10af2f7d663",
+  "qualifiedBase": "66def6fb7a9fa8a3001a30df33e8bd00756a4d9d",
+  "editorRevision": "66def6fb7a9fa8a3001a30df33e8bd00756a4d9d",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "451995adb694d7d7c70ba5f03837e33c03823ec8134eee4080e82b34e52b1aa9",
-      "bytes": 184349
+      "sha256": "acc12d0724011db4cadfa3d215e7eb68c8a27f85324e0202778fdcb6eb2664a9",
+      "bytes": 184445
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "db9bb07ef075096d62ff4933bd7f4aaca56d2c5724a2c6cd0a177ca4691473c9",
-      "bytes": 60110
+      "sha256": "f3a22f439ab67fbbfdbc6acfd0e8a58eb555e9c3c2c491936c0a7f16382febe2",
+      "bytes": 61918
     },
     {
       "path": "scripts/ci-unit-gate.ts",
@@ -2441,8 +2441,8 @@
     },
     {
       "path": "scripts/sw-build.ts",
-      "sha256": "6df595ec419d0d65f84de4b6990e1b305285df84aa13ba7209e27784cc27d8ba",
-      "bytes": 40349
+      "sha256": "86237467cb3435f97d1943a26a04c62610c18ec0bcb815e85c23ee4899600cbe",
+      "bytes": 40550
     },
     {
       "path": "scripts/validate-automation.ts",
@@ -5871,8 +5871,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "b15b839e8e2669491fbd200af951b59592f14b5223505fe1fa235cde698b2788",
-      "bytes": 19334
+      "sha256": "aaadac81539c65e810062e829c10d5122ce9a566cc324ef7163b460e47db8721",
+      "bytes": 19575
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -8751,13 +8751,13 @@
     },
     {
       "path": "src/lib/image/foreignImageDecode.ts",
-      "sha256": "71cb956f44b10e8e861e887dbf1be8fe2662ee8f56ac65c8ee0c3cba0317a71d",
-      "bytes": 16428
+      "sha256": "d2603aa131155637536b133040ca4c815c0a2135d0e1418e15a23eec3890a93f",
+      "bytes": 17625
     },
     {
       "path": "src/lib/image/foreignImageFormat.ts",
-      "sha256": "9959dddee8ca2183c210acc6cb7ec0cb4d0854f075cd1caa0b5125e7fe6f1263",
-      "bytes": 5965
+      "sha256": "c19b454ad8a54d36c70607614260139fa56bf98e0ff9472613810610b9d10e9d",
+      "bytes": 11144
     },
     {
       "path": "src/lib/image/fullResolution.ts",
@@ -8808,6 +8808,11 @@
       "path": "src/lib/image/pngDecoder.ts",
       "sha256": "63bff3fdb084c2ace33ec28b19a6bad86a7ca373df7b5ce5824fca4f4330750b",
       "bytes": 21958
+    },
+    {
+      "path": "src/lib/image/rawImageDecode.ts",
+      "sha256": "bad6ea143714e700ede4b6d99a48c004f3ec3fa5e745b9308a35f486468e07ff",
+      "bytes": 8087
     },
     {
       "path": "src/lib/image/sample.ts",
@@ -17621,8 +17626,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueCheckDraft.ts",
-      "sha256": "5e51de903f68c489280b373d5f11640b3134a264e932d648d6844193a3db5265",
-      "bytes": 6158
+      "sha256": "0bfd5ea013f606362b567a40ed8bc754771c909c10ecca3f345264c252cf334a",
+      "bytes": 7590
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueCheckQueue.ts",
@@ -19096,8 +19101,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "6e8d78237a586e1ce56d795fdcb1ec083cd511dec23b714c2c96f8bbe9f46f33",
-      "bytes": 157763
+      "sha256": "046a797b474787adb7542b97c3ab64e13c02c11a539d0faff71c78089a67f209",
+      "bytes": 158045
     }
   ]
 }
