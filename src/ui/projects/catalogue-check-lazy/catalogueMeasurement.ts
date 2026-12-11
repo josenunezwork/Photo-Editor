@@ -2,6 +2,7 @@ import { deriveClassicalSubject, estimateStudioSweepField } from '@/lib/automati
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { measurePhoto } from '@/lib/library/photoMeasurements';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
+import { measureProductTilt } from '@/lib/marketplace/productTilt';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { CatalogueMeasurement } from './catalogueFindings';
 
@@ -44,12 +45,16 @@ export function measureCataloguePhoto(pixels: { width: number; height: number; d
   const background = border ? Math.max(255 - Math.min(...border.mean), border.sigma)
     : sweep ? Math.max(255 - Math.min(...sweep.borderRgb), sweep.fieldRms)
       : subject.hasAlpha || evidence.reason === 'cropped-at-source-frame' || photo.exposure.highlightsClipped >= 0.15 ? null : 255 * (1 - photo.exposure.mean);
+  const busy = subject.busy || (evidence.reason === 'more-than-one-product' && !logoBox);
+  // Tilt is read from the product's own outline, so a busy scene (room lines, several products) is not measured.
+  const tiltDegrees = busy ? null : measureProductTilt(pixels)?.degrees ?? null;
   return {
     width: sourceWidth, height: sourceHeight, background, brightness: subject.hasAlpha ? null : photo.exposure.mean,
     framing: box && { fill: Math.max(box.width / width, box.height / height), x: (box.x + box.width / 2) / width, y: (box.y + box.height / 2) / height },
     clipped: evidence.reason === 'cropped-at-source-frame' ? evidence.borderContact : null,
-    busy: subject.busy || (evidence.reason === 'more-than-one-product' && !logoBox),
+    busy,
     cornerLogo: logoBox !== null,
     subjectReason: evidence.reason,
+    tiltDegrees,
   };
 }

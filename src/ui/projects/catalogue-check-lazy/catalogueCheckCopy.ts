@@ -40,5 +40,6 @@ export const CATALOGUE_CHECK_COPY = {
     'small-photo': 'Small photos (under 1000 px)',
     'corner-logo': 'Corner logo detected',
     busy: 'More than one product or a busy scene',
+    tilted: 'Product is tilted off level',
   } satisfies Record<CatalogueFindingKind, string>,
 } as const;
