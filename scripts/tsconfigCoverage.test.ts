@@ -3,6 +3,7 @@ import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { GROUPS, PROJECTS } from './gate/typecheck.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -83,8 +84,11 @@ describe('TypeScript composite project split coverage', () => {
     const pkg = JSON.parse(readFileSync(resolve(REPO_ROOT, 'package.json'), 'utf8')) as {
       scripts: Record<string, string>;
     };
-    expect(pkg.scripts.typecheck).toContain('tsconfig.app.json');
-    expect(pkg.scripts.typecheck).toContain('tsconfig.tests.automation.json');
-    expect(pkg.scripts.typecheck).toContain('tsconfig.tests.app.json');
+    // `npm run typecheck` runs the runner's `typecheck` group; its projects carry the config paths.
+    expect(pkg.scripts.typecheck).toBe('node scripts/gate/typecheck.mjs typecheck');
+    const typecheckArgs = GROUPS.typecheck.map(project => PROJECTS[project].join(' ')).join(' && ');
+    expect(typecheckArgs).toContain('tsconfig.app.json');
+    expect(typecheckArgs).toContain('tsconfig.tests.automation.json');
+    expect(typecheckArgs).toContain('tsconfig.tests.app.json');
   });
 });
