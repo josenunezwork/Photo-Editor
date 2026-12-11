@@ -3711,11 +3711,18 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       : raw;
   const omitRefusedLayer = (current: LayerProgram, doubt: Doubt): LayerProgram | null => {
     const omitted = new Set([doubt.layerId]);
+    // A refused reframe carries the id 'reframe' (or the host's REFRAME_LAYER_ID); omitting it drops the reframe.
+    const reframeRefused = current.reframe !== null && (doubt.layerId === REFRAME_LAYER_ID || doubt.layerId === 'reframe');
+    if (reframeRefused) for (const id of [REFRAME_LAYER_ID, 'reframe']) omitted.add(id);
     for (const layer of [...current.pre, ...current.post]) {
       if (layer.kind === 'patch' && layer.over && omitted.has(layer.over)) omitted.add(layer.id);
     }
-    const remaining = filterSkippedLayers(current, [...omitted]);
+    const filtered = filterSkippedLayers(current, [...omitted]);
+    const remaining = reframeRefused ? Object.freeze({ ...filtered, reframe: null }) : filtered;
     if (!remaining.pre.length && !remaining.post.length && !remaining.reframe) return null;
+    // An omission that removed nothing that renders would re-run the refused program: the planner's cannot-meet stands.
+    if (remaining.reframe === current.reframe && remaining.pre.length === current.pre.length
+      && remaining.post.length === current.post.length) return null;
     omittedSourceDoubts.push(Object.freeze({ ...doubt, gating: false }));
     sourceRefusal = null;
     return Object.freeze({ ...remaining, intent: Object.freeze(remaining.intent.filter(item => !omitted.has(item.layerId))) });
@@ -4653,9 +4660,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           pendingForcedDoubt = lastRepairTargetDoubt;
           continue;
         }
-        const fallbackLayerId = [...activeProgram.pre, ...activeProgram.post].find(l => l.kind === 'patch')?.id
-          ?? [...program.pre, ...program.post][0]?.id
-          ?? 'reframe';
+        // A reframe's own refusal ('reframe:perspective', 'reframe:crop', ...) is the reframe's, never a sibling layer's.
+        const fallbackLayerId = activeProgram.reframe && error.sourceKind.startsWith('reframe:')
+          ? 'reframe'
+          : [...activeProgram.pre, ...activeProgram.post].find(l => l.kind === 'patch')?.id
+            ?? [...program.pre, ...program.post][0]?.id
+            ?? 'reframe';
         const refusedLayerId = error instanceof LayerSourceRefusedError ? error.layerId : fallbackLayerId;
         const refusedLayer = [...activeProgram.pre, ...activeProgram.post].find(layer => layer.id === refusedLayerId);
         if (refusedLayer?.kind === 'patch' && 'op' in refusedLayer.source

@@ -15,7 +15,7 @@ describe('live task warm standby sandbox', () => {
     expect(LIVE_TASK_LAYER_SOURCE_IDLE_MS).toBe(120_000);
     expect(runner).not.toHaveProperty('namespace');
     // The runner accepts what live-task passes (its constructor validates the idle window).
-    expect(new GeneralImageDockerRunner(runner).standbyStats()).toEqual({ ready: false, started: 0, leased: 0, expired: 0, mismatched: 0 });
+    expect(new GeneralImageDockerRunner(runner).standbyStats()).toEqual({ ready: false, started: 0, leased: 0, expired: 0, mismatched: 0, heavySkipped: 0 });
   });
 
   it('turns the standby off with --no-layer-source-standby, for the off arm of an A/B', () => {

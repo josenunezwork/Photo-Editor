@@ -6,6 +6,8 @@ import {
   BATCH_EXPORT_LIST_FILE_NAME,
   batchExportConflictPolicy,
   type BatchExportConflictPolicy,
+  parseAltTextTemplate,
+  renderBatchExportAltText,
   resolveBatchExportLongEdgePx,
   serializeBatchExportListCsv,
   type BatchExportDestination,
@@ -284,7 +286,17 @@ export async function runConfiguredBatchExport(input: {
   const longEdge = resolveBatchExportLongEdgePx(settings);
   const plannedNames = plan.map(entry => entry.fileName);
   const plannedById = new Map(plan.map(entry => [entry.id, entry.fileName]));
-  type ResolvedPhoto = Omit<BatchExportListRow, 'fileName'> & { readonly refId: string };
+  type ResolvedPhoto = Omit<BatchExportListRow, 'fileName' | 'altText'> & {
+    readonly refId: string;
+    readonly title: string;
+    readonly seq: number;
+  };
+  // The alt-text column exists only with the export list and a template that parses; otherwise the CSV is as before.
+  const altTextParse = settings.includeExportListCsv && settings.altTextTemplate !== undefined
+    ? parseAltTextTemplate(settings.altTextTemplate) : null;
+  const altTextParts = altTextParse?.ok ? altTextParse.parts : null;
+  const seqDigits = Math.max(3, String(plan.length).length);
+  const seqById = new Map(plan.map((entry, index) => [entry.id, index + 1]));
   const resolvedByFile = new WeakMap<File, ResolvedPhoto>();
   const resolvedByPlannedName = new Map<string, ResolvedPhoto>();
   const writtenRows: BatchExportListRow[] = [];
@@ -298,14 +310,23 @@ export async function runConfiguredBatchExport(input: {
     const meta = (file ? resolvedByFile.get(file) : undefined) ?? resolvedByPlannedName.get(plannedName);
     if (!meta) return;
     const { refId, sku, width, height } = meta;
-    if (settings.includeExportListCsv) writtenRows.push({ fileName: actualName, sku, width, height });
+    if (settings.includeExportListCsv) {
+      writtenRows.push({
+        fileName: actualName, sku, width, height,
+        ...(altTextParts ? {
+          altText: renderBatchExportAltText(altTextParts, {
+            title: meta.title, sku, project: project.name, seq: meta.seq, seqDigits, width, height,
+          }),
+        } : {}),
+      });
+    }
     if (auditContext) written.set(refId, actualName);
   };
   const buildManifests = () => {
     const csv = { type: 'text/csv;charset=utf-8' };
     const manifests: File[] = [];
     if (writtenRows.length > 0) {
-      manifests.push(new File([serializeBatchExportListCsv(writtenRows)], BATCH_EXPORT_LIST_FILE_NAME, csv));
+      manifests.push(new File([serializeBatchExportListCsv(writtenRows, altTextParts ? { altText: true } : {})], BATCH_EXPORT_LIST_FILE_NAME, csv));
     }
     if (auditContext && written.size > 0) {
       manifests.push(new File([buildExportAuditCsv({ ...auditContext, written })], BATCH_EXPORT_AUDIT_FILE_NAME, csv));
@@ -352,6 +373,8 @@ export async function runConfiguredBatchExport(input: {
         if (deliveryOptions) {
           const meta = {
             refId: ref.id,
+            title: ref.title,
+            seq: seqById.get(ref.id) ?? 0,
             sku: ref.product?.sku ?? ref.product?.handle ?? '',
             width: detailed.width,
             height: detailed.height,

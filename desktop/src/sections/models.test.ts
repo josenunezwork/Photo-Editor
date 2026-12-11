@@ -13,6 +13,7 @@ import {
   MAX_QUEUED,
   MODEL_TIMEOUTS,
   readModelsConfig,
+  samAlternativeCap,
   samLineLimit,
   STOP_GRACE_MS,
   type ModelChildLike,
@@ -258,6 +259,66 @@ describe('models section: the SAM 3.1 child', () => {
     const h = harness();
     expect(await codeOf(h.call('models.segment', { ...samRequest(), points: [{ x: 0, y: 0, positive: false }] }))).toBe('bad-request');
     expect(samLineLimit(6000, 4000)).toBe(4 * 8_000_000 * 4 + 65_536);
+  });
+});
+
+describe('models section: SAM box prompts and alternatives (desk-samcontract)', () => {
+  const fill = (value: number) => Buffer.from(new Uint8Array(8).fill(value)).toString('base64');
+  type Reply = { width: number; height: number; alpha: Uint8Array; masks?: { alpha: Uint8Array; score: number }[] };
+
+  /** Sends one request to a fresh stub SAM child and answers it with `masks`; returns what the child got and the reply. */
+  async function exchange(request: Record<string, unknown>, masks: readonly { alpha8Base64: string; score: number }[]) {
+    const h = harness();
+    const pending = h.call<Reply>('models.segment', { model: 'sam31', width: 4, height: 2, rgba: new Uint8Array(32).fill(3), ...request });
+    await tick();
+    const child = h.children[0]!;
+    child.emit('{"kind":"ready"}\n');
+    await tick();
+    const sent = JSON.parse(child.lines()[0]!) as { requestId: string; source: { sha256: string }; prompts: unknown };
+    child.emit(`${JSON.stringify({ requestId: sent.requestId, sourceSha256: sent.source.sha256, width: 4, height: 2, masks })}\n`);
+    return { sent, pending };
+  }
+
+  it('passes a box, alone, to the child as two normalised corners and answers its four alternatives in order', async () => {
+    const masks = [{ alpha8Base64: fill(10), score: 0.3 }, { alpha8Base64: fill(20), score: 0.95 }, { alpha8Base64: fill(30), score: 0.6 }, { alpha8Base64: fill(40), score: 0 }];
+    const { sent, pending } = await exchange({ box: { x0: 1, y0: 0, x1: 3, y1: 2 } }, masks);
+    expect(sent.prompts).toEqual({ foreground: [], background: [], box: [[0.25, 0], [0.75, 1]] });
+    const reply = await pending;
+    expect(reply.masks!.map(mask => [mask.alpha[0], mask.score])).toEqual([[10, 0.3], [20, 0.95], [30, 0.6], [40, 0]]);
+    expect([...reply.alpha]).toEqual(new Array(8).fill(20));
+    expect(reply.alpha).not.toBe(reply.masks![1]!.alpha);
+    expect(parseResponse('models.segment', { ok: true, value: reply }).ok).toBe(true);
+  });
+
+  it('sends a box with points together', async () => {
+    const { sent } = await exchange({ box: { x0: 0, y0: 0, x1: 4, y1: 1 }, points: [{ x: 0, y: 0, positive: false }] }, [{ alpha8Base64: fill(1), score: 0.5 }]);
+    expect(sent.prompts).toEqual({ foreground: [], background: [[0, 0]], box: [[0, 0], [1, 0.5]] });
+  });
+
+  it('keeps a no-box reply alpha as before: the first highest score, byte for byte', async () => {
+    const masks = [{ alpha8Base64: fill(1), score: 0.2 }, { alpha8Base64: fill(255), score: 0.9 }, { alpha8Base64: fill(7), score: 0.9 }];
+    const { sent, pending } = await exchange({ points: [{ x: 2, y: 1, positive: true }] }, masks);
+    expect(sent.prompts).toEqual({ foreground: [[0.5, 0.5]], background: [], box: null });
+    const reply = await pending;
+    expect([...reply.alpha]).toEqual(new Array(8).fill(255));
+    expect(reply.masks!.map(mask => mask.score)).toEqual([0.2, 0.9, 0.9]);
+  });
+
+  it('refuses IS-Net with a box before starting a child', async () => {
+    const h = harness();
+    expect(await codeOf(h.call('models.segment', { ...isnetRequest(), box: { x0: 0, y0: 0, x1: 2, y1: 2 } }))).toBe('bad-request');
+    expect(h.spawns).toHaveLength(0);
+  });
+
+  it('answers bad-reply for a child score outside 0..1', async () => {
+    const { pending } = await exchange({ box: { x0: 0, y0: 0, x1: 4, y1: 2 } }, [{ alpha8Base64: fill(1), score: 1.5 }]);
+    expect(await codeOf(pending)).toBe('bad-reply');
+  });
+
+  it('caps the alternatives to what fits the transfer cap beside alpha', () => {
+    expect(samAlternativeCap(6000, 4000)).toBe(4);
+    expect(samAlternativeCap(16_384, 6_553)).toBe(4);
+    expect(samAlternativeCap(16_384, 8_192)).toBe(3);
   });
 });
 

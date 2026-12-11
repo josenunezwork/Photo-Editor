@@ -48,3 +48,32 @@ To let the desktop app start the local image engine, create `desktop.json` in th
 
 `engineRepo` is a checkout containing `scripts/engine-launch.mjs`. Without this file the engine
 reports `not-configured` and the editor works as usual.
+
+## Native segmentation models
+
+The same `desktop.json` can let the app run segmentation models on the Mac GPU. Each model runs as a
+child process the app starts on the first segmentation request and stops after five idle minutes. Nothing is
+downloaded and nothing leaves the device. Every path must be absolute:
+
+```json
+{
+  "engineRepo": "/Users/dev/gimpshop",
+  "modelsPython": "/Users/dev/gimpshop/.venv/bin/python",
+  "isnetModel": "/Users/dev/.cache/gimpshop/models/isnet-general-use-1024-f32.tflite",
+  "sam31Checkpoint": "/Users/dev/models/sam3.1/checkpoint.pt",
+  "sam31CodeRoot": "/Users/dev/models/sam3.1/code"
+}
+```
+
+- `modelsPython`: the Python that runs both models (the engine's own environment). Without it,
+  `models.status` reports `not-configured` and the editor keeps its web models.
+- `isnetModel`: the IS-Net LiteRT file. Optional; it defaults to the file the command-line runner
+  caches under `~/.cache/gimpshop/models/`. The script checks its SHA-256 and length.
+- `sam31Checkpoint`: the SAM 3.1 checkpoint. Optional; without it and `sam31CodeRoot`, SAM 3.1 is not
+  offered. The engine's script checks the checkpoint's SHA-256.
+- `sam31CodeRoot`: the folder holding the SAM 3.1 Python code the engine's script imports.
+
+`models.segment` takes points and an optional pixel `box` (`x0 < x1 <= width`, `y0 < y1 <= height`,
+SAM 3.1 only; IS-Net refuses a box). A SAM 3.1 reply carries the best mask as `alpha` and SAM's
+alternatives (up to four) as `masks`. At the largest frame the transfer cap allows (16,384 by 8,192),
+`alpha` plus four masks would be 640 MiB, over the 512 MiB cap, so a reply there carries three.

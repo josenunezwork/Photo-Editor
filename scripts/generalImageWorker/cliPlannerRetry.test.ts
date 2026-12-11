@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { projectAgyRequest } from './agyCliProtocol';
-import { CLI_PLANNER_SCHEMA_REMINDER_MAX_BYTES, formatInvalidJsonRetryMessage, formatSchemaTopLevelReminder } from './cliPlannerRetry';
+import { CLI_PLANNER_SCHEMA_REMINDER_MAX_BYTES, UNKNOWN_REFERENCE_HINT, formatInvalidJsonRetryMessage, formatInvalidProposalRetryMessage, formatSchemaTopLevelReminder } from './cliPlannerRetry';
 
 const planner: GeneralImageModelRequest = {
   version: GENERAL_IMAGE_PROTOCOL,
@@ -60,5 +60,29 @@ describe('schema-derived JSON retry reminder', () => {
     expect(formatSchemaTopLevelReminder('{"type":"object"}')).toBeUndefined();
     expect(formatSchemaTopLevelReminder('not json')).toBeUndefined();
     expect(formatSchemaTopLevelReminder(JSON.stringify({ required: ['x'.repeat(300)] }))).toBeUndefined();
+  });
+});
+
+describe('unknown pick or part retry hint', () => {
+  const legacy = (role: string, detail: string) => `Your previous response was rejected by schema/contract validation: ${detail}. Return exactly one valid ${role} JSON object matching the output schema and allowed capabilities for this request.`;
+
+  it('names numbered scene picks or own query ids in fixed text, never the reply id', () => {
+    for (const detail of ['unknown part mailbox-door', 'unknown pick 99', 'unknown part q-zzz']) {
+      const message = formatInvalidProposalRetryMessage('planner', detail);
+      expect(message.startsWith(legacy('planner', detail))).toBe(true);
+      const tail = message.slice(legacy('planner', detail).length);
+      expect(tail).toBe(` ${UNKNOWN_REFERENCE_HINT} Return the same plan with only that reference corrected; keep everything else as it was.`);
+      // The hint after the legacy base is identical for every id: no model text is interpolated.
+      expect(tail).not.toContain(detail.split(' ')[2]!);
+    }
+    expect(UNKNOWN_REFERENCE_HINT).toContain('numbered scene picks');
+    expect(UNKNOWN_REFERENCE_HINT).toContain('your own query ids');
+    expect(formatInvalidProposalRetryMessage('critic', 'unknown pick 3').endsWith('Return the same answer with only that reference corrected; keep everything else as it was.')).toBe(true);
+  });
+
+  it('leaves other root refusals on the legacy wording', () => {
+    for (const detail of ['program has no pre, reframe or post layer', 'operation plans are retired', 'finish proposal does not parse']) {
+      expect(formatInvalidProposalRetryMessage('planner', detail)).toBe(legacy('planner', detail));
+    }
   });
 });

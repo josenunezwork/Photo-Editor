@@ -595,10 +595,11 @@ describe('batchExportSettings', () => {
       nameTemplate: ' {sku}-{seq:2} ',
       includeExportListCsv: true,
       includeExportAuditCsv: true,
+      altTextTemplate: ' {title} on white ',
     });
     const result = rememberLookExportChoices(draft, previous);
     expect(Object.isFrozen(LOOK_EXPORT_CARRY_FIELDS)).toBe(true);
-    expect(LOOK_EXPORT_CARRY_FIELDS).toStrictEqual(['namingPattern', 'customPrefix', 'customSuffix', 'nameTemplate', 'includeExportListCsv', 'includeExportAuditCsv']);
+    expect(LOOK_EXPORT_CARRY_FIELDS).toStrictEqual(['namingPattern', 'customPrefix', 'customSuffix', 'nameTemplate', 'includeExportListCsv', 'includeExportAuditCsv', 'altTextTemplate']);
     expect(Object.keys(result).filter(key => result[key as keyof BatchExportSettings] !== previous[key as keyof BatchExportSettings]).sort())
       .toEqual([...LOOK_EXPORT_CARRY_FIELDS].sort());
     expect(result).not.toBe(previous);
@@ -610,6 +611,7 @@ describe('batchExportSettings', () => {
       nameTemplate: '{sku}-{seq:2}',
       includeExportListCsv: true,
       includeExportAuditCsv: true,
+      altTextTemplate: '{title} on white',
     });
   });
 

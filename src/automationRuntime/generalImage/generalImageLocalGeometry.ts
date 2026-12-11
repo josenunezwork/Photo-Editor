@@ -6,7 +6,7 @@ import type { LocalPhotoFrameDraft } from '@/lib/automation/generalImage/localFr
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { planFullViewPerspectiveFrame } from '@/lib/automation/generalImage/perspectiveStraighten';
-import { PERSPECTIVE_STRAIGHTEN_COPY, readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
+import { PERSPECTIVE_STRAIGHTEN_COPY, readPerspectiveStraightenRequest, readsPerspectiveFaceGeometry } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { SCENE_STAGING_COPY, readSceneStagingRequest } from '@/lib/automation/generalImage/sceneStagingRequest';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
 import type { GeneralImageAsset, GeneralImagePixels, GeneralImageTaskInput } from '@/lib/automation/generalImage/types';
@@ -88,8 +88,15 @@ export async function planLocalGeometry(
   const perspective = readPerspectiveStraightenRequest(input.goal);
   if (perspective) {
     const hasArea = input.areaEdit || input.canonicalRegionKey || input.canonicalRegion;
-    if (perspective === 'unsupported-scope' && !hasArea && !input.assets.some(asset => asset.role === 'mask')) {
+    const hasMask = input.assets.some(asset => asset.role === 'mask');
+    if (perspective === 'unsupported-scope' && !hasArea && !hasMask) {
       if (input.maxModelCostMicros > 0 && !options.correction) return null;
+      return { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination };
+    }
+    // A face-geometry request ("make the front face rectangular") with a marked area: the area names the face.
+    if (perspective === 'unsupported-scope' && readsPerspectiveFaceGeometry(input.goal) && !options.correction
+      && input.assets.filter(asset => asset.role !== 'mask').length === 1 && !input.selectedMethods?.length) {
+      if (input.maxModelCostMicros > 0) return null;
       return { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination };
     }
     if (perspective === 'unsupported-scope' || input.assets.length !== 1 || hasArea
