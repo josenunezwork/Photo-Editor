@@ -1,3 +1,5 @@
+import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+import { readHostDeviceMemoryBytes } from '@/lib/platform/deviceMemoryBudget';
 import type { Document } from '@/model/Document';
 
 import {
@@ -20,6 +22,45 @@ export interface AdmissionHistoryStacks {
  * this legacy edit-growth calibration is not a tab-switch or tab-capture limit.
  */
 export const DOCUMENT_BYTE_ADMISSION_CEILING_BYTES = MAX_DOCUMENT_TABS_SESSION_BYTES;
+
+const GIB = 1024 * 1024 * 1024;
+
+/** Share of a desktop host's RAM the edit-growth ceiling may reach. */
+export const DESKTOP_ADMISSION_RAM_FRACTION = 1 / 8;
+
+/**
+ * The desktop ceiling never exceeds this, whatever the RAM. Of the admitted bytes, the float16
+ * layer textures, masks, effect cache and history's GPU snapshots are GPU allocations, not V8 heap;
+ * the CPU parts (float32 selection and its history copies, ICC, LUT and embedded-source bytes) are
+ * ArrayBuffer backing stores, outside old space but billed to V8 as external memory. None of it is
+ * strictly inside the heap, but a selection-heavy history can make most of it CPU-side, so the cap
+ * is sized as if every admitted byte were: desk-memlimit measured a ~4 GiB renderer heap (V8's
+ * pointer-compression cage) with ~3 GiB usable, and the cap is that usable part.
+ */
+export const DESKTOP_ADMISSION_CEILING_CAP_BYTES = 3 * GIB;
+
+let desktopCeilingReads = 0;
+
+/** Test seam: how many times the desktop branch of the ceiling has run. */
+export function documentByteAdmissionDesktopCeilingReads(): number {
+  return desktopCeilingReads;
+}
+
+/**
+ * The edit-growth ceiling for this host. On the web (`host.memory` is null) it is exactly
+ * `DOCUMENT_BYTE_ADMISSION_CEILING_BYTES`. Under a desktop host that has reported its RAM it is
+ * `RAM / 8`, never below the web's 1 GiB and never above `DESKTOP_ADMISSION_CEILING_CAP_BYTES`
+ * (8 GiB -> 1 GiB, 16 GiB -> 2 GiB, 24 GiB and up -> 3 GiB). Until the host answers, or when its
+ * answer failed, it is the web value. Working memory only: never a cap on stored data or exports.
+ */
+export function documentByteAdmissionCeilingBytes(host: PlatformHost = getPlatformHost()): number {
+  if (host.memory === null) return DOCUMENT_BYTE_ADMISSION_CEILING_BYTES;
+  desktopCeilingReads += 1;
+  const ramBytes = readHostDeviceMemoryBytes();
+  if (ramBytes === null || !Number.isSafeInteger(ramBytes) || ramBytes <= 0) return DOCUMENT_BYTE_ADMISSION_CEILING_BYTES;
+  const scaled = Math.floor(ramBytes * DESKTOP_ADMISSION_RAM_FRACTION);
+  return Math.min(DESKTOP_ADMISSION_CEILING_CAP_BYTES, Math.max(DOCUMENT_BYTE_ADMISSION_CEILING_BYTES, scaled));
+}
 
 export type DocumentByteAdmissionRefusalCode =
   | 'document-bytes-over-ceiling'
@@ -78,14 +119,14 @@ const REFUSAL_COPY: Record<DocumentByteAdmissionRefusalCode, (predictedBytes: nu
     'The memory this change would retain could not be estimated safely, so nothing was changed.',
 };
 
-function refuse(code: DocumentByteAdmissionRefusalCode, predictedBytes: number): DocumentByteAdmissionVerdict {
+function refuse(code: DocumentByteAdmissionRefusalCode, predictedBytes: number, ceilingBytes: number): DocumentByteAdmissionVerdict {
   return {
     admitted: false,
     refusal: {
       code,
-      message: REFUSAL_COPY[code](predictedBytes, DOCUMENT_BYTE_ADMISSION_CEILING_BYTES),
+      message: REFUSAL_COPY[code](predictedBytes, ceilingBytes),
       predictedBytes,
-      ceilingBytes: DOCUMENT_BYTE_ADMISSION_CEILING_BYTES,
+      ceilingBytes,
     },
   };
 }
@@ -112,9 +153,10 @@ export function admitDocumentByteGrowth(input: DocumentByteGrowthInput): Documen
 /** Uses the same growth policy before a geometry plan allocates its selection or snapshots. */
 export function admitPredictedDocumentByteGrowth(input: PredictedDocumentByteGrowthInput): DocumentByteAdmissionVerdict {
   const { beforeDocument, predictedAfterRetainedBytes: afterRetained, historyBytes, additionalCommandHistoryBytes } = input;
+  const ceilingBytes = documentByteAdmissionCeilingBytes();
 
   if ([historyBytes, additionalCommandHistoryBytes, afterRetained].some((bytes) => !Number.isSafeInteger(bytes) || bytes < 0)) {
-    return refuse('document-bytes-not-estimable', 0);
+    return refuse('document-bytes-not-estimable', 0, ceilingBytes);
   }
 
   const beforeRetained = beforeDocument ? estimateDocumentRetainedBytes(beforeDocument) : 0;
@@ -122,7 +164,7 @@ export function admitPredictedDocumentByteGrowth(input: PredictedDocumentByteGro
   // The estimator clamps overflow to MAX_SAFE_INTEGER; treat the clamp itself
   // as not estimable rather than comparing fictions.
   if (beforeRetained >= Number.MAX_SAFE_INTEGER || afterRetained >= Number.MAX_SAFE_INTEGER) {
-    return refuse('document-bytes-not-estimable', 0);
+    return refuse('document-bytes-not-estimable', 0, ceilingBytes);
   }
 
   // History's Redo endpoint and the live document share one selection mask.
@@ -134,16 +176,16 @@ export function admitPredictedDocumentByteGrowth(input: PredictedDocumentByteGro
     - (input.afterKeepsLiveSelection ? sharedSelectionBytes : 0);
 
   if (!Number.isSafeInteger(beforeBytes) || !Number.isSafeInteger(afterBytes)) {
-    return refuse('document-bytes-not-estimable', 0);
+    return refuse('document-bytes-not-estimable', 0, ceilingBytes);
   }
 
   if (afterBytes <= beforeBytes) {
     return { admitted: true };
   }
 
-  if (afterBytes <= DOCUMENT_BYTE_ADMISSION_CEILING_BYTES) {
+  if (afterBytes <= ceilingBytes) {
     return { admitted: true };
   }
 
-  return refuse('document-bytes-over-ceiling', afterBytes);
+  return refuse('document-bytes-over-ceiling', afterBytes, ceilingBytes);
 }

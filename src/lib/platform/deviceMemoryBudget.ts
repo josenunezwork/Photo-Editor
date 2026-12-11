@@ -51,6 +51,18 @@ export function readDeviceMemoryGb(): number | null {
   return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
 }
 
+/**
+ * The host's real RAM in bytes, and only the host's: null on the web, and null under a desktop
+ * host until `memory.limits` has answered well (a failed or malformed reply stays null). Never the
+ * browser reading, so callers that must not scale from `navigator.deviceMemory` can tell the two
+ * apart. Like `readDeviceMemoryGb`, the first read under a desktop host starts the query.
+ */
+export function readHostDeviceMemoryBytes(): number | null {
+  if (hostDeviceMemoryBytes !== null) return hostDeviceMemoryBytes;
+  if (getPlatformHost().memory !== null) void primeDeviceMemoryFromHost();
+  return null;
+}
+
 /** Test seam: forgets the cached host answer. */
 export function resetDeviceMemoryForTests(): void {
   hostDeviceMemoryBytes = null;
