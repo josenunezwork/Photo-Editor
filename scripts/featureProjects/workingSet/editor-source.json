@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d3fbec5bdf9523bfcc9b6a46cde2d3224189247f",
-  "editorRevision": "d3fbec5bdf9523bfcc9b6a46cde2d3224189247f",
+  "qualifiedBase": "93eaacdf759908850402ddf670a0cfd6d5988e5b",
+  "editorRevision": "93eaacdf759908850402ddf670a0cfd6d5988e5b",
   "files": [
     {
       "path": "index.html",
@@ -9845,6 +9845,16 @@
       "bytes": 12435
     },
     {
+      "path": "src/lib/platform/desktopDragOut.ts",
+      "sha256": "feb678dd636f915fffb61d74e895c403d35c18efe812efde0280b357dc80caa9",
+      "bytes": 1564
+    },
+    {
+      "path": "src/lib/platform/desktopFileOpen.ts",
+      "sha256": "60005a232231ace521863944d254dae9421122265d66b2eb88f2226c09f9d8cb",
+      "bytes": 3588
+    },
+    {
       "path": "src/lib/platform/deviceMemoryBudget.ts",
       "sha256": "847962b963ed96dc97212bcd77cd0a651e82d8bbd24cc1f97908ed402f8e3c39",
       "bytes": 3178
@@ -10941,8 +10951,8 @@
     },
     {
       "path": "src/main.tsx",
-      "sha256": "4020ac300066ed56443377b489b5854909a847e899795f5367e2eee27ca5578a",
-      "bytes": 4425
+      "sha256": "0a0e6a7d61ab0ff5ba39415b8798ee1ab47e4db67fb97535f80933263f15dda0",
+      "bytes": 4522
     },
     {
       "path": "src/model/AdjustmentNode.ts",
@@ -12136,8 +12146,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/AskProjectExport.tsx",
-      "sha256": "ca4307aae0147022baad954a9051a6be08edb7cfe465f7e834db82f9588b4a86",
-      "bytes": 5366
+      "sha256": "beedc27536ce544b51a31a4c57a721769a50a45829c465c9cbb0544f2a4b719e",
+      "bytes": 5464
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/AskProjectSave.tsx",
