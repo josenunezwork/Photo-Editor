@@ -1,4 +1,4 @@
-# Draft ADR: camera RAW (DNG) through an in-repo Rust/WASM decoder
+# ADR 0262 — Draft ADR: camera RAW (DNG) through an in-repo Rust/WASM decoder
 
 Status: draft (lane w-heicraw, 2026-12-10). Amends ADR 0011 (RAW ingest through decoder-only prebuilt WASM):
 replaces its blocked `@colorhythm/libraw-wasm` candidate; keeps its loading, worker, precache and budget rules.

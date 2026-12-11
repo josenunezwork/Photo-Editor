@@ -1,16 +1,25 @@
 {
-  "base": "e4975c838d7e67292f1c68681febd6a9a647acdebe859b2c33e34ac30174904c",
-  "accepted": "d81dcbc0517ece947379bd10cba315205acba9d740a4d131c4ccbfa9779837a2",
+  "base": "d81dcbc0517ece947379bd10cba315205acba9d740a4d131c4ccbfa9779837a2",
+  "accepted": "3b2387e3bdb119e2bba23d39dd90f9402a818cfcd4d1a7b39d3b06a0bc7b4716",
   "declarations": [
     {
-      "lane": "w-iccprofile",
+      "lane": "desk-heic",
       "files": [
-        "scripts/marketplaceBatch/decode.ts",
-        "scripts/marketplaceBatch/iccConvert.ts"
+        "src/lib/image/foreignImageFormat.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Adds an opt-in systemImage route option (the desktop host image section, passed by the caller) that no caller passes; every existing call keeps the libheif path byte for byte, and workers, scripts and the CLI have no host image section (webPlatformHost.image is null). Proven by foreignImageFormat.host.test.ts 'keeps libheif for every caller that does not opt in'."
+    },
+    {
+      "lane": "w-heicraw",
+      "files": [
+        "scripts/catalogue/localMethod.ts",
+        "scripts/catalogue/rawSource.ts",
+        "src/lib/image/foreignImageFormat.ts",
+        "src/lib/image/rawImageDecode.ts"
       ],
       "kind": "identity-change",
-      "reason": "The CLI decode now converts LUT and grey ICC profiles, WebP and profiled CMYK JPEGs through the pinned colour WASM (moxcms, image-webp, zune-jpeg) instead of Chromium/Pillow, and converts PNGs described only by cICP or gAMA/cHRM (previously read as sRGB). Source pixels for those inputs change (CMYK within dE 1.31, WebP within 0.22 of the old route; LUT tables, cICP and gAMA PNGs were not converted before), so Looks qualified on them must be qualified again. Untagged, sRGB and matrix-profile sources are byte-identical (decode.colourParity.test.ts pins). Release re-pin: editor-source.json pins these files and the new native/colour-wasm/colour.wasm must join the approved release.",
-      "runner": "pre-colour-wasm CLI decode"
+      "reason": "RAW/.hif inputs only: the catalogue folder scan now admits .dng and .hif, and Method decodes a sniffed DNG through the new Rust/WASM RAW decoder (native/raw-wasm, sha256 pinned in rawImageDecode.ts) before decodeSourceSrgb. The decoded-source cache key gains the RAW decoder source and its wasm sha256 (keys change, a cache never outlives its run). PNG/JPEG/WebP/HEIC pixels and outputs are byte-identical. foreignImageFormat.ts (the sniff) and rawImageDecode.ts (whose RAW_WASM_SHA256 pins the binary) join the digest list because localMethod now imports them. Release re-pin needed (editor-source.json covers the changed sources). Review fix round 1: the DNG develop step moved from localMethod.ts into scripts/catalogue/rawSource.ts (same code) so the release person check, margin marks, release drift and consistency readers read a DNG original the way Method does."
     }
   ],
   "legacyIdentity": []
