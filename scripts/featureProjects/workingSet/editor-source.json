@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b03727b3419192d9a1a5f64d00145fe8ef7eccc6",
-  "editorRevision": "b03727b3419192d9a1a5f64d00145fe8ef7eccc6",
+  "qualifiedBase": "af5865b933002047c0746e64461fb4cf95f68241",
+  "editorRevision": "af5865b933002047c0746e64461fb4cf95f68241",
   "files": [
     {
       "path": "index.html",
@@ -5886,7 +5886,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "462b10d02911fa151ec18cf28793d8ebd0af541fcc004f1f9c43dd5886bd1bdc",
+      "sha256": "bffbd828db96d074ae5b9b4a3787866b7052df6397e02c5cbd1cbd9573080e6f",
       "bytes": 19636
     },
     {
@@ -6621,8 +6621,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-      "sha256": "b2f31213bb8bfd8b0bad39fed4043003f25031988b25fdf77ee34e5d56b718da",
-      "bytes": 35731
+      "sha256": "7fe16efa68552e3a8ae67af2a5c6c758c772502409067cdaf836eab9de067da6",
+      "bytes": 36161
     },
     {
       "path": "src/lib/automation/generalImage/sources/missedSiblingHotspots.ts",
@@ -6641,8 +6641,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
-      "sha256": "6309380d1dca3fac3145732233027a5105e7bc128a853870fb393666ac8d7cd6",
-      "bytes": 21967
+      "sha256": "1c1b798ddd625f5d39ee7a8b475d91988d361baafc20f1c665027c1ed3ffb423",
+      "bytes": 25244
     },
     {
       "path": "src/lib/automation/generalImage/sources/outerMarkInk.ts",

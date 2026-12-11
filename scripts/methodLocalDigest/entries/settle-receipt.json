@@ -1,14 +1,15 @@
 {
-  "base": "b8a9ca26ecd6fd977d729cfd9cdf26a0328d579eedf85773acfa43eafdbba5e9",
-  "accepted": "f4dac6ebcf7a0fc87a13d65f4311c0df25b96f7730ca8ebcb856ff44e9730b9c",
+  "base": "f4dac6ebcf7a0fc87a13d65f4311c0df25b96f7730ca8ebcb856ff44e9730b9c",
+  "accepted": "85050c928f7a402d7910bdc2744dba70d06fc5da5854369dea4f970f337e0045",
   "declarations": [
     {
-      "lane": "ag-reframerefuse",
+      "lane": "ag-cutoutwhole",
       "files": [
-        "src/lib/automation/generalImage/layerProgramRunner.ts"
+        "src/lib/automation/generalImage/sources/opSource.ts",
+        "src/lib/automation/generalImage/sources/layerSourceComposite.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Only the error class and message of a failed frame, straighten or expand render change (plain Error -> SourceUnavailableError 'reframe:frame' | 'reframe:straighten' | 'reframe:expand'); the throws are reached only when no canvas can be planned. Successful frame, straighten, expand and crop outputs are byte-identical to main at preview and native Keep (layerProgramRunner.reframeRefusal.test.ts pins main's sha256 and a counter shows the refusal helper is never reached on them)."
+      "kind": "identity-change",
+      "reason": "A cutout-background or replace-background layer whose where covers the whole crop used to refuse (empty-matte); it now takes the backdrop as everything outside the scene's reliable product parts (minus person parts and off-product marks, logos, captions, labels) when that subject is non-empty and at most 95% of the crop. Not shown impossible for a saved Method program to carry such a layer, so saved Looks are qualified again. Every other where and op is byte-identical (opSource.wholeWhere.test.ts)."
     }
   ],
   "legacyIdentity": []

@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 45,
+  "epoch": 46,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -184,7 +184,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "row": "ee9ac828d76c25e45588bce67fc6cfc7425180595ac190cabf8c5831fe5010b9",
+      "row": "db7d4997dee08f03a7379b0981a5be4538c5e40d95b55b471c9af7fc722e24f0",
       "accepted": "db7d4997dee08f03a7379b0981a5be4538c5e40d95b55b471c9af7fc722e24f0"
     },
     {
@@ -254,8 +254,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-      "row": "b2f31213bb8bfd8b0bad39fed4043003f25031988b25fdf77ee34e5d56b718da",
-      "accepted": "b2f31213bb8bfd8b0bad39fed4043003f25031988b25fdf77ee34e5d56b718da"
+      "row": "7fe16efa68552e3a8ae67af2a5c6c758c772502409067cdaf836eab9de067da6",
+      "accepted": "7fe16efa68552e3a8ae67af2a5c6c758c772502409067cdaf836eab9de067da6"
     },
     {
       "file": "src/lib/automation/generalImage/paidMarkFootprint.ts",
@@ -954,8 +954,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/sources/opSource.ts",
-      "row": "6309380d1dca3fac3145732233027a5105e7bc128a853870fb393666ac8d7cd6",
-      "accepted": "6309380d1dca3fac3145732233027a5105e7bc128a853870fb393666ac8d7cd6"
+      "row": "1c1b798ddd625f5d39ee7a8b475d91988d361baafc20f1c665027c1ed3ffb423",
+      "accepted": "1c1b798ddd625f5d39ee7a8b475d91988d361baafc20f1c665027c1ed3ffb423"
     },
     {
       "file": "src/lib/automation/generalImage/sources/assetSource.ts",

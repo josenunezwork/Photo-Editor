@@ -1,9 +1,0 @@
-{
-  "lane": "ag-cutoutwhole",
-  "files": [
-    "src/lib/automation/generalImage/sources/opSource.ts",
-    "src/lib/automation/generalImage/sources/layerSourceComposite.ts"
-  ],
-  "kind": "identity-change",
-  "reason": "A cutout-background or replace-background layer whose where covers the whole crop used to refuse (empty-matte); it now takes the backdrop as everything outside the scene's reliable product parts (minus person parts and off-product marks, logos, captions, labels) when that subject is non-empty and at most 95% of the crop. Not shown impossible for a saved Method program to carry such a layer, so saved Looks are qualified again. Every other where and op is byte-identical (opSource.wholeWhere.test.ts)."
-}
