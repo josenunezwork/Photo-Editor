@@ -50,18 +50,18 @@ const withScene = (over: Partial<ContextNoteV1>) => {
 describe('askHoldWhyAnswer', () => {
   it('says the reason alone', () => {
     expect(askHoldWhyAnswer({ note: note(), sceneLine: null, earlierLine: null })).toBe('It was held for size.');
-    expect(askHoldWhyAnswer({ note: note({ holdReason: 'not-separated' }), sceneLine: null, earlierLine: null })).toBe('It was held for a check.');
+    expect(askHoldWhyAnswer({ note: note({ holdReason: 'not-separated' }), sceneLine: null, earlierLine: null })).toBe('It was held for the cutout.');
   });
   it('adds the measured scene when it explains the reason', () => {
     expect(askHoldWhyAnswer({ ...withScene({ holdReason: 'low-contrast', scene: { backdrop: 'plain-light', lighting: 'even' } }), earlierLine: null }))
-      .toBe(`It was held for a check. ${PROJECT_CONTEXT_SCENE_COPY.plainLight}`);
+      .toBe(`It was held for the cutout. ${PROJECT_CONTEXT_SCENE_COPY.plainLight}`);
     // A size hold is not explained by the scene, so no scene sentence.
     expect(askHoldWhyAnswer({ ...withScene({ scene: { backdrop: 'textured', lighting: 'dim' } }), earlierLine: null })).toBe('It was held for size.');
   });
   it('adds the earlier-choices line after the scene', () => {
     const earlier = 'Earlier in this project you chose Keep Size for 4 of 4 photos held for size.';
     expect(askHoldWhyAnswer({ ...withScene({ holdReason: 'not-separated', scene: { backdrop: 'textured', lighting: 'even' } }), earlierLine: earlier }))
-      .toBe(`It was held for a check. ${PROJECT_CONTEXT_SCENE_COPY.textured} ${earlier}`);
+      .toBe(`It was held for the cutout. ${PROJECT_CONTEXT_SCENE_COPY.textured} ${earlier}`);
     expect(askHoldWhyAnswer({ note: note(), sceneLine: null, earlierLine: earlier })).toBe(`It was held for size. ${earlier}`);
   });
   it('says the photo was not held when there is no note', () => {
@@ -132,6 +132,6 @@ describe('readAskHoldWhyAnswer', () => {
   it('still says the reason and the scene when the decisions cannot be read', async () => {
     storeOldShapeNotes('job-new', [{ ...OLD_NOTE('job-new', 1, 'low-contrast'), scene: { backdrop: 'plain-dark', lighting: 'even' } }]);
     const s = sources(async () => { throw new Error('IndexedDB unavailable'); });
-    expect(await readAskHoldWhyAnswer('doc-a', s.value)).toBe(`It was held for a check. ${PROJECT_CONTEXT_SCENE_COPY.plainDark}`);
+    expect(await readAskHoldWhyAnswer('doc-a', s.value)).toBe(`It was held for the cutout. ${PROJECT_CONTEXT_SCENE_COPY.plainDark}`);
   });
 });

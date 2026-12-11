@@ -517,6 +517,12 @@ export const ASK_IMAGE_STARTERS: readonly AskStarter[] = Object.freeze([
 ]);
 
 /**
+ * The answer to a held photo with text or marks on it. Its words are a "Remove " request, so it takes Remove's own
+ * route, paid badge and consent; it ends open so the words are written into the box and the person sends them.
+ */
+export const ASK_CLEAN_UP_TEXT_STARTER: AskStarter = Object.freeze({ id: 'clean-up-text', label: 'Clean up text', text: 'Remove the text or marks ', paid: true as const });
+
+/**
  * One line in place of the image-service starting points when the engine is paired but that route is closed. It
  * names what is missing and offers no button: nothing here can be started until the cause changes.
  */

@@ -9,7 +9,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
-import { ASK_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_SHOP_SET_STARTERS, type AskStarter } from './askCopy';
+import { ASK_CLEAN_UP_TEXT_STARTER, ASK_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_SHOP_SET_STARTERS, type AskStarter } from './askCopy';
 import { ASK_SET_START_COPY as COPY } from './askSetCopy';
 import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
 import { ASK_HELD_PHOTO_SUGGESTED, askHeldPhotoAnswer, askHeldPhotoReason, type AskHeldPhotoAnswer } from './askStartingPointsCopy';
@@ -187,12 +187,14 @@ function SetTile({ label, preview, photos, onClick, project = false, suggested =
  * act on the whole set in one click. The project tile opens the project's methods flow, which sends nothing until
  * its own sharing choice; every other tile drafts on this device through the box's own submit.
  */
-export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsistent, renderChip }: Readonly<{
+export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsistent, renderChip, imageRouteAvailable = false }: Readonly<{
   label: string | null;
   sendable: boolean;
   onChoose: (starter: AskStarter) => void;
   onMakeConsistent?: () => void;
   renderChip: (starter: AskStarter) => ReactNode;
+  /** The image route is open; only then is the paid Clean up text starter offered for a held text or marks photo. */
+  imageRouteAvailable?: boolean;
 }>) {
   const { projectId, targets } = useAskSetPhotos();
   const held = useHeldPhotoAnswer(projectId, targets);
@@ -213,7 +215,9 @@ export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsiste
     });
   };
   const plainProductSet = useMemo(() => isMostlyPlainBackgroundSet(targets, assessedThumbs), [targets, assessedThumbs]);
-  const { starters, suggested } = suggestedStarterFirst(plainProductSet ? ASK_SHOP_SET_STARTERS : ASK_SET_STARTERS, held?.starterId);
+  const cleanUp = imageRouteAvailable && held?.starterId === ASK_CLEAN_UP_TEXT_STARTER.id ? ASK_CLEAN_UP_TEXT_STARTER : null;
+  // Clean up text is a removal request, not an on-device set starter, so it is a chip of its own and never a tile.
+  const { starters, suggested } = suggestedStarterFirst(plainProductSet ? ASK_SHOP_SET_STARTERS : ASK_SET_STARTERS, cleanUp ? undefined : held?.starterId);
   const makeConsistent = targets.length >= 3 ? onMakeConsistent : undefined;
   const strip = photos.slice(0, STRIP_LIMIT);
   const hidden = photos.length - strip.length;
@@ -234,6 +238,7 @@ export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsiste
       <p className="text-primary">{askHeldPhotoReason(held.reason)}</p>
       {held.line ? <p className="text-secondary">{held.line}</p> : null}
     </div> : null}
+    {sendable && cleanUp ? <div data-ask-clean-up-text="true" className="flex flex-wrap gap-1">{renderChip(cleanUp)}</div> : null}
     {sendable || makeConsistent ? <div role="group" aria-label={ASK_COPY.starters} data-ask-set-starters="true"
       data-ask-set-kind={plainProductSet ? 'shop-plain' : 'default'} className="grid gap-1.5">
       <div className="grid grid-cols-2 gap-1">
