@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7de4163f2f668ab5e8d2a5c7e3a38dc245107475",
-  "editorRevision": "7de4163f2f668ab5e8d2a5c7e3a38dc245107475",
+  "qualifiedBase": "9a11a7be94d65c1701cbf4bf8e98c5212698a814",
+  "editorRevision": "9a11a7be94d65c1701cbf4bf8e98c5212698a814",
   "files": [
     {
       "path": "index.html",
@@ -1651,8 +1651,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "d319e8e7d6ecd64dd6a0a3a2fefddced4ee9b2c81463d49a607a7608480b9028",
-      "bytes": 308223
+      "sha256": "aa3e4d099220045da2a0a91d8a3d8c876e202318445c65feef9c05d499b432e0",
+      "bytes": 308979
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -2941,8 +2941,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "a7401a4d0a008a2cc9140b05a866f80700dcfc34f5259e46296eb885b91a6a8c",
-      "bytes": 408068
+      "sha256": "c19315764b2b17582eedf4bdfd8d412d146231a4a0746395bda5bddb17f8e80f",
+      "bytes": 408263
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -2953,6 +2953,11 @@
       "path": "src/automationRuntime/generalImage/paidPatchCache.ts",
       "sha256": "eaa4d8a3697cdad8d23171f5b4668260060e9e987b4eceb9b11c49406379e8e6",
       "bytes": 3571
+    },
+    {
+      "path": "src/automationRuntime/generalImage/plannerGenerativeAdmission.ts",
+      "sha256": "2cbf496c7a264c050769a2083747efdf8f40cee82328d1ea5ea95a063e5e27fd",
+      "bytes": 4283
     },
     {
       "path": "src/automationRuntime/index.ts",
@@ -5656,8 +5661,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "e46f1abfb1d81ce51c42c3e79e30af87743d0e32b42d00fa7e11112de7fb99b6",
-      "bytes": 189801
+      "sha256": "b8b67eee2bda15fce7803e016cd323fd56aebad2eb27595fbeabcf13d94059f7",
+      "bytes": 192045
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
