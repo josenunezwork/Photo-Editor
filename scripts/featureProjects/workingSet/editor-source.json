@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e950fe780e3c5e844b3d058d590344b977d7a932",
-  "editorRevision": "e950fe780e3c5e844b3d058d590344b977d7a932",
+  "qualifiedBase": "d667b34b848295c444ede963d628092ba2c54cf5",
+  "editorRevision": "d667b34b848295c444ede963d628092ba2c54cf5",
   "files": [
     {
       "path": "index.html",
@@ -3366,8 +3366,8 @@
     },
     {
       "path": "src/index.css",
-      "sha256": "57722d65260a4d62bec32a08c2e4667834936de0771b36830f3f4226cb5d6d03",
-      "bytes": 36243
+      "sha256": "c68db1b805e53163b17109c61f78d552003e4e10db828ecc53e2e80a58b72212",
+      "bytes": 36757
     },
     {
       "path": "src/lib/autoEnhance.ts",
@@ -17736,8 +17736,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueBandCopy.ts",
-      "sha256": "b3d671caebacd1cfbcdfbfb50f681d0fe2fea0953256278713e2ecbbbb25c6e8",
-      "bytes": 4246
+      "sha256": "956cf2afa3b73d827ca5a08e2fd1300c54f1155ae9da12a6d2db97d5c875c91b",
+      "bytes": 4371
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueCheckKeys.ts",
@@ -17786,8 +17786,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueStage.ts",
-      "sha256": "65ea6f63d363b3f5bc0196afe7244d62f062e6b81585eb9c93882c77cedf172e",
-      "bytes": 12502
+      "sha256": "f5f83bf97ed9336b9ce9cc10f2f9505c149f646d8c20881f68b35bb2b54d09f0",
+      "bytes": 12948
     },
     {
       "path": "src/ui/projects/catalogue-flow/runJobFixture.ts",
