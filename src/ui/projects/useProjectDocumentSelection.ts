@@ -41,7 +41,7 @@ function selectionEscapeFocusTarget(origin: Element): HTMLElement | null {
     ?? null;
 }
 
-function restoredSelection(projectId: string) {
+function restoredSelection(projectId: string, documents: readonly LibraryDocumentRef[]) {
   const saved = readProjectGridView(projectId);
   const activeDocument = useEditorStore.getState().document;
   const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
@@ -56,11 +56,13 @@ function restoredSelection(projectId: string) {
       { dirty: useEditorStore.getState().dirty, session: { document: activeDocument } },
       useLibraryStore.getState().projects,
     );
-  const selected = returningFromCleanSinglePhoto ? [] : saved.selected;
+  const available = new Set(documents.map(ref => ref.id));
+  const selected = returningFromCleanSinglePhoto ? [] : saved.selected.filter(id => available.has(id));
   const anchorId = selected.length > 0 ? selected[selected.length - 1] ?? null : null;
   return {
     projectId,
-    enabled: saved.selectionMode,
+    // Select mode with nothing selected (left behind when Escape went to another layer) reopens in browse mode.
+    enabled: saved.selectionMode && selected.length > 0,
     ids: new Set(selected),
     anchorId,
     rangeIds: new Set<string>(anchorId ? [anchorId] : []),
@@ -76,7 +78,9 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const owner = useRef<BatchOwner | null>(null);
   const ports = useRef(work);
   ports.current = work;
-  const [selection, setSelection] = useState(() => restoredSelection(projectId));
+  const shownDocuments = useRef(documents);
+  shownDocuments.current = documents;
+  const [selection, setSelection] = useState(() => restoredSelection(projectId, documents));
   useEffect(() => {
     if (selection.projectId === projectId) writeProjectGridView(projectId, { selected: [...selection.ids], selectionMode: selection.enabled });
   }, [projectId, selection]);
@@ -96,7 +100,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
 
   useLayoutEffect(() => {
     mounted.current = true;
-    setSelection(restoredSelection(projectId));
+    setSelection(restoredSelection(projectId, shownDocuments.current));
     setResult(null); setProgress(null); setRemoval(null); setMarkUndo(null); setMarkNotice(null);
     setInspection({ projectId, open: false, visit: visitRef.current });
     let present = isProjectDetail(projectId);
