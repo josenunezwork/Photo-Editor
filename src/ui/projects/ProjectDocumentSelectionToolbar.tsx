@@ -47,6 +47,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   const suppressCloseFocusRef = useRef(false);
   const methodsReasonId = useId();
   const unavailable = busy || total === 0;
+  const busyTitle = busy && total > 0 ? COPY.busyWaiting : undefined;
   const needsMorePhotos = total > 0 && total < 3;
   if (!enabled && total === 0 && !inspecting) return null;
   const runInlineAction = (action: () => void) => {
@@ -64,7 +65,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
         triggerRef.current?.focus({ preventScroll: true });
       }
       onClear();
-    }} title={COPY.clearSelection} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>;
+    }} title={busyTitle ?? COPY.clearSelection} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>;
   const active = enabled || total > 0;
   // The inset leaves room for the bar when revealing a photo. Cancel it for focus inside the bar itself.
   return <div className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] animate-slide-up-fade [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
@@ -72,6 +73,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
       {active ? <>
         {clearButton}
         <span aria-live="polite" aria-atomic="true" className="numeric px-1 text-[12px] font-medium text-primary" data-project-selection-count="true">{COPY.selected(total, hidden)}</span>
+        {busyTitle ? <span className="px-1 text-[12px] text-secondary" data-project-selection-busy="true" role="status">{busyTitle}</span> : null}
         <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" data-project-selection-hairline="true" />
       </> : null}
       {total > 0 || inspecting ? <button aria-controls={inspectionId} aria-expanded={inspecting} aria-label={PROJECT_SELECTION_INSPECTOR_COPY.title}
@@ -81,11 +83,11 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
           onInspect();
         }} ref={inspectionTriggerRef} type="button">{COPY.review}</button> : null}
       {active ? <>
-        {onAskSet ? <button className={ASK} data-project-selection-ask="true" disabled={unavailable} onClick={onAskSet} type="button">{COPY.ask}</button> : null}
-        <button aria-label={COPY.export} className={SECONDARY_LIFTED} data-project-selection-export="true" disabled={unavailable || !canExport} onClick={onExport} type="button">{COPY.exportShort}</button>
+        {onAskSet ? <button className={ASK} data-project-selection-ask="true" disabled={unavailable} onClick={onAskSet} title={busyTitle} type="button">{COPY.ask}</button> : null}
+        <button aria-label={COPY.export} className={SECONDARY_LIFTED} data-project-selection-export="true" disabled={unavailable || !canExport} onClick={onExport} title={busyTitle} type="button">{COPY.exportShort}</button>
         <DropdownMenu.Root modal={false} open={actionsOpen && !busy} onOpenChange={setActionsOpen}>
           <DropdownMenu.Trigger asChild>
-            <button aria-label={COPY.moreLabel} className={GHOST + ' pr-2'} data-project-selection-more="true" disabled={busy} ref={actionsTriggerRef} type="button">
+            <button aria-label={COPY.moreLabel} className={GHOST + ' pr-2'} data-project-selection-more="true" disabled={busy} ref={actionsTriggerRef} title={busyTitle} type="button">
               {COPY.more}
               <ChevronDown aria-hidden="true" className="h-3 w-3" />
             </button>
