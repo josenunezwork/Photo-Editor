@@ -1713,6 +1713,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
 ] as const;
 
@@ -2237,5 +2238,40 @@ describe('the project-method load closure', () => {
       for (const root of roots) walk(root, [root]);
     }
     expect(leaks).toEqual([]);
+  });
+});
+
+/**
+ * `batch-export-review` is entered through more than one dynamic import (the review dialog, catalogue quick export).
+ * Rollup moves an unpinned module that several of those entries share into its own chunk; if that module reads a
+ * batch-export-review module back, the two chunks form a cycle and a cold load reads a binding in TDZ (2026-12-11:
+ * `folderConflictWriter.ts`, `batchExportPresets.ts` and `batchExportNameTemplate.ts` shared a chunk that read
+ * `batchExportSettings.ts`). Every unpinned module the chunk reads at load must stay clear of the chunk itself.
+ */
+describe('the batch-export-review load closure', () => {
+  it('reads no unpinned module that leads back into batch-export-review', () => {
+    const pins = (MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[]).filter(pin => pin.chunk === 'batch-export-review');
+    const lazy = pins.filter(pin => pin.match === 'prefix').flatMap(pin => sourceFiles(resolve(process.cwd(), pin.path)))
+      .map(path => relative(process.cwd(), path)).filter(path => /\.tsx?$/u.test(path) && !/\.test\.tsx?$/u.test(path));
+    const roots = [...lazy, ...pins.filter(pin => pin.match === 'exact').map(pin => pin.path)];
+    expect(roots.length).toBeGreaterThan(8);
+    const reachesChunk = new Map<string, boolean>();
+    const leadsBack = (path: string, stack: Set<string>): boolean => {
+      const known = reachesChunk.get(path);
+      if (known !== undefined) return known;
+      if (stack.has(path)) return false;
+      stack.add(path);
+      const result = runtimeImports(path).some(dependency => {
+        const chunk = manualChunkForPinnedSource(`/repo/${dependency}`, 'standalone');
+        return chunk === 'batch-export-review' || (chunk === undefined && leadsBack(dependency, stack));
+      });
+      stack.delete(path);
+      reachesChunk.set(path, result);
+      return result;
+    };
+    const leaks = roots.flatMap(root => runtimeImports(root)
+      .filter(dependency => manualChunkForPinnedSource(`/repo/${dependency}`, 'standalone') === undefined && leadsBack(dependency, new Set()))
+      .map(dependency => `${root} -> ${dependency}`));
+    expect([...new Set(leaks)]).toEqual([]);
   });
 });
