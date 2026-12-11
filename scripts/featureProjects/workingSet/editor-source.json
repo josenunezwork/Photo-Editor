@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e992f9cb8dfafe0f9444775b0574cb93b20de640",
-  "editorRevision": "e992f9cb8dfafe0f9444775b0574cb93b20de640",
+  "qualifiedBase": "78a3aa4887547d3915ca0b1637e316176e140f77",
+  "editorRevision": "78a3aa4887547d3915ca0b1637e316176e140f77",
   "files": [
     {
       "path": "index.html",
@@ -11331,8 +11331,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
-      "sha256": "bca193aaa08073a075249e6bbe6ed41f3ce1ce54ddcdef565ec8c7615be2e54d",
-      "bytes": 29622
+      "sha256": "f7392592e849916b5b40538d7e5efa08096cf59fb374bd39d2ea7434cc063e17",
+      "bytes": 30150
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskCropDraftOverlay.tsx",
@@ -11378,6 +11378,11 @@
       "path": "src/ui/automation/agentRun/creative/partner/AskPhotoDraft.tsx",
       "sha256": "ad9057173706f53ad8fe36f1d185bdeff7363c0e60e705b0b26fbde15b3953da",
       "bytes": 29705
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/AskProjectEarlierLine.tsx",
+      "sha256": "dac8b34d9004e8daaaa82cd9908c7a72f9ff4a12bbdf66acbdcba6bf045c99b4",
+      "bytes": 342
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskProjectNextStep.tsx",
@@ -11608,6 +11613,16 @@
       "path": "src/ui/automation/agentRun/creative/partner/askPresentationTypes.ts",
       "sha256": "3f59097487b6d6cebb348daf402dda918d6f7c1dced0701124190b8897da5644",
       "bytes": 14381
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/askProjectEarlierChoices.ts",
+      "sha256": "89d23f6e588d604e1a0b92d2d2b04170f4aeb6d00f602bee0a1c2c6fd083919c",
+      "bytes": 3341
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/askProjectEarlierCopy.ts",
+      "sha256": "be779a51ddfe8121fcb9c172060542b7489c546270b75be28ebd288f19635d03",
+      "bytes": 1247
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askProjectNextStepCopy.ts",
@@ -12173,6 +12188,11 @@
       "path": "src/ui/automation/agentRun/creative/partner/useAskKeep.ts",
       "sha256": "f5ca37b98b82c1eeb9f8dc9855437f4b6ededd829b7c35e6a98bf846101784db",
       "bytes": 6598
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/useAskProjectEarlierChoices.ts",
+      "sha256": "f9cea128ae0a7db254e8cddbf00ffc4cce941ebbea5b97efa3e04f28b937e712",
+      "bytes": 6508
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskSetController.ts",
@@ -17146,8 +17166,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "23ef7a06d515298eceb7b0cb17546971979a2b1c3cb41982ed9a975cab79f0f7",
-      "bytes": 221138
+      "sha256": "e1e3c5751a59e447c3a16d18a29191c19b090c58aff85cf551491911e61c25b5",
+      "bytes": 221096
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -17426,8 +17446,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueBandCopy.ts",
-      "sha256": "5e0c11343fa747309214a16b3b65f37f93f8126cb8c84e4dc7fb28f0532ee71d",
-      "bytes": 3195
+      "sha256": "b3d671caebacd1cfbcdfbfb50f681d0fe2fea0953256278713e2ecbbbb25c6e8",
+      "bytes": 4246
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueCheckKeys.ts",
@@ -17451,8 +17471,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueKeepAllState.ts",
-      "sha256": "a7b41541f9c772c79a74ada743587d98fe07f17d2ef2bc76ef24d4abe22000f2",
-      "bytes": 2067
+      "sha256": "de6dbc94f24bf1d06de1677b0b4748df53d9c95adad585883ce6759643b5811b",
+      "bytes": 3804
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookChips.ts",
@@ -17476,8 +17496,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueStage.ts",
-      "sha256": "ec5aa64a39a1cdb5baab87e8e4361a3b272032ed26f904e8d6694552717f392a",
-      "bytes": 12375
+      "sha256": "65ea6f63d363b3f5bc0196afe7244d62f062e6b81585eb9c93882c77cedf172e",
+      "bytes": 12502
     },
     {
       "path": "src/ui/projects/catalogue-flow/runJobFixture.ts",
