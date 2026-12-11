@@ -21,7 +21,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
@@ -112,9 +112,9 @@ export async function openAskSetProjectPhoto(project: LibraryProject, refId: str
   let opened: boolean;
   if (ref.source.kind === 'snapshot') opened = (await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title, { preserveHubOnOpen: true })).opened;
   else {
-    if (!await ensureReadPermission(ref.source.handle)) throw new Error(COPY.loadFailed);
-    const file = await ref.source.handle.getFile();
-    opened = (await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true }, ref.source.handle)).opened;
+    const read = await readLinkedFile(ref.source, { prompt: true });
+    if (!read.ok) throw 'error' in read ? read.error : new Error(COPY.loadFailed);
+    opened = (await actions.openFileByMode(read.file, 'open', { preserveHubOnOpen: true }, ref.source.handle)).opened;
   }
   const document = useEditorStore.getState().document;
   const tabId = useDocumentTabsStore.getState().activeTabId;
@@ -268,9 +268,10 @@ export async function planMatchPhotoToOthers(
           loader ??= await loadProjectDocuments();
           const comp = await loader.loadProjectDocumentComposite(ref.source.tileDocumentId);
           if (comp) pixels = downsampleRgba(comp.data, comp.width, comp.height, MATCH_SAMPLE_MAX_EDGE);
-        } else if (ref.source.kind === 'handle' && await ensureReadPermission(ref.source.handle)) {
-          const file = await ref.source.handle.getFile();
-          pixels = await decodeFileSample(file, MATCH_SAMPLE_MAX_EDGE);
+        } else if (ref.source.kind === 'handle') {
+          const read = await readLinkedFile(ref.source, { prompt: true });
+          if (!read.ok && 'error' in read) throw read.error;
+          if (read.ok) pixels = await decodeFileSample(read.file, MATCH_SAMPLE_MAX_EDGE);
         }
         if (pixels) {
           peerSamples.push(

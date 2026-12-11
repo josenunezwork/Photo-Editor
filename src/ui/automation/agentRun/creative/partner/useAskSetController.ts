@@ -37,7 +37,7 @@ import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import { TONE_KEPT_NO_PEERS, type ImageToneAdjustment, type ProductToneSample, type ToneTarget } from '@/lib/marketplace/toneMatch';
-import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError, STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
@@ -1516,10 +1516,9 @@ export function useAskSetController(options: {
               tileDocumentId: ref.source.tileDocumentId,
             };
           }
-          if (!(await ensureReadPermission(ref.source.handle))) {
-            throw new Error(COPY.noteSaveFailed);
-          }
-          const file = await ref.source.handle.getFile();
+          const read = await readLinkedFile(ref.source, { prompt: true });
+          if (!read.ok) throw 'error' in read ? read.error : new Error(COPY.noteSaveFailed);
+          const file = read.file;
           return {
             kind: 'handle',
             stamp: `file:${project.id}:${ref.id}:${file.name}:${file.size}:${file.lastModified}`,
@@ -1704,8 +1703,10 @@ export function useAskSetController(options: {
               const ref = project?.documents.find(item => item.id === source.ref.id);
               if (!ref) return false;
               if (source.kind === 'snapshot') return ref.source.kind === 'snapshot' && ref.source.tileDocumentId === source.tileDocumentId;
-              if (ref.source.kind !== 'handle' || !await ensureReadPermission(ref.source.handle)) return false;
-              const file = await ref.source.handle.getFile();
+              const read = await readLinkedFile(ref.source, { prompt: true });
+              if (!read.ok && 'error' in read) throw read.error;
+              if (!read.ok) return false;
+              const file = read.file;
               const digest = await sha256Bytes(new Uint8Array(await file.arrayBuffer()));
               return witnessCurrent() && internalMapRef.current.get(tile.id) === internal
                 && file.size === source.file.size && file.lastModified === source.file.lastModified && digest === fileHash;
