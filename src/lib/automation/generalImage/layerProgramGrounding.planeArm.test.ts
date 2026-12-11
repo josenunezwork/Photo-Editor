@@ -108,7 +108,7 @@ async function mainRender(script: Script) {
 
 const PRODUCT_ASK: ScenePartQuery = { kind: 'people-and-products', productPrompts: ['lockers'] };
 const planeAsk = (plane: 'floor' | 'wall'): ScenePartQuery =>
-  ({ kind: 'sam-text', name: `whole-where-${plane}`, partKind: plane, text: plane, maxInstances: 2 });
+  ({ kind: 'sam-text', name: `whole-where-${plane}`, partKind: plane, text: plane, maxInstances: 2, ifRoom: true });
 
 describe('a whole-photo background layer with two products and no grounded plane asks SAM for floor and wall', () => {
   it('asks people-and-products, then floor, then wall (once each); the plane-like product leaves the subject', async () => {
