@@ -753,7 +753,7 @@ function frameMarkCentringBox(fullSubject: Uint8Array, size: Size, marks: readon
 }
 
 /** Marks a frame centres around: none for an expansion or without grounded marks (ag-framemarks). */
-function layerFrameMarks(reframe: ReframeSpec | undefined, atlas: PartAtlas): readonly NormRect[] {
+function layerFrameMarks(reframe: ReframeSpec | null | undefined, atlas: PartAtlas): readonly NormRect[] {
   return reframe?.kind === 'crop' || (reframe?.kind === 'frame' && !reframe.expand)
     ? groundedCropMarks(atlas.listPartMeta?.() ?? [], atlas.workingSize) : [];
 }
