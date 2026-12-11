@@ -1,0 +1,6 @@
+{
+  "lane": "bs-labelfast",
+  "files": ["src/lib/pixelOps/connectedComponents.ts"],
+  "kind": "equivalent",
+  "reason": "labelComponents gains an interior fast path (no bounds tests, unrolled neighbour offsets in the old dy/dx order) for pixels off the frame; push order is unchanged, so labels and components are byte-identical. connectedComponents.fastPath.test.ts compares against main's function on seeded random masks (densities 0.1/0.5/0.9), full, empty, 1xN, Nx1, 2x2 and frame-touching masks in both connectivities."
+}
