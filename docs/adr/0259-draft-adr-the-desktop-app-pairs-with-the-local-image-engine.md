@@ -1,4 +1,4 @@
-# Draft ADR: the desktop app pairs with the local image engine
+# ADR 0259 — Draft ADR: the desktop app pairs with the local image engine
 
 Status: draft (lane desk-engine, 2026-12-10). Amends the recipients of ADRs 0046 and 0090 and builds on
 ADR 0255 (one platform seam for a desktop shell).

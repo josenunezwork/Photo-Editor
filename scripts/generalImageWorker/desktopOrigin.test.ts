@@ -1,4 +1,4 @@
-// The desktop app's page origin is one more exact pairing origin (docs/adr/draft-desk-engine.md).
+// The desktop app's page origin is one more exact pairing origin (docs/adr/0259-draft-adr-the-desktop-app-pairs-with-the-local-image-engine.md).
 // Only the exact string `gimpshop://app` is added: no other custom scheme, host or casing.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
