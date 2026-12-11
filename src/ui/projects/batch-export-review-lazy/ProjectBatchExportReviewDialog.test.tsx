@@ -1015,6 +1015,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       scope,
       documents: subset.documents,
       destination: { kind: 'zip' },
+      look: 'White Catalogue',
       names: [
         { id: '041-7', title: 'photo-041-7.jpg', fileName: 'SKU-041_7.jpg' },
         { id: '042-7', title: 'photo-042-7.jpg', fileName: 'SKU-042_7.jpg' },
