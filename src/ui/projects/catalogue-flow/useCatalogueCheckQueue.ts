@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { normalizeHoldReason } from '@/lib/automation/project/context/contextTypes';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { parseStoredMethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
@@ -9,7 +10,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useProjectMethodFixes } from '@/ui/projects/project-methods-lazy/ProjectMethodFixMenu';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { deriveProjectMethodRowFreshness, projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
-import { captureGroupDecision, decideOnePhoto, groupDecisionRowKey, useProjectMethodGroupDecisions, type GroupDecisionRecord } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
+import { captureGroupDecision, decideOnePhoto, groupDecisionRowKey, holdFailureReason, useProjectMethodGroupDecisions, type GroupDecisionRecord } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { projectMethodReviewIsLive, projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
 
@@ -47,6 +48,17 @@ export function catalogueCheckGroupMembers(entries: readonly CatalogueCheckEntry
   const decidable = members.filter(item => item.decidable && Boolean(item.row.recordedHead));
   if (decidable.length < 2 || needCheckDeliveryChoices(entry.group.kind).length === 0) return { decidable: [], skipped: 0 };
   return { decidable, skipped: members.length - decidable.length };
+}
+
+/**
+ * The reason a group press stores: the members' shared hold token, normalised as `decideOnePhoto` stores it for one
+ * photo, so the project's context learns from group presses too. `'fix-this-photo'` when the members' reasons differ
+ * or any is unknown (never the raw failure text).
+ */
+export function catalogueCheckGroupReason(rows: readonly Pick<ProjectMethodResultRow, 'failure'>[]): string {
+  const tokens = new Set(rows.map(row => row.failure ? normalizeHoldReason(holdFailureReason(row.failure)) : 'unknown'));
+  const [only] = tokens;
+  return tokens.size === 1 && only !== undefined && only !== 'unknown' ? only : 'fix-this-photo';
 }
 
 type Rows = { readonly jobId: string; readonly rows: readonly ProjectMethodResultRow[] } | { readonly jobId: string; readonly failed: true };
@@ -145,7 +157,7 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
     const rows = decidable.map(({ row }) => row);
     const written = recordMany(rows, kind);
     if (!written) return { ok: false };
-    const saved = store.setGroupDecision(captureGroupDecision(jobId, 'fix-this-photo', kind === 'original' ? 'original' : 'omit',
+    const saved = store.setGroupDecision(captureGroupDecision(jobId, catalogueCheckGroupReason(rows), kind === 'original' ? 'original' : 'omit',
       decidable.map(({ row }) => ({ ordinal: row.ordinal, documentRefId: row.documentRefId, recordedHead: row.recordedHead! }))));
     if (!saved.ok) { clearMany(rows, written); return { ok: false }; }
     const read = store.load(jobId);
