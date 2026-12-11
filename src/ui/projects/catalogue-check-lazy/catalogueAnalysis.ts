@@ -1,4 +1,5 @@
 import { photoMeasurementFileKey, photoMeasurementSourceKey } from '@/lib/library/photoMeasurementCache';
+import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { catalogueFindings, type CatalogueMeasurement } from './catalogueFindings';
 import type { CatalogueRequest, CatalogueResponse } from './catalogueWorkerRequests';
@@ -47,12 +48,17 @@ export function createCatalogueWorker() {
   return { run, close: () => { closed = true; finish?.(); worker?.terminate(); worker = null; } };
 }
 
+/** A handle without queryPermission counts as not granted here, unlike the seam's query-only default. */
+async function grantedOnly(handle: FileSystemFileHandle) {
+  return await handle.queryPermission?.({ mode: 'read' }) === 'granted';
+}
+
 /** Read an already granted link without opening a picker or asking for access. */
 export async function catalogueLinkedFile(photo: LibraryDocumentRef): Promise<File | null> {
-  if (photo.source.kind !== 'handle') return null;
+  if (!isLinkedSource(photo.source)) return null;
   try {
-    const { handle } = photo.source;
-    return await handle.queryPermission?.({ mode: 'read' }) === 'granted' ? await handle.getFile() : null;
+    const read = await readLinkedFile(photo.source, { prompt: false, permission: grantedOnly });
+    return read.ok ? read.file : null;
   } catch { return null; }
 }
 
