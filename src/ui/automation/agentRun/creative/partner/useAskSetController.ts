@@ -3219,23 +3219,29 @@ export function useAskSetController(options: {
         // Undo relinks only the bytes Keep read: a linked file edited after ingest is checked against what was kept
         // from, not the ingest digest. An open-tab Keep did not read the file, so it falls back to the ref's digest.
         // Read before the Library write, so nothing that can throw runs between the write and the undo receipt; a
-        // failed read records no digest and Undo then checks readability and size only.
-        let keptFromFile: { beforeSourceByteHash: string | undefined; beforeFileSize: number | undefined } = {
+        // failed read falls back to the ingest digest, and Undo refuses when there is none.
+        let keptFromFile: { beforeSourceByteHash: string | undefined; beforeFileSize: number | undefined; keepReadFailed?: true } = {
           beforeSourceByteHash: beforeRef.sourceByteHash, beforeFileSize: undefined,
         };
         if (boundSource.kind === 'handle') {
           let byteHash: string | undefined = boundSource.byteHash ?? undefined;
+          let readFailed = false;
           if (!byteHash) {
             try {
               byteHash = await (await import('@/lib/automation/core/digest')).sha256Bytes(new Uint8Array(await boundSource.file.arrayBuffer()));
             } catch {
-              byteHash = undefined;
+              byteHash = beforeRef.sourceByteHash;
+              readFailed = true;
             }
           }
-          keptFromFile = { beforeSourceByteHash: byteHash, beforeFileSize: boundSource.file.size };
+          keptFromFile = { beforeSourceByteHash: byteHash, beforeFileSize: boundSource.file.size, ...(readFailed ? { keepReadFailed: true } : {}) };
         }
+        // Loaded before the Library write: a failed chunk load after it would drop the undo receipt of a committed Keep.
+        const revert = beforeRef.source.kind === 'snapshot' ? await import('./askSetProjectRevert') : null;
         let savedRef: LibraryDocumentRef;
         let tabUndoReceipt: AskSetUndoReceipt['tabUndo'] | undefined;
+        /** Set once the Library write committed: a later check or cleanup that throws must still record the Keep. */
+        let committedRef = undefined as LibraryDocumentRef | undefined;
         const persistProjectDraft = async (beforePhoto: Document | null, expectedDocumentId: string | null, open: boolean) => {
           const editor = useEditorStore.getState();
           if (editor.document !== beforePhoto || open && (!beforePhoto || hasPendingRasterCommit())) throw new Error(ASK_SET_COPY.changed);
@@ -3254,6 +3260,7 @@ export function useAskSetController(options: {
                 () => saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity, { assertMaySave: current }));
               if (typeof locked === 'string') throw new Error(photoWriteRefusalNote(locked, COPY.noteSaveFailed));
               saved = locked;
+              committedRef = locked;
             } catch (error) {
               if (tentative && published !== beforePhoto) {
                 expectedPhoto = beforePhoto;
@@ -3276,47 +3283,54 @@ export function useAskSetController(options: {
           }
         };
 
-        if (existingOpen) {
-          await actions.switchDocumentTab(existingOpen.tabId);
-          const source = await reviewedSource();
-          const beforePhoto = source.kind === 'document' ? source.doc : existingOpen.document;
-          savedRef = await persistProjectDraft(beforePhoto, existingOpen.document.id, true);
-          tabUndoReceipt = { tabId: existingOpen.tabId, command: internal.engineController ? engineUndoCommand : useEditorStore.getState().history.undoStack.at(-1) ?? null };
-        } else if (beforeRef.source.kind === 'snapshot' && tileView.smallerVersionAvailable && allowSmallerVersion) {
-          const { projectDocumentToFile } = await loadProjectDocuments();
-          const file = await projectDocumentToFile(beforeRef);
-          if (!file) throw new Error(COPY.noteSaveFailed);
-          savedRef = await actions.withTransientImageDocument(file, async lease => {
-            if (internal.engineController) lease?.assertActive();
-            return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
-          }, { allowTextureLimitResize: true });
-        } else if (beforeRef.source.kind === 'snapshot') {
-          const snapshotSource = beforeRef.source;
-          savedRef = await actions.withTransientLibrarySnapshotDocument(
-            { tileDocumentId: snapshotSource.tileDocumentId, title: beforeRef.title },
-            async lease => {
+        try {
+          if (existingOpen) {
+            await actions.switchDocumentTab(existingOpen.tabId);
+            const source = await reviewedSource();
+            const beforePhoto = source.kind === 'document' ? source.doc : existingOpen.document;
+            savedRef = await persistProjectDraft(beforePhoto, existingOpen.document.id, true);
+            tabUndoReceipt = { tabId: existingOpen.tabId, command: internal.engineController ? engineUndoCommand : useEditorStore.getState().history.undoStack.at(-1) ?? null };
+          } else if (beforeRef.source.kind === 'snapshot' && tileView.smallerVersionAvailable && allowSmallerVersion) {
+            const { projectDocumentToFile } = await loadProjectDocuments();
+            const file = await projectDocumentToFile(beforeRef);
+            if (!file) throw new Error(COPY.noteSaveFailed);
+            savedRef = await actions.withTransientImageDocument(file, async lease => {
               if (internal.engineController) lease?.assertActive();
               return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
-            },
-          );
-        } else {
-          if (boundSource.kind !== 'handle') throw new Error(ASK_SET_COPY.changed);
-          const file = boundSource.file;
-          savedRef = await actions.withTransientImageDocument(
-            file,
-            async lease => {
-              if (internal.engineController) lease?.assertActive();
-              return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
-            },
-            { allowTextureLimitResize: Boolean(tileView.smallerVersionAvailable && allowSmallerVersion) },
-          );
+            }, { allowTextureLimitResize: true });
+          } else if (beforeRef.source.kind === 'snapshot') {
+            const snapshotSource = beforeRef.source;
+            savedRef = await actions.withTransientLibrarySnapshotDocument(
+              { tileDocumentId: snapshotSource.tileDocumentId, title: beforeRef.title },
+              async lease => {
+                if (internal.engineController) lease?.assertActive();
+                return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
+              },
+            );
+          } else {
+            if (boundSource.kind !== 'handle') throw new Error(ASK_SET_COPY.changed);
+            const file = boundSource.file;
+            savedRef = await actions.withTransientImageDocument(
+              file,
+              async lease => {
+                if (internal.engineController) lease?.assertActive();
+                return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
+              },
+              { allowTextureLimitResize: Boolean(tileView.smallerVersionAvailable && allowSmallerVersion) },
+            );
+          }
+        } catch (error) {
+          // The Library holds the kept head: record it as kept with its Undo. An open tab's Keep command could not be
+          // confirmed, so its tab Undo refuses rather than leave the editor and the Library apart.
+          if (!committedRef) throw error;
+          savedRef = committedRef;
+          if (existingOpen) tabUndoReceipt = { tabId: existingOpen.tabId, command: null };
         }
 
         let projectRestore: AskSetUndoReceipt['projectRestore'];
         if (beforeRef.source.kind === 'snapshot' && savedRef.source.kind === 'snapshot') {
           // Versions are kept oldest first: find the one holding the previous head, never assume an index.
-          const { findArchivedHeadVersion } = await import('./askSetProjectRevert');
-          const archived = findArchivedHeadVersion(beforeRef, savedRef);
+          const archived = revert?.findArchivedHeadVersion(beforeRef, savedRef);
           if (archived) {
             projectRestore = {
               kind: 'version',
