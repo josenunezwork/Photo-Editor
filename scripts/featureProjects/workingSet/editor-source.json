@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "136e4dac61f454e20fd76bc35d6f585ad025a541",
-  "editorRevision": "136e4dac61f454e20fd76bc35d6f585ad025a541",
+  "qualifiedBase": "a87c64160c277a05f697c2ca75b7bb7f9699a55b",
+  "editorRevision": "a87c64160c277a05f697c2ca75b7bb7f9699a55b",
   "files": [
     {
       "path": "index.html",
@@ -10150,9 +10150,19 @@
       "bytes": 9545
     },
     {
+      "path": "src/lib/selection/areaMask.worker.ts",
+      "sha256": "60e1c3b778a611929050215e13d3999599d9806ae726235356bf0e9db4e3a235",
+      "bytes": 859
+    },
+    {
       "path": "src/lib/selection/areaMaskFeather.ts",
-      "sha256": "6ef90192024522b055fb55babef5d990fa22131663a9c0589b9ac4745ee967ea",
-      "bytes": 3521
+      "sha256": "ddb4c050f6fba13dd11b886603e2cc4e456706ffe0b51281e7ba02b70fb3f7bd",
+      "bytes": 7668
+    },
+    {
+      "path": "src/lib/selection/areaMaskOffMain.ts",
+      "sha256": "0281a5357e338d875f2fc02384d09291b80070c7aa61d39036a1eaf6c27740e7",
+      "bytes": 4327
     },
     {
       "path": "src/lib/selection/backgroundReplacementCopy.ts",
@@ -11556,8 +11566,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx",
-      "sha256": "fff903df69ff41bf13b8c096ca1e41fe5a7fb4386a536582e6158cf864ffbfe7",
-      "bytes": 50011
+      "sha256": "a49206deeebf5f92b6e8def87b814440a0958939ea68e8cad56162da7cde32ef",
+      "bytes": 52219
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar.tsx",
@@ -13711,8 +13721,8 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts",
-      "sha256": "1de79f9ee52d662e672774c666f33de14936c20be887ea61aa76b940e76bc8c2",
-      "bytes": 177182
+      "sha256": "242ce863548fd4dbfada6f4a7efe6a35ca1f174087942a1b57738ae24cb090d9",
+      "bytes": 179342
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.ts",

@@ -1,15 +1,14 @@
 {
-  "base": "1a70872f1c48c28b769adc3f6c4bd1e4b6aefd0006c9216cf9e1d864d39e1d58",
-  "accepted": "f8f19ad5c20c7bb804a267de1815abc92c78ebab8b2669e7187d773f63d8ea79",
+  "base": "f8f19ad5c20c7bb804a267de1815abc92c78ebab8b2669e7187d773f63d8ea79",
+  "accepted": "0df70a927923c01c53bf62086eabbf0d6606fe35954c6937f284b16e5d37cf60",
   "declarations": [
     {
-      "lane": "s-importdownsample",
+      "lane": "s-askselection",
       "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.worker.ts"
+        "src/lib/selection/areaMaskFeather.ts"
       ],
       "kind": "equivalent",
-      "reason": "Brand-mark learning now decodes and summarises photos without a prepared summary inside the existing brand-mark worker (same decodeProjectPhotoForBrandMarks and summarizePhotoForBrandMarks calls) and assembles summaries in project order, so the learned BrandMarkSet is byte-identical; projectMethodBrandMarks.offMain.test.ts proves byte-equal JSON against the in-thread learner with out-of-order decodes, prepared summaries and an unreadable photo."
+      "reason": "Only additions: markEdgeDistance (moved verbatim from AskAreaCanvasOverlay.tsx), markEdgeSeeds, resampleAreaMaskNearest and areaMaskSelectionGeometry, used by Ask's canvas overlay and the new area-mask worker. ensureFeatheredAreaMask, boxBlurMaskOnce, defaultAreaFeatherRadiusPx and MASK_EPSILON are byte-for-byte unchanged, and no Method code path calls the added functions, so no saved Look can produce different output or holds."
     }
   ],
   "legacyIdentity": []

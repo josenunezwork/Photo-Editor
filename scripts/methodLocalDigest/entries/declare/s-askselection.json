@@ -1,6 +1,0 @@
-{
-  "lane": "s-askselection",
-  "files": ["src/lib/selection/areaMaskFeather.ts"],
-  "kind": "equivalent",
-  "reason": "Only additions: markEdgeDistance (moved verbatim from AskAreaCanvasOverlay.tsx), markEdgeSeeds, resampleAreaMaskNearest and areaMaskSelectionGeometry, used by Ask's canvas overlay and the new area-mask worker. ensureFeatheredAreaMask, boxBlurMaskOnce, defaultAreaFeatherRadiusPx and MASK_EPSILON are byte-for-byte unchanged, and no Method code path calls the added functions, so no saved Look can produce different output or holds."
-}
