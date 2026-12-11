@@ -265,10 +265,11 @@ it('measures RGB JPEGs and verifies the encoded PNG without launching Chromium',
     if (!decoded.ok) throw new Error(decoded.reason);
     const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
     expect(digest(bytes)).toBe('aa5d9972fb5fdbd1894895d3248190e57f9b0dc454e418a6232481a3072214a5');
-    expect(digest(decoded.source.rgba)).toBe('3a2081cf537c4c591c5303c372888c68bf71c7ee30a37df6e79d7e4152f1ccd0');
+    // The mozjpeg WASM decode (jpegWasmDecode.ts); GIMPSHOP_JPEG_DECODER=js still gives the jpeg-js pins 3a2081cf… / 1f6f958c….
+    expect(digest(decoded.source.rgba)).toBe('bb854b122cfe8e297a1c6de6122c83eeb4685cf50c40e4aaa6c6536c78a3fea5');
     const { result } = await worker({ source, out: root, id: '000001', policy, target: consistency.setTarget([]) });
     expect(result.measurement).toMatchObject(size);
-    expect(result.outputSha256).toBe('1f6f958cfbaa6847109622323e4b9b13a21083ad4589ca53c3992067b4e94254');
+    expect(result.outputSha256).toBe('5bdd99a46fa7f2c2508a842d9fd8f25e798095dba32e687cdb4fe32e978eef5a');
     expect(result.after).toMatchObject({ width: policy.width, height: policy.height });
     expect(chromium.launch).not.toHaveBeenCalled();
   } finally {

@@ -174,8 +174,8 @@ it('opens the held small output and reports each size from the CPU catalogue', a
     for (const output of row.outputs) expect(hash(await readFile(join(out, output.path)))).toBe(output.sha256);
     expect([row.sourceSha256, shop!.sha256, small!.sha256]).toEqual([
       '35e5bb920edadda8684c1d5df51bca21b05dfcb3d7377364cf48da844a3f04c3',
-      '98196c060900ecdb837bba3c0f9dc179540c38c614c44a35c6c0c86ea264fa4a',
-      '5936092296b2bbbc1fe0415bedf878d38c6f07f83ecfac393d77b12003de7e12',
+      '331c6cce89c0c895af2d54e59a8c3b01e186aa8f92803c66e72abef8221dfb77',
+      'aa70f96296a5accfb6322f6e01d00f9d214fa1237dd7fc43d71cc8ad9d25203b',
     ]);
 
     const html = await readFile(join(out, 'triage.html'), 'utf8');
