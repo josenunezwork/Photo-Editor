@@ -990,7 +990,7 @@
     {
       "file": "src/lib/automation/generalImage/criticCoverageKernel.ts",
       "row": "2cbdebcc005f534a9c20f198263b3e444dacb82eca19cbb52b06e3da3cc923f3",
-      "accepted": "2cbdebcc005f534a9c20f198263b3e444dacb82eca19cbb52b06e3da3cc923f3"
+      "accepted": "5eb4c442a0280957352fd941972ad58eb9db33760e299de432a2e5bc96361b36"
     },
     {
       "file": "src/lib/automation/generalImage/sceneModelBuilder.ts",

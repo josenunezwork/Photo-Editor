@@ -1,6 +1,0 @@
-{
-  "lane": "es-controlcrop",
-  "files": ["src/lib/automation/generalImage/criticCoverageKernel.ts"],
-  "kind": "equivalent",
-  "reason": "findControlCrop's per-pixel luma edge energy of `before` is memoised per source buffer (sharing the null-subject rim's WeakMap entry: a hit needs equal width/height and a byte-equal snapshot, so a mutated or new buffer recomputes every plane). The stored Float32 values are the ones the old pass wrote, blocked pixels still add nothing to the energy integral in the same order, and the window search, thresholds and tie-breaks are unchanged; criticCoverageKernel.controlCrop.test.ts compares the control box to the pre-change findControlCrop on synthetic pairs, and the offline bench deep-equals the ranked output on all 12 engspeed1 captures. No saved Look can produce different output."
-}

@@ -1,14 +1,14 @@
 {
-  "base": "4242e7b8fd5d7bd46ca2c375f6d1d96cb4ef6083bcdc6f4edc2110706fe85868",
-  "accepted": "3da0b7b76062f888ce5949b34f0d5d9835ba2ea3022a03ff0e90660c9bd7e464",
+  "base": "3da0b7b76062f888ce5949b34f0d5d9835ba2ea3022a03ff0e90660c9bd7e464",
+  "accepted": "1133d48b5eb8d14883bcba882a8a872dd6f769eed0e6446994a99bb13fb76bf1",
   "declarations": [
     {
-      "lane": "es-straightenround",
+      "lane": "es-controlcrop",
       "files": [
-        "src/tools/autoStraighten.ts"
+        "src/lib/automation/generalImage/criticCoverageKernel.ts"
       ],
       "kind": "equivalent",
-      "reason": "proposeStraighten bins votes with Math.floor(v + .5) | 0, proven equal to Math.round(v) by enumerating every reachable (x, y, step) projection on both axes (520M values, 0 differ), and scoreLines skips window sums whose bins no edge can reach (exact zeros); autoStraighten.voteRound.test.ts shows bit-identical vote planes and deep-equal proposals and abstentions against main's copy."
+      "reason": "findControlCrop's per-pixel luma edge energy of `before` is memoised per source buffer (sharing the null-subject rim's WeakMap entry: a hit needs equal width/height and a byte-equal snapshot, so a mutated or new buffer recomputes every plane). The stored Float32 values are the ones the old pass wrote, blocked pixels still add nothing to the energy integral in the same order, and the window search, thresholds and tie-breaks are unchanged; criticCoverageKernel.controlCrop.test.ts compares the control box to the pre-change findControlCrop on synthetic pairs, and the offline bench deep-equals the ranked output on all 12 engspeed1 captures. No saved Look can produce different output."
     }
   ],
   "legacyIdentity": []
