@@ -97,7 +97,7 @@ describe('aiCliCatalog', () => {
     const probes: { file: string; args: readonly string[]; timeoutMs: number }[] = [];
     const statted: string[] = [];
     await detectAiCatalog({
-      home: '/Users/someone', platform: 'darwin',
+      home: '/Users/person', platform: 'darwin',
       stat: async (path) => { statted.push(path); return { isFile: true, mode: 0o100755 }; },
       probe: async (file, args, timeoutMs) => { probes.push({ file, args, timeoutMs }); return '1.0.0'; },
       probeCodexTools: async () => fixture(CLEAN_NESTED),

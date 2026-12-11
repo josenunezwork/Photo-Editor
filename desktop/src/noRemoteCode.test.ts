@@ -16,18 +16,23 @@ const BANNED_NAMES = ['autoUpdater', 'electron-updater', 'crashReporter', 'updat
 /** Page loads that fetch remote or arbitrary file content; the shell serves its own `gimpshop://app` origin. */
 const BANNED_LOADS = ["loadURL('http", 'loadURL("http', 'loadURL(`http', "loadURL('file:", 'loadURL("file:', 'loadURL(`file:'];
 const TEXT_FILE = /\.(?:ts|mts|cts|js|mjs|cjs|json|yml|yaml|md|html)$/;
+/** The package guard and its docs must name the updater they refuse; they skip the banned names only, never the loads,
+ * dependency or publish checks. Exact paths, so a new file naming a banned name is still caught. */
+const NAMES_GUARD_FILES = ['desktop/scripts/packagePlan.mjs', 'desktop/scripts/packagePlan.test.ts', 'desktop/README.md'];
 const LOCK_FILE = /(?:^|\/)package-lock\.json$/;
 
 export interface ScannedFile { path: string; text: string }
 
 /** Every policy violation in the given files, as `path: what`. The package.json files are checked for dependencies,
  * `electron-builder.yml` for a `publish:` key, and every other text file for the banned names and page loads.
- * This test file and lock files are not scanned: the first names the bans, the second lists transitive packages. */
+ * This test file and lock files are not scanned: the first names the bans, the second lists transitive packages.
+ * The package guard's own files (`NAMES_GUARD_FILES`) skip only the banned names. */
 export function scanForRemoteCode(files: ScannedFile[]): string[] {
   const hits: string[] = [];
   for (const { path, text } of files) {
     if (!TEXT_FILE.test(path) || LOCK_FILE.test(path) || path.endsWith('noRemoteCode.test.ts')) continue;
-    for (const name of [...BANNED_NAMES, ...BANNED_LOADS]) if (text.includes(name)) hits.push(`${path}: ${name}`);
+    const names = NAMES_GUARD_FILES.includes(path) ? BANNED_LOADS : [...BANNED_NAMES, ...BANNED_LOADS];
+    for (const name of names) if (text.includes(name)) hits.push(`${path}: ${name}`);
     if (/(?:^|\/)electron-builder\.yml$/.test(path) && /^\s*publish\s*:/m.test(text)) hits.push(`${path}: publish key`);
     if (/(?:^|\/)package\.json$/.test(path)) {
       let manifest: Record<string, unknown>;
@@ -75,6 +80,13 @@ describe('desktop shell source policy', () => {
 
   it('skips lock files and non-text files', () => {
     expect(scanForRemoteCode([file('desktop/package-lock.json', 'electron-updater'), file('desktop/icon.png', 'autoUpdater')])).toEqual([]);
+  });
+
+  it('lets only the package guard files name a banned name, and still scans them for loads', () => {
+    const guard = file('desktop/scripts/packagePlan.mjs', "// refuses electron-updater\nwin.loadURL('http://example.test');\n");
+    expect(scanForRemoteCode([guard])).toEqual(["desktop/scripts/packagePlan.mjs: loadURL('http"]);
+    expect(scanForRemoteCode([file('desktop/scripts/other.mjs', '// electron-updater\n')])).toEqual(['desktop/scripts/other.mjs: electron-updater']);
+    expect(scanForRemoteCode([file('x/desktop/README.md', 'electron-updater')])).toEqual(['x/desktop/README.md: electron-updater']);
   });
 
   it('finds nothing in the tracked desktop files', () => {

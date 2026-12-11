@@ -31,6 +31,12 @@ export function packageEnv(base) {
   return env;
 }
 
+/** Vite's own CLI, named by package path rather than through the shared `vite` bin name. */
+export const VITE_CLI = 'node_modules/vite/bin/vite.js';
+
+/** The agentic web build, written where the shell loads it and inspected there. */
+const WEB_ENV = Object.freeze({ VITE_AGENTIC_BUILD: 'true', GIMPSHOP_BUILD_OUT_DIR: '.tmp/desktop-web', GIMPSHOP_PRIVACY_DIST: '.tmp/desktop-web' });
+
 /**
  * The ordered steps. `kind` says how the runner executes it: `guard` and `exists` and `fuses` and
  * `report` are runner checks, `run` spawns `command` with `args` and branches on its exit code.
@@ -42,14 +48,13 @@ export function packagePlan(options) {
   const app = `${out}/mac-arm64/GIMPshop.app`;
   return [
     { id: 'refuse-holdout', kind: 'guard', paths: [root, desktopDir, web, out] },
-    {
-      id: 'web-build',
-      kind: 'run',
-      command: 'npm',
-      args: ['run', 'agentic:build'],
-      cwd: root,
-      env: { VITE_AGENTIC_BUILD: 'true', GIMPSHOP_BUILD_OUT_DIR: '.tmp/desktop-web', GIMPSHOP_PRIVACY_DIST: '.tmp/desktop-web' },
-    },
+    // `npm run agentic:build` split in its three parts, so the build runs Vite by package path. `vite` and
+    // `rolldown-vite` both declare a `vite` bin, and on a fresh install `node_modules/.bin/vite` can be rolldown-vite,
+    // which ignores `sourcemapExcludeSources` and `onlyExplicitManualChunks`: every hidden map then embeds application
+    // source and the privacy step refuses the dist (scripts/gate/build.mjs builds the same way for the same reason).
+    { id: 'web-typecheck', kind: 'run', command: 'npx', args: ['tsc', '-b'], cwd: root, env: {} },
+    { id: 'web-build', kind: 'run', command: 'node', args: [`${root}/${VITE_CLI}`, 'build'], cwd: root, env: WEB_ENV },
+    { id: 'web-privacy', kind: 'run', command: 'npm', args: ['run', 'agentic:inspect:dist'], cwd: root, env: WEB_ENV },
     { id: 'check-headers', kind: 'exists', path: `${web}/_headers` },
     { id: 'shell-build', kind: 'run', command: 'npm', args: ['--prefix', 'desktop', 'run', 'build'], cwd: root, env: {} },
     {
