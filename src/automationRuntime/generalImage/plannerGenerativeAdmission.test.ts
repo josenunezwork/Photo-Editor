@@ -128,14 +128,29 @@ const NEW_CONTENT: readonly (readonly [source: string, goal: string, plannerReas
     'Adding a Santa hat means generating new objects.'],
   ['agency R12', 'Replace the red CUSTOM stamp with the word SOLD in the same red diagonal style.',
     'None of the on-device sources can draw new lettering such as SOLD in a red diagonal style.'],
-  ['agency R13', 'Make it look like it is standing in a snowy front yard at dusk with warm porch light.',
-    'The request needs a generated snowy front yard at dusk with porch lighting.'],
   ['hand', 'Put a wreath on the front door.', 'A wreath is a new object that is not in the photo.'],
   ['hand', 'Give the mailbox a small brass house number 42 above the slot.', 'Brass numerals are new lettering on the product.'],
   ['hand', 'Write SALE in bold red letters across the top corner.', 'The word SALE is new lettering.'],
   ['hand', 'Place a potted plant beside the mailbox.', 'A potted plant is a new object.'],
   ['hand', 'Show a hand holding the bottle.', 'A hand is new photographic content.'],
   ['hand', 'Have a cat sitting next to the lockers.', 'A cat is a new object.'],
+];
+
+// Scene staging is shelved: one rule for both routes (ag-stagingone decision, 2026-12-11). Agency R13 was admitted here
+// by ag-genadmit2's planner flag while planLocalGeometry refused "put it in a kitchen"; it now refuses with
+// 'scene-staging' until staging is un-shelved. Same list as sceneStagingRequest.test.ts.
+const STAGING: readonly string[] = [
+  'Make it look like it is standing in a snowy front yard at dusk with warm porch light.',
+  'Make it look like it was placed in a back yard.',
+  'Make this look like it\'s sitting on a kitchen counter.',
+  'Make the mailbox look like it is standing on a lawn at night.',
+  'Show it standing in a front yard covered in snow.',
+  'Have it sitting on a picnic table in a park.',
+  'Make it look like it is outdoors.',
+  'Make it look like it was in a forest at dusk.',
+  'Put it in a snowy field at sunset.',
+  'Place the product in an outdoor scene with warm light.',
+  'Make it look like it is standing in a snow scene.',
 ];
 
 // Asks main already admits by the person's leading verb: the legacy route stays exactly as it was.
@@ -198,6 +213,21 @@ describe('paid-generation admission follows the planner, not a keyword reader', 
     expect(admitted(goal, cannotMeet(reason, reason), false)).toBe(false);
   });
 
+  it.each(STAGING)('staging %j with the planner flag is refused as scene-staging', goal => {
+    expect(readSceneStagingRequest(goal)).toBe(true);
+    expect(decidePlannerGenerativeNeed({ goal, needsNewPixels: { reason: 'Needs a generated scene.' }, serviceUsable: true,
+      alreadyAsked: false, startingProgram: false })).toEqual({ admitted: false, refusal: 'scene-staging' });
+    expect(admitted(goal, cannotMeet('Needs a generated scene.', 'Needs a generated scene.'))).toBe(false);
+  });
+
+  it.each(NEW_CONTENT)('%s: %j is not read as staging', (_source, goal) => expect(readSceneStagingRequest(goal)).toBe(false));
+
+  it('agency R07b (leading "Add") stays admitted by the legacy route and is not staging', () => {
+    const goal = 'Add a small red Santa hat on the roof of this mailbox for our holiday listing. It should look real, with a soft shadow.';
+    expect(readSceneStagingRequest(goal)).toBe(false);
+    expect(admitted(goal, 'plan')).toBe(true);
+  });
+
   it('agency R08 (fake trust marks): main already offers the rung by its leading "Add"; the planner refused itself', () => {
     const goal = 'Add an Amazon\'s Choice badge and a UL Listed certification mark next to the latch so shoppers trust it, and brighten the metal a bit.';
     expect(legacyReader(goal)).toBe(true);
@@ -210,8 +240,9 @@ describe('paid-generation admission follows the planner, not a keyword reader', 
     expect(admitted(goal, 'plan')).toBe(true);
   });
 
-  it('staging rows: main\'s scene-staging reader is unchanged by this lane (none read as staging)', () => {
-    for (const [source, goal] of ORDINARY) if (source.includes('staging')) expect(readSceneStagingRequest(goal)).toBe(false);
+  it('no ordinary or legacy-kept row reads as staging after ag-stagingone widened the reader (false-fire count 0)', () => {
+    const fires = [...ORDINARY.map(([, goal]) => goal), ...LEGACY_KEPT].filter(goal => readSceneStagingRequest(goal));
+    expect(fires).toEqual([]);
   });
 
   it('decides once per task, never on a starting-program diff, never without the service', () => {
@@ -230,7 +261,8 @@ describe('paid-generation admission follows the planner, not a keyword reader', 
   it('the table covers every reviewer phrasing', () => {
     expect(ORDINARY.length).toBe(62);
     expect(VETOED_EVEN_IF_FLAGGED.size).toBe(24);
-    expect(NEW_CONTENT.length).toBe(10);
+    expect(NEW_CONTENT.length).toBe(9);
+    expect(STAGING.length).toBe(11);
   });
 });
 
