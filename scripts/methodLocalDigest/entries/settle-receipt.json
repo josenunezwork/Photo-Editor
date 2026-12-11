@@ -1,14 +1,14 @@
 {
-  "base": "d05d39287b94d1fbe5c6602ae697a851a94fccafddff2e189344d9e4311893c0",
-  "accepted": "13d794471b2919382745fe0dddc7ece1cf059b46dc879b94fafc469f1f10a19b",
+  "base": "13d794471b2919382745fe0dddc7ece1cf059b46dc879b94fafc469f1f10a19b",
+  "accepted": "e028ee4cb94ee40be86e49f92caebd7e7d1d357b789fd860e10c8e025241e616",
   "declarations": [
     {
-      "lane": "e-framebox2",
+      "lane": "w-fixcomments2",
       "files": [
-        "src/lib/selection/subjectBackgroundFill.ts"
+        "src/lib/automation/project/jobs/projectMethodStorage.ts"
       ],
       "kind": "equivalent",
-      "reason": "Frame render's boxed nearest-site fill and kept-shadow distance now run in place on the frame planes (no crop/copy-back) up to a 0.95 box share, and reachBounds scans only the grown box. Same seeds, BFS order and exact squared distances; frame bytes equal the whole-frame path (subjectBackgroundFill.boxInPlace.test.ts, frameFill.test.ts) and main on 81 shop photos every run. No saved Look can produce different output."
+      "reason": "Comment-only move: one existing doc comment line moved from above ProjectMethodRunPlan's doc onto ProjectMethodStageResult; no code, wording or behaviour change, so no saved Look can produce different output or holds."
     }
   ],
   "legacyIdentity": []

@@ -1,1 +1,0 @@
-{ "lane": "w-fixcomments2", "files": ["src/lib/automation/project/jobs/projectMethodStorage.ts"], "kind": "equivalent", "reason": "Comment-only move: one existing doc comment line moved from above ProjectMethodRunPlan's doc onto ProjectMethodStageResult; no code, wording or behaviour change, so no saved Look can produce different output or holds." }
