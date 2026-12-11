@@ -99,9 +99,10 @@ describe('agy session reuse prefix (es-agysession2)', () => {
     expect(row.sharedBlocks).toBeGreaterThan(0);
     expect(row.continuationBlocks).not.toBeNull();
     expect(row.continuationBytes!).toBeLessThan(row.fullBytes);
-    // NEXT LEVER (measured): the round-specific review instructions are block #1, so the source preview after them is resent;
-    // moving them after the source preview would let these blocks ride the shared prefix too.
-    expect(row.sharedAfterDiffBytes).toBeGreaterThan(4_000);
+    // es-criticorder took this lever: the round-specific review instructions now follow the source preview, so the review
+    // metadata and source preview ride the shared prefix too (was 1 block / 1,117 B shared, 10,110 B continuation).
+    expect(row.sharedBlocks).toBeGreaterThanOrEqual(4);
+    expect(row.continuationBytes!).toBeLessThan(6_000);
   });
 
   it('plan -> repair: same planner key, but no leading block in common, so no continuation is sent (measured)', () => {
