@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 28,
+  "epoch": 29,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -9,7 +9,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSubject.ts",
-      "row": "792a51f900adac0432f780e3f3a0191ed2571e8c3a1bcabb05c3323ee29855ba",
+      "row": "69cc8d87016fc107bce0d4fda4c86bfc76443a0ca70081c4a90aa0c4760f2dde",
       "accepted": "69cc8d87016fc107bce0d4fda4c86bfc76443a0ca70081c4a90aa0c4760f2dde"
     },
     {
@@ -284,8 +284,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/methodOutputs.ts",
-      "row": "df9df55daa0c04c09478d4dfa057ca0d87217a80f462f1b0d034034205bac289",
-      "accepted": "df9df55daa0c04c09478d4dfa057ca0d87217a80f462f1b0d034034205bac289"
+      "row": "510ea4538fe6ab76da7a443bbc9ed15e83f2bb204c8b126616428563e7339d74",
+      "accepted": "510ea4538fe6ab76da7a443bbc9ed15e83f2bb204c8b126616428563e7339d74"
     },
     {
       "file": "src/lib/dimensions.ts",
@@ -389,7 +389,7 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-      "row": "d54ffcf090d57fcf6f52a2c5cf02f5d6cc0275fe66d20cd1f409cf17240d87a2",
+      "row": "81bf13ade636f6d86f96a3dbbfd09af2d1c48959e97249c0a753a9cd22c6c887",
       "accepted": "81bf13ade636f6d86f96a3dbbfd09af2d1c48959e97249c0a753a9cd22c6c887"
     },
     {
@@ -399,7 +399,7 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
-      "row": "76405b97dfe3993b84768ac0f77fb27d25026425f6cf7ea756d212adf7fd1710",
+      "row": "405c5fb2a3af8773e8ccc8544c586cd3bccf6c1afe4ff3f8f65b30fd36a2e0b3",
       "accepted": "405c5fb2a3af8773e8ccc8544c586cd3bccf6c1afe4ff3f8f65b30fd36a2e0b3"
     },
     {
@@ -544,7 +544,7 @@
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts",
-      "row": "63a7664f84ad07f71ade4f77cc29bc45b399e658e5b32d6b8d209f7285b67d57",
+      "row": "ce70a48f1d61ecfe49b8e393f1b8038d40d6f9e03ee682f7ce9810399c5c0ae7",
       "accepted": "ce70a48f1d61ecfe49b8e393f1b8038d40d6f9e03ee682f7ce9810399c5c0ae7"
     },
     {
@@ -669,8 +669,13 @@
     },
     {
       "file": "scripts/catalogue/methodWorker.ts",
-      "row": "1519358cac787af4e606cf0fa6db2d009804284b1b0507b8f7fa3fdb281775fc",
-      "accepted": "1519358cac787af4e606cf0fa6db2d009804284b1b0507b8f7fa3fdb281775fc"
+      "row": "28dab81e17564ba0d8d156f4547f4bc80d737ebd85ae4dd1570e7895da716009",
+      "accepted": "28dab81e17564ba0d8d156f4547f4bc80d737ebd85ae4dd1570e7895da716009"
+    },
+    {
+      "file": "scripts/catalogue/pngWasmEncoder.ts",
+      "row": "5fb1dae06794ff837b61eb740c090cde689ca0c8f8b9f58c6cbbc9b45e360ce5",
+      "accepted": "5fb1dae06794ff837b61eb740c090cde689ca0c8f8b9f58c6cbbc9b45e360ce5"
     },
     {
       "file": "scripts/catalogue/lifestyleSource.ts",
@@ -734,7 +739,7 @@
     },
     {
       "file": "src/lib/selection/subjectBackgroundFill.ts",
-      "row": "f849c481a58588b1e198c8bdbfa8ad4e90c334d18d5b07a0c3bbbf3fb52ac8bd",
+      "row": "745e10769535de61241a38d2fd35a9317737ba884926736df02b972037b06309",
       "accepted": "745e10769535de61241a38d2fd35a9317737ba884926736df02b972037b06309"
     },
     {
@@ -794,7 +799,7 @@
     },
     {
       "file": "src/lib/marketplace/qualification.ts",
-      "row": "6a69dd3d8b6efd5f6f402b3fd8ce7329ce0fa6e57159a65a11a754ad81421f1f",
+      "row": "08bbedaea4d92e03374bcec8a350b9794c58b1072cc23895d9a095fe30c66405",
       "accepted": "08bbedaea4d92e03374bcec8a350b9794c58b1072cc23895d9a095fe30c66405"
     },
     {

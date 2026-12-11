@@ -1,14 +1,16 @@
 {
-  "base": "7b282523a9f371bdf4d354555fdea4fd45b6d9266b2fecf45c3e232b7dc1f34d",
-  "accepted": "0a327c301b7d9b043ecd6bf0ebf45b84452af6cab814b94563634e3b2e5dbbe5",
+  "base": "0a327c301b7d9b043ecd6bf0ebf45b84452af6cab814b94563634e3b2e5dbbe5",
+  "accepted": "db194513faaaec7d200e61de098a23acd20ebb13a40327887cc5f11a6815ef23",
   "declarations": [
     {
-      "lane": "w-fixcomments",
+      "lane": "w-rustpng",
       "files": [
-        "src/lib/marketplace/qualification.ts"
+        "src/lib/automation/generalImage/methodOutputs.ts",
+        "scripts/catalogue/methodWorker.ts",
+        "scripts/catalogue/pngWasmEncoder.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Comment-only change: one doc block moved above the function it describes; no executable token changed, so no saved Look can produce different output."
+      "kind": "identity-change",
+      "reason": "CLI Method saves encode result.png and the .gimpshop PNG entries with the pinned Rust/WASM encoder (native/png-wasm, its sha256 pinned in pngWasmEncoder.ts, which joins the digest list): PNG bytes and output sha256 change, decoded pixels are byte-identical (pngWasmEncoder.parity.test.ts). The browser route keeps the JS bytes; GIMPSHOP_PNG_ENCODER=js restores them on the CLI. Re-pin needed."
     }
   ],
   "legacyIdentity": []
