@@ -537,11 +537,6 @@ function verifyEncodedMark(
 }
 
 /**
- * Post-encoding qualification over the written JPEG/PNG bytes and re-decoded canvas pixels.
- * Only candidates passing every check are eligible for unattended release; failures hold with
- * the check name and measured number.
- */
-/**
  * `percentileSorted` read from per-value counts: `counts[v]` is how many samples equal `v` (0..length-1) and `total`
  * is their sum. Same nearest-rank rule, so it equals `percentileSorted` over the sorted samples.
  */
@@ -578,6 +573,11 @@ class SampleBuffer {
   }
 }
 
+/**
+ * Post-encoding qualification over the written JPEG/PNG bytes and re-decoded canvas pixels.
+ * Only candidates passing every check are eligible for unattended release; failures hold with
+ * the check name and measured number.
+ */
 export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): ProductQualificationResult {
   const {
     encodedBytes,
