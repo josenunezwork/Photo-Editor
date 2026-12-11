@@ -1,0 +1,315 @@
+// The desktop shell's main process. It serves the unchanged agentic web build from `gimpshop://app`,
+// holds the window and permission policy, and routes the bridge's IPC to sections. It never loads
+// http, `file://` or a dev server, and it runs no repository script.
+//
+// Order matters: the sandbox switch, `userData` and the privileged scheme are set at module load,
+// before `ready`; a scheme registered later gives the page an opaque origin, and OPFS and IndexedDB
+// then fail. `--smoke` loads the same app hidden, runs the checks below, prints exactly one JSON
+// line, and exits 0 only when every check passes.
+
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import * as nodePath from 'node:path';
+
+import { app, BrowserWindow, ipcMain, protocol, session, shell } from 'electron';
+
+import {
+  createEmitter,
+  createRoute,
+  createWindowSection,
+  initialHash,
+  loadSections,
+  registerChannels,
+  smokeSections,
+  startSections,
+  stopSections,
+  type AppWindowLike,
+  type InvokeEventLike,
+  type LoadedSections,
+} from './ipcRouter';
+import {
+  APP_ENTRY_URL,
+  APP_SCHEME,
+  applyContentsGuards,
+  applyDownloadPolicy,
+  applyPermissionPolicy,
+  createAppProtocolHandler,
+  createWebPreferences,
+  isAppUrl,
+  type ContentsGuardOptions,
+  type GuardedContents,
+} from './windowPolicy';
+
+const argv = process.argv.slice(1);
+const isSmoke = argv.includes('--smoke');
+
+function argValue(name: string): string | undefined {
+  const index = argv.indexOf(name);
+  return index >= 0 ? argv[index + 1] : undefined;
+}
+
+app.enableSandbox();
+// A smoke run never touches the person's app data: it gets a throwaway folder. Chromium writes its
+// last files there after the process can remove it, so each smoke run sweeps earlier smoke folders
+// (this prefix only, older than ten minutes) instead.
+const SMOKE_PREFIX = 'gimpshop-desktop-smoke-';
+if (isSmoke) sweepSmokeFolders();
+const smokeUserData = isSmoke ? mkdtempSync(nodePath.join(tmpdir(), SMOKE_PREFIX)) : null;
+app.setPath('userData', smokeUserData ?? nodePath.join(app.getPath('appData'), 'GIMPshop Desktop'));
+protocol.registerSchemesAsPrivileged([{
+  scheme: APP_SCHEME,
+  // No `allowServiceWorkers`: `register()` rejects into main.tsx's existing catch.
+  privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true, codeCache: true },
+}]);
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  void run();
+}
+
+function sweepSmokeFolders(): void {
+  try {
+    for (const name of readdirSync(tmpdir())) {
+      if (!name.startsWith(SMOKE_PREFIX)) continue;
+      const path = nodePath.join(tmpdir(), name);
+      if (Date.now() - statSync(path).mtimeMs > 10 * 60_000) rmSync(path, { recursive: true, force: true });
+    }
+  } catch {
+    // A sweep that fails leaves a few kilobytes in the temp folder.
+  }
+}
+
+function webRoot(): string | null {
+  if (app.isPackaged) return nodePath.join(process.resourcesPath, 'web');
+  const dir = argValue('--web-dir');
+  return dir === undefined ? null : nodePath.resolve(dir);
+}
+
+function finish(code: number): void {
+  app.exit(code);
+}
+
+/** A start refusal; under `--smoke` it is still exactly one JSON line. */
+function refuseStart(message: string): void {
+  process.stderr.write(`desktop: ${message}\n`);
+  if (isSmoke) process.stdout.write(`${JSON.stringify({ ok: false, checks: { start: false } })}\n`);
+  finish(1);
+}
+
+async function run(): Promise<void> {
+  await app.whenReady();
+  const root = webRoot();
+  if (root === null) {
+    refuseStart('no web folder (pass --web-dir when unpackaged)');
+    return;
+  }
+  let handler: Awaited<ReturnType<typeof createAppProtocolHandler>>;
+  try {
+    handler = await createAppProtocolHandler(root);
+  } catch {
+    // Never serve the app without its _headers (CSP and the rest).
+    refuseStart('the web folder has no usable _headers; refusing to start');
+    return;
+  }
+  const appSession = session.defaultSession;
+  appSession.protocol.handle(APP_SCHEME, handler);
+
+  let window = null as BrowserWindow | null;
+  const getWindow = (): AppWindowLike | null => window;
+  const denials = { navigate: 0, redirect: 0, 'frame-navigate': 0, 'window-open': 0, webview: 0 };
+  const guardOptions: ContentsGuardOptions = {
+    openExternal: (url) => { if (!isSmoke) void shell.openExternal(url); },
+    onDenied: (kind) => { denials[kind] += 1; },
+  };
+  app.on('web-contents-created', (_event, contents) => {
+    applyContentsGuards(contents as unknown as GuardedContents, guardOptions);
+  });
+  applyPermissionPolicy(appSession, contents => window !== null && !window.isDestroyed() && contents === window.webContents);
+  applyDownloadPolicy(appSession, () => app.getPath('downloads'), existsSync);
+
+  const context = {
+    getWindow,
+    emit: createEmitter(getWindow),
+    userDataPath: app.getPath('userData'),
+    isPackaged: app.isPackaged,
+    isSmoke,
+  };
+  const sections = loadSections({
+    sectionsDir: nodePath.join(__dirname, 'sections'),
+    exists: existsSync,
+    // A runtime require: esbuild leaves a non-literal path alone, so each section stays its own bundle.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- sections are optional CommonJS bundles found at run time.
+    load: path => require(path) as unknown,
+    context,
+    windowSection: createWindowSection({ getWindow, focusApp: () => app.focus({ steal: true }) }),
+    onLoadFailed: name => process.stderr.write(`desktop: section ${name} failed to load\n`),
+  });
+  const route = createRoute({ getWindow, sections });
+  registerChannels({
+    handle: (channel, listener) => ipcMain.handle(channel, (event, payload: unknown) => listener(event as unknown as InvokeEventLike, payload)),
+  }, route);
+
+  let stopping = false;
+  let stopped = false;
+  app.on('before-quit', (event) => {
+    if (stopped) return;
+    event.preventDefault();
+    if (stopping) return;
+    stopping = true;
+    void stopSections(sections).finally(() => { stopped = true; app.quit(); });
+  });
+  app.on('window-all-closed', () => app.quit());
+  app.on('second-instance', () => {
+    if (window === null || window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  });
+
+  for (const name of await startSections(sections)) process.stderr.write(`desktop: section ${name} did not start in time\n`);
+  const hash = initialHash(sections);
+
+  window = new BrowserWindow({
+    show: false,
+    width: 1440,
+    height: 900,
+    minWidth: 960,
+    minHeight: 600,
+    title: 'GIMPshop',
+    backgroundColor: '#1c1c1e',
+    webPreferences: createWebPreferences({
+      preload: nodePath.join(__dirname, 'preload.js'),
+      devTools: !app.isPackaged || process.env.GIMPSHOP_DESKTOP_DEVTOOLS === '1',
+    }),
+  });
+  if (!isSmoke) window.once('ready-to-show', () => window?.show());
+
+  if (isSmoke) {
+    const win = window;
+    win.webContents.once('did-finish-load', () => {
+      void runSmoke(win, root, sections, denials).then(async (checks) => {
+        const ok = Object.values(checks).every(value => value);
+        process.stdout.write(`${JSON.stringify({ ok, checks })}\n`);
+        await stopSections(sections);
+        finish(ok ? 0 : 1);
+      });
+    });
+    setTimeout(() => {
+      process.stdout.write(`${JSON.stringify({ ok: false, checks: { timeout: false } })}\n`);
+      finish(1);
+    }, 90_000).unref();
+  }
+  await window.loadURL(APP_ENTRY_URL + hash);
+}
+
+// --- Smoke -----------------------------------------------------------------------------------
+
+/** Runs in the page's main world. Returns named booleans; never throws. */
+function rendererChecks(workerUrl: string | null): string {
+  return `(async () => {
+    const checks = {};
+    const attempt = async (name, fn) => { try { checks[name] = (await fn()) === true; } catch { checks[name] = false; } };
+    const within = (ms, promise) => Promise.race([promise, new Promise(resolve => setTimeout(() => resolve('timeout'), ms))]);
+    await attempt('origin', () => location.origin === 'gimpshop://app');
+    await attempt('bridge-v1', () => typeof globalThis.gimpshopDesktop === 'object' && globalThis.gimpshopDesktop.version === 1 && Object.isFrozen(globalThis.gimpshopDesktop));
+    await attempt('bridge-capabilities', async () => {
+      const reply = await globalThis.gimpshopDesktop.invoke('capabilities', {});
+      return reply.ok === true && reply.value.version === 1 && reply.value.sections.includes('window');
+    });
+    await attempt('no-require', () => typeof require === 'undefined');
+    await attempt('no-process', () => typeof process === 'undefined');
+    await attempt('opfs', async () => typeof (await navigator.storage.getDirectory()).getFileHandle === 'function');
+    await attempt('indexeddb', () => new Promise(resolve => {
+      const request = indexedDB.open('gimpshop-desktop-smoke', 1);
+      request.onsuccess = () => { request.result.close(); indexedDB.deleteDatabase('gimpshop-desktop-smoke'); resolve(true); };
+      request.onerror = () => resolve(false);
+    }));
+    await attempt('directory-picker', () => typeof showDirectoryPicker === 'function');
+    await attempt('service-worker-rejects', async () => {
+      if (!('serviceWorker' in navigator)) return true;
+      return navigator.serviceWorker.register('/sw.js').then(() => false, () => true);
+    });
+    await attempt('csp-header', async () => {
+      const response = await fetch('/index.html');
+      const csp = response.headers.get('content-security-policy') || '';
+      return response.ok && csp.includes("script-src 'self'");
+    });
+    await attempt('csp-blocks-eval', () => { try { (0, eval)('1'); return false; } catch { return true; } });
+    await attempt('srcdoc-has-no-bridge', () => new Promise(resolve => {
+      const frame = document.createElement('iframe');
+      frame.srcdoc = '<p>smoke</p>';
+      frame.style.display = 'none';
+      frame.onload = () => { const seen = frame.contentWindow.gimpshopDesktop; frame.remove(); resolve(seen === undefined); };
+      document.body.appendChild(frame);
+    }));
+    await attempt('blob-worker', () => {
+      const url = URL.createObjectURL(new Blob(['postMessage(7)'], { type: 'text/javascript' }));
+      const worker = new Worker(url);
+      return within(5000, new Promise(resolve => { worker.onmessage = e => resolve(e.data === 7); worker.onerror = () => resolve(false); }))
+        .then(result => { worker.terminate(); URL.revokeObjectURL(url); return result === true; });
+    });
+    await attempt('export-encode-worker', async () => {
+      const url = ${JSON.stringify(workerUrl)};
+      if (url === null) return false;
+      const response = await fetch(url);
+      if (!response.ok || !(response.headers.get('content-type') || '').startsWith('text/javascript')) return false;
+      const worker = new Worker(url, { type: 'module' });
+      const result = await within(3000, new Promise(resolve => { worker.onerror = () => resolve(false); }));
+      worker.terminate();
+      return result === 'timeout';
+    });
+    await attempt('window-open-blocked', () => window.open('about:blank') === null);
+    return checks;
+  })()`;
+}
+
+/** The editor's lazy export-encode worker (`exportEncode.worker.ts`), as the build names it. */
+function findExportWorker(root: string): string | null {
+  for (const [folder, pattern] of [
+    ['worker-lazy', /^codec-worker-export-[-\w]+\.js$/u],
+    ['assets', /^exportEncode\.worker[-.\w]*\.js$/u],
+  ] as const) {
+    try {
+      const name = readdirSync(nodePath.join(root, folder)).find(file => pattern.test(file));
+      if (name !== undefined) return `gimpshop://app/${folder}/${name}`;
+    } catch {
+      // The folder may not exist in this build.
+    }
+  }
+  return null;
+}
+
+async function runSmoke(
+  window: BrowserWindow,
+  root: string,
+  sections: LoadedSections,
+  denials: Record<string, number>,
+): Promise<Record<string, boolean>> {
+  const checks: Record<string, boolean> = {};
+  try {
+    const rendered = await window.webContents.executeJavaScript(rendererChecks(findExportWorker(root)), true) as unknown;
+    if (typeof rendered === 'object' && rendered !== null) {
+      for (const [name, ok] of Object.entries(rendered)) checks[name] = ok === true;
+    } else {
+      checks.renderer = false;
+    }
+  } catch {
+    checks.renderer = false;
+  }
+  checks['window-open-denied-by-handler'] = (denials['window-open'] ?? 0) >= 1;
+
+  // Chromium asks will-frame-navigate first; a refusal there means will-navigate never fires.
+  const navigationDenials = () => (denials.navigate ?? 0) + (denials['frame-navigate'] ?? 0);
+  const before = navigationDenials();
+  try {
+    await window.webContents.executeJavaScript("location.assign('https://example.com/'); true", true);
+  } catch {
+    // The page may already be unloading; the counters below decide.
+  }
+  await new Promise(resolve => setTimeout(resolve, 750));
+  checks['navigation-blocked'] = navigationDenials() > before && isAppUrl(window.webContents.getURL());
+
+  Object.assign(checks, await smokeSections(sections));
+  return checks;
+}
