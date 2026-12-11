@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8a080b70487072d7b59148fc8a0386ed97984943",
-  "editorRevision": "8a080b70487072d7b59148fc8a0386ed97984943",
+  "qualifiedBase": "a39705c0a21879fb9573d5f1fd89b8ef3d570fe1",
+  "editorRevision": "a39705c0a21879fb9573d5f1fd89b8ef3d570fe1",
   "files": [
     {
       "path": "index.html",
@@ -9871,8 +9871,8 @@
     },
     {
       "path": "src/lib/platform/runWakeLock.ts",
-      "sha256": "7491021776f14465add947cbf918404e9af8fb4d20424095e2a4abee1b1d633b",
-      "bytes": 2932
+      "sha256": "5a2acceb12f5c43ca0c74c3b338577bb3e46469e9ce260fb6eb17f75b9de5546",
+      "bytes": 4980
     },
     {
       "path": "src/lib/platform/sessionRecovery.ts",
