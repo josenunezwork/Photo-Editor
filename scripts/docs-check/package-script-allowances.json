@@ -36,6 +36,66 @@
       "from": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/eslint/",
       "to": "node scripts/gate/lint.mjs",
       "reason": "r-oxlint: lint runs through scripts/gate/lint.mjs, oxlint for the rules it implements and eslint (same cache flags) for the rest; GIMPSHOP_LINT=eslint or a missing oxlint runs the old plain eslint command."
+    },
+    {
+      "script": "dev",
+      "from": "vite",
+      "to": "node node_modules/vite/bin/vite.js",
+      "reason": "desk-vitebin: vite and rolldown-vite both declare a vite bin, so node_modules/.bin/vite can be rolldown-vite (which ships application source in the maps); scripts that run Vite name it by package path, like scripts/gate/build.mjs and desktop/scripts/packagePlan.mjs."
+    },
+    {
+      "script": "build",
+      "from": "tsc -b && vite build",
+      "to": "tsc -b && node node_modules/vite/bin/vite.js build",
+      "reason": "desk-vitebin: vite and rolldown-vite both declare a vite bin, so node_modules/.bin/vite can be rolldown-vite (which ships application source in the maps); scripts that run Vite name it by package path, like scripts/gate/build.mjs and desktop/scripts/packagePlan.mjs."
+    },
+    {
+      "script": "preview",
+      "from": "vite preview",
+      "to": "node node_modules/vite/bin/vite.js preview",
+      "reason": "desk-vitebin: vite and rolldown-vite both declare a vite bin, so node_modules/.bin/vite can be rolldown-vite (which ships application source in the maps); scripts that run Vite name it by package path, like scripts/gate/build.mjs and desktop/scripts/packagePlan.mjs."
+    },
+    {
+      "script": "automation:ai-companion",
+      "from": "GIMPSHOP_LOCAL_AI=1 vite --host 127.0.0.1",
+      "to": "GIMPSHOP_LOCAL_AI=1 node node_modules/vite/bin/vite.js --host 127.0.0.1",
+      "reason": "desk-vitebin: vite and rolldown-vite both declare a vite bin, so node_modules/.bin/vite can be rolldown-vite (which ships application source in the maps); scripts that run Vite name it by package path, like scripts/gate/build.mjs and desktop/scripts/packagePlan.mjs."
+    },
+    {
+      "script": "automation:ai-companion:win",
+      "from": "set GIMPSHOP_LOCAL_AI=1&& vite --host 127.0.0.1",
+      "to": "set GIMPSHOP_LOCAL_AI=1&& node node_modules/vite/bin/vite.js --host 127.0.0.1",
+      "reason": "desk-vitebin: vite and rolldown-vite both declare a vite bin, so node_modules/.bin/vite can be rolldown-vite (which ships application source in the maps); scripts that run Vite name it by package path, like scripts/gate/build.mjs and desktop/scripts/packagePlan.mjs."
+    },
+    {
+      "script": "dev:engine",
+      "from": "VITE_AGENTIC_BUILD=true vite --host 127.0.0.1",
+      "to": "VITE_AGENTIC_BUILD=true node node_modules/vite/bin/vite.js --host 127.0.0.1",
+      "reason": "desk-vitebin: vite and rolldown-vite both declare a vite bin, so node_modules/.bin/vite can be rolldown-vite (which ships application source in the maps); scripts that run Vite name it by package path, like scripts/gate/build.mjs and desktop/scripts/packagePlan.mjs."
+    },
+    {
+      "script": "automation:agent-companion",
+      "from": "GIMPSHOP_LOCAL_AI=1 GIMPSHOP_AGENT_RUNS=1 vite --host 127.0.0.1",
+      "to": "GIMPSHOP_LOCAL_AI=1 GIMPSHOP_AGENT_RUNS=1 node node_modules/vite/bin/vite.js --host 127.0.0.1",
+      "reason": "desk-vitebin: vite and rolldown-vite both declare a vite bin, so node_modules/.bin/vite can be rolldown-vite (which ships application source in the maps); scripts that run Vite name it by package path, like scripts/gate/build.mjs and desktop/scripts/packagePlan.mjs."
+    },
+    {
+      "script": "automation:agent-companion:win",
+      "from": "set GIMPSHOP_LOCAL_AI=1&& set GIMPSHOP_AGENT_RUNS=1&& vite --host 127.0.0.1",
+      "to": "set GIMPSHOP_LOCAL_AI=1&& set GIMPSHOP_AGENT_RUNS=1&& node node_modules/vite/bin/vite.js --host 127.0.0.1",
+      "reason": "desk-vitebin: vite and rolldown-vite both declare a vite bin, so node_modules/.bin/vite can be rolldown-vite (which ships application source in the maps); scripts that run Vite name it by package path, like scripts/gate/build.mjs and desktop/scripts/packagePlan.mjs."
+    },
+    {
+      "script": "automation:mcp-companion",
+      "from": "GIMPSHOP_LOCAL_AI=1 GIMPSHOP_MCP=1 vite --host 127.0.0.1",
+      "to": "GIMPSHOP_LOCAL_AI=1 GIMPSHOP_MCP=1 node node_modules/vite/bin/vite.js --host 127.0.0.1",
+      "reason": "desk-vitebin: vite and rolldown-vite both declare a vite bin, so node_modules/.bin/vite can be rolldown-vite (which ships application source in the maps); scripts that run Vite name it by package path, like scripts/gate/build.mjs and desktop/scripts/packagePlan.mjs."
+    },
+    {
+      "script": "automation:mcp-companion:win",
+      "from": "set GIMPSHOP_LOCAL_AI=1&& set GIMPSHOP_MCP=1&& vite --host 127.0.0.1",
+      "to": "set GIMPSHOP_LOCAL_AI=1&& set GIMPSHOP_MCP=1&& node node_modules/vite/bin/vite.js --host 127.0.0.1",
+      "reason": "desk-vitebin: vite and rolldown-vite both declare a vite bin, so node_modules/.bin/vite can be rolldown-vite (which ships application source in the maps); scripts that run Vite name it by package path, like scripts/gate/build.mjs and desktop/scripts/packagePlan.mjs."
     }
   ]
 }
