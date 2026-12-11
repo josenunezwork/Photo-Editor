@@ -1,6 +1,6 @@
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { PROJECT_METHOD_APPLY_CHUNK_SIZE, PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome, type ProjectMethodReviewOverride } from './projectMethodTypes';
-import type { CapturedMethodJournalWrite, MethodJournalWrite, PrefetchedMethodUndoTarget, ProjectMethodStageResult, ProjectMethodStoppedRunRelease } from './projectMethodStorage';
+import type { CapturedMethodJournalWrite, MethodJournalWrite, PrefetchedMethodUndoTarget, ProjectMethodRunPlan, ProjectMethodStageResult, ProjectMethodStoppedRunRelease } from './projectMethodStorage';
 import type { LibraryProject } from '@/lib/library/types';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import {
@@ -1579,9 +1579,10 @@ export class AutomationJobsDatabase {
     return (await this.loadMethodStorage()).readMethodPublicationData(operationId);
   }
 
-  async stageMethodCandidate(jobId: string, fence: AutomationJobFence, input: ProjectMethodCandidateRecord): Promise<ProjectMethodStageResult> {
+  /** `runPlan`: the serial run's plan and its parse, so the stage skips the per-photo reload (see `ProjectMethodRunPlan`). */
+  async stageMethodCandidate(jobId: string, fence: AutomationJobFence, input: ProjectMethodCandidateRecord, runPlan?: ProjectMethodRunPlan): Promise<ProjectMethodStageResult> {
     const candidate = structuredClone(input);
-    return (await this.loadMethodStorage()).stageMethodCandidate(jobId, fence, candidate);
+    return (await this.loadMethodStorage()).stageMethodCandidate(jobId, fence, candidate, undefined, runPlan);
   }
 
   /** The private method worker verifies the candidate against this plan before transferring ownership. */

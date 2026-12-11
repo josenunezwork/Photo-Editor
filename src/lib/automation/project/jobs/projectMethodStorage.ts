@@ -18,7 +18,7 @@ import {
   type AutomationJobLoadResult,
   type AutomationJobMutationResult,
 } from './database';
-import { methodCandidateByteLength, validateMethodCandidate } from './projectMethodCandidate';
+import { methodCandidateByteLength, validateMethodCandidate, type ParsedProjectMethodPlan } from './projectMethodCandidate';
 import { adoptEncodedCandidate, decodeStoredCandidate, encodeStoredCandidate, takeEncodedCandidate, type EncodedStoredCandidate } from './projectMethodCandidateCodec';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { projectMethodTargetCurrent, projectMethodTargetHead, sameProjectMethodSourceHead } from './projectMethodPlan';
@@ -179,6 +179,13 @@ const CANDIDATE_STORAGE_TOTAL_ID = 'method-candidate-storage-total-v1';
 const MAX_CANDIDATE_STORAGE_BYTES = 4 * 1024 ** 3;
 
 /** Staging adds one refusal of its own: the prepared-results limit, with the sizes a person needs to act on it. */
+/**
+ * The serial run's own plan and its `readProjectMethodPlan` result, built once per run from the same plan object. Staging
+ * with it skips only the per-photo job reload and plan parse: the candidate is still checked against `parsed`, and the
+ * transaction still decodes the stored row and refuses unless its plan equals `plan`.
+ */
+export interface ProjectMethodRunPlan { readonly plan: AutomationJobPlan; readonly parsed: ParsedProjectMethodPlan }
+
 export type ProjectMethodStageResult = AutomationJobMutationResult
   | { status: 'storage-full'; neededBytes: number; heldByOtherJobs: number };
 
@@ -326,10 +333,14 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
 
     /** Candidate bytes and their successful item receipt settle together, without a Library write. */
     async stageMethodCandidate(jobId: string, authority: AutomationJobFence | { readonly reviewFailure: string },
-      candidate: ProjectMethodCandidateRecord, verifiedWorkerPlan?: AutomationJobPlan): Promise<ProjectMethodStageResult> {
-      const checkedPlan = verifiedWorkerPlan ?? (await ports.load(jobId)).job?.plan;
+      candidate: ProjectMethodCandidateRecord, verifiedWorkerPlan?: AutomationJobPlan, runPlan?: ProjectMethodRunPlan): Promise<ProjectMethodStageResult> {
+      // A serial run passes its plan so each photo skips the reload and full decode; the transaction proves it below.
+      const ownRunPlan = verifiedWorkerPlan ? undefined : runPlan;
+      const checkedPlan = verifiedWorkerPlan ?? ownRunPlan?.plan ?? (await ports.load(jobId)).job?.plan;
       if (!checkedPlan || checkedPlan.kind !== PROJECT_METHOD_JOB_KIND || candidate.jobId !== jobId
-        || (!verifiedWorkerPlan && !await validateMethodCandidate(checkedPlan, candidate))) return { status: 'invalid-transition' };
+        || (!verifiedWorkerPlan && !await validateMethodCandidate(checkedPlan, candidate, ownRunPlan ? { parsedPlan: ownRunPlan.parsed } : undefined))) {
+        return { status: 'invalid-transition' };
+      }
       // The per-candidate refusal stays on raw bytes; the store and its totals count the compressed row.
       const preEncoded = takeEncodedCandidate(candidate);
       if (methodCandidateByteLength(candidate) > 1024 ** 3) return { status: 'invalid-transition' };
@@ -461,14 +472,16 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       if (!expectedPixelDigest || !nextMarginTextRevealedFailureValid(nextFailureJson, expectedPixelDigest)) {
         return { status: 'invalid-transition' };
       }
-      const checked = await ports.load(jobId);
-      const scope = checked.job?.plan.projectMethod;
+      // The same proven read as the write below: a tampered, corrupt or changed plan still takes the full decoder.
+      const checkedJob = (await ports.transact(AUTOMATION_JOBS_STORE, 'readonly', async ({ store }) =>
+        decodeStageRecord(await requestResult(store(AUTOMATION_JOBS_STORE).get(jobId)))))?.record ?? null;
+      const scope = checkedJob?.plan.projectMethod;
       const target = scope?.targets[ordinal];
-      const projectId = checked.job?.plan.target.kind === 'project' ? checked.job.plan.target.projectId : null;
-      if (!checked.job || checked.job.plan.kind !== PROJECT_METHOD_JOB_KIND || !scope || !target || !projectId) {
+      const projectId = checkedJob?.plan.target.kind === 'project' ? checkedJob.plan.target.projectId : null;
+      if (!checkedJob || checkedJob.plan.kind !== PROJECT_METHOD_JOB_KIND || !scope || !target || !projectId) {
         return { status: 'invalid-transition' };
       }
-      const planJson = canonicalJson(checked.job.plan);
+      const checkedPlan = checkedJob.plan;
       const expectedHead = projectMethodTargetHead(target);
       const locked = await withProjectPhotoWrite<AutomationJobMutationResult>(projectId, target.documentRefId, async () => {
         const currentProject = await readProject(projectId);
@@ -484,7 +497,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           const summary = record.batchSummary;
           const liveTarget = record.plan.projectMethod?.targets[ordinal];
           const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
-          if (canonicalJson(record.plan) !== planJson || !summary || summary.activeOrdinal !== null || !liveTarget
+          if (!sameCanonicalValue(record.plan, checkedPlan) || !summary || summary.activeOrdinal !== null || !liveTarget
             || !sameProjectMethodSourceHead(projectMethodTargetHead(liveTarget), expectedHead)
             || !item || item.status !== 'skipped' || item.methodResult || item.methodKeep
             || !item.needsCheck || item.methodFailureJson !== expectedFailureJson) return { status: 'invalid-transition' };
@@ -510,7 +523,6 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
     /** Called under the photo write lock. A full-raster refusal has no publication intent to reconcile. */
     async recordMethodRasterFailure(plan: AutomationJobPlan, jobId: string, ordinal: number, payloadDigest: string,
       receipt: LocalMethodReceipt, reason: string): Promise<AutomationJobMutationResult> {
-      const planJson = canonicalJson(plan);
       const failureJson = canonicalJson(receipt);
       const result = await ports.transact<AutomationJobMutationResult>(
         [AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
@@ -522,7 +534,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
           const target = job?.plan.projectMethod?.targets[ordinal];
           const summary = job?.batchSummary;
-          if (!job || job.lease || !job.plan.projectMethod?.reviewDrafts || canonicalJson(job.plan) !== planJson || !summary || !target || item?.status !== 'succeeded'
+          if (!job || job.lease || !job.plan.projectMethod?.reviewDrafts || !sameCanonicalValue(job.plan, plan) || !summary || !target || item?.status !== 'succeeded'
             || item.methodKeep || !item.methodResult || item.methodResult.payloadDigest !== payloadDigest
             || !receipt.failures.length || receipt.pixelDigest !== projectMethodSource(target).pixelDigest
             || !await requestResult(candidates.getKey(item.methodResult.candidateId))) return { status: 'invalid-transition' };

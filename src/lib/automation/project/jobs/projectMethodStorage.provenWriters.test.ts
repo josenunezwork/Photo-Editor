@@ -107,7 +107,7 @@ interface WriterCase {
   readonly prepare?: (s: Setup) => Promise<void>;
   /** The nth write of this kind (n = 0, 1, 2, ...), each on its own photo where the write is one-shot. */
   readonly write: (s: Setup, n: number, database: AutomationJobsDatabase) => Promise<{ status: string }>;
-  /** Full decodes the write makes outside its transaction (Review's pre-check `load`), which this lane leaves alone. */
+  /** Full decodes the write makes outside its transaction (none since p-provenstage proved Review's pre-check read). */
   readonly outsideDecodes?: number;
 }
 
@@ -155,7 +155,6 @@ const cases: WriterCase[] = [
           methodFailureJson: marginFailure('margin-text') });
       }
     },
-    outsideDecodes: 1,
     write: (_s, n, database) => database.updateReviewedMethodFailure(JOB, HELD + n,
       { kind: 'margin-text-leave-out', marginText: {} } as never, marginFailure('margin-text'), marginFailure('subject-cut'), 'Subject cut.'),
   },

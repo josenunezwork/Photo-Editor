@@ -373,6 +373,8 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
   markProjectMethodTiming('prepare.start');
   const parsed = await readProjectMethodPlan(job.plan);
   const { scope, version, proof, projectId } = parsed;
+  // Each staged photo checks its candidate against this parse and proves the stored plan equal to it in its transaction.
+  const runPlan = { plan: job.plan, parsed };
   try {
     await requireCurrentProjectLook(version);
   } catch (error) {
@@ -631,7 +633,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
           () => createMethodCandidateRecord(job.id, ordinal, result, undefined, projectMethodTargetHead(target))); }
         catch { requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true)); continue; }
         try {
-          const stored = await measureProjectMethodTiming('prepare.stage', () => database.stageMethodCandidate(job.id, fence, record));
+          const stored = await measureProjectMethodTiming('prepare.stage', () => database.stageMethodCandidate(job.id, fence, record, runPlan));
           if (stored.status === 'storage-full') {
             const ownBytes = (await database.load(job.id)).job?.batchSummary?.candidateStorageBytes;
             // As on the worker path: a pause helps only when removing other runs' results would make room.
