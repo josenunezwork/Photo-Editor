@@ -9,6 +9,19 @@ import type { Rect, Size } from '@/lib/marketplace/types';
 import { buildRebuiltShadowField } from './groundedContactShadow';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Types and Options                           — Fill options, framed-subject input and the results both entry points return.
+//   2. Encode Fast Path and Tuning Constants       — Exact pow-free sRGB encode, fast-path test hooks and the rim and shadow thresholds.
+//   3. Colour, Coverage and Distance Helpers       — Hex parsing, sweep sampling, coverage boxes, near-outside bands and halo tests.
+//   4. Foreground Decontamination                  — decontaminateSubjectForeground unmixes edge spill and normalizes glass transmission.
+//   5. Studio Shadow Filtering and Contact Shadow  — Kept-shadow filtering, soft-edge shade carry and shadow compositing onto the background.
+//   6. Enclosed Backdrop                           — findEnclosedBackdrop marks backdrop seen through gaps the outline closed over.
+//   7. Background Replacement                      — replaceSubjectBackground swaps the backdrop at 1:1 with decontamination and shadow policy.
+//   8. Framing                                     — wholeProductBounds and frameSubjectOnBackground centre and scale the product onto a target canvas.
+//   9. Test Hooks                                  — Private frame-render helpers exposed for reference-copy tests.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ────────────────────────────────────────────────────────────────────────────
+
 /**
  * The table held in a module binding: under vite-node (the CLI pipelines) an imported binding is a getter on the module
  * namespace, and the per-pixel loops here read it hundreds of millions of times per 12 MP photo.
@@ -17,6 +30,8 @@ const SRGB8_TO_LINEAR: Float64Array = SRGB8_TO_LINEAR_TABLE;
 
 export { buildRebuiltShadowField, type RebuiltShadowStats } from './groundedContactShadow';
 export { extractGroundedContactShadowAlpha8, tightenSubjectEdgeSpill, upsampleAlpha8Bilinear } from './subjectMattePreparation';
+
+// ── 1. Types and Options ────────────────────────────────────────────────────
 
 export type ContactShadowPolicy = 'keep' | 'rebuild' | 'none';
 
@@ -105,6 +120,8 @@ export interface FramedSubjectResult {
   readonly sourceBbox: Rect;
 }
 
+// ── 2. Encode Fast Path and Tuning Constants ────────────────────────────────
+
 /**
  * `encodeLinear` without a `pow` per call: the 255 linear-light values where its rounded code steps up are found once
  * by bisection on `encodeLinear` itself, and a value is placed between them through a bucket table. Within
@@ -164,6 +181,8 @@ const RIM_MAX_RESIDUAL = 0.004;
  */
 const RIM_MIN_BACKDROP_CHANGE = 0.02;
 const SHADOW_FOOTPRINT_MIN = 0.005;
+
+// ── 3. Colour, Coverage and Distance Helpers ────────────────────────────────
 
 function smoothstep(edge0: number, edge1: number, value: number): number {
   const t = Math.max(0, Math.min(1, (value - edge0) / Math.max(1e-6, edge1 - edge0)));
@@ -423,6 +442,8 @@ function squaredDistanceLean(sites: Uint8Array, width: number, height: number): 
   }
   return squaredDistanceTransformInto(sites, width, height, new Int32Array(width * height));
 }
+
+// ── 4. Foreground Decontamination ───────────────────────────────────────────
 
 const COMPASS_DIRS = [
   [-1, 0], [1, 0], [0, -1], [0, 1],
@@ -811,6 +832,8 @@ export function decontaminateSubjectForeground(input: {
   return { foreground, alpha, glassModified, ...(bodyAltered ? { bodyAltered: true } : {}) };
 }
 
+// ── 5. Studio Shadow Filtering and Contact Shadow ───────────────────────────
+
 /**
  * Filters a candidate studio-sweep darkening field so only genuine smooth contact shadows survive:
  * (a) connected to the product silhouette through continuous darkening,
@@ -1154,6 +1177,8 @@ export function addSubjectContactShadow(
   return output;
 }
 
+// ── 6. Enclosed Backdrop ────────────────────────────────────────────────────
+
 /** Share of a patch's surround that must be product, clearly unlike the backdrop, for the patch to be a see-through gap. */
 const ENCLOSED_BACKDROP_CONTRAST = 0.75;
 /** Share of a patch's surround that may lie outside the outline before it stops counting as enclosed. */
@@ -1273,6 +1298,8 @@ export function findEnclosedBackdrop(input: {
   return enclosed;
 }
 
+// ── 7. Background Replacement ───────────────────────────────────────────────
+
 /**
  * Replaces the background behind a subject matte at 1:1 resolution with edge decontamination
  * and configurable contact-shadow preservation or synthesis. Shared by Ask and batch stages.
@@ -1373,6 +1400,8 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
     ...(bodyAltered ? { bodyAltered: true } : {}),
   };
 }
+
+// ── 8. Framing ──────────────────────────────────────────────────────────────
 
 /**
  * Measures full product extent including thin parts (`alpha >= 0.12`, such as laces, straps and glass rims)
@@ -1669,6 +1698,8 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
   const resampledSource = resampleSourceOpaque({ width: sw, height: sh, data: sourceForResample }, transform);
   return { ...result, resampledSource };
 }
+
+// ── 9. Test Hooks ───────────────────────────────────────────────────────────
 
 /** Test hook: the private helpers the frame render calls, so a test can hold a reference copy of the render itself. */
 export const frameRenderHelpersForTest = {
