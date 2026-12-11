@@ -126,7 +126,7 @@ describe('whole-layer worker: filters WASM preload on first Retinex', () => {
     // Posted in the same turn: no await was added in front of a method outside the preload set.
     expect(posted).toHaveLength(1);
     const { WHOLE_LAYER_FILTERS } = await import('./wholeLayerFilterRegistry');
-    const expected = WHOLE_LAYER_FILTERS.equalizeImage.process({ width: 8, height: 6, data: px.slice() }, {});
+    const expected = WHOLE_LAYER_FILTERS.equalizeImage.process({ width: 8, height: 6, data: px.slice() });
     expect(new Uint8ClampedArray(posted[0].message.pixels as ArrayBuffer)).toEqual(new Uint8ClampedArray(expected.data));
 
     const target = new Uint8ClampedArray([100, 100, 100, 255, 110, 110, 110, 255]);
