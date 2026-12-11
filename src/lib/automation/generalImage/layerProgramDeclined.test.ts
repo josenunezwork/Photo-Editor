@@ -164,7 +164,7 @@ describe('the plan request offers declined on plan turns only', () => {
   it('adds the instruction and the optional schema field to a fresh plan turn and nowhere else', () => {
     const program: LayerProgram = {
       programId: 'lp-d', sourceSha256: 'a'.repeat(64), steerEpoch: 0, intent: r08.intent, queries: [],
-      pre: [exposure('bright', { pick: 1 }) as LayerProgram['pre'][number]], reframe: null, post: [], attempts: [],
+      pre: [exposure('bright', { pick: 1 }) as unknown as LayerProgram['pre'][number]], reframe: null, post: [], attempts: [],
     };
     const contexts: Record<string, GeneralImageLayerProgramContext> = {
       plan: planContext,
