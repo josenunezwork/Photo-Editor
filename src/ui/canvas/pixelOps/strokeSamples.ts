@@ -126,9 +126,7 @@ function strokeToSourceSample(
  * Coverage-scaled source sample for a stroke.
  *
  * With no `rect` this visits and allocates the whole drawable — `stroke.width *
- * stroke.height * 4` bytes, 64 MiB on a 4096² layer — which is what
- * {@link healPixelsFromStroke} needs, because its membrane solve indexes the
- * result with the full `stroke.width` stride.
+ * stroke.height * 4` bytes, 64 MiB on a 4096² layer.
  *
  * With a `rect` it visits only that rectangle and returns a tightly packed
  * `rect.w * rect.h * 4` buffer, ready to hand to `applyImageRegion` without a
@@ -154,12 +152,33 @@ export function clonePixelsFromStroke(
   // A fresh allocation is already zero; a reused one still holds the previous
   // frame's rect, at a different origin and stride.
   out?.fill(0);
+  cloneWalk(stroke, source, sampleOffset, sampleSpace, layerGeometry, { x: originX, y: originY, w: width, h: height }, data, width, originX, originY, sourceOrigin);
+  return data;
+}
+/**
+ * Write the coverage-scaled source sample of every covered pixel in `walk` into
+ * `data`, whose pixel (0, 0) is stroke pixel (`dataX`, `dataY`) and whose rows
+ * are `stride` pixels wide. Uncovered pixels are left as they are.
+ */
+function cloneWalk(
+  stroke: BrushStroke,
+  source: ExportPixelBuffer,
+  sampleOffset: LocalPoint,
+  sampleSpace: 'document' | 'layer',
+  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null,
+  walk: StrokeDirtyRect,
+  data: Uint8Array,
+  stride: number,
+  dataX: number,
+  dataY: number,
+  sourceOrigin: LocalPoint,
+): void {
+  for (let row = 0; row < walk.h; row += 1) {
+    const y = walk.y + row;
+    const targetRow = (y - dataY) * stride - dataX;
 
-  for (let row = 0; row < height; row += 1) {
-    const y = originY + row;
-
-    for (let column = 0; column < width; column += 1) {
-      const x = originX + column;
+    for (let column = 0; column < walk.w; column += 1) {
+      const x = walk.x + column;
       const coverage = strokeCoverageAt(stroke, x, y);
 
       if (coverage <= 0) {
@@ -173,15 +192,60 @@ export function clonePixelsFromStroke(
       }
 
       const sourceOffset = (sample.sy * source.width + sample.sx) * 4;
-      const targetOffset = (row * width + column) * 4;
+      const targetOffset = (targetRow + x) * 4;
       data[targetOffset] = source.data[sourceOffset] ?? 0;
       data[targetOffset + 1] = source.data[sourceOffset + 1] ?? 0;
       data[targetOffset + 2] = source.data[sourceOffset + 2] ?? 0;
       data[targetOffset + 3] = Math.round((source.data[sourceOffset + 3] ?? 0) * coverage);
     }
   }
-
-  return data;
+}
+/**
+ * The smallest rect holding every pixel with coverage: the stroke's dirty rect
+ * united with a scan of its coverage buffer. The scan matters for a symmetry
+ * fork, which writes into the buffer it shares with its siblings but keeps only
+ * its own bounds; the dirty rect matters for dabs still deferred, which extend
+ * the bounds before they reach the buffer. A sparse buffer is scanned tile by
+ * tile, so the cost follows the painted tiles, not the layer.
+ */
+function strokeCoverageExtent(stroke: BrushStroke): StrokeDirtyRect | null {
+  const dirty = strokeDirtyRect(stroke);
+  const coverage = strokeCoverageSource(stroke);
+  let found = null as StrokeDirtyRect | null;
+  if (coverage instanceof Float32Array) {
+    let x0 = stroke.width;
+    let y0 = stroke.height;
+    let x1 = -1;
+    let y1 = -1;
+    const height = Math.min(stroke.height, Math.floor(coverage.length / Math.max(1, stroke.width)));
+    for (let y = 0; y < height; y += 1) {
+      const row = y * stroke.width;
+      for (let x = 0; x < stroke.width; x += 1) {
+        if ((coverage[row + x] ?? 0) > 0) {
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          y1 = y;
+        }
+      }
+    }
+    if (x1 >= 0) found = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  } else {
+    // A reader that cannot bound its coverage is walked whole, as before.
+    if (!coverage.rectCoverageBounds) return stroke.width > 0 && stroke.height > 0 ? { x: 0, y: 0, w: stroke.width, h: stroke.height } : null;
+    const bounds = coverage.rectCoverageBounds(0, 0, stroke.width, stroke.height);
+    if (bounds) found = { x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height };
+  }
+  if (!dirty) return found;
+  if (!found) return dirty;
+  const x = Math.min(dirty.x, found.x);
+  const y = Math.min(dirty.y, found.y);
+  return {
+    x,
+    y,
+    w: Math.max(dirty.x + dirty.w, found.x + found.w) - x,
+    h: Math.max(dirty.y + dirty.h, found.y + found.h) - y,
+  };
 }
 /**
  * One frame's rect-packed clone sample, reusing the session's buffer.
@@ -381,8 +445,14 @@ export function healPixelsFromStroke(
   sampleSpace: 'document' | 'layer',
   layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null,
 ): Uint8Array {
-  // Baseline: covered pixels carry raw source RGB + coverage-scaled source alpha.
-  const output = clonePixelsFromStroke(stroke, source, sampleOffset, sampleSpace, layerGeometry);
+  // Baseline: covered pixels carry raw source RGB + coverage-scaled source alpha,
+  // laid out over the whole drawable (the caller uploads it at full size) but
+  // walked only over the coverage extent: every other pixel stays transparent.
+  const output = new Uint8Array(stroke.width * stroke.height * 4);
+  const extent = strokeCoverageExtent(stroke);
+  if (extent) {
+    cloneWalk(stroke, source, sampleOffset, sampleSpace, layerGeometry, extent, output, stroke.width, 0, 0, { x: 0, y: 0 });
+  }
 
   const covered = strokeDirtyRect(stroke);
   // Destination must line up with the stroke buffer (both are active-layer source space).
