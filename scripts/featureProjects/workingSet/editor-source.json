@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3f079322ff8d1404f65f0b46b84cb65f9680b664",
-  "editorRevision": "3f079322ff8d1404f65f0b46b84cb65f9680b664",
+  "qualifiedBase": "2f81168ab9eda5835fc11cfae140d11173579070",
+  "editorRevision": "2f81168ab9eda5835fc11cfae140d11173579070",
   "files": [
     {
       "path": "index.html",
@@ -17976,8 +17976,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "8ef2b145c986c2b7f2264bf86ad7f2657c7fc8320e7872d54c4cb1a85829e518",
-      "bytes": 135385
+      "sha256": "645a6bc4162b1d6a84d6e889b70550922191a0b518b6dce04aabb011559b4f13",
+      "bytes": 140092
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReviewMoreMenu.tsx",
@@ -18021,8 +18021,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodStorefrontTile.tsx",
-      "sha256": "b9170395dad46c7bf7cac6d73570b29e7338274c9076e4b5f2b429f5acb4b068",
-      "bytes": 2631
+      "sha256": "8f0b5c8781973ab64a5e2ebf77904e2f6e0df8f6358af0cb66d315b08d832161",
+      "bytes": 2914
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodTeachStep.tsx",
@@ -18270,14 +18270,19 @@
       "bytes": 5823
     },
     {
+      "path": "src/ui/projects/project-methods-lazy/projectMethodResultDifference.ts",
+      "sha256": "ff8b86ee7f7989f7d1de41419edaeccbd6dbd3d74df7f5c1b4bb369eb3fced73",
+      "bytes": 12391
+    },
+    {
       "path": "src/ui/projects/project-methods-lazy/projectMethodRetryCount.ts",
       "sha256": "875e6d4699ad6c9a505048b2018020bb4727ff520adac0a3b7749d9e6ceeb031",
       "bytes": 1799
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodReviewCopy.ts",
-      "sha256": "60f186a461ca7899ba173f59a086c01a509fa8196c6e890b8bc5efb926aeefd6",
-      "bytes": 2793
+      "sha256": "e3f4bd9f50dcf985b4eaf79fc8985db86a3e69f84b1da6bcbfc972631abe94b4",
+      "bytes": 4719
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodReviewKeysCopy.ts",
