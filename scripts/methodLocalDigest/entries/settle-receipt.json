@@ -1,15 +1,17 @@
 {
-  "base": "89ecbc8cce1309a9d48b1f935247e9b5198bd49d79e5fcab8b9c264e70c9b665",
-  "accepted": "1c60453d6a9db214dbd0b704e02a7bf6c65f8b1955bed60009a1fe6fd5f5a6c7",
+  "base": "1c60453d6a9db214dbd0b704e02a7bf6c65f8b1955bed60009a1fe6fd5f5a6c7",
+  "accepted": "012826875587f45f217d20eb7ab8e1676ff86e84b7875d73ac3aeed3b2e8c5ac",
   "declarations": [
     {
-      "lane": "w-speckwire",
+      "lane": "w-isnetshare",
       "files": [
-        "src/lib/automation/generalImage/methodLocalRunner.ts",
-        "src/lib/marketplace/outlineSpecks.ts"
+        "scripts/catalogue/methodRun.ts",
+        "scripts/catalogue/methodWorker.ts",
+        "scripts/catalogue/sharedObjectModel.ts",
+        "scripts/marketplaceBatch/localObjectModel.ts"
       ],
-      "kind": "identity-change",
-      "reason": "The Method now drops tiny detached outline specks (under 0.05% of the product, 4 px to two wide gaps from it; refused for frame contact, any badge-sized piece, or detached candidates over 0.5% of the product) from one-product mattes made by the device's classical cutout routes, before framing. Photos whose matte kept base flecks are framed and written instead of held as detached-ink-islands (receipt records specksDropped). outlineSpecks.ts joins the digest list. Photos without such specks keep the same mask instance and output; every methodLocalRunner*/layerProgramFlow* test passes unchanged. Saved Looks must be qualified again."
+      "kind": "equivalent",
+      "reason": "Method runs of more than one forked worker run the object model (IS-Net) on one shared child per SAM worker group instead of one session per worker. Preprocessing and the probability plane stay in the worker; only model.run moves, on the same pinned bytes and thread count. Masks are byte-identical (methodWorker.sharedIsNet.test.ts compares the shared child with an own session on the real model; the isnetShare bench compares every output PNG and receipt of shared and per-worker runs). --jobs 1 and in-process runs are unchanged. scripts/catalogue/sharedObjectModel.ts is added to LOCAL_METHOD_IMPLEMENTATION_FILES (it carries the object model's input and output for the catalogue runner); adding it does not move the digest until the next bump."
     }
   ],
   "legacyIdentity": []

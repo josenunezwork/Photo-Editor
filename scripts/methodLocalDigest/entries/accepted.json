@@ -655,7 +655,7 @@
     {
       "file": "scripts/catalogue/methodRun.ts",
       "row": "07cd14519aaa954e339afae9dc5a0d1b3419afa15926d7d19fd97e38d1b53bd6",
-      "accepted": "07cd14519aaa954e339afae9dc5a0d1b3419afa15926d7d19fd97e38d1b53bd6"
+      "accepted": "1856afa7c4bb826217571fd41cc02cbb61efc3091aabf2287a0d924a1defd144"
     },
     {
       "file": "scripts/catalogue/methodRecurringCaptions.ts",
@@ -670,7 +670,7 @@
     {
       "file": "scripts/catalogue/methodWorker.ts",
       "row": "28dab81e17564ba0d8d156f4547f4bc80d737ebd85ae4dd1570e7895da716009",
-      "accepted": "28dab81e17564ba0d8d156f4547f4bc80d737ebd85ae4dd1570e7895da716009"
+      "accepted": "bddf49063bd887a9607810be0eb6955f64599451c96c371140eeca0cc4b353c7"
     },
     {
       "file": "scripts/catalogue/pngWasmEncoder.ts",
@@ -725,7 +725,7 @@
     {
       "file": "scripts/marketplaceBatch/localObjectModel.ts",
       "row": "85940943b379946acee574f7d3ebbb69a80e00ec64c3d0e65e60e63f3350e390",
-      "accepted": "85940943b379946acee574f7d3ebbb69a80e00ec64c3d0e65e60e63f3350e390"
+      "accepted": "05bdd159c942d469c046c2405547cd02583d29a31b0ac67915fa20c96e900f1f"
     },
     {
       "file": "src/lib/selection/subjectMask.ts",
@@ -1121,6 +1121,10 @@
       "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
       "row": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6",
       "accepted": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6"
+    },
+    {
+      "file": "scripts/catalogue/sharedObjectModel.ts",
+      "accepted": "8f0e41f55c9faca70086ec4144cb5f36417feebae82a9bb02d7af03007edc83e"
     }
   ]
 }
