@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "12a2805fa38c003205d403292429db936927dc5a",
-  "editorRevision": "12a2805fa38c003205d403292429db936927dc5a",
+  "qualifiedBase": "3558060ddc6a81ac7197dbfd957dbb87afd336b4",
+  "editorRevision": "3558060ddc6a81ac7197dbfd957dbb87afd336b4",
   "files": [
     {
       "path": "index.html",
@@ -1581,8 +1581,8 @@
     },
     {
       "path": "scripts/generalImageWorker/liveTask.ts",
-      "sha256": "bc76a5e63b6f7b39136b0631165c2853c52b637f36d5e4961d8e5fdbb4c4b50c",
-      "bytes": 41300
+      "sha256": "88e7184ac531930b1cdba9d4195689a0ac201f2b78baa3ac2b69c7b4270f24b9",
+      "bytes": 43370
     },
     {
       "path": "scripts/generalImageWorker/localDetailGuard.ts",
