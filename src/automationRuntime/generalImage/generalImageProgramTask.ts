@@ -897,6 +897,21 @@ export function createGeneralImageProgramTask<RequestToken>(
       const data = decodeGeneralImagePixels(toneReference);
       return data ? { width: toneReference.width, height: toneReference.height, data } : null;
     } : undefined;
+    // Owner 2026-12-11: plan and repair turns also show the planner each reference photo the person attached AND
+    // approved for sending (a disclosed approval), under the same shared-previews consent that sends the photo itself.
+    // Bounded like the finite critic's reference preview; built once, so every turn sends the same bytes.
+    let plannerReferencePreviewCache = null as readonly GeneralImagePreview[] | null;
+    const plannerReferencePreviews = (): readonly GeneralImagePreview[] => {
+      if (!captured.sharePreviews || personReferences.length === 0) return [];
+      if (plannerReferencePreviewCache) return plannerReferencePreviewCache;
+      const approved = ports.approvedReferences();
+      plannerReferencePreviewCache = personReferences.flatMap(asset => {
+        if (!approved.some(entry => entry.disclosed === true && entry.asset.id === asset.id)) return [];
+        const bytes = decodeGeneralImagePixels(asset);
+        return bytes ? [renderGeneralImagePreviewFromBytes(asset.width, asset.height, bytes, asset.id, 'reference')] : [];
+      });
+      return plannerReferencePreviewCache;
+    };
     const userMask = maskAsset(captured.assets);
     const signal = ports.lifecycle.abort!.signal;
     const revision = ports.view().intentRevision;
@@ -2822,6 +2837,7 @@ export function createGeneralImageProgramTask<RequestToken>(
                   'source',
                   GENERAL_IMAGE_OPERATION_PREVIEW_EDGE,
                 ),
+                ...(lpContext.mode === 'plan' || lpContext.mode === 'repair' ? plannerReferencePreviews() : []),
                 ...(overlayPreview ? [overlayPreview] : []),
                 ...(draftRaster
                   ? [
