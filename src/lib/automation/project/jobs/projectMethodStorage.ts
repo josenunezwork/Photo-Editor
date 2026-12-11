@@ -14,6 +14,7 @@ import {
   AUTOMATION_METHOD_CANDIDATES_STORE,
   AUTOMATION_METHOD_PUBLICATIONS_STORE,
   isNextPendingMethodItem,
+  sameStoredPlanValue,
   type AutomationJobLoadResult,
   type AutomationJobMutationResult,
 } from './database';
@@ -36,7 +37,7 @@ import {
   type ProjectMethodReviewOverride,
   type ProjectMethodTarget,
 } from './projectMethodTypes';
-import { decodeAutomationJobItem, decodeAutomationJobRecord, type AutomationJobFence, type AutomationJobItem, type AutomationJobPlan, type AutomationJobRecord } from './types';
+import { decodeAutomationJobItem, decodeAutomationJobRecord, decodeAutomationJobRecordWithDecodedPlan, utf8AutomationBytes, type AutomationJobFence, type AutomationJobItem, type AutomationJobPlan, type AutomationJobRecord } from './types';
 import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
 
 /** Hard UTF-8 byte cap for detached serialized BrandMarkSet storage, matching `serializeBrandMarkSet`. */
@@ -113,6 +114,11 @@ interface ProjectMethodStoragePorts {
   bumpedTime(record: AutomationJobRecord, now: number): number;
   isLeaseCurrent(record: AutomationJobRecord, fence: AutomationJobFence, now: number): boolean;
   validateRecord(record: AutomationJobRecord): AutomationJobRecord;
+  /**
+   * `validateRecord` for a record whose plan the caller proved (strictly equal to a stored plan the full decoder
+   * accepted) and whose plan byte count it already knows. Optional: without it, staging validates in full.
+   */
+  validateRecordWithProvenPlan?(record: AutomationJobRecord, planBytes: number): AutomationJobRecord;
   advanceJournalRevision(record: AutomationJobRecord): AutomationJobRecord;
   readProject?: (projectId: string) => Promise<LibraryProject | null>;
   /**
@@ -229,8 +235,42 @@ function methodPublicationMatchesTarget(job: AutomationJobRecord, intent: Projec
     && (data.priorRef.revisionAtAdd ?? null) === target.revisionAtAdd && (data.priorRef.versions?.length ?? 0) === target.versionCount;
 }
 
+// Each staged photo reads the job record, decodes it, and validates the record it writes back; the plan carries every
+// target, so decoding it twice per photo made a run O(photos²). Staging therefore reuses a plan it already proved, as
+// the per-photo settle does (database.ts `decodeSettleRecord`): the stored plan must be strictly equal to a private
+// snapshot of a stored plan the full decoder accepted and returned unchanged. The stage then uses the plan object
+// IndexedDB just returned (owned by this transaction; the snapshot is never handed out); only the plan decoder and its
+// byte count are skipped. Any other plan, including a tampered or corrupt one, takes the full decoder. Small plans
+// (under the decoder memo's 16 KiB floor) always take the full decoder.
+const MAX_PROVEN_STAGE_PLANS = 4;
+const MIN_PROVEN_STAGE_PLAN_BYTES = 16 * 1024;
+interface ProvenStagePlan { readonly snapshot: unknown; readonly bytes: number }
+
 /** Detached result storage opens only on a method operation, before any IndexedDB transaction starts. */
 export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
+  const provenStagePlans = new Map<string, ProvenStagePlan>();
+  /** A stored job row decoded for a stage, with its plan byte count when the plan is (now) proven. */
+  const decodeStageRecord = (raw: unknown): { readonly record: AutomationJobRecord; readonly planBytes: number | null } | null => {
+    const stored = raw !== null && typeof raw === 'object' ? raw as { readonly id?: unknown; readonly plan?: unknown } : null;
+    const id = typeof stored?.id === 'string' ? stored.id : null;
+    const proven = id === null ? undefined : provenStagePlans.get(id);
+    if (stored && proven && sameStoredPlanValue(stored.plan, proven.snapshot)) {
+      const record = decodeAutomationJobRecordWithDecodedPlan(stored, stored.plan as AutomationJobPlan);
+      return record ? { record, planBytes: proven.bytes } : null;
+    }
+    const record = decodeAutomationJobRecord(raw);
+    if (!record) return null;
+    if (id === null || !ports.validateRecordWithProvenPlan) return { record, planBytes: null };
+    const planBytes = utf8AutomationBytes(record.plan);
+    if (planBytes < MIN_PROVEN_STAGE_PLAN_BYTES) return { record, planBytes: null };
+    // Proven only when the stored plan is exactly what IndexedDB stores for the plan the decoder returned.
+    const snapshot = structuredClone(record.plan);
+    if (!sameStoredPlanValue(snapshot, stored!.plan)) return { record, planBytes: null };
+    provenStagePlans.delete(id);
+    while (provenStagePlans.size >= MAX_PROVEN_STAGE_PLANS) provenStagePlans.delete(provenStagePlans.keys().next().value!);
+    provenStagePlans.set(id, { snapshot, bytes: planBytes });
+    return { record, planBytes };
+  };
   const settledUndoRows = async (jobId: string) => new Map((await ports.listItems(jobId)).items.flatMap(item =>
     item.methodKeep?.state === 'undone' ? [[item.ordinal, ports.canonicalJson(item.methodKeep)] as const] : []));
   const hasActiveKeep = (item: AutomationJobItem, undone: ReadonlyMap<number, string>): boolean => {
@@ -299,7 +339,8 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
         const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
-        const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+        const decoded = decodeStageRecord(await requestResult(jobs.get(jobId)));
+        const record = decoded?.record;
         const now = ports.now();
         if (!record || (reviewing ? record.lease || !['succeeded', 'interrupted', 'cancelled'].includes(record.status) : !isLeaseCurrent(record, authority, now))) return { status: 'fenced' };
         const summary = record.batchSummary;
@@ -353,7 +394,10 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           ? { ...artifact, summary: automationJobPhotoCountsLabel(nextSummary, 'prepared'),
             metrics: { processed: nextSummary.processed, skipped: nextSummary.skipped, exported: nextSummary.exported } }
           : artifact) : record.artifacts;
-        const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now), batchSummary: nextSummary, artifacts });
+        const nextRecord = { ...record, updatedAt: bumpedTime(record, now), batchSummary: nextSummary, artifacts };
+        // The plan is the one read above and is not changed here; a proven plan skips only its decoder and byte count.
+        const next = decoded!.planBytes !== null && ports.validateRecordWithProvenPlan
+          ? ports.validateRecordWithProvenPlan(nextRecord, decoded!.planBytes) : validateRecord(nextRecord);
         await requestResult(candidates.add(storedRow));
         await requestResult(candidates.put({ id: CANDIDATE_STORAGE_TOTAL_ID, bytes: storedBytes + bytes }));
         await requestResult(items.put(nextItem));

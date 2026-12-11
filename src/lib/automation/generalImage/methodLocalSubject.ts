@@ -199,6 +199,13 @@ function sourceClearCorners(source: { width: number; height: number; rgba: Uint8
   return [0, w - 1, (h - 1) * w, h * w - 1].filter(i => rgba[i * 4 + 3]! <= SOURCE_CUTOUT_TRANSPARENT_ALPHA).length;
 }
 
+/** The alpha bytes of the first `pixels` RGBA pixels (a plain loop: `Uint8Array.from` with a map callback is ~20x slower). */
+function alphaChannel(rgba: Uint8Array, pixels: number): Uint8Array {
+  const out = new Uint8Array(pixels);
+  for (let i = 0, p = 3; i < pixels; i++, p += 4) out[i] = rgba[p]!;
+  return out;
+}
+
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
 export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false,
   clearedMark?: ValidatedLocalMethodMark | null, working = localMethodWorkingSource(source),
@@ -218,7 +225,7 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   const result = (evidence: LocalSubjectEvidence) => ({ evidence, working, workingAlpha: alpha, hasAlpha, busy,
     ...(quietBusy ? { quietBusy: true as const } : {}), ...(sweep !== undefined ? { sweep } : {}) });
   if (hasAlpha) {
-    alpha = Uint8Array.from({ length: width * height }, (_, i) => rgba[i * 4 + 3]!);
+    alpha = alphaChannel(rgba, width * height);
   } else {
     const plain = chooseMarketplaceCutout(working, null);
     if (plain) {
@@ -280,7 +287,7 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   if (!reason && !clipped && countSubjectMattePieces(alpha, width, height) > 1) reason = 'more-than-one-product';
   let full: Uint8Array | null = null;
   if (!reason) {
-    full = hasAlpha ? Uint8Array.from({ length: source.width * source.height }, (_, i) => source.rgba[i * 4 + 3]!)
+    full = hasAlpha ? alphaChannel(source.rgba, source.width * source.height)
       : upsampleAlpha8Bilinear(alpha, width, height, source.width, source.height);
     if (markAside && hasAlpha) clearSetAsideAtSource(full, source.width, source.height, markAside.aside, width, height);
   }

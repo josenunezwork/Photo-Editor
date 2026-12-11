@@ -11,6 +11,7 @@
  */
 
 import type { RgbaImage } from './rgbaImage';
+import { medianFilterWasm } from './filtersWasm';
 
 export interface MedianOptions {
   /** Window radius (window is (2r+1)²). Clamped >= 1. Default 1 (3×3). */
@@ -47,6 +48,11 @@ export function medianFilter(img: RgbaImage, options: MedianOptions = {}): RgbaI
   if (width < 2 || height < 2) return out;
 
   const r = Math.max(1, Math.floor(options.radius ?? 1));
+  // Radius 1 (the default) has a bit-identical WASM-SIMD path; wider radii measured under 2x there and stay here.
+  if (r === 1) {
+    const fast = medianFilterWasm(data, width, height, 1);
+    if (fast) return { width, height, data: fast };
+  }
   const fineR = new Int32Array(256);
   const fineG = new Int32Array(256);
   const fineB = new Int32Array(256);

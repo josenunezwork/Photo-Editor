@@ -2,6 +2,7 @@ export const PROJECTS: Readonly<Record<string, readonly string[]>>;
 export const GROUPS: Readonly<Record<string, readonly string[]>>;
 export const TSC_ONLY_PROJECTS: ReadonlySet<string>;
 export const TSC_ENV: string;
+export const TSGO_ENV: string;
 export function expandProjects(names: readonly string[]): string[];
 export function chooseCompiler(input: { project: string; env?: NodeJS.ProcessEnv; tsgoAvailable: boolean }): { compiler: 'tsgo' | 'tsc'; reason: string };
 export function compilerBinary(root: string, compiler: 'tsgo' | 'tsc'): string;

@@ -6,11 +6,17 @@
 // wrong types, unsafe paths, non-hex ids, NaN, negative or fractional counts, and over-cap sizes.
 // Errors cross the boundary as `{ ok: false, code }` and never carry a stack, path or payload text.
 // No automation, agent or MCP tool may call `folders` or `engine.start/stop` (docs/adr/0255-draft-adr-one-platform-seam-for-a-desktop-shell.md).
+// `image` takes bytes only, never a path: the shell decodes them in its own private temp folder.
+// Wave 3 sections (keys, notify, models, files, memory, ai, photos, login) and which of their
+// channels answer a person's click only: docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md.
 
 export const DESKTOP_APP_ORIGIN = 'gimpshop://app' as const;
 export const DESKTOP_BRIDGE_GLOBAL = 'gimpshopDesktop' as const;
 export const DESKTOP_BRIDGE_VERSION = 1 as const;
-export const DESKTOP_SECTIONS = Object.freeze(['window', 'folders', 'engine', 'awake'] as const);
+export const DESKTOP_SECTIONS = Object.freeze([
+  'window', 'folders', 'engine', 'awake', 'image',
+  'keys', 'notify', 'models', 'files', 'memory', 'ai', 'photos', 'login',
+] as const);
 export type DesktopSection = (typeof DESKTOP_SECTIONS)[number];
 
 /** Largest single read or write that crosses the bridge. */
@@ -27,6 +33,8 @@ export const DESKTOP_MAX_NAME_LENGTH = 255;
 export const DESKTOP_MAX_GRANTS = 256;
 /** Most changed paths one `folders.changed` event may carry. */
 export const DESKTOP_MAX_CHANGED_PATHS = 1000;
+/** Widest or tallest picture `image.decodeHeic` may answer (HEIF's own grid limit is far below this). */
+export const DESKTOP_MAX_IMAGE_EDGE = 65_535;
 /** Longest engine pairing token. */
 export const DESKTOP_MAX_TOKEN_LENGTH = 512;
 
@@ -35,6 +43,8 @@ export const DESKTOP_ERROR_CODES = Object.freeze([
   'too-large', 'not-configured', 'port-busy', 'failed',
   // A grant whose folder was moved, deleted or replaced: offer "pick the folder again".
   'gone',
+  // An `ai.run` or `models.segment` that ran out of time.
+  'timeout',
 ] as const);
 export type DesktopErrorCode = (typeof DESKTOP_ERROR_CODES)[number];
 export interface DesktopError { readonly ok: false; readonly code: DesktopErrorCode }
@@ -57,6 +67,64 @@ export interface DesktopBridge {
   /** Subscribes to an allowlisted event; returns the unsubscribe. */
   on(event: string, listener: (payload: unknown) => void): () => void;
 }
+
+// --- Wave 3 sections (docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md) --------------------------------------
+
+/** Providers whose keys `keys.*` may hold: the browser providers today; a new one is one entry here. */
+export const DESKTOP_KEY_PROVIDERS = Object.freeze(['openai', 'gemini'] as const);
+export type DesktopKeyProvider = (typeof DESKTOP_KEY_PROVIDERS)[number];
+/** A stored provider key's length bounds, as the page's own key store. */
+export const DESKTOP_MIN_KEY_LENGTH = 20;
+export const DESKTOP_MAX_KEY_LENGTH = 512;
+/** Longest notification title and body. */
+export const DESKTOP_MAX_NOTICE_TITLE_LENGTH = 128;
+export const DESKTOP_MAX_NOTICE_BODY_LENGTH = 1024;
+/** Largest count `notify.progress` may show. */
+export const DESKTOP_MAX_PROGRESS_COUNT = 1_000_000;
+export const DESKTOP_MODELS = Object.freeze(['isnet', 'sam31'] as const);
+export type DesktopModel = (typeof DESKTOP_MODELS)[number];
+/** Widest or tallest picture `models.segment` takes; the transfer cap bounds the area. */
+export const DESKTOP_MAX_SEGMENT_EDGE = 16_384;
+export const DESKTOP_MAX_SEGMENT_POINTS = 64;
+/** Most files one `files.takeOpened` reply (or `files.opened` event) may carry. */
+export const DESKTOP_MAX_OPENED_FILES = 100;
+export const DESKTOP_AI_CLIS = Object.freeze(['codex', 'claude', 'agy'] as const);
+export type DesktopAiCli = (typeof DESKTOP_AI_CLIS)[number];
+export const DESKTOP_MAX_AI_LOCAL = 32;
+export const DESKTOP_MAX_AI_LABEL_LENGTH = 128;
+/** Longest `ai.run` prompt: two bytes a character must fit the shell router's 64 KB structured budget. */
+export const DESKTOP_MAX_AI_PROMPT_LENGTH = 24_576;
+export const DESKTOP_MAX_AI_REPLY_LENGTH = 1_048_576;
+export const DESKTOP_MAX_AI_IMAGES = 8;
+export const DESKTOP_AI_MIN_TIMEOUT_MS = 1000;
+export const DESKTOP_AI_MAX_TIMEOUT_MS = 600_000;
+/** Most items one `photos.pick` may ask for or answer. */
+export const DESKTOP_MAX_PHOTOS = 100;
+
+export interface DesktopProgress { readonly done: number; readonly total: number; readonly held: number }
+export interface DesktopNamedFile { readonly name: string; readonly bytes: Uint8Array }
+export interface DesktopSegmentPoint { readonly x: number; readonly y: number; readonly positive: boolean }
+export interface DesktopSegmentRequest {
+  readonly model: DesktopModel;
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+  readonly points?: readonly DesktopSegmentPoint[];
+}
+export interface DesktopAiCatalog {
+  readonly clis: readonly { readonly id: DesktopAiCli; readonly version: string }[];
+  readonly local: readonly { readonly id: string; readonly label: string }[];
+}
+export interface DesktopAiRunRequest {
+  /** Minted by the page (32 lowercase hex) so `ai.cancel` can name the run. */
+  readonly runId: string;
+  readonly id: string;
+  readonly model?: string;
+  readonly prompt: string;
+  readonly images?: readonly Uint8Array[];
+  readonly timeoutMs: number;
+}
+export interface DesktopPhotoItem { readonly name: string; readonly bytes: Uint8Array; readonly width?: number; readonly height?: number }
 
 // --- Primitive checks -------------------------------------------------------------------------
 
@@ -147,6 +215,123 @@ function arrayOf<T>(value: unknown, max: number, item: (entry: unknown) => entry
   return Array.isArray(value) && value.length <= max && value.every(entry => item(entry));
 }
 
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+
+/** A PNG whose IHDR (the first chunk, as the format requires) states exactly `width` by `height`. */
+function isPngOfSize(bytes: Uint8Array, width: number, height: number): boolean {
+  if (bytes.byteLength < 33 || !PNG_SIGNATURE.every((byte, at) => bytes[at] === byte)) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(8) !== 13 || String.fromCharCode(bytes[12]!, bytes[13]!, bytes[14]!, bytes[15]!) !== 'IHDR') return false;
+  return view.getUint32(16) === width && view.getUint32(20) === height;
+}
+
+// --- Wave 3 section checks ---------------------------------------------------------------------
+
+// Whitespace, control (Cc) and invisible format (Cf) characters: the provider-key shape rule.
+const FORBIDDEN_KEY_CHARACTER = /[\s\p{Cc}\p{Cf}]/u;
+const CONTROL_OR_FORMAT = /[\p{Cc}\p{Cf}]/u;
+// A scheme with `//`, a bare `www.` host, or a scheme that runs or reads something on its own.
+const URL_LIKE = /[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\b(?:javascript|data|file|mailto|vbscript):/iu;
+const NOTICE_TAG = /^[A-Za-z0-9._:-]{1,64}$/u;
+// Starts with a letter or digit, so a CLI never reads it as a flag.
+const AI_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/u;
+const AI_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/u;
+const PRINTABLE_VERSION = /^[\x20-\x7e]{1,64}$/u;
+
+function isKeyProvider(value: unknown): value is DesktopKeyProvider {
+  return isOneOf(DESKTOP_KEY_PROVIDERS, value);
+}
+
+/** A provider key of the stored shape. Never reads more of the value than its length and characters. */
+function isProviderKey(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= DESKTOP_MIN_KEY_LENGTH && value.length <= DESKTOP_MAX_KEY_LENGTH
+    && !FORBIDDEN_KEY_CHARACTER.test(value);
+}
+
+function isNoticeText(value: unknown, min: number, max: number, newlines: boolean): value is string {
+  if (typeof value !== 'string' || value.length < min || value.length > max) return false;
+  const checked = newlines ? value.replace(/\n/gu, '') : value;
+  return !CONTROL_OR_FORMAT.test(checked) && !URL_LIKE.test(value);
+}
+
+function isNoticeTag(value: unknown): value is string {
+  return typeof value === 'string' && NOTICE_TAG.test(value);
+}
+
+/**
+ * One file name with no folder part: a safe relative path of a single segment (so no slash,
+ * backslash, colon, NUL, control character, device name, `.`/`..` or trailing dot or space), at
+ * most 255 characters, and no invisible format character (a bidi override can disguise `.exe`).
+ */
+export function isSafeFileName(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= DESKTOP_MAX_NAME_LENGTH && !value.includes('/')
+    && isSafeRelativePath(value) && !/\p{Cf}/u.test(value);
+}
+
+function isNonEmptyBytes(value: unknown): value is Uint8Array {
+  return isBytes(value) && value.byteLength > 0;
+}
+
+function withinTransferCap(items: readonly { readonly bytes: Uint8Array }[]): boolean {
+  let total = 0;
+  for (const item of items) {
+    total += item.bytes.byteLength;
+    if (total > DESKTOP_MAX_TRANSFER_BYTES) return false;
+  }
+  return true;
+}
+
+function isNamedFile(value: unknown): value is DesktopNamedFile {
+  return hasExactKeys(value, ['name', 'bytes']) && isSafeFileName(value.name) && isBytes(value.bytes);
+}
+
+function isPhotoItem(value: unknown): value is DesktopPhotoItem {
+  if (!hasExactKeys(value, ['name', 'bytes'], ['width', 'height'])) return false;
+  if (!isSafeFileName(value.name) || !isNonEmptyBytes(value.bytes)) return false;
+  const edgeOk = (key: 'width' | 'height') => !Object.prototype.hasOwnProperty.call(value, key)
+    || isPositiveCount(value[key], DESKTOP_MAX_IMAGE_EDGE);
+  return edgeOk('width') && edgeOk('height');
+}
+
+function copyPhotoItem(item: DesktopPhotoItem): DesktopPhotoItem {
+  return {
+    name: item.name,
+    bytes: item.bytes,
+    ...(item.width === undefined ? {} : { width: item.width }),
+    ...(item.height === undefined ? {} : { height: item.height }),
+  };
+}
+
+function isSegmentPoint(value: unknown, width: number, height: number): value is DesktopSegmentPoint {
+  return hasExactKeys(value, ['x', 'y', 'positive'])
+    && typeof value.x === 'number' && Number.isFinite(value.x) && value.x >= 0 && value.x < width
+    && typeof value.y === 'number' && Number.isFinite(value.y) && value.y >= 0 && value.y < height
+    && typeof value.positive === 'boolean';
+}
+
+function isAiId(value: unknown): value is string {
+  return typeof value === 'string' && AI_ID.test(value);
+}
+
+function isAiModel(value: unknown): value is string {
+  return typeof value === 'string' && AI_MODEL.test(value);
+}
+
+function isAiPrompt(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= 1 && value.length <= DESKTOP_MAX_AI_PROMPT_LENGTH && !value.includes('\0');
+}
+
+function isAiCli(value: unknown): value is DesktopAiCatalog['clis'][number] {
+  return hasExactKeys(value, ['id', 'version']) && isOneOf(DESKTOP_AI_CLIS, value.id)
+    && typeof value.version === 'string' && PRINTABLE_VERSION.test(value.version);
+}
+
+function isAiLocal(value: unknown): value is DesktopAiCatalog['local'][number] {
+  return hasExactKeys(value, ['id', 'label']) && isAiId(value.id)
+    && typeof value.label === 'string' && value.label.length >= 1 && value.label.length <= DESKTOP_MAX_AI_LABEL_LENGTH
+    && !CONTROL_OR_FORMAT.test(value.label);
+}
+
 // --- Request and response parsers ------------------------------------------------------------
 
 type Parse<T> = (input: unknown) => T | undefined;
@@ -157,6 +342,12 @@ const grantOnly: Parse<{ readonly grantId: string }> = input => (
   hasExactKeys(input, ['grantId']) && isGrantId(input.grantId) ? { grantId: input.grantId } : undefined
 );
 const engineStatus: Parse<DesktopEngineStatus> = input => (isEngineStatus(input) ? { state: input.state } : undefined);
+const providerOnly: Parse<{ readonly provider: DesktopKeyProvider }> = input => (
+  hasExactKeys(input, ['provider']) && isKeyProvider(input.provider) ? { provider: input.provider } : undefined
+);
+const loginState: Parse<{ readonly openAtLogin: boolean }> = input => (
+  hasExactKeys(input, ['openAtLogin']) && typeof input.openAtLogin === 'boolean' ? { openAtLogin: input.openAtLogin } : undefined
+);
 
 /**
  * Every channel the bridge carries, with its section and its request/response parsers. A channel
@@ -262,6 +453,190 @@ export const DESKTOP_CHANNELS = Object.freeze({
     ),
     response: nothing,
   },
+  'image.decodeHeic': {
+    section: 'image',
+    request: (input: unknown): { readonly bytes: Uint8Array } | undefined => (
+      hasExactKeys(input, ['bytes']) && isBytes(input.bytes) && input.bytes.byteLength > 0 ? { bytes: input.bytes } : undefined
+    ),
+    // An sRGB PNG with the orientation already applied; its IHDR must agree with the stated size.
+    response: (input: unknown): { readonly png: Uint8Array; readonly width: number; readonly height: number } | undefined => (
+      hasExactKeys(input, ['png', 'width', 'height']) && isBytes(input.png)
+        && isPositiveCount(input.width, DESKTOP_MAX_IMAGE_EDGE) && isPositiveCount(input.height, DESKTOP_MAX_IMAGE_EDGE)
+        && isPngOfSize(input.png, input.width, input.height)
+        ? { png: input.png, width: input.width, height: input.height }
+        : undefined
+    ),
+  },
+  'keys.list': {
+    section: 'keys',
+    request: empty,
+    response: (input: unknown): { readonly providers: readonly DesktopKeyProvider[] } | undefined => (
+      hasExactKeys(input, ['providers']) && arrayOf(input.providers, DESKTOP_KEY_PROVIDERS.length, isKeyProvider)
+        && new Set(input.providers).size === input.providers.length
+        ? { providers: [...input.providers] }
+        : undefined
+    ),
+  },
+  'keys.get': {
+    section: 'keys',
+    request: providerOnly,
+    response: (input: unknown): { readonly value: string | null } | undefined => (
+      hasExactKeys(input, ['value']) && (input.value === null || isProviderKey(input.value)) ? { value: input.value } : undefined
+    ),
+  },
+  'keys.set': {
+    section: 'keys',
+    request: (input: unknown): { readonly provider: DesktopKeyProvider; readonly value: string } | undefined => (
+      hasExactKeys(input, ['provider', 'value']) && isKeyProvider(input.provider) && isProviderKey(input.value)
+        ? { provider: input.provider, value: input.value }
+        : undefined
+    ),
+    response: nothing,
+  },
+  'keys.forget': { section: 'keys', request: providerOnly, response: nothing },
+  'notify.show': {
+    section: 'notify',
+    request: (input: unknown): { readonly title: string; readonly body: string; readonly tag: string } | undefined => (
+      hasExactKeys(input, ['title', 'body', 'tag'])
+        && isNoticeText(input.title, 1, DESKTOP_MAX_NOTICE_TITLE_LENGTH, false)
+        && isNoticeText(input.body, 0, DESKTOP_MAX_NOTICE_BODY_LENGTH, true)
+        && isNoticeTag(input.tag)
+        ? { title: input.title, body: input.body, tag: input.tag }
+        : undefined
+    ),
+    response: nothing,
+  },
+  'notify.progress': {
+    section: 'notify',
+    // `null` clears the badge and the menu-bar item.
+    request: (input: unknown): DesktopProgress | null | undefined => {
+      if (input === null) return null;
+      if (!hasExactKeys(input, ['done', 'total', 'held'])) return undefined;
+      const { done, total, held } = input;
+      return isCount(total, DESKTOP_MAX_PROGRESS_COUNT) && isCount(done, total) && isCount(held, total)
+        ? { done, total, held }
+        : undefined;
+    },
+    response: nothing,
+  },
+  'models.status': {
+    section: 'models',
+    request: empty,
+    response: (input: unknown): { readonly available: readonly DesktopModel[]; readonly reason?: DesktopErrorCode } | undefined => {
+      if (!hasExactKeys(input, ['available'], ['reason'])) return undefined;
+      const available = input.available;
+      if (!arrayOf(available, DESKTOP_MODELS.length, (entry): entry is DesktopModel => isOneOf(DESKTOP_MODELS, entry))) return undefined;
+      if (new Set(available).size !== available.length) return undefined;
+      if (!Object.prototype.hasOwnProperty.call(input, 'reason')) return { available: [...available] };
+      return isOneOf(DESKTOP_ERROR_CODES, input.reason) ? { available: [...available], reason: input.reason } : undefined;
+    },
+  },
+  'models.segment': {
+    section: 'models',
+    request: (input: unknown): DesktopSegmentRequest | undefined => {
+      if (!hasExactKeys(input, ['model', 'width', 'height', 'rgba'], ['points'])) return undefined;
+      const { model, width, height, rgba } = input;
+      if (!isOneOf(DESKTOP_MODELS, model)) return undefined;
+      if (!isPositiveCount(width, DESKTOP_MAX_SEGMENT_EDGE) || !isPositiveCount(height, DESKTOP_MAX_SEGMENT_EDGE)) return undefined;
+      if (!isBytes(rgba) || rgba.byteLength !== width * height * 4) return undefined;
+      if (!Object.prototype.hasOwnProperty.call(input, 'points')) return { model, width, height, rgba };
+      const inside = (entry: unknown): entry is DesktopSegmentPoint => isSegmentPoint(entry, width, height);
+      if (!arrayOf(input.points, DESKTOP_MAX_SEGMENT_POINTS, inside)) return undefined;
+      return { model, width, height, rgba, points: input.points.map(point => ({ x: point.x, y: point.y, positive: point.positive })) };
+    },
+    response: (input: unknown): { readonly width: number; readonly height: number; readonly alpha: Uint8Array } | undefined => (
+      hasExactKeys(input, ['width', 'height', 'alpha'])
+        && isPositiveCount(input.width, DESKTOP_MAX_SEGMENT_EDGE) && isPositiveCount(input.height, DESKTOP_MAX_SEGMENT_EDGE)
+        && isBytes(input.alpha) && input.alpha.byteLength === input.width * input.height
+        ? { width: input.width, height: input.height, alpha: input.alpha }
+        : undefined
+    ),
+  },
+  'files.dragOut': {
+    section: 'files',
+    request: (input: unknown): DesktopNamedFile | undefined => (
+      hasExactKeys(input, ['name', 'bytes']) && isSafeFileName(input.name) && isBytes(input.bytes) && input.bytes.byteLength > 0
+        ? { name: input.name, bytes: input.bytes }
+        : undefined
+    ),
+    response: nothing,
+  },
+  'files.takeOpened': {
+    section: 'files',
+    request: empty,
+    response: (input: unknown): { readonly files: readonly DesktopNamedFile[] } | undefined => (
+      hasExactKeys(input, ['files']) && arrayOf(input.files, DESKTOP_MAX_OPENED_FILES, isNamedFile) && withinTransferCap(input.files)
+        ? { files: input.files.map(file => ({ name: file.name, bytes: file.bytes })) }
+        : undefined
+    ),
+  },
+  'memory.limits': {
+    section: 'memory',
+    request: empty,
+    response: (input: unknown): { readonly heapLimitBytes: number; readonly deviceMemoryBytes: number } | undefined => (
+      hasExactKeys(input, ['heapLimitBytes', 'deviceMemoryBytes'])
+        && isPositiveCount(input.heapLimitBytes, Number.MAX_SAFE_INTEGER) && isPositiveCount(input.deviceMemoryBytes, Number.MAX_SAFE_INTEGER)
+        ? { heapLimitBytes: input.heapLimitBytes, deviceMemoryBytes: input.deviceMemoryBytes }
+        : undefined
+    ),
+  },
+  'ai.list': {
+    section: 'ai',
+    request: empty,
+    response: (input: unknown): DesktopAiCatalog | undefined => {
+      if (!hasExactKeys(input, ['clis', 'local'])) return undefined;
+      const { clis, local } = input;
+      if (!arrayOf(clis, DESKTOP_AI_CLIS.length, isAiCli) || new Set(clis.map(cli => cli.id)).size !== clis.length) return undefined;
+      if (!arrayOf(local, DESKTOP_MAX_AI_LOCAL, isAiLocal) || new Set(local.map(entry => entry.id)).size !== local.length) return undefined;
+      return {
+        clis: clis.map(cli => ({ id: cli.id, version: cli.version })),
+        local: local.map(entry => ({ id: entry.id, label: entry.label })),
+      };
+    },
+  },
+  'ai.run': {
+    section: 'ai',
+    request: (input: unknown): DesktopAiRunRequest | undefined => {
+      if (!hasExactKeys(input, ['runId', 'id', 'prompt', 'timeoutMs'], ['model', 'images'])) return undefined;
+      const { runId, id, prompt, timeoutMs } = input;
+      if (!isGrantId(runId) || !isAiId(id) || !isAiPrompt(prompt)) return undefined;
+      if (!isCount(timeoutMs, DESKTOP_AI_MAX_TIMEOUT_MS) || timeoutMs < DESKTOP_AI_MIN_TIMEOUT_MS) return undefined;
+      const has = (key: string) => Object.prototype.hasOwnProperty.call(input, key);
+      if (has('model') && !isAiModel(input.model)) return undefined;
+      if (has('images') && !(arrayOf(input.images, DESKTOP_MAX_AI_IMAGES, isNonEmptyBytes) && withinTransferCap(input.images.map(bytes => ({ bytes }))))) return undefined;
+      return {
+        runId, id, prompt, timeoutMs,
+        ...(has('model') ? { model: input.model as string } : {}),
+        ...(has('images') ? { images: [...(input.images as readonly Uint8Array[])] } : {}),
+      };
+    },
+    response: (input: unknown): { readonly text: string } | undefined => (
+      hasExactKeys(input, ['text']) && typeof input.text === 'string' && input.text.length <= DESKTOP_MAX_AI_REPLY_LENGTH
+        ? { text: input.text }
+        : undefined
+    ),
+  },
+  'ai.cancel': {
+    section: 'ai',
+    request: (input: unknown): { readonly runId: string } | undefined => (
+      hasExactKeys(input, ['runId']) && isGrantId(input.runId) ? { runId: input.runId } : undefined
+    ),
+    response: nothing,
+  },
+  'photos.pick': {
+    section: 'photos',
+    request: (input: unknown): { readonly max: number } | undefined => (
+      hasExactKeys(input, ['max']) && isPositiveCount(input.max, DESKTOP_MAX_PHOTOS) ? { max: input.max } : undefined
+    ),
+    // `denied`, `cancelled` and `unavailable` arrive as error replies.
+    response: (input: unknown): { readonly items: readonly DesktopPhotoItem[] } | undefined => (
+      hasExactKeys(input, ['items']) && arrayOf(input.items, DESKTOP_MAX_PHOTOS, isPhotoItem) && withinTransferCap(input.items)
+        ? { items: input.items.map(copyPhotoItem) }
+        : undefined
+    ),
+  },
+  'login.get': { section: 'login', request: empty, response: loginState },
+  'login.set': { section: 'login', request: loginState, response: loginState },
 } as const);
 
 export type DesktopChannelTable = typeof DESKTOP_CHANNELS;
@@ -304,6 +679,8 @@ export function parseResponse<C extends DesktopChannel>(channel: C, input: unkno
 export interface DesktopEventTable {
   readonly 'folders.changed': { readonly grantId: string; readonly paths: readonly string[] };
   readonly 'engine.changed': DesktopEngineStatus;
+  readonly 'notify.clicked': { readonly tag: string };
+  readonly 'files.opened': { readonly count: number };
 }
 export type DesktopEvent = keyof DesktopEventTable;
 
@@ -318,6 +695,18 @@ export const DESKTOP_EVENTS = Object.freeze({
     ),
   },
   'engine.changed': { section: 'engine', parse: engineStatus },
+  'notify.clicked': {
+    section: 'notify',
+    parse: (input: unknown): DesktopEventTable['notify.clicked'] | undefined => (
+      hasExactKeys(input, ['tag']) && isNoticeTag(input.tag) ? { tag: input.tag } : undefined
+    ),
+  },
+  'files.opened': {
+    section: 'files',
+    parse: (input: unknown): DesktopEventTable['files.opened'] | undefined => (
+      hasExactKeys(input, ['count']) && isPositiveCount(input.count, DESKTOP_MAX_OPENED_FILES) ? { count: input.count } : undefined
+    ),
+  },
 } as const satisfies { readonly [E in DesktopEvent]: { readonly section: DesktopSection; readonly parse: Parse<DesktopEventTable[E]> } });
 
 /** An event payload becomes a typed payload, or `undefined` (dropped). */

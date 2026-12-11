@@ -266,5 +266,8 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0257 | [Draft: Ask turn memory for the planner (off by default)](0257-draft-ask-turn-memory-for-the-planner-off-by-default.md) |
 | 0258 | [Draft — 8-bit selection masks in undo history](0258-draft-8-bit-selection-masks-in-undo-history.md) |
 | 0259 | [Draft ADR: the desktop app pairs with the local image engine](0259-draft-adr-the-desktop-app-pairs-with-the-local-image-engine.md) |
-| 0260 | [Draft ADR: camera RAW (DNG) through an in-repo Rust/WASM decoder](0260-draft-adr-camera-raw-dng-through-an-in-repo-rust-wasm.md) |
+| 0260 | Reserved, not minted (first camera RAW draft; reverted, re-landed as 0262) |
 | 0261 | [Draft: sample trials run in a worker; the page admits the reply](0261-draft-sample-trials-run-in-a-worker-the-page-admits-the.md) |
+| 0262 | [Draft ADR: camera RAW (DNG) through an in-repo Rust/WASM decoder](0262-draft-adr-camera-raw-dng-through-an-in-repo-rust-wasm.md) |
+| 0263 | [Draft ADR: desktop bridge sections for wave 3 (keys, notify, models, files, memory, ai, photos, login)](0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md) |
+| 0264 | [Draft ADR: a standby layer-source container and a 120 s parked window](0264-draft-adr-a-standby-layer-source-container-and-a-120-s.md) |

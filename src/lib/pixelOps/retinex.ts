@@ -27,6 +27,7 @@
  */
 
 import type { RgbaImage } from './rgbaImage';
+import { multiScaleRetinexWasm } from './filtersWasm';
 
 export interface RetinexOptions {
   /** Gaussian surround sigmas (px). Default [15, 80, 250] (fine / medium / coarse). */
@@ -274,6 +275,9 @@ function simplestColorBalance(
   }
 }
 
+/** Larger (or non-finite) surround sigmas stay on the JS path. */
+const MAX_WASM_SIGMA = 10_000;
+
 /**
  * Apply MSRCR. Returns a new image; the input is not mutated and alpha is
  * preserved.
@@ -290,6 +294,12 @@ export function multiScaleRetinex(img: RgbaImage, options: RetinexOptions = {}):
   const clip = Math.max(0, Math.min(20, options.clip ?? 1));
   const n = width * height;
 
+  // WASM-SIMD path (within 2/255 of this one, see filtersWasm.parity.test.ts) when loaded and the inputs are plain.
+  if (scales.every((s) => s <= MAX_WASM_SIGMA) && Number.isFinite(alpha) && Number.isFinite(beta) && Number.isFinite(clip)) {
+    const fast = multiScaleRetinexWasm(data, width, height, scales, alpha, beta, clip);
+    if (fast) return { width, height, data: fast };
+  }
+
   // Split channels to float, and note whether any pixel is even partly
   // transparent. A fully opaque layer — the overwhelmingly common case — has an
   // all-ones weight plane, where normalised convolution is the identity, so it
@@ -302,6 +312,19 @@ export function multiScaleRetinex(img: RgbaImage, options: RetinexOptions = {}):
     chan[1][p] = data[i + 1];
     chan[2][p] = data[i + 2];
     if (data[i + 3] !== 255) fullyOpaque = false;
+  }
+  // A channel with one value over every visible pixel has no retinex signal (its MSR is zero up to
+  // float rounding, which the final stretch would blow up to full range): it passes through unchanged,
+  // as on the WASM path. Hidden RGB under alpha 0 does not count.
+  const flat = [true, true, true];
+  const first = [-1, -1, -1];
+  for (let p = 0; p < n; p += 1) {
+    const i = p * 4;
+    if (data[i + 3] === 0) continue;
+    for (let c = 0; c < 3; c += 1) {
+      if (first[c] < 0) first[c] = data[i + c];
+      else if (data[i + c] !== first[c]) flat[c] = false;
+    }
   }
 
   // The alpha plane and its per-scale blurs are channel-independent, so they are
@@ -357,6 +380,7 @@ export function multiScaleRetinex(img: RgbaImage, options: RetinexOptions = {}):
 
   // Final per-channel stretch.
   for (let c = 0; c < 3; c += 1) {
+    if (flat[c]) continue; // `out` already holds the original bytes
     simplestColorBalance(msrcr[c], n, data, data, c, out.data, clip);
   }
   // alpha already copied from data in the out constructor.

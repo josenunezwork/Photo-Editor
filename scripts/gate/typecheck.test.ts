@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { chooseCompiler, compilerBinary, expandProjects, PROJECTS, runTypecheck, TSC_ENV, TSC_ONLY_PROJECTS } from './typecheck.mjs';
+import { chooseCompiler, compilerBinary, expandProjects, PROJECTS, runTypecheck, TSC_ENV, TSC_ONLY_PROJECTS, TSGO_ENV } from './typecheck.mjs';
 
 const root = '/repo';
 
@@ -40,6 +40,20 @@ describe('typecheck compiler choice', () => {
     expect(named.filter(run => run.compiler === 'tsc').map(run => run.project).sort()).toEqual(
       [...new Set(['scripts', 'desktop', ...TSC_ONLY_PROJECTS])].sort());
     expect(named.find(run => run.project === 'scripts')?.reason).toBe(`${TSC_ENV}=scripts, desktop`);
+  });
+
+  it('no project is held on tsc: every one agreed with tsc on the clean tree and a mutant', () => {
+    expect([...TSC_ONLY_PROJECTS]).toEqual([]);
+    expect(harness().result.runs.map(run => `${run.project}:${run.compiler}`)).toEqual(
+      ['app:tsgo', 'tests.automation:tsgo', 'tests.app:tsgo', 'scripts:tsgo', 'desktop:tsgo']);
+  });
+
+  it('GATE_TSGO=0 routes every project to tsc; any other value leaves tsgo on', () => {
+    const { result, calls } = harness({ env: { [TSGO_ENV]: '0' } });
+    expect(result.runs.map(run => `${run.compiler} ${run.reason}`)).toEqual(Array(5).fill('tsc GATE_TSGO=0'));
+    expect(new Set(calls.map(call => call.binary))).toEqual(new Set([compilerBinary(root, 'tsc')]));
+    expect(chooseCompiler({ project: 'app', env: { [TSGO_ENV]: '1' }, tsgoAvailable: true }).compiler).toBe('tsgo');
+    expect(chooseCompiler({ project: 'app', env: { [TSGO_ENV]: '' }, tsgoAvailable: true }).compiler).toBe('tsgo');
   });
 
   it('a project not held on tsc runs tsgo unless the env names it', () => {

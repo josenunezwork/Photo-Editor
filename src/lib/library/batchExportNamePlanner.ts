@@ -9,6 +9,12 @@ import {
   type NamedExportSubject,
 } from './batchExportNames';
 import {
+  nameTemplateUsesToken,
+  parseNameTemplate,
+  renderNameTemplate,
+  type NameTemplatePart,
+} from './batchExportNameTemplate';
+import {
   batchExportUsesPrefix,
   DEFAULT_BATCH_EXPORT_SETTINGS,
   type BatchExportDestination,
@@ -182,6 +188,37 @@ function planSkuBatchExportNames(
   }));
 }
 
+/** The SKU stem the 'sku' pattern would use, else the photo name: one rule for both. */
+function skuOrTitleStem(subject: NamedExportSubject): string {
+  const rawCode = subject.product?.sku ?? subject.product?.handle;
+  const skuStem = rawCode ? batchExportSkuStem(rawCode) : '';
+  return skuStem.length > 0 ? skuStem : batchExportBaseName(subject.title);
+}
+
+function templateParts(settings: BatchExportSettings): readonly NameTemplatePart[] | null {
+  if (settings.namingPattern !== 'template' || settings.nameTemplate === undefined) return null;
+  const parsed = parseNameTemplate(settings.nameTemplate);
+  return parsed.ok ? parsed.parts : null;
+}
+
+/** Literal template text can hold anything, so the rendered stem goes through the same cleaning as every name. */
+function templateStem(
+  parts: readonly NameTemplatePart[],
+  subject: NamedExportSubject,
+  projectName: string,
+  sequence: number,
+  seqDigits: number,
+): string {
+  const rendered = renderNameTemplate(parts, {
+    title: batchExportBaseName(subject.title),
+    sku: skuOrTitleStem(subject),
+    project: batchExportBaseName(projectName),
+    seq: sequence,
+    seqDigits,
+  });
+  return escapeWindowsReservedStem(sanitizeBatchExportStem(rendered)) || 'document';
+}
+
 function buildStem(
   title: string,
   projectName: string,
@@ -203,6 +240,7 @@ function buildStem(
       return `${safePrefix}_${sequenceLabel}`;
     case 'sku':
     case 'title':
+    case 'template':
       return safeTitle;
   }
 }
@@ -254,7 +292,8 @@ export function planConfiguredBatchExportNames(
     && previous.settings.format === settings.format
     && previous.settings.namingPattern === settings.namingPattern
     && (!batchExportUsesPrefix(settings.namingPattern) || previous.settings.customPrefix === settings.customPrefix)
-    && sanitizeBatchExportStem(previous.settings.customSuffix ?? '') === suffix) {
+    && sanitizeBatchExportStem(previous.settings.customSuffix ?? '') === suffix
+    && (settings.namingPattern !== 'template' || previous.settings.nameTemplate === settings.nameTemplate)) {
     const namesById = new Map(previous.names.map(entry => [entry.id, entry.fileName]));
     const remaining = subjects.flatMap(({ id, title }) => {
       const fileName = namesById.get(id);
@@ -263,7 +302,11 @@ export function planConfiguredBatchExportNames(
     if (remaining.length === subjects.length) return remaining;
   }
   const { namingPattern } = settings;
-  if (namingContext && (namingPattern === 'sku' || namingPattern === 'title' || namingPattern === 'prefix-title')) {
+  const parts = templateParts(settings);
+  // A template without {seq} names each photo the same whatever is selected, like the title patterns.
+  const catalogueStable = namingPattern === 'sku' || namingPattern === 'title' || namingPattern === 'prefix-title'
+    || (parts !== null && !nameTemplateUsesToken(parts, 'seq'));
+  if (namingContext && catalogueStable) {
     const catalogue = catalogueNamingSubjects(subjects, namingContext);
     const catalogueNames = planConfiguredBatchExportNames(catalogue, projectName, settings);
     const namesById = new Map(catalogueNames.map(entry => [entry.id, entry.fileName]));
@@ -279,7 +322,9 @@ export function planConfiguredBatchExportNames(
     subjects.map((subject, index) => ({
       id: subject.id,
       title: subject.title,
-      stem: buildStem(subject.title, projectName, String(index + 1).padStart(padWidth, '0'), settings) + suffixPart,
+      stem: (parts
+        ? templateStem(parts, subject, projectName, index + 1, padWidth)
+        : buildStem(subject.title, projectName, String(index + 1).padStart(padWidth, '0'), settings)) + suffixPart,
     })),
     extension,
   );

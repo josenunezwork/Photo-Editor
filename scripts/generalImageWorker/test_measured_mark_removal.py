@@ -222,7 +222,9 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         # No trace of the red sticker.
         self.assertLess(float(np.mean((inside[:, 0] - inside[:, 1]) > 80)), 0.01)
 
-    def test_mask_above_the_single_pass_limit_is_tiled_and_still_textured(self):
+    def test_mask_above_the_single_pass_limit_is_refused_not_banded(self):
+        # 0917732a31 dropped the banded texture path on purpose: unblended bands read as blocks, so a mask over
+        # the single-pass limit now gets no draft pixels and a real inpainter or another method takes the region.
         rng = np.random.default_rng(11)
         h, w = 420, 520
         source = np.full((h, w, 4), 255, dtype=np.uint8)
@@ -238,14 +240,14 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
                             refine_overlay_residue=refine_overlay_residue,
                             recover_refused_overlay=recover_refused_overlay,
                             inpaint_local_region=None, _MEASURED_REMOVAL_INPAINT_QUALIFIED=False,
-                            _MEASURED_REMOVAL_VENT_GUARD=False):
+                            _MEASURED_REMOVAL_VENT_GUARD=False), patch.object(
+                                removal, "_removal_synthesise_texture_pass",
+                                wraps=removal._removal_synthesise_texture_pass) as single_pass:
             result = removal.edit({"source": marked, "mask": permission}, {"sourceAssetId": "source"})
-        self.assertEqual(result["measurements"]["removalMethod"], 4)
-        self.assertGreater(result["measurements"]["textureTiles"], 1)
-        np.testing.assert_array_equal(result["pixels"][~mask], marked[~mask])
-        inside = result["pixels"][mask, :3].astype(float)
-        self.assertGreater(inside.std(axis=0).mean(), 0.6 * source[~mask, :3].astype(float).std(axis=0).mean())
-        self.assertLess(float(np.mean((inside[:, 0] - inside[:, 1]) > 80)), 0.01)
+        self.assertEqual(single_pass.call_count, 0)
+        self.assertEqual(result["measurements"]["removalMethod"], 0)
+        self.assertNotIn("textureTiles", result["measurements"])
+        np.testing.assert_array_equal(result["pixels"], marked)
 
     def test_texture_synthesis_needs_an_opaque_mark_and_visible_context(self):
         self.source[..., :3] = np.random.default_rng(3).integers(60, 180, size=(184, 220, 1))

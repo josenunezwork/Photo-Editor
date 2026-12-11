@@ -1,26 +1,14 @@
 {
-  "base": "f65c12b7216a9fdb89062f853a4df2959fc601ea9dd1b33ffe59eafdb903c767",
-  "accepted": "14af0409b9b7d0292fdb999f1399279acb5a865323aedb1ac0d7f61499ad7361",
+  "base": "4a36c50cbba7bf71474c67f567ea018f053d30a005b3178432d6efa0779e7cf1",
+  "accepted": "7165496e0aa30c0050151788acec5e023fe03beb113db826115309dee26bdb43",
   "declarations": [
     {
-      "lane": "revert-66def6fb7",
+      "lane": "revert-73808c44b",
       "files": [
-        "scripts/catalogue/localMethod.ts",
-        "scripts/catalogue/rawSource.ts",
-        "src/lib/image/foreignImageFormat.ts",
-        "src/lib/image/rawImageDecode.ts"
+        "src/lib/automation/generalImage/layerProgramRunner.ts"
       ],
       "kind": "identity-change",
-      "reason": "Automatic revert of 66def6fb7 (Merge branch cx/w-heicraw) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
-    },
-    {
-      "lane": "s-trialworker",
-      "files": [
-        "src/lib/automation/generalImage/methodSampleProof.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "methodSampleProof.ts only adds admitWorkerMethodSampleTrial; runMethodSampleTrial, acceptMethodSampleTrial, proof issue and verify are unchanged. projectMethodFlow.ts runs the same runMethodSampleTrial in a worker (in-thread with run options, without Worker, or on any worker failure) and the page admits the reply only after recomputing every digest acceptance relies on. Same trials, same acceptance: methodSampleProof.workerTrial.test.ts (worker reply deep-equals the in-thread trial; each altered field refused) and projectMethodSampleTrial.offMain.test.ts."
+      "reason": "Automatic revert of 73808c44b (Merge branch cx/ag-groundframe2) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
     }
   ],
   "legacyIdentity": []

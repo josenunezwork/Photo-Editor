@@ -95,6 +95,18 @@ function RegisteredTools() {
   return null;
 }
 
+// Ask works its measured reading out in idle time; the test decides when idle comes.
+const idle = { jobs: new Map<number, () => void>(), next: 0 };
+function flushIdle() {
+  act(() => {
+    while (idle.jobs.size > 0) {
+      const all = [...idle.jobs.values()];
+      idle.jobs.clear();
+      for (const run of all) run();
+    }
+  });
+}
+
 let renders = 0;
 async function renderAsk() {
   const live = idleSession();
@@ -109,6 +121,7 @@ async function renderAsk() {
   </TooltipProvider></EditorCommandRegistryProvider>);
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+  flushIdle();
   renders = 0;
   compiler.runs = 0;
   return { photo, composer, resize: live.resize };
@@ -123,6 +136,9 @@ function sweepPointer(moves: number) {
 
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  idle.jobs.clear();
+  vi.stubGlobal('requestIdleCallback', (run: () => void) => { idle.jobs.set(++idle.next, run); return idle.next; });
+  vi.stubGlobal('cancelIdleCallback', (id: number) => { idle.jobs.delete(id); });
   renders = 0;
   compiler.runs = 0;
 });
@@ -133,12 +149,18 @@ afterEach(() => {
   resetAskAreaState();
   useEditorStore.setState({ document: null });
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   registerTools = null;
 });
 
 it('does not render Ask or read a request again when only the canvas pointer moves', async () => {
   await renderAsk();
   sweepPointer(40);
+  expect(renders).toBe(0);
+  expect(compiler.runs).toBe(0);
+  // A pointer move must not schedule a reading for later either.
+  expect(idle.jobs.size).toBe(0);
+  flushIdle();
   expect(renders).toBe(0);
   expect(compiler.runs).toBe(0);
 });
@@ -152,15 +174,26 @@ it('still renders Ask with typed words in the box after a pointer sweep', async 
   renders = 0;
   sweepPointer(10);
   expect(renders).toBe(0);
+  flushIdle();
+  expect(renders).toBe(0);
 });
 
 it('reads the photo again when its admitted source changes', async () => {
   const { resize } = await renderAsk();
   sweepPointer(10);
   expect(compiler.runs).toBe(0);
+  flushIdle();
+  expect(compiler.runs).toBe(0);
   resize(1600);
+  // The render that sees the new source does not read the photo; it asks for a reading in idle time.
   expect(renders).toBeGreaterThan(0);
+  expect(compiler.runs).toBe(0);
+  expect(idle.jobs.size).toBeGreaterThan(0);
+  renders = 0;
+  flushIdle();
   expect(compiler.runs).toBeGreaterThan(0);
+  // Ask renders again with the settled reading.
+  expect(renders).toBeGreaterThan(0);
 });
 
 it('follows the menu when it registers a new command list', async () => {

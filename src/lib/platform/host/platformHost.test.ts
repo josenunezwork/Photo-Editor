@@ -3,11 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DESKTOP_BRIDGE_GLOBAL,
   DESKTOP_BRIDGE_VERSION,
+  DESKTOP_AI_MAX_TIMEOUT_MS,
   DESKTOP_CHANNELS,
+  DESKTOP_MAX_AI_PROMPT_LENGTH,
   DESKTOP_MAX_FILES,
   DESKTOP_MAX_PATH_LENGTH,
   DESKTOP_MAX_TRANSFER_BYTES,
   isGrantId,
+  isSafeFileName,
   isSafeRelativePath,
   parseEvent,
   parseRequest,
@@ -19,6 +22,9 @@ import { callDesktop, createDesktopPlatformHost } from './desktopPlatformHost';
 import { bootPlatformHost, getPlatformHost, installPlatformHost, readDesktopBridge, webPlatformHost } from './platformHost';
 
 const GRANT = '0123456789abcdef0123456789abcdef';
+/** A synthetic provider key; never a real one. */
+const KEY = 'test-key-SENTINEL-0123456789abcdef';
+const WAVE3_SECTIONS = ['keys', 'notify', 'models', 'files', 'memory', 'ai', 'photos', 'login'] as const;
 const noop = (): undefined => undefined;
 
 afterEach(() => {
@@ -58,6 +64,9 @@ describe('web host', () => {
     expect(webPlatformHost.background).toBeNull();
     expect(webPlatformHost.folders).toBeNull();
     expect(webPlatformHost.engine).toBeNull();
+    expect(webPlatformHost.image).toBeNull();
+    for (const section of WAVE3_SECTIONS) expect(webPlatformHost[section], section).toBeNull();
+    expect(Object.keys(webPlatformHost).sort()).toEqual(['ai', 'background', 'engine', 'files', 'folders', 'image', 'keys', 'login', 'memory', 'models', 'notify', 'photos', 'window']);
     expect(getPlatformHost()).toBe(webPlatformHost);
   });
 });
@@ -116,6 +125,8 @@ describe('bootPlatformHost', () => {
     expect(host.folders).not.toBeNull();
     expect(host.engine).toBeNull();
     expect(host.background).toBeNull();
+    expect(host.image).toBeNull();
+    for (const section of WAVE3_SECTIONS) expect(host[section], section).toBeNull();
     host.window.focus();
     expect(invoke).toHaveBeenCalledWith('window.focus', {});
     expect(await host.folders!.grants({})).toEqual({ ok: false, code: 'bad-reply' });
@@ -181,6 +192,64 @@ describe('desktop host', () => {
     expect(changes).toEqual([{ grantId: GRANT, paths: ['a/b.jpg'] }]);
     off();
     expect(listeners.has('folders.changed')).toBe(false);
+  });
+
+  it('wires the image section when listed and validates its reply', async () => {
+    const { bridge, invoke } = fakeBridge((channel) => (channel === 'capabilities'
+      ? { ok: true, value: { version: 1, sections: ['window', 'image'] } }
+      : { ok: true, value: { png: PNG_3X2, width: 3, height: 2 } }));
+    const host = await createDesktopPlatformHost(bridge);
+    expect(await host.image!.decodeHeic({ bytes: BYTES })).toEqual({ ok: true, value: { png: PNG_3X2, width: 3, height: 2 } });
+    expect(invoke).toHaveBeenLastCalledWith('image.decodeHeic', { bytes: BYTES });
+    const lying = await createDesktopPlatformHost(fakeBridge((channel) => (channel === 'capabilities'
+      ? { ok: true, value: { version: 1, sections: ['image'] } }
+      : { ok: true, value: { png: PNG_3X2, width: 30, height: 20 } })).bridge);
+    expect(await lying.image!.decodeHeic({ bytes: BYTES })).toEqual({ ok: false, code: 'bad-reply' });
+  });
+});
+
+describe('desktop host wave 3 sections', () => {
+  it.each(WAVE3_SECTIONS)('exposes %s only when the shell reports it', async (section) => {
+    const without = await createDesktopPlatformHost(fakeBridge(capabilitiesOnly(['window'])).bridge);
+    expect(without[section]).toBeNull();
+    const withIt = await createDesktopPlatformHost(fakeBridge(capabilitiesOnly(['window', section])).bridge);
+    expect(withIt[section]).not.toBeNull();
+    expect(Object.isFrozen(withIt[section])).toBe(true);
+    for (const other of WAVE3_SECTIONS) if (other !== section) expect(withIt[other], other).toBeNull();
+  });
+
+  it('routes each section to its own channels and validates the replies', async () => {
+    const replies: Record<string, unknown> = {
+      'keys.get': { value: KEY },
+      'memory.limits': { heapLimitBytes: 4 * 1024 ** 3, deviceMemoryBytes: 32 * 1024 ** 3 },
+      'login.set': { openAtLogin: true },
+      'photos.pick': { items: [{ name: 'a.heic', bytes: BYTES, extra: '/Users/dev/a.heic' }] },
+    };
+    const { bridge, invoke, listeners } = fakeBridge((channel) => (channel === 'capabilities'
+      ? { ok: true, value: { version: 1, sections: ['window', ...WAVE3_SECTIONS] } }
+      : { ok: true, value: replies[channel] ?? null }));
+    const host = await createDesktopPlatformHost(bridge);
+    expect(await host.keys!.get({ provider: 'openai' })).toEqual({ ok: true, value: { value: KEY } });
+    expect(invoke).toHaveBeenLastCalledWith('keys.get', { provider: 'openai' });
+    expect(await host.memory!.limits({})).toEqual({ ok: true, value: replies['memory.limits'] });
+    expect(await host.login!.set({ openAtLogin: true })).toEqual({ ok: true, value: { openAtLogin: true } });
+    expect(await host.notify!.progress(null)).toEqual({ ok: true, value: null });
+    expect(invoke).toHaveBeenLastCalledWith('notify.progress', null);
+    expect(await host.photos!.pick({ max: 5 })).toEqual({ ok: false, code: 'bad-reply' });
+    const before = invoke.mock.calls.length;
+    expect(await host.files!.dragOut({ name: '../a.jpg', bytes: BYTES })).toEqual({ ok: false, code: 'bad-request' });
+    expect(await host.keys!.set({ provider: 'openai', value: `${KEY} ` })).toEqual({ ok: false, code: 'bad-request' });
+    expect(invoke.mock.calls.length).toBe(before);
+    const clicks: unknown[] = [];
+    const opened: unknown[] = [];
+    host.notify!.onClicked(click => clicks.push(click));
+    host.files!.onOpened(event => opened.push(event));
+    listeners.get('notify.clicked')!({ tag: 'run-1' });
+    listeners.get('notify.clicked')!({ tag: 'https://evil.test' });
+    listeners.get('files.opened')!({ count: 2 });
+    listeners.get('files.opened')!({ count: 2, paths: ['/Users/dev/a.jpg'] });
+    expect(clicks).toEqual([{ tag: 'run-1' }]);
+    expect(opened).toEqual([{ count: 2 }]);
   });
 });
 
@@ -253,6 +322,9 @@ describe('contract primitives', () => {
 const BYTES = new Uint8Array([1, 2, 3]);
 const OVERSIZED = { byteLength: DESKTOP_MAX_TRANSFER_BYTES + 1 };
 const COMMON_BAD_REQUESTS: unknown[] = [null, undefined, [], 'x', 1, Object.create({ evil: true })];
+/** The signature and IHDR of a 3×2 PNG: all the response parser reads. */
+const PNG_3X2 = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 3, 0, 0, 0, 2, 8, 2, 0, 0, 0, 0, 0, 0, 0]);
+
 const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badRequests: unknown[]; goodReply: unknown; badReplies: unknown[] } } = {
   capabilities: {
     good: {}, badRequests: [{ extra: 1 }],
@@ -331,6 +403,166 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
   },
   'awake.hold': { good: {}, badRequests: [{ reason: 'run' }], goodReply: { id: GRANT }, badReplies: [{ id: 'x' }] },
   'awake.release': { good: { id: GRANT }, badRequests: [{ id: 'nope' }, {}], goodReply: null, badReplies: [{ released: true }] },
+  'image.decodeHeic': {
+    good: { bytes: BYTES },
+    badRequests: [{}, { bytes: new Uint8Array(0) }, { bytes: Array.from(BYTES) }, { bytes: BYTES.buffer }, { bytes: BYTES, path: '/tmp/a.heic' }, { path: 'a.heic' }],
+    goodReply: { png: PNG_3X2, width: 3, height: 2 },
+    badReplies: [
+      { png: PNG_3X2, width: 2, height: 3 },
+      { png: PNG_3X2, width: 3, height: 2, path: '/tmp/out.png' },
+      { png: PNG_3X2.subarray(0, 20), width: 3, height: 2 },
+      { png: BYTES, width: 3, height: 2 },
+      { png: PNG_3X2, width: 0, height: 2 },
+      { png: PNG_3X2, width: 3.5, height: 2 },
+      { png: PNG_3X2, width: 70_000, height: 2 },
+      { width: 3, height: 2 },
+    ],
+  },
+  'keys.list': {
+    good: {}, badRequests: [{ provider: 'openai' }],
+    goodReply: { providers: ['gemini', 'openai'] },
+    badReplies: [{ providers: ['openai', 'openai'] }, { providers: ['anthropic-unknown'] }, { providers: 'openai' }, { providers: [], values: [KEY] }],
+  },
+  'keys.get': {
+    good: { provider: 'gemini' },
+    badRequests: [{ provider: 'other' }, { provider: 'openai', value: KEY }, { provider: ['openai'] }, {}],
+    goodReply: { value: null },
+    badReplies: [{ value: 'short' }, { value: `${KEY}\n` }, { value: `${KEY}\u200b` }, { value: 'x'.repeat(513) }, {}, { value: KEY, provider: 'openai' }],
+  },
+  'keys.set': {
+    good: { provider: 'openai', value: KEY },
+    badRequests: [
+      { provider: 'openai', value: `${KEY} tail` }, { provider: 'openai', value: `\t${KEY}` }, { provider: 'openai', value: `${KEY}\0` },
+      { provider: 'openai', value: `${KEY}\u202e` }, { provider: 'openai', value: 'x'.repeat(19) }, { provider: 'openai', value: 'x'.repeat(513) },
+      { provider: 'openai', value: 42 }, { provider: 'nope', value: KEY }, { provider: 'openai', value: KEY, persist: true }, { value: KEY },
+    ],
+    goodReply: null,
+    badReplies: [{ value: KEY }],
+  },
+  'keys.forget': { good: { provider: 'openai' }, badRequests: [{ provider: 'openai', all: true }, { provider: 'OPENAI' }], goodReply: null, badReplies: [true] },
+  'notify.show': {
+    good: { title: 'Batch done', body: '12 photos ready\n2 held', tag: 'run.1' },
+    badRequests: [
+      { title: '', body: '', tag: 'a' }, { title: 'x'.repeat(129), body: '', tag: 'a' }, { title: 'a', body: 'x'.repeat(1025), tag: 'a' },
+      { title: 'Open https://evil.test', body: '', tag: 'a' }, { title: 'a', body: 'see www.evil.test', tag: 'a' },
+      { title: 'a', body: 'javascript:alert(1)', tag: 'a' }, { title: 'a\nb', body: '', tag: 'a' }, { title: 'a', body: 'b\u0007', tag: 'a' },
+      { title: 'a', body: 'b\u202e', tag: 'a' }, { title: 'a', body: '', tag: 'a b' }, { title: 'a', body: '', tag: '' },
+      { title: 'a', body: '', tag: 'x'.repeat(65) }, { title: 'a', body: '' }, { title: 'a', body: '', tag: 'a', icon: '/x.png' },
+    ],
+    goodReply: null,
+    badReplies: [{ shown: true }],
+  },
+  'notify.progress': {
+    good: { done: 3, total: 10, held: 1 },
+    badRequests: [
+      { done: 11, total: 10, held: 0 }, { done: 1, total: 10, held: 11 }, { done: -1, total: 10, held: 0 },
+      { done: 1.5, total: 10, held: 0 }, { done: 0, total: 1_000_001, held: 0 }, { done: 0, total: 10 },
+      { done: 0, total: 10, held: 0, label: 'x' }, { done: Number.NaN, total: 10, held: 0 },
+    ],
+    goodReply: null,
+    badReplies: [0],
+  },
+  'models.status': {
+    good: {}, badRequests: [{ model: 'isnet' }],
+    goodReply: { available: ['sam31'], reason: 'not-configured' },
+    badReplies: [
+      { available: ['isnet', 'isnet'] }, { available: ['u2net'] }, { available: [], reason: 'python missing at /Users/dev/venv' },
+      { available: [], reason: 'boom' }, { available: [], python: '/usr/bin/python3' }, {},
+    ],
+  },
+  'models.segment': {
+    good: { model: 'sam31', width: 2, height: 1, rgba: new Uint8Array(8), points: [{ x: 1.5, y: 0, positive: true }] },
+    badRequests: [
+      { model: 'u2net', width: 2, height: 1, rgba: new Uint8Array(8) },
+      { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(7) },
+      { model: 'isnet', width: 0, height: 1, rgba: new Uint8Array(0) },
+      { model: 'isnet', width: 16_385, height: 1, rgba: new Uint8Array(16_385 * 4) },
+      { model: 'isnet', width: 2, height: 1, rgba: Array.from(new Uint8Array(8)) },
+      { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), points: [{ x: 2, y: 0, positive: true }] },
+      { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), points: [{ x: -1, y: 0, positive: true }] },
+      { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), points: [{ x: 0, y: 0, positive: 1 }] },
+      { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), points: [{ x: 0, y: 0, positive: true, label: 'a' }] },
+      { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), points: new Array(65).fill({ x: 0, y: 0, positive: true }) },
+      { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), points: null },
+      { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), path: '/tmp/a.png' },
+    ],
+    goodReply: { width: 2, height: 1, alpha: new Uint8Array(2) },
+    badReplies: [{ width: 2, height: 1, alpha: new Uint8Array(3) }, { width: 2, height: 1, alpha: [0, 0] }, { width: 2, height: 1, alpha: new Uint8Array(2), score: 1 }],
+  },
+  'files.dragOut': {
+    good: { name: 'cut out.png', bytes: BYTES },
+    badRequests: [
+      { name: '../a.png', bytes: BYTES }, { name: 'sub/a.png', bytes: BYTES }, { name: '/a.png', bytes: BYTES }, { name: 'a\\b.png', bytes: BYTES },
+      { name: 'C:a.png', bytes: BYTES }, { name: 'a\0.png', bytes: BYTES }, { name: '..', bytes: BYTES }, { name: 'a.png.', bytes: BYTES },
+      { name: 'CON.png', bytes: BYTES }, { name: 'gpj\u202eexe.png', bytes: BYTES }, { name: 'x'.repeat(256), bytes: BYTES },
+      { name: 'a.png', bytes: new Uint8Array(0) }, { name: 'a.png', bytes: [1] }, { name: 'a.png', bytes: BYTES, folder: '/tmp' },
+    ],
+    goodReply: null,
+    badReplies: [{ path: '/tmp/a.png' }],
+  },
+  'files.takeOpened': {
+    good: {}, badRequests: [{ max: 3 }],
+    goodReply: { files: [{ name: 'a.jpg', bytes: BYTES }] },
+    badReplies: [
+      { files: [{ name: 'a.jpg', bytes: BYTES, path: '/Users/dev/a.jpg' }] }, { files: [{ name: 'x/a.jpg', bytes: BYTES }] },
+      { files: new Array(101).fill({ name: 'a.jpg', bytes: BYTES }) }, { files: [{ name: 'a.jpg', bytes: 'AAA' }] }, [],
+    ],
+  },
+  'memory.limits': {
+    good: {}, badRequests: [{ unit: 'GB' }],
+    goodReply: { heapLimitBytes: 4_294_967_296, deviceMemoryBytes: 34_359_738_368 },
+    badReplies: [
+      { heapLimitBytes: 0, deviceMemoryBytes: 1 }, { heapLimitBytes: 1.5, deviceMemoryBytes: 1 }, { heapLimitBytes: 2 ** 53, deviceMemoryBytes: 1 },
+      { heapLimitBytes: '4', deviceMemoryBytes: 1 }, { heapLimitBytes: 1 }, { heapLimitBytes: 1, deviceMemoryBytes: 1, free: 1 },
+    ],
+  },
+  'ai.list': {
+    good: {}, badRequests: [{ refresh: true }],
+    goodReply: { clis: [{ id: 'codex', version: 'codex-cli 1.2.3' }, { id: 'agy', version: '0.9' }], local: [{ id: 'llama3.2', label: 'Llama 3.2 (local)' }] },
+    badReplies: [
+      { clis: [{ id: 'bash', version: '5' }], local: [] }, { clis: [{ id: 'codex', version: '1' }, { id: 'codex', version: '2' }], local: [] },
+      { clis: [{ id: 'codex', version: '1\n/Users/dev' }], local: [] }, { clis: [{ id: 'codex', version: '' }], local: [] },
+      { clis: [{ id: 'codex', version: '1', path: '/opt/bin/codex' }], local: [] }, { clis: [], local: [{ id: '-x', label: 'a' }] },
+      { clis: [], local: [{ id: 'a', label: '' }] }, { clis: [], local: [{ id: 'a', label: 'a' }, { id: 'a', label: 'b' }] },
+      { clis: [], local: new Array(33).fill(0).map((_, at) => ({ id: `m${at}`, label: 'm' })) }, { clis: [] },
+    ],
+  },
+  'ai.run': {
+    good: { runId: GRANT, id: 'claude', model: 'opus-5.5', prompt: 'Describe the photo.', images: [BYTES], timeoutMs: 60_000 },
+    badRequests: [
+      { runId: 'x', id: 'claude', prompt: 'p', timeoutMs: 1000 }, { runId: GRANT, id: '--yolo', prompt: 'p', timeoutMs: 1000 },
+      { runId: GRANT, id: 'claude', model: '--dangerously-skip-permissions', prompt: 'p', timeoutMs: 1000 },
+      { runId: GRANT, id: 'claude', model: 'a b', prompt: 'p', timeoutMs: 1000 },
+      { runId: GRANT, id: 'claude', prompt: '', timeoutMs: 1000 }, { runId: GRANT, id: 'claude', prompt: 'p\0', timeoutMs: 1000 },
+      { runId: GRANT, id: 'claude', prompt: 'x'.repeat(DESKTOP_MAX_AI_PROMPT_LENGTH + 1), timeoutMs: 1000 },
+      { runId: GRANT, id: 'claude', prompt: 'p', timeoutMs: 999 }, { runId: GRANT, id: 'claude', prompt: 'p', timeoutMs: DESKTOP_AI_MAX_TIMEOUT_MS + 1 },
+      { runId: GRANT, id: 'claude', prompt: 'p', timeoutMs: 1000.5 }, { runId: GRANT, id: 'claude', prompt: 'p' },
+      { runId: GRANT, id: 'claude', prompt: 'p', timeoutMs: 1000, images: [new Uint8Array(0)] },
+      { runId: GRANT, id: 'claude', prompt: 'p', timeoutMs: 1000, images: new Array(9).fill(BYTES) },
+      { runId: GRANT, id: 'claude', prompt: 'p', timeoutMs: 1000, images: BYTES },
+      { runId: GRANT, id: 'claude', prompt: 'p', timeoutMs: 1000, cwd: '/' }, { runId: GRANT, id: 'claude', prompt: 'p', timeoutMs: 1000, env: {} },
+    ],
+    goodReply: { text: 'A shoe on white.' },
+    badReplies: [{ text: 'x'.repeat(1_048_577) }, { text: 1 }, { text: 'a', stderr: 'b' }, {}],
+  },
+  'ai.cancel': { good: { runId: GRANT }, badRequests: [{ runId: 12 }, { runId: GRANT, signal: 'SIGKILL' }], goodReply: null, badReplies: [{ cancelled: true }] },
+  'photos.pick': {
+    good: { max: 100 },
+    badRequests: [{ max: 0 }, { max: 101 }, { max: 1.5 }, { max: '3' }, {}, { max: 3, album: 'All' }],
+    goodReply: { items: [{ name: 'IMG_0001.HEIC', bytes: BYTES, width: 4032, height: 3024 }, { name: 'b.jpg', bytes: BYTES }] },
+    badReplies: [
+      { items: [{ name: 'a.jpg', bytes: BYTES, assetId: 'x' }] }, { items: [{ name: '../a.jpg', bytes: BYTES }] },
+      { items: [{ name: 'a.jpg', bytes: new Uint8Array(0) }] }, { items: [{ name: 'a.jpg', bytes: BYTES, width: 0 }] },
+      { items: new Array(101).fill({ name: 'a.jpg', bytes: BYTES }) }, { items: [], ok: false },
+    ],
+  },
+  'login.get': { good: {}, badRequests: [{ openAtLogin: true }], goodReply: { openAtLogin: false }, badReplies: [{ openAtLogin: 'yes' }, {}, { openAtLogin: true, hidden: true }] },
+  'login.set': {
+    good: { openAtLogin: true },
+    badRequests: [{ openAtLogin: 1 }, { openAtLogin: 'true' }, {}, { openAtLogin: true, openAsHidden: true }, { openAtLogin: true, path: '/Applications/x.app' }],
+    goodReply: { openAtLogin: true },
+    badReplies: [null, { openAtLogin: null }],
+  },
 };
 
 describe('channel parsers', () => {
@@ -346,7 +578,9 @@ describe('channel parsers', () => {
       expect(parseResponse(channel, { ok: false, code: 'denied' })).toEqual({ ok: false, code: 'denied' });
     });
     it('rejects malformed requests', () => {
-      for (const bad of [...COMMON_BAD_REQUESTS, ...cases.badRequests]) {
+      // `null` is the one documented request of `notify.progress` (it clears the progress).
+      const common = channel === 'notify.progress' ? COMMON_BAD_REQUESTS.filter(bad => bad !== null) : COMMON_BAD_REQUESTS;
+      for (const bad of [...common, ...cases.badRequests]) {
         expect(parseRequest(channel, bad), JSON.stringify(bad)).toEqual({ ok: false, code: 'bad-request' });
       }
     });
@@ -382,7 +616,56 @@ describe('channel parsers', () => {
     expect(parseResponse('shell.exec' as DesktopChannel, { ok: true, value: null })).toEqual({ ok: false, code: 'bad-reply' });
   });
 
+  it('never echoes a rejected request or reply, so a key cannot leak through an error', () => {
+    const sentinel = 'SECRETSENTINEL-abcdefghijklmnop';
+    const hostile: unknown[] = [
+      { provider: 'openai', value: `${sentinel} x` }, { provider: sentinel, value: KEY }, { title: sentinel, body: 'https://x', tag: 'a' },
+      { name: `../${sentinel}`, bytes: BYTES }, { runId: GRANT, id: sentinel, prompt: sentinel, timeoutMs: 1 }, { [sentinel]: sentinel }, sentinel,
+    ];
+    let checked = 0;
+    for (const channel of Object.keys(DESKTOP_CHANNELS) as DesktopChannel[]) {
+      for (const input of hostile) {
+        const request = parseRequest(channel, input);
+        const reply = parseResponse(channel, { ok: true, value: input });
+        const error = parseResponse(channel, { ok: false, code: sentinel });
+        for (const result of [request, reply, error]) {
+          if (result.ok) continue;
+          expect(Object.keys(result).sort()).toEqual(['code', 'ok']);
+          expect(JSON.stringify(result)).not.toContain('SENTINEL');
+          checked += 1;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(Object.keys(DESKTOP_CHANNELS).length * hostile.length * 2);
+  });
+
+  it('a timeout crosses as its own code', () => {
+    expect(parseResponse('ai.run', { ok: false, code: 'timeout' })).toEqual({ ok: false, code: 'timeout' });
+    expect(parseResponse('photos.pick', { ok: false, code: 'cancelled' })).toEqual({ ok: false, code: 'cancelled' });
+  });
+
+  it('rejects an oversized segment or a drag-out over the transfer cap without copying it', () => {
+    const big = Object.setPrototypeOf({ byteLength: DESKTOP_MAX_TRANSFER_BYTES + 1 }, Uint8Array.prototype) as Uint8Array;
+    expect(parseRequest('files.dragOut', { name: 'a.png', bytes: big }).ok).toBe(false);
+    const half = Object.setPrototypeOf({ byteLength: DESKTOP_MAX_TRANSFER_BYTES / 2 + 1 }, Uint8Array.prototype) as Uint8Array;
+    expect(parseResponse('photos.pick', { ok: true, value: { items: [{ name: 'a.jpg', bytes: half }, { name: 'b.jpg', bytes: half }] } }).ok).toBe(false);
+    expect(parseRequest('ai.run', { runId: GRANT, id: 'codex', prompt: 'p', timeoutMs: 1000, images: [half, half] }).ok).toBe(false);
+  });
+
+  it.each([
+    ['a.png', true], ['cut out (1).png', true], ['.hidden', true], ['é.jpg', true],
+    ['', false], ['.', false], ['..', false], ['a/b', false], ['a\\b', false], ['a:b', false], ['nul', false],
+    ['a.png ', false], ['a\u202e.png', false], ['a\u0000', false], ['x'.repeat(256), false], [7, false],
+  ])('isSafeFileName(%j) is %s', (value, expected) => {
+    expect(isSafeFileName(value)).toBe(expected);
+  });
+
   it('parses events and drops malformed ones', () => {
+    expect(parseEvent('notify.clicked', { tag: 'run.1' })).toEqual({ tag: 'run.1' });
+    expect(parseEvent('notify.clicked', { tag: 'a b' })).toBeUndefined();
+    expect(parseEvent('files.opened', { count: 100 })).toEqual({ count: 100 });
+    expect(parseEvent('files.opened', { count: 0 })).toBeUndefined();
+    expect(parseEvent('files.opened', { count: 101 })).toBeUndefined();
     expect(parseEvent('engine.changed', { state: 'running' })).toEqual({ state: 'running' });
     expect(parseEvent('engine.changed', { state: 'running', token: 'x' })).toBeUndefined();
     expect(parseEvent('folders.changed', { grantId: GRANT, paths: ['a/../b'] })).toBeUndefined();

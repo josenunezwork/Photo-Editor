@@ -9,10 +9,11 @@ import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLo
 import { bytesToBase64, decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
-import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { decodeSourceSrgbOrRaw } from './rawSource';
 import { batchRead } from './batchJournal';
 import type { SharedMethodSamPort } from './methodWorker';
-import { samWorkerPlan } from './samWorkerPlan';
+import { samWorkerPlan, SAM_PERSON_WORKERS_PER_CHILD } from './samWorkerPlan';
 import { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
 type Frame = { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
@@ -164,7 +165,7 @@ export function openReleasePersonReader(input: string, method: unknown, sharedSe
         // The file first: a photo that cannot be read fails on its own account, before any model is loaded.
         const bytes = new Uint8Array(await batchRead(join(input, source), 128 * 1024 ** 2));
         const { ports } = await (opened ??= open());
-        const decoded = await decodeSourceSrgb(bytes, () => decoder ??= startBrowserColorDecoder());
+        const decoded = await decodeSourceSrgbOrRaw(bytes, () => decoder ??= startBrowserColorDecoder());
         if (!decoded.ok) throw new Error(decoded.reason);
         return await readReleasePerson(decoded.source, ports);
       } catch (error) {
@@ -269,7 +270,7 @@ export function forkReleasePersonReader(input: string, method: unknown, start: (
  */
 export const RELEASE_PERSON_MAX_WORKERS = 8;
 /** Workers per shared SAM 3.1 child: 4 (8 on two children was the fastest arm; 8 on one, and one each, were slower). */
-export const RELEASE_PERSON_WORKERS_PER_CHILD = 4;
+export const RELEASE_PERSON_WORKERS_PER_CHILD = SAM_PERSON_WORKERS_PER_CHILD;
 /**
  * One worker's person model and object model: 1,682 MB peak running both on a 4:5 1K photo, rounded up. Its SAM 3.1
  * is a shared child (`RELEASE_PERSON_SAM_BYTES`). Measured 2026-12-10 (`ps` RSS every 100 ms).
