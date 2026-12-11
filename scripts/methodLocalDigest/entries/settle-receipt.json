@@ -1,14 +1,16 @@
 {
-  "base": "c4c3227ca1eba5198d374cc9ac9ee767ca770018c4c477c5091500ef9f3b0cd1",
-  "accepted": "0c23b0cf924271d5c7f525c3bad7c0e37d1fa301e538f5e464ec4e5699e3fbec",
+  "base": "0c23b0cf924271d5c7f525c3bad7c0e37d1fa301e538f5e464ec4e5699e3fbec",
+  "accepted": "d05d39287b94d1fbe5c6602ae697a851a94fccafddff2e189344d9e4311893c0",
   "declarations": [
     {
-      "lane": "e-framefill",
+      "lane": "p-provenstage",
       "files": [
-        "src/lib/selection/subjectBackgroundFill.ts"
+        "src/lib/automation/project/jobs/database.ts",
+        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+        "src/lib/automation/project/jobs/projectMethodStorage.ts"
       ],
       "kind": "equivalent",
-      "reason": "Frame render: the nearest-site colour fill and the kept-shadow distance transform run on the foreground box grown by their reach (8 steps; maxReach) instead of the whole output frame, with the whole-frame path kept when the box covers over half the frame or a cast shadow is present. Every pixel the breadth-first fill claims lies in the box and keeps its site; the boxed distance is exact inside the box and above maxReach squared outside, the only threshold any reader compares it with. subjectBackgroundFill.frameFill.test.ts proves the frame output byte-identical to the whole-frame path for products touching each frame edge, a product smaller than the reach, a cast shadow and a frame-filling product, and compares both helpers pixel by pixel with the whole-frame functions; a box 1 px short goes red."
+      "reason": "Job-storage bookkeeping only: the serial run passes its own plan and parse to staging (skipping a per-photo job reload and plan parse), and the Review/raster writers compare plans by value (sameCanonicalValue) and pre-read through the proven-plan decode. No pixel, method, capability or saved-Look code path changes; each write transaction still decodes the stored row and checks its plan, so no saved Look can produce different output or holds (projectMethodStorage.provenStage.test.ts compares written rows to the reload path)."
     }
   ],
   "legacyIdentity": []
