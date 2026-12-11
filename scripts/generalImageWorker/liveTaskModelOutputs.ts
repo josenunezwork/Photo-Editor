@@ -41,6 +41,16 @@ export interface LiveRequestFacts {
 export interface LiveAgyTurnFacts {
   readonly invalidJson: number; readonly invalidProposal: number; readonly inactivityRetries: number; readonly protocolErrorRetries: number;
   readonly proposalEnvelope: 'host-wrapped' | 'missing' | null; readonly stage: string; readonly delivery: string;
+  /**
+   * Opt-in session reuse (GIA_AGY_SESSION_REUSE=task-role): whether the turn ran under a (task, role) key, reused a warm
+   * session, and sent only the continuation blocks. All false on the default stateless route.
+   */
+  readonly sessionKeyed: boolean; readonly sessionReused: boolean; readonly continuationSent: boolean;
+  /**
+   * The turn's input tokens served from cache, and the rest (fresh plus cache-written). Total input grows with session
+   * history, so the uncached count is the one that shows what reuse saved. Null when the turn reported no usage.
+   */
+  readonly cachedInputTokens: number | null; readonly uncachedInputTokens: number | null;
 }
 export interface LiveModelOutput {
   readonly startMs: number; readonly role: string; readonly route: string; readonly model: string; readonly kind: string | null;
@@ -160,6 +170,9 @@ export function createAgyDiagnosticInbox(): { readonly push: (diagnostic: AgyCli
       return item && {
         invalidJson: item.invalidJson, invalidProposal: item.invalidProposal, inactivityRetries: item.inactivityRetries,
         protocolErrorRetries: item.protocolErrorRetries, proposalEnvelope: item.proposalEnvelope, stage: item.stage, delivery: item.delivery,
+        sessionKeyed: item.sessionKeyed === true, sessionReused: item.sessionReused === true, continuationSent: item.continuationSent === true,
+        cachedInputTokens: item.usage ? item.usage.cachedInputTokens : null,
+        uncachedInputTokens: item.usage ? Math.max(0, item.usage.inputTokens - item.usage.cachedInputTokens) : null,
       };
     },
   };
