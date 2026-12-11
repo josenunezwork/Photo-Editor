@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0d23cb9713bc7d96f3a80cb2ce317ffeb54bfad9",
-  "editorRevision": "0d23cb9713bc7d96f3a80cb2ce317ffeb54bfad9",
+  "qualifiedBase": "e950fe780e3c5e844b3d058d590344b977d7a932",
+  "editorRevision": "e950fe780e3c5e844b3d058d590344b977d7a932",
   "files": [
     {
       "path": "index.html",
@@ -17356,8 +17356,8 @@
     },
     {
       "path": "src/ui/projects/CullPreviewPane.tsx",
-      "sha256": "11d77a3276ae49d17eac1f390ab033430907753efc2e9392e8c7ac4564e15e50",
-      "bytes": 7825
+      "sha256": "2ec74e9ddf0256ce052755bd05b6f0ee7b9dca9e697f261f1fa00c2ea64e0630",
+      "bytes": 8192
     },
     {
       "path": "src/ui/projects/ExportDepartureConfirm.tsx",
@@ -17856,8 +17856,8 @@
     },
     {
       "path": "src/ui/projects/cullPreviewCopy.ts",
-      "sha256": "b489ac69e8e59ea726554010d0381cdaad18867dffd5c895f4ba47b7af262376",
-      "bytes": 1523
+      "sha256": "bc0924ff72d786e423bdb0fff57741d058e2b33c92a2c40a39c465a1c53a3838",
+      "bytes": 1519
     },
     {
       "path": "src/ui/projects/detailModel.ts",
