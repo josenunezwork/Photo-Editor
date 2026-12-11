@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "74a07ccac7faa75bd7c447b29f10c4bbedeabf3b",
-  "editorRevision": "74a07ccac7faa75bd7c447b29f10c4bbedeabf3b",
+  "qualifiedBase": "b319828fc8813670daa14107fb930add7ccc2a02",
+  "editorRevision": "b319828fc8813670daa14107fb930add7ccc2a02",
   "files": [
     {
       "path": "index.html",
@@ -12341,8 +12341,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus.tsx",
-      "sha256": "754bb19b5cc7453ee16c2913b37ebcd601408658e83fb718f0d27b7ad33f841b",
-      "bytes": 15535
+      "sha256": "8536df88ea5ed425120562ec07cf25e70736c0c4b7df63e78ca58f639856c0c5",
+      "bytes": 17341
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageFailedOptions.tsx",
@@ -12730,6 +12730,11 @@
       "bytes": 17457
     },
     {
+      "path": "src/ui/automation/agentRun/generalImage/desktopEngineStart.ts",
+      "sha256": "6f0b75e3885ce0de5a872aac499459e6cbe528c573d740565e6e2f90b738e74b",
+      "bytes": 6243
+    },
+    {
       "path": "src/ui/automation/agentRun/generalImage/engineFailFastGuard.ts",
       "sha256": "d2dd879967d2b3776a6e79ab03b3c6a7d1f842df37791f8c45cf7bc78afcb0c5",
       "bytes": 10045
@@ -12996,8 +13001,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/useGeneralImageArrivalNotice.ts",
-      "sha256": "3bd12fcdb7c76168513205d2bf3d2fbd5eb3e9627d6d4a6a6d452a7b146c69c0",
-      "bytes": 7040
+      "sha256": "9d108dfac2c2fc5bc4a9cdd9f6d8c35c18c511dcd08aa3f9b232c4a3b5292f7e",
+      "bytes": 7344
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts",
@@ -19046,8 +19051,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "a121db72ab080747f44b70c54af01ce41258ac37d62b550117ddef0e5c0f4949",
-      "bytes": 157340
+      "sha256": "cd7d0bcb9d6e03d36b44cb154e07fe2ab91e33e74e45d7d352dd18211461e5f8",
+      "bytes": 157517
     }
   ]
 }
