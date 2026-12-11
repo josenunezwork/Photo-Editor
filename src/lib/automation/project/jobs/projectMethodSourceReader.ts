@@ -1,9 +1,10 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, loadProjectDocumentSnapshotResource, type ProjectSnapshotResourceCache } from '@/lib/library/projectDocuments';
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentSource, LibraryProject } from '@/lib/library/types';
 
 export const PROJECT_METHOD_SNAPSHOT_DECODER = 'library-snapshot-composite-v1';
 export const PROJECT_METHOD_FILE_DECODER = 'browser-srgb-file-v1';
@@ -103,4 +104,40 @@ export async function readProjectMethodPixels(input: ProjectMethodSourceInput, o
 export async function readProjectMethodSource(project: Pick<LibraryProject, 'documents'>, documentRefId: string,
   options: { readonly ensureReadPermission?: ProjectMethodReadPermission; readonly maxPixels?: number; readonly file?: File } = {}): Promise<LocalMethodSource> {
   return readProjectMethodPixels(await projectMethodSourceInput(project, documentRefId, options.ensureReadPermission, options.file), options);
+}
+
+/** The byte length a linked-file witness revision (`file:<lastModified>:<size>`) recorded, or null. */
+export function linkedWitnessFileSize(revision: string): string | null {
+  return /^file:-?\d+:(\d+)$/.exec(revision)?.[1] ?? null;
+}
+
+/** The desktop folder link of the one row with this ID, or null for any other source (or a missing or repeated ID). */
+export function projectMethodFolderSource(project: Pick<LibraryProject, 'documents'> | null | undefined, documentRefId: string):
+  Extract<LibraryDocumentSource, { kind: 'folder' }> | null {
+  const matches = project?.documents.filter(row => row.id === documentRefId) ?? [];
+  const source = matches.length === 1 ? matches[0]!.source : null;
+  return source?.kind === 'folder' ? source : null;
+}
+
+let folderWitnessChecks = 0;
+/** How many folder witness comparisons ran: a guard test proves the folder branch is reached, and only for folder photos. */
+export function projectMethodFolderWitnessCheckCount(): number { return folderWitnessChecks; }
+
+/**
+ * A folder File's lastModified is the time it was read (the host returns bytes only), so a folder photo's witness
+ * revision `file:<lastModified>:<size>` can never repeat. Every other witness field must: the same link (grant and
+ * relative path), the byte length from the revision, the full sha256 of the file bytes, and the decoded pixels.
+ * A witness without a recorded byte digest never passes, and one without a recorded size passes only unchanged.
+ */
+export function sameProjectMethodFolderWitness(expected: MethodSampleWitness, current: MethodSampleWitness | null,
+  expectedLink: Extract<LibraryDocumentSource, { kind: 'folder' }>, currentLink: Extract<LibraryDocumentSource, { kind: 'folder' }> | null): boolean {
+  folderWitnessChecks++;
+  if (!current || !currentLink || currentLink.grantId !== expectedLink.grantId || currentLink.path !== expectedLink.path) return false;
+  if (typeof expected.originalByteDigest !== 'string') return false;
+  // An identical revision passes as on main; a file revision may differ only in its read-time lastModified.
+  const size = linkedWitnessFileSize(expected.revision);
+  const sameSize = size !== null && linkedWitnessFileSize(current.revision) === size;
+  const keys = Object.keys(expected) as (keyof MethodSampleWitness)[];
+  return keys.length === Object.keys(current).length
+    && keys.every(key => current[key] === expected[key] || key === 'revision' && sameSize);
 }
