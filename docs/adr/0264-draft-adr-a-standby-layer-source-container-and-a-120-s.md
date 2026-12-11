@@ -10,6 +10,12 @@ frame finds no parked container of its own leases the standby instead of creatin
 container under ADR 0184's rules; it is never returned to the standby slot. When a session that leased the standby, or
 cold-started a standard-limit container, ends, the runner starts a replacement in the background.
 
+Amended 2026-12-11: the first standby starts in the background as soon as initialisation succeeds, so a process's
+first task can lease it (before, it appeared only after the first cold session, and one-task processes such as
+live-task never leased it). A standard-limit first frame that arrives while that standby is still starting waits for
+the start (already bounded by the command deadlines and the greeting race) and leases it; if the start fails the frame
+cold-starts as before. A heavy-limit frame never waits, and is counted as `heavySkipped` in the standby stats.
+
 The standby is created with the same arguments as a cold layer-source container (no network, read-only root, all
 capabilities dropped, 512 MiB memory and swap, the warm pool's CPU share and thread variables, 32 pids, the 64 MiB
 noexec `/tmp`, the runner's label) and passes the same `verifyContainer` check. The one difference is that it carries no

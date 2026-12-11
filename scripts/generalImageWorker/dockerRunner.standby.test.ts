@@ -90,23 +90,25 @@ describe('standby layer-source container', () => {
     await frame(runner, 'a');
     await settle();
     expect(fake.creates()).toHaveLength(1);
-    expect(runner.standbyStats()).toEqual({ ready: false, started: 0, leased: 0, expired: 0, mismatched: 0 });
+    expect(runner.standbyStats()).toEqual({ ready: false, started: 0, leased: 0, expired: 0, mismatched: 0, heavySkipped: 0 });
     await runner.drain();
   });
 
   it('serves the next task\'s first frame from a never-used container and never re-leases a used one', async () => {
     const fake = fakeDocker();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true });
+    // The standby started at initialisation serves task a; its replacement starts when a's session ends.
     await frame(runner, 'a');
     await settle();
-    expect(runner.standbyStats()).toMatchObject({ ready: true, started: 1 });
+    expect(runner.standbyStats()).toMatchObject({ ready: true, started: 2, leased: 1 });
     const [first, standby] = fake.createdIds();
     expect(fake.served).toEqual([first]);
+    expect(fake.creates()).toHaveLength(2);
     await frame(runner, 'b');
     // Task b's first frame ran in the standby, not in task a's parked container, and with no new create on its path.
     expect(fake.served).toEqual([first, standby]);
     await settle();
-    expect(runner.standbyStats()).toMatchObject({ ready: true, started: 2, leased: 1 });
+    expect(runner.standbyStats()).toMatchObject({ ready: true, started: 3, leased: 2 });
     const replacement = fake.createdIds()[2];
     // Each task keeps its own container; the replacement standby has served nothing.
     await frame(runner, 'a');
@@ -120,16 +122,26 @@ describe('standby layer-source container', () => {
   });
 
   it('creates the standby with exactly the cold container\'s confinement, without a request id, and verifies it', async () => {
+    // The standby now starts at initialisation, so the cold container comes from the same daemon with the standby off.
+    const coldFake = fakeDocker();
+    const coldRunner = new GeneralImageDockerRunner({ spawn: coldFake.spawn });
+    await withWorkerRequestReceipt(workerRequestId('e1111111-1111-4111-8111-111111111111'), async () => { await frame(coldRunner, 'a'); await settle(); }, () => 200);
     const fake = fakeDocker();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true });
     await withWorkerRequestReceipt(workerRequestId('e1111111-1111-4111-8111-111111111111'), async () => { await frame(runner, 'a'); await settle(); }, () => 200);
-    const [cold, standby] = fake.creates();
+    const [cold] = coldFake.creates();
+    const [standby, replacement] = fake.creates();
+    expect(fake.served).toEqual([fake.createdIds()[0]]);
     expect(cold!.some(arg => arg.startsWith('GIMPSHOP_REQUEST_ID='))).toBe(true);
-    expect(standby!.some(arg => arg.startsWith('GIMPSHOP_REQUEST_ID='))).toBe(false);
-    expect(withoutIdentity(standby!)).toEqual(withoutIdentity(cold!));
-    expect(withoutIdentity(standby!)).toEqual(expect.arrayContaining(['--network', 'none', '--read-only', '--memory', '536870912', '--cpus', '1']));
-    const standbyId = fake.createdIds()[1]!;
-    expect(fake.calls.filter(call => call[2] === 'container' && call[3] === 'inspect' && call.at(-1) === standbyId)).toHaveLength(1);
+    for (const made of [standby!, replacement!]) {
+      expect(made.some(arg => arg.startsWith('GIMPSHOP_REQUEST_ID='))).toBe(false);
+      expect(withoutIdentity(made)).toEqual(withoutIdentity(cold!));
+      expect(withoutIdentity(made)).toEqual(expect.arrayContaining(['--network', 'none', '--read-only', '--memory', '536870912', '--cpus', '1']));
+    }
+    for (const standbyId of fake.createdIds().slice(0, 2)) {
+      expect(fake.calls.filter(call => call[2] === 'container' && call[3] === 'inspect' && call.at(-1) === standbyId)).toHaveLength(1);
+    }
+    await coldRunner.drain();
     await runner.drain();
   });
 
@@ -142,7 +154,8 @@ describe('standby layer-source container', () => {
     await frame(runner, 'heavy', 'def edit(images, context):\n    inpaint_local_region\n');
     expect(fake.served.at(-1)).not.toBe(standby);
     expect(fake.creates().at(-1)).toEqual(expect.arrayContaining(['--memory', String(1024 ** 3)]));
-    expect(runner.standbyStats()).toMatchObject({ ready: true, leased: 0, mismatched: 0 });
+    // Task a leased the initialisation standby; the heavy frame leased nothing and is counted as passing the standby over.
+    expect(runner.standbyStats()).toMatchObject({ ready: true, leased: 1, mismatched: 0, heavySkipped: 1 });
     await frame(runner, 'b');
     expect(fake.served.at(-1)).toBe(standby);
     await runner.drain();
@@ -226,27 +239,33 @@ describe.skipIf(!existsSync(socket))('standby layer-source container on real Doc
   it('starts the standby with a cold container\'s exact host configuration and serves one task only', async () => {
     const runner = make();
     if (!await runner.available()) return;
-    const a = await observe(runner, 'standby-a');
+    // Two first frames at once: one leases the standby started at initialisation, the other cold-starts.
+    const [a, a2] = await Promise.all([observe(runner, 'standby-a'), observe(runner, 'standby-a2')]);
+    expect(runner.standbyStats()).toMatchObject({ leased: 1 });
     await ready(runner);
     const ids = await labelled();
-    expect(ids).toHaveLength(2);
+    expect(ids).toHaveLength(3);
     const inspected = JSON.parse(await docker(['container', 'inspect', ...ids])) as Array<{ Id: string; HostConfig: Record<string, unknown>; Config: Record<string, unknown> & { Env: string[] } }>;
-    const cold = inspected.find(entry => entry.Id.startsWith(a.host.toString(16).padStart(9, '0')))!;
-    const standby = inspected.find(entry => entry !== cold)!;
-    expect(cold).toBeDefined();
-    expect(standby.HostConfig).toEqual(cold.HostConfig);
-    const config = (entry: typeof cold) => ({ ...entry.Config, Hostname: null, Env: entry.Config.Env.filter(value => !value.startsWith('GIMPSHOP_REQUEST_ID=')).sort() });
-    expect(config(standby)).toEqual(config(cold));
+    const of = (host: number) => inspected.find(entry => entry.Id.startsWith(host.toString(16).padStart(9, '0')))!;
+    const used = [of(a.host), of(a2.host)];
+    const standby = inspected.find(entry => !used.includes(entry))!;
+    expect(used.every(Boolean)).toBe(true);
+    const config = (entry: typeof standby) => ({ ...entry.Config, Hostname: null, Env: entry.Config.Env.filter(value => !value.startsWith('GIMPSHOP_REQUEST_ID=')).sort() });
+    // One of the two used containers was cold-created, so the standby matches a cold container exactly.
+    for (const entry of used) {
+      expect(standby.HostConfig).toEqual(entry.HostConfig);
+      expect(config(standby)).toEqual(config(entry));
+    }
     expect(standby.HostConfig).toMatchObject({ NetworkMode: 'none', ReadonlyRootfs: true, Memory: 536870912, NanoCpus: 2_000_000_000, PidsLimit: 32 });
     const b = await observe(runner, 'standby-b');
     expect(b.tmpSeen).toBe(0);
     expect(standby.Id.startsWith(b.host.toString(16).padStart(9, '0'))).toBe(true);
-    expect(b.host).not.toBe(a.host);
+    expect([a.host, a2.host]).not.toContain(b.host);
     await ready(runner);
     // Task a gets its own container back; the fresh standby is neither a's nor b's.
     expect((await observe(runner, 'standby-a')).host).toBe(a.host);
     const c = await observe(runner, 'standby-c');
-    expect([a.host, b.host]).not.toContain(c.host);
+    expect([a.host, a2.host, b.host]).not.toContain(c.host);
     expect(c.tmpSeen).toBe(0);
     await runner.drain();
     expect(await labelled()).toEqual([]);
@@ -257,10 +276,12 @@ describe.skipIf(!existsSync(socket))('standby layer-source container on real Doc
     if (!await abandoned.available()) return;
     await observe(abandoned, 'standby-crash');
     await ready(abandoned);
-    expect(await labelled()).toHaveLength(2);
+    const left = await labelled();
+    expect(left).toHaveLength(2);
     const next = make();
     expect(await next.available()).toBe(true);
-    expect(await labelled()).toEqual([]);
+    // The reconcile removed both; the next runner's own standby may already be starting.
+    expect((await labelled()).filter(id => left.includes(id))).toEqual([]);
     await next.drain();
     await abandoned.drain().catch(() => undefined);
   }, 120_000);

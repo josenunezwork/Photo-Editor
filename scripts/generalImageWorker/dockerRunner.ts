@@ -248,7 +248,7 @@ export class GeneralImageDockerRunner {
   private standbyStart = null as Promise<void> | null;
   /** Bumped by drain so a standby start that finishes afterwards removes its container instead of parking it. */
   private standbyGeneration = 0;
-  private readonly standbyCounts = { started: 0, leased: 0, expired: 0, mismatched: 0 };
+  private readonly standbyCounts = { started: 0, leased: 0, expired: 0, mismatched: 0, heavySkipped: 0 };
   constructor(options: GeneralImageDockerRunnerOptions = {}) {
     const namespace = options.namespace ?? '1';
     if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(namespace)) throw new TypeError('Invalid container namespace.');
@@ -310,14 +310,19 @@ export class GeneralImageDockerRunner {
     if (typeof daemon.MemTotal === 'number' && daemon.MemTotal >= (this.maxConcurrentJobs + 1) * heavyBytes) {
       this.heavyMemoryBytes = heavyBytes;
     }
+    // The first standby starts now, in the background, so the process's first task finds it (ADR 0264).
+    this.replenishStandby();
   }
 
   idleStats(): Readonly<{ current: number; peak: number; max: number }> {
     return { current: this.idle.size, peak: this.peakIdle, max: this.maxIdleContainers };
   }
 
-  /** Whether a standby container is ready, and how many were started, leased, expired, or dropped for a settings mismatch. */
-  standbyStats(): Readonly<{ ready: boolean; started: number; leased: number; expired: number; mismatched: number }> {
+  /**
+   * Whether a standby container is ready, and how many were started, leased, expired, dropped for a settings mismatch,
+   * or passed over by a task's first frame that needed the heavy limit.
+   */
+  standbyStats(): Readonly<{ ready: boolean; started: number; leased: number; expired: number; mismatched: number; heavySkipped: number }> {
     return { ready: this.standby !== null, ...this.standbyCounts };
   }
 
@@ -550,6 +555,16 @@ export class GeneralImageDockerRunner {
       const entrypoint = ['-u', '-c', FRAMED_ENTRYPOINT];
       const cpus = this.layerSourceCpus;
       const parkedWarm = this.leaseIdle(`${taskId}:${limit}`);
+      const standard = limit === GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
+      if (!parkedWarm && !standard && (this.standby || this.standbyStart)) this.standbyCounts.heavySkipped++;
+      const starting = this.standbyStart;
+      if (!parkedWarm && standard && !this.standby && starting) {
+        // A standby already starting is bounded by its command deadlines and greeting race; waiting beats a second cold create.
+        let onAbort: (() => void) | undefined;
+        const aborted = new Promise<void>(resolve => { onAbort = resolve; signal.addEventListener('abort', onAbort, { once: true }); });
+        await Promise.race([starting, aborted]).finally(() => signal.removeEventListener('abort', onAbort!));
+        checkActive();
+      }
       const standby = parkedWarm ? undefined : this.leaseStandby(taskId, this.standbyKey(image, entrypoint, cpus), limit);
       const warm = parkedWarm ?? standby;
       // The replacement starts when this session ends, so its setup does not compete with this task's frames.
