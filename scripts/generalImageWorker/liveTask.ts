@@ -387,10 +387,6 @@ function boundedPointPrompt(prompt: Record<string, unknown>): { foreground: [num
   return { foreground: boundedPoints(prompt.foreground), background: boundedPoints(prompt.background), box };
 }
 
-/**
- * What grounding saw, kept beside the receipt: each scene text query with its masks (PNG per mask, box and score),
- * and each image the paid provider returned. A missed target otherwise leaves no trace of which step dropped it.
- */
 /** A SAM mask as the grey RGBA the evidence PNG shows: the mask value in R, G and B, opaque. */
 export function maskRgba(alpha: Uint8Array): Uint8Array {
   const rgba = new Uint8Array(alpha.length * 4);
@@ -463,6 +459,10 @@ export function createLiveTaskPngWriter(
   };
 }
 
+/**
+ * What grounding saw, kept beside the receipt: each scene text query with its masks (PNG per mask, box and score),
+ * and each image the paid provider returned. A missed target otherwise leaves no trace of which step dropped it.
+ */
 export async function keepGroundingEvidence(
   out: string, route: string, body: unknown, text: string, diagnostics: { evidence: unknown[]; images: number },
   pngs?: Pick<LiveTaskPngWriter, 'mask'>,
