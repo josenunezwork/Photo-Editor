@@ -1,6 +1,0 @@
-{
-  "lane": "p-settlecost",
-  "files": ["src/lib/automation/project/jobs/database.ts", "src/lib/automation/project/jobs/types.ts"],
-  "kind": "equivalent",
-  "reason": "Job-record storage only: a per-photo settle reuses a plan it already proved strictly equal to a fully decoded stored plan instead of re-decoding it; types.ts adds decodeAutomationJobRecordWithDecodedPlan by splitting decodeAutomationJobRecord (same checks, existing callers unchanged). No Method output, proof, hold or stored shape changes; database.settleCost.test.ts shows the rows written match the full-decode path."
-}

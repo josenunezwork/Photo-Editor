@@ -350,7 +350,7 @@
     {
       "file": "src/lib/automation/project/jobs/database.ts",
       "row": "1a2a58df469daa876d5e1f61d7e7aade249a5ea6a4e98aecc50175a179795171",
-      "accepted": "1a2a58df469daa876d5e1f61d7e7aade249a5ea6a4e98aecc50175a179795171"
+      "accepted": "83779e0fa1c9aec138f7fc6d190e2bb69614474a2ff51542587d7288d52c2c10"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
@@ -430,7 +430,7 @@
     {
       "file": "src/lib/automation/project/jobs/types.ts",
       "row": "763be6ec26c6619821216901160b86ca354e1f45e3d09348dd0b76c6936d49e8",
-      "accepted": "763be6ec26c6619821216901160b86ca354e1f45e3d09348dd0b76c6936d49e8"
+      "accepted": "2477961328c74bb54e54d5ccf809a144ac857ed9df598cd5c527832d2378dc90"
     },
     {
       "file": "src/lib/library/captureMetadata.ts",
