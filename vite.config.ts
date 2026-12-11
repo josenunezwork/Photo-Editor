@@ -841,17 +841,18 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderAdmission.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderTurn.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativePartnerBrowserTurn.ts' },
-  // The creative-partner provider stage (request, response, validation, coverage, ledger, composition) is what
+  // The creative-partner provider stage (request, response, validation, coverage, ledger) is what
   // creativePartnerBrowserTurn above runs; every importer of this chunk already reaches agent-run, so moving it here
   // shrinks the agent-run chunk without changing any first-use closure. Hosted keeps its frozen placement.
+  // providerPrompt.ts and providerStageComposition.ts stay in agent-run: each reads an assignmentValidation.ts
+  // constant (agent-run) while it loads, and agent-run statically imports agent-provider, so a cold agent-run load
+  // evaluated agent-provider first and hit that binding in TDZ (w-fixchunkeval, 2026-12-11).
   ...([
     'src/lib/automation/agent/creativePartner/providerAdapter.ts',
     'src/lib/automation/agent/creativePartner/providerCoverage.ts',
     'src/lib/automation/agent/creativePartner/providerLedger.ts',
-    'src/lib/automation/agent/creativePartner/providerPrompt.ts',
     'src/lib/automation/agent/creativePartner/providerRequest.ts',
     'src/lib/automation/agent/creativePartner/providerResponse.ts',
-    'src/lib/automation/agent/creativePartner/providerStageComposition.ts',
     'src/lib/automation/agent/creativePartner/providerValidation.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-provider', match: 'exact', modes: ['standalone', 'agentic'], path })),
   // CR9 (2026-09-04, north-star §11 item 7 — the orchestrator's per-wave pin commit): the
