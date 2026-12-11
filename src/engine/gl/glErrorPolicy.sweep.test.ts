@@ -217,7 +217,7 @@ describe('asyncTextureReadback', () => {
   function ports(fake: FakeGl): AsyncReadbackPorts {
     return {
       gl: fake.gl,
-      withGlState: operation => operation(),
+      withGlState: (operation: () => unknown) => operation(),
       assertNoGlError: () => {},
       renderRegionSample: () => {},
       renderThumbnail: () => {},
