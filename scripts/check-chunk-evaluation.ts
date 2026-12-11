@@ -152,8 +152,8 @@ export interface LoadTimeProof {
  * cycle chunk maps (Rollup drops a pure re-export barrel from `sources`), is followed through `export { X } from`,
  * `export * from`, `export * as X from` and import-then-`export { X }` to the module that defines X, at most
  * BARREL_FOLLOW_DEPTH hops; a re-export loop ends the walk unresolved and type-only re-exports are never followed.
- * A namespace import of such a barrel (`import * as ns`) is followed per member read (`ns.X`, `ns['X']`); a namespace
- * that escapes (passed whole, spread, computed member) reads every export of the barrel.
+ * A namespace import of such a barrel (`import * as ns`) is followed per member read (`ns.X`, `ns['X']`, `const { X } = ns`);
+ * a namespace that escapes (passed whole, spread, computed member, destructuring rest) reads every export of the barrel.
  */
 export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, cycle: readonly string[], root: string = process.cwd()): Promise<LoadTimeProof> {
   const ts = (await import('typescript')).default;
@@ -293,11 +293,24 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     }
     return out;
   };
-  /** The member a use of namespace identifier `node` reads (`ns.X`, `ns['X']`), or undefined when the namespace escapes. */
-  const namespaceMember = (node: import('typescript').Identifier): string | undefined => {
+  /**
+   * The members a use of namespace identifier `node` reads (`ns.X`, `ns['X']`, `const { X, Y: z } = ns`), or undefined
+   * when the namespace escapes (a rest element or a computed key in the destructure escapes too).
+   */
+  const namespaceReads = (node: import('typescript').Identifier): string[] | undefined => {
     const parent = node.parent;
-    if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return parent.name.text;
-    if (ts.isElementAccessExpression(parent) && parent.expression === node && ts.isStringLiteralLike(parent.argumentExpression)) return parent.argumentExpression.text;
+    if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return [parent.name.text];
+    if (ts.isElementAccessExpression(parent) && parent.expression === node && ts.isStringLiteralLike(parent.argumentExpression)) return [parent.argumentExpression.text];
+    if (ts.isVariableDeclaration(parent) && parent.initializer === node && ts.isObjectBindingPattern(parent.name)) {
+      const members: string[] = [];
+      for (const element of parent.name.elements) {
+        if (element.dotDotDotToken) return undefined;
+        const key = element.propertyName ?? element.name;
+        if (ts.isIdentifier(key) || ts.isStringLiteralLike(key) || ts.isNumericLiteral(key)) members.push(key.text);
+        else return undefined;
+      }
+      return members;
+    }
     return undefined;
   };
   let crossImports = 0;
@@ -345,10 +358,10 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       return (ts.isPropertyAccessExpression(parent) && parent.name === node) || (ts.isPropertyAssignment(parent) && parent.name === node)
         || ts.isExportSpecifier(parent) || ts.isImportSpecifier(parent);
     };
-    /** The members of namespace `local` a use reads: one for `ns.X` / `ns['X']`, every export when it escapes. */
+    /** The members of namespace `local` a use reads: the named ones for `ns.X` / `ns['X']` / `const { X } = ns`, every export when it escapes. */
     const membersOf = (local: string, node: import('typescript').Identifier): string[] => {
-      const member = namespaceMember(node);
-      if (member !== undefined) return [member];
+      const members = namespaceReads(node);
+      if (members !== undefined) return members;
       const namespace = namespaces.get(local)!;
       namespace.all ??= [...exportNames(namespace.barrel, 0, new Set(), new Set())].sort();
       return namespace.all;
@@ -382,7 +395,7 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
         if (!isName(node)) failures.push(`${relative(root, module)}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)} reads ${node.text} imported from ${imported.get(node.text)!}`);
       } else if (ts.isIdentifier(node) && namespaces.has(node.text) && !isName(node)) {
         const line = String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1);
-        const escapes = namespaceMember(node) === undefined;
+        const escapes = namespaceReads(node) === undefined;
         for (const member of membersOf(node.text, node)) {
           const description = crossMember(node.text, member);
           if (description !== undefined) failures.push(`${relative(root, module)}:${line} reads ${node.text}${escapes ? ` whole (so ${member})` : `.${member}`} imported from ${description}`);
