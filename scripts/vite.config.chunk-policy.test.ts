@@ -1701,6 +1701,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/SelectionRefinementMount.tsx' },
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/selectionRefinementPlacement.ts' },
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
+  { chunk: 'selection-refinement', match: 'exact', path: 'src/engine/gl/selectionRefinementPreview.ts' },
   { chunk: 'mask-reuse', match: 'prefix', path: 'src/ui/panels/mask-reuse-lazy/' },
   { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/MaskCommandDialog.tsx' },
   { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/LayerMaskReviewDialogHost.tsx' },
@@ -1744,6 +1745,8 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNameTemplate.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/folderConflictWriter.ts' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
 ] as const;
 
