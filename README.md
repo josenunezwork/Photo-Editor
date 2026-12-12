@@ -121,7 +121,7 @@ photos, run it on hundreds of photos on the device, review the results, then exp
   before **Keep All Ready**. **Undo the N That Differ** undoes the kept ones through each photo's own
   Undo, and **Stop** ends it after the photo in progress.
 
-<img src="./docs/readme/record-automation.gif" alt="A bottle photo: Record, Select Subject with more vibrance, Select Background with more brightness, Stop; the Automation sheet maps “skip photos with people” to a hold rule and tries the steps on three photos; after Save, Run Automation… on a project approves three samples and checks the rest: two product photos ready, two photos of people held for review" width="800" />
+<img src="./docs/readme/record-automation.gif" alt="A two-mugs photo: Record, a box on one mug with more vibrance, Stop; the Automation sheet maps “skip photos with people” to a hold rule; Ask a model to check these steps sends the steps to Claude Haiku, which suggests the whole photo, and Use this applies it; the steps are tried on three photos; after Save, Run Automation… on a project approves three samples and checks the rest: two product photos ready, two photos of people held for review" width="800" />
 
 *Record an edit once, steer it in plain words, try it on three photos, then run it on a project: products come back ready and photos of people are held for review.*
 
