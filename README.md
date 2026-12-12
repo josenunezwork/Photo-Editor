@@ -121,6 +121,10 @@ photos, run it on hundreds of photos on the device, review the results, then exp
   before **Keep All Ready**. **Undo the N That Differ** undoes the kept ones through each photo's own
   Undo, and **Stop** ends it after the photo in progress.
 
+<img src="./docs/media/record-automation.gif" alt="A bottle photo: Record, Select Subject with more vibrance, Select Background with more brightness, Stop; the Automation sheet maps “skip photos with people” to a hold rule and tries the steps on three photos; after Save, Run Automation… on a project approves three samples and checks the rest: two product photos ready, two photos of people held for review" width="800" />
+
+*Record an edit once, steer it in plain words, try it on three photos, then run it on a project: products come back ready and photos of people are held for review.*
+
   <img src="./docs/readme/clip-review-differ.gif" alt="The Sample Photos project of six product photos: Use This Look on All 6 is clicked and each tile goes from Working to Ready in turn. Review opens, Storefront Grid and Most Different First are turned on, the gift box and the mug move to the front with the lines “Has no shadow, unlike the rest” and “Shadow falls a different way from the rest”, and one press of Hold the 2 That Differ puts both on hold" width="800" />
 
   *Run a look on the sample photos, then let review find the two results that do not match the rest and hold both in one press.*
