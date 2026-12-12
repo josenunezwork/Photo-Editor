@@ -73,7 +73,9 @@ describe('desktopAccountsActions', () => {
 });
 
 // Source pin: the renderer reaches these four shell channels only through desktopAccountsActions.ts.
-const CALL_SITE = String.raw`(\bkeys\??\.test|\baccounts\??\.signIn|\.startSandbox|\bengine\??\.configure)\(`;
+// POSIX ERE for `git grep -E` (no `\b`): a word edge is spelled out.
+const EDGE = '(^|[^A-Za-z0-9_$])';
+const CALL_SITE = String.raw`(${EDGE}keys[?]?\.test|${EDGE}accounts[?]?\.signIn|\.startSandbox|${EDGE}engine[?]?\.configure)[[:space:]]*\(`;
 const CHANNEL_NAME = String.raw`['"\x60](keys\.test|accounts\.signIn|engine\.configure|engine\.startSandbox)['"\x60]`;
 const ACTIONS_FILE = 'src/ui/dialogs/accounts/desktopAccountsActions.ts';
 // The seam that defines the channels and binds them to the bridge; no feature code.
@@ -103,6 +105,6 @@ describe('desktopAccountsActions source pin', () => {
   });
 
   it('nothing under src/lib/automation reaches them', () => {
-    expect(grepSources(String.raw`\b(signIn|startSandbox|configure)\(|keys\??\.test\(`, 'src/lib/automation')).toEqual([]);
+    expect(grepSources(String.raw`(engine|accounts|keys)[?]?\.(test|signIn|configure|startSandbox)([[:space:]]*\(|['"\x60])|\.(signIn|startSandbox)[[:space:]]*\(`, 'src/lib/automation')).toEqual([]);
   });
 });

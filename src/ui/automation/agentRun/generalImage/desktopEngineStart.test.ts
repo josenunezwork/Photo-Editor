@@ -45,6 +45,28 @@ const click = { type: 'click' } as const;
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('desktopEngineStart', () => {
+  it('reads the engine setup on subscribe and on each state change, and never configures anything', async () => {
+    const fake = fakeEngine({ status: 'stopped' });
+    const value = {
+      runtime: 'bundled', sandbox: 'stopped', nativeModels: 'not-configured',
+      planner: { chosen: null, choices: ['claude-cli'] }, keyUse: { openai: false, gemini: false },
+    } as const;
+    const engine = Object.assign(fake.engine, {
+      setup: vi.fn(async () => ({ ok: true as const, value })), configure: vi.fn(), startSandbox: vi.fn(),
+    });
+    const { store } = setup({ ...fake, engine });
+    await flush();
+    expect(store.get().setup).toEqual(value);
+    expect(engine.setup).toHaveBeenCalledTimes(1);
+    fake.emit('failed');
+    await flush();
+    expect(engine.setup).toHaveBeenCalledTimes(2);
+    await store.refreshSetup();
+    expect(engine.setup).toHaveBeenCalledTimes(3);
+    expect(engine.configure).not.toHaveBeenCalled();
+    expect(engine.startSandbox).not.toHaveBeenCalled();
+  });
+
   it('reads the status and follows change events without starting anything', async () => {
     const fake = fakeEngine({ status: 'stopped' });
     const { store, offered } = setup(fake);
@@ -53,7 +75,7 @@ describe('desktopEngineStart', () => {
     fake.emit('running');
     await flush();
     // A running engine reported by an event alone pairs nothing: only a click asks for pairing.
-    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false });
+    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false, setup: null });
     expect(fake.engine.start).not.toHaveBeenCalled();
     expect(fake.engine.pairing).not.toHaveBeenCalled();
     expect(offered).toEqual([]);
@@ -72,7 +94,7 @@ describe('desktopEngineStart', () => {
     expect(fake.engine.pairing).toHaveBeenCalledTimes(1);
     expect(offered).toEqual([TOKEN]);
     expect(paired).toHaveBeenCalledTimes(1);
-    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false });
+    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false, setup: null });
     // The token is never kept in the view.
     expect(JSON.stringify(store.get())).not.toContain(TOKEN);
   });
@@ -148,7 +170,7 @@ describe('desktopEngineStart', () => {
     const store = createDesktopEngineStart({ engine: () => null, offer: () => true });
     store.subscribe(() => undefined);
     await store.start(click, vi.fn());
-    expect(store.get()).toEqual({ state: null, pending: false, pairingFailed: false, stopping: false, stopFailed: false });
+    expect(store.get()).toEqual({ state: null, pending: false, pairingFailed: false, stopping: false, stopFailed: false, setup: null });
   });
 
   it('the editor-wide store writes the same tab storage as an engine link', async () => {
@@ -212,7 +234,7 @@ describe('desktopEngineStart restart', () => {
     expect(fake.engine.pairing).toHaveBeenCalledTimes(1);
     expect(offered).toEqual([TOKEN]);
     expect(paired).toHaveBeenCalledTimes(1);
-    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false });
+    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false, setup: null });
     expect(JSON.stringify(store.get())).not.toContain(TOKEN);
   });
 
@@ -290,6 +312,6 @@ describe('desktopEngineStart restart', () => {
     const fake = fakeEngine({ status: 'running', stop: 'stopped', start: { code: 'failed' } });
     const { store } = setup(fake);
     await store.restart(click, vi.fn());
-    expect(store.get()).toMatchObject({ state: 'failed', pending: false, stopping: false, stopFailed: false });
+    expect(store.get()).toMatchObject({ state: 'failed', pending: false, stopping: false, stopFailed: false, setup: null });
   });
 });
