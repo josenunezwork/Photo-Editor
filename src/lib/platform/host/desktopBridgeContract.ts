@@ -277,7 +277,12 @@ function isEngineStatus(value: unknown): value is DesktopEngineStatus {
 }
 
 function arrayOf<T>(value: unknown, max: number, item: (entry: unknown) => entry is T): value is readonly T[] {
-  return Array.isArray(value) && value.length <= max && value.every(entry => item(entry));
+  if (!Array.isArray(value) || value.length > max) return false;
+  // A hole is not an entry: `every` skips holes, so check each index by hand.
+  for (let index = 0; index < value.length; index += 1) {
+    if (!Object.prototype.hasOwnProperty.call(value, index) || !item(value[index])) return false;
+  }
+  return true;
 }
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
@@ -412,14 +417,17 @@ function isAiLocal(value: unknown): value is DesktopAiCatalog['local'][number] {
 
 // --- One-app section checks ---------------------------------------------------------------------
 
-const ACCOUNT_VERSION = /^[0-9A-Za-z.+-]{1,64}$/u;
+// A digit-led version such as 2.1.0 or 2.1.0+b3: API keys and tokens start with letters and carry no short suffix.
+const ACCOUNT_VERSION = /^\d{1,4}(?:\.\d{1,6}){0,3}(?:[+-][0-9A-Za-z.]{1,16})?$/u;
 const KEY_HINT = /^[A-Za-z0-9_-]{4}$/u;
 const hasKey = (value: Rec, key: string) => Object.prototype.hasOwnProperty.call(value, key);
 
 function isAccountCli(value: unknown): value is DesktopAccountCli {
   return hasExactKeys(value, ['id', 'installed', 'signedIn'], ['version']) && isOneOf(DESKTOP_ACCOUNT_CLIS, value.id)
     && typeof value.installed === 'boolean' && isOneOf(DESKTOP_ACCOUNT_SIGNED_IN, value.signedIn)
-    && (!hasKey(value, 'version') || (typeof value.version === 'string' && ACCOUNT_VERSION.test(value.version)));
+    && (!hasKey(value, 'version') || (typeof value.version === 'string' && ACCOUNT_VERSION.test(value.version)))
+    // A CLI that is not installed cannot be signed in, and has no version to report.
+    && (value.installed === true || (value.signedIn !== 'yes' && !hasKey(value, 'version')));
 }
 
 function isKeyHint(value: unknown): value is DesktopKeyHint {
@@ -452,6 +460,9 @@ const engineSetup: Parse<DesktopEngineSetup> = input => {
   if (!hasExactKeys(planner, ['chosen', 'choices']) || !(planner.chosen === null || isEnginePlanner(planner.chosen))) return undefined;
   if (!arrayOf(planner.choices, DESKTOP_ENGINE_PLANNERS.length, isEnginePlanner) || new Set(planner.choices).size !== planner.choices.length) return undefined;
   if (!hasExactKeys(keyUse, ['openai', 'gemini']) || typeof keyUse.openai !== 'boolean' || typeof keyUse.gemini !== 'boolean') return undefined;
+  // The chosen planner is one of the choices, and a key-backed planner needs its key switch on.
+  if (planner.chosen !== null && !planner.choices.includes(planner.chosen)) return undefined;
+  if ((planner.chosen === 'openai' && !keyUse.openai) || (planner.chosen === 'gemini' && !keyUse.gemini)) return undefined;
   return {
     runtime, sandbox, nativeModels,
     planner: { chosen: planner.chosen, choices: [...planner.choices] },
