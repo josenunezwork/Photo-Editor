@@ -122,7 +122,7 @@ export function stepBindingChoicesV1(step: RecordedStepV1): readonly RecordedBin
   return choices;
 }
 
-/** Picks one of the step's offered bindings; anything else leaves the steps unchanged. */
+/** Picks one of the step's offered bindings (a copy: the stored validator refuses a binding shared with a candidate); anything else leaves the steps unchanged. */
 export function withStepBindingV1(steps: readonly RecordedStepV1[], stepId: string, binding: RecordedBindingV1): readonly RecordedStepV1[] {
   const key = stableKey(binding);
   let changed = false;
@@ -131,7 +131,7 @@ export function withStepBindingV1(steps: readonly RecordedStepV1[], stepId: stri
     const choice = stepBindingChoicesV1(step).find((entry) => stableKey(entry) === key);
     if (!choice) return step;
     changed = true;
-    return { ...step, binding: choice, status: 'decided' } as RecordedStepV1;
+    return { ...step, binding: structuredClone(choice), status: 'decided' } as RecordedStepV1;
   });
   return changed ? next : steps;
 }
