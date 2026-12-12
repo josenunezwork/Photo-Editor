@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DesktopEngineSetup } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
@@ -8,7 +8,6 @@ import { DesktopAccountsDialog } from './DesktopAccountsDialog';
 import type { DesktopAccountsActions } from './desktopAccountsActions';
 import type { AccountsKeyStore } from './useDesktopAccounts';
 
-const NEW_KEY = 'synthetic-invalid-second-key-0000';
 type P = 'openai' | 'gemini';
 interface Opts { configureFails?: boolean; setupFailsFirst?: number; setFails?: number; forgetFails?: boolean }
 
