@@ -3114,10 +3114,13 @@ export function useAskSetController(options: {
         cutout: internal.cutout,
       };
       let engineUndoCommand: Command | null = null;
+      /** The engine published onto the target tab, but its History step could not be confirmed afterwards. */
+      let engineKeptUnconfirmed = false as boolean;
       let snapshotEstimate: number | undefined;
       const applyDraft = async (expectedDocument = useEditorStore.getState().document,
         expectedDocumentId = expectedDocument?.id ?? null, mutation?: DocumentMutationOptions,
         persist?: (document: Document, signal?: AbortSignal) => Promise<void>) => {
+        engineKeptUnconfirmed = false;
         if (!mayWrite() || internal.revision !== keptRevision) throw new Error(ASK_SET_COPY.changed);
         if (!internal.engineController) return await actions.applyAskSetFullSize!({
           ...applyRequest,
@@ -3135,17 +3138,33 @@ export function useAskSetController(options: {
         internal.engineExpectedTarget = { documentId: target.id, revision: target.revision };
         const write: InternalTileData['engineKeepWrite'] = persist ? { mutation, persist } : undefined;
         internal.engineKeepWrite = write;
+        // The one source of truth about the published step: the History command the publication pushed onto the
+        // target (the first new History top while the target sits at its next revision). Revision and Redo tell nothing
+        // once the person undoes, redoes or edits in the Keep window.
+        let publishedCommand = null as Command | null;
+        const stopWatching = useEditorStore.subscribe(next => {
+          if (publishedCommand || next.document?.id !== target.id || next.document.revision !== target.revision + 1) return;
+          const top = next.history.undoStack.at(-1);
+          if (top && !previousHistory.includes(top)) publishedCommand = top;
+        });
         try {
           const publication = await internal.engineController.keep('human');
+          stopWatching();
           if (write?.failure) throw write.failure.error;
           const state = useEditorStore.getState();
-          if (publication.status !== 'published' || publication.binding.documentId !== target.id || state.document?.id !== target.id
-            || state.document.revision !== publication.binding.revision + 1) return null;
+          if (publication.status !== 'published' || publication.binding.documentId !== target.id || state.document?.id !== target.id) return null;
+          // "Kept in the tab" needs the published command itself still in this tab's History; every other case keeps
+          // main's "could not be saved" (an undone Keep, later edits on top of an undone Keep, a restored session).
+          const onTab = publishedCommand !== null && state.history.undoStack.includes(publishedCommand);
           const command = commandPublishedForDocument(state.document);
-          if (!command || command !== state.history.undoStack.at(-1) || previousHistory.includes(command)) return null;
+          if (state.document.revision !== publication.binding.revision + 1
+            || !command || command !== publishedCommand || command !== state.history.undoStack.at(-1) || previousHistory.includes(command)) {
+            engineKeptUnconfirmed = onTab;
+            return null;
+          }
           engineUndoCommand = command;
           return state.document;
-        } finally { internal.engineExpectedTarget = undefined; internal.engineKeepWrite = undefined; }
+        } finally { stopWatching(); internal.engineExpectedTarget = undefined; internal.engineKeepWrite = undefined; }
       };
 
       const reviewedSource = async () => {
@@ -3163,6 +3182,30 @@ export function useAskSetController(options: {
           const source = await reviewedSource();
           if (source.kind !== 'document') throw new Error(ASK_SET_COPY.changed);
           const published = await applyDraft(source.doc);
+          if (!published && engineKeptUnconfirmed) {
+            // The edit is on this tab, but its History step cannot be confirmed: never offer an Undo that could
+            // revert another step, and never leave the draft keepable, which would apply it a second time.
+            internal.undoReceipt = null;
+            if (isStillCurrent()) {
+              const nextTiles = commitTiles(current =>
+                current.map(item =>
+                  item.id === tileId
+                    ? {
+                        ...item,
+                        status: 'kept',
+                        checked: false,
+                        busyAction: null,
+                        canUndo: false,
+                        note: COPY.noteWithSubject(COPY.noteKeptTabUnconfirmed, subjectNote),
+                      }
+                    : item,
+                ),
+              );
+              const keptView = nextTiles.find(item => item.id === tileId);
+              if (keptView) keptRecordsRef.current.set(photoRecordKey(internal), { internal, view: keptView });
+            }
+            return true;
+          }
           if (!published) throw new Error(COPY.noteSaveFailed);
           internal.undoReceipt = {
             tabUndo: { tabId: internal.tabId, command: internal.engineController ? engineUndoCommand : useEditorStore.getState().history.undoStack.at(-1) ?? null },
