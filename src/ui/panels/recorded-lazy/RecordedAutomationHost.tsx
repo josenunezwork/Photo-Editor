@@ -36,8 +36,8 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
     if (state.history.undoStack === previous.history.undoStack) return;
     observeRecordedTransitionV1(
       capture,
-      { document: previous.document, length: previous.history.undoStack.length },
-      { document: state.document, length: state.history.undoStack.length },
+      { document: previous.document, length: previous.history.undoStack.length, entries: previous.history.undoStack },
+      { document: state.document, length: state.history.undoStack.length, entries: state.history.undoStack },
     );
   }), [capture]);
 

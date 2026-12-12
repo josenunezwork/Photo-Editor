@@ -18,21 +18,26 @@ export function startRecordedContextCaptureV1(documentId: string): RecordedConte
   return { documentId, contexts: new Map() };
 }
 
+/** One side of a store transition; `entries` is the undo stack, used to tell a cap trim from a coalesced replace. */
+export type RecordedTransitionSideV1 = Readonly<{ document: Document | null; length: number; entries?: readonly unknown[] }>;
+
 /**
  * One store transition. A push (length n → n+1) records the before-document at index n; an undo or a branch drops
  * every context at or past the new length, so a redone or replaced entry never keeps a stale context.
  */
 export function observeRecordedTransitionV1(
   capture: RecordedContextCaptureV1,
-  beforeState: Readonly<{ document: Document | null; length: number }>,
-  after: Readonly<{ document: Document | null; length: number }>,
+  beforeState: RecordedTransitionSideV1,
+  after: RecordedTransitionSideV1,
 ): void {
   let before = beforeState;
   for (const index of [...capture.contexts.keys()]) {
     if (index >= after.length) capture.contexts.delete(index);
   }
-  // A push at the history cap drops the oldest entry: the length stays, so every context moves down one.
+  // A same-length change is a cap trim only when the oldest entry fell off (the new first entry is the old second);
+  // a coalesced push replaces the top entry in place and keeps every context.
   if (before.length > 0 && after.length === before.length) {
+    if (before.length < 2 || !before.entries || !after.entries || after.entries[0] !== before.entries[1]) return;
     const shifted = [...capture.contexts].filter(([index]) => index > 0).map(([index, context]) => [index - 1, context] as const);
     capture.contexts.clear();
     for (const [index, context] of shifted) capture.contexts.set(index, context);
