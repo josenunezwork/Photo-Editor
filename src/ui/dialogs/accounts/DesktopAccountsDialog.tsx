@@ -55,7 +55,7 @@ export function DesktopAccountsDialog({
           {state.keys?.saved === null ? <p role="status">{COPY.keysUnreadable}</p> : null}
           {DESKTOP_KEY_PROVIDERS.map(provider => <KeyRow key={provider} provider={provider}
             saved={state.keys?.saved?.has(provider) ?? false} hint={state.keys?.hints[provider] ?? null}
-            loaded={state.keys !== null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'} engineRunning={engineRunning} actions={actions} store={keyStore}
+            loaded={state.keys !== null} listed={state.keys?.saved != null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'} engineRunning={engineRunning} actions={actions} store={keyStore}
             onStored={reloadKeys} onSetup={setSetup} />)}
         </Section> : null}
         {host.accounts !== null ? <Section heading={COPY.clisHeading} id="accounts-clis">
@@ -80,8 +80,8 @@ function Section({ heading, id, children }: Readonly<{ heading: string; id: stri
   </section>;
 }
 
-function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engineRunning, actions, store, onStored, onSetup }: Readonly<{
-  provider: DesktopKeyProvider; saved: boolean; hint: string | null; loaded: boolean; setup: DesktopEngineSetup | null;
+function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurable, engineRunning, actions, store, onStored, onSetup }: Readonly<{
+  provider: DesktopKeyProvider; saved: boolean; hint: string | null; loaded: boolean; listed: boolean; setup: DesktopEngineSetup | null;
   engineConfigurable: boolean; engineRunning: boolean; actions: DesktopAccountsActions; store: AccountsKeyStore;
   onStored: () => Promise<void>; onSetup: (setup: DesktopEngineSetup) => void;
 }>) {
@@ -169,7 +169,8 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
       </button>
       <span className="leading-4">{COPY.keyUse}{switched && engineRunning ? <span className="block text-muted">{COPY.restartToUse}</span> : null}</span>
     </div> : null}
-    {switchStillOn || (!saved && loaded && setup?.keyUse[provider] === true) ? <p role="status" data-key-switch-still-on>{COPY.forgetSwitchKept}</p> : null}
+    {/* A saved key with a readable setup shows its own switch, so the note is for a forgotten key or a hidden switch. */}
+    {(switchStillOn && (!saved || setup === null)) || (!saved && listed && setup?.keyUse[provider] === true) ? <p role="status" data-key-switch-still-on>{COPY.forgetSwitchKept}</p> : null}
     {note ? <p role="status">{note}</p> : null}
   </div>;
 }

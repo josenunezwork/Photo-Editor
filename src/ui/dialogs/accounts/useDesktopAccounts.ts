@@ -101,7 +101,7 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
     void reloadKeys();
     void checkClis(false);
     const seq = setupSeq.current;
-    void readSetup(host).then(setup => { if (seq === setupSeq.current) patch({ setup }); });
+    void readSetup(host).then(setup => { if (setup !== null && seq === setupSeq.current) patch({ setup }); });
     const accounts = host.accounts;
     let detach = null as (() => void) | null;
     try { detach = accounts?.onChanged(list => patch({ clis: list })) ?? null; } catch { detach = null; }
