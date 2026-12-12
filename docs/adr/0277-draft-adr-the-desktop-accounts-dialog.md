@@ -1,4 +1,4 @@
-# Draft ADR: the desktop Accounts dialog
+# ADR 0277 — Draft ADR: the desktop Accounts dialog
 
 Status: draft. Builds on `draft-desk-oneapp-contract.md` and `draft-desk-accounts-shell.md`. Keeps ADR 0046 (Ask's
 provider control, arming and consent) and ADR 0265 (provider keys live in the shell) as they are.

@@ -1,4 +1,4 @@
-// Words for the desktop Accounts dialog (docs/adr/draft-desk-accounts-ui.md). "Forget" is the verb for a stored key, as in
+// Words for the desktop Accounts dialog (docs/adr/0277-draft-adr-the-desktop-accounts-dialog.md). "Forget" is the verb for a stored key, as in
 // ADR 0265: it deletes the key from this computer.
 
 import type {
