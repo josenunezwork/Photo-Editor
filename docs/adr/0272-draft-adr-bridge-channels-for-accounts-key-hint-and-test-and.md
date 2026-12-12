@@ -1,4 +1,4 @@
-# Draft ADR: bridge channels for accounts, key hint and test, and engine setup
+# ADR 0272 — Draft ADR: bridge channels for accounts, key hint and test, and engine setup
 
 Status: draft. Amends the wave 3 bridge ADR (0263) and the platform seam ADR (0255) by adding closed, typed channels.
 

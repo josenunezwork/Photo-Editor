@@ -155,7 +155,7 @@ export interface DesktopAiRunRequest {
   readonly timeoutMs: number;
 }
 
-// --- One-app sections (docs/adr/draft-desk-oneapp-contract.md): accounts, key hint and test, engine setup ------
+// --- One-app sections (docs/adr/0272-draft-adr-bridge-channels-for-accounts-key-hint-and-test-and.md): accounts, key hint and test, engine setup ------
 
 /** The command-line tools whose sign-in state `accounts.*` reports. State only: no credential ever crosses. */
 export const DESKTOP_ACCOUNT_CLIS = Object.freeze(['claude', 'codex', 'gemini', 'agy'] as const);
