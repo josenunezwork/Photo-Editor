@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { RecordedStepV1 } from './recordedAutomationTypes';
+import { parseStoredRecordedAutomationV1 } from './recordedAutomationValidation';
 import {
   SECRET_FONT,
   SECRET_LAYER_NAME,
+  syntheticRecordedAutomation,
   syntheticRecordingContexts,
   syntheticRecordingSteps,
 } from './recordedCompileTestRecording';
@@ -77,7 +79,7 @@ describe('the compile packet (decision 6)', () => {
     const steered = await pack(undefined, { steer: 'skip photos with people' });
     expect(steered.body).toBe(a.body);
     expect(steered.cacheKey).not.toBe(a.cacheKey);
-    const imaged = await pack(undefined, { image: { digest: 'd'.repeat(64), legend: 'markers: 1=s1 selection' } });
+    const imaged = await pack(undefined, { image: { digest: 'd'.repeat(64), bytesDigest: 'b'.repeat(64), legend: 'markers: 1=s1 selection' } });
     expect(imaged.cacheKey).not.toBe(a.cacheKey);
     expect(imaged.imageDigest).toBe('d'.repeat(64));
   });
@@ -114,5 +116,24 @@ describe('the compile packet (decision 6)', () => {
       expect(result.reason).toBe('too-large');
       expect(result.chars).toBeGreaterThan(RECORDED_COMPILE_PACKET_LIMITS.maxBodyChars);
     }
+  });
+});
+
+describe('review round 1: what the packet must not carry', () => {
+  it('D: typed text of a text step stays out of the packet', async () => {
+    const steps = syntheticRecordingSteps().map((step) => (step.id === 'mark' ? { ...step, say: 'Add text "Acme Outlet 555 0100"' } : step)) as RecordedStepV1[];
+    const prompt = recordedCompilePromptV1(await pack(steps));
+    expect(prompt).not.toContain('Acme Outlet');
+    expect(prompt).not.toContain('555 0100');
+  });
+
+  it('E: an object key inside a recorded literal cannot carry a name into the packet', async () => {
+    const steps = syntheticRecordingSteps().map((step) => (step.id === 'backdrop-curve'
+      ? { ...step, literal: { ...(step.literal as object), node: { type: 'levels', params: { 'Acme Winter Promo': 1, gamma: 1.1 } } } }
+      : step)) as RecordedStepV1[];
+    expect(parseStoredRecordedAutomationV1({ ...syntheticRecordedAutomation(), steps }).ok).toBe(true);
+    const prompt = recordedCompilePromptV1(await pack(steps));
+    expect(prompt).not.toContain('Acme Winter Promo');
+    expect(prompt).toContain('gamma');
   });
 });

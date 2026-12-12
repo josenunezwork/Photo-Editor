@@ -27,9 +27,11 @@ import {
   DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1,
   desktopCliProviderGrantRemainingV1,
   desktopCliReplyObjectV1,
+  mintDesktopCliProviderGrantV1,
   type DesktopCliProviderGrantDescriptorV1,
   type DesktopCliSourceV1,
 } from '@/lib/automation/provider/desktopCliProviderTurn';
+import { sha256Bytes } from '@/lib/automation/core/digest';
 import { isPlainRecord } from '@/lib/automation/guards';
 import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
 import { RECORDED_ANNOTATED_IMAGE_LIMITS } from './recordedAnnotatedImage';
@@ -44,7 +46,10 @@ import {
   type RecordedStepV1,
 } from './recordedAutomationTypes';
 import {
+  recordedCompileCacheKeyV1,
   recordedCompilePromptV1,
+  RECORDED_COMPILE_PREFIX_V1,
+  RECORDED_COMPILE_PREFIX_VERSION_V1,
   recordedConstraintsFromTemplateV1,
   RECORDED_STEER_TEMPLATE_FIELDS_V1,
   type RecordedCompilePacketV1,
@@ -60,6 +65,24 @@ export function recordedCompileGrantDescriptorV1(input: Readonly<{ runId: string
     sourceId: input.source.id, billing: input.source.billing, maxTurns: RECORDED_COMPILE_MAX_TURNS_V1,
   });
 }
+
+/**
+ * Compile grants and what each one's click showed: the picture's byte digest, or null for text only. Only a grant
+ * minted here pays for a compile, so a grant armed for anything else (an Ask turn) never does.
+ */
+const compileGrants = new WeakMap<object, Readonly<{ imageBytesDigest: string | null }>>();
+
+/**
+ * Mints the compile grant from the person's click on the arming card (null outside a live click). `imageBytesDigest`
+ * is the picture the card showed, or null when the person left "include one marked-up picture" unticked.
+ */
+export function mintRecordedCompileGrantV1(input: Readonly<{ runId: string; documentId: string; source: DesktopCliSourceV1; imageBytesDigest: string | null }>): object | null {
+  const grant = mintDesktopCliProviderGrantV1({ descriptor: recordedCompileGrantDescriptorV1(input) });
+  if (grant) compileGrants.set(grant, Object.freeze({ imageBytesDigest: input.imageBytesDigest }));
+  return grant;
+}
+
+const JPEG_SOI = (bytes: Uint8Array): boolean => bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8;
 
 /** The recipient line on the card: a local model never leaves the Mac; a CLI uses the person's own sign-in. */
 export function recordedCompileRecipientCopyV1(source: DesktopCliSourceV1): string {
@@ -108,6 +131,8 @@ const isIndex = (value: unknown, count: number): value is number => typeof value
 
 // eslint-disable-next-line no-control-regex -- control characters are what is refused.
 const CONTROL = /[\u0000-\u001f\u007f]/u;
+/** A model-written description: letters, digits, spaces and plain punctuation only (no markup, no format characters). */
+const PLAIN_SAY = /^[\p{L}\p{N} .,:;'()%+\-/]+$/u;
 
 interface ParsedAnswerV1 { readonly answer: CompileAnswerV1; readonly constraints: readonly RecordedConstraintV1[] }
 
@@ -136,7 +161,7 @@ export function parseRecordedCompileAnswerV1(value: unknown, packet: RecordedCom
         || entry.noun.trim().split(/\s+/u).length > RECORDED_AUTOMATION_LIMITS.maxNounWords) return null;
     }
     if (entry.say !== undefined && (typeof entry.say !== 'string' || entry.say.trim().length === 0
-      || entry.say.length > RECORDED_AUTOMATION_LIMITS.maxAnswerSayChars || CONTROL.test(entry.say))) return null;
+      || entry.say.length > RECORDED_AUTOMATION_LIMITS.maxAnswerSayChars || CONTROL.test(entry.say) || !PLAIN_SAY.test(entry.say))) return null;
     answers.push({
       stepId: ref.stepId, choice: entry.choice,
       ...(entry.noun !== undefined ? { noun: entry.noun as string } : {}),
@@ -197,6 +222,11 @@ const REPAIR = 'Your previous reply was not valid. Reply again with exactly one 
  */
 export async function compileUndecidedStepsWithModelV1(input: RecordedModelCompileInputV1): Promise<RecordedModelCompileResultV1> {
   const { automation, packet } = input;
+  // The packet is sent as packed: the prefix is the constant and the key still describes the text and picture.
+  if (packet.prefix !== RECORDED_COMPILE_PREFIX_V1 || packet.prefixVersion !== RECORDED_COMPILE_PREFIX_VERSION_V1
+    || packet.cacheKey !== await recordedCompileCacheKeyV1(packet.body, packet.steer, packet.imageDigest, packet.imageBytesDigest)) {
+    return { status: 'refused', turns: 0, reason: 'stale-packet' };
+  }
   const stored = automation.compiled;
   if (stored?.cacheKey === packet.cacheKey && stored.answer) {
     const replay = parseStoredAnswerConstraints(stored.answer, packet, automation);
@@ -212,8 +242,9 @@ export async function compileUndecidedStepsWithModelV1(input: RecordedModelCompi
   const images: Uint8Array[] = [];
   if (input.includeImage === true) {
     const image = input.image;
-    if (!image || packet.imageDigest === null || image.pixelDigest !== packet.imageDigest
-      || image.jpeg.length === 0 || image.jpeg.length > RECORDED_ANNOTATED_IMAGE_LIMITS.maxBytes) return { status: 'refused', turns: 0, reason: 'image-mismatch' };
+    if (!image || packet.imageDigest === null || packet.imageBytesDigest === null || image.pixelDigest !== packet.imageDigest
+      || image.jpeg.length === 0 || image.jpeg.length > RECORDED_ANNOTATED_IMAGE_LIMITS.maxBytes || !JPEG_SOI(image.jpeg)
+      || await sha256Bytes(image.jpeg) !== packet.imageBytesDigest) return { status: 'refused', turns: 0, reason: 'image-mismatch' };
     images.push(image.jpeg);
   } else if (packet.imageDigest !== null) {
     // The body's legend would describe a picture that is not sent.
@@ -226,9 +257,10 @@ export async function compileUndecidedStepsWithModelV1(input: RecordedModelCompi
   if (repairPrompt.length > DESKTOP_CLI_PROVIDER_MAX_PROMPT_LENGTH_V1) return { status: 'refused', turns: 0, reason: 'too-large' };
   const { ai } = input;
   if (ai === null) return { status: 'refused', turns: 0, reason: 'provider-unavailable' };
-  // A grant armed for more turns than a compile takes was minted for something else.
-  const remaining = desktopCliProviderGrantRemainingV1(input.grant);
-  if (remaining < 1 || remaining > RECORDED_COMPILE_MAX_TURNS_V1) return { status: 'refused', turns: 0, reason: 'consent-required' };
+  // Only a compile grant, unspent, whose click showed exactly this picture (or none) pays for this compile.
+  const binding = input.grant ? compileGrants.get(input.grant) : undefined;
+  if (!binding || binding.imageBytesDigest !== (images.length > 0 ? packet.imageBytesDigest : null)
+    || desktopCliProviderGrantRemainingV1(input.grant) !== RECORDED_COMPILE_MAX_TURNS_V1) return { status: 'refused', turns: 0, reason: 'consent-required' };
 
   const timeoutMs = Number.isFinite(input.timeoutMs)
     ? Math.max(1000, Math.min(DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1, Math.round(input.timeoutMs!)))

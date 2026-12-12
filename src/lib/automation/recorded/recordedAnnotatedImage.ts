@@ -75,6 +75,8 @@ export interface RecordedAnnotatedImageV1 {
   readonly quality: number;
   /** sha256 of the annotated pixels (with their size): the dedupe key and the packet's `imageDigest`. */
   readonly pixelDigest: string;
+  /** sha256 of `jpeg`: the packet's `imageBytesDigest`, checked by the turn before the bytes are sent. */
+  readonly bytesDigest: string;
   readonly crop: RecordedCanvasBoxV1;
   readonly legend: readonly RecordedLegendEntryV1[];
   readonly legendText: string;
@@ -372,8 +374,10 @@ export async function renderRecordedAnnotatedImageV1(
   for (const quality of RECORDED_ANNOTATED_IMAGE_LIMITS.qualities) {
     const { data } = encode({ width: annotated.width, height: annotated.height, data: annotated.pixels }, quality);
     if (data.length > maxBytes) continue;
+    const jpeg = Uint8Array.from(data);
     return Object.freeze({
-      jpeg: Uint8Array.from(data),
+      jpeg,
+      bytesDigest: await sha256Bytes(jpeg),
       width: annotated.width,
       height: annotated.height,
       quality,

@@ -14,8 +14,9 @@
  * and per step its plain description, producer, a numeric literal summary and
  * either its binding (decided) or its numbered candidates (needs a decision).
  * Step ids are renumbered `s1..sn` so no local id leaves; strings inside literals
- * survive only under enum keys (`STRING_KEYS`), which keeps typed text, layer
- * names and fonts out. The body never truncates: over the cap is `too-large`.
+ * survive only under enum keys (`STRING_KEYS`) and object keys only when they are
+ * plain identifiers, which keeps layer names and fonts out; quoted words in a
+ * step's description (the typed text of a text step) are replaced too. The body never truncates: over the cap is `too-large`.
  */
 
 import { sha256Text } from '@/lib/automation/core/digest';
@@ -101,6 +102,10 @@ export function recordedCanonicalTextV1(value: unknown): string {
  */
 const STRING_KEYS: ReadonlySet<string> = new Set(['kind', 'type', 'blend', 'blendMode', 'mode', 'align', 'anchor', 'role', 'channel', 'shape', 'op', 'selection', 'count']);
 const ENUM_STRING = /^[a-z][a-z0-9-]{0,31}$/;
+const IDENTIFIER_KEY = /^[A-Za-z][A-Za-z0-9]{0,31}$/;
+/** Quoted words in a description (`Add text "…"`) are what the person typed; they never leave. */
+const QUOTED = /"[^"]*"?|\u201c[^\u201d]*\u201d?/gu;
+const withoutQuotedText = (say: string): string => say.replace(QUOTED, '"…"');
 /** `where` is dropped too: the step's binding or candidates say where. */
 const DROPPED_KEYS: ReadonlySet<string> = new Set(['id', 'intent', 'name', 'content', 'label', 'title', 'where']);
 
@@ -115,7 +120,8 @@ function summarize(value: unknown, key: string, depth: number): unknown {
   }
   const out: Record<string, unknown> = {};
   for (const [childKey, child] of Object.entries(value as Record<string, unknown>)) {
-    if (DROPPED_KEYS.has(childKey)) continue;
+    // A key is text too: only code-style identifiers survive, never a name typed as a key.
+    if (DROPPED_KEYS.has(childKey) || !IDENTIFIER_KEY.test(childKey)) continue;
     const kept = summarize(child, childKey, depth + 1);
     if (kept !== undefined && !(typeof kept === 'object' && kept !== null && !Array.isArray(kept) && Object.keys(kept).length === 0)) out[childKey] = kept;
   }
@@ -233,6 +239,8 @@ export interface RecordedCompilePacketV1 {
   readonly steer: string;
   /** Pixel digest of the one annotated image the body's legend describes, or null (text only). */
   readonly imageDigest: string | null;
+  /** sha256 of the JPEG bytes the card showed; the turn sends only bytes with this digest. */
+  readonly imageBytesDigest: string | null;
   readonly cacheKey: string;
   /** Local only, never sent: packet id → step id, and the unmapped phrases by index. */
   readonly steps: readonly RecordedCompileStepRefV1[];
@@ -247,7 +255,7 @@ export interface RecordedCompilePackOptionsV1 {
   /** The person's guidance text; null or '' sends none. */
   readonly steer?: string | null;
   /** Only when the person ticked "include one marked-up picture": its pixel digest and legend text. */
-  readonly image?: Readonly<{ digest: string; legend: string }> | null;
+  readonly image?: Readonly<{ digest: string; bytesDigest: string; legend: string }> | null;
 }
 
 function buildBody(steps: readonly RecordedStepV1[], contexts: RecordedStepContextsV1, legend: string | null): unknown {
@@ -275,7 +283,7 @@ function buildBody(steps: readonly RecordedStepV1[], contexts: RecordedStepConte
         kind: undecided ? step.kind : undefined,
         status: step.status === 'decided' ? undefined : step.status,
         // A cannot-repeat step's description is the fixed "can't be repeated" copy; its status says that already.
-        say: step.status === 'cannot-repeat' ? undefined : step.say,
+        say: step.status === 'cannot-repeat' ? undefined : withoutQuotedText(step.say),
         lit: undecided ? summarizeRecordedLiteralV1(step) : undefined,
         // The selection is evidence for a decision; decided steps do not need it.
         sel: undecided ? selectionText(contextOf(step, contexts)) : undefined,
@@ -313,9 +321,9 @@ function buildSteer(text: string, steps: readonly RecordedStepV1[]): { section: 
   return { section, unmapped };
 }
 
-/** sha256(prefixVersion, body, steer, imageDigest), one part per line. */
-export function recordedCompileCacheKeyV1(body: string, steer: string, imageDigest: string | null): Promise<string> {
-  return sha256Text([RECORDED_COMPILE_PREFIX_VERSION_V1, body, steer, imageDigest ?? ''].join('\n'));
+/** sha256(prefixVersion, body, steer, imageDigest, imageBytesDigest), one part per line. */
+export function recordedCompileCacheKeyV1(body: string, steer: string, imageDigest: string | null, imageBytesDigest: string | null = null): Promise<string> {
+  return sha256Text([RECORDED_COMPILE_PREFIX_VERSION_V1, body, steer, imageDigest ?? '', imageBytesDigest ?? ''].join('\n'));
 }
 
 /** Packs a recording for the compile turn. Pure and on device; refuses, never truncates. */
@@ -337,6 +345,7 @@ export async function packRecordedCompileRequestV1(
   const { section: steer, unmapped } = buildSteer(steerText, steps);
   if (steer.length > RECORDED_COMPILE_PACKET_LIMITS.maxSteerSectionChars) return { ok: false, reason: 'too-large', chars: steer.length };
   const imageDigest = options.image?.digest ?? null;
+  const imageBytesDigest = options.image?.bytesDigest ?? null;
   return {
     ok: true,
     packet: Object.freeze({
@@ -345,7 +354,8 @@ export async function packRecordedCompileRequestV1(
       body,
       steer,
       imageDigest,
-      cacheKey: await recordedCompileCacheKeyV1(body, steer, imageDigest),
+      imageBytesDigest,
+      cacheKey: await recordedCompileCacheKeyV1(body, steer, imageDigest, imageBytesDigest),
       steps: Object.freeze(steps.map((step, index) => Object.freeze({
         packetId: `s${index + 1}`, stepId: step.id, status: step.status,
         candidates: step.status === 'needs-decision' ? (step.candidates ?? []).length : 0,
