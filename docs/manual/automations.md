@@ -50,3 +50,5 @@ is refused.
 - The output folder must be new or empty. It is never merged with an earlier run.
 - The input folder is only read.
 - Any path containing "holdout" or "heldout" is refused.
+
+See it: [recording an automation and running it on a project](../readme/record-automation.gif).
