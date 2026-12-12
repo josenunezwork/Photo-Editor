@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import {
+  describeRecordedBindingV1,
+  describeRecordedConstraintV1,
+  RECORDED_BINDING_KIND_COPY,
+  RECORDED_HOLD_REASON_COPY,
+  RECORDED_PART_NAMES,
+  RECORDED_STEP_KIND_COPY,
+  RECORDED_STEP_STATUS_COPY,
+  RECORDED_STORAGE_COPY,
+} from './recordedAutomationCopy';
+import { sampleRecordedAutomation } from './recordedAutomationFixtures';
+import type { RecordedBindingV1, RecordedConstraintV1 } from './recordedAutomationTypes';
+
+const JARGON = /\b(role|binding|roleprogram|literal|schema|minted?)\b/i;
+
+const BINDINGS: RecordedBindingV1[] = [
+  { kind: 'role', where: { role: 'subject' } },
+  { kind: 'role', where: { not: { role: 'subject' } } },
+  { kind: 'role', where: { kind: 'find', noun: 'bottle', count: 'all' } },
+  { kind: 'relative-box', of: 'canvas', x0: 0, y0: 0, x1: 1, y1: 1 },
+  { kind: 'relative-box', of: { role: 'subject' }, x0: 0, y0: 0, x1: 1, y1: 1 },
+  { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 },
+  { kind: 'anchor', of: 'canvas', anchor: 'bottom-right', offsetX: 0, offsetY: 0, size: 0.2 },
+  { kind: 'frame', frame: { kind: 'frame', width: 2000, height: 2000, square: true, margin: 0.08, marginPixels: null, padding: 'auto' } },
+  { kind: 'literal' },
+];
+
+const CONSTRAINTS: RecordedConstraintV1[] = [
+  ...sampleRecordedAutomation().constraints,
+  { kind: 'hold-if', role: 'subject', count: 'more-than-one' },
+  { kind: 'pin', stepId: 'brighten', color: { kind: 'explicit', rgb: [255, 255, 255] } },
+  { kind: 'frame', width: 2000, height: 2000, margin: 0.08 },
+  { kind: 'tone', toneSync: 'set-median' },
+  { kind: 'policy', logos: 'keep', shadow: 'remove' },
+];
+
+describe('recorded automation copy', () => {
+  it('says each placement the way a person would', () => {
+    expect(BINDINGS.map(describeRecordedBindingV1)).toEqual([
+      'On every photo: the product',
+      'On every photo: everything except the product',
+      'On every photo: every bottle',
+      'Same place every time',
+      'Same place on the product',
+      'Kept at the bottom centre of the product',
+      'Same spot every time: bottom right of the photo',
+      'The same size frame around the product',
+      'Exactly as recorded',
+    ]);
+  });
+
+  it('shows steering rules as chips, and unmapped words as ignored', () => {
+    const chips = CONSTRAINTS.map(describeRecordedConstraintV1);
+    expect(chips).toContain('Skip photos with a person → held for review');
+    expect(chips).toContain('Never make photos bigger, Keep small photos at their size');
+    expect(chips).toContain('Not understood — this part is ignored');
+    expect(chips).toContain('Always: Kept at the bottom centre of the product');
+    expect(chips.every((chip) => chip.length > 0)).toBe(true);
+  });
+
+  it('never shows jargon', () => {
+    const strings = [
+      ...Object.values(RECORDED_PART_NAMES),
+      ...Object.values(RECORDED_STEP_KIND_COPY),
+      ...Object.values(RECORDED_STEP_STATUS_COPY),
+      ...Object.values(RECORDED_BINDING_KIND_COPY),
+      ...Object.values(RECORDED_HOLD_REASON_COPY),
+      ...Object.values(RECORDED_STORAGE_COPY),
+      ...BINDINGS.map(describeRecordedBindingV1),
+      ...CONSTRAINTS.map(describeRecordedConstraintV1),
+    ];
+    expect(strings.filter((value) => JARGON.test(value))).toEqual([]);
+  });
+});

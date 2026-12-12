@@ -113,6 +113,7 @@ src/
       provider/       # browser-safe protocol types and Node/loopback provider transports
                       #   (+ the ADR 0046 agentic-only browser responder, BYO key)
       recipe/         # closed recipes, command catalog, runtime, execution gate
+      recorded/       # recorded automations: record once, generalize, compile, replay per photo
       spatial/        # review-gated local region drafts, receipts, and provenance
       studio/         # zero-authority Creative Studio parsers and canonical artifact grammar
     clipboard/       # clipboard image and text transport helpers

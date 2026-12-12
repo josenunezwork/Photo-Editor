@@ -1,0 +1,170 @@
+/**
+ * Plain-language copy for recorded automations (draft ADR rec-automate,
+ * decision 11). A person never sees "role", "binding" or "RoleProgram": every
+ * step kind, placement, status, steering rule and hold reason reads the way a
+ * person would say it.
+ */
+
+import type { AutomationCanvasAnchor } from '@/lib/automation/recipe/recipeTypes';
+import type {
+  RecordedBindingV1,
+  RecordedConstraintV1,
+  RecordedReferenceV1,
+  RecordedRoleNameV1,
+  RecordedStepKindV1,
+  RecordedStepStatusV1,
+} from './recordedAutomationTypes';
+import type { RoleMatteExpr } from '@/lib/automation/generalImage/roleProgramTypes';
+
+/** What each part of a photo is called on screen. */
+export const RECORDED_PART_NAMES: Readonly<Record<RecordedRoleNameV1, string>> = Object.freeze({
+  subject: 'the product',
+  backdrop: 'the background',
+  'cast-shadow': 'the shadow',
+  'contact-shadow': 'the shadow under the product',
+  'interior-holes': 'the gaps inside the product',
+  hardware: 'the hooks and fittings',
+  'corner-marks': 'the corner marks',
+  'margin-text': 'the text around the edge',
+  floor: 'the floor',
+  wall: 'the wall',
+  'glass-pane': 'the glass',
+  person: 'the person',
+  'learned-brand-marks': 'the logo',
+  'brand-mark-slot': 'the logo spot',
+  'full-frame': 'the whole photo',
+});
+
+export const RECORDED_STEP_KIND_COPY: Readonly<Record<RecordedStepKindV1, string>> = Object.freeze({
+  'role-layer': 'Change part of the photo',
+  reframe: 'Crop or resize',
+  document: 'Add to the photo',
+});
+
+export const RECORDED_STEP_STATUS_COPY: Readonly<Record<RecordedStepStatusV1, string>> = Object.freeze({
+  decided: 'Ready',
+  'needs-decision': 'Needs a decision',
+  'cannot-repeat': "This step can't be repeated on other photos",
+});
+
+/** Short chip names for each kind of placement, used in the chip menu. */
+export const RECORDED_BINDING_KIND_COPY: Readonly<Record<RecordedBindingV1['kind'], string>> = Object.freeze({
+  role: 'On every photo: the same part',
+  'relative-box': 'Same place every time',
+  anchor: 'Same spot every time',
+  frame: 'The same size frame around the product',
+  literal: 'Exactly as recorded',
+});
+
+const ANCHOR_COPY: Readonly<Record<AutomationCanvasAnchor, string>> = Object.freeze({
+  'top-left': 'top left',
+  top: 'top centre',
+  'top-right': 'top right',
+  left: 'middle left',
+  center: 'centre',
+  right: 'middle right',
+  'bottom-left': 'bottom left',
+  bottom: 'bottom centre',
+  'bottom-right': 'bottom right',
+});
+
+/** Why a photo was held for review instead of being changed. Keys are used by the replay lanes. */
+export const RECORDED_HOLD_REASON_COPY = Object.freeze({
+  'part-missing': "Couldn't find the product",
+  'part-ambiguous': 'Found more than one product',
+  'box-outside': 'The change would fall outside the photo',
+  'text-does-not-fit': 'Text would not fit under the product',
+  'frame-enlarges': 'The photo would have to be made bigger',
+  'has-person': 'Has a person',
+  'more-than-one-product': 'Has more than one product',
+  'needs-the-app': 'This step needs the app; open the photo to finish it',
+  'cannot-repeat': "This step can't be repeated on other photos",
+} as const);
+
+export type RecordedHoldReasonKeyV1 = keyof typeof RECORDED_HOLD_REASON_COPY;
+
+/** Messages for Open File, Save and Save to File. */
+export const RECORDED_STORAGE_COPY = Object.freeze({
+  saved: 'Automation saved',
+  full: 'You have 50 automations. Delete one before saving another.',
+  'rolled-back': 'There is no room left to save this automation. Nothing was changed.',
+  uncertain: 'Saving did not finish. Check your saved automations before trying again.',
+  unreadable: 'Your saved automations could not be read, so nothing was saved.',
+  invalid: 'This automation could not be saved because part of it is not valid.',
+  importRefused: 'This file could not be opened as an automation.',
+  importMinted: 'This file has steps that only a recording made in this app can hold. Record those steps again.',
+  importNeedsTrial: 'Try this automation on 3 photos before saving it.',
+} as const);
+
+function partName(reference: RecordedReferenceV1): string {
+  return reference === 'canvas' ? 'the photo' : RECORDED_PART_NAMES[reference.role];
+}
+
+function areaName(where: RoleMatteExpr): string {
+  if ('role' in where) {
+    return where.role === 'capability-mask' ? 'the marked area' : RECORDED_PART_NAMES[where.role];
+  }
+  if ('not' in where) return 'everything except ' + areaName(where.not);
+  if ('part' in where) return 'the found object';
+  if ('union' in where) return where.union.map(areaName).join(' and ');
+  if ('ring' in where) return 'the edge of ' + areaName(where.ring);
+  if ('holesOf' in where) return 'the gaps inside ' + areaName(where.holesOf);
+  return 'the chosen area';
+}
+
+/** The chip text for one step's placement. */
+export function describeRecordedBindingV1(binding: RecordedBindingV1): string {
+  switch (binding.kind) {
+    case 'role':
+      if ('kind' in binding.where) {
+        return binding.where.count === 'all'
+          ? 'On every photo: every ' + binding.where.noun
+          : 'On every photo: the ' + binding.where.noun;
+      }
+      return 'On every photo: ' + areaName(binding.where);
+    case 'relative-box':
+      return binding.of === 'canvas' ? 'Same place every time' : 'Same place on ' + partName(binding.of);
+    case 'anchor':
+      return binding.of === 'canvas'
+        ? 'Same spot every time: ' + ANCHOR_COPY[binding.anchor] + ' of the photo'
+        : 'Kept at the ' + ANCHOR_COPY[binding.anchor] + ' of ' + partName(binding.of);
+    case 'frame':
+      return 'The same size frame around the product';
+    case 'literal':
+      return 'Exactly as recorded';
+  }
+}
+
+/** The chip text for one steering rule. */
+export function describeRecordedConstraintV1(constraint: RecordedConstraintV1): string {
+  switch (constraint.kind) {
+    case 'hold-if':
+      return constraint.role === 'person'
+        ? 'Skip photos with a person → held for review'
+        : 'Only photos with one product → others held for review';
+    case 'policy': {
+      const parts: string[] = [];
+      if (constraint.logos === 'keep') parts.push('Keep logos');
+      if (constraint.logos === 'remove') parts.push('Remove logos');
+      if (constraint.shadow === 'keep') parts.push('Keep shadows');
+      if (constraint.shadow === 'remove') parts.push('Remove shadows');
+      if (constraint.shadow === 'add') parts.push('Add a shadow');
+      if (constraint.maxEnlargement === 1) parts.push('Never make photos bigger');
+      else if (constraint.maxEnlargement !== undefined) parts.push('Make photos at most ' + constraint.maxEnlargement.toString() + '× bigger');
+      if (constraint.whenTooSmall === 'keep-size') parts.push('Keep small photos at their size');
+      if (constraint.whenTooSmall === 'needs-check') parts.push('Hold small photos for review');
+      return parts.join(', ');
+    }
+    case 'pin':
+      return 'color' in constraint
+        ? 'Always use this colour: ' + constraint.color.rgb.join(', ')
+        : 'Always: ' + describeRecordedBindingV1(constraint.binding).replace(/^On every photo: /, '');
+    case 'frame':
+      return 'Frame ' + constraint.width.toString() + ' × ' + constraint.height.toString() + ' px with a '
+        + Math.round(constraint.margin * 100).toString() + '% margin';
+    case 'tone':
+      return 'Match brightness across the set';
+    case 'unmapped':
+      return 'Not understood — this part is ignored';
+  }
+}

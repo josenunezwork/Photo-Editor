@@ -25,6 +25,10 @@ extraResources:
   # The Photos picker helper (scripts/buildPhotosPicker.mjs); the folder is empty when swiftc was missing.
   - from: ../.tmp/desktop-native
     to: native
+  # The image engine (scripts/buildEngine.mjs): one ESM bundle plus the helper files it reads beside it,
+  # started by the engine section as an Electron utility process.
+  - from: ../.tmp/desktop-engine
+    to: engine
 mac:
   target:
     - target: dir

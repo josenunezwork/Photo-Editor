@@ -1,5 +1,8 @@
-import type { AutomationRecipeStep } from './recipeTypes';
+import type { AutomationRecipeStep, AutomationTextLayerStep } from './recipeTypes';
+import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import type { Document } from '@/model/Document';
+import type { CanvasAnchor, MarqueeShape } from '@/model/EditorValueTypes';
+import type { SelectionBounds, SelectionCombineMode } from '@/model/Selection';
 import type { Command } from '@/state/history';
 
 const WITNESS = Symbol('operator-history-recipe-mint-witness');
@@ -15,7 +18,15 @@ export type HistoryRecipeMintProducerV1 =
   | 'minted-recipe-replay'
   | 'operator-add-adjustment'
   | 'operator-add-effect'
-  | 'operator-layer-properties';
+  | 'operator-layer-properties'
+  // Recorded-only producers: their payloads are context for a recording, never
+  // a closed recipe step. `createExactHistoryRecipeMintWitnessV1` refuses them.
+  | 'operator-selection'
+  | 'operator-resize-canvas'
+  | 'operator-add-text'
+  | 'operator-paint-trace'
+  | 'operator-move-layer'
+  | 'engine-layer-program';
 
 export interface HistoryRecipeMintLineageV1 {
   readonly parentRecipeDigest: string | null;
@@ -185,4 +196,193 @@ export function readHistoryRecipeMintTransitionV1(witness: unknown, command: Com
     || record.before.revision !== record.revisionBefore || record.successor.revision !== record.revisionBefore + 1) return null;
   return Object.freeze({ before: record.before, successor: record.successor,
     lineage: cloneLineage(record.lineage), step: deepFreeze(clone(record.step)) });
+}
+
+// ── Recorded-only witness payloads ───────────────────────────────────────────
+// Local, in-memory context for History commands that have no closed recipe
+// step. These never widen `AutomationRecipeStep`, never ride on
+// `command.recipeMintWitness` (so the recorder and the demonstration
+// classifier read exactly what they read before) and are never serialized.
+
+/** A canvas-relative box: every field is a fraction of the canvas size. */
+export interface RecordedFractionBoxV1 {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+export interface RecordedFractionPointV1 {
+  readonly x: number;
+  readonly y: number;
+}
+
+export type RecordedSelectionKindV1 =
+  | 'select-subject'
+  | 'select-background'
+  | 'marquee-rectangle'
+  | 'marquee-ellipse'
+  | 'lasso'
+  | 'polygon-lasso'
+  | 'magnetic-lasso'
+  | 'color-range'
+  | 'select-all'
+  | 'select-none'
+  | 'invert'
+  | 'other';
+
+/** The `AutomationTextLayerStep` style fields; `align` also keeps the editor's
+ * `justify`, which the closed recipe step cannot carry. */
+export type RecordedTextStyleV1 = Readonly<Pick<AutomationTextLayerStep, 'bold' | 'color' | 'fontSize' | 'italic' | 'name'>
+  & { align?: NonNullable<AutomationTextLayerStep['align']> | 'justify' }>;
+
+export type RecordedWitnessPayloadV1 =
+  | Readonly<{ kind: 'selection'; selectionKind: RecordedSelectionKindV1; mode: SelectionCombineMode; bbox: RecordedFractionBoxV1 | null; subjectKind: 'subject' | 'background' | null }>
+  | Readonly<{ kind: 'resize-canvas'; width: number; height: number; anchor: CanvasAnchor }>
+  | Readonly<{ kind: 'add-text'; content: string; style: RecordedTextStyleV1; position: RecordedFractionPointV1 | null }>
+  | Readonly<{ kind: 'paint-trace'; source: 'path'; points: readonly RecordedFractionPointV1[] }>
+  | Readonly<{ kind: 'paint-trace'; source: 'dirty-bounds'; bounds: RecordedFractionBoxV1 }>
+  | Readonly<{ kind: 'move-layer'; layerId: string; from: RecordedFractionBoxV1; to: RecordedFractionBoxV1 }>
+  | Readonly<{ kind: 'engine-layer-program'; programDigest: string }>;
+
+const RECORDED_PRODUCER: Readonly<Record<RecordedWitnessPayloadV1['kind'], HistoryRecipeMintProducerV1>> = {
+  selection: 'operator-selection',
+  'resize-canvas': 'operator-resize-canvas',
+  'add-text': 'operator-add-text',
+  'paint-trace': 'operator-paint-trace',
+  'move-layer': 'operator-move-layer',
+  'engine-layer-program': 'engine-layer-program',
+};
+
+export const RECORDED_PAINT_TRACE_MAX_POINTS = 64;
+
+// Holds no Document: retaining either endpoint would keep replaced selection
+// masks and layer buffers alive outside History's own billing and compaction.
+interface RecordedWitnessRecord {
+  readonly producer: HistoryRecipeMintProducerV1;
+  readonly payload: RecordedWitnessPayloadV1;
+  readonly consumedBy: Command;
+}
+
+const recordedRecords = new WeakMap<object, RecordedWitnessRecord>();
+const recordedByCommand = new WeakMap<Command, HistoryRecipeMintWitnessV1>();
+
+function fraction(value: number, size: number): number {
+  return size > 0 && Number.isFinite(value) ? Math.round((value / size) * 10_000) / 10_000 : 0;
+}
+
+export function recordedFractionBoxV1(bounds: SelectionBounds | null | undefined, width: number, height: number): RecordedFractionBoxV1 | null {
+  if (!bounds) return null;
+  return { x: fraction(bounds.x, width), y: fraction(bounds.y, height), w: fraction(bounds.w, width), h: fraction(bounds.h, height) };
+}
+
+const SELECTION_KIND_BY_LABEL: Readonly<Record<string, RecordedSelectionKindV1>> = {
+  [SUBJECT_SELECTION_COPY.subject]: 'select-subject',
+  [SUBJECT_SELECTION_COPY.background]: 'select-background',
+  'Lasso select': 'lasso',
+  'Polygon lasso select': 'polygon-lasso',
+  'Magnetic lasso select': 'magnetic-lasso',
+  'Color range select': 'color-range',
+  'Select all': 'select-all',
+  'Select none': 'select-none',
+  'Invert selection': 'invert',
+};
+
+/** Selection context from the producing History label (a code constant at each
+ * call site, not user text), the combine mode and the operand's bounds. Never
+ * the mask bytes. */
+export function recordedSelectionPayloadV1(
+  label: string,
+  mode: SelectionCombineMode,
+  bounds: SelectionBounds | null | undefined,
+  width: number,
+  height: number,
+  marqueeShape: MarqueeShape | undefined,
+): RecordedWitnessPayloadV1 {
+  const selectionKind: RecordedSelectionKindV1 = label === 'Marquee select'
+    ? marqueeShape === 'ellipse' ? 'marquee-ellipse' : 'marquee-rectangle'
+    : Object.prototype.hasOwnProperty.call(SELECTION_KIND_BY_LABEL, label) ? SELECTION_KIND_BY_LABEL[label]! : 'other';
+  return {
+    kind: 'selection',
+    selectionKind,
+    mode,
+    bbox: recordedFractionBoxV1(bounds, width, height),
+    subjectKind: selectionKind === 'select-subject' ? 'subject' : selectionKind === 'select-background' ? 'background' : null,
+  };
+}
+
+export function recordedAddTextPayloadV1(
+  content: string,
+  style: RecordedTextStyleV1,
+  position: { x: number; y: number } | null | undefined,
+  width: number,
+  height: number,
+): RecordedWitnessPayloadV1 {
+  const kept: Record<string, unknown> = {};
+  for (const key of ['align', 'bold', 'color', 'fontSize', 'italic', 'name'] as const) {
+    if (style[key] !== undefined) kept[key] = style[key];
+  }
+  return { kind: 'add-text', content, style: kept as RecordedTextStyleV1,
+    position: position ? { x: fraction(position.x, width), y: fraction(position.y, height) } : null };
+}
+
+/** Paint context: the stroke path when the commit has one (decimated to at most
+ * 64 canvas-fraction points), otherwise the command's dirty bounds. */
+export function recordedPaintTracePayloadV1(
+  path: readonly { x: number; y: number }[] | null | undefined,
+  dirtyBounds: SelectionBounds | null | undefined,
+  width: number,
+  height: number,
+): RecordedWitnessPayloadV1 | null {
+  if (path && path.length > 0) {
+    const stride = Math.max(1, Math.ceil(path.length / RECORDED_PAINT_TRACE_MAX_POINTS));
+    const picked = path.filter((_, index) => index % stride === 0);
+    const last = path[path.length - 1]!;
+    if (picked[picked.length - 1] !== last) {
+      if (picked.length >= RECORDED_PAINT_TRACE_MAX_POINTS) picked[picked.length - 1] = last;
+      else picked.push(last);
+    }
+    return { kind: 'paint-trace', source: 'path', points: picked.map((point) => ({ x: fraction(point.x, width), y: fraction(point.y, height) })) };
+  }
+  const bounds = recordedFractionBoxV1(dirtyBounds, width, height);
+  return bounds ? { kind: 'paint-trace', source: 'dirty-bounds', bounds } : null;
+}
+
+function validRecordedPayload(payload: RecordedWitnessPayloadV1): boolean {
+  return Object.prototype.hasOwnProperty.call(RECORDED_PRODUCER, payload.kind)
+    && (payload.kind !== 'paint-trace' || payload.source !== 'path' || payload.points.length <= RECORDED_PAINT_TRACE_MAX_POINTS);
+}
+
+/** Attaches a recorded-only witness to the exact command that is about to be (or
+ * was just) pushed for `before → after`. One per command; refuses a no-op. */
+export function attachHistoryRecordedWitnessV1(
+  command: Command,
+  payload: RecordedWitnessPayloadV1 | null,
+  before: Document,
+  after: Document,
+): HistoryRecipeMintWitnessV1 | null {
+  if (!payload || before === after || recordedByCommand.has(command) || !validRecordedPayload(payload)) return null;
+  const witness = Object.freeze({ [WITNESS]: true }) as HistoryRecipeMintWitnessV1;
+  recordedRecords.set(witness, {
+    producer: RECORDED_PRODUCER[payload.kind],
+    payload: deepFreeze(clone(payload)),
+    consumedBy: command,
+  });
+  recordedByCommand.set(command, witness);
+  return witness;
+}
+
+/** The recorded-only witness a local producer attached to this command, if any. */
+export function historyRecordedWitnessV1(command: Command): HistoryRecipeMintWitnessV1 | null {
+  return recordedByCommand.get(command) ?? null;
+}
+
+export function readHistoryRecordedPayloadV1(witness: unknown, command: Command): Readonly<{
+  producer: HistoryRecipeMintProducerV1;
+  payload: RecordedWitnessPayloadV1;
+}> | null {
+  if (!witness || typeof witness !== 'object') return null;
+  const record = recordedRecords.get(witness);
+  if (!record || record.consumedBy !== command || recordedByCommand.get(command) !== witness) return null;
+  return deepFreeze({ producer: record.producer, payload: clone(record.payload) });
 }

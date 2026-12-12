@@ -1,0 +1,175 @@
+import { useMemo, useState } from 'react';
+
+import {
+  RECORDED_STEP_STATUS_COPY,
+  RECORDED_STORAGE_COPY,
+  describeRecordedBindingV1,
+} from '@/lib/automation/recorded/recordedAutomationCopy';
+import { saveRecordedAutomation } from '@/lib/automation/recorded/recordedAutomationStorage';
+import { RECORDED_AUTOMATION_LIMITS, type RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
+import { recordedAutomationFileTextV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
+import { Dialog } from '@/ui/primitives';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+
+import {
+  RECORDED_ASK_MODEL_COPY,
+  RECORDED_SHEET_COPY,
+  askModelCardTitleV1,
+  needsDecisionCountV1,
+  recordedAutomationFileNameV1,
+  recordedAutomationFromDraftV1,
+  recordedAutomationIdV1,
+  recordedSteerViewV1,
+  stepBindingChoicesV1,
+  withStepBindingV1,
+  withoutStepV1,
+} from './recordedSheetModel';
+
+const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
+const FIELD = 'focus-ring w-full rounded border border-border bg-input px-2 py-1 text-[12px] text-primary';
+
+function saveFile(text: string, fileName: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function StepRow({ step, onBinding, onDelete }: {
+  step: RecordedStepV1;
+  onBinding: (index: number) => void;
+  onDelete: () => void;
+}) {
+  const choices = stepBindingChoicesV1(step);
+  return (
+    <li className="space-y-1 rounded border border-border p-2">
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-[12px] text-primary">{step.say}</span>
+        <button className={SMALL_BUTTON} onClick={onDelete} type="button">{RECORDED_SHEET_COPY.deleteStep}</button>
+      </div>
+      {step.status === 'cannot-repeat' ? (
+        <p className="text-[11px] text-secondary">{RECORDED_STEP_STATUS_COPY['cannot-repeat']}</p>
+      ) : (
+        <div className="flex items-center gap-2">
+          <select
+            aria-label={'Where: ' + step.say}
+            className="focus-ring rounded-full border border-border bg-input px-2 py-0.5 text-[11px] text-primary"
+            onChange={(event) => onBinding(Number(event.currentTarget.value))}
+            value="0"
+          >
+            {choices.map((binding, index) => (
+              <option key={index} value={index}>{describeRecordedBindingV1(binding)}</option>
+            ))}
+          </select>
+          {step.status === 'needs-decision' ? <span className="text-[11px] text-secondary">{RECORDED_STEP_STATUS_COPY['needs-decision']}</span> : null}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** The Automation sheet: plain steps, where each goes, Guide it, Save. Nothing here leaves the device. */
+export function RecordedAutomationSheet({ initialSteps, onClose }: {
+  initialSteps: readonly RecordedStepV1[];
+  onClose: () => void;
+}) {
+  const [steps, setSteps] = useState(initialSteps);
+  const [steerText, setSteerText] = useState('');
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
+  const [name, setName] = useState<string>(RECORDED_SHEET_COPY.defaultName);
+  const [message, setMessage] = useState<string | null>(null);
+  const [identity] = useState(() => ({ id: recordedAutomationIdV1(Date.now(), Math.random()), createdAt: new Date().toISOString() }));
+  const steer = useMemo(() => recordedSteerViewV1(steerText, steps, removed), [steerText, steps, removed]);
+  const undecided = needsDecisionCountV1(steps);
+  const automation = () => recordedAutomationFromDraftV1({ ...identity, name, steerText, constraints: steer.constraints, steps });
+
+  const save = () => {
+    const result = saveRecordedAutomation(automation());
+    setMessage(RECORDED_STORAGE_COPY[result.status === 'stale' ? 'uncertain' : result.status]);
+  };
+  const saveToFile = () => {
+    const current = automation();
+    const text = recordedAutomationFileTextV1(current);
+    if (text === null) {
+      setMessage(RECORDED_SHEET_COPY.fileRefused);
+      return;
+    }
+    saveFile(text, recordedAutomationFileNameV1(current.name));
+    setMessage(RECORDED_SHEET_COPY.fileSaved);
+  };
+
+  const footer = (
+    <>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{RECORDED_SHEET_COPY.close}</button>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={steps.length === 0} onClick={saveToFile} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
+      <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={steps.length === 0} onClick={save} type="button">{RECORDED_SHEET_COPY.save}</button>
+    </>
+  );
+
+  return (
+    <Dialog description={RECORDED_SHEET_COPY.description} footer={footer} onOpenChange={(open) => { if (!open) onClose(); }} open title={RECORDED_SHEET_COPY.title}>
+      <div className="space-y-3">
+        {steps.length === 0 ? <p className="text-[12px] text-secondary">{RECORDED_SHEET_COPY.noSteps}</p> : (
+          <ol className="space-y-2">
+            {steps.map((step) => (
+              <StepRow
+                key={step.id}
+                onBinding={(index) => {
+                  const choice = stepBindingChoicesV1(step)[index];
+                  if (choice) setSteps((current) => withStepBindingV1(current, step.id, choice));
+                }}
+                onDelete={() => setSteps((current) => withoutStepV1(current, step.id))}
+                step={step}
+              />
+            ))}
+          </ol>
+        )}
+        <label className="block space-y-1">
+          <span className="text-[12px] text-primary">{RECORDED_SHEET_COPY.guideLabel}</span>
+          <textarea
+            className={FIELD}
+            maxLength={RECORDED_AUTOMATION_LIMITS.maxSteerChars}
+            onChange={(event) => setSteerText(event.currentTarget.value)}
+            placeholder={RECORDED_SHEET_COPY.guidePlaceholder}
+            rows={2}
+            value={steerText}
+          />
+        </label>
+        {steer.chips.length > 0 || steer.unmapped.length > 0 ? (
+          <ul aria-label={RECORDED_SHEET_COPY.guideLabel} className="flex flex-wrap gap-1">
+            {steer.chips.map((chip) => (
+              <li className="flex items-center gap-1 rounded-full border border-border bg-input px-2 py-0.5 text-[11px] text-primary" key={chip.key}>
+                <span>{chip.label}</span>
+                <button
+                  aria-label={RECORDED_SHEET_COPY.removeRule + ': ' + chip.label}
+                  className="focus-ring text-secondary hover:text-primary"
+                  onClick={() => setRemoved((current) => new Set([...current, chip.key]))}
+                  type="button"
+                >×</button>
+              </li>
+            ))}
+            {steer.unmapped.map((text, index) => (
+              <li className="rounded-full border border-dashed border-border px-2 py-0.5 text-[11px] text-secondary" key={'unmapped-' + index.toString()}>
+                {'“' + text + '” · ' + RECORDED_SHEET_COPY.notUnderstood}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {undecided > 0 ? (
+          <section className="space-y-1 rounded border border-border p-2">
+            <h3 className="text-[12px] text-primary">{askModelCardTitleV1(undecided)}</h3>
+            <p className="text-[11px] text-secondary">{RECORDED_ASK_MODEL_COPY.body}</p>
+            <p className="text-[11px] text-secondary">{RECORDED_ASK_MODEL_COPY.onDevice}</p>
+          </section>
+        ) : null}
+        <label className="block space-y-1">
+          <span className="text-[12px] text-primary">{RECORDED_SHEET_COPY.nameLabel}</span>
+          <input className={FIELD} maxLength={RECORDED_AUTOMATION_LIMITS.maxNameChars} onChange={(event) => setName(event.currentTarget.value)} value={name} />
+        </label>
+        {message ? <p className="text-[11px] text-secondary" role="status">{message}</p> : null}
+      </div>
+    </Dialog>
+  );
+}

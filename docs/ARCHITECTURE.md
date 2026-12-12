@@ -590,6 +590,7 @@ src/lib/automation/procedure/                  reviewed Procedure V1/V2/V3 contr
 src/lib/automation/project/                    project planning, memory, and durable jobs
 src/lib/automation/provider/                   response protocols and bounded transports
 src/lib/automation/recipe/                     closed catalog, runtime, and execution gate
+src/lib/automation/recorded/                   recorded automations: generalize, compile, replay
 src/lib/automation/spatial/                    local-region review, authority fences, receipts
 src/lib/automation/studio/                     zero-authority Creative Studio grammar
 ```
