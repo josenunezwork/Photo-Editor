@@ -331,7 +331,7 @@ export function annotateRecordedRasterV1(
 
   const cropBox = { x0: round3(crop.x0 / W), y0: round3(crop.y0 / H), x1: round3(crop.x1 / W), y1: round3(crop.y1 / H) };
   const legendText = [
-    `picture: [${[cropBox.x0, cropBox.y0, cropBox.x1, cropBox.y1].join(',')}] of the canvas at ${width}x${height} px`,
+    `picture: [${[cropBox.x0, cropBox.y0, cropBox.x1, cropBox.y1].join(',')}] of the canvas, ${width} by ${height} px`,
     RECORDED_ANNOTATION_COLOUR_LEGEND_V1,
     `markers: ${legend.map(legendLine).join('; ')}`,
   ].join('. ');

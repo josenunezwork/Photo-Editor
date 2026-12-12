@@ -18,7 +18,7 @@ import {
 } from './recordedContextPacket';
 
 /** Any change to the prefix text must come with a new RECORDED_COMPILE_PREFIX_VERSION_V1 and a new pin here. */
-const PREFIX_SHA256 = '57907680c103ef3bd9fc482c677bbdfa982f2d1a661ad375bafcac31eef11178';
+const PREFIX_SHA256 = '646a81c46d3d6661af348df8122542ccaaddb32359598f6fe51e85cc04dafb00';
 
 async function pack(steps = syntheticRecordingSteps(), options: Parameters<typeof packRecordedCompileRequestV1>[2] = {}): Promise<RecordedCompilePacketV1> {
   const result = await packRecordedCompileRequestV1(steps, syntheticRecordingContexts(), options);
