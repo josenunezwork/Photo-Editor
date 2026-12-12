@@ -102,7 +102,7 @@ describe('aiCliCatalog', () => {
       probe: async (file, args, timeoutMs) => { probes.push({ file, args, timeoutMs }); return '1.0.0'; },
       probeCodexTools: async () => fixture(CLEAN_NESTED),
     }, new Map());
-    expect(probes.filter(probe => probe.args[0] === '--version').map(probe => probe.timeoutMs)).toEqual([5000, 5000]); // codex, claude (agy is not offered)
+    expect(probes.filter(probe => probe.args[0] === '--version').map(probe => probe.timeoutMs)).toEqual([5000, 5000, 5000, 5000, 5000]); // codex, then every claude candidate (newest wins; agy is not offered)
     for (const path of [...statted, ...probes.map(probe => probe.file)]) {
       expect(path).not.toMatch(/\/\.(codex|claude|gemini|config|antigravity|ollama)\//u);
       expect(path).toMatch(/\/(codex|claude|agy|ollama)$/u);
@@ -310,5 +310,20 @@ describe('fix round 4: own-home probe fresh at every run, never at catalogue tim
     const catalog = await detectAiCatalog(recordingDeps({ throwaway: fixture([...CLEAN_NESTED, 'view_image']) }, calls), new Map());
     expect(calls).toEqual(['throwaway']);
     expect(catalog.runnable.has('codex')).toBe(false);
+  });
+});
+
+// rec-polish bug 1: an old claude earlier on the candidate list must not hide the newer one the person runs.
+describe('rec-polish: the newest installed claude is listed and run', () => {
+  it('lists and runs ~/.local/bin/claude 2.1.346 over an older /opt/homebrew/bin/claude 2.1.37', async () => {
+    const versions: Record<string, string> = {
+      '/opt/homebrew/bin/claude': '2.1.37 (Claude Code)\n',
+      '/h/.local/bin/claude': '2.1.346 (Claude Code)\n',
+    };
+    const catalog = await detectAiCatalog({ home: '/h', platform: 'darwin',
+      stat: async path => (path in versions ? { isFile: true, mode: 0o755 } : null),
+      probe: async path => versions[path] ?? '', probeCodexTools: async () => fixture(CLEAN_NESTED) }, new Map());
+    expect(catalog.clis).toEqual([{ id: 'claude', version: '2.1.346' }]);
+    expect(catalog.runnable.get('claude')).toMatchObject({ path: '/h/.local/bin/claude', version: '2.1.346' });
   });
 });

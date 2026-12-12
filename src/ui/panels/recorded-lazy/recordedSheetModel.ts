@@ -16,7 +16,7 @@ import {
   type RecordedStepV1,
 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { normalizeRecordedSteerTextV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
-import { parseRecordedSteerV1 } from '@/lib/automation/recorded/recordedSteer';
+import { parseRecordedSteerV1, splitRecordedSteerPhrasesV1 } from '@/lib/automation/recorded/recordedSteer';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { Command } from '@/state/history';
 
@@ -177,6 +177,20 @@ export function recordedSteerViewV1(text: string, steps: readonly RecordedStepV1
     constraints.push(constraint);
   }
   return { chips, unmapped, constraints };
+}
+
+/**
+ * The steering text a model request carries: only the phrases the sheet understood and the person kept (a chip), in
+ * order, each ending in a full stop. A phrase shown as "Not understood — ignored", or whose chip was removed, is not sent.
+ */
+export function recordedSteerSentTextV1(text: string, steps: readonly RecordedStepV1[], kept: readonly RecordedConstraintV1[]): string {
+  const keys = new Set(kept.filter((constraint) => constraint.kind !== 'unmapped').map(stableKey));
+  if (keys.size === 0) return '';
+  return splitRecordedSteerPhrasesV1(text)
+    .filter((phrase) => parseRecordedSteerV1(phrase, steps).constraints
+      .some((constraint) => constraint.kind !== 'unmapped' && keys.has(stableKey(constraint))))
+    .map((phrase) => phrase + '.')
+    .join(' ');
 }
 
 export interface RecordedAutomationDraftV1 {
