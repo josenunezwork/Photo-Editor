@@ -20,6 +20,7 @@ import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStor
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { subscribeProjectMethodReview, takeProjectMethodReview } from './projectMethodsRequest';
+import { PROJECT_RUN_AUTOMATION_MENU_COPY } from './recorded-lazy/projectRunAutomationCopy';
 import { openProjectMethodsFlow, PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodFocusReturn, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
@@ -248,6 +249,8 @@ const ProjectDocumentSelectionResults = retryableSurface(() => import('@/ui/proj
 
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
+// Saved recorded automations: the picker and its routing load on first use.
+const ProjectRunAutomationPicker = retryableSurface(async () => ({ default: (await import('@/ui/projects/recorded-lazy/ProjectRunAutomationPicker')).ProjectRunAutomationPicker }), PROJECT_RUN_AUTOMATION_MENU_COPY.label);
 // Photos needing a check, settled on the page; it shares Review's chunk, so it loads on first use.
 const CatalogueCheckStrip = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueCheckStrip }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
 // The suggested look is loaded only on a project with photos and no look; it shares the authoring code with the dialog.
@@ -564,6 +567,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [briefOpen, setBriefOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [duplicateReview, setDuplicateReview] = useState<LibraryProject | null>(null);
+  const [runAutomationOpen, setRunAutomationOpen] = useState(false);
   const duplicatesOpen = duplicateReview?.id === project.id;
   const [contextOpenFor, setContextOpenFor] = useState<string | null>(null);
   const [savedContextFor, setSavedContextFor] = useState<string | null>(null);
@@ -2273,6 +2277,17 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       },
     },
     {
+      key: 'run-automation', label: PROJECT_RUN_AUTOMATION_MENU_COPY.label, dataAttribute: 'data-project-run-automation',
+      ariaLabel: refusedProjectControlName(PROJECT_RUN_AUTOMATION_MENU_COPY.label, recipeRefusal),
+      detail: recipeRefusal ?? PROJECT_RUN_AUTOMATION_MENU_COPY.detail,
+      refused: recipeRefusal !== null,
+      onSelect: () => {
+        if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
+        rememberDialogOpener(archiveExportTriggerRef.current);
+        setRunAutomationOpen(true);
+      },
+    },
+    {
       key: 'recipe-history', label: PROJECT_DETAIL_COPY.recipeHistory, dataAttribute: 'data-project-recipe-history',
       onSelect: () => window.dispatchEvent(new CustomEvent('gimpshop:open-automation-jobs', {
         detail: { opener: 'recipe-history', projectId: project.id },
@@ -2437,6 +2452,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }}
       onDrop={handleIngestDrop}
     >
+      {runAutomationOpen ? <Suspense fallback={null}><ProjectRunAutomationPicker onClose={() => setRunAutomationOpen(false)} onRoute={({ route, repeatGoal }) => {
+        setRunAutomationOpen(false);
+        if (route === 'role-method') {
+          setMethodsOpen({ reviewJobId: null, repeatGoal });
+          return;
+        }
+        rememberProjectPhotoSelection(project.id, [...selection.ids]);
+        openProjectAutomation(project.id);
+      }} /></Suspense> : null}
       {duplicatesOpen && duplicateReview ? <Suspense fallback={null}>
         <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
           onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />

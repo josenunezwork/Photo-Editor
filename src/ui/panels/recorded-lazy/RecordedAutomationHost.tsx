@@ -1,4 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+
+import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotatedImage';
+import { currentHistoryIndex } from '@/state/history';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { recordedFromHistoryV1 } from '@/lib/automation/recorded/recordedFromHistory';
 import type { RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
@@ -6,7 +10,7 @@ import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedG
 import { useEditorStore } from '@/state/editorStore';
 
 import { RecordedAutomationSheet } from './RecordedAutomationSheet';
-import { observeRecordedTransitionV1, recordedContextsOfV1, startRecordedContextCaptureV1 } from './recordedContextCapture';
+import { observeRecordedTransitionV1, recordedContextsOfV1, setRecordedStepAtlasV1, startRecordedContextCaptureV1 } from './recordedContextCapture';
 import {
   RECORDED_SHEET_COPY,
   recordedSessionStatusV1,
@@ -21,6 +25,24 @@ export interface RecordedAutomationHostProps {
   readonly onEnd: () => void;
 }
 
+/** A thumbnail data URL as RGBA pixels; null when the browser cannot decode it. */
+async function pixelsOfDataUrl(dataUrl: string): Promise<RecordedRasterV1 | null> {
+  try {
+    const image = new Image();
+    image.src = dataUrl;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d');
+    if (!context || canvas.width < 1 || canvas.height < 1) return null;
+    context.drawImage(image, 0, 0);
+    return { width: canvas.width, height: canvas.height, data: new Uint8Array(context.getImageData(0, 0, canvas.width, canvas.height).data.buffer) };
+  } catch {
+    return null;
+  }
+}
+
 const BUTTON_CLASS = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
 
 /** The recording bar (red dot, step count, Stop) and, after Stop, the Automation sheet. */
@@ -31,6 +53,30 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
   const [contexts, setContexts] = useState<RecordedStepContextsV1>(() => new Map());
   const [refusal, setRefusal] = useState<RecordedStopRefusalV1 | null>(null);
   const [capture] = useState(() => startRecordedContextCaptureV1(session.documentId));
+  const actions = useCanvasActions();
+  const [raster, setRaster] = useState<RecordedRasterV1 | null>(null);
+  const firstRaster = useRef<RecordedRasterV1 | null>(null);
+
+  // Each state the recording passes through is the before-document of the next step: read its pixels once, on
+  // device, into that step's role atlas. The first one is also the picture the ask card may mark up.
+  useEffect(() => {
+    if (steps || !actions) return undefined;
+    const state = useEditorStore.getState();
+    const document = state.document;
+    if (!document || document.id !== session.documentId) return undefined;
+    const controller = new AbortController();
+    const revision = document.revision;
+    void actions.captureHistoryThumbnail({ entryIndex: currentHistoryIndex(state.history), signal: controller.signal })
+      .then((shot) => (shot ? pixelsOfDataUrl(shot.dataUrl) : null))
+      .then(async (pixels) => {
+        if (!pixels || controller.signal.aborted) return;
+        const { recordedRoleAtlasFromPixelsV1 } = await import('@/lib/automation/recorded/recordedRoleAtlas');
+        setRecordedStepAtlasV1(capture, document.id, revision, recordedRoleAtlasFromPixelsV1(pixels));
+        if (!firstRaster.current) firstRaster.current = pixels;
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [actions, capture, session.documentId, steps, undoStack]);
 
   useEffect(() => useEditorStore.subscribe((state, previous) => {
     if (state.history.undoStack === previous.history.undoStack) return;
@@ -41,7 +87,7 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
     );
   }), [capture]);
 
-  if (steps) return <RecordedAutomationSheet contexts={contexts} documentId={session.documentId} initialSteps={steps} onClose={onEnd} />;
+  if (steps) return <RecordedAutomationSheet contexts={contexts} documentId={session.documentId} initialSteps={steps} onClose={onEnd} raster={raster} />;
 
   const status = recordedSessionStatusV1(session, documentId, undoStack);
   const reason = refusal ?? (status.ok ? null : status.reason);
@@ -63,6 +109,7 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
     }
     const captured = recordedContextsOfV1(capture);
     setContexts(captured);
+    setRaster(firstRaster.current);
     setSteps(recordedFromHistoryV1(live.history.undoStack, result.range, captured).steps);
   };
 
