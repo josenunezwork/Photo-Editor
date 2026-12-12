@@ -293,9 +293,12 @@ export function createKeyTester(store: Pick<KeyStore, 'get'>, fetchImpl: KeyTest
       const at = now();
       const previous = lastTest.get(provider);
       if (previous !== undefined && at - previous < KEY_TEST_MIN_INTERVAL_MS) return { result: 'rate-limited' };
-      const key = await store.get(provider);
-      if (key === null) throw new DesktopSectionError('not-found');
       lastTest.set(provider, at);
+      const key = await store.get(provider);
+      if (key === null) {
+        lastTest.delete(provider);
+        throw new DesktopSectionError('not-found');
+      }
       const { url, headers } = keyTestRequest(provider, key);
       let status: number;
       try {
