@@ -253,11 +253,11 @@ const RECORDED_PRODUCER: Readonly<Record<RecordedWitnessPayloadV1['kind'], Histo
 
 export const RECORDED_PAINT_TRACE_MAX_POINTS = 64;
 
+// Holds no Document: retaining either endpoint would keep replaced selection
+// masks and layer buffers alive outside History's own billing and compaction.
 interface RecordedWitnessRecord {
   readonly producer: HistoryRecipeMintProducerV1;
   readonly payload: RecordedWitnessPayloadV1;
-  readonly before: Document;
-  readonly successor: Document;
   readonly consumedBy: Command;
 }
 
@@ -363,8 +363,6 @@ export function attachHistoryRecordedWitnessV1(
   recordedRecords.set(witness, {
     producer: RECORDED_PRODUCER[payload.kind],
     payload: deepFreeze(clone(payload)),
-    before,
-    successor: after,
     consumedBy: command,
   });
   recordedByCommand.set(command, witness);
