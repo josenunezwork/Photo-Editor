@@ -11,10 +11,6 @@ vi.mock('@/lib/platform/host/platformHost', () => ({
 const TOKEN = 'c'.repeat(64);
 
 type StopReply = DesktopEngineState | 'throw' | 'never' | { code: 'failed' };
-const ENGINE_SETUP_REPLY = {
-  ok: true as const,
-  value: { runtime: 'repo', sandbox: 'image-missing', planner: { chosen: null, choices: [] }, keyUse: { openai: false, gemini: false }, nativeModels: 'not-configured' },
-} as const;
 
 function fakeEngine(options: { start?: DesktopEngineState | 'throw' | { code: 'not-configured' | 'port-busy' | 'failed' }; status?: DesktopEngineState; pairing?: string | null; stop?: StopReply } = {}) {
   let emit = null as ((status: { state: DesktopEngineState }) => void) | null;
@@ -34,14 +30,11 @@ function fakeEngine(options: { start?: DesktopEngineState | 'throw' | { code: 'n
       return { ok: true as const, value: { state: stop } };
     }),
     pairing: vi.fn(async () => (options.pairing === null ? { ok: false as const, code: 'unavailable' as const } : { ok: true as const, value: { token: options.pairing ?? TOKEN } })),
-    setup: vi.fn(async () => ENGINE_SETUP_REPLY),
-    configure: vi.fn(async () => ENGINE_SETUP_REPLY),
-    startSandbox: vi.fn(async () => ENGINE_SETUP_REPLY),
-    onChanged: vi.fn((listener: (status: { state: DesktopEngineState }) => void) => { emit = listener; return () => { emit = null; }; }),
     // A shell without engine setup: the store keeps `setup` null.
     setup: vi.fn(async () => ({ ok: false as const, code: 'unavailable' as const })),
     configure: vi.fn(async () => ({ ok: false as const, code: 'unavailable' as const })),
     startSandbox: vi.fn(async () => ({ ok: false as const, code: 'unavailable' as const })),
+    onChanged: vi.fn((listener: (status: { state: DesktopEngineState }) => void) => { emit = listener; return () => { emit = null; }; }),
   } satisfies PlatformEngineSection;
   return { engine, emit: (state: DesktopEngineState) => emit?.({ state }) };
 }
