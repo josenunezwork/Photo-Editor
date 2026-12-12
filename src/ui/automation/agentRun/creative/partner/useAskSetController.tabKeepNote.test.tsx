@@ -24,7 +24,8 @@ import { useAskSetController } from './useAskSetController';
 
 // Open-tab (no project) engine Keep whose publication landed on the tab but whose History step cannot be confirmed
 // afterwards: the tile is kept with a note pointing at Edit > Undo, offers no Undo of its own, and cannot be kept
-// twice. An unpublished publication or a switched-away document keep main's "could not be saved" note.
+// twice. That outcome needs the published command itself still in the tab's History; every other case (unpublished,
+// switched away, undone, edits on top of an undone Keep) keeps main's "could not be saved" note.
 
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
   warmSubjectCutoutRuntime: async () => undefined,
@@ -246,7 +247,7 @@ it('cell b: published, but the command on top of History is not the published on
   await expectKeptUnconfirmed(run);
 });
 
-it('cell c: published, but its command was already in History before Keep: kept with the Edit > Undo note', async () => {
+it('cell c: published, but no History command was pushed for it: main\'s note (no published step to point at)', async () => {
   const run = await engineKeep(binding => {
     const doc = useEditorStore.getState().document!;
     const earlier = useEditorStore.getState().history.undoStack.at(-1);
@@ -255,7 +256,7 @@ it('cell c: published, but its command was already in History before Keep: kept 
     return publishedFor(binding);
   });
   expect(useEditorStore.getState().history.undoStack.length).toBe(run.historyBefore);
-  await expectKeptUnconfirmed(run);
+  expectSaveFailed(run);
 });
 
 it('published, then Edit > Undo before Keep resolved: the edit is not on the tab, so main\'s note and a keepable draft', async () => {
@@ -278,6 +279,92 @@ it('published, then Edit > Undo twice before Keep resolved: main\'s note, no Edi
   });
   expectSaveFailed(run);
 });
+
+it('published, then Edit > Undo and two edits before Keep resolved: the Keep step is gone, so main\'s note', async () => {
+  const run = await engineKeep(binding => {
+    commitKeep();
+    useEditorStore.getState().undo();
+    const a = useEditorStore.getState().document!;
+    useEditorStore.getState().commitDocumentChange('Other1', a, { ...a, name: 'Other1' });
+    const b = useEditorStore.getState().document!;
+    useEditorStore.getState().commitDocumentChange('Other2', b, { ...b, name: 'Other2' });
+    return publishedFor(binding);
+  });
+  expect(useEditorStore.getState().history.redoStack.length).toBe(0);
+  expectSaveFailed(run);
+});
+
+it('published, then Edit > Undo and one edit before Keep resolved: the person\'s edit is not taken for the Keep step', async () => {
+  const run = await engineKeep(binding => {
+    commitKeep();
+    useEditorStore.getState().undo();
+    const a = useEditorStore.getState().document!;
+    useEditorStore.getState().commitDocumentChange('Other1', a, { ...a, name: 'Other1' });
+    return publishedFor(binding);
+  });
+  expect(useEditorStore.getState().document?.revision).toBe(run.first.revision + 1);
+  expectSaveFailed(run);
+});
+
+/** Small seeded generator so a failing sequence can be replayed from its seed. */
+function rng(seed: number) {
+  let state = seed >>> 0;
+  return () => {
+    // mulberry32
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+type Step = 'undo' | 'redo' | 'edit' | 'away' | 'back';
+const STEPS: readonly Step[] = ['undo', 'redo', 'edit', 'away', 'back'];
+
+it('property: after any undo/redo/edit/tab-switch sequence in the Keep window, kept only while the Keep command is in History', async () => {
+  const seen = { confirmed: 0, unconfirmed: 0, saveFailed: 0 };
+  for (let seed = 1; seed <= 120; seed += 1) {
+    const next = rng(seed);
+    const sequence: Step[] = Array.from({ length: Math.floor(next() * 6) }, () => STEPS[Math.floor(next() * STEPS.length)]!);
+    let keepCommand: unknown = null;
+    let edits = 0;
+    const run = await engineKeep((binding, tabs) => {
+      commitKeep();
+      keepCommand = useEditorStore.getState().history.undoStack.at(-1);
+      for (const step of sequence) {
+        const store = useEditorStore.getState();
+        if (step === 'undo') store.undo();
+        else if (step === 'redo') store.redo();
+        else if (step === 'away') store.restoreDocumentSession(tabs.secondSession);
+        else if (step === 'back') store.restoreDocumentSession(tabs.firstSession);
+        else {
+          const doc = store.document!;
+          edits += 1;
+          store.commitDocumentChange(`Edit ${edits}`, doc, { ...doc, name: `Edit ${edits}` });
+        }
+      }
+      return publishedFor(binding);
+    });
+    const state = useEditorStore.getState();
+    const onTab = state.document?.id === run.first.id && state.history.undoStack.includes(keepCommand as never);
+    const tile = run.hook.result.current.view.tiles[0]!;
+    const label = `seed ${seed}: ${sequence.join(',') || '(none)'}`;
+    expect(tile.status === 'kept', label).toBe(onTab);
+    if (tile.status === 'kept' && tile.canUndo) expect(state.history.undoStack.at(-1), label).toBe(keepCommand);
+    if (!onTab) expect(tile.note, label).toBe(COPY.noteSaveFailed);
+    if (!onTab) seen.saveFailed += 1;
+    else if (tile.canUndo) seen.confirmed += 1;
+    else seen.unconfirmed += 1;
+    cleanup();
+    generalImageSessionSetup.clear();
+    published.override = null;
+  }
+  // The seeds reach all three outcomes, so the property is not vacuous.
+  expect(seen.confirmed).toBeGreaterThan(0);
+  expect(seen.unconfirmed).toBeGreaterThan(0);
+  expect(seen.saveFailed).toBeGreaterThan(0);
+}, 120_000);
 
 it('an unpublished publication keeps main\'s note and leaves the draft keepable', async () => {
   const run = await engineKeep(() => ({ status: 'failed' }));
