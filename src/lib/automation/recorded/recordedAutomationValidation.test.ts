@@ -221,6 +221,8 @@ describe('importRecordedAutomationFileV1 (Open File)', () => {
     const opened = importRecordedAutomationFileV1(file!);
     expect(opened.status).toBe('imported');
     if (opened.status !== 'imported') return;
-    expect(recordedAutomationFileTextV1(opened.automation)).toBe(file);
+    // Opening mints a fresh local id (a file's id never replaces a stored automation); everything else is the same bytes.
+    expect(opened.automation.id).not.toBe(clean.id);
+    expect(recordedAutomationFileTextV1({ ...opened.automation, id: clean.id as string })).toBe(file);
   });
 });

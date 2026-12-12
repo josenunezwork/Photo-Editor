@@ -557,8 +557,10 @@ export function importRecordedAutomationFileV1(fileText: string): RecordedAutoma
   }
   const result = run(parsed, 'import');
   if (!result.ok) return { status: 'refused', errors: result.errors };
-  const { schema, id: automationId, name, createdAt, steer, constraints, steps } = result.automation;
-  return { status: 'imported', automation: { schema, id: automationId, name, createdAt, steer, constraints, steps }, requiresTrialBeforeSave: true };
+  const { schema, name, createdAt, steer, constraints, steps } = result.automation;
+  // A file's id is never trusted: saving it must not replace a local automation that happens to share it.
+  const freshId = 'opened-' + Math.random().toString(36).slice(2, 12).padEnd(10, '0');
+  return { status: 'imported', automation: { schema, id: freshId, name, createdAt, steer, constraints, steps }, requiresTrialBeforeSave: true };
 }
 
 /** Canonical bytes of a valid automation; null when it does not validate. */

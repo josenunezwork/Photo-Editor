@@ -39,6 +39,8 @@ export type RecordedAutomationSaveResult =
   | { readonly status: 'invalid'; readonly errors: readonly string[] }
   /** Storage holds rows this build cannot read; nothing was written. */
   | { readonly status: 'unreadable' }
+  /** Another tab changed the stored list after this save read it; nothing was written. */
+  | { readonly status: 'stale' }
   /** Already 50 automations; nothing was written. */
   | { readonly status: 'full' }
   /** The write failed (usually quota) and the earlier bytes are verified back. */
@@ -76,6 +78,14 @@ export function readRecordedAutomationInventory(storage: RecordedAutomationStora
   }
 }
 
+function isIntactInventory(raw: string): boolean {
+  try {
+    return Array.isArray(JSON.parse(raw));
+  } catch {
+    return false;
+  }
+}
+
 /** Adds a new automation or replaces the one with the same id, in place. */
 export function saveRecordedAutomation(
   automation: RecordedAutomationV1,
@@ -102,11 +112,21 @@ export function saveRecordedAutomation(
   if (previous === encoded) return { status: 'saved' };
 
   try {
+    if (storage.getItem(RECORDED_AUTOMATIONS_STORAGE_KEY) !== previous) return { status: 'stale' };
+  } catch {
+    return { status: 'unreadable' };
+  }
+
+  try {
     storage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, encoded);
     if (storage.getItem(RECORDED_AUTOMATIONS_STORAGE_KEY) !== encoded) throw new Error('Recorded automation storage did not keep the write.');
   } catch {
     // Put back exactly what was there; remove the key only if it was absent.
     try {
+      // Only put back bytes that are still the ones this save started from or the failed write left behind.
+      const current = storage.getItem(RECORDED_AUTOMATIONS_STORAGE_KEY);
+      if (current === previous) return { status: 'rolled-back' };
+      if (current !== null && current !== encoded && isIntactInventory(current)) return { status: 'stale' };
       if (previous === null) storage.removeItem(RECORDED_AUTOMATIONS_STORAGE_KEY);
       else storage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, previous);
       if (storage.getItem(RECORDED_AUTOMATIONS_STORAGE_KEY) !== previous) return { status: 'uncertain' };
