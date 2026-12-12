@@ -25,6 +25,11 @@ const GRANT = '0123456789abcdef0123456789abcdef';
 /** A synthetic provider key; never a real one. */
 const KEY = 'test-key-SENTINEL-0123456789abcdef';
 const WAVE3_SECTIONS = ['keys', 'notify', 'models', 'files', 'memory', 'ai', 'photos', 'login'] as const;
+const SETUP = {
+  runtime: 'bundled', sandbox: 'ready', planner: { chosen: null, choices: ['codex-cli', 'openai'] },
+  keyUse: { openai: false, gemini: true }, nativeModels: 'configured',
+};
+const ACCOUNTS = { clis: [{ id: 'claude', installed: true, version: '2.1.0', signedIn: 'yes' }, { id: 'agy', installed: false, signedIn: 'unknown' }] };
 const noop = (): undefined => undefined;
 
 afterEach(() => {
@@ -66,7 +71,7 @@ describe('web host', () => {
     expect(webPlatformHost.engine).toBeNull();
     expect(webPlatformHost.image).toBeNull();
     for (const section of WAVE3_SECTIONS) expect(webPlatformHost[section], section).toBeNull();
-    expect(Object.keys(webPlatformHost).sort()).toEqual(['ai', 'background', 'engine', 'files', 'folders', 'image', 'keys', 'login', 'memory', 'models', 'notify', 'photos', 'window']);
+    expect(Object.keys(webPlatformHost).sort()).toEqual(['accounts', 'ai', 'background', 'engine', 'files', 'folders', 'image', 'keys', 'login', 'memory', 'models', 'notify', 'photos', 'window']);
     expect(getPlatformHost()).toBe(webPlatformHost);
   });
 });
@@ -250,6 +255,34 @@ describe('desktop host wave 3 sections', () => {
     listeners.get('files.opened')!({ count: 2, paths: ['/Users/dev/a.jpg'] });
     expect(clicks).toEqual([{ tag: 'run-1' }]);
     expect(opened).toEqual([{ count: 2 }]);
+  });
+});
+
+describe('desktop host accounts section', () => {
+  it('is null without the section and exposes exactly the new calls with it', async () => {
+    const without = await createDesktopPlatformHost(fakeBridge(capabilitiesOnly(['window'])).bridge);
+    expect(without.accounts).toBeNull();
+    expect(webPlatformHost.accounts).toBeNull();
+    const { bridge, invoke, listeners } = fakeBridge((channel) => (channel === 'capabilities'
+      ? { ok: true, value: { version: 1, sections: ['window', 'accounts'] } }
+      : { ok: true, value: ACCOUNTS }));
+    const host = await createDesktopPlatformHost(bridge);
+    expect(Object.keys(host.accounts!).sort()).toEqual(['list', 'onChanged', 'refresh', 'signIn']);
+    expect(Object.isFrozen(host.accounts)).toBe(true);
+    expect(await host.accounts!.list({})).toEqual({ ok: true, value: ACCOUNTS });
+    expect(invoke).toHaveBeenLastCalledWith('accounts.list', {});
+    expect(await host.accounts!.signIn({ id: 'nope' as 'codex' })).toEqual({ ok: false, code: 'bad-request' });
+    const seen: unknown[] = [];
+    host.accounts!.onChanged(list => seen.push(list));
+    listeners.get('accounts.changed')!(ACCOUNTS);
+    listeners.get('accounts.changed')!({ clis: [], token: 'x' });
+    expect(seen).toEqual([ACCOUNTS]);
+  });
+
+  it('keys and engine carry the new members only when their sections are reported', async () => {
+    const host = await createDesktopPlatformHost(fakeBridge(capabilitiesOnly(['window', 'keys', 'engine'])).bridge);
+    expect(Object.keys(host.keys!).sort()).toEqual(['describe', 'forget', 'get', 'list', 'set', 'test']);
+    expect(Object.keys(host.engine!).sort()).toEqual(['configure', 'onChanged', 'pairing', 'setup', 'start', 'startSandbox', 'status', 'stop']);
   });
 });
 
@@ -448,6 +481,14 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     badReplies: [{ value: KEY }],
   },
   'keys.forget': { good: { provider: 'openai' }, badRequests: [{ provider: 'openai', all: true }, { provider: 'OPENAI' }], goodReply: null, badReplies: [true] },
+  'accounts.list': { good: {}, badRequests: [{ id: 'claude' }], goodReply: ACCOUNTS, badReplies: [{ clis: 'x' }, { clis: [], extra: 1 }] },
+  'accounts.refresh': { good: {}, badRequests: [{ fresh: true }], goodReply: ACCOUNTS, badReplies: [{}] },
+  'accounts.signIn': { good: { id: 'codex' }, badRequests: [{ id: 'cursor' }, { id: 'codex', cmd: 'x' }, {}], goodReply: null, badReplies: [{ ok: true }] },
+  'keys.describe': { good: {}, badRequests: [{ provider: 'openai' }], goodReply: { providers: [{ provider: 'openai', hint: 'ab_9' }] }, badReplies: [{ providers: [{ provider: 'openai', hint: 'abc' }] }] },
+  'keys.test': { good: { provider: 'gemini' }, badRequests: [{ provider: 'x' }, { provider: 'gemini', value: KEY }], goodReply: { result: 'rate-limited' }, badReplies: [{ result: 'maybe' }, { result: 'ok', key: KEY }] },
+  'engine.setup': { good: {}, badRequests: [{ force: true }], goodReply: SETUP, badReplies: [{ ...SETUP, runtime: 'docker' }] },
+  'engine.configure': { good: { planner: 'agy-cli' }, badRequests: [{}, { planner: 'cursor' }, { keyUse: { provider: 'openai' } }], goodReply: SETUP, badReplies: [{}] },
+  'engine.startSandbox': { good: {}, badRequests: [{ image: 'x' }], goodReply: SETUP, badReplies: [null] },
   'notify.show': {
     good: { title: 'Batch done', body: '12 photos ready\n2 held', tag: 'run.1' },
     badRequests: [

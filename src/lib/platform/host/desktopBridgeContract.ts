@@ -15,7 +15,7 @@ export const DESKTOP_BRIDGE_GLOBAL = 'gimpshopDesktop' as const;
 export const DESKTOP_BRIDGE_VERSION = 1 as const;
 export const DESKTOP_SECTIONS = Object.freeze([
   'window', 'folders', 'engine', 'awake', 'image',
-  'keys', 'notify', 'models', 'files', 'memory', 'ai', 'photos', 'login',
+  'keys', 'notify', 'models', 'files', 'memory', 'ai', 'photos', 'login', 'accounts',
 ] as const);
 export type DesktopSection = (typeof DESKTOP_SECTIONS)[number];
 
@@ -154,6 +154,41 @@ export interface DesktopAiRunRequest {
   readonly images?: readonly Uint8Array[];
   readonly timeoutMs: number;
 }
+
+// --- One-app sections (docs/adr/draft-desk-oneapp-contract.md): accounts, key hint and test, engine setup ------
+
+/** The command-line tools whose sign-in state `accounts.*` reports. State only: no credential ever crosses. */
+export const DESKTOP_ACCOUNT_CLIS = Object.freeze(['claude', 'codex', 'gemini', 'agy'] as const);
+export type DesktopAccountCliId = (typeof DESKTOP_ACCOUNT_CLIS)[number];
+export const DESKTOP_ACCOUNT_SIGNED_IN = Object.freeze(['yes', 'no', 'unknown'] as const);
+export interface DesktopAccountCli {
+  readonly id: DesktopAccountCliId;
+  readonly installed: boolean;
+  readonly version?: string;
+  readonly signedIn: (typeof DESKTOP_ACCOUNT_SIGNED_IN)[number];
+}
+export interface DesktopAccountList { readonly clis: readonly DesktopAccountCli[] }
+/** Outcome of a $0 key test; never carries the key or the provider's message. */
+export const DESKTOP_KEY_TEST_RESULTS = Object.freeze(['ok', 'rejected', 'rate-limited', 'unreachable', 'failed'] as const);
+export interface DesktopKeyHint { readonly provider: DesktopKeyProvider; readonly hint: string }
+export const DESKTOP_ENGINE_PLANNERS = Object.freeze(['claude-cli', 'codex-cli', 'agy-cli', 'openai', 'gemini'] as const);
+export type DesktopEnginePlanner = (typeof DESKTOP_ENGINE_PLANNERS)[number];
+export const DESKTOP_ENGINE_RUNTIMES = Object.freeze(['bundled', 'repo', 'missing'] as const);
+export const DESKTOP_ENGINE_SANDBOXES = Object.freeze(['ready', 'stopped', 'image-missing', 'not-installed'] as const);
+export const DESKTOP_ENGINE_NATIVE_MODELS = Object.freeze(['configured', 'not-configured'] as const);
+/** `planner.chosen: null` is the needs-account state. */
+export interface DesktopEngineSetup {
+  readonly runtime: (typeof DESKTOP_ENGINE_RUNTIMES)[number];
+  readonly sandbox: (typeof DESKTOP_ENGINE_SANDBOXES)[number];
+  readonly planner: { readonly chosen: DesktopEnginePlanner | null; readonly choices: readonly DesktopEnginePlanner[] };
+  readonly keyUse: { readonly openai: boolean; readonly gemini: boolean };
+  readonly nativeModels: (typeof DESKTOP_ENGINE_NATIVE_MODELS)[number];
+}
+export interface DesktopEngineConfigure {
+  readonly planner?: DesktopEnginePlanner;
+  readonly keyUse?: { readonly provider: DesktopKeyProvider; readonly allowed: boolean };
+}
+
 export interface DesktopPhotoItem { readonly name: string; readonly bytes: Uint8Array; readonly width?: number; readonly height?: number }
 
 // --- Primitive checks -------------------------------------------------------------------------
@@ -374,6 +409,55 @@ function isAiLocal(value: unknown): value is DesktopAiCatalog['local'][number] {
     && typeof value.label === 'string' && value.label.length >= 1 && value.label.length <= DESKTOP_MAX_AI_LABEL_LENGTH
     && !CONTROL_OR_FORMAT.test(value.label);
 }
+
+// --- One-app section checks ---------------------------------------------------------------------
+
+const ACCOUNT_VERSION = /^[0-9A-Za-z.+-]{1,64}$/u;
+const KEY_HINT = /^[A-Za-z0-9_-]{4}$/u;
+const hasKey = (value: Rec, key: string) => Object.prototype.hasOwnProperty.call(value, key);
+
+function isAccountCli(value: unknown): value is DesktopAccountCli {
+  return hasExactKeys(value, ['id', 'installed', 'signedIn'], ['version']) && isOneOf(DESKTOP_ACCOUNT_CLIS, value.id)
+    && typeof value.installed === 'boolean' && isOneOf(DESKTOP_ACCOUNT_SIGNED_IN, value.signedIn)
+    && (!hasKey(value, 'version') || (typeof value.version === 'string' && ACCOUNT_VERSION.test(value.version)));
+}
+
+function isKeyHint(value: unknown): value is DesktopKeyHint {
+  return hasExactKeys(value, ['provider', 'hint']) && isKeyProvider(value.provider)
+    && typeof value.hint === 'string' && KEY_HINT.test(value.hint);
+}
+
+function isEnginePlanner(value: unknown): value is DesktopEnginePlanner {
+  return isOneOf(DESKTOP_ENGINE_PLANNERS, value);
+}
+
+const accountList: Parse<DesktopAccountList> = input => {
+  if (!hasExactKeys(input, ['clis'])) return undefined;
+  const clis = input.clis;
+  if (!arrayOf(clis, DESKTOP_ACCOUNT_CLIS.length, isAccountCli) || new Set(clis.map(cli => cli.id)).size !== clis.length) return undefined;
+  return {
+    clis: clis.map(cli => ({
+      id: cli.id, installed: cli.installed,
+      ...(cli.version === undefined ? {} : { version: cli.version }),
+      signedIn: cli.signedIn,
+    })),
+  };
+};
+
+const engineSetup: Parse<DesktopEngineSetup> = input => {
+  if (!hasExactKeys(input, ['runtime', 'sandbox', 'planner', 'keyUse', 'nativeModels'])) return undefined;
+  const { runtime, sandbox, planner, keyUse, nativeModels } = input;
+  if (!isOneOf(DESKTOP_ENGINE_RUNTIMES, runtime) || !isOneOf(DESKTOP_ENGINE_SANDBOXES, sandbox)) return undefined;
+  if (!isOneOf(DESKTOP_ENGINE_NATIVE_MODELS, nativeModels)) return undefined;
+  if (!hasExactKeys(planner, ['chosen', 'choices']) || !(planner.chosen === null || isEnginePlanner(planner.chosen))) return undefined;
+  if (!arrayOf(planner.choices, DESKTOP_ENGINE_PLANNERS.length, isEnginePlanner) || new Set(planner.choices).size !== planner.choices.length) return undefined;
+  if (!hasExactKeys(keyUse, ['openai', 'gemini']) || typeof keyUse.openai !== 'boolean' || typeof keyUse.gemini !== 'boolean') return undefined;
+  return {
+    runtime, sandbox, nativeModels,
+    planner: { chosen: planner.chosen, choices: [...planner.choices] },
+    keyUse: { openai: keyUse.openai, gemini: keyUse.gemini },
+  };
+};
 
 // --- Request and response parsers ------------------------------------------------------------
 
@@ -704,6 +788,53 @@ export const DESKTOP_CHANNELS = Object.freeze({
         : undefined
     ),
   },
+  'accounts.list': { section: 'accounts', request: empty, response: accountList },
+  'accounts.refresh': { section: 'accounts', request: empty, response: accountList },
+  // Opens the CLI's own login in Terminal; a person's click only. Errors: `not-found`, `unavailable`.
+  'accounts.signIn': {
+    section: 'accounts',
+    request: (input: unknown): { readonly id: DesktopAccountCliId } | undefined => (
+      hasExactKeys(input, ['id']) && isOneOf(DESKTOP_ACCOUNT_CLIS, input.id) ? { id: input.id } : undefined
+    ),
+    response: nothing,
+  },
+  // Only the last four characters of a stored key, never the key (`keys.get` stays the one channel that carries a value).
+  'keys.describe': {
+    section: 'keys',
+    request: empty,
+    response: (input: unknown): { readonly providers: readonly DesktopKeyHint[] } | undefined => (
+      hasExactKeys(input, ['providers']) && arrayOf(input.providers, DESKTOP_KEY_PROVIDERS.length, isKeyHint)
+        && new Set(input.providers.map(entry => entry.provider)).size === input.providers.length
+        ? { providers: input.providers.map(entry => ({ provider: entry.provider, hint: entry.hint })) }
+        : undefined
+    ),
+  },
+  // A $0 check of the stored key; a person's click only.
+  'keys.test': {
+    section: 'keys',
+    request: providerOnly,
+    response: (input: unknown): { readonly result: (typeof DESKTOP_KEY_TEST_RESULTS)[number] } | undefined => (
+      hasExactKeys(input, ['result']) && isOneOf(DESKTOP_KEY_TEST_RESULTS, input.result) ? { result: input.result } : undefined
+    ),
+  },
+  'engine.setup': { section: 'engine', request: empty, response: engineSetup },
+  'engine.configure': {
+    section: 'engine',
+    request: (input: unknown): DesktopEngineConfigure | undefined => {
+      if (!hasExactKeys(input, [], ['planner', 'keyUse'])) return undefined;
+      const hasPlanner = hasKey(input, 'planner'), hasKeyUse = hasKey(input, 'keyUse');
+      if (!hasPlanner && !hasKeyUse) return undefined;
+      if (hasPlanner && !isEnginePlanner(input.planner)) return undefined;
+      const keyUse = input.keyUse;
+      if (hasKeyUse && !(hasExactKeys(keyUse, ['provider', 'allowed']) && isKeyProvider(keyUse.provider) && typeof keyUse.allowed === 'boolean')) return undefined;
+      return {
+        ...(hasPlanner ? { planner: input.planner as DesktopEnginePlanner } : {}),
+        ...(hasKeyUse ? { keyUse: { provider: (keyUse as Rec).provider as DesktopKeyProvider, allowed: (keyUse as Rec).allowed as boolean } } : {}),
+      };
+    },
+    response: engineSetup,
+  },
+  'engine.startSandbox': { section: 'engine', request: empty, response: engineSetup },
   'login.get': { section: 'login', request: empty, response: loginState },
   'login.set': { section: 'login', request: loginState, response: loginState },
 } as const);
@@ -750,6 +881,7 @@ export interface DesktopEventTable {
   readonly 'engine.changed': DesktopEngineStatus;
   readonly 'notify.clicked': { readonly tag: string };
   readonly 'files.opened': { readonly count: number };
+  readonly 'accounts.changed': DesktopAccountList;
 }
 export type DesktopEvent = keyof DesktopEventTable;
 
@@ -770,6 +902,7 @@ export const DESKTOP_EVENTS = Object.freeze({
       hasExactKeys(input, ['tag']) && isNoticeTag(input.tag) ? { tag: input.tag } : undefined
     ),
   },
+  'accounts.changed': { section: 'accounts', parse: accountList },
   'files.opened': {
     section: 'files',
     parse: (input: unknown): DesktopEventTable['files.opened'] | undefined => (

@@ -56,6 +56,10 @@ export interface PlatformEngineSection {
   readonly start: Call<'engine.start'>;
   readonly stop: Call<'engine.stop'>;
   readonly pairing: Call<'engine.pairing'>;
+  readonly setup: Call<'engine.setup'>;
+  /** Planner choice and the per-provider key switch; a person's click only. */
+  readonly configure: Call<'engine.configure'>;
+  readonly startSandbox: Call<'engine.startSandbox'>;
   onChanged(listener: (status: DesktopEngineStatus) => void): Unsubscribe;
 }
 
@@ -69,6 +73,10 @@ export interface PlatformImageSection {
 
 /** Provider keys held by the operating system's keychain instead of the page's storage. */
 export interface PlatformKeysSection {
+  /** Last four characters per stored key, never the key. */
+  readonly describe: Call<'keys.describe'>;
+  /** A $0 check of the stored key; a person's click only. */
+  readonly test: Call<'keys.test'>;
   readonly list: Call<'keys.list'>;
   readonly get: Call<'keys.get'>;
   readonly set: Call<'keys.set'>;
@@ -119,6 +127,14 @@ export interface PlatformLoginSection {
   readonly set: Call<'login.set'>;
 }
 
+/** The person's AI command-line tools' sign-in state. `signIn` opens the CLI's own login and answers a person's click only. */
+export interface PlatformAccountsSection {
+  readonly list: Call<'accounts.list'>;
+  readonly refresh: Call<'accounts.refresh'>;
+  readonly signIn: Call<'accounts.signIn'>;
+  onChanged(listener: (list: DesktopEventTable['accounts.changed']) => void): Unsubscribe;
+}
+
 export interface PlatformHost {
   readonly window: PlatformWindowSection;
   readonly background: PlatformBackgroundSection | null;
@@ -133,6 +149,7 @@ export interface PlatformHost {
   readonly ai: PlatformAiSection | null;
   readonly photos: PlatformPhotosSection | null;
   readonly login: PlatformLoginSection | null;
+  readonly accounts: PlatformAccountsSection | null;
 }
 
 export const webPlatformHost = Object.freeze({
@@ -151,6 +168,7 @@ export const webPlatformHost = Object.freeze({
   ai: null,
   photos: null,
   login: null,
+  accounts: null,
 }) satisfies PlatformHost;
 
 let current: PlatformHost = webPlatformHost;
