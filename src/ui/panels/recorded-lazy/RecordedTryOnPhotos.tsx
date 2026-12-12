@@ -4,9 +4,10 @@ import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAut
 import {
   RECORDED_REPLAY_DRAFT_COPY,
   RECORDED_REPLAY_DRAFT_MAX_PHOTOS,
-  useRecordedReplayDraft,
   type RecordedReplayDraftInputV1,
 } from '@/lib/automation/recorded/useRecordedReplayDraft';
+
+import { useRecordedReplayDraft } from './useRecordedReplayDraftState';
 
 
 export { RECORDED_PICTURE_COPY } from './recordedPictureCopy';

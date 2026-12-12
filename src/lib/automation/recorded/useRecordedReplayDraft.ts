@@ -5,8 +5,6 @@
  * adjustments the CPU can preview; other steps show their tick or reason without an after picture.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-
 import type { LayerProgram, MatteExpr, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
@@ -122,33 +120,4 @@ export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV
   });
   const after = replay.status === 'ready' && replay.keep === 'layer-program' ? await previewLayerProgram(replay.layerProgram, atlas, pixels) : null;
   return { photoId: input.photoId, name: input.name, before: pixels, after, steps };
-}
-
-export type RecordedReplayDraftStateV1 =
-  | Readonly<{ status: 'idle' }>
-  | Readonly<{ status: 'trying' }>
-  | Readonly<{ status: 'done'; photos: readonly RecordedReplayDraftPhotoV1[] }>;
-
-/**
- * The sheet's try: `tryOn(inputs)` runs the current automation on up to three photos. A newer try, or an edit to
- * the automation, drops an older result so ticks never describe steps that changed since.
- */
-export function useRecordedReplayDraft(automation: RecordedAutomationV1): Readonly<{
-  state: RecordedReplayDraftStateV1;
-  tryOn: (inputs: readonly RecordedReplayDraftInputV1[]) => void;
-}> {
-  const [state, setState] = useState<RecordedReplayDraftStateV1>({ status: 'idle' });
-  const generation = useRef(0);
-  useEffect(() => {
-    generation.current += 1;
-    setState({ status: 'idle' });
-  }, [automation]);
-  const tryOn = useCallback((inputs: readonly RecordedReplayDraftInputV1[]) => {
-    const mine = ++generation.current;
-    setState({ status: 'trying' });
-    void Promise.all(inputs.slice(0, RECORDED_REPLAY_DRAFT_MAX_PHOTOS).map((input) => recordedReplayDraftPhotoV1(automation, input)))
-      .then((photos) => { if (generation.current === mine) setState({ status: 'done', photos }); })
-      .catch(() => { if (generation.current === mine) setState({ status: 'idle' }); });
-  }, [automation]);
-  return { state, tryOn };
 }
