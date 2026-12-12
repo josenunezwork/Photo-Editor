@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b1763ecbbb8dc2f16e4291e04ff43fa78eb3de40",
-  "editorRevision": "b1763ecbbb8dc2f16e4291e04ff43fa78eb3de40",
+  "qualifiedBase": "d18b69f65192752cba9931c012834fb0f48d0a35",
+  "editorRevision": "d18b69f65192752cba9931c012834fb0f48d0a35",
   "files": [
     {
       "path": "index.html",
@@ -17175,19 +17175,29 @@
       "bytes": 4513
     },
     {
+      "path": "src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx",
+      "sha256": "fb54e45789a0c9f24cbc4fda1380f6fba29b3fbdb53c95e1543b32cd0c7ba427",
+      "bytes": 7134
+    },
+    {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx",
-      "sha256": "f710d72b871729f8d32b04344442103c405d34e7b63fcb177da996ef2d298862",
-      "bytes": 2769
+      "sha256": "0b31bfe236ffa1545374050537e102889f6af7f534cc9782fe2907328dded89a",
+      "bytes": 3639
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationSheet.tsx",
-      "sha256": "e19408fbdae47f485c11ebd03e71100181b7e42ed29c7a5180ef783424310dcd",
-      "bytes": 8193
+      "sha256": "b7d2889a6fe893bb9303023f3c712f1e1a4a8d0c63f4d24deef4ac68c2aa50ca",
+      "bytes": 8275
+    },
+    {
+      "path": "src/ui/panels/recorded-lazy/recordedContextCapture.ts",
+      "sha256": "0d1c3467a313e09fac593738a12eac8bc2fd37225c12fe5161fb942b86f62aff",
+      "bytes": 4202
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedSheetModel.ts",
-      "sha256": "80454894e9c54fb64a36e4554371688d9c0aa08b28ccfa85c9a9a1acbc8a873f",
-      "bytes": 9374
+      "sha256": "e0a79595455df58f16dd10789050eb6eb00d88cfcbd6e0930a3e2738162b9825",
+      "bytes": 10840
     },
     {
       "path": "src/ui/panels/stackReorder.ts",
