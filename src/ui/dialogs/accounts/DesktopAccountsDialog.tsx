@@ -128,7 +128,7 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
       if (off === null) switchOnAfter = true; else { setSwitchStillOn(false); onSetup(off); }
     }
     const gone = await store.forget(provider).catch(() => false);
-    if (!gone) setNote(COPY.forgetFailed);
+    if (!gone) { setNote(COPY.forgetFailed); setSwitchStillOn(false); }
     // The warning is only for a forgotten key; a key still saved shows its own switch, which is still on.
     else if (switchOnAfter) setSwitchStillOn(true);
     await onStored();
@@ -170,7 +170,7 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
       <span className="leading-4">{COPY.keyUse}{switched && engineRunning ? <span className="block text-muted">{COPY.restartToUse}</span> : null}</span>
     </div> : null}
     {/* A saved key with a readable setup shows its own switch, so the note is for a forgotten key or a hidden switch. */}
-    {(switchStillOn && (!saved || setup === null)) || (!saved && listed && setup?.keyUse[provider] === true) ? <p role="status" data-key-switch-still-on>{COPY.forgetSwitchKept}</p> : null}
+    {(switchStillOn && listed && (!saved || setup === null)) || (!saved && listed && setup?.keyUse[provider] === true) ? <p role="status" data-key-switch-still-on>{COPY.forgetSwitchKept}</p> : null}
     {note ? <p role="status">{note}</p> : null}
   </div>;
 }

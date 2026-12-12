@@ -95,3 +95,37 @@ it('round 3 K: reopen with setup unreadable keeps the warning', async () => {
   expect(f.keyUse.openai).toBe(true);
   expect(txt()).toContain(COPY.forgetSwitchKept);
 });
+const forgetThenSave = async (f: ReturnType<typeof fake>) => {
+  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
+  fireEvent.change(within(row(R)).getByLabelText('OpenAI API key'), { target: { value: NEW_KEY } });
+  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.save })); await flush();
+  return f;
+};
+it('round 3 N: sticky warning, new key saved, list read after the save fails', async () => {
+  const f = fake(['openai'], { openai: true, gemini: false }, { configureFails: true });
+  render(ui(f, true)); await flush();
+  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
+  f.opts.listFails = true;
+  fireEvent.change(within(row(R)).getByLabelText('OpenAI API key'), { target: { value: NEW_KEY } });
+  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.save })); await flush();
+  expect(txt()).not.toContain('This key was forgotten');
+});
+it('round 3 N2: sticky warning, new key saved, Forget where everything fails', async () => {
+  const f = fake(['openai'], { openai: true, gemini: false }, { configureFails: true });
+  render(ui(f, true)); await flush();
+  await forgetThenSave(f);
+  f.opts.forgetFails = true; f.opts.listFails = true;
+  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
+  expect(txt()).toContain(COPY.forgetFailed);
+  expect(txt()).not.toContain('This key was forgotten');
+});
+it('round 3 P: setup never readable, new key saved, then a failing Forget', async () => {
+  const f = fake(['openai'], { openai: true, gemini: false }, { configureFails: true, setupFailsFirst: 9999 });
+  render(ui(f, true)); await flush();
+  await forgetThenSave(f);
+  expect(row(R).getAttribute('data-key-saved')).toBe('true');
+  f.opts.forgetFails = true;
+  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
+  expect(txt()).toContain(COPY.forgetFailed);
+  expect(txt()).not.toContain('This key was forgotten');
+});
