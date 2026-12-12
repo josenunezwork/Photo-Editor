@@ -112,10 +112,15 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineRunning, actions, 
     setBusy(null);
     if (result !== REFUSED) setTested(result);
   };
-  const forget = async () => {
+  const forget = async (event: ReactMouseEvent<HTMLButtonElement>) => {
     setBusy('forget'); setNote(null);
     const gone = await store.forget(provider).catch(() => false);
     if (!gone) setNote(COPY.forgetFailed);
+    // A forgotten key must not leave its engine switch on for the next key saved.
+    else if (setup?.keyUse[provider] === true) {
+      const next = await actions.configureEngine(event, { keyUse: { provider, allowed: false } });
+      if (next !== REFUSED && next !== null) onSetup(next);
+    }
     await onStored();
     setBusy(null);
   };
@@ -136,7 +141,7 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineRunning, actions, 
       {saved ? <>
         <span className="min-w-0 flex-1">{COPY.saved(hint)}</span>
         <button type="button" className={BUTTON} disabled={busy !== null} onClick={event => void test(event)}>{busy === 'test' ? COPY.testing : COPY.test}</button>
-        <button type="button" className={BUTTON} disabled={busy !== null} onClick={() => void forget()}>{COPY.forget}</button>
+        <button type="button" className={BUTTON} disabled={busy !== null} onClick={event => void forget(event)}>{COPY.forget}</button>
       </> : <form className="flex min-w-0 flex-1 items-center gap-2" onSubmit={event => void save(event)}>
         <label htmlFor={fieldId} className="sr-only">{COPY.keyField(name)}</label>
         <input id={fieldId} type="password" className={FIELD} placeholder={COPY.keyPlaceholder} autoComplete="off" spellCheck={false}

@@ -174,6 +174,26 @@ describe('DesktopAccountsDialog', () => {
     expect(f.keys.test).not.toHaveBeenCalled();
   });
 
+  it('Forget turns the engine key switch off for that provider', async () => {
+    const f = fakeHost();
+    f.engine.setup.mockImplementation(async () => ({ ok: true as const, value: { ...SETUP, keyUse: { openai: true, gemini: false } } }));
+    await mount(f);
+    await act(async () => { fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget })); });
+    await flush();
+    expect(f.actions.configureEngine).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }), { keyUse: { provider: 'openai', allowed: false } });
+  });
+
+  it('Save and Forget read the engine setup again', async () => {
+    const f = fakeHost({ saved: [] });
+    await mount(f);
+    const before = f.engine.setup.mock.calls.length;
+    const field = within(row('[data-key-row="openai"]')).getByLabelText('OpenAI API key');
+    await act(async () => { fireEvent.change(field, { target: { value: FAKE_KEY } }); });
+    await act(async () => { fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.save })); });
+    await flush();
+    expect(f.engine.setup.mock.calls.length).toBeGreaterThan(before);
+  });
+
   it('without an accounts section the AI tools block is absent; without engine.setup the engine block is absent', async () => {
     await mount(fakeHost({ accounts: false, setup: false }));
     expect(document.querySelector('[data-key-row="openai"]')).not.toBeNull();

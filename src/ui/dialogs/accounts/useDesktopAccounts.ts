@@ -77,7 +77,11 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
     if (alive.current) setState(current => ({ ...current, ...next }));
   }, []);
 
-  const reloadKeys = useCallback(async () => { patch({ keys: await readKeys(host, store) }); }, [host, store, patch]);
+  // After Save or Forget the key list and the engine setup (planner choices depend on the keys) are read again.
+  const reloadKeys = useCallback(async () => {
+    const [keys, setup] = await Promise.all([readKeys(host, store), readSetup(host)]);
+    patch(setup === null ? { keys } : { keys, setup });
+  }, [host, store, patch]);
 
   const checkClis = useCallback(async (fresh: boolean) => {
     const accounts = host.accounts;
