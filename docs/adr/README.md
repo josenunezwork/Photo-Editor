@@ -276,3 +276,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0267 | [Draft ADR: the person's own AI command-line tools as an Ask planner/critic source on the desktop](0267-draft-adr-the-person-s-own-ai-command-line-tools-as-an-ask.md) |
 | 0268 | [Draft: a watched (hot) folder on desktop](0268-draft-a-watched-hot-folder-on-desktop.md) |
 | 0269 | [Draft: desktop project photos linked by folder grant](0269-draft-desktop-project-photos-linked-by-folder-grant.md) |
+| 0270 | [Draft: the engine may start without its sandbox (`sandbox: optional`)](0270-draft-the-engine-may-start-without-its-sandbox-sandbox.md) |

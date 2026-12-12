@@ -1,4 +1,4 @@
-# Draft: the engine may start without its sandbox (`sandbox: optional`)
+# ADR 0270 — Draft: the engine may start without its sandbox (`sandbox: optional`)
 
 Status: draft. Lane `desk-engine-optsandbox`.
 
