@@ -98,6 +98,9 @@ import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/di
 const ClearHistoryDialog = retryableSurface(async () => ({
   default: (await import('@/ui/dialogs/ClearHistoryDialog')).ClearHistoryDialog,
 }), 'Clear History', 'inline');
+const RecordedAutomationHost = retryableSurface(() => import('./recorded-lazy/RecordedAutomationHost'), 'Automation', 'inline');
+const RECORDED_RECORD_LABEL = 'Record';
+const RECORDED_RECORD_HINT = 'Record the next steps so you can repeat them on other photos';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import {
@@ -143,6 +146,7 @@ import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHis
 import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
 import { HistoryTimelineReturnNotice } from './HistoryTimelineReturnNotice';
 import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
+import type { RecordedSessionV1 } from './recorded-lazy/recordedSheetModel';
 import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
 import { useHistoryBookmarkReturnReview } from './useHistoryBookmarkReturnReview';
 import {
@@ -270,6 +274,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
   // Subscribe to the document IDENTITY, not the object. A revision bump — including every
   // coalesced drag-preview frame — must not re-render a timeline whose content did not change.
   const documentId = useEditorStore((state) => state.document?.id ?? null);
+  const [recordedSession, setRecordedSession] = useState<RecordedSessionV1 | null>(null);
   // Reveal requires the exact rendered document without subscribing to revision-only rewraps
   // or retaining its pixel sources. See useHistorySnapshotWorkflow for the mutation review.
   const renderedState = useEditorStore.getState();
@@ -986,6 +991,26 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           meta={redoMeta}
           onClick={() => redo('press')}
         />
+        {recordedSession ? (
+          <RecordedAutomationHost onEnd={() => setRecordedSession(null)} session={recordedSession} />
+        ) : (
+          <Tooltip content={RECORDED_RECORD_HINT} side="bottom">
+            <button
+              className={clsx(HISTORY_SMALL_ACTION_CLASS, 'w-auto gap-1 px-1.5')}
+              aria-disabled={documentId === null || undefined}
+              aria-label={RECORDED_RECORD_LABEL + ': ' + RECORDED_RECORD_HINT}
+              onClick={() => {
+                if (documentId === null) return;
+                const stack = useEditorStore.getState().history.undoStack;
+                setRecordedSession({ documentId, startIndex: stack.length, anchor: stack[stack.length - 1] ?? null });
+              }}
+              type="button"
+            >
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-danger-action" />
+              <span className="text-[11px]">{RECORDED_RECORD_LABEL}</span>
+            </button>
+          </Tooltip>
+        )}
         <DropdownMenu.Root>
           <Tooltip content={HISTORY_MORE_ACTIONS_LABEL} side="bottom">
             <DropdownMenu.Trigger asChild>
