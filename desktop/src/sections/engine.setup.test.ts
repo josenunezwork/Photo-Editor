@@ -1,0 +1,147 @@
+// The engine section's setup channels over fake fs/exec: `engine.startSandbox` runs exactly the fixed argv for
+// what is installed (an existing colima profile, else Docker Desktop, else nothing), never names a new colima
+// profile, and quit stops colima only when this app started it.
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import * as nodePath from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('electron', () => ({ safeStorage: {}, utilityProcess: { fork: vi.fn() } }));
+
+import { DESKTOP_CHANNELS } from '../../../src/lib/platform/host/desktopBridgeContract';
+import { dockerSockets, type EngineSetupDeps } from '../engineSetup';
+import type { SectionContext } from '../ipcRouter';
+import { createSection } from './engine';
+
+const HOME = '/Users/dev';
+const COLIMA = '/opt/homebrew/bin/colima';
+const DOCKER = '/usr/local/bin/docker';
+const OURS = nodePath.join(HOME, '.colima', 'gimpshop-image-agent');
+const DEFAULT = nodePath.join(HOME, '.colima', 'default');
+
+let userData: string;
+let directories: Set<string>;
+let executables: Set<string>;
+let answering: Set<string>;
+let calls: string[][];
+
+function setupDeps(): EngineSetupDeps {
+  return {
+    home: HOME,
+    userDataPath: userData,
+    exists: path => dockerSockets(HOME).includes(path),
+    isDirectory: async path => directories.has(path),
+    isExecutable: async path => executables.has(path),
+    readText: () => null,
+    writeAtomic: async () => undefined,
+    exec: async (file, args) => {
+      if (file === DOCKER && args[2] === 'version') {
+        if (!answering.has(args[1]!.replace('unix://', ''))) throw new Error('no answer');
+        return '27.3.1\n';
+      }
+      if (file === DOCKER) return '';
+      calls.push([file, ...args]);
+      // A started colima answers on its own socket.
+      if (file === COLIMA && args[0] === 'start') answering.add(nodePath.join(args[2] === undefined ? DEFAULT : OURS, 'docker.sock'));
+      return '';
+    },
+    keys: { list: async () => [], get: async () => null },
+    baseEnv: { HOME },
+  };
+}
+
+function context(): SectionContext {
+  return { getWindow: () => null, emit: () => undefined, userDataPath: userData, isPackaged: true, isSmoke: false };
+}
+
+function section() {
+  const created = createSection(context(), { setup: setupDeps() });
+  const handler = (channel: 'engine.setup' | 'engine.startSandbox') => created.handlers[channel] as unknown as (request: null) => Promise<unknown>;
+  return { created, setup: handler('engine.setup'), startSandbox: handler('engine.startSandbox') };
+}
+
+beforeEach(() => {
+  userData = mkdtempSync(nodePath.join(tmpdir(), 'engine-section-setup-'));
+  directories = new Set();
+  executables = new Set([DOCKER, COLIMA]);
+  answering = new Set();
+  calls = [];
+});
+
+afterEach(() => { rmSync(userData, { recursive: true, force: true }); });
+
+describe('engine.startSandbox', () => {
+  it('starts the gimpshop-image-agent profile when it exists', async () => {
+    directories.add(OURS);
+    directories.add(DEFAULT);
+    const { startSandbox } = section();
+    const reply = await startSandbox(null);
+    expect(calls).toEqual([[COLIMA, 'start', '--profile', 'gimpshop-image-agent']]);
+    expect(DESKTOP_CHANNELS['engine.startSandbox'].response(reply)).toEqual(reply);
+    expect((reply as { sandbox: string }).sandbox).toBe('image-missing');
+  });
+
+  it('starts the default profile (plain `colima start`) when only it exists', async () => {
+    directories.add(DEFAULT);
+    await section().startSandbox(null);
+    expect(calls).toEqual([[COLIMA, 'start']]);
+  });
+
+  it('opens Docker Desktop when there is no colima profile', async () => {
+    directories.add('/Applications/Docker.app');
+    await section().startSandbox(null);
+    expect(calls).toEqual([['/usr/bin/open', '-b', 'com.docker.docker']]);
+  });
+
+  it('runs nothing when no runtime is installed, and never names a new colima profile', async () => {
+    const reply = await section().startSandbox(null);
+    expect(calls).toEqual([]);
+    expect((reply as { sandbox: string }).sandbox).toBe('not-installed');
+    // colima installed but no profile folder: still nothing (a new profile downloads a VM image).
+    directories.add('/Applications/Docker.app');
+    executables.delete(DOCKER);
+    await section().startSandbox(null);
+    expect(calls.some(call => call[0] === COLIMA)).toBe(false);
+  });
+
+  it('does nothing when a socket already answers', async () => {
+    directories.add(OURS);
+    answering.add(nodePath.join(OURS, 'docker.sock'));
+    await section().startSandbox(null);
+    expect(calls).toEqual([]);
+  });
+
+  it('never runs a colima found only on PATH', async () => {
+    executables.delete(COLIMA);
+    executables.add('/Users/dev/bin/colima');
+    directories.add(OURS);
+    await section().startSandbox(null);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('quit', () => {
+  it('stops colima after the engine drained, only when this app started it', async () => {
+    directories.add(OURS);
+    const started = section();
+    await started.startSandbox(null);
+    await started.created.stop?.();
+    expect(calls).toEqual([[COLIMA, 'start', '--profile', 'gimpshop-image-agent'], [COLIMA, 'stop', '--profile', 'gimpshop-image-agent']]);
+
+    // Running before we were asked: never stopped.
+    calls = [];
+    const already = section();
+    await already.startSandbox(null);
+    await already.created.stop?.();
+    expect(calls).toEqual([]);
+
+    // Never asked to start: never stopped.
+    answering.clear();
+    const idle = section();
+    await idle.setup(null);
+    await idle.created.stop?.();
+    expect(calls).toEqual([]);
+  });
+});

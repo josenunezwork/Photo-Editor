@@ -18,6 +18,9 @@
 //   120 s (README "Spending Ledger Limits"), so SIGKILL is never sent. The state is `draining` until the
 //   process exits; a live recorded PID found at launch is also `draining`, then a start. A bundled engine
 //   has no process group: stop is one `kill()` (SIGTERM to its pid), sent once.
+// - Before each bundled start, an injected `prepareBundled` (engineSetup.ts) writes the engine's settings file
+//   and may add `OPENAI_API_KEY` / `GEMINI_API_KEY` (only those names) for providers the person allowed. It
+//   answering null (no planner) means no fork and `failed`. The environment is never logged.
 
 import * as fs from 'node:fs';
 import * as nodePath from 'node:path';
@@ -63,7 +66,9 @@ function isHexCode(code: number): boolean {
 const HOLDOUT = /held-?out|hold-?out/iu;
 
 /** Why the last start failed, for the log and the tests; the bridge carries only the state. */
-export type EngineFailure = 'engine-tools-missing' | 'spawn-failed' | 'exited' | 'pid-file';
+export type EngineFailure = 'engine-tools-missing' | 'spawn-failed' | 'exited' | 'pid-file' | 'no-planner' | 'settings';
+/** The only variables `prepareBundled` may add to the bundled engine's environment. */
+export const BUNDLED_KEY_ENV_NAMES = ['OPENAI_API_KEY', 'GEMINI_API_KEY'] as const;
 
 export interface EngineConfig { readonly engineRepo: string; readonly nodePath: string; readonly autoStart: boolean }
 /** How the engine starts: the desktop.json checkout (repo) or the copy inside the app (bundled). */
@@ -114,6 +119,11 @@ export interface SupervisorDeps {
   /** The environment the child inherits (minus PATH and Electron's own variables). */
   readonly baseEnv?: Readonly<Record<string, string | undefined>>;
   readonly pollMs?: number;
+  /**
+   * Runs before each bundled fork: writes the engine's settings and returns extra environment (key variables of
+   * allowed providers only). Null: there is no planner, so nothing is forked. Absent: the plain allowlisted env.
+   */
+  readonly prepareBundled?: () => Promise<{ readonly env: Readonly<Record<string, string>> } | null>;
 }
 
 export interface EngineSupervisor {
@@ -422,12 +432,27 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
     if (deps.fork === undefined) { setState('failed', 'spawn-failed'); return status(); }
     // `starting` before the fork resolves, so a second click cannot fork twice.
     setState('starting');
+    const env = bundledEngineEnv(deps.baseEnv ?? process.env, deps.userDataPath);
+    if (deps.prepareBundled !== undefined) {
+      let prepared: { readonly env: Readonly<Record<string, string>> } | null;
+      try {
+        prepared = await deps.prepareBundled();
+      } catch {
+        setState('failed', 'settings');
+        return status();
+      }
+      if (prepared === null) { setState('failed', 'no-planner'); return status(); }
+      for (const name of BUNDLED_KEY_ENV_NAMES) {
+        const value = prepared.env[name];
+        if (typeof value === 'string' && value !== '') env[name] = value;
+      }
+    }
     let spawned: ForkedChildLike;
     try {
       spawned = await deps.fork(entry, ['--origin', DESKTOP_APP_ORIGIN], {
         stdio: 'pipe',
         serviceName: ENGINE_SERVICE_NAME,
-        env: bundledEngineEnv(deps.baseEnv ?? process.env, deps.userDataPath),
+        env,
       });
     } catch {
       setState('failed', 'spawn-failed');

@@ -3,15 +3,31 @@
 // first load's `#engine=` fragment, and is never logged. A packaged app carries the engine in
 // `Contents/Resources/engine/` and starts it as an Electron utility process; `desktop.json` (repo mode)
 // is a developer override.
+//
+// `engine.setup`, `engine.configure` and `engine.startSandbox` (engineSetup.ts): what the bundled engine will
+// use, the person's planner and per-provider key switches (default off; a change applies at the next start),
+// and a one-click start of an installed colima profile or Docker Desktop. A sandbox started while the engine
+// runs is used after the next engine start; nothing restarts the engine. At quit, after the engine has
+// drained, colima is stopped only if this app started it.
 
 import { execFile, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect } from 'node:net';
+import { homedir } from 'node:os';
 
-import { utilityProcess } from 'electron';
+import { safeStorage, utilityProcess } from 'electron';
 
 import { DESKTOP_APP_ORIGIN } from '../../../src/lib/platform/host/desktopBridgeContract';
+import {
+  configureEngine,
+  createSandboxControl,
+  engineSetup,
+  nodeSetupFs,
+  prepareBundledStart,
+  type EngineSetupDeps,
+} from '../engineSetup';
+import { writeFileAtomic } from '../folderGrants';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 import {
   createEngineSupervisor,
@@ -24,6 +40,7 @@ import {
   type ForkedChildLike,
   type ForkLike,
 } from '../engineSupervisor';
+import { createKeyStore } from './keys';
 
 /** How long the section's `start` waits for the pairing line before the window loads without it. */
 const FIRST_LOAD_WAIT_MS = 18_000;
@@ -80,11 +97,36 @@ const forkUtility: ForkLike = (entry, args, options) => new Promise<ForkedChildL
   child.on('error', () => { events.emit('error', new Error('engine utility process error')); });
 });
 
-export function createSection(context: SectionContext): DesktopSection {
-  const supervisor: EngineSupervisor = createEngineSupervisor({
+/** execFile, no shell: resolves stdout, rejects on a non-zero exit, a signal or the timeout. */
+function execTool(file: string, args: readonly string[], options: { readonly timeoutMs: number; readonly env: Readonly<Record<string, string>> }): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(file, [...args], { timeout: options.timeoutMs, killSignal: 'SIGKILL', shell: false, env: { ...options.env }, cwd: '/', encoding: 'utf8', maxBuffer: 1024 * 1024 }, (error, stdout) => {
+      if (error) reject(new Error('command failed'));
+      else resolve(String(stdout));
+    });
+  });
+}
+
+function nodeSetupDeps(context: SectionContext): EngineSetupDeps {
+  return {
+    ...nodeSetupFs(),
+    home: homedir(),
     userDataPath: context.userDataPath,
     resourcesPath: process.resourcesPath,
+    writeAtomic: writeFileAtomic,
+    exec: execTool,
+    keys: createKeyStore(context.userDataPath, safeStorage),
+  };
+}
+
+export function createSection(context: SectionContext, injected?: { readonly setup?: EngineSetupDeps }): DesktopSection {
+  const setupDeps = injected?.setup ?? nodeSetupDeps(context);
+  const sandbox = createSandboxControl(setupDeps);
+  const supervisor: EngineSupervisor = createEngineSupervisor({
+    userDataPath: context.userDataPath,
+    resourcesPath: setupDeps.resourcesPath,
     fork: forkUtility,
+    prepareBundled: () => prepareBundledStart(setupDeps),
     spawn: (command, args, options) => spawn(command, [...args], { ...options, stdio: [...options.stdio] }) as unknown as ChildLike,
     isListening,
     kill: (pid, signal) => { process.kill(pid, signal); },
@@ -93,12 +135,22 @@ export function createSection(context: SectionContext): DesktopSection {
   });
 
   const reply = () => ({ state: supervisor.status().state });
+  const setupReply = async () => (await engineSetup(setupDeps)).reply;
 
   return {
     handlers: {
       'engine.status': () => reply(),
       'engine.start': async () => { await supervisor.start(); return reply(); },
       'engine.stop': async () => { await supervisor.stop(); return reply(); },
+      'engine.setup': () => setupReply(),
+      'engine.configure': async (request) => {
+        if (await configureEngine(setupDeps, request) !== 'saved') throw new DesktopSectionError('bad-request');
+        return setupReply();
+      },
+      'engine.startSandbox': async () => {
+        await sandbox.start();
+        return setupReply();
+      },
       'engine.pairing': () => {
         const token = supervisor.pairing();
         if (token === null) throw new DesktopSectionError('unavailable');
@@ -122,7 +174,9 @@ export function createSection(context: SectionContext): DesktopSection {
       // SIGTERM only, then hold the app open while the engine settles its ledger: closing its stdout
       // pipe early could end a draining engine that is still writing.
       await supervisor.stop();
-      await supervisor.waitForExit(ENGINE_DRAIN_WAIT_MS);
+      const drained = await supervisor.waitForExit(ENGINE_DRAIN_WAIT_MS);
+      // colima goes only after the engine has drained, and only if this app started it.
+      if (drained) await sandbox.stopIfStarted();
     },
     smoke: () => smokeEngine(context, supervisor),
   };
