@@ -55,7 +55,7 @@ export function DesktopAccountsDialog({
           {state.keys?.saved === null ? <p role="status">{COPY.keysUnreadable}</p> : null}
           {DESKTOP_KEY_PROVIDERS.map(provider => <KeyRow key={provider} provider={provider}
             saved={state.keys?.saved?.has(provider) ?? false} hint={state.keys?.hints[provider] ?? null}
-            loaded={state.keys !== null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'} engineRunning={engineRunning} actions={actions} store={keyStore}
+            loaded={state.keys !== null} listed={state.keys?.saved != null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'} engineRunning={engineRunning} actions={actions} store={keyStore}
             onStored={reloadKeys} onSetup={setSetup} />)}
         </Section> : null}
         {host.accounts !== null ? <Section heading={COPY.clisHeading} id="accounts-clis">
@@ -80,8 +80,8 @@ function Section({ heading, id, children }: Readonly<{ heading: string; id: stri
   </section>;
 }
 
-function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engineRunning, actions, store, onStored, onSetup }: Readonly<{
-  provider: DesktopKeyProvider; saved: boolean; hint: string | null; loaded: boolean; setup: DesktopEngineSetup | null;
+function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurable, engineRunning, actions, store, onStored, onSetup }: Readonly<{
+  provider: DesktopKeyProvider; saved: boolean; hint: string | null; loaded: boolean; listed: boolean; setup: DesktopEngineSetup | null;
   engineConfigurable: boolean; engineRunning: boolean; actions: DesktopAccountsActions; store: AccountsKeyStore;
   onStored: () => Promise<void>; onSetup: (setup: DesktopEngineSetup) => void;
 }>) {
@@ -92,6 +92,10 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
   const [note, setNote] = useState<string | null>(null);
   const [tested, setTested] = useState<KeyTestResult | null>(null);
   const [switched, setSwitched] = useState(false);
+  // Set when Forget could not turn the engine switch off. It is not a note: save errors and repeated Saves leave it,
+  // and it clears only when the switch is confirmed off (a reply, or a setup read that shows it off).
+  const [switchStillOn, setSwitchStillOn] = useState(false);
+  useEffect(() => { if (setup !== null && !setup.keyUse[provider]) setSwitchStillOn(false); }, [setup, provider]);
   // A different stored key (saved, forgotten) drops the last test's answer.
   useEffect(() => { setTested(null); }, [saved, hint]);
 
@@ -101,7 +105,7 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
     // The field empties at once, whatever the outcome, so the key is in the page only while it is typed.
     setDraft('');
     if (value.trim() === '') return;
-    setBusy('save'); setNote(n => (n === COPY.forgetSwitchKept ? n : null));
+    setBusy('save'); setNote(null);
     try { await store.set(provider, value.trim()); } catch { setNote(COPY.saveFailed); }
     await onStored();
     setBusy(null);
@@ -117,13 +121,16 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
     // The switch goes off first, whatever the cached value says: a key forgotten with its switch on would start the
     // next key saved with engine spending on. If it cannot be turned off the key is still forgotten, and the person is
     // told the switch stayed on, so they can turn it off or save another key knowingly.
+    let switchOnAfter = false;
     if (engineConfigurable) {
       const off = await actions.configureEngine(event, { keyUse: { provider, allowed: false } });
       if (off === REFUSED) { setBusy(null); return; }
-      if (off === null) setNote(COPY.forgetSwitchKept); else onSetup(off);
+      if (off === null) switchOnAfter = true; else { setSwitchStillOn(false); onSetup(off); }
     }
     const gone = await store.forget(provider).catch(() => false);
-    if (!gone) setNote(COPY.forgetFailed);
+    if (!gone) { setNote(COPY.forgetFailed); setSwitchStillOn(false); }
+    // The warning is only for a forgotten key; a key still saved shows its own switch, which is still on.
+    else if (switchOnAfter) setSwitchStillOn(true);
     await onStored();
     setBusy(null);
   };
@@ -134,6 +141,7 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
     setBusy(null);
     if (next === REFUSED) return;
     if (next === null) { setNote(COPY.keyUseFailed); return; }
+    if (!next.keyUse[provider]) setSwitchStillOn(false);
     onSetup(next);
     setSwitched(true);
   };
@@ -161,6 +169,8 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
       </button>
       <span className="leading-4">{COPY.keyUse}{switched && engineRunning ? <span className="block text-muted">{COPY.restartToUse}</span> : null}</span>
     </div> : null}
+    {/* A saved key with a readable setup shows its own switch, so the note is for a forgotten key or a hidden switch. */}
+    {(switchStillOn && listed && (!saved || setup === null)) || (!saved && listed && setup?.keyUse[provider] === true) ? <p role="status" data-key-switch-still-on>{COPY.forgetSwitchKept}</p> : null}
     {note ? <p role="status">{note}</p> : null}
   </div>;
 }

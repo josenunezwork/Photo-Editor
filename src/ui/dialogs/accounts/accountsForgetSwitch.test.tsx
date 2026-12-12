@@ -10,11 +10,12 @@ import type { AccountsKeyStore } from './useDesktopAccounts';
 
 const NEW_KEY = 'synthetic-invalid-second-key-0000';
 type P = 'openai' | 'gemini';
-interface Opts { configureFails?: boolean; setupFailsFirst?: number }
+interface Opts { configureFails?: boolean; setupFailsFirst?: number; setFails?: number }
 
 // Mirrors the shell: keyUse lives in engine preferences, keys.forget leaves it alone, configure writes it.
 function fake(initialSaved: P[], initialUse: { openai: boolean; gemini: boolean }, opts: Opts = {}) {
   const saved = new Set<P>(initialSaved);
+  let setCalls = 0;
   const keyUse = { ...initialUse };
   let setupReads = 0;
   const gates: Array<() => void> = [];
@@ -37,7 +38,7 @@ function fake(initialSaved: P[], initialUse: { openai: boolean; gemini: boolean 
   const keys = { describe: vi.fn(async () => ({ ok: true as const, value: { providers: [...saved].map(provider => ({ provider, hint: '0000' })) } })) };
   const host = { keys, engine, accounts: null } as unknown as PlatformHost;
   const store: AccountsKeyStore = {
-    list: async () => [...saved], set: async (p) => { saved.add(p); }, forget: async (p) => { saved.delete(p); return true; },
+    list: async () => [...saved], set: async (p) => { if (setCalls < (opts.setFails ?? 0)) { setCalls += 1; throw new Error('x'); } saved.add(p); }, forget: async (p) => { saved.delete(p); return true; },
   };
   const actions = {
     testProviderKey: vi.fn(async () => 'ok' as const), signInCli: vi.fn(async () => true),
@@ -98,4 +99,24 @@ it('D: a Forget whose switch-off failed keeps a dedicated note through the next 
   const r = await forgetThenSave(fake(['openai'], { openai: true, gemini: false }, { configureFails: true, setupFailsFirst: 99 }));
   expect(r.noteAfterForget).toBe(COPY.forgetSwitchKept);
   expect(within(row('[data-key-row="openai"]')).getByText(COPY.forgetSwitchKept)).toBeTruthy();
+});
+
+async function saveAgain(value: string) {
+  fireEvent.change(within(row('[data-key-row="openai"]')).getByLabelText('OpenAI API key'), { target: { value } });
+  fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.save }));
+  await flush();
+}
+const rowText = () => row('[data-key-row="openai"]').textContent ?? '';
+
+it('E: triple failure (switch-off fails, setup unreadable, first Save throws) shows both notes', async () => {
+  await forgetThenSave(fake(['openai'], { openai: true, gemini: false }, { configureFails: true, setupFailsFirst: 99, setFails: 1 }));
+  expect(rowText()).toContain(COPY.forgetSwitchKept);
+  expect(rowText()).toContain(COPY.saveFailed);
+});
+
+it('F: a second failing Save still leaves the switch-still-on note', async () => {
+  await forgetThenSave(fake(['openai'], { openai: true, gemini: false }, { configureFails: true, setupFailsFirst: 99, setFails: 2 }));
+  await saveAgain(NEW_KEY);
+  expect(rowText()).toContain(COPY.forgetSwitchKept);
+  expect(rowText()).toContain(COPY.saveFailed);
 });
