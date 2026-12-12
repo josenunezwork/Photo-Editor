@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { runLayerProgramFlow, type LayerProgramFlowInput } from '@/automationRuntime/generalImage/layerProgramFlow';
 import type { LayerProgramWireScene } from './layerProgramContract';
 import { isTouchUpRung, measureKeptDetailRepaint, RESIDUE_MATTE_RUNG, TOUCH_UP_KEPT_DETAIL_MAX_PIXELS, TOUCH_UP_KEPT_DETAIL_REASON } from './layerProgramRepair';
-import type { Doubt, Layer, LayerProgramExecutionResult, PartAtlas, Raster } from './layerProgramTypes';
+import type { LayerProgramExecutionResult } from './layerProgramRunner';
+import type { Doubt, Layer, PartAtlas, Raster } from './layerProgramTypes';
 import { projectWriteScope } from './matteExpr';
 
 // Live t5 (locker recolour, w-liveproof12 M arm): the whole-surface recolour kept the handle plates, the critic flagged
