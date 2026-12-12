@@ -258,6 +258,27 @@ it('cell c: published, but its command was already in History before Keep: kept 
   await expectKeptUnconfirmed(run);
 });
 
+it('published, then Edit > Undo before Keep resolved: the edit is not on the tab, so main\'s note and a keepable draft', async () => {
+  const run = await engineKeep(binding => {
+    commitKeep();
+    useEditorStore.getState().undo();
+    return publishedFor(binding);
+  });
+  expect(useEditorStore.getState().document?.revision).toBe(run.first.revision);
+  expect(useEditorStore.getState().history.redoStack.length).toBe(1);
+  expectSaveFailed(run);
+});
+
+it('published, then Edit > Undo twice before Keep resolved: main\'s note, no Edit > Undo pointer', async () => {
+  const run = await engineKeep(binding => {
+    commitKeep();
+    useEditorStore.getState().undo();
+    useEditorStore.getState().undo();
+    return publishedFor(binding);
+  });
+  expectSaveFailed(run);
+});
+
 it('an unpublished publication keeps main\'s note and leaves the draft keepable', async () => {
   const run = await engineKeep(() => ({ status: 'failed' }));
   expectSaveFailed(run);

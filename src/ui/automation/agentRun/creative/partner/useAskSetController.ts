@@ -3135,6 +3135,7 @@ export function useAskSetController(options: {
           || !target || target !== expectedDocument || target.id !== expectedDocumentId
           || internal.engineDocumentId && target.id !== internal.engineDocumentId) return null;
         const previousHistory = useEditorStore.getState().history.undoStack;
+        const previousRedo = useEditorStore.getState().history.redoStack;
         internal.engineExpectedTarget = { documentId: target.id, revision: target.revision };
         const write: InternalTileData['engineKeepWrite'] = persist ? { mutation, persist } : undefined;
         internal.engineKeepWrite = write;
@@ -3143,13 +3144,18 @@ export function useAskSetController(options: {
           if (write?.failure) throw write.failure.error;
           const state = useEditorStore.getState();
           if (publication.status !== 'published' || publication.binding.documentId !== target.id || state.document?.id !== target.id) return null;
+          // Only call the edit "on the tab" with positive evidence: the document moved past the pre-Keep revision
+          // and nothing new sits in Redo. An Edit > Undo in the Keep window puts the revision back and the Keep's
+          // command in Redo; pointing at Edit > Undo then would revert an unrelated earlier step.
+          const stillOnTab = state.document.revision > publication.binding.revision
+            && !state.history.redoStack.some(entry => !previousRedo.includes(entry));
           if (state.document.revision !== publication.binding.revision + 1) {
-            engineKeptUnconfirmed = true;
+            engineKeptUnconfirmed = stillOnTab;
             return null;
           }
           const command = commandPublishedForDocument(state.document);
           if (!command || command !== state.history.undoStack.at(-1) || previousHistory.includes(command)) {
-            engineKeptUnconfirmed = true;
+            engineKeptUnconfirmed = stillOnTab;
             return null;
           }
           engineUndoCommand = command;
