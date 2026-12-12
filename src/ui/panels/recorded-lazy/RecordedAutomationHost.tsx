@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { recordedFromHistoryV1 } from '@/lib/automation/recorded/recordedFromHistory';
 import type { RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
+import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { useEditorStore } from '@/state/editorStore';
 
 import { RecordedAutomationSheet } from './RecordedAutomationSheet';
+import { observeRecordedTransitionV1, recordedContextsOfV1, startRecordedContextCaptureV1 } from './recordedContextCapture';
 import {
   RECORDED_SHEET_COPY,
   recordedSessionStatusV1,
@@ -26,9 +28,20 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
   const documentId = useEditorStore((state) => state.document?.id ?? null);
   const undoStack = useEditorStore((state) => state.history.undoStack);
   const [steps, setSteps] = useState<readonly RecordedStepV1[] | null>(null);
+  const [contexts, setContexts] = useState<RecordedStepContextsV1>(() => new Map());
   const [refusal, setRefusal] = useState<RecordedStopRefusalV1 | null>(null);
+  const [capture] = useState(() => startRecordedContextCaptureV1(session.documentId));
 
-  if (steps) return <RecordedAutomationSheet initialSteps={steps} onClose={onEnd} />;
+  useEffect(() => useEditorStore.subscribe((state, previous) => {
+    if (state.history.undoStack === previous.history.undoStack) return;
+    observeRecordedTransitionV1(
+      capture,
+      { document: previous.document, length: previous.history.undoStack.length },
+      { document: state.document, length: state.history.undoStack.length },
+    );
+  }), [capture]);
+
+  if (steps) return <RecordedAutomationSheet contexts={contexts} documentId={session.documentId} initialSteps={steps} onClose={onEnd} />;
 
   const status = recordedSessionStatusV1(session, documentId, undoStack);
   const reason = refusal ?? (status.ok ? null : status.reason);
@@ -48,8 +61,9 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
       setRefusal(result.reason);
       return;
     }
-    // Step contexts (role atlas per step) are not captured yet; steps without one stay as recorded.
-    setSteps(recordedFromHistoryV1(live.history.undoStack, result.range, new Map()).steps);
+    const captured = recordedContextsOfV1(capture);
+    setContexts(captured);
+    setSteps(recordedFromHistoryV1(live.history.undoStack, result.range, captured).steps);
   };
 
   return (

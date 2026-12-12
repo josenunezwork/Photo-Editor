@@ -17,6 +17,7 @@ import {
 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { normalizeRecordedSteerTextV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
 import { parseRecordedSteerV1 } from '@/lib/automation/recorded/recordedSteer';
+import { countNoun } from '@/lib/shell/copyFormat';
 import type { Command } from '@/state/history';
 
 /** Where a recording started: the document and the command just before the first recorded one. */
@@ -210,4 +211,31 @@ export function recordedAutomationFromDraftV1(draft: RecordedAutomationDraftV1):
 export function recordedAutomationFileNameV1(name: string): string {
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
   return (base || 'automation') + '.automation.json';
+}
+
+export const RECORDED_ASK_SEND_COPY = Object.freeze({
+  recipientLabel: 'Send to',
+  noRecipient: 'No model is set up on this computer. Steps that are not decided repeat exactly as recorded.',
+  whatIsSent: 'What is sent: the step names, their choices in plain words and your guide text. No photo is sent.',
+  showText: 'Show the exact text',
+  turns: 'Up to 2 replies: one answer, and one retry if the answer cannot be read.',
+  send: 'Send',
+  sending: 'Waiting for the model…',
+  cancel: 'Stop waiting',
+  packRefused: 'These steps cannot be packed for a model. Save them as they are.',
+} as const);
+
+/** The one line shown after a send. Only an answer changes the steps; every other outcome leaves them as recorded. */
+export function askModelResultCopyV1(result: Readonly<{ status: string; turns: number; reason?: string }>, decided: number): string {
+  switch (result.status) {
+    case 'answered':
+    case 'cached':
+      return 'The model decided ' + countNoun(decided, 'step') + '. Check ' + (decided === 1 ? 'it' : 'them') + ' before you save.';
+    case 'refused':
+      return result.reason === 'provider-unavailable' ? RECORDED_ASK_SEND_COPY.noRecipient : 'Nothing was sent. The steps stay as recorded.';
+    default:
+      return result.reason === 'cancelled'
+        ? 'Stopped. The steps stay as recorded.'
+        : 'The model did not give a usable answer. The steps stay as recorded.';
+  }
 }
