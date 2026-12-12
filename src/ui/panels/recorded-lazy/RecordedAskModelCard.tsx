@@ -29,6 +29,7 @@ import {
   needsDecisionCountV1,
   recordedCheckSuggestionsV1,
   recordedCheckViewV1,
+  recordedSteerSentTextV1,
   type RecordedCheckSuggestionV1,
 } from './recordedSheetModel';
 
@@ -82,7 +83,11 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   const [picture, setPicture] = useState<RecordedAnnotatedImageV1 | null | 'none'>(null);
   const [pictureUrl, setPictureUrl] = useState<string | null>(null);
   const undecided = needsDecisionCountV1(automation.steps);
-  const steerText = automation.steer?.text ?? '';
+  // Only the understood steering phrases leave the device; "Not understood — ignored" text stays here.
+  const steerText = useMemo(
+    () => recordedSteerSentTextV1(automation.steer?.text ?? '', automation.steps, automation.constraints),
+    [automation.steer, automation.steps, automation.constraints],
+  );
 
   useEffect(() => {
     let live = true;

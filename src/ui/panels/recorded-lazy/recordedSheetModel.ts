@@ -179,6 +179,32 @@ export function recordedSteerViewV1(text: string, steps: readonly RecordedStepV1
   return { chips, unmapped, constraints };
 }
 
+/**
+ * The steering text a model request carries, built only from the kept chips' own wording (one "label." per kept,
+ * understood rule, in chip order, each once), never from the person's raw text. So nothing shown as "Not
+ * understood — ignored", and no removed chip, can ride along, whatever separated it from a kept phrase; and "Show
+ * the exact text" is exactly this string. Empty when there is no steering text or no kept chip. Stops before the
+ * steering length limit so the packer never refuses it.
+ */
+export function recordedSteerSentTextV1(text: string, _steps: readonly RecordedStepV1[], kept: readonly RecordedConstraintV1[]): string {
+  if (text.trim().length === 0) return '';
+  const seen = new Set<string>();
+  const sent: string[] = [];
+  let length = 0;
+  for (const constraint of kept.slice(0, RECORDED_AUTOMATION_LIMITS.maxConstraints)) {
+    if (constraint.kind === 'unmapped') continue;
+    const key = stableKey(constraint);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const phrase = describeRecordedConstraintV1(constraint).replace(/[.\s]+$/u, '') + '.';
+    const next = length + (sent.length > 0 ? 1 : 0) + phrase.length;
+    if (next > RECORDED_AUTOMATION_LIMITS.maxSteerChars) break;
+    sent.push(phrase);
+    length = next;
+  }
+  return sent.join(' ');
+}
+
 export interface RecordedAutomationDraftV1 {
   readonly id: string;
   readonly name: string;
