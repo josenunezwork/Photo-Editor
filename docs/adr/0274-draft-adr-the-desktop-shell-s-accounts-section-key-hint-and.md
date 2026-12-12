@@ -1,4 +1,4 @@
-# Draft ADR: the desktop shell's accounts section, key hint and $0 key test
+# ADR 0274 — Draft ADR: the desktop shell's accounts section, key hint and $0 key test
 
 Status: draft. Implements the channels added in `draft-desk-oneapp-contract.md`. Amends ADR 0267 ("listing never
 runs codex in the person's own codex home") for one offline status probe, and ADR 0265 (provider keys live in the

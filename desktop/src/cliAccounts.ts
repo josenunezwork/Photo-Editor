@@ -10,7 +10,7 @@
 //     `login`. On an older claude (2.1.37) `auth status` is not a command but a prompt sent to the model.
 //   - codex: `login status` (exit 0 signed in, exit 1 not).
 //   - gemini and agy have no offline status command: `unknown`.
-//   Evidence (each answer identical with the network denied): docs/adr/draft-desk-accounts-shell.md.
+//   Evidence (each answer identical with the network denied): docs/adr/0274-draft-adr-the-desktop-shell-s-accounts-section-key-hint-and.md.
 // - Sign-in (a person's click only): a private 0700 folder holds a 0700 `signin.command` that execs the catalogued
 //   CLI path with a fixed login argv per id; `/usr/bin/open -a Terminal <file>` runs it (no shell, no osascript).
 //   The folder is removed after 10 minutes or at quit. Nothing of the login is read back: the next probe tells.
