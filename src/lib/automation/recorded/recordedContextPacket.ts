@@ -103,8 +103,8 @@ export function recordedCanonicalTextV1(value: unknown): string {
 const STRING_KEYS: ReadonlySet<string> = new Set(['kind', 'type', 'blend', 'blendMode', 'mode', 'align', 'anchor', 'role', 'channel', 'shape', 'op', 'selection', 'count']);
 const ENUM_STRING = /^[a-z][a-z0-9-]{0,31}$/;
 const IDENTIFIER_KEY = /^[A-Za-z][A-Za-z0-9]{0,31}$/;
-/** Quoted words in a description (`Add text "…"`) are what the person typed; they never leave. */
-const QUOTED = /"[^"]*"?|\u201c[^\u201d]*\u201d?/gu;
+/** Quoted words in a description (`Add text "…"`) are what the person typed; they never leave. Typed text may hold quote marks itself, so everything from the first quote mark on is dropped. */
+const QUOTED = /["\u201c\u201d\u201e\u2033][\s\S]*$/u;
 const withoutQuotedText = (say: string): string => say.replace(QUOTED, '"…"');
 /** `where` is dropped too: the step's binding or candidates say where. */
 const DROPPED_KEYS: ReadonlySet<string> = new Set(['id', 'intent', 'name', 'content', 'label', 'title', 'where']);

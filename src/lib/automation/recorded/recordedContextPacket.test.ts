@@ -137,3 +137,16 @@ describe('review round 1: what the packet must not carry', () => {
     expect(prompt).toContain('gamma');
   });
 });
+
+describe('review round 2: quote marks inside typed text', () => {
+  it.each([
+    ['nested quotes', 'Add text "Call "Acme Outlet" now"'],
+    ['inch mark', 'Add text "24" Acme Outlet"'],
+    ['lone quote', 'Add text 24" Acme Outlet'],
+  ])('%s: typed text stays out of the packet', async (_name, say) => {
+    const steps = syntheticRecordingSteps().map((step) => (step.id === 'mark' ? { ...step, say } : step)) as RecordedStepV1[];
+    const prompt = recordedCompilePromptV1(await pack(steps));
+    expect(prompt).not.toContain('Acme');
+    expect(prompt).not.toContain('Outlet');
+  });
+});
