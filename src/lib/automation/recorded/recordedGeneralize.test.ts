@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { LayerProgram, LayerProgramWireScene, PartAtlas, PartAtlasPartMeta } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import type { LayerProgram, PartAtlas, PartAtlasPartMeta } from '@/lib/automation/generalImage/layerProgramTypes';
 import { generalizeLayerProgramToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import type { RoleLayer } from '@/lib/automation/generalImage/roleProgramTypes';
 import { parseStoredRecordedAutomationV1 } from './recordedAutomationValidation';
