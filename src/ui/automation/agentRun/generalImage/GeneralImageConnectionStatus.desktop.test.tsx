@@ -25,6 +25,11 @@ vi.mock('./generalImageConnection', () => ({ generalImageSessionAddress: () => n
 
 const render = (ui: ReactElement) => baseRender(ui, { wrapper: TooltipProvider });
 
+const ENGINE_SETUP_REPLY = {
+  ok: true as const,
+  value: { runtime: 'repo', sandbox: 'image-missing', planner: { chosen: null, choices: [] }, keyUse: { openai: false, gemini: false }, nativeModels: 'not-configured' },
+} as const;
+
 function fakeEngine(status: DesktopEngineState, start: DesktopEngineState = 'starting', stop: DesktopEngineState = 'stopped') {
   let emit = null as ((value: { state: DesktopEngineState }) => void) | null;
   const engine = {
@@ -32,6 +37,9 @@ function fakeEngine(status: DesktopEngineState, start: DesktopEngineState = 'sta
     start: vi.fn(async () => ({ ok: true as const, value: { state: start } })),
     stop: vi.fn(async () => ({ ok: true as const, value: { state: stop } })),
     pairing: vi.fn(async () => ({ ok: true as const, value: { token: TOKEN } })),
+    setup: vi.fn(async () => ENGINE_SETUP_REPLY),
+    configure: vi.fn(async () => ENGINE_SETUP_REPLY),
+    startSandbox: vi.fn(async () => ENGINE_SETUP_REPLY),
     onChanged: vi.fn((listener: (value: { state: DesktopEngineState }) => void) => { emit = listener; return () => { emit = null; }; }),
   } satisfies PlatformEngineSection;
   return { engine, emit: (state: DesktopEngineState) => act(async () => { emit?.({ state }); await new Promise(resolve => setTimeout(resolve, 0)); }) };
