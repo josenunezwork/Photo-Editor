@@ -33,6 +33,8 @@ import {
   DESKTOP_KEY_PROVIDERS,
   DESKTOP_MAX_KEY_LENGTH,
   DESKTOP_MIN_KEY_LENGTH,
+  type DESKTOP_KEY_TEST_RESULTS,
+  type DesktopKeyHint,
   type DesktopKeyProvider,
 } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { writeFileAtomic } from '../folderGrants';
@@ -54,8 +56,21 @@ export interface SafeStorageLike {
   decryptString(encrypted: Buffer): string;
 }
 
+/** The part of `fetch` (Electron `net.fetch` in the app) the key test uses. */
+export type KeyTestFetch = (url: string, init: {
+  readonly method: 'GET';
+  readonly headers: Readonly<Record<string, string>>;
+  readonly redirect: 'error';
+  readonly credentials: 'omit';
+  readonly signal: AbortSignal;
+}) => Promise<{ readonly status: number; readonly body?: { cancel(): Promise<void> } | null }>;
+
 export interface KeysDeps {
   readonly safeStorage: SafeStorageLike;
+  /** Defaults to Electron `net.fetch`. */
+  readonly fetch?: KeyTestFetch;
+  /** Milliseconds; defaults to `Date.now`. */
+  readonly now?: () => number;
 }
 
 function isProvider(value: unknown): value is DesktopKeyProvider {
@@ -104,8 +119,17 @@ function parseStoredEntries(text: string): StoredEntries | null {
   return entries;
 }
 
+/** The last four characters of a key, shown so the person can tell keys apart; null when they are not plain. */
+const KEY_HINT = /^[A-Za-z0-9_-]{4}$/u;
+export function keyHint(value: string): string | null {
+  const hint = value.slice(-4);
+  return KEY_HINT.test(hint) ? hint : null;
+}
+
 export interface KeyStore {
   list(): Promise<DesktopKeyProvider[]>;
+  /** A hint per stored, decryptable key whose last four characters are plain; any other entry is left out. */
+  describe(): Promise<DesktopKeyHint[]>;
   get(provider: DesktopKeyProvider): Promise<string | null>;
   set(provider: DesktopKeyProvider, value: string): Promise<void>;
   forget(provider: DesktopKeyProvider): Promise<void>;
@@ -183,6 +207,18 @@ export function createKeyStore(directory: string, safeStorage: SafeStorageLike):
         return ciphertext !== undefined && decrypt(ciphertext) !== null;
       });
     }),
+    describe: () => serial(async () => {
+      requireEncryption();
+      const entries = await load();
+      const hints: DesktopKeyHint[] = [];
+      for (const provider of DESKTOP_KEY_PROVIDERS) {
+        const ciphertext = entries.get(provider);
+        const value = ciphertext === undefined ? null : decrypt(ciphertext);
+        const hint = value === null ? null : keyHint(value);
+        if (hint !== null) hints.push({ provider, hint });
+      }
+      return hints;
+    }),
     get: provider => serial(async () => {
       requireEncryption();
       if (!isProvider(provider)) throw new DesktopSectionError('bad-request');
@@ -217,9 +253,69 @@ export function createKeyStore(directory: string, safeStorage: SafeStorageLike):
   };
 }
 
+// --- keys.test: a $0 check of a stored key against the provider's free model listing -----------------------------
+//
+// - Main sends it (Electron `net.fetch`), never the page. The key goes only in the provider's own header, never in
+//   the URL; no redirect is followed (`redirect: 'error'`), no cookie is sent, no custom User-Agent is set.
+// - Only `response.status` is read; the body is cancelled unread. The reply is one of five results and nothing else:
+//   no key, header, status text or body reaches a reply, an error or a log.
+// - One test per provider per 5 s; a click inside that answers `rate-limited` without a request.
+// - Both endpoints list models and are free (prices: docs/adr/draft-desk-accounts-shell.md).
+
+export type KeyTestResult = (typeof DESKTOP_KEY_TEST_RESULTS)[number];
+export const KEY_TEST_TIMEOUT_MS = 10_000;
+export const KEY_TEST_MIN_INTERVAL_MS = 5_000;
+
+/** The request each provider's test sends: a fixed URL and the one header that carries the key. */
+export function keyTestRequest(provider: DesktopKeyProvider, key: string): { readonly url: string; readonly headers: Readonly<Record<string, string>> } {
+  return provider === 'openai'
+    ? { url: 'https://api.openai.com/v1/models', headers: { Authorization: `Bearer ${key}` } }
+    : { url: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', headers: { 'x-goog-api-key': key } };
+}
+
+/** The result a status answers. Gemini answers 400 (`API_KEY_INVALID`) for a malformed key. */
+export function keyTestResult(provider: DesktopKeyProvider, status: number): KeyTestResult {
+  if (status === 200) return 'ok';
+  if (status === 401 || status === 403 || (provider === 'gemini' && status === 400)) return 'rejected';
+  if (status === 429) return 'rate-limited';
+  return 'failed';
+}
+
+export interface KeyTester {
+  test(provider: DesktopKeyProvider): Promise<{ readonly result: KeyTestResult }>;
+}
+
+export function createKeyTester(store: Pick<KeyStore, 'get'>, fetchImpl: KeyTestFetch, now: () => number = Date.now): KeyTester {
+  const lastTest = new Map<DesktopKeyProvider, number>();
+  return {
+    async test(provider) {
+      if (!isProvider(provider)) throw new DesktopSectionError('bad-request');
+      const at = now();
+      const previous = lastTest.get(provider);
+      if (previous !== undefined && at - previous < KEY_TEST_MIN_INTERVAL_MS) return { result: 'rate-limited' };
+      const key = await store.get(provider);
+      if (key === null) throw new DesktopSectionError('not-found');
+      lastTest.set(provider, at);
+      const { url, headers } = keyTestRequest(provider, key);
+      let status: number;
+      try {
+        const response = await fetchImpl(url, {
+          method: 'GET', headers, redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(KEY_TEST_TIMEOUT_MS),
+        });
+        status = response.status;
+        void response.body?.cancel().catch(() => undefined);
+      } catch {
+        return { result: 'unreachable' };
+      }
+      return { result: keyTestResult(provider, status) };
+    },
+  };
+}
+
 export interface ElectronKeysLike {
   readonly safeStorage: SafeStorageLike;
   readonly app: { readonly commandLine: { appendSwitch(name: string): void } };
+  readonly net?: { fetch(url: string, init: Parameters<KeyTestFetch>[1]): Promise<{ readonly status: number; readonly body?: { cancel(): Promise<void> } | null }> };
 }
 
 export function electronDeps(isSmoke: boolean, electron?: ElectronKeysLike): KeysDeps {
@@ -229,7 +325,11 @@ export function electronDeps(isSmoke: boolean, electron?: ElectronKeysLike): Key
   // A smoke run is unattended and must never touch the person's login Keychain: an ad-hoc rebuild
   // changes the app's identity, and the Keychain then holds main on an "allow access" dialog.
   if (isSmoke) electron.app.commandLine.appendSwitch('use-mock-keychain');
-  return { safeStorage: electron.safeStorage };
+  const net = electron.net;
+  return {
+    safeStorage: electron.safeStorage,
+    ...(net === undefined ? {} : { fetch: (url, init) => net.fetch(url, init) }),
+  };
 }
 
 /**
@@ -273,14 +373,20 @@ export async function keysSmoke(safeStorage: SafeStorageLike, smokeDirectory: st
 }
 
 export function createSection(context: SectionContext, deps?: KeysDeps): DesktopSection {
-  const { safeStorage } = deps ?? electronDeps(context.isSmoke);
+  const { safeStorage, fetch: fetchImpl, now } = deps ?? electronDeps(context.isSmoke);
   const store = createKeyStore(context.userDataPath, safeStorage);
+  const tester = fetchImpl === undefined ? null : createKeyTester(store, fetchImpl, now);
   return {
     handlers: {
       'keys.list': async () => ({ providers: await store.list() }),
       'keys.get': async ({ provider }) => ({ value: await store.get(provider) }),
       'keys.set': async ({ provider, value }) => { await store.set(provider, value); return null; },
       'keys.forget': async ({ provider }) => { await store.forget(provider); return null; },
+      'keys.describe': async () => ({ providers: await store.describe() }),
+      'keys.test': async ({ provider }) => {
+        if (tester === null) throw new DesktopSectionError('unavailable');
+        return tester.test(provider);
+      },
     },
     // Only a smoke run, whose data folder is a throwaway (or a shared smoke folder), ever runs this.
     smoke: () => (context.isSmoke ? keysSmoke(safeStorage, nodePath.join(context.userDataPath, 'keys-smoke')) : {}),
