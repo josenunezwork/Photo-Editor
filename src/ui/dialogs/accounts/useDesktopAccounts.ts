@@ -1,0 +1,112 @@
+// State for the desktop Accounts dialog: which keys are stored (with their last four characters), the AI command-line
+// tools' sign-in state, and the engine's setup. Nothing here holds or receives a key: Save hands the typed value to
+// `providerKeyStore` and keeps nothing, and no reply carries one.
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { PlatformHost } from '@/lib/platform/host/platformHost';
+import type { DesktopAccountList, DesktopEngineSetup, DesktopKeyProvider } from '@/lib/platform/host/desktopBridgeContract';
+import { forgetProviderKey, readStoredProviderListing, setProviderKey } from '@/lib/library/providerKeyStore';
+
+/** The key store the dialog uses; the real one routes to the shell's keychain on desktop. */
+export interface AccountsKeyStore {
+  readonly list: () => Promise<readonly DesktopKeyProvider[] | null>;
+  readonly set: (provider: DesktopKeyProvider, value: string) => Promise<void>;
+  readonly forget: (provider: DesktopKeyProvider) => Promise<boolean>;
+}
+
+export const providerKeyStoreForAccounts: AccountsKeyStore = Object.freeze({
+  list: async () => {
+    const listing = await readStoredProviderListing();
+    return listing.status === 'listed' ? listing.providers : null;
+  },
+  set: setProviderKey,
+  forget: forgetProviderKey,
+});
+
+export interface StoredKeys {
+  /** Null when the store could not be read. */
+  readonly saved: ReadonlySet<DesktopKeyProvider> | null;
+  /** Last four characters per saved key, when the shell gives them. */
+  readonly hints: Readonly<Partial<Record<DesktopKeyProvider, string>>>;
+}
+
+export interface DesktopAccountsState {
+  readonly keys: StoredKeys | null;
+  /** Null while loading or without an `accounts` section; `unreadable` when the shell could not answer. */
+  readonly clis: DesktopAccountList | 'unreadable' | null;
+  readonly checkingClis: boolean;
+  /** Null without `engine.setup`, or while it loads. */
+  readonly setup: DesktopEngineSetup | null;
+}
+
+const EMPTY: DesktopAccountsState = Object.freeze({ keys: null, clis: null, checkingClis: false, setup: null });
+
+/** Whether this host can show the Accounts dialog at all. */
+export function hasDesktopAccounts(host: PlatformHost): boolean {
+  return host.keys !== null || host.accounts !== null;
+}
+
+async function readKeys(host: PlatformHost, store: AccountsKeyStore): Promise<StoredKeys | null> {
+  if (host.keys === null) return null;
+  const [saved, described] = await Promise.all([
+    store.list().catch(() => null),
+    host.keys.describe({}).catch(() => null),
+  ]);
+  const hints: Partial<Record<DesktopKeyProvider, string>> = {};
+  if (described?.ok) for (const entry of described.value.providers) hints[entry.provider] = entry.hint;
+  return { saved: saved === null ? null : new Set(saved), hints };
+}
+
+async function readSetup(host: PlatformHost): Promise<DesktopEngineSetup | null> {
+  const engine = host.engine;
+  if (engine === null || typeof engine.setup !== 'function') return null;
+  try {
+    const reply = await engine.setup({});
+    return reply.ok ? reply.value : null;
+  } catch { return null; }
+}
+
+export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, open: boolean) {
+  const [state, setState] = useState<DesktopAccountsState>(EMPTY);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const patch = useCallback((next: Partial<DesktopAccountsState>) => {
+    if (alive.current) setState(current => ({ ...current, ...next }));
+  }, []);
+
+  const reloadKeys = useCallback(async () => { patch({ keys: await readKeys(host, store) }); }, [host, store, patch]);
+
+  const checkClis = useCallback(async (fresh: boolean) => {
+    const accounts = host.accounts;
+    if (accounts === null) return;
+    patch({ checkingClis: true });
+    try {
+      const reply = await (fresh ? accounts.refresh({}) : accounts.list({}));
+      patch({ clis: reply.ok ? reply.value : 'unreadable', checkingClis: false });
+    } catch { patch({ clis: 'unreadable', checkingClis: false }); }
+  }, [host, patch]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    void reloadKeys();
+    void checkClis(false);
+    void readSetup(host).then(setup => patch({ setup }));
+    const accounts = host.accounts;
+    let detach = null as (() => void) | null;
+    try { detach = accounts?.onChanged(list => patch({ clis: list })) ?? null; } catch { detach = null; }
+    // Back from Terminal (after Sign in…), the rows check again.
+    const onFocus = () => { void checkClis(true); };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      try { detach?.(); } catch { /* Already gone. */ }
+    };
+  }, [open, host, reloadKeys, checkClis, patch]);
+
+  return {
+    state,
+    reloadKeys,
+    checkClis: () => checkClis(true),
+    setSetup: (setup: DesktopEngineSetup) => patch({ setup }),
+  };
+}

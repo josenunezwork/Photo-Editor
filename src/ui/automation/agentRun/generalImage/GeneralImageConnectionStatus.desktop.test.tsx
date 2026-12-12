@@ -3,18 +3,19 @@ import type { ReactElement } from 'react';
 import { act, cleanup, fireEvent, render as baseRender, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import type { DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
+import type { DesktopEngineSetup, DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformEngineSection } from '@/lib/platform/host/platformHost';
 import { generalImageConnection } from './generalImageConnection';
 import { GeneralImageConnectionStatus } from './GeneralImageConnectionStatus';
 import { ENGINE_CONNECTION_COPY as COPY } from './generalImageConnectionCopy';
 import { DESKTOP_ENGINE_COPY as DESK } from './desktopEngineStart';
+import { SANDBOX_COPY } from '@/ui/dialogs/accounts/accountsCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
 const TOKEN = 'd'.repeat(64);
-const host = vi.hoisted(() => ({ engine: null as unknown, focus: null as null | (() => void) }));
+const host = vi.hoisted(() => ({ engine: null as unknown, keys: null as unknown, accounts: null as unknown, focus: null as null | (() => void) }));
 vi.mock('@/lib/platform/host/platformHost', () => ({
-  getPlatformHost: () => ({ window: { focus: () => host.focus?.() }, background: null, folders: null, engine: host.engine }),
+  getPlatformHost: () => ({ window: { focus: () => host.focus?.() }, background: null, folders: null, engine: host.engine, keys: host.keys, accounts: host.accounts }),
 }));
 const absent = vi.hoisted(() => ({ phase: 'absent', worker: null } as { phase: string; worker: null; working?: boolean }));
 vi.mock('./generalImageConnection', () => ({ generalImageSessionAddress: () => null, generalImageConnection: {
@@ -25,7 +26,12 @@ vi.mock('./generalImageConnection', () => ({ generalImageSessionAddress: () => n
 
 const render = (ui: ReactElement) => baseRender(ui, { wrapper: TooltipProvider });
 
-function fakeEngine(status: DesktopEngineState, start: DesktopEngineState = 'starting', stop: DesktopEngineState = 'stopped') {
+const SETUP: DesktopEngineSetup = {
+  runtime: 'bundled', sandbox: 'ready', nativeModels: 'not-configured',
+  planner: { chosen: 'claude-cli', choices: ['claude-cli', 'openai'] }, keyUse: { openai: false, gemini: false },
+};
+
+function fakeEngine(status: DesktopEngineState, start: DesktopEngineState = 'starting', stop: DesktopEngineState = 'stopped', setup: DesktopEngineSetup = SETUP) {
   let emit = null as ((value: { state: DesktopEngineState }) => void) | null;
   const engine = {
     status: vi.fn(async () => ({ ok: true as const, value: { state: status } })),
@@ -33,6 +39,9 @@ function fakeEngine(status: DesktopEngineState, start: DesktopEngineState = 'sta
     stop: vi.fn(async () => ({ ok: true as const, value: { state: stop } })),
     pairing: vi.fn(async () => ({ ok: true as const, value: { token: TOKEN } })),
     onChanged: vi.fn((listener: (value: { state: DesktopEngineState }) => void) => { emit = listener; return () => { emit = null; }; }),
+    setup: vi.fn(async () => ({ ok: true as const, value: setup })),
+    configure: vi.fn(async () => ({ ok: true as const, value: setup })),
+    startSandbox: vi.fn(async () => ({ ok: true as const, value: setup })),
   } satisfies PlatformEngineSection;
   return { engine, emit: (state: DesktopEngineState) => act(async () => { emit?.({ state }); await new Promise(resolve => setTimeout(resolve, 0)); }) };
 }
@@ -44,7 +53,7 @@ async function mountDesktop(fake: ReturnType<typeof fakeEngine>) {
   return view;
 }
 
-afterEach(() => { cleanup(); host.engine = null; generalImageSessionSetup.clear(); vi.clearAllMocks(); absent.phase = 'absent'; delete absent.working; });
+afterEach(() => { cleanup(); host.engine = null; host.keys = null; host.accounts = null; generalImageSessionSetup.clear(); vi.clearAllMocks(); absent.phase = 'absent'; delete absent.working; });
 
 describe('GeneralImageConnectionStatus with a desktop engine', () => {
   it('the web panel keeps its Terminal commands and has no Start button', () => {
@@ -76,10 +85,40 @@ describe('GeneralImageConnectionStatus with a desktop engine', () => {
     expect(fake.engine.stop).not.toHaveBeenCalled();
   });
 
-  it('says where desktop.json goes when the app is not set up', async () => {
-    await mountDesktop(fakeEngine('not-configured'));
+  it('a packaged app missing its engine says reinstall, with no desktop.json help', async () => {
+    const view = await mountDesktop(fakeEngine('not-configured'));
     expect(screen.getByText(DESK['not-configured'])).toBeTruthy();
+    expect(screen.getByText('This app’s image engine is missing. Reinstall GIMPshop.')).toBeTruthy();
+    expect(screen.queryByText(DESK.notConfiguredWhere)).toBeNull();
+    expect(view.container.textContent).not.toContain('desktop.json');
+  });
+
+  it('a development build running the engine from a checkout keeps the desktop.json help', async () => {
+    await mountDesktop(fakeEngine('not-configured', 'starting', 'stopped', { ...SETUP, runtime: 'repo' }));
+    expect(screen.getByText(DESK.devNotConfigured)).toBeTruthy();
     expect(screen.getByText(DESK.notConfiguredWhere)).toBeTruthy();
+  });
+
+  it('a start that failed for want of a planner offers Set up accounts…, which opens the Accounts dialog', async () => {
+    host.keys = { describe: vi.fn(async () => ({ ok: true, value: { providers: [] } })), list: vi.fn(async () => ({ ok: true, value: { providers: [] } })) };
+    const view = await mountDesktop(fakeEngine('failed', 'starting', 'stopped', { ...SETUP, planner: { chosen: null, choices: ['claude-cli'] } }));
+    expect(screen.getByText(DESK.needsAccount)).toBeTruthy();
+    expect(view.container.querySelector('[data-desktop-engine-setup="needs-account"]')).not.toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DESK.setUpAccounts })); });
+    expect(await screen.findByRole('dialog', { name: 'Accounts' })).toBeTruthy();
+  });
+
+  it.each(['stopped', 'image-missing', 'not-installed'] as const)('a sandbox %s shows its line and Set up accounts…', async (sandbox) => {
+    host.accounts = { list: vi.fn(), refresh: vi.fn(), signIn: vi.fn(), onChanged: vi.fn(() => () => undefined) };
+    await mountDesktop(fakeEngine('stopped', 'starting', 'stopped', { ...SETUP, sandbox }));
+    expect(screen.getByText(SANDBOX_COPY[sandbox])).toBeTruthy();
+    expect(screen.getByRole('button', { name: DESK.setUpAccounts })).toBeTruthy();
+  });
+
+  it('a ready sandbox with a planner shows no setup line, and no Set up accounts… without keys or accounts', async () => {
+    await mountDesktop(fakeEngine('failed'));
+    expect(document.querySelector('[data-desktop-engine-setup]')).toBeNull();
+    expect(screen.queryByRole('button', { name: DESK.setUpAccounts })).toBeNull();
   });
 
   it('names a browser engine on the port and never offers to stop it', async () => {
