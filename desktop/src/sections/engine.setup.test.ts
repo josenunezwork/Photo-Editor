@@ -31,7 +31,7 @@ function setupDeps(): EngineSetupDeps {
   return {
     home: HOME,
     userDataPath: userData,
-    exists: path => dockerSockets(HOME).includes(path),
+    exists: path => dockerSockets(HOME).includes(path) && answering.has(path),
     isDirectory: async path => directories.has(path),
     isExecutable: async path => executables.has(path),
     readText: () => null,
@@ -43,6 +43,8 @@ function setupDeps(): EngineSetupDeps {
       }
       if (file === DOCKER) return '';
       calls.push([file, ...args]);
+      // `colima status` exits non-zero for a stopped profile.
+      if (file === COLIMA && args[0] === 'status' && !answering.has(nodePath.join(args[2] === 'default' ? DEFAULT : OURS, 'docker.sock'))) throw new Error('exit 1');
       // A started colima answers on its own socket.
       if (file === COLIMA && args[0] === 'start') answering.add(nodePath.join(args[2] === undefined ? DEFAULT : OURS, 'docker.sock'));
       return '';
@@ -78,7 +80,7 @@ describe('engine.startSandbox', () => {
     directories.add(DEFAULT);
     const { startSandbox } = section();
     const reply = await startSandbox(null);
-    expect(calls).toEqual([[COLIMA, 'start', '--profile', 'gimpshop-image-agent']]);
+    expect(calls).toEqual([[COLIMA, 'status', '--profile', 'gimpshop-image-agent'], [COLIMA, 'start', '--profile', 'gimpshop-image-agent']]);
     expect(DESKTOP_CHANNELS['engine.startSandbox'].response(reply)).toEqual(reply);
     expect((reply as { sandbox: string }).sandbox).toBe('image-missing');
   });
@@ -86,7 +88,7 @@ describe('engine.startSandbox', () => {
   it('starts the default profile (plain `colima start`) when only it exists', async () => {
     directories.add(DEFAULT);
     await section().startSandbox(null);
-    expect(calls).toEqual([[COLIMA, 'start']]);
+    expect(calls).toEqual([[COLIMA, 'status'], [COLIMA, 'start']]);
   });
 
   it('opens Docker Desktop when there is no colima profile', async () => {
@@ -128,7 +130,7 @@ describe('quit', () => {
     const started = section();
     await started.startSandbox(null);
     await started.created.stop?.();
-    expect(calls).toEqual([[COLIMA, 'start', '--profile', 'gimpshop-image-agent'], [COLIMA, 'stop', '--profile', 'gimpshop-image-agent']]);
+    expect(calls).toEqual([[COLIMA, 'status', '--profile', 'gimpshop-image-agent'], [COLIMA, 'start', '--profile', 'gimpshop-image-agent'], [COLIMA, 'stop', '--profile', 'gimpshop-image-agent']]);
 
     // Running before we were asked: never stopped.
     calls = [];

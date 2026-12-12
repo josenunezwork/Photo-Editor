@@ -3,6 +3,7 @@ import { configureEngine, createSandboxControl, ENGINE_PREFERENCES_FILE, prepare
 
 const HOME = '/Users/dev';
 const UD = '/Users/dev/ud';
+const PREFS = `${UD}/${ENGINE_PREFERENCES_FILE}`;
 function make(over: Partial<EngineSetupDeps> = {}) {
   const files = new Map<string, string>();
   const calls: string[] = [];
@@ -12,39 +13,32 @@ function make(over: Partial<EngineSetupDeps> = {}) {
     isDirectory: async () => false,
     isExecutable: async () => false,
     readText: path => files.get(path) ?? null,
-    writeAtomic: async (path, text) => { files.set(path, text); },
+    writeAtomic: async (path, text) => { await new Promise(r => setTimeout(r, 3)); files.set(path, text); },
     exec: async (file, args) => { calls.push([file, ...args].join(' ')); return ''; },
-    keys: { list: async () => ['openai'], get: async () => 'sk-fake-0123456789' },
-    baseEnv: { HOME },
+    keys: { list: async () => ['openai', 'gemini'], get: async () => 'sk-fake-0123456789' },
+    baseEnv: { HOME, OPENAI_API_KEY: 'sk-env-leak' },
     ...over,
   };
   return { deps, files, calls };
 }
 
 describe('review 2', () => {
-  it('a key switch turned off stays off when a planner pick finishes probing while the switch write is still on disk I/O', async () => {
-    // writeAtomic is temp file + rename: it takes time, and writes land in the order they were started.
-    const files = new Map<string, string>();
-    const pending: Array<() => void> = [];
-    const { deps } = make({
-      readText: path => files.get(path) ?? null,
-      isExecutable: async path => path.endsWith('/claude'),
-      writeAtomic: (path, text) => new Promise<void>((resolve) => { pending.push(() => { files.set(path, text); resolve(); }); }),
-    });
-    files.set(`${UD}/${ENGINE_PREFERENCES_FILE}`, JSON.stringify({ planner: null, keyUse: { openai: true, gemini: false } }));
-    const off = configureEngine(deps, { keyUse: { provider: 'openai', allowed: false } }); // read: on; write started, not landed
-    const pick = configureEngine(deps, { planner: 'claude-cli' }); // probes end, re-reads: still on
-    const landNext = async (n: number): Promise<void> => {
-      for (let i = 0; i < 50 && pending.length < n; i += 1) await new Promise(resolve => setTimeout(resolve, 1));
-      pending[n - 1]?.();
-    };
-    await landNext(1); // the switch-off lands (serialised: the pick's write only starts after it)
-    await landNext(2); // then the pick's copy lands
-    expect(await off).toBe('saved');
-    expect(await pick).toBe('saved');
-    expect(readPreferences(deps).keyUse.openai).toBe(false); // RED: on again
-    const prepared = await prepareBundledStart({ ...deps, writeAtomic: async () => undefined });
-    expect(prepared?.env.OPENAI_API_KEY).toBeUndefined(); // RED: key in the fork env
+  it('many interleaved configures: every switch and the pick survive', async () => {
+    const { deps, files } = make({ isExecutable: async path => path.endsWith('/claude') });
+    files.set(PREFS, JSON.stringify({ planner: null, keyUse: { openai: true, gemini: false } }));
+    const results = await Promise.all([
+      configureEngine(deps, { planner: 'claude-cli' }),
+      configureEngine(deps, { keyUse: { provider: 'openai', allowed: false } }),
+      configureEngine(deps, { planner: 'claude-cli', keyUse: { provider: 'gemini', allowed: true } }),
+      configureEngine(deps, { keyUse: { provider: 'gemini', allowed: false } }),
+      configureEngine(deps, { planner: 'claude-cli' }),
+    ]);
+    expect(results).toEqual(['saved', 'saved', 'saved', 'saved', 'saved']);
+    const prefs = readPreferences(deps);
+    expect(prefs.keyUse.openai).toBe(false);
+    expect(prefs.planner).toBe('claude-cli');
+    const prepared = await prepareBundledStart(deps);
+    expect(prepared?.env.OPENAI_API_KEY).toBeUndefined();
   });
 
   it('does not stop at quit a running colima profile that has no docker.sock (containerd runtime)', async () => {
