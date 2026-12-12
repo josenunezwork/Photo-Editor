@@ -6,15 +6,15 @@ import {
   createLocalSegmentationSelectionCandidate, preprocessRgba8ForLocalSegmentation, readLocalSegmentationSelectionCandidateAlpha8,
 } from '@/lib/automation/spatial/localSegmentation';
 import { plainBackgroundCutout } from '@/lib/marketplace/plainBackgroundCutout';
-import { loadLiteRtInNode, type LiteRtNodeCompiledModel, type LiteRtNodeModule } from '../../../../../../scripts/marketplaceBatch/liteRtNode';
-import { deriveFaceConfidenceGridFromLogitsV1, PERSON_MATTE_HOLD_SHARE_V1, personMatteShareV1, projectPhotoPeopleV1 } from './faceRegionMask';
+import { loadLiteRtInNode, type LiteRtNodeCompiledModel, type LiteRtNodeModule } from '../marketplaceBatch/liteRtNode';
+import { deriveFaceConfidenceGridFromLogitsV1, PERSON_MATTE_HOLD_SHARE_V1, personMatteShareV1, projectPhotoPeopleV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 
 // Generated (not shop) photos at half size: five people-free products and two photos of a person.
-const FIXTURES = new URL('../../../../../ui/canvas/segmentation-lazy/__fixtures__/generated-products/', import.meta.url);
+const FIXTURES = new URL('../../src/ui/canvas/segmentation-lazy/__fixtures__/generated-products/', import.meta.url);
 let loaded = null as Promise<{ module: LiteRtNodeModule; model: LiteRtNodeCompiledModel }> | null;
 const model = () => loaded ??= (async () => {
   const module = await loadLiteRtInNode();
-  const bytes = new Uint8Array(readFileSync(new URL('../../../../../assets/models/selfie_multiclass_256x256.tflite', import.meta.url)));
+  const bytes = new Uint8Array(readFileSync(new URL('../../src/assets/models/selfie_multiclass_256x256.tflite', import.meta.url)));
   return { module, model: await module.loadAndCompile(bytes, { accelerator: 'wasm' }) };
 })();
 afterAll(async () => { (await loaded)?.model.delete(); });
