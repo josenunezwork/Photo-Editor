@@ -44,6 +44,14 @@ export function observeRecordedTransitionV1(
   after: RecordedTransitionSideV1,
 ): void {
   let before = beforeState;
+  // Revisions only grow along one line of history: an atlas above the state now shown was read from a state that
+  // was undone, and a later edit will reuse its number for different pixels.
+  const shown = after.document?.id === capture.documentId ? after.document.revision : undefined;
+  if (shown !== undefined) {
+    for (const revision of [...capture.atlases.keys()]) {
+      if (revision > shown) capture.atlases.delete(revision);
+    }
+  }
   if (!(before.entries && after.entries)) {
     for (const index of [...capture.contexts.keys()]) {
       if (index >= after.length) capture.contexts.delete(index);

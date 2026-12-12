@@ -71,6 +71,7 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
       .then(async (pixels) => {
         if (!pixels || controller.signal.aborted) return;
         const { recordedRoleAtlasFromPixelsV1 } = await import('@/lib/automation/recorded/recordedRoleAtlas');
+        if (controller.signal.aborted) return;
         setRecordedStepAtlasV1(capture, document.id, revision, recordedRoleAtlasFromPixelsV1(pixels));
         if (!firstRaster.current) firstRaster.current = pixels;
       })
