@@ -35,8 +35,9 @@ import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
  * source is `own-account` (it may bill the person's subscription); a local model is `free`. A grant armed for a free
  * source never admits a paid one.
  *
- * Kept rule 3: this module is the only renderer caller of `host.ai.run` (pinned by its test). No MCP or agent tool
- * reaches it: the grant needs a person's click.
+ * Kept rule 3: this module and the recording compile (`recorded/recordedModelCompile.ts`, which spends this same grant;
+ * docs/adr/draft-rec-automate-consent.md) are the only renderer callers of `host.ai.run` (pinned by its test). No MCP
+ * or agent tool reaches either: the grant needs a person's click.
  */
 
 export const DESKTOP_CLI_PROVIDER_GRANT_V1 = 'desktop-cli-provider-grant-v1' as const;

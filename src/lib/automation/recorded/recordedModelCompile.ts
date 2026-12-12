@@ -1,0 +1,300 @@
+/**
+ * The one model turn of a recording's compile (draft ADR rec-automate, decisions
+ * 5, 7 and 14; consent: docs/adr/draft-rec-automate-consent.md).
+ *
+ * Only steps that need a decision are asked about, and the model may only pick
+ * one of each step's numbered candidates (plus an optional noun for a find
+ * query and an optional plain description), and map an unmapped steering
+ * phrase to one of its numbered templates with values inside the template's
+ * ranges. It cannot author parameters, steps, order, code or command names: an
+ * answer with any other key, an out-of-range choice, an unknown step, or a noun
+ * outside `RECORDED_NOUN_PATTERN` is refused, gets one repair turn, and then the
+ * compile gives up and every undecided step keeps its `literal` binding.
+ *
+ * Route: the person's own command-line tool or local model through the desktop
+ * shell's `ai.run`, under the desktop CLI grant (`desktop-cli-provider-grant-v1`,
+ * ADR 0267): minted only from the person's click, bound to one run, document
+ * and source, at most 2 turns (one answer, one repair), each turn spent before
+ * dispatch and never given back. A stored answer whose cache key matches costs
+ * 0 turns. The one annotated picture is attached only when the caller passes
+ * `includeImage: true`, which the UI sets only from the person's tick.
+ */
+
+import {
+  consumeDesktopCliProviderGrantV1,
+  DESKTOP_CLI_PROVIDER_GRANT_V1,
+  DESKTOP_CLI_PROVIDER_MAX_PROMPT_LENGTH_V1,
+  DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1,
+  desktopCliProviderGrantRemainingV1,
+  desktopCliReplyObjectV1,
+  type DesktopCliProviderGrantDescriptorV1,
+  type DesktopCliSourceV1,
+} from '@/lib/automation/provider/desktopCliProviderTurn';
+import { isPlainRecord } from '@/lib/automation/guards';
+import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
+import { RECORDED_ANNOTATED_IMAGE_LIMITS } from './recordedAnnotatedImage';
+import { parseStoredRecordedAutomationV1 } from './recordedAutomationValidation';
+import {
+  RECORDED_AUTOMATION_LIMITS,
+  RECORDED_NOUN_PATTERN,
+  type CompileAnswerV1,
+  type RecordedAutomationV1,
+  type RecordedBindingV1,
+  type RecordedConstraintV1,
+  type RecordedStepV1,
+} from './recordedAutomationTypes';
+import {
+  recordedCompilePromptV1,
+  recordedConstraintsFromTemplateV1,
+  RECORDED_STEER_TEMPLATE_FIELDS_V1,
+  type RecordedCompilePacketV1,
+} from './recordedContextPacket';
+
+/** One answer turn and one repair turn. */
+export const RECORDED_COMPILE_MAX_TURNS_V1 = 2;
+
+/** What the arming card mints with `mintDesktopCliProviderGrantV1` from the person's click. */
+export function recordedCompileGrantDescriptorV1(input: Readonly<{ runId: string; documentId: string; source: DesktopCliSourceV1 }>): DesktopCliProviderGrantDescriptorV1 {
+  return Object.freeze({
+    version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId: input.runId, documentId: input.documentId,
+    sourceId: input.source.id, billing: input.source.billing, maxTurns: RECORDED_COMPILE_MAX_TURNS_V1,
+  });
+}
+
+/** The recipient line on the card: a local model never leaves the Mac; a CLI uses the person's own sign-in. */
+export function recordedCompileRecipientCopyV1(source: DesktopCliSourceV1): string {
+  return source.billing === 'free'
+    ? `${source.label}: stays on this Mac`
+    : `${source.label}: sent with your own sign-in`;
+}
+
+export interface RecordedModelCompileInputV1 {
+  readonly automation: RecordedAutomationV1;
+  readonly packet: RecordedCompilePacketV1;
+  readonly grant: object | null;
+  readonly source: DesktopCliSourceV1;
+  /** `getPlatformHost().ai`; null on the web. */
+  readonly ai: PlatformAiSection | null;
+  /** The run and document the grant was minted for. */
+  readonly runId: string;
+  readonly documentId: string;
+  /** True only from the person's "include one marked-up picture" tick. */
+  readonly includeImage: boolean;
+  readonly image?: Readonly<{ jpeg: Uint8Array; pixelDigest: string }> | null;
+  readonly model?: string;
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
+}
+
+export type RecordedModelCompileRefusalV1 =
+  | 'nothing-to-decide' | 'too-few-candidates' | 'stale-packet' | 'image-mismatch' | 'too-large'
+  | 'provider-unavailable' | 'consent-required';
+
+export type RecordedModelCompileResultV1 =
+  | Readonly<{ status: 'cached' | 'answered'; turns: number; cacheKey: string; answer: CompileAnswerV1; constraints: readonly RecordedConstraintV1[] }>
+  | Readonly<{ status: 'refused'; turns: 0; reason: RecordedModelCompileRefusalV1 }>
+  /** Undecided steps keep their `literal` binding. */
+  | Readonly<{ status: 'gave-up'; turns: number; reason: 'invalid-response' | 'provider-request-failed' | 'timeout' | 'cancelled' | 'grant-exhausted' }>;
+
+// --- The strict answer parser -----------------------------------------------------------------------
+
+
+function hasOnlyKeys(value: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): boolean {
+  const keys = Object.keys(value);
+  return required.every((key) => keys.includes(key)) && keys.every((key) => required.includes(key) || optional.includes(key));
+}
+
+const isIndex = (value: unknown, count: number): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value < count;
+
+// eslint-disable-next-line no-control-regex -- control characters are what is refused.
+const CONTROL = /[\u0000-\u001f\u007f]/u;
+
+interface ParsedAnswerV1 { readonly answer: CompileAnswerV1; readonly constraints: readonly RecordedConstraintV1[] }
+
+/**
+ * Null unless the reply is exactly `{answers:[{stepId, choice, noun?, say?}], constraints?}` over the packet's own
+ * undecided steps. Constraint entries that do not fit their phrase's templates are dropped (that phrase stays
+ * unmapped); they never fail the answers.
+ */
+export function parseRecordedCompileAnswerV1(value: unknown, packet: RecordedCompilePacketV1, automation: RecordedAutomationV1): ParsedAnswerV1 | null {
+  if (!isPlainRecord(value) || !hasOnlyKeys(value, ['answers'], ['constraints']) || !Array.isArray(value.answers)) return null;
+  const undecided = new Map(packet.steps.filter((ref) => ref.status === 'needs-decision').map((ref) => [ref.packetId, ref]));
+  if (value.answers.length > undecided.size) return null;
+  const stepById = new Map(automation.steps.map((step) => [step.id, step]));
+  const seen = new Set<string>();
+  const answers: { stepId: string; choice: number; noun?: string; say?: string }[] = [];
+  for (const entry of value.answers as unknown[]) {
+    if (!isPlainRecord(entry) || !hasOnlyKeys(entry, ['stepId', 'choice'], ['noun', 'say'])) return null;
+    const ref = typeof entry.stepId === 'string' ? undecided.get(entry.stepId) : undefined;
+    if (!ref || seen.has(ref.packetId) || !isIndex(entry.choice, ref.candidates)) return null;
+    seen.add(ref.packetId);
+    const candidate = stepById.get(ref.stepId)?.candidates?.[entry.choice];
+    if (!candidate) return null;
+    if (entry.noun !== undefined) {
+      const isFind = candidate.kind === 'role' && 'kind' in candidate.where && candidate.where.kind === 'find';
+      if (!isFind || typeof entry.noun !== 'string' || !RECORDED_NOUN_PATTERN.test(entry.noun)
+        || entry.noun.trim().split(/\s+/u).length > RECORDED_AUTOMATION_LIMITS.maxNounWords) return null;
+    }
+    if (entry.say !== undefined && (typeof entry.say !== 'string' || entry.say.trim().length === 0
+      || entry.say.length > RECORDED_AUTOMATION_LIMITS.maxAnswerSayChars || CONTROL.test(entry.say))) return null;
+    answers.push({
+      stepId: ref.stepId, choice: entry.choice,
+      ...(entry.noun !== undefined ? { noun: entry.noun as string } : {}),
+      ...(entry.say !== undefined ? { say: (entry.say as string).trim() } : {}),
+    });
+  }
+  if (value.constraints !== undefined && !Array.isArray(value.constraints)) return null;
+  const picked: { phraseIndex: number; template: number; values: Record<string, number> }[] = [];
+  const constraints: RecordedConstraintV1[] = [];
+  for (const entry of (value.constraints ?? []) as unknown[]) {
+    const mapped = constraintFromEntry(entry, packet, automation);
+    if (!mapped || picked.some((item) => item.phraseIndex === mapped.entry.phraseIndex)) continue;
+    if (constraints.length + mapped.constraints.length > RECORDED_AUTOMATION_LIMITS.maxConstraints) continue;
+    picked.push(mapped.entry);
+    constraints.push(...mapped.constraints);
+  }
+  return { answer: { answers, ...(picked.length > 0 ? { constraints: picked } : {}) }, constraints };
+}
+
+function constraintFromEntry(entry: unknown, packet: RecordedCompilePacketV1, automation: RecordedAutomationV1):
+  { entry: { phraseIndex: number; template: number; values: Record<string, number> }; constraints: readonly RecordedConstraintV1[] } | null {
+  if (!isPlainRecord(entry) || !hasOnlyKeys(entry, ['phraseIndex', 'template', 'values']) || !isPlainRecord(entry.values)) return null;
+  if (!isIndex(entry.phraseIndex, packet.unmapped.length)) return null;
+  const phrase = packet.unmapped[entry.phraseIndex]!;
+  if (!isIndex(entry.template, phrase.templates.length)) return null;
+  const template = phrase.templates[entry.template]!;
+  const fields = RECORDED_STEER_TEMPLATE_FIELDS_V1[template];
+  const values: Record<string, number> = {};
+  if (!hasOnlyKeys(entry.values, Object.keys(fields))) return null;
+  for (const [name, field] of Object.entries(fields)) {
+    const raw = entry.values[name];
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < field.min || raw > field.max || (field.integer && !Number.isSafeInteger(raw))) return null;
+    values[name] = raw;
+  }
+  const built = recordedConstraintsFromTemplateV1(template, values, automation.steps);
+  if (!built || built.length === 0) return null;
+  // The closed union's own validator decides; a constraint it refuses stays unmapped.
+  const { compiled: _compiled, ...bare } = automation;
+  const check = parseStoredRecordedAutomationV1({ ...bare, constraints: built });
+  if (!check.ok) return null;
+  return { entry: { phraseIndex: entry.phraseIndex, template: entry.template, values }, constraints: check.automation.constraints };
+}
+
+// --- The turn ---------------------------------------------------------------------------------------
+
+function mintRunId(): string {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+const REPAIR = 'Your previous reply was not valid. Reply again with exactly one JSON object in the shape above: only the needs-decision step ids, a choice inside each cand list, no other keys.';
+
+/**
+ * Asks the person's chosen model to decide the recording's undecided steps, once. Refuses before any call unless
+ * every undecided step has at least two candidates, the packet matches the automation, and the image (if any) is
+ * the one the packet's legend describes. Never sends more than one image part.
+ */
+export async function compileUndecidedStepsWithModelV1(input: RecordedModelCompileInputV1): Promise<RecordedModelCompileResultV1> {
+  const { automation, packet } = input;
+  const stored = automation.compiled;
+  if (stored?.cacheKey === packet.cacheKey && stored.answer) {
+    const replay = parseStoredAnswerConstraints(stored.answer, packet, automation);
+    return { status: 'cached', turns: 0, cacheKey: packet.cacheKey, answer: stored.answer, constraints: replay };
+  }
+  if (packet.steps.length !== automation.steps.length || packet.steps.some((ref, index) => ref.stepId !== automation.steps[index]!.id)) {
+    return { status: 'refused', turns: 0, reason: 'stale-packet' };
+  }
+  const undecided = packet.steps.filter((ref) => ref.status === 'needs-decision');
+  if (undecided.some((ref) => ref.candidates < 2)) return { status: 'refused', turns: 0, reason: 'too-few-candidates' };
+  if (undecided.length === 0 && packet.unmapped.length === 0) return { status: 'refused', turns: 0, reason: 'nothing-to-decide' };
+
+  const images: Uint8Array[] = [];
+  if (input.includeImage === true) {
+    const image = input.image;
+    if (!image || packet.imageDigest === null || image.pixelDigest !== packet.imageDigest
+      || image.jpeg.length === 0 || image.jpeg.length > RECORDED_ANNOTATED_IMAGE_LIMITS.maxBytes) return { status: 'refused', turns: 0, reason: 'image-mismatch' };
+    images.push(image.jpeg);
+  } else if (packet.imageDigest !== null) {
+    // The body's legend would describe a picture that is not sent.
+    return { status: 'refused', turns: 0, reason: 'image-mismatch' };
+  }
+  if (images.length > 1) return { status: 'refused', turns: 0, reason: 'image-mismatch' };
+
+  const prompt = recordedCompilePromptV1(packet);
+  const repairPrompt = prompt + '\n\n' + REPAIR;
+  if (repairPrompt.length > DESKTOP_CLI_PROVIDER_MAX_PROMPT_LENGTH_V1) return { status: 'refused', turns: 0, reason: 'too-large' };
+  const { ai } = input;
+  if (ai === null) return { status: 'refused', turns: 0, reason: 'provider-unavailable' };
+  // A grant armed for more turns than a compile takes was minted for something else.
+  const remaining = desktopCliProviderGrantRemainingV1(input.grant);
+  if (remaining < 1 || remaining > RECORDED_COMPILE_MAX_TURNS_V1) return { status: 'refused', turns: 0, reason: 'consent-required' };
+
+  const timeoutMs = Number.isFinite(input.timeoutMs)
+    ? Math.max(1000, Math.min(DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1, Math.round(input.timeoutMs!)))
+    : DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1;
+  let turns = 0;
+  for (let attempt = 0; attempt < RECORDED_COMPILE_MAX_TURNS_V1; attempt += 1) {
+    if (input.signal?.aborted) return { status: 'gave-up', turns, reason: 'cancelled' };
+    // The turn is spent here, before anything is sent, and never given back.
+    const consumed = consumeDesktopCliProviderGrantV1(input.grant, { runId: input.runId, documentId: input.documentId, source: input.source });
+    if (!consumed.ok) {
+      return turns === 0
+        ? { status: 'refused', turns: 0, reason: 'consent-required' }
+        : { status: 'gave-up', turns, reason: 'grant-exhausted' };
+    }
+    turns += 1;
+    const runId = mintRunId();
+    const onAbort = () => { void ai.cancel({ runId }).catch(() => undefined); };
+    input.signal?.addEventListener('abort', onAbort, { once: true });
+    let text: string;
+    try {
+      const reply = await ai.run({
+        runId, id: input.source.id, prompt: attempt === 0 ? prompt : repairPrompt, timeoutMs,
+        ...(input.model !== undefined ? { model: input.model } : {}),
+        ...(images.length > 0 ? { images: [images[0]!] } : {}),
+      }).catch(() => ({ ok: false as const, code: 'failed' as const }));
+      if (input.signal?.aborted) return { status: 'gave-up', turns, reason: 'cancelled' };
+      if (!reply.ok) {
+        return { status: 'gave-up', turns, reason: reply.code === 'timeout' ? 'timeout' : reply.code === 'cancelled' ? 'cancelled' : 'provider-request-failed' };
+      }
+      text = reply.value.text;
+    } finally {
+      input.signal?.removeEventListener('abort', onAbort);
+    }
+    const parsed = parseRecordedCompileAnswerV1(desktopCliReplyObjectV1(text), packet, automation);
+    if (parsed) return { status: 'answered', turns, cacheKey: packet.cacheKey, answer: parsed.answer, constraints: parsed.constraints };
+  }
+  return { status: 'gave-up', turns, reason: 'invalid-response' };
+}
+
+/** A cached answer's constraints, rebuilt through the same checks (they are derived, never trusted from storage). */
+function parseStoredAnswerConstraints(answer: CompileAnswerV1, packet: RecordedCompilePacketV1, automation: RecordedAutomationV1): readonly RecordedConstraintV1[] {
+  const out: RecordedConstraintV1[] = [];
+  for (const entry of answer.constraints ?? []) {
+    const mapped = constraintFromEntry(entry, packet, automation);
+    if (mapped) out.push(...mapped.constraints);
+  }
+  return out;
+}
+
+// --- Applying an answer -----------------------------------------------------------------------------
+
+function chosenBinding(candidate: RecordedBindingV1, noun: string | undefined): RecordedBindingV1 {
+  if (noun === undefined || candidate.kind !== 'role' || !('kind' in candidate.where) || candidate.where.kind !== 'find') return candidate;
+  return { kind: 'role', where: { ...candidate.where, noun } };
+}
+
+/**
+ * The steps with each answered step bound to its chosen candidate and marked decided. Steps without an answer are
+ * returned unchanged (their binding stays `literal` until the person picks one).
+ */
+export function applyRecordedCompileAnswerV1(steps: readonly RecordedStepV1[], answer: CompileAnswerV1): RecordedStepV1[] {
+  const byStep = new Map(answer.answers.map((entry) => [entry.stepId, entry]));
+  return steps.map((step) => {
+    const entry = byStep.get(step.id);
+    const candidate = entry && step.status === 'needs-decision' ? step.candidates?.[entry.choice] : undefined;
+    if (!entry || !candidate) return step;
+    return { ...step, binding: chosenBinding(candidate, entry.noun), status: 'decided', ...(entry.say !== undefined ? { say: entry.say } : {}) } as RecordedStepV1;
+  });
+}

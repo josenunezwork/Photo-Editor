@@ -1,0 +1,208 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  desktopCliProviderGrantRemainingV1,
+  mintDesktopCliProviderGrantV1,
+  type DesktopCliSourceV1,
+} from '@/lib/automation/provider/desktopCliProviderTurn';
+import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
+import type { RecordedAutomationV1 } from './recordedAutomationTypes';
+import { syntheticRecordedAutomation, syntheticRecordingContexts } from './recordedCompileTestRecording';
+import { packRecordedCompileRequestV1, type RecordedCompilePacketV1 } from './recordedContextPacket';
+import {
+  applyRecordedCompileAnswerV1,
+  compileUndecidedStepsWithModelV1,
+  recordedCompileGrantDescriptorV1,
+  recordedCompileRecipientCopyV1,
+  type RecordedModelCompileInputV1,
+} from './recordedModelCompile';
+
+const RUN = 'compile-run-1';
+const DOC = 'document-1';
+const SOURCE: DesktopCliSourceV1 = { id: 'claude', kind: 'cli', label: 'Claude Code CLI', billing: 'own-account', availability: 'offered' };
+const STEER = 'Skip photos with people. Frame it nicely';
+const VALID = JSON.stringify({ answers: [{ stepId: 's2', choice: 0 }, { stepId: 's3', choice: 0 }, { stepId: 's7', choice: 1, noun: 'bottle cap', say: 'Shift the colour of the cap' }] });
+
+interface RunRequest { runId: string; id: string; prompt: string; timeoutMs: number; images?: Uint8Array[] }
+
+function fakeAi(replies: string[]): { ai: PlatformAiSection; run: ReturnType<typeof vi.fn> } {
+  const run = vi.fn(async (request: RunRequest) => {
+    // Never more than one image part in any request.
+    expect((request.images ?? []).length).toBeLessThanOrEqual(1);
+    return { ok: true as const, value: { text: replies.shift() ?? '' } };
+  });
+  return { ai: { list: vi.fn(), run, cancel: vi.fn(async () => ({ ok: true })) } as unknown as PlatformAiSection, run };
+}
+
+function mint(active = true, maxTurns?: number): object | null {
+  vi.stubGlobal('navigator', { userActivation: { isActive: active } });
+  try {
+    const descriptor = { ...recordedCompileGrantDescriptorV1({ runId: RUN, documentId: DOC, source: SOURCE }), ...(maxTurns ? { maxTurns } : {}) };
+    return mintDesktopCliProviderGrantV1({ descriptor });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}
+
+async function packet(automation: RecordedAutomationV1, image: { digest: string } | null = null): Promise<RecordedCompilePacketV1> {
+  const result = await packRecordedCompileRequestV1(automation.steps, syntheticRecordingContexts(), {
+    steer: automation.steer?.text ?? null,
+    image: image ? { digest: image.digest, legend: 'markers: 1=s1 selection' } : null,
+  });
+  if (!result.ok) throw new Error(result.reason);
+  return result.packet;
+}
+
+async function input(overrides: Partial<RecordedModelCompileInputV1> & { replies?: string[] } = {}) {
+  const automation = overrides.automation ?? syntheticRecordedAutomation(STEER);
+  const { ai, run } = fakeAi(overrides.replies ?? [VALID]);
+  const value: RecordedModelCompileInputV1 = {
+    automation, packet: await packet(automation), grant: mint(), source: SOURCE, ai,
+    runId: RUN, documentId: DOC, includeImage: false, ...overrides,
+  };
+  return { value, run };
+}
+
+describe('the one compile turn (decisions 5, 7, 14)', () => {
+  beforeEach(() => vi.unstubAllGlobals());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('answers with choice indexes mapped back to the recording, and applies them without touching values', async () => {
+    const { value, run } = await input();
+    const result = await compileUndecidedStepsWithModelV1(value);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe('answered');
+    if (result.status !== 'answered') return;
+    expect(result.turns).toBe(1);
+    expect(result.answer.answers.map((entry) => entry.stepId)).toEqual(['backdrop-curve', 'sale-text', 'cap-hue']);
+    const steps = applyRecordedCompileAnswerV1(value.automation.steps, result.answer);
+    const cap = steps.find((step) => step.id === 'cap-hue')!;
+    expect(cap.binding).toEqual({ kind: 'role', where: { kind: 'find', noun: 'bottle cap', count: 'one' } });
+    expect(cap.status).toBe('decided');
+    expect(cap.say).toBe('Shift the colour of the cap');
+    expect(cap.literal).toEqual(value.automation.steps.find((step) => step.id === 'cap-hue')!.literal);
+  });
+
+  it('consent: without a grant there is no call', async () => {
+    const { value, run } = await input({ grant: null });
+    expect(await compileUndecidedStepsWithModelV1(value)).toEqual({ status: 'refused', turns: 0, reason: 'consent-required' });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('consent: a grant asked for outside a live click is never minted, and a home-made grant object is refused', async () => {
+    expect(mint(false)).toBeNull();
+    for (const grant of [mint(false), {}]) {
+      const { value, run } = await input({ grant });
+      expect((await compileUndecidedStepsWithModelV1(value)).status).toBe('refused');
+      expect(run).not.toHaveBeenCalled();
+    }
+  });
+
+  it('consent: a grant armed for more than 2 turns is not a compile grant', async () => {
+    const { value, run } = await input({ grant: mint(true, 5) });
+    expect(await compileUndecidedStepsWithModelV1(value)).toEqual({ status: 'refused', turns: 0, reason: 'consent-required' });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('the image is sent only with includeImage, as exactly one part, and only the one the packet describes', async () => {
+    const off = await input();
+    await compileUndecidedStepsWithModelV1(off.value);
+    expect((off.run.mock.calls[0]![0] as RunRequest).images).toBeUndefined();
+
+    const jpeg = Uint8Array.from([0xff, 0xd8, 1, 2, 3]);
+    const automation = syntheticRecordedAutomation(STEER);
+    const withImage = await packet(automation, { digest: 'e'.repeat(64) });
+    const on = await input({ automation, packet: withImage, includeImage: true, image: { jpeg, pixelDigest: 'e'.repeat(64) } });
+    expect((await compileUndecidedStepsWithModelV1(on.value)).status).toBe('answered');
+    expect((on.run.mock.calls[0]![0] as RunRequest).images).toEqual([jpeg]);
+
+    const notTicked = await input({ automation, packet: withImage, includeImage: false, image: { jpeg, pixelDigest: 'e'.repeat(64) } });
+    expect(await compileUndecidedStepsWithModelV1(notTicked.value)).toMatchObject({ status: 'refused', reason: 'image-mismatch' });
+    const otherImage = await input({ automation, packet: withImage, includeImage: true, image: { jpeg, pixelDigest: 'f'.repeat(64) } });
+    expect(await compileUndecidedStepsWithModelV1(otherImage.value)).toMatchObject({ status: 'refused', reason: 'image-mismatch' });
+    expect(notTicked.run).not.toHaveBeenCalled();
+    expect(otherImage.run).not.toHaveBeenCalled();
+  });
+
+  it('steering text leaves only while the person keeps it', async () => {
+    const kept = await input();
+    await compileUndecidedStepsWithModelV1(kept.value);
+    expect((kept.run.mock.calls[0]![0] as RunRequest).prompt).toContain('Frame it nicely');
+    const cleared = await input({ automation: syntheticRecordedAutomation(null) });
+    await compileUndecidedStepsWithModelV1(cleared.value);
+    const prompt = (cleared.run.mock.calls[0]![0] as RunRequest).prompt;
+    expect(prompt).not.toContain('Frame it nicely');
+    expect(prompt).not.toContain('GUIDANCE:');
+  });
+
+  it.each([
+    ['an extra key', JSON.stringify({ answers: [{ stepId: 's2', choice: 0, params: { gamma: 9 } }] })],
+    ['an extra top-level key', JSON.stringify({ answers: [{ stepId: 's2', choice: 0 }], steps: [] })],
+    ['an out-of-range choice', JSON.stringify({ answers: [{ stepId: 's2', choice: 3 }] })],
+    ['a fractional choice', JSON.stringify({ answers: [{ stepId: 's2', choice: 0.5 }] })],
+    ['an injected step', JSON.stringify({ answers: [{ stepId: 's9', choice: 0 }] })],
+    ['a decided step', JSON.stringify({ answers: [{ stepId: 's1', choice: 0 }] })],
+    ['a code string in noun', JSON.stringify({ answers: [{ stepId: 's7', choice: 1, noun: 'x"); fetch("//evil' }] })],
+    ['a noun on a non-find candidate', JSON.stringify({ answers: [{ stepId: 's7', choice: 0, noun: 'cap' }] })],
+    ['a long say', JSON.stringify({ answers: [{ stepId: 's2', choice: 0, say: 'x'.repeat(81) }] })],
+    ['prose', 'I would pick the backdrop.'],
+  ])('a malformed answer (%s) gets one repair turn, then leaves every step literal', async (_label, reply) => {
+    const { value, run } = await input({ replies: [reply, reply] });
+    const before = JSON.stringify(value.automation.steps);
+    const result = await compileUndecidedStepsWithModelV1(value);
+    expect(result).toEqual({ status: 'gave-up', turns: 2, reason: 'invalid-response' });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect((run.mock.calls[1]![0] as RunRequest).prompt).toContain('previous reply was not valid');
+    expect(JSON.stringify(value.automation.steps)).toBe(before);
+    expect(desktopCliProviderGrantRemainingV1(value.grant)).toBe(0);
+  });
+
+  it('a repaired answer on the second turn is accepted', async () => {
+    const { value } = await input({ replies: ['nope', VALID] });
+    expect(await compileUndecidedStepsWithModelV1(value)).toMatchObject({ status: 'answered', turns: 2 });
+  });
+
+  it('the synthetic recording is a valid stored automation (so constraint checks are real)', async () => {
+    expect((await import('./recordedAutomationValidation')).parseStoredRecordedAutomationV1(syntheticRecordedAutomation(STEER))).toMatchObject({ ok: true });
+  });
+
+  it('a stored answer with the same cache key costs 0 turns', async () => {
+    const base = syntheticRecordedAutomation(STEER);
+    const packed = await packet(base);
+    const answer = { answers: [{ stepId: 'backdrop-curve', choice: 1 }] };
+    const automation: RecordedAutomationV1 = { ...base, compiled: { roleProgram: null, documentSteps: [], cacheKey: packed.cacheKey, answer } };
+    const { value, run } = await input({ automation, packet: packed });
+    expect(await compileUndecidedStepsWithModelV1(value)).toEqual({ status: 'cached', turns: 0, cacheKey: packed.cacheKey, answer, constraints: [] });
+    expect(run).not.toHaveBeenCalled();
+    expect(desktopCliProviderGrantRemainingV1(value.grant)).toBe(2);
+  });
+
+  it('refuses unless every undecided step has at least two candidates', async () => {
+    const base = syntheticRecordedAutomation(STEER);
+    const steps = base.steps.map((step) => (step.id === 'sale-text' ? { ...step, candidates: step.candidates!.slice(0, 1) } : step));
+    const automation = { ...base, steps };
+    const { value, run } = await input({ automation, packet: await packet(automation) });
+    expect(await compileUndecidedStepsWithModelV1(value)).toEqual({ status: 'refused', turns: 0, reason: 'too-few-candidates' });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('an unmapped steering phrase maps only to its own templates, with values inside their ranges', async () => {
+    const good = JSON.stringify({ answers: [], constraints: [{ phraseIndex: 0, template: 0, values: { width: 1500, height: 1500, margin: 0.08 } }] });
+    const ok = await input({ replies: [good] });
+    const result = await compileUndecidedStepsWithModelV1(ok.value);
+    expect(result).toMatchObject({ status: 'answered', constraints: [{ kind: 'frame', width: 1500, height: 1500, margin: 0.08 }] });
+    for (const bad of [
+      { phraseIndex: 0, template: 0, values: { width: 1e6, height: 1500, margin: 0.08 } },
+      { phraseIndex: 0, template: 1, values: {} },
+      { phraseIndex: 1, template: 0, values: { width: 1500, height: 1500, margin: 0.08 } },
+      { phraseIndex: 0, template: 0, values: { width: 1500, height: 1500, margin: 0.08, code: 1 } },
+    ]) {
+      const dropped = await input({ replies: [JSON.stringify({ answers: [], constraints: [bad] })] });
+      expect(await compileUndecidedStepsWithModelV1(dropped.value)).toMatchObject({ status: 'answered', constraints: [], answer: { answers: [] } });
+    }
+  });
+
+  it('names the recipient: a local model stays on this Mac', () => {
+    expect(recordedCompileRecipientCopyV1({ ...SOURCE, kind: 'local', billing: 'free', label: 'Local model' })).toBe('Local model: stays on this Mac');
+    expect(recordedCompileRecipientCopyV1(SOURCE)).toContain('your own sign-in');
+  });
+});
