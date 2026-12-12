@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a6e1a64f84be87d0b8461b9c8c22116cf2722842",
-  "editorRevision": "a6e1a64f84be87d0b8461b9c8c22116cf2722842",
+  "qualifiedBase": "04f85336e73c338378066b3f1a80a95fc66dc470",
+  "editorRevision": "04f85336e73c338378066b3f1a80a95fc66dc470",
   "files": [
     {
       "path": "index.html",
@@ -18406,8 +18406,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
-      "sha256": "20b01ca9bbb93a6623282462156151b3416addaf9bbfe7fd2a0f67811efbd458",
-      "bytes": 18936
+      "sha256": "0632f95d2b65f29d537214e2f064c9564880d01fb54e1b3f4cbfe2dd1e42c044",
+      "bytes": 19899
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",
@@ -19193,6 +19193,11 @@
       "path": "src/ui/projects/recorded-lazy/projectRunAutomationModel.ts",
       "sha256": "a72c79519e9e9660e15eec195f029d5e6a9bb0b17fc1f8110561e8c4662531a2",
       "bytes": 757
+    },
+    {
+      "path": "src/ui/projects/recorded-lazy/projectRunAutomationPrograms.ts",
+      "sha256": "f5e708e3f26226c7d10fe639c1d4f1bee15c72ae801af23eb362a5401cb2e102",
+      "bytes": 1828
     },
     {
       "path": "src/ui/projects/recorded-lazy/projectRunAutomationRoute.ts",
