@@ -15,9 +15,9 @@ const subjectMask = new Uint8Array(width * height);
 for (let y = 8; y < 32; y++) for (let x = 10; x < 38; x++) { subjectMask[y * width + x] = 255; source.data.set([90, 86, 98, 255], (y * width + x) * 4); }
 /** Ports whose device atlas reports `share` of the frame as body-outline (person) matte. */
 function portsWithAtlasPerson(share: number) {
-  const ports = createFallbackCataloguePorts();
-  const build = ports.buildAtlas.bind(ports);
-  ports.buildAtlas = async (...args: Parameters<typeof build>) => {
+  const base = createFallbackCataloguePorts();
+  const build = base.buildAtlas.bind(base);
+  const ports = { ...base, buildAtlas: async (...args: Parameters<typeof build>) => {
     const atlas = await build(...args);
     const getMask = atlas.getMask.bind(atlas);
     return Object.assign(atlas, { getMask: (ref: Parameters<typeof getMask>[0], grid: Parameters<typeof getMask>[1], roi?: Parameters<typeof getMask>[2]) => {
@@ -27,7 +27,7 @@ function portsWithAtlasPerson(share: number) {
       mask.fill(255, 0, Math.round(mask.length * share));
       return mask;
     } });
-  };
+  } };
   return ports;
 }
 const run = (share: number, peopleChecked?: 'clear') => runRoleProgramPhoto({
