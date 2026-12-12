@@ -1,5 +1,5 @@
 /**
- * Recorded Automations (draft ADR `docs/adr/draft-rec-automate.md`, decision 1
+ * Recorded Automations (draft ADR `docs/adr/0271-adr-draft-recorded-automations-record-an-edit-once-repeat-it.md`, decision 1
  * and D10): a person records an edit once and repeats it on other photos.
  *
  * Every shape here is closed data. Literal values are frozen copies of what the

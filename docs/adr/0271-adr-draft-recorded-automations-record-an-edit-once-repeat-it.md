@@ -1,4 +1,4 @@
-# ADR — Draft: Recorded Automations (record an edit once, repeat it on other photos)
+# ADR 0271 — ADR — Draft: Recorded Automations (record an edit once, repeat it on other photos)
 
 Status: draft, 2026-12-11. Decided under the owner's delegation of product and architecture (2026-11-14/18); the integrator numbers it. Builds on ADR 0030 (mint-only steps), ADR 0085 (explicit demonstration), ADR 0179 (LayerProgram / RoleProgram), ADR 0106/0107 (draft then Keep), ADR 0046 and ADR 0267 (consented model turns), ADR 0268 (hot folder runs a saved program). Keeps kept rules 1, 2, 3, 5 unchanged.
 

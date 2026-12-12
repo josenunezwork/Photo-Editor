@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2881208d5c5f33885f4afcf45c8bb53122ee9afa",
-  "editorRevision": "2881208d5c5f33885f4afcf45c8bb53122ee9afa",
+  "qualifiedBase": "219cb0241eb49e2bafbd2650e589c2a9436b8813",
+  "editorRevision": "219cb0241eb49e2bafbd2650e589c2a9436b8813",
   "files": [
     {
       "path": "index.html",
@@ -7768,6 +7768,31 @@
       "path": "src/lib/automation/recipe/validation.ts",
       "sha256": "88f7a086b7ae5603153e251a1aa0e39142c93a22bee159a936c57b859680bcb8",
       "bytes": 21591
+    },
+    {
+      "path": "src/lib/automation/recorded/recordedAutomationCopy.ts",
+      "sha256": "99215581afaec7a9de1bd65bbf48a81698f0abe6e629bb2b2c36710909ca993e",
+      "bytes": 7441
+    },
+    {
+      "path": "src/lib/automation/recorded/recordedAutomationFixtures.ts",
+      "sha256": "d73718cb124543b4ef655517221bbcca7d1b34d7318da6875d82ed7f475c3704",
+      "bytes": 3420
+    },
+    {
+      "path": "src/lib/automation/recorded/recordedAutomationStorage.ts",
+      "sha256": "4fd5482d3a26ce47cb79f5b544d4803a76f8a14fe89ce9ca82566a45ae761a5b",
+      "bytes": 6589
+    },
+    {
+      "path": "src/lib/automation/recorded/recordedAutomationTypes.ts",
+      "sha256": "e8e29b123638a8ea73cb1eefaf81283ff4cd6f8d58d27f5547003026b9a61707",
+      "bytes": 7197
+    },
+    {
+      "path": "src/lib/automation/recorded/recordedAutomationValidation.ts",
+      "sha256": "0cfee393e9500611dd35b7d90cafc3236a77e07511311a2bf94a97912647be4b",
+      "bytes": 29596
     },
     {
       "path": "src/lib/automation/spatial/approvedMaskAuthority.ts",
