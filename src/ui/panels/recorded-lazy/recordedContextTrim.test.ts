@@ -16,7 +16,7 @@ it('a push that trims the oldest entry does not leave the old first context on t
 
 it('a coalesced push (same length, top replaced) keeps every context', () => {
   const capture = startRecordedContextCaptureV1('d1');
-  const [a, b, c] = [{}, {}, {}];
+  const [a, b, c] = [{}, { coalesceKey: 'k' }, { coalesceKey: 'k' }];
   observeRecordedTransitionV1(capture, { document: doc(16), length: 0 }, { document: doc(32), length: 1 });
   observeRecordedTransitionV1(capture, { document: doc(32), length: 1 }, { document: doc(64), length: 2 });
   const zero = recordedContextsOfV1(capture).get(0);

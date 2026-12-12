@@ -8,6 +8,7 @@
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { buildRecordedStepContextV1, type RecordedContextDocumentV1, type RecordedStepContextV1 } from '@/lib/automation/recorded/recordedStepContext';
 import type { Document } from '@/model/Document';
+import type { Command } from '@/state/history';
 
 export interface RecordedContextCaptureV1 {
   readonly documentId: string;
@@ -31,17 +32,33 @@ export function observeRecordedTransitionV1(
   after: RecordedTransitionSideV1,
 ): void {
   let before = beforeState;
-  for (const index of [...capture.contexts.keys()]) {
-    if (index >= after.length) capture.contexts.delete(index);
+  if (!(before.entries && after.entries)) {
+    for (const index of [...capture.contexts.keys()]) {
+      if (index >= after.length) capture.contexts.delete(index);
+    }
   }
-  // A same-length change is a cap trim only when the oldest entry fell off (the new first entry is the old second);
-  // a coalesced push replaces the top entry in place and keeps every context.
-  if (before.length > 0 && after.length === before.length) {
-    if (before.length < 2 || !before.entries || !after.entries || after.entries[0] !== before.entries[1]) return;
-    const shifted = [...capture.contexts].filter(([index]) => index > 0).map(([index, context]) => [index - 1, context] as const);
+  if (before.entries && after.entries) {
+    const old = before.entries as readonly (Command | undefined)[];
+    const next = after.entries as readonly (Command | undefined)[];
+    // A coalesced push replaces the top entry in place (same key, everything below identical): keep every context.
+    if (old.length > 0 && next.length === old.length) {
+      const oldTop = old[old.length - 1];
+      const newTop = next[next.length - 1];
+      const key = newTop?.coalesceKey;
+      if (oldTop !== newTop && key && oldTop?.coalesceKey === key && old.slice(0, -1).every((entry, i) => entry === next[i])) return;
+    }
+    // Otherwise re-align by entry identity: old index -> entry -> new index; evicted entries drop their context.
+    const realigned: Array<readonly [number, RecordedStepContextV1]> = [];
+    for (const [index, context] of capture.contexts) {
+      const entry = old[index];
+      const moved = entry === undefined ? -1 : next.indexOf(entry);
+      if (moved >= 0) realigned.push([moved, context]);
+    }
     capture.contexts.clear();
-    for (const [index, context] of shifted) capture.contexts.set(index, context);
-    before = { document: before.document, length: before.length - 1 };
+    for (const [index, context] of realigned) capture.contexts.set(index, context);
+    const top = next[next.length - 1];
+    if (!top || old.includes(top)) return;
+    before = { document: before.document, length: next.length - 1 };
   } else if (after.length !== before.length + 1) return;
   const document = before.document;
   if (!document || document.id !== capture.documentId || after.document?.id !== capture.documentId) return;
