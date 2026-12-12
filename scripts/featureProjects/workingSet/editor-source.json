@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "246dcf03245bd24a21c91425058776902b8ed01b",
-  "editorRevision": "246dcf03245bd24a21c91425058776902b8ed01b",
+  "qualifiedBase": "cc78738f03778cec1a13fdcaee2eeda3e14262ff",
+  "editorRevision": "cc78738f03778cec1a13fdcaee2eeda3e14262ff",
   "files": [
     {
       "path": "index.html",
@@ -7831,8 +7831,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedGeneralize.ts",
-      "sha256": "d50daa0bf95a14550e583248512d2737e488acf462195b652fb6de8673e51945",
-      "bytes": 22562
+      "sha256": "e18b8b52d183584ff58f6fe1b8f220df7f33bd07af51cf4111ff753d8f3d6c79",
+      "bytes": 24571
     },
     {
       "path": "src/lib/automation/recorded/recordedModelCompile.ts",
@@ -17246,8 +17246,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx",
-      "sha256": "35c14f5650ba8b6119783fe1bce452e5a71cdb2aec389c8839f8f5d971b8b4b3",
-      "bytes": 10700
+      "sha256": "3abc4264e1d863f4b591baf9e372b7248fb685336943bab7a11c3edf8989da32",
+      "bytes": 12018
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx",
@@ -17256,8 +17256,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationSheet.tsx",
-      "sha256": "e9b58af369391df43f2a30285ca70a4ee63c39bc6839239204c7c3182c24de5d",
-      "bytes": 8851
+      "sha256": "e2e0e17849fe035d68e29971ace92dfe356e3981de0a810911274ac731102535",
+      "bytes": 11061
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx",
@@ -17276,8 +17276,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedSheetModel.ts",
-      "sha256": "e0a79595455df58f16dd10789050eb6eb00d88cfcbd6e0930a3e2738162b9825",
-      "bytes": 10840
+      "sha256": "2abf56a55b0a5c74be617e831f0b00e66b4e2e6d10ef766720a85f80239920f2",
+      "bytes": 12763
     },
     {
       "path": "src/ui/panels/recorded-lazy/useRecordedReplayDraftState.ts",
