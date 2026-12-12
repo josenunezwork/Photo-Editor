@@ -145,14 +145,41 @@ export function ruleSelectionCanvasBoxV1(selection: RecordedSelectionSummaryV1):
   return decided(canvasBox(selection.bbox));
 }
 
+/** A role the selection mostly covers is offered as another place (never chosen on device). */
+const ALTERNATIVE_ROLE_IOU = 0.5;
+
+/**
+ * The other real places a decided selection could mean, current one first: the selection's own box, the box
+ * relative to the subject when it sits inside it, and roles it mostly covers. Only offered; the binding stays.
+ */
+function withAlternatives(result: RecordedRuleResultV1, selection: RecordedSelectionSummaryV1, context: RecordedStepContextV1): RecordedRuleResultV1 {
+  if (result.status !== 'decided') return result;
+  const roles = (Object.entries(selection.iou) as [RecordedRoleNameV1, number][])
+    .filter(([role, value]) => value >= ALTERNATIVE_ROLE_IOU && !PLACEMENT_REFERENCE_EXCLUDED.has(role))
+    .map(([role]) => role)
+    .sort()
+    .map((role): RecordedBindingV1 => ({ kind: 'role', where: roleRef(role) }));
+  const inside = ruleSelectionInsideSubjectV1(selection, context);
+  const options = [result.binding, ...(inside ? [inside.binding] : []), canvasBox(selection.bbox), ...roles];
+  const seen = new Set<string>();
+  const candidates = options.filter((binding) => {
+    const key = JSON.stringify(binding);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, RECORDED_AUTOMATION_LIMITS.maxCandidates);
+  // Copies: stored automations refuse a value shared between the binding and a candidate.
+  return candidates.length > 1 ? { ...result, candidates: JSON.parse(JSON.stringify(candidates)) as RecordedBindingV1[] } : result;
+}
+
 /** Where a role-tier step applies. No selection means the whole photo. */
 export function generalizeSelectionV1(selection: RecordedSelectionSummaryV1 | null, context: RecordedStepContextV1): RecordedRuleResultV1 {
   if (!selection) return decided({ kind: 'role', where: { role: 'full-frame' } });
-  return ruleSelectionMatchesRoleV1(selection)
+  return withAlternatives(ruleSelectionMatchesRoleV1(selection)
     ?? ruleSelectionMatchesInverseV1(selection)
     ?? ruleSelectionOneOfSeveralV1(selection, context)
     ?? ruleSelectionInsideSubjectV1(selection, context)
-    ?? ruleSelectionCanvasBoxV1(selection);
+    ?? ruleSelectionCanvasBoxV1(selection), selection, context);
 }
 
 // ── Anchored placement (text) ───────────────────────────────────────────

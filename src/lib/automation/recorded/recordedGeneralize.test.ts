@@ -232,3 +232,40 @@ describe('kept LayerPrograms', () => {
     expect(parseStoredRecordedAutomationV1(automationOf(steps!)).ok).toBe(true);
   });
 });
+
+describe('decided steps keep their real alternative places (default unchanged)', () => {
+  const box = (context: RecordedStepContextV1) => {
+    const b = context.selection!.bbox;
+    return { kind: 'relative-box', of: 'canvas', x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 };
+  };
+
+  it('selection == subject: decided as subject, the selection box offered second', () => {
+    const context = contextFor(128, SUBJECT_128, [[32, 32, 96, 96]]);
+    const result = generalizeSelectionV1(context.selection, context);
+    expect(result.status).toBe('decided');
+    expect(result.binding).toEqual({ kind: 'role', where: { role: 'subject' } });
+    expect(result.candidates[0]).toEqual(result.binding);
+    expect(result.candidates).toContainEqual(box(context));
+  });
+
+  it('a box inside the subject: decided relative to the subject, the plain box offered too', () => {
+    const context = contextFor(128, SUBJECT_128, [[48, 48, 64, 64]]);
+    const result = generalizeSelectionV1(context.selection, context);
+    expect(result.binding.kind).toBe('relative-box');
+    expect(result.candidates[0]).toEqual(result.binding);
+    expect(result.candidates).toContainEqual(box(context));
+  });
+
+  it('a loose box around the subject: decided as that box, the subject it mostly covers offered', () => {
+    const context = contextFor(128, SUBJECT_128, [[24, 24, 100, 100]]);
+    const result = generalizeSelectionV1(context.selection, context);
+    expect(result.status).toBe('decided');
+    expect(result.binding).toEqual(box(context));
+    expect(result.candidates).toContainEqual({ kind: 'role', where: { role: 'subject' } });
+  });
+
+  it('no selection: the whole photo, nothing else offered', () => {
+    const context = contextFor(128, SUBJECT_128, null);
+    expect(generalizeSelectionV1(null, context).candidates).toEqual([]);
+  });
+});
