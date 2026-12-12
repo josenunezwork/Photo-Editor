@@ -89,6 +89,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | Script | Alias | Purpose |
 |---|---|---|
 | `method.ts` | `method` | [Saved-look CLI](../docs/manual/saved-look-cli.md) for local PNG, JPEG and WebP folders. Dry run, single JSON summary, verified resume and review drafts. Exit 0 all written, 2 partial, 1 invalid or fatal. |
+| `automation/recordedRun.ts` | `automation:run` | `--automation FILE --in DIR --out DIR [--recursive]`: repeat a saved recorded automation on a folder, offline. Writes `-result.png` files and `report.json` (released, held by reason, input sha256). Text and layer steps are held as `needs-the-app`. Exit 0 all released / 2 holds / 1 invalid. See [automations](../docs/manual/automations.md). |
 | `catalogue/methodRun.ts` | *(imported by `method.ts`)* | Shared-method batch runner with original hash checks, a durable journal and exclusive output writes. |
 | `automation-project.ts` | `automation:project` | Run closed local project commands against a loopback editor; file paths become data URLs in Node, exports confirm files written. `--help` lists arguments. |
 | `automation-project-adapter.ts` | — | The importable half of `automation-project.ts`: argument parsing, the bounded wait for a saved-look job and its exit codes. Pipelines import this; the entry file only runs it. |
