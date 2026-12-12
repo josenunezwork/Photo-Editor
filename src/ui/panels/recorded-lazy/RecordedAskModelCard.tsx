@@ -32,7 +32,7 @@ export function RecordedAskModelCard({ automation, contexts, documentId, onDecid
   automation: RecordedAutomationV1;
   contexts: RecordedStepContextsV1;
   documentId: string;
-  onDecided: (steps: RecordedStepV1[]) => void;
+  onDecided: (update: (current: readonly RecordedStepV1[]) => RecordedStepV1[]) => void;
 }) {
   const ai = getPlatformHost().ai;
   const [sources, setSources] = useState<readonly DesktopCliSourceV1[] | null>(null);
@@ -86,7 +86,8 @@ export function RecordedAskModelCard({ automation, contexts, documentId, onDecid
       if (result.status === 'answered' || result.status === 'cached') {
         const next = applyRecordedCompileAnswerV1(automation.steps, result.answer);
         setMessage(askModelResultCopyV1(result, undecided - needsDecisionCountV1(next)));
-        onDecided(next);
+        // Applied to the steps as they are when the answer lands, so edits made while waiting survive.
+        onDecided((current) => applyRecordedCompileAnswerV1(current, result.answer));
         return;
       }
       setMessage(askModelResultCopyV1(result, 0));

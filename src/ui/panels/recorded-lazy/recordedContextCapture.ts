@@ -24,13 +24,20 @@ export function startRecordedContextCaptureV1(documentId: string): RecordedConte
  */
 export function observeRecordedTransitionV1(
   capture: RecordedContextCaptureV1,
-  before: Readonly<{ document: Document | null; length: number }>,
+  beforeState: Readonly<{ document: Document | null; length: number }>,
   after: Readonly<{ document: Document | null; length: number }>,
 ): void {
+  let before = beforeState;
   for (const index of [...capture.contexts.keys()]) {
     if (index >= after.length) capture.contexts.delete(index);
   }
-  if (after.length !== before.length + 1) return;
+  // A push at the history cap drops the oldest entry: the length stays, so every context moves down one.
+  if (before.length > 0 && after.length === before.length) {
+    const shifted = [...capture.contexts].filter(([index]) => index > 0).map(([index, context]) => [index - 1, context] as const);
+    capture.contexts.clear();
+    for (const [index, context] of shifted) capture.contexts.set(index, context);
+    before = { document: before.document, length: before.length - 1 };
+  } else if (after.length !== before.length + 1) return;
   const document = before.document;
   if (!document || document.id !== capture.documentId || after.document?.id !== capture.documentId) return;
   try {
