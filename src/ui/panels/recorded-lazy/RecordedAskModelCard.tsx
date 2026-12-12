@@ -2,6 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DesktopCliSourceV1 } from '@/lib/automation/provider/desktopCliProviderTurn';
 import { desktopCliProviderSourcesV1 } from '@/lib/automation/provider/desktopCliProviderTurn';
+import {
+  renderRecordedAnnotatedImageV1,
+  type RecordedAnnotatedImageV1,
+  type RecordedRasterV1,
+  type RecordedTraceV1,
+} from '@/lib/automation/recorded/recordedAnnotatedImage';
 import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { packRecordedCompileRequestV1, recordedCompilePromptV1, type RecordedCompilePacketV1 } from '@/lib/automation/recorded/recordedContextPacket';
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
@@ -13,6 +19,7 @@ import {
 } from '@/lib/automation/recorded/recordedModelCompile';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 
+import { RECORDED_PICTURE_COPY } from './recordedPictureCopy';
 import { RECORDED_ASK_MODEL_COPY, RECORDED_ASK_SEND_COPY, askModelCardTitleV1, askModelResultCopyV1, needsDecisionCountV1 } from './recordedSheetModel';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
@@ -23,16 +30,28 @@ function mintRunId(): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** What each step touched, for the marked-up picture: its selection, or the whole frame for a step to decide. */
+export function recordedTracesOfV1(steps: readonly RecordedStepV1[], contexts: RecordedStepContextsV1): RecordedTraceV1[] {
+  return steps.flatMap((step): RecordedTraceV1[] => {
+    const selection = contexts.get(step.from.historyIndex)?.selection ?? null;
+    if (selection) return [{ stepId: step.id, kind: 'selection', box: selection.bbox }];
+    return step.status === 'needs-decision' ? [{ stepId: step.id, kind: 'region', box: { x0: 0, y0: 0, x1: 1, y1: 1 } }] : [];
+  });
+}
+
 /**
  * "Ask a model to decide N steps": recipient, what is sent, turns, Send. Nothing leaves the device until the person
- * clicks Send; the grant is minted inside that click and pays for this one compile only. Text only for now: no
- * picture is packed, so none can be sent.
+ * clicks Send; the grant is minted inside that click and pays for this one compile only. Text only unless the
+ * person ticks "include one marked-up picture" (off by default); then the card shows that exact picture, and the
+ * grant is bound to its bytes.
  */
-export function RecordedAskModelCard({ automation, contexts, documentId, onDecided }: {
+export function RecordedAskModelCard({ automation, contexts, documentId, onDecided, raster = null }: {
   automation: RecordedAutomationV1;
   contexts: RecordedStepContextsV1;
   documentId: string;
   onDecided: (update: (current: readonly RecordedStepV1[]) => RecordedStepV1[]) => void;
+  /** The recorded photo as it was before the first step, or null when it could not be read. */
+  raster?: RecordedRasterV1 | null;
 }) {
   const ai = getPlatformHost().ai;
   const [sources, setSources] = useState<readonly DesktopCliSourceV1[] | null>(null);
@@ -41,6 +60,9 @@ export function RecordedAskModelCard({ automation, contexts, documentId, onDecid
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const [withPicture, setWithPicture] = useState(false);
+  const [picture, setPicture] = useState<RecordedAnnotatedImageV1 | null | 'none'>(null);
+  const [pictureUrl, setPictureUrl] = useState<string | null>(null);
   const undecided = needsDecisionCountV1(automation.steps);
   const steerText = automation.steer?.text ?? '';
 
@@ -55,12 +77,38 @@ export function RecordedAskModelCard({ automation, contexts, documentId, onDecid
   }, [ai]);
 
   useEffect(() => {
+    if (!withPicture || !raster) {
+      setPicture(null);
+      return undefined;
+    }
     let live = true;
-    void packRecordedCompileRequestV1(automation.steps, contexts, { steer: steerText }).then((result) => {
+    void renderRecordedAnnotatedImageV1(raster, automation.steps, recordedTracesOfV1(automation.steps, contexts))
+      .then((image) => { if (live) setPicture(image ?? 'none'); })
+      .catch(() => { if (live) setPicture('none'); });
+    return () => { live = false; };
+  }, [withPicture, raster, automation.steps, contexts]);
+
+  useEffect(() => {
+    if (!picture || picture === 'none') {
+      setPictureUrl(null);
+      return undefined;
+    }
+    // The exact bytes that would be sent, not a re-render of them.
+    const url = URL.createObjectURL(new Blob([Uint8Array.from(picture.jpeg)], { type: 'image/jpeg' }));
+    setPictureUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [picture]);
+
+  const sentPicture = withPicture && picture && picture !== 'none' ? picture : null;
+  useEffect(() => {
+    let live = true;
+    setPacket(null);
+    const image = sentPicture ? { digest: sentPicture.pixelDigest, bytesDigest: sentPicture.bytesDigest, legend: sentPicture.legendText } : null;
+    void packRecordedCompileRequestV1(automation.steps, contexts, { steer: steerText, image }).then((result) => {
       if (live) setPacket(result.ok ? result.packet : 'refused');
     });
     return () => { live = false; };
-  }, [automation.steps, steerText, contexts]);
+  }, [automation.steps, steerText, contexts, sentPicture]);
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -71,13 +119,17 @@ export function RecordedAskModelCard({ automation, contexts, documentId, onDecid
     if (!source || !packet || packet === 'refused' || busy) return;
     const runId = mintRunId();
     // Minted synchronously inside the click; null outside a live click, and then the compile refuses.
-    const grant = mintRecordedCompileGrantV1({ runId, documentId, source, imageBytesDigest: null });
+    const image = sentPicture;
+    // Still drawing the picture the person asked for: wait rather than send without it.
+    if (withPicture && picture === null) return;
+    const grant = mintRecordedCompileGrantV1({ runId, documentId, source, imageBytesDigest: image ? image.bytesDigest : null });
     const controller = new AbortController();
     abort.current = controller;
     setBusy(true);
     setMessage(null);
     void compileUndecidedStepsWithModelV1({
-      automation, packet, grant, source, ai, runId, documentId, includeImage: false, signal: controller.signal,
+      automation, packet, grant, source, ai, runId, documentId, signal: controller.signal,
+      includeImage: image !== null, image: image ? { jpeg: image.jpeg, pixelDigest: image.pixelDigest } : null,
     }).then((result) => {
       if (controller.signal.aborted && result.status !== 'answered') {
         setMessage(askModelResultCopyV1({ status: 'gave-up', turns: result.turns, reason: 'cancelled' }, 0));
@@ -122,10 +174,21 @@ export function RecordedAskModelCard({ automation, contexts, documentId, onDecid
               <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-1 text-[10px]">{prompt}</pre>
             </details>
           ) : null}
+          {raster ? (
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 text-[11px] text-secondary">
+                <input checked={withPicture} disabled={busy} onChange={(event) => setWithPicture(event.currentTarget.checked)} type="checkbox" />
+                <span>{RECORDED_PICTURE_COPY.tick}</span>
+              </label>
+              {withPicture ? <p className="text-[11px] text-secondary">{RECORDED_PICTURE_COPY.detail}</p> : null}
+              {withPicture && pictureUrl ? <img alt={RECORDED_PICTURE_COPY.thumbnail} className="max-h-40 rounded border border-border" src={pictureUrl} /> : null}
+              {withPicture && picture === 'none' ? <p className="text-[11px] text-secondary">{RECORDED_PICTURE_COPY.none}</p> : null}
+            </div>
+          ) : null}
           {packet === 'refused' ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.packRefused}</p> : null}
           <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.turns}</p>
           <div className="flex items-center gap-2">
-            <button className={SMALL_BUTTON} disabled={busy || !source || !prompt} onClick={send} type="button">
+            <button className={SMALL_BUTTON} disabled={busy || !source || !prompt || (withPicture && picture === null)} onClick={send} type="button">
               {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
             </button>
             {busy ? <button className={SMALL_BUTTON} onClick={() => abort.current?.abort()} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}

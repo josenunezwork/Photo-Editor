@@ -1,0 +1,59 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
+import { RECORDED_AUTOMATIONS_STORAGE_KEY } from '@/lib/automation/recorded/recordedAutomationStorage';
+import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
+
+import { PROJECT_RUN_AUTOMATION_COPY, projectRunAutomationChoicesV1 } from './projectRunAutomationModel';
+import { projectRunAutomationRouteV1 } from './projectRunAutomationRoute';
+import { ProjectRunAutomationPicker } from './ProjectRunAutomationPicker';
+
+afterEach(cleanup);
+
+const brighten: RecordedStepV1 = {
+  id: 's1', say: 'Brighten the product', from: { historyIndex: 1, producer: 'operator-add-adjustment' }, kind: 'role-layer',
+  literal: { id: 's1', kind: 'adjust', intent: 'Brighten', where: { role: 'subject' }, node: { type: 'brightness-contrast', params: { brightness: 0.4 } } },
+  binding: { kind: 'role', where: { role: 'subject' } }, status: 'decided',
+};
+const roleOnly: RecordedAutomationV1 = { schema: 'recorded-automation-v1', id: 'r1', name: 'Brighten', createdAt: '2026-12-12T00:00:00.000Z', steer: null, constraints: [], steps: [brighten] };
+
+function storageWith(rows: unknown[]) {
+  const map = new Map([[RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify(rows)]]);
+  return { getItem: (key: string) => map.get(key) ?? null, setItem: vi.fn(), removeItem: vi.fn() };
+}
+
+describe('project Run Automation… routing', () => {
+  it('a role-only automation goes to the role methods, anything with document steps to the recipe batch', () => {
+    expect(projectRunAutomationRouteV1(roleOnly)).toEqual({ route: 'role-method', repeatGoal: 'Brighten' });
+    const stored = sampleRecordedAutomationJson();
+    const choices = projectRunAutomationChoicesV1(storageWith([stored]));
+    expect(choices.status).toBe('readable');
+    if (choices.status !== 'readable') return;
+    expect(projectRunAutomationRouteV1(choices.automations[0]!).route).toBe('recipe-batch');
+  });
+
+  it('reads a saved automation in the shape main writes today, and never writes', () => {
+    const storage = storageWith([sampleRecordedAutomationJson()]);
+    const choices = projectRunAutomationChoicesV1(storage);
+    expect(choices).toMatchObject({ status: 'readable', automations: [{ id: 'automation-1', name: 'Bright product with sale text' }] });
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(storage.removeItem).not.toHaveBeenCalled();
+  });
+
+  it('the picker lists saved automations and hands the chosen route back', async () => {
+    const onRoute = vi.fn();
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={onRoute} storage={storageWith([sampleRecordedAutomationJson(), roleOnly])} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Brighten' }));
+    expect(onRoute).toHaveBeenCalledWith({ route: 'role-method', repeatGoal: 'Brighten' });
+  });
+
+  it('says so when nothing is saved, or the saved list cannot be read', async () => {
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storageWith([])} />);
+    expect(await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.empty)).toBeTruthy();
+    cleanup();
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storageWith([{ bad: true }])} />);
+    expect(await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.unreadable)).toBeTruthy();
+  });
+});

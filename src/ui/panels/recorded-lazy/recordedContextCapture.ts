@@ -1,10 +1,12 @@
 /**
  * Per-step contexts while recording (plan rec-automate, rec-wire follow-up 1). Each new history entry at index i gets
  * the context of the document just before it: its layers and the active selection. Pure: the host feeds it store
- * transitions. The role atlas is not computed here (it needs segmentation); a null atlas keeps role rules off and
+ * transitions. The role atlas of a step is read from the before-document's pixels by the host, which hands it in
+ * with `setRecordedStepAtlasV1` keyed by that document's revision; a step without one keeps role rules off and
  * selection, canvas and text rules on.
  */
 
+import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { buildRecordedStepContextV1, type RecordedContextDocumentV1, type RecordedStepContextV1 } from '@/lib/automation/recorded/recordedStepContext';
 import type { Document } from '@/model/Document';
@@ -13,10 +15,20 @@ import type { Command } from '@/state/history';
 export interface RecordedContextCaptureV1 {
   readonly documentId: string;
   readonly contexts: Map<number, RecordedStepContextV1>;
+  /** What each context was built from, so it can be rebuilt with its atlas; follows the context through re-alignment. */
+  readonly inputs: WeakMap<RecordedStepContextV1, Readonly<{ document: Document; revision: number }>>;
+  /** Role atlases by before-document revision. */
+  readonly atlases: Map<number, PartAtlas>;
 }
 
 export function startRecordedContextCaptureV1(documentId: string): RecordedContextCaptureV1 {
-  return { documentId, contexts: new Map() };
+  return { documentId, contexts: new Map(), inputs: new WeakMap(), atlases: new Map() };
+}
+
+/** The role atlas read from the pixels of `documentId` at `revision`; used by the step that starts from it. */
+export function setRecordedStepAtlasV1(capture: RecordedContextCaptureV1, documentId: string, revision: number, atlas: PartAtlas): void {
+  if (documentId !== capture.documentId) return;
+  capture.atlases.set(revision, atlas);
 }
 
 /** One side of a store transition; `entries` is the undo stack, used to tell a cap trim from a coalesced replace. */
@@ -32,6 +44,14 @@ export function observeRecordedTransitionV1(
   after: RecordedTransitionSideV1,
 ): void {
   let before = beforeState;
+  // Revisions only grow along one line of history: an atlas above the state now shown was read from a state that
+  // was undone, and a later edit will reuse its number for different pixels.
+  const shown = after.document?.id === capture.documentId ? after.document.revision : undefined;
+  if (shown !== undefined) {
+    for (const revision of [...capture.atlases.keys()]) {
+      if (revision > shown) capture.atlases.delete(revision);
+    }
+  }
   if (!(before.entries && after.entries)) {
     for (const index of [...capture.contexts.keys()]) {
       if (index >= after.length) capture.contexts.delete(index);
@@ -63,7 +83,9 @@ export function observeRecordedTransitionV1(
   const document = before.document;
   if (!document || document.id !== capture.documentId || after.document?.id !== capture.documentId) return;
   try {
-    capture.contexts.set(before.length, buildRecordedStepContextV1(contextDocumentOf(document), document.selection, null));
+    const context = buildRecordedStepContextV1(contextDocumentOf(document), document.selection, null);
+    capture.inputs.set(context, { document, revision: document.revision });
+    capture.contexts.set(before.length, context);
   } catch {
     // A document the context builder refuses leaves the step as recorded.
   }
@@ -82,5 +104,19 @@ export function contextDocumentOf(document: Document): RecordedContextDocumentV1
 }
 
 export function recordedContextsOfV1(capture: RecordedContextCaptureV1): RecordedStepContextsV1 {
-  return new Map(capture.contexts);
+  const out = new Map<number, RecordedStepContextV1>();
+  for (const [index, context] of capture.contexts) {
+    const input = capture.inputs.get(context);
+    const atlas = input ? capture.atlases.get(input.revision) : undefined;
+    if (!input || !atlas) {
+      out.set(index, context);
+      continue;
+    }
+    try {
+      out.set(index, buildRecordedStepContextV1(contextDocumentOf(input.document), input.document.selection, atlas));
+    } catch {
+      out.set(index, context);
+    }
+  }
+  return out;
 }

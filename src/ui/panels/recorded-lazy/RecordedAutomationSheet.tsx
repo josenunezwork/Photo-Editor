@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 
 import {
   RECORDED_STEP_STATUS_COPY,
@@ -12,7 +12,10 @@ import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedG
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
+import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotatedImage';
+
 import { RecordedAskModelCard } from './RecordedAskModelCard';
+
 import {
   RECORDED_SHEET_COPY,
   needsDecisionCountV1,
@@ -24,6 +27,9 @@ import {
   withStepBindingV1,
   withoutStepV1,
 } from './recordedSheetModel';
+
+// The try loads the compiler and pixel code only when the sheet shows it.
+const RecordedTryOnPhotos = lazy(async () => ({ default: (await import('./RecordedTryOnPhotos')).RecordedTryOnPhotos }));
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
 const FIELD = 'focus-ring w-full rounded border border-border bg-input px-2 py-1 text-[12px] text-primary';
@@ -71,11 +77,13 @@ function StepRow({ step, onBinding, onDelete }: {
 }
 
 /** The Automation sheet: plain steps, where each goes, Guide it, Save. Nothing leaves the device unless the person clicks Send on the ask card. */
-export function RecordedAutomationSheet({ contexts, documentId, initialSteps, onClose }: {
+export function RecordedAutomationSheet({ contexts, documentId, initialSteps, onClose, raster = null }: {
   contexts: RecordedStepContextsV1;
   documentId: string;
   initialSteps: readonly RecordedStepV1[];
   onClose: () => void;
+  /** The recorded photo before its first step, for the optional marked-up picture. */
+  raster?: RecordedRasterV1 | null;
 }) {
   const [steps, setSteps] = useState(initialSteps);
   const [steerText, setSteerText] = useState('');
@@ -164,8 +172,9 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
           </ul>
         ) : null}
         {undecided > 0 ? (
-          <RecordedAskModelCard automation={draft} contexts={contexts} documentId={documentId} onDecided={setSteps} />
+          <RecordedAskModelCard automation={draft} contexts={contexts} documentId={documentId} onDecided={setSteps} raster={raster} />
         ) : null}
+        {steps.length > 0 ? <Suspense fallback={null}><RecordedTryOnPhotos automation={draft} /></Suspense> : null}
         <label className="block space-y-1">
           <span className="text-[12px] text-primary">{RECORDED_SHEET_COPY.nameLabel}</span>
           <input className={FIELD} maxLength={RECORDED_AUTOMATION_LIMITS.maxNameChars} onChange={(event) => setName(event.currentTarget.value)} value={name} />

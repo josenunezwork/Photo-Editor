@@ -681,6 +681,19 @@ export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/automation/jobs/useAutomationJobHistoryReview.ts',
   'src/ui/automation/jobs/jobStartReviewCopy.ts',
   'src/ui/automation/jobs/useAutomationJobStartReview.ts',
+  // Recorded automations' on-demand halves (rec-wire2): "Try on 3 photos" and the project "Run Automation…"
+  // reader and router load through `import()` only when opened, and reach the role-program compiler, which is
+  // never warmed at install. Sharing this on-demand chunk keeps them out of the install precache without a new
+  // lazy root (vite.config.ts is sha-pinned).
+  'src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx',
+  'src/ui/panels/recorded-lazy/useRecordedReplayDraftState.ts',
+  'src/lib/automation/recorded/useRecordedReplayDraft.ts',
+  'src/lib/automation/recorded/recordedRoleAtlas.ts',
+  'src/ui/projects/recorded-lazy/ProjectRunAutomationPicker.tsx',
+  'src/ui/projects/recorded-lazy/projectRunAutomationModel.ts',
+  'src/ui/projects/recorded-lazy/projectRunAutomationRoute.ts',
+  'src/lib/automation/recorded/recordedBatch.ts',
+  'src/lib/automation/recorded/recordedReplay.ts',
 ] as const);
 
 /**
