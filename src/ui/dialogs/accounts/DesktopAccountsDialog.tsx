@@ -1,0 +1,242 @@
+// The desktop Accounts dialog (docs/adr/0277-draft-adr-the-desktop-accounts-dialog.md): API keys, the AI command-line tools' sign-in state,
+// and the image engine's planner and sandbox. Loaded with a dynamic import from Preferences and the engine panel, and
+// rendered only when the shell reports `keys` or `accounts`; the web build never loads it.
+//
+// Keys are write-only here: the field holds only what the person types, is emptied on every Save, and no reply carries a
+// key (the shell gives the last four characters). Every call that acts for the person goes through
+// `desktopAccountsActions.ts` with the person's own event.
+
+import { useEffect, useId, useState, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { clsx } from 'clsx';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import type { PlatformHost } from '@/lib/platform/host/platformHost';
+import {
+  DESKTOP_ACCOUNT_CLIS, DESKTOP_KEY_PROVIDERS, type DesktopAccountCli, type DesktopEnginePlanner, type DesktopEngineSetup,
+  type DesktopKeyProvider,
+} from '@/lib/platform/host/desktopBridgeContract';
+import {
+  ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, KEY_TEST_COPY, PROVIDER_NAMES, SANDBOX_COPY, cliStatusLine, plannerLabel,
+  type KeyTestResult,
+} from './accountsCopy';
+import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions } from './desktopAccountsActions';
+import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
+
+const BUTTON = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`;
+const FIELD = 'focus-ring h-7 min-w-0 flex-1 rounded border border-control bg-input px-2 text-[12px] text-primary placeholder:text-muted';
+const ROW = 'grid gap-1 border-t border-border py-2 first:border-t-0';
+
+export interface DesktopAccountsDialogProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  /** The installed host (`getPlatformHost()`), passed by the opener so this chunk imports no runtime from it. */
+  readonly host: PlatformHost;
+  /** For tests; the app passes nothing. */
+  readonly actions?: DesktopAccountsActions;
+  readonly keyStore?: AccountsKeyStore;
+}
+
+export function DesktopAccountsDialog({
+  open, onOpenChange, host: hostProp, actions: actionsProp, keyStore = providerKeyStoreForAccounts,
+}: DesktopAccountsDialogProps) {
+  // Read once per mount: the host is installed before the app mounts and never changes after.
+  const [host] = useState(() => hostProp);
+  const [actions] = useState(() => actionsProp ?? desktopAccountsActionsFor(host));
+  const { state, reloadKeys, checkClis, setSetup } = useDesktopAccounts(host, keyStore, open);
+  const engineRunning = state.engineRunning;
+  if (!hasDesktopAccounts(host)) return null;
+  const setup = state.setup;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title={COPY.title} description={COPY.description}
+      surfaceWidthClass="w-[min(620px,calc(100vw-32px))]">
+      <div className="grid gap-4 text-[12px] text-secondary" data-desktop-accounts="true">
+        {host.keys !== null ? <Section heading={COPY.keysHeading} id="accounts-keys">
+          {state.keys?.saved === null ? <p role="status">{COPY.keysUnreadable}</p> : null}
+          {DESKTOP_KEY_PROVIDERS.map(provider => <KeyRow key={provider} provider={provider}
+            saved={state.keys?.saved?.has(provider) ?? false} hint={state.keys?.hints[provider] ?? null}
+            loaded={state.keys !== null} listed={state.keys?.saved != null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'} engineRunning={engineRunning} actions={actions} store={keyStore}
+            onStored={reloadKeys} onSetup={setSetup} />)}
+        </Section> : null}
+        {host.accounts !== null ? <Section heading={COPY.clisHeading} id="accounts-clis">
+          {state.clis === 'unreadable' ? <p role="status">{COPY.clisUnreadable}</p> : null}
+          {state.clis !== null && state.clis !== 'unreadable' ? DESKTOP_ACCOUNT_CLIS.map(id => {
+            const cli = (state.clis as { clis: readonly DesktopAccountCli[] }).clis.find(entry => entry.id === id);
+            return cli ? <CliRow key={id} cli={cli} checking={state.checkingClis} actions={actions} onCheck={checkClis} /> : null;
+          }) : null}
+        </Section> : null}
+        {setup !== null ? <EngineSection setup={setup} actions={actions} onSetup={setSetup} /> : null}
+      </div>
+    </Dialog>
+  );
+}
+
+export default DesktopAccountsDialog;
+
+function Section({ heading, id, children }: Readonly<{ heading: string; id: string; children: ReactNode }>) {
+  return <section aria-labelledby={id} className="grid gap-1" data-accounts-section={id}>
+    <h3 id={id} className="text-[11px] font-medium text-primary">{heading}</h3>
+    <div className="grid">{children}</div>
+  </section>;
+}
+
+function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurable, engineRunning, actions, store, onStored, onSetup }: Readonly<{
+  provider: DesktopKeyProvider; saved: boolean; hint: string | null; loaded: boolean; listed: boolean; setup: DesktopEngineSetup | null;
+  engineConfigurable: boolean; engineRunning: boolean; actions: DesktopAccountsActions; store: AccountsKeyStore;
+  onStored: () => Promise<void>; onSetup: (setup: DesktopEngineSetup) => void;
+}>) {
+  const name = PROVIDER_NAMES[provider];
+  const fieldId = useId();
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState<'save' | 'test' | 'forget' | 'switch' | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [tested, setTested] = useState<KeyTestResult | null>(null);
+  const [switched, setSwitched] = useState(false);
+  // Set when Forget could not turn the engine switch off. It is not a note: save errors and repeated Saves leave it,
+  // and it clears only when the switch is confirmed off (a reply, or a setup read that shows it off).
+  const [switchStillOn, setSwitchStillOn] = useState(false);
+  useEffect(() => { if (setup !== null && !setup.keyUse[provider]) setSwitchStillOn(false); }, [setup, provider]);
+  // A different stored key (saved, forgotten) drops the last test's answer.
+  useEffect(() => { setTested(null); }, [saved, hint]);
+
+  const save = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = draft;
+    // The field empties at once, whatever the outcome, so the key is in the page only while it is typed.
+    setDraft('');
+    if (value.trim() === '') return;
+    setBusy('save'); setNote(null);
+    try { await store.set(provider, value.trim()); } catch { setNote(COPY.saveFailed); }
+    await onStored();
+    setBusy(null);
+  };
+  const test = async (event: ReactMouseEvent<HTMLButtonElement>) => {
+    setBusy('test'); setNote(null);
+    const result = await actions.testProviderKey(event, provider);
+    setBusy(null);
+    if (result !== REFUSED) setTested(result);
+  };
+  const forget = async (event: ReactMouseEvent<HTMLButtonElement>) => {
+    setBusy('forget'); setNote(null);
+    // The switch goes off first, whatever the cached value says: a key forgotten with its switch on would start the
+    // next key saved with engine spending on. If it cannot be turned off the key is still forgotten, and the person is
+    // told the switch stayed on, so they can turn it off or save another key knowingly.
+    let switchOnAfter = false;
+    if (engineConfigurable) {
+      const off = await actions.configureEngine(event, { keyUse: { provider, allowed: false } });
+      if (off === REFUSED) { setBusy(null); return; }
+      if (off === null) switchOnAfter = true; else { setSwitchStillOn(false); onSetup(off); }
+    }
+    const gone = await store.forget(provider).catch(() => false);
+    if (!gone) { setNote(COPY.forgetFailed); setSwitchStillOn(false); }
+    // The warning is only for a forgotten key; a key still saved shows its own switch, which is still on.
+    else if (switchOnAfter) setSwitchStillOn(true);
+    await onStored();
+    setBusy(null);
+  };
+  const allowed = setup?.keyUse[provider] ?? false;
+  const toggle = async (event: ReactMouseEvent<HTMLButtonElement>) => {
+    setBusy('switch'); setNote(null);
+    const next = await actions.configureEngine(event, { keyUse: { provider, allowed: !allowed } });
+    setBusy(null);
+    if (next === REFUSED) return;
+    if (next === null) { setNote(COPY.keyUseFailed); return; }
+    if (!next.keyUse[provider]) setSwitchStillOn(false);
+    onSetup(next);
+    setSwitched(true);
+  };
+
+  return <div className={ROW} data-key-row={provider} data-key-saved={saved ? 'true' : 'false'}>
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <span className="w-28 shrink-0 text-primary">{name}</span>
+      {saved ? <>
+        <span className="min-w-0 flex-1">{COPY.saved(hint)}</span>
+        <button type="button" className={BUTTON} disabled={busy !== null} onClick={event => void test(event)}>{busy === 'test' ? COPY.testing : COPY.test}</button>
+        <button type="button" className={BUTTON} disabled={busy !== null} onClick={event => void forget(event)}>{COPY.forget}</button>
+      </> : <form className="flex min-w-0 flex-1 items-center gap-2" onSubmit={event => void save(event)}>
+        <label htmlFor={fieldId} className="sr-only">{COPY.keyField(name)}</label>
+        <input id={fieldId} type="password" className={FIELD} placeholder={COPY.keyPlaceholder} autoComplete="off" spellCheck={false}
+          disabled={!loaded || busy !== null} value={draft} onChange={event => setDraft(event.currentTarget.value)} />
+        <button type="submit" className={BUTTON} disabled={!loaded || busy !== null || draft.trim() === ''}>{busy === 'save' ? COPY.saving : COPY.save}</button>
+      </form>}
+    </div>
+    {tested !== null ? <p role="status" data-key-test={tested}>{KEY_TEST_COPY[tested]}</p> : null}
+    {saved && setup !== null ? <div className="flex items-start gap-2">
+      <button type="button" role="switch" aria-checked={allowed} aria-label={COPY.keyUse} disabled={busy !== null}
+        className={clsx('focus-ring mt-0.5 h-3.5 w-6 shrink-0 rounded-full border border-border transition-colors duration-150 ease-pro', allowed ? 'bg-[var(--accent)]' : 'bg-input')}
+        onClick={event => void toggle(event)}>
+        <span aria-hidden="true" className={clsx('block h-2.5 w-2.5 rounded-full bg-white transition-transform duration-150 ease-pro', allowed ? 'translate-x-2.5' : 'translate-x-0')} />
+      </button>
+      <span className="leading-4">{COPY.keyUse}{switched && engineRunning ? <span className="block text-muted">{COPY.restartToUse}</span> : null}</span>
+    </div> : null}
+    {/* A saved key with a readable setup shows its own switch, so the note is for a forgotten key or a hidden switch. */}
+    {(switchStillOn && listed && (!saved || setup === null)) || (!saved && listed && setup?.keyUse[provider] === true) ? <p role="status" data-key-switch-still-on>{COPY.forgetSwitchKept}</p> : null}
+    {note ? <p role="status">{note}</p> : null}
+  </div>;
+}
+
+function CliRow({ cli, checking, actions, onCheck }: Readonly<{
+  cli: DesktopAccountCli; checking: boolean; actions: DesktopAccountsActions; onCheck: () => Promise<void>;
+}>) {
+  const [note, setNote] = useState<string | null>(null);
+  const signIn = async (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const opened = await actions.signInCli(event, cli.id);
+    if (opened !== REFUSED) setNote(opened ? COPY.signInOpened : COPY.signInFailed);
+  };
+  // A changed state (signed in from Terminal) clears the note about Terminal.
+  useEffect(() => { setNote(null); }, [cli.signedIn, cli.installed]);
+  return <div className={ROW} data-cli-row={cli.id} data-cli-state={cli.installed ? cli.signedIn : 'missing'}>
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <span className="w-28 shrink-0 text-primary">{CLI_NAMES[cli.id]}</span>
+      <span className="min-w-0 flex-1">{cliStatusLine(cli)}</span>
+      {cli.installed && cli.signedIn === 'no' ? <button type="button" className={BUTTON} onClick={event => void signIn(event)}>{COPY.signIn}</button> : null}
+      {cli.installed && cli.signedIn === 'unknown' ? <button type="button" className={BUTTON} disabled={checking} onClick={() => void onCheck()}>
+        {checking ? COPY.checking : COPY.checkAgain}</button> : null}
+    </div>
+    {!cli.installed ? <p className="text-muted">{CLI_WHERE[cli.id]}</p> : null}
+    {note ? <p role="status">{note}</p> : null}
+  </div>;
+}
+
+function EngineSection({ setup, actions, onSetup }: Readonly<{
+  setup: DesktopEngineSetup; actions: DesktopAccountsActions; onSetup: (setup: DesktopEngineSetup) => void;
+}>) {
+  const selectId = useId();
+  const [note, setNote] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const pick = async (event: ChangeEvent<HTMLSelectElement>) => {
+    const planner = event.currentTarget.value as DesktopEnginePlanner;
+    setNote(null);
+    const next = await actions.configureEngine(event, { planner });
+    if (next === REFUSED) return;
+    if (next === null) setNote(COPY.plannerFailed);
+    else onSetup(next);
+  };
+  const startSandbox = async (event: ReactMouseEvent<HTMLButtonElement>) => {
+    setStarting(true); setNote(null);
+    const next = await actions.startEngineSandbox(event);
+    setStarting(false);
+    if (next === REFUSED) return;
+    if (next === null) setNote(COPY.sandboxFailed);
+    else onSetup(next);
+  };
+  return <Section heading={COPY.engineHeading} id="accounts-engine">
+    <div className={ROW}>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <label htmlFor={selectId} className="w-28 shrink-0 text-primary">{COPY.plannerLabel}</label>
+        <select id={selectId} className={FIELD} value={setup.planner.chosen ?? ''} onChange={event => void pick(event)}>
+          {setup.planner.chosen === null ? <option value="" disabled>{COPY.plannerNone}</option> : null}
+          {setup.planner.choices.map(choice => <option key={choice} value={choice}>{plannerLabel(choice)}</option>)}
+        </select>
+      </div>
+    </div>
+    <div className={ROW} data-engine-sandbox={setup.sandbox}>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1">{starting ? COPY.startingSandbox : SANDBOX_COPY[setup.sandbox]}</span>
+        {setup.sandbox === 'stopped' ? <button type="button" className={BUTTON} disabled={starting} onClick={event => void startSandbox(event)}>{COPY.startSandbox}</button> : null}
+      </div>
+    </div>
+    <div className={ROW} data-engine-native={setup.nativeModels}><p>{COPY.nativeModels[setup.nativeModels]}</p></div>
+    {note ? <p role="status">{note}</p> : null}
+  </Section>;
+}

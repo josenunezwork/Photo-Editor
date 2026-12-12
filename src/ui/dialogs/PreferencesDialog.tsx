@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { Suspense, lazy, useId, useRef, useState } from 'react';
 
 import { Check } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -19,7 +19,11 @@ import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { Dialog, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
-import { PAID_IMAGE_GENERATION_PREFERENCE_COPY } from './preferencesCopy';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY } from './preferencesCopy';
+
+// Desktop only: loads when a person opens it, never in the web build's path.
+const DesktopAccountsDialog = lazy(() => import('./accounts/DesktopAccountsDialog'));
 
 /** Why Reset Workspace is off, shown beside it rather than left to a hover. */
 const PREFERENCES_RESET_WORKSPACE_REASON = 'Already the default layout.';
@@ -56,6 +60,9 @@ export function PreferencesDialog({
   const setShowAskOnPhotoOpen = useAgentWorkspaceStore(state => state.setShowAskOnPhotoOpen);
   const paidImageGeneration = usePaidImageGenerationPreference(state => state.choice ?? true);
   const experienceSectionRef = useRef<HTMLElement>(null);
+  const [accountsOpen, setAccountsOpen] = useState(false);
+  const host = getPlatformHost();
+  const desktopAccounts = Boolean(host.keys) || Boolean(host.accounts);
 
   return (
     <Dialog initialFocusRef={experienceSectionRef} open={open} onOpenChange={onOpenChange} title="Preferences" surfaceWidthClass="w-[min(680px,calc(100vw-32px))]">
@@ -171,7 +178,27 @@ export function PreferencesDialog({
             )}
           </div>
         </section>
+        {desktopAccounts ? (
+          <section aria-labelledby="preferences-accounts-heading" className="space-y-2 border-t border-border pt-3 sm:col-span-2">
+            <div className="text-[11px] text-secondary" id="preferences-accounts-heading">{ACCOUNTS_PREFERENCE_COPY.heading}</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
+                onClick={() => setAccountsOpen(true)}
+                type="button"
+              >
+                {ACCOUNTS_PREFERENCE_COPY.open}
+              </button>
+              <span className="text-[11px] text-muted">{ACCOUNTS_PREFERENCE_COPY.description}</span>
+            </div>
+          </section>
+        ) : null}
       </div>
+      {accountsOpen ? (
+        <Suspense fallback={null}>
+          <DesktopAccountsDialog host={host} onOpenChange={(next) => { if (!next) setAccountsOpen(false); }} open />
+        </Suspense>
+      ) : null}
     </Dialog>
   );
 }

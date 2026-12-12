@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Check, Copy, X } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -10,6 +10,11 @@ import {
 } from './generalImageConnectionCopy';
 import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
 import { DESKTOP_ENGINE_COPY, desktopEngineStart, useDesktopEngine, type DesktopEngineView } from './desktopEngineStart';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { SANDBOX_COPY } from '@/ui/dialogs/accounts/sandboxCopy';
+
+// The desktop Accounts dialog loads only when a person opens it from a desktop engine panel; the web never loads it.
+const DesktopAccountsDialog = lazy(() => import('@/ui/dialogs/accounts/DesktopAccountsDialog'));
 
 /** How long a Copy button shows its check after a successful copy. */
 export const ENGINE_COPY_CONFIRM_MS = 2_000;
@@ -46,6 +51,7 @@ export function GeneralImageConnectionStatus({
   const [checking, setChecking] = useState(false);
   const [setupOpen, setSetupOpen] = useState(setupRequest > 0);
   const [checked, setChecked] = useState(false);
+  const [accountsOpen, setAccountsOpen] = useState(false);
   const setupId = useId();
   const statusRef = useRef<HTMLParagraphElement>(null);
   const header = variant === 'header';
@@ -101,6 +107,8 @@ export function GeneralImageConnectionStatus({
   const desktopAbsent = desktopEngine !== null && phase === 'absent' && !compact;
   // ... and Restart instead of Terminal restart commands when the engine refuses or lost this window.
   const desktopRestart = desktopEngine !== null && !compact && DESKTOP_RESTART_PHASES.has(phase);
+  // The desktop engine's own setup gaps: no planner to plan with, or a sandbox that is not ready.
+  const desktopSetupNotice = desktopEngine !== null && !compact ? desktopSetupLines(desktopEngine) : null;
   const showSetup = !desktopAbsent && !desktopRestart && !unavailable && (info.next === 'setup' || imageServiceOff);
   const setupVisible = showSetup && (setupOpen || phase === 'origin-refused');
   const capsAddress = !compact && state.worker !== null && variant !== 'project' && (!header || open)
@@ -167,6 +175,10 @@ export function GeneralImageConnectionStatus({
       {desktopAbsent ? <DesktopEngineControls view={desktopEngine} onStart={event => void desktopEngineStart.start(event, () => void check())} /> : null}
       {desktopRestart ? <DesktopEngineRestart view={desktopEngine} runActive={working || state.working === true}
         onRestart={event => void desktopEngineStart.restart(event, () => void check())} /> : null}
+      {desktopSetupNotice ? <div className="grid gap-1" data-desktop-engine-setup={desktopSetupNotice.kind}>
+        {desktopSetupNotice.lines.map(line => <p key={line}>{line}</p>)}
+        {canOpenAccounts() ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => setAccountsOpen(true)}>{DESKTOP_ENGINE_COPY.setUpAccounts}</button> : null}
+      </div> : null}
       {fix ? <div className="grid gap-1" data-engine-fix={fix.kind}>
         <p className="font-medium text-primary">{COPY.fixIt}</p>
         <CopyCommand command={fix.command} label={fix.label} onOutcome={copied} />
@@ -198,12 +210,18 @@ export function GeneralImageConnectionStatus({
     </> : null}
   </div>;
 
-  if (!header) return variant === 'project' ? details : <div className="px-3 py-1">{details}</div>;
+  const accounts = accountsOpen ? <Suspense fallback={null}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
+    if (next) return;
+    setAccountsOpen(false);
+    void desktopEngineStart.refreshSetup();
+  }} /></Suspense> : null;
+
+  if (!header) return <>{variant === 'project' ? details : <div className="px-3 py-1">{details}</div>}{accounts}</>;
   const label = !checked && phase === 'checking' ? COPY.idle : info.label;
   const badgeClass = 'focus-ring inline-flex h-8 min-w-[108px] max-w-full shrink-0 items-center justify-center gap-1.5 rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary';
   const labelContent = <>{dot}<Tooltip content={label} side="top"><span aria-live="polite" className="truncate">{label}</span></Tooltip></>;
 
-  return <Popover.Root open={open} onOpenChange={next => {
+  return <><Popover.Root open={open} onOpenChange={next => {
     setOpen(next);
     if (next) void check();
   }}>
@@ -215,7 +233,25 @@ export function GeneralImageConnectionStatus({
         {details}
       </Popover.Content>
     </Popover.Portal>
-  </Popover.Root>;
+  </Popover.Root>{accounts}</>;
+}
+
+/** Whether the desktop host can show the Accounts dialog (it reports keys or AI tool accounts). */
+function canOpenAccounts(): boolean {
+  const host = getPlatformHost();
+  return Boolean(host.keys) || Boolean(host.accounts);
+}
+
+/** The engine-setup lines a desktop panel shows: a failed start for want of a planner, and a sandbox that is not ready. */
+function desktopSetupLines(view: DesktopEngineView): { readonly kind: string; readonly lines: readonly string[] } | null {
+  const setup = view.setup;
+  if (setup === null || setup.runtime === 'missing') return null;
+  const lines: string[] = [];
+  const needsAccount = view.state === 'failed' && setup.planner.chosen === null;
+  if (needsAccount) lines.push(DESKTOP_ENGINE_COPY.needsAccount);
+  if (setup.sandbox !== 'ready') lines.push(SANDBOX_COPY[setup.sandbox]);
+  if (lines.length === 0) return null;
+  return { kind: needsAccount ? 'needs-account' : `sandbox-${setup.sandbox}`, lines };
 }
 
 /** Phases a desktop engine fixes by restarting; the web panel shows a Terminal restart command for each. */
@@ -224,7 +260,8 @@ const DESKTOP_RESTART_PHASES: ReadonlySet<EngineConnectionState> = new Set(['ori
 function DesktopEngineControls({ view, onStart }: Readonly<{ view: DesktopEngineView; onStart: (event: ReactMouseEvent<HTMLButtonElement>) => void }>) {
   const state = view.pending && view.state !== 'draining' ? 'starting' : view.state;
   if (view.stopping) return <div className="grid gap-1" data-desktop-engine="stopping"><p>{DESKTOP_ENGINE_COPY.stopping}</p></div>;
-  const line = view.pairingFailed ? DESKTOP_ENGINE_COPY.pairingFailed : state === null ? null : DESKTOP_ENGINE_COPY[state];
+  const line = view.pairingFailed ? DESKTOP_ENGINE_COPY.pairingFailed : state === null ? null
+    : state === 'not-configured' && view.setup?.runtime === 'repo' ? DESKTOP_ENGINE_COPY.devNotConfigured : DESKTOP_ENGINE_COPY[state];
   // Starting and draining wait for the shell; every other state can be started (port-busy only once the other engine
   // is gone, and the editor never offers to stop it).
   const label = state === 'starting' || state === 'draining' ? null
@@ -232,7 +269,7 @@ function DesktopEngineControls({ view, onStart }: Readonly<{ view: DesktopEngine
       : state === 'running' ? DESKTOP_ENGINE_COPY.connect : DESKTOP_ENGINE_COPY.start;
   return <div className="grid gap-1" data-desktop-engine={state ?? 'unknown'}>
     {line ? <p>{line}</p> : null}
-    {state === 'not-configured' && !view.pairingFailed ? <p>{DESKTOP_ENGINE_COPY.notConfiguredWhere}</p> : null}
+    {state === 'not-configured' && !view.pairingFailed && view.setup?.runtime === 'repo' ? <p>{DESKTOP_ENGINE_COPY.notConfiguredWhere}</p> : null}
     {label ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={onStart}>{label}</button> : null}
   </div>;
 }

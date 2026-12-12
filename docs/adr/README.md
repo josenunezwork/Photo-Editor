@@ -283,3 +283,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0274 | [Draft ADR: the desktop shell's accounts section, key hint and $0 key test](0274-draft-adr-the-desktop-shell-s-accounts-section-key-hint-and.md) |
 | 0275 | [Draft ADR: a recorded automation may ask the person's own model to decide its undecided steps](0275-draft-adr-a-recorded-automation-may-ask-the-person-s-own.md) |
 | 0276 | [Draft ADR: what the bundled image engine is set up with (planner, keys, sandbox, native models)](0276-draft-adr-what-the-bundled-image-engine-is-set-up-with.md) |
+| 0277 | [Draft ADR: the desktop Accounts dialog](0277-draft-adr-the-desktop-accounts-dialog.md) |
