@@ -101,6 +101,10 @@ import {
   describeConcreteFixForDoubt,
   describeLayerSourceKind,
   isSessionGlobalRefusal,
+  isTouchUpRung,
+  measureKeptDetailRepaint,
+  TOUCH_UP_KEPT_DETAIL_MAX_PIXELS,
+  TOUCH_UP_KEPT_DETAIL_REASON,
   nextRepair as defaultNextRepair,
   nextRepairWithContext,
   prepareSurgicalDispatch,
@@ -2751,6 +2755,32 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (alpha[y * width + x]) inside++;
     return inside;
   };
+  /** Boxes of every protected-detail finding the critic made in this task: detail the edit must keep. */
+  const criticKeepBoxes = new Map<string, NormRect>();
+  /**
+   * Pixels a touch-up rung's draft repainted inside kept detail (measureKeptDetailRepaint): the critic's protected-detail
+   * boxes, the atlas's edge-protected parts and the repaired layer's own `protect`. Null when it cannot be measured
+   * (no keep region, a reframed draft or another grid).
+   */
+  const measureTouchUpKeptRepaint = (active: LayerProgram, layerId: string, before: LayerProgramExecutionResult,
+    after: LayerProgramExecutionResult): number | null => {
+    if (before.reframeFrame || after.reframeFrame) return null;
+    const { width, height } = workingSource;
+    let keep = null as Uint8Array | null;
+    const add = (mask: Uint8Array | null | undefined) => {
+      if (mask?.length !== width * height) return;
+      keep ??= new Uint8Array(width * height);
+      for (let i = 0; i < mask.length; i++) if (mask[i]) keep[i] = 255;
+    };
+    for (const id of atlas.listEdgeProtectedParts?.() ?? []) add(atlas.getMask({ part: id }, 'working'));
+    const layer = programLayer(active, layerId);
+    if (layer?.kind === 'patch' && layer.protect) {
+      const matte = baseResolveMatte(layer.protect, undefined, atlas, 'working');
+      if (matte.reliable) add(resolvedMatteWriteAlpha(matte, workingSource, { x: 0, y: 0, width, height }));
+    }
+    return measureKeptDetailRepaint({ source: workingSource, before: before.raster, after: after.raster, keep,
+      keepBoxes: [...criticKeepBoxes.values()] });
+  };
   const nearMissSetting = resolveNearMissSecondPaidSetting(input.nearMissSecondPaid);
   /** Paid layers that made their near-miss call: at most one per removal layer per task, and never a loop. */
   const nearMissRefined = new Set<string>();
@@ -5129,6 +5159,21 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             }
           }
         }
+        // A touch-up rung must not repaint detail the reviewed draft kept (hardware the whole-surface recolour left, a
+        // protected part, a critic keep region): it is refused before review and the last clean draft stands.
+        if (evaluatingRepair && bestExecution && lastRepairTargetDoubt) {
+          const attempt = program.attempts.find(item => item.attemptId === repairAttemptId);
+          const repainted = attempt && isTouchUpRung(attempt.rung)
+            ? measureTouchUpKeptRepaint(activeProgram, attempt.layerId, bestExecution, execution) : null;
+          if (repainted !== null && attempt) {
+            input.onJournal?.('experiment', `Touch-up kept-detail check (${attempt.rung}): ${repainted} px repainted.`, 'observation');
+          }
+          if (repainted !== null && repainted > TOUCH_UP_KEPT_DETAIL_MAX_PIXELS) {
+            program = rollBackRepair(program, TOUCH_UP_KEPT_DETAIL_REASON, false);
+            pendingForcedDoubt = lastRepairTargetDoubt;
+            continue;
+          }
+        }
         const unconfirmedLayerIds = [...new Set([...queryGrounding.unconfirmedLayerIds, ...matteGrounding.unconfirmedLayerIds])];
         const groundingTargets = (): ReviewGroundingTarget[] => {
           const unconfirmed = new Set(unconfirmedLayerIds);
@@ -6021,6 +6066,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           reviewedDrafts.set(reviewKey(execution, activeProgram), { verdict: visualVerdict, tracked: verdict.doubts });
         }
         workingVerdict = verdict;
+        for (const doubt of verdict.doubts) {
+          if (doubt.primitive === 'protected-detail' && doubt.from === 'review' && doubt.box) criticKeepBoxes.set(JSON.stringify(doubt.box), doubt.box);
+        }
         // A paid patch that won the measured paid comparison stands: the critic's notes on it are advice (ADR 0107), and
         // a longer list of them must not restore a draft the measurement ranked below it (one that still shows the
         // removed object). Failed measured checks, or a protected-detail finding the prior draft did not have, still
