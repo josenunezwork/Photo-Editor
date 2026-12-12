@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "04f85336e73c338378066b3f1a80a95fc66dc470",
-  "editorRevision": "04f85336e73c338378066b3f1a80a95fc66dc470",
+  "qualifiedBase": "246dcf03245bd24a21c91425058776902b8ed01b",
+  "editorRevision": "246dcf03245bd24a21c91425058776902b8ed01b",
   "files": [
     {
       "path": "index.html",
@@ -4011,8 +4011,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts",
-      "sha256": "f17f177279546f9a087976dd319d4f0b1d9f5032fc9798d47aa5c02ae192c0dc",
-      "bytes": 13295
+      "sha256": "55d1acf797455ad7037abb291e96a9c1044f99a9f33cb65702ec90d8fc4b3bbc",
+      "bytes": 16151
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/regionAdmission.ts",
@@ -4981,8 +4981,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-      "sha256": "b23398c25c63f0f5c1b1ca6da5e1221831b5d5db1e5da6849fc0b53b70b02b68",
-      "bytes": 53870
+      "sha256": "9f87627684d39ccd6aae89d79298f1b9a676de17db7c9f3e37f12d9a2bffb341",
+      "bytes": 54547
     },
     {
       "path": "src/lib/automation/generalImage/catalogueSetSummary.ts",
@@ -5896,7 +5896,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "362272baee3824e4a554a8fdabd360d6fc6fe589f716dbc0819597e8b5fcccb8",
+      "sha256": "eb2c63269d5f2a52f803838ed627eddd20e9f5dafb223b916a4f941fa7c547b9",
       "bytes": 19636
     },
     {
@@ -14835,6 +14835,41 @@
       "bytes": 17814
     },
     {
+      "path": "src/ui/canvas/segmentation-lazy/__fixtures__/generated-products/w03-sneaker.jpg",
+      "sha256": "257c6f8497164e916827476bf59cde9be56ded92ff618508f14cfc732cc02cb9",
+      "bytes": 24598
+    },
+    {
+      "path": "src/ui/canvas/segmentation-lazy/__fixtures__/generated-products/w05-bottle.jpg",
+      "sha256": "d69883c2340d34391dac004c90b17fc78f1bf4b954eeacdd75cfb216e2df3c27",
+      "bytes": 19136
+    },
+    {
+      "path": "src/ui/canvas/segmentation-lazy/__fixtures__/generated-products/w06-backpack.jpg",
+      "sha256": "cd74536f848e700ffc4ca8d49094dbfbbae139bbea88a2ea9b31d850c40dc755",
+      "bytes": 31517
+    },
+    {
+      "path": "src/ui/canvas/segmentation-lazy/__fixtures__/generated-products/w07-lamp.jpg",
+      "sha256": "30e4da24a1f5d7db64dc7a201de386c5e1113bc8e7dea3eb5cb55f18ccbd6961",
+      "bytes": 20445
+    },
+    {
+      "path": "src/ui/canvas/segmentation-lazy/__fixtures__/generated-products/w08-person-tote.jpg",
+      "sha256": "2d96d3fabb57de37db8e4c219a7dc8ec08f34a75ad154506efea2806b63896f0",
+      "bytes": 29566
+    },
+    {
+      "path": "src/ui/canvas/segmentation-lazy/__fixtures__/generated-products/w09-person-headphones.jpg",
+      "sha256": "98cc826d75a9d861a49c098c60911cfb3e39823c1cfc11c59c37ec5f62867ff3",
+      "bytes": 41796
+    },
+    {
+      "path": "src/ui/canvas/segmentation-lazy/__fixtures__/generated-products/w10-two-bottles.jpg",
+      "sha256": "a97271c42a50afc59799a101333023b1988d7a0631250cc965816a4420d67210",
+      "bytes": 24168
+    },
+    {
       "path": "src/ui/canvas/segmentation-lazy/askObjectSelector.ts",
       "sha256": "1306fb1c7c40ebf86253ab0361fff465723dcb0ceb66b7a8a0860f4ab6f09eaf",
       "bytes": 9534
@@ -14906,8 +14941,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer.ts",
-      "sha256": "be5d8c6242b94636c774d51d820203238d4fe115663a8399479469ea8b61d6e1",
-      "bytes": 2467
+      "sha256": "f9d31e2a20b6e1dd744f41b7de6494f02f02c07954a3f1e73da7a1cb1177160b",
+      "bytes": 4106
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts",
@@ -18406,8 +18441,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
-      "sha256": "0632f95d2b65f29d537214e2f064c9564880d01fb54e1b3f4cbfe2dd1e42c044",
-      "bytes": 19899
+      "sha256": "725a7a74a21572818aa3828b82ec6e08cdb01e747236ea356e231d20b1248781",
+      "bytes": 20573
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",

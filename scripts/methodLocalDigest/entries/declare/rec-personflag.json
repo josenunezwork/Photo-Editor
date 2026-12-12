@@ -1,1 +1,0 @@
-{ "lane": "rec-personflag", "files": ["src/lib/automation/generalImage/catalogueLayerRunner.ts"], "kind": "identity-change", "reason": "Strict project runs whose caller face check is clear no longer treat a few atlas body-outline pixels as a person: holds change (people-free products are released; a face or a body outline over 35% of the frame still holds)." }
