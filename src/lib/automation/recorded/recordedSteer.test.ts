@@ -31,12 +31,6 @@ function syntheticAtlas(size: number, parts: Readonly<Record<string, readonly Re
   };
 }
 
-function syntheticSelection(size: number, rects: readonly Rect[], invert = false) {
-  const data = new Float32Array(size * size);
-  const mask = rectMask(size, rects);
-  for (let i = 0; i < data.length; i++) data[i] = (mask[i]! > 0) !== invert ? 1 : 0;
-  return { width: size, height: size, data };
-}
 
 function syntheticDocument(size: number): RecordedContextDocumentV1 {
   return { width: size, height: size, layers: [{ type: 'raster', visible: true, opacity: 1, blendMode: 'normal', offset: { x: 0, y: 0 }, size: { width: size, height: size } }] };
