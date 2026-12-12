@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a610f1a3073e860bf4bf499fb6065f7569f9771d",
-  "editorRevision": "a610f1a3073e860bf4bf499fb6065f7569f9771d",
+  "qualifiedBase": "cb42bec862c7223494e452fbd2890e3867d67bac",
+  "editorRevision": "cb42bec862c7223494e452fbd2890e3867d67bac",
   "files": [
     {
       "path": "index.html",
@@ -16211,8 +16211,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "abe7eb853000182d1e1fce629e4e1c7a1419388dc4ed40373197bc156be23b9f",
-      "bytes": 89916
+      "sha256": "bfb6d12f438dcaf921803269c9d783e7b0eb9937355789b490df95da89e14c38",
+      "bytes": 91353
     },
     {
       "path": "src/ui/panels/HistoryRecipeRecorderDialog.tsx",
@@ -17148,6 +17148,21 @@
       "path": "src/ui/panels/properties/vectorSectionCopy.ts",
       "sha256": "f267125714e1fd0bae6e42d539312a17437800f02eebf98238659aedebb669b2",
       "bytes": 4513
+    },
+    {
+      "path": "src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx",
+      "sha256": "f710d72b871729f8d32b04344442103c405d34e7b63fcb177da996ef2d298862",
+      "bytes": 2769
+    },
+    {
+      "path": "src/ui/panels/recorded-lazy/RecordedAutomationSheet.tsx",
+      "sha256": "e19408fbdae47f485c11ebd03e71100181b7e42ed29c7a5180ef783424310dcd",
+      "bytes": 8193
+    },
+    {
+      "path": "src/ui/panels/recorded-lazy/recordedSheetModel.ts",
+      "sha256": "80454894e9c54fb64a36e4554371688d9c0aa08b28ccfa85c9a9a1acbc8a873f",
+      "bytes": 9374
     },
     {
       "path": "src/ui/panels/stackReorder.ts",
