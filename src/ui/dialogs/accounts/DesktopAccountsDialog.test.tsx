@@ -28,7 +28,7 @@ const SETUP: DesktopEngineSetup = {
 
 function fakeHost(options: { accounts?: boolean; setup?: boolean; saved?: Array<'openai' | 'gemini'> } = {}) {
   let emit = null as ((list: DesktopAccountList) => void) | null;
-  const saved = new Set(options.saved ?? ['openai']);
+  const saved = new Set<'openai' | 'gemini'>(options.saved ?? ['openai']);
   const keys = {
     describe: vi.fn(async () => ({ ok: true as const, value: { providers: [...saved].map(provider => ({ provider, hint: '0000' })) } })),
     test: vi.fn(), list: vi.fn(), get: vi.fn(), set: vi.fn(), forget: vi.fn(),

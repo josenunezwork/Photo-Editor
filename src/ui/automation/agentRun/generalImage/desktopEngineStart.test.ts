@@ -30,6 +30,10 @@ function fakeEngine(options: { start?: DesktopEngineState | 'throw' | { code: 'n
     }),
     pairing: vi.fn(async () => (options.pairing === null ? { ok: false as const, code: 'unavailable' as const } : { ok: true as const, value: { token: options.pairing ?? TOKEN } })),
     onChanged: vi.fn((listener: (status: { state: DesktopEngineState }) => void) => { emit = listener; return () => { emit = null; }; }),
+    // A shell without engine setup: the store keeps `setup` null.
+    setup: vi.fn(async () => ({ ok: false as const, code: 'unavailable' as const })),
+    configure: vi.fn(async () => ({ ok: false as const, code: 'unavailable' as const })),
+    startSandbox: vi.fn(async () => ({ ok: false as const, code: 'unavailable' as const })),
   } satisfies PlatformEngineSection;
   return { engine, emit: (state: DesktopEngineState) => emit?.({ state }) };
 }
@@ -51,10 +55,9 @@ describe('desktopEngineStart', () => {
       runtime: 'bundled', sandbox: 'stopped', nativeModels: 'not-configured',
       planner: { chosen: null, choices: ['claude-cli'] }, keyUse: { openai: false, gemini: false },
     } as const;
-    const engine = Object.assign(fake.engine, {
-      setup: vi.fn(async () => ({ ok: true as const, value })), configure: vi.fn(), startSandbox: vi.fn(),
-    });
-    const { store } = setup({ ...fake, engine });
+    const engine = fake.engine;
+    engine.setup.mockImplementation(async () => ({ ok: true as const, value }) as never);
+    const { store } = setup(fake);
     await flush();
     expect(store.get().setup).toEqual(value);
     expect(engine.setup).toHaveBeenCalledTimes(1);
