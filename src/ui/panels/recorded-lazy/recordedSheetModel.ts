@@ -186,11 +186,18 @@ export function recordedSteerViewV1(text: string, steps: readonly RecordedStepV1
 export function recordedSteerSentTextV1(text: string, steps: readonly RecordedStepV1[], kept: readonly RecordedConstraintV1[]): string {
   const keys = new Set(kept.filter((constraint) => constraint.kind !== 'unmapped').map(stableKey));
   if (keys.size === 0) return '';
-  return splitRecordedSteerPhrasesV1(text)
-    .filter((phrase) => parseRecordedSteerV1(phrase, steps).constraints
-      .some((constraint) => constraint.kind !== 'unmapped' && keys.has(stableKey(constraint))))
-    .map((phrase) => phrase + '.')
-    .join(' ');
+  // Walk the phrases exactly as the full-text parse does (same input slice, same 16-rule cap), so a phrase the sheet
+  // dropped at the cap is not sent. A phrase is sent only when every rule it maps to is still kept.
+  const max = RECORDED_AUTOMATION_LIMITS.maxConstraints;
+  let accepted = 0;
+  const sent: string[] = [];
+  for (const phrase of splitRecordedSteerPhrasesV1(text.slice(0, RECORDED_AUTOMATION_LIMITS.maxSteerChars * 2))) {
+    const mapped = parseRecordedSteerV1(phrase, steps).constraints.filter((constraint) => constraint.kind !== 'unmapped');
+    if (mapped.length === 0 || accepted + mapped.length > max) continue;
+    accepted += mapped.length;
+    if (mapped.every((constraint) => keys.has(stableKey(constraint)))) sent.push(phrase + '.');
+  }
+  return sent.join(' ');
 }
 
 export interface RecordedAutomationDraftV1 {
