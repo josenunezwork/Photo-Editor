@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cb42bec862c7223494e452fbd2890e3867d67bac",
-  "editorRevision": "cb42bec862c7223494e452fbd2890e3867d67bac",
+  "qualifiedBase": "b1763ecbbb8dc2f16e4291e04ff43fa78eb3de40",
+  "editorRevision": "b1763ecbbb8dc2f16e4291e04ff43fa78eb3de40",
   "files": [
     {
       "path": "index.html",
@@ -7426,8 +7426,8 @@
     },
     {
       "path": "src/lib/automation/provider/desktopCliProviderTurn.ts",
-      "sha256": "a6041517c1de1a0e32c645f5ca063be8f5888d16c2f958d05d14271db2eb411b",
-      "bytes": 18328
+      "sha256": "4f95b356737efe3551330266738c03ad361e298be0b7529a6efa4d92df9c4de6",
+      "bytes": 18505
     },
     {
       "path": "src/lib/automation/provider/geminiNodeTransport.ts",
@@ -7770,6 +7770,11 @@
       "bytes": 21591
     },
     {
+      "path": "src/lib/automation/recorded/recordedAnnotatedImage.ts",
+      "sha256": "04cd2f468700c297814bf271f9197a3f6dffc840c3e19af8db4507707c7a46d9",
+      "bytes": 19278
+    },
+    {
       "path": "src/lib/automation/recorded/recordedAutomationCopy.ts",
       "sha256": "99215581afaec7a9de1bd65bbf48a81698f0abe6e629bb2b2c36710909ca993e",
       "bytes": 7441
@@ -7805,6 +7810,21 @@
       "bytes": 22860
     },
     {
+      "path": "src/lib/automation/recorded/recordedCompileTestRecording.ts",
+      "sha256": "0edb2aaeb86e2c0805d8de807b7c698ed5f908967d1244ade271519a910c6fe8",
+      "bytes": 7482
+    },
+    {
+      "path": "src/lib/automation/recorded/recordedContextPacket.ts",
+      "sha256": "f87c6d611729b69f8ce0a7119db65c7458ff0a2e2ccec90a760c1fce7af073d9",
+      "bytes": 22431
+    },
+    {
+      "path": "src/lib/automation/recorded/recordedDigitFont.ts",
+      "sha256": "8e5ba8be5af6e2b99952959cb21cb551578f1428b26a09d00c503ff4e5a53137",
+      "bytes": 1598
+    },
+    {
       "path": "src/lib/automation/recorded/recordedFromHistory.ts",
       "sha256": "e3591d0c9defdb3a32e5dcd0d635d0923de113054433743061799e89a9ee6f8e",
       "bytes": 10295
@@ -7813,6 +7833,11 @@
       "path": "src/lib/automation/recorded/recordedGeneralize.ts",
       "sha256": "d50daa0bf95a14550e583248512d2737e488acf462195b652fb6de8673e51945",
       "bytes": 22562
+    },
+    {
+      "path": "src/lib/automation/recorded/recordedModelCompile.ts",
+      "sha256": "bb9b9e8ea84c2364bd2534d1ccbd23a51c1b8b9ce71011e66042c7e976d09ae3",
+      "bytes": 19233
     },
     {
       "path": "src/lib/automation/recorded/recordedReplay.ts",

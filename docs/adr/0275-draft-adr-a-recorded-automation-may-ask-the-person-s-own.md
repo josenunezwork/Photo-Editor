@@ -1,4 +1,4 @@
-# Draft ADR: a recorded automation may ask the person's own model to decide its undecided steps
+# ADR 0275 — Draft ADR: a recorded automation may ask the person's own model to decide its undecided steps
 
 Status: draft (lane rec-compile, 2026-12-12; decided under the owner's delegation of design choices; the integrator numbers it).
 Amends: ADR 0267 (the person's own AI command-line tools as an Ask source), its caller pin.

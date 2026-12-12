@@ -36,7 +36,7 @@ import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
  * source never admits a paid one.
  *
  * Kept rule 3: this module and the recording compile (`recorded/recordedModelCompile.ts`, which spends this same grant;
- * docs/adr/draft-rec-automate-consent.md) are the only renderer callers of `host.ai.run` (pinned by its test). No MCP
+ * docs/adr/0275-draft-adr-a-recorded-automation-may-ask-the-person-s-own.md) are the only renderer callers of `host.ai.run` (pinned by its test). No MCP
  * or agent tool reaches either: the grant needs a person's click.
  */
 

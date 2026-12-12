@@ -1,6 +1,6 @@
 /**
  * The one model turn of a recording's compile (draft ADR rec-automate, decisions
- * 5, 7 and 14; consent: docs/adr/draft-rec-automate-consent.md).
+ * 5, 7 and 14; consent: docs/adr/0275-draft-adr-a-recorded-automation-may-ask-the-person-s-own.md).
  *
  * Only steps that need a decision are asked about, and the model may only pick
  * one of each step's numbered candidates (plus an optional noun for a find
