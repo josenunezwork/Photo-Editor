@@ -122,7 +122,7 @@ export function stepBindingChoicesV1(step: RecordedStepV1): readonly RecordedBin
   return choices;
 }
 
-/** Picks one of the step's offered bindings; anything else leaves the steps unchanged. */
+/** Picks one of the step's offered bindings (a copy: the stored validator refuses a binding shared with a candidate); anything else leaves the steps unchanged. */
 export function withStepBindingV1(steps: readonly RecordedStepV1[], stepId: string, binding: RecordedBindingV1): readonly RecordedStepV1[] {
   const key = stableKey(binding);
   let changed = false;
@@ -131,7 +131,7 @@ export function withStepBindingV1(steps: readonly RecordedStepV1[], stepId: stri
     const choice = stepBindingChoicesV1(step).find((entry) => stableKey(entry) === key);
     if (!choice) return step;
     changed = true;
-    return { ...step, binding: choice, status: 'decided' } as RecordedStepV1;
+    return { ...step, binding: structuredClone(choice), status: 'decided' } as RecordedStepV1;
   });
   return changed ? next : steps;
 }
@@ -238,4 +238,47 @@ export function askModelResultCopyV1(result: Readonly<{ status: string; turns: n
         ? 'Stopped. The steps stay as recorded.'
         : 'The model did not give a usable answer. The steps stay as recorded.';
   }
+}
+
+export const RECORDED_CHECK_COPY = Object.freeze({
+  open: 'Ask a model to check these steps',
+  title: 'Ask a model to check these steps',
+  body: 'The model looks at where each step goes and may suggest another place. Nothing changes unless you click Use this.',
+  nothingToCheck: 'Each step has only one place it can go, so there is nothing for a model to check.',
+  suggests: 'The model suggests:',
+  use: 'Use this',
+  ignore: 'Ignore',
+  agreed: 'The model suggested no changes.',
+} as const);
+
+/**
+ * The steps as a check sends them: each step the sheet offers two or more places for is asked about as a step to
+ * decide, with exactly the sheet's choices (its current place first). Other steps go as they are.
+ */
+export function recordedCheckViewV1(steps: readonly RecordedStepV1[]): RecordedStepV1[] {
+  return steps.map((step) => {
+    if (step.status === 'cannot-repeat') return step;
+    const choices = stepBindingChoicesV1(step);
+    if (choices.length < 2) return step;
+    return { ...step, status: 'needs-decision', candidates: choices } as RecordedStepV1;
+  });
+}
+
+export interface RecordedCheckSuggestionV1 {
+  readonly stepId: string;
+  readonly binding: RecordedBindingV1;
+}
+
+/** Only the answers that point somewhere other than the step's current place; nothing is applied here. */
+export function recordedCheckSuggestionsV1(
+  steps: readonly RecordedStepV1[],
+  answer: Readonly<{ answers: readonly Readonly<{ stepId: string; choice: number }>[] }>,
+): RecordedCheckSuggestionV1[] {
+  const byId = new Map(steps.map((step) => [step.id, step]));
+  return answer.answers.flatMap((entry) => {
+    const step = byId.get(entry.stepId);
+    if (!step || entry.choice === 0) return [];
+    const binding = stepBindingChoicesV1(step)[entry.choice];
+    return binding ? [{ stepId: step.id, binding }] : [];
+  });
 }
