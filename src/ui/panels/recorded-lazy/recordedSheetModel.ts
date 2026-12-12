@@ -57,6 +57,7 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   'history-rewound': 'The recording stopped because steps before it were undone.',
   fileSaved: 'Automation file saved',
   fileRefused: 'This automation could not be written to a file.',
+  pickPlace: 'Pick where this goes on other photos — a part of the photo or the whole photo — to save.',
 } as const);
 
 export function recordingStepsLabelV1(count: number): string {
@@ -138,6 +139,16 @@ export function withStepBindingV1(steps: readonly RecordedStepV1[], stepId: stri
 
 export function withoutStepV1(steps: readonly RecordedStepV1[], stepId: string): readonly RecordedStepV1[] {
   return steps.filter((step) => step.id !== stepId);
+}
+
+/**
+ * Steps left at a fixed place on the photo (a role-layer step bound to a box). Saved, these could only run as a
+ * recipe batch that holds them, so the sheet asks for a part or the whole photo before Save.
+ */
+export function fixedPlaceStepIdsV1(steps: readonly RecordedStepV1[]): string[] {
+  return steps
+    .filter((step) => step.status !== 'cannot-repeat' && step.kind === 'role-layer' && step.binding.kind === 'relative-box')
+    .map((step) => step.id);
 }
 
 export function needsDecisionCountV1(steps: readonly RecordedStepV1[]): number {
