@@ -16,11 +16,14 @@ import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { conflictLayerOpacityDraft, layerOpacityWitness, ownsLayerOpacityDraft, type ActiveLayerOpacityDraft, type LayerOpacityDraft, type LayerOpacityBeginResult, type LayerOpacityResult, type LayerOpacityToken } from './layerOpacityDraft';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import {
+  attachHistoryRecordedWitnessV1,
   bindHistoryRecipeMintWitnessPlanV1,
   consumeHistoryRecipeMintWitnessV1,
   createExactHistoryRecipeMintWitnessV1,
   type HistoryRecipeMintProducerV1,
   type HistoryRecipeMintWitnessV1,
+  recordedAddTextPayloadV1,
+  recordedSelectionPayloadV1,
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 import { createWorkspaceSlice, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
@@ -337,7 +340,7 @@ export function initializeBlankDocumentResources(
 
 // ── 2. Drafts and recipe-mint helpers ────────────────────────────────────────
 
-type OperatorHistoryRecipeMintProducerV1 = Extract<HistoryRecipeMintProducerV1, `operator-${string}`>;
+type OperatorHistoryRecipeMintProducerV1 = Extract<HistoryRecipeMintProducerV1, 'operator-add-adjustment' | 'operator-add-effect' | 'operator-layer-properties'>;
 
 interface OperatorHistoryRecipeMintV1 {
   readonly producer: OperatorHistoryRecipeMintProducerV1;
@@ -5086,6 +5089,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       runDocumentCommand('Canvas size', (document) => bumpResizedCanvasDocumentV1(document, safeWidth, safeHeight, anchor), undefined, undefined, undefined, undefined, options);
+      const resized = get().document;
+      const resizeCommand = resized && resized !== before ? publishedCommandsByDocument.get(resized) : undefined;
+      if (before && resized && resizeCommand?.label === 'Canvas size') {
+        attachHistoryRecordedWitnessV1(resizeCommand, { kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor }, before, resized);
+      }
     },
     setActiveLayer: (layerId) => {
       flushPendingRasterCommit();
@@ -5174,7 +5182,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const combined = selection.width === before.width && selection.height === before.height
         ? combineSelectionsOwned(before.selection, selection, resolvedMode, before.width, before.height)
         : combineSelections(before.selection, selection, resolvedMode, before.width, before.height);
-      executeCommand(selectionHistoryCommand(label, before, setDocumentSelection(before, combined)));
+      const after = setDocumentSelection(before, combined);
+      const command = selectionHistoryCommand(label, before, after);
+      attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, resolvedMode, selection.bounds, before.width, before.height, get().toolOptions.marqueeShape), before, after);
+      executeCommand(command);
     },
     setSelectionDirect: (selection, label = 'Change selection') => {
       flushPendingRasterCommit();
@@ -5184,7 +5195,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      executeCommand(selectionHistoryCommand(label, before, setDocumentSelection(before, selection)));
+      const after = setDocumentSelection(before, selection);
+      const command = selectionHistoryCommand(label, before, after);
+      attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, 'replace', selection?.bounds, before.width, before.height, get().toolOptions.marqueeShape), before, after);
+      executeCommand(command);
     },
     selectAll: () => {
       const document = get().document;
@@ -6193,6 +6207,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const creationCommand = after && publishedCommandsByDocument.get(after);
       if (after && creationCommand && findLayerById(after.layers, layer.id) === layer) {
         textLayerCreations.set(creationCommand, { before, after, epoch: get().documentReplacementEpoch });
+        attachHistoryRecordedWitnessV1(creationCommand, recordedAddTextPayloadV1(text.content,
+          { align: text.align, bold: text.bold, color: text.color, fontSize: text.fontSize, italic: text.italic, name: layer.name },
+          position ? { x: text.x, y: text.y } : null, before.width, before.height), before, after);
       }
       set({
         activeLayerId: layer.id,
