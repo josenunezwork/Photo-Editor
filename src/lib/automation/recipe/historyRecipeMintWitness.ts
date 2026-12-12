@@ -231,7 +231,10 @@ export type RecordedSelectionKindV1 =
   | 'invert'
   | 'other';
 
-export type RecordedTextStyleV1 = Readonly<Pick<AutomationTextLayerStep, 'align' | 'bold' | 'color' | 'fontSize' | 'italic' | 'name'>>;
+/** The `AutomationTextLayerStep` style fields; `align` also keeps the editor's
+ * `justify`, which the closed recipe step cannot carry. */
+export type RecordedTextStyleV1 = Readonly<Pick<AutomationTextLayerStep, 'bold' | 'color' | 'fontSize' | 'italic' | 'name'>
+  & { align?: NonNullable<AutomationTextLayerStep['align']> | 'justify' }>;
 
 export type RecordedWitnessPayloadV1 =
   | Readonly<{ kind: 'selection'; selectionKind: RecordedSelectionKindV1; mode: SelectionCombineMode; bbox: RecordedFractionBoxV1 | null; subjectKind: 'subject' | 'background' | null }>
