@@ -19,7 +19,7 @@ const brighten: RecordedStepV1 = {
   literal: { id: 's1', kind: 'adjust', intent: 'Brighten', where: { role: 'subject' }, node: { type: 'brightness-contrast', params: { brightness: 0.4 } } },
   binding: { kind: 'role', where: { role: 'subject' } }, status: 'decided',
 };
-const cannot: RecordedStepV1 = { ...brighten, id: 'c1', say: 'Painted by hand', kind: 'document', status: 'cannot-repeat', binding: { kind: 'literal' } } as RecordedStepV1;
+const cannot: RecordedStepV1 = { ...brighten, id: 'c1', say: 'Painted by hand', kind: 'document', status: 'cannot-repeat', binding: { kind: 'literal' } } as unknown as RecordedStepV1;
 
 const automation = (steps: readonly RecordedStepV1[]): RecordedAutomationV1 => ({
   schema: 'recorded-automation-v1', id: 'a', name: 'T', createdAt: '2026-12-12T00:00:00.000Z', steer: null, constraints: [], steps,
