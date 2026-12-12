@@ -1,7 +1,7 @@
 import type { PhotoSubjectAnalyzer } from '@/lib/library/photoMeasurementWorker';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
-import { faceGridIsProductMarkV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
+import { faceGridIsProductMarkV1, projectPhotoPeopleV1, type FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import { plainBackgroundCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { LocalSegmentationRuntime } from './localSegmentationRuntime';
 
@@ -33,3 +33,32 @@ export const analyzeProjectPhotoSubject: PhotoSubjectAnalyzer = async (frame, as
     return { faceDetected: null, matte: null };
   }
 };
+
+/** One selfie-model pass over a frame: its face grid and its body-outline (subject) matte. */
+export interface ProjectPhotoPeopleModel {
+  segment(frame: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }): Promise<{
+    readonly face: FaceConfidenceGridV1 | null; readonly person: Uint8Array | null }>;
+}
+
+/** The project run's people check (`projectPhotoPeopleV1`) on one working frame. */
+export async function detectProjectPhotoPeople(
+  frame: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
+  model: ProjectPhotoPeopleModel,
+): Promise<'detected' | 'clear'> {
+  const { face, person } = await model.segment(frame);
+  const product = face ? plainBackgroundCutout({ width: frame.width, height: frame.height, data: frame.rgba }) : null;
+  return projectPhotoPeopleV1({ face, width: frame.width, height: frame.height, product, person });
+}
+
+/** A people model on the editor's own local segmentation runtime (page thread). */
+export function localProjectPhotoPeopleModel(runtime: LocalSegmentationRuntime): ProjectPhotoPeopleModel {
+  return {
+    async segment(frame) {
+      const source = {};
+      const result = await runtime.segmentSubjectAndFace({ rgba: frame.rgba, binding: { source, document: source,
+        documentId: 'project-people-check', revision: 0, generation: 0, width: frame.width, height: frame.height,
+        sourceDigest: await sha256Bytes(frame.rgba) } });
+      return { face: result.face, person: result.subject ? readLocalSegmentationSelectionCandidateAlpha8(result.subject) : null };
+    },
+  };
+}
