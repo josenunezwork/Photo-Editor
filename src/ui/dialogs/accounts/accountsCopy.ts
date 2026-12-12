@@ -24,6 +24,7 @@ export const ACCOUNTS_COPY = Object.freeze({
   forgetFailed: 'Couldn’t forget this key. Try again.',
   keyUse: 'The image engine may use this key (it can then spend on image generation)',
   restartToUse: 'Restart the engine to use it.',
+  forgetSwitchKept: 'This key was forgotten, but the image engine setting for this provider could not be turned off. It will apply to the next key you save.',
   keyUseFailed: 'Couldn’t change this setting. Try again.',
   keysUnreadable: 'Couldn’t read the saved keys.',
   clisHeading: 'AI command-line tools',

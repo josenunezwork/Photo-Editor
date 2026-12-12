@@ -101,7 +101,7 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
     // The field empties at once, whatever the outcome, so the key is in the page only while it is typed.
     setDraft('');
     if (value.trim() === '') return;
-    setBusy('save'); setNote(null);
+    setBusy('save'); setNote(n => (n === COPY.forgetSwitchKept ? n : null));
     try { await store.set(provider, value.trim()); } catch { setNote(COPY.saveFailed); }
     await onStored();
     setBusy(null);
@@ -120,7 +120,7 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
     if (engineConfigurable) {
       const off = await actions.configureEngine(event, { keyUse: { provider, allowed: false } });
       if (off === REFUSED) { setBusy(null); return; }
-      if (off === null) setNote(COPY.keyUseFailed); else onSetup(off);
+      if (off === null) setNote(COPY.forgetSwitchKept); else onSetup(off);
     }
     const gone = await store.forget(provider).catch(() => false);
     if (!gone) setNote(COPY.forgetFailed);

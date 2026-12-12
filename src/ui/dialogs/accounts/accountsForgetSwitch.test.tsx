@@ -93,3 +93,9 @@ it('C: a setup read begun by Save does not overwrite a later switch click', asyn
   expect(within(row('[data-key-row="gemini"]')).getByRole('switch').getAttribute('aria-checked')).toBe('true');
   void screen;
 });
+
+it('D: a Forget whose switch-off failed keeps a dedicated note through the next Save', async () => {
+  const r = await forgetThenSave(fake(['openai'], { openai: true, gemini: false }, { configureFails: true, setupFailsFirst: 99 }));
+  expect(r.noteAfterForget).toBe(COPY.forgetSwitchKept);
+  expect(within(row('[data-key-row="openai"]')).getByText(COPY.forgetSwitchKept)).toBeTruthy();
+});
