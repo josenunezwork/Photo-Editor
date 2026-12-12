@@ -1,4 +1,4 @@
-# Draft ADR: what the bundled image engine is set up with (planner, keys, sandbox, native models)
+# ADR 0276 — Draft ADR: what the bundled image engine is set up with (planner, keys, sandbox, native models)
 
 Status: draft (desk-engine-setup). Owner-visible item: D4's default (keys to the engine default off).
 
