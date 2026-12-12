@@ -279,3 +279,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0270 | [Draft: the engine may start without its sandbox (`sandbox: optional`)](0270-draft-the-engine-may-start-without-its-sandbox-sandbox.md) |
 | 0271 | [ADR — Draft: Recorded Automations (record an edit once, repeat it on other photos)](0271-adr-draft-recorded-automations-record-an-edit-once-repeat-it.md) |
 | 0272 | [Draft ADR: bridge channels for accounts, key hint and test, and engine setup](0272-draft-adr-bridge-channels-for-accounts-key-hint-and-test-and.md) |
+| 0273 | [Draft ADR: the desktop app ships the image engine](0273-draft-adr-the-desktop-app-ships-the-image-engine.md) |

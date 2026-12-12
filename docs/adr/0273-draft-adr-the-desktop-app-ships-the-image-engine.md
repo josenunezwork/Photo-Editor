@@ -1,4 +1,4 @@
-# Draft ADR: the desktop app ships the image engine
+# ADR 0273 — Draft ADR: the desktop app ships the image engine
 
 Status: draft (lane desk-engine-bundle, 2026-12-11). Builds on ADR 0255 (one platform seam for a desktop
 shell) and ADR 0259 (the desktop app pairs with the local image engine).
