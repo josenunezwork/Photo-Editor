@@ -272,15 +272,16 @@ export async function configureEngine(
   deps: EngineSetupDeps,
   request: { readonly planner?: DesktopEnginePlanner; readonly keyUse?: { readonly provider: DesktopKeyProvider; readonly allowed: boolean } },
 ): Promise<'saved' | 'unavailable-planner'> {
-  const current = readPreferences(deps);
-  const keyUse: KeyUse = request.keyUse === undefined ? current.keyUse : { ...current.keyUse, [request.keyUse.provider]: request.keyUse.allowed };
-  let planner = current.planner;
+  const withSwitch = (keyUse: KeyUse): KeyUse => request.keyUse === undefined ? keyUse : { ...keyUse, [request.keyUse.provider]: request.keyUse.allowed };
+  let planner: DesktopEnginePlanner | undefined;
   if (request.planner !== undefined) {
     const detail = await engineSetup(deps);
-    if (!plannerAvailable(request.planner, detail.reply.planner.choices, keyUse)) return 'unavailable-planner';
+    // Re-read after the awaited probes: a switch saved meanwhile must not be overwritten by a stale copy.
+    if (!plannerAvailable(request.planner, detail.reply.planner.choices, withSwitch(readPreferences(deps).keyUse))) return 'unavailable-planner';
     planner = request.planner;
   }
-  await writePreferences(deps, { planner, keyUse });
+  const current = readPreferences(deps);
+  await writePreferences(deps, { planner: planner === undefined ? current.planner : planner, keyUse: withSwitch(current.keyUse) });
   return 'saved';
 }
 
@@ -306,12 +307,15 @@ export function createSandboxControl(deps: EngineSetupDeps): SandboxControl {
       const colima = await findTool(deps, 'colima');
       const profile = colima === null ? null : await colimaProfile(deps);
       if (colima !== null && profile !== null) {
+        // A socket file means the profile is already up (docker missing, probe timed out): quit must not stop it.
+        const wasUp = deps.exists(nodePath.join(deps.home, '.colima', profile, 'docker.sock'));
         const args = profile === COLIMA_ENGINE_PROFILE ? ['start', '--profile', COLIMA_ENGINE_PROFILE] : ['start'];
         try {
           await deps.exec(colima, args, { timeoutMs: SANDBOX_START_TIMEOUT_MS, env });
         } catch {
           return 'start-failed';
         }
+        if (wasUp) return 'already-running';
         startedProfile = profile;
         return 'started-colima';
       }
