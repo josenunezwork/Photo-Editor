@@ -20,7 +20,17 @@ import {
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 
 import { RECORDED_PICTURE_COPY } from './recordedPictureCopy';
-import { RECORDED_ASK_MODEL_COPY, RECORDED_ASK_SEND_COPY, askModelCardTitleV1, askModelResultCopyV1, needsDecisionCountV1 } from './recordedSheetModel';
+import {
+  RECORDED_ASK_MODEL_COPY,
+  RECORDED_ASK_SEND_COPY,
+  RECORDED_CHECK_COPY,
+  askModelCardTitleV1,
+  askModelResultCopyV1,
+  needsDecisionCountV1,
+  recordedCheckSuggestionsV1,
+  recordedCheckViewV1,
+  type RecordedCheckSuggestionV1,
+} from './recordedSheetModel';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
 
@@ -45,8 +55,12 @@ export function recordedTracesOfV1(steps: readonly RecordedStepV1[], contexts: R
  * person ticks "include one marked-up picture" (off by default); then the card shows that exact picture, and the
  * grant is bound to its bytes.
  */
-export function RecordedAskModelCard({ automation, contexts, documentId, onDecided, raster = null }: {
+export function RecordedAskModelCard({ automation: draft, contexts, documentId, onDecided, onSuggested, mode = 'decide', raster = null }: {
   automation: RecordedAutomationV1;
+  /** 'check': every step with two or more places is asked about; the answer comes back as suggestions only. */
+  mode?: 'decide' | 'check';
+  /** Check mode: the model's suggestions, which change nothing until the person accepts one. */
+  onSuggested?: (suggestions: readonly RecordedCheckSuggestionV1[]) => void;
   contexts: RecordedStepContextsV1;
   documentId: string;
   onDecided: (update: (current: readonly RecordedStepV1[]) => RecordedStepV1[]) => void;
@@ -54,6 +68,10 @@ export function RecordedAskModelCard({ automation, contexts, documentId, onDecid
   raster?: RecordedRasterV1 | null;
 }) {
   const ai = getPlatformHost().ai;
+  const automation = useMemo(
+    () => (mode === 'check' ? { ...draft, steps: recordedCheckViewV1(draft.steps) } : draft),
+    [mode, draft],
+  );
   const [sources, setSources] = useState<readonly DesktopCliSourceV1[] | null>(null);
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [packet, setPacket] = useState<RecordedCompilePacketV1 | null | 'refused'>(null);
@@ -135,6 +153,13 @@ export function RecordedAskModelCard({ automation, contexts, documentId, onDecid
         setMessage(askModelResultCopyV1({ status: 'gave-up', turns: result.turns, reason: 'cancelled' }, 0));
         return;
       }
+      if ((result.status === 'answered' || result.status === 'cached') && mode === 'check') {
+        // Suggestions only: nothing changes until the person clicks Use this on one.
+        const suggestions = recordedCheckSuggestionsV1(draft.steps, result.answer);
+        setMessage(suggestions.length === 0 ? RECORDED_CHECK_COPY.agreed : null);
+        onSuggested?.(suggestions);
+        return;
+      }
       if (result.status === 'answered' || result.status === 'cached') {
         const next = applyRecordedCompileAnswerV1(automation.steps, result.answer);
         setMessage(askModelResultCopyV1(result, undecided - needsDecisionCountV1(next)));
@@ -151,10 +176,11 @@ export function RecordedAskModelCard({ automation, contexts, documentId, onDecid
 
   return (
     <section className="space-y-1 rounded border border-border p-2">
-      <h3 className="text-[12px] text-primary">{askModelCardTitleV1(undecided)}</h3>
-      <p className="text-[11px] text-secondary">{RECORDED_ASK_MODEL_COPY.body}</p>
-      {sources && sources.length === 0 ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.noRecipient}</p> : null}
-      {sources && sources.length > 0 ? (
+      <h3 className="text-[12px] text-primary">{mode === 'check' ? RECORDED_CHECK_COPY.title : askModelCardTitleV1(undecided)}</h3>
+      <p className="text-[11px] text-secondary">{mode === 'check' ? RECORDED_CHECK_COPY.body : RECORDED_ASK_MODEL_COPY.body}</p>
+      {mode === 'check' && undecided === 0 ? <p className="text-[11px] text-secondary">{RECORDED_CHECK_COPY.nothingToCheck}</p> : null}
+      {undecided === 0 && mode === 'check' ? null : sources && sources.length === 0 ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.noRecipient}</p> : null}
+      {sources && sources.length > 0 && undecided > 0 ? (
         <>
           <label className="flex items-center gap-2 text-[11px] text-secondary">
             <span>{RECORDED_ASK_SEND_COPY.recipientLabel}</span>

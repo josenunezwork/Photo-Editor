@@ -17,6 +17,7 @@ import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotat
 import { RecordedAskModelCard } from './RecordedAskModelCard';
 
 import {
+  RECORDED_CHECK_COPY,
   RECORDED_SHEET_COPY,
   needsDecisionCountV1,
   recordedAutomationFileNameV1,
@@ -26,6 +27,7 @@ import {
   stepBindingChoicesV1,
   withStepBindingV1,
   withoutStepV1,
+  type RecordedCheckSuggestionV1,
 } from './recordedSheetModel';
 
 // The try loads the compiler and pixel code only when the sheet shows it.
@@ -43,10 +45,14 @@ function saveFile(text: string, fileName: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-function StepRow({ step, onBinding, onDelete }: {
+function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore }: {
   step: RecordedStepV1;
   onBinding: (index: number) => void;
   onDelete: () => void;
+  /** A model's suggested place for this step, shown until the person uses or ignores it. */
+  suggestion?: RecordedCheckSuggestionV1 | null;
+  onUse?: () => void;
+  onIgnore?: () => void;
 }) {
   const choices = stepBindingChoicesV1(step);
   return (
@@ -72,6 +78,13 @@ function StepRow({ step, onBinding, onDelete }: {
           {step.status === 'needs-decision' ? <span className="text-[11px] text-secondary">{RECORDED_STEP_STATUS_COPY['needs-decision']}</span> : null}
         </div>
       )}
+      {suggestion ? (
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-secondary">
+          <span>{RECORDED_CHECK_COPY.suggests + ' ' + describeRecordedBindingV1(suggestion.binding)}</span>
+          <button aria-label={RECORDED_CHECK_COPY.use + ': ' + step.say} className={SMALL_BUTTON} onClick={onUse} type="button">{RECORDED_CHECK_COPY.use}</button>
+          <button aria-label={RECORDED_CHECK_COPY.ignore + ': ' + step.say} className={SMALL_BUTTON} onClick={onIgnore} type="button">{RECORDED_CHECK_COPY.ignore}</button>
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -90,6 +103,9 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const [name, setName] = useState<string>(RECORDED_SHEET_COPY.defaultName);
   const [message, setMessage] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [suggestions, setSuggestions] = useState<readonly RecordedCheckSuggestionV1[]>([]);
+  const dropSuggestion = (stepId: string) => setSuggestions((current) => current.filter((entry) => entry.stepId !== stepId));
   const [identity] = useState(() => ({ id: recordedAutomationIdV1(Date.now(), Math.random()), createdAt: new Date().toISOString() }));
   const steer = useMemo(() => recordedSteerViewV1(steerText, steps, removed), [steerText, steps, removed]);
   const undecided = needsDecisionCountV1(steps);
@@ -134,8 +150,15 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
                   const choice = stepBindingChoicesV1(step)[index];
                   if (choice) setSteps((current) => withStepBindingV1(current, step.id, choice));
                 }}
-                onDelete={() => setSteps((current) => withoutStepV1(current, step.id))}
+                onDelete={() => { dropSuggestion(step.id); setSteps((current) => withoutStepV1(current, step.id)); }}
+                onIgnore={() => dropSuggestion(step.id)}
+                onUse={() => {
+                  const chosen = suggestions.find((entry) => entry.stepId === step.id);
+                  dropSuggestion(step.id);
+                  if (chosen) setSteps((current) => withStepBindingV1(current, step.id, chosen.binding));
+                }}
                 step={step}
+                suggestion={suggestions.find((entry) => entry.stepId === step.id) ?? null}
               />
             ))}
           </ol>
@@ -173,6 +196,20 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
         ) : null}
         {undecided > 0 ? (
           <RecordedAskModelCard automation={draft} contexts={contexts} documentId={documentId} onDecided={setSteps} raster={raster} />
+        ) : null}
+        {undecided === 0 && steps.length > 0 && !checking ? (
+          <button className="focus-ring text-[11px] text-secondary underline hover:text-primary" onClick={() => setChecking(true)} type="button">{RECORDED_CHECK_COPY.open}</button>
+        ) : null}
+        {undecided === 0 && steps.length > 0 && checking ? (
+          <RecordedAskModelCard
+            automation={draft}
+            contexts={contexts}
+            documentId={documentId}
+            mode="check"
+            onDecided={setSteps}
+            onSuggested={setSuggestions}
+            raster={raster}
+          />
         ) : null}
         {steps.length > 0 ? <Suspense fallback={null}><RecordedTryOnPhotos automation={draft} /></Suspense> : null}
         <label className="block space-y-1">
