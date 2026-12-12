@@ -1,7 +1,7 @@
 // The desktop shell's security baseline, pinned. Electron is mocked; the policy functions take
 // injected objects, and the protocol cases run against a real temporary folder with real symlinks.
 
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -28,6 +28,7 @@ import {
   type LoadedSections,
   type SectionContext,
 } from './ipcRouter';
+import { createSection as createAccountsSection } from './sections/accounts';
 import {
   ALLOWED_PERMISSIONS,
   appPathSegments,
@@ -796,5 +797,25 @@ describe('quit and smoke (main process)', () => {
     const bad = await run(false, 0);
     expect(bad.webgl2).toBe(false);
     expect(bad['editor-root-mounted']).toBe(false);
+  });
+});
+
+describe('section sources', () => {
+  it('every non-window contract section, accounts included, has its sections/<name>.ts for the build to bundle', () => {
+    expect(DESKTOP_SECTIONS).toContain('accounts');
+    const missing = DESKTOP_SECTIONS.filter(name => name !== 'window' && !existsSync(nodePath.join(__dirname, 'sections', `${name}.ts`)));
+    expect(missing).toEqual([]);
+  });
+
+  it('the accounts section handles exactly the accounts channels and owns accounts.changed', () => {
+    const section = createAccountsSection({ emit: () => undefined, userDataPath: '/data', isSmoke: false } as never, {
+      accounts: { list: () => Promise.resolve({ clis: [] }), signIn: () => Promise.resolve(), stop: () => Promise.resolve() },
+      onAppFocus: () => () => undefined,
+      now: () => 0,
+    });
+    const accountsChannels = Object.entries(DESKTOP_CHANNELS).filter(([, spec]) => spec.section === 'accounts').map(([name]) => name).sort();
+    expect(accountsChannels).toEqual(['accounts.list', 'accounts.refresh', 'accounts.signIn']);
+    expect(Object.keys(section.handlers).sort()).toEqual(accountsChannels);
+    expect(DESKTOP_EVENTS['accounts.changed'].section).toBe('accounts');
   });
 });

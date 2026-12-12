@@ -1,0 +1,285 @@
+// Sign-in state of the person's AI command-line tools (claude, codex, gemini, agy), and the one way the app helps them
+// sign in: opening the CLI's own login in Terminal. State only crosses IPC; no credential is ever read by this app.
+//
+// - Candidates: claude, codex and agy at `aiCliCatalog.candidatePaths`; gemini at the same four fixed directories.
+//   A candidate counts only when `isSafeExecutable`; its version comes from `--version` (scrubbed env, 5 s).
+// - Signed-in comes only from a CLI's own offline status subcommand, run under `sandbox-exec` with every network
+//   operation denied and this app's data folder unreadable, from an empty working folder, with the scrubbed
+//   environment and a 5 s timeout. Only the enum survives: stdout and stderr are dropped once read.
+//   - claude: `auth status` (JSON `loggedIn`), and only on a claude whose offline `auth --help` lists `status` and
+//     `login`. On an older claude (2.1.37) `auth status` is not a command but a prompt sent to the model.
+//   - codex: `login status` (exit 0 signed in, exit 1 not).
+//   - gemini and agy have no offline status command: `unknown`.
+//   Evidence (each answer identical with the network denied): docs/adr/draft-desk-accounts-shell.md.
+// - Sign-in (a person's click only): a private 0700 folder holds a 0700 `signin.command` that execs the catalogued
+//   CLI path with a fixed login argv per id; `/usr/bin/open -a Terminal <file>` runs it (no shell, no osascript).
+//   The folder is removed after 10 minutes or at quit. Nothing of the login is read back: the next probe tells.
+
+import { execFile } from 'node:child_process';
+import * as nodeFs from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import * as nodePath from 'node:path';
+
+import {
+  DESKTOP_ACCOUNT_CLIS,
+  type DesktopAccountCli,
+  type DesktopAccountCliId,
+  type DesktopAccountList,
+} from '../../src/lib/platform/host/desktopBridgeContract';
+import { candidatePaths, isSafeExecutable, parseVersion, SCRUBBED_PATH, scrubbedEnvironment } from './aiCliCatalog';
+import { DesktopSectionError } from './ipcRouter';
+
+export const ACCOUNT_PROBE_TIMEOUT_MS = 5000;
+const PROBE_OUTPUT_BUFFER = 64 * 1024;
+export const SIGN_IN_CLEANUP_MS = 10 * 60 * 1000;
+export const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
+export const OPEN = '/usr/bin/open';
+/** A path written into the sign-in script, single-quoted: no quote, `$`, backtick, backslash or newline can pass. */
+export const SIGN_IN_PATH = /^[A-Za-z0-9/._ -]+$/u;
+const ACCOUNT_VERSION = /^[0-9A-Za-z.+-]{1,64}$/u;
+
+/** The argv that starts each CLI's own sign-in (from each CLI's `--help`). gemini signs in on its first interactive start. */
+export const SIGN_IN_ARGV: Readonly<Record<DesktopAccountCliId, readonly string[]>> = Object.freeze({
+  claude: Object.freeze(['auth', 'login']),
+  codex: Object.freeze(['login']),
+  gemini: Object.freeze([]),
+  agy: Object.freeze(['login']),
+});
+
+/** The offline status subcommand per CLI; null when the CLI has none (its state is `unknown`). */
+export const STATUS_ARGV: Readonly<Record<DesktopAccountCliId, readonly string[] | null>> = Object.freeze({
+  claude: Object.freeze(['auth', 'status']),
+  codex: Object.freeze(['login', 'status']),
+  gemini: null,
+  agy: null,
+});
+const CLAUDE_AUTH_HELP = Object.freeze(['auth', '--help']);
+
+/** The sandbox a status probe runs in: no network at all, and nothing under `denyRead` (this app's data). */
+export function statusSandboxProfile(denyRead: string): string | null {
+  if (!SIGN_IN_PATH.test(denyRead) || !nodePath.isAbsolute(denyRead)) return null;
+  return `(version 1)(allow default)(deny network*)(deny file-read* (subpath "${denyRead}"))`;
+}
+
+/** The exact text of the sign-in script for `path` and `id`; null when the path is not safe to write. */
+export function signInScript(path: string, id: DesktopAccountCliId): string | null {
+  if (!SIGN_IN_PATH.test(path) || !nodePath.isAbsolute(path)) return null;
+  const argv = SIGN_IN_ARGV[id];
+  return `#!/bin/zsh -f\nexport PATH=${SCRUBBED_PATH}\nexec '${path}'${argv.map(word => ` ${word}`).join('')}\n`;
+}
+
+export interface ProbeOutcome {
+  /** The exit code; null on a signal, the timeout or a failure to start. */
+  readonly code: number | null;
+  readonly stdout: string;
+}
+
+export interface CliAccountsDeps {
+  readonly home: string;
+  /** Kind and mode of the file at `path`, following links; null when absent. */
+  readonly stat: (path: string) => Promise<{ readonly isFile: boolean; readonly mode: number } | null>;
+  /** `<file> --version`: no shell, scrubbed env, 5 s. Resolves stdout; rejects on any failure. */
+  readonly version: (file: string) => Promise<string>;
+  /** Runs `file args` under the status sandbox (network denied, our data unreadable), empty cwd, scrubbed env, 5 s. */
+  readonly sandboxed: (file: string, args: readonly string[]) => Promise<ProbeOutcome>;
+  /** Makes a fresh private (0700) folder. */
+  readonly makePrivateFolder: () => Promise<string>;
+  /** Creates `path` (must not exist) with `text`, mode 0700. */
+  readonly writeExecutable: (path: string, text: string) => Promise<void>;
+  readonly removeFolder: (path: string) => Promise<void>;
+  /** `execFile(file, args)`, no shell. */
+  readonly open: (file: string, args: readonly string[]) => Promise<void>;
+  readonly setTimer: (callback: () => void, ms: number) => unknown;
+  readonly clearTimer: (handle: unknown) => void;
+}
+
+interface Found {
+  readonly path: string;
+  readonly version?: string;
+  /** For claude: whether this claude has the offline `auth` commands. Always true for the others. */
+  readonly authCommands: boolean;
+}
+
+/** The candidate executables per id: the catalogue's for claude, codex and agy; the same four directories for gemini. */
+export function accountCandidates(home: string): Readonly<Record<DesktopAccountCliId, readonly string[]>> {
+  const catalogue = candidatePaths(home);
+  const dirs = catalogue.codex.map(path => nodePath.dirname(path));
+  return Object.freeze({
+    claude: catalogue.claude,
+    codex: catalogue.codex,
+    gemini: Object.freeze(dirs.map(dir => nodePath.join(dir, 'gemini'))),
+    agy: catalogue.agy,
+  });
+}
+
+/** Whether `claude auth --help` output is the auth command's own help listing both `status` and `login`. */
+export function claudeHasAuthCommands(stdout: string): boolean {
+  if (!stdout.startsWith('Usage: claude auth')) return false;
+  return /^\s+status\b/mu.test(stdout) && /^\s+login\b/mu.test(stdout);
+}
+
+/** The enum a status probe answers. Anything unexpected is `unknown`, never a guess. */
+export function signedInFrom(id: DesktopAccountCliId, outcome: ProbeOutcome): DesktopAccountCli['signedIn'] {
+  if (id === 'codex') return outcome.code === 0 ? 'yes' : outcome.code === 1 ? 'no' : 'unknown';
+  if (id === 'claude') {
+    let loggedIn: unknown;
+    try {
+      loggedIn = (JSON.parse(outcome.stdout) as { loggedIn?: unknown } | null)?.loggedIn;
+    } catch {
+      return 'unknown';
+    }
+    if (loggedIn === true && outcome.code === 0) return 'yes';
+    if (loggedIn === false) return 'no';
+  }
+  return 'unknown';
+}
+
+export interface CliAccounts {
+  list(): Promise<DesktopAccountList>;
+  /** Opens the CLI's own sign-in in Terminal. Errors: `not-found` (not installed), `unavailable`. */
+  signIn(id: DesktopAccountCliId): Promise<void>;
+  /** Removes every sign-in folder still held (quit). */
+  stop(): Promise<void>;
+}
+
+export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
+  const candidates = accountCandidates(deps.home);
+  const pending = new Map<string, unknown>();
+
+  const find = async (id: DesktopAccountCliId): Promise<Found | null> => {
+    let first: string | null = null;
+    for (const path of candidates[id]) {
+      if (!isSafeExecutable(await deps.stat(path))) continue;
+      first ??= path;
+      if (id !== 'claude') break;
+      // The first claude that has the offline auth commands wins; an older one is reported but never probed.
+      const help = await deps.sandboxed(path, CLAUDE_AUTH_HELP).catch(() => ({ code: null, stdout: '' }));
+      if (help.code === 0 && claudeHasAuthCommands(help.stdout)) return withVersion(path, true);
+    }
+    return first === null ? null : withVersion(first, id !== 'claude');
+  };
+
+  const withVersion = async (path: string, authCommands: boolean): Promise<Found> => {
+    const version = parseVersion(await deps.version(path).catch(() => ''));
+    return { path, authCommands, ...(version !== null && ACCOUNT_VERSION.test(version) ? { version } : {}) };
+  };
+
+  const describe = async (id: DesktopAccountCliId): Promise<DesktopAccountCli> => {
+    const found = await find(id);
+    if (found === null) return { id, installed: false, signedIn: 'unknown' };
+    const status = STATUS_ARGV[id];
+    let signedIn: DesktopAccountCli['signedIn'] = 'unknown';
+    if (status !== null && found.authCommands) {
+      const outcome = await deps.sandboxed(found.path, status).catch(() => ({ code: null, stdout: '' }));
+      signedIn = signedInFrom(id, outcome);
+    }
+    return { id, installed: true, ...(found.version === undefined ? {} : { version: found.version }), signedIn };
+  };
+
+  const removeLater = (folder: string): void => {
+    const handle = deps.setTimer(() => {
+      pending.delete(folder);
+      void deps.removeFolder(folder).catch(() => undefined);
+    }, SIGN_IN_CLEANUP_MS);
+    pending.set(folder, handle);
+  };
+
+  return {
+    list: async () => ({ clis: await Promise.all(DESKTOP_ACCOUNT_CLIS.map(describe)) }),
+    signIn: async (id) => {
+      if (!(DESKTOP_ACCOUNT_CLIS as readonly string[]).includes(id)) throw new DesktopSectionError('bad-request');
+      const found = await find(id);
+      if (found === null) throw new DesktopSectionError('not-found');
+      if (!found.authCommands) throw new DesktopSectionError('unavailable');
+      const script = signInScript(found.path, id);
+      if (script === null) throw new DesktopSectionError('unavailable');
+      let folder: string;
+      try {
+        folder = await deps.makePrivateFolder();
+      } catch {
+        throw new DesktopSectionError('unavailable');
+      }
+      removeLater(folder);
+      const file = nodePath.join(folder, 'signin.command');
+      try {
+        await deps.writeExecutable(file, script);
+        await deps.open(OPEN, ['-a', 'Terminal', file]);
+      } catch {
+        throw new DesktopSectionError('unavailable');
+      }
+    },
+    stop: async () => {
+      const folders = [...pending];
+      pending.clear();
+      await Promise.all(folders.map(async ([folder, handle]) => {
+        deps.clearTimer(handle);
+        await deps.removeFolder(folder).catch(() => undefined);
+      }));
+    },
+  };
+}
+
+function run(file: string, args: readonly string[], options: { cwd: string }): Promise<ProbeOutcome> {
+  return new Promise(resolve => {
+    execFile(file, [...args], {
+      timeout: ACCOUNT_PROBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: PROBE_OUTPUT_BUFFER, shell: false, windowsHide: true,
+      env: scrubbedEnvironment(), cwd: options.cwd, encoding: 'utf8',
+    }, (error, stdout) => {
+      const code = error === null ? 0 : typeof (error as { code?: unknown }).code === 'number' && (error as { killed?: boolean }).killed !== true
+        ? (error as { code: number }).code : null;
+      resolve({ code, stdout: String(stdout) });
+    });
+  });
+}
+
+/** The real dependencies. `denyRead` is this app's data folder, which no status probe may read. */
+export function nodeCliAccountsDeps(denyRead: string): CliAccountsDeps {
+  const profile = statusSandboxProfile(denyRead);
+  return {
+    home: homedir(),
+    stat: async (path) => {
+      try {
+        const info = await nodeFs.stat(path);
+        return { isFile: info.isFile(), mode: info.mode };
+      } catch {
+        return null;
+      }
+    },
+    version: async (file) => {
+      const outcome = await run(file, ['--version'], { cwd: homedir() });
+      if (outcome.code !== 0) throw new Error('version failed');
+      return outcome.stdout;
+    },
+    sandboxed: async (file, args) => {
+      if (profile === null) return { code: null, stdout: '' };
+      const folder = await nodeFs.mkdtemp(nodePath.join(tmpdir(), 'gimpshop-account-probe-'));
+      try {
+        return await run(SANDBOX_EXEC, ['-p', profile, file, ...args], { cwd: folder });
+      } finally {
+        await nodeFs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+      }
+    },
+    makePrivateFolder: async () => {
+      const folder = await nodeFs.mkdtemp(nodePath.join(tmpdir(), 'gimpshop-signin-'));
+      await nodeFs.chmod(folder, 0o700);
+      return folder;
+    },
+    writeExecutable: async (path, text) => {
+      await nodeFs.writeFile(path, text, { mode: 0o700, flag: 'wx' });
+      await nodeFs.chmod(path, 0o700);
+    },
+    removeFolder: path => nodeFs.rm(path, { recursive: true, force: true }),
+    open: (file, args) => new Promise((resolve, reject) => {
+      execFile(file, [...args], { shell: false, timeout: ACCOUNT_PROBE_TIMEOUT_MS, env: scrubbedEnvironment() }, error => {
+        if (error) reject(new Error('open failed'));
+        else resolve();
+      });
+    }),
+    setTimer: (callback, ms) => {
+      const handle = setTimeout(callback, ms);
+      handle.unref();
+      return handle;
+    },
+    clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  };
+}
