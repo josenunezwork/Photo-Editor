@@ -6,6 +6,7 @@ import type * as RoleMethodLibrary from '@/lib/automation/generalImage/projectRo
 import type * as RoleMethodMemory from '@/lib/automation/generalImage/projectRoleMethodMemory';
 import type * as RoleBatch from '@/lib/automation/generalImage/projectRoleBatch';
 import type * as RoleSynthesis from '@/lib/automation/generalImage/projectMethodSynthesis';
+import type * as RecordedPrograms from '@/ui/projects/recorded-lazy/projectRunAutomationPrograms';
 import type { ProjectRoleBatchRow, ProjectRolePhotoReader } from '@/lib/automation/generalImage/projectRoleBatch';
 import type { ProjectRoleMethod, ProjectRolePhoto } from '@/lib/automation/generalImage/projectMethodSynthesis';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
@@ -31,18 +32,20 @@ interface RoleRuntime {
   readonly memory: typeof RoleMethodMemory;
   readonly batch: typeof RoleBatch;
   readonly synthesis: typeof RoleSynthesis;
+  readonly recorded: typeof RecordedPrograms;
 }
 
 // The role runner shares the image task's code, so Project Methods fetches it when this panel opens
 // instead of carrying it in the Project Methods closure.
 async function loadRoleRuntime(): Promise<RoleRuntime> {
-  const [library, memory, batch, synthesis] = await Promise.all([
+  const [library, memory, batch, synthesis, recorded] = await Promise.all([
     import('@/lib/automation/generalImage/projectRoleMethodLibrary'),
     import('@/lib/automation/generalImage/projectRoleMethodMemory'),
     import('@/lib/automation/generalImage/projectRoleBatch'),
     import('@/lib/automation/generalImage/projectMethodSynthesis'),
+    import('@/ui/projects/recorded-lazy/projectRunAutomationPrograms'),
   ]);
-  return { library, memory, batch, synthesis };
+  return { library, memory, batch, synthesis, recorded };
 }
 
 const filename = (title: string) => title.replace(/\.[a-z0-9]+$/i, '').replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 80) || 'Photo';
@@ -78,8 +81,10 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   const title = (id: string) => photos.find(photo => photo.id === id)?.title ?? id;
   const remembered = useMemo(() => runtime?.memory.listRememberedProjectEdits({ id: projectId, createdAt }).filter(entry => !repeatGoal
     || normalized(entry.roleProgram.description) === normalized(repeatGoal)) ?? [], [runtime, projectId, createdAt, repeatGoal]);
-  const savedMethods = stored?.methods.filter(item => !repeatGoal
-    || normalized(item.program.description) === normalized(repeatGoal)) ?? [];
+  // Run Automation… names a saved recorded automation; its RoleProgram is offered directly, and methods saved from it match.
+  const recorded = useMemo(() => repeatGoal && runtime ? runtime.recorded.recordedRoleProgramsNamedV1(repeatGoal) : [], [runtime, repeatGoal]);
+  const goals = new Set([repeatGoal, ...recorded.map(entry => entry.program.description)].filter(Boolean).map(value => normalized(value!)));
+  const savedMethods = stored?.methods.filter(item => !repeatGoal || goals.has(normalized(item.program.description))) ?? [];
 
   useEffect(() => {
     let active = true;
@@ -155,8 +160,12 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   const { MAX_ROLE_METHOD_PHOTOS, synthesizeProjectRoleMethod } = runtime.synthesis;
 
   return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
-    {!remembered.length && !savedMethods.length
+    {!remembered.length && !savedMethods.length && !recorded.length
       ? <p className="text-xs text-secondary">{repeatGoal ? COPY.noMatch : COPY.empty}</p> : null}
+    {recorded.length ? <ul className="flex flex-wrap gap-2">{recorded.map(entry => <li key={entry.id}>
+      <button className={BUTTON} type="button" disabled={busy} aria-pressed={program === entry.program}
+        onClick={() => chooseProgram(entry.program, null)}>{entry.name}</button>
+    </li>)}</ul> : null}
     {remembered.length ? <div className="grid gap-1">
       <p className="text-xs text-secondary">{COPY.remembered}</p>
       <ul className="flex flex-wrap gap-2">{remembered.map(entry => <li key={entry.entryId}>
