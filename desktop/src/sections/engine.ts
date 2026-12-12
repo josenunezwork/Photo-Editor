@@ -1,21 +1,46 @@
 // The `engine` section: the bridge's door to the engine supervisor. `engine.start` and `engine.stop`
 // answer a person's click only (ADR 0255 rule 3); the token crosses only as `engine.pairing` or the
-// first load's `#engine=` fragment, and is never logged.
+// first load's `#engine=` fragment, and is never logged. A packaged app carries the engine in
+// `Contents/Resources/engine/` and starts it as an Electron utility process; `desktop.json` (repo mode)
+// is a developer override.
+//
+// `engine.setup`, `engine.configure` and `engine.startSandbox` (engineSetup.ts): what the bundled engine will
+// use, the person's planner and per-provider key switches (default off; a change applies at the next start),
+// and a one-click start of an installed colima profile or Docker Desktop. A sandbox started while the engine
+// runs is used after the next engine start; nothing restarts the engine. At quit, after the engine has
+// drained, colima is stopped only if this app started it.
 
 import { execFile, spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect } from 'node:net';
+import { homedir } from 'node:os';
+
+import { safeStorage, utilityProcess } from 'electron';
 
 import { DESKTOP_APP_ORIGIN } from '../../../src/lib/platform/host/desktopBridgeContract';
+import {
+  configureEngine,
+  createSandboxControl,
+  engineSetup,
+  nodeSetupFs,
+  prepareBundledStart,
+  type EngineSetupDeps,
+} from '../engineSetup';
+import { writeFileAtomic } from '../folderGrants';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 import {
   createEngineSupervisor,
   ENGINE_DRAIN_WAIT_MS,
   ENGINE_HOST,
   ENGINE_PORT,
+  runBundledEngineSmoke,
   type ChildLike,
   type EngineSupervisor,
+  type ForkedChildLike,
+  type ForkLike,
 } from '../engineSupervisor';
+import { createKeyStore } from './keys';
 
 /** How long the section's `start` waits for the pairing line before the window loads without it. */
 const FIRST_LOAD_WAIT_MS = 18_000;
@@ -39,9 +64,69 @@ function startTimeOf(pid: number): Promise<string | null> {
   });
 }
 
-export function createSection(context: SectionContext): DesktopSection {
+/**
+ * `utilityProcess.fork` as the supervisor's `fork`: resolves once the child has a pid (its `spawn`
+ * event), rejects if it exits first. Exit carries only a code; an exit before the supervisor listens
+ * is replayed to it.
+ */
+const forkUtility: ForkLike = (entry, args, options) => new Promise<ForkedChildLike>((resolve, reject) => {
+  const child = utilityProcess.fork(entry, [...args], { stdio: 'pipe', serviceName: options.serviceName, env: { ...options.env } });
+  const events = new EventEmitter();
+  let exitCode = undefined as number | undefined;
+  let spawned = false;
+  const adapter: ForkedChildLike = {
+    get pid() { return child.pid; },
+    stdout: child.stdout,
+    stderr: child.stderr,
+    on(event: 'exit' | 'error', listener: (...values: never[]) => void) {
+      events.on(event, listener as (...values: unknown[]) => void);
+      if (event === 'exit' && exitCode !== undefined) {
+        const code = exitCode;
+        queueMicrotask(() => (listener as (code: number | null, signal: string | null) => void)(code, null));
+      }
+      return adapter;
+    },
+    kill: () => child.kill(),
+  } as ForkedChildLike;
+  child.once('spawn', () => { spawned = true; resolve(adapter); });
+  child.on('exit', (code) => {
+    exitCode = code;
+    if (!spawned) reject(new Error('the engine exited before it started'));
+    else events.emit('exit', code, null);
+  });
+  child.on('error', () => { events.emit('error', new Error('engine utility process error')); });
+});
+
+/** execFile, no shell: resolves stdout, rejects on a non-zero exit, a signal or the timeout. */
+function execTool(file: string, args: readonly string[], options: { readonly timeoutMs: number; readonly env: Readonly<Record<string, string>> }): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(file, [...args], { timeout: options.timeoutMs, killSignal: 'SIGKILL', shell: false, env: { ...options.env }, cwd: '/', encoding: 'utf8', maxBuffer: 1024 * 1024 }, (error, stdout) => {
+      if (error) reject(new Error('command failed'));
+      else resolve(String(stdout));
+    });
+  });
+}
+
+function nodeSetupDeps(context: SectionContext): EngineSetupDeps {
+  return {
+    ...nodeSetupFs(),
+    home: homedir(),
+    userDataPath: context.userDataPath,
+    resourcesPath: process.resourcesPath,
+    writeAtomic: writeFileAtomic,
+    exec: execTool,
+    keys: createKeyStore(context.userDataPath, safeStorage),
+  };
+}
+
+export function createSection(context: SectionContext, injected?: { readonly setup?: EngineSetupDeps }): DesktopSection {
+  const setupDeps = injected?.setup ?? nodeSetupDeps(context);
+  const sandbox = createSandboxControl(setupDeps);
   const supervisor: EngineSupervisor = createEngineSupervisor({
     userDataPath: context.userDataPath,
+    resourcesPath: setupDeps.resourcesPath,
+    fork: forkUtility,
+    prepareBundled: () => prepareBundledStart(setupDeps),
     spawn: (command, args, options) => spawn(command, [...args], { ...options, stdio: [...options.stdio] }) as unknown as ChildLike,
     isListening,
     kill: (pid, signal) => { process.kill(pid, signal); },
@@ -50,12 +135,22 @@ export function createSection(context: SectionContext): DesktopSection {
   });
 
   const reply = () => ({ state: supervisor.status().state });
+  const setupReply = async () => (await engineSetup(setupDeps)).reply;
 
   return {
     handlers: {
       'engine.status': () => reply(),
       'engine.start': async () => { await supervisor.start(); return reply(); },
       'engine.stop': async () => { await supervisor.stop(); return reply(); },
+      'engine.setup': () => setupReply(),
+      'engine.configure': async (request) => {
+        if (await configureEngine(setupDeps, request) !== 'saved') throw new DesktopSectionError('bad-request');
+        return setupReply();
+      },
+      'engine.startSandbox': async () => {
+        await sandbox.start();
+        return setupReply();
+      },
       'engine.pairing': () => {
         const token = supervisor.pairing();
         if (token === null) throw new DesktopSectionError('unavailable');
@@ -79,7 +174,9 @@ export function createSection(context: SectionContext): DesktopSection {
       // SIGTERM only, then hold the app open while the engine settles its ledger: closing its stdout
       // pipe early could end a draining engine that is still writing.
       await supervisor.stop();
-      await supervisor.waitForExit(ENGINE_DRAIN_WAIT_MS);
+      const drained = await supervisor.waitForExit(ENGINE_DRAIN_WAIT_MS);
+      // colima goes only after the engine has drained, and only if this app started it.
+      if (drained) await sandbox.stopIfStarted();
     },
     smoke: () => smokeEngine(context, supervisor),
   };
@@ -117,11 +214,19 @@ function stubReply(request: IncomingMessage, response: ServerResponse, seen: { o
 }
 
 /**
- * The agentic build's CSP allows only `http://127.0.0.1:48732`, so the stub must stand on the engine's
- * own port to be reachable at all. When that port is taken the CORS checks are skipped and said so.
+ * Nothing is started in smoke: `not-configured` without a bundle, `stopped` in a packaged build. A
+ * packaged build also runs the bundled engine's own `--smoke` (`bundled-engine-smoke`; the package
+ * script requires it). The agentic build's CSP allows only `http://127.0.0.1:48732`, so the CORS stub
+ * must stand on the engine's own port to be reachable at all. When that port is taken the CORS checks
+ * are skipped and said so.
  */
 async function smokeEngine(context: SectionContext, supervisor: EngineSupervisor): Promise<Record<string, boolean>> {
-  const checks: Record<string, boolean> = { 'not-configured-in-smoke': supervisor.status().state === 'not-configured' };
+  const state = supervisor.status().state;
+  const checks: Record<string, boolean> = { 'nothing-started-in-smoke': state === 'not-configured' || state === 'stopped' };
+  const launch = supervisor.launch();
+  if (launch?.mode === 'bundled') {
+    checks['bundled-engine-smoke'] = await runBundledEngineSmoke({ entry: launch.entry, userDataPath: context.userDataPath, fork: forkUtility });
+  }
   const window = context.getWindow();
   if (!isScriptable(window)) return { ...checks, 'renderer-scriptable': false };
   if (await isListening(ENGINE_HOST, ENGINE_PORT)) {

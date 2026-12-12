@@ -260,7 +260,7 @@ export function createKeyStore(directory: string, safeStorage: SafeStorageLike):
 // - Only `response.status` is read; the body is cancelled unread. The reply is one of five results and nothing else:
 //   no key, header, status text or body reaches a reply, an error or a log.
 // - One test per provider per 5 s; a click inside that answers `rate-limited` without a request.
-// - Both endpoints list models and are free (prices: docs/adr/draft-desk-accounts-shell.md).
+// - Both endpoints list models and are free (prices: docs/adr/0274-draft-adr-the-desktop-shell-s-accounts-section-key-hint-and.md).
 
 export type KeyTestResult = (typeof DESKTOP_KEY_TEST_RESULTS)[number];
 export const KEY_TEST_TIMEOUT_MS = 10_000;
@@ -293,9 +293,12 @@ export function createKeyTester(store: Pick<KeyStore, 'get'>, fetchImpl: KeyTest
       const at = now();
       const previous = lastTest.get(provider);
       if (previous !== undefined && at - previous < KEY_TEST_MIN_INTERVAL_MS) return { result: 'rate-limited' };
-      const key = await store.get(provider);
-      if (key === null) throw new DesktopSectionError('not-found');
       lastTest.set(provider, at);
+      const key = await store.get(provider);
+      if (key === null) {
+        lastTest.delete(provider);
+        throw new DesktopSectionError('not-found');
+      }
       const { url, headers } = keyTestRequest(provider, key);
       let status: number;
       try {

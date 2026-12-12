@@ -108,3 +108,41 @@ describe('engine setup channels', () => {
     ]) expect(request('engine.configure', bad), JSON.stringify(bad)).toBe(false);
   });
 });
+
+describe('review round 1 fixes', () => {
+  const withPlanner = (planner: unknown, keyUse = { openai: false, gemini: false }) => ({ ...SETUP, planner, keyUse });
+
+  it('engine setup replies never show a key-backed planner chosen while its key switch is off', () => {
+    expect(reply('engine.setup', withPlanner({ chosen: 'openai', choices: ['openai'] }))).toBe(false);
+    expect(reply('engine.setup', withPlanner({ chosen: 'gemini', choices: ['gemini'] }))).toBe(false);
+    expect(reply('engine.setup', withPlanner({ chosen: 'openai', choices: ['openai'] }, { openai: true, gemini: false }))).toBe(true);
+    expect(reply('engine.configure', withPlanner({ chosen: 'openai', choices: ['openai'] }))).toBe(false);
+  });
+
+  it('engine setup replies name a chosen planner only from its choices', () => {
+    expect(reply('engine.setup', { ...SETUP, planner: { chosen: 'codex-cli', choices: ['claude-cli'] } })).toBe(false);
+    expect(reply('engine.setup', { ...SETUP, planner: { chosen: null, choices: ['claude-cli'] } })).toBe(true);
+  });
+
+  it('a version cannot carry a token-shaped string', () => {
+    const token = 'sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKlMnO';
+    expect(token).toHaveLength(64);
+    expect(reply('accounts.list', { clis: [{ ...CLI, version: token }] })).toBe(false);
+    expect(reply('accounts.list', { clis: [{ ...CLI, version: '2.1.0+b3' }] })).toBe(true);
+  });
+
+  it('a sparse array is refused, not passed on with holes', () => {
+    // eslint-disable-next-line no-sparse-arrays
+    expect(reply('accounts.list', { clis: [, CLI] })).toBe(false);
+    expect(reply('accounts.list', { clis: new Array(2) })).toBe(false);
+    expect(reply('keys.describe', { providers: new Array(1) })).toBe(false);
+    expect(parseEvent('accounts.changed', { clis: new Array(2) })).toBeUndefined();
+  });
+
+  it('a CLI that is not installed cannot be signed in or carry a version', () => {
+    expect(reply('accounts.list', { clis: [{ id: 'claude', installed: false, version: '1.0', signedIn: 'yes' }] })).toBe(false);
+    expect(reply('accounts.list', { clis: [{ id: 'claude', installed: false, signedIn: 'yes' }] })).toBe(false);
+    expect(reply('accounts.list', { clis: [{ id: 'claude', installed: false, version: '1.0', signedIn: 'unknown' }] })).toBe(false);
+    expect(reply('accounts.list', { clis: [{ id: 'claude', installed: false, signedIn: 'unknown' }] })).toBe(true);
+  });
+});

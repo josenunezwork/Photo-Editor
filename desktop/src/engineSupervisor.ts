@@ -1,17 +1,26 @@
 // Starts, watches and stops the local image engine for the desktop app. It never runs a shell, never
 // reads a key, and never signals a process it cannot prove it started.
 //
-// - Settings: `<userData>/desktop.json` `{ engineRepo, nodePath, autoStart }`. Missing or invalid is
-//   `not-configured`. A GUI app has no shell PATH, so `nodePath` is required and absolute.
+// - Settings: `<userData>/desktop.json` `{ engineRepo, nodePath, autoStart }` (a developer override: repo
+//   mode). A GUI app has no shell PATH, so `nodePath` is required and absolute. When it is missing or
+//   invalid and the app carries `<resources>/engine/scripts/generalImageWorker/engine.mjs`, the engine is
+//   the bundled one (bundled mode); with neither the state is `not-configured`.
 // - Start: `nodePath <engineRepo>/scripts/engine-launch.mjs --origin gimpshop://app`, its own process
 //   group, piped stdio, PATH = repo tools, then node's folder, then a short system PATH.
+// - Bundled start: `utilityProcess.fork(<bundle>, ['--origin', 'gimpshop://app'])` (an injected `fork`)
+//   with an allowlisted environment: no provider key is inherited, and the engine's saved settings are
+//   `<userData>/engine-settings.json`, never the owner's `~/.config/gimpshop/engine.json`.
 // - The engine prints its pairing line once; the token is kept in memory only. Every 64-hex run in
 //   the engine's output is replaced by `<token>` before it reaches `<userData>/logs/engine.log`.
 // - `<userData>/engine.pid` holds `{ pid, pgid, startedAt }` (`startedAt` = `ps -o lstart=`). Before
 //   any signal the start time is checked again; a mismatch means the PID was reused and nothing is sent.
 // - Stop is SIGTERM to the group and nothing more: the engine settles its spending ledger for up to
 //   120 s (README "Spending Ledger Limits"), so SIGKILL is never sent. The state is `draining` until the
-//   process exits; a live recorded PID found at launch is also `draining`, then a start.
+//   process exits; a live recorded PID found at launch is also `draining`, then a start. A bundled engine
+//   has no process group: stop is one `kill()` (SIGTERM to its pid), sent once.
+// - Before each bundled start, an injected `prepareBundled` (engineSetup.ts) writes the engine's settings file
+//   and may add `OPENAI_API_KEY` / `GEMINI_API_KEY` (only those names) for providers the person allowed. It
+//   answering null (no planner) means no fork and `failed`. The environment is never logged.
 
 import * as fs from 'node:fs';
 import * as nodePath from 'node:path';
@@ -27,6 +36,14 @@ const SYSTEM_PATH = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', 
 const PAIRING_LINE = /^Open the editor connected to it: gimpshop:\/\/app\/#engine=([0-9a-f]{64})$/u;
 const HEX_RUN = /[0-9a-fA-F]{64,}/gu;
 const TOKEN_HEX_LENGTH = 64;
+/** The bundled engine, relative to the app's resources folder (electron-builder `extraResources`). */
+export const BUNDLED_ENGINE_ENTRY = ['engine', 'scripts', 'generalImageWorker', 'engine.mjs'] as const;
+export const ENGINE_SERVICE_NAME = 'GIMPshop Image Engine';
+/** The only variables a bundled engine inherits; PATH and GIMPSHOP_ENGINE_SETTINGS are set, never inherited. */
+export const BUNDLED_ENV_KEYS = ['HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TMPDIR'] as const;
+/** How long the bundled `--smoke` may take before it counts as failed. */
+export const BUNDLED_SMOKE_TIMEOUT_MS = 60_000;
+const SMOKE_PASS = /^PASS: engine smoke/u;
 
 /** Hex characters at the end of `text`, counted backward: an end-anchored regex rescans from every start (quadratic). */
 function trailingHexLength(text: string): number {
@@ -49,11 +66,16 @@ function isHexCode(code: number): boolean {
 const HOLDOUT = /held-?out|hold-?out/iu;
 
 /** Why the last start failed, for the log and the tests; the bridge carries only the state. */
-export type EngineFailure = 'engine-tools-missing' | 'spawn-failed' | 'exited' | 'pid-file';
+export type EngineFailure = 'engine-tools-missing' | 'spawn-failed' | 'exited' | 'pid-file' | 'no-planner' | 'settings';
+/** The only variables `prepareBundled` may add to the bundled engine's environment. */
+export const BUNDLED_KEY_ENV_NAMES = ['OPENAI_API_KEY', 'GEMINI_API_KEY'] as const;
 
 export interface EngineConfig { readonly engineRepo: string; readonly nodePath: string; readonly autoStart: boolean }
+/** How the engine starts: the desktop.json checkout (repo) or the copy inside the app (bundled). */
+export type EngineLaunch = ({ readonly mode: 'repo' } & EngineConfig) | { readonly mode: 'bundled'; readonly entry: string };
 export interface EngineStatus { readonly state: DesktopEngineState; readonly failure?: EngineFailure }
-interface PidRecord { readonly pid: number; readonly pgid: number; readonly startedAt: string }
+/** `<userData>/engine.pid`. `mode` is written only for a bundled engine; main's records have none and read as repo. */
+interface PidRecord { readonly pid: number; readonly pgid: number; readonly startedAt: string; readonly mode?: 'bundled' }
 
 export interface ReadableLike { on(event: 'data', listener: (chunk: Buffer | string) => void): unknown }
 export interface ChildLike {
@@ -70,9 +92,23 @@ export interface SpawnOptionsLike {
   readonly env: Readonly<Record<string, string>>;
 }
 
+/** `utilityProcess.fork` options, as the section passes them. */
+export interface ForkOptionsLike {
+  readonly stdio: 'pipe';
+  readonly serviceName: string;
+  readonly env: Readonly<Record<string, string>>;
+}
+/** A forked utility process: `kill()` is SIGTERM to its own pid. Resolves once it has a pid (or throws). */
+export interface ForkedChildLike extends ChildLike { kill(): boolean }
+export type ForkLike = (entry: string, args: readonly string[], options: ForkOptionsLike) => Promise<ForkedChildLike>;
+
 export interface SupervisorDeps {
   readonly userDataPath: string;
   readonly spawn: (command: string, args: readonly string[], options: SpawnOptionsLike) => ChildLike;
+  /** Starts the bundled engine (`utilityProcess.fork`); absent outside Electron. */
+  readonly fork?: ForkLike;
+  /** The app's resources folder (`process.resourcesPath`); the bundled engine is looked for there. */
+  readonly resourcesPath?: string;
   /** True when something accepts connections on host:port. */
   readonly isListening: (host: string, port: number) => Promise<boolean>;
   /** `process.kill`; `signal` 0 only probes. Throws when the process does not exist. */
@@ -83,6 +119,11 @@ export interface SupervisorDeps {
   /** The environment the child inherits (minus PATH and Electron's own variables). */
   readonly baseEnv?: Readonly<Record<string, string | undefined>>;
   readonly pollMs?: number;
+  /**
+   * Runs before each bundled fork: writes the engine's settings and returns extra environment (key variables of
+   * allowed providers only). Null: there is no planner, so nothing is forked. Absent: the plain allowlisted env.
+   */
+  readonly prepareBundled?: () => Promise<{ readonly env: Readonly<Record<string, string>> } | null>;
 }
 
 export interface EngineSupervisor {
@@ -96,6 +137,8 @@ export interface EngineSupervisor {
   /** Resolves once no engine of ours is running, or after `timeoutMs`. */
   waitForExit(timeoutMs: number): Promise<boolean>;
   readConfig(): EngineConfig | null;
+  /** How a start would launch the engine now, or null when there is nothing to start. */
+  launch(): EngineLaunch | null;
 }
 
 /** Replaces every run of 64 or more hex digits with `<token>`. */
@@ -131,6 +174,32 @@ export function readEngineConfig(userDataPath: string, exists: (path: string) =>
   return { engineRepo: repo, nodePath: nodePath.resolve(node), autoStart: autoStart === true };
 }
 
+/** The bundled engine's entry under `resourcesPath`. */
+export function bundledEngineEntry(resourcesPath: string): string {
+  return nodePath.join(resourcesPath, ...BUNDLED_ENGINE_ENTRY);
+}
+
+/** desktop.json wins; else the bundled engine when the app carries one; else null (`not-configured`). */
+export function resolveEngineLaunch(userDataPath: string, resourcesPath: string | undefined, exists: (path: string) => boolean = fs.existsSync): EngineLaunch | null {
+  const config = readEngineConfig(userDataPath, exists);
+  if (config !== null) return { mode: 'repo', ...config };
+  if (resourcesPath === undefined || resourcesPath === '' || HOLDOUT.test(resourcesPath)) return null;
+  const entry = bundledEngineEntry(resourcesPath);
+  return exists(entry) ? { mode: 'bundled', entry } : null;
+}
+
+/** The bundled engine's whole environment: the allowlist, a system PATH and the app's own settings file. */
+export function bundledEngineEnv(base: Readonly<Record<string, string | undefined>>, userDataPath: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const key of BUNDLED_ENV_KEYS) {
+    const value = base[key];
+    if (value !== undefined) env[key] = value;
+  }
+  env.PATH = SYSTEM_PATH.join(':');
+  env.GIMPSHOP_ENGINE_SETTINGS = nodePath.join(userDataPath, 'engine-settings.json');
+  return env;
+}
+
 /** PATH for the engine: repo tools, node's own folder, then a short system PATH. Never the shell's. */
 export function enginePath(config: EngineConfig): string {
   return [nodePath.join(config.engineRepo, 'node_modules', '.bin'), nodePath.dirname(config.nodePath), ...SYSTEM_PATH].join(':');
@@ -152,10 +221,18 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
   const logFile = nodePath.join(logDir, 'engine.log');
   const pollMs = deps.pollMs ?? 500;
 
-  let state: DesktopEngineState = readEngineConfig(deps.userDataPath) === null ? 'not-configured' : 'stopped';
+  const launchOf = (): EngineLaunch | null => resolveEngineLaunch(deps.userDataPath, deps.resourcesPath);
+  let state: DesktopEngineState = launchOf() === null ? 'not-configured' : 'stopped';
   let failure = undefined as EngineFailure | undefined;
   let token = null as string | null;
   let child = null as ChildLike | null;
+  /** The forked bundled engine, for its `kill()`; null in repo mode. */
+  let forked = null as ForkedChildLike | null;
+  /** True once a bundled engine was sent its one SIGTERM. */
+  let termSent = false;
+  /** A bundled start is under way (no child yet); a stop meanwhile is applied once it has a pid. */
+  let forkPending = false;
+  let stopAfterFork = false;
   let record = null as PidRecord | null;
   let stopRequested = false;
   let startAfterDrain = false;
@@ -193,9 +270,9 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
     try {
       const raw: unknown = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
       if (!isRecord(raw)) return null;
-      const { pid, pgid, startedAt } = raw;
+      const { pid, pgid, startedAt, mode } = raw;
       if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(pgid) || (pid as number) <= 1 || (pgid as number) <= 1 || typeof startedAt !== 'string' || startedAt === '') return null;
-      return { pid: pid as number, pgid: pgid as number, startedAt };
+      return mode === 'bundled' ? { pid: pid as number, pgid: pgid as number, startedAt, mode } : { pid: pid as number, pgid: pgid as number, startedAt };
     } catch {
       return null;
     }
@@ -210,6 +287,8 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
 
   function settleExit(): void {
     child = null;
+    forked = null;
+    termSent = false;
     record = null;
     removePidFile();
     const waiters = exitWaiters;
@@ -294,13 +373,28 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
   async function start(): Promise<EngineStatus> {
     if (state === 'starting' || state === 'running') return status();
     if (state === 'draining') { startAfterDrain = true; return status(); }
-    const config = readEngineConfig(deps.userDataPath);
-    if (config === null) { setState('not-configured'); return status(); }
-    if (!fs.existsSync(config.nodePath) || !fs.existsSync(nodePath.join(config.engineRepo, 'node_modules', '.bin', 'vite-node'))) {
+    const launch = launchOf();
+    if (launch === null) { setState('not-configured'); return status(); }
+    if (launch.mode === 'repo' && (!fs.existsSync(launch.nodePath) || !fs.existsSync(nodePath.join(launch.engineRepo, 'node_modules', '.bin', 'vite-node')))) {
       setState('failed', 'engine-tools-missing');
       return status();
     }
+    if (launch.mode === 'repo') return launchEngine(launch);
+    // From here until the fork has a pid there is no child to stop; a stop meanwhile is applied after.
+    forkPending = true;
+    stopAfterFork = false;
+    let started: EngineStatus;
+    try {
+      started = await launchEngine(launch);
+    } finally {
+      forkPending = false;
+    }
+    if (!stopAfterFork) return started;
+    stopAfterFork = false;
+    return stop();
+  }
 
+  async function launchEngine(launch: EngineLaunch): Promise<EngineStatus> {
     // An engine we started in an earlier session may still be settling its ledger.
     const recorded = readPidRecord();
     if (recorded !== null) {
@@ -315,6 +409,9 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
     }
     if (await deps.isListening(ENGINE_HOST, ENGINE_PORT)) { setState('port-busy'); return status(); }
 
+    if (launch.mode === 'bundled') return startBundled(launch.entry);
+    const config: EngineConfig = { engineRepo: launch.engineRepo, nodePath: launch.nodePath, autoStart: launch.autoStart };
+
     let spawned: ChildLike;
     try {
       spawned = deps.spawn(config.nodePath, [nodePath.join(config.engineRepo, 'scripts', 'engine-launch.mjs'), '--origin', DESKTOP_APP_ORIGIN], {
@@ -327,12 +424,53 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
       setState('failed', 'spawn-failed');
       return status();
     }
+    return watchChild(spawned, null);
+  }
+
+  /** Forks the bundled engine as a utility process; it ends with the app (no group, no detach). */
+  async function startBundled(entry: string): Promise<EngineStatus> {
+    if (deps.fork === undefined) { setState('failed', 'spawn-failed'); return status(); }
+    // `starting` before the fork resolves, so a second click cannot fork twice.
+    setState('starting');
+    const env = bundledEngineEnv(deps.baseEnv ?? process.env, deps.userDataPath);
+    if (deps.prepareBundled !== undefined) {
+      let prepared: { readonly env: Readonly<Record<string, string>> } | null;
+      try {
+        prepared = await deps.prepareBundled();
+      } catch {
+        setState('failed', 'settings');
+        return status();
+      }
+      if (prepared === null) { setState('failed', 'no-planner'); return status(); }
+      for (const name of BUNDLED_KEY_ENV_NAMES) {
+        const value = prepared.env[name];
+        if (typeof value === 'string' && value !== '') env[name] = value;
+      }
+    }
+    let spawned: ForkedChildLike;
+    try {
+      spawned = await deps.fork(entry, ['--origin', DESKTOP_APP_ORIGIN], {
+        stdio: 'pipe',
+        serviceName: ENGINE_SERVICE_NAME,
+        env,
+      });
+    } catch {
+      setState('failed', 'spawn-failed');
+      return status();
+    }
+    return watchChild(spawned, spawned);
+  }
+
+  /** Shared by both modes: pid check, pairing-line reader, exit handling and the PID file. */
+  async function watchChild(spawned: ChildLike, fork: ForkedChildLike | null): Promise<EngineStatus> {
     const pid = spawned.pid;
     if (pid === undefined || !Number.isSafeInteger(pid) || pid <= 1) {
       setState('failed', 'spawn-failed');
       return status();
     }
     child = spawned;
+    forked = fork;
+    termSent = false;
     stopRequested = false;
     setState('starting');
     readLines(spawned.stdout, 'stdout');
@@ -347,7 +485,7 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
       log('no start time for the engine process');
       return status();
     }
-    record = { pid, pgid: pid, startedAt };
+    record = fork === null ? { pid, pgid: pid, startedAt } : { pid, pgid: pid, startedAt, mode: 'bundled' };
     try {
       fs.mkdirSync(deps.userDataPath, { recursive: true });
       fs.writeFileSync(pidFile, `${JSON.stringify(record)}\n`, { mode: 0o600 });
@@ -359,6 +497,7 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
 
   async function stop(): Promise<EngineStatus> {
     startAfterDrain = false;
+    if (forkPending) { stopAfterFork = true; return status(); }
     const entry = record ?? readPidRecord();
     if (entry === null) {
       // A child whose start time could not be read is never signalled; its exit still settles the state.
@@ -370,6 +509,22 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
       // The PID was reused, or the process is gone: never signal it.
       log('recorded engine is not ours; no signal sent');
       if (child === null) { record = null; removePidFile(); setState('stopped'); }
+      return status();
+    }
+    if (entry.mode === 'bundled') {
+      // One SIGTERM to the engine's own pid, never a second signal: a repeat stop (a click, then quit)
+      // only waits for the drain already under way.
+      if (termSent) return status();
+      termSent = true;
+      stopRequested = true;
+      try {
+        if (forked !== null) forked.kill(); else deps.kill(entry.pid, 'SIGTERM');
+        log('sent SIGTERM to the engine');
+      } catch {
+        log('SIGTERM was not delivered');
+      }
+      if (state !== 'stopped') setState('draining');
+      if (child === null) pollRecorded(entry);
       return status();
     }
     stopRequested = true;
@@ -388,7 +543,7 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
     if (recorded !== null && child === null && record === null) {
       if (await isOurs(recorded)) {
         record = recorded;
-        startAfterDrain = autoStart && readEngineConfig(deps.userDataPath) !== null;
+        startAfterDrain = autoStart && launchOf() !== null;
         setState('draining');
         pollRecorded(recorded);
         return status();
@@ -414,5 +569,48 @@ export function createEngineSupervisor(deps: SupervisorDeps): EngineSupervisor {
     pairing: () => (state === 'running' ? token : null),
     waitForExit,
     readConfig: () => readEngineConfig(deps.userDataPath),
+    launch: launchOf,
   };
+}
+
+export interface BundledSmokeDeps {
+  readonly entry: string;
+  readonly userDataPath: string;
+  readonly fork: ForkLike;
+  readonly baseEnv?: Readonly<Record<string, string | undefined>>;
+  readonly timeoutMs?: number;
+}
+
+/**
+ * Forks the bundled engine with `--smoke` (provider-free replay on a private loopback port), waits for
+ * its PASS line, then sends one `kill()` and waits for the exit. True only for PASS within the cap.
+ */
+export async function runBundledEngineSmoke(deps: BundledSmokeDeps): Promise<boolean> {
+  let smokeChild: ForkedChildLike;
+  try {
+    smokeChild = await deps.fork(deps.entry, ['--smoke'], { stdio: 'pipe', serviceName: ENGINE_SERVICE_NAME, env: bundledEngineEnv(deps.baseEnv ?? process.env, deps.userDataPath) });
+  } catch {
+    return false;
+  }
+  let exited = false;
+  const exit = new Promise<void>((resolve) => { smokeChild.on('exit', () => { exited = true; resolve(); }); });
+  const passed = new Promise<boolean>((resolve) => {
+    let buffered = '';
+    smokeChild.stdout?.on('data', (chunk) => {
+      buffered += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+      if (buffered.split(/\r?\n/u).some(line => SMOKE_PASS.test(line))) resolve(true);
+      if (buffered.length > 64 * 1024) buffered = buffered.slice(-1024);
+    });
+    void exit.then(() => resolve(false));
+  });
+  let timer = undefined as ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), deps.timeoutMs ?? BUNDLED_SMOKE_TIMEOUT_MS); });
+  const ok = await Promise.race([passed, timeout]);
+  clearTimeout(timer);
+  if (!exited) {
+    try { smokeChild.kill(); } catch { /* already gone */ }
+    // The smoke closes its own listener; it has no ledger to drain, so the wait is short.
+    await Promise.race([exit, new Promise(resolve => setTimeout(resolve, 10_000))]);
+  }
+  return ok && exited;
 }

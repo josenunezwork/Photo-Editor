@@ -276,3 +276,10 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0267 | [Draft ADR: the person's own AI command-line tools as an Ask planner/critic source on the desktop](0267-draft-adr-the-person-s-own-ai-command-line-tools-as-an-ask.md) |
 | 0268 | [Draft: a watched (hot) folder on desktop](0268-draft-a-watched-hot-folder-on-desktop.md) |
 | 0269 | [Draft: desktop project photos linked by folder grant](0269-draft-desktop-project-photos-linked-by-folder-grant.md) |
+| 0270 | [Draft: the engine may start without its sandbox (`sandbox: optional`)](0270-draft-the-engine-may-start-without-its-sandbox-sandbox.md) |
+| 0271 | [ADR — Draft: Recorded Automations (record an edit once, repeat it on other photos)](0271-adr-draft-recorded-automations-record-an-edit-once-repeat-it.md) |
+| 0272 | [Draft ADR: bridge channels for accounts, key hint and test, and engine setup](0272-draft-adr-bridge-channels-for-accounts-key-hint-and-test-and.md) |
+| 0273 | [Draft ADR: the desktop app ships the image engine](0273-draft-adr-the-desktop-app-ships-the-image-engine.md) |
+| 0274 | [Draft ADR: the desktop shell's accounts section, key hint and $0 key test](0274-draft-adr-the-desktop-shell-s-accounts-section-key-hint-and.md) |
+| 0275 | [Draft ADR: a recorded automation may ask the person's own model to decide its undecided steps](0275-draft-adr-a-recorded-automation-may-ask-the-person-s-own.md) |
+| 0276 | [Draft ADR: what the bundled image engine is set up with (planner, keys, sandbox, native models)](0276-draft-adr-what-the-bundled-image-engine-is-set-up-with.md) |

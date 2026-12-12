@@ -184,17 +184,21 @@ describe('desktop CLI provider turn', () => {
     expect(mintWith(true, descriptor)).not.toBeNull();
   });
 
-  it('Kept rule 3: no other source file calls host.ai.run or names the ai.run channel', () => {
+  it('Kept rule 3: only the Ask turn and the recording compile call host.ai.run or name the ai.run channel', () => {
     const hits = execFileSync('git', ['grep', '--untracked', '-l', '-E', String.raw`ai\??\.run\(|'ai\.run'|"ai\.run"`, '--', 'src'], { encoding: 'utf8' })
       .split('\n').filter(line => line.length > 0 && !/\.test\.tsx?$/u.test(line));
     expect(hits.sort()).toEqual([
       'src/lib/automation/provider/desktopCliProviderTurn.ts',
+      'src/lib/automation/recorded/recordedModelCompile.ts',
       'src/lib/platform/host/desktopBridgeContract.ts',
       'src/lib/platform/host/desktopPlatformHost.ts',
       'src/lib/platform/host/platformHost.ts',
     ]);
     const importers = execFileSync('git', ['grep', '--untracked', '-l', 'desktopCliProviderTurn', '--', 'src'], { encoding: 'utf8' })
       .split('\n').filter(line => line.length > 0 && !/\.test\.tsx?$/u.test(line));
+    // Draft ADR rec-automate-consent: the recording compile is the one other caller of this turn's grant. A third
+    // importer is a new recipient path and needs its own consent decision.
+    expect(importers.sort()).toEqual(['src/lib/automation/recorded/recordedModelCompile.ts']);
     for (const importer of importers) expect(importer).not.toMatch(/mcp|tool/iu);
   });
 
