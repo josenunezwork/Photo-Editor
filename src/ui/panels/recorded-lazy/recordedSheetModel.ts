@@ -16,7 +16,7 @@ import {
   type RecordedStepV1,
 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { normalizeRecordedSteerTextV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
-import { parseRecordedSteerV1, splitRecordedSteerPhrasesV1 } from '@/lib/automation/recorded/recordedSteer';
+import { parseRecordedSteerV1 } from '@/lib/automation/recorded/recordedSteer';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { Command } from '@/state/history';
 
@@ -180,22 +180,27 @@ export function recordedSteerViewV1(text: string, steps: readonly RecordedStepV1
 }
 
 /**
- * The steering text a model request carries: only the phrases the sheet understood and the person kept (a chip), in
- * order, each ending in a full stop. A phrase shown as "Not understood — ignored", or whose chip was removed, is not sent.
+ * The steering text a model request carries, built only from the kept chips' own wording (one "label." per kept,
+ * understood rule, in chip order, each once), never from the person's raw text. So nothing shown as "Not
+ * understood — ignored", and no removed chip, can ride along, whatever separated it from a kept phrase; and "Show
+ * the exact text" is exactly this string. Empty when there is no steering text or no kept chip. Stops before the
+ * steering length limit so the packer never refuses it.
  */
-export function recordedSteerSentTextV1(text: string, steps: readonly RecordedStepV1[], kept: readonly RecordedConstraintV1[]): string {
-  const keys = new Set(kept.filter((constraint) => constraint.kind !== 'unmapped').map(stableKey));
-  if (keys.size === 0) return '';
-  // Walk the phrases exactly as the full-text parse does (same input slice, same 16-rule cap), so a phrase the sheet
-  // dropped at the cap is not sent. A phrase is sent only when every rule it maps to is still kept.
-  const max = RECORDED_AUTOMATION_LIMITS.maxConstraints;
-  let accepted = 0;
+export function recordedSteerSentTextV1(text: string, _steps: readonly RecordedStepV1[], kept: readonly RecordedConstraintV1[]): string {
+  if (text.trim().length === 0) return '';
+  const seen = new Set<string>();
   const sent: string[] = [];
-  for (const phrase of splitRecordedSteerPhrasesV1(text.slice(0, RECORDED_AUTOMATION_LIMITS.maxSteerChars * 2))) {
-    const mapped = parseRecordedSteerV1(phrase, steps).constraints.filter((constraint) => constraint.kind !== 'unmapped');
-    if (mapped.length === 0 || accepted + mapped.length > max) continue;
-    accepted += mapped.length;
-    if (mapped.every((constraint) => keys.has(stableKey(constraint)))) sent.push(phrase + '.');
+  let length = 0;
+  for (const constraint of kept.slice(0, RECORDED_AUTOMATION_LIMITS.maxConstraints)) {
+    if (constraint.kind === 'unmapped') continue;
+    const key = stableKey(constraint);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const phrase = describeRecordedConstraintV1(constraint).replace(/[.\s]+$/u, '') + '.';
+    const next = length + (sent.length > 0 ? 1 : 0) + phrase.length;
+    if (next > RECORDED_AUTOMATION_LIMITS.maxSteerChars) break;
+    sent.push(phrase);
+    length = next;
   }
   return sent.join(' ');
 }

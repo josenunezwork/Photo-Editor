@@ -47,7 +47,7 @@ it('sends only the understood steering phrase; the shown text is exactly what is
   fireEvent.click(send);
   await waitFor(() => expect(sent).toHaveLength(1));
   const packet = sent[0]!.packet;
-  expect(packet.steer).toMatch(/people/iu);
+  expect(packet.steer).toMatch(/Skip photos with a person/iu); // the kept chip's own wording, not the raw text
   expect(packet.steer).not.toMatch(/boost colour/iu);
   expect(recordedCompilePromptV1(packet)).not.toMatch(/boost colour/iu);
   expect(shown).toBe(recordedCompilePromptV1(packet));
