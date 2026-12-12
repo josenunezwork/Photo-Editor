@@ -18,6 +18,10 @@ import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { PROJECT_ROLE_METHOD_COPY as COPY } from './projectRoleMethodCopy';
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import type { LocalSegmentationRuntime as PeopleRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
+
+/** One page-thread selfie runtime shared by every project people check. */
+let peopleRuntime = null as PeopleRuntime | null;
 
 interface Sample {
   readonly before: string | null;
@@ -117,12 +121,17 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
     const source = await readSource(projectRef.current, photoId);
     const raster = { width: source.width, height: source.height, data: source.rgba };
     try {
-      const { browserLocalObjectModel } = await import('@/ui/canvas/segmentation-lazy/localObjectEvidence');
+      // A face, or a body outline covering a large share of the frame, holds the photo; a few body-outline
+      // pixels on a plain product do not (projectPhotoPeopleV1).
+      const [{ detectProjectPhotoPeople, localProjectPhotoPeopleModel }, { LocalSegmentationRuntime }] = await Promise.all([
+        import('@/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer'),
+        import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime'),
+      ]);
       const working = localMethodWorkingSource(source);
-      const person = await browserLocalObjectModel(activity.current?.signal).segmentPeople({
-        width: working.width, height: working.height, rgba: working.data,
-      });
-      return { source: raster, peopleChecked: person?.some(pixel => pixel >= 128) ? 'detected' : 'clear' };
+      peopleRuntime ??= new LocalSegmentationRuntime();
+      const peopleChecked = await detectProjectPhotoPeople({ width: working.width, height: working.height,
+        rgba: new Uint8Array(working.data.buffer, working.data.byteOffset, working.data.byteLength) }, localProjectPhotoPeopleModel(peopleRuntime));
+      return { source: raster, peopleChecked };
     } catch {
       return { source: raster };
     }

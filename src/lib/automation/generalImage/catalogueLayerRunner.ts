@@ -1,6 +1,7 @@
 import type { QuadCorners } from '@/lib/homography';
 import { layerSourceVerificationMatte } from './sources/layerSourceComposite';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { PERSON_MATTE_HOLD_SHARE_V1, personMatteShareV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { proposeDetachedCornerMarks, type BrandMarkBox, type BrandMarkCorner, type BrandMarkFinding } from '@/lib/marketplace/brandMarks';
@@ -755,6 +756,8 @@ export interface RunRoleProgramPhotoInput {
   readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
   readonly personMask?: Uint8Array | null;
   readonly strictProjectMethod?: boolean;
+  /** The caller's face check (`projectPhotoPeopleV1`); `clear` lets a small atlas body-outline matte through. */
+  readonly peopleChecked?: 'clear' | 'detected';
 }
 
 /**
@@ -778,7 +781,11 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   });
   const atlas = attachSourceToAtlas(rawAtlas, input.source);
   const personMask = atlas.getMask({ part: 'person' }, 'working');
-  const personDetected = personMask !== null && personMask.some(v => v >= (input.strictProjectMethod ? 1 : 128));
+  // After the caller's face check came back clear, the atlas's own body-outline matte needs a large share to mean a
+  // person (projectPhotoPeopleV1); a caller-supplied person mask and unchecked photos keep any pixel decisive.
+  const personDetected = personMask !== null && (input.strictProjectMethod && input.peopleChecked === 'clear' && !input.personMask
+    ? personMatteShareV1(personMask) >= PERSON_MATTE_HOLD_SHARE_V1
+    : personMask.some(v => v >= (input.strictProjectMethod ? 1 : 128)));
   // Resolve the implicit protection term even when the device atlas contains no person evidence.
   if (input.strictProjectMethod && personMask === null) {
     const getMask = atlas.getMask.bind(atlas);

@@ -322,3 +322,37 @@ export function faceGridIsProductMarkV1(
   for (let i = 0; i < tail; i += 1) if (person[queue[i]!]! >= 128) personOnObject += 1;
   return personOnObject < tail * 0.5;
 }
+
+/**
+ * Share of the frame the selfie model's body-outline matte must cover before it alone means a person. The matte
+ * also marks parts of plain products (measured on generated people-free products: up to 0.245 for a backpack), so
+ * any single pixel is not evidence. 0.35 leaves a 0.1 margin above that; the people measured cover 0.17-0.37 and
+ * are held by their face in any case.
+ */
+export const PERSON_MATTE_HOLD_SHARE_V1 = 0.35;
+
+/** Fraction of pixels (`>= 128`) a person matte covers; 0 for no matte. */
+export function personMatteShareV1(person: Uint8Array | null): number {
+  if (!person || person.length === 0) return 0;
+  let on = 0;
+  for (let i = 0; i < person.length; i += 1) if (person[i]! >= 128) on += 1;
+  return on / person.length;
+}
+
+/**
+ * The project run's people check: a face (unless it is a product mark) or a body-outline matte covering a large
+ * share of the frame. `product` is the plain-backdrop cutout, `person` the selfie model's subject matte.
+ */
+export function projectPhotoPeopleV1(input: {
+  readonly face: FaceConfidenceGridV1 | null;
+  readonly width: number;
+  readonly height: number;
+  readonly product: Uint8Array | null;
+  readonly person: Uint8Array | null;
+}): 'detected' | 'clear' {
+  if (personMatteShareV1(input.person) >= PERSON_MATTE_HOLD_SHARE_V1) return 'detected';
+  if (!input.face) return 'clear';
+  const mark = input.face.portraitEvidence === false && input.product !== null
+    && faceGridIsProductMarkV1(input.face, input.width, input.height, input.product, input.person);
+  return mark ? 'clear' : 'detected';
+}
