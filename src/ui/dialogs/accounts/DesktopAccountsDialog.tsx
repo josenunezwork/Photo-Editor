@@ -92,6 +92,10 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
   const [note, setNote] = useState<string | null>(null);
   const [tested, setTested] = useState<KeyTestResult | null>(null);
   const [switched, setSwitched] = useState(false);
+  // Set when Forget could not turn the engine switch off. It is not a note: save errors and repeated Saves leave it,
+  // and it clears only when the switch is confirmed off (a reply, or a setup read that shows it off).
+  const [switchStillOn, setSwitchStillOn] = useState(false);
+  useEffect(() => { if (setup !== null && !setup.keyUse[provider]) setSwitchStillOn(false); }, [setup, provider]);
   // A different stored key (saved, forgotten) drops the last test's answer.
   useEffect(() => { setTested(null); }, [saved, hint]);
 
@@ -101,7 +105,7 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
     // The field empties at once, whatever the outcome, so the key is in the page only while it is typed.
     setDraft('');
     if (value.trim() === '') return;
-    setBusy('save'); setNote(n => (n === COPY.forgetSwitchKept ? n : null));
+    setBusy('save'); setNote(null);
     try { await store.set(provider, value.trim()); } catch { setNote(COPY.saveFailed); }
     await onStored();
     setBusy(null);
@@ -120,7 +124,7 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
     if (engineConfigurable) {
       const off = await actions.configureEngine(event, { keyUse: { provider, allowed: false } });
       if (off === REFUSED) { setBusy(null); return; }
-      if (off === null) setNote(COPY.forgetSwitchKept); else onSetup(off);
+      if (off === null) setSwitchStillOn(true); else { setSwitchStillOn(false); onSetup(off); }
     }
     const gone = await store.forget(provider).catch(() => false);
     if (!gone) setNote(COPY.forgetFailed);
@@ -134,6 +138,7 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
     setBusy(null);
     if (next === REFUSED) return;
     if (next === null) { setNote(COPY.keyUseFailed); return; }
+    if (!next.keyUse[provider]) setSwitchStillOn(false);
     onSetup(next);
     setSwitched(true);
   };
@@ -161,6 +166,7 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
       </button>
       <span className="leading-4">{COPY.keyUse}{switched && engineRunning ? <span className="block text-muted">{COPY.restartToUse}</span> : null}</span>
     </div> : null}
+    {switchStillOn ? <p role="status" data-key-switch-still-on>{COPY.forgetSwitchKept}</p> : null}
     {note ? <p role="status">{note}</p> : null}
   </div>;
 }
