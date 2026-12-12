@@ -693,6 +693,11 @@ export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
 export const DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/platform/host/desktopBridgeContract.ts',
   'src/lib/platform/host/desktopPlatformHost.ts',
+  // The desktop Accounts dialog: loaded only from a desktop host's Preferences or engine panel.
+  'src/ui/dialogs/accounts/DesktopAccountsDialog.tsx',
+  'src/ui/dialogs/accounts/useDesktopAccounts.ts',
+  'src/ui/dialogs/accounts/desktopAccountsActions.ts',
+  'src/ui/dialogs/accounts/accountsCopy.ts',
 ] as const);
 
 /**

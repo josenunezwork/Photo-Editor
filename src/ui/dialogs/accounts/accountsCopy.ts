@@ -83,12 +83,7 @@ export function plannerLabel(planner: DesktopEnginePlanner): string {
   return KEY_PLANNERS.has(planner) ? `${name} · costs per request` : name;
 }
 
-export const SANDBOX_COPY = Object.freeze({
-  ready: 'Sandbox ready',
-  stopped: 'Sandbox stopped',
-  'image-missing': 'Sandbox image missing: the engine runs without it',
-  'not-installed': 'Not installed: Ask can still plan and adjust; cut-outs and tools it writes need Colima (brew install colima docker)',
-} satisfies Record<DesktopEngineSetup['sandbox'], string>);
+export { SANDBOX_COPY } from './sandboxCopy';
 
 /** "Installed · v1.2 · Signed in", or "Not installed". */
 export function cliStatusLine(cli: { readonly installed: boolean; readonly version?: string; readonly signedIn: 'yes' | 'no' | 'unknown' }): string {

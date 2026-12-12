@@ -11,7 +11,7 @@ import {
 import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
 import { DESKTOP_ENGINE_COPY, desktopEngineStart, useDesktopEngine, type DesktopEngineView } from './desktopEngineStart';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
-import { SANDBOX_COPY } from '@/ui/dialogs/accounts/accountsCopy';
+import { SANDBOX_COPY } from '@/ui/dialogs/accounts/sandboxCopy';
 
 // The desktop Accounts dialog loads only when a person opens it from a desktop engine panel; the web never loads it.
 const DesktopAccountsDialog = lazy(() => import('@/ui/dialogs/accounts/DesktopAccountsDialog'));
@@ -210,7 +210,7 @@ export function GeneralImageConnectionStatus({
     </> : null}
   </div>;
 
-  const accounts = accountsOpen ? <Suspense fallback={null}><DesktopAccountsDialog open onOpenChange={next => {
+  const accounts = accountsOpen ? <Suspense fallback={null}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
     if (next) return;
     setAccountsOpen(false);
     void desktopEngineStart.refreshSetup();

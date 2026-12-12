@@ -196,7 +196,7 @@ export function PreferencesDialog({
       </div>
       {accountsOpen ? (
         <Suspense fallback={null}>
-          <DesktopAccountsDialog onOpenChange={(next) => { if (!next) setAccountsOpen(false); }} open />
+          <DesktopAccountsDialog host={host} onOpenChange={(next) => { if (!next) setAccountsOpen(false); }} open />
         </Suspense>
       ) : null}
     </Dialog>

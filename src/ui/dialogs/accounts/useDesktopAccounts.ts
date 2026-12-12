@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import type { DesktopAccountList, DesktopEngineSetup, DesktopKeyProvider } from '@/lib/platform/host/desktopBridgeContract';
-import { forgetProviderKey, readStoredProviderListing, setProviderKey } from '@/lib/library/providerKeyStore';
+// Loaded on use: the store is already in the app, and a static import would add exports to the boot chunks.
+const keyStore = () => import('@/lib/library/providerKeyStore');
 
 /** The key store the dialog uses; the real one routes to the shell's keychain on desktop. */
 export interface AccountsKeyStore {
@@ -16,11 +17,11 @@ export interface AccountsKeyStore {
 
 export const providerKeyStoreForAccounts: AccountsKeyStore = Object.freeze({
   list: async () => {
-    const listing = await readStoredProviderListing();
+    const listing = await (await keyStore()).readStoredProviderListing();
     return listing.status === 'listed' ? listing.providers : null;
   },
-  set: setProviderKey,
-  forget: forgetProviderKey,
+  set: async (provider: DesktopKeyProvider, value: string) => (await keyStore()).setProviderKey(provider, value),
+  forget: async (provider: DesktopKeyProvider) => (await keyStore()).forgetProviderKey(provider),
 });
 
 export interface StoredKeys {
@@ -37,9 +38,11 @@ export interface DesktopAccountsState {
   readonly checkingClis: boolean;
   /** Null without `engine.setup`, or while it loads. */
   readonly setup: DesktopEngineSetup | null;
+  /** The engine runs now, so a changed key switch needs a restart. */
+  readonly engineRunning: boolean;
 }
 
-const EMPTY: DesktopAccountsState = Object.freeze({ keys: null, clis: null, checkingClis: false, setup: null });
+const EMPTY: DesktopAccountsState = Object.freeze({ keys: null, clis: null, checkingClis: false, setup: null, engineRunning: false });
 
 /** Whether this host can show the Accounts dialog at all. */
 export function hasDesktopAccounts(host: PlatformHost): boolean {
@@ -94,12 +97,20 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
     const accounts = host.accounts;
     let detach = null as (() => void) | null;
     try { detach = accounts?.onChanged(list => patch({ clis: list })) ?? null; } catch { detach = null; }
+    // Read-only engine state; this dialog never starts or stops the engine.
+    const engine = host.engine;
+    let detachEngine = null as (() => void) | null;
+    if (engine !== null) {
+      void engine.status({}).then(reply => { if (reply.ok) patch({ engineRunning: reply.value.state === 'running' }); }, () => undefined);
+      try { detachEngine = engine.onChanged(status => patch({ engineRunning: status.state === 'running' })); } catch { detachEngine = null; }
+    }
     // Back from Terminal (after Sign in…), the rows check again.
     const onFocus = () => { void checkClis(true); };
     window.addEventListener('focus', onFocus);
     return () => {
       window.removeEventListener('focus', onFocus);
       try { detach?.(); } catch { /* Already gone. */ }
+      try { detachEngine?.(); } catch { /* Already gone. */ }
     };
   }, [open, host, reloadKeys, checkClis, patch]);
 

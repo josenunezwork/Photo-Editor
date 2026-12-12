@@ -4,7 +4,7 @@
 // `desktopEngineStart.ts`: a missing event, another event type, or one a script made (`isTrusted` false). A source-pin
 // test keeps these calls in this file only.
 
-import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import type {
   DesktopAccountCliId, DesktopEngineConfigure, DesktopEngineSetup, DesktopKeyProvider,
 } from '@/lib/platform/host/desktopBridgeContract';
@@ -27,7 +27,7 @@ const PICK = ['click', 'change'] as const;
 
 /** Tests the stored key for `provider` at no cost. A failed or thrown call reads as `failed`. */
 export async function testProviderKey(
-  click: PersonClick, provider: DesktopKeyProvider, host: PlatformHost = getPlatformHost(),
+  click: PersonClick, provider: DesktopKeyProvider, host: PlatformHost,
 ): Promise<KeyTestResult | Refused> {
   if (!personEvent(click, CLICK)) return REFUSED;
   const keys = host.keys;
@@ -39,7 +39,7 @@ export async function testProviderKey(
 }
 
 /** Opens the tool's own sign-in in Terminal. True when the shell opened it. */
-export async function signInCli(click: PersonClick, id: DesktopAccountCliId, host: PlatformHost = getPlatformHost()): Promise<boolean | Refused> {
+export async function signInCli(click: PersonClick, id: DesktopAccountCliId, host: PlatformHost): Promise<boolean | Refused> {
   if (!personEvent(click, CLICK)) return REFUSED;
   const accounts = host.accounts;
   if (accounts === null) return false;
@@ -48,7 +48,7 @@ export async function signInCli(click: PersonClick, id: DesktopAccountCliId, hos
 
 /** Changes the planner or one key-use switch; the new setup, or null when the shell refused. */
 export async function configureEngine(
-  click: PersonClick, request: DesktopEngineConfigure, host: PlatformHost = getPlatformHost(),
+  click: PersonClick, request: DesktopEngineConfigure, host: PlatformHost,
 ): Promise<DesktopEngineSetup | null | Refused> {
   if (!personEvent(click, PICK)) return REFUSED;
   const engine = host.engine;
@@ -60,7 +60,7 @@ export async function configureEngine(
 }
 
 /** Starts the installed sandbox; the new setup, or null when the shell could not. */
-export async function startEngineSandbox(click: PersonClick, host: PlatformHost = getPlatformHost()): Promise<DesktopEngineSetup | null | Refused> {
+export async function startEngineSandbox(click: PersonClick, host: PlatformHost): Promise<DesktopEngineSetup | null | Refused> {
   if (!personEvent(click, CLICK)) return REFUSED;
   const engine = host.engine;
   if (engine === null) return null;
@@ -77,9 +77,12 @@ export interface DesktopAccountsActions {
   readonly startEngineSandbox: (click: PersonClick) => Promise<DesktopEngineSetup | null | Refused>;
 }
 
-export const desktopAccountsActions: DesktopAccountsActions = Object.freeze({
-  testProviderKey: (click: PersonClick, provider: DesktopKeyProvider) => testProviderKey(click, provider),
-  signInCli: (click: PersonClick, id: DesktopAccountCliId) => signInCli(click, id),
-  configureEngine: (click: PersonClick, request: DesktopEngineConfigure) => configureEngine(click, request),
-  startEngineSandbox: (click: PersonClick) => startEngineSandbox(click),
-});
+/** The actions bound to one host; the dialog gets the installed host from its opener. */
+export function desktopAccountsActionsFor(host: PlatformHost): DesktopAccountsActions {
+  return Object.freeze({
+    testProviderKey: (click: PersonClick, provider: DesktopKeyProvider) => testProviderKey(click, provider, host),
+    signInCli: (click: PersonClick, id: DesktopAccountCliId) => signInCli(click, id, host),
+    configureEngine: (click: PersonClick, request: DesktopEngineConfigure) => configureEngine(click, request, host),
+    startEngineSandbox: (click: PersonClick) => startEngineSandbox(click, host),
+  });
+}

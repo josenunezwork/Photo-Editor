@@ -8,19 +8,18 @@
 
 import { useEffect, useId, useState, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { clsx } from 'clsx';
-import { Dialog } from '@/ui/primitives';
+import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
-import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import {
   DESKTOP_ACCOUNT_CLIS, DESKTOP_KEY_PROVIDERS, type DesktopAccountCli, type DesktopEnginePlanner, type DesktopEngineSetup,
   type DesktopKeyProvider,
 } from '@/lib/platform/host/desktopBridgeContract';
-import { useDesktopEngine } from '@/ui/automation/agentRun/generalImage/desktopEngineStart';
 import {
   ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, KEY_TEST_COPY, PROVIDER_NAMES, SANDBOX_COPY, cliStatusLine, plannerLabel,
   type KeyTestResult,
 } from './accountsCopy';
-import { REFUSED, desktopAccountsActions, type DesktopAccountsActions } from './desktopAccountsActions';
+import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
 
 const BUTTON = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`;
@@ -30,19 +29,21 @@ const ROW = 'grid gap-1 border-t border-border py-2 first:border-t-0';
 export interface DesktopAccountsDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /** The installed host (`getPlatformHost()`), passed by the opener so this chunk imports no runtime from it. */
+  readonly host: PlatformHost;
   /** For tests; the app passes nothing. */
-  readonly host?: PlatformHost;
   readonly actions?: DesktopAccountsActions;
   readonly keyStore?: AccountsKeyStore;
 }
 
 export function DesktopAccountsDialog({
-  open, onOpenChange, host: hostProp, actions = desktopAccountsActions, keyStore = providerKeyStoreForAccounts,
+  open, onOpenChange, host: hostProp, actions: actionsProp, keyStore = providerKeyStoreForAccounts,
 }: DesktopAccountsDialogProps) {
   // Read once per mount: the host is installed before the app mounts and never changes after.
-  const [host] = useState(() => hostProp ?? getPlatformHost());
+  const [host] = useState(() => hostProp);
+  const [actions] = useState(() => actionsProp ?? desktopAccountsActionsFor(host));
   const { state, reloadKeys, checkClis, setSetup } = useDesktopAccounts(host, keyStore, open);
-  const engineRunning = useDesktopEngine()?.state === 'running';
+  const engineRunning = state.engineRunning;
   if (!hasDesktopAccounts(host)) return null;
   const setup = state.setup;
 
