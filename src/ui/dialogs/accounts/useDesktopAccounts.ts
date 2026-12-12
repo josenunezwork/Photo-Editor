@@ -78,9 +78,12 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
   }, []);
 
   // After Save or Forget the key list and the engine setup (planner choices depend on the keys) are read again.
+  // A setup read older than the last configure reply is dropped, so it cannot undo a switch clicked meanwhile.
+  const setupSeq = useRef(0);
   const reloadKeys = useCallback(async () => {
+    const seq = setupSeq.current;
     const [keys, setup] = await Promise.all([readKeys(host, store), readSetup(host)]);
-    patch(setup === null ? { keys } : { keys, setup });
+    patch(setup === null || seq !== setupSeq.current ? { keys } : { keys, setup });
   }, [host, store, patch]);
 
   const checkClis = useCallback(async (fresh: boolean) => {
@@ -97,7 +100,8 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
     if (!open) return undefined;
     void reloadKeys();
     void checkClis(false);
-    void readSetup(host).then(setup => patch({ setup }));
+    const seq = setupSeq.current;
+    void readSetup(host).then(setup => { if (seq === setupSeq.current) patch({ setup }); });
     const accounts = host.accounts;
     let detach = null as (() => void) | null;
     try { detach = accounts?.onChanged(list => patch({ clis: list })) ?? null; } catch { detach = null; }
@@ -122,6 +126,6 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
     state,
     reloadKeys,
     checkClis: () => checkClis(true),
-    setSetup: (setup: DesktopEngineSetup) => patch({ setup }),
+    setSetup: (setup: DesktopEngineSetup) => { setupSeq.current += 1; patch({ setup }); },
   };
 }

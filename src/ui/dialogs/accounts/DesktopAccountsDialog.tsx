@@ -55,7 +55,7 @@ export function DesktopAccountsDialog({
           {state.keys?.saved === null ? <p role="status">{COPY.keysUnreadable}</p> : null}
           {DESKTOP_KEY_PROVIDERS.map(provider => <KeyRow key={provider} provider={provider}
             saved={state.keys?.saved?.has(provider) ?? false} hint={state.keys?.hints[provider] ?? null}
-            loaded={state.keys !== null} setup={setup} engineRunning={engineRunning} actions={actions} store={keyStore}
+            loaded={state.keys !== null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'} engineRunning={engineRunning} actions={actions} store={keyStore}
             onStored={reloadKeys} onSetup={setSetup} />)}
         </Section> : null}
         {host.accounts !== null ? <Section heading={COPY.clisHeading} id="accounts-clis">
@@ -80,9 +80,9 @@ function Section({ heading, id, children }: Readonly<{ heading: string; id: stri
   </section>;
 }
 
-function KeyRow({ provider, saved, hint, loaded, setup, engineRunning, actions, store, onStored, onSetup }: Readonly<{
+function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engineRunning, actions, store, onStored, onSetup }: Readonly<{
   provider: DesktopKeyProvider; saved: boolean; hint: string | null; loaded: boolean; setup: DesktopEngineSetup | null;
-  engineRunning: boolean; actions: DesktopAccountsActions; store: AccountsKeyStore;
+  engineConfigurable: boolean; engineRunning: boolean; actions: DesktopAccountsActions; store: AccountsKeyStore;
   onStored: () => Promise<void>; onSetup: (setup: DesktopEngineSetup) => void;
 }>) {
   const name = PROVIDER_NAMES[provider];
@@ -114,13 +114,16 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineRunning, actions, 
   };
   const forget = async (event: ReactMouseEvent<HTMLButtonElement>) => {
     setBusy('forget'); setNote(null);
+    // The switch goes off first, whatever the cached value says: a key forgotten with its switch on would start the
+    // next key saved with engine spending on. If it cannot be turned off the key is still forgotten, and the person is
+    // told the switch stayed on, so they can turn it off or save another key knowingly.
+    if (engineConfigurable) {
+      const off = await actions.configureEngine(event, { keyUse: { provider, allowed: false } });
+      if (off === REFUSED) { setBusy(null); return; }
+      if (off === null) setNote(COPY.keyUseFailed); else onSetup(off);
+    }
     const gone = await store.forget(provider).catch(() => false);
     if (!gone) setNote(COPY.forgetFailed);
-    // A forgotten key must not leave its engine switch on for the next key saved.
-    else if (setup?.keyUse[provider] === true) {
-      const next = await actions.configureEngine(event, { keyUse: { provider, allowed: false } });
-      if (next !== REFUSED && next !== null) onSetup(next);
-    }
     await onStored();
     setBusy(null);
   };
