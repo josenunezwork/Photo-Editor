@@ -264,6 +264,17 @@ describe('decided steps keep their real alternative places (default unchanged)',
     expect(result.candidates).toContainEqual({ kind: 'role', where: { role: 'subject' } });
   });
 
+  it('a loose box around one of two products: decided as that box, that one product and the whole photo offered', () => {
+    const parts = { 'product:1': [[0, 32, 48, 96]] as Rect[], 'product:2': [[80, 32, 128, 96]] as Rect[] };
+    const kinds = { 'product:1': 'product', 'product:2': 'product' };
+    const context = contextFor(128, parts, [[0, 24, 60, 104]], kinds);
+    const result = generalizeSelectionV1(context.selection, context);
+    expect(result.status).toBe('decided');
+    expect(result.binding).toEqual(box(context));
+    expect(result.candidates).toContainEqual({ kind: 'role', where: { role: 'subject', selection: 'one' } });
+    expect(result.candidates).toContainEqual({ kind: 'role', where: { role: 'full-frame' } });
+  });
+
   it('no selection: the whole photo, nothing else offered', () => {
     const context = contextFor(128, SUBJECT_128, null);
     expect(generalizeSelectionV1(null, context).candidates).toEqual([]);

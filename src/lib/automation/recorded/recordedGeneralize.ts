@@ -150,7 +150,7 @@ const ALTERNATIVE_ROLE_IOU = 0.5;
 
 /**
  * The other real places a decided selection could mean, current one first: the selection's own box, the box
- * relative to the subject when it sits inside it, and roles it mostly covers. Only offered; the binding stays.
+ * relative to the subject when it sits inside it, roles (or one of several parts) it mostly covers, and the whole photo. Only offered; the binding stays.
  */
 function withAlternatives(result: RecordedRuleResultV1, selection: RecordedSelectionSummaryV1, context: RecordedStepContextV1): RecordedRuleResultV1 {
   if (result.status !== 'decided') return result;
@@ -159,8 +159,13 @@ function withAlternatives(result: RecordedRuleResultV1, selection: RecordedSelec
     .map(([role]) => role)
     .sort()
     .map((role): RecordedBindingV1 => ({ kind: 'role', where: roleRef(role) }));
+  const ones = context.roles
+    .filter((entry) => entry.instances > 1 && !PLACEMENT_REFERENCE_EXCLUDED.has(entry.role)
+      && (selection.instanceIou[entry.role] ?? 0) >= ALTERNATIVE_ROLE_IOU)
+    .map((entry): RecordedBindingV1 => ({ kind: 'role', where: roleRef(entry.role, 'one') }));
   const inside = ruleSelectionInsideSubjectV1(selection, context);
-  const options = [result.binding, ...(inside ? [inside.binding] : []), canvasBox(selection.bbox), ...roles];
+  const wholePhoto: RecordedBindingV1 = { kind: 'role', where: { role: 'full-frame' } };
+  const options = [result.binding, ...(inside ? [inside.binding] : []), canvasBox(selection.bbox), ...roles, ...ones, wholePhoto];
   const seen = new Set<string>();
   const candidates = options.filter((binding) => {
     const key = JSON.stringify(binding);
