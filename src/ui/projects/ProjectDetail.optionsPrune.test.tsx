@@ -92,7 +92,7 @@ describe('Project header menus: one place to add photos', () => {
     renderDetail(project('project-1', []));
     expect(screen.queryByRole('button', { name: PROJECT_DETAIL_COPY.add })).toBeNull();
     expect(await optionsHooks(user)).toEqual([
-      'data-project-match-product-list', 'data-project-find-duplicates', 'data-project-automation-open',
+      'data-project-match-product-list', 'data-project-find-duplicates', 'data-project-automation-open', 'data-project-run-automation',
       'data-project-recipe-history', 'data-project-archive', 'data-project-ingest-add-files',
       'data-project-ingest-add-folder-unavailable', 'data-project-export-archive',
       'name:Rename Project', 'name:Color Label', 'data-project-detail-delete',
