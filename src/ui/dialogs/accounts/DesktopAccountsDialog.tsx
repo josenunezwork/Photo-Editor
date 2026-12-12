@@ -121,13 +121,16 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
     // The switch goes off first, whatever the cached value says: a key forgotten with its switch on would start the
     // next key saved with engine spending on. If it cannot be turned off the key is still forgotten, and the person is
     // told the switch stayed on, so they can turn it off or save another key knowingly.
+    let switchOnAfter = false;
     if (engineConfigurable) {
       const off = await actions.configureEngine(event, { keyUse: { provider, allowed: false } });
       if (off === REFUSED) { setBusy(null); return; }
-      if (off === null) setSwitchStillOn(true); else { setSwitchStillOn(false); onSetup(off); }
+      if (off === null) switchOnAfter = true; else { setSwitchStillOn(false); onSetup(off); }
     }
     const gone = await store.forget(provider).catch(() => false);
     if (!gone) setNote(COPY.forgetFailed);
+    // The warning is only for a forgotten key; a key still saved shows its own switch, which is still on.
+    else if (switchOnAfter) setSwitchStillOn(true);
     await onStored();
     setBusy(null);
   };
@@ -166,7 +169,7 @@ function KeyRow({ provider, saved, hint, loaded, setup, engineConfigurable, engi
       </button>
       <span className="leading-4">{COPY.keyUse}{switched && engineRunning ? <span className="block text-muted">{COPY.restartToUse}</span> : null}</span>
     </div> : null}
-    {switchStillOn ? <p role="status" data-key-switch-still-on>{COPY.forgetSwitchKept}</p> : null}
+    {switchStillOn || (!saved && loaded && setup?.keyUse[provider] === true) ? <p role="status" data-key-switch-still-on>{COPY.forgetSwitchKept}</p> : null}
     {note ? <p role="status">{note}</p> : null}
   </div>;
 }
