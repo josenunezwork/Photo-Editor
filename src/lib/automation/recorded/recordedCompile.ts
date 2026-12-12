@@ -1,0 +1,492 @@
+/**
+ * Recorded automation → role tier + document tier, and per-photo binding
+ * (draft ADR rec-automate, decisions 1, 9 and 14). Deterministic, $0, no
+ * provider and no store access.
+ *
+ * `compileRecordedV1` splits the steps: role-layer steps placed by a role go
+ * into one `RoleProgram` (pre layers before the reframe step, post layers
+ * after it); role-layer steps placed by a box are kept as `boxLayers` (a
+ * `RoleMatteExpr` cannot hold a rectangle) for the replay lane to mask by the
+ * bound box; document steps become `documentSteps`. `applyConstraintsV1` turns
+ * steering constraints into holds, policies and binding overrides, and
+ * `bindRecordedToPhotoV1` binds everything to one photo and checks every
+ * precondition before a draft is made.
+ */
+
+import { compileRoleProgramToLayerProgram, parseRoleProgram, type RoleProgramCompileContext } from '@/lib/automation/generalImage/roleProgram';
+import {
+  ROLE_PROGRAM_LIMITS,
+  ROLE_PROGRAM_SCHEMA,
+  type RoleLayer,
+  type RoleMatteExpr,
+  type RoleName,
+  type RoleProgram,
+  type RoleProgramPolicies,
+  type RoleProgramRuntimeTier,
+  type RoleReframeSpec,
+  type NamedRoleQuery,
+} from '@/lib/automation/generalImage/roleProgramTypes';
+import type { LayerProgram, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { AutomationRecipe, AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
+import { AUTOMATION_MINTED_RECIPE_TAG, isAutomationMintedStepType, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
+import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
+import type {
+  RecordedAutomationV1,
+  RecordedBindingV1,
+  RecordedCompiledV1,
+  RecordedConstraintV1,
+  RecordedDocumentStepV1,
+} from './recordedAutomationTypes';
+import { placeAnchoredV1, referenceBoxV1, type RecordedPixelBoxV1 } from './recordedGeneralize';
+import type { RecordedStepContextV1 } from './recordedStepContext';
+
+type FrameSpec = Extract<RoleReframeSpec, { kind: 'frame' }>;
+type BoxBinding = Extract<RecordedBindingV1, { kind: 'relative-box' }>;
+
+/** A role-tier step placed by a box relative to the canvas or a role. */
+export interface RecordedBoxLayerV1 {
+  readonly stepId: string;
+  readonly layer: RoleLayer;
+  readonly binding: BoxBinding;
+}
+
+export type RecordedHoldConstraintV1 = Extract<RecordedConstraintV1, { kind: 'hold-if' }>;
+
+/** The compile result: the stored `RecordedCompiledV1` fields plus what binding needs. */
+export interface RecordedCompiledPlanV1 extends RecordedCompiledV1 {
+  readonly boxLayers: readonly RecordedBoxLayerV1[];
+  /** Which RoleProgram layer each role-layer step became. */
+  readonly layerSteps: readonly Readonly<{ stepId: string; layerId: string }>[];
+  readonly reframeStepId: string | null;
+  /** Steps that are held on every photo, with why. */
+  readonly unrepeatable: readonly Readonly<{ stepId: string; reason: RecordedHoldReasonKeyV1 }>[];
+  readonly holds: readonly RecordedHoldConstraintV1[];
+  /** Constraints that had nothing to act on (an unmapped phrase, a colour pin on an adjustment). */
+  readonly ignoredConstraints: readonly RecordedConstraintV1[];
+}
+
+const BASE_POLICIES: RoleProgramPolicies = { personProtection: 'fail-closed', browserFallback: 'degrade' };
+
+function copy<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function buildProgram(
+  name: string,
+  pre: readonly RoleLayer[],
+  reframe: RoleReframeSpec | null,
+  post: readonly RoleLayer[],
+  queries: readonly NamedRoleQuery[],
+  policies: RoleProgramPolicies,
+): RoleProgram | null {
+  if (pre.length === 0 && post.length === 0 && reframe === null) return null;
+  return parseRoleProgram(copy({
+    schema: ROLE_PROGRAM_SCHEMA,
+    templateId: 'recorded-automation',
+    name: name.trim().slice(0, ROLE_PROGRAM_LIMITS.maxNameLength) || 'Recorded automation',
+    description: 'Recorded on this device.',
+    execution: 'device-local',
+    parameters: [],
+    ...(queries.length > 0 ? { queries } : {}),
+    pre,
+    reframe,
+    post,
+    policies,
+  }));
+}
+
+/** Splits a recorded automation into its role tier and document tier. */
+export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCompiledPlanV1 {
+  const pre: RoleLayer[] = [];
+  const post: RoleLayer[] = [];
+  const queries: NamedRoleQuery[] = [];
+  const boxLayers: RecordedBoxLayerV1[] = [];
+  const layerSteps: { stepId: string; layerId: string }[] = [];
+  const documentSteps: RecordedDocumentStepV1[] = [];
+  const unrepeatable: { stepId: string; reason: RecordedHoldReasonKeyV1 }[] = [];
+  let reframe = null as RoleReframeSpec | null;
+  let reframeStepId = null as string | null;
+
+  for (const step of automation.steps) {
+    if (step.status === 'cannot-repeat') {
+      unrepeatable.push({ stepId: step.id, reason: 'cannot-repeat' });
+      continue;
+    }
+    switch (step.kind) {
+      case 'role-layer': {
+        const binding = step.binding;
+        if (binding.kind === 'relative-box') {
+          boxLayers.push({ stepId: step.id, layer: copy(step.literal), binding: copy(binding) });
+          continue;
+        }
+        let where = step.literal.where;
+        if (binding.kind === 'role') {
+          if ('kind' in binding.where) {
+            const queryId = 'find-' + step.id;
+            queries.push({ id: queryId, query: { kind: 'find', noun: binding.where.noun, count: binding.where.count } });
+            where = { part: queryId };
+          } else {
+            where = binding.where;
+          }
+        }
+        const target = reframeStepId === null ? pre : post;
+        const limit = reframeStepId === null ? ROLE_PROGRAM_LIMITS.maxPreLayers : ROLE_PROGRAM_LIMITS.maxPostLayers;
+        if (target.length >= limit) {
+          unrepeatable.push({ stepId: step.id, reason: 'cannot-repeat' });
+          continue;
+        }
+        target.push(copy({ ...step.literal, where }) as RoleLayer);
+        layerSteps.push({ stepId: step.id, layerId: step.literal.id });
+        continue;
+      }
+      case 'reframe': {
+        if (reframeStepId !== null) {
+          // A RoleProgram frames once; a second framing step cannot be repeated as recorded.
+          unrepeatable.push({ stepId: step.id, reason: 'cannot-repeat' });
+          continue;
+        }
+        reframe = copy(step.binding.kind === 'frame' ? step.binding.frame : step.literal);
+        reframeStepId = step.id;
+        continue;
+      }
+      case 'document':
+        documentSteps.push({ stepId: step.id, step: copy(step.literal), binding: copy(step.binding) });
+        continue;
+    }
+  }
+
+  const roleProgram = buildProgram(automation.name, pre, reframe, post, queries, BASE_POLICIES);
+  if (!roleProgram && (pre.length > 0 || post.length > 0 || reframe !== null)) {
+    // The program did not validate: no role-tier step may run.
+    for (const entry of layerSteps) unrepeatable.push({ stepId: entry.stepId, reason: 'cannot-repeat' });
+    if (reframeStepId) unrepeatable.push({ stepId: reframeStepId, reason: 'cannot-repeat' });
+    return { roleProgram: null, documentSteps, boxLayers, layerSteps: [], reframeStepId: null, unrepeatable, holds: [], ignoredConstraints: [] };
+  }
+  return { roleProgram, documentSteps, boxLayers, layerSteps, reframeStepId, unrepeatable, holds: [], ignoredConstraints: [] };
+}
+
+/** The stored part of a plan (`automation.compiled`), as rec-model's validator reads it. */
+export function storedCompiledV1(plan: RecordedCompiledPlanV1): RecordedCompiledV1 {
+  return {
+    roleProgram: plan.roleProgram,
+    documentSteps: plan.documentSteps,
+    ...(plan.cacheKey !== undefined ? { cacheKey: plan.cacheKey } : {}),
+    ...(plan.answer !== undefined ? { answer: plan.answer } : {}),
+  };
+}
+
+// ── Steering constraints ────────────────────────────────────────────────
+
+const TONE_TYPES = new Set<string>(['exposure', 'brightness-contrast', 'levels', 'curves', 'shadows-highlights']);
+
+/** Turns typed constraints into holds, policies and binding overrides. Unknown targets are reported, never guessed. */
+export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: readonly RecordedConstraintV1[]): RecordedCompiledPlanV1 {
+  const program = plan.roleProgram ? copy(plan.roleProgram) : null;
+  let pre = program ? [...program.pre] : [];
+  let post = program ? [...program.post] : [];
+  let reframe = program?.reframe ?? null;
+  let policies: RoleProgramPolicies = program ? { ...program.policies } : { ...BASE_POLICIES };
+  let documentSteps = [...plan.documentSteps];
+  let boxLayers = [...plan.boxLayers];
+  const holds: RecordedHoldConstraintV1[] = [...plan.holds];
+  const ignored: RecordedConstraintV1[] = [...plan.ignoredConstraints];
+  const layerIdOf = (stepId: string): string | null => plan.layerSteps.find((entry) => entry.stepId === stepId)?.layerId ?? null;
+  const mapLayer = (layerId: string, change: (layer: RoleLayer) => RoleLayer | null): boolean => {
+    let hit = false;
+    const apply = (layer: RoleLayer): RoleLayer => {
+      if (layer.id !== layerId) return layer;
+      const next = change(layer);
+      if (!next) return layer;
+      hit = true;
+      return next;
+    };
+    pre = pre.map(apply);
+    post = post.map(apply);
+    return hit;
+  };
+
+  for (const constraint of constraints) {
+    switch (constraint.kind) {
+      case 'hold-if':
+        holds.push(constraint);
+        break;
+      case 'policy': {
+        const { kind: _kind, ...rules } = constraint;
+        policies = { ...policies, ...rules };
+        if (reframe?.kind === 'frame') {
+          reframe = {
+            ...reframe,
+            ...(constraint.maxEnlargement !== undefined ? { maxEnlargement: constraint.maxEnlargement } : {}),
+            ...(constraint.whenTooSmall !== undefined ? { whenTooSmall: constraint.whenTooSmall } : {}),
+          };
+        }
+        break;
+      }
+      case 'frame': {
+        const base: FrameSpec = reframe?.kind === 'frame' ? reframe
+          : { kind: 'frame', width: constraint.width, height: constraint.height, square: false, margin: null, marginPixels: null, subject: { role: 'subject' }, padding: 'auto' };
+        reframe = { ...base, width: constraint.width, height: constraint.height, square: constraint.width === constraint.height, margin: constraint.margin, marginPixels: null };
+        break;
+      }
+      case 'tone': {
+        const toneSync = { mode: 'set-median' as const, maxExposureEv: ROLE_PROGRAM_LIMITS.maxToneEv, matchWhiteBalance: false };
+        const targets = constraint.stepId ? [layerIdOf(constraint.stepId)] : [...pre, ...post].map((layer) => layer.id);
+        let hit = false;
+        for (const layerId of targets) {
+          if (!layerId) continue;
+          hit = mapLayer(layerId, (layer) => layer.kind === 'adjust' && TONE_TYPES.has(layer.node.type) ? { ...layer, toneSync } : null) || hit;
+        }
+        if (hit) policies = { ...policies, toneSync: 'set-median' };
+        else ignored.push(constraint);
+        break;
+      }
+      case 'pin': {
+        if ('color' in constraint) {
+          const layerId = layerIdOf(constraint.stepId);
+          const rgb = [constraint.color.rgb[0], constraint.color.rgb[1], constraint.color.rgb[2]] as const;
+          const hit = layerId !== null && mapLayer(layerId, (layer) => layer.kind === 'patch' ? { ...layer, colorTarget: { kind: 'explicit', rgb: [...rgb] } } : null);
+          if (!hit) ignored.push(constraint);
+          break;
+        }
+        const binding = constraint.binding;
+        const docIndex = documentSteps.findIndex((entry) => entry.stepId === constraint.stepId);
+        if (docIndex >= 0) {
+          documentSteps = documentSteps.map((entry, index) => index === docIndex ? { ...entry, binding: copy(binding) } : entry);
+          break;
+        }
+        const boxIndex = boxLayers.findIndex((entry) => entry.stepId === constraint.stepId);
+        if (boxIndex >= 0 && binding.kind === 'relative-box') {
+          boxLayers = boxLayers.map((entry, index) => index === boxIndex ? { ...entry, binding: copy(binding) } : entry);
+          break;
+        }
+        const layerId = layerIdOf(constraint.stepId);
+        const where = binding.kind === 'role' && !('kind' in binding.where) ? binding.where : null;
+        if (!(layerId && where && mapLayer(layerId, (layer) => ({ ...layer, where: copy(where) }) as RoleLayer))) ignored.push(constraint);
+        break;
+      }
+      case 'unmapped':
+        ignored.push(constraint);
+        break;
+    }
+  }
+
+  const roleProgram = buildProgram(program?.name ?? 'Recorded automation', pre, reframe, post, program?.queries ?? [], policies);
+  return {
+    ...plan,
+    roleProgram: roleProgram ?? (pre.length || post.length || reframe ? plan.roleProgram : null),
+    documentSteps,
+    boxLayers,
+    holds,
+    ignoredConstraints: ignored,
+  };
+}
+
+// ── Binding to one photo ────────────────────────────────────────────────
+
+export interface RecordedPhotoFactsV1 {
+  readonly sourceSha256: string;
+  readonly atlas: PartAtlas;
+  /** `buildRecordedStepContextV1(document, null, atlas)` for this photo. */
+  readonly context: RecordedStepContextV1;
+  readonly tier?: RoleProgramRuntimeTier;
+}
+
+/** `stepId` is `'*'` for a hold on the whole photo (a steering rule). */
+export interface RecordedPreconditionV1 {
+  readonly stepId: string;
+  readonly ok: boolean;
+  readonly reason: RecordedHoldReasonKeyV1 | null;
+}
+
+export interface RecordedBoxPlacementV1 {
+  readonly stepId: string;
+  readonly layer: RoleLayer;
+  /** Pixels on this photo. */
+  readonly box: RecordedPixelBoxV1;
+}
+
+export interface RecordedPhotoBindingV1 {
+  readonly layerProgram: LayerProgram | null;
+  /** The bound document steps whose preconditions passed; null when there are none. */
+  readonly recipe: AutomationRecipe | null;
+  readonly placements: readonly RecordedBoxPlacementV1[];
+  readonly preconditions: readonly RecordedPreconditionV1[];
+  /** True when any precondition failed: the photo is held for review. */
+  readonly held: boolean;
+}
+
+function rolesIn(expr: RoleMatteExpr, out: Set<RoleName> = new Set(), selectionOne: Set<RoleName> = new Set()): { roles: Set<RoleName>; one: Set<RoleName> } {
+  if ('role' in expr) {
+    out.add(expr.role);
+    if (expr.role !== 'capability-mask' && expr.selection === 'one') selectionOne.add(expr.role);
+  } else if ('union' in expr) for (const item of expr.union) rolesIn(item, out, selectionOne);
+  else if ('intersect' in expr) for (const item of expr.intersect) rolesIn(item, out, selectionOne);
+  else if ('minus' in expr) rolesIn(expr.minus[0], out, selectionOne);
+  else if ('ring' in expr) rolesIn(expr.ring, out, selectionOne);
+  else if ('holesOf' in expr) rolesIn(expr.holesOf, out, selectionOne);
+  else if ('not' in expr) rolesIn(expr.not, out, selectionOne);
+  return { roles: out, one: selectionOne };
+}
+
+/** Roles that are always available or resolved by their own query. */
+const ALWAYS_BOUND = new Set<RoleName>(['full-frame', 'person', 'capability-mask']);
+
+function rolePresent(context: RecordedStepContextV1, role: RoleName): boolean {
+  return ALWAYS_BOUND.has(role) || context.roles.some((entry) => entry.role === role);
+}
+
+function instancesOf(context: RecordedStepContextV1, role: RoleName): number {
+  return context.roles.find((entry) => entry.role === role)?.instances ?? 0;
+}
+
+const EDGE_EPSILON = 0.5;
+
+function insideCanvas(box: RecordedPixelBoxV1, size: RecordedStepContextV1['size']): boolean {
+  return box.x >= -EDGE_EPSILON && box.y >= -EDGE_EPSILON
+    && box.x + box.width <= size.width + EDGE_EPSILON && box.y + box.height <= size.height + EDGE_EPSILON
+    && box.width > 0 && box.height > 0;
+}
+
+function boxOn(binding: BoxBinding, reference: RecordedPixelBoxV1): RecordedPixelBoxV1 {
+  return {
+    x: reference.x + binding.x0 * reference.width,
+    y: reference.y + binding.y0 * reference.height,
+    width: (binding.x1 - binding.x0) * reference.width,
+    height: (binding.y1 - binding.y0) * reference.height,
+  };
+}
+
+/** Smallest legible text height after binding (decision 9). */
+export const RECORDED_MIN_TEXT_PX = 8;
+const GLYPH_WIDTH = 0.6;
+
+function bindDocumentStep(
+  entry: RecordedDocumentStepV1,
+  context: RecordedStepContextV1,
+): Readonly<{ step: AutomationRecipeStep } | { reason: RecordedHoldReasonKeyV1 }> {
+  const step = copy(entry.step);
+  const binding = entry.binding;
+  if (binding.kind === 'literal' || binding.kind === 'frame' || binding.kind === 'role') return { step };
+  const reference = referenceBoxV1(binding.of, context);
+  if (!reference) return { reason: 'part-missing' };
+  if (step.type === 'add-text-layer') {
+    const fontSize = step.text.fontSize ?? 24;
+    const longest = Math.max(1, ...step.text.content.split('\n').map((line) => line.length));
+    const placed = binding.kind === 'anchor'
+      ? placeAnchoredV1(binding, reference)
+      : (() => { const box = boxOn(binding, reference); return { x: box.x, y: box.y, width: box.width }; })();
+    const box = { x: placed.x, y: placed.y, width: longest * fontSize * GLYPH_WIDTH, height: fontSize * 1.25 * step.text.content.split('\n').length };
+    if (fontSize < RECORDED_MIN_TEXT_PX || !insideCanvas(box, context.size)) {
+      return { reason: insideCanvas({ ...box, width: 1, height: 1 }, context.size) ? 'text-does-not-fit' : 'box-outside' };
+    }
+    step.text.position = { x: Math.round(placed.x), y: Math.round(placed.y) };
+    return { step };
+  }
+  if (step.type === 'resize-canvas' && binding.kind === 'relative-box') {
+    const box = boxOn(binding, reference);
+    const width = Math.round(box.width), height = Math.round(box.height);
+    if (width < 1 || height < 1 || width > ROLE_PROGRAM_LIMITS.maxDimension || height > ROLE_PROGRAM_LIMITS.maxDimension) return { reason: 'box-outside' };
+    return { step: { ...step, width, height } };
+  }
+  return { step };
+}
+
+function frameEnlarges(frame: FrameSpec, context: RecordedStepContextV1): boolean {
+  // `keep-size` keeps a too-small subject at its size instead of enlarging it: nothing to hold.
+  if (frame.maxEnlargement === undefined || frame.whenTooSmall === 'keep-size') return false;
+  const subject = referenceBoxV1({ role: 'subject' }, context);
+  if (!subject || subject.width <= 0 || subject.height <= 0) return false;
+  const marginPx = frame.marginPixels ?? (frame.margin ?? 0) * Math.min(frame.width, frame.height);
+  const scale = Math.min((frame.width - 2 * marginPx) / subject.width, (frame.height - 2 * marginPx) / subject.height);
+  return scale > frame.maxEnlargement + 1e-9;
+}
+
+/** Binds a compiled plan to one photo. Never calls a model; a failed precondition holds the photo. */
+export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: RecordedPhotoFactsV1): RecordedPhotoBindingV1 {
+  const preconditions: RecordedPreconditionV1[] = [];
+  const pass = (stepId: string) => preconditions.push({ stepId, ok: true, reason: null });
+  const fail = (stepId: string, reason: RecordedHoldReasonKeyV1) => preconditions.push({ stepId, ok: false, reason });
+  const { context } = photo;
+
+  for (const hold of plan.holds) {
+    if (hold.role === 'person') {
+      if (context.person) fail('*', 'has-person');
+    } else if (instancesOf(context, 'subject') > 1) {
+      fail('*', 'more-than-one-product');
+    }
+  }
+
+  let layerProgram = null as LayerProgram | null;
+  if (plan.roleProgram) {
+    const compileContext: RoleProgramCompileContext = { sourceSha256: photo.sourceSha256, atlas: photo.atlas, tier: photo.tier ?? 'browser-only' };
+    const result = compileRoleProgramToLayerProgram(plan.roleProgram, compileContext);
+    layerProgram = result.program;
+    const missing = new Set<RoleName>(result.missingRequiredRoles);
+    const ambiguous = new Set<RoleName>(result.ambiguousRoles ?? []);
+    const layers = [...plan.roleProgram.pre, ...plan.roleProgram.post];
+    if (plan.holds.some((hold) => hold.role === 'subject') && ambiguous.has('subject') && !preconditions.some((entry) => entry.reason === 'more-than-one-product')) {
+      fail('*', 'more-than-one-product');
+    }
+    for (const entry of plan.layerSteps) {
+      const layer = layers.find((candidate) => candidate.id === entry.layerId);
+      if (!layer) continue;
+      const { roles, one } = rolesIn(layer.where);
+      const isMissing = [...roles].some((role) => missing.has(role) || !rolePresent(context, role));
+      const isAmbiguous = [...roles].some((role) => ambiguous.has(role)) || [...one].some((role) => instancesOf(context, role) > 1);
+      if (isMissing) fail(entry.stepId, 'part-missing');
+      else if (isAmbiguous) fail(entry.stepId, 'part-ambiguous');
+      else pass(entry.stepId);
+    }
+    if (plan.reframeStepId && plan.roleProgram.reframe) {
+      const reframe = plan.roleProgram.reframe;
+      const subjectRoles = reframe.kind === 'frame' && reframe.subject ? rolesIn(reframe.subject).roles : new Set<RoleName>();
+      if ([...subjectRoles].some((role) => missing.has(role) || !rolePresent(context, role))) fail(plan.reframeStepId, 'part-missing');
+      else if (reframe.kind === 'frame' && frameEnlarges(reframe, context)) fail(plan.reframeStepId, 'frame-enlarges');
+      else pass(plan.reframeStepId);
+    }
+  }
+
+  const placements: RecordedBoxPlacementV1[] = [];
+  for (const entry of plan.boxLayers) {
+    const reference = referenceBoxV1(entry.binding.of, context);
+    if (!reference) {
+      fail(entry.stepId, 'part-missing');
+      continue;
+    }
+    const box = boxOn(entry.binding, reference);
+    if (!insideCanvas(box, context.size)) {
+      fail(entry.stepId, 'box-outside');
+      continue;
+    }
+    placements.push({ stepId: entry.stepId, layer: copy(entry.layer), box });
+    pass(entry.stepId);
+  }
+
+  const bound: AutomationRecipeStep[] = [];
+  for (const entry of plan.documentSteps) {
+    const result = bindDocumentStep(entry, context);
+    if ('reason' in result) {
+      fail(entry.stepId, result.reason);
+      continue;
+    }
+    bound.push(result.step);
+    pass(entry.stepId);
+  }
+  for (const entry of plan.unrepeatable) fail(entry.stepId, entry.reason);
+
+  let recipe = null as AutomationRecipe | null;
+  if (bound.length > 0) {
+    const candidate: AutomationRecipe = {
+      id: 'recorded-automation',
+      name: 'Recorded automation',
+      description: 'Recorded on this device and bound to this photo.',
+      loop: 'product-cleanup',
+      tags: bound.some((step) => isAutomationMintedStepType(step.type)) ? [AUTOMATION_MINTED_RECIPE_TAG] : [],
+      steps: bound,
+    };
+    if (validateAutomationRecipe(candidate).ok) recipe = candidate;
+    else for (const entry of plan.documentSteps) fail(entry.stepId, 'box-outside');
+  }
+
+  return { layerProgram, recipe, placements, preconditions, held: preconditions.some((entry) => !entry.ok) };
+}
