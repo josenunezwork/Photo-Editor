@@ -340,7 +340,30 @@ export function personMatteShareV1(person: Uint8Array | null): number {
 }
 
 /**
- * The project run's people check: a face (unless it is a product mark) or a body-outline matte covering a large
+ * Most of a face's own pixels the body matte may cover for the run to still call that face a product mark. The
+ * selfie model calls a printed face background; on a real person it covers the face (measured: 1.00 on w08 and w09,
+ * unpadded and with 18 plain-border, bar and extended-backdrop variants, where the product-mark rule alone released
+ * w08 with a 2-15% white border). 0.1 holds any face the matte reaches at all, beyond specks.
+ */
+export const PRODUCT_MARK_FACE_MATTE_MAX_V1 = 0.1;
+
+/** Fraction of a face's pixels (`>= 128`) the person matte also covers (`>= 128`); 0 with no matte or face pixels. */
+export function faceMatteCoverageV1(face: FaceConfidenceGridV1, width: number, height: number, person: Uint8Array | null): number {
+  if (!person || person.length !== width * height) return 0;
+  const faceMask = upsampleFaceConfidenceGridAlpha8V1(face, width, height);
+  if (!faceMask) return 0;
+  let on = 0;
+  let covered = 0;
+  for (let i = 0; i < faceMask.length; i += 1) {
+    if (faceMask[i]! < 128) continue;
+    on += 1;
+    if (person[i]! >= 128) covered += 1;
+  }
+  return on === 0 ? 0 : covered / on;
+}
+
+/**
+ * The project run's people check: a face (unless it is a product mark the body matte does not cover) or a body-outline matte covering a large
  * share of the frame. `product` is the plain-backdrop cutout, `person` the selfie model's subject matte.
  */
 export function projectPhotoPeopleV1(input: {
@@ -353,6 +376,7 @@ export function projectPhotoPeopleV1(input: {
   if (personMatteShareV1(input.person) >= PERSON_MATTE_HOLD_SHARE_V1) return 'detected';
   if (!input.face) return 'clear';
   const mark = input.face.portraitEvidence === false && input.product !== null
+    && faceMatteCoverageV1(input.face, input.width, input.height, input.person) <= PRODUCT_MARK_FACE_MATTE_MAX_V1
     && faceGridIsProductMarkV1(input.face, input.width, input.height, input.product, input.person);
   return mark ? 'clear' : 'detected';
 }
