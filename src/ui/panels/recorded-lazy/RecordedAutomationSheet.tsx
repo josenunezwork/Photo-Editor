@@ -23,6 +23,7 @@ import {
   recordedAutomationFileNameV1,
   recordedAutomationFromDraftV1,
   recordedAutomationIdV1,
+  fixedPlaceStepIdsV1,
   recordedSteerViewV1,
   stepBindingChoicesV1,
   withStepBindingV1,
@@ -45,8 +46,10 @@ function saveFile(text: string, fileName: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore }: {
+function StepRow({ step, onBinding, onDelete, fixedPlace = false, suggestion = null, onUse, onIgnore }: {
   step: RecordedStepV1;
+  /** The step is still at a fixed place, which blocks Save until a part or the whole photo is picked. */
+  fixedPlace?: boolean;
   onBinding: (index: number) => void;
   onDelete: () => void;
   /** A model's suggested place for this step, shown until the person uses or ignores it. */
@@ -78,6 +81,7 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore
           {step.status === 'needs-decision' ? <span className="text-[11px] text-secondary">{RECORDED_STEP_STATUS_COPY['needs-decision']}</span> : null}
         </div>
       )}
+      {fixedPlace ? <p className="text-[11px] text-secondary">{RECORDED_SHEET_COPY.pickPlace}</p> : null}
       {suggestion ? (
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-secondary">
           <span>{RECORDED_CHECK_COPY.suggests + ' ' + describeRecordedBindingV1(suggestion.binding)}</span>
@@ -109,6 +113,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const [identity] = useState(() => ({ id: recordedAutomationIdV1(Date.now(), Math.random()), createdAt: new Date().toISOString() }));
   const steer = useMemo(() => recordedSteerViewV1(steerText, steps, removed), [steerText, steps, removed]);
   const undecided = needsDecisionCountV1(steps);
+  const fixedPlace = useMemo(() => new Set(fixedPlaceStepIdsV1(steps)), [steps]);
   const draft = useMemo(
     () => recordedAutomationFromDraftV1({ ...identity, name, steerText, constraints: steer.constraints, steps }),
     [identity, name, steerText, steer.constraints, steps],
@@ -134,7 +139,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     <>
       <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{RECORDED_SHEET_COPY.close}</button>
       <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={steps.length === 0} onClick={saveToFile} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
-      <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={steps.length === 0} onClick={save} type="button">{RECORDED_SHEET_COPY.save}</button>
+      <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={steps.length === 0 || fixedPlace.size > 0} onClick={save} type="button">{RECORDED_SHEET_COPY.save}</button>
     </>
   );
 
@@ -157,6 +162,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
                   dropSuggestion(step.id);
                   if (chosen) setSteps((current) => withStepBindingV1(current, step.id, chosen.binding));
                 }}
+                fixedPlace={fixedPlace.has(step.id)}
                 step={step}
                 suggestion={suggestions.find((entry) => entry.stepId === step.id) ?? null}
               />
