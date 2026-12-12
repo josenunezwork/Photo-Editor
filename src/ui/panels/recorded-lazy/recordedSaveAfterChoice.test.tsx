@@ -20,12 +20,9 @@ vi.mock('@/lib/automation/recorded/recordedModelCompile', async (original) => ({
   },
 }));
 
-import { packRecordedCompileRequestV1 } from '@/lib/automation/recorded/recordedContextPacket';
-import { parseRecordedCompileAnswerV1 } from '@/lib/automation/recorded/recordedModelCompile';
-import { describeRecordedBindingV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 
 import { RecordedAutomationSheet } from './RecordedAutomationSheet';
-import { RECORDED_CHECK_COPY, recordedCheckSuggestionsV1, recordedCheckViewV1, stepBindingChoicesV1 } from './recordedSheetModel';
+import { RECORDED_CHECK_COPY, recordedCheckViewV1 } from './recordedSheetModel';
 
 function steps(): readonly RecordedStepV1[] {
   const parsed = parseStoredRecordedAutomationV1(sampleRecordedAutomationJson());
