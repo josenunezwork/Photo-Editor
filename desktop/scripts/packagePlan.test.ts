@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 
-import { EXPECTED_FUSES, VITE_CLI, asarPaths, isHoldoutPath, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
+import { EXPECTED_FUSES, VITE_CLI, asarPaths, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
 
 const here = nodePath.dirname(fileURLToPath(import.meta.url));
 const desktopDir = nodePath.resolve(here, '..');
@@ -58,6 +58,23 @@ describe('desktop package plan', () => {
     expect(steps.find(step => step.id === 'smoke')?.args).toEqual(['--smoke']);
     const builder = steps.find(step => step.id === 'electron-builder');
     expect(builder?.args).not.toContain('--publish');
+  });
+
+  it('builds the engine inside shell-build, before packaging, and requires its smoke', () => {
+    const steps = packagePlan({ root, desktopDir });
+    const ids = steps.map(step => step.id);
+    const shell = steps.find(step => step.id === 'shell-build');
+    expect(shell?.args).toEqual(['--prefix', 'desktop', 'run', 'build']);
+    const build = (JSON.parse(readFileSync(nodePath.join(desktopDir, 'package.json'), 'utf8')) as { scripts: { build: string } }).scripts.build;
+    const parts = build.split('&&').map(part => part.trim());
+    expect(parts).toContain('node scripts/buildEngine.mjs');
+    expect(ids.indexOf('shell-build')).toBeLessThan(ids.indexOf('electron-builder'));
+    const smoke = steps.find(step => step.id === 'smoke');
+    expect(smoke?.requireChecks).toEqual(['section:engine:bundled-engine-smoke']);
+    expect(missingChecks({ ok: true, checks: { 'section:engine:bundled-engine-smoke': true } }, smoke?.requireChecks)).toEqual([]);
+    expect(missingChecks({ ok: true, checks: { 'section:engine:bundled-engine-smoke': false } }, smoke?.requireChecks)).toEqual(['section:engine:bundled-engine-smoke']);
+    expect(missingChecks({ ok: true, checks: {} }, smoke?.requireChecks)).toEqual(['section:engine:bundled-engine-smoke']);
+    expect(steps.find(step => step.id === 'report')?.engine).toMatch(/GIMPshop\.app\/Contents\/Resources\/engine$/);
   });
 
   it('builds the web app with Vite by package path, never through the shared `vite` bin rolldown-vite also claims', () => {
@@ -152,7 +169,11 @@ describe('electron-builder config', () => {
     expect(config.asar).toBe(true);
     expect(config.appId).toBe('app.gimpshop.desktop');
     expect(config.directories).toEqual({ output: '../.tmp/desktop-out' });
-    expect(config.extraResources).toEqual([{ from: '../.tmp/desktop-web', to: 'web' }, { from: '../.tmp/desktop-native', to: 'native' }]);
+    expect(config.extraResources).toEqual([
+      { from: '../.tmp/desktop-web', to: 'web' },
+      { from: '../.tmp/desktop-native', to: 'native' },
+      { from: '../.tmp/desktop-engine', to: 'engine' },
+    ]);
   });
 
   it('carries every fuse value, and no other', () => {

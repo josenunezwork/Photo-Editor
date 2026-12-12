@@ -1,10 +1,15 @@
 // The `engine` section: the bridge's door to the engine supervisor. `engine.start` and `engine.stop`
 // answer a person's click only (ADR 0255 rule 3); the token crosses only as `engine.pairing` or the
-// first load's `#engine=` fragment, and is never logged.
+// first load's `#engine=` fragment, and is never logged. A packaged app carries the engine in
+// `Contents/Resources/engine/` and starts it as an Electron utility process; `desktop.json` (repo mode)
+// is a developer override.
 
 import { execFile, spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect } from 'node:net';
+
+import { utilityProcess } from 'electron';
 
 import { DESKTOP_APP_ORIGIN } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
@@ -13,8 +18,11 @@ import {
   ENGINE_DRAIN_WAIT_MS,
   ENGINE_HOST,
   ENGINE_PORT,
+  runBundledEngineSmoke,
   type ChildLike,
   type EngineSupervisor,
+  type ForkedChildLike,
+  type ForkLike,
 } from '../engineSupervisor';
 
 /** How long the section's `start` waits for the pairing line before the window loads without it. */
@@ -39,9 +47,44 @@ function startTimeOf(pid: number): Promise<string | null> {
   });
 }
 
+/**
+ * `utilityProcess.fork` as the supervisor's `fork`: resolves once the child has a pid (its `spawn`
+ * event), rejects if it exits first. Exit carries only a code; an exit before the supervisor listens
+ * is replayed to it.
+ */
+const forkUtility: ForkLike = (entry, args, options) => new Promise<ForkedChildLike>((resolve, reject) => {
+  const child = utilityProcess.fork(entry, [...args], { stdio: 'pipe', serviceName: options.serviceName, env: { ...options.env } });
+  const events = new EventEmitter();
+  let exitCode = undefined as number | undefined;
+  let spawned = false;
+  const adapter: ForkedChildLike = {
+    get pid() { return child.pid; },
+    stdout: child.stdout,
+    stderr: child.stderr,
+    on(event: 'exit' | 'error', listener: (...values: never[]) => void) {
+      events.on(event, listener as (...values: unknown[]) => void);
+      if (event === 'exit' && exitCode !== undefined) {
+        const code = exitCode;
+        queueMicrotask(() => (listener as (code: number | null, signal: string | null) => void)(code, null));
+      }
+      return adapter;
+    },
+    kill: () => child.kill(),
+  } as ForkedChildLike;
+  child.once('spawn', () => { spawned = true; resolve(adapter); });
+  child.on('exit', (code) => {
+    exitCode = code;
+    if (!spawned) reject(new Error('the engine exited before it started'));
+    else events.emit('exit', code, null);
+  });
+  child.on('error', () => { events.emit('error', new Error('engine utility process error')); });
+});
+
 export function createSection(context: SectionContext): DesktopSection {
   const supervisor: EngineSupervisor = createEngineSupervisor({
     userDataPath: context.userDataPath,
+    resourcesPath: process.resourcesPath,
+    fork: forkUtility,
     spawn: (command, args, options) => spawn(command, [...args], { ...options, stdio: [...options.stdio] }) as unknown as ChildLike,
     isListening,
     kill: (pid, signal) => { process.kill(pid, signal); },
@@ -117,11 +160,19 @@ function stubReply(request: IncomingMessage, response: ServerResponse, seen: { o
 }
 
 /**
- * The agentic build's CSP allows only `http://127.0.0.1:48732`, so the stub must stand on the engine's
- * own port to be reachable at all. When that port is taken the CORS checks are skipped and said so.
+ * Nothing is started in smoke: `not-configured` without a bundle, `stopped` in a packaged build. A
+ * packaged build also runs the bundled engine's own `--smoke` (`bundled-engine-smoke`; the package
+ * script requires it). The agentic build's CSP allows only `http://127.0.0.1:48732`, so the CORS stub
+ * must stand on the engine's own port to be reachable at all. When that port is taken the CORS checks
+ * are skipped and said so.
  */
 async function smokeEngine(context: SectionContext, supervisor: EngineSupervisor): Promise<Record<string, boolean>> {
-  const checks: Record<string, boolean> = { 'not-configured-in-smoke': supervisor.status().state === 'not-configured' };
+  const state = supervisor.status().state;
+  const checks: Record<string, boolean> = { 'nothing-started-in-smoke': state === 'not-configured' || state === 'stopped' };
+  const launch = supervisor.launch();
+  if (launch?.mode === 'bundled') {
+    checks['bundled-engine-smoke'] = await runBundledEngineSmoke({ entry: launch.entry, userDataPath: context.userDataPath, fork: forkUtility });
+  }
   const window = context.getWindow();
   if (!isScriptable(window)) return { ...checks, 'renderer-scriptable': false };
   if (await isListening(ENGINE_HOST, ENGINE_PORT)) {

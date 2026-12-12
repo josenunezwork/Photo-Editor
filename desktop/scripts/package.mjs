@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import * as nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { EXPECTED_FUSES, asarPaths, isHoldoutPath, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
+import { EXPECTED_FUSES, asarPaths, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
 
 const desktopDir = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '..');
 const root = nodePath.dirname(desktopDir);
@@ -156,6 +156,8 @@ for (const step of packagePlan({ root, desktopDir })) {
     const size = directorySize(step.app);
     console.log(`app: ${step.app}`);
     console.log(`size: ${(size / 2 ** 20).toFixed(0)} MiB`);
+    if (!existsSync(step.engine)) fail(step.id, `${step.engine} is missing`);
+    console.log(`engine: ${(directorySize(step.engine) / 2 ** 20).toFixed(1)} MiB`);
     console.log(`free disk after: ${freeGiB().toFixed(1)} GiB`);
     console.log(`time: ${((Date.now() - startedAt) / 1000).toFixed(0)} s`);
   } else {
@@ -173,6 +175,8 @@ for (const step of packagePlan({ root, desktopDir })) {
       let parsed = null;
       try { parsed = JSON.parse(line); } catch { /* reported below */ }
       if (parsed === null || parsed.ok !== true) fail(step.id, 'the smoke line is not {"ok":true}');
+      const missing = missingChecks(parsed, step.requireChecks);
+      if (missing.length > 0) fail(step.id, `required smoke checks are not true: ${missing.join(', ')}`);
     }
   }
 }

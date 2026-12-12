@@ -37,17 +37,32 @@ script removes tokens and signing variables from the environment. Do not copy th
 machine; Gatekeeper will refuse it there. The fuses are fixed in `electron-builder.yml` and read
 back from the packaged app on every build.
 
-## Engine configuration
+## The image engine
 
-To let the desktop app start the local image engine, create `desktop.json` in the app's data folder
+The packaged app carries the local image engine: `scripts/buildEngine.mjs` (part of
+`npm --prefix desktop run build`) bundles `scripts/generalImageWorker/engine.ts` into one ES module and
+copies the tracked, non-test helper files it reads beside it into `.tmp/desktop-engine`, which the app
+holds as `Contents/Resources/engine` (about 5 MB: a 4 MB bundle and under 1 MB of helpers). **Start
+Engine** starts it as an Electron utility process ("GIMPshop Image Engine") that ends with the app; it
+never starts on its own. It sees only `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TMPDIR`, a system
+`PATH` and `GIMPSHOP_ENGINE_SETTINGS`, which points at `engine-settings.json` in the app's data folder,
+so it never reads `~/.config/gimpshop/engine.json` or an inherited provider key. Stop is one SIGTERM;
+the app stays open while the engine settles its spending ledger (up to 135 s). The package smoke runs
+the bundled engine's own `--smoke` and fails without its PASS line.
+
+### Developer override: `desktop.json`
+
+To run the engine from a checkout instead (with the key wrapper, through `scripts/engine-launch.mjs`),
+create `desktop.json` in the app's data folder
 (`~/Library/Application Support/GIMPshop Desktop/desktop.json` on macOS):
 
 ```json
 { "engineRepo": "/Users/dev/gimpshop", "nodePath": "/usr/local/bin/node", "autoStart": false }
 ```
 
-`engineRepo` is a checkout containing `scripts/engine-launch.mjs`. Without this file the engine
-reports `not-configured` and the editor works as usual.
+`engineRepo` is a checkout containing `scripts/engine-launch.mjs`. A valid file always wins over the
+bundled engine. With neither the file nor a bundled engine (an unpackaged `npm --prefix desktop start`),
+the engine reports `not-configured` and the editor works as usual.
 
 ## Native segmentation models
 
