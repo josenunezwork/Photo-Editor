@@ -8,13 +8,13 @@ import {
 import { saveRecordedAutomation } from '@/lib/automation/recorded/recordedAutomationStorage';
 import { RECORDED_AUTOMATION_LIMITS, type RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { recordedAutomationFileTextV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
+import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
+import { RecordedAskModelCard } from './RecordedAskModelCard';
 import {
-  RECORDED_ASK_MODEL_COPY,
   RECORDED_SHEET_COPY,
-  askModelCardTitleV1,
   needsDecisionCountV1,
   recordedAutomationFileNameV1,
   recordedAutomationFromDraftV1,
@@ -70,8 +70,10 @@ function StepRow({ step, onBinding, onDelete }: {
   );
 }
 
-/** The Automation sheet: plain steps, where each goes, Guide it, Save. Nothing here leaves the device. */
-export function RecordedAutomationSheet({ initialSteps, onClose }: {
+/** The Automation sheet: plain steps, where each goes, Guide it, Save. Nothing leaves the device unless the person clicks Send on the ask card. */
+export function RecordedAutomationSheet({ contexts, documentId, initialSteps, onClose }: {
+  contexts: RecordedStepContextsV1;
+  documentId: string;
   initialSteps: readonly RecordedStepV1[];
   onClose: () => void;
 }) {
@@ -83,7 +85,11 @@ export function RecordedAutomationSheet({ initialSteps, onClose }: {
   const [identity] = useState(() => ({ id: recordedAutomationIdV1(Date.now(), Math.random()), createdAt: new Date().toISOString() }));
   const steer = useMemo(() => recordedSteerViewV1(steerText, steps, removed), [steerText, steps, removed]);
   const undecided = needsDecisionCountV1(steps);
-  const automation = () => recordedAutomationFromDraftV1({ ...identity, name, steerText, constraints: steer.constraints, steps });
+  const draft = useMemo(
+    () => recordedAutomationFromDraftV1({ ...identity, name, steerText, constraints: steer.constraints, steps }),
+    [identity, name, steerText, steer.constraints, steps],
+  );
+  const automation = () => draft;
 
   const save = () => {
     const result = saveRecordedAutomation(automation());
@@ -158,11 +164,7 @@ export function RecordedAutomationSheet({ initialSteps, onClose }: {
           </ul>
         ) : null}
         {undecided > 0 ? (
-          <section className="space-y-1 rounded border border-border p-2">
-            <h3 className="text-[12px] text-primary">{askModelCardTitleV1(undecided)}</h3>
-            <p className="text-[11px] text-secondary">{RECORDED_ASK_MODEL_COPY.body}</p>
-            <p className="text-[11px] text-secondary">{RECORDED_ASK_MODEL_COPY.onDevice}</p>
-          </section>
+          <RecordedAskModelCard automation={draft} contexts={contexts} documentId={documentId} onDecided={setSteps} />
         ) : null}
         <label className="block space-y-1">
           <span className="text-[12px] text-primary">{RECORDED_SHEET_COPY.nameLabel}</span>

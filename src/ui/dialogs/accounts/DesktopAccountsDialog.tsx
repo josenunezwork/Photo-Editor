@@ -1,4 +1,4 @@
-// The desktop Accounts dialog (docs/adr/draft-desk-accounts-ui.md): API keys, the AI command-line tools' sign-in state,
+// The desktop Accounts dialog (docs/adr/0277-draft-adr-the-desktop-accounts-dialog.md): API keys, the AI command-line tools' sign-in state,
 // and the image engine's planner and sandbox. Loaded with a dynamic import from Preferences and the engine panel, and
 // rendered only when the shell reports `keys` or `accounts`; the web build never loads it.
 //
