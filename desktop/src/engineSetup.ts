@@ -273,17 +273,26 @@ export async function configureEngine(
   request: { readonly planner?: DesktopEnginePlanner; readonly keyUse?: { readonly provider: DesktopKeyProvider; readonly allowed: boolean } },
 ): Promise<'saved' | 'unavailable-planner'> {
   const withSwitch = (keyUse: KeyUse): KeyUse => request.keyUse === undefined ? keyUse : { ...keyUse, [request.keyUse.provider]: request.keyUse.allowed };
-  let planner: DesktopEnginePlanner | undefined;
-  if (request.planner !== undefined) {
-    const detail = await engineSetup(deps);
-    // Re-read after the awaited probes: a switch saved meanwhile must not be overwritten by a stale copy.
-    if (!plannerAvailable(request.planner, detail.reply.planner.choices, withSwitch(readPreferences(deps).keyUse))) return 'unavailable-planner';
-    planner = request.planner;
-  }
-  const current = readPreferences(deps);
-  await writePreferences(deps, { planner: planner === undefined ? current.planner : planner, keyUse: withSwitch(current.keyUse) });
-  return 'saved';
+  // The slow probes run outside the queue; only the read-then-write of the preferences file is serialised.
+  const detail = request.planner === undefined ? null : await engineSetup(deps);
+  const key = deps.userDataPath;
+  const run = (configureQueue.get(key) ?? Promise.resolve()).then(async (): Promise<'saved' | 'unavailable-planner'> => {
+    let planner: DesktopEnginePlanner | undefined;
+    if (request.planner !== undefined && detail !== null) {
+      if (!plannerAvailable(request.planner, detail.reply.planner.choices, withSwitch(readPreferences(deps).keyUse))) return 'unavailable-planner';
+      planner = request.planner;
+    }
+    const current = readPreferences(deps);
+    await writePreferences(deps, { planner: planner === undefined ? current.planner : planner, keyUse: withSwitch(current.keyUse) });
+    return 'saved';
+  });
+  const tail = run.then(() => undefined, () => undefined);
+  configureQueue.set(key, tail);
+  void tail.then(() => { if (configureQueue.get(key) === tail) configureQueue.delete(key); });
+  return run;
 }
+
+const configureQueue = new Map<string, Promise<void>>();
 
 export type SandboxStartResult = 'already-running' | 'started-colima' | 'opened-docker' | 'start-failed' | 'unavailable';
 
@@ -294,6 +303,17 @@ export interface SandboxControl {
   stopIfStarted(): Promise<boolean>;
   /** The colima profile this app started, else null. */
   started(): string | null;
+}
+
+/** `colima status` exits 0 only for a running profile. */
+async function colimaRunning(deps: EngineSetupDeps, colima: string, profile: string, env: Readonly<Record<string, string>>): Promise<boolean> {
+  const args = profile === COLIMA_ENGINE_PROFILE ? ['status', '--profile', COLIMA_ENGINE_PROFILE] : ['status'];
+  try {
+    await deps.exec(colima, args, { timeoutMs: SANDBOX_PROBE_TIMEOUT_MS * 6, env });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function createSandboxControl(deps: EngineSetupDeps): SandboxControl {
@@ -307,8 +327,9 @@ export function createSandboxControl(deps: EngineSetupDeps): SandboxControl {
       const colima = await findTool(deps, 'colima');
       const profile = colima === null ? null : await colimaProfile(deps);
       if (colima !== null && profile !== null) {
-        // A socket file means the profile is already up (docker missing, probe timed out): quit must not stop it.
-        const wasUp = deps.exists(nodePath.join(deps.home, '.colima', profile, 'docker.sock'));
+        // Already up (docker missing, probe timed out, containerd runtime without docker.sock): quit must not stop it.
+        const wasUp = deps.exists(nodePath.join(deps.home, '.colima', profile, 'docker.sock'))
+          || await colimaRunning(deps, colima, profile, env);
         const args = profile === COLIMA_ENGINE_PROFILE ? ['start', '--profile', COLIMA_ENGINE_PROFILE] : ['start'];
         try {
           await deps.exec(colima, args, { timeoutMs: SANDBOX_START_TIMEOUT_MS, env });
