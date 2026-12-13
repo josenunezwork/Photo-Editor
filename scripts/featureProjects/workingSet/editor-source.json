@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "942e4e264facccf5147106e2c46b11c457eb5ac3",
-  "editorRevision": "942e4e264facccf5147106e2c46b11c457eb5ac3",
+  "qualifiedBase": "f55dbf8b689c524efa614471f42ca2e04295d85c",
+  "editorRevision": "f55dbf8b689c524efa614471f42ca2e04295d85c",
   "files": [
     {
       "path": "index.html",
@@ -10901,8 +10901,8 @@
     },
     {
       "path": "src/lib/shell/toolHints.ts",
-      "sha256": "229b8ec2f342f8008c3e44766ac821132b7cbd375a3b135e1ab92982007a86d7",
-      "bytes": 13217
+      "sha256": "d0f97807596b5b3cad61eda6aac83773bdceed33b75fb5b76e9415ea39b758db",
+      "bytes": 14082
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
