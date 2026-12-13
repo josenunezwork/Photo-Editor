@@ -2340,8 +2340,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const runInitialPlanCall = async (allowStartingProgram = true): Promise<LayerProgramFlowOutcome | null> => {
     onPhase?.('planning', COPY.planningStatus);
     // A program carrying a fixed place (`{ rect }`) was compiled on-device: the wire refuses it and model text must
-    // never edit it, so it is never a model's starting program; plan fresh instead.
-    const offered = allowStartingProgram && input.startingProgram && !layerProgramCarriesRect(input.startingProgram);
+    // never edit it, so it is never a model's starting program; plan fresh instead. A reference-only match has info
+    // but no program, and its info is still offered.
+    const offered = allowStartingProgram && !(input.startingProgram && layerProgramCarriesRect(input.startingProgram));
     const startingProgram = offered ? input.startingProgram ?? undefined : undefined;
     const planCtx: GeneralImageLayerProgramContext = Object.freeze({
       mode: 'plan',
