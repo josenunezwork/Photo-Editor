@@ -1371,6 +1371,27 @@ export function parseDoubt(value: unknown): Doubt | null {
   });
 }
 
+function matteCarriesRect(expr: MatteExpr): boolean {
+  if ('rect' in expr) return true;
+  if ('union' in expr) return expr.union.some(matteCarriesRect);
+  if ('intersect' in expr) return expr.intersect.some(matteCarriesRect);
+  if ('minus' in expr) return expr.minus.some(matteCarriesRect);
+  if ('ring' in expr) return matteCarriesRect(expr.ring);
+  if ('holesOf' in expr) return matteCarriesRect(expr.holesOf);
+  if ('not' in expr) return matteCarriesRect(expr.not);
+  return false;
+}
+
+/**
+ * True when a layer's `where`/`protect` or the reframe subject holds a `{ rect }` leaf. Model replies never parse with
+ * a rect, so a program carrying one was compiled on-device (role method, recorded automation): its host re-parses may
+ * pass `allowRect`, and a program without one keeps refusing it.
+ */
+export function layerProgramCarriesRect(program: LayerProgram): boolean {
+  return [...program.pre, ...program.post].some(layer => matteCarriesRect(layer.where) || Boolean(layer.protect && matteCarriesRect(layer.protect)))
+    || Boolean(program.reframe && 'subject' in program.reframe && program.reframe.subject && matteCarriesRect(program.reframe.subject));
+}
+
 /** Parses a whole program; pass `{ allowRect: true }` only for a host-compiled program (see `LayerProgramParseOptions`). */
 export function parseLayerProgram(value: unknown, options: LayerProgramParseOptions = {}): LayerProgram | null {
   const v = readExactDataRecord(value, {
