@@ -1,11 +1,10 @@
 import { createFallbackCataloguePorts, summarizeRoleProgramToneSet, type CataloguePhotoInput } from './catalogueLayerRunner';
-import type { CatalogueSetSummary } from './catalogueSetSummary';
 import type { Raster } from './layerProgramTypes';
 import {
   holdProjectRolePhoto, MAX_ROLE_METHOD_PHOTOS, prepareProjectRoleSample, runProjectRoleMethodPhoto,
   type ProjectRoleConfidence, type ProjectRoleMethod, type ProjectRolePhoto,
 } from './projectMethodSynthesis';
-import type { RoleProgram } from './roleProgramTypes';
+import type { CatalogueSetSummary, RoleProgram } from './roleProgramTypes';
 
 export type ProjectRolePhotoReader = (photoId: string) => Promise<{
   readonly source: Raster;
