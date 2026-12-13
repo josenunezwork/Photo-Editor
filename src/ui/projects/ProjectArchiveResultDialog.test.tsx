@@ -23,3 +23,10 @@ it('uses plain backup words for the empty and counted summaries', () => {
   expect(screen.getByRole('region', { name: PROJECT_ARCHIVE_RECEIPT_COPY.skippedPhotos })).toBeTruthy();
   expect(Object.values(PROJECT_ARCHIVE_RECEIPT_COPY).join(' ')).not.toMatch(/archive|document|Request Download|pixels/i);
 });
+
+it('does not promise a backup that a failed build released, and explains why Recover Sources is off', () => {
+  expect(PROJECT_ARCHIVE_RECEIPT_COPY.buildFailed).not.toMatch(/still available/i);
+  expect(PROJECT_ARCHIVE_RECEIPT_COPY.buildFailed).toMatch(/try/i);
+  expect(PROJECT_ARCHIVE_RECEIPT_COPY.recoveryUnavailable).toMatch(/Recover Sources/);
+  expect(PROJECT_ARCHIVE_RECEIPT_COPY.recoveryUnavailable).toMatch(/hosted access/);
+});
