@@ -39,8 +39,12 @@ type TabDocumentLog = {
   documents: Map<string, string>;
   last: Readonly<{ tabId: string; documentId: string }> | null;
   // The log before a render where only one of tab id or document moved, and which half moved.
-  pending: Readonly<{ before: Map<string, string>; moved: 'tab' | 'document' }> | null;
+  pending: Readonly<{ at: number; before: Map<string, string>; moved: 'tab' | 'document' }> | null;
 };
+
+// Both halves of one tab switch land within the same switch; a half older than this was a real
+// in-place change, and a later switch must not undo it and name the wrong file.
+const PENDING_HALF_MS = 1000;
 
 // A tab switch publishes the tab id and the editor document in either order, so one render
 // pairs a tab with the other tab's document. When the next render moves the other half, that
@@ -51,9 +55,11 @@ function observeTabDocument(log: TabDocumentLog, tabId: string, documentId: stri
   const last = log.last;
   if (last && last.tabId === tabId && last.documentId === documentId) return;
   const moved = !last ? null : last.tabId === tabId ? 'document' : last.documentId === documentId ? 'tab' : null;
+  const now = performance.now();
+  if (log.pending && now - log.pending.at > PENDING_HALF_MS) log.pending = null;
   const undo = log.pending !== null && moved !== null && moved !== log.pending.moved;
   if (undo && log.pending) log.documents = new Map(log.pending.before);
-  log.pending = moved && !undo ? { before: new Map(log.documents), moved } : null;
+  log.pending = moved && !undo ? { at: now, before: new Map(log.documents), moved } : null;
   for (const [otherTab, otherDocument] of log.documents) {
     if (otherDocument === documentId && otherTab !== tabId) log.documents.delete(otherTab);
   }

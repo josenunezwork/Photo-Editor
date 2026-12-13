@@ -147,7 +147,8 @@ import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
 import { HistoryTimelineReturnNotice } from './HistoryTimelineReturnNotice';
 import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
 import type { RecordedSessionV1 } from './recorded-lazy/recordedSheetModel';
-import { setHistoryRecordingDocument } from './HistoryPanelRecording';
+import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
+import { setHistoryRecordingDocument, useHistoryRecordingStore } from './HistoryPanelRecording';
 import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
 import { useHistoryBookmarkReturnReview } from './useHistoryBookmarkReturnReview';
 import {
@@ -299,6 +300,11 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
     historyRowAnnotationSnapshot,
   );
   const hasDocument = documentId !== null;
+  // A recording in another open tab is still running: say where, rather than "stopped".
+  const recordingTabId = useHistoryRecordingStore((state) => state.tabId);
+  const recordingElsewhereTab = recordedSession && recordedSession.documentId !== documentId && recordingTabId
+    ? labeledDocumentTabs(actions?.documentTabs ?? []).find((tab) => tab.id === recordingTabId) ?? null
+    : null;
   // The panel re-renders on every document revision — including every coalesced
   // drag-preview frame — so the timeline walks below are memoized on the state
   // they actually read rather than rebuilt per render.
@@ -1109,7 +1115,20 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           />
         ) : null}
       </div>
-      {recordedSession ? (
+      {recordedSession && recordingElsewhereTab ? (
+        <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" data-history-recording-row="" data-history-recording-elsewhere="">
+          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-danger-action" />
+          <span className="min-w-0 truncate text-[11px]">{'Recording in ' + recordingElsewhereTab.title}</span>
+          <button
+            className={clsx(HISTORY_SMALL_ACTION_CLASS, 'w-auto shrink-0 px-1.5')}
+            disabled={actions?.documentTabsBusy ?? true}
+            onClick={() => { if (actions && !actions.documentTabsBusy) void actions.switchDocumentTab(recordingElsewhereTab.id); }}
+            type="button"
+          >
+            <span className="text-[11px]">{'Show ' + recordingElsewhereTab.title}</span>
+          </button>
+        </div>
+      ) : recordedSession ? (
         <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" data-history-recording-row="">
           <Suspense fallback={null}>
             <RecordedAutomationHost onEnd={() => setRecordedSession(null)} session={recordedSession} />
