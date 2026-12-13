@@ -62,7 +62,7 @@ export function CullFilmstrip({ documents, currentIndex, interactionBlocked, per
   return (
     <div
       aria-busy={persistencePending ? true : undefined}
-      aria-label="Documents to cull"
+      aria-label="Photos to cull"
       className="shrink-0 overflow-x-auto border-t border-border bg-panel px-3 py-2.5"
       data-cull-film="true"
       onScroll={syncViewport}

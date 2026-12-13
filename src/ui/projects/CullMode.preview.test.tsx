@@ -122,7 +122,7 @@ function openStrict(documents: LibraryDocumentRef[]) {
 it('keeps the focused Cull control when another photo leaves the project', async () => {
   loadComposite.mockResolvedValue(pixels());
   openStrict([snapshot('first', 'first'), snapshot('second', 'second')]);
-  const next = screen.getByRole('button', { name: 'Next document' });
+  const next = screen.getByRole('button', { name: 'Next photo' });
   next.focus();
   act(() => useLibraryStore.setState({ projects: [project([snapshot('first', 'first')])] }));
   expect(document.activeElement).toBe(next);

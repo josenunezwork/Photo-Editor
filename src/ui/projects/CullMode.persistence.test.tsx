@@ -197,6 +197,28 @@ describe('CullMode persistence', () => {
     expect(currentId()).toBe('second');
   });
 
+  it('names photos, not documents, and gives Next a tooltip with its key', () => {
+    open(vi.fn(async () => changed()));
+    const next = screen.getByRole('button', { name: 'Next photo' });
+    expect(next.getAttribute('title')?.endsWith('(→)')).toBe(true);
+    expect(next.getAttribute('aria-keyshortcuts')).toBe('ArrowRight');
+    expect(screen.getByRole('button', { name: 'Previous photo' }).getAttribute('title')).toBe('Previous photo (←)');
+    const names = Array.from(document.querySelectorAll('[aria-label]')).map((el) => el.getAttribute('aria-label') ?? '');
+    expect(names.filter((n) => /document/i.test(n))).toEqual([]);
+  });
+
+  it('explains the blocked Close after a failed save', async () => {
+    const setDocumentRating = vi.fn().mockRejectedValueOnce(new Error('offline'));
+    open(setDocumentRating);
+    fireEvent.keyDown(window, { key: '5' });
+    await act(async () => { await Promise.resolve(); });
+    const close = screen.getByRole('button', { name: 'Close cull mode' });
+    const described = document.getElementById(close.getAttribute('aria-describedby') ?? 'none');
+    expect(described?.textContent).toContain('Retry');
+    expect(described?.textContent).toContain('Continue Without Saving');
+    expect(close.getAttribute('title')).toContain('Continue Without Saving');
+  });
+
   it('does not auto-advance pointer actions', async () => {
     const setDocumentRating = vi.fn(async () => changed());
     open(setDocumentRating);
@@ -222,7 +244,7 @@ describe('CullMode persistence', () => {
     expect(savingBanner?.closest('header')).toBeNull();
     expect(document.querySelector('[data-cull-mode] header')?.className).toContain('sm:flex-nowrap');
     expect(ratingButton.getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Next document' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Next photo' }).getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(ratingButton);
     expect(setDocumentRating).toHaveBeenCalledTimes(1);
     expect(currentId()).toBe('first');
@@ -255,8 +277,8 @@ describe('CullMode persistence', () => {
     expect(closingStatus?.textContent).toContain(cullPersistenceClosingAfterSave('rating', 'First photo'));
     expect(closingStatus?.closest('[aria-busy="true"]')).toBeNull();
     expect(screen.getByRole('dialog', { name: 'Cull mode' }).getAttribute('aria-busy')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Rate this document' }).getAttribute('aria-busy')).toBe('true');
-    expect(screen.getByRole('listbox', { name: 'Documents to cull' }).getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('group', { name: 'Rate this photo' }).getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('listbox', { name: 'Photos to cull' }).getAttribute('aria-busy')).toBe('true');
     expect(screen.getByRole('button', { name: cullPersistenceCloseNowLabel('rating', 'First photo') }).textContent).toBe(CULL_PERSISTENCE_CLOSE_NOW_LABEL);
 
     await act(async () => pending.resolve(changed()));
