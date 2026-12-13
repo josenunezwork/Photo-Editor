@@ -1,11 +1,10 @@
 import { useRef } from 'react';
 
 import { DialogButtons, Dialog } from '@/ui/primitives';
-import { newGroupSetupSummary } from '@/lib/layer/layerMeta';
+
+import { NEW_GROUP_DIALOG_COPY } from './newGroupDialogCopy';
 
 export function NewGroupDialog({
-  documentHeight,
-  documentWidth,
   name,
   onNameChange,
   onOpenChange,
@@ -22,7 +21,6 @@ export function NewGroupDialog({
 }) {
   const nameInputRef = useRef<HTMLInputElement>(null);
   const canCreate = name.trim().length > 0;
-  const setupSummary = newGroupSetupSummary(name, documentWidth, documentHeight);
 
   return (
     <Dialog initialFocusRef={nameInputRef} open={open} onOpenChange={onOpenChange} title="New Group">
@@ -46,11 +44,12 @@ export function NewGroupDialog({
             value={name}
           />
         </div>
-        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          <div className="text-muted">New group</div>
-          <div className="numeric text-primary">{setupSummary}</div>
-        </div>
-        <DialogButtons actionLabel="Create Group" disabled={!canCreate} onCancel={() => onOpenChange(false)} />
+        <DialogButtons
+          actionLabel="Create Group"
+          disabled={!canCreate}
+          disabledReason={NEW_GROUP_DIALOG_COPY.blank}
+          onCancel={() => onOpenChange(false)}
+        />
       </form>
     </Dialog>
   );
