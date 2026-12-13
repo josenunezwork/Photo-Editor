@@ -54,7 +54,7 @@ describe('History while another tab records', () => {
     useEditorStore.setState({ hubOpen: false, zenMode: false, showPanels: true, experienceMode: 'pro', collapsedPanels: { ...useEditorStore.getState().collapsedPanels, history: false } });
   });
 
-  it('names the recording tab, offers Show, and never offers a second Record', async () => {
+  it('names the recording tab, offers an icon-only Show, and never offers a second Record', async () => {
     const docA = createBlankDocument(8, 8, 'A');
     useEditorStore.getState().setDocument(docA);
     const panel = (actions: CanvasActions) => <TooltipProvider><CanvasActionsProvider><Bridge actions={actions}><HistoryPanel /></Bridge></CanvasActionsProvider></TooltipProvider>;
@@ -71,7 +71,13 @@ describe('History while another tab records', () => {
     expect(screen.queryByText(/Recording stopped/)).toBeNull();
     expect(screen.getByText('Recording in Beach walk').getAttribute('title')).toBe('Recording in Beach walk');
     const show = screen.getByRole('button', { name: 'Show Beach walk' });
-    expect(show.textContent).toBe('Show');
+    // Icon-only: the name and tooltip carry the words, one hidden glyph is all that shows, the hit target stays 28 px.
+    expect(show.getAttribute('title')).toBe('Show Beach walk');
+    expect(show.textContent).toBe('');
+    expect(show.querySelectorAll('svg')).toHaveLength(1);
+    expect(show.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(show.className).toMatch(/\bh-7\b/);
+    expect(show.className).toMatch(/\bw-7\b/);
     expect(screen.queryByRole('button', { name: /^Record:/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show Beach walk' }));
     expect(onB.switchDocumentTab).toHaveBeenCalledWith('tab-a');

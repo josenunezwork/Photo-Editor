@@ -82,7 +82,7 @@ describe('DesktopAccountsDialog status glyphs', () => {
     await mount(f);
     const openai = row('[data-key-row="openai"]');
     expect(icon(openai, 'key')?.getAttribute('aria-hidden')).toBe('true');
-    expect(within(openai).getByText('Saved · ends in 0000').getAttribute('title')).toBe('Saved · ends in 0000');
+    expect(within(openai).getByTitle('Saved · ends in 0000')).toBeTruthy();
     expect(icon(row('[data-cli-row="claude"]'), 'signed-in')).toBeTruthy();
     expect(icon(row('[data-cli-row="codex"]'), 'sign-in')).toBeTruthy();
     expect(icon(row('[data-cli-row="gemini"]'), 'cant-tell')).toBeTruthy();
@@ -91,6 +91,26 @@ describe('DesktopAccountsDialog status glyphs', () => {
     expect(icon(row('[data-engine-native]'), 'chip-off')).toBeTruthy();
     expect(icon(row('[data-accounts-section="accounts-keys"]'), 'lock')).toBeTruthy();
     for (const svg of document.querySelectorAll('svg[data-accounts-icon]')) expect(svg.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('shows beside a glyph only what the glyph does not say, keeping the rest for tooltips and screen readers', async () => {
+    await mount(fakeHost());
+    const status = (selector: string) => row(selector).querySelector('span[title]') as HTMLElement;
+    const visible = (el: HTMLElement) => Array.from(el.childNodes).filter(node => !(node instanceof HTMLElement && node.classList.contains('sr-only'))).map(node => node.textContent).join('');
+    const cases = [
+      ['[data-key-row="openai"]', 'Saved · ends in 0000', 'Ends in 0000'],
+      ['[data-cli-row="claude"]', 'Installed · Signed in', COPY.signedIn],
+      ['[data-cli-row="codex"]', 'Installed · Not signed in', COPY.notSignedIn],
+      ['[data-cli-row="gemini"]', 'Installed · Can’t tell', 'Installed · Can’t tell'],
+      ['[data-cli-row="agy"]', COPY.notInstalled, COPY.notInstalled],
+    ] as const;
+    for (const [selector, full, shown] of cases) {
+      const el = status(selector);
+      expect(el.getAttribute('title')).toBe(full);
+      expect(visible(el)).toBe(shown);
+      // Read aloud, the hidden lead-in plus the visible words still say the whole status.
+      expect(el.textContent?.toLowerCase()).toBe(full.toLowerCase());
+    }
   });
 
   it.each([['ok', 'test-ok'], ['rejected', 'test-refused'], ['rate-limited', 'test-wait'], ['unreachable', 'test-offline'], ['failed', 'test-refused']] as const)(

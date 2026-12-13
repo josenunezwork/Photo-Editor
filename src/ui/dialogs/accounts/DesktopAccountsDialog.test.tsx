@@ -78,11 +78,11 @@ afterEach(() => { cleanup(); current.host = null; vi.clearAllMocks(); });
 describe('DesktopAccountsDialog', () => {
   it('renders key, AI tool and engine rows from the shell', async () => {
     await mount(fakeHost());
-    expect(within(row('[data-key-row="openai"]')).getByText('Saved · ends in 0000')).toBeTruthy();
+    expect(within(row('[data-key-row="openai"]')).getByTitle('Saved · ends in 0000')).toBeTruthy();
     expect(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.test })).toBeTruthy();
     expect(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget })).toBeTruthy();
     expect(within(row('[data-key-row="gemini"]')).getByLabelText('Google Gemini API key')).toBeTruthy();
-    expect(within(row('[data-cli-row="claude"]')).getByText('Installed · Signed in')).toBeTruthy();
+    expect(within(row('[data-cli-row="claude"]')).getByTitle('Installed · Signed in')).toBeTruthy();
     expect(within(row('[data-cli-row="codex"]')).getByRole('button', { name: COPY.signIn })).toBeTruthy();
     expect(within(row('[data-cli-row="gemini"]')).getByRole('button', { name: COPY.checkAgain })).toBeTruthy();
     expect(within(row('[data-cli-row="agy"]')).getByText(COPY.notInstalled)).toBeTruthy();
@@ -129,7 +129,7 @@ describe('DesktopAccountsDialog', () => {
     expect(f.store.set).toHaveBeenCalledWith('openai', FAKE_KEY);
     expect(view.container.ownerDocument.body.innerHTML).not.toContain(FAKE_KEY);
     for (const input of document.querySelectorAll('input')) expect(input.value).not.toContain(FAKE_KEY);
-    expect(within(row('[data-key-row="openai"]')).getByText('Saved · ends in 0000')).toBeTruthy();
+    expect(within(row('[data-key-row="openai"]')).getByTitle('Saved · ends in 0000')).toBeTruthy();
     // Forget, then the field is empty again: nothing refills it.
     await act(async () => { fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget })); });
     await flush();
@@ -174,7 +174,7 @@ describe('DesktopAccountsDialog', () => {
     const f = fakeHost();
     await mount(f);
     await f.emit({ clis: LIST.clis.map(cli => (cli.id === 'codex' ? { ...cli, signedIn: 'yes' as const } : cli)) });
-    expect(within(row('[data-cli-row="codex"]')).getByText('Installed · Signed in')).toBeTruthy();
+    expect(within(row('[data-cli-row="codex"]')).getByTitle('Installed · Signed in')).toBeTruthy();
     expect(within(row('[data-cli-row="codex"]')).queryByRole('button', { name: COPY.signIn })).toBeNull();
   });
 
