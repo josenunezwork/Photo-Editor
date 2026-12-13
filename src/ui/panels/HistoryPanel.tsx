@@ -98,13 +98,53 @@ import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
 const ClearHistoryDialog = retryableSurface(async () => ({
   default: (await import('@/ui/dialogs/ClearHistoryDialog')).ClearHistoryDialog,
-}), 'Clear History', 'inline');
+}), HISTORY_CLEAR_SURFACE_NAME, 'inline');
 const RecordedAutomationHost = retryableSurface(() => import('./recorded-lazy/RecordedAutomationHost'), 'Automation', 'inline');
-const RECORDED_RECORD_LABEL = 'Record';
-const RECORDED_RECORD_HINT = 'Record the next steps so you can repeat them on other photos';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import {
+  HISTORY_BOOKMARK_CANCEL,
+  HISTORY_BOOKMARK_CREATE_SUBMIT,
+  HISTORY_BOOKMARK_CREATE_TITLE,
+  HISTORY_BOOKMARK_CURRENT_BADGE,
+  HISTORY_BOOKMARK_CURRENT_TOOLTIP,
+  HISTORY_BOOKMARK_LIMIT_TOAST,
+  HISTORY_BOOKMARK_NAME_HEADING,
+  HISTORY_BOOKMARK_NAME_INPUT_LABEL,
+  HISTORY_BOOKMARK_NAME_REQUIRED_TOAST,
+  HISTORY_BOOKMARK_NEW_BUTTON,
+  HISTORY_BOOKMARK_RENAME_SUBMIT,
+  HISTORY_BOOKMARK_RENAME_TITLE,
+  HISTORY_CLEAR_FILTERS_BUTTON,
+  HISTORY_CLEAR_FILTERS_LABEL,
+  HISTORY_CLEAR_LABEL,
+  HISTORY_CLEAR_SURFACE_NAME,
+  HISTORY_COPY_SUMMARY_FAILED,
+  HISTORY_COPY_SUMMARY_LABEL,
+  HISTORY_KIND_FILTERS_LABEL,
+  HISTORY_RECIPE_EDIT_FIRST_HINT,
+  HISTORY_RECIPE_READY_HINT,
+  HISTORY_RECIPE_REDO_FIRST_HINT,
+  HISTORY_RECORD_HINT,
+  HISTORY_RECORD_LABEL,
+  HISTORY_RECORD_NO_DOCUMENT_HINT,
+  HISTORY_SEARCH_CLEAR_LABEL,
+  HISTORY_THUMBNAIL_PLACEHOLDER_LABEL,
+  HISTORY_THUMBNAIL_UNAVAILABLE_LABEL,
+  HISTORY_TIMELINE_LABEL,
+  historyBookmarkDeleteLabel,
+  historyBookmarkJumpLabel,
+  historyBookmarkJumpTooltip,
+  historyBookmarkRenameLabel,
+  historyBookmarkStateLabel,
+  historyFilteredTimelineScope,
+  historyKindFilterTooltip,
+  historyRecordingElsewhereLabel,
+  historyShowRecordingTabLabel,
+  historySnapshotCreatedToast,
+  historySnapshotDeletedToast,
+  historySnapshotJumpedToast,
+  historySnapshotRenamedToast,
   HISTORY_CURRENT_STATE_HIDDEN_NOTICE,
   HISTORY_FIND_CLOSE_TOOLTIP,
   HISTORY_FIND_LABEL,
@@ -180,6 +220,9 @@ export const HISTORY_FIND_ENTRY_THRESHOLD = 12;
 
 const HISTORY_SMALL_ACTION_CLASS =
   'focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary';
+/** Matches `HistoryActionButton`'s refused look: a seat that ignores clicks must not look live. */
+const HISTORY_SMALL_ACTION_REFUSED_CLASS =
+  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-input aria-disabled:hover:text-secondary';
 const HISTORY_MENU_ITEM_CLASS =
   'focus-ring flex min-h-7 cursor-default select-none flex-col items-start justify-center gap-0.5 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary';
 
@@ -415,10 +458,12 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
     : null;
   const recipeRecorderDisabled = !hasDocument || history.undoStack.length === 0;
   const recipeRecorderTooltip = history.undoStack.length > 0
-    ? 'Preview selected applied history steps as a reusable recipe'
+    ? HISTORY_RECIPE_READY_HINT
     : history.redoStack.length > 0
-      ? 'Redo an edit before recording a recipe'
-      : 'Make an edit before recording a recipe';
+      ? HISTORY_RECIPE_REDO_FIRST_HINT
+      : HISTORY_RECIPE_EDIT_FIRST_HINT;
+  // The Record seat stays focusable with no photo open, so its tooltip and name say why it waits.
+  const recordHint = documentId === null ? HISTORY_RECORD_NO_DOCUMENT_HINT : HISTORY_RECORD_HINT;
   const clearHistoryFilters = (event: MouseEvent<HTMLButtonElement>) => {
     const origin = event.currentTarget;
     const ownerDocument = origin.ownerDocument;
@@ -751,8 +796,8 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
         if (result.reason === 'target-unavailable') return;
         actions?.showToast(
           result.reason === 'limit-reached'
-            ? 'History bookmark limit reached.'
-            : 'Enter a bookmark name.',
+            ? HISTORY_BOOKMARK_LIMIT_TOAST
+            : HISTORY_BOOKMARK_NAME_REQUIRED_TOAST,
           'error',
         );
         return;
@@ -783,7 +828,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
 
     const normalizedName = normalizeHistoryBookmarkName(bookmarkDraftName);
     if (!normalizedName) {
-      actions?.showToast('Enter a bookmark name.', 'error');
+      actions?.showToast(HISTORY_BOOKMARK_NAME_REQUIRED_TOAST, 'error');
       return;
     }
 
@@ -941,7 +986,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       const documentName = useEditorStore.getState().document?.name;
       const scope = filtering ? {
         entries: filteredEntries,
-        label: 'Filtered timeline (' + filteredEntries.length.toString() + '/' + entries.length.toString() + ' rows)',
+        label: historyFilteredTimelineScope(filteredEntries.length, entries.length),
       } : null;
       const payload = historySummaryPayload(history, {
         ...(documentName ? { documentName } : {}),
@@ -950,7 +995,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       await copyTextToClipboard(payload.text);
       actions?.showToast(payload.successMessage, 'success');
     } catch (error) {
-      actions?.showToast(clipboardErrorMessage(error, 'Could not copy history summary.'), 'error');
+      actions?.showToast(clipboardErrorMessage(error, HISTORY_COPY_SUMMARY_FAILED), 'error');
     }
   };
 
@@ -1004,11 +1049,11 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           onClick={() => redo('press')}
         />
         {recordedSession ? null : (
-          <Tooltip content={RECORDED_RECORD_HINT} side="bottom">
+          <Tooltip content={recordHint} side="bottom">
             <button
-              className={clsx(HISTORY_SMALL_ACTION_CLASS, 'w-auto gap-1 px-1.5')}
+              className={clsx(HISTORY_SMALL_ACTION_CLASS, HISTORY_SMALL_ACTION_REFUSED_CLASS, 'w-auto gap-1 px-1.5')}
               aria-disabled={documentId === null || undefined}
-              aria-label={RECORDED_RECORD_LABEL + ': ' + RECORDED_RECORD_HINT}
+              aria-label={HISTORY_RECORD_LABEL + ': ' + recordHint}
               onClick={() => {
                 if (documentId === null) return;
                 const stack = useEditorStore.getState().history.undoStack;
@@ -1017,7 +1062,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
               type="button"
             >
               <span aria-hidden="true" className="h-2 w-2 rounded-full bg-danger-action" />
-              <span className="text-[11px]">{RECORDED_RECORD_LABEL}</span>
+              <span className="text-[11px]">{HISTORY_RECORD_LABEL}</span>
             </button>
           </Tooltip>
         )}
@@ -1087,7 +1132,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
                   void copyHistorySummary();
                 }}
               >
-                <span className={clsx(copySummaryDisabled && 'opacity-55')}>Copy summary</span>
+                <span className={clsx(copySummaryDisabled && 'opacity-55')}>{HISTORY_COPY_SUMMARY_LABEL}</span>
               </DropdownMenu.Item>
               <DropdownMenu.Item
                 aria-disabled={clearDisabled || undefined}
@@ -1101,7 +1146,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
                   recipeSelectionPendingRef.current = 'clear';
                 }}
               >
-                <span className={clsx(clearDisabled && 'opacity-55')}>Clear history</span>
+                <span className={clsx(clearDisabled && 'opacity-55')}>{HISTORY_CLEAR_LABEL}</span>
               </DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
@@ -1119,14 +1164,14 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       {recordedSession && recordingElsewhereTab ? (
         <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" data-history-recording-row="" data-history-recording-elsewhere="">
           <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-danger-action" />
-          <span className="min-w-0 truncate text-[11px]" title={'Recording in ' + recordingElsewhereTab.title}>{'Recording in ' + recordingElsewhereTab.title}</span>
+          <span className="min-w-0 truncate text-[11px]" title={historyRecordingElsewhereLabel(recordingElsewhereTab.title)}>{historyRecordingElsewhereLabel(recordingElsewhereTab.title)}</span>
           <button
-            aria-label={'Show ' + recordingElsewhereTab.title}
+            aria-label={historyShowRecordingTabLabel(recordingElsewhereTab.title)}
             className={HISTORY_SMALL_ACTION_CLASS}
             data-history-show-recording-tab=""
             disabled={actions?.documentTabsBusy ?? true}
             onClick={() => { if (actions && !actions.documentTabsBusy) void actions.switchDocumentTab(recordingElsewhereTab.id); }}
-            title={'Show ' + recordingElsewhereTab.title}
+            title={historyShowRecordingTabLabel(recordingElsewhereTab.title)}
             type="button"
           >
             <SquareArrowOutUpRight aria-hidden="true" className="h-3.5 w-3.5" focusable="false" />
@@ -1148,7 +1193,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       {historyFindVisible ? (
         <div className="space-y-2" id={historyFindRegionId}>
           <SearchInput
-            clearLabel="Clear history search"
+            clearLabel={HISTORY_SEARCH_CLEAR_LABEL}
             countLabel={filtering ? filteredEntries.length.toString() + '/' + entries.length.toString() : undefined}
             disabled={historySearchDisabled}
             disabledLabel={historySearchMeta.ariaLabel}
@@ -1165,7 +1210,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           ) : null}
           {hasDocument && (hasHistoryCommands || filtering) ? (
             <div className="flex flex-wrap items-center gap-1">
-              {hasHistoryCommands ? <div aria-label="History kind filters" className="flex flex-wrap gap-1" role="group">
+              {hasHistoryCommands ? <div aria-label={HISTORY_KIND_FILTERS_LABEL} className="flex flex-wrap gap-1" role="group">
                 {HISTORY_KIND_FILTERS.map((filter) => {
                   const active = historyKindFilter === filter.icon;
                   const count = kindFilterCounts.get(filter.icon) ?? 0;
@@ -1176,15 +1221,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
 
                   return (
                     <Tooltip
-                      content={
-                        (active ? 'Clear ' : 'Filter history by ') +
-                        filter.label.toLowerCase() +
-                        ' (' +
-                        countLabel +
-                        ' ' +
-                        (count === 1 ? 'state' : 'states') +
-                        ')'
-                      }
+                      content={historyKindFilterTooltip(active, filter.label, count)}
                       key={filter.query}
                       side="bottom"
                     >
@@ -1211,15 +1248,15 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
                 })}
               </div> : null}
               {filtering ? (
-                <Tooltip content="Clear history filters" side="bottom">
+                <Tooltip content={HISTORY_CLEAR_FILTERS_LABEL} side="bottom">
                   <button
-                    aria-label="Clear history filters"
+                    aria-label={HISTORY_CLEAR_FILTERS_LABEL}
                     className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[10px] text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                     onClick={clearHistoryFilters}
                     type="button"
                   >
                     <X aria-hidden="true" className="h-3 w-3" />
-                    Clear
+                    {HISTORY_CLEAR_FILTERS_BUTTON}
                   </button>
                 </Tooltip>
               ) : null}
@@ -1294,7 +1331,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
                 onClick={() => openAskEntry(__AGENT_RUNS__)}>{FIRST_RUN_EMPTY_COPY.historyAsk}</button> : null}
             </div> : null}
       <div
-        aria-label="History timeline"
+        aria-label={HISTORY_TIMELINE_LABEL}
         aria-orientation={emptyState ? undefined : 'vertical'}
         className="max-h-[300px] overflow-y-auto rounded border border-border bg-input"
         onBlur={(event) => {
@@ -1417,37 +1454,14 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
 
 // ── 3. Snapshot and action controls ──────────────────────────────────────────
 
-// ---------------------------------------------------------------------------
-// Snapshot toasts
-//
-// AGENTS.md binds two rules these four sentences were breaking together. Curly
-// quotes are used for every quoted name — the same file's recipe toast already
-// ships the correct form — and a user-facing sentence lives in a named helper
-// that tests import, rather than being retyped inside an assertion where a
-// punctuation change cannot be caught. `historyStaleSnapshotNotice`, now in
-// `historyPanelCopy.ts`, is the same pattern; these four stay here because the
-// panel raises them and `HistoryPanel.test.tsx` imports them from this module.
-// ---------------------------------------------------------------------------
-
-/** Toast after the panel writes a new named snapshot of the current state. */
-export function historySnapshotCreatedToast(name: string): string {
-  return 'Created history bookmark “' + name + '”.';
-}
-
-/** Toast after an existing snapshot is given a new name. */
-export function historySnapshotRenamedToast(name: string): string {
-  return 'Renamed history bookmark to “' + name + '”.';
-}
-
-/** Toast after the timeline jumps to the state a snapshot marks. */
-export function historySnapshotJumpedToast(name: string): string {
-  return 'Jumped to history bookmark “' + name + '”.';
-}
-
-/** Toast after a snapshot is removed. The state itself is untouched. */
-export function historySnapshotDeletedToast(name: string): string {
-  return 'Deleted history bookmark “' + name + '”.';
-}
+// The four bookmark toasts live in `historyPanelCopy.ts`; this module re-exports them because
+// `HistoryPanel.test.tsx` and older readers import them from here.
+export {
+  historySnapshotCreatedToast,
+  historySnapshotDeletedToast,
+  historySnapshotJumpedToast,
+  historySnapshotRenamedToast,
+};
 
 function HistoryBookmarks({
   bookmarks,
@@ -1508,7 +1522,7 @@ function HistoryBookmarks({
             type="button"
           >
             <BookmarkPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            New
+            {HISTORY_BOOKMARK_NEW_BUTTON}
           </button>
         </Tooltip>
       </div>
@@ -1571,14 +1585,14 @@ function HistoryBookmarkRow({
   onReveal: (bookmark: HistoryBookmark, event: MouseEvent<HTMLButtonElement>) => void;
   onReview: (bookmark: HistoryBookmark, origin: HTMLButtonElement) => void;
 }) {
-  const stateLabel = 'State ' + (bookmark.entryIndex + 2).toString() + ' · ' + bookmark.targetLabel;
+  const stateLabel = historyBookmarkStateLabel(bookmark.entryIndex, bookmark.targetLabel);
 
   return (
     <li className="flex min-w-0 flex-wrap items-center border-b border-border last:border-b-0">
-      <Tooltip content={current ? 'Current history state' : 'Jump to ' + stateLabel} side="left">
+      <Tooltip content={current ? HISTORY_BOOKMARK_CURRENT_TOOLTIP : historyBookmarkJumpTooltip(stateLabel)} side="left">
         <button
           aria-current={current ? 'step' : undefined}
-          aria-label={(current ? 'Current bookmark' : 'Jump to bookmark') + ': ' + bookmark.name + ', ' + stateLabel}
+          aria-label={historyBookmarkJumpLabel(current, bookmark.name, stateLabel)}
           className={clsx(
             'focus-ring flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-hover',
             current ? 'bg-active text-primary' : 'text-secondary',
@@ -1592,12 +1606,12 @@ function HistoryBookmarkRow({
             <span className="block truncate text-[11px]">{bookmark.name}</span>
             <span className="block truncate text-[9px] text-muted">{stateLabel}</span>
           </span>
-          {current ? <span className="text-[9px] text-accent-hover">Current</span> : null}
+          {current ? <span className="text-[9px] text-accent-hover">{HISTORY_BOOKMARK_CURRENT_BADGE}</span> : null}
         </button>
       </Tooltip>
-      <Tooltip content={'Rename bookmark ' + bookmark.name} side="left">
+      <Tooltip content={historyBookmarkRenameLabel(bookmark.name)} side="left">
         <button
-          aria-label={'Rename bookmark ' + bookmark.name}
+          aria-label={historyBookmarkRenameLabel(bookmark.name)}
           className="focus-ring inline-flex h-8 w-7 shrink-0 items-center justify-center text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           onClick={() => onRename(bookmark)}
           type="button"
@@ -1605,9 +1619,9 @@ function HistoryBookmarkRow({
           <Pencil aria-hidden="true" className="h-3 w-3" />
         </button>
       </Tooltip>
-      <Tooltip content={'Delete bookmark ' + bookmark.name} side="left">
+      <Tooltip content={historyBookmarkDeleteLabel(bookmark.name)} side="left">
         <button
-          aria-label={'Delete bookmark ' + bookmark.name}
+          aria-label={historyBookmarkDeleteLabel(bookmark.name)}
           className="focus-ring inline-flex h-8 w-7 shrink-0 items-center justify-center text-muted transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           onClick={() => onDelete(bookmark)}
           type="button"
@@ -1677,7 +1691,7 @@ function HistoryBookmarkNameDialog({
     <Dialog
       onOpenChange={onOpenChange}
       open={open}
-      title={creating ? 'Create History Bookmark' : 'Rename History Bookmark'}
+      title={creating ? HISTORY_BOOKMARK_CREATE_TITLE : HISTORY_BOOKMARK_RENAME_TITLE}
     >
       <form
         className="space-y-4"
@@ -1696,9 +1710,9 @@ function HistoryBookmarkNameDialog({
         }}
       >
         <label className="grid grid-cols-[72px_1fr] items-center gap-2 text-[12px] text-secondary">
-          <span className="text-[11px] text-muted">Name</span>
+          <span className="text-[11px] text-muted">{HISTORY_BOOKMARK_NAME_HEADING}</span>
           <input
-            aria-label="History bookmark name"
+            aria-label={HISTORY_BOOKMARK_NAME_INPUT_LABEL}
             autoFocus
             className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
             maxLength={MAX_HISTORY_BOOKMARK_NAME_LENGTH}
@@ -1751,14 +1765,14 @@ function HistoryBookmarkNameDialog({
             onClick={() => onOpenChange(false)}
             type="button"
           >
-            Cancel
+            {HISTORY_BOOKMARK_CANCEL}
           </button>
           <button
             className={DIALOG_SUBMIT_BUTTON_CLASS}
             disabled={!canSubmit}
             type="submit"
           >
-            {creating ? 'Create Bookmark' : 'Save Name'}
+            {creating ? HISTORY_BOOKMARK_CREATE_SUBMIT : HISTORY_BOOKMARK_RENAME_SUBMIT}
           </button>
         </div>
       </form>
@@ -2062,7 +2076,7 @@ function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string 
 
   return (
     <span
-      aria-label={status === 'unavailable' ? 'History thumbnail unavailable' : 'History thumbnail placeholder'}
+      aria-label={status === 'unavailable' ? HISTORY_THUMBNAIL_UNAVAILABLE_LABEL : HISTORY_THUMBNAIL_PLACEHOLDER_LABEL}
       className="flex h-7 w-9 shrink-0 items-center justify-center rounded border border-border bg-panel-raised text-[9px] text-secondary"
       role="img"
     >

@@ -5,6 +5,9 @@ import { describe, expect, it } from 'vitest';
 
 import * as historyPanelCopy from './historyPanelCopy';
 import {
+  HISTORY_CLEAR_LABEL,
+  HISTORY_COPY_SUMMARY_LABEL,
+  HISTORY_RECORD_NO_DOCUMENT_HINT,
   HISTORY_SNAPSHOT_BOUNDARY,
   HISTORY_SNAPSHOT_CREATE_LABEL,
   HISTORY_SNAPSHOT_EMPTY_BODY,
@@ -84,10 +87,10 @@ describe('the History panel says "bookmark", never "snapshot"', () => {
     expect(PANEL_SOURCE).toContain('historySnapshotLimitLabel(');
     expect(PANEL_SOURCE).toContain('historyStaleSnapshotNotice(');
     // The two template functions cannot be compared whole, so compare the part that is fixed text.
-    // The limit LABEL carries its count in parentheses; the unrelated limit TOAST at the create
-    // handler is a different sentence and deliberately stays at the render site.
+    // The limit LABEL carries its count in parentheses; the limit TOAST is a different sentence
+    // and lives in the copy module too.
     expect(PANEL_SOURCE).not.toContain(historySnapshotLimitLabel(0).replace('0)', ''));
-    expect(PANEL_SOURCE).not.toContain('is no longer retained');
+    expect(PANEL_SOURCE).not.toContain('is no longer in History');
   });
 
   it('keeps the plural branch and the terminal punctuation the voice asks for', () => {
@@ -102,5 +105,45 @@ describe('the History panel says "bookmark", never "snapshot"', () => {
     for (const label of [HISTORY_SNAPSHOT_CREATE_LABEL, historySnapshotLimitLabel(12)]) {
       expect(label.endsWith('.'), label).toBe(false);
     }
+  });
+});
+
+describe('the History panel speaks in steps and bookmarks, not engineering words', () => {
+  it('exports no sentence that says retained, runtime or replay', () => {
+    for (const sentence of everyExportedSentence()) {
+      expect(sentence, sentence).not.toMatch(/\bretain|\bruntime\b|\breplay/i);
+    }
+  });
+
+  it('keeps the fact that a bookmark disappears when its step is trimmed', () => {
+    expect(HISTORY_SNAPSHOT_BOUNDARY).toMatch(/trimmed/);
+    expect(HISTORY_SNAPSHOT_BOUNDARY).toMatch(/bookmark is removed/);
+    expect(HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE).toMatch(/lost when you close the app/);
+  });
+
+  it('holds no sentence inline at the render site', () => {
+    // Every sentence the header, menu and rows used to spell out inline now comes from the copy module.
+    for (const inline of [
+      "'Record the next steps",
+      '>Copy summary<',
+      '>Clear history<',
+      "'Recording in '",
+      "'Show '",
+      "'Enter a bookmark name.'",
+      "'History bookmark limit reached.'",
+      "'Created history bookmark",
+      '"History timeline"',
+      "'Create History Bookmark'",
+    ]) {
+      expect(PANEL_SOURCE, inline).not.toContain(inline);
+    }
+  });
+
+  it('titles the menu items like the menu bar and marks the one that opens a dialog', () => {
+    expect(HISTORY_COPY_SUMMARY_LABEL).toBe('Copy Summary');
+    expect(HISTORY_CLEAR_LABEL).toBe('Clear History…');
+    expect(PANEL_SOURCE).toContain('{HISTORY_COPY_SUMMARY_LABEL}');
+    expect(PANEL_SOURCE).toContain('{HISTORY_CLEAR_LABEL}');
+    expect(HISTORY_RECORD_NO_DOCUMENT_HINT).toBe('Open a photo to record steps');
   });
 });

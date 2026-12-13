@@ -16,6 +16,10 @@ import {
   installHistoryRowAnnotationSourceV1,
 } from './HistoryPanel';
 import {
+  HISTORY_CLEAR_LABEL,
+  HISTORY_COPY_SUMMARY_LABEL,
+  HISTORY_RECORD_HINT,
+  HISTORY_RECORD_NO_DOCUMENT_HINT,
   HISTORY_FIND_LABEL,
   HISTORY_MORE_ACTIONS_LABEL,
   HISTORY_SEARCH_LABEL,
@@ -1342,7 +1346,7 @@ describe('HistoryPanel accessible names', () => {
   });
 });
 
-describe('History Bookmarks read in one sentence and one line', () => {
+describe('History Bookmarks read in two short sentences and one line', () => {
   it('shows the one-sentence explainer and a one-line empty state beside New', () => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark calm'));
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
@@ -1353,12 +1357,11 @@ describe('History Bookmarks read in one sentence and one line', () => {
     expect(within(section).getByRole('button', { name: HISTORY_SNAPSHOT_CREATE_LABEL })).toBeTruthy();
   });
 
-  it('keeps every fact of the bookmark explanation in one sentence', () => {
-    // One sentence: a single terminal period and no sentence joiner.
-    expect(HISTORY_SNAPSHOT_EXPLAINER.match(/[.;!?]/g)).toEqual(['.']);
-    expect(HISTORY_SNAPSHOT_EXPLAINER).toMatch(/retained Undo or Redo state/);
-    expect(HISTORY_SNAPSHOT_EXPLAINER).toMatch(/editor session/);
-    expect(HISTORY_SNAPSHOT_EXPLAINER).toMatch(/not a copy of its pixels/);
+  it('keeps every fact of the bookmark explanation in two short sentences', () => {
+    expect(HISTORY_SNAPSHOT_EXPLAINER.match(/[.;!?]/g)).toEqual(['.', '.']);
+    expect(HISTORY_SNAPSHOT_EXPLAINER).toMatch(/step in Undo history/);
+    expect(HISTORY_SNAPSHOT_EXPLAINER).toMatch(/this session/);
+    expect(HISTORY_SNAPSHOT_EXPLAINER).toMatch(/not a copy of the image/);
     expect(HISTORY_SNAPSHOT_EMPTY_BODY.match(/[.;!?]/g)).toEqual(['.']);
   });
 });
@@ -1422,5 +1425,49 @@ describe('the current history row can show its own step number', () => {
     // out-shouts its own label on every row would trade one defect for another.
     const view = renderRow(1, 0);
     expect(indexSpan(view.container).className).toContain('text-muted');
+  });
+});
+
+describe('the History header names why Record waits and titles its menu like the menu bar', () => {
+  function renderHeader() {
+    return render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+  }
+
+  it('dims Record and names its reason when no photo is open', () => {
+    renderHeader();
+
+    const record = screen.getByRole('button', { name: /^Record:/ });
+    expect(record.getAttribute('aria-disabled')).toBe('true');
+    expect(record.getAttribute('aria-label')).toBe('Record: ' + HISTORY_RECORD_NO_DOCUMENT_HINT);
+    // The seat looks refused, the way HistoryActionButton's refused Undo and Redo do.
+    expect(record.className).toContain('aria-disabled:opacity-40');
+    expect(record.className).toContain('aria-disabled:cursor-not-allowed');
+
+    fireEvent.click(record);
+    // A refused click starts no recording: Record stays in its seat with the same reason.
+    expect(screen.getByRole('button', { name: /^Record:/ }).getAttribute('aria-label'))
+      .toBe('Record: ' + HISTORY_RECORD_NO_DOCUMENT_HINT);
+  });
+
+  it('offers Record with its normal hint once a photo is open', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Record ready'));
+    renderHeader();
+
+    const record = screen.getByRole('button', { name: /^Record:/ });
+    expect(record.getAttribute('aria-disabled')).toBeNull();
+    expect(record.getAttribute('aria-label')).toBe('Record: ' + HISTORY_RECORD_HINT);
+  });
+
+  it('shows Copy Summary and Clear History… in Title Case beside the recipe item', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Menu casing'));
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+    const user = userEvent.setup();
+    renderHeader();
+
+    await user.click(screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL }));
+    const copy = await screen.findByRole('menuitem', { name: 'Copy history summary' });
+    const clear = screen.getByRole('menuitem', { name: /^Clear 1 history state/ });
+    expect(within(copy).getByText(HISTORY_COPY_SUMMARY_LABEL).textContent).toBe('Copy Summary');
+    expect(within(clear).getByText(HISTORY_CLEAR_LABEL).textContent).toBe('Clear History…');
   });
 });
