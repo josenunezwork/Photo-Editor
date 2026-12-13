@@ -153,7 +153,7 @@ import { closeLayerUngroupReview, requestLayerUngroupReview, useLayerUngroupRevi
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
-import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
+import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
@@ -2306,14 +2306,6 @@ export function MenuBar() {
           : activeLayer.locked
             ? 'Unlock the active layer before aligning it'
             : undefined;
-    // Transform rows share the align rows' gate but must not borrow their verb.
-    const layerTransformDisabledReason = !hasDocument
-      ? LAYER_TRANSFORM_COPY.needsDocument
-      : !activeLayer || activeLayer.type !== 'raster'
-        ? LAYER_TRANSFORM_COPY.needsLayer
-        : activeLayer.locked
-          ? LAYER_TRANSFORM_COPY.unlockLayer
-          : undefined;
     const selectionLayerAlignmentDisabledReason = !hasDocument
       ? 'Open or create a document before aligning a layer to a selection'
       : !hasSelection
@@ -2476,21 +2468,27 @@ export function MenuBar() {
       dispatchAutomationPanelCommand(collapsed ? 'hide' : 'show');
     };
 
-    // Palette-only: the title (and command id) of the retired Focus Panel row,
-    // so saved recipes and searches keep working; it runs Go to Panel.
-    const focusPanelAlias = (panel: PanelId): DropdownItem => {
-      const label = experienceMode === 'essentials' && proOnlyPanelIds.has(panel)
-        ? panelLabels[panel] + ' Panel in Pro Workspace'
-        : (experienceMode === 'essentials' && isEssentialPanelDockPanelId(panel)
-          ? essentialPanelDockPanelLabel(panel)
-          : panelLabels[panel]) + ' Panel';
+    const focusPanelItem = (panel: PanelId): DropdownItem => {
+      if (experienceMode === 'essentials' && proOnlyPanelIds.has(panel)) {
+        return {
+          commandAliasTitle: 'Focus ' + panelLabels[panel] + ' Panel',
+          commandId: 'editor.window.focus-' + panel + '-panel',
+          label: 'Focus ' + panelLabels[panel] + ' Panel in Pro Workspace',
+          managesFocusOnClose: true,
+          onSelect: () => openProPanel(panel, true),
+        };
+      }
+
+      const label = experienceMode === 'essentials' && isEssentialPanelDockPanelId(panel)
+        ? essentialPanelDockPanelLabel(panel)
+        : panelLabels[panel];
 
       return {
         commandAliasTitle: 'Focus ' + panelLabels[panel] + ' Panel',
         commandId: 'editor.window.focus-' + panel + '-panel',
-        label: 'Focus ' + label,
+        label: 'Focus ' + label + ' Panel',
         managesFocusOnClose: true,
-        onSelect: () => goToPanel(panel),
+        onSelect: () => focusDockPanel(panel, true),
       };
     };
 
@@ -2530,10 +2528,7 @@ export function MenuBar() {
       onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'denoiseImage', DENOISE_PHOTO_ACTION_COPY.title),
     };
 
-    // `paletteOnly` rows never render in the menu; they register in the palette
-    // and automation catalog under their menu's group, keeping older command
-    // ids (saved recipes, palette searches) working after a row leaves the menu.
-    const menus: Array<{ label: string; items: DropdownItem[]; paletteOnly?: DropdownItem[] }> = [
+    const menus: Array<{ label: string; items: DropdownItem[] }> = [
       {
         label: 'File',
         items: [
@@ -3089,31 +3084,31 @@ export function MenuBar() {
               {
                 label: 'Reset Layer Transform',
                 disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
+                disabledReason: layerAlignmentDisabledReason,
                 onSelect: () => editActiveLayer((layerId) => resetLayerTransform(layerId)),
               },
               {
                 label: 'Flip Layer Horizontal',
                 disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
+                disabledReason: layerAlignmentDisabledReason,
                 onSelect: () => editActiveLayer((layerId) => flipLayer(layerId, 'horizontal')),
               },
               {
                 label: 'Flip Layer Vertical',
                 disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
+                disabledReason: layerAlignmentDisabledReason,
                 onSelect: () => editActiveLayer((layerId) => flipLayer(layerId, 'vertical')),
               },
               {
                 label: 'Rotate Layer 90° CCW',
                 disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
+                disabledReason: layerAlignmentDisabledReason,
                 onSelect: () => editActiveLayer((layerId) => rotateLayerByDegrees(layerId, -90)),
               },
               {
                 label: 'Rotate Layer 90° CW',
                 disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
+                disabledReason: layerAlignmentDisabledReason,
                 onSelect: () => editActiveLayer((layerId) => rotateLayerByDegrees(layerId, 90)),
               },
             ],
@@ -3710,10 +3705,6 @@ export function MenuBar() {
               onSelect: () => setAppearanceTheme(value),
             })),
           },
-        ],
-        paletteOnly: [
-          // Appearance above is the one theme control in the menu; this quick
-          // flip stays for the palette and recipes.
           {
             commandId: 'editor.view.toggle-theme',
             label: resolveThemeMode(appearance.theme) === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme',
@@ -3755,6 +3746,13 @@ export function MenuBar() {
             ],
           },
           {
+            label: 'Focus Panel',
+            children: [
+              ...panelIds.map(focusPanelItem),
+              focusAutomationPanelItem(),
+            ],
+          },
+          {
             label: PANEL_NAVIGATION_COPY.submenu,
             children: panelIds.map(goToPanelItem),
           },
@@ -3779,9 +3777,6 @@ export function MenuBar() {
           // gating now matches the confirm dialog the UI already shows.
           { label: 'Reset Workspace', sideEffect: 'destructive', disabled: !canResetWorkspace, onSelect: openResetWorkspaceDialog },
         ],
-        // Go to Panel replaced the Focus Panel submenu; the old Focus commands
-        // stay searchable and run the same Go to navigation.
-        paletteOnly: [...panelIds.map(focusPanelAlias), focusAutomationPanelItem()],
       },
       {
         label: 'Help',
@@ -3792,7 +3787,9 @@ export function MenuBar() {
       },
     ];
 
-    const withMenuMetadata = (menuLabel: string, items: DropdownItem[]): DropdownItem[] => mapDropdownItems(items, (item) => {
+    return menus.map((menu) => ({
+      label: menu.label,
+      items: mapDropdownItems(menu.items, (item) => {
         /*
          * Record the menu's trigger at OPEN INTENT, before Radix closes the menu.
          *
@@ -3815,14 +3812,9 @@ export function MenuBar() {
 
         return {
           ...recorded,
-          disabledReason: paletteDisabledReason(menuLabel, menuCommandTitle(recorded)),
+          disabledReason: paletteDisabledReason(menu.label, menuCommandTitle(recorded)),
         };
-      });
-
-    return menus.map((menu) => ({
-      label: menu.label,
-      items: withMenuMetadata(menu.label, menu.items),
-      ...(menu.paletteOnly ? { paletteOnly: withMenuMetadata(menu.label, menu.paletteOnly) } : {}),
+      }),
     }));
   }, [
     actions, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
@@ -3888,7 +3880,7 @@ export function MenuBar() {
     const { runEdit } = inlineTextDraftAdmission(actions);
 
     for (const menu of menusWithDisabledReasons) {
-      forEachDropdownLeaf([...menu.items, ...(menu.paletteOnly ?? [])], (item) => {
+      forEachDropdownLeaf(menu.items, (item) => {
         const onSelect = item.onSelect;
 
         if (item.label === '-' || !onSelect || item.menuOnly) {
