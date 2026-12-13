@@ -1,0 +1,6 @@
+{
+  "lane": "u-effectunits",
+  "files": ["src/engine/ops/registry.ts"],
+  "kind": "equivalent",
+  "reason": "Display-only: adds an optional UI readout field (display) and ' px' suffixes to slider specs and renames the Vignette labels Centre X/Y to Center X/Y. No op type, param name, min, max, step or default changed (registry.test.ts and presets.test.ts green), and no executor or shader reads label, suffix or display, so no saved Look can render differently."
+}

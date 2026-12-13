@@ -17,7 +17,7 @@ import type { HistogramData } from '@/model/Histogram';
 import { ScrubValue, Select } from '@/ui/primitives';
 import { CurvesWidget, LevelsWidget } from './ToneWidgets';
 import { GradientRampWidget } from './GradientRampWidget';
-import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
+import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, ScalarSliderControl, sliderView } from './ParameterSliderControls';
 
 import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import type { OpenEffectColorReview } from './EffectColorReviewLauncher';
@@ -172,20 +172,18 @@ interface ArraySliderEntryControlProps extends ArraySliderControlProps {
 
 /** The gesture mapper retains the original array and index for its native token. */
 export function ArraySliderEntryControl({ createGesture, displayLabel, index, label, onSet, scrubLabel, spec, value }: ArraySliderEntryControlProps) {
-  const entry = value[index]!;
+  const view = sliderView(spec);
+  const entry = view.toView(value[index]!);
   const track = BALANCE_TRACKS[spec.name];
-  const update = (next: number) => {
+  const store = (shown: number) => {
     const copy = [...value];
-    copy[index] = clampFinite(next, spec.min, spec.max);
-    onSet(copy);
-  };
-  const entryGesture = mapEffectGesture(createGesture, (next: number) => {
-    const copy = [...value];
-    copy[index] = clampFinite(next, spec.min, spec.max);
+    copy[index] = clampFinite(view.toStored(shown), spec.min, spec.max);
     return copy;
-  });
+  };
+  const update = (next: number) => onSet(store(next));
+  const entryGesture = mapEffectGesture(createGesture, store);
   const entryDefault = Array.isArray(spec.defaultValue) && typeof spec.defaultValue[index] === 'number'
-    ? (spec.defaultValue[index] as number)
+    ? view.toView(spec.defaultValue[index] as number)
     : undefined;
 
   return (
@@ -195,23 +193,24 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, index, la
         <ScrubValue
           createGesture={entryGesture}
           defaultValue={entryDefault}
-          format={formatNumber}
+          format={view.format}
           label={scrubLabel ?? label}
-          max={spec.max}
-          min={spec.min}
+          max={view.max}
+          min={view.min}
           pointerOnly
-          step={spec.step}
+          step={view.step}
+          suffix={view.suffix}
           value={entry}
         />
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_62px] items-center gap-2">
         <div className={track ? 'color-balance-track relative' : undefined} data-color-balance-axis={track ? spec.name : undefined}
           style={track ? { '--balance-gradient': track } as CSSProperties : undefined}>
-          <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={spec.max} min={spec.min} step={spec.step} value={entry} />
+          <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={view.max} min={view.min} step={view.step} value={entry} />
           {track ? <span aria-hidden="true" data-balance-neutral="" className="pointer-events-none absolute left-1/2 top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-primary" /> : null}
         </div>
         <EffectNumberInput createGesture={entryGesture} label={spec.label + ' ' + label + ' value'}
-          max={spec.max} min={spec.min} onSet={update} step={spec.step} value={entry} />
+          max={view.max} min={view.min} onSet={update} step={view.step} value={entry} />
       </div>
     </div>
   );

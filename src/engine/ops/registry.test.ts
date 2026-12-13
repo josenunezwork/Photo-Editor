@@ -8,7 +8,7 @@ import {
   opDefinitionsByCategory,
   opUsesSeed,
 } from './registry';
-import type { OpDefinition } from './registry';
+import type { OpDefinition, SliderParamSpec } from './registry';
 import { getPreset, opPresetButtonMeta, OP_PRESETS } from './presets';
 
 const SEEDED_OPS = new Set(['noise-rgb', 'noise-hsv', 'film-grain', 'clouds', 'glitch', 'spread']);
@@ -211,5 +211,38 @@ describe('OP_PRESETS integrity', () => {
         }
       }
     }
+  });
+});
+
+describe('slider display units', () => {
+  const sliders = OP_DEFINITIONS.flatMap((definition) => definition.params
+    .filter((spec): spec is SliderParamSpec => spec.kind === 'slider' || spec.kind === 'angle')
+    .map((spec) => ({ op: definition.type, spec })));
+  const key = (op: string, name: string) => op + '.' + name;
+
+  it('scales only unit-range params, and every scaled range maps to whole display numbers', () => {
+    const scaled = sliders.filter(({ spec }) => spec.display);
+    expect(scaled.length).toBeGreaterThanOrEqual(25);
+    for (const { op, spec } of scaled) {
+      const display = spec.display!;
+      expect(spec.suffix, key(op, spec.name)).toBeUndefined();
+      expect([spec.min, spec.max], key(op, spec.name)).toEqual(expect.arrayContaining([1]));
+      expect(spec.min === -1 || spec.min >= 0, key(op, spec.name)).toBe(true);
+      expect(display.signed === true, key(op, spec.name)).toBe(spec.min < 0);
+      expect(Number((spec.max * display.scale).toPrecision(12)) % 1, key(op, spec.name)).toBe(0);
+    }
+    for (const name of ['brightness-contrast.brightness', 'brightness-contrast.contrast', 'vibrance.vibrance', 'color-temperature.temperature',
+      'color-balance.cyanRed', 'hue-saturation.saturation', 'hue-saturation.overlap', 'threshold.low', 'vignette.amount']) {
+      expect(scaled.map(({ op, spec }) => key(op, spec.name))).toContain(name);
+    }
+  });
+
+  it('labels pixel sizes in px and spells Center consistently', () => {
+    const px = ['gaussian-blur.stdDevX', 'gaussian-blur.stdDevY', 'unsharp-mask.stdDev', 'sharpen.stdDev', 'box-blur.radiusX',
+      'box-blur.radiusY', 'pixelize.sizeX', 'pixelize.sizeY', 'glow.radius'];
+    for (const name of px) {
+      expect(sliders.find(({ op, spec }) => key(op, spec.name) === name)?.spec.suffix, name).toBe(' px');
+    }
+    expect(OP_DEFINITIONS.flatMap((definition) => definition.params.map((spec) => spec.label)).filter((label) => /centre/i.test(label))).toEqual([]);
   });
 });
