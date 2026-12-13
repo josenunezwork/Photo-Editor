@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9a204d2475c1df8a4415819897ba5e48586ee9c1",
-  "editorRevision": "9a204d2475c1df8a4415819897ba5e48586ee9c1",
+  "qualifiedBase": "81312a85adf4f3666c55a50d5147e9293c0e36cb",
+  "editorRevision": "81312a85adf4f3666c55a50d5147e9293c0e36cb",
   "files": [
     {
       "path": "index.html",
@@ -7791,8 +7791,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationStorage.ts",
-      "sha256": "4fd5482d3a26ce47cb79f5b544d4803a76f8a14fe89ce9ca82566a45ae761a5b",
-      "bytes": 6589
+      "sha256": "ca72d7d6c096f6ec0cfdb75ac7fddf8ed154eb4c714a10cac757b0be90c3f8be",
+      "bytes": 11045
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationTypes.ts",
