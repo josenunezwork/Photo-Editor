@@ -62,6 +62,15 @@ const CASES: ReadonlyArray<readonly [string, readonly Rect[], readonly Outcome[]
   ['fable: narrow tall lid 140x300 over body 300x250, gap 110', [[430, 100, 570, 400], [350, 510, 650, 760]], [1, 'ambiguous']],
   ['fable: box 300x300 + reflection 300x200, gap 180', [[350, 200, 650, 500], [350, 680, 650, 880]], [1, 'ambiguous']],
   ['fable: U-shape, base out of frame, legs 250x450', [[150, 550, 400, 1000], [600, 550, 850, 1000]], [1, 'ambiguous']],
+  // Review round 2: wide 'sure' joins let clear pairs run as one; they must be held (ambiguous) or counted two.
+  ['fable F1: small box 200x200 above big box 400x400, gap 300', [[400, 50, 600, 250], [300, 550, 700, 950]], [2, 'ambiguous']],
+  ['fable F2: two tall bottles cut by the bottom edge, gap 350', [[150, 400, 300, 1000], [650, 400, 800, 1000]], [2, 'ambiguous']],
+  ['opus A mirror: quarter-area box above big box, gap 350', [[400, 50, 600, 250], [300, 600, 700, 1000]], [2, 'ambiguous']],
+  ['opus B at gap 350: two tall bottles cut by the bottom edge', [[150, 400, 300, 1000], [650, 400, 800, 1000]], [2, 'ambiguous']],
+  // Beyond the four-bridge maybe limit nothing joins, so cap and label 400px apart read as two (like opus B at 400).
+  ['fable F3a: cap 160x100 400px above label 200x250', [[420, 20, 580, 120], [400, 520, 600, 770]], [2]],
+  // A wide shadow or base under a narrow product (widths differ over 2x) could be one product: held, not two.
+  ['fable F3b: bottle 150x450 over shadow 700x100, gap 110', [[425, 100, 575, 550], [150, 660, 850, 760]], ['ambiguous']],
 ];
 
 describe('countSubjectProducts: one, two or ambiguous', () => {

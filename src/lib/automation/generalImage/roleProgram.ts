@@ -1099,12 +1099,15 @@ export function countSubjectProducts(values: ArrayLike<number>, width: number, h
   }
   // Join stacked blobs and blobs cut by the same frame edge (union-find), then apply the size floors. Mask geometry
   // cannot always tell one product's parts from two products, so two join rules run and give three outcomes:
-  // - sure: they read as one product's parts. A small part (cap, lid, tag, dust) within two bridges, or within four
-  //   when it sits above the larger part (a cap or lid on top); legs of one product cut by a frame edge (each far longer
-  //   across the edge than along it) within four bridges; or two parts of agreeing width within two bridges (the
-  //   dilation already closed the first). A band within one cell of a limit stays apart.
+  // - sure: they read as one product's parts. A small part (cap, lid, tag, dust) within two bridges, or within three
+  //   and a half when it sits above the larger part and is at least 0.7 of its width (a cap or lid on top); legs of one
+  //   product cut by a frame edge (each far longer across the edge than along it) within three and a half bridges; or
+  //   two parts of agreeing width within two bridges (the dilation already closed the first). The 3.5 limits cover the
+  //   pinned cap + label and U-shape singles (gap 300 of 1000) with a small margin, no more: wider, the same masks are
+  //   as likely two products. A band within one cell of a limit stays apart.
   // - maybe: they could be one product's parts. Within four bridges, parts of unequal area (a lid, label, reflection or
-  //   shadow) or legs at least half again as long across the edge as along it.
+  //   shadow), stacked parts whose widths differ over 2x (a base or shadow), or legs at least half again as long across
+  //   the edge as along it.
   // Sure joins give one product: 1. Two or more even with maybe joins: clearly separate products. Between: ambiguous,
   // held for review rather than guessed either way.
   const bridgeX = 2 * rx, bridgeY = 2 * ry;
@@ -1129,14 +1132,15 @@ export function countSubjectProducts(values: ArrayLike<number>, width: number, h
         const legsOf = (k: number) => (acrossX && ah >= k * aw && bh >= k * bw) || (acrossY && aw >= k * ah && bw >= k * bh);
         let joined: boolean;
         if (!maybe) {
-          const stacked = isStacked && ((part && within(gapY, bridgeY, smallOnTop ? 4 : 2))
+          const capOnTop = smallOnTop && Math.min(aw, bw) >= 0.7 * Math.max(aw, bw);
+          const stacked = isStacked && ((part && within(gapY, bridgeY, capOnTop ? 3.5 : 2))
             || (agree(aw, bw) && within(gapY, bridgeY, 2)));
-          const edgeCut = shared !== 0 && ((part && within(gapAlong, bridgeAlong, 2)) || (legsOf(2) && within(gapAlong, bridgeAlong, 4))
+          const edgeCut = shared !== 0 && ((part && within(gapAlong, bridgeAlong, 2)) || (legsOf(2) && within(gapAlong, bridgeAlong, 3.5))
             || (acrossX && agree(aw, bw) && within(gapX, bridgeX, 2)) || (acrossY && agree(ah, bh) && within(gapY, bridgeY, 2)));
           joined = stacked || edgeCut;
         } else {
           const unequal = small < 0.8 * large;
-          const stacked = isStacked && within(gapY, bridgeY, 4) && unequal;
+          const stacked = isStacked && within(gapY, bridgeY, 4) && (unequal || !agree(aw, bw));
           const edgeCut = shared !== 0 && within(gapAlong, bridgeAlong, 4) && (unequal || legsOf(1.5));
           joined = stacked || edgeCut;
         }
