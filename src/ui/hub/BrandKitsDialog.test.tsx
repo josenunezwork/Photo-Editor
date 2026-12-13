@@ -52,7 +52,7 @@ const kitsOf = (storage: Storage): readonly BrandKitV1[] => {
   return read.status === 'ok' ? read.kits : [];
 };
 
-it('creates a brand kit from a saved look with swatches, and refuses bad colours and a missing look', async () => {
+it('creates a brand kit from a saved look with swatches, and refuses bad colors and a missing look', async () => {
   const storage = memoryStorage();
   renderDialog(storage);
   expect(screen.getByText(COPY.empty)).toBeTruthy();
@@ -136,4 +136,11 @@ it('refuses a kit file whose Look has the v6 schema but does not parse as a meth
   fireEvent.change(input, { target: { files: [new File([broken], 'broken.brand-kit.json')] } });
   await screen.findByText(COPY.errors.fileInvalid);
   expect(kitsOf(storage)).toEqual([]);
+});
+
+it('uses US spelling and points to Looks, not a retired screen name', () => {
+  const text = JSON.stringify([COPY.openHint, COPY.description, COPY.swatchesLabel, COPY.swatchesHint, COPY.errors.swatches]);
+  expect(text).not.toMatch(/colour/i);
+  expect(COPY.description).toBe('A brand kit keeps one saved look and your brand colors. Use it from Looks… in any project. Kits stay on this device.');
+  expect(COPY.swatchesLabel).toBe('Brand Colors');
 });
