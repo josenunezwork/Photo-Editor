@@ -6,7 +6,7 @@
  */
 
 import type { HistoryRecipeRangeV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
-import { describeRecordedConstraintV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
+import { describeRecordedBindingV1, describeRecordedConstraintV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import {
   RECORDED_AUTOMATION_LIMITS,
   RECORDED_AUTOMATION_SCHEMA,
@@ -66,7 +66,7 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   cancelShort: 'Cancel',
   stoppedShort: { 'nothing-recorded': 'Nothing recorded', 'document-changed': 'Recording stopped', 'history-rewound': 'Recording stopped' },
   lockedWhileSending: 'Locked while sending, so what is shown stays what is leaving.',
-  pickPlace: 'Pick where this goes on other photos — a part of the photo or the whole photo — to save.',
+  sameSpot: 'Same spot on every photo',
 } as const);
 
 export function recordingStepsLabelV1(count: number): string {
@@ -78,11 +78,12 @@ export function recordingStepsShortV1(count: number): string {
   return count.toString() + (count === 1 ? ' step' : ' steps');
 }
 
-/** Why Save is off, shown beside the buttons. */
-export function recordedSaveBlockedReasonV1(fixedSays: readonly string[]): string | null {
-  if (fixedSays.length === 0) return null;
-  const count = fixedSays.length;
-  return count.toString() + (count === 1 ? ' step needs' : ' steps need') + ' a place — see “' + fixedSays[0]! + '”.';
+/** Why Save is off, shown beside the buttons: the first held box step and where it was. */
+export function recordedSaveBlockedReasonV1(held: readonly RecordedStepV1[]): string | null {
+  const step = held[0];
+  if (!step) return null;
+  const place = describeRecordedBindingV1(step.binding).replace(/^Same place on /u, '');
+  return '“' + step.say + '” can’t repeat yet: a place on ' + place + ' after a frame step. Choose another place or delete it to save.';
 }
 
 export function askModelCardTitleV1(count: number): string {
@@ -251,14 +252,9 @@ export function withoutStepV1(steps: readonly RecordedStepV1[], stepId: string):
   return steps.filter((step) => step.id !== stepId);
 }
 
-/**
- * Steps left at a fixed place on the photo (a role-layer step bound to a box). Saved, these could only run as a
- * recipe batch that holds them, so the sheet asks for a part or the whole photo before Save.
- */
-export function fixedPlaceStepIdsV1(steps: readonly RecordedStepV1[]): string[] {
-  return steps
-    .filter((step) => step.status !== 'cannot-repeat' && step.kind === 'role-layer' && step.binding.kind === 'relative-box')
-    .map((step) => step.id);
+/** The place menu's words for a binding: a canvas box reads "Same spot on every photo". */
+export function placeChoiceLabelV1(binding: RecordedBindingV1): string {
+  return binding.kind === 'relative-box' && binding.of === 'canvas' ? RECORDED_SHEET_COPY.sameSpot : describeRecordedBindingV1(binding);
 }
 
 export function needsDecisionCountV1(steps: readonly RecordedStepV1[]): number {

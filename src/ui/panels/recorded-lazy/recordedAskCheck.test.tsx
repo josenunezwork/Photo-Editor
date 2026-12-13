@@ -22,7 +22,7 @@ vi.mock('@/lib/automation/recorded/recordedModelCompile', async (original) => ({
 
 import { packRecordedCompileRequestV1 } from '@/lib/automation/recorded/recordedContextPacket';
 import { parseRecordedCompileAnswerV1 } from '@/lib/automation/recorded/recordedModelCompile';
-import { describeRecordedBindingV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
+import { placeChoiceLabelV1 as describeRecordedBindingV1 } from './recordedSheetModel';
 
 import { RecordedAutomationSheet } from './RecordedAutomationSheet';
 import { RECORDED_CHECK_COPY, recordedCheckSuggestionsV1, recordedCheckViewV1, stepBindingChoicesV1 } from './recordedSheetModel';
