@@ -351,28 +351,29 @@ random seed so two instances do not look identical.
 
 ### Reusing colors in effect parameters
 
-Beside a scalar color parameter, **Edit Color…** opens a detached review while the platform picker
-remains available. Enter three- or six-digit HEX, or choose a captured Foreground, Background,
-Saved color, latest readout or pinned readout. These choices copy stored colors without sampling
-the image or changing your working palette. Their values stay fixed for that review.
+Beside a color setting, **Edit Color…** opens a color dialog while the color picker still works.
+Enter three- or six-digit HEX, or choose the Foreground, Background, a saved color, the latest
+readout or a pinned readout. These choices copy colors without sampling the image or changing your
+working palette, and they stay fixed while the dialog is open.
 
 Compare the original and new swatches, use **Restore Original**, then **Apply** or **Cancel**.
-A changed Apply uses one native effect edit and Undo step; an unchanged normalized color does
-nothing. Document, effect, editing-context or presentation changes retire the review. An uncertain
-result asks you to inspect the current state before opening another review. Imported originals that
-are not supported six-digit opaque HEX remain untouched and cannot use this review.
+A changed color applies as one edit with one Undo step; applying the same color does nothing. If
+the document or effect changes while the dialog is open, close it and open it again from
+Properties. If a change cannot be confirmed, check the effect and History before trying again.
+Imported colors that are not solid six-digit HEX stay as they are and cannot be edited here.
 
-### Reviewing a Gradient Map ramp
+### Editing a Gradient Map ramp
 
 With a Gradient Map selected, choose **Edit Ramp…** to compare the original and new ramp.
 Choose a stop, edit its position, opacity or color, and add or remove stops within the 2–32 limit.
 Add Stop copies the chosen stop's color and opacity at the position you specify. Stops at the same
-position retain their order.
+position keep their order.
 
-These are detached ramp edits until Apply. Applying an unchanged ramp does nothing; a changed
-ramp uses one native effect edit and its Undo step. The existing quick controls remain available.
-A changed document, effect or preview context retires the review. Canceling leaves the effect
-unchanged; refused or unconfirmed results ask you to inspect the current state before trying again.
+Nothing changes until Apply. Applying an unchanged ramp does nothing; a changed ramp applies as one
+edit with one Undo step. The quick controls still work. If the document or effect changes while the
+dialog is open, close it and open it again from Properties. Canceling leaves the effect as it was;
+if the ramp was not applied or the change cannot be confirmed, check the effect and History before
+trying again.
 
 ### Blur (5)
 
@@ -467,23 +468,24 @@ gesture. Review History before undoing earlier edits; **Save Project As…** may
 separate copy. This decision does not reconstruct old History or silently retry a gesture. Saving
 or changing tabs waits for an explicit decision, then requires a new user attempt.
 
-### Reviewing a complete Channel Mixer recipe
+### Editing all nine Channel Mixer values
 
-Select a Channel Mixer and choose **Edit Channel Mix…**. The review keeps all nine input weights
-visible with original/new values and descriptive output totals. Monochrome uses the Red
-output row as the grayscale recipe; Green and Blue stay stored for later color output. Totals do
-not normalize the weights. **Reset Output Row** restores that row's identity mix, while **Restore
-Original** restores the captured recipe. Drafting and cancelling do not edit the document.
+Select a Channel Mixer and choose **Edit Channel Mix…**. All nine mix values stay visible with
+original and new values and a total for each output row. Monochrome uses the Red output row for
+all three channels; the Green and Blue rows are kept for when Monochrome is off. Row totals add up
+the values; they do not change them or predict brightness. **Reset Output Row** puts that row back
+to its plain mix, while **Restore Original** puts back the values you opened with. Nothing changes
+until you choose **Apply Channel Mix**, and cancelling changes nothing.
 
-**Apply Channel Mix** applies changed weights and Monochrome through one native adjustment draft
-and one ordinary Undo edit. An unchanged recipe adds no command. Existing finite values outside
-the normal input range, including Auto White Balance gains of 2.5, remain intact when untouched;
-new weights use the normal −2 to 2 bounds. Effect strength and enabled state are preserved.
+**Apply Channel Mix** applies the changed values and Monochrome as one Undo step. Applying an
+unchanged mix adds nothing. An original value outside the usual range, such as an Auto White
+Balance gain of 2.5, stays as it is when you leave it alone; new values go from −2 to 2. Values are
+used exactly as typed. Strength and on/off stay as they are.
 
-The consumed review keeps its result until Close; open a fresh review for another edit. If the
-native result cannot be confirmed, inspect the effect and History and use **Finish Adjustment**,
-**Cancel Adjustment** or **Keep Current State** when a native draft remains. The review does not
-automatically roll back or retry. Ordinary Edit Undo/Redo remains the reversal path.
+After Apply, the dialog shows the result until you close it; open it again for another change. If
+the change cannot be confirmed, check the effect and History, and if an adjustment is still open,
+choose **Finish Adjustment**, **Cancel Adjustment** or **Keep Current State**. The dialog does not
+undo or retry by itself; use Edit › Undo or Redo as usual.
 
 ### Control types
 
@@ -715,22 +717,22 @@ restores"*.
 - **Search.** The **Search looks…** box matches preset names, node counts (`3 nodes`), nested
   operation types, and categories, so `Portra`, `grain`, `Stylize`, or `3 nodes` all narrow the row.
   A counter shows visible-over-total.
-- **Save your own.** **+ Save look** captures the settled active layer's effects for review. Choose
-  portable effects in their existing processing order; the review shows strength, enabled state,
-  and excluded operations. LUT binary data and unavailable operations are not saved. All portable
-  effects start selected, with the default name `{Layer name} Look`. This selection does not edit
-  the layer. Changing the source requires **Refresh Capture**, which replaces the chosen set with
-  all portable effects in the new capture. Leaving the source retires the review.
-- **Save outcome.** A browser-storage refusal keeps the reviewed capture for **Retry Save**. Retry
-  uses the same reserved Look identity; uncertainty means the earlier save may already be stored.
-  Refresh after uncertainty starts a new reviewed save. Successful saving shows the actual name
+- **Save your own.** **+ Save look** reads the active layer's effects. Choose the effects to save,
+  in their current order; each row shows its strength and on/off state, and excluded effects say
+  why. A LUT that needs a file on this device and unavailable effects are not saved. All effects
+  that can be saved start chosen, with the default name `{Layer name} Look`. Choosing does not
+  change the layer. If the layer changes, choose **Refresh Capture** to see its current effects,
+  with all of them chosen again. Leaving the layer ends the dialog.
+- **Save outcome.** If the Look was not saved, your choices are kept for **Retry Save**, which will
+  not make a second copy. If the save could not be confirmed, the Look may already be saved;
+  Refresh after that starts a new save. Successful saving shows the actual name
   even when the current Looks search hides it. **Show Saved Look** clears that search, opens Looks,
   and reaches the saved item without auditioning or applying anything. Focus follows only while
   the closing action still owns it.
 - **Delete.** Custom chips carry an **×**. Confirming shows *Delete Custom Look* with the body
   *Delete “{Name}” from this browser’s saved Looks?* and the button
-  **Delete Preset**. If browser storage refuses deletion, the confirmation stays open for retry or
-  Cancel. An unconfirmed publication asks you to review the list. Deleting a saved Look leaves
+  **Delete Preset**. If the Look was not deleted, the confirmation stays open for retry or
+  Cancel. If the delete could not be confirmed, check the list before trying again. Deleting a saved Look leaves
   already-applied document effects intact.
 
 Custom looks are stored in this browser's local storage on this device. They are not part of the
