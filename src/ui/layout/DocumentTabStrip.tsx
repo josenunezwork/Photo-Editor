@@ -1,3 +1,4 @@
+import { useHistoryRecordingStore } from '@/ui/panels/HistoryPanelRecording';
 import { ChevronLeft, ChevronRight, FilePlus2, Files, X } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
@@ -428,6 +429,27 @@ export function DocumentTabStrip() {
         onDismiss={(view) => {
           if (recovery.dismiss(view.attempt)) tabRefs.current.get(activeTabIdRef.current)?.focus();
         }} />
+      <DocumentRecordingPill />
     </nav>
+  );
+}
+
+/** While the History panel is recording, a small pill keeps that visible from any panel and brings History forward. */
+function DocumentRecordingPill() {
+  const recording = useHistoryRecordingStore((state) => state.documentId !== null);
+  if (!recording) return null;
+  return (
+    <div className="flex shrink-0 items-center px-1">
+      <button
+        aria-label={DOCUMENT_TAB_STRIP_COPY.recordingAction}
+        className="focus-ring inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium text-primary hover:bg-hover"
+        onClick={() => useEditorStore.getState().focusPanel('history')}
+        title={DOCUMENT_TAB_STRIP_COPY.recordingAction}
+        type="button"
+      >
+        <span aria-hidden="true" className="h-2 w-2 rounded-full bg-danger-action" />
+        {DOCUMENT_TAB_STRIP_COPY.recording}
+      </button>
+    </div>
   );
 }
