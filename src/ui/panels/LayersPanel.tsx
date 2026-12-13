@@ -90,7 +90,7 @@ import { parentForNewLayer } from '@/state/layerStateHelpers';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
-import { ConfirmDialog, Dropdown, IconButton, SearchInput, Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ConfirmDialog, Dropdown, IconButton, SearchInput, Select, type SelectOption, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { LayerBlendModeControl } from './LayerBlendModeControl';
@@ -1173,21 +1173,22 @@ export function LayersPanel() {
       return [];
     }
 
-    const options: Array<{ label: string; value: AdjustmentScope }> = [
-      { label: 'Backdrop below', value: 'backdrop' },
-    ];
     const parentIsGroup = Boolean(
       activeLayer.parentId
       && document.layers.some((layer) => layer.id === activeLayer.parentId && layer.type === 'group'),
     );
-
-    if (parentIsGroup) {
-      options.push({ label: 'Parent group only', value: 'group' });
-    }
-
-    if (canLayerClipToBelow(document.layers, activeLayer.id)) {
-      options.push({ label: 'Clipping base', value: 'clipping-base' });
-    }
+    // Every scope stays listed so a person can see what exists; one that does not apply
+    // carries the Layer menu's reason instead of vanishing.
+    const option = (value: AdjustmentScope, label: string, unavailable: string | null) => (
+      unavailable ? { disabled: true, label: label + ': ' + unavailable, value } : { label, value }
+    );
+    const options: SelectOption[] = [
+      option('backdrop', 'Everything below', null),
+      option('group', 'This group only', parentIsGroup ? null : 'Move the adjustment into a group first'),
+      option('clipping-base', 'Clipped layer only', canLayerClipToBelow(document.layers, activeLayer.id)
+        ? null
+        : 'Place the adjustment above a raster layer or group first'),
+    ];
 
     return options;
   }, [activeLayer, document]);
@@ -2408,13 +2409,13 @@ export function LayersPanel() {
             {activeLayer?.locked ? <Lock aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlock aria-hidden="true" className="h-3.5 w-3.5" />}
           </TooltipIconButton>
           {activeLayer?.type === 'adjustment' ? (
-            <div className="pointer-events-auto w-[142px] min-w-0 shrink">
+            <div className="pointer-events-auto w-[160px] min-w-0 shrink">
               <Select
                 className="w-full"
                 label={'Adjustment scope for ' + activeLayer.name}
                 onChange={(value) => setAdjustmentScope(activeLayer.id, value as AdjustmentScope)}
                 options={adjustmentScopeOptions}
-                tooltip="Adjustment scope: backdrop, parent group, or clipping base."
+                tooltip="Choose which layers this adjustment changes"
                 value={activeLayer.adjustmentScope}
               />
             </div>
