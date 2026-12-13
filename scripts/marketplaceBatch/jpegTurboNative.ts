@@ -9,7 +9,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** The ABI the loader accepts; turbo_decode.c's TURBO_DECODE_ABI must equal it. */
-export const JPEG_TURBO_ADDON_ABI = 1;
+export const JPEG_TURBO_ADDON_ABI = 2;
 
 export interface JpegTurboAddon {
   /** Throws on invalid, truncated or warning-raising data. `data` owns a fresh, detachable ArrayBuffer. */

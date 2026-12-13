@@ -1,7 +1,10 @@
 // Fast JPEG → RGBA8 decode for the CLI/Method source decoder (`decode.ts`). Backends in order: the optional libjpeg-turbo
 // add-on (`jpegTurboNative.ts`, built locally by native/jpeg-turbo-node/build.sh, accurate IDCT; same pixels as the WASM
 // decoder, about 4x faster), then mozjpeg WASM, then jpeg-js. When the add-on is absent, fails to load or throws on a
-// file (any libjpeg warning is an error there), that file goes to the WASM path below, unchanged.
+// file, that file goes to the WASM path below, unchanged. The add-on throws on any libjpeg warning, on entropy bytes left
+// unread (which the WASM decoder reports as extraneous data and refuses) and on coefficients outside the range where its
+// SIMD IDCT equals the WASM decoder's, so a corrupt file is either refused there or decoded byte-identically
+// (jpegTurboNative.corrupt.test.ts fuzzes it).
 // GIMPSHOP_JPEG_DECODER=wasm skips the add-on; =js forces jpeg-js.
 //
 // The WASM backend is mozjpeg's decoder compiled to WASM
