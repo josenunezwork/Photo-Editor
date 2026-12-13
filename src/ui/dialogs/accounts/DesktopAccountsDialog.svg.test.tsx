@@ -11,8 +11,6 @@ import type { AccountsKeyStore } from './useDesktopAccounts';
 const current = vi.hoisted(() => ({ host: null as unknown }));
 vi.mock('@/lib/platform/host/platformHost', () => ({ getPlatformHost: () => current.host }));
 
-/** A synthetic, never-real key. */
-const FAKE_KEY = 'synthetic-invalid-key-for-tests-0000';
 
 const LIST: DesktopAccountList = { clis: [
   { id: 'claude', installed: true, version: '2.1.340', signedIn: 'yes' },
