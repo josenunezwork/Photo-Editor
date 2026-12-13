@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5f82e658baa789f88dab610fb94bbaac72532e03",
-  "editorRevision": "5f82e658baa789f88dab610fb94bbaac72532e03",
+  "qualifiedBase": "af01b15cc23afa3e1edb2b32d251561a5465727d",
+  "editorRevision": "af01b15cc23afa3e1edb2b32d251561a5465727d",
   "files": [
     {
       "path": "index.html",
@@ -9091,8 +9091,8 @@
     },
     {
       "path": "src/lib/layer/layerMeta.ts",
-      "sha256": "ab328274ceec527c259835bfca145d2c3281b4b4f46bb610d9c6e16bbe3682c8",
-      "bytes": 27340
+      "sha256": "682eb2b2d628061732b27da59659441c89087d3b50bcd93fe7857e8abd197e89",
+      "bytes": 27300
     },
     {
       "path": "src/lib/layer/layerNames.ts",
@@ -10906,8 +10906,8 @@
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
-      "sha256": "e396f44a20416288ce1176f068bf6877f92e31b4009b68dd59500a1bb2b10279",
-      "bytes": 48819
+      "sha256": "81412771668d40a6f363273aa7469c6164c97e940922a4ee2ca763dc7d99157c",
+      "bytes": 48842
     },
     {
       "path": "src/lib/shell/toolbarColors.ts",
@@ -16366,8 +16366,8 @@
     },
     {
       "path": "src/ui/panels/LayerBlendModeExplanation.tsx",
-      "sha256": "3b36091a3fe51e7db6e4762999954d6829bbbb8c44b1c71ea11e95f7fc281400",
-      "bytes": 1499
+      "sha256": "1d892e2a828add736eb0a3fb6c72b3e17be68b9fbb62b7096c7bd996f96084c5",
+      "bytes": 1552
     },
     {
       "path": "src/ui/panels/LayerMoveDialog.tsx",
