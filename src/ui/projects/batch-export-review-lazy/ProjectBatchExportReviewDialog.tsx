@@ -173,8 +173,11 @@ function ExportPresetRow({ draft, onApply }: {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // The id being confirmed, not a flag: the confirm only counts while that preset is still the chosen one.
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const chosen = presets.find(preset => preset.id === chosenId) ?? null;
+  const confirmingDelete = chosen !== null && confirmingId === chosen.id;
   const selectRef = useRef<HTMLSelectElement>(null);
   const deleteRef = useRef<HTMLButtonElement>(null);
   // Keeping the preset brings the Delete button back; focus returns to it once it is mounted.
@@ -184,7 +187,6 @@ function ExportPresetRow({ draft, onApply }: {
     refocusDelete.current = false;
     deleteRef.current?.focus();
   }, [confirmingDelete]);
-  const chosen = presets.find(preset => preset.id === chosenId) ?? null;
   const changed = chosen ? presetDiffersFromDraft(chosen, draft) : false;
   if (!canSave && presets.length === 0) return null;
 
@@ -196,13 +198,13 @@ function ExportPresetRow({ draft, onApply }: {
     if (!added.ok) { setProblem(COPY.presets.problems[added.problem]); return; }
     commit(added.presets);
     setChosenId(added.preset.id);
-    setNaming(false); setName(''); setProblem(null); setStatus(null);
+    setNaming(false); setName(''); setProblem(null); setStatus(null); setConfirmingId(null);
   };
-  const cancelDelete = () => { setConfirmingDelete(false); refocusDelete.current = true; };
+  const cancelDelete = () => { setConfirmingId(null); refocusDelete.current = true; };
   const confirmDelete = () => {
     if (!chosen) return;
     commit(removeBatchExportPreset(presets, chosen.id));
-    setChosenId(''); setConfirmingDelete(false);
+    setChosenId(''); setConfirmingId(null);
     setStatus(COPY.presets.deleted(chosen.name));
     selectRef.current?.focus();
   };
@@ -215,7 +217,7 @@ function ExportPresetRow({ draft, onApply }: {
           id={`${id}-select`}
           onChange={(event) => {
             const next = presets.find(preset => preset.id === event.target.value);
-            setChosenId(next?.id ?? ''); setConfirmingDelete(false); setStatus(null);
+            setChosenId(next?.id ?? ''); setConfirmingId(null); setStatus(null);
             if (next) onApply(next);
           }}
           ref={selectRef}
@@ -252,7 +254,7 @@ function ExportPresetRow({ draft, onApply }: {
           <button
             aria-label={COPY.presets.deleteLabel(chosen.name)}
             className={GHOST}
-            onClick={() => { setConfirmingDelete(true); setStatus(null); }}
+            onClick={() => { setConfirmingId(chosen.id); setStatus(null); }}
             ref={deleteRef}
             type="button"
           >

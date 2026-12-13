@@ -151,3 +151,16 @@ it('hides the row when storage is refused and there are no presets', () => {
     spy.mockRestore();
   }
 });
+
+it('does not carry an open delete confirm over to a preset saved afterwards', async () => {
+  const user = userEvent.setup();
+  renderDialog();
+  await saveAs(user, 'A');
+  await user.click(screen.getByRole('button', { name: COPY.presets.deleteLabel('A') }));
+  expect(screen.getByText(COPY.presets.deleteConfirmBody('A'))).toBeTruthy();
+  await saveAs(user, 'B');
+  expect(screen.queryByText(COPY.presets.deleteConfirmBody('B'))).toBeNull();
+  expect(screen.queryByText(COPY.presets.deleteConfirmBody('A'))).toBeNull();
+  expect(readBatchExportPresets()).toHaveLength(2);
+  expect(screen.getByRole('button', { name: COPY.presets.deleteLabel('B') })).toBeTruthy();
+});
