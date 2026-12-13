@@ -1,3 +1,4 @@
+import { Bot, CheckCheck, CircleHelp, LaptopMinimalCheck, Send, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { describeRecordedConstraintV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
@@ -30,6 +31,58 @@ function mintRunId(): string {
   const bytes = new Uint8Array(16);
   globalThis.crypto.getRandomValues(bytes);
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export type AskNoteGlyphV1 = 'on-device' | 'sending' | 'sent' | 'stale' | 'unknown';
+
+/** Which glyph sits beside the consent line; it mirrors the sentence `askSentNoteV1` writes, never replaces it. */
+export function askNoteGlyphV1(
+  phase: RecordedAskSendPhaseV1,
+  attempt: RecordedAskSendSnapshotV1 | null,
+  lastSent: RecordedAskSendSnapshotV1 | null,
+  matches: boolean,
+): AskNoteGlyphV1 {
+  if (phase === 'sending' && attempt) return 'sending';
+  if (phase === 'unknown' && attempt) return 'unknown';
+  if (phase === 'not-sent') return lastSent ? (matches ? 'sent' : 'stale') : 'on-device';
+  if ((phase === 'sent' || phase === 'never') && lastSent) return matches ? 'sent' : 'stale';
+  return 'on-device';
+}
+
+const NOTE_GLYPHS: Readonly<Record<AskNoteGlyphV1, LucideIcon>> = {
+  'on-device': LaptopMinimalCheck,
+  sending: Send,
+  sent: CheckCheck,
+  stale: TriangleAlert,
+  unknown: CircleHelp,
+};
+
+/** The consent line: a glyph for a glance, and the full sentence in words, which stays the accessible text. */
+export function AskSentNoteV1({ phase, attempt, lastSent, matches, attemptMatches = true }: {
+  phase: RecordedAskSendPhaseV1;
+  attempt: RecordedAskSendSnapshotV1 | null;
+  lastSent: RecordedAskSendSnapshotV1 | null;
+  matches: boolean;
+  attemptMatches?: boolean;
+}) {
+  const glyph = askNoteGlyphV1(phase, attempt, lastSent, matches);
+  const Icon = NOTE_GLYPHS[glyph];
+  return (
+    <p className="flex items-start gap-1 text-[11px] text-secondary" data-glyph={glyph}>
+      <Icon aria-hidden="true" className={'mt-px h-3 w-3 shrink-0' + (glyph === 'sending' ? ' motion-safe:animate-pulse' : glyph === 'stale' ? ' text-warn' : '')} />
+      <span>{askSentNoteV1(phase, attempt, lastSent, matches, attemptMatches)}</span>
+    </p>
+  );
+}
+
+/** A small glyph before the recipient label; the label words stay. */
+export function AskRecipientBadgeV1({ label }: { label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1" data-glyph="recipient">
+      <Bot aria-hidden="true" className="h-3 w-3 shrink-0" />
+      <span>{label}</span>
+    </span>
+  );
 }
 
 export function recordedModelChipLabelV1(chip: RecordedSteerModelChipV1): string {
@@ -115,7 +168,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
       {sources && sources.length > 0 ? (
         <>
           <label className="flex items-center gap-2 text-[11px] text-secondary">
-            <span>{RECORDED_ASK_SEND_COPY.recipientLabel}</span>
+            <AskRecipientBadgeV1 label={RECORDED_ASK_SEND_COPY.recipientLabel} />
             <select
               className="focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-primary"
               disabled={busy}
@@ -160,7 +213,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
           })}
         </ul>
       ) : null}
-      <p className="text-[11px] text-secondary">{askSentNoteV1(shownPhase, shownAttempt, lastSent, lastSent !== null && askSendMatchesV1(lastSent, sourceId, prompt, null), shownAttempt !== null && askSendMatchesV1(shownAttempt, sourceId, prompt, null))}</p>
+      <AskSentNoteV1 attempt={shownAttempt} attemptMatches={shownAttempt !== null && askSendMatchesV1(shownAttempt, sourceId, prompt, null)} lastSent={lastSent} matches={lastSent !== null && askSendMatchesV1(lastSent, sourceId, prompt, null)} phase={shownPhase} />
       {message ? <p className="text-[11px] text-secondary" role="status">{message}</p> : null}
     </section>
   );
