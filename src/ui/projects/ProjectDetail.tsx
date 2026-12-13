@@ -45,7 +45,9 @@ import { openHubAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
+import {
+  PROJECT_BUSY_REFUSAL, PROJECT_EDITOR_NOT_READY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName,
+} from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, HardDrive, History, ImagePlus, Images, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
@@ -2075,6 +2077,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const { waiting, secondaryWaiting, dismissNewPhotos } = useProjectWaiting(project, waitingInputs, !ingestBusy);
   const cullWaiting = useMemo(() => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length), [project.documents]);
   const hasPhotos = project.documents.length > 0;
+  // One reason per export door, read by its tooltip, its accessible name and its click guard.
+  // The header door renders only with photos, so an empty exportable list means every photo is a placeholder.
+  const exportPhotosRefusal = working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL
+    : exportableProjectDocuments.length === 0 ? PROJECT_PLACEHOLDER_REFUSAL : null;
+  const exportShownRefusal = working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL
+    : visibleDocuments.some(ref => ref.source.kind !== 'placeholder') ? null : PROJECT_PLACEHOLDER_REFUSAL;
+  const removeRejectsRefusal = working ? PROJECT_BUSY_REFUSAL : null;
+  const offerRemoveRejects = photoQuery.query.flag === 'reject' && rejectDocuments.length > 0;
   useLayoutEffect(() => registerProjectMethodImportGuard(project.id,
     () => !!ingestOwnerRef.current || cardIngest?.hasRequest(project.id) === true), [project.id, cardIngest]);
   const methodsRefusal = project.documents.length < 3 ? PROJECT_DETAIL_COPY.methodsNeedsPhotos : ingestBusy ? PROJECT_DETAIL_COPY.methodsIngestBusy : null;
@@ -2677,16 +2687,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               className={`${HEADER_SECONDARY} aria-disabled:opacity-40${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
               onClick={event => continueProject(event.currentTarget)}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
             {hasPhotos && !bandOffersExport ? (
-              <button
-                className={HEADER_SECONDARY}
-                data-project-export-photos="true"
-                disabled={working || !actions || exportableProjectDocuments.length === 0}
-                onClick={() => beginProjectExportReview()}
-                type="button"
-              >
-                <Download aria-hidden="true" className="h-3.5 w-3.5" />
-                {PROJECT_DETAIL_COPY.exportPhotos}
-              </button>
+              <Tooltip content={exportPhotosRefusal} open={exportPhotosRefusal === null ? false : undefined} side="bottom">
+                <button
+                  aria-disabled={exportPhotosRefusal !== null || undefined}
+                  aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.exportPhotos, exportPhotosRefusal)}
+                  className={HEADER_SECONDARY}
+                  data-project-export-photos="true"
+                  onClick={() => { if (exportPhotosRefusal === null) beginProjectExportReview(); }}
+                  type="button"
+                >
+                  <Download aria-hidden="true" className="h-3.5 w-3.5" />
+                  {PROJECT_DETAIL_COPY.exportPhotos}
+                </button>
+              </Tooltip>
             ) : null}
             {hasPhotos ? <Tooltip content={methodsRefusal ?? PROJECT_METHODS_LAUNCH_HINT} open={methodsOpen ? false : methodsTooltipOpen}
               onOpenChange={next => {
@@ -2877,40 +2890,46 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onSelect={photos => { selection.clear(); selection.selectShown(photos); if (!selection.enabled) selection.toggleMode(); }} />
 
       {/* The batch bar exports the projection; reject removal always names its whole-project scope.
-          With nothing shown the bar would hold one disabled button, so it waits for a match (reject removal excepted). */}
-      {filterActive && (visibleDocuments.length > 0 || photoQuery.query.flag === 'reject') ? (
+          Each action shows only when it has something to act on, so the bar waits for a match or a reject. */}
+      {filterActive && (visibleDocuments.length > 0 || offerRemoveRejects) ? (
         <div
           className="mt-2 flex flex-wrap items-center gap-2 rounded border border-border bg-input px-2.5 py-1.5"
           data-doc-batch-bar="true"
         >
           {/* The shown count sits in the filter row directly above; the bar holds only its actions. */}
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
-            <button
-              aria-label={photoQueryBatchExportLabel(photoQuery.query)}
-              className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-border bg-panel-raised px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-              data-doc-batch-export="true"
-              disabled={working || !actions || !visibleDocuments.some(ref => ref.source.kind !== 'placeholder')}
-              onClick={beginShownExportReview}
-              type="button"
-            >
-              <Download aria-hidden="true" className="h-3 w-3" />
-              {photoQueryBatchExportLabel(photoQuery.query)}
-            </button>
-            {photoQuery.query.flag === 'reject' ? (
-              <button
-                aria-label={PROJECT_PHOTO_QUERY_COPY.removeRejectsScope}
-                className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-transparent px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-                data-doc-batch-remove-rejects="true"
-                disabled={working || rejectDocuments.length === 0}
-                onClick={() => setRemoveRejectsOpen(true)}
-                type="button"
-              >
-                <Trash2 aria-hidden="true" className="h-3 w-3" />
-                {PROJECT_PHOTO_QUERY_COPY.removeRejects}
-              </button>
+            {visibleDocuments.length > 0 ? (
+              <Tooltip content={exportShownRefusal} open={exportShownRefusal === null ? false : undefined} side="bottom">
+                <button
+                  aria-disabled={exportShownRefusal !== null || undefined}
+                  aria-label={refusedProjectControlName(photoQueryBatchExportLabel(photoQuery.query), exportShownRefusal)}
+                  className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-border bg-panel-raised px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                  data-doc-batch-export="true"
+                  onClick={() => { if (exportShownRefusal === null) beginShownExportReview(); }}
+                  type="button"
+                >
+                  <Download aria-hidden="true" className="h-3 w-3" />
+                  {photoQueryBatchExportLabel(photoQuery.query)}
+                </button>
+              </Tooltip>
+            ) : null}
+            {offerRemoveRejects ? (
+              <Tooltip content={removeRejectsRefusal} open={removeRejectsRefusal === null ? false : undefined} side="bottom">
+                <button
+                  aria-disabled={removeRejectsRefusal !== null || undefined}
+                  aria-label={refusedProjectControlName(PROJECT_PHOTO_QUERY_COPY.removeRejectsScope, removeRejectsRefusal)}
+                  className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-transparent px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                  data-doc-batch-remove-rejects="true"
+                  onClick={() => { if (removeRejectsRefusal === null) setRemoveRejectsOpen(true); }}
+                  type="button"
+                >
+                  <Trash2 aria-hidden="true" className="h-3 w-3" />
+                  {PROJECT_PHOTO_QUERY_COPY.removeRejects}
+                </button>
+              </Tooltip>
             ) : null}
           </div>
-          {photoQuery.query.flag === 'reject' ? <p className="w-full text-[11px] text-secondary">
+          {offerRemoveRejects ? <p className="w-full text-[11px] text-secondary">
             {PROJECT_PHOTO_QUERY_COPY.removeRejectsHelp}
           </p> : null}
         </div>
