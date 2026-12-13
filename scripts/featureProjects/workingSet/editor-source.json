@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "85d60c248784b2bb788bac0c1262b1c8f583ca30",
-  "editorRevision": "85d60c248784b2bb788bac0c1262b1c8f583ca30",
+  "qualifiedBase": "1d51a10758c5e32ec7110fa2f33b50b54f7d4525",
+  "editorRevision": "1d51a10758c5e32ec7110fa2f33b50b54f7d4525",
   "files": [
     {
       "path": "index.html",
@@ -16011,8 +16011,8 @@
     },
     {
       "path": "src/ui/layout/DocumentTabStrip.tsx",
-      "sha256": "2551eb849e13078a39be2abe6d4e0a4ee9f0c0373b4b47dfea87afffdae23028",
-      "bytes": 21397
+      "sha256": "207b308cbcdaaa04714e571ae4582f876cc8451e461bd332978d9ce9843a04ab",
+      "bytes": 22371
     },
     {
       "path": "src/ui/layout/EditorChrome.tsx",
@@ -16146,8 +16146,8 @@
     },
     {
       "path": "src/ui/layout/documentTabStripCopy.ts",
-      "sha256": "d68e9febb9698e99449c517c8ef1e2b3de3696277cdeb07d529bde090305eb2e",
-      "bytes": 950
+      "sha256": "4669e3856fdbf9d23bfbd8b2a209919616ebd2c00a91fb4862f164e951d2b4c1",
+      "bytes": 1040
     },
     {
       "path": "src/ui/layout/lazySurfaceCopy.ts",
@@ -16316,8 +16316,13 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "bfb6d12f438dcaf921803269c9d783e7b0eb9937355789b490df95da89e14c38",
-      "bytes": 91353
+      "sha256": "b2fc11bd1d2df13a0032f3a53f63f3466afdaabc10bfe643e536c0e94df5d382",
+      "bytes": 91801
+    },
+    {
+      "path": "src/ui/panels/HistoryPanelRecording.ts",
+      "sha256": "9a124ef88d0e2862df869a93816aff3d8e4f5b7c772b56e0c1d2eabc97e3c3b7",
+      "bytes": 521
     },
     {
       "path": "src/ui/panels/HistoryRecipeRecorderDialog.tsx",
@@ -17716,8 +17721,8 @@
     },
     {
       "path": "src/ui/projects/ProjectOptionsMenu.tsx",
-      "sha256": "057c173796693738eca30ffd08396e604e0f648e3a708a2c25e5507cdcde27ae",
-      "bytes": 7008
+      "sha256": "4af9531dbcd38bd5554f2ef3cd499d03afcfc294897b6726a3a18c3ee7691558",
+      "bytes": 7046
     },
     {
       "path": "src/ui/projects/ProjectPhotoConflictNotice.tsx",
