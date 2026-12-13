@@ -64,7 +64,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
   // the pure op returns null rather than leaving a subpath below its minimum.
   const deletePreview = selection ? deleteVectorAnchor(content, selection) : null;
   const deleteDisabledReason = selectionDisabledReason
-    ?? (deletePreview === null ? 'Refused: an open subpath needs at least 2 anchors and a closed one needs 3' : null);
+    ?? (deletePreview === null ? VECTOR_STYLE_COPY.deleteAnchorBlocked : null);
   const selectedAnchorIsSmooth = Boolean(selectedAnchor && (selectedAnchor.hIn ?? selectedAnchor.hOut));
   const nudgeSelectedAnchor = (dx: number, dy: number) => {
     if (!selection || !selectedAnchor || editDisabled) {
