@@ -37,7 +37,7 @@ vi.mock('./properties/ParameterSliderControls', async (importOriginal) => {
       return <actual.ScalarSliderControl {...props} />;
     },
     EffectDraftSlider: (props: ComponentProps<typeof actual.EffectDraftSlider>) => {
-      if (props.label === 'Adjustment or filter opacity') renders.opacitySlider += 1;
+      if (props.label === 'Effect strength') renders.opacitySlider += 1;
       return <actual.EffectDraftSlider {...props} />;
     },
   };
@@ -143,7 +143,7 @@ describe('Properties slider drag fan-out', () => {
   it('re-renders only the opacity control and the effect row percentage on an opacity drag tick', () => {
     const { layerId, nodeId, node } = openExposure();
     const rowText = () => document.querySelector(`[data-effect-select-id="${nodeId}"]`)!.textContent!;
-    const opacitySlider = () => screen.getByRole('slider', { hidden: true, name: 'Adjustment or filter opacity' });
+    const opacitySlider = () => screen.getByRole('slider', { hidden: true, name: 'Effect strength' });
     expect(rowText()).toContain('100%');
     resetCounts();
 
@@ -156,7 +156,7 @@ describe('Properties slider drag fan-out', () => {
     // The opacity control and the row's percentage follow every tick ...
     expect(renders.opacitySlider).toBe(TICKS);
     expect(opacitySlider().getAttribute('aria-valuenow')).toBe('0.5');
-    expect(screen.getByRole('spinbutton', { hidden: true, name: 'Adjustment or filter opacity percent' })).toHaveProperty('value', '50');
+    expect(screen.getByRole('spinbutton', { hidden: true, name: 'Effect strength percent' })).toHaveProperty('value', '50');
     expect(rowText()).toContain('50%');
     // ... and nothing else re-rendered: not the panel, not a parameter control, not the status bar.
     expect(renders.panel).toBe(0);
@@ -184,6 +184,6 @@ describe('Properties slider drag fan-out', () => {
     expect(rowText()).toContain('40%');
     act(() => { store().cancelEffectParamChange(begun.token); });
     expect(rowText()).toContain('100%');
-    expect(screen.getByRole('slider', { hidden: true, name: 'Adjustment or filter opacity' }).getAttribute('aria-valuenow')).toBe('1');
+    expect(screen.getByRole('slider', { hidden: true, name: 'Effect strength' }).getAttribute('aria-valuenow')).toBe('1');
   });
 });
