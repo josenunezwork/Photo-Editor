@@ -35,3 +35,9 @@ export function useOpenSettingsEvent(onOpen: () => void, desktop: boolean): void
     return () => { window.removeEventListener(OPEN_SETTINGS_EVENT, open); window.removeEventListener('keydown', key); };
   }, [desktop]);
 }
+
+/** The Help item's shown text on desktop. Display only: the pinned label and command id stay "About GIMPshop Web". */
+export function displayMenuItems<T extends { label?: string }>(items: T[], desktop: boolean): T[] {
+  if (!desktop) return items;
+  return items.map(item => (item.label === 'About GIMPshop Web' ? { ...item, label: 'About GIMPshop' } : item));
+}

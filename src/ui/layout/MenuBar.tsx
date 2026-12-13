@@ -1,5 +1,5 @@
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
-import { appHeaderName, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
+import { appHeaderName, displayMenuItems, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { closeMaskCommand, useMaskCommandStore, runMaskCommand } from '@/ui/dialogs/maskCommandStore';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
@@ -4281,7 +4281,7 @@ export function MenuBar() {
             {visibleMenus.map((menu) => (
               <MenuBarMenu
                 admit={menuAdmission.admitMenuItem}
-                items={menu.items}
+                items={displayMenuItems(menu.items, isDesktopAccountsHost(getPlatformHost()))}
                 key={menu.label}
                 label={menu.label}
                 triggerRef={menu.label === 'Window' ? windowMenuTriggerRef : undefined}
