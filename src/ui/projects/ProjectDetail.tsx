@@ -228,7 +228,7 @@ import { projectImportFeedback, type ProjectImportResultTicket, type ProjectImpo
 /** The receipt's scope name for a one-click export of every deliverable photo. */
 const QUICK_EXPORT_SCOPE_NAMES = {
   all: PROJECT_BATCH_EXPORT_COPY.photoScopes.all,
-  'except-rejects': CATALOGUE_BAND_COPY.exportExceptRejectsScope,
+  'except-rejects': PROJECT_BATCH_EXPORT_COPY.photoScopes['except-rejects'],
   finished: CATALOGUE_BAND_COPY.exportFinishedScope,
 } as const;
 const PROJECT_FILE_INPUT_ACCEPT = [...RASTER_IMAGE_EXTENSIONS, '.psd', '.psb', '.ora', '.gimpshop'].join(',');

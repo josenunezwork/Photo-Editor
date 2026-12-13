@@ -42,8 +42,6 @@ export const CATALOGUE_BAND_COPY = {
   exportSummary: (format: string, size: string, zip: boolean) => `${format}, ${size}${zip ? ', as a ZIP' : ''}`,
   /** The export scope name when held or need-a-check photos stay out of a one-click export. */
   exportFinishedScope: 'Finished photos',
-  /** The export scope name when a one-click export leaves only culled rejects out (the dialog's label for the same scope). */
-  exportExceptRejectsScope: 'All except rejects',
   exportNowLabel: (button: string, summary: string) => `${button}: ${summary}`,
   /** The import Stop keeps the name the import row's Stop had. */
   stopImport: 'Stop',
