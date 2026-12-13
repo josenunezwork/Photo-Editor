@@ -196,7 +196,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const onSendingChange = useCallback((on: boolean) => setSendingCount((count) => Math.max(0, count + (on ? 1 : -1))), []);
   const steer = useMemo(() => withKeptModelRulesV1(recordedSteerViewV1(steerText, steps, removed), keptRules), [steerText, steps, removed, keptRules]);
   const undecided = needsDecisionCountV1(steps);
-  const held = useMemo(() => new Set(heldBoxStepIdsV1(steps)), [steps]);
+  const held = useMemo(() => new Set(heldBoxStepIdsV1(steps, steer.constraints)), [steps, steer.constraints]);
   const draft = useMemo(
     () => recordedAutomationFromDraftV1({ ...identity, name, steerText, constraints: steer.constraints, steps }),
     [identity, name, steerText, steer.constraints, steps],
