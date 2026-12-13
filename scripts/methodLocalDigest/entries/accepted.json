@@ -1,10 +1,10 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 52,
+  "epoch": 53,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "row": "9dfab0f48332a069840f6e66c6a6f6db7b8a9ab645777b597c8c146c600eda11",
+      "row": "cebafbf216ea457885c7984bf49a7c4f11f21837ab1ecda10c43df2d623e7561",
       "accepted": "cebafbf216ea457885c7984bf49a7c4f11f21837ab1ecda10c43df2d623e7561"
     },
     {
@@ -170,7 +170,7 @@
     {
       "file": "src/lib/automation/generalImage/roleProgram.ts",
       "row": "87d7d3ee4e3865f072d3adc7cc8e7b514035801bd2420b89f0b66bcb16def81c",
-      "accepted": "018abee5c0ef36a314766c1d13bc623fe6122951e9f40a4153fb8436f378c71b"
+      "accepted": "87d7d3ee4e3865f072d3adc7cc8e7b514035801bd2420b89f0b66bcb16def81c"
     },
     {
       "file": "src/lib/automation/generalImage/roleProgramTypes.ts",
