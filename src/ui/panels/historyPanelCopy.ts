@@ -96,8 +96,7 @@ export const HISTORY_SNAPSHOT_TARGET_MISSING_NOTICE =
 export const HISTORY_SNAPSHOT_STATE_LABEL = 'History state to name';
 export const HISTORY_SNAPSHOT_STATE_HEADING = 'State';
 export const HISTORY_SNAPSHOT_CHOOSE_STATE_LABEL = 'Choose a step';
-export const HISTORY_SNAPSHOT_CHOICE_BOUNDARY =
-  'Choosing and naming a step leaves the canvas as it is now. Nothing is undone or redone.';
+export const HISTORY_SNAPSHOT_CHOICE_BOUNDARY = 'Naming a step leaves the canvas as it is.';
 
 export const HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE =
   'This review belongs to a document that was closed or replaced. Close this dialog and create a new bookmark.';
@@ -115,17 +114,15 @@ export function historySnapshotStateChoice(entryIndex: number, label: string, cu
     + (entryIndex === currentIndex ? 'Current' : entryIndex < currentIndex ? 'Undo' : 'Redo');
 }
 
-export function historySnapshotReviewedState(entryIndex: number, label: string): string {
-  return 'Reviewed state: ' + historyStateLabel(entryIndex) + ' · ' + label;
-}
-
 /** The create button's name, and the tooltip above it, while another snapshot may still be made. */
 export const HISTORY_SNAPSHOT_CREATE_LABEL = 'Name this step';
 
-/** The boundary card inside the create/rename dialog: what a snapshot is, and when it disappears. */
+/**
+ * The boundary card inside the create/rename dialog: when a bookmark disappears. What a bookmark is
+ * already sits under the History Bookmarks heading, so the dialog does not say it again.
+ */
 export const HISTORY_SNAPSHOT_BOUNDARY =
-  'A bookmark marks a step in Undo history for this session. It is not a copy of the image.'
-  + ' If that step is trimmed from History or its Redo branch is discarded, the bookmark is removed.';
+  'If that step is trimmed from History or its Redo branch is discarded, the bookmark is removed.';
 
 /** The live notice after reconciliation drops snapshots whose marked state is gone. */
 export function historyStaleSnapshotNotice(count: number): string {
@@ -140,6 +137,20 @@ export function historySnapshotLimitLabel(max: number): string {
 
 // Alternation gives identical explicit outcomes a new live-region text mutation.
 export const HISTORY_TIMELINE_RETURN_REPEAT_MARK = '\u200b';
+
+// ── Footer under the timeline ───────────────────────────────────────────────
+
+/** The footer's Undo and Redo icons name themselves; the count beside each is the only text. */
+export const HISTORY_FOOTER_UNDO_LABEL = 'Undo steps';
+export const HISTORY_FOOTER_REDO_LABEL = 'Redo steps';
+
+export function historyFooterUndoTitle(count: number): string {
+  return countNoun(count, 'step') + ' to undo';
+}
+
+export function historyFooterRedoTitle(count: number): string {
+  return countNoun(count, 'step') + ' to redo';
+}
 
 // ── Header, menu and timeline controls ──────────────────────────────────────
 
