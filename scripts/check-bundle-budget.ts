@@ -1618,6 +1618,13 @@ export const PRECACHE_ORPHAN_ALLOWANCES: readonly PrecacheOrphanAllowance[] = Ob
     reason: 'Ask/Jobs shared leaf; moving it into agent-run-contracts merged boot leaves into an editor-core cycle.',
   },
   {
+    // u-jobsplit moved the recorded try-on halves out of the Jobs dialog chunk, so the Jobs dialog stopped importing
+    // the Ask half of the leaf above and Rollup split it: 8.56 kB of the same modules (Ask command words, split
+    // compare, encoded image, the Fix-with-Ask note) now ship under this name. Install precache fell 1.95 kB overall.
+    stem: 'assets/projectAskFixNote',
+    reason: 'The Ask half of the automationJobControlOutcomeCopy leaf (same modules, split by Rollup); same cycle risk.',
+  },
+  {
     stem: 'assets/groundedContactShadow',
     reason: 'A main-pass worker chunk (project photo prep) imports it; it needs a worker-safe first-use home first.',
   },
