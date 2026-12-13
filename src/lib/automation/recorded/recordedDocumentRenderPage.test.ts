@@ -70,7 +70,7 @@ describe('recorded document render: the page painter (text.ts) behind a fake can
 
   it('real painter holds when the font check says not ready', async () => {
     vi.stubGlobal('document', fakeCanvasDocument({ fontsCheck: () => false }).document);
-    expect(await renderRecordedDocumentStepsV1(grey(40, 40), recipe([text('A', 4, 4)]), ['t'])).toEqual({ status: 'held', stepId: 't', reason: 'font-missing' });
+    expect(await renderRecordedDocumentStepsV1(grey(40, 40), recipe([text('A', 4, 4)]), ['t'])).toEqual({ status: 'held', stepId: 't', reason: 'font-missing', font: '"Inter"' });
   });
 
   it('no 2D context (canvas memory refused): must hold, not hand back the photo without its text', async () => {

@@ -40,6 +40,8 @@ export type RecordedReplayBlockerV1 = keyof typeof RECORDED_REPLAY_BLOCKERS;
 export interface RecordedReplayHoldV1 {
   readonly stepId: string;
   readonly reason: RecordedHoldReasonKeyV1;
+  /** Only for 'font-missing': the font family that is not available. */
+  readonly font?: string;
 }
 
 export type RecordedReplayPlanV1 =
