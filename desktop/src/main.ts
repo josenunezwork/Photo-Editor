@@ -225,22 +225,26 @@ export function createUnloadGuard(deps: { confirm: (kind: UnloadKind) => boolean
  * The `will-quit` listener. Electron emits `will-quit` only once every window has agreed to unload
  * and closed, so a quit the person cancels never gets here: nothing is hidden and nothing stopped.
  * The first one waits for the sections to stop (the engine drain can take minutes), hiding any
- * window still open, then quits. No stop is skipped; a second quit while waiting is ignored.
+ * window still open, then exits. No stop is skipped; a second quit while waiting is ignored.
+ *
+ * It ends with `app.exit(0)`, not `app.quit()`. Electron counts the first quit as in progress until
+ * the `will-quit` emit returns, and promise callbacks run inside that emit; a stop that settles there
+ * (sections with nothing to drain) would call `app.quit()` while Electron still ignores it, and then
+ * Electron clears the prevented quit, so the window closed but the process stayed alive. `exit` skips
+ * the quit bookkeeping and emits no second `before-quit` / `will-quit`, so the stops run exactly once.
  */
 export function createStopThenQuitHandler(deps: {
   stop: () => Promise<void>;
   hideWindows: () => void;
-  quit: () => void;
+  app: { exit: (code: number) => void };
 }): (event: { preventDefault: () => void }) => void {
   let stopping = false;
-  let stopped = false;
   return (event) => {
-    if (stopped) return;
     event.preventDefault();
     if (stopping) return;
     stopping = true;
     deps.hideWindows();
-    void deps.stop().finally(() => { stopped = true; deps.quit(); });
+    void deps.stop().finally(() => { deps.app.exit(0); });
   };
 }
 
@@ -343,7 +347,7 @@ async function run(): Promise<void> {
   app.on('will-quit', createStopThenQuitHandler({
     stop: () => stopSections(sections),
     hideWindows: () => { for (const open of BrowserWindow.getAllWindows()) open.hide(); },
-    quit: () => app.quit(),
+    app,
   }));
   app.on('activate', () => showHiddenWindow(window));
   app.on('window-all-closed', () => app.quit());

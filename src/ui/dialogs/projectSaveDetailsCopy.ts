@@ -14,11 +14,13 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   latestAttempt: 'Last File Save',
   collectionSaved: (projectName: string) => `This photo is saved in “${projectName}” on this device.`,
   collectionUnsaved: 'Save your edits as a new version of this photo.',
-  collectionSeparateFileNote: 'A file copy downloads an editable .gimpshop archive.',
+  collectionSeparateFileNote: 'Save a Copy as File… keeps an editable copy you can open later, outside this project.',
   fileName: 'File name',
   openedFile: 'Opened file',
   permission: 'Saving to an opened file may ask for permission to write to it.',
-  historical: 'This describes an earlier save. Edits made since then are not in that file.',
+  /** Only once the document moved on from the saved edit; right after a save the file matches. */
+  historical: (savedRevision: number, currentRevision: number | null | undefined): string | null =>
+    currentRevision === savedRevision ? null : 'This describes an earlier save. Edits made since then are not in that file.',
   noAttempt: 'This document has not been saved yet. Choose Save Current Document to save it.',
   pending: 'Saving is still in progress. Closing these details does not cancel it.',
   missingReceipt: 'The app couldn’t confirm this save finished. A failed write may still have changed the opened file. Check the file before saving again.',
