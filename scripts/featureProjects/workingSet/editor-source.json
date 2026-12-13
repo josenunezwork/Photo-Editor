@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7beef8bec7c83ad87494f45cbf33679568489d39",
-  "editorRevision": "7beef8bec7c83ad87494f45cbf33679568489d39",
+  "qualifiedBase": "7dc42c3f7ee382ccde314d1ab974a0c27714e4fe",
+  "editorRevision": "7dc42c3f7ee382ccde314d1ab974a0c27714e4fe",
   "files": [
     {
       "path": "index.html",
@@ -11266,8 +11266,8 @@
     },
     {
       "path": "src/state/libraryStore.ts",
-      "sha256": "95d9893d89e9bf2e1a4552438d7c052be4ccb174caf55e4dbddf124ec7a848dd",
-      "bytes": 70892
+      "sha256": "85a76f057255f539f3da2011a0d663989006eaab18c22a128b7059221806c80b",
+      "bytes": 72245
     },
     {
       "path": "src/state/projectPhotoKeepHistory.ts",
@@ -17646,8 +17646,8 @@
     },
     {
       "path": "src/ui/projects/ProjectCard.tsx",
-      "sha256": "3631db7aad5332d60225bc2197947e7a8dba85a91a6b3577481ab9e2fd6600b9",
-      "bytes": 28294
+      "sha256": "1e8c608a0b57a7f41ebea158030bce3345a556761a1a9ef937b20ae97b7e3c0c",
+      "bytes": 30181
     },
     {
       "path": "src/ui/projects/ProjectCleanupNotice.tsx",
@@ -17736,8 +17736,8 @@
     },
     {
       "path": "src/ui/projects/ProjectLifecycleArea.tsx",
-      "sha256": "e2a059201a9d7cd0a14aed2fa2569258d8ff532c57d95710bd8daebe79629ca8",
-      "bytes": 7911
+      "sha256": "31536dfeffa4c6f0cdcf902c8cdb2c8e0e3595c7afdd479c21ffd281ee5b6f6a",
+      "bytes": 10119
     },
     {
       "path": "src/ui/projects/ProjectOpenSessionActions.tsx",
@@ -19101,8 +19101,8 @@
     },
     {
       "path": "src/ui/projects/projectLifecycleCopy.ts",
-      "sha256": "b6af9314bfa5123b6344b4e15507347d4b4742e6a1acb030b4cbd976ee3e7f8f",
-      "bytes": 1476
+      "sha256": "33bcf862ccc86361efc401904360a34103f950fd36a97b4f50f3385ceafcecd6",
+      "bytes": 1684
     },
     {
       "path": "src/ui/projects/projectLinkedCopy.ts",
