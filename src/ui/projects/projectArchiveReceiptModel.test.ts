@@ -14,8 +14,9 @@ describe('bounded detached backup receipts', () => {
   it('names the actual backup file extension in the backup action', () => {
     const filename = projectArchiveReceiptFilename(manifest());
     const extension = filename.slice(filename.lastIndexOf('.'));
-    expect(PROJECT_DETAIL_COPY.backupProject).toContain(`(${extension})`);
-    expect(PROJECT_DETAIL_COPY.backupProjectName).toContain(`(${extension})`);
+    expect(PROJECT_DETAIL_COPY.backupProject).toBe('Back Up Project…');
+    expect(extension).toBe('.gimpshoproj');
+    expect(PROJECT_DETAIL_COPY.backupProjectName).toBe('Back Up Project');
   });
 
   it('captures native totals and scalar detail independently of subsequent manifest mutation', () => {

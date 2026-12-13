@@ -16,7 +16,7 @@
  */
 
 /** A project operation is in flight, so its siblings are held until it settles. */
-export const PROJECT_BUSY_REFUSAL = 'Unavailable while this project finishes the previous action';
+export const PROJECT_BUSY_REFUSAL = 'Unavailable while another action finishes';
 
 /** The reference points at a file this device cannot open. */
 export const PROJECT_PLACEHOLDER_REFUSAL = 'Unavailable because this file lives on another device';
