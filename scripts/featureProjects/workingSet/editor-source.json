@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "788fca4f1f34995733fbe3e8f81dd281441e82ec",
-  "editorRevision": "788fca4f1f34995733fbe3e8f81dd281441e82ec",
+  "qualifiedBase": "5a2df9577fbf21b05c03f28306461b8135bba0de",
+  "editorRevision": "5a2df9577fbf21b05c03f28306461b8135bba0de",
   "files": [
     {
       "path": "index.html",
@@ -8401,8 +8401,8 @@
     },
     {
       "path": "src/lib/color/colorSamplers.ts",
-      "sha256": "5ec4ab9bec78d2d96b55ab66eed948ba6961aec671ea10f3be4a61c37225769e",
-      "bytes": 8724
+      "sha256": "15a77ed6f043fccae417aa21154be44f2841e7a94f9e3c2281f8f1f30bf3dbd1",
+      "bytes": 8716
     },
     {
       "path": "src/lib/color/colorTones.ts",
@@ -11306,8 +11306,8 @@
     },
     {
       "path": "src/state/slices/colorSamplerSlice.ts",
-      "sha256": "3fa776db02b0de99dbc32e0884db46fcf2ab986a9204392a25227e9c653227df",
-      "bytes": 5329
+      "sha256": "e3d4057898c1cd3d56466c1a88612e9cc4addb14adf85b76587fc3174ff7f686",
+      "bytes": 5321
     },
     {
       "path": "src/state/slices/guideSlice.ts",
@@ -16026,8 +16026,8 @@
     },
     {
       "path": "src/ui/layout/DocumentTabRecovery.tsx",
-      "sha256": "3feeab8b8d6fe27f8777fd8820e934087e439f5ed11200b684fe74596955877c",
-      "bytes": 2520
+      "sha256": "71884a9c83f7fa9b68720ad9512271bdeacbfa810a4525b53c46705ec786bff7",
+      "bytes": 2884
     },
     {
       "path": "src/ui/layout/DocumentTabStrip.tsx",
@@ -16161,8 +16161,8 @@
     },
     {
       "path": "src/ui/layout/documentTabRecoveryCopy.ts",
-      "sha256": "4c9543daf458aa46261820a5511188aed3c51a57121afb39b931c5d687d62265",
-      "bytes": 2265
+      "sha256": "c4d2dd4885dbb1cedd8d13d01ff9b54c921fbe328e24f8a05c70f851b355870d",
+      "bytes": 2230
     },
     {
       "path": "src/ui/layout/documentTabStripCopy.ts",
@@ -16531,8 +16531,8 @@
     },
     {
       "path": "src/ui/panels/color/colorPanelMoreCopy.ts",
-      "sha256": "77ea9cdba3a9bbc9852affc4bbf9143225aa7f139cbd4d4f30e0a007978de3c5",
-      "bytes": 1276
+      "sha256": "fb0a3f3a3ca40b30afca0c64823c24237484d8536d5fc78ad3576e575c256fa6",
+      "bytes": 1268
     },
     {
       "path": "src/ui/panels/color/colorPanelMoreState.ts",
