@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5fc3adfb5acfcfcb2cb6a308804d3b112addd766",
-  "editorRevision": "5fc3adfb5acfcfcb2cb6a308804d3b112addd766",
+  "qualifiedBase": "fb51a42a9b26b2208f4e72690ae325bcef781da9",
+  "editorRevision": "fb51a42a9b26b2208f4e72690ae325bcef781da9",
   "files": [
     {
       "path": "index.html",
@@ -17026,8 +17026,8 @@
     },
     {
       "path": "src/ui/panels/properties/ToneWidgets.tsx",
-      "sha256": "262ad3d23f89a8c6d86f7729b65a4362c36bab9f72a661816f82b587dea48754",
-      "bytes": 24111
+      "sha256": "1a4a04de38c23d826ea0e2c3901a98ea37a48c33b2c3f3269a9c6de3e65efac3",
+      "bytes": 25284
     },
     {
       "path": "src/ui/panels/properties/VectorSection.tsx",
@@ -17176,8 +17176,8 @@
     },
     {
       "path": "src/ui/panels/properties/toneWidgetsCopy.ts",
-      "sha256": "989307a575e51cab583082d1c29b0b7bf102e4cf138374003f00ad742a61ea2b",
-      "bytes": 4227
+      "sha256": "1853e1052ffa96bde29dcd60bca1c323ed020dd9c6b01b430e0d41ea60b6b47b",
+      "bytes": 4255
     },
     {
       "path": "src/ui/panels/properties/useAdjustmentHistogram.ts",
@@ -17201,8 +17201,8 @@
     },
     {
       "path": "src/ui/panels/properties/useCurvePointEditing.ts",
-      "sha256": "7cca48fb134080a620a7345143835cc5edb29f705f5e6e13ba2d8c4e97222299",
-      "bytes": 17852
+      "sha256": "4b617ec648c3c7d7c8116bf4fa1a7d96a30ed788ab6a1f075812669366ce3498",
+      "bytes": 18683
     },
     {
       "path": "src/ui/panels/properties/useEffectColorReview.ts",
