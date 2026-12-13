@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5a00cac05b8a7e15c8273ea5ff766df48fa0bd05",
-  "editorRevision": "5a00cac05b8a7e15c8273ea5ff766df48fa0bd05",
+  "qualifiedBase": "f3b4cb5c25bdb60a1f86914189932dcd63802152",
+  "editorRevision": "f3b4cb5c25bdb60a1f86914189932dcd63802152",
   "files": [
     {
       "path": "index.html",
@@ -11796,13 +11796,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/activityCopy.ts",
-      "sha256": "469db7131a40b35e1a958fbd1f3f5b3a78eed65cb8bca6b0d9611b44e3beb767",
-      "bytes": 2787
+      "sha256": "50944266daa066b0bf2cf60878c593025f6f062c786c44cbd890a55cff288d42",
+      "bytes": 2839
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/activityProjection.ts",
-      "sha256": "8d21af7b4309908a4162f56cd60c2eed8694d848b0892974e8687d2eb2988589",
-      "bytes": 17404
+      "sha256": "03be4e09bdb542f5be2ff4cfb9f4a2b0cfe31546115f274ade720334291eeb23",
+      "bytes": 17235
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/openQuestionTypes.ts",
@@ -12161,8 +12161,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/context/contextCopy.ts",
-      "sha256": "9fcb8a1fe06b1db4691da6fc3400b1c69445f932532ae0c20765cc34865e3857",
-      "bytes": 16121
+      "sha256": "5550c3cab8ec03e203b2cbe30ed03c763e00e934d8f1c8d5abcd338ab65dd363",
+      "bytes": 16057
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/context/contextPresentationTypes.ts",
@@ -12466,8 +12466,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/series/SeriesReviewPanel.tsx",
-      "sha256": "5ce889bcbaa49b74eb8265f240a6eff803d412cbdddb4ca0e78cf81474daab13",
-      "bytes": 5298
+      "sha256": "c4413bee51c7160a748743574bcc34881e0f45855a28bbf631b64536606f49b5",
+      "bytes": 5149
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/series/SeriesTargetCard.tsx",
@@ -12481,8 +12481,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/series/seriesCopy.ts",
-      "sha256": "26c3f39a36e4a19e6c56dfb99eca28960bbf3124c8ed32cd4d6749988a8e8c5d",
-      "bytes": 8919
+      "sha256": "ba4a200ec9fb01e9978b591229281554ccd89698ef6304bc55ca343e297602da",
+      "bytes": 9161
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/series/seriesReviewController.ts",
