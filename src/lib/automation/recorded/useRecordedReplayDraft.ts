@@ -2,7 +2,8 @@
  * "Try on 3 photos" (plan rec-automate, rec-wire follow-up 1): binds the automation as it stands in the sheet to up
  * to three photos the person picks, and says per step whether it would apply (✓) or why not (✗). On device, no
  * paid call, nothing stored, nothing changes in the open document. The after picture is drawn for the role
- * adjustments the CPU can preview; other steps show their tick or reason without an after picture.
+ * adjustments the CPU can preview and for text steps (rec-textrun, on a detached copy); other steps show their tick
+ * or reason without an after picture.
  */
 
 import type { LayerProgram, MatteExpr, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -10,7 +11,8 @@ import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
-import { planRecordedReplayV1 } from './recordedReplay';
+import { planRecordedReplayV1, type RecordedReplayHoldV1, type RecordedReplayPlanV1 } from './recordedReplay';
+import { recordedRenderHoldKeyV1, renderRecordedDocumentStepsV1, type RecordedRasterV1, type RecordedTextPainterV1 } from './recordedDocumentRender';
 import { recordedRoleAtlasFromPixelsV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
 
@@ -103,19 +105,67 @@ async function previewLayerProgram(program: LayerProgram, atlas: PartAtlas, pixe
   return raster;
 }
 
-/** One photo of the try: per-step ✓/✗ with reasons, and the after picture when it can be previewed. */
-export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV1, input: RecordedReplayDraftInputV1): Promise<RecordedReplayDraftPhotoV1> {
-  const { pixels } = input;
+export interface RecordedReplayDraftOptionsV1 {
+  /** Draws text steps; omitted: the page painter (text.ts). */
+  readonly textPainter?: RecordedTextPainterV1 | null;
+  readonly signal?: AbortSignal;
+}
+
+/** What Try on renders for one photo; the project runner uses the same result (rec-textrun). */
+export interface RecordedTryOnRenderV1 {
+  readonly replay: RecordedReplayPlanV1;
+  readonly after: RecordedRasterV1 | null;
+  /** Whether the role tier was drawn; `'not-tried'` when it has no role steps or the photo is held. */
+  readonly roleTier: 'rendered' | 'unrendered' | 'not-tried';
+  /** Holds from the document renderer: `[]` when it drew every document step, null when it was not run. */
+  readonly documentHolds: readonly RecordedReplayHoldV1[] | null;
+}
+
+/**
+ * Binds the automation to one photo and draws its after picture: the role tier through the CPU preview, then any
+ * document steps on a detached copy of that output (`renderRecordedDocumentStepsV1`), never the open document.
+ */
+export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pixels: RecordedRoleSampleV1,
+  options: RecordedReplayDraftOptionsV1 = {}): Promise<RecordedTryOnRenderV1> {
+  const compiled = compileRecordedForReplayV1(automation);
   const atlas = recordedRoleAtlasFromPixelsV1(pixels);
   const document = {
     width: pixels.width, height: pixels.height,
     layers: [{ type: 'raster', visible: true, opacity: 1, blendMode: 'normal', offset: { x: 0, y: 0 }, size: { width: pixels.width, height: pixels.height } }],
   };
   const sourceSha256 = await recordedPixelDigestV1(pixels.width, pixels.height, Uint8Array.from(pixels.data));
-  const replay = planRecordedReplayV1(compileRecordedForReplayV1(automation), { sourceSha256, atlas, context: buildRecordedStepContextV1(document, null, atlas) });
+  options.signal?.throwIfAborted();
+  const replay = planRecordedReplayV1(compiled, { sourceSha256, atlas, context: buildRecordedStepContextV1(document, null, atlas) });
+  if (replay.status === 'held' || replay.status === 'nothing') return { replay, after: null, roleTier: 'not-tried', documentHolds: null };
+  const { layerProgram, recipe } = replay.binding;
+  let after = null as RecordedRasterV1 | null;
+  let roleTier: RecordedTryOnRenderV1['roleTier'] = 'not-tried';
+  if (layerProgram) {
+    after = await previewLayerProgram(layerProgram, atlas, pixels);
+    options.signal?.throwIfAborted();
+    roleTier = after ? 'rendered' : 'unrendered';
+  }
+  if (!recipe) return { replay, after, roleTier, documentHolds: null };
+  if (roleTier === 'unrendered') return { replay, after: null, roleTier, documentHolds: null };
+  const base = after ?? { width: pixels.width, height: pixels.height, data: Uint8Array.from(pixels.data) };
+  const rendered = await renderRecordedDocumentStepsV1(base, recipe, compiled.documentSteps.map((entry) => entry.stepId),
+    { ...(options.textPainter !== undefined ? { painter: options.textPainter } : {}), ...(options.signal ? { signal: options.signal } : {}) });
+  if (rendered.status === 'rendered') return { replay, after: rendered.raster, roleTier, documentHolds: [] };
+  return { replay, after: null, roleTier, documentHolds: [{ stepId: rendered.stepId, reason: recordedRenderHoldKeyV1(rendered.reason) }] };
+}
+
+/** One photo of the try: per-step ✓/✗ with reasons, and the after picture when it can be drawn. */
+export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV1, input: RecordedReplayDraftInputV1,
+  options: RecordedReplayDraftOptionsV1 = {}): Promise<RecordedReplayDraftPhotoV1> {
+  const { pixels } = input;
+  const { replay, after, documentHolds } = await recordedTryOnRenderV1(automation, pixels, options);
   const failed = new Map<string, string>();
   for (const entry of replay.binding.preconditions) {
     if (!entry.ok && entry.reason !== null && !failed.has(entry.stepId)) failed.set(entry.stepId, RECORDED_HOLD_REASON_COPY[entry.reason]);
+  }
+  // Text the renderer could not fit is a reason on its step; other render holds keep the step's tick (they run in the app).
+  for (const hold of documentHolds ?? []) {
+    if (hold.reason === 'text-does-not-fit' && !failed.has(hold.stepId)) failed.set(hold.stepId, RECORDED_HOLD_REASON_COPY[hold.reason]);
   }
   const whole = failed.get('*') ?? null;
   const steps = automation.steps.map((step): RecordedReplayDraftStepV1 => {
@@ -123,6 +173,5 @@ export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV
     const reason = whole ?? failed.get(step.id) ?? null;
     return { stepId: step.id, say: step.say, ok: reason === null, reason };
   });
-  const after = replay.status === 'ready' && replay.keep === 'layer-program' ? await previewLayerProgram(replay.layerProgram, atlas, pixels) : null;
   return { photoId: input.photoId, name: input.name, before: pixels, after, steps };
 }

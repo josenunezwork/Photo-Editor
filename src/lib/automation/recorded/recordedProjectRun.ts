@@ -2,19 +2,19 @@
  * Runs a recipe-batch recorded automation on a whole project, client-side (plan rec-automate, rec-batchrun2).
  * No new job kind and no change to `project-batch-v1`: shaped like `runProjectRoleBatch`, one photo at a time, so at
  * most one source and one output raster are live. Per photo the facts are built exactly as Try on builds them and
- * the output is drawn by Try on's own renderer (`recordedReplayDraftPhotoV1`), so a photo's output equals its Try on
- * after picture. A photo is all or nothing: any hold (a failed precondition, or a step with no headless runner) gives
+ * the output is drawn by Try on's own renderer (`recordedTryOnRenderV1`: role tier, then text steps on a detached
+ * per-photo copy, never the open document), so a photo's output equals its Try on after picture. A photo is all or nothing: any hold (a failed precondition, or a step with no headless runner) gives
  * reasons and no raster.
  */
 
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
 import { recordedProjectRunHoldsV1 } from './recordedBatch';
+import type { RecordedTextPainterV1 } from './recordedDocumentRender';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
-import { planRecordedReplayV1, type RecordedReplayHoldV1 } from './recordedReplay';
-import { recordedRoleAtlasFromPixelsV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
-import { buildRecordedStepContextV1 } from './recordedStepContext';
-import { recordedReplayDraftPhotoV1 } from './useRecordedReplayDraft';
+import type { RecordedReplayHoldV1 } from './recordedReplay';
+import type { RecordedRoleSampleV1 } from './recordedRoleAtlas';
+import { recordedTryOnRenderV1 } from './useRecordedReplayDraft';
 
 /** Same cap as `MAX_ROLE_METHOD_PHOTOS`. */
 export const RECORDED_PROJECT_RUN_MAX_PHOTOS = 300;
@@ -29,27 +29,25 @@ export interface RecordedProjectRunRowV1 {
   readonly output: Readonly<{ sourceDigest: string; outputDigest: string }> | null;
 }
 
+export interface RecordedProjectRunOptionsV1 {
+  /** Draws text steps; omitted: the page painter (text.ts). Tests pass a synthetic one. */
+  readonly textPainter?: RecordedTextPainterV1 | null;
+}
+
 interface PhotoResult { readonly row: RecordedProjectRunRowV1; readonly raster: RecordedProjectRasterV1 | null }
 
-async function runPhoto(automation: RecordedAutomationV1, photoId: string, pixels: RecordedRoleSampleV1, signal?: AbortSignal): Promise<PhotoResult> {
-  const compiled = compileRecordedForReplayV1(automation);
-  // Facts exactly as Try on builds them (useRecordedReplayDraft).
-  const atlas = recordedRoleAtlasFromPixelsV1(pixels);
-  const document = {
-    width: pixels.width, height: pixels.height,
-    layers: [{ type: 'raster', visible: true, opacity: 1, blendMode: 'normal', offset: { x: 0, y: 0 }, size: { width: pixels.width, height: pixels.height } }],
-  };
+async function runPhoto(automation: RecordedAutomationV1, photoId: string, pixels: RecordedRoleSampleV1, signal?: AbortSignal,
+  options: RecordedProjectRunOptionsV1 = {}): Promise<PhotoResult> {
+  // Try on's own render (facts, role tier, document steps on a detached copy), so the output equals its after picture.
   const sourceDigest = await recordedPixelDigestV1(pixels.width, pixels.height, Uint8Array.from(pixels.data));
   signal?.throwIfAborted();
-  const replay = planRecordedReplayV1(compiled, { sourceSha256: sourceDigest, atlas, context: buildRecordedStepContextV1(document, null, atlas) });
-  let raster = null as RecordedProjectRasterV1 | null;
-  let roleTier: 'rendered' | 'unrendered' | 'not-tried' = 'not-tried';
-  if (replay.status === 'ready' && replay.keep === 'layer-program') {
-    raster = (await recordedReplayDraftPhotoV1(automation, { photoId, name: photoId, pixels })).after;
-    signal?.throwIfAborted();
-    roleTier = raster ? 'rendered' : 'unrendered';
-  }
-  const holds = replay.status === 'nothing' ? [{ stepId: '*', reason: 'nothing-to-do' as const }] : recordedProjectRunHoldsV1(compiled, replay, roleTier);
+  const { replay, after, roleTier, documentHolds } = await recordedTryOnRenderV1(automation, pixels,
+    { ...(options.textPainter !== undefined ? { textPainter: options.textPainter } : {}), ...(signal ? { signal } : {}) });
+  signal?.throwIfAborted();
+  const holds = replay.status === 'nothing'
+    ? [{ stepId: '*', reason: 'nothing-to-do' as const }]
+    : recordedProjectRunHoldsV1(compileRecordedForReplayV1(automation), replay, roleTier, documentHolds);
+  const raster = after;
   if (holds.length > 0 || !raster) return { row: { photoId, holds, output: null }, raster: null };
   const outputDigest = await recordedPixelDigestV1(raster.width, raster.height, raster.data);
   return { row: { photoId, holds, output: { sourceDigest, outputDigest } }, raster };
@@ -65,7 +63,7 @@ function unreadableRow(photoId: string, error: unknown, signal?: AbortSignal): P
 export async function runRecordedProjectBatchV1(automation: RecordedAutomationV1, photoIds: readonly string[],
   read: RecordedProjectPhotoReaderV1,
   visit: (row: RecordedProjectRunRowV1, raster: RecordedProjectRasterV1 | null) => Promise<void> | void,
-  signal?: AbortSignal): Promise<void> {
+  signal?: AbortSignal, options: RecordedProjectRunOptionsV1 = {}): Promise<void> {
   if (photoIds.length > RECORDED_PROJECT_RUN_MAX_PHOTOS || new Set(photoIds).size !== photoIds.length) {
     throw new Error('A recorded automation batch requires up to 300 distinct photos.');
   }
@@ -75,7 +73,7 @@ export async function runRecordedProjectBatchV1(automation: RecordedAutomationV1
     try {
       const pixels = await read(photoId);
       signal?.throwIfAborted();
-      result = await runPhoto(automation, photoId, pixels, signal);
+      result = await runPhoto(automation, photoId, pixels, signal, options);
     } catch (error) {
       result = unreadableRow(photoId, error, signal);
     }
@@ -86,11 +84,11 @@ export async function runRecordedProjectBatchV1(automation: RecordedAutomationV1
 
 /** Re-renders an approved row for review; null unless source and output digests still match. */
 export async function reproduceRecordedProjectOutputV1(automation: RecordedAutomationV1, row: RecordedProjectRunRowV1,
-  read: RecordedProjectPhotoReaderV1): Promise<RecordedProjectRasterV1 | null> {
+  read: RecordedProjectPhotoReaderV1, options: RecordedProjectRunOptionsV1 = {}): Promise<RecordedProjectRasterV1 | null> {
   if (!row.output) return null;
   let result: PhotoResult;
   try {
-    result = await runPhoto(automation, row.photoId, await read(row.photoId));
+    result = await runPhoto(automation, row.photoId, await read(row.photoId), undefined, options);
   } catch {
     return null;
   }

@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+
+import type { TextContent } from '@/model/Layer';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
+import {
+  RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1,
+  recordedRenderHoldKeyV1,
+  renderRecordedDocumentStepsV1,
+  type RecordedTextPainterV1,
+} from './recordedDocumentRender';
+
+/** Synthetic painter: a solid box of `fontSize` per glyph; family "Missing" is not loaded. */
+export function boxPainter(calls: { paint: number } = { paint: 0 }): RecordedTextPainterV1 {
+  const bounds = (text: TextContent) => ({ left: text.x, top: text.y, right: text.x + text.content.length * text.fontSize, bottom: text.y + text.fontSize });
+  return {
+    fontReady: (text) => text.fontFamily !== 'Missing',
+    inkBounds: bounds,
+    paint: (text, width, height) => {
+      calls.paint += 1;
+      const out = new Uint8Array(width * height * 4);
+      const b = bounds(text);
+      for (let y = Math.max(0, b.top); y < Math.min(height, b.bottom); y += 1) for (let x = Math.max(0, b.left); x < Math.min(width, b.right); x += 1) out.set([255, 0, 0, 128], (y * width + x) * 4);
+      return out;
+    },
+  };
+}
+
+const grey = (w: number, h: number) => ({ width: w, height: h, data: new Uint8Array(w * h * 4).map((_, i) => (i % 4 === 3 ? 255 : 200)) });
+const recipe = (steps: AutomationRecipe['steps']): AutomationRecipe => ({ id: 'r', name: 'r', description: 'r', loop: 'product-cleanup', tags: [], steps });
+const text = (content: string, x: number, y: number) => ({ type: 'add-text-layer' as const, text: { content, fontSize: 8, position: { x, y } } });
+
+describe('renderRecordedDocumentStepsV1 (rec-textrun)', () => {
+  it('draws text onto a copy and flattens it; the input raster never changes', async () => {
+    const source = grey(40, 20);
+    const before = Uint8Array.from(source.data);
+    const result = await renderRecordedDocumentStepsV1(source, recipe([text('AB', 2, 2), text('C', 30, 10)]), ['a', 'b'], { painter: boxPainter() });
+    expect(result.status).toBe('rendered');
+    if (result.status !== 'rendered') return;
+    expect(Array.from(source.data)).toEqual(Array.from(before));
+    expect(Array.from(result.raster.data.slice((3 * 40 + 3) * 4, (3 * 40 + 3) * 4 + 4))).toEqual([228, 100, 100, 255]);
+    expect(Array.from(result.raster.data.slice(0, 4))).toEqual([200, 200, 200, 255]);
+    expect(Array.from(result.raster.data.slice((12 * 40 + 32) * 4, (12 * 40 + 32) * 4 + 4))).toEqual([228, 100, 100, 255]);
+  });
+
+  it('holds text whose ink leaves the photo, a missing font, and kinds it cannot render', async () => {
+    const painter = boxPainter();
+    expect(await renderRecordedDocumentStepsV1(grey(20, 20), recipe([text('ABCDE', 2, 2)]), ['t'], { painter })).toEqual({ status: 'held', stepId: 't', reason: 'text-does-not-fit' });
+    const missing = { ...painter, fontReady: () => false };
+    expect(await renderRecordedDocumentStepsV1(grey(20, 20), recipe([text('A', 2, 2)]), ['t'], { painter: missing })).toEqual({ status: 'held', stepId: 't', reason: 'font-missing' });
+    expect(await renderRecordedDocumentStepsV1(grey(20, 20), recipe([{ type: 'resize-canvas', width: 10, height: 10 }]), ['r'], { painter })).toEqual({ status: 'held', stepId: 'r', reason: 'needs-the-app' });
+    expect(RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1.has('add-text-layer')).toBe(true);
+    expect(RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1.has('resize-canvas')).toBe(false);
+    expect(recordedRenderHoldKeyV1('text-does-not-fit')).toBe('text-does-not-fit');
+    expect(recordedRenderHoldKeyV1('font-missing')).toBe('needs-the-app');
+    expect(recordedRenderHoldKeyV1('step-failed')).toBe('needs-the-app');
+  });
+
+  it('holds with no painter available (no DOM) instead of guessing', async () => {
+    expect(await renderRecordedDocumentStepsV1(grey(20, 20), recipe([text('A', 2, 2)]), ['t'])).toEqual({ status: 'held', stepId: 't', reason: 'step-failed' });
+  });
+
+  it('stops when aborted and returns nothing', async () => {
+    const controller = new AbortController();
+    const painter = boxPainter();
+    const aborting = { ...painter, paint: (t: TextContent, w: number, h: number) => { controller.abort(); return painter.paint(t, w, h); } };
+    await expect(renderRecordedDocumentStepsV1(grey(20, 20), recipe([text('A', 2, 2), text('B', 2, 2)]), ['a', 'b'], { painter: aborting, signal: controller.signal })).rejects.toThrow();
+  });
+});

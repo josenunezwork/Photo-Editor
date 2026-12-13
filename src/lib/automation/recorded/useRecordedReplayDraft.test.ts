@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
+import { boxPainter } from './recordedDocumentRender.test';
 import { RECORDED_REPLAY_DRAFT_COPY, recordedReplayDraftPhotoV1, RECORDED_REPLAY_DRAFT_MAX_PHOTOS } from './useRecordedReplayDraft';
 
 /** Light grey backdrop, a dark product square in the middle. */
@@ -65,5 +66,28 @@ describe('recordedReplayDraftPhotoV1 draws fixed places (rec-rectrun)', () => {
     }
     expect(inside).toBeGreaterThan(0);
     expect(outside).toBe(0);
+  });
+});
+
+describe('Try on draws text steps (rec-textrun)', () => {
+  const caption: RecordedStepV1 = {
+    id: 't', say: 'Add text under the product', from: { historyIndex: 2, producer: 'operator-add-text' }, kind: 'document',
+    literal: { type: 'add-text-layer', text: { content: 'SALE', fontSize: 12 } },
+    binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 }, status: 'decided',
+  };
+  it('gives an after picture for a text step and marks a text that does not fit', async () => {
+    const fits = await recordedReplayDraftPhotoV1(automation([caption]), { photoId: 'p', name: 'p', pixels: productShot(128) }, { textPainter: boxPainter() });
+    expect(fits.after).not.toBeNull();
+    expect(fits.steps).toEqual([{ stepId: 't', say: caption.say, ok: true, reason: null }]);
+    const tight = await recordedReplayDraftPhotoV1(automation([caption]), { photoId: 'q', name: 'q', pixels: productShot(72) }, { textPainter: boxPainter() });
+    expect(tight.after).toBeNull();
+    expect(tight.steps[0]!.ok).toBe(false);
+    expect(tight.steps[0]!.reason).toBe('Text would not fit under the product');
+  });
+
+  it('keeps a role-only try JSON-equal with or without a painter', async () => {
+    const plain = await recordedReplayDraftPhotoV1(automation([brighten]), { photoId: 'p', name: 'p', pixels: productShot() });
+    const painted = await recordedReplayDraftPhotoV1(automation([brighten]), { photoId: 'p', name: 'p', pixels: productShot() }, { textPainter: boxPainter() });
+    expect(JSON.stringify(painted)).toBe(JSON.stringify(plain));
   });
 });
