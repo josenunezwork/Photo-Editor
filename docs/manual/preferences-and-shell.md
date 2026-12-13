@@ -26,13 +26,13 @@ The dialog is titled **Preferences**. Close it with **Done**, the footer's one b
 (tooltip *Close Preferences (Esc)*), the **Esc** key, or a click outside it. There is no separate
 "apply" step — every control takes effect the moment you use it.
 
-[![Preferences dialog showing workspace experience, theme, accent, and workspace controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
+[![Preferences dialog showing mode, theme, accent, and workspace controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
 
 <sub>Preferences over the layered sample · current workspace, appearance, and workspace controls · click for full resolution</sub>
 
-Preferences opens on Workspace experience, the first of its four sections.
+Preferences opens on Mode, the first of its four sections.
 
-### Workspace experience
+### Mode
 
 Two cards, **Essentials** and **Pro**, each with the description it carries everywhere else in the
 app:
@@ -60,7 +60,7 @@ switching to before you press it — *Switch to Pro workspace*, then **Pro** and
 
 ### Appearance
 
-- **Theme** — a three-way segmented control: **dark**, **light**, **system**. On **system** the app
+- **Theme** — a three-way segmented control: **Dark**, **Light**, **System**. On **System** the app
   follows the operating-system preference and re-resolves live when the OS setting changes.
   **View ▸ Switch to Light Theme** / **Switch to Dark Theme** is the same setting, toggled directly.
 - **Accent** — eight named preset swatches, each with a tooltip: **Azure**, **Indigo**, **Violet**,
@@ -111,6 +111,13 @@ shown, the pixel grid off, the performance HUD hidden, Zen mode off, and the Bef
 comparison off with its split centred. It does not change the Essentials/Pro choice, it does not
 touch the document, and it does not delete presets or saved colours.
 
+### Accounts
+
+In the desktop app, Preferences has one more section, **Accounts**, with an **Accounts…** button. It
+closes Preferences and opens the Accounts dialog, the same one **Settings…** opens, where you save,
+test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this Mac?*
+Choose **Forget** to confirm or **Keep** (or press **Esc**) to leave the key as it is.
+
 ### Colors
 
 Two colour wells, **Foreground** and **Background**, each printing its current hex value.
@@ -127,7 +134,7 @@ picker.
 
 | Setting | Survives a reload? |
 | --- | --- |
-| Workspace experience (Essentials / Pro) | Yes — saved locally |
+| Mode (Essentials / Pro) | Yes — saved locally |
 | Theme and accent | Yes — saved locally |
 | Show panels, the collapsed/focused panel set, panel width | Yes — saved locally |
 | The hidden state of the Essentials contextual action bar | Yes — saved locally |

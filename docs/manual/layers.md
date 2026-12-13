@@ -205,8 +205,7 @@ surface; the panel's own controls simply use the current selection.
 From the panel footer (left group of buttons):
 
 **Group Selection…** reviews the selected roots before creating a named group. It leads with the
-**Group name** and **Layers in This Group** (the layer names), while structural identifiers
-(`Layer ID`) and **Destination and Placement** stay under **Details**; any relevant clipping or
+**Group name** and **Layers in This Group** (the layer names), while the destination (**Destination and Placement**, with **Top level** for the root) stays under **Details**, and each layer's ID shows only as a hover tooltip; any relevant clipping or
 adjustment-scope changes appear before creation. Mixed-parent or separated roots may change
 appearance when grouped. **Create Group** makes the named group in one History step and replaces
 the form with a compact success message and **Close** button (refused or uncertain outcomes remain
@@ -800,26 +799,23 @@ visible.
 These menu paths keep their existing eligibility filtering. To combine the selected photos into
 one new layer after checking each one, use **Photographic Merge…** in the Layers panel. Every
 selected layer is listed, including ones hidden by filters or inside closed groups, with its group
-path, whether it qualifies, and its order from bottom to top. All of them must qualify: 2–8 visible
+path, whether it is **Ready to merge**, and its order from bottom to top. All of them must be ready: 2–8 visible
 raster layers. A hidden or unsupported layer, or one whose group cannot be read, stops the merge
 rather than merging only some of them.
 
 Choose **Exposure Fusion** or **Focus Stack**, then inspect **Result** for the generated name,
-parent, placement and document-sized dimensions. The **Image memory** estimates show the existing
+**Placed in** (a group name or **Top level**), placement and document-sized dimensions. The **Image memory** estimates show the existing
 limits; they are not measured peak usage, and the graphics card, browser and History use more.
 **Create Result** runs one merge. Source layers stay where they are, the new layer is inserted
-directly above the topmost source in the reported parent, and only the new layer is selected. You
+directly above the topmost source in the place shown under **Placed in**, and only the new layer is selected. You
 can undo it; Undo removes the new layer and restores the selection.
 
 Each input is rendered **alone in document space**, including its transform, enabled mask, opacity,
-blend mode, enabled styles and effects. Other layers, parent-group compositing and clipping to a
-lower layer are absent. A raster inside a hidden parent can therefore still be an eligible isolated
-input. This is not the current whole-stack appearance. Inputs and output use **8-bit sRGB**; Exposure
+blend mode, enabled styles and effects. Other layers, groups and clipping are left out, so the result can look different from the canvas. A raster inside a hidden group can therefore still be used as an input. This is not the current whole-stack appearance. Inputs and output use **8-bit sRGB**; Exposure
 Fusion is not a radiance HDR or float-output workflow. Both algorithms assume aligned frames and
 do not align, scale-correct or remove motion ghosts.
 
-Refused, out-of-date and unconfirmed outcomes stay visible. If the layers change while it is open,
-**Review Current Selection** opens it again. If the merge cannot be confirmed, check Layers and
+Refused, out-of-date and unconfirmed outcomes stay visible. If the layers change while it is open, it says *The layers changed while this was open. Review the current selection again.* and offers **Review Current Selection**, which opens a fresh review. If the merge cannot be confirmed, check Layers and
 History before trying again; nothing is retried or undone automatically. Closing cancels the merge
 unless the calculation has already started. The dialog loads on first use, separately from the
 existing photographic code; if it cannot load, nothing changes.
@@ -929,7 +925,7 @@ Alignment uses stored layer boxes and rounds both coordinates through the existi
 operation. It does not align a rotated silhouette or a perspective outline. Selection bounds are
 their bounding rectangle, not a mask contour. A selected group or adjustment layer, a locked layer
 or a layer in a locked group, or a layer whose position cannot be read stops the whole set; no
-layer is skipped. If the document or selection changes, open it again. If the result cannot be
+layer is skipped. If the document or selection changes, the dialog says *The selection changed. Close this and try again.* If the result cannot be
 confirmed, check Layers and History before trying again.
 
 ### The stack status readout
