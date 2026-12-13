@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAdjustmentNode } from '@/engine/ops/registry';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
 import { effectOpacityHistoryLabel, effectParameterHistoryLabel } from './effectHistoryCopy';
 
@@ -26,5 +27,12 @@ describe('effect opacity history labels', () => {
     expect(effectOpacityHistoryLabel([createAdjustmentNode('exposure'), null])).toBe('Change Exposure opacity');
     expect(effectOpacityHistoryLabel([null])).toBe('Change effect opacity');
     expect(effectOpacityHistoryLabel([])).toBe('Change effect opacity');
+  });
+
+  it('does not throw for an effect whose op type is no longer registered', () => {
+    const retired = { ...createAdjustmentNode('vibrance'), type: 'retiredOp' } as unknown as AdjustmentNode;
+    expect(effectOpacityHistoryLabel([retired])).toBe('Change effect opacity');
+    expect(effectOpacityHistoryLabel([retired, createAdjustmentNode('vibrance')])).toBe('Change opacity of 2 effects');
+    expect(effectParameterHistoryLabel(retired, ['x'])).toBe('Change effect parameter');
   });
 });
