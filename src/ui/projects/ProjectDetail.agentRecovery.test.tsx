@@ -115,7 +115,7 @@ describe('Project Detail saved recovery', () => {
     await chooseProjectOption(user, PROJECT_DETAIL_COPY.backupProjectName);
     let delivery = await screen.findByRole('alertdialog', { name: PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle });
     expect(delivery.textContent).toContain(PROJECT_ARCHIVE_RECEIPT_COPY.empty);
-    expect(within(delivery).getByRole('region', { name: 'Excluded documents' }).textContent).toContain('Portrait');
+    expect(within(delivery).getByRole('region', { name: PROJECT_ARCHIVE_RECEIPT_COPY.skippedPhotos }).textContent).toContain('Portrait');
     expect(within(delivery).queryByRole('button', { name: PROJECT_ARCHIVE_RECEIPT_COPY.request })).toBeNull();
     await user.click(within(delivery).getByRole('button', { name: PROJECT_ARCHIVE_RECEIPT_COPY.close }));
 
@@ -123,11 +123,11 @@ describe('Project Detail saved recovery', () => {
     const details = await screen.findByRole('dialog', { name: PROJECT_ARCHIVE_RECEIPT_COPY.title });
     const excluded = await within(details).findByRole('region', { name: PROJECT_ARCHIVE_RECEIPT_COPY.excluded });
     expect(excluded.textContent).toContain('Portrait');
-    expect(excluded.textContent).toContain('Its pixels are not on this device.');
+    expect(excluded.textContent).toContain(PROJECT_ARCHIVE_RECEIPT_COPY.excludedPixels);
     expect(details.textContent).toContain(PROJECT_ARCHIVE_RECEIPT_COPY.detached);
     await user.click(within(details).getByRole('button', { name: PROJECT_ARCHIVE_RECEIPT_COPY.exportAgain }));
     delivery = await screen.findByRole('alertdialog', { name: PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle });
-    expect(within(delivery).getByRole('region', { name: 'Excluded documents' }).textContent).toContain('Portrait');
+    expect(within(delivery).getByRole('region', { name: PROJECT_ARCHIVE_RECEIPT_COPY.skippedPhotos }).textContent).toContain('Portrait');
     expect(await loadProjectStrict(project.id)).toEqual(project);
   });
 

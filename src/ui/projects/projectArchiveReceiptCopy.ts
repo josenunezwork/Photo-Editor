@@ -3,55 +3,58 @@ import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { ProjectArchiveReceipt, ProjectArchiveRequestStatus } from './projectArchiveReceiptModel';
 
 export const PROJECT_ARCHIVE_RECEIPT_COPY = {
-  view: 'View Archive Details',
-  title: 'Project Archive Details',
-  deliveryTitle: 'Project Archive Download',
-  partialTitle: 'Partial Archive',
-  emptyTitle: 'Archive Has No Documents',
+  view: 'View Backup Details',
+  title: 'Project Backup Details',
+  deliveryTitle: 'Project Backup Download',
+  partialTitle: 'Partial Backup',
+  emptyTitle: 'Backup Has No Photos',
   close: 'Close',
   cancel: 'Cancel',
-  request: 'Request Download',
-  retry: 'Retry Download Request',
-  again: 'Request Download Again',
-  exportAgain: 'Export Project Again…',
+  request: 'Download',
+  retry: 'Try Download Again',
+  again: 'Download Again',
+  exportAgain: 'Back Up Again…',
   recover: 'Recover Sources…',
-  addDocument: 'Add a document to export this project',
-  recoveryUnavailable: 'Recover Sources is available with hosted access and a connected project source service. You can also re-grant access to original files or add photos saved in the project before exporting again.',
-  scope: 'Archives include photos saved in the project and readable original files. Saved versions, Undo history, and unsaved edits in live tabs are excluded. Files are read one at a time, so finish editing before exporting.',
-  detached: 'Export Project Again prepares a new download from this project.',
-  prepared: 'Archive details remain available until you leave this project.',
+  addDocument: 'Add a photo to back up this project',
+  recoveryUnavailable: 'Recover Sources needs hosted access and a connected source service. Otherwise, grant access to the original files, or add saved copies of the photos, then back up again.',
+  scope: 'Backups include photos saved in the project and readable original files. Saved versions, Undo history, and unsaved edits in open tabs are left out. Files are read one at a time, so finish editing before backing up.',
+  detached: 'Back Up Again prepares a new download from this project.',
+  prepared: 'Backup details stay available until you leave this project.',
   unavailableDetails: 'This project has too many files to list all the details here. The totals and download status are still available.',
   unavailableName: 'Project name unavailable',
-  empty: 'No documents could be included. Recover sources, re-grant access to original files, or add photos saved in the project, then explicitly export again.',
-  preparing: 'Preparing project archive…',
-  loading: 'Loading archive details…',
-  loadFailed: 'Archive details are unavailable. Reconnect and try opening them again; the result remains available during this visit.',
-  retryDetails: 'Retry Loading Details',
-  buildFailed: 'The project archive could not be prepared. Any previous archive receipt remains available.',
-  included: 'Included Documents',
-  excluded: 'Excluded Documents',
-  excludedUnknown: 'This document could not be included. Check the source and export the project again.',
-  excludedPixels: 'Its pixels are not on this device. Recover the source and export the project again.',
-  excludedPermission: 'Its file could not be read. Grant access to the file and export the project again.',
-  excludedRemote: 'This file is on another device. Add it on this device and export the project again.',
-  excludedCloud: 'Its cloud copy has not been downloaded to this device. Download it and export the project again.',
+  empty: 'No photos could be included. Grant access to the original files, or add saved copies of the photos, then back up again.',
+  emptyDescription: 'No photos could be included in this backup. Grant access to the original files, add a saved copy, or download the cloud file, then try again.',
+  addedPhotos: 'Added photos',
+  skippedPhotos: 'Skipped photos',
+  preparing: 'Preparing project backup…',
+  loading: 'Loading backup details…',
+  loadFailed: 'Backup details are unavailable. Reconnect and try opening them again; the result stays available during this visit.',
+  retryDetails: 'Try Loading Details Again',
+  buildFailed: 'The backup could not be made. Nothing was downloaded; try Back Up Again.',
+  included: 'Included Photos',
+  excluded: 'Skipped Photos',
+  excludedUnknown: 'This photo could not be included. Check the file and back up the project again.',
+  excludedPixels: "This photo isn't on this device. Get the original file and back up the project again.",
+  excludedPermission: 'Its file could not be read. Grant access to the file and back up the project again.',
+  excludedRemote: 'This file is on another device. Add it on this device and back up the project again.',
+  excludedCloud: "Its cloud copy hasn't been downloaded to this device. Download it and back up the project again.",
   name: 'Project Name',
   filename: 'Suggested Filename',
-  bytes: 'Archive Size',
-  sourceTypes: 'Included Source Types',
+  bytes: 'Backup Size',
+  sourceTypes: 'Included File Types',
   snapshot: 'Saved photo',
   original: 'Original file',
-  identity: 'Document ID',
+  identity: 'Photo ID',
 } as const;
 
 export function projectArchiveRequestCopy(status: ProjectArchiveRequestStatus): string {
-  return status === 'requested' ? 'Browser download requested; confirm the browser saved it.'
-    : status === 'uncertain' ? 'The browser download request raised an error. It may already have been requested; check your downloads before retrying. A retry may create another download.'
-      : 'No browser download has been requested for this archive.';
+  return status === 'requested' ? 'Download started; confirm your browser saved it.'
+    : status === 'uncertain' ? 'The download hit an error. It may already have started; check your downloads before trying again. Trying again may download a second copy.'
+      : 'This backup has not been downloaded yet.';
 }
 
 export function projectArchiveReceiptSummary(receipt: ProjectArchiveReceipt): string {
-  return `This archive includes ${countNoun(receipt.includedCount, 'document')} and excludes ${countNoun(receipt.excludedCount, 'document')}.`;
+  return `This backup includes ${countNoun(receipt.includedCount, 'photo')} and skips ${countNoun(receipt.excludedCount, 'photo')}.`;
 }
 
 export function projectArchiveSourceCounts(receipt: ProjectArchiveReceipt): string {
@@ -74,4 +77,8 @@ export function projectArchiveExcludedReason(reason: string): string {
     case 'Its cloud copy has not been downloaded to this device yet.': return PROJECT_ARCHIVE_RECEIPT_COPY.excludedCloud;
     default: return PROJECT_ARCHIVE_RECEIPT_COPY.excludedUnknown;
   }
+}
+
+export function projectArchiveCountSummary(included: string, excluded: string): string {
+  return `This backup includes ${included} and skips ${excluded}.`;
 }
