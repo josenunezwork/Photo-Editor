@@ -170,7 +170,7 @@ function measuredDeviation(program: RoleProgram, output: number | undefined, run
     return !params.blackLevel && !!layer.where && 'role' in layer.where && layer.where.role === 'subject';
   };
   // The set-median move is computed from the source, so a plain lift recorded before it stays in the output too.
-  let offset = layers.slice(0, at).filter(layer => plain(layer) && !layer.toneSync)
+  let offset = layers.slice(0, at).filter(layer => layer.kind === 'adjust' && !layer.toneSync && plain(layer))
     .reduce((sum, layer) => sum + (layer.kind !== 'adjust' ? 0 : Number((layer.node.params as Readonly<Record<string, unknown>>).exposure) || 0), 0);
   for (const layer of layers.slice(at + 1)) {
     if (layer.kind !== 'adjust') continue;
