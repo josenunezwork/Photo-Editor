@@ -225,7 +225,8 @@ export function createUnloadGuard(deps: { confirm: (kind: UnloadKind) => boolean
  * The `will-quit` listener. Electron emits `will-quit` only once every window has agreed to unload
  * and closed, so a quit the person cancels never gets here: nothing is hidden and nothing stopped.
  * The first one waits for the sections to stop (the engine drain can take minutes), hiding any
- * window still open, then exits. No stop is skipped; a second quit while waiting is ignored.
+ * window still open, then exits. No stop is skipped; a second quit while waiting is ignored. The
+ * `stop` it is given is bounded (stopSectionsWithin), so a stop that hangs cannot keep the process alive.
  *
  * It ends with `app.exit(0)`, not `app.quit()`. Electron counts the first quit as in progress until
  * the `will-quit` emit returns, and promise callbacks run inside that emit; a stop that settles there
@@ -246,6 +247,46 @@ export function createStopThenQuitHandler(deps: {
     deps.hideWindows();
     void deps.stop().finally(() => { deps.app.exit(0); });
   };
+}
+
+/**
+ * How long a quit waits for one section's `stop` before exiting without it. The engine's stop holds
+ * the app open while its spending ledger drains (ENGINE_DRAIN_WAIT_MS, 135 s, in engineSupervisor.ts;
+ * closing its pipe early could end a draining engine), so it gets that drain plus a 15 s margin, the
+ * same 150 s the page gives a desktop engine stop. Every other section only closes handles and
+ * timers, so 5 s is generous; past it the stop is taken to hang.
+ */
+export const ENGINE_STOP_SETTLE_MS = 150_000;
+export const SECTION_STOP_SETTLE_MS = 5_000;
+
+export function stopSettleBudgetMs(name: string): number {
+  return name === 'engine' ? ENGINE_STOP_SETTLE_MS : SECTION_STOP_SETTLE_MS;
+}
+
+/**
+ * Runs every section's `stop` once, all at the same time, and resolves when each has settled or used
+ * up its budget, so a stop that never settles cannot keep the process alive. A stop that fails counts
+ * as settled. Returns the sections that did not stop in time, after passing each to `onHung`.
+ */
+export async function stopSectionsWithin(
+  loaded: LoadedSections,
+  options: { budgetMs?: (name: string) => number; onHung?: (name: string) => void } = {},
+): Promise<string[]> {
+  const budgetMs = options.budgetMs ?? stopSettleBudgetMs;
+  const hung: string[] = [];
+  await Promise.all(loaded.names.map(async (name) => {
+    const section = loaded.sections.get(name);
+    if (section?.stop === undefined) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), budgetMs(name)); });
+    const stopped = (async () => { await section.stop?.(); })().then(() => 'settled' as const, () => 'settled' as const);
+    const outcome = await Promise.race([stopped, timeout]);
+    clearTimeout(timer);
+    if (outcome === 'timeout') hung.push(name);
+  }));
+  const ordered = loaded.names.filter(name => hung.includes(name));
+  for (const name of ordered) options.onHung?.(name);
+  return ordered;
 }
 
 /** The Dock icon was clicked: bring back the app window if it is hidden. */
@@ -345,7 +386,7 @@ async function run(): Promise<void> {
   });
   app.on('before-quit', () => unloadGuard.beforeQuit());
   app.on('will-quit', createStopThenQuitHandler({
-    stop: () => stopSections(sections),
+    stop: async () => { await stopSectionsWithin(sections, { onHung: name => process.stderr.write(`desktop: section ${name} did not stop in time; quitting without it\n`) }); },
     hideWindows: () => { for (const open of BrowserWindow.getAllWindows()) open.hide(); },
     app,
   }));

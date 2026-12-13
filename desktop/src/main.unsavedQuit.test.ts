@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({
   app: {
@@ -10,7 +10,17 @@ vi.mock('electron', () => ({
 }));
 
 import { stopSections, type LoadedSections } from './ipcRouter';
-import { createStopThenQuitHandler, createUnloadGuard, showHiddenWindow, unsavedChangesMessage, type UnloadKind } from './main';
+import { ENGINE_DRAIN_WAIT_MS } from './engineSupervisor';
+import {
+  ENGINE_STOP_SETTLE_MS,
+  SECTION_STOP_SETTLE_MS,
+  createStopThenQuitHandler,
+  createUnloadGuard,
+  showHiddenWindow,
+  stopSectionsWithin,
+  unsavedChangesMessage,
+  type UnloadKind,
+} from './main';
 
 const event = () => ({ preventDefault: vi.fn() });
 
@@ -164,6 +174,93 @@ describe('one quit ends the process (Electron quit bookkeeping)', () => {
     await vi.waitFor(() => expect(electron.isShutdown()).toBe(true));
     expect(stop).toHaveBeenCalledTimes(1);
     expect(electron.log).toEqual(['before-quit', 'hide', 'before-quit', 'exit 0']);
+  });
+});
+
+describe('a stop that never settles (bounded wait)', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  const hang = () => new Promise<void>(() => undefined);
+  const loadedOf = (stops: Record<string, (() => Promise<void>) | undefined>) => ({
+    names: Object.keys(stops),
+    sections: new Map(Object.entries(stops).map(([name, stop]) => [name, stop === undefined ? {} : { stop }])),
+  }) as unknown as LoadedSections;
+
+  /** Will-quit wired as main.ts wires it, with the given sections and a recorded stderr. */
+  function quitWith(stops: Record<string, (() => Promise<void>) | undefined>) {
+    const log: string[] = [];
+    const loaded = loadedOf(stops);
+    const willQuit = createStopThenQuitHandler({
+      stop: async () => { await stopSectionsWithin(loaded, { onHung: name => log.push(`hung ${name}`) }); },
+      hideWindows: () => { log.push('hide'); },
+      app: { exit: (code) => { log.push(`exit ${String(code)}`); } },
+    });
+    return { log, willQuit };
+  }
+
+  it('the engine budget covers its ledger drain; other sections get a few seconds', () => {
+    expect(ENGINE_STOP_SETTLE_MS).toBeGreaterThanOrEqual(ENGINE_DRAIN_WAIT_MS + 10_000);
+    expect(SECTION_STOP_SETTLE_MS).toBeLessThanOrEqual(10_000);
+  });
+
+  it('a hung section stop exits after its budget, logs that section, and asks the engine to stop once', async () => {
+    vi.useFakeTimers();
+    const engine = vi.fn(async () => undefined);
+    const awake = vi.fn(hang);
+    const { log, willQuit } = quitWith({ engine, awake, files: undefined });
+    willQuit(event());
+    // A second Cmd+Q while waiting is ignored.
+    const again = event();
+    willQuit(again);
+    expect(again.preventDefault).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(SECTION_STOP_SETTLE_MS - 1);
+    expect(log).toEqual(['hide']);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(log).toEqual(['hide', 'hung awake', 'exit 0']);
+    expect(engine).toHaveBeenCalledTimes(1);
+    expect(awake).toHaveBeenCalledTimes(1);
+  });
+
+  it('a draining engine is waited for up to its own budget, never cut at the few-second mark', async () => {
+    vi.useFakeTimers();
+    const engine = vi.fn(hang);
+    const { log, willQuit } = quitWith({ engine, awake: async () => undefined });
+    willQuit(event());
+    await vi.advanceTimersByTimeAsync(ENGINE_STOP_SETTLE_MS - 1);
+    expect(log).toEqual(['hide']);
+    willQuit(event());
+    await vi.advanceTimersByTimeAsync(1);
+    expect(log).toEqual(['hide', 'hung engine', 'exit 0']);
+    expect(engine).toHaveBeenCalledTimes(1);
+  });
+
+  it('an engine that drains in time exits as soon as it settles, with nothing logged and no timer left', async () => {
+    vi.useFakeTimers();
+    let drained = () => undefined as void;
+    const engine = vi.fn(() => new Promise<void>((resolve) => { drained = resolve; }));
+    const { log, willQuit } = quitWith({ engine, awake: async () => { throw new Error('x'); } });
+    willQuit(event());
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(log).toEqual(['hide']);
+    drained();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log).toEqual(['hide', 'exit 0']);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(engine).toHaveBeenCalledTimes(1);
+  });
+
+  it('a stop that throws synchronously counts as settled', async () => {
+    vi.useFakeTimers();
+    const loaded = loadedOf({ engine: (() => { throw new Error('sync'); }) as () => Promise<void> });
+    const result = stopSectionsWithin(loaded);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await result).toEqual([]);
+  });
+
+  it('Cancel in the unsaved sheet still keeps the app: nothing hidden, nothing stopped', () => {
+    const app = fakeApp(false);
+    expect(app.quit()).toBe(false);
+    expect(app.log).toEqual(['quit-cancelled']);
   });
 });
 
