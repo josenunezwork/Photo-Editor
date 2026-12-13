@@ -27,7 +27,20 @@ describe('macOS app menu', () => {
     settings?.click?.();
     expect(open).toHaveBeenCalledTimes(1);
     // Copy, paste and undo in text fields stay.
-    expect(rest.map(item => item.role)).toEqual(['fileMenu', 'editMenu', 'viewMenu', 'windowMenu']);
+    expect(rest.map(item => item.role ?? item.label)).toEqual(['fileMenu', 'editMenu', 'View', 'windowMenu']);
+  });
+
+  it('the packaged View menu has only Enter Full Screen: no Reload, no developer tools, no zoom', () => {
+    const view = (appMenuTemplate(vi.fn(), true) as Item[]).find(item => item.label === 'View');
+    expect(view?.role).toBeUndefined();
+    expect((view?.submenu ?? []).map(item => item.role)).toEqual(['togglefullscreen']);
+  });
+
+  it('an unpackaged View menu adds Reload and the developer tools, still no zoom roles', () => {
+    const view = (appMenuTemplate(vi.fn(), false) as Item[]).find(item => item.label === 'View');
+    const roles = (view?.submenu ?? []).map(item => item.role).filter(Boolean);
+    expect(roles).toEqual(['reload', 'toggleDevTools', 'togglefullscreen']);
+    for (const zoom of ['zoomIn', 'zoomOut', 'resetZoom']) expect(roles).not.toContain(zoom);
   });
 
   it('the page hears the same event the menu sends', () => {

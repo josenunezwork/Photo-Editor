@@ -746,12 +746,12 @@ describe('quit and smoke (main process)', () => {
   });
 
   it('hides every window before the stops start, waits for them, then quits once', async () => {
-    const { createBeforeQuitHandler } = await import('./main');
+    const { createStopThenQuitHandler } = await import('./main');
     const log: string[] = [];
     let finishStop = () => undefined as void;
     const stop = vi.fn(() => { log.push('stop'); return new Promise<void>((resolve) => { finishStop = resolve; }); });
     const quit = vi.fn(() => { log.push('quit'); });
-    const handler = createBeforeQuitHandler({ stop, hideWindows: () => { log.push('hide'); }, quit });
+    const handler = createStopThenQuitHandler({ stop, hideWindows: () => { log.push('hide'); }, quit });
 
     const first = event();
     handler(first);
@@ -773,11 +773,11 @@ describe('quit and smoke (main process)', () => {
   });
 
   it('still quits when a stop rejects, and runs every section stop through stopSections', async () => {
-    const { createBeforeQuitHandler } = await import('./main');
+    const { createStopThenQuitHandler } = await import('./main');
     const stops = [vi.fn(async () => { throw new Error('x'); }), vi.fn(async () => undefined)];
     const loaded = { names: stops.map((_, index) => `s${String(index)}`), sections: new Map(stops.map((stopFn, index) => [`s${String(index)}`, { stop: stopFn }])) } as unknown as LoadedSections;
     const quit = vi.fn();
-    createBeforeQuitHandler({ stop: () => stopSections(loaded), hideWindows: vi.fn(), quit })(event());
+    createStopThenQuitHandler({ stop: () => stopSections(loaded), hideWindows: vi.fn(), quit })(event());
     await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
     for (const stopFn of stops) expect(stopFn).toHaveBeenCalledTimes(1);
   });
