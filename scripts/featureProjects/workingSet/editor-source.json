@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "febae3b584467fbf568fcb4463a223231bb676d4",
-  "editorRevision": "febae3b584467fbf568fcb4463a223231bb676d4",
+  "qualifiedBase": "052155e234023d6124414c5775f4a46e54f0064b",
+  "editorRevision": "052155e234023d6124414c5775f4a46e54f0064b",
   "files": [
     {
       "path": "index.html",
@@ -17041,8 +17041,8 @@
     },
     {
       "path": "src/ui/panels/properties/blendIfReviewCopy.ts",
-      "sha256": "bc473a9ea40858e0a592fd7d01c0461a44294eb0104faec9634c56068b03bbd7",
-      "bytes": 918
+      "sha256": "1291a2e798afbb7fc60b05f2942637ee12db3bbe2ca2ef577c4892a1d0465b39",
+      "bytes": 655
     },
     {
       "path": "src/ui/panels/properties/blendIfReviewOwner.ts",
@@ -17051,8 +17051,8 @@
     },
     {
       "path": "src/ui/panels/properties/channelMixerReviewCopy.ts",
-      "sha256": "662a8d34b50837a8b19ad1062d4d8703a127fd0a905cf1b1e4c0893bf79a4772",
-      "bytes": 4070
+      "sha256": "bc1e90c41d70a2d819eb654907cbabd7d865703e68566ec4589dd899b1f18517",
+      "bytes": 3211
     },
     {
       "path": "src/ui/panels/properties/channelMixerReviewOwner.ts",
@@ -17071,8 +17071,8 @@
     },
     {
       "path": "src/ui/panels/properties/effectColorReviewCopy.ts",
-      "sha256": "d3b601190fcbfe23de24915f629e86447654d2e21545b49d8d21aedf2dfecc39",
-      "bytes": 1291
+      "sha256": "b16a41dff889584bd122859b9a19af70f9a5a4140db7337b413c1a639aa3f764",
+      "bytes": 1073
     },
     {
       "path": "src/ui/panels/properties/effectColorReviewOwner.ts",
@@ -17081,8 +17081,8 @@
     },
     {
       "path": "src/ui/panels/properties/effectSettingsReuseCopy.ts",
-      "sha256": "9fb3397bd1255cdbccef897afa57b0252aada4533baee6bbc66a09863f9399d7",
-      "bytes": 1207
+      "sha256": "d3fc1b84245af4c52ce4b2ee93f8fe4e1cd760a7a72bcbe5d6386ad5d75416df",
+      "bytes": 818
     },
     {
       "path": "src/ui/panels/properties/effectSettingsReuseOwner.ts",
@@ -17101,13 +17101,13 @@
     },
     {
       "path": "src/ui/panels/properties/effectWorkspaceCopy.ts",
-      "sha256": "64b7f64dbd89cb9102afc055686ad4e14050235d59d7fcdfe9a3013673035710",
-      "bytes": 5654
+      "sha256": "af57982c6ca4abcd11321232a123ece8ae6b49272d6d0c4d6750d6b1e62f5da5",
+      "bytes": 5293
     },
     {
       "path": "src/ui/panels/properties/gradientRampReviewCopy.ts",
-      "sha256": "fbebb438257e7f4cdb8416f10e5924e91b3a8a26fcb7e0e13746cadebae6f957",
-      "bytes": 930
+      "sha256": "50bda7c7b9781bbc5f56dac16571894eec0535cd96b7aaeb92cdda117ce138e8",
+      "bytes": 723
     },
     {
       "path": "src/ui/panels/properties/gradientRampReviewOwner.ts",
@@ -17141,23 +17141,23 @@
     },
     {
       "path": "src/ui/panels/properties/saveLookCopy.ts",
-      "sha256": "197d35e1ae785a946aa3a591ea8063d45780b53c560b5f876c793d8daa5de45a",
-      "bytes": 3768
+      "sha256": "3714850391a7db7b1e571e46e6a0026aca04e3bf4581ab526e506fd886099f3d",
+      "bytes": 3359
     },
     {
       "path": "src/ui/panels/properties/selectedTextFormattingCopy.ts",
-      "sha256": "27ec3208e09b65d5c3784ec961b6439ef358695c4531b7557ac1670f71f9a225",
-      "bytes": 2474
+      "sha256": "2ebbd4fb4042f39d359f03057ac76a5c0848e8900e75efec0c0794597263d91c",
+      "bytes": 2130
     },
     {
       "path": "src/ui/panels/properties/stylePresetCopy.ts",
-      "sha256": "c79b6fc4833b989c755573fcd9e2eca16197c79238e89b271cf3c8b5a4c35e81",
-      "bytes": 3039
+      "sha256": "505ef13b94cd796226e96cd5b89c843b93199e39ad1d4d69e7b197edfee83462",
+      "bytes": 2830
     },
     {
       "path": "src/ui/panels/properties/textMetricEntryCopy.ts",
-      "sha256": "c2ce4ceec5a1790621eea208af3d5e7ff917cb5898866f8f37d248a6212eb49d",
-      "bytes": 889
+      "sha256": "9cdfeb7e39825911b2caf9242bdb7b0dd654d4d2a5b01493386d6af4a97a4e45",
+      "bytes": 704
     },
     {
       "path": "src/ui/panels/properties/textMetricEntryModel.ts",
@@ -17271,8 +17271,8 @@
     },
     {
       "path": "src/ui/panels/properties/vectorSectionCopy.ts",
-      "sha256": "f267125714e1fd0bae6e42d539312a17437800f02eebf98238659aedebb669b2",
-      "bytes": 4513
+      "sha256": "561a277959eefc5edc1751c3061ff37f7b2c93374966478810526b647174f1ec",
+      "bytes": 4444
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx",
