@@ -44,7 +44,7 @@ export interface ProjectRoleConfidence {
   readonly metrics: Metrics;
 }
 
-type PhotoInput = Omit<RunRoleProgramPhotoInput, 'template' | 'target' | 'setSummary' | 'parameters' | 'cache' | 'sourceSha256'> & {
+type PhotoInput = Omit<RunRoleProgramPhotoInput, 'template' | 'target' | 'parameters' | 'cache' | 'sourceSha256'> & {
   readonly peopleChecked?: 'clear' | 'detected';
 };
 export type ProjectRolePhoto =

@@ -338,7 +338,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
           {rowThumbPair(row.photoId)}
           <span>{title(row.photoId)}</span>
           <button className={BUTTON} type="button" disabled={busy} onClick={() => void perform(async signal => {
-            const raster = await reproduceApprovedRoleOutput(method, row, read);
+            const raster = await reproduceApprovedRoleOutput(method, row, read, rows.map(item => item.photoId));
             signal.throwIfAborted();
             if (!raster) throw new Error();
             downloadBlob(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png(raster))], { type: 'image/png' }), `${filename(title(row.photoId))}-result.png`);
@@ -355,7 +355,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
           try {
             for (const row of ready) {
               signal.throwIfAborted();
-              const raster = await reproduceApprovedRoleOutput(method, row, read);
+              const raster = await reproduceApprovedRoleOutput(method, row, read, rows.map(item => item.photoId));
               signal.throwIfAborted();
               if (!raster) throw new Error();
               const bytes = uint8ArrayToArrayBuffer(encodeRgba8Png(raster));
