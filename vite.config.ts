@@ -735,6 +735,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'wand-select-host' as const, match: 'exact' as const, path })),
   ...DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'desktop-host' as const, match: 'exact' as const, path })),
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitsDialog.tsx' },
+  // Recorded leaves that project methods (ProjectRoleMethods) import statically: the hold-reason words and the
+  // Run Automation refusal. In recorded-automation / the Jobs dialog they pulled both chunks (and the image task)
+  // into the methods chunk's first-use closure (1,876 of 1,500 kB on main df0c82061). Neither has a runtime import
+  // outside installed shared chunks, so this chunk imports no other lazy chunk. Before both lists below: first pin wins.
+  { chunk: 'recorded-leaf', match: 'exact', path: 'src/lib/automation/recorded/recordedAutomationCopy.ts' },
+  { chunk: 'recorded-leaf', match: 'exact', path: 'src/ui/projects/recorded-lazy/ProjectRunAutomationPicker.tsx' },
   // Recorded-automation modules shared by the Jobs dialog's recorded halves (above) and History's Automation sheet
   // (below). They are reached only through `import()` and statically import never-warmed lazy roots, so precaching
   // them bought nothing offline. Their own chunk keeps each side's static closure free of the other's code.
@@ -749,13 +755,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/recorded/recordedDocumentRender.ts',
     'src/lib/automation/recorded/recordedGeneralize.ts',
     'src/lib/automation/recorded/recordedAutomationTypes.ts',
-    'src/lib/automation/recorded/recordedAutomationCopy.ts',
     'src/lib/automation/recorded/recordedAutomationStorage.ts',
     'src/lib/automation/recorded/recordedAutomationValidation.ts',
     'src/lib/automation/recorded/recordedAnnotatedImage.ts',
     'src/lib/automation/recorded/recordedDigitFont.ts',
-    // Nothing in the app imports it yet (tests only); pinned so the every-recorded-module guard holds when it is.
-    'src/lib/automation/recorded/recordedProjectRun.ts',
+    // recordedProjectRun.ts is pinned with the Jobs dialog's recorded halves (chunk-policy.ts): it imports the
+    // try-on renderer there, and here that edge closed a recorded-automation <-> Jobs dialog cycle (TDZ, df0c82061).
   ] as const).map(path => ({ chunk: 'recorded-automation' as const, match: 'exact' as const, path })),
   ...AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'automation-jobs-dialog' as const, match: 'exact' as const, path })),
   // History's Automation sheet, its Ask cards and the model compile path: opened only through `import()` from
@@ -1919,7 +1924,7 @@ export function emittedChunkFileName(chunkName: string): string {
               ? 'creative-studio-lazy/[name]-[hash].js'
               : isLocalSegmentationChunk
                 ? 'segmentation-lazy/[name]-[hash].js'
-                : chunkName === 'history-recipe-recorder' || chunkName === 'recorded-automation'
+                : chunkName === 'history-recipe-recorder' || chunkName === 'recorded-automation' || chunkName === 'recorded-leaf'
                   ? 'history-recorder-lazy/[name]-[hash].js'
                   : 'assets/[name]-[hash].js';
 }
