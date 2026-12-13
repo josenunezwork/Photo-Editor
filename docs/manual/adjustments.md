@@ -526,7 +526,8 @@ A **Channel** dropdown selects Value, Red, Green, or Blue. Below it a 256×178 g
 over the layer histogram with a dashed identity diagonal.
 
 - **Double-click** anywhere on the graph to add a control point.
-- **Drag** a point to move it. The document updates live and commits when you release. Keyboard focus exposes each point as a button: Arrow keys move it, Shift+Arrow uses a larger step, and Delete removes a non-endpoint point.
+- **Drag** a point to move it. The document updates live and commits when you release. Keyboard focus exposes each point as a button: Arrow keys move it 1 level, Shift+Arrow moves it 10 levels, and Delete removes a non-endpoint point.
+- The point's Input and Output number fields read and accept 0–255 (shown to one decimal); the stored curve keeps its 0–1 scale.
 - Numeric point fields retain the text you are editing. Complete finite values preview live;
   clearing the field does not move the point to zero. **Cmd/Ctrl+Z** inside the field remains text
   Undo. Enter or blur finishes a valid edit; blank or invalid completion cancels its owned preview.
@@ -555,20 +556,20 @@ histogram behind it.
 The **Channel** dropdown selects Value, Red, Green, Blue, or Alpha. The histogram sits directly
 above the input black, Gamma and input white number fields, followed by output black and output
 white. Each field is paired with a slider in the same compact group. Exact fields show the complete
-stored number rather than rounding it to three decimals.
+number on a 0–255 scale (shown to one decimal), while the sliders keep the 0–1 scale.
 
 Typing stays local until Enter or focus moves away; Escape cancels the typed entry. A slider drag
 or number scrub uses the native live adjustment draft and creates one Undo entry when it finishes.
-Input and output endpoints stay between 0 and 1 in black-to-white order; typed values are bounded
-by the other endpoint. Gamma ranges from 0.1 to 10, default 1. The Input and Output labels reset
-that endpoint pair through the same native edit path.
+Input and output endpoint fields take 0–255 in black-to-white order; typed values are bounded
+by the other endpoint. Typing never rewrites the stored value unless you change the number. Gamma ranges from 0.1 to 10, default 1. The **Reset input range** and **Reset output range** icon buttons (one click, disabled at the
+default) reset that endpoint pair through the same native edit path.
 
-**Clipping** contains **Clamp input** and **Clamp output**, both on by default. Its open or closed
-state is remembered. **Edit Levels…** in Effect actions now focuses the inline input black field,
+**Clipping** contains **Clip input** and **Clip output**, both on by default. Its open or closed
+state is remembered. **Edit Levels Numbers** in Effect actions now focuses the inline input black field,
 so the photograph and histogram stay beside exact entry; there is no separate settings dialog.
 
 For raster-layer effects, the graph samples that layer after its effects. For adjustment layers,
-Levels and Curves label their graph **Composite after effects** and sample the document composite
+Levels and Curves label their graph **Whole picture after adjustments** and sample the document composite
 at a maximum edge of 192 px. They retain that readout during a live drag and refresh it when the
 edit settles. Alpha has no histogram here.
 

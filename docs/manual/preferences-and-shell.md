@@ -62,7 +62,7 @@ switching to before you press it — *Switch to Pro workspace*, then **Pro** and
 
 - **Theme** — a three-way segmented control: **Dark**, **Light**, **System**. On **System** the app
   follows the operating-system preference and re-resolves live when the OS setting changes.
-  **View ▸ Switch to Light Theme** / **Switch to Dark Theme** is the same setting, toggled directly.
+  **View ▸ Appearance** is the same setting, chosen directly.
 - **Accent** — eight named preset swatches, each with a tooltip: **Azure**, **Indigo**, **Violet**,
   **Magenta**, **Rose**, **Amber**, **Emerald**, **Teal**. Beside them is a colour well labelled
   **Custom accent color** with the current hex printed next to it, so any accent is reachable.
