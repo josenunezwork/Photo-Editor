@@ -49,7 +49,7 @@ async function runPhoto(automation: RecordedAutomationV1, photoId: string, pixel
     signal?.throwIfAborted();
     roleTier = raster ? 'rendered' : 'unrendered';
   }
-  const holds = replay.status === 'nothing' ? [{ stepId: '', reason: 'nothing-to-do' as const }] : recordedProjectRunHoldsV1(compiled, replay, roleTier);
+  const holds = replay.status === 'nothing' ? [{ stepId: '*', reason: 'nothing-to-do' as const }] : recordedProjectRunHoldsV1(compiled, replay, roleTier);
   if (holds.length > 0 || !raster) return { row: { photoId, holds, output: null }, raster: null };
   const outputDigest = await recordedPixelDigestV1(raster.width, raster.height, raster.data);
   return { row: { photoId, holds, output: { sourceDigest, outputDigest } }, raster };
@@ -58,8 +58,7 @@ async function runPhoto(automation: RecordedAutomationV1, photoId: string, pixel
 /** A photo that could not be read or drawn: held, not fatal to the run (unless the run was aborted). */
 function unreadableRow(photoId: string, error: unknown, signal?: AbortSignal): PhotoResult {
   signal?.throwIfAborted();
-  if (error instanceof DOMException && error.name === 'AbortError') throw error;
-  return { row: { photoId, holds: [{ stepId: '', reason: 'unreadable' }], output: null }, raster: null };
+  return { row: { photoId, holds: [{ stepId: '*', reason: 'unreadable' }], output: null }, raster: null };
 }
 
 /** Delivers at most one raster at a time; a held photo carries reasons and no raster. An aborted run throws and delivers nothing further. */

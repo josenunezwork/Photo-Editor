@@ -102,7 +102,7 @@ describe('runRecordedProjectBatchV1 (rec-batchrun2)', () => {
     const rows: RecordedProjectRunRowV1[] = [];
     await runRecordedProjectBatchV1(automation([brighten]), ['p1', 'gone', 'p3'], failing, (row, raster) => { rows.push(row); expect(raster === null).toBe(row.output === null); });
     expect(rows.map((r) => r.photoId)).toEqual(['p1', 'gone', 'p3']);
-    expect(rows[1]).toEqual({ photoId: 'gone', holds: [{ stepId: '', reason: 'unreadable' }], output: null });
+    expect(rows[1]).toEqual({ photoId: 'gone', holds: [{ stepId: '*', reason: 'unreadable' }], output: null });
     expect(rows[2]!.output).not.toBeNull();
   });
 
@@ -115,6 +115,14 @@ describe('runRecordedProjectBatchV1 (rec-batchrun2)', () => {
   it('holds a photo when the automation has nothing to do, so every row is held or run (fix round 1)', async () => {
     const rows: RecordedProjectRunRowV1[] = [];
     await runRecordedProjectBatchV1(automation([]), ['p1'], read, (row) => { rows.push(row); });
-    expect(rows[0]).toEqual({ photoId: 'p1', holds: [{ stepId: '', reason: 'nothing-to-do' }], output: null });
+    expect(rows[0]).toEqual({ photoId: 'p1', holds: [{ stepId: '*', reason: 'nothing-to-do' }], output: null });
+  });
+
+  it('holds a photo whose read rejects with an AbortError while the run is not aborted, and keeps going (fix round 2)', async () => {
+    const reader = async (photoId: string) => { if (photoId === 'p2') throw new DOMException('The read was aborted', 'AbortError'); return photos[photoId]!; };
+    const rows: RecordedProjectRunRowV1[] = [];
+    await runRecordedProjectBatchV1(automation([brighten]), ['p1', 'p2', 'p3'], reader, (row) => { rows.push(row); });
+    expect(rows.map((r) => r.photoId)).toEqual(['p1', 'p2', 'p3']);
+    expect(rows[1]).toEqual({ photoId: 'p2', holds: [{ stepId: '*', reason: 'unreadable' }], output: null });
   });
 });
