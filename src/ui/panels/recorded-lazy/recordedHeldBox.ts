@@ -1,27 +1,15 @@
 /** Loaded with the sheet only (HistoryPanel imports recordedSheetModel eagerly; the compiler stays in the lazy chunk). */
 import type { RecordedAutomationV1, RecordedConstraintV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
-import { compileRecordedV1 } from '@/lib/automation/recorded/recordedCompile';
+import { compileRecordedForReplayV1 } from '@/lib/automation/recorded/recordedReplayPlan';
 
 import { rememberHeldWhyV1, stepBindingChoicesV1, withStepBindingV1 } from './recordedSheetModel';
 
 /**
- * The steps as replay runs them: a saved frame constraint sets the recorded frame's output size, so a canvas box after
- * it is judged on the grid it really runs on (thin there: held; thin only on the recorded size: not).
+ * The compiler's holds for these steps, step id to cause, with the saved steering applied as replay applies it (a frame
+ * constraint judges a canvas box on the constrained grid; a pin that cannot repeat holds its step).
  */
-function onReplayFrameV1(steps: readonly RecordedStepV1[], constraints: readonly RecordedConstraintV1[]): readonly RecordedStepV1[] {
-  const size = constraints.filter((entry) => entry.kind === 'frame').at(-1);
-  if (!size || size.kind !== 'frame') return steps;
-  const index = steps.findIndex((step) => step.kind === 'reframe' && step.status !== 'cannot-repeat');
-  const step = steps[index];
-  if (!step || step.kind !== 'reframe' || step.binding.kind !== 'frame') return steps;
-  const resized = { width: size.width, height: size.height, square: size.width === size.height };
-  const next = { ...step, binding: { ...step.binding, frame: { ...step.binding.frame, ...resized } } } as RecordedStepV1;
-  return steps.map((entry, at) => (at === index ? next : entry));
-}
-
-/** The compiler's holds for these steps, step id to cause. */
 function heldWhyByStepV1(steps: readonly RecordedStepV1[], constraints: readonly RecordedConstraintV1[] = []): ReadonlyMap<string, string> {
-  const plan = compileRecordedV1({ schema: 'recorded-automation-v1', id: 'check', name: 'check', createdAt: '1970-01-01T00:00:00.000Z', steer: null, constraints: [], steps: onReplayFrameV1(steps, constraints) } as RecordedAutomationV1);
+  const plan = compileRecordedForReplayV1({ schema: 'recorded-automation-v1', id: 'check', name: 'check', createdAt: '1970-01-01T00:00:00.000Z', steer: null, constraints, steps } as RecordedAutomationV1);
   return new Map(plan.unrepeatable.map((entry) => [entry.stepId, entry.why]));
 }
 

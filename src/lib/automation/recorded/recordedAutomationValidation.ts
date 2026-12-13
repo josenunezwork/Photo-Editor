@@ -402,7 +402,13 @@ function parseConstraint(value: unknown, path: string, steps: readonly RecordedS
       }
       const rec = exact(value, path, ['kind', 'stepId', 'binding']);
       const step = stepOfKind(steps, rec.stepId, path + '.stepId');
-      return { kind: 'pin', stepId: step.id, binding: parseRecordedBindingV1(rec.binding, path + '.binding', step.kind) };
+      const binding = parseRecordedBindingV1(rec.binding, path + '.binding', step.kind);
+      // After a frame a box has only the output canvas to land on; a part box there would run at the part's old place.
+      const frameAt = steps.findIndex((candidate) => candidate.kind === 'reframe' && candidate.status !== 'cannot-repeat');
+      if (binding.kind === 'relative-box' && binding.of !== 'canvas' && frameAt >= 0 && steps.indexOf(step) > frameAt) {
+        refuse(path + '.binding', 'cannot place a step after the frame on a part; place it on the canvas.');
+      }
+      return { kind: 'pin', stepId: step.id, binding };
     }
     case 'frame': {
       const rec = exact(value, path, ['kind', 'width', 'height', 'margin']);
