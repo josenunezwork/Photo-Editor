@@ -91,6 +91,20 @@ function nameInput(): HTMLInputElement {
   return input;
 }
 
+/** Off, but still reachable by keyboard, with the reason as its tooltip. */
+function expectFocusableRefusal(button: HTMLButtonElement, reason: string): void {
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  expect(button.disabled).toBe(false);
+  expect(button.getAttribute('title')).toBe(reason);
+  button.focus();
+  expect(document.activeElement).toBe(button);
+}
+
+/** The visible reason line above the footer (the button also carries an sr-only copy). */
+function visibleReason(text: string): HTMLElement | undefined {
+  return screen.queryAllByText(text).find((element) => element.tagName === 'P');
+}
+
 afterEach(() => {
   cleanup();
 });
@@ -103,7 +117,8 @@ describe('TextLayerDialog', () => {
     const view = renderDialog(props);
     let create = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
 
-    expect(create.disabled).toBe(true);
+    expectFocusableRefusal(create, TEXT_LAYER_DIALOG_COPY.missingReason(false, false)!);
+    await user.click(create);
     fireEvent.submit(create.closest('form')!);
     expect(onSubmit).not.toHaveBeenCalled();
 
@@ -113,7 +128,8 @@ describe('TextLayerDialog', () => {
       </TooltipProvider>,
     );
     create = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
-    expect(create.disabled).toBe(true);
+    expectFocusableRefusal(create, TEXT_LAYER_DIALOG_COPY.missingReason(true, false)!);
+    await user.click(create);
     fireEvent.submit(create.closest('form')!);
     expect(onSubmit).not.toHaveBeenCalled();
 
@@ -123,7 +139,8 @@ describe('TextLayerDialog', () => {
       </TooltipProvider>,
     );
     create = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
-    expect(create.disabled).toBe(true);
+    expectFocusableRefusal(create, TEXT_LAYER_DIALOG_COPY.missingReason(false, true)!);
+    await user.click(create);
     fireEvent.submit(create.closest('form')!);
     expect(onSubmit).not.toHaveBeenCalled();
 
@@ -134,6 +151,8 @@ describe('TextLayerDialog', () => {
     );
     create = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
     expect(create.disabled).toBe(false);
+    expect(create.getAttribute('aria-disabled')).toBeNull();
+    expect(create.getAttribute('title')).toBeNull();
     await user.click(create);
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -199,14 +218,24 @@ describe('TextLayerDialog', () => {
         <TextLayerDialog {...createProps({ content: 'A headline', name: '  ' })} />
       </TooltipProvider>,
     );
-    expect(screen.getByText('Enter a name to create the layer.')).toBeTruthy();
+    expect(visibleReason('Enter a name to create the layer.')).toBeTruthy();
 
     view.rerender(
       <TooltipProvider>
         <TextLayerDialog {...createProps({ content: ' ', name: '  ' })} />
       </TooltipProvider>,
     );
-    expect(screen.getByText('Enter a name and some text to create the layer.')).toBeTruthy();
+    expect(visibleReason('Enter a name and some text to create the layer.')).toBeTruthy();
+  });
+
+  it('labels the spacing row in plain words that match its accessible name', () => {
+    renderDialog(createProps());
+
+    expect(screen.queryByText('Tracking')).toBeNull();
+    const spacing = screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel });
+    expect(TEXT_LAYER_DIALOG_COPY.letterSpacingRowLabel).toBe('Spacing');
+    const row = spacing.closest('.grid');
+    expect(row?.firstElementChild?.textContent).toBe('Spacing');
   });
 
   it('routes both Cancel and the dialog close affordance through onOpenChange(false)', async () => {

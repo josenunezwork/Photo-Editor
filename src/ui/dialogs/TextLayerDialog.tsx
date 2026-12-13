@@ -189,7 +189,7 @@ export function TextLayerDialog({
           />
         </div>
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Tracking</span>
+          <span className="text-[11px] text-muted">{TEXT_LAYER_DIALOG_COPY.letterSpacingRowLabel}</span>
           <NumberInput
             aria-label={TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel}
             label="px"
@@ -220,7 +220,12 @@ export function TextLayerDialog({
         </div>
         {/* Why Create is off, readable without hovering; nothing while it is on. */}
         {missingReason ? <p className="text-[11px] text-secondary">{missingReason}</p> : null}
-        <DialogButtons actionLabel="Add Text Layer" disabled={!canCreate} onCancel={() => onOpenChange(false)} />
+        <DialogButtons
+          actionLabel="Add Text Layer"
+          disabled={!canCreate}
+          disabledReason={missingReason ?? undefined}
+          onCancel={() => onOpenChange(false)}
+        />
       </form>
     </Dialog>
   );
