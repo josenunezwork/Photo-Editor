@@ -351,7 +351,7 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
     );
 
     // The slider thumb itself, so the arrow keys that drive it work immediately.
-    await expectControlToReceiveFocus(screen.getByRole('slider', { name: 'radius' }));
+    await expectControlToReceiveFocus(screen.getByRole('slider', { name: 'Radius' }));
   });
 });
 

@@ -20,7 +20,7 @@ import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilte
 import { resolveWholeLayerFilterParams } from '@/ui/canvas/pixelOps/wholeLayerFilterResolvedParams';
 import { EDITOR_COMMAND_PARAMETERS_V1 } from '@/lib/automation/recipe/editorCommands';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
-import { DENOISE_PHOTO_ACTION_COPY } from './wholeLayerFilterCopy';
+import { DENOISE_PHOTO_ACTION_COPY, photoActionOptionLabel, photoActionParamLabel } from './wholeLayerFilterCopy';
 
 import {
   WHOLE_LAYER_FILTER_COMMAND_IDS,
@@ -144,26 +144,26 @@ describe('photoActionHistoryLabel', () => {
 
   it('keeps integers integral and trims float noise', () => {
     expect(photoActionHistoryLabel('surfaceBlur', 'Surface blur', { radius: 6 }))
-      .toBe('Surface blur (radius 6)');
+      .toBe('Surface blur (Radius 6)');
     expect(photoActionHistoryLabel('crosshatchImage', 'Crosshatch', { lineWidth: 2.5 }))
-      .toBe('Crosshatch (lineWidth 2.5)');
+      .toBe('Crosshatch (Line width 2.5)');
     // A float that would otherwise print 15 digits of binary noise.
     expect(photoActionHistoryLabel('inkSketch', 'Ink sketch', { epsilon: 0.1 + 0.2 }))
-      .toBe('Ink sketch (epsilon 0.3)');
+      .toBe('Ink sketch (Threshold 0.3)');
   });
 
   it('reads booleans and enums as prose, not as a serialization', () => {
     expect(photoActionHistoryLabel('pixelSortImage', 'Pixel sort', { ascending: false }))
-      .toBe('Pixel sort (no ascending)');
+      .toBe('Pixel sort (Ascending off)');
     expect(photoActionHistoryLabel('pixelSortImage', 'Pixel sort', { direction: 'vertical' }))
-      .toBe('Pixel sort (vertical)');
+      .toBe('Pixel sort (Vertical)');
   });
 
   it('caps the suffix so a one-line History row keeps showing the action name', () => {
     const label = photoActionHistoryLabel('inkSketch', 'Ink sketch', {
       sigma: 2, k: 2, sharpen: 20, epsilon: 0.9, phi: 20,
     });
-    expect(label).toBe('Ink sketch (sigma 2, k 2, sharpen 20, +2 more)');
+    expect(label).toBe('Ink sketch (Line scale 2, Line width 2, Sharpen 20, +2 more)');
   });
 
   it('returns the bare label for a filter with no parameters', () => {
@@ -234,5 +234,26 @@ describe('headless parameter surface', () => {
 
   it('gives equalize no headless entry, because it has nothing to pass', () => {
     expect(EDITOR_COMMAND_PARAMETERS_V1['editor.image.equalize']).toBeUndefined();
+  });
+});
+
+describe('photo action labels', () => {
+  it('gives every parameter of every filter a plain label, never its camelCase name', () => {
+    let checked = 0;
+    for (const [method, table] of Object.entries(WHOLE_LAYER_FILTER_PARAMS)) {
+      for (const spec of table.params) {
+        expect(photoActionParamLabel(method, spec.name), `${method}.${spec.name}`).not.toBe(spec.name);
+        checked += 1;
+      }
+    }
+    // Every declared parameter of the 21 parameterised filters was walked.
+    expect(checked).toBe(53);
+  });
+
+  it('capitalises enum options for the dialog and the History row', () => {
+    expect(photoActionOptionLabel('horizontal')).toBe('Horizontal');
+    expect(photoActionOptionLabel('vertical')).toBe('Vertical');
+    expect(photoActionHistoryLabel('pixelSortImage', 'Pixel sort', { ascending: true, direction: 'vertical', low: 10 }))
+      .toBe('Pixel sort (Vertical, Dark limit 10)');
   });
 });

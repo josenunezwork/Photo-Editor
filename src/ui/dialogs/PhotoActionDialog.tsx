@@ -1,13 +1,14 @@
 import { useMemo, useRef, type ReactNode, type RefObject } from 'react';
 
+import { RotateCcw } from 'lucide-react';
+
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { photoActionParamLabel } from '@/lib/wholeLayerFilterCopy';
+import { photoActionOptionLabel, photoActionParamLabel } from '@/lib/wholeLayerFilterCopy';
 import {
   WHOLE_LAYER_FILTER_PARAMS,
   photoActionHistoryLabel,
 } from '@/lib/wholeLayerFilterParams';
-import { Dialog, DialogButtons, Select, Slider, ToggleGroup } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { Dialog, DialogButtons, DraftNumberInput, Select, Slider, ToggleGroup, TooltipIconButton } from '@/ui/primitives';
 
 /**
  * The one dialog for every parameterised photo action (IMP32).
@@ -69,7 +70,7 @@ function ParamControl({
   if (spec.kind === 'number') {
     const current = typeof value === 'number' ? value : spec.min;
     return (
-      <div className="grid grid-cols-[92px_1fr_44px] items-center gap-2">
+      <div className="grid grid-cols-[92px_1fr_64px] items-center gap-2">
         <span className="truncate text-[11px] text-secondary">{label}</span>
         <Slider
           label={label}
@@ -80,9 +81,16 @@ function ParamControl({
           value={current}
           valueText={displayValue(current, spec.integer)}
         />
-        <span className="numeric text-right text-[11px] text-primary">
-          {displayValue(current, spec.integer)}
-        </span>
+        <DraftNumberInput
+          aria-label={`${label} value`}
+          label=""
+          max={spec.max}
+          min={spec.min}
+          // The field clamps to min/max; an integer parameter also never takes a typed fraction.
+          onCommit={(next) => onChange(spec.name, spec.integer ? Math.round(next) : next)}
+          step={sliderStep(spec)}
+          value={spec.integer ? Math.round(current) : parseFloat(current.toFixed(2))}
+        />
       </div>
     );
   }
@@ -115,7 +123,7 @@ function ParamControl({
         {spec.options.length <= 3 ? (
           <ToggleGroup
             coarse="floor"
-            items={spec.options.map((option) => ({ value: option, label: option }))}
+            items={spec.options.map((option) => ({ value: option, label: photoActionOptionLabel(option) }))}
             label={label}
             onValueChange={(next) => onChange(spec.name, next)}
             value={current}
@@ -124,7 +132,7 @@ function ParamControl({
           <Select
             label={label}
             onChange={(next) => onChange(spec.name, next)}
-            options={spec.options.map((option) => ({ value: option, label: option }))}
+            options={spec.options.map((option) => ({ value: option, label: photoActionOptionLabel(option) }))}
             value={current}
           />
         )}
@@ -167,6 +175,7 @@ export function PhotoActionDialog({
   };
 
   const atDefaults = table.params.every((spec) => values[spec.name] === table.defaults[spec.name]);
+  const historyLabel = photoActionHistoryLabel(method, label, values);
 
   return (
     <Dialog initialFocusRef={initialFocusRef} onOpenChange={onOpenChange} open={open} title={label}>
@@ -178,10 +187,26 @@ export function PhotoActionDialog({
         }}
       >
         {preview}
-        <div className="space-y-2" ref={paramsRef}>
-          {table.params.map((spec) => (
-            <ParamControl key={spec.name} label={photoActionParamLabel(method, spec.name)} onChange={setValue} spec={spec} value={values[spec.name]} />
-          ))}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-muted">Settings</span>
+            <TooltipIconButton
+              disabled={atDefaults}
+              label="Reset to defaults"
+              onClick={() => onValuesChange({ ...table.defaults })}
+              side="left"
+              size="sm"
+              tooltip={atDefaults ? 'Already at defaults' : 'Reset to defaults'}
+            >
+              <RotateCcw aria-hidden="true" size={14} />
+            </TooltipIconButton>
+          </div>
+          {/* Outside the header so initial focus lands on the first parameter, never on Reset. */}
+          <div className="space-y-2" ref={paramsRef}>
+            {table.params.map((spec) => (
+              <ParamControl key={spec.name} label={photoActionParamLabel(method, spec.name)} onChange={setValue} spec={spec} value={values[spec.name]} />
+            ))}
+          </div>
         </div>
 
         {/*
@@ -189,27 +214,9 @@ export function PhotoActionDialog({
           that previews one wording and records another teaches people not to trust either, and this
           filter bakes pixels — the History row is the only record of what was decided.
         */}
-        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          <div className="text-muted">History entry</div>
-          <div className="numeric break-words text-primary">
-            {photoActionHistoryLabel(method, label, values)}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="min-w-0 flex-1 basis-48 text-[11px] leading-4 text-muted">
-            This changes the layer’s pixels. Undo in History reverses it.
-          </p>
-          <button
-            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
-            disabled={atDefaults}
-            onClick={() => onValuesChange({ ...table.defaults })}
-            title={atDefaults ? 'Already at defaults' : 'Restore the original values'}
-            type="button"
-          >
-            Reset to Defaults
-          </button>
-        </div>
+        <p className="truncate text-[11px] leading-4 text-muted" title={historyLabel}>
+          History: <span className="numeric text-secondary">{historyLabel}</span>
+        </p>
 
         <DialogButtons actionLabel="Apply Filter" onCancel={() => onOpenChange(false)} />
       </form>

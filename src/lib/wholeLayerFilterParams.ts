@@ -1,5 +1,5 @@
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { photoActionParamLabel } from './wholeLayerFilterCopy';
+import { photoActionOptionLabel, photoActionParamLabel } from './wholeLayerFilterCopy';
 
 /**
  * Parameter descriptors and defaults for the whole-layer photo actions (IMP32).
@@ -331,10 +331,10 @@ export function photoActionHistoryLabel(
     if (spec.kind === 'number' && typeof value === 'number') {
       changed.push(`${photoActionParamLabel(method, spec.name)} ${formatParamNumber(value, spec.integer)}`);
     } else if (spec.kind === 'boolean' && typeof value === 'boolean') {
-      // Read as prose rather than as a serialization: `ascending` / `no ascending`.
-      changed.push(value ? spec.name : `no ${spec.name}`);
+      // Read as the dialog's own toggle: `Ascending on` / `Ascending off`.
+      changed.push(`${photoActionParamLabel(method, spec.name)} ${value ? 'on' : 'off'}`);
     } else if (typeof value === 'string') {
-      changed.push(value);
+      changed.push(photoActionOptionLabel(value));
     }
   }
 
