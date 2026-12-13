@@ -1,6 +1,0 @@
-{
-  "lane": "u-rejectsamples",
-  "files": ["src/ui/projects/project-methods-lazy/projectMethodFlow.ts"],
-  "kind": "equivalent",
-  "reason": "Only the Looks sample suggestion changes: culled rejects are left out of the suggested samples when at least three others remain. How a saved Look runs on a photo, its proof and its result are unchanged."
-}

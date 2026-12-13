@@ -1,14 +1,14 @@
 {
-  "base": "1b03af70afd7143b668722687c613a22cead685c169e391585fc3b08cd305e4a",
-  "accepted": "213b395868129cd6d07d7646f8eeaddeaa4a8e1ffea0e5b634eedbaf06f3a7a0",
+  "base": "213b395868129cd6d07d7646f8eeaddeaa4a8e1ffea0e5b634eedbaf06f3a7a0",
+  "accepted": "1e02ba17c71aed93e37cb01cd6783f5df6bc1f59b10ddd044044683e72ed08ff",
   "declarations": [
     {
-      "lane": "revert-e259bcb95",
+      "lane": "u-rejectsamples",
       "files": [
-        "src/engine/ops/registry.ts"
+        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Automatic revert of e259bcb95 (Merge branch cx/u-effectunits) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+      "kind": "equivalent",
+      "reason": "Only the Looks sample suggestion changes: culled rejects are left out of the suggested samples when at least three others remain. How a saved Look runs on a photo, its proof and its result are unchanged."
     }
   ],
   "legacyIdentity": []
