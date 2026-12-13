@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowDown, ArrowLeft, ArrowUp, Copy, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Copy, Ellipsis, RotateCcw, Trash2 } from 'lucide-react';
 
 import { getOpDefinition } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -8,6 +8,8 @@ import { EFFECT_WORKSPACE_COPY, effectStackPositionText, effectWorkspaceActionLa
 
 interface SelectedEffectToolbarProps {
   readonly management?: ReactNode;
+  /** The on/off eye, shown in the header beside Back. */
+  readonly stateToggle?: ReactNode;
   readonly node: AdjustmentNode | null;
   readonly index: number;
   readonly total: number;
@@ -24,14 +26,16 @@ interface SelectedEffectToolbarProps {
   readonly message: string;
 }
 
-export function SelectedEffectToolbar({ management, node, index, total, filtering, hidden, known, onAction, onBack, onReveal, undoLabel, message }: SelectedEffectToolbarProps) {
+export function SelectedEffectToolbar({ management, stateToggle, node, index, total, filtering, hidden, known, onAction, onBack, onReveal, undoLabel, message }: SelectedEffectToolbarProps) {
   if (!node && !message && !undoLabel) return null;
   const definition = known && node ? getOpDefinition(node.type) : null;
   const label = definition?.label ?? node?.type ?? '';
+  // A 3D LUT's full reset also clears its file reference, so it stays behind the menu with its warning.
+  const lut = node?.type === '3d-lut';
   return (
     <div className="relative space-y-1.5 border-b border-border px-3 py-2" data-selected-effect-toolbar={node?.id ?? undefined}>
       {node ? <>
-      <div className="flex min-w-0 items-start justify-between gap-2">
+      <div className="flex min-w-0 items-start justify-between gap-1">
         <div className="min-w-0 flex-1">
           <div className="break-words text-[12px] font-semibold text-primary">{label}</div>
           <div className="text-[11px] text-secondary">{effectStackPositionText(index + 1, total)}{definition ? ' · ' + definition.category : ''}</div>
@@ -44,7 +48,9 @@ export function SelectedEffectToolbar({ management, node, index, total, filterin
             event.currentTarget.open = false;
             event.currentTarget.querySelector('summary')?.focus();
           }}>
-          <summary className="focus-ring flex h-7 cursor-pointer list-none items-center rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [&::-webkit-details-marker]:hidden">{EFFECT_WORKSPACE_COPY.actions}</summary>
+          <summary aria-label={EFFECT_WORKSPACE_COPY.actions} className="focus-ring flex h-7 w-7 cursor-pointer list-none items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" title={EFFECT_WORKSPACE_COPY.actions}>
+            <Ellipsis aria-hidden="true" className="h-3.5 w-3.5" />
+          </summary>
           <div className="absolute right-2 z-20 mt-1 max-h-[min(440px,60vh)] w-[250px] space-y-2 overflow-y-auto rounded border border-border bg-panel-raised p-2 shadow-xl shadow-black/30">
             <div className="flex flex-wrap items-center gap-1">
               <TooltipIconButton tooltip={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : index <= 0 ? EFFECT_WORKSPACE_COPY.atTop : effectWorkspaceActionLabel('up', label)} side="bottom" className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={filtering || index <= 0} label={effectWorkspaceActionLabel('up', label)} onClick={() => onAction('up')} size="sm">
@@ -60,17 +66,21 @@ export function SelectedEffectToolbar({ management, node, index, total, filterin
                 <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
               </TooltipIconButton>
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            {lut ? <div className="flex flex-wrap gap-1.5">
               <Tooltip content={known ? EFFECT_WORKSPACE_COPY.fullResetHelp : EFFECT_WORKSPACE_COPY.unavailableHelp} side="bottom">
                 <button aria-label={effectWorkspaceActionLabel('reset', label)} className="focus-ring min-h-7 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" aria-disabled={!known} onClick={() => { if (known) onAction('reset'); }} type="button">{EFFECT_WORKSPACE_COPY.fullReset}</button>
               </Tooltip>
-            </div>
-            {node.type === '3d-lut' ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.fullResetHelp}</p> : null}
+            </div> : null}
+            {lut ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.fullResetHelp}</p> : null}
             {filtering ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.reorderHelp}</p> : null}
             {hidden ? <button aria-disabled={!hidden} className="focus-ring min-h-7 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" onClick={() => { if (hidden) onReveal(); }} type="button">{EFFECT_WORKSPACE_COPY.revealSelected}</button> : null}
             {management}
           </div>
         </details>
+        {!lut ? <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!known} label={effectWorkspaceActionLabel('reset', label)} onClick={() => onAction('reset')} side="bottom" size="sm" tooltip={known ? EFFECT_WORKSPACE_COPY.resetDefaults : EFFECT_WORKSPACE_COPY.unavailableHelp}>
+          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton> : null}
+        {stateToggle}
         <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={EFFECT_WORKSPACE_COPY.backToStack} onClick={onBack} side="left" size="sm" tooltip={EFFECT_WORKSPACE_COPY.backToStack}>
           <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
