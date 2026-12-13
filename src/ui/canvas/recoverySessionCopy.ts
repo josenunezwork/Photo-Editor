@@ -84,8 +84,12 @@ export function recoveryReviewCount(count: number): string {
 
 const olderRecoveryCopy = 'This copy may be missing your latest edits.';
 
-export function recoveryReviewAutosave(age: string, mayMissLatestEdits = false): string {
-  return 'Autosave ' + age + (mayMissLatestEdits ? '. ' + olderRecoveryCopy : '');
+/** A review row's note for a copy written after its document was last saved; the strip says the same. */
+const newerRecoveryRowCopy = 'Newer than the saved photo.';
+
+export function recoveryReviewAutosave(age: string, mayMissLatestEdits = false, newerThanSave = false): string {
+  const notes = [newerThanSave ? newerRecoveryRowCopy : '', mayMissLatestEdits ? olderRecoveryCopy : ''].filter(Boolean);
+  return 'Autosave ' + age + (notes.length > 0 ? '. ' + notes.join(' ') : '');
 }
 
 export function recoveryReviewSelectedCount(count: number): string {
@@ -99,8 +103,8 @@ export function recoveryReviewRestoreLabel(selected: number, offered: number): s
   return offered > 1 ? 'Restore All ' + offered.toString() : 'Restore';
 }
 
-export function recoveryReviewSelectionLabel(summary: string, age: string, mayMissLatestEdits = false): string {
-  return 'Select recovery checkpoint: ' + summary + ' · ' + recoveryReviewAutosave(age, mayMissLatestEdits);
+export function recoveryReviewSelectionLabel(summary: string, age: string, mayMissLatestEdits = false, newerThanSave = false): string {
+  return 'Select recovery checkpoint: ' + summary + ' · ' + recoveryReviewAutosave(age, mayMissLatestEdits, newerThanSave);
 }
 
 export function recoveryReviewRestoreSummary(restored: number, attempted: number, retained: number): string {

@@ -35,6 +35,8 @@ export interface RecoveryReviewRow {
   summary: string;
   age: string;
   mayMissLatestEdits: boolean;
+  /** Written after its document was last saved, so it holds unsaved work. */
+  newerThanSave: boolean;
   selected: boolean;
   refreshIdentity: string | null;
 }
@@ -134,6 +136,7 @@ function rowsFor(
       age: recoveryAgeLabel(session.savedAt, now),
       mayMissLatestEdits: expectedCheckpoints !== undefined
         && (checkpoint.checkpointId === null || !expectedCheckpoints.includes(checkpoint.checkpointId)),
+      newerThanSave: recoveryCheckpointNewerThanSave(session),
       selected: selected.has(key),
       refreshIdentity: modernIdentity !== null && identityCounts.get(modernIdentity) === 1 ? modernIdentity : null,
     };
