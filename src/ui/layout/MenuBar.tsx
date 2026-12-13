@@ -1,4 +1,6 @@
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
+import { appHeaderName, displayMenuItems, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { closeMaskCommand, useMaskCommandStore, runMaskCommand } from '@/ui/dialogs/maskCommandStore';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
@@ -748,6 +750,15 @@ export function MenuBar() {
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [recentDialogOpen, setRecentDialogOpen] = useState(false);
   const [preferencesDialogOpen, setPreferencesDialogOpen] = useState(false);
+  // Each Settings… (Cmd+,) bumps the request so Accounts opens again even when nothing else changed. A pending
+  // request (> 0) mounts the lazy dialog group; PreferencesDialog hands it back once Accounts is open, so a stale
+  // request can never reopen Accounts over a later Edit › Preferences….
+  const [accountsRequest, setAccountsRequest] = useState(0);
+  const settingsSeq = useRef(0);
+  useOpenSettingsEvent(() => { settingsSeq.current += 1; setAccountsRequest(settingsSeq.current); }, isDesktopAccountsHost(getPlatformHost()));
+  const handleAccountsRequest = useCallback((request: number) => {
+    setAccountsRequest(current => (current === request ? 0 : current));
+  }, []);
   const [newLayerDialogOpen, setNewLayerDialogOpen] = useState(false);
   const [newGroupDialogOpen, setNewGroupDialogOpen] = useState(false);
   const layerDuplicateWorkflow = useLayerDuplicateWorkflow();
@@ -862,7 +873,7 @@ export function MenuBar() {
     || canvasDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
     || colorRangeDialogOpen || recentDialogOpen || photoAction !== null
     || savedSelectionDialogMode !== null || handoffFallbackText !== null || saveAsDialogOpen
-    || preferencesDialogOpen || shortcutsDialogOpen || aboutDialogOpen || layerUngroupReviewOpen;
+    || preferencesDialogOpen || accountsRequest > 0 || shortcutsDialogOpen || aboutDialogOpen || layerUngroupReviewOpen;
   const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
 
   useEffect(() => {
@@ -4251,7 +4262,7 @@ export function MenuBar() {
             <Box aria-hidden="true" className="h-4 w-4" />
           </div>
           <div className="hidden min-w-0 leading-none xl:block">
-            <div className="truncate text-[13px] font-semibold tracking-normal text-primary">GIMPshop Web</div>
+            <div className="truncate text-[13px] font-semibold tracking-normal text-primary">{appHeaderName(getPlatformHost())}</div>
           </div>
         </button>
         {menuRowOverflow.present ? (
@@ -4276,7 +4287,7 @@ export function MenuBar() {
             {visibleMenus.map((menu) => (
               <MenuBarMenu
                 admit={menuAdmission.admitMenuItem}
-                items={menu.items}
+                items={displayMenuItems(menu.items, isDesktopAccountsHost(getPlatformHost()))}
                 key={menu.label}
                 label={menu.label}
                 triggerRef={menu.label === 'Window' ? windowMenuTriggerRef : undefined}
@@ -4543,6 +4554,8 @@ export function MenuBar() {
             copyReason={detachedProjectName ? PROJECT_LINKED_COPY.photoRemoved(detachedProjectName) : undefined}
           />
           <PreferencesDialog
+            accountsRequest={accountsRequest}
+            onAccountsRequestHandled={handleAccountsRequest}
             appearance={appearance}
             experienceMode={experienceMode}
             canResetWorkspace={canResetWorkspace}

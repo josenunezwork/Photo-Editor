@@ -1,4 +1,4 @@
-import { Suspense, lazy, useId, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useId, useRef, useState } from 'react';
 
 import { Check } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -29,10 +29,12 @@ const DesktopAccountsDialog = lazy(() => import('./accounts/DesktopAccountsDialo
 const PREFERENCES_RESET_WORKSPACE_REASON = 'Already the default layout.';
 
 export function PreferencesDialog({
+  accountsRequest = 0,
   appearance,
   canResetWorkspace,
   experienceMode,
   onAccentChange,
+  onAccountsRequestHandled,
   onExperienceModeChange,
   onOpenChange,
   onResetWorkspace,
@@ -51,6 +53,10 @@ export function PreferencesDialog({
   onThemeChange: (theme: ThemeMode) => void;
   onTogglePixelGrid: () => void;
   open: boolean;
+  /** Bumped by each Settings… (Cmd+,): open Accounts alone on desktop, in place of Preferences. */
+  accountsRequest?: number;
+  /** Called with the request once Accounts is open, so the owner can clear it and it is never replayed. */
+  onAccountsRequestHandled?: (request: number) => void;
   showPixelGrid: boolean;
 }) {
   // The first section, not the header's close button and not the workspace
@@ -63,8 +69,18 @@ export function PreferencesDialog({
   const [accountsOpen, setAccountsOpen] = useState(false);
   const host = getPlatformHost();
   const desktopAccounts = Boolean(host.keys) || Boolean(host.accounts);
+  const openRef = useRef(open);
+  openRef.current = open;
+  useEffect(() => {
+    if (!accountsRequest || !desktopAccounts) return;
+    setAccountsOpen(true);
+    if (openRef.current) onOpenChange(false);
+    onAccountsRequestHandled?.(accountsRequest);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request opens Accounts; new callback identities are not one
+  }, [accountsRequest, desktopAccounts]);
 
   return (
+    <>
     <Dialog initialFocusRef={experienceSectionRef} open={open} onOpenChange={onOpenChange} title="Preferences" surfaceWidthClass="w-[min(680px,calc(100vw-32px))]">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <section aria-labelledby="preferences-experience-heading" className="space-y-2 outline-none" ref={experienceSectionRef} tabIndex={-1}>
@@ -194,12 +210,13 @@ export function PreferencesDialog({
           </section>
         ) : null}
       </div>
-      {accountsOpen ? (
-        <Suspense fallback={null}>
-          <DesktopAccountsDialog host={host} onOpenChange={(next) => { if (!next) setAccountsOpen(false); }} open />
-        </Suspense>
-      ) : null}
     </Dialog>
+    {accountsOpen ? (
+      <Suspense fallback={null}>
+        <DesktopAccountsDialog host={host} onOpenChange={(next) => { if (!next) setAccountsOpen(false); }} open />
+      </Suspense>
+    ) : null}
+    </>
   );
 }
 

@@ -16,7 +16,7 @@ import {
   type DesktopKeyProvider,
 } from '@/lib/platform/host/desktopBridgeContract';
 import {
-  ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, KEY_TEST_COPY, PROVIDER_NAMES, SANDBOX_COPY, cliStatusLine, plannerLabel,
+  ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, cantTellNextStep, KEY_TEST_COPY, PROVIDER_NAMES, SANDBOX_COPY, cliStatusLine, plannerLabel,
   type KeyTestResult,
 } from './accountsCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions } from './desktopAccountsActions';
@@ -50,7 +50,7 @@ export function DesktopAccountsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={COPY.title} description={COPY.description}
       surfaceWidthClass="w-[min(620px,calc(100vw-32px))]">
-      <div className="grid gap-4 text-[12px] text-secondary" data-desktop-accounts="true">
+      <div className="grid gap-4 pt-2 text-[12px] text-secondary" data-desktop-accounts="true">
         {host.keys !== null ? <Section heading={COPY.keysHeading} id="accounts-keys">
           {state.keys?.saved === null ? <p role="status">{COPY.keysUnreadable}</p> : null}
           {DESKTOP_KEY_PROVIDERS.map(provider => <KeyRow key={provider} provider={provider}
@@ -65,7 +65,7 @@ export function DesktopAccountsDialog({
             return cli ? <CliRow key={id} cli={cli} checking={state.checkingClis} actions={actions} onCheck={checkClis} /> : null;
           }) : null}
         </Section> : null}
-        {setup !== null ? <EngineSection setup={setup} actions={actions} onSetup={setSetup} /> : null}
+        {setup !== null ? <EngineSection setup={setup} actions={actions} onSetup={setSetup} clis={state.clis !== null && state.clis !== 'unreadable' ? state.clis.clis : undefined} /> : null}
       </div>
     </Dialog>
   );
@@ -194,11 +194,13 @@ function CliRow({ cli, checking, actions, onCheck }: Readonly<{
         {checking ? COPY.checking : COPY.checkAgain}</button> : null}
     </div>
     {!cli.installed ? <p className="text-muted">{CLI_WHERE[cli.id]}</p> : null}
+    {cli.installed && cli.signedIn === 'unknown' ? <p className="text-muted">{cantTellNextStep(cli.id)}</p> : null}
     {note ? <p role="status">{note}</p> : null}
   </div>;
 }
 
-function EngineSection({ setup, actions, onSetup }: Readonly<{
+function EngineSection({ setup, actions, onSetup, clis }: Readonly<{
+  clis?: readonly DesktopAccountCli[];
   setup: DesktopEngineSetup; actions: DesktopAccountsActions; onSetup: (setup: DesktopEngineSetup) => void;
 }>) {
   const selectId = useId();
@@ -226,13 +228,17 @@ function EngineSection({ setup, actions, onSetup }: Readonly<{
         <label htmlFor={selectId} className="w-28 shrink-0 text-primary">{COPY.plannerLabel}</label>
         <select id={selectId} className={FIELD} value={setup.planner.chosen ?? ''} onChange={event => void pick(event)}>
           {setup.planner.chosen === null ? <option value="" disabled>{COPY.plannerNone}</option> : null}
-          {setup.planner.choices.map(choice => <option key={choice} value={choice}>{plannerLabel(choice)}</option>)}
+          {setup.planner.choices.map(choice => <option key={choice} value={choice}>{plannerLabel(choice, clis)}</option>)}
         </select>
       </div>
     </div>
     <div className={ROW} data-engine-sandbox={setup.sandbox}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="min-w-0 flex-1">{starting ? COPY.startingSandbox : SANDBOX_COPY[setup.sandbox]}</span>
+        {setup.sandbox === 'not-installed' ? <details className="w-full text-muted">
+          <summary className="cursor-pointer">{COPY.sandboxHowToSummary}</summary>
+          <p>{COPY.sandboxHowTo}</p>
+        </details> : null}
         {setup.sandbox === 'stopped' ? <button type="button" className={BUTTON} disabled={starting} onClick={event => void startSandbox(event)}>{COPY.startSandbox}</button> : null}
       </div>
     </div>
