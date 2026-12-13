@@ -75,11 +75,13 @@ it('F1 a thin canvas box that the engine holds on EVERY photo size must keep Sav
   expect(saveButton().disabled).toBe(true); 
 });
 
-it('F1b the same thin box as a part box before a frame (pre layer) is held on every photo but saves', () => {
-  const steps = [box('b1', { role: 'subject' }, 0.401, 0.1, 0.404, 0.9)];
-  const all = statuses(steps);
-  console.log('F1b', JSON.stringify(all));
-  expect(heldBoxStepIdsV1(steps).length > 0).toBe(all.every((status) => status.startsWith('held')));
+it('F1b the same thin box as a part box is judged per photo, so it never blocks Save (a thin canvas box does)', () => {
+  const partSteps = [box('b1', { role: 'subject' }, 0.401, 0.1, 0.404, 0.9)];
+  console.log('F1b', JSON.stringify(statuses(partSteps)));
+  expect(heldBoxStepIdsV1(partSteps)).toEqual([]);
+  expect(heldBoxStepIdsV1([box('b1', 'canvas', 0.401, 0.1, 0.404, 0.9)])).toEqual(['b1']);
+  render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={partSteps} onClose={() => undefined} raster={null} />);
+  expect(saveButton().disabled).toBe(false);
 });
 
 it('F2 a canvas box after a non-frame reframe (straighten) is held cannot-repeat on every photo, so Save must be off', () => {
