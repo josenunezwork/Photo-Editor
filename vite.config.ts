@@ -750,6 +750,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/recorded/recordedAutomationValidation.ts',
     'src/lib/automation/recorded/recordedAnnotatedImage.ts',
     'src/lib/automation/recorded/recordedDigitFont.ts',
+    // Nothing in the app imports it yet (tests only); pinned so the every-recorded-module guard holds when it is.
+    'src/lib/automation/recorded/recordedProjectRun.ts',
   ] as const).map(path => ({ chunk: 'recorded-automation' as const, match: 'exact' as const, path })),
   ...AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'automation-jobs-dialog' as const, match: 'exact' as const, path })),
   // History's Automation sheet, its Ask cards and the model compile path: opened only through `import()` from
