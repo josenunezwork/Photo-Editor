@@ -109,6 +109,24 @@ const TWO: Readonly<Record<string, () => Uint8Array>> = {
   'two boxes both cut by the bottom edge, gap 200px': () => mask(rect(100, 700, 400, 1000), rect(600, 700, 900, 1000)),
 };
 
+// One product or two? The mask cannot tell: held as ambiguous for review, never run and never called two products.
+const AMBIGUOUS: Readonly<Record<string, () => Uint8Array>> = {
+  'lid lifted 200px above a body of the same width': () => mask(rect(350, 60, 650, 310), rect(350, 510, 650, 910)),
+  'big box over a quarter-area box, gap 300px': () => mask(rect(300, 50, 700, 450), rect(400, 750, 600, 950)),
+};
+
+describe('hold if more than one product: an ambiguous count is held as ambiguous', () => {
+  for (const [name, draw] of Object.entries(AMBIGUOUS)) {
+    it(name, () => {
+      const plan = tryOn(held, facts({ subject: draw() }));
+      expect(plan.status).toBe('held');
+      const holds = plan.status === 'held' ? plan.holds : [];
+      expect(holds).toContainEqual({ stepId: '*', reason: 'part-ambiguous' });
+      expect(holds.map((h) => h.reason)).not.toContain('more-than-one-product');
+    });
+  }
+});
+
 describe('hold if more than one product: one product with an odd shape is never held', () => {
   for (const [name, draw] of Object.entries(SINGLE)) {
     it(name, () => {

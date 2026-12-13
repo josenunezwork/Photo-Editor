@@ -17,7 +17,7 @@ import {
   compileRoleProgramToLayerProgram,
   parseRoleProgram,
   RECORDED_HOLD_ONE_TEMPLATE_ID,
-  subjectProductCountV1,
+  subjectProductsV1,
   type RoleProgramCompileContext,
 } from '@/lib/automation/generalImage/roleProgram';
 import {
@@ -554,9 +554,11 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
   for (const hold of plan.holds) {
     if (hold.role === 'person') {
       if (context.person) fail('*', 'has-person');
-    } else if (subjectProductCountV1(photo.atlas) > 1) {
-      // Separate products (not parts): one part can hold two products, and a shadow or cap is not a second one.
-      fail('*', 'more-than-one-product');
+    } else {
+      // Separate products (not parts): one part can hold two products, and a shadow or cap is not a second one. When
+      // the mask cannot tell two products from one product's parts, the photo is held as ambiguous for review.
+      const products = subjectProductsV1(photo.atlas);
+      if (products.count > 1) fail('*', products.ambiguous ? 'part-ambiguous' : 'more-than-one-product');
     }
   }
 
@@ -572,7 +574,8 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     const productsHeld = plan.roleProgram.templateId === RECORDED_HOLD_ONE_TEMPLATE_ID && ambiguous.has('subject') && rolePresent(context, 'subject');
     const missing = new Set<RoleName>(result.missingRequiredRoles.filter((role) => !(productsHeld && role === 'subject')));
     const layers = [...plan.roleProgram.pre, ...plan.roleProgram.post];
-    if (plan.holds.some((hold) => hold.role === 'subject') && ambiguous.has('subject') && !preconditions.some((entry) => entry.reason === 'more-than-one-product')) {
+    if (plan.holds.some((hold) => hold.role === 'subject') && ambiguous.has('subject')
+      && !preconditions.some((entry) => entry.stepId === '*' && (entry.reason === 'more-than-one-product' || entry.reason === 'part-ambiguous'))) {
       fail('*', 'more-than-one-product');
     }
     for (const entry of plan.layerSteps) {

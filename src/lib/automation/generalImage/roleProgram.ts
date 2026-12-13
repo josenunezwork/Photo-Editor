@@ -986,9 +986,17 @@ export const SUBJECT_COMPONENT_LIMITS = Object.freeze({
   grid: 128, bridgeShortSide: 0.09, minTotalShare: 0.15, minLargestShare: 0.25, stackOverlap: 0.5, substantialCells: 2,
 });
 
+/** Products in a subject mask: `count` (0 when empty) and whether two or more of them may be one product's parts. */
+export type SubjectProductsV1 = Readonly<{ count: number; ambiguous: boolean }>;
+
+/** Separate products in a mask, as a number: two or more for clearly separate products and for ambiguous ones. */
 export function countSubjectComponents(values: ArrayLike<number>, width: number, height: number, threshold = 127): number {
+  return countSubjectProducts(values, width, height, threshold).count;
+}
+
+export function countSubjectProducts(values: ArrayLike<number>, width: number, height: number, threshold = 127): SubjectProductsV1 {
   const { grid, bridgeShortSide, minTotalShare, minLargestShare, stackOverlap, substantialCells } = SUBJECT_COMPONENT_LIMITS;
-  if (width <= 0 || height <= 0 || values.length < width * height) return 0;
+  if (width <= 0 || height <= 0 || values.length < width * height) return { count: 0, ambiguous: false };
   const cells = grid * grid;
   const cellX = new Int32Array(width);
   for (let x = 0; x < width; x++) cellX[x] = Math.min(grid - 1, Math.floor((x * grid) / width));
@@ -1030,7 +1038,7 @@ export function countSubjectComponents(values: ArrayLike<number>, width: number,
     }
     above2 = above; above = rowStart; aboveEnd = runX0.length;
   }
-  if (runX0.length === 0) return 0;
+  if (runX0.length === 0) return { count: 0, ambiguous: false };
   // Area weight: 1 per cell holding a pixel of a component that spans `substantialCells` cell sides.
   const minSpan = Math.max(2, (substantialCells * Math.min(width, height)) / grid);
   const weight = new Uint8Array(cells);
@@ -1041,7 +1049,7 @@ export function countSubjectComponents(values: ArrayLike<number>, width: number,
   let total = 0;
   for (let i = 0; i < cells; i++) total += weight[i]!;
   // Nothing substantial (a subject smaller than two cells, or only specks): one product at most.
-  if (total === 0) return 1;
+  if (total === 0) return { count: 1, ambiguous: false };
   // Half the bridge on each side, in cells of each axis, so a gap up to the bridge closes.
   const halfBridge = (bridgeShortSide * Math.min(width, height)) / 2;
   const rx = Math.max(1, Math.round((halfBridge * grid) / width));
@@ -1089,42 +1097,65 @@ export function countSubjectComponents(values: ArrayLike<number>, width: number,
     }
     if (blob.x1 >= 0) blobs.push(blob); // dust-only blobs (area 0) still join by edge and column, as before
   }
-  // Join stacked blobs and blobs cut by the same frame edge only when they read as one product's parts (union-find),
-  // then apply the size floors. Parts of one product: a small part (lid, cap, tag, dust) beside a much larger one, legs
-  // of one product cut by a frame edge (each far longer across the edge than along it), or two parts of agreeing width
-  // whose empty band is under a second bridge (the dilation already closed the first). A band within one cell of that
-  // limit stays apart, so a borderline pair is held as two rather than guessed as one.
-  const parent = blobs.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+  // Join stacked blobs and blobs cut by the same frame edge (union-find), then apply the size floors. Mask geometry
+  // cannot always tell one product's parts from two products, so two join rules run and give three outcomes:
+  // - sure: they read as one product's parts. A small part (cap, lid, tag, dust) within two bridges, or within four
+  //   when it sits above the larger part (a cap or lid on top); legs of one product cut by a frame edge (each far longer
+  //   across the edge than along it) within four bridges; or two parts of agreeing width within two bridges (the
+  //   dilation already closed the first). A band within one cell of a limit stays apart.
+  // - maybe: they could be one product's parts. Within four bridges, parts of unequal area (a lid, label, reflection or
+  //   shadow) or legs at least half again as long across the edge as along it.
+  // Sure joins give one product: 1. Two or more even with maybe joins: clearly separate products. Between: ambiguous,
+  // held for review rather than guessed either way.
   const bridgeX = 2 * rx, bridgeY = 2 * ry;
   const agree = (p: number, q: number) => Math.min(p, q) >= 0.5 * Math.max(p, q);
-  for (let i = 0; i < blobs.length; i++) {
-    for (let j = i + 1; j < blobs.length; j++) {
-      const a = blobs[i]!, b = blobs[j]!;
-      const aw = a.x1 - a.x0 + 1, bw = b.x1 - b.x0 + 1, ah = a.y1 - a.y0 + 1, bh = b.y1 - b.y0 + 1;
-      const part = Math.min(a.area, b.area) < 0.5 * Math.max(a.area, b.area);
-      const overlap = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1;
-      const gapY = Math.max(b.y0 - a.y1, a.y0 - b.y1) - 1, gapX = Math.max(b.x0 - a.x1, a.x0 - b.x1) - 1;
-      const stacked = overlap >= stackOverlap * Math.min(aw, bw)
-        && (part || (agree(aw, bw) && gapY + 1 < 2 * bridgeY));
-      const shared = a.edges & b.edges;
-      const acrossX = (shared & 12) !== 0, acrossY = (shared & 3) !== 0; // top/bottom: along x; left/right: along y
-      const legs = (acrossX && ah >= 2 * aw && bh >= 2 * bw) || (acrossY && aw >= 2 * ah && bw >= 2 * bh);
-      const edgeCut = shared !== 0 && (part || legs
-        || (acrossX && agree(aw, bw) && gapX + 1 < 2 * bridgeX) || (acrossY && agree(ah, bh) && gapY + 1 < 2 * bridgeY));
-      if (stacked || edgeCut) parent[find(i)] = find(j);
+  const productsJoinedBy = (maybe: boolean): number => {
+    const parent = blobs.map((_, i) => i);
+    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+    for (let i = 0; i < blobs.length; i++) {
+      for (let j = i + 1; j < blobs.length; j++) {
+        const a = blobs[i]!, b = blobs[j]!;
+        const aw = a.x1 - a.x0 + 1, bw = b.x1 - b.x0 + 1, ah = a.y1 - a.y0 + 1, bh = b.y1 - b.y0 + 1;
+        const small = Math.min(a.area, b.area), large = Math.max(a.area, b.area);
+        const part = small < 0.5 * large;
+        const overlap = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1;
+        const gapY = Math.max(b.y0 - a.y1, a.y0 - b.y1) - 1, gapX = Math.max(b.x0 - a.x1, a.x0 - b.x1) - 1;
+        const within = (gap: number, bridge: number, bridges: number) => gap + 1 < bridges * bridge;
+        const smallOnTop = (a.area <= b.area ? a.y1 < b.y0 : b.y1 < a.y0);
+        const shared = a.edges & b.edges;
+        const acrossX = (shared & 12) !== 0, acrossY = (shared & 3) !== 0; // top/bottom: along x; left/right: along y
+        const gapAlong = acrossX ? gapX : gapY, bridgeAlong = acrossX ? bridgeX : bridgeY;
+        const isStacked = overlap >= stackOverlap * Math.min(aw, bw);
+        const legsOf = (k: number) => (acrossX && ah >= k * aw && bh >= k * bw) || (acrossY && aw >= k * ah && bw >= k * bh);
+        let joined: boolean;
+        if (!maybe) {
+          const stacked = isStacked && ((part && within(gapY, bridgeY, smallOnTop ? 4 : 2))
+            || (agree(aw, bw) && within(gapY, bridgeY, 2)));
+          const edgeCut = shared !== 0 && ((part && within(gapAlong, bridgeAlong, 2)) || (legsOf(2) && within(gapAlong, bridgeAlong, 4))
+            || (acrossX && agree(aw, bw) && within(gapX, bridgeX, 2)) || (acrossY && agree(ah, bh) && within(gapY, bridgeY, 2)));
+          joined = stacked || edgeCut;
+        } else {
+          const unequal = small < 0.8 * large;
+          const stacked = isStacked && within(gapY, bridgeY, 4) && unequal;
+          const edgeCut = shared !== 0 && within(gapAlong, bridgeAlong, 4) && (unequal || legsOf(1.5));
+          joined = stacked || edgeCut;
+        }
+        // Dust (area 0) joins anything it touches by column or edge, as before; the size floors drop it either way.
+        if (joined || (small === 0 && (isStacked || shared !== 0))) parent[find(i)] = find(j);
+      }
     }
-  }
-  const areas = new Map<number, number>();
-  blobs.forEach((blob, i) => areas.set(find(i), (areas.get(find(i)) ?? 0) + blob.area));
-  const largest = Math.max(...areas.values());
-  let products = 0;
-  for (const area of areas.values()) if (area >= minTotalShare * total && area >= minLargestShare * largest) products++;
-  return Math.max(1, products);
+    const areas = new Map<number, number>();
+    blobs.forEach((blob, i) => areas.set(find(i), (areas.get(find(i)) ?? 0) + blob.area));
+    const largest = Math.max(...areas.values());
+    let products = 0;
+    for (const area of areas.values()) if (area >= minTotalShare * total && area >= minLargestShare * largest) products++;
+    return Math.max(1, products);
+  };
+  const sure = productsJoinedBy(false);
+  return { count: sure, ambiguous: sure > 1 && productsJoinedBy(true) === 1 };
 }
 
-/** Separate products across every subject part of a photo (aliases of one product overlap and union into one). */
-export function subjectProductCountV1(atlas: PartAtlas): number {
+function subjectMaskOf(atlas: PartAtlas): Uint8Array {
   const { width, height } = atlas.workingSize;
   const merged = new Uint8Array(Math.max(0, width * height));
   for (const id of atlas.listParts()) {
@@ -1133,7 +1164,18 @@ export function subjectProductCountV1(atlas: PartAtlas): number {
     if (!mask || mask.length < merged.length) continue;
     for (let i = 0; i < merged.length; i++) if (mask[i]! > 127) merged[i] = 255;
   }
-  return countSubjectComponents(merged, width, height);
+  return merged;
+}
+
+/** Separate products across every subject part of a photo (aliases of one product overlap and union into one). */
+export function subjectProductCountV1(atlas: PartAtlas): number {
+  return subjectProductsV1(atlas).count;
+}
+
+/** Like subjectProductCountV1, with whether two or more may be one product's parts (held as ambiguous, not as two). */
+export function subjectProductsV1(atlas: PartAtlas): SubjectProductsV1 {
+  const { width, height } = atlas.workingSize;
+  return countSubjectProducts(subjectMaskOf(atlas), width, height);
 }
 
 /**
