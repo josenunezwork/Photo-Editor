@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { CircleCheck, CirclePause, Scan, TriangleAlert, User, type LucideIcon } from 'lucide-react';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { projectRoleReviewQueue, readMethodReviewQueue, type MethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
@@ -33,6 +34,26 @@ interface RowThumbs { readonly before: string | null; readonly after: string | n
 
 const thumb = (raster: Raster | null) => raster && rgbaPreviewDataUrl({ ...raster, rgba: raster.data });
 const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+const GLYPH = { width: 14, height: 14, strokeWidth: 2, 'aria-hidden': true, className: 'inline-block shrink-0 align-[-2px]' } as const;
+const PEOPLE_REASONS = new Set(['person-detected', 'people-unchecked']);
+const OUTLINE_REASONS = new Set(['required-role-missing', 'subject-unreliable', 'outside-matte-delta']);
+/** Held-reason glyph: person, outline (scan), or a general alert; the sentence stays the visible text and title. */
+function reasonGlyph(reasons: readonly string[]): readonly [string, LucideIcon] {
+  if (reasons.some(reason => PEOPLE_REASONS.has(reason))) return ['person', User];
+  if (reasons.some(reason => OUTLINE_REASONS.has(reason))) return ['outline', Scan];
+  return ['alert', TriangleAlert];
+}
+/** Three sample slots, one filled (24 grid, stroke 2, currentColor). */
+const SamplesGlyph = () => <svg data-glyph="samples" aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+  strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mr-1 inline-block shrink-0 align-[-2px]">
+  <rect x="2" y="7" width="5.5" height="10" rx="1" fill="currentColor" /><rect x="9.25" y="7" width="5.5" height="10" rx="1" /><rect x="16.5" y="7" width="5.5" height="10" rx="1" />
+</svg>;
+/** Photo stack with a record dot, for the empty state. */
+const EmptyGlyph = () => <svg data-glyph="empty" aria-hidden="true" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor"
+  strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-secondary">
+  <path d="M6 4h12" /><rect x="3" y="7" width="15" height="13" rx="2" /><path d="m3 17 4-4 3 3 2-2 6 6" /><circle cx="19.5" cy="6.5" r="2.5" fill="currentColor" />
+</svg>;
+
 interface RoleRuntime {
   readonly library: typeof RoleMethodLibrary;
   readonly memory: typeof RoleMethodMemory;
@@ -213,7 +234,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
 
   return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
     {!remembered.length && !savedMethods.length && !recorded.length
-      ? <p className="text-xs text-secondary">{repeatGoal ? COPY.noMatch : COPY.empty}</p> : null}
+      ? repeatGoal ? <p className="text-xs text-secondary">{COPY.noMatch}</p>
+        : <div className="flex items-center gap-2"><EmptyGlyph /><p className="text-xs text-secondary">{COPY.empty}</p></div> : null}
     {recorded.length > 1 || (recorded.length === 1 && savedMethods.length > 1) ? <ul className="flex flex-wrap gap-2">{recorded.map(entry => <li key={entry.id}>
       <button className={BUTTON} type="button" disabled={busy} aria-pressed={program === entry.program}
         onClick={() => chooseProgram(entry.program, null)}>{entry.name}</button>
@@ -233,7 +255,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
     </label> : null}
     {program ? <>
       <fieldset disabled={busy} className="grid gap-1">
-        <legend className="text-xs text-secondary">{COPY.samples}</legend>
+        <legend className="text-xs text-secondary"><SamplesGlyph />{COPY.samples}</legend>
         <p className="text-xs text-secondary">{COPY.samplesPeopleHint}</p>
         <div className="grid max-h-40 grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-x-2 overflow-y-auto">
           {photos.map(photo => <label key={photo.id} className="flex min-h-8 items-center gap-2 text-xs">
@@ -311,7 +333,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
       {targets.length > MAX_ROLE_METHOD_PHOTOS ? <p className="text-xs text-secondary">{COPY.chooseFewer}</p> : null}
       {rows.length ? <p className="text-xs font-medium">{COPY.summary(ready.length, held.length)}</p> : null}
       {ready.length ? <details className="text-xs">
-        <summary className="focus-ring cursor-pointer">{COPY.ready} ({ready.length})</summary>
+        <summary className="focus-ring cursor-pointer"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} />{COPY.ready} ({ready.length})</summary>
         <ul className="grid gap-1">{ready.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
           {rowThumbPair(row.photoId)}
           <span>{title(row.photoId)}</span>
@@ -354,10 +376,14 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
           }
         }, COPY.exportFailed)}>{COPY.exportReady}</button> : null}
       {held.length ? <div className="grid gap-2">
-        <h4 className="text-xs font-medium">{COPY.held}</h4>
+        <h4 className="flex items-center gap-1 text-xs font-medium"><CirclePause data-glyph="held" {...GLYPH} />{COPY.held}</h4>
         <ul className="grid max-h-48 gap-1 overflow-y-auto text-xs">{held.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
           {rowThumbPair(row.photoId)}
-          <strong>{title(row.photoId)}</strong> · {COPY.reasons(row.confidence.reasons)}
+          <strong>{title(row.photoId)}</strong> · {(() => {
+            const sentence = COPY.reasons(row.confidence.reasons);
+            const [kind, Icon] = reasonGlyph(row.confidence.reasons);
+            return <span className="inline-flex items-center gap-1"><span data-glyph={kind} title={sentence} className="inline-flex"><Icon {...GLYPH} /></span>{sentence}</span>;
+          })()}
           {onOpenInAsk ? <button className={`${BUTTON} ml-2`} type="button" disabled={busy} title={PROJECT_METHODS_COPY.openInAskHelp}
             onClick={() => onOpenInAsk(row.photoId)}>{PROJECT_METHODS_COPY.openInAsk}</button> : null}
         </li>)}</ul>
