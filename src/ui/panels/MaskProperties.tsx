@@ -1,4 +1,5 @@
 import * as Popover from '@radix-ui/react-popover';
+import { Link2, Unlink2, X } from 'lucide-react';
 import { useState } from 'react';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -25,6 +26,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
   const destinations = document?.layers.filter(candidate => candidate.id !== layer.id && !candidate.locked) ?? [];
   const destinationId = destinations.some(candidate => candidate.id === copyTarget) ? copyTarget : destinations[0]?.id ?? '';
   const button = 'focus-ring rounded border border-control bg-input px-2 py-1 text-[12px] text-primary hover:bg-hover';
+  const iconButton = 'focus-ring inline-flex items-center justify-center rounded border border-control bg-input p-1.5 text-primary hover:bg-hover';
   return <Popover.Root>
     <Popover.Trigger asChild>
     <button type="button" className="focus-ring shrink-0 rounded border border-border bg-input px-2 py-1 text-left text-[12px] text-primary hover:bg-hover">
@@ -37,13 +39,14 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
       className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[272px] space-y-2 overflow-y-auto rounded border border-border bg-panel p-2 shadow-xl">
     <div className="flex items-center justify-between gap-2 text-[12px] text-primary">
       <span className="font-semibold">{COPY.properties}</span>
-      <Popover.Close className={button} aria-label={COPY.close}>{COPY.close}</Popover.Close>
+      <Popover.Close className={iconButton} aria-label={COPY.close} title={COPY.close}><X size={14} aria-hidden /></Popover.Close>
     </div>
     <div className="flex flex-wrap gap-1">
       <button className={button} type="button" aria-pressed={layer.maskProperties?.inverted ?? false}
         onClick={() => setProperties(layer.id, { inverted: !layer.maskProperties?.inverted })}>{COPY.invert}</button>
-      <button className={button} type="button" aria-pressed={layer.maskLinked}
-        onClick={() => toggleLinked(layer.id)}>{layer.maskLinked ? COPY.linked : COPY.unlinked}</button>
+      <button className={iconButton} type="button" aria-pressed={layer.maskLinked}
+        aria-label={layer.maskLinked ? COPY.linked : COPY.unlinked} title={layer.maskLinked ? COPY.linked : COPY.unlinked}
+        onClick={() => toggleLinked(layer.id)}>{layer.maskLinked ? <Link2 size={14} aria-hidden /> : <Unlink2 size={14} aria-hidden />}</button>
       {(['alone', 'overlay'] as const).map(mode => <button key={mode} className={button} type="button"
         aria-pressed={view.documentId === documentId && view.layerId === layer.id && view.mode === mode}
         onClick={() => view.toggle(documentId, layer.id, mode)}>{mode === 'alone' ? COPY.alone : COPY.overlay}</button>)}

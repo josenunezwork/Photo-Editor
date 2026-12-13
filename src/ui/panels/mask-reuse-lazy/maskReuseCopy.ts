@@ -2,13 +2,13 @@ import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
 export const MASK_REUSE_COPY = {
   title: 'Reuse Mask Coverage',
-  description: 'Create a selection from this layer’s stored mask, then explicitly add that selection as one other layer’s mask.',
+  description: 'Make a selection from this layer’s mask, then add it as a mask on another layer.',
   source: 'Source mask',
   enabled: 'Mask enabled',
-  disabled: 'Mask disabled — uses stored coverage',
+  disabled: 'Mask turned off — its shape is still used',
   replacement: 'Make Selection replaces the current selection. Closing this review does not restore it.',
-  conversion: 'Coverage is resampled through the native source, document and destination grids using 8-bit mask readback. Mask bytes and appearance may differ.',
-  history: `Successful completion normally creates ${countNoun(2, 'native Undo step')}: selection creation, then mask creation. Each step has its own Undo.`,
+  conversion: 'The mask is resized to fit the other layer, so its edges may look slightly different.',
+  history: `This adds ${countNoun(2, 'Undo step')}: one for the selection, then one for the mask.`,
   make: 'Make Selection',
   search: 'Search destination layer paths',
   placeholder: 'Find a destination layer…',
