@@ -33,6 +33,7 @@ import {
   hasRecoverySavepoint,
   noteRecoverySavepoint,
   recoverySavepointCovers,
+  type RecoveryCheckpointWitness,
 } from '@/lib/platform/sessionRecovery';
 import { operationNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
 import {
@@ -3285,7 +3286,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (savedTab && exactSaveSource()) {
           noteRecoverySavepoint(savingTabId, currentDocument, { savedSelections: savingSavedSelections });
           // Only while the tab still shows the saved document: a checkpoint of later edits stays.
-          if (destination === 'on-disk') void clearRecoveryCheckpointAfterCompletedAction(savingTabId,
+          if (destination === 'on-disk') void clearRecoveryCheckpointAfterCompletedAction<RecoveryCheckpointWitness>(savingTabId,
             (tabId, witness) => cleanupRecoveryCheckpoint(tabId, witness, tabStillShowsItsSave(tabId)), reportRecoveryCleanupFailure);
           // `downloadBlob` clicks a synthetic anchor and returns; a blocked
           // download, or one the user cancelled in the browser's own Save
