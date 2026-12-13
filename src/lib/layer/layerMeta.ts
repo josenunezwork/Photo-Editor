@@ -680,7 +680,7 @@ export function layerPanelHeaderControlMeta(
 
     return {
       ariaLabel: 'Blend mode for layer ' + activeLayer.name,
-      tooltip: 'Preview blend modes for ' + activeLayer.name + ' (hover or arrow keys · Enter/Space applies · Esc cancels)',
+      tooltip: 'Blend mode for ' + activeLayer.name + '. Hover a mode to preview it.',
     };
   }
 
