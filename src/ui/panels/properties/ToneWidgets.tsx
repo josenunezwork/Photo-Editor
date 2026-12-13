@@ -1,4 +1,4 @@
-import { CircleHelp, Pipette } from 'lucide-react';
+import { CircleHelp, Pipette, RotateCcw } from 'lucide-react';
 import { useId, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 import { CHANNEL_LABELS } from '@/engine/ops/registry';
@@ -13,7 +13,7 @@ import type {
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { Select, ToggleGroup, Tooltip } from '@/ui/primitives';
-import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber } from './ParameterSliderControls';
+import { EffectDraftSlider, EffectNumberInput } from './ParameterSliderControls';
 import { TooltipButton } from './inspectorPrimitives';
 import {
   CURVE_EDIT_COPY,
@@ -31,7 +31,7 @@ import {
 import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import { AdjustmentDisclosure, ADJUSTMENT_DISCLOSURE_COPY } from './AdjustmentDisclosure';
 import { LEVELS_INLINE_COPY } from './toneWidgetsCopy';
-import { useCurvePointEditing } from './useCurvePointEditing';
+import { formatToneLevel, storedToneValue, toneLevel, useCurvePointEditing } from './useCurvePointEditing';
 import { useCurveInput } from './useCurveInput';
 import { CurvePhotoPicker } from './CurvePhotoPicker';
 
@@ -54,14 +54,20 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
     const step = name === 'gamma' ? 0.01 : 0.001;
     const label = LEVELS_INLINE_COPY.fields[name];
     const gesture = mapEffectGesture(createGesture, (next: number) => ({ ...levels, [channel]: { ...current, [name]: clampFinite(next, min, max) } }));
+    // Gamma is a ratio; the four endpoints show and accept 0-255 levels. The final clamp above
+    // stays in stored 0-1 units, so a rounded on-screen bound can never move a stored endpoint.
+    const level = name !== 'gamma';
+    const fieldGesture = level ? mapEffectGesture(gesture, storedToneValue) : gesture;
     return <div className="grid grid-cols-[minmax(0,1fr)_4rem] items-end gap-x-2" key={name}>
       <div className="min-w-0">
         <span className="block text-[10px] text-muted">{label}</span>
         <EffectDraftSlider createGesture={gesture} constrain={next => clampFinite(next, min, max)}
           label={label} min={name === 'gamma' ? 0.1 : 0} max={name === 'gamma' ? 10 : 1} step={step} value={current[name]} />
       </div>
-      <EffectNumberInput exact createGesture={gesture} label={label + ' value'} min={min} max={max} step={step} value={current[name]}
-        onSet={next => { const handle = gesture(); if (handle?.preview(next)) handle.commit(); }} />
+      <EffectNumberInput exact createGesture={fieldGesture} label={label + ' value'}
+        min={level ? toneLevel(min) : min} max={level ? toneLevel(max) : max} step={level ? 1 : step}
+        value={level ? toneLevel(current[name]) : current[name]}
+        onSet={next => { const handle = fieldGesture(); if (handle?.preview(next)) handle.commit(); }} />
     </div>;
   };
 
@@ -75,13 +81,24 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
     <div className="space-y-1" data-levels-fields="true" key={channel}>
       {field('lowInput')}{field('gamma')}{field('highInput')}{field('lowOutput')}{field('highOutput')}
     </div>
-    <div className="flex justify-between text-[10px] text-muted">
+    <div className="flex justify-between text-[11px] text-secondary">
       {(['Input', 'Output'] as const).map(label => {
         const low = label === 'Input' ? 'lowInput' : 'lowOutput';
         const high = label === 'Input' ? 'highInput' : 'highOutput';
-        return <EffectParameterLabel key={label} label={label} defaultValue={0}
-          value={current[low] === 0 && current[high] === 1 ? 0 : 1}
-          createGesture={mapEffectGesture(createGesture, () => ({ ...levels, [channel]: { ...current, [low]: 0, [high]: 1 } }))} />;
+        const resetLabel = label === 'Input' ? LEVELS_INLINE_COPY.resetInput : LEVELS_INLINE_COPY.resetOutput;
+        const atDefault = current[low] === 0 && current[high] === 1;
+        return <Tooltip content={resetLabel} key={label}>
+          <button aria-label={resetLabel} disabled={atDefault} type="button"
+            className="focus-ring inline-flex h-6 items-center gap-1 rounded px-1.5 transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent [@media(pointer:coarse)]:h-11"
+            data-levels-reset={label.toLowerCase()}
+            onClick={() => {
+              if (atDefault) return;
+              const handle = createGesture();
+              if (handle?.preview({ ...levels, [channel]: { ...current, [low]: 0, [high]: 1 } })) handle.commit();
+            }}>
+            <RotateCcw aria-hidden="true" className="h-3 w-3" />{label}
+          </button>
+        </Tooltip>;
       })}
     </div>
     <AdjustmentDisclosure id="levels-clipping" title={ADJUSTMENT_DISCLOSURE_COPY.clamps}>
@@ -227,7 +244,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
               event.stopPropagation();
               editing.deletePoint(pointId);
             }}
-            aria-label={curvePointLabel(index, formatNumber(point.x), formatNumber(point.y))}
+            aria-label={curvePointLabel(index, formatToneLevel(point.x), formatToneLevel(point.y))}
             aria-description={CURVE_EDIT_COPY.pointHelp}
             role="button"
             r={pointId === selectedPoint?.id ? 6 : 5}

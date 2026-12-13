@@ -11,7 +11,6 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
 import { useEffectDraftGesture, type EffectGestureFactory } from './useEffectDraftGesture';
-import { ADJUSTMENT_CONTROL_COPY } from './adjustmentControlCopy';
 import { curvePointCount, LEVELS_INLINE_COPY, CURVE_EDIT_COPY, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
 
 beforeEach(() => {
@@ -284,7 +283,7 @@ describe('CurvesWidget point interaction', () => {
     expect(currentCurves().value).toHaveLength(3);
     expect(currentCurves().value[1]).toMatchObject({ x: 0.5, y: 0.5 });
     expect(screen.getByText(curvePointCount(3)).getAttribute('role')).toBe('status');
-    expect((screen.getByLabelText('Curve point input') as HTMLInputElement).value).toBe('0.500');
+    expect((screen.getByLabelText('Curve point input') as HTMLInputElement).value).toBe('127.5');
     expect(historySize()).toBe(1);
     expect(useEditorStore.getState().effectDraft).toBeNull();
     const added = currentCurves();
@@ -424,7 +423,7 @@ describe('CurvesWidget point interaction', () => {
     fireEvent.focus(screen.getByLabelText(/Curve point 2,/));
     const input = screen.getByLabelText('Curve point input');
     fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: '0.7' } });
+    fireEvent.change(input, { target: { value: '178.5' } });
     expect(currentCurves().value.find(point => point.id === 'mid')?.x).toBe(0.7);
     expect(useEditorStore.getState().effectDraft?.phase).toBe('active');
     fireEvent.keyDown(input, { key: 'Escape' });
@@ -454,6 +453,16 @@ describe('ToneWidgets coarse-pointer targets', () => {
 });
 
 
+describe('Tone widget plain copy', () => {
+  it('says Clip, names the histogram source plainly and drops the composite jargon', () => {
+    expect([LEVELS_INLINE_COPY.clampInput, LEVELS_INLINE_COPY.clampOutput]).toEqual(['Clip input', 'Clip output']);
+    expect(HISTOGRAM_SOURCE_TOOLTIP).toBe('Read from this layer with its adjustments, not the whole picture');
+    expect(LEVELS_INLINE_COPY.compositeSource).toBe('Whole picture after adjustments');
+    expect(LEVELS_INLINE_COPY.edit).not.toContain('…');
+    expect(CURVE_EDIT_COPY.help).not.toContain('1/255');
+  });
+});
+
 describe('Levels endpoint numeric controls', () => {
   beforeEach(() => {
     vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
@@ -461,14 +470,19 @@ describe('Levels endpoint numeric controls', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('types an endpoint and resets the pair with a single undoable label action', () => {
+  it('types an endpoint and resets the pair with a single undoable reset button', () => {
     const editor = levelsFixture();
     const input = screen.getByRole('spinbutton', { name: 'Input black value' });
-    fireEvent.change(input, { target: { value: '0.2' } });
+    const reset = screen.getByRole('button', { name: LEVELS_INLINE_COPY.resetInput }) as HTMLButtonElement;
+    expect(reset.disabled).toBe(true);
+    expect(reset.querySelector('svg')).not.toBeNull();
+    fireEvent.change(input, { target: { value: '51' } });
     fireEvent.blur(input);
     expect(editor.levels().value.lowInput).toBe(0.2);
     expect(historySize()).toBe(1);
-    fireEvent.doubleClick(screen.getByRole('button', { name: ADJUSTMENT_CONTROL_COPY.resetLabel('Input') }));
+    expect(reset.disabled).toBe(false);
+    expect((screen.getByRole('button', { name: LEVELS_INLINE_COPY.resetOutput }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(reset);
     expect(editor.levels().value.lowInput).toBe(0);
     expect(editor.levels().value.highInput).toBe(1);
     expect(historySize()).toBe(2);
@@ -483,15 +497,16 @@ describe('Levels inline number fields', () => {
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+  // The four endpoints are typed as 0-255 levels and stored as 0-1; Gamma is typed as stored.
   it.each([
-    ['Input black', 'lowInput', 0.15], ['Gamma', 'gamma', 1.45], ['Input white', 'highInput', 0.85],
-    ['Output black', 'lowOutput', 0.1], ['Output white', 'highOutput', 0.9],
-  ] as const)('edits %s through one reversible native gesture', (label, field, value) => {
+    ['Input black', 'lowInput', 38.25, 0.15], ['Gamma', 'gamma', 1.45, 1.45], ['Input white', 'highInput', 216.75, 0.85],
+    ['Output black', 'lowOutput', 25.5, 0.1], ['Output white', 'highOutput', 229.5, 0.9],
+  ] as const)('edits %s through one reversible native gesture', (label, field, typed, value) => {
     const editor = levelsFixture();
     const original = editor.levels();
     const fieldLabel = LEVELS_INLINE_COPY.fields[field];
     const input = screen.getByRole('spinbutton', { name: fieldLabel + ' value' });
-    fireEvent.change(input, { target: { value: String(value) } });
+    fireEvent.change(input, { target: { value: String(typed) } });
     expect(editor.levels()).toEqual(original);
     expect(historySize()).toBe(0);
     fireEvent.blur(input);
@@ -511,7 +526,7 @@ describe('Levels inline number fields', () => {
     await user.click(screen.getByRole('option', { name: 'Alpha' }));
     const original = editor.levels();
     const input = screen.getByRole('spinbutton', { name: LEVELS_INLINE_COPY.fields.lowInput + ' value' });
-    fireEvent.change(input, { target: { value: '0.25' } });
+    fireEvent.change(input, { target: { value: '63.75' } });
     fireEvent.blur(input);
     expect(editor.levels().alpha.lowInput).toBe(0.25);
     expect(editor.levels().value).toEqual(original.value);
@@ -523,13 +538,28 @@ describe('Levels inline number fields', () => {
     expect(editor.levels()).toEqual(original);
   });
 
-  it('shows the complete stored number rather than rounding an exact field', () => {
+  it('shows stored endpoints as 0-255 levels: black input 0.2 reads 51', () => {
+    const editor = levelsFixture();
+    act(() => useEditorStore.getState().setEffectParam(editor.layerId, editor.nodeId, 'levels', {
+      ...editor.levels(), value: { ...editor.levels().value, lowInput: 0.2, gamma: 1.3, highOutput: 0.5 },
+    }));
+    const value = (field: keyof typeof LEVELS_INLINE_COPY.fields) =>
+      (screen.getByRole('spinbutton', { name: LEVELS_INLINE_COPY.fields[field] + ' value' }) as HTMLInputElement).value;
+    expect(value('lowInput')).toBe('51');
+    expect(value('highInput')).toBe('255');
+    expect(value('gamma')).toBe('1.3');
+    expect(value('lowOutput')).toBe('0');
+    expect(value('highOutput')).toBe('127.5');
+  });
+
+  it('keeps the stored number exact when the 0-255 field rounds its display', () => {
     const editor = levelsFixture();
     act(() => useEditorStore.getState().setEffectParam(editor.layerId, editor.nodeId, 'levels', {
       ...editor.levels(), value: { ...editor.levels().value, lowInput: 0.123456789 },
     }));
     const input = screen.getByRole('spinbutton', { name: LEVELS_INLINE_COPY.fields.lowInput + ' value' }) as HTMLInputElement;
-    expect(input.value).toBe('0.123456789');
+    expect(input.value).toBe('31.5');
+    input.focus();
     useEditorStore.getState().clearHistory();
     fireEvent.blur(input);
     expect(historySize()).toBe(0);
@@ -539,11 +569,11 @@ describe('Levels inline number fields', () => {
   it('clamps typed endpoints to the other endpoint and Escape keeps the original', async () => {
     const editor = levelsFixture();
     const input = screen.getByRole('spinbutton', { name: 'Input black value' });
-    fireEvent.change(input, { target: { value: '2' } });
+    fireEvent.change(input, { target: { value: '300' } });
     fireEvent.blur(input);
     expect(editor.levels().value.lowInput).toBe(1);
     input.focus();
-    fireEvent.change(input, { target: { value: '0.2' } });
+    fireEvent.change(input, { target: { value: '51' } });
     await userEvent.setup().keyboard('{Escape}');
     expect(editor.levels().value.lowInput).toBe(1);
     expect(historySize()).toBe(1);
