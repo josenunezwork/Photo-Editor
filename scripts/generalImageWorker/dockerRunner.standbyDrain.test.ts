@@ -90,3 +90,47 @@ describe('drain vs an in-flight layer-source session', () => {
     expect({ ready: runner.standbyStats().ready, containers: fake.containers.size, creates: fake.creates().length }).toEqual({ ready: false, containers: 0, creates: 1 });
   });
 });
+
+describe('drain vs work that starts or finishes around it', () => {
+  it('a session that starts while drain runs does not replenish the standby after drain resolves', async () => {
+    const fake = fakeDocker();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true });
+    await runner.available();
+    // The first standby is still starting, so drain is waiting on it when the session begins.
+    const drained = runner.drain();
+    const controller = new AbortController();
+    const session = runner.withLayerSourceSession('b', controller.signal, run => run(input('b'), controller.signal));
+    await drained;
+    expect(((await session) as { kind: string }).kind).toBe('candidate');
+    await settle();
+    // The session's own parked container is not a standby; only it may remain.
+    expect({ ready: runner.standbyStats().ready, started: runner.standbyStats().started, extra: fake.containers.size - runner.idleStats().current })
+      .toEqual({ ready: false, started: 0, extra: 0 });
+  });
+
+  it('drain during an in-flight initialize leaves no standby container', async () => {
+    const fake = fakeDocker();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true });
+    const ready = runner.available();
+    await runner.drain();
+    await ready;
+    await settle();
+    expect({ ready: runner.standbyStats().ready, containers: fake.containers.size, creates: fake.creates().length }).toEqual({ ready: false, containers: 0, creates: 0 });
+  });
+
+  it('a session that begins after drain has resolved still replenishes the standby', async () => {
+    const fake = fakeDocker();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true });
+    const ready = runner.available();
+    await runner.drain();
+    await ready;
+    await settle();
+    const controller = new AbortController();
+    expect(((await runner.withLayerSourceSession('c', controller.signal, run => run(input('c'), controller.signal))) as { kind: string }).kind).toBe('candidate');
+    await settle();
+    expect(runner.standbyStats().ready).toBe(true);
+    await runner.drain();
+    await settle();
+    expect(fake.containers.size).toBe(0);
+  });
+});

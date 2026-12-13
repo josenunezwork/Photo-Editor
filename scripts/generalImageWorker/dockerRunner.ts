@@ -246,7 +246,10 @@ export class GeneralImageDockerRunner {
   private readonly idleMs: number;
   private standby = null as StandbyLayerSource | null;
   private standbyStart = null as Promise<void> | null;
-  /** Bumped by drain so a standby start that finishes afterwards removes its container instead of parking it. */
+  /**
+   * Bumped when a drain begins and again when it ends. Work that may start a standby captures it when it begins and
+   * starts or parks one only if it is unchanged, so nothing that overlapped a drain leaves a standby behind.
+   */
   private standbyGeneration = 0;
   /** Drains in progress; no standby starts or parks while one runs. */
   private draining = 0;
@@ -293,6 +296,7 @@ export class GeneralImageDockerRunner {
     return !this.quarantined && qualification && this.resolvedImage === qualification.imageId ? qualifiedGeneralImagePythonTools(qualification) : null;
   }
   private async initialize(): Promise<void> {
+    const since = this.standbyGeneration;
     if (!(await stat(this.dockerSocket)).isSocket()) throw new GeneralImageRuntimeUnavailableError();
     const info = await this.command(['info', '--format', '{{json .}}']);
     const daemon: unknown = JSON.parse(info.stdout);
@@ -313,7 +317,7 @@ export class GeneralImageDockerRunner {
       this.heavyMemoryBytes = heavyBytes;
     }
     // The first standby starts now, in the background, so the process's first task finds it (ADR 0264).
-    this.replenishStandby();
+    this.replenishStandby(since);
   }
 
   idleStats(): Readonly<{ current: number; peak: number; max: number }> {
@@ -333,11 +337,13 @@ export class GeneralImageDockerRunner {
     return JSON.stringify([image, cpus, entrypoint, this.label]);
   }
 
-  /** Starts one standby in the background when none is ready or starting. Failures only leave the next frame cold. */
-  private replenishStandby(): void {
-    if (!this.standbyEnabled || this.draining > 0 || this.standby || this.standbyStart || this.legacyImage || this.quarantined || !this.resolvedImage) return;
-    const generation = this.standbyGeneration;
-    const start = this.startStandby(generation).catch(() => undefined).finally(() => {
+  /**
+   * Starts one standby in the background when none is ready or starting. Failures only leave the next frame cold.
+   * `since` is the standby generation the calling work read when it began; a drain since then (or now) refuses the start.
+   */
+  private replenishStandby(since: number): void {
+    if (!this.standbyEnabled || since !== this.standbyGeneration || this.draining > 0 || this.standby || this.standbyStart || this.legacyImage || this.quarantined || !this.resolvedImage) return;
+    const start = this.startStandby(since).catch(() => undefined).finally(() => {
       if (this.standbyStart === start) this.standbyStart = null;
     });
     this.standbyStart = start;
@@ -512,8 +518,8 @@ export class GeneralImageDockerRunner {
     let stderrBytes = 0;
     let leaseStderrStart = 0;
     let wantStandby = false;
-    // A session a drain overlapped does not start a standby after drain's cleanup has run.
-    const generation = this.standbyGeneration;
+    // A session a drain overlapped (begun before it or while it ran) does not start a standby afterwards.
+    const since = this.standbyGeneration;
     const revoke = () => {
       if (!job) return;
       job.cancelled = true;
@@ -725,7 +731,7 @@ export class GeneralImageDockerRunner {
         else await recycle();
       } finally {
         signal.removeEventListener('abort', revoke);
-        if (wantStandby && generation === this.standbyGeneration) this.replenishStandby();
+        if (wantStandby) this.replenishStandby(since);
         if (ranFrame || dockerProcesses > 0) recordWorkerSandbox({ cause, exitCode, peakMemoryBytes,
           stderrBytes: stderrBytes + ((attached?.channel.stderrBytes() ?? 0) - leaseStderrStart), dockerProcesses });
       }
@@ -882,6 +888,7 @@ export class GeneralImageDockerRunner {
       if (results.some(result => result.status === 'rejected') || this.quarantined) throw new Error('Container cleanup requires reconciliation.');
     } finally {
       this.draining--;
+      this.standbyGeneration++;
     }
   }
   private cleanup(job: RunningJob): Promise<void> {
