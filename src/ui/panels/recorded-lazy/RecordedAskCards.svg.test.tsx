@@ -17,6 +17,13 @@ afterEach(() => cleanup());
 
 const snap: RecordedAskSendSnapshotV1 = { sourceId: 'claude', recipient: 'Claude Code', text: 'T', pictureDigest: null };
 
+describe('on-device glyph', () => {
+  it('carries no tick beside the not-sent sentence', () => {
+    const { container } = render(<AskSentNoteV1 attempt={snap} lastSent={null} matches={false} phase="not-sent" />);
+    expect(container.querySelector('svg')?.getAttribute('class') ?? '').not.toMatch(/check/);
+  });
+});
+
 describe('askNoteGlyphV1', () => {
   it('picks one glyph per consent state', () => {
     expect(askNoteGlyphV1('never', null, null, false)).toBe('on-device');
@@ -25,7 +32,7 @@ describe('askNoteGlyphV1', () => {
     expect(askNoteGlyphV1('sent', snap, snap, false)).toBe('stale');
     expect(askNoteGlyphV1('never', null, snap, false)).toBe('stale');
     expect(askNoteGlyphV1('not-sent', snap, null, false)).toBe('on-device');
-    expect(askNoteGlyphV1('not-sent', snap, snap, true)).toBe('sent');
+    expect(askNoteGlyphV1('not-sent', snap, snap, true)).not.toBe('sent');
     expect(askNoteGlyphV1('not-sent', snap, snap, false)).toBe('stale');
     expect(askNoteGlyphV1('unknown', snap, null, false)).toBe('unknown');
   });

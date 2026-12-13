@@ -1,4 +1,4 @@
-import { Bot, CheckCheck, CircleHelp, LaptopMinimalCheck, Send, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Bot, CheckCheck, CircleHelp, Laptop, Send, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { describeRecordedConstraintV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
@@ -44,13 +44,14 @@ export function askNoteGlyphV1(
 ): AskNoteGlyphV1 {
   if (phase === 'sending' && attempt) return 'sending';
   if (phase === 'unknown' && attempt) return 'unknown';
-  if (phase === 'not-sent') return lastSent ? (matches ? 'sent' : 'stale') : 'on-device';
+  // Nothing left this time: never a sent tick, whatever an earlier send did.
+  if (phase === 'not-sent') return lastSent && !matches ? 'stale' : 'on-device';
   if ((phase === 'sent' || phase === 'never') && lastSent) return matches ? 'sent' : 'stale';
   return 'on-device';
 }
 
 const NOTE_GLYPHS: Readonly<Record<AskNoteGlyphV1, LucideIcon>> = {
-  'on-device': LaptopMinimalCheck,
+  'on-device': Laptop,
   sending: Send,
   sent: CheckCheck,
   stale: TriangleAlert,
