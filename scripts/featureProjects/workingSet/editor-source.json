@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b601ca8160dedc14e5efb12af55fcf524377e8df",
-  "editorRevision": "b601ca8160dedc14e5efb12af55fcf524377e8df",
+  "qualifiedBase": "528a025c45f48c6d891660d725923f1c8789cc47",
+  "editorRevision": "528a025c45f48c6d891660d725923f1c8789cc47",
   "files": [
     {
       "path": "index.html",
@@ -7781,8 +7781,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationCopy.ts",
-      "sha256": "0817eb3b2ec01b265181dc7a09ecb8f69877dc8ad806ee8b13b98837baa74656",
-      "bytes": 7730
+      "sha256": "0cee9c00475acb41230150dc2f507db3f939388d3606ca50faeeb19bc225af13",
+      "bytes": 9938
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationFixtures.ts",
@@ -7831,8 +7831,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedDocumentRender.ts",
-      "sha256": "5821563c3537a8f839987633d5a301c060a988bf8ae0c5fd5e90ab5630a93ebf",
-      "bytes": 8719
+      "sha256": "4f7467280f6eb5aabc4fa06882e59bace92b3881454d632123c7908bbd5681fa",
+      "bytes": 9853
     },
     {
       "path": "src/lib/automation/recorded/recordedFromHistory.ts",
@@ -7856,8 +7856,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedReplay.ts",
-      "sha256": "1f8598088b33351447469e602a927f52498c6d207cd0825af611dd365da93280",
-      "bytes": 4193
+      "sha256": "5742ca5553e5862a20f90ccbfebe937edc4c73483d1b346fc0c21e7ef97eecb0",
+      "bytes": 4292
     },
     {
       "path": "src/lib/automation/recorded/recordedReplayPlan.ts",
@@ -7881,8 +7881,8 @@
     },
     {
       "path": "src/lib/automation/recorded/useRecordedReplayDraft.ts",
-      "sha256": "e41430073c3a2099642d7c0c00748d22f11206ae099a9eb1c8cc134984dba627",
-      "bytes": 10053
+      "sha256": "4071f18171de46254709026252729552ee6746a6b66aa62d63989f3ef8a3a57f",
+      "bytes": 10375
     },
     {
       "path": "src/lib/automation/spatial/approvedMaskAuthority.ts",
@@ -18491,8 +18491,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
-      "sha256": "3a2006bc6d22bb964c4fe05b1c8f18ef236724eb2036590aeb9a45b4ff4ed830",
-      "bytes": 37797
+      "sha256": "4770d4f2f0aaa55cdd664a30fb07c60e14c91bc6dd1f6a0c9e11dac86df2d82d",
+      "bytes": 38344
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",
