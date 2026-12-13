@@ -14,11 +14,10 @@ import { readProjectGridView, writeProjectGridView } from './projectGridViewStat
 import { useCullPreviewCache, useCullPreviewPrefetch, useCullPreviewWorkflow } from './useCullPreviewWorkflow';
 import { CullPreviewPane } from './CullPreviewPane';
 import { CullFilmstrip } from './CullFilmstrip';
+import { PRIMARY, SECONDARY } from './projectButtonStyles';
 import { useCullPaneZoom } from './useCullPaneZoom';
 import { useCullArrivalHighlight } from './useCullArrivalHighlight';
 import {
-  CULL_COMPLETE_BODY,
-  CULL_COMPLETE_HEADING,
   CULL_COMPACT_KEY_LEGEND,
   CULL_COMPARE,
   CULL_COMPARE_CHALLENGER,
@@ -28,13 +27,17 @@ import {
   CULL_COMPARE_PIN,
   CULL_COMPARE_PREVIOUS,
   CULL_COMPARE_REFERENCE,
+  CULL_DONE_LABEL,
   CULL_KEY_LEGEND,
   CULL_LOCK_ZOOM,
   CULL_LOCK_ZOOM_HINT,
   CULL_REENTER_LABEL,
+  cullCompleteHeading,
   cullCompleteStatus,
   cullCurrentPhotoStatus,
   cullFocusPhoto,
+  cullTally,
+  cullTallySummary,
 } from './cullModeCopy';
 import {
   CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION,
@@ -193,6 +196,7 @@ export function CullMode() {
   const rootRef = useRef<HTMLDivElement>(null);
   const continueWithoutSavingRef = useRef<HTMLButtonElement>(null);
   const retrySaveRef = useRef<HTMLButtonElement>(null);
+  const doneRef = useRef<HTMLButtonElement>(null);
   const hasDocuments = count > 0;
   useDialogFocusRestore(hasDocuments);
 
@@ -762,6 +766,18 @@ export function CullMode() {
     }
   }, [completedDocumentId, current?.id]);
 
+  // The band's tally reads the photos in view as they are now, so the last
+  // write is already counted when the band appears.
+  const completeTally = useMemo(
+    () => (isComplete ? cullTallySummary(cullTally(documents.map(documentFlag))) : ''),
+    [documents, isComplete],
+  );
+
+  // Done is the next step once every photo is sorted, so it takes focus.
+  useLayoutEffect(() => {
+    if (isComplete) doneRef.current?.focus();
+  }, [isComplete]);
+
   const reenterFinalPhoto = useCallback(() => {
     setCompletedDocumentId(null);
     setLiveStatus('');
@@ -1105,11 +1121,14 @@ export function CullMode() {
       {isComplete ? (
         <section className="flex shrink-0 items-center justify-center gap-3 border-t border-success-border bg-success-surface px-4 py-2" data-cull-complete="true">
           <div className="min-w-0 text-center">
-            <h2 className="text-[12px] font-semibold text-primary">{CULL_COMPLETE_HEADING}</h2>
-            <p className="text-[11px] text-secondary">{CULL_COMPLETE_BODY}</p>
+            <h2 className="text-[12px] font-semibold text-primary">{cullCompleteHeading(count)}</h2>
+            {completeTally ? <p className="text-[11px] text-secondary" data-cull-complete-tally="true">{completeTally}</p> : null}
           </div>
-          <button className="focus-ring shrink-0 rounded border border-success-border bg-panel-raised px-2.5 py-1 text-[12px] font-medium text-primary hover:bg-hover" data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">
+          <button className={SECONDARY} data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">
             {CULL_REENTER_LABEL}
+          </button>
+          <button className={PRIMARY} data-cull-done="true" onClick={onClose} ref={doneRef} type="button">
+            {CULL_DONE_LABEL}
           </button>
         </section>
       ) : null}

@@ -396,14 +396,18 @@ describe('CullMode persistence', () => {
     const root = screen.getByRole('dialog', { name: 'Cull mode' });
     fireEvent.keyDown(root, { key: '5' });
     await act(async () => first.resolve(changed()));
-    expect(document.querySelector('[data-cull-complete]')).toBeTruthy();
+    const band = document.querySelector('[data-cull-complete]');
+    expect(band).toBeTruthy();
+    expect(band?.querySelector('h2')?.textContent).toBe('1 photo sorted');
+    expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('1 unflagged');
+    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
     const status = document.querySelector('[data-cull-current-status]');
     expect(status?.textContent).toBe('Culling complete. “First photo” is the final photo.');
     expect(status?.getAttribute('data-cull-status-generation')).toBe('1');
 
     fireEvent.keyDown(root, { key: '4' });
     expect(setDocumentRating).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Review final photo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review Last Photo' }));
     expect(status?.textContent).toBe('');
     fireEvent.keyDown(root, { key: '4' });
     expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 4);
