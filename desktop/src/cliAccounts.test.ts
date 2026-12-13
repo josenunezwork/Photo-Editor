@@ -182,7 +182,7 @@ describe('status sandbox profile', () => {
     );
   });
   it('refuses a data folder it cannot quote', () => {
-    expect(statusSandboxProfile('/Users/a"b')).toBeNull();
+    expect(statusSandboxProfile('/Users/person"b')).toBeNull();
     expect(statusSandboxProfile('relative/path')).toBeNull();
   });
 });
@@ -219,8 +219,8 @@ describe('sign-in in Terminal', () => {
     }
     const f = fake();
     // Only the npm-global candidate can carry an odd home; give the fake a home with a quote.
-    const quoted = { ...f.deps, home: "/Users/o'brien" };
-    f.installed.set("/Users/o'brien/.local/bin/agy", EXEC);
+    const quoted = { ...f.deps, home: "/Users/test'q" };
+    f.installed.set("/Users/test'q/.local/bin/agy", EXEC);
     await expect(createCliAccounts(quoted).signIn('agy')).rejects.toMatchObject({ desktopCode: 'unavailable' });
     const dollar = { ...f.deps, home: '/Users/$HOME' };
     f.installed.set('/Users/$HOME/.local/bin/agy', EXEC);
