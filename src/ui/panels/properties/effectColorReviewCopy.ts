@@ -2,7 +2,7 @@ export const EFFECT_COLOR_REVIEW_COPY = {
   launch: 'Edit Color…',
   launchLabel: (parameter: string) => `Edit “${parameter}” color`,
   loading: 'Opening color…',
-  closeLoading: 'Close Color Review',
+  closeLoading: 'Cancel',
   loadFailed: 'Could not open. Close this and try again; the color picker still works.',
   unavailable: 'Select one effect on an unlocked layer and finish any preview or number entry first. Only solid six-digit HEX colors can be edited here; the color picker still works.',
   retired: 'The effect changed while this was open. Close it and open it again from Properties.',
@@ -14,6 +14,6 @@ export const EFFECT_COLOR_REVIEW_COPY = {
   foreground: 'Foreground',
   background: 'Background',
   saved: (index: number) => `Saved color ${index}`,
-  latest: 'Latest readout',
-  pinned: (index: number) => `Pinned readout ${index}`,
+  latest: 'Last pick',
+  pinned: (index: number) => `Saved pick ${index}`,
 } as const;

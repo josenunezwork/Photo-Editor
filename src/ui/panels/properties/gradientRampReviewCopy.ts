@@ -1,7 +1,7 @@
 export const GRADIENT_RAMP_REVIEW_COPY = {
   launch: 'Edit Ramp…',
   loading: 'Opening ramp…',
-  closeLoading: 'Cancel Ramp Review',
+  closeLoading: 'Cancel',
   loadFailed: 'Could not open. The quick controls still work.',
   unavailable: 'This ramp cannot be edited here. Finish any preview and use an unlocked Gradient Map.',
   retired: 'The effect changed while this was open. Close it and open it again from Properties.',
