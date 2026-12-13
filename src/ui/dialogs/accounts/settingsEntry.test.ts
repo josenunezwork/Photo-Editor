@@ -7,7 +7,7 @@ import { OPEN_SETTINGS_EVENT, appHeaderName, setupAccountsHint, useOpenSettingsE
 describe('settings entry', () => {
   it('the native Settings… item reaches the page through one window event', () => {
     const onOpen = vi.fn();
-    const { unmount } = renderHook(() => useOpenSettingsEvent(onOpen));
+    const { unmount } = renderHook(() => useOpenSettingsEvent(onOpen, true));
     window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT));
     expect(onOpen).toHaveBeenCalledTimes(1);
     unmount();
