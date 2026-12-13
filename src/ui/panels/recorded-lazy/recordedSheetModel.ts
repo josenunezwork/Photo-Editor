@@ -476,7 +476,7 @@ export interface RecordedCheckSuggestionV1 {
 /** The line for a check with no suggestion: says how many of the asked steps the model answered, never more. */
 export function recordedCheckNoChangeCopyV1(
   askedStepIds: readonly string[],
-  answer: Readonly<{ answers: readonly Readonly<{ stepId: string }>[] }>,
+  answer: Readonly<{ answers: readonly Readonly<{ stepId: string; choice: number }>[] }>,
 ): string {
   const asked = new Set(askedStepIds);
   const answered = new Set(answer.answers.map((entry) => entry.stepId).filter((id) => asked.has(id))).size;
