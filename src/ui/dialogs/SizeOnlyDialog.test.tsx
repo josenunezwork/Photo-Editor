@@ -1,31 +1,31 @@
 // @vitest-environment jsdom
 //
-// The Constrain proportions row is a bordered frame whose real focus lands on a
-// transparent inner checkbox, so its indication has to come from the wrapper.
-// It asked for one with `focus-within:ring-focus` — and `ring-focus` is not a
-// class: Tailwind emits no rule for it, so that control shipped with no focus
-// indication at all. `.focus-ring-within` in index.css is defined for exactly
-// this shape.
-import { cleanup, render, screen, within } from '@testing-library/react';
+// Proportions are kept by a chain-link toggle between Width and Height, not a
+// "Constrain proportions" checkbox row under the anchor pad. The toggle is the
+// focused element itself, so its ring comes from its own `focus-ring` class
+// (`ring-focus` is not a class: Tailwind emits no rule for it, and an earlier
+// row shipped with no focus indication because of it).
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/ui/primitives';
 
+import { DocumentSizeDialog } from './DocumentSizeDialog';
 import { SizeOnlyDialog } from './SizeOnlyDialog';
 
 afterEach(cleanup);
 
-function renderSizeDialog(anchored = false) {
+function renderSizeDialog(anchored = false, aspectLocked = true, onAspectLockedChange = vi.fn()) {
   render(
     <TooltipProvider>
       <SizeOnlyDialog
         actionLabel="Resize"
-        aspectLocked
+        aspectLocked={aspectLocked}
         height={768}
         // The anchor pad is Canvas Size's half of the dialog and renders only
         // when both anchor props are supplied.
         {...(anchored ? { anchor: 'center' as const, onAnchorChange: vi.fn() } : {})}
-        onAspectLockedChange={vi.fn()}
+        onAspectLockedChange={onAspectLockedChange}
         onHeightChange={vi.fn()}
         onOpenChange={vi.fn()}
         onSubmit={vi.fn()}
@@ -42,7 +42,7 @@ function renderSizeDialog(anchored = false) {
  * The coarse-pointer floor, on the controls the tablet tour caught below it.
  *
  * On the 1024x768 touch tablet Cancel and Apply measured 44px while the nine
- * anchor cells measured 24x24 and the Constrain proportions row 32 — a dialog
+ * anchor cells measured 24x24 and the proportions control 32 — a dialog
  * where the actions clear the floor and everything the user touches first does
  * not. Fine-pointer density is deliberately untouched, so each assertion reads
  * the arbitrary variant rather than a height: a test that accepted a bare
@@ -57,18 +57,6 @@ const ANCHOR_PAD_PX = 4;
 function anchorPadSize(cell: number): number {
   return cell * 3 + ANCHOR_GAP_PX * 2 + ANCHOR_PAD_PX * 2;
 }
-
-describe('SizeOnlyDialog constrain-proportions row', () => {
-  it('wears a focus ring that the stylesheet actually emits', () => {
-    renderSizeDialog();
-
-    const wrapper = screen.getByRole('checkbox', { name: 'Constrain proportions' }).closest('label');
-
-    expect(wrapper?.className).toContain('focus-ring-within');
-    // The dead name, kept out by assertion rather than by memory.
-    expect(wrapper?.className).not.toContain('ring-focus');
-  });
-});
 
 describe('SizeOnlyDialog coarse-pointer targets', () => {
   it('raises every anchor cell on a coarse pointer and leaves the fine pointer alone', () => {
@@ -103,16 +91,14 @@ describe('SizeOnlyDialog coarse-pointer targets', () => {
     );
   });
 
-  it('lets the Constrain proportions row grow on touch instead of clipping', () => {
+  it('raises the Keep proportions toggle to the 44px floor on a coarse pointer only', () => {
     renderSizeDialog();
 
-    const row = screen.getByRole('checkbox', { name: 'Constrain proportions' }).closest('label');
+    const toggle = screen.getByRole('button', { name: 'Keep proportions' });
 
-    expect(row?.className).toContain('[@media(pointer:coarse)]:min-h-11');
-    // `min-h`, never `h`: a fixed height wins the cascade over min-height and
-    // would clip a wrapped label back to one 32px line.
-    expect(row?.className).toContain('min-h-8');
-    expect(row?.className).not.toMatch(/(?:^| )h-(?:8|11)(?: |$)/u);
+    expect(toggle.className).toContain('[@media(pointer:coarse)]:h-11');
+    expect(toggle.className).toContain('[@media(pointer:coarse)]:w-11');
+    expect(toggle.className).not.toMatch(/(?:^| )[hw]-11(?: |$)/u);
   });
 });
 
@@ -161,13 +147,70 @@ describe('SizeOnlyDialog form pattern (E2-6)', () => {
     expect(within(dialog).getAllByText('px')).toHaveLength(2);
   });
 
-  it('puts the proportions box at the left of its label and draws no bordered box around it', () => {
+});
+
+describe('SizeOnlyDialog keep-proportions link', () => {
+  it('shows a pressed Keep proportions toggle between Width and Height and no checkbox row', () => {
     renderSizeDialog();
 
-    const wrapper = screen.getByRole('checkbox', { name: 'Constrain proportions' }).closest('label');
+    const toggle = screen.getByRole('button', { name: 'Keep proportions' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('checkbox', { name: 'Constrain proportions' })).toBeNull();
+    expect(screen.queryByText('Constrain proportions')).toBeNull();
 
-    expect(wrapper?.firstElementChild?.getAttribute('type')).toBe('checkbox');
-    expect(wrapper?.className).not.toMatch(/\bborder-border\b/);
-    expect(wrapper?.className).not.toMatch(/\bbg-input\b/);
+    // In place: after the Width field and before the Height field.
+    const width = screen.getByRole('spinbutton', { name: 'Width in pixels' });
+    const height = screen.getByRole('spinbutton', { name: 'Height in pixels' });
+    expect(width.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toggle.compareDocumentPosition(height) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('unlinks on press and links again from the off state', () => {
+    const onLocked = vi.fn();
+    renderSizeDialog(false, true, onLocked);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep proportions' }));
+    expect(onLocked).toHaveBeenCalledTimes(1);
+    expect(onLocked).toHaveBeenCalledWith(false);
+    cleanup();
+
+    const onUnlocked = vi.fn();
+    renderSizeDialog(false, false, onUnlocked);
+    const toggle = screen.getByRole('button', { name: 'Keep proportions' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(toggle);
+    expect(onUnlocked).toHaveBeenCalledWith(true);
+  });
+
+  it('carries its own focus ring', () => {
+    renderSizeDialog();
+
+    const toggle = screen.getByRole('button', { name: 'Keep proportions' });
+    expect(toggle.className).toMatch(/(?:^| )focus-ring(?: |$)/u);
+    expect(toggle.className).not.toContain('ring-focus');
+  });
+
+  it('is not drawn in New Document', () => {
+    render(
+      <TooltipProvider>
+        <DocumentSizeDialog
+          actionLabel="Create"
+          dpi={72}
+          fill="white"
+          height={768}
+          onFillChange={vi.fn()}
+          onHeightChange={vi.fn()}
+          onOpenChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onWidthChange={vi.fn()}
+          open
+          setDpi={vi.fn()}
+          title="New Document"
+          width={1024}
+        />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByRole('spinbutton', { name: 'Width in pixels' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Keep proportions' })).toBeNull();
   });
 });

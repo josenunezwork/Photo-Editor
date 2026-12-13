@@ -1,6 +1,7 @@
 import { useRef, type Ref } from 'react';
+import { Link2, Unlink2 } from 'lucide-react';
 
-import { DialogButtons, Dialog, DraftNumberInput, Tooltip } from '@/ui/primitives';
+import { DialogButtons, Dialog, DraftNumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 
 const canvasAnchorOptions: Array<{ value: CanvasAnchor; label: string }> = [
@@ -63,6 +64,11 @@ export function SizeOnlyDialog({
         }}
       >
         <SizeFields
+          aspectLink={
+            aspectLocked !== undefined && onAspectLockedChange
+              ? { locked: aspectLocked, onLockedChange: onAspectLockedChange }
+              : undefined
+          }
           height={height}
           onHeightChange={onHeightChange}
           onWidthChange={onWidthChange}
@@ -101,17 +107,6 @@ export function SizeOnlyDialog({
             </div>
           </div>
         ) : null}
-        {aspectLocked !== undefined && onAspectLockedChange ? (
-          <label className="focus-ring-within flex min-h-8 cursor-pointer items-center gap-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11">
-            <input
-              checked={aspectLocked}
-              className="h-3.5 w-3.5 shrink-0 accent-[var(--accent)]"
-              onChange={(event) => onAspectLockedChange(event.currentTarget.checked)}
-              type="checkbox"
-            />
-            <span>Constrain proportions</span>
-          </label>
-        ) : null}
         {sizeHint ? (
           <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
             <div className="text-muted">{summaryLabel}</div>
@@ -125,12 +120,18 @@ export function SizeOnlyDialog({
 }
 
 export function SizeFields({
+  aspectLink,
   height,
   onHeightChange,
   onWidthChange,
   width,
   widthInputRef,
 }: {
+  /**
+   * A chain-link toggle between W and H that keeps the two in proportion. Absent
+   * (New Document) the fields render exactly as a plain two-column pair.
+   */
+  aspectLink?: { locked: boolean; onLockedChange: (locked: boolean) => void };
   height: number;
   onHeightChange: (height: number) => void;
   onWidthChange: (width: number) => void;
@@ -140,22 +141,49 @@ export function SizeFields({
 }) {
   // Draft-then-commit, not per-keystroke: Backspace used to resolve to
   // Number('') === 0 and snap the field to 1, dragging the linked dimension with
-  // it under Constrain proportions, and nothing clamped an over-large entry, so
+  // it under the proportions link, and nothing clamped an over-large entry, so
   // the Result guide could describe a size the dialog would then refuse.
+  const widthField = (
+    <div className="flex min-w-0 items-center gap-2">
+      <div className="min-w-0 flex-1">
+        <DraftNumberInput aria-label="Width in pixels" inputRef={widthInputRef} label="Width" min={1} max={16384} onCommit={onWidthChange} value={width} />
+      </div>
+      <span className="text-[11px] text-secondary">px</span>
+    </div>
+  );
+  const heightField = (
+    <div className="flex min-w-0 items-center gap-2">
+      <div className="min-w-0 flex-1">
+        <DraftNumberInput aria-label="Height in pixels" label="Height" min={1} max={16384} onCommit={onHeightChange} value={height} />
+      </div>
+      <span className="text-[11px] text-secondary">px</span>
+    </div>
+  );
+  if (!aspectLink) {
+    return (
+      <div className="grid grid-cols-2 gap-3">
+        {widthField}
+        {heightField}
+      </div>
+    );
+  }
+  const { locked, onLockedChange } = aspectLink;
   return (
-    <div className="grid grid-cols-2 gap-3">
-      <div className="flex min-w-0 items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <DraftNumberInput aria-label="Width in pixels" inputRef={widthInputRef} label="Width" min={1} max={16384} onCommit={onWidthChange} value={width} />
-        </div>
-        <span className="text-[11px] text-secondary">px</span>
-      </div>
-      <div className="flex min-w-0 items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <DraftNumberInput aria-label="Height in pixels" label="Height" min={1} max={16384} onCommit={onHeightChange} value={height} />
-        </div>
-        <span className="text-[11px] text-secondary">px</span>
-      </div>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+      {widthField}
+      {/* The name stays "Keep proportions" in both states; aria-pressed carries on/off. */}
+      <TooltipIconButton
+        active={locked}
+        className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        label="Keep proportions"
+        onClick={() => onLockedChange(!locked)}
+        side="bottom"
+        size="sm"
+        tooltip={locked ? 'Keep proportions' : 'Proportions unlinked'}
+      >
+        {locked ? <Link2 aria-hidden size={14} /> : <Unlink2 aria-hidden size={14} />}
+      </TooltipIconButton>
+      {heightField}
     </div>
   );
 }

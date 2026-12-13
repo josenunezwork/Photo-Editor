@@ -207,9 +207,9 @@ describe('MenuBar lazy dialog group', () => {
       await user.click(bottomRight);
       expect(bottomRight.getAttribute('aria-pressed')).toBe('true');
     } else {
-      const lock = dialog.getByRole('checkbox', { name: 'Constrain proportions' }) as HTMLInputElement;
+      const lock = dialog.getByRole('button', { name: 'Keep proportions' });
       await user.click(lock);
-      expect(lock.checked).toBe(!defaultLock);
+      expect(lock.getAttribute('aria-pressed')).toBe(String(!defaultLock));
     }
 
     // Non-geometry revisions can replace the document while a dialog is open.
@@ -225,8 +225,8 @@ describe('MenuBar lazy dialog group', () => {
     if (defaultLock === undefined) {
       expect(reopened.getByRole('button', { name: 'Anchor Center' }).getAttribute('aria-pressed')).toBe('true');
     } else {
-      const lock = reopened.getByRole('checkbox', { name: 'Constrain proportions' }) as HTMLInputElement;
-      expect(lock.checked).toBe(defaultLock);
+      const lock = reopened.getByRole('button', { name: 'Keep proportions' });
+      expect(lock.getAttribute('aria-pressed')).toBe(String(defaultLock));
     }
     expect(useEditorStore.getState().document).toBe(revised);
     expect(useEditorStore.getState().history).toBe(history);
