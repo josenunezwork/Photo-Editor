@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b0d371b39dbef64564e09893920364fd01abab94",
-  "editorRevision": "b0d371b39dbef64564e09893920364fd01abab94",
+  "qualifiedBase": "f36d84f621de56a451e77a02de3dc0dbf5a4885d",
+  "editorRevision": "f36d84f621de56a451e77a02de3dc0dbf5a4885d",
   "files": [
     {
       "path": "index.html",
@@ -7781,8 +7781,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationCopy.ts",
-      "sha256": "0cee9c00475acb41230150dc2f507db3f939388d3606ca50faeeb19bc225af13",
-      "bytes": 9938
+      "sha256": "fffe3e90c28ff015daff7dfc3cbea26e23b5fcf3c302ce74da0a9f3adde7d2d0",
+      "bytes": 10139
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationFixtures.ts",
