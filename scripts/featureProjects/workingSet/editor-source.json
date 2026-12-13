@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1ab3bd67077f950e323c4c0e87c5cc043ad5c7b2",
-  "editorRevision": "1ab3bd67077f950e323c4c0e87c5cc043ad5c7b2",
+  "qualifiedBase": "f1b65a4d0dfb251aeb7a1ce726dd1f52fb7b4108",
+  "editorRevision": "f1b65a4d0dfb251aeb7a1ce726dd1f52fb7b4108",
   "files": [
     {
       "path": "index.html",
@@ -17296,8 +17296,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedHeldBox.ts",
-      "sha256": "decf62f4a6362764aa220dfb31cc5a0cc9ee900169b549b498549b38275d3d87",
-      "bytes": 2806
+      "sha256": "427291fc5971724f7bb5ba6e659caf169a6f40cab8ae54a2fa84445a9458feb2",
+      "bytes": 5177
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedPictureCopy.ts",
