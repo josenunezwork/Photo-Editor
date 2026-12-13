@@ -53,8 +53,14 @@ describe('project Run Automation… routing', () => {
     render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storageWith([])} />);
     expect(await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.empty)).toBeTruthy();
     cleanup();
-    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storageWith([{ bad: true }])} />);
+    // A stored value that is not a list at all is the only "cannot be read" case now.
+    const notAList = { getItem: (key: string) => (key === RECORDED_AUTOMATIONS_STORAGE_KEY ? '{"bad":true}' : null), setItem: vi.fn(), removeItem: vi.fn() };
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={notAList} />);
     expect(await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.unreadable)).toBeTruthy();
+    cleanup();
+    // One unreadable row is kept in storage but no longer hides the readable ones (u-steerrows).
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storageWith([{ bad: true }, roleOnly])} />);
+    expect(await screen.findByRole('button', { name: 'Brighten' })).toBeTruthy();
   });
 
   it('a recipe-batch automation is refused plainly in the picker, never handed to the generic recipe dialog', async () => {
