@@ -2,9 +2,9 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const BRAND_KITS_COPY = Object.freeze({
   open: 'Brand Kits…',
-  openHint: 'Saved looks with your brand colours, ready to start any project',
+  openHint: 'Saved looks with your brand colors, ready to start any project',
   title: 'Brand Kits',
-  description: 'A brand kit keeps one saved look and your brand colours. Start a project from it in Make a Consistent Set. Kits stay on this device.',
+  description: 'A brand kit keeps one saved look and your brand colors. Use it from Looks… in any project. Kits stay on this device.',
   empty: 'No brand kits yet. Make one from a look you saved in any project.',
   unreadable: 'The editor couldn’t read your saved brand kits, so it won’t change them.',
   skipped: (count: number) => `${countNoun(count, 'kit')} from a newer version ${count === 1 ? 'is' : 'are'} kept but not shown.`,
@@ -24,15 +24,15 @@ export const BRAND_KITS_COPY = Object.freeze({
   looksLoading: 'Loading saved looks…',
   looksFailed: 'The editor couldn’t read saved looks from your projects.',
   noLooks: 'Save a look in a project first, then make a brand kit from it.',
-  swatchesLabel: 'Brand colours',
-  swatchesHint: 'Up to 8 hex colours, separated by commas, such as #ffffff, #f4f3ef',
+  swatchesLabel: 'Brand Colors',
+  swatchesHint: 'Up to 8 hex colors, separated by commas, such as #ffffff, #f4f3ef',
   save: 'Save Brand Kit',
   saving: 'Saving…',
   cancel: 'Cancel',
   errors: Object.freeze({
     name: 'Give the kit a name.',
     look: 'Choose a saved look.',
-    swatches: 'Use up to 8 colours written as hex, such as #f4f3ef.',
+    swatches: 'Use up to 8 colors written as hex, such as #f4f3ef.',
     lookUnreadable: 'That look can’t be kept in a brand kit.',
     invalid: 'The brand kit could not be saved.',
     tooMany: 'You have the most brand kits this device keeps. Delete one first.',
@@ -49,7 +49,7 @@ export const BRAND_KITS_COPY = Object.freeze({
   deleteTitle: 'Delete Brand Kit?',
   deleteBody: (name: string) => `“${name}” will be removed from this device. Projects that already use its look keep it. This can’t be undone.`,
   deleteConfirm: 'Delete Brand Kit',
-  /* Shown in Make a Consistent Set. */
+  /* Shown in Looks. */
   startTitle: 'Start from a brand kit',
   startHelp: 'Copies the kit’s look. Try it on this project’s samples before you apply it.',
   startKit: (name: string) => `Start from ${name}`,
