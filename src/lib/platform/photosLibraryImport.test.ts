@@ -1,6 +1,8 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 
 import { webPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+import { OPEN_MAX_ATTEMPTS, OPEN_RETRY_MS } from '@/lib/platform/desktopFileOpen';
 import { canImportFromPhotos, importFromPhotos, PHOTOS_IMPORT_MAX } from './photosLibraryImport';
 
 const CLICK = { isTrusted: true };
@@ -57,5 +59,70 @@ describe('Import from Photos', () => {
     expect(await importFromPhotos(undefined as unknown as { isTrusted: boolean }, { host: f.host, drop })).toEqual({ status: 'refused' });
     expect(f.pick).not.toHaveBeenCalled();
     expect(drop).not.toHaveBeenCalled();
+  });
+
+  describe('queued delivery (the Finder-open retry)', () => {
+    const one = () => fakeHost({ ok: true, value: { items: [{ name: 'a.png', bytes: Uint8Array.from([1]) }] } });
+    function timers() {
+      const queue: Array<{ fn: () => void; ms: number }> = [];
+      return { queue, setTimer: (fn: () => void, ms: number) => { queue.push({ fn, ms }); return queue.length; } };
+    }
+
+    it('keeps the picks and delivers them once the editor takes the drop', async () => {
+      const t = timers();
+      let ready = false;
+      const drop = vi.fn((_files: readonly File[]) => ready);
+      const pending = importFromPhotos(CLICK, { host: one().host, drop, retry: true, setTimer: t.setTimer });
+      await vi.waitFor(() => { expect(t.queue.length).toBe(1); });
+      expect(t.queue[0]!.ms).toBe(OPEN_RETRY_MS);
+      t.queue.shift()!.fn();
+      await vi.waitFor(() => { expect(t.queue.length).toBe(1); });
+      ready = true;
+      t.queue.shift()!.fn();
+      expect(await pending).toEqual({ status: 'imported', count: 1 });
+      expect(drop).toHaveBeenCalledTimes(3);
+      expect(drop.mock.calls[2]![0].map(file => file.name)).toEqual(['a.png']);
+    });
+
+    it('gives up as not-taken after the same attempt ceiling the Finder path uses', async () => {
+      const t = timers();
+      const drop = vi.fn((_files: readonly File[]) => false);
+      const pending = importFromPhotos(CLICK, { host: one().host, drop, retry: true, setTimer: t.setTimer });
+      for (let i = 0; i < OPEN_MAX_ATTEMPTS - 1; i++) {
+        await vi.waitFor(() => { expect(t.queue.length).toBe(1); });
+        t.queue.shift()!.fn();
+      }
+      expect(await pending).toEqual({ status: 'not-taken', count: 1 });
+      expect(drop).toHaveBeenCalledTimes(OPEN_MAX_ATTEMPTS);
+      expect(t.queue.length).toBe(0);
+    });
+
+    it('retries the default editor drop (no injected drop) without being asked', async () => {
+      const t = timers();
+      const seen: boolean[] = [];
+      // jsdom has no DataTransfer/DragEvent; the drop path needs only a cancelable event.
+      vi.stubGlobal('DataTransfer', class { readonly items = { add: () => undefined }; });
+      vi.stubGlobal('DragEvent', class extends Event {});
+      const onDrop = (event: Event) => { seen.push(true); if (seen.length >= 2) event.preventDefault(); };
+      window.addEventListener('drop', onDrop);
+      try {
+        const pending = importFromPhotos(CLICK, { host: one().host, setTimer: t.setTimer });
+        await vi.waitFor(() => { expect(t.queue.length).toBe(1); });
+        t.queue.shift()!.fn();
+        expect(await pending).toEqual({ status: 'imported', count: 1 });
+        expect(seen.length).toBe(2);
+      } finally {
+        window.removeEventListener('drop', onDrop);
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('does not retry a caller-supplied drop that refuses (its target is gone)', async () => {
+      const t = timers();
+      const drop = vi.fn((_files: readonly File[]) => false);
+      expect(await importFromPhotos(CLICK, { host: one().host, drop, setTimer: t.setTimer })).toEqual({ status: 'not-taken', count: 1 });
+      expect(drop).toHaveBeenCalledTimes(1);
+      expect(t.queue.length).toBe(0);
+    });
   });
 });
