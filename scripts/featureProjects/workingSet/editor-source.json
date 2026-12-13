@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0a7b0088fb967edbd990551a1616ab9333bae7b4",
-  "editorRevision": "0a7b0088fb967edbd990551a1616ab9333bae7b4",
+  "qualifiedBase": "fe79d7d44c011052b8f3c376546316d72c3469fe",
+  "editorRevision": "fe79d7d44c011052b8f3c376546316d72c3469fe",
   "files": [
     {
       "path": "index.html",
@@ -16316,8 +16316,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "b2fc11bd1d2df13a0032f3a53f63f3466afdaabc10bfe643e536c0e94df5d382",
-      "bytes": 91801
+      "sha256": "7cafc8e9599d854a95c614625fb481e2bcd8ce64aa6110eb8263b82b92d5d660",
+      "bytes": 91819
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",
@@ -17266,8 +17266,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx",
-      "sha256": "275beb5abf48d05d7a4c3d9f6db1b29ce6dbed4d1104ec5f197ef886d5db9b8e",
-      "bytes": 6707
+      "sha256": "4d23a27a0eb3389fc9ec8485bb800f684f6325d9d8818519e12cc24527391639",
+      "bytes": 6765
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationSheet.tsx",
