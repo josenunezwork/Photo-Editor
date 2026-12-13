@@ -24,6 +24,12 @@ import {
   CULL_COMPARE_HINT,
   CULL_COMPARE_KEY_LEGEND,
   CULL_COMPARE_NEXT,
+  CULL_FLAG_GROUP,
+  CULL_NAVIGATE_GROUP,
+  CULL_NEXT_PHOTO,
+  CULL_PREVIOUS_PHOTO,
+  CULL_RATE_GROUP,
+  CULL_CLOSE_BLOCKED,
   CULL_COMPARE_PIN,
   CULL_COMPARE_PREVIOUS,
   CULL_COMPARE_REFERENCE,
@@ -933,7 +939,7 @@ export function CullMode() {
         </div>
         <span aria-atomic="true" className="sr-only" data-cull-current-status="true" data-cull-status-generation={liveStatusGeneration.toString()} role="status">{liveStatus}</span>
 
-        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label="Rate this document" data-cull-rating="true">
+        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label={CULL_RATE_GROUP} data-cull-rating="true">
           {[1, 2, 3, 4, 5].map((star) => {
             const filled = rating !== null && star <= rating;
             return (
@@ -958,7 +964,7 @@ export function CullMode() {
           })}
         </div>
 
-        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-4" role="group" aria-label="Flag this document" data-cull-flag="true">
+        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-4" role="group" aria-label={CULL_FLAG_GROUP} data-cull-flag="true">
           <button
             aria-label="Flag as pick"
             title="Flag as pick (P)"
@@ -999,11 +1005,11 @@ export function CullMode() {
           </button>
         </div>
 
-        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-4" aria-label="Navigate documents" role="group">
-          <button aria-disabled={interactionBlocked} aria-label={comparison ? CULL_COMPARE_PREVIOUS : 'Previous document'} className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => { if (!selectionBlocked()) navigate(-1); }} type="button">
+        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-4" aria-label={CULL_NAVIGATE_GROUP} role="group">
+          <button aria-disabled={interactionBlocked} aria-keyshortcuts="ArrowLeft" aria-label={comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} title={`${comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} (←)`} className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => { if (!selectionBlocked()) navigate(-1); }} type="button">
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
           </button>
-          <button aria-disabled={interactionBlocked} aria-label={comparison ? CULL_COMPARE_NEXT : 'Next document'} className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => { if (!selectionBlocked()) navigate(1); }} type="button">
+          <button aria-disabled={interactionBlocked} aria-keyshortcuts="ArrowRight" aria-label={comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} title={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`} className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => { if (!selectionBlocked()) navigate(1); }} type="button">
             <ChevronRight aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
@@ -1039,8 +1045,10 @@ export function CullMode() {
         ) : null}
 
         <button
+          aria-describedby={persistenceFailure !== null ? 'cull-close-blocked' : undefined}
           aria-disabled={persistenceFailure !== null}
           aria-label="Close cull mode"
+          title={persistenceFailure !== null ? CULL_CLOSE_BLOCKED : undefined}
           className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-[479px]:order-2"
           data-cull-close="true"
           onClick={onClose}
@@ -1049,6 +1057,7 @@ export function CullMode() {
           <X aria-hidden="true" className="h-3.5 w-3.5" />
           Close
         </button>
+        {persistenceFailure !== null ? <span className="sr-only" id="cull-close-blocked">{CULL_CLOSE_BLOCKED}</span> : null}
       </header>
 
       {/* Secondary bar: save recovery, active save status, or the desktop key legend.
