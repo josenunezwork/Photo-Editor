@@ -23,12 +23,13 @@ interface Props {
 
 const FIELD_CLASS = 'focus-ring numeric h-8 w-full min-w-0 rounded border border-control bg-input px-2 text-[12px] text-primary disabled:opacity-40';
 const BUTTON_CLASS = 'focus-ring rounded border border-control bg-input px-3 py-1.5 text-[12px] text-primary hover:bg-hover disabled:opacity-40';
+const APPLY_REFUSED_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action';
 
 function targetPoint(source: VectorGeometrySnapshot, kind: VectorHandleKind) {
   return kind === 'anchor' ? source.anchor : source[kind];
 }
 
-/** Draft-only inputs never dispatch on blur or Enter; the visit consumes each explicit Apply once. */
+/** Draft-only inputs never dispatch on blur; each explicit Apply, or Enter in a position field (not composing, not repeating), is applied once. */
 export function VectorAnchorGeometryDialog({ visit, source, message, present, close, apply }: Props) {
   const id = useId();
   const xRef = useRef<HTMLInputElement>(null);
@@ -54,6 +55,11 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
   };
   const fieldKey = (event: KeyboardEvent<HTMLInputElement>, axis: 'x' | 'y') => {
     if (visit.retired || visit.busy || event.nativeEvent.isComposing || event.keyCode === 229 || composingRef.current) return;
+    if (event.key === 'Enter') {
+      event.preventDefault(); event.stopPropagation();
+      if (!event.repeat) applyDraft();
+      return;
+    }
     if (event.key === 'Escape' && event.currentTarget.getAttribute('data-draft-active') === 'true') {
       event.preventDefault(); event.stopPropagation();
       const selected = targetPoint(source, draftRef.current.kind);
@@ -100,7 +106,6 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
         <DialogPrimitive.Description className="mt-2 text-[12px] leading-5 text-secondary">{COPY.explanation}</DialogPrimitive.Description>
         <p className="mt-3 break-words text-[12px] text-primary">{COPY.source(source.name)}</p>
         <p className="mt-1 text-[11px] text-secondary">{COPY.address(source.ref.shapeIndex, source.ref.subpathIndex, source.ref.anchorIndex)}</p>
-        <p className="mt-1 text-[11px] text-secondary" id={id + '-space'}>{COPY.coordinates}</p>
         <p className="mt-1 text-[11px] leading-4 text-secondary" id={id + '-bounds'}>{COPY.bounds}</p>
         <fieldset className="mt-4 space-y-3" disabled={!editable}>
           <legend className="mb-2 text-[12px] text-secondary">{COPY.target}</legend>
@@ -115,7 +120,7 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
           <div className="grid grid-cols-2 gap-3">
             {(['x', 'y'] as const).map(axis => <label key={axis} className="min-w-0 space-y-1 text-[12px] text-secondary">
               <span>{axis === 'x' ? COPY.x : COPY.y}</span>
-              <input ref={axis === 'x' ? xRef : undefined} aria-describedby={id + '-space ' + id + '-bounds'} aria-invalid={parseGeometryCoordinate(draft[axis]) === null}
+              <input ref={axis === 'x' ? xRef : undefined} aria-describedby={valid ? id + '-bounds' : id + '-bounds ' + id + '-invalid'} aria-invalid={parseGeometryCoordinate(draft[axis]) === null}
                 className={FIELD_CLASS} type="text" inputMode="decimal" autoComplete="off" spellCheck={false} maxLength={32}
                 data-draft-active={point && draft[axis] !== point[axis].toString() ? 'true' : undefined} value={draft[axis]}
                 onCompositionStart={() => { composingRef.current = true; }} onCompositionEnd={() => { composingRef.current = false; }}
@@ -124,6 +129,7 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
                 }} />
             </label>)}
           </div>
+          {valid ? null : <p id={id + '-invalid'} className="text-[11px] leading-4 text-secondary">{COPY.invalid}</p>}
           {draft.kind !== 'anchor' ? <div className="space-y-1">
             <label className="flex min-h-8 items-center gap-2 text-[12px] text-primary">
               <input type="checkbox" className="focus-ring accent-[var(--accent)]" checked={draft.aligned} onChange={event => {
@@ -136,7 +142,9 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
         {message ? <p className="mt-3 text-[12px] leading-5 text-secondary" role="status">{message}</p> : null}
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button type="button" className={BUTTON_CLASS} disabled={!editable} onClick={reset}>{COPY.reset}</button>
-          <button type="button" className={BUTTON_CLASS + ' border-action-border bg-action hover:bg-action-hover'} disabled={!editable || !valid} onClick={applyDraft}>{COPY.apply}</button>
+          <button type="button" className={BUTTON_CLASS + ' border-action-border bg-action hover:bg-action-hover' + APPLY_REFUSED_CLASS} disabled={!editable}
+            aria-disabled={editable && !valid ? 'true' : undefined} aria-describedby={editable && !valid ? id + '-invalid' : undefined}
+            title={editable && !valid ? COPY.invalid : undefined} onClick={applyDraft}>{COPY.apply}</button>
           <button type="button" className={BUTTON_CLASS} aria-label={COPY.close} onClick={() => { if (!visit.busy && !composingRef.current) close(visit); }}>{COPY.done}</button>
         </div>
       </DialogPrimitive.Content>
