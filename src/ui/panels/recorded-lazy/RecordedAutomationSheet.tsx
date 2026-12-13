@@ -1,3 +1,4 @@
+import { Ban, CircleHelp, Crop, Focus, ListX, Lock, MapPin, ScanSearch, Trash2, type LucideIcon } from 'lucide-react';
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 
 import {
@@ -78,6 +79,19 @@ async function saveFile(text: string, fileName: string): Promise<'written' | 'ca
   return 'unknown';
 }
 
+type PlaceGlyphV1 = 'same-spot' | 'part' | 'anchor' | 'frame' | 'fixed';
+
+/** A small picture of where a step lands; the place menu keeps the words. */
+function placeGlyphV1(binding: RecordedStepV1['binding']): readonly [PlaceGlyphV1, LucideIcon] {
+  switch (binding.kind) {
+    case 'relative-box': return binding.of === 'canvas' ? ['same-spot', Focus] : ['part', ScanSearch];
+    case 'role': return ['part', ScanSearch];
+    case 'anchor': return ['anchor', MapPin];
+    case 'frame': return ['frame', Crop];
+    default: return ['fixed', Lock];
+  }
+}
+
 function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore, locked = false }: {
   step: RecordedStepV1;
   /** A send is in flight: the step cannot change while its text is leaving. */
@@ -97,9 +111,18 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore
         <span className="text-[12px] text-primary">{step.say}</span>
       </div>
       {step.status === 'cannot-repeat' ? (
-        <p className="text-[11px] text-secondary">{RECORDED_STEP_STATUS_COPY['cannot-repeat']}</p>
+        <p className="flex items-start gap-1 text-[11px] text-secondary" data-step-status="cannot-repeat" title={RECORDED_STEP_STATUS_COPY['cannot-repeat']}>
+          <Ban aria-hidden="true" className="mt-px h-3 w-3 shrink-0" />
+          <span>{RECORDED_STEP_STATUS_COPY['cannot-repeat']}</span>
+        </p>
       ) : (
         <div className="flex items-center gap-2">
+          {(() => {
+            const first = choices[0];
+            if (!first) return null;
+            const [glyph, Icon] = placeGlyphV1(first);
+            return <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" data-place-glyph={glyph} />;
+          })()}
           <select
             aria-label={'Where: ' + step.say}
             className="focus-ring rounded-full border border-border bg-input px-2 py-0.5 text-[11px] text-primary disabled:opacity-50"
@@ -111,10 +134,15 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore
               <option key={index} value={index}>{placeChoiceLabelV1(binding)}</option>
             ))}
           </select>
-          {step.status === 'needs-decision' ? <span className="text-[11px] text-secondary">{RECORDED_STEP_STATUS_COPY['needs-decision']}</span> : null}
+          {step.status === 'needs-decision' ? (
+            <span className="inline-flex text-secondary" data-step-status="needs-decision" title={RECORDED_STEP_STATUS_COPY['needs-decision']}>
+              <CircleHelp aria-hidden="true" className="h-3.5 w-3.5" />
+              <span className="sr-only">{RECORDED_STEP_STATUS_COPY['needs-decision']}</span>
+            </span>
+          ) : null}
         </div>
       )}
-      <button aria-label={RECORDED_SHEET_COPY.deleteStep + ': ' + step.say} className={SMALL_BUTTON} disabled={locked} onClick={onDelete} title={locked ? RECORDED_SHEET_COPY.lockedWhileSending : undefined} type="button">{RECORDED_SHEET_COPY.deleteStep}</button>
+      <button aria-label={RECORDED_SHEET_COPY.deleteStep + ': ' + step.say} className={SMALL_BUTTON} disabled={locked} onClick={onDelete} title={locked ? RECORDED_SHEET_COPY.lockedWhileSending : RECORDED_SHEET_COPY.deleteStep + ': ' + step.say} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
       {suggestion ? (
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-secondary">
           <span>{RECORDED_CHECK_COPY.suggests + ' ' + placeChoiceLabelV1(suggestion.binding)}</span>
@@ -230,7 +258,12 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   return (
     <Dialog description={RECORDED_SHEET_COPY.description} footer={footer} onOpenChange={(open) => { if (!open) requestClose(); }} open title={RECORDED_SHEET_COPY.title}>
       <div className="space-y-3">
-        {steps.length === 0 ? <p className="text-[12px] text-secondary">{RECORDED_SHEET_COPY.noSteps}</p> : (
+        {steps.length === 0 ? (
+          <div className="flex flex-col items-center gap-1 py-3 text-secondary">
+            <ListX aria-hidden="true" className="h-6 w-6" data-empty-steps="" />
+            <p className="text-[12px]">{RECORDED_SHEET_COPY.noSteps}</p>
+          </div>
+        ) : (
           <ol className="space-y-2">
             {steps.map((step) => (
               <StepRow
