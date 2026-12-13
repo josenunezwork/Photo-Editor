@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "67144ede30aed420057b2a99b79a290fbab224b2",
-  "editorRevision": "67144ede30aed420057b2a99b79a290fbab224b2",
+  "qualifiedBase": "c57fe5c33742cba6a7466a58d731e50c03164306",
+  "editorRevision": "c57fe5c33742cba6a7466a58d731e50c03164306",
   "files": [
     {
       "path": "index.html",
@@ -13341,8 +13341,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/project/projectSeriesCopy.ts",
-      "sha256": "c8d81fd0f0fdf6686ec0c8c3216b6947e425a875aaf56285ea5f12bc3b0e6276",
-      "bytes": 3919
+      "sha256": "b63834c18f36fdb7ecd10e7f5a727448453ac41f3784e4c78d18ef20edb6f424",
+      "bytes": 3974
     },
     {
       "path": "src/ui/automation/agentRun/project/projectSeriesManifestCopy.ts",
@@ -16306,8 +16306,8 @@
     },
     {
       "path": "src/ui/layout/vectorAnchorGeometryCopy.ts",
-      "sha256": "9509fc7fca641fd3fe7d7b909eaf48f71fa58e3a9e41e83ecf68d955f45c1774",
-      "bytes": 2132
+      "sha256": "2dbca80c276f8942bccd7d01f14a587a42a95718994def55d486e7394623fa43",
+      "bytes": 2089
     },
     {
       "path": "src/ui/panels/AutomationPanel.tsx",
@@ -16431,8 +16431,8 @@
     },
     {
       "path": "src/ui/panels/blend-if-review-lazy/blendIfReviewCopy.ts",
-      "sha256": "93406dc6af4442edf78de0c8dbeebe38461a64b4346b470670c719f94b355d3d",
-      "bytes": 1704
+      "sha256": "d2442fd88c654e621025dc0f09efcde34c01d2507561ba883c0d62bc106febbb",
+      "bytes": 1610
     },
     {
       "path": "src/ui/panels/blend-if-review-lazy/blendIfReviewModel.ts",
