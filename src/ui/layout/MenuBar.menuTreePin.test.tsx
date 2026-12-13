@@ -44,6 +44,17 @@ interface CapturedMenu {
 
 const captured: CapturedMenu[] = [];
 
+interface RegisteredCommand {
+  id: string;
+  title: string;
+  group: string;
+  enabled: boolean;
+  disabledReason?: string;
+}
+
+/** The latest command list MenuBar registered for automation and the palette. */
+let registered: readonly RegisteredCommand[] = [];
+
 /**
  * Radix only mounts dropdown items while the menu is open, so the tree is read
  * from the `items` model handed to the primitive rather than from the DOM. The
@@ -78,7 +89,10 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
     clearCommands: vi.fn(),
     getCommands: () => [],
     getSnapshot: () => ({ commands: [], state: 'unpopulated', surfaceScope: null }),
-    registerCommands: vi.fn(() => ({ release: vi.fn() })),
+    registerCommands: vi.fn((commands: readonly RegisteredCommand[]) => {
+      registered = commands;
+      return { release: vi.fn() };
+    }),
   }),
 }));
 vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
@@ -158,11 +172,45 @@ const SURFACES: readonly Surface[] = [
   },
 ];
 
+const leafTitle = (label: string) => label.replace(/^✓\s*/u, '').replace(/…$/u, '').trim();
+
+/**
+ * Palette-only rows (a menu's `paletteOnly` list in MenuBar) never reach the
+ * dropdown, so they are read off the registered commands: a command in a
+ * menu's group whose id and title match no rendered row of that menu. The Hub
+ * hides most menus while their commands stay registered, so the Hub surface
+ * records none.
+ */
+function paletteOnlyRows(menu: CapturedMenu, hubOpen: boolean): unknown[] {
+  if (hubOpen) return [];
+  const ids = new Set<string>();
+  const titles = new Set<string>();
+  const visit = (items: readonly CapturedItem[]) => {
+    for (const item of items) {
+      if (item.children) { visit(item.children); continue; }
+      if (item.commandId) ids.add(item.commandId);
+      titles.add(leafTitle(item.label));
+    }
+  };
+  visit(menu.items);
+
+  return registered
+    .filter((command) => command.group === menu.label && !ids.has(command.id) && !titles.has(command.title))
+    .map((command) => ({
+      label: command.title,
+      ...(command.enabled ? {} : { disabled: true }),
+      ...(command.disabledReason ? { disabledReason: command.disabledReason } : {}),
+      commandId: command.id,
+    }));
+}
+
 function captureSurface(surface: Surface): Record<string, unknown> {
   surface.apply();
   captured.length = 0;
+  registered = [];
   render(<MenuBar />);
   cleanup();
+  const hubOpen = useEditorStore.getState().hubOpen;
 
   // A surface renders each menu once; a re-render would append duplicates, so
   // the last occurrence of each label is the settled tree.
@@ -173,7 +221,11 @@ function captureSurface(surface: Surface): Record<string, unknown> {
   }
 
   return {
-    menus: [...byLabel.values()].map((menu) => ({ items: serializeItems(menu.items), label: menu.label })),
+    menus: [...byLabel.values()].map((menu) => {
+      const paletteOnly = paletteOnlyRows(menu, hubOpen);
+
+      return { items: serializeItems(menu.items), label: menu.label, ...(paletteOnly.length ? { paletteOnly } : {}) };
+    }),
     surface: surface.name,
   };
 }
