@@ -33,7 +33,7 @@ export const ACCOUNTS_COPY = Object.freeze({
   installed: 'Installed',
   signedIn: 'Signed in',
   notSignedIn: 'Not signed in',
-  cantTell: 'Can’t tell',
+  cantTell: 'Sign-in not confirmed',
   notInstalled: 'Not installed',
   signIn: 'Sign in…',
   signInOpened: 'Finish signing in in Terminal, then come back here.',
@@ -51,10 +51,13 @@ export const ACCOUNTS_COPY = Object.freeze({
   sandboxHowToSummary: 'How to install…',
   sandboxHowTo: 'The helper app is Colima. In Terminal, run: brew install colima docker. Then reopen Accounts.',
   notSignedInPlanner: 'not signed in',
+  cantTellPlanner: 'sign-in not confirmed',
+  // The default (not set up) needs nothing from the person, so it shows nothing.
   nativeModels: {
-    configured: 'Mac GPU models: set up',
-    'not-configured': 'Mac GPU models: not set up; the editor uses its built-in models',
-  } satisfies Record<DesktopEngineSetup['nativeModels'], string>,
+    configured: 'This Mac’s GPU models are set up.',
+    'not-configured': null,
+  } satisfies Record<DesktopEngineSetup['nativeModels'], string | null>,
+  usePlanner: (name: string) => `Use ${name}`,
 });
 
 export const PROVIDER_NAMES = Object.freeze({ openai: 'OpenAI', gemini: 'Google Gemini' } satisfies Record<DesktopKeyProvider, string>);
@@ -98,14 +101,78 @@ export function plannerLabel(planner: DesktopEnginePlanner, clis?: readonly { re
   const cli = cliId && clis ? clis.find(entry => entry.id === cliId) : undefined;
   if (cli && !cli.installed) return `${base} · ${ACCOUNTS_COPY.notInstalled.toLowerCase()}`;
   if (cli && cli.signedIn === 'no') return `${base} · ${ACCOUNTS_COPY.notSignedInPlanner}`;
+  if (cli && cli.signedIn === 'unknown') return `${base} · ${ACCOUNTS_COPY.cantTellPlanner}`;
   return base;
 }
 
-function plannerBaseLabel(planner: DesktopEnginePlanner): string {
-  const name = planner === 'claude-cli' ? CLI_NAMES.claude
+type CliState = { readonly id: DesktopAccountCliId; readonly installed: boolean; readonly signedIn: 'yes' | 'no' | 'unknown' };
+
+/**
+ * Whether Ask has a planner that is confirmed to work, and if not, why and what the person can do.
+ * A CLI planner is confirmed only when its tool reports signed in; a key planner (its switch is on, or the shell would
+ * not have chosen it) until a Test in this dialog says the provider refused the key. Nothing here picks a planner:
+ * `switchTo` only names a signed-in tool the person may choose with their own click.
+ */
+export type PlannerReadiness =
+  | { readonly kind: 'ready' }
+  | { readonly kind: 'checking' }
+  | { readonly kind: 'none'; readonly switchTo: DesktopEnginePlanner | null }
+  | {
+    readonly kind: 'unconfirmed'; readonly planner: DesktopEnginePlanner;
+    readonly reason: 'not-installed' | 'not-signed-in' | 'cant-tell' | 'key-refused'; readonly cli: DesktopAccountCliId | null;
+    readonly switchTo: DesktopEnginePlanner | null;
+  };
+
+export function plannerReadiness(
+  planner: DesktopEngineSetup['planner'],
+  /** Undefined while loading; null when the host has no tool list or could not read it. */
+  clis: readonly CliState[] | null | undefined,
+  keyTests: Readonly<Partial<Record<DesktopKeyProvider, KeyTestResult>>> = {},
+): PlannerReadiness {
+  const signedIn = (choice: DesktopEnginePlanner) => {
+    const id = PLANNER_CLI[choice];
+    return id !== undefined && (clis ?? []).some(cli => cli.id === id && cli.installed && cli.signedIn === 'yes');
+  };
+  const chosen = planner.chosen;
+  const switchTo = planner.choices.find(choice => choice !== chosen && signedIn(choice)) ?? null;
+  if (chosen === null) return { kind: 'none', switchTo };
+  if (KEY_PLANNERS.has(chosen)) {
+    const result = keyTests[chosen as DesktopKeyProvider];
+    return result === 'rejected' ? { kind: 'unconfirmed', planner: chosen, reason: 'key-refused', cli: null, switchTo } : { kind: 'ready' };
+  }
+  const id = PLANNER_CLI[chosen] ?? null;
+  if (clis === undefined) return { kind: 'checking' };
+  const cli = id === null ? undefined : (clis ?? []).find(entry => entry.id === id);
+  if (cli?.installed && cli.signedIn === 'yes') return { kind: 'ready' };
+  const reason = cli === undefined || cli.signedIn === 'unknown' ? 'cant-tell' : !cli.installed ? 'not-installed' : 'not-signed-in';
+  return { kind: 'unconfirmed', planner: chosen, reason, cli: id, switchTo };
+}
+
+/** The sentence for a planner that is not confirmed working; null when it is (or while the tools are checked). */
+export function plannerReadinessLine(readiness: PlannerReadiness): string | null {
+  if (readiness.kind === 'ready' || readiness.kind === 'checking') return null;
+  if (readiness.kind === 'none') {
+    return 'Ask has no AI to plan with yet, so it can’t edit photos. Sign in to one of the AI tools below, or save an API key and let the image engine use it.';
+  }
+  const name = plannerBaseName(readiness.planner);
+  switch (readiness.reason) {
+    case 'not-installed': return `Ask is set to plan with ${name}, but ${name} isn’t installed on this Mac, so Ask can’t plan.`;
+    case 'not-signed-in': return `Ask is set to plan with ${name}, but ${name} isn’t signed in, so Ask can’t plan yet.`;
+    case 'cant-tell': return `Ask is set to plan with ${name}, but this app can’t confirm ${name} is signed in, so Ask may not work. Open Terminal and run ${CLI_COMMAND[readiness.cli ?? 'claude']} once to sign in, then check again.`;
+    case 'key-refused': return `Ask is set to plan with your ${name}, but the provider refused that key. Save a new key above.`;
+  }
+}
+
+/** The planner's name without the cost note, for sentences and the "Use …" button. */
+export function plannerBaseName(planner: DesktopEnginePlanner): string {
+  return planner === 'claude-cli' ? CLI_NAMES.claude
     : planner === 'codex-cli' ? CLI_NAMES.codex
       : planner === 'agy-cli' ? 'Antigravity'
         : `${PROVIDER_NAMES[planner]} API key`;
+}
+
+function plannerBaseLabel(planner: DesktopEnginePlanner): string {
+  const name = plannerBaseName(planner);
   return KEY_PLANNERS.has(planner) ? `${name} · costs per request` : name;
 }
 
