@@ -64,15 +64,18 @@ describe('ChannelsPanel', () => {
     ).toBe('true');
   });
 
-  it('names both sides of the paint restriction instead of over-claiming it', () => {
+  it('names both sides of the paint restriction behind the info button, not as visible paragraphs', async () => {
     useEditorStore.setState({ document: createBlankDocument(8, 8, 'Channels') });
     const { container } = renderPanel();
-    const onScreen = container.textContent ?? '';
 
-    // Registry → sentence → screen. The panel prints the sentence, and the sentence carries every
-    // name the registry puts on each side; neither link may be broken without this failing.
-    expect(onScreen).toContain(CHANNEL_RESTRICTION_SCOPE);
-    expect(onScreen).toContain(CHANNEL_RESTRICTION_BOUNDARIES);
+    // Layout only: the summary stays, the two long sentences wait behind the Info button.
+    expect(container.textContent).not.toContain(CHANNEL_RESTRICTION_SCOPE);
+    expect(container.textContent).not.toContain(CHANNEL_RESTRICTION_BOUNDARIES);
+    expect(screen.getByText(/Strokes write every color channel\./)).not.toBeNull();
+
+    screen.getByRole('button', { name: 'What the channel restriction covers' }).focus();
+    expect((await screen.findAllByText((text) => text.includes(CHANNEL_RESTRICTION_SCOPE))).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText((text) => text.includes(CHANNEL_RESTRICTION_BOUNDARIES))).length).toBeGreaterThan(0);
 
     for (const id of [...toolsInFamily('channel-restricted'), ...toolsInFamily('channel-unrestricted')]) {
       expect(CHANNEL_RESTRICTION_SCOPE, `${id} is missing from the restriction sentence`)

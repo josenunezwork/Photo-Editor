@@ -1,7 +1,7 @@
 import { memo } from 'react';
 
 import { clsx } from 'clsx';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Info } from 'lucide-react';
 
 import { channelRows, channelTargetSummary, type ChannelRow } from '@/lib/shell/channelsMeta';
 import { useEditorStore } from '@/state/editorStore';
@@ -74,13 +74,25 @@ function ChannelsPanelBody() {
         raster tools do not, because the channel write mask lives on the paint-coverage shader
         alone. The names come from the registry so the sentence cannot drift away from the code.
       */}
-      <div className="flex flex-col gap-1.5 text-[11px] text-muted">
-        <p>
-          {summary}
-          {' '}
-          {CHANNEL_RESTRICTION_SCOPE}
-        </p>
-        <p>{CHANNEL_RESTRICTION_BOUNDARIES}</p>
+      <div className="flex items-start gap-1 text-[11px] text-muted">
+        <p className="flex-1">{summary}</p>
+        <Tooltip
+          content={(
+            <div className="flex max-w-[260px] flex-col gap-1.5">
+              <p>{CHANNEL_RESTRICTION_SCOPE}</p>
+              <p>{CHANNEL_RESTRICTION_BOUNDARIES}</p>
+            </div>
+          )}
+          side="top"
+        >
+          <button
+            aria-label="What the channel restriction covers"
+            className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded text-secondary hover:bg-hover"
+            type="button"
+          >
+            <Info aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
       </div>
     </div>
   );
