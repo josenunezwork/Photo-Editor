@@ -99,6 +99,8 @@ export interface ProjectMethodsDialogProps {
   readonly actions: CanvasActions | null;
   readonly reviewJobId?: string | null;
   readonly repeatGoal?: string;
+  /** With repeatGoal: the recipe-batch recorded automation Run Automation… chose, by id. */
+  readonly recipeAutomationId?: string;
   readonly reviewSection?: ProjectMethodReviewSection;
   /** Review's Need a check opens on this photo's card. */
   readonly reviewPhotoId?: string;
@@ -231,7 +233,7 @@ function pickGroupSamples(ids: readonly string[]): readonly string[] {
  */
 const RUN_STATUS_TARGETS = ['[data-project-method-run-status]', '[data-project-method-band]', '[data-project-methods-open]'] as const;
 
-export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, reviewSection, reviewPhotoId, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, onClose }: ProjectMethodsDialogProps) {
+export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
   const [view, setView] = useState<View>(() => repeatGoal ? 'role' : start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : newPhotos?.methodId ? 'run' : 'list');
@@ -1269,8 +1271,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     <div className="focus-ring grid gap-3 py-3" ref={stepContent} tabIndex={-1}>
       {roleReturnView ? <button className={GHOST} type="button" onClick={() => setView(roleReturnView)}>
         <ChevronLeft aria-hidden="true" className="h-4 w-4" />{COPY.back}</button> : null}
-      <ProjectRoleMethods key={`${project.id}:${project.createdAt}:${repeatGoal ?? ''}`} project={project}
-        selectedIds={repeatGoal ? [] : selectedIds} repeatGoal={repeatGoal} readSource={readSource} onOpenInAsk={onOpenInAsk} />
+      <ProjectRoleMethods key={`${project.id}:${project.createdAt}:${repeatGoal ?? ''}:${recipeAutomationId ?? ''}`} project={project}
+        selectedIds={repeatGoal ? [] : selectedIds} repeatGoal={repeatGoal} recipeAutomationId={recipeAutomationId} readSource={readSource}
+        onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} />
     </div>
   </Dialog>;
 

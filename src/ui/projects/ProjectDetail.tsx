@@ -876,6 +876,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (target) openSession.begin([target], opener);
     else void handleOpenDocument(ref);
   };
+  // "Open in editor" from Run Automation: the first selected photo, else the first shown one.
+  const runAutomationEditorPhoto = (visibleDocuments.find(ref => selection.ids.has(ref.id) && ref.source.kind !== 'placeholder')
+    ?? visibleDocuments.find(ref => ref.source.kind !== 'placeholder')) ?? null;
   const canContinueProject = project.documents.length > 0 && hasProjectContinueHistory(project, openSession.sessions);
   const titleRow = useProjectTitleRow(project.documents.length > 0, canContinueProject);
   const detailTitleRef = titleRow.title;
@@ -2456,9 +2459,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       onDrop={handleIngestDrop}
     >
       {runAutomationOpen ? <Suspense fallback={null}><ProjectRunAutomationPicker onClose={() => setRunAutomationOpen(false)}
-        onRoute={({ repeatGoal }) => {
+        onOpenInEditor={runAutomationEditorPhoto ? () => {
           setRunAutomationOpen(false);
-          setMethodsOpen({ reviewJobId: null, repeatGoal });
+          void handleOpenDocument(runAutomationEditorPhoto);
+        } : undefined}
+        onRoute={({ route, repeatGoal, automationId }) => {
+          setRunAutomationOpen(false);
+          setMethodsOpen({ reviewJobId: null, repeatGoal, ...(route === 'recipe-batch' ? { recipeAutomationId: automationId } : {}) });
         }} /></Suspense> : null}
       {duplicatesOpen && duplicateReview ? <Suspense fallback={null}>
         <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
@@ -2486,7 +2493,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         const back = stripReturn.current ?? takeCatalogueCheckReturn(project.id, methodsOpen.reviewJobId);
         setMethodsOpen(null);
         if (back && active?.id !== back.jobId) { returnedStrip.current = back.jobId; setCheckStrip(back); }
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} reviewPhotoId={methodsOpen.reviewPhotoId} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} recipeAutomationId={methodsOpen.recipeAutomationId} reviewSection={methodsOpen.reviewSection} reviewPhotoId={methodsOpen.reviewPhotoId} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
         onLookSettings={settings => setLookProposalAdopt(current => ({ id: (current?.id ?? 0) + 1, settings }))}
         onLooksChanged={onLooksChanged}
         onReviewJob={(jobId, nextTargets) => setMethodsOpen({

@@ -12,10 +12,23 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   description: 'Choose a saved automation. You review the results before anything is kept.',
   empty: 'No saved automations yet. Record some steps from the History panel and save them.',
   unreadable: "Your saved automations couldn't be read.",
-  roleMethod: 'Opens Make These Consistent',
   close: 'Cancel',
-  /** The project run of a recorded automation with document steps (ProjectRoleMethods). */
+  dismiss: 'Close',
+  openInEditor: 'Open in editor',
+  /** Why a chosen automation can't run on a whole project, known from its steps before any photo is read. */
+  refused: Object.freeze({
+    'adds-text': 'This automation adds text, which needs the editor.',
+    'needs-the-editor': 'This automation changes layers, which needs the editor.',
+    'cannot-repeat': "This automation has a step that can't be repeated on other photos.",
+    'nothing-to-do': 'This automation has no steps that change a photo.',
+  } satisfies Record<ProjectRunAutomationBlockerV1, string>),
+  /** The project run of a recorded automation (ProjectRoleMethods). */
   recipeScope: (count: number) => `Runs on ${countNoun(count, 'photo')} in this project. Nothing is saved until you export.`,
+  recipeNoPhotos: 'This project has no photos to run on.',
+  /** One line per hold reason; the photos it held are listed under it. */
+  heldGroup: (sentence: string, count: number) => `${sentence} · ${countNoun(count, 'photo')}`,
+  /** The recorded needs-the-app sentence, worded to match the button beside it. */
+  heldNeedsEditor: 'This step needs the editor',
   recipeRun: 'Run on Photos',
   recipeCancel: 'Cancel',
   recipeStopped: (done: number, total: number) => `Stopped after ${done} of ${countNoun(total, 'photo')}.`,
@@ -25,7 +38,11 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
 export interface ProjectRunAutomationRouteV1 {
   readonly route: 'role-method' | 'recipe-batch';
   readonly repeatGoal: string;
+  /** The chosen automation; names are not unique. */
+  readonly automationId: string;
 }
+
+export type ProjectRunAutomationBlockerV1 = 'adds-text' | 'needs-the-editor' | 'cannot-repeat' | 'nothing-to-do';
 
 /** The quiet line for stored rows this version skips (kept in storage, never shown as choices). */
 export function projectRunAutomationUnreadableRowsCopy(count: number): string {
