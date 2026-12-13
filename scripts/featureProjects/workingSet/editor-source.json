@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b1f23e5e44f11eaf89d8361720627657edb545be",
-  "editorRevision": "b1f23e5e44f11eaf89d8361720627657edb545be",
+  "qualifiedBase": "762d8729306cba40a8f26cdc5727ad016ec44015",
+  "editorRevision": "762d8729306cba40a8f26cdc5727ad016ec44015",
   "files": [
     {
       "path": "index.html",
@@ -8506,8 +8506,8 @@
     },
     {
       "path": "src/lib/document/documentStats.ts",
-      "sha256": "eefe3f0ca1ae74c2b7af7c8f27b609268d25d26cd3ba12c9e17c091283f6efbb",
-      "bytes": 9495
+      "sha256": "50af579e57dd89a0e29a412f02c7724e74e6d96c075c335ee800c461f05b4c05",
+      "bytes": 9498
     },
     {
       "path": "src/lib/document/documentTabLabels.ts",
@@ -10891,8 +10891,8 @@
     },
     {
       "path": "src/lib/shell/statusBar.ts",
-      "sha256": "7466aef1c4825fcad9f2af8e529f7f609d672935b06eacbbabcc4af8ab45e8e0",
-      "bytes": 12368
+      "sha256": "11ad9f54205fbc7e545de712804507db9363b2b55ec7705656c717510945718f",
+      "bytes": 12388
     },
     {
       "path": "src/lib/shell/toneAdjustmentEntry.ts",
@@ -16101,8 +16101,8 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "6646cb90ebec666dcdc3aa87f9556cefb129d9909e48bde04c1638e0e2c8e33e",
-      "bytes": 22792
+      "sha256": "a2fbaaa8638d7b162f3621f48378e186ff33a2a4f8112dbaf88f20de367c4f43",
+      "bytes": 23311
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
