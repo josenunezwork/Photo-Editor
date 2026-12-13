@@ -112,10 +112,6 @@ export interface LoadTimeReferenceAllowance {
   readonly reason: string;
 }
 
-/**
- * The only load-time references the proof accepts. Each matches one file, one import, one `const container = { property: name }`
- * slot and nothing else; any other reference to a cross-chunk import outside a function body is a load-time read.
- */
 /** Local functions (and IIFEs) the load-time proof followed into because a module-level call runs them. */
 export const localCallProofCounters = { followed: 0 };
 
@@ -125,6 +121,13 @@ export const indirectCallProofCounters = { followed: 0 };
 /** Member calls resolved through a nested object, a member assigned after the declaration, or a class / instance (u-chunkcalls3). */
 export const memberProofCounters = { nested: 0, added: 0, classes: 0 };
 
+/** Getters / setters run by a member read or write, `K.prototype`, `super` into a local base, and scoped `let` / `const` bindings (u-chunkcalls4). */
+export const classMemberProofCounters = { accessors: 0, prototype: 0, super: 0, scoped: 0 };
+
+/**
+ * The only load-time references the proof accepts. Each matches one file, one import, one `const container = { property: name }`
+ * slot and nothing else; any other reference to a cross-chunk import outside a function body is a load-time read.
+ */
 export const LOAD_TIME_REFERENCE_ALLOWANCES: readonly LoadTimeReferenceAllowance[] = [
   {
     file: 'src/ui/automation/agentRun/project/creativeSeriesRenderHost.ts',
@@ -207,7 +210,9 @@ export interface LoadTimeProof {
  * `({ X } = ns)`, also through `as` / `satisfies` / `!` / parentheses); a namespace that escapes (passed whole, spread,
  * computed member, destructuring rest) reads every export of the barrel. Module-level calls are followed into local
  * functions, also through object members (nested `o.a.g()` and members assigned later, `api.run = f`), class statics
- * (`K.m()`, `this.m()` in a static block) and `new K()` (constructor, instance fields, a local base, methods on the instance).
+ * (`K.m()`, `this.m()` in a static block) and `new K()` (constructor, instance fields, a local base, methods on the instance),
+ * `K.prototype`, `super`, objects and instances held in a function's `let` / `const`, and getters / setters a member read or
+ * write runs at load.
  */
 export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, cycle: readonly string[], root: string = process.cwd()): Promise<LoadTimeProof> {
   const ts = (await import('typescript')).default;
@@ -512,15 +517,28 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     /** Module-level classes by name (declarations and `const K = class { … }`), so `new K()` and `K.m()` resolve (u-chunkcalls3). */
     const classes = new Map<string, import('typescript').ClassLikeDeclaration>();
     type Container = import('typescript').ObjectLiteralExpression | { readonly cls: import('typescript').ClassLikeDeclaration; readonly isStatic: boolean };
-    interface Member { readonly name: string | undefined; readonly value?: import('typescript').Expression; readonly target?: import('typescript').SignatureDeclaration; readonly added?: boolean }
-    /** Members assigned after the declaration (`api.run = f`, anywhere in the module), by object literal or class (static) node. */
-    const added = new Map<import('typescript').Node, Member[]>();
+    interface Member {
+      readonly name: string | undefined;
+      readonly value?: import('typescript').Expression;
+      readonly target?: import('typescript').SignatureDeclaration;
+      readonly added?: boolean;
+      /** A getter or setter: run by a member read or write, never by a call through memberTargets. */
+      readonly accessor?: 'get' | 'set';
+    }
+    /** Members assigned after the declaration (`api.run = f`, anywhere in the module): by object literal, class (statics) or class `members` (instances). */
+    const added = new Map<object, Member[]>();
     const isStaticMember = (member: import('typescript').ClassElement): boolean => ts.canHaveModifiers(member) && (ts.getModifiers(member)?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword) ?? false);
     const keyText = (name: import('typescript').PropertyName | undefined): string | undefined => name === undefined ? undefined
       : ts.isIdentifier(name) || ts.isPrivateIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name) ? name.text : undefined;
-    const classOf = (expression: import('typescript').Expression): import('typescript').ClassLikeDeclaration | undefined => {
+    const classOf = (expression: import('typescript').Expression, depth = 0): import('typescript').ClassLikeDeclaration | undefined => {
       const at = unwrap(expression);
-      return ts.isClassExpression(at) ? at : ts.isIdentifier(at) ? classes.get(at.text) : undefined;
+      if (ts.isClassExpression(at)) return at;
+      if (!ts.isIdentifier(at)) return undefined;
+      const cls = classes.get(at.text);
+      if (cls !== undefined) return cls;
+      // `const B = Base` (u-chunkcalls4): a base class named through an alias.
+      const initializer = aliasInitializers.get(at.text);
+      return initializer === undefined || depth > BARREL_FOLLOW_DEPTH ? undefined : classOf(initializer, depth + 1);
     };
     const baseOf = (cls: import('typescript').ClassLikeDeclaration): import('typescript').ClassLikeDeclaration | undefined => {
       const extendsClause = cls.heritageClauses?.find(clause => clause.token === ts.SyntaxKind.ExtendsKeyword);
@@ -537,6 +555,7 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
           if (ts.isPropertyAssignment(property)) out.push({ name: keyText(property.name), value: property.initializer });
           else if (ts.isShorthandPropertyAssignment(property)) out.push({ name: property.name.text, value: property.name });
           else if (ts.isMethodDeclaration(property)) out.push({ name: keyText(property.name), target: property });
+          else if (ts.isGetAccessorDeclaration(property) || ts.isSetAccessorDeclaration(property)) out.push({ name: keyText(property.name), target: property, accessor: ts.isGetAccessorDeclaration(property) ? 'get' : 'set' });
           else if (ts.isSpreadAssignment(property)) {
             const spread = containersOf(property.expression, depth + 1);
             if (spread.length === 0) out.push({ name: undefined, value: property.expression });
@@ -550,9 +569,10 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       for (const member of cls.members) {
         if (isStaticMember(member) !== isStatic) continue;
         if (ts.isMethodDeclaration(member) && member.body) out.push({ name: keyText(member.name), target: member });
+        else if ((ts.isGetAccessorDeclaration(member) || ts.isSetAccessorDeclaration(member)) && member.body) out.push({ name: keyText(member.name), target: member, accessor: ts.isGetAccessorDeclaration(member) ? 'get' : 'set' });
         else if (ts.isPropertyDeclaration(member) && member.initializer) out.push({ name: keyText(member.name), value: member.initializer });
       }
-      if (isStatic) out.push(...added.get(cls) ?? []);
+      out.push(...added.get(isStatic ? cls : cls.members) ?? []);
       const base = baseOf(cls);
       if (base !== undefined && base !== cls) out.push(...containerMembers({ cls: base, isStatic }, depth + 1));
       return out;
@@ -575,6 +595,95 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     };
     /** Module-level `const x = <expression>` that is neither a function nor a literal: aliases of functions, objects and instances. */
     const aliasInitializers = new Map<string, import('typescript').Expression>();
+    /** `name = value` anywhere in the module, by name, for scoped bindings and module-level `let`s assigned later (u-chunkcalls4). */
+    const identifierAssignments = new Map<string, { left: import('typescript').Identifier; value: import('typescript').Expression }[]>();
+    type Declared = import('typescript').VariableDeclaration | 'other' | undefined;
+    /** The variable declaration a name in `scope` binds directly; 'other' for a parameter, function, class or pattern binding. */
+    const declaredIn = (scope: import('typescript').Node, name: string): Declared => {
+      const fromList = (list: import('typescript').VariableDeclarationList): Declared => {
+        for (const declaration of list.declarations) {
+          if (ts.isIdentifier(declaration.name)) { if (declaration.name.text === name) return declaration; continue; }
+          const names: string[] = [];
+          bindingNames(declaration.name, names);
+          if (names.includes(name)) return 'other';
+        }
+        return undefined;
+      };
+      if (ts.isFunctionLike(scope)) {
+        for (const parameter of scope.parameters) { const names: string[] = []; bindingNames(parameter.name, names); if (names.includes(name)) return 'other'; }
+        if ((ts.isFunctionExpression(scope) || ts.isClassExpression(scope)) && scope.name?.text === name) return 'other';
+        return undefined;
+      }
+      if (ts.isCatchClause(scope)) {
+        const names: string[] = [];
+        if (scope.variableDeclaration !== undefined) bindingNames(scope.variableDeclaration.name, names);
+        return names.includes(name) ? 'other' : undefined;
+      }
+      if (ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope)) {
+        const initializer = scope.initializer;
+        if (initializer === undefined || !ts.isVariableDeclarationList(initializer)) return undefined;
+        const found = fromList(initializer);
+        return found !== undefined && !ts.isForStatement(scope) ? 'other' : found;
+      }
+      const statements = ts.isBlock(scope) || ts.isSourceFile(scope) || ts.isModuleBlock(scope) || ts.isCaseClause(scope) || ts.isDefaultClause(scope) ? scope.statements : undefined;
+      if (statements === undefined) return undefined;
+      for (const statement of statements) {
+        if (ts.isVariableStatement(statement)) { const found = fromList(statement.declarationList); if (found !== undefined) return found; }
+        else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)) && statement.name?.text === name) return 'other';
+      }
+      return undefined;
+    };
+    const declarations = new Map<import('typescript').Identifier, { declared: Declared; scope: import('typescript').Node }>();
+    /** The nearest declaration of an identifier and the scope node that holds it (the source file when none is found). */
+    const declarationOf = (identifier: import('typescript').Identifier): { declared: Declared; scope: import('typescript').Node } => {
+      const cached = declarations.get(identifier);
+      if (cached !== undefined) return cached;
+      let found = { declared: undefined as Declared, scope: identifier.getSourceFile() as import('typescript').Node };
+      for (let at: import('typescript').Node = identifier.parent; at !== undefined; at = at.parent) {
+        const declared = declaredIn(at, identifier.text);
+        if (declared !== undefined) { found = { declared, scope: at }; break; }
+        if (ts.isSourceFile(at)) break;
+      }
+      declarations.set(identifier, found);
+      return found;
+    };
+    /** Declarations being resolved, so `k = k` ends instead of recursing. */
+    const resolving = new Set<import('typescript').VariableDeclaration>();
+    /** The values written to the binding an identifier names: assignments `name = value` that resolve to the same declaration. */
+    const assignedValues = (identifier: import('typescript').Identifier, declared: Declared): import('typescript').Expression[] => {
+      const out: import('typescript').Expression[] = [];
+      for (const assignment of identifierAssignments.get(identifier.text) ?? []) if (declarationOf(assignment.left).declared === declared) out.push(assignment.value);
+      return out;
+    };
+    const valuesContainers = (declared: import('typescript').VariableDeclaration, values: readonly import('typescript').Expression[], depth: number): Container[] => {
+      if (resolving.has(declared)) return [];
+      resolving.add(declared);
+      try {
+        const out: Container[] = [];
+        for (const value of values) out.push(...containersOf(value, depth + 1));
+        if (out.length > 0) classMemberProofCounters.scoped++;
+        return out;
+      } finally { resolving.delete(declared); }
+    };
+    /**
+     * A binding declared inside a function or block (u-chunkcalls4): its initialiser and every assignment to it. Undefined for
+     * a module-level or undeclared name (the module maps answer those); [] for a parameter, pattern or other unknown binding.
+     */
+    const scopedContainers = (identifier: import('typescript').Identifier, depth: number): Container[] | undefined => {
+      const { declared, scope } = declarationOf(identifier);
+      if (ts.isSourceFile(scope)) return undefined;
+      if (declared === undefined || declared === 'other') return [];
+      const values = assignedValues(identifier, declared);
+      if (declared.initializer !== undefined) values.unshift(declared.initializer);
+      return valuesContainers(declared, values, depth);
+    };
+    /** Assignments after the declaration to a module-level binding (`let k; init() { k = new K(); }`). */
+    const assignedContainers = (identifier: import('typescript').Identifier, depth: number): Container[] => {
+      const { declared } = declarationOf(identifier);
+      if (declared === undefined || declared === 'other') return [];
+      const values = assignedValues(identifier, declared);
+      return values.length === 0 ? [] : valuesContainers(declared, values, depth);
+    };
     /** The containers (objects, a class's statics, a class's instances) an expression may evaluate to. */
     const containersOf = (expression: import('typescript').Expression, depth = 0): Container[] => {
       if (depth > BARREL_FOLLOW_DEPTH) return [];
@@ -582,14 +691,32 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (ts.isObjectLiteralExpression(at)) return [at];
       if (ts.isClassExpression(at)) return [{ cls: at, isStatic: true }];
       if (at.kind === ts.SyntaxKind.ThisKeyword) { const self = thisContainer(at); return self === undefined ? [] : [self]; }
+      if (at.kind === ts.SyntaxKind.SuperKeyword) {
+        // `super.m` in a class member: the same side of the local base class (u-chunkcalls4).
+        const self = thisContainer(at);
+        if (self === undefined || ts.isObjectLiteralExpression(self as import('typescript').Node)) return [];
+        const { cls, isStatic } = self as { cls: import('typescript').ClassLikeDeclaration; isStatic: boolean };
+        const base = baseOf(cls);
+        if (base === undefined || base === cls) return [];
+        classMemberProofCounters.super++;
+        return [{ cls: base, isStatic }];
+      }
       if (ts.isNewExpression(at)) { const cls = classOf(at.expression); return cls === undefined ? [] : [{ cls, isStatic: false }]; }
       if (ts.isIdentifier(at)) {
+        const scoped = scopedContainers(at, depth);
+        if (scoped !== undefined) return scoped;
         const literal = objects.get(at.text);
         if (literal !== undefined) return [literal];
         const cls = classes.get(at.text);
         if (cls !== undefined) return [{ cls, isStatic: true }];
         const initializer = aliasInitializers.get(at.text);
-        return initializer === undefined || localFunctions.has(at.text) ? [] : containersOf(initializer, depth + 1);
+        const declared = initializer === undefined || localFunctions.has(at.text) ? [] : containersOf(initializer, depth + 1);
+        return [...declared, ...assignedContainers(at, depth)];
+      }
+      if (ts.isPropertyAccessExpression(at) && at.name.text === 'prototype') {
+        // `K.prototype` is the instance side of local class K (u-chunkcalls4).
+        const cls = classOf(at.expression);
+        if (cls !== undefined) { classMemberProofCounters.prototype++; return [{ cls, isStatic: false }]; }
       }
       if (ts.isPropertyAccessExpression(at) || ts.isElementAccessExpression(at)) {
         const key = accessKey(at);
@@ -626,7 +753,7 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       const targets: import('typescript').SignatureDeclaration[] = [];
       for (const owner of owners) {
         for (const member of containerMembers(owner)) {
-          if (key !== undefined && member.name !== key) continue;
+          if ((key !== undefined && member.name !== key) || member.accessor !== undefined) continue;
           const target = member.target ?? (member.value === undefined ? undefined : functionOf(member.value));
           if (target === undefined) continue;
           if (member.added === true) memberProofCounters.added++;
@@ -671,18 +798,19 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
         const left = unwrap(node.left);
         if (ts.isPropertyAccessExpression(left) || ts.isElementAccessExpression(left)) assignments.push({ owner: left.expression, name: accessKey(left), value: node.right });
+        else if (ts.isIdentifier(left)) identifierAssignments.set(left.text, [...identifierAssignments.get(left.text) ?? [], { left, value: node.right }]);
       }
       ts.forEachChild(node, collectAssignments);
     };
     collectAssignments(source);
-    const placed = new Map<import('typescript').Node, Set<number>>();
+    const placed = new Map<object, Set<number>>();
     for (let changed = assignments.length > 0; changed;) {
       changed = false;
       assignments.forEach((assignment, index) => {
         for (const owner of containersOf(assignment.owner)) {
-          const node = ts.isObjectLiteralExpression(owner as import('typescript').Node) ? owner as import('typescript').ObjectLiteralExpression
-            : (owner as { cls: import('typescript').ClassLikeDeclaration; isStatic: boolean }).isStatic ? (owner as { cls: import('typescript').ClassLikeDeclaration }).cls : undefined;
-          if (node === undefined) continue;
+          const side = owner as { cls: import('typescript').ClassLikeDeclaration; isStatic: boolean };
+          // Instance members (`K.prototype.m = f`, `this.m = f`) are keyed by the class's `members` array (u-chunkcalls4).
+          const node: object = ts.isObjectLiteralExpression(owner as import('typescript').Node) ? owner : side.isStatic ? side.cls : side.cls.members;
           const done = placed.get(node) ?? new Set<number>();
           if (done.has(index)) continue;
           placed.set(node, done.add(index));
@@ -760,8 +888,45 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       }
       for (const target of targetsOf(at)) follow(target, true);
     };
+    /** Getters (`get`) or setters (`set`) of the members an access names, on every container its owner may be (u-chunkcalls4). */
+    const followAccessors = (owner: import('typescript').Expression, key: string | undefined, kinds: readonly ('get' | 'set')[]): void => {
+      for (const container of containersOf(owner)) {
+        for (const member of containerMembers(container)) {
+          if (member.accessor === undefined || !kinds.includes(member.accessor) || (key !== undefined && member.name !== key)) continue;
+          classMemberProofCounters.accessors++;
+          follow(member.target, true);
+        }
+      }
+    };
+    /** What a member access runs: the setter when it is assigned, both for `+=` / `++`, the getter otherwise. */
+    const accessKinds = (access: import('typescript').Expression): readonly ('get' | 'set')[] => {
+      let use: import('typescript').Node = access;
+      while (ts.isParenthesizedExpression(use.parent) || ts.isNonNullExpression(use.parent) || ts.isAsExpression(use.parent) || ts.isSatisfiesExpression(use.parent)) use = use.parent;
+      const parent = use.parent;
+      if (ts.isBinaryExpression(parent) && parent.left === use) {
+        const operator = parent.operatorToken.kind;
+        if (operator === ts.SyntaxKind.EqualsToken) return ['set'];
+        if (operator >= ts.SyntaxKind.FirstCompoundAssignment && operator <= ts.SyntaxKind.LastCompoundAssignment) return ['get', 'set'];
+      }
+      if ((ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent))
+        && (parent.operator === ts.SyntaxKind.PlusPlusToken || parent.operator === ts.SyntaxKind.MinusMinusToken)) return ['get', 'set'];
+      return ts.isDeleteExpression(parent) ? [] : ['get'];
+    };
     const reach = (node: import('typescript').Node): void => {
       if (skipped(node)) return;
+      if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) followAccessors(node.expression, accessKey(node), accessKinds(node));
+      if (ts.isVariableDeclaration(node) && node.initializer !== undefined && ts.isObjectBindingPattern(node.name)) {
+        // `const { x } = o` reads x; a rest element or computed key reads every member.
+        const keys = node.name.elements.map(element => element.dotDotDotToken ? undefined : keyText(element.propertyName ?? (element.name as import('typescript').Identifier)));
+        if (keys.includes(undefined)) followAccessors(node.initializer, undefined, ['get']);
+        else for (const key of keys) followAccessors(node.initializer, key, ['get']);
+      }
+      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.SuperKeyword) {
+        // `super(...)` runs the local base class's constructor and instance fields (u-chunkcalls4).
+        const self = thisContainer(node.expression);
+        const base = self === undefined || ts.isObjectLiteralExpression(self as import('typescript').Node) ? undefined : baseOf((self as { cls: import('typescript').ClassLikeDeclaration }).cls);
+        if (base !== undefined) { classMemberProofCounters.super++; followClass(base); }
+      }
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         const callee = unwrap(node.expression);
         // `f.call(...)` / `f.apply(...)` run f; `f.bind(...)()` and a stored bound or aliased f resolve through functionOf.
