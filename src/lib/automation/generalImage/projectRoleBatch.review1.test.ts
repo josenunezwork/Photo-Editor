@@ -72,14 +72,15 @@ it('A: a cancelled batch reads no photo', async () => {
 
 it('B: a second run over the same photos equals Try on after a photo became readable', async () => {
   const method = await approve(tone);
-  const set = [ids[0]!, ids[1]!, ids[2]!, ids[3]!, ids[4]!];
+  // Every photo here is within Match brightness's move cap of the run median, so each reaches the set and passes.
+  const set = [ids[1]!, ids[2]!, ids[3]!, ids[4]!];
   let offline = true;
   const flaky = async (id: string) => { if (offline && id === 'p4') throw new Error('offline'); return read(id); };
   await runProjectRoleBatch(method, set, flaky, () => {});
   offline = false;
   const rasters: (Raster | null)[] = [];
   await runProjectRoleBatch(method, set, flaky, (_row, raster) => { rasters.push(raster); });
-  const expected = await tryOnDigests(tone, [0, 1, 2, 3, 4]);
+  const expected = await tryOnDigests(tone, [1, 2, 3, 4]);
   const got = await Promise.all(rasters.map(r => r ? sha256Bytes(r.data) : 'held'));
   expect(got).toEqual(expected);
 });
@@ -93,7 +94,7 @@ it('C: the review preview of a row shows the pixels the batch produced', async (
   expect(preview.sample.raster && await sha256Bytes(preview.sample.raster.data)).toBe(await sha256Bytes(rasters[3]!.data));
 });
 
-it('D: photos the recorded program released are still released when Match brightness gets its set summary', async () => {
+it('D: with a set summary, rows near the run median pass and rows the capped move cannot reach are held', async () => {
   const dark = [photo(60, 0), photo(64, 1), photo(68, 2)];
   const approvals = await Promise.all(dark.map((p, i) => prepareProjectRoleSample(tone, { photoId: `d${i}`, ...p })));
   const method = (await synthesizeProjectRoleMethod(tone, approvals))!;
@@ -105,7 +106,12 @@ it('D: photos the recorded program released are still released when Match bright
   const rows: ProjectRoleBatchRow[] = [];
   await runProjectRoleBatch(method, set, reader, row => { rows.push(row); });
     expect(recorded.slice(0, 2)).toEqual(['auto-pass', 'auto-pass']);
-  expect(rows.slice(0, 2).map(r => r.confidence.tier)).toEqual(['auto-pass', 'auto-pass']);
+  // Rows Match brightness brings to the run median pass; the dark ones its capped move cannot reach are held for review.
+  expect(rows.slice(2).map(r => r.confidence.tier)).toEqual(['auto-pass', 'auto-pass', 'auto-pass']);
+  for (const r of rows.slice(0, 2)) {
+    expect(r.confidence.tier).toBe('review-warn');
+    expect(r.confidence.reasons).toContain('outside-set-median:exposureLog2');
+  }
 });
 
 it('E: a pre-pass that throws is not recomputed for every photo', async () => {

@@ -130,6 +130,27 @@ export function scoreProjectRolePhoto(metrics: Metrics, proof: ProjectRoleMethod
     score: Number((1 / (1 + distance)).toFixed(3)), reasons: Object.freeze(reasons), metrics });
 }
 
+/**
+ * When a layer matches brightness to the run's median, the samples' exposure range (rendered without a set) no longer
+ * applies, so the output exposure is scored against the run median instead, with the same floor. A photo the layer
+ * could not bring to the set (its move is capped) stays out of auto-pass. Without such a layer, or without a median,
+ * the recorded range check stands.
+ */
+function scoreAgainstRun(program: RoleProgram, metrics: Metrics, proof: ProjectRoleMethodProof,
+  runMedian: number | undefined): ProjectRoleConfidence {
+  const matchesSet = runMedian !== undefined && Number.isFinite(runMedian) && [...program.pre, ...program.post]
+    .some(layer => layer.kind === 'adjust' && layer.toneSync?.mode === 'set-median');
+  if (!matchesSet) return scoreProjectRolePhoto(metrics, proof);
+  const base = scoreProjectRolePhoto(metrics, proof, ['exposureLog2']);
+  const value = metrics.exposureLog2;
+  const deviation = value === undefined ? 2 : Math.abs(value - runMedian) / metricFloors.exposureLog2;
+  const reason = value === undefined ? 'measurement-missing:exposureLog2' : 'outside-set-median:exposureLog2';
+  if (deviation <= 1) return base;
+  const distance = Math.max(1 / base.score - 1, deviation);
+  return Object.freeze({ tier: 'review-warn', score: Number((1 / (1 + distance)).toFixed(3)),
+    reasons: Object.freeze([...base.reasons, reason]), metrics });
+}
+
 export function holdProjectRolePhoto(photoId: string, reasons: readonly string[], metrics: Metrics = {}): ProjectRolePhoto {
   return Object.freeze({ photoId, raster: null, confidence: Object.freeze({
     tier: 'escalate' as const, score: 0, reasons: Object.freeze([...reasons]), metrics,
@@ -183,7 +204,7 @@ async function renderProjectRolePhoto(program: RoleProgram, programDigest: strin
     && m.width === m.outputWidth && m.height === m.outputHeight) reasons.push('no-measured-change');
   if (reasons.length) return holdProjectRolePhoto(input.photoId, reasons, metrics);
 
-  const confidence = proof ? scoreProjectRolePhoto(metrics, proof, input.setSummary ? ['exposureLog2'] : [])
+  const confidence = proof ? scoreAgainstRun(program, metrics, proof, input.setSummary?.exposureLog2?.median)
     : Object.freeze({ tier: 'auto-pass' as const, score: 1, reasons: [], metrics });
   if (confidence.tier !== 'auto-pass') return Object.freeze({ photoId: input.photoId, confidence, raster: null });
   const bindRaster = (width: number, height: number, digest: string) =>

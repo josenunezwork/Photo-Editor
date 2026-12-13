@@ -96,23 +96,27 @@ it('summarizeRoleProgramToneSet equals the old inline pre-pass', async () => {
 
 it('a tone-synced project batch converges to the set median and equals Try on for the same photos', async () => {
   const method = await approve(tone);
+  // Photos the 1 EV move cap can bring to the set median; one it cannot reach is held (projectRoleBatch.review2.test.ts).
+  const reach = [1, 2, 3];
+  const reachIds = reach.map(i => ids[i]!);
+  const reachPhotos = reach.map(i => photos[i]!);
   const spy = vi.spyOn(runner, 'summarizeRoleProgramToneSet');
-  const { rows, rasters } = await batch(method, ids);
+  const { rows, rasters } = await batch(method, reachIds);
   expect(spy).toHaveBeenCalledTimes(1);
-  expect(rows.map(r => r.confidence.tier)).toEqual(['auto-pass', 'auto-pass', 'auto-pass', 'auto-pass']);
+  expect(rows.map(r => r.confidence.tier)).toEqual(['auto-pass', 'auto-pass', 'auto-pass']);
   const tryOn = await runRoleProgramCatalogue({ template: tone, learnBrandMarks: false,
-    photos: photos.map((p, i) => ({ photoId: ids[i]!, source: p.source, subjectMask: p.subjectMask })) });
-  const summary = (await prepareRoleProgramCatalogue({ template: tone }, createFallbackCataloguePorts('browser-only'), photos.length,
-    () => photos.map((p, i) => ({ photoId: ids[i]!, source: p.source, subjectMask: p.subjectMask })))).preSetSummary;
+    photos: reachPhotos.map((p, i) => ({ photoId: reachIds[i]!, source: p.source, subjectMask: p.subjectMask })) });
+  const summary = (await prepareRoleProgramCatalogue({ template: tone }, createFallbackCataloguePorts('browser-only'), reachPhotos.length,
+    () => reachPhotos.map((p, i) => ({ photoId: reachIds[i]!, source: p.source, subjectMask: p.subjectMask })))).preSetSummary;
   expect(summary).toBeDefined();
-  for (let i = 0; i < photos.length; i++) {
+  for (let i = 0; i < reach.length; i++) {
     // Same summary through the project's strict route: pixel-equal.
-    const expected = await runRoleProgramPhoto({ photoId: ids[i]!, ...photos[i]!, template: tone, strictProjectMethod: true, setSummary: summary });
+    const expected = await runRoleProgramPhoto({ photoId: reachIds[i]!, ...reachPhotos[i]!, template: tone, strictProjectMethod: true, setSummary: summary });
     expect(await sha256Bytes(rasters[i]!.data)).toBe(expected.outputSha256);
     expect(await sha256Bytes(tryOn.photos[i]!.raster.data)).toBe(expected.outputSha256);
   }
-  const before = photos.map((p, i) => subjectExposure(p.source, i));
-  const after = rasters.map((r, i) => subjectExposure(r!, i));
+  const before = reachPhotos.map((p, i) => subjectExposure(p.source, reach[i]!));
+  const after = rasters.map((r, i) => subjectExposure(r!, reach[i]!));
   const spread = (v: number[]) => Math.max(...v) - Math.min(...v);
   expect(spread(after)).toBeLessThan(spread(before) * 0.5);
   // Review and reproduce get the same summary (carried on the row, no recompute) and the same bytes.
@@ -121,7 +125,7 @@ it('a tone-synced project batch converges to the set median and equals Try on fo
     const again = await reproduceApprovedRoleOutput(method, rows[i]!, read);
     expect(again && await sha256Bytes(again.data)).toBe(await sha256Bytes(rasters[i]!.data));
   }
-  const review = await renderApprovedRolePhoto(method, ids[0]!, read, rows[0]!.setSummary);
+  const review = await renderApprovedRolePhoto(method, reachIds[0]!, read, rows[0]!.setSummary);
   expect(review.raster && await sha256Bytes(review.raster.data)).toBe(await sha256Bytes(rasters[0]!.data));
   expect(spy).not.toHaveBeenCalled();
 });
