@@ -205,7 +205,7 @@ surface; the panel's own controls simply use the current selection.
 From the panel footer (left group of buttons):
 
 **Group Selection…** reviews the selected roots before creating a named group. It leads with the
-**Group name** and **Layers in This Group** (the layer names), while the destination (**Placed in**, with **Top level** for the root) stays under **Details**, and each layer's ID shows only as a hover tooltip; any relevant clipping or
+**Group name** and **Layers in This Group** (the layer names), while the destination (**Destination and Placement**, with **Top level** for the root) stays under **Details**, and each layer's ID shows only as a hover tooltip; any relevant clipping or
 adjustment-scope changes appear before creation. Mixed-parent or separated roots may change
 appearance when grouped. **Create Group** makes the named group in one History step and replaces
 the form with a compact success message and **Close** button (refused or uncertain outcomes remain
@@ -815,7 +815,7 @@ blend mode, enabled styles and effects. Other layers, groups and clipping are le
 Fusion is not a radiance HDR or float-output workflow. Both algorithms assume aligned frames and
 do not align, scale-correct or remove motion ghosts.
 
-Refused, out-of-date and unconfirmed outcomes stay visible. If the layers change while it is open, it says *The selection changed.* and you close it and try again (**Review Current Selection** opens it again). If the merge cannot be confirmed, check Layers and
+Refused, out-of-date and unconfirmed outcomes stay visible. If the layers change while it is open, it says *The layers changed while this was open. Review the current selection again.* and offers **Review Current Selection**, which opens a fresh review. If the merge cannot be confirmed, check Layers and
 History before trying again; nothing is retried or undone automatically. Closing cancels the merge
 unless the calculation has already started. The dialog loads on first use, separately from the
 existing photographic code; if it cannot load, nothing changes.
