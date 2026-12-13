@@ -89,7 +89,7 @@ export type RecordedHoldReasonKeyV1 = keyof typeof RECORDED_HOLD_REASON_COPY;
 
 /** The font-missing hold naming its family: the first family of the list, unquoted, control characters dropped, at most 60 characters. */
 export function recordedFontMissingSentenceV1(font: string): string {
-  // eslint-disable-next-line no-control-regex
+  // eslint-disable-next-line no-control-regex -- matching control characters is the point: they are dropped from the shown name
   const family = (font.split(',')[0] ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim().replace(/^["']|["']$/g, '').trim().slice(0, 60);
   return family ? `Font "${family}" isn't available on this device` : RECORDED_HOLD_REASON_COPY['font-missing'];
 }
