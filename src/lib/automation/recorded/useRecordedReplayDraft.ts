@@ -9,7 +9,7 @@ import type { LayerProgram, MatteExpr, PartAtlas } from '@/lib/automation/genera
 import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
-import { compileRecordedV1 } from './recordedCompile';
+import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import { planRecordedReplayV1 } from './recordedReplay';
 import { recordedRoleAtlasFromPixelsV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
@@ -112,7 +112,7 @@ export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV
     layers: [{ type: 'raster', visible: true, opacity: 1, blendMode: 'normal', offset: { x: 0, y: 0 }, size: { width: pixels.width, height: pixels.height } }],
   };
   const sourceSha256 = await recordedPixelDigestV1(pixels.width, pixels.height, Uint8Array.from(pixels.data));
-  const replay = planRecordedReplayV1(compileRecordedV1(automation), { sourceSha256, atlas, context: buildRecordedStepContextV1(document, null, atlas) });
+  const replay = planRecordedReplayV1(compileRecordedForReplayV1(automation), { sourceSha256, atlas, context: buildRecordedStepContextV1(document, null, atlas) });
   const failed = new Map<string, string>();
   for (const entry of replay.binding.preconditions) {
     if (!entry.ok && entry.reason !== null && !failed.has(entry.stepId)) failed.set(entry.stepId, RECORDED_HOLD_REASON_COPY[entry.reason]);

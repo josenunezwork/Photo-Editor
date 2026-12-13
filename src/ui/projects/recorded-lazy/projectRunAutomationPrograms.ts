@@ -5,7 +5,7 @@
 
 import { readRecordedAutomationInventory, type RecordedAutomationStorageLike } from '@/lib/automation/recorded/recordedAutomationStorage';
 import { recordedBatchRouteV1, toProjectRoleMethodProgram } from '@/lib/automation/recorded/recordedBatch';
-import { compileRecordedV1 } from '@/lib/automation/recorded/recordedCompile';
+import { compileRecordedForReplayV1 } from '@/lib/automation/recorded/recordedReplayPlan';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 
 export interface RecordedRoleProgramV1 {
@@ -24,7 +24,7 @@ export function recordedRoleProgramsNamedV1(name: string, storage?: RecordedAuto
   for (const automation of inventory.automations) {
     if (normalized(automation.name) !== normalized(name)) continue;
     try {
-      const compiled = compileRecordedV1(automation);
+      const compiled = compileRecordedForReplayV1(automation);
       const program = recordedBatchRouteV1(compiled) === 'role-method' ? toProjectRoleMethodProgram(compiled) : null;
       if (program) out.push({ id: automation.id, name: automation.name, program });
     } catch {
