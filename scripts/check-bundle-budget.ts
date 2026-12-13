@@ -1179,6 +1179,55 @@ export function defaultBundleBudgetForMode(mode: CspBuildMode): BundleBudget {
   };
 }
 
+// ── Desktop renderer table (`--desktop`) ─────────────────────────────────────
+// The desktop app renders the agentic build (desktop/scripts/packagePlan.mjs WEB_ENV) from its own `app://` scheme
+// on local disk, and it registers no service worker (desktop/src/main.ts omits `allowServiceWorkers`; the smoke
+// check `service-worker-rejects` proves `register()` fails). So the two costs ADR 0162's web ceilings price are absent:
+// no wire time (its 40 ms / 100 kB gzip term) and no install precache. What is left is V8 parse/eval, 10.71 ms /
+// 100 kB gzip on Profile (b) (4x CPU throttle), and the size of the app package. The web tables, and the agentic web
+// artifact checked without `--desktop` (nightly `Agentic bundle guard`), are unchanged.
+// Measured on the desktop build of 63d0840bb0 (u-desktopbundle): entry 324.57 kB, boot 752.33 kB, install-precached
+// JS 2,503.23 kB / 8.42 MB raw, largest first-use chunk 784.12 kB (agent-image-task), largest closure 2,137.19 kB
+// (project-methods).
+
+/** Desktop first-use chunk warn: ~64 ms eval on Profile (b); flags a chunk growing toward the hard cap. */
+export const DESKTOP_FIRST_USE_CHUNK_WARN_GZIP_BYTES = 600 * KB;
+/** Desktop first-use chunk hard cap: ~129 ms eval on Profile (b), a third of the 400 ms Doherty budget with no wire. */
+export const DESKTOP_FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES = 1_200 * KB;
+/** Desktop first-use closure warn: ~257 ms eval on Profile (b). */
+export const DESKTOP_FIRST_USE_CLOSURE_WARN_GZIP_BYTES = 2_400 * KB;
+/** Desktop first-use closure hard cap: ~321 ms eval on Profile (b), inside the 400 ms Doherty budget with no wire. */
+export const DESKTOP_FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES = 3_000 * KB;
+/** Desktop `assets/` JS: no install precache exists, so this only backstops app-package growth (~40% over today). */
+export const DESKTOP_ASSETS_JS_BACKSTOP_GZIP_BYTES = 3_500 * KB;
+/** Desktop precache-manifest URLs, raw: app-package backstop only (~66% over today's 8.42 MB). */
+export const DESKTOP_PRECACHE_LIST_RAW_BACKSTOP_BYTES = 14_000 * KB;
+
+/**
+ * The desktop renderer's budget table: the agentic table with the wire- and install-priced ceilings replaced. Entry
+ * and boot keep the web ceilings (start-up eval is paid on desktop too); every structural fence is unchanged.
+ */
+export function desktopBundleBudget(): BundleBudget {
+  return {
+    ...defaultBundleBudgetForMode('agentic'),
+    precachedGzipBytes: DESKTOP_ASSETS_JS_BACKSTOP_GZIP_BYTES,
+    precacheTotalRawBytes: DESKTOP_PRECACHE_LIST_RAW_BACKSTOP_BYTES,
+    firstUseChunkWarnGzipBytes: DESKTOP_FIRST_USE_CHUNK_WARN_GZIP_BYTES,
+    firstUseChunkHardCeilingGzipBytes: DESKTOP_FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES,
+    firstUseClosureWarnGzipBytes: DESKTOP_FIRST_USE_CLOSURE_WARN_GZIP_BYTES,
+    firstUseClosureHardCeilingGzipBytes: DESKTOP_FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES,
+  };
+}
+
+/** The table a run checks: the mode's own, or with `--desktop` the desktop table, which only an agentic dist may use. */
+export function bundleBudgetForRun(mode: CspBuildMode, desktop: boolean): BundleBudget {
+  if (!desktop) return defaultBundleBudgetForMode(mode);
+  if (mode !== 'agentic') {
+    throw new Error(`--desktop checks the desktop renderer, which is the agentic build; this dist is ${mode}.`);
+  }
+  return desktopBundleBudget();
+}
+
 export function formatBundleBudgetLimits(budget: BundleBudget): string {
   return `entry <= ${kb(budget.entryGzipBytes)}, boot <= ${kb(budget.bootGzipBytes)}, precache JS <= ${kb(budget.precachedGzipBytes)} (storage <= ${mb(budget.precacheTotalRawBytes)} raw), first-use chunk warn > ${kb(budget.firstUseChunkWarnGzipBytes)} / fail > ${kb(budget.firstUseChunkHardCeilingGzipBytes)}, first-use closure warn > ${kb(budget.firstUseClosureWarnGzipBytes)} / fail > ${kb(budget.firstUseClosureHardCeilingGzipBytes)} gzip`;
 }
@@ -3816,6 +3865,8 @@ export interface BundleGuardCliOptions {
   readonly baseRef: string | null;
   readonly allowancesPath: string | null;
   readonly baselinePinPath: string | null;
+  /** `--desktop`: check against the desktop renderer table (agentic dist only). Default false: today's tables. */
+  readonly desktop: boolean;
 }
 
 export function parseBundleGuardCliArgs(argv: readonly string[]): BundleGuardCliOptions {
@@ -3825,10 +3876,13 @@ export function parseBundleGuardCliArgs(argv: readonly string[]): BundleGuardCli
   let baseRef: string | null = null;
   let allowancesPath: string | null = null;
   let baselinePinPath: string | null = null;
+  let desktop = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
-    if (arg === '--verify-baseline-pin') {
+    if (arg === '--desktop') {
+      desktop = true;
+    } else if (arg === '--verify-baseline-pin') {
       verifyBaselinePin = true;
     } else if (arg === '--write-baseline') {
       const next = argv[i + 1];
@@ -3866,6 +3920,7 @@ export function parseBundleGuardCliArgs(argv: readonly string[]): BundleGuardCli
     baseRef,
     allowancesPath,
     baselinePinPath,
+    desktop,
   };
 }
 
@@ -4310,7 +4365,14 @@ function run(): void {
     return;
   }
 
-  const budget = defaultBundleBudgetForMode(artifactMode);
+  let budget: BundleBudget;
+  try {
+    budget = bundleBudgetForRun(artifactMode, cli.desktop);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+    return;
+  }
   const wasmReport = readWasmReport(dist);
   const wasmBudget: WasmBudget = {
     totalRawBytes: TOTAL_WASM_RAW_BUDGET_BYTES,
@@ -4358,7 +4420,8 @@ function run(): void {
     precacheReport,
     existsSync(indexHtmlPath) ? readFileSync(indexHtmlPath, 'utf8') : '',
   );
-  const precacheOrphanErrors = evaluatePrecacheOrphanChunks(precacheOrphans);
+  // Desktop registers no service worker, so nothing is install-precached there: orphans are reported, not failed.
+  const precacheOrphanErrors = cli.desktop ? [] : evaluatePrecacheOrphanChunks(precacheOrphans);
   const workerOutputErrors = evaluateWorkerOutputRouting(
     Object.fromEntries(
       WORKER_OUTPUT_FILE_KINDS.map((kind) => [kind, workerOutputFileName(kind)]),
@@ -4507,6 +4570,9 @@ function run(): void {
   });
 
   console.log(formattedReport);
+  if (cli.desktop) {
+    console.log('Budget table: desktop renderer (--desktop): local app:// files, no service worker; first-use ceilings price eval only, precache ceilings are app-package backstops, precache orphans are info.');
+  }
   if (precacheOrphans.length > 0) {
     console.log(`Precache orphans (precached, reached only from unprecached chunks): ${precacheOrphans
       .map((orphan) => `${orphan.stem} ${kb(orphan.gzipBytes)}`).join(', ')}`);

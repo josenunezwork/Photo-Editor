@@ -1335,6 +1335,7 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       baseRef: 'HEAD',
       allowancesPath: null,
       baselinePinPath: null,
+      desktop: false,
     });
     expect(() => parseBundleGuardCliArgs(['--unknown-flag'])).toThrow('Unknown CLI flag');
   });
