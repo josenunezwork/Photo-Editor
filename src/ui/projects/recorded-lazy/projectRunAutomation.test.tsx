@@ -230,3 +230,22 @@ describe('a text automation on a whole project, real recorded runner (rec-textru
     expect(line.querySelector('[data-glyph="text"]')).toBeTruthy();
   }, 30_000);
 });
+
+describe('text glyph only for renderer holds', () => {
+  afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); delete (document as { fonts?: unknown }).fonts; });
+  it('a photo with no product keeps the outline glyph; only renderer text holds get the text glyph', async () => {
+    fakeTextCanvas(true);
+    const caption = { id: 't', say: 'Add text under the product', from: { historyIndex: 2, producer: 'operator-add-text' }, kind: 'document',
+      literal: { type: 'add-text-layer', text: { content: 'SALE', fontSize: 12 } },
+      binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 }, status: 'decided' } as RecordedStepV1;
+    const pixels: Record<string, ReturnType<typeof shot>> = { a: shot(256), c: shot(64, true) };
+    const project = { id: 'p1', createdAt: '2026-12-01T00:00:00.000Z',
+      documents: Object.keys(pixels).map(id => ({ id, title: `${id}.png`, source: { kind: 'file' } })) } as unknown as LibraryProject;
+    localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([{ ...roleOnly, id: 'cap', name: 'Sale caption', steps: [caption] }]));
+    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Sale caption" recipeAutomationId="cap"
+      readSource={((_p: unknown, id: string) => Promise.resolve(pixels[id]!)) as never} onOpenInEditor={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: PROJECT_RUN_AUTOMATION_COPY.recipeRun }));
+    const line = await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.heldGroup("Couldn't find the product", 1), {}, { timeout: 10_000 });
+    expect(line.querySelector('[data-glyph]')?.getAttribute('data-glyph')).toBe('outline');
+  }, 30_000);
+});
