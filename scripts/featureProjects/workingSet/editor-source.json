@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "91d4f69ab4e6a5a035f647eeccb66619c6e11412",
-  "editorRevision": "91d4f69ab4e6a5a035f647eeccb66619c6e11412",
+  "qualifiedBase": "5fc3adfb5acfcfcb2cb6a308804d3b112addd766",
+  "editorRevision": "5fc3adfb5acfcfcb2cb6a308804d3b112addd766",
   "files": [
     {
       "path": "index.html",
@@ -8536,8 +8536,8 @@
     },
     {
       "path": "src/lib/effect/effectDraftCopy.ts",
-      "sha256": "a04264975704b6ca22b2ce3252cdbdf206e9ebbf1139877ecaf96dcb46af7c3b",
-      "bytes": 1304
+      "sha256": "ba8bd5ce4420765c4d177ff13a5acf88e4af529237090659f7cdcddc5fa41077",
+      "bytes": 1208
     },
     {
       "path": "src/lib/effect/effectHistoryCopy.ts",
@@ -11071,13 +11071,13 @@
     },
     {
       "path": "src/lib/wholeLayerFilterCopy.ts",
-      "sha256": "1ed5b65d99cd47bfdb39fc83ede9fb03a4510e3fae0b3f9c0647d088b9f76adf",
-      "bytes": 676
+      "sha256": "7334f169763191d9a19f4375ee30a2678eac03df058f23bd6a1f275c9a67605a",
+      "bytes": 2767
     },
     {
       "path": "src/lib/wholeLayerFilterParams.ts",
-      "sha256": "6f1d50fb4008c6ac0d29932ea4a7443e03890de8ac5d07384ca45d37bb683db3",
-      "bytes": 20058
+      "sha256": "8ffa128e4d087c837e5b408348bd90e028ba863647475e89b7652a1ddc80eca4",
+      "bytes": 20129
     },
     {
       "path": "src/main.tsx",
@@ -15251,8 +15251,8 @@
     },
     {
       "path": "src/ui/dialogs/MaskCommandDialog.tsx",
-      "sha256": "8a7f96ecd6e04cd5a8ce6ab187556139a521565ecafe70fcc9e311d1e06925aa",
-      "bytes": 3167
+      "sha256": "a4e904695978e47c5e01ddc836180e2c6f66e1ed756ab4b2996c757d171a7592",
+      "bytes": 3579
     },
     {
       "path": "src/ui/dialogs/NewGroupDialog.tsx",
@@ -15271,8 +15271,8 @@
     },
     {
       "path": "src/ui/dialogs/PhotoActionDialog.tsx",
-      "sha256": "b3b80296379970056760168acba682de6ffe839df07d070edfdd8e4983297e8c",
-      "bytes": 8156
+      "sha256": "3e7850eb9a711e7cddaf9e73667425537130e886a45ec38d801260c0c47760b0",
+      "bytes": 8381
     },
     {
       "path": "src/ui/dialogs/PhotoActionPreviewHost.tsx",
@@ -15596,8 +15596,8 @@
     },
     {
       "path": "src/ui/dialogs/maskCommandCopy.ts",
-      "sha256": "5df1ff78949716fa59f469d8ab30941d3b51911f1830a0d56cede2895834fa06",
-      "bytes": 809
+      "sha256": "e3813eee9222d437fb525a52e97a30272e404e04bde966909ef480e6cc82ccf3",
+      "bytes": 946
     },
     {
       "path": "src/ui/dialogs/maskCommandStore.ts",
@@ -16401,8 +16401,8 @@
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
-      "sha256": "069945944403011349e6b08c34a4b8ab40754b768f9f132461bd8a051b7e2aba",
-      "bytes": 5759
+      "sha256": "098e21e6d0d03cdeaa6dc0dffd9ceeda61088ef66f55c5016720b09f74de9d5e",
+      "bytes": 5899
     },
     {
       "path": "src/ui/panels/NavigatorPanel.tsx",
