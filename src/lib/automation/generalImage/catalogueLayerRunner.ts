@@ -91,6 +91,12 @@ export type StagedCataloguePorts = LayerProgramCataloguePorts & {
 /** A run result; `outsideMatteStageDeltas` is present only for strict compound project methods. */
 export type RoleProgramPhotoRunResult = CataloguePhotoRunResult & {
   readonly outsideMatteStageDeltas?: Readonly<{ pre: number; post: number }>;
+  /**
+   * The subject exposure (log2) each set-median tone layer leaves, predicted from the measured source exposure plus
+   * the move the layer was compiled with (capped by its `maxExposureEv`). Judged at the layer, so later recorded
+   * brightness steps do not count against it. Absent when the run had no set median or the source was unmeasured.
+   */
+  readonly toneSyncExposureLog2?: readonly number[];
 };
 
 /** Re-export L2's `LayerRenderCache` factory with an ergonomic class wrapper for existing callers. */
@@ -972,7 +978,26 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     tokensUsed: 0,
     providerCalls: 0,
     ...(stageDeltas ? { outsideMatteStageDeltas: Object.freeze(stageDeltas) } : {}),
+    ...toneSyncExposure(input.template, compiled.program, photoExposureLog2, input.setSummary),
   };
+}
+
+function toneSyncExposure(template: RoleProgram, program: LayerProgram, photoExposureLog2: number | null | undefined,
+  setSummary: CatalogueSetSummary | undefined): { toneSyncExposureLog2?: readonly number[] } {
+  const median = setSummary?.exposureLog2?.median;
+  if (median === undefined || !Number.isFinite(median) || typeof photoExposureLog2 !== 'number'
+    || !Number.isFinite(photoExposureLog2)) return {};
+  const compiled = [...program.pre, ...program.post];
+  const values = [...template.pre, ...template.post].flatMap(layer => {
+    if (layer.kind !== 'adjust' || layer.toneSync?.mode !== 'set-median') return [];
+    const out = compiled.find(entry => entry.id === layer.id);
+    if (!out) return [photoExposureLog2];
+    if (out.kind !== 'adjust') return [];
+    const params = out.node.params as Readonly<Record<string, unknown>>;
+    const move = out.node.type === 'brightness-contrast' ? Number(params.brightness) * 1.5 : Number(params.exposure);
+    return Number.isFinite(move) ? [photoExposureLog2 + move] : [];
+  });
+  return values.length ? { toneSyncExposureLog2: Object.freeze(values) } : {};
 }
 
 function roleWhereNamesMark(where: RoleMatteExpr): boolean {
