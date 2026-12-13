@@ -879,13 +879,13 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
   const statedSize = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
   const parts = [
     'Size ' + Math.round(statedSize).toString() + ' px',
-    (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? 'Image tip' : 'Hard ' + hardness.toString() + '%',
-    'Opac ' + roundedPercent(options.brushOpacity),
+    (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? 'Image tip' : 'Hardness ' + hardness.toString() + '%',
+    'Opacity ' + roundedPercent(options.brushOpacity),
     'Flow ' + roundedPercent(options.brushFlow),
-    'Spc ' + Math.round(options.brushSpacing).toString() + '%',
+    'Spacing ' + Math.round(options.brushSpacing).toString() + '%',
   ];
 
-  if (activeTool === 'dodgeBurn') parts.unshift(options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', DODGE_BURN_RANGE_LABELS[options.dodgeBurnRange ?? 'midtones'], 'Exp ' + roundedPercent(options.dodgeBurnExposure ?? 50));
+  if (activeTool === 'dodgeBurn') parts.unshift(options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', DODGE_BURN_RANGE_LABELS[options.dodgeBurnRange ?? 'midtones'], 'Exposure ' + roundedPercent(options.dodgeBurnExposure ?? 50));
   if (activeTool === 'sponge') parts.unshift(options.spongeMode === 'desaturate' ? 'Desaturate' : 'Saturate', 'Rate ' + roundedPercent(options.spongeRate ?? 50));
   if (activeTool === 'blurSharpen') parts.unshift(options.blurSharpenMode === 'sharpen' ? 'Sharpen' : 'Blur', 'Rate ' + roundedPercent(options.blurSharpenRate ?? 50));
   if (activeTool === 'smudge') {
@@ -1036,8 +1036,8 @@ export function healToolGuideText(options: PaintToolOptions): string {
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',
     roundedInteger(healEffectiveDiameter(options.brushSize, options.healAutomatic === true)) + ' px',
-    'Hard ' + roundedPercent(options.brushHardness),
-    'Opac ' + roundedPercent(options.brushOpacity),
+    'Hardness ' + roundedPercent(options.brushHardness),
+    'Opacity ' + roundedPercent(options.brushOpacity),
   ].join(' · ');
 }
 
