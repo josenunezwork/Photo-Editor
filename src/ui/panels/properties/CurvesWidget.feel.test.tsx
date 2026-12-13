@@ -169,12 +169,13 @@ describe('photographic curve gestures', () => {
     expect(h.history()).toBe(3);
     expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
   });
-  it('edits numeric coordinates in one draft and restores exactly with Undo', () => {
+  it('edits numeric 0-255 coordinates in one draft and restores exactly with Undo', () => {
     const h = fixture(); h.add();
     const before = h.curves();
     fireEvent.focus(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel));
-    fireEvent.change(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel), { target: { value: '0.72' } });
-    expect(h.curves().value[1]!.y).toBe(0.72); expect(h.history()).toBe(1);
+    // The field speaks 0-255 levels; the stored point stays 0-1.
+    fireEvent.change(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel), { target: { value: '128' } });
+    expect(h.curves().value[1]!.y).toBe(128 / 255); expect(h.history()).toBe(1);
     fireEvent.keyDown(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel), { key: 'Enter' });
     expect(h.history()).toBe(2);
     act(() => useEditorStore.getState().undo()); expect(h.curves()).toEqual(before);
