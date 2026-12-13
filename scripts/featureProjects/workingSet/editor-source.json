@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "97407887b83311da926d0361d1126169b07f86c8",
-  "editorRevision": "97407887b83311da926d0361d1126169b07f86c8",
+  "qualifiedBase": "c0b1cf4c83041614f1ff824a7655446b456dbca0",
+  "editorRevision": "c0b1cf4c83041614f1ff824a7655446b456dbca0",
   "files": [
     {
       "path": "index.html",
@@ -16081,13 +16081,13 @@
     },
     {
       "path": "src/ui/layout/MenuBar.menuTreePin.json",
-      "sha256": "4071049ceb68db990e44b688181fac448f1dc784ef20b2b55091db41a07d6d06",
-      "bytes": 266016
+      "sha256": "4231eadd2d32734a4595368e1c1f5a997c4c9846cd617a453af2d1ca4e52e741",
+      "bytes": 271089
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "73973254790530b345911fd05060e6b5fe9a08403399b28e3c0b06ed062254e9",
-      "bytes": 244849
+      "sha256": "b2f7b9318e5bbd8a41ea4d3da691a6fe43372ca212a0c228fa120ef9a1aba3c8",
+      "bytes": 243853
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -16201,8 +16201,8 @@
     },
     {
       "path": "src/ui/layout/menuBarCopy.ts",
-      "sha256": "f24dd6e3404a51dc1baea82272a52f2b011062f620bc485ea2d945e561b15a44",
-      "bytes": 541
+      "sha256": "72f0a0c2e05cfb1bb5db29a977500567e421ddb446dfa44e78853fe7ad9a64a5",
+      "bytes": 263
     },
     {
       "path": "src/ui/layout/menuBarSelectionCopy.ts",
