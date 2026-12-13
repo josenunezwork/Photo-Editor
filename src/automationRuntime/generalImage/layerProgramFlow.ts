@@ -1056,7 +1056,35 @@ export function reparseHostLayerProgram(candidate: LayerProgram, base: LayerProg
   const baseRects = layerRectKeys(base);
   const parsed = parseLayerProgram(candidate, { allowRect: baseRects.size > 0 });
   if (!parsed) return null;
-  return [...layerRectKeys(parsed)].every(key => baseRects.has(key)) ? parsed : null;
+  if (![...layerRectKeys(parsed)].every(key => baseRects.has(key))) return null;
+  if (baseRects.size === 0) return parsed;
+  // Where a rect sits matters too: every rect-carrying `where`/`protect` must equal base's on the same layer
+  // (no `not`, `union`, move between slots), and a surviving base layer keeps each of its rect-carrying slots.
+  const baseLayers = new Map([...base.pre, ...base.post].map(layer => [layer.id, layer] as const));
+  for (const layer of [...parsed.pre, ...parsed.post]) {
+    const original = baseLayers.get(layer.id);
+    for (const slot of ['where', 'protect'] as const) {
+      const mine = layer[slot], theirs = original?.[slot];
+      if ((slotHasRect(base, mine) || slotHasRect(base, theirs)) && canonicalJson(mine ?? null) !== canonicalJson(theirs ?? null)) return null;
+    }
+  }
+  return parsed;
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return '{' + Object.keys(record).filter(key => record[key] !== undefined).sort()
+      .map(key => JSON.stringify(key) + ':' + canonicalJson(record[key])).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+function slotHasRect(program: LayerProgram, matte: unknown): boolean {
+  if (matte === undefined || matte === null) return false;
+  const layer = { id: 'probe', kind: 'adjust', where: matte } as unknown as LayerProgram['pre'][number];
+  return layerProgramRectLeaves({ ...program, pre: [layer], post: [] }).length > 0;
 }
 
 /** `layerId:left,top,right,bottom` for every rect leaf, so a fixed place stays on the layer that carried it. */

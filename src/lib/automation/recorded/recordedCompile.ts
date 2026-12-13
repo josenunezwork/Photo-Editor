@@ -101,6 +101,15 @@ function boxWhere(binding: BoxBinding): RoleMatteExpr {
   return binding.of === 'canvas' ? { box } : { box, of: { role: binding.of.role } };
 }
 
+/** True when a role expression carries a `box` measured on a part (`of`). */
+function hasPartBox(expr: unknown): boolean {
+  if (Array.isArray(expr)) return expr.some(hasPartBox);
+  if (!expr || typeof expr !== 'object') return false;
+  const record = expr as Record<string, unknown>;
+  if ('box' in record && record.of !== undefined) return true;
+  return Object.values(record).some(hasPartBox);
+}
+
 /** Splits a recorded automation into its role tier and document tier. */
 export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCompiledPlanV1 {
   const pre: RoleLayer[] = [];
@@ -132,6 +141,13 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
           } else {
             where = binding.where;
           }
+        }
+        // After a frame step a layer runs on the framed output, where a rect is fixed canvas fractions: a box measured
+        // on a part of the source photo would land at the part's old place. Hold it until it is measured on the output.
+        if (reframeStepId !== null && ((binding.kind === 'relative-box' && binding.of !== 'canvas')
+          || hasPartBox(step.literal.where) || hasPartBox(step.literal.protect))) {
+          unrepeatable.push({ stepId: step.id, reason: 'cannot-repeat' });
+          continue;
         }
         const target = reframeStepId === null ? pre : post;
         const limit = reframeStepId === null ? ROLE_PROGRAM_LIMITS.maxPreLayers : ROLE_PROGRAM_LIMITS.maxPostLayers;
@@ -380,6 +396,9 @@ function rectToPixelBox(rect: NormRect, size: RecordedStepContextV1['size']): Re
   return { x, y, width: (rect.right * size.width) / 10_000 - x, height: (rect.bottom * size.height) / 10_000 - y };
 }
 
+/** Smallest grid a Try-on draft decides a box on; a box under one pixel here holds on every photo. */
+const RECORDED_MIN_BOX_GRID = Object.freeze({ width: 64, height: 64 });
+
 /** Smallest legible text height after binding (decision 9). */
 export const RECORDED_MIN_TEXT_PX = 8;
 const GLYPH_WIDTH = 0.6;
@@ -499,18 +518,32 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
       fail(entry.stepId, of === 'canvas' ? 'box-outside' : 'part-missing');
       continue;
     }
-    const box = rectToPixelBox(rect, context.size);
-    if (rectPixelArea(rect, context.size) === 0 || rectPixelArea(rect, photo.atlas.workingSize) === 0
-      || rectPixelArea(rect, photo.atlas.nativeSize) === 0) {
-      fail(entry.stepId, 'box-outside');
+    // A post-frame layer runs on the framed output: its canvas box is checked on that grid, not the source's.
+    const isPost = layerProgram?.post.some((layer) => layer.id === entry.layer.id) === true;
+    const reframe = plan.roleProgram?.reframe ?? null;
+    const outputSize = isPost ? (reframe?.kind === 'frame' ? { width: reframe.width, height: reframe.height } : null) : null;
+    if (isPost && !outputSize) {
+      fail(entry.stepId, 'cannot-repeat');
+      continue;
+    }
+    const grids = outputSize ? [outputSize] : [context.size, photo.atlas.workingSize, photo.atlas.nativeSize];
+    const box = rectToPixelBox(rect, outputSize ?? context.size);
+    // The same thin box gets the same answer on a Try-on thumbnail and the full photo: below one pixel on the
+    // smallest grid a draft uses, it holds on every photo, as well as on any grid where it rounds to nothing.
+    if (rectPixelArea(rect, RECORDED_MIN_BOX_GRID) === 0 || grids.some((grid) => rectPixelArea(rect, grid) === 0)) {
+      fail(entry.stepId, 'box-too-thin');
       continue;
     }
     placements.push({ stepId: entry.stepId, layer: copy(entry.layer), box });
     pass(entry.stepId);
   }
-  // A program with layer or box steps that compiled to nothing would be reported ready and write nothing.
+  // A box anywhere in the program (a role step's `protect` too) that could not be placed was dropped: never run the
+  // program without it.
+  if (boxHeld && plan.boxLayers.length === 0) fail('*', 'cannot-repeat');
+  // A program with box steps that compiled to nothing would be reported ready and write nothing. Role steps alone
+  // keep main's answer: an optional layer that binds nothing is a clean skip.
   if (layerProgram && plan.roleProgram && layerProgram.pre.length === 0 && layerProgram.post.length === 0
-    && layerProgram.reframe === null && (plan.layerSteps.length > 0 || plan.boxLayers.length > 0)
+    && layerProgram.reframe === null && plan.boxLayers.length > 0
     && preconditions.every((entry) => entry.ok)) {
     fail('*', 'part-missing');
   }
