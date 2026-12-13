@@ -66,7 +66,9 @@ export interface RecordedCompiledPlanV1 extends RecordedCompiledV1 {
 }
 
 /** Why a step is held on every photo, so the sheet can name the real cause. */
-export type RecordedUnrepeatableWhyV1 = 'marked' | 'thin' | 'after-frame' | 'after-reframe' | 'too-many' | 'second-reframe' | 'invalid';
+export type RecordedUnrepeatableWhyV1 =
+  | 'marked' | 'thin' | 'after-frame' | 'part-after-frame' | 'after-reframe' | 'part-after-reframe' | 'protect-box'
+  | 'too-many' | 'second-reframe' | 'invalid';
 export type RecordedUnrepeatableV1 = Readonly<{ stepId: string; reason: RecordedHoldReasonKeyV1; why: RecordedUnrepeatableWhyV1 }>;
 
 const BASE_POLICIES: RoleProgramPolicies = { personProtection: 'fail-closed', browserFallback: 'degrade' };
@@ -149,20 +151,25 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
             where = binding.where;
           }
         }
-        // After a frame step a layer runs on the framed output, where a rect is fixed canvas fractions: a box measured
+        // After a reframe a layer runs on the reframed output, where a rect is fixed canvas fractions: a box measured
         // on a part of the source photo would land at the part's old place. Hold it until it is measured on the output.
-        if (reframeStepId !== null && ((binding.kind === 'relative-box' && binding.of !== 'canvas')
-          || hasPartBox(step.literal.where) || hasPartBox(step.literal.protect))) {
-          hold(step.id, 'after-frame');
-          continue;
-        }
         // Only a frame step says the output size; after a straighten or upscale a box has no grid to be placed on.
-        if (reframe !== null && reframe.kind !== 'frame' && binding.kind === 'relative-box') {
-          hold(step.id, 'after-reframe');
+        // The causes are told apart so the sheet names the right one and offers another place only where it helps.
+        const placeHeld = reframeStepId === null ? null
+          : hasPartBox(step.literal.protect) ? 'protect-box'
+            : hasPartBox(step.literal.where) ? (reframe?.kind === 'frame' ? 'part-after-frame' : 'part-after-reframe')
+              : reframe?.kind !== 'frame' && binding.kind === 'relative-box' ? 'after-reframe'
+                : binding.kind === 'relative-box' && binding.of !== 'canvas' ? 'after-frame'
+                  : null;
+        if (placeHeld) {
+          hold(step.id, placeHeld);
           continue;
         }
-        // Under one pixel of the smallest grid a draft decides on, the binder holds the box on every photo.
-        if (binding.kind === 'relative-box' && boxTooThinV1(binding)) {
+        // A canvas box is placed by its own fractions, so a box under one pixel of the smallest draft grid (or of the
+        // frame's output grid when it runs after one) is held by the binder on every photo. A part box is judged on
+        // the placed rectangle, per photo.
+        if (binding.kind === 'relative-box' && binding.of === 'canvas'
+          && boxTooThinV1(binding, reframeStepId !== null && reframe?.kind === 'frame' ? reframe : null)) {
           hold(step.id, 'thin', 'box-too-thin');
           continue;
         }
@@ -416,10 +423,11 @@ function rectToPixelBox(rect: NormRect, size: RecordedStepContextV1['size']): Re
 /** Smallest grid a Try-on draft decides a box on; a box under one pixel here holds on every photo. */
 const RECORDED_MIN_BOX_GRID = Object.freeze({ width: 64, height: 64 });
 
-/** True when the box's own fractions round to nothing on the smallest grid: thin on every photo, whatever it is of. */
-function boxTooThinV1(binding: BoxBinding): boolean {
+/** True when a canvas box rounds to nothing on the smallest draft grid, or on the frame's output grid after one. */
+function boxTooThinV1(binding: BoxBinding, frameOutput: Readonly<{ width: number; height: number }> | null): boolean {
   const scale = (value: number) => Math.round(value * 10_000);
-  return rectPixelArea({ left: scale(binding.x0), top: scale(binding.y0), right: scale(binding.x1), bottom: scale(binding.y1) }, RECORDED_MIN_BOX_GRID) === 0;
+  const rect = { left: scale(binding.x0), top: scale(binding.y0), right: scale(binding.x1), bottom: scale(binding.y1) };
+  return rectPixelArea(rect, RECORDED_MIN_BOX_GRID) === 0 || (frameOutput !== null && rectPixelArea(rect, frameOutput) === 0);
 }
 
 /** Smallest legible text height after binding (decision 9). */
