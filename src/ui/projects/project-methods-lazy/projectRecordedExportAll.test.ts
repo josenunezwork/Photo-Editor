@@ -1,5 +1,5 @@
 import { unzipSync } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RecordedProjectRasterV1, RecordedProjectRunRowV1 } from '@/lib/automation/recorded/recordedProjectRun';
 
@@ -275,5 +275,155 @@ describe('exportAllRecordedReady', () => {
         expect(Object.keys(unzipSync(new Uint8Array(await downloads[0]!.blob.arrayBuffer())))).toEqual(['Shoe-result.png', 'Shoe-result (2).png']);
       }
     });
+  });
+});
+
+interface StagedHooks {
+  write?: (data: Uint8Array, index: number) => Promise<void> | void;
+  close?: () => Promise<void> | void;
+}
+function stagedOpfs(hooks: StagedHooks = {}, seed: string[] = []) {
+  const files = new Map<string, Uint8Array[]>(seed.map(name => [name, []]));
+  const log: string[] = [];
+  let landed = 0;
+  let writes = 0;
+  const staging = {
+    async getFileHandle(name: string) {
+      files.set(name, []);
+      return {
+        async createWritable() {
+          return {
+            async write(data: Uint8Array) {
+              await hooks.write?.(data, writes++);
+              files.get(name)?.push(new Uint8Array(data));
+              landed += data.byteLength;
+              log.push('write');
+            },
+            async close() { await hooks.close?.(); log.push('close'); },
+            async abort() { log.push('abort'); },
+          };
+        },
+        async getFile() { return new File(files.get(name)! as BlobPart[], name, { type: 'application/zip' }); },
+      };
+    },
+    async removeEntry(name: string) { files.delete(name); log.push('remove:' + name); },
+    async *entries() { for (const name of [...files.keys()]) yield [name, {}] as const; },
+  };
+  const root = { async getDirectoryHandle() { return staging; } };
+  return { files, log, landed: () => landed, storage: { getDirectory: async () => root } as unknown as StorageManager };
+}
+function stagedDeps(overrides: Partial<ExportAllDeps> = {}) {
+  const downloads: { blob: Blob; name: string }[] = [];
+  const base: ExportAllDeps = {
+    reproduce: async () => raster,
+    encode: () => new Uint8Array([9, 9]),
+    title: id => id,
+    download: (blob, name) => downloads.push({ blob, name }),
+    onProgress: () => {},
+    signal: new AbortController().signal,
+  };
+  return { deps: { ...base, ...overrides }, downloads };
+}
+const stagedRows = (n: number) => Array.from({ length: n }, (_, i) => ready('p' + i));
+
+afterEach(() => { vi.useRealTimers(); });
+
+describe('staged zip: review round 1 cases', () => {
+  it('A memory: a writer slower than the render loop must not let the whole zip queue in memory', async () => {
+    const PHOTO = 1024 * 1024;
+    const N = 40;
+    // Each disk write takes one macrotask; each render resolves in a microtask.
+    const store = stagedOpfs({ write: () => new Promise<void>(resolve => setTimeout(resolve, 0)) });
+    let encoded = 0;
+    let worstBacklog = 0;
+    const { deps: d, downloads } = stagedDeps({
+      storage: store.storage,
+      reproduce: async () => { worstBacklog = Math.max(worstBacklog, encoded - store.landed()); return raster; },
+      encode: () => { encoded += PHOTO; return new Uint8Array(PHOTO); },
+    });
+    await exportAllRecordedReady(stagedRows(N), d);
+    expect(downloads).toHaveLength(1);
+    // Bounded means a couple of photos at most are waiting for the disk, whatever N is.
+    expect(worstBacklog).toBeLessThanOrEqual(2 * PHOTO);
+  });
+
+  it('B cancel while the staged file is being flushed/closed offers no zip', async () => {
+    const controller = new AbortController();
+    const store = stagedOpfs({ close: () => { controller.abort(); } });
+    const { deps: d, downloads } = stagedDeps({ storage: store.storage, signal: controller.signal });
+    const result = await exportAllRecordedReady(stagedRows(2), d);
+    expect(downloads).toHaveLength(0);
+    expect(result.cancelled).toBe(true);
+    expect(store.files.size).toBe(0);
+  });
+
+  it('C bytes: staged and in-memory zips are byte-identical', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-13T10:00:00Z'));
+    const store = stagedOpfs();
+    const a = stagedDeps({ storage: store.storage });
+    const b = stagedDeps();
+    await exportAllRecordedReady(stagedRows(5), a.deps);
+    await exportAllRecordedReady(stagedRows(5), b.deps);
+    const x = new Uint8Array(await a.downloads[0]!.blob.arrayBuffer());
+    const y = new Uint8Array(await b.downloads[0]!.blob.arrayBuffer());
+    expect(Buffer.from(x).equals(Buffer.from(y))).toBe(true);
+    expect(Object.keys(unzipSync(x))).toEqual(Object.keys(unzipSync(y)));
+  });
+
+  it('D prune: only stale entries go; fresh, in-flight and foreign names stay', async () => {
+    const now = Date.now();
+    const stale = `${now - 25 * 3600_000}-aaaa.zip`;
+    const fresh = `${now - 23 * 3600_000}-bbbb.zip`;
+    const store = stagedOpfs({}, [stale, fresh, 'notes.txt', '-odd', '12']);
+    const { deps: d } = stagedDeps({ storage: store.storage });
+    await exportAllRecordedReady(stagedRows(1), d);
+    expect(store.files.has(stale)).toBe(false);
+    expect(store.files.has(fresh)).toBe(true);
+    expect(store.files.has('notes.txt')).toBe(true);
+    expect([store.files.has('-odd'), store.files.has('12')]).toEqual([true, true]);
+  });
+
+  it('E errors: reproduce throw, download throw, close throw all remove the staged file', async () => {
+    for (const variant of ['reproduce', 'download', 'close'] as const) {
+      const store = stagedOpfs(variant === 'close' ? { close: () => { throw new Error('close'); } } : {});
+      let n = 0;
+      const { deps: d } = stagedDeps({
+        storage: store.storage,
+        reproduce: async () => { if (variant === 'reproduce' && ++n === 2) throw new Error('boom'); return raster; },
+        download: () => { if (variant === 'download') throw new Error('dl'); },
+      });
+      await expect(exportAllRecordedReady(stagedRows(3), d)).rejects.toThrow();
+      expect([variant, store.files.size]).toEqual([variant, 0]);
+    }
+  });
+
+  it('F nothing written / already aborted: no staged file stays', async () => {
+    const store = stagedOpfs();
+    const c = new AbortController(); c.abort();
+    await exportAllRecordedReady(stagedRows(2), stagedDeps({ storage: store.storage, signal: c.signal }).deps);
+    await exportAllRecordedReady(stagedRows(2), stagedDeps({ storage: store.storage, reproduce: async () => null }).deps);
+    await exportAllRecordedReady([], stagedDeps({ storage: store.storage }).deps);
+    expect(store.files.size).toBe(0);
+  });
+
+  it('G a disk write failing part-way stops rendering the remaining photos', async () => {
+    const store = stagedOpfs({ write: (_d, i) => { if (i === 1) throw new Error('QuotaExceededError'); } });
+    let rendered = 0;
+    const { deps: d } = stagedDeps({ storage: store.storage, reproduce: async () => { rendered += 1; await new Promise(r => setTimeout(r, 0)); return raster; } });
+    await expect(exportAllRecordedReady(stagedRows(30), d)).rejects.toThrow();
+    expect(store.files.size).toBe(0);
+    expect(rendered).toBeLessThan(30);
+  });
+
+  it('H cancel returns even when a disk write is stuck', async () => {
+    const controller = new AbortController();
+    const store = stagedOpfs({ write: () => new Promise<void>(() => {}) });
+    const { deps: d } = stagedDeps({ storage: store.storage, signal: controller.signal, onProgress: done => { if (done === 1) controller.abort(); } });
+    const outcome = await Promise.race([
+      exportAllRecordedReady(stagedRows(3), d).then(() => 'returned'),
+      new Promise(resolve => setTimeout(() => resolve('hung'), 500)),
+    ]);
+    expect(outcome).toBe('returned');
   });
 });

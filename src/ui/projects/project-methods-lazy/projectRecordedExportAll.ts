@@ -68,9 +68,15 @@ function fitStem(stem: string): string {
 
 const ZIP_STAGING_DIRECTORY = 'recorded-export-staging';
 const STALE_STAGED_MS = 24 * 60 * 60 * 1000;
+/** Only names `openStagedZip` creates: `<ms>-<uuid>.zip`. */
+const STAGED_NAME = /^([0-9]+)-[0-9a-f-]+\.zip$/;
+/** Queued bytes allowed to wait for the disk before the export waits; keeps memory bounded on slow disks. */
+const STAGED_QUEUE_CAP = 1024 * 1024;
 
 interface StagedZip {
   readonly write: (chunk: Uint8Array) => void;
+  /** Waits for the disk once queued bytes pass the cap; throws the first write error so the export stops promptly. */
+  readonly drain: () => Promise<void>;
   /** Resolves once every queued write landed and the file closed; rejects with the first write error. */
   readonly finish: () => Promise<File>;
   readonly discard: () => Promise<void>;
@@ -88,8 +94,8 @@ async function openStagedZip(storage: StorageManager | undefined): Promise<Stage
       const iterable = directory as unknown as { entries?: () => AsyncIterable<[string, unknown]> };
       if (iterable.entries) {
         for await (const [name] of iterable.entries()) {
-          const stamp = Number(name.split('-')[0]);
-          if (Number.isFinite(stamp) && Date.now() - stamp > STALE_STAGED_MS) await directory.removeEntry(name).catch(() => {});
+          const match = STAGED_NAME.exec(name);
+          if (match && Date.now() - Number(match[1]) > STALE_STAGED_MS) await directory.removeEntry(name).catch(() => {});
         }
       }
       const handle = await directory.getFileHandle(tempName, { create: true });
@@ -99,11 +105,20 @@ async function openStagedZip(storage: StorageManager | undefined): Promise<Stage
       let queue = Promise.resolve();
       let failure = null as unknown;
       let failed = false;
+      let queued = 0;
       return {
         write(chunk) {
           const copy = new Uint8Array(chunk);
+          queued += copy.byteLength;
           queue = queue.then(async () => { if (!failed) await writer.write(copy); })
-            .catch((error: unknown) => { if (!failed) { failed = true; failure = error; } });
+            .catch((error: unknown) => { if (!failed) { failed = true; failure = error; } })
+            .finally(() => { queued -= copy.byteLength; });
+        },
+        async drain() {
+          if (failed) throw failure;
+          if (queued <= STAGED_QUEUE_CAP) return;
+          await queue;
+          if (failed) throw failure;
         },
         async finish() {
           await queue;
@@ -112,9 +127,11 @@ async function openStagedZip(storage: StorageManager | undefined): Promise<Stage
           return handle.getFile();
         },
         async discard() {
-          await queue;
+          // Abort first so a stuck write cannot hold Cancel; the queue settles on its own and then retries the remove.
+          failed = true;
           await writer.abort?.().catch(() => {});
           await dir.removeEntry(tempName).catch(() => {});
+          void queue.then(() => dir.removeEntry(tempName)).catch(() => {});
         },
       };
     } catch {
@@ -187,6 +204,7 @@ async function openStagedZip(storage: StorageManager | undefined): Promise<Stage
           const entry = new ZipPassThrough(name);
           zip!.add(entry);
           entry.push(bytes, true);
+          await staged?.drain();
         }
         written += 1;
       }
@@ -197,8 +215,13 @@ async function openStagedZip(storage: StorageManager | undefined): Promise<Stage
     if (zip && !cancelled && written > 0) {
       zip.end();
       if (zipError) throw zipError;
-      deps.download(staged ? await staged.finish() : new Blob(parts, { type: 'application/zip' }), 'ready-photos.zip');
-      keepStaged = true;
+      const archive = staged ? await staged.finish() : new Blob(parts, { type: 'application/zip' });
+      // finish() awaits the disk, so Cancel may have been pressed meanwhile: a cancelled zip is never offered.
+      cancelled = deps.signal.aborted;
+      if (!cancelled) {
+        deps.download(archive, 'ready-photos.zip');
+        keepStaged = true;
+      }
     }
   } finally {
     // The download reads the disk-backed file after the click, so a delivered archive stays for the next prune.
