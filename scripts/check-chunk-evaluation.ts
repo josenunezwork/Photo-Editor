@@ -39,6 +39,11 @@ export function editorCoreImportCycle(manifest: Manifest): string[] | undefined 
  * one chunk, as a shortest closed path from its alphabetically first file. Dynamic imports never form a cycle here.
  */
 export function wholeManifestImportCycles(manifest: Manifest): string[][] {
+  return wholeManifestImportCyclesWithComponents(manifest).map(entry => entry.cycle);
+}
+
+/** Each cycle with every file of its strongly connected component: the allow-list compares the whole component. */
+export function wholeManifestImportCyclesWithComponents(manifest: Manifest): { cycle: string[]; component: string[] }[] {
   const keys = Object.keys(manifest);
   const edges = (key: string): string[] => (manifest[key]!.imports ?? []).filter(dependency => dependency in manifest);
   // Iterative Tarjan: a deep import chain must not overflow the stack.
@@ -92,9 +97,9 @@ export function wholeManifestImportCycles(manifest: Manifest): string[][] {
     }
     const path = [start];
     for (let key = closing!; key !== start; key = previous.get(key)!) path.splice(1, 0, key);
-    return [...path, start].map(key => manifest[key]!.file);
+    return { cycle: [...path, start].map(key => manifest[key]!.file), component: component.map(key => manifest[key]!.file) };
   });
-  return cycles.sort((a, b) => a[0]!.localeCompare(b[0]!));
+  return cycles.sort((a, b) => a.cycle[0]!.localeCompare(b.cycle[0]!));
 }
 
 /** A chunk's name: its file stem without directory and Rollup's 8-character content hash. */
@@ -441,9 +446,10 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
 }
 
 /** Reads only the emitted manifest; returns the chunk count and every static cycle. */
-export function staticWholeManifestImportCycles(dist: string): { chunks: number; cycles: string[][] } {
+export function staticWholeManifestImportCycles(dist: string): { chunks: number; cycles: string[][]; components: string[][] } {
   const manifest = JSON.parse(readFileSync(resolve(dist, '.vite/manifest.json'), 'utf8')) as Manifest;
-  return { chunks: Object.keys(manifest).length, cycles: wholeManifestImportCycles(manifest) };
+  const found = wholeManifestImportCyclesWithComponents(manifest);
+  return { chunks: Object.keys(manifest).length, cycles: found.map(entry => entry.cycle), components: found.map(entry => entry.component) };
 }
 
 /** Importing each chunk first exercises both sides of cycles hidden by a warm module registry. */
@@ -631,10 +637,14 @@ export async function runChunkEvaluationCli(
     return 0;
   }
   if (args.wholeManifest) {
-    const { chunks, cycles } = staticWholeManifestImportCycles(args.dist);
-    const blocking = cycles.filter(cycle => !isEvaluationSafeCycle(cycle, allowList));
+    const { chunks, cycles, components } = staticWholeManifestImportCycles(args.dist);
+    // The shortest path can be an allow-listed pair while the component holds more chunks (2026-12-12 History TDZ).
+    const blocking = cycles.map((cycle, i) => ({ cycle, component: components[i]! })).filter(entry => !isEvaluationSafeCycle(entry.component, allowList));
     if (blocking.length > 0) {
-      deps.log(`Static import cycles across the manifest (${String(blocking.length)}):\n${blocking.map(cycle => cycle.join(' → ')).join('\n')}`);
+      deps.log(`Static import cycles across the manifest (${String(blocking.length)}):\n${blocking.map(({ cycle, component }) => {
+        const extra = component.filter(file => !cycle.includes(file));
+        return `${cycle.join(' → ')}${extra.length > 0 ? `\n  same component: ${extra.join(', ')}` : ''}`;
+      }).join('\n')}`);
       return 1;
     }
     // Each allowed cycle must still prove itself: no load-time read across it (w-chunkevalproof).
