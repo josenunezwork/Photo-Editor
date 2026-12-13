@@ -10,15 +10,31 @@ import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 import { SECONDARY } from './projectButtonStyles';
 
 
-export function ProjectDeletionNotice() {
-  const id = useLibraryStore(state => state.lastDeletedProjectId);
-  const project = useLibraryStore(state => state.projects.find(item => item.id === id));
+/** The one lifecycle Undo bar: the most recent Archive or move to Recently deleted, named, with Undo and ⌘Z. */
+export function ProjectLifecycleNotice() {
+  const deletedId = useLibraryStore(state => state.lastDeletedProjectId);
+  const archivedId = useLibraryStore(state => state.lastArchivedProjectId);
+  const deleted = useLibraryStore(state => state.projects.find(item => item.id === deletedId && item.deletedAt !== undefined));
+  const archived = useLibraryStore(state => state.projects.find(item => item.id === archivedId && item.archivedAt !== undefined && item.deletedAt === undefined));
+  const notice = deleted ? { kind: 'deleted' as const, project: deleted } : archived ? { kind: 'archived' as const, project: archived } : null;
+  if (!notice) return null;
+  return <LifecycleUndoBar key={`${notice.kind}:${notice.project.id}`} kind={notice.kind} project={notice.project} />;
+}
+
+/** Kept for existing importers: the delete bar is now the lifecycle bar. */
+export const ProjectDeletionNotice = ProjectLifecycleNotice;
+
+function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; project: LibraryProject }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const undo = async () => {
-    if (!id || busy) return;
+    if (busy) return;
     setBusy(true); setError(false);
-    try { await useLibraryStore.getState().restoreDeletedProject(id); }
+    try {
+      const library = useLibraryStore.getState();
+      if (kind === 'deleted') await library.restoreDeletedProject(project.id);
+      else await library.archiveProject(project.id, false);
+    }
     catch { setError(true); }
     finally { setBusy(false); }
   };
@@ -26,16 +42,17 @@ export function ProjectDeletionNotice() {
     const keydown = (event: KeyboardEvent) => {
       const target = event.target;
       if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.key.toLowerCase() !== 'z'
-        || project?.deletedAt === undefined || !useEditorStore.getState().hubOpen
+        || !useEditorStore.getState().hubOpen
         || (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, [role="dialog"], [role="alertdialog"]')))) return;
       event.preventDefault(); event.stopPropagation(); void undo();
     };
     window.addEventListener('keydown', keydown, true);
     return () => window.removeEventListener('keydown', keydown, true);
   });
-  if (!project || project.deletedAt === undefined) return null;
-  return <div className="flex flex-wrap items-center gap-2 border-b border-border bg-panel-raised px-4 py-2" data-project-deleted-notice>
-    <p className="text-[12px] text-primary" role="status">{COPY.deletedNotice} ·</p>
+  return <div className="flex flex-wrap items-center gap-2 border-b border-border bg-panel-raised px-4 py-2"
+    data-project-deleted-notice={kind === 'deleted' ? true : undefined} data-project-lifecycle-notice={kind}>
+    <p className="min-w-0 max-w-full truncate text-[12px] text-primary" role="status" title={project.name}>
+      {kind === 'deleted' ? COPY.deletedNotice(project.name) : COPY.archivedNotice(project.name)}</p>
     <button className={SECONDARY} disabled={busy} onClick={() => void undo()} type="button">{COPY.undo}</button>
     {error ? <p className="text-[12px] text-primary" role="alert">{COPY.failure}</p> : null}
   </div>;

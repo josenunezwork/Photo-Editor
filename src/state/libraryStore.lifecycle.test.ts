@@ -5,7 +5,7 @@ import { useLibraryStore } from './libraryStore';
 
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
-  useLibraryStore.setState({ projects: [], lastDeletedProjectId: null, hubProjectId: null });
+  useLibraryStore.setState({ projects: [], lastDeletedProjectId: null, lastArchivedProjectId: null, hubProjectId: null });
 });
 it('soft deletion preserves every photo and version through hydration and Undo', async () => {
   const store = useLibraryStore.getState();
@@ -86,4 +86,43 @@ it('shows a project another tab already moved to Recently deleted as deleted', a
   expect(useLibraryStore.getState().projects.find(item => item.id === project.id)?.deletedAt).toBe(5);
   // Nothing was deleted by this call, so it offers no Undo.
   expect(useLibraryStore.getState().lastDeletedProjectId).toBeNull();
+});
+it('records the archive for its Undo bar and clears it on Unarchive, delete and restore', async () => {
+  const store = useLibraryStore.getState();
+  const state = () => useLibraryStore.getState();
+  const a = await store.createProject('A');
+  const b = await store.createProject('B');
+  await store.archiveProject(a.id, true);
+  expect(state().lastArchivedProjectId).toBe(a.id);
+  await store.archiveProject(a.id, false);
+  expect(state().lastArchivedProjectId).toBeNull();
+
+  // Only the most recent action offers Undo: delete replaces archive, archive replaces delete.
+  await store.archiveProject(a.id, true);
+  await store.deleteProject(b.id);
+  expect(state().lastArchivedProjectId).toBeNull();
+  expect(state().lastDeletedProjectId).toBe(b.id);
+  await store.restoreDeletedProject(b.id);
+  await store.archiveProject(b.id, true);
+  expect(state().lastArchivedProjectId).toBe(b.id);
+  expect(state().lastDeletedProjectId).toBeNull();
+
+  // Deleting the archived project, or restoring it, withdraws the archive Undo.
+  await store.deleteProject(b.id);
+  expect(state().lastArchivedProjectId).toBeNull();
+  useLibraryStore.setState({ lastArchivedProjectId: b.id });
+  await store.restoreDeletedProject(b.id);
+  expect(state().lastArchivedProjectId).toBeNull();
+
+  // An archive that changed nothing (the project is in Recently deleted) offers no Undo.
+  await store.deleteProject(b.id);
+  await store.archiveProject(b.id, true);
+  expect(state().lastArchivedProjectId).toBeNull();
+  expect(state().lastDeletedProjectId).toBe(b.id);
+  // Unarchiving a different project leaves this one's Undo alone.
+  await store.archiveProject(a.id, false);
+  await store.restoreDeletedProject(b.id);
+  await store.archiveProject(b.id, true);
+  await store.archiveProject(a.id, false);
+  expect(state().lastArchivedProjectId).toBe(b.id);
 });

@@ -1,14 +1,14 @@
 import { useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { FolderKanban, MoreHorizontal } from 'lucide-react';
+import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, Pencil, Trash2, type LucideIcon } from 'lucide-react';
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dialog } from '@/ui/primitives';
+import { ConfirmDialog, Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
@@ -20,6 +20,7 @@ import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
 import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
+import { projectDeleteConfirmationBody } from './projectDeleteCopy';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { ProjectCardSyncBadge } from './SyncControls';
 import { projectCullWaiting, type ProjectWaiting, type ProjectWaitingDestination } from './projectWaitingModel';
@@ -180,6 +181,14 @@ function focusAfterArchive(ownerDocument: Document, archivedId: string, neighbou
   target?.focus();
 }
 
+/** The card menu's rows: the same 16 px icon column as the project page's Project options menu. */
+const MENU_ITEM = 'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:opacity-50 data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+const DANGER_MENU_ITEM = MENU_ITEM.replace('text-secondary', 'text-danger').replace('data-[highlighted]:text-primary', 'data-[highlighted]:text-danger');
+
+function MenuIcon({ icon: Icon }: { icon: LucideIcon }) {
+  return <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />;
+}
+
 /** A small name dialog for the card's Rename…; the caller refuses empty and unchanged names. */
 function CardRenameDialog({ name, onClose, onSubmit }: { name: string; onClose: () => void; onSubmit: (name: string) => void }) {
   const [draft, setDraft] = useState(name);
@@ -206,8 +215,8 @@ function CardRenameDialog({ name, onClose, onSubmit }: { name: string; onClose: 
  * that opens the detail view; the corner overflow menu ("…") is a *sibling* of that
  * button (never nested — a button cannot contain a button), absolutely positioned
  * over the cover so it stays clickable without triggering card-open. The menu is a
- * Radix DropdownMenu for duplication, the mutually exclusive color labels and Archive Project.
- * Color and archive mutations use `useLibraryStore`; the parent owns duplication and detail navigation.
+ * Radix DropdownMenu for rename, duplication, the mutually exclusive color labels, Archive Project and
+ * Delete Project (behind its confirmation). Color, archive and delete mutations use `useLibraryStore`; the parent owns duplication and detail navigation.
  */
 export function ProjectCard({
   project,
@@ -239,6 +248,8 @@ export function ProjectCard({
   // The project the open menu belongs to: a different project under the same id is not it.
   const menuProjectCreatedAt = useRef(project.createdAt);
   const archiving = useRef(false);
+  const [deleting, setDeleting] = useState(false);
+  const deleteHandoff = useRef(false);
 
   const cover = useMemo(() => pickCoverThumbnails(project.documents), [project.documents]);
   const summary = useMemo(() => projectCardDocumentSummary(project.documents), [project.documents]);
@@ -307,6 +318,21 @@ export function ProjectCard({
     }, () => {
       actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error');
     }).finally(() => { archiving.current = false; });
+  };
+
+  // Delete moves the project to Recently deleted after the same confirmation as the project page; the bar offers Undo.
+  const confirmDelete = async () => {
+    const library = useLibraryStore.getState();
+    const current = library.projects.find((candidate) => candidate.id === project.id);
+    if (!current || current.createdAt !== menuProjectCreatedAt.current || current.deletedAt !== undefined || shownIngestPhase) {
+      setDeleting(false);
+      return;
+    }
+    const ownerDocument = wrap.current?.ownerDocument;
+    const neighbourId = neighbouringCardId(wrap.current);
+    await library.deleteProject(project.id);
+    // After the grid has dropped the card.
+    if (ownerDocument) requestAnimationFrame(() => focusAfterArchive(ownerDocument, project.id, neighbourId));
   };
 
   return (
@@ -415,43 +441,65 @@ export function ProjectCard({
             onCloseAutoFocus={event => {
               if (duplicateHandoff.current) { event.preventDefault(); duplicateHandoff.current = false; }
               if (renameHandoff.current) { event.preventDefault(); renameHandoff.current = false; }
+              if (deleteHandoff.current) { event.preventDefault(); deleteHandoff.current = false; }
             }}
           >
             <DropdownMenu.Item
-              className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+              className={MENU_ITEM}
               data-project-card-rename={project.id}
               onSelect={() => { renameHandoff.current = true; setRenaming(true); }}
             >
+              <MenuIcon icon={Pencil} />
               {PROJECT_CARD_COPY.renameAction}
             </DropdownMenu.Item>
             <DropdownMenu.Item
-              className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+              className={MENU_ITEM}
               data-project-duplicate={project.id}
               disabled={duplicateBusy}
               onSelect={handleDuplicate}
             >
+              <MenuIcon icon={Copy} />
               {PROJECT_CARD_COPY.duplicateAction}
             </DropdownMenu.Item>
             <ProjectColorSubmenu
               colorTag={project.colorTag}
               itemAttributes={(colorTag) => colorTag ? { 'data-project-set-color': `${project.id}:${colorTag}` } : { 'data-project-clear-color': project.id }}
-              itemClassName="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+              itemClassName={MENU_ITEM}
               onColor={handleColor}
-              trigger={PROJECT_CARD_COPY.colorLabel}
-              triggerClassName="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+              trigger={<>
+                <MenuIcon icon={Palette} />
+                {PROJECT_CARD_COPY.colorLabel}
+                <ChevronRight aria-hidden="true" className="ml-auto h-3.5 w-3.5" />
+              </>}
+              triggerClassName={MENU_ITEM}
             />
             {/* Refused only while this card is adding photos, as the project's own menu refuses it. */}
             <DropdownMenu.Item
-              className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:opacity-50 data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+              className={MENU_ITEM}
               data-project-card-archive={project.id}
               disabled={shownIngestPhase !== null}
               onSelect={handleArchive}
             >
+              <MenuIcon icon={Archive} />
               {PROJECT_LIFECYCLE_COPY.archive}
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator className="my-1 h-px bg-border" />
+            <DropdownMenu.Item
+              className={DANGER_MENU_ITEM}
+              data-project-card-delete={project.id}
+              disabled={shownIngestPhase !== null}
+              onSelect={() => { deleteHandoff.current = true; setDeleting(true); }}
+            >
+              <MenuIcon icon={Trash2} />
+              {PROJECT_LIFECYCLE_COPY.deleteProject}
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
+
+      <ConfirmDialog body={deleting ? projectDeleteConfirmationBody(project) : ''} confirmLabel={PROJECT_LIFECYCLE_COPY.deleteConfirm}
+        failureMessage={PROJECT_LIFECYCLE_COPY.failure} onConfirm={confirmDelete} onOpenChange={setDeleting} open={deleting}
+        title={PROJECT_LIFECYCLE_COPY.deleteTitle} />
 
       {renaming ? <CardRenameDialog name={project.name} onClose={() => setRenaming(false)} onSubmit={handleRename} /> : null}
 
