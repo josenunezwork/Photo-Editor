@@ -91,6 +91,12 @@ export type StagedCataloguePorts = LayerProgramCataloguePorts & {
 /** A run result; `outsideMatteStageDeltas` is present only for strict compound project methods. */
 export type RoleProgramPhotoRunResult = CataloguePhotoRunResult & {
   readonly outsideMatteStageDeltas?: Readonly<{ pre: number; post: number }>;
+  /**
+   * The subject exposure (log2) each set-median tone layer leaves, predicted from the measured source exposure plus
+   * the move the layer was compiled with (capped by its `maxExposureEv`). Judged at the layer, so later recorded
+   * brightness steps do not count against it. Absent when the run had no set median or the source was unmeasured.
+   */
+  readonly toneSyncExposureLog2?: readonly number[];
 };
 
 /** Re-export L2's `LayerRenderCache` factory with an ergonomic class wrapper for existing callers. */
@@ -972,7 +978,26 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     tokensUsed: 0,
     providerCalls: 0,
     ...(stageDeltas ? { outsideMatteStageDeltas: Object.freeze(stageDeltas) } : {}),
+    ...toneSyncExposure(input.template, compiled.program, photoExposureLog2, input.setSummary),
   };
+}
+
+function toneSyncExposure(template: RoleProgram, program: LayerProgram, photoExposureLog2: number | null | undefined,
+  setSummary: CatalogueSetSummary | undefined): { toneSyncExposureLog2?: readonly number[] } {
+  const median = setSummary?.exposureLog2?.median;
+  if (median === undefined || !Number.isFinite(median) || typeof photoExposureLog2 !== 'number'
+    || !Number.isFinite(photoExposureLog2)) return {};
+  const compiled = [...program.pre, ...program.post];
+  const values = [...template.pre, ...template.post].flatMap(layer => {
+    if (layer.kind !== 'adjust' || layer.toneSync?.mode !== 'set-median') return [];
+    const out = compiled.find(entry => entry.id === layer.id);
+    if (!out) return [photoExposureLog2];
+    if (out.kind !== 'adjust') return [];
+    const params = out.node.params as Readonly<Record<string, unknown>>;
+    const move = out.node.type === 'brightness-contrast' ? Number(params.brightness) * 1.5 : Number(params.exposure);
+    return Number.isFinite(move) ? [photoExposureLog2 + move] : [];
+  });
+  return values.length ? { toneSyncExposureLog2: Object.freeze(values) } : {};
 }
 
 function roleWhereNamesMark(where: RoleMatteExpr): boolean {
@@ -1051,6 +1076,63 @@ export interface RoleProgramCatalogueContext {
   readonly preSetSummary?: CatalogueSetSummary;
 }
 
+/**
+ * The set-median tone pre-pass shared by Try on and project methods: the subject exposure of each photo, summarized
+ * once for the set. Undefined unless the program syncs tone to the set median over at least 3 measurable photos.
+ */
+export async function summarizeRoleProgramToneSet(
+  template: RoleProgram,
+  ports: LayerProgramCataloguePorts,
+  photoCount: number,
+  photos: () => AsyncIterable<CataloguePhotoInput> | Iterable<CataloguePhotoInput>,
+  templateDigest?: string,
+): Promise<CatalogueSetSummary | undefined> {
+  if (template.policies.toneSync !== 'set-median' || photoCount < 3) return undefined;
+  const preExposures: number[] = [];
+  for await (const photo of photos()) {
+    const sha = photo.sourceSha256 ?? await sha256Bytes(photo.source.data);
+    const atlas = await ports.buildAtlas(photo.source, sha, {
+      subjectMask: photo.subjectMask,
+      capabilityMasks: photo.capabilityMasks,
+      personMask: photo.personMask,
+    });
+    const exp = measureSourceExposureLog2(photo.source, atlas.getMask({ part: 'subject' }, 'working'));
+    if (exp !== null) preExposures.push(exp);
+  }
+  if (preExposures.length >= 3) {
+    return summarizeCatalogueSet({
+      templateDigest: templateDigest ?? await digestRoleProgram(template),
+      photos: preExposures.map((exposureLog2, index) => ({
+        measurement: {
+          photoId: `pre-${index}`,
+          sourceSha256: '0'.repeat(64),
+          width: 1,
+          height: 1,
+          outputWidth: 1,
+          outputHeight: 1,
+          subjectFound: true,
+          subjectReliable: true,
+          touchesBorder: false,
+          personDetected: false,
+          fill: null,
+          center: null,
+          margins: null,
+          backgroundRgb: [255, 255, 255],
+          backgroundResidualRms: 0,
+          exposureLog2,
+          whiteBalanceLog2: null,
+          enlargementScale: null,
+          outsideMatteMaxDelta: 0,
+          cornerMarkResidual: 0,
+          cornerMarksDetected: 0,
+        },
+        verdict: { state: 'clean', doubts: [] },
+      })),
+    });
+  }
+  return undefined;
+}
+
 export async function prepareRoleProgramCatalogue(
   input: Pick<RunRoleProgramCatalogueInput, 'template' | 'learnBrandMarks'>,
   ports: LayerProgramCataloguePorts,
@@ -1078,51 +1160,7 @@ export async function prepareRoleProgramCatalogue(
   }
 
   // Optional pre-pass set median exposure when toneSync === 'set-median'.
-  let preSetSummary: CatalogueSetSummary | undefined;
-  if (input.template.policies.toneSync === 'set-median' && photoCount >= 3) {
-    const preExposures: number[] = [];
-    for await (const photo of photos()) {
-      const sha = photo.sourceSha256 ?? await sha256Bytes(photo.source.data);
-      const atlas = await ports.buildAtlas(photo.source, sha, {
-        subjectMask: photo.subjectMask,
-        capabilityMasks: photo.capabilityMasks,
-        personMask: photo.personMask,
-      });
-      const exp = measureSourceExposureLog2(photo.source, atlas.getMask({ part: 'subject' }, 'working'));
-      if (exp !== null) preExposures.push(exp);
-    }
-    if (preExposures.length >= 3) {
-      preSetSummary = summarizeCatalogueSet({
-        templateDigest,
-        photos: preExposures.map((exposureLog2, index) => ({
-          measurement: {
-            photoId: `pre-${index}`,
-            sourceSha256: '0'.repeat(64),
-            width: 1,
-            height: 1,
-            outputWidth: 1,
-            outputHeight: 1,
-            subjectFound: true,
-            subjectReliable: true,
-            touchesBorder: false,
-            personDetected: false,
-            fill: null,
-            center: null,
-            margins: null,
-            backgroundRgb: [255, 255, 255],
-            backgroundResidualRms: 0,
-            exposureLog2,
-            whiteBalanceLog2: null,
-            enlargementScale: null,
-            outsideMatteMaxDelta: 0,
-            cornerMarkResidual: 0,
-            cornerMarksDetected: 0,
-          },
-          verdict: { state: 'clean', doubts: [] },
-        })),
-      });
-    }
-  }
+  const preSetSummary = await summarizeRoleProgramToneSet(input.template, ports, photoCount, photos, templateDigest);
 
   return { templateDigest, markSet, preSetSummary };
 }

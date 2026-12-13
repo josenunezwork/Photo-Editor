@@ -1,9 +1,10 @@
+import { createFallbackCataloguePorts, summarizeRoleProgramToneSet, type CataloguePhotoInput } from './catalogueLayerRunner';
 import type { Raster } from './layerProgramTypes';
 import {
   holdProjectRolePhoto, MAX_ROLE_METHOD_PHOTOS, prepareProjectRoleSample, runProjectRoleMethodPhoto,
   type ProjectRoleConfidence, type ProjectRoleMethod, type ProjectRolePhoto,
 } from './projectMethodSynthesis';
-import type { RoleProgram } from './roleProgramTypes';
+import type { CatalogueSetSummary, RoleProgram } from './roleProgramTypes';
 
 export type ProjectRolePhotoReader = (photoId: string) => Promise<{
   readonly source: Raster;
@@ -13,21 +14,44 @@ export interface ProjectRoleBatchRow {
   readonly photoId: string;
   readonly confidence: ProjectRoleConfidence;
   readonly output: Readonly<{ sourceDigest: string; outputDigest: string }> | null;
+  /** The run's set-median tone summary, shared by every row of one run; review and export render with it. */
+  readonly setSummary?: CatalogueSetSummary;
 }
 
-export async function previewRoleSample(program: RoleProgram, photoId: string, read: ProjectRolePhotoReader) {
+/** `setSummary` is the row's run summary, so a row preview shows the pixels the batch produced. */
+export async function previewRoleSample(program: RoleProgram, photoId: string, read: ProjectRolePhotoReader,
+  setSummary?: CatalogueSetSummary) {
   const input = await read(photoId).catch(() => null);
   if (!input) return { before: null, sample: holdProjectRolePhoto(photoId, ['source-unavailable']) };
-  const sample = await prepareProjectRoleSample(program, { photoId, ...input })
+  const sample = await prepareProjectRoleSample(program, { photoId, ...input, ...(setSummary ? { setSummary } : {}) })
     .catch(() => holdProjectRolePhoto(photoId, ['render-unavailable']));
   return { before: input.source, sample };
 }
 
+/**
+ * The set-median tone summary for one run's photos, as Try on builds it. Computed fresh for each run (never cached:
+ * a photo unreadable in one run must not shape the next); undefined without tone sync or under 3 photos.
+ */
+export function projectRoleToneSet(method: ProjectRoleMethod, photoIds: readonly string[],
+  read: ProjectRolePhotoReader, signal?: AbortSignal): Promise<CatalogueSetSummary | undefined> {
+  if (method.program.policies.toneSync !== 'set-median' || photoIds.length < 3) return Promise.resolve(undefined);
+  async function* photos(): AsyncIterable<CataloguePhotoInput> {
+    for (const photoId of photoIds) {
+      signal?.throwIfAborted();
+      const input = await read(photoId).catch(() => null);
+      signal?.throwIfAborted();
+      if (input) yield { ...input, photoId };
+    }
+  }
+  return summarizeRoleProgramToneSet(method.program, createFallbackCataloguePorts('browser-only'), photoIds.length, photos);
+}
+
+/** `setSummary` is the run's summary (the row's), so a review matches the batch that produced the row. */
 export async function renderApprovedRolePhoto(method: ProjectRoleMethod, photoId: string,
-  read: ProjectRolePhotoReader): Promise<ProjectRolePhoto> {
+  read: ProjectRolePhotoReader, setSummary?: CatalogueSetSummary): Promise<ProjectRolePhoto> {
   const input = await read(photoId).catch(() => null);
   if (!input) return holdProjectRolePhoto(photoId, ['source-unavailable']);
-  return runProjectRoleMethodPhoto(method, { photoId, ...input })
+  return runProjectRoleMethodPhoto(method, { photoId, ...input, ...(setSummary ? { setSummary } : {}) })
     .catch(() => holdProjectRolePhoto(photoId, ['render-unavailable']));
 }
 
@@ -38,19 +62,29 @@ export async function runProjectRoleBatch(method: ProjectRoleMethod, photoIds: r
   if (photoIds.length > MAX_ROLE_METHOD_PHOTOS || new Set(photoIds).size !== photoIds.length) {
     throw new Error('A method batch requires up to 300 distinct photos.');
   }
+  signal?.throwIfAborted();
+  // One pre-pass per run. If it fails, brightness cannot be matched: every row is held rather than passed as recorded.
+  let toneSetFailed = false;
+  const setSummary = await projectRoleToneSet(method, photoIds, read, signal).catch(() => {
+    signal?.throwIfAborted();
+    toneSetFailed = true;
+    return undefined;
+  });
   for (const photoId of photoIds) {
     signal?.throwIfAborted();
-    const result = await renderApprovedRolePhoto(method, photoId, read);
+    const result = toneSetFailed ? holdProjectRolePhoto(photoId, ['tone-set-unavailable'])
+      : await renderApprovedRolePhoto(method, photoId, read, setSummary);
     signal?.throwIfAborted();
     await visit({ photoId, confidence: result.confidence,
-      output: result.raster ? { sourceDigest: result.sourceDigest, outputDigest: result.outputDigest } : null }, result.raster);
+      output: result.raster ? { sourceDigest: result.sourceDigest, outputDigest: result.outputDigest } : null,
+      ...(setSummary ? { setSummary } : {}) }, result.raster);
   }
 }
 
 export async function reproduceApprovedRoleOutput(method: ProjectRoleMethod, row: ProjectRoleBatchRow,
   read: ProjectRolePhotoReader): Promise<Raster | null> {
   if (!row.output || row.confidence.tier !== 'auto-pass') return null;
-  const result = await renderApprovedRolePhoto(method, row.photoId, read);
+  const result = await renderApprovedRolePhoto(method, row.photoId, read, row.setSummary);
   return result.raster && result.sourceDigest === row.output.sourceDigest && result.outputDigest === row.output.outputDigest
     ? result.raster : null;
 }

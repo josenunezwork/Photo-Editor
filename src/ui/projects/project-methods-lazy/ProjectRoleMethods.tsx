@@ -209,7 +209,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
     void (async () => {
       for (const row of rows) {
         if (controller.signal.aborted) return;
-        const result = await runtime.batch.previewRoleSample(rowsProgram, row.photoId, read).catch(() => null);
+        const result = await runtime.batch.previewRoleSample(rowsProgram, row.photoId, read, row.setSummary).catch(() => null);
         if (controller.signal.aborted) return;
         const entry = { before: thumb(result?.before ?? null), after: thumb(result?.sample.raster ?? null) };
         setRowThumbs(previous => new Map(previous).set(row.photoId, entry));
