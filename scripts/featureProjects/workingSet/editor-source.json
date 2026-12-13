@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6b5e82b0389471ae23946cafff5ae620cfa743ae",
-  "editorRevision": "6b5e82b0389471ae23946cafff5ae620cfa743ae",
+  "qualifiedBase": "bfa5103c8c57cbc1e9147249747b350d0c3e218c",
+  "editorRevision": "bfa5103c8c57cbc1e9147249747b350d0c3e218c",
   "files": [
     {
       "path": "index.html",
@@ -7811,8 +7811,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedCompile.ts",
-      "sha256": "834e91239dbb5a71cbefbc0c9207448eeeae1953a0ae329ab0a67f8df3204c23",
-      "bytes": 29429
+      "sha256": "e313418c780e8dd7b6b35b637d54319f3e4890ea6c52d8ecfe5a84559efe07a6",
+      "bytes": 30159
     },
     {
       "path": "src/lib/automation/recorded/recordedCompileTestRecording.ts",
@@ -17301,8 +17301,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedSheetModel.ts",
-      "sha256": "98d2eaf8de5fb19e33fcd83e6af07ed39b79fe3b7f68822ec477ea62062c621a",
-      "bytes": 24935
+      "sha256": "78599a9c991046a621368dde6eb3f425d7ad115a8073629eb72e1d30b191be61",
+      "bytes": 25991
     },
     {
       "path": "src/ui/panels/recorded-lazy/useRecordedAskSources.ts",
