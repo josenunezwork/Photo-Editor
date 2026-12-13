@@ -1,14 +1,14 @@
 {
-  "base": "213b395868129cd6d07d7646f8eeaddeaa4a8e1ffea0e5b634eedbaf06f3a7a0",
-  "accepted": "1e02ba17c71aed93e37cb01cd6783f5df6bc1f59b10ddd044044683e72ed08ff",
+  "base": "1e02ba17c71aed93e37cb01cd6783f5df6bc1f59b10ddd044044683e72ed08ff",
+  "accepted": "a2a5d1bd62cad6b7c3401450e9a579c2a876f211c53636a1666209a4a3961a64",
   "declarations": [
     {
-      "lane": "u-rejectsamples",
+      "lane": "rec-twoproducts",
       "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
+        "src/lib/automation/generalImage/roleProgram.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the Looks sample suggestion changes: culled rejects are left out of the suggested samples when at least three others remain. How a saved Look runs on a photo, its proof and its result are unchanged."
+      "reason": "Only the subject product count changed (countSubjectComponents, now one, two or ambiguous): it is read solely by the 'hold if more than one product' template and the recordedCompile hold-if check, which hold a photo on two or ambiguous. No pixel output or Look step changes, and no saved Look or catalogue method carries that template id or a hold-if constraint, so no saved Look produces different output or holds; only recorded edits with 'one product only' hold differently, by design."
     }
   ],
   "legacyIdentity": []

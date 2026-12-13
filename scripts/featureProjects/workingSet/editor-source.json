@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c4b7dc38587e989c933eedf22ee9f2368a2a6a71",
-  "editorRevision": "c4b7dc38587e989c933eedf22ee9f2368a2a6a71",
+  "qualifiedBase": "d5275081a7ece1388e88257b5c38e6d599ad8761",
+  "editorRevision": "d5275081a7ece1388e88257b5c38e6d599ad8761",
   "files": [
     {
       "path": "index.html",
@@ -6481,8 +6481,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/roleProgram.ts",
-      "sha256": "6f5f0d4dcd9bd82ae37221a4bb284b8cfb3ade6094b10acfba7bdb3e47cedce0",
-      "bytes": 111978
+      "sha256": "17fc5d6e60b783438416c35524772404faeae1a75be04fcf753594521357433d",
+      "bytes": 116573
     },
     {
       "path": "src/lib/automation/generalImage/roleProgramMemory.ts",
@@ -7811,8 +7811,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedCompile.ts",
-      "sha256": "ed7a080d8be5587f134d3f09c2fe2a6b9f2c0a8896ea9aee9d1554ae43299f8e",
-      "bytes": 35144
+      "sha256": "97267dc585aaf4f23173d661067d197b7089cd47dfba6832e934154533bf98e9",
+      "bytes": 35401
     },
     {
       "path": "src/lib/automation/recorded/recordedCompileTestRecording.ts",
