@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Ban } from 'lucide-react';
+import { Ban, Info } from 'lucide-react';
 
 import type { RecordedAutomationInventory, RecordedAutomationStorageLike } from '@/lib/automation/recorded/recordedAutomationStorage';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { PROJECT_RUN_AUTOMATION_COPY, type ProjectRunAutomationRouteV1 } from './projectRunAutomationCopy';
+import { PROJECT_RUN_AUTOMATION_COPY, projectRunAutomationUnreadableRowsCopy, type ProjectRunAutomationRouteV1 } from './projectRunAutomationCopy';
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 
 type RouteOf = (automation: RecordedAutomationV1) => ProjectRunAutomationRouteV1;
@@ -36,6 +36,8 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, s
   const rows = useMemo(() => (loaded && loaded.inventory.status === 'readable'
     ? loaded.inventory.automations.map((automation) => ({ automation, route: loaded.routeOf(automation) }))
     : []), [loaded]);
+  // Rows this version skips stay in storage untouched; the picker only counts them.
+  const skipped = inventory?.status === 'readable' ? inventory.unreadableRows.length : 0;
   const [refused, setRefused] = useState(false);
   const footer = (
     <>
@@ -46,7 +48,12 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, s
   return (
     <Dialog description={PROJECT_RUN_AUTOMATION_COPY.description} footer={footer} onOpenChange={(open) => { if (!open) onClose(); }} open title={PROJECT_RUN_AUTOMATION_COPY.title}>
       {inventory?.status === 'unreadable' ? <p className="text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.unreadable}</p> : null}
-      {inventory?.status === 'readable' && inventory.automations.length === 0 ? <p className="text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.empty}</p> : null}
+      {inventory?.status === 'readable' && inventory.automations.length === 0 && skipped === 0 ? <p className="text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.empty}</p> : null}
+      {skipped > 0 ? (
+        <p className="flex items-center gap-2 text-[12px] text-secondary">
+          <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{projectRunAutomationUnreadableRowsCopy(skipped)}
+        </p>
+      ) : null}
       {refused ? (
         <p className="flex items-center gap-2 text-[12px] text-secondary" role="status">
           <Ban aria-hidden="true" className="h-4 w-4 shrink-0" />{PROJECT_RUN_AUTOMATION_COPY.recipeBatchRefused}

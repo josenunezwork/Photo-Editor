@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
-import { recordedBatchRouteV1, toPerPhotoRecipes, toProjectRoleMethodProgram } from './recordedBatch';
+import { recordedBatchRouteV1, recordedProjectRunHoldsV1, toPerPhotoRecipes, toProjectRoleMethodProgram } from './recordedBatch';
+import { planRecordedReplayV1 } from './recordedReplay';
 import { compileRecordedV1 } from './recordedCompile';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
 
@@ -105,5 +106,31 @@ describe('toPerPhotoRecipes (decision 10)', () => {
       { photoId: 'p1', stepId: 's1', reason: 'part-missing' },
       { photoId: 'p1', stepId: 't', reason: 'part-missing' },
     ]);
+  });
+});
+
+describe('recordedProjectRunHoldsV1 (rec-batchrun2)', () => {
+  const p1 = photo('p1', 128, { subject: [[32, 16, 96, 64]] });
+
+  it('does not hold a role-tier step the runner can render', () => {
+    const plan = compileRecordedV1(automationOf([brighten]));
+    expect(recordedProjectRunHoldsV1(plan, planRecordedReplayV1(plan, p1.facts), 'rendered')).toEqual([]);
+    expect(recordedProjectRunHoldsV1(plan, planRecordedReplayV1(plan, p1.facts), 'unrendered')).toEqual([{ stepId: 's1', reason: 'needs-the-app' }]);
+  });
+
+  it('holds only the steps with no headless runner as needs-the-app', () => {
+    const plan = compileRecordedV1(automationOf([brighten, caption]));
+    expect(recordedProjectRunHoldsV1(plan, planRecordedReplayV1(plan, p1.facts), 'not-tried')).toEqual([{ stepId: 't', reason: 'needs-the-app' }]);
+  });
+
+  it('keeps precondition holds exactly as the replay plan has them', () => {
+    const plan = compileRecordedV1(automationOf([brighten, caption]));
+    const replay = planRecordedReplayV1(plan, photo('p2', 128, { backdrop: [[0, 0, 128, 128]] }).facts);
+    expect(recordedProjectRunHoldsV1(plan, replay, 'not-tried')).toEqual(replay.status === 'held' ? replay.holds : null);
+  });
+
+  it('leaves toPerPhotoRecipes output unchanged', () => {
+    const plan = compileRecordedV1(automationOf([brighten, caption]));
+    expect(JSON.parse(JSON.stringify(toPerPhotoRecipes(plan, [p1])))).toEqual({ bound: [], held: [{ photoId: 'p1', stepId: 's1', reason: 'needs-the-app' }] });
   });
 });

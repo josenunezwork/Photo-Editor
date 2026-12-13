@@ -65,11 +65,18 @@ export const SERIES_COPY = {
   missingTarget: 'Target details are unavailable.',
 } as const;
 export function seriesCountCopy(total: number, selected: number, attention: number, unchanged: number, excluded: number, unavailable: number, pending: number, saved: number, ready: number): string {
-  return `${total} considered · ${ready} checked drafts (${selected} selected) · ${attention} need attention · ${unchanged} unchanged · ${excluded} excluded · ${unavailable} unavailable · ${pending} not ready · ${saved} saved`;
+  // Lead with the photos, then only what is true of some of them.
+  const parts = [
+    ready > 0 ? `${countNoun(ready, 'draft')} ready (${selected} selected)` : '',
+    attention > 0 ? `${attention} need a look` : '', unchanged > 0 ? `${unchanged} left as they were` : '',
+    excluded > 0 ? `${excluded} left out` : '', unavailable > 0 ? `${unavailable} unavailable` : '',
+    pending > 0 ? `${pending} still to do` : '', saved > 0 ? `${saved} saved` : '',
+  ].filter(Boolean);
+  return [countNoun(total, 'photo'), ...parts].join(' · ');
 }
 export const seriesKeepCopy = (count: number): string => `Keep These ${count} Drafts`;
-export const seriesBudgetCopy = (attempts: number, count: number, activeMs: number): string =>
-  `${countNoun(attempts, 'local attempt')} used across ${countNoun(count, 'target')} · ${Math.floor(activeMs / 1000)} seconds of active preparation`;
+export const seriesBudgetCopy = (count: number, activeMs: number): string =>
+  `${countNoun(Math.floor(activeMs / 1000), 'second')} of work so far on ${countNoun(count, 'photo')}`;
 export const seriesTargetLabel = (action: string, name: string): string => `${action}: “${name}”`;
 export const seriesComparisonPositionCopy = (index: number, total: number): string => `Photo ${index + 1} of ${total}`;
 export const seriesComparisonSelectedCopy = (count: number): string => `${countNoun(count, 'draft')} selected for the separate Keep review`;

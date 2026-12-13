@@ -3,7 +3,7 @@ import { formatBytes } from '@/lib/document/documentStats';
 
 export const PROJECT_DUPLICATE_COPY = {
   title: 'Find Duplicates',
-  checking: (done: number, total: number) => `Checking photos on this device… ${done} of ${total}`,
+  checking: (done: number, total: number) => `Checking photos… ${done} of ${total}`,
   empty: 'No duplicates found.',
   failed: 'Couldn’t check this project. Try again.',
   unavailable: (count: number) => `Couldn’t check ${countNoun(count, 'photo')} on this device.`,
@@ -18,7 +18,7 @@ export const PROJECT_DUPLICATE_COPY = {
   exclude: (title: string) => `Mark “${title}” as not a duplicate`,
   select: (title: string) => `Select “${title}” for removal`,
   remove: (count: number) => `Remove ${countNoun(count, 'Duplicate')}`,
-  review: 'Choose which photo to keep in each row.',
+  review: 'Pick the photo to keep in each row.',
   group: (index: number) => `Matching photos ${index}`,
   dimensions: dimensionText,
   fileSize: formatBytes,

@@ -2,7 +2,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYER_ALIGNMENT_WORKFLOW_COPY = {
   launcher: 'Align Selected Layers…',
-  tooltip: 'Review alignment for every explicitly selected layer, including hidden and collapsed members',
+  tooltip: 'Line up every selected layer, including hidden ones and ones in closed groups',
   unavailable: 'Open or create a document to align selected layers',
   loading: 'Loading the selected layer alignment review…',
   loadFailed: 'The alignment review could not load. Close it and try again when connected.',

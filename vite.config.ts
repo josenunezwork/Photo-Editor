@@ -961,6 +961,30 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // the review chunk statically pull the dialog and its recorded-automation tail (over the 1,500 kB closure ceiling).
   { chunk: 'target-results-snapshot', match: 'exact', path: 'src/ui/automation/jobs/automationJobTargetResults.ts' },
   { chunk: 'target-results-snapshot', match: 'exact', path: 'src/ui/automation/jobs/automationJobTargetResultsCopy.ts' },
+  // The checkpoint verdict and copy Job history's checkpoint panel and the Jobs dialog both read. In the dialog's
+  // chunk they made opening Job history statically load the dialog and its recorded-automation tail (1,490 of the
+  // 1,500 kB closure ceiling). Their own chunk, beside Job history, keeps each side's closure free of the other.
+  { chunk: 'job-history-checkpoint', match: 'exact', path: 'src/ui/automation/jobs/interactiveRunCheckpointReview.ts' },
+  { chunk: 'job-history-checkpoint', match: 'exact', path: 'src/ui/automation/jobs/interactiveRunCheckpointReviewCopy.ts' },
+  // Install-precache trim: modules whose own chunks only first-use chunks imported (statically or through import()),
+  // so precaching them bought nothing offline. Each joins a first-use chunk its importers already load.
+  ...([
+    'src/lib/automation/project/jobs/projectMethodBatchProtocol.ts',
+    'src/lib/automation/project/jobs/projectMethodCandidateCodec.ts',
+    'src/lib/automation/project/jobs/projectMethodStorageReclaim.ts',
+    'src/lib/automation/project/jobs/projectMethodTiming.ts',
+    'src/lib/automation/project/context/reviewLedgerStore.ts',
+    'src/lib/automation/project/context/photoSceneClass.ts',
+    'src/lib/automation/project/context/photoContext.ts',
+    'src/lib/automation/project/context/photoSceneLog.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({
+    chunk: 'project-method-contracts', match: 'exact', modes: ['standalone', 'hosted'], path,
+  })),
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportCodecCopy.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportFileSize.ts' },
+  { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/colorRangeDialogCopy.ts' },
   { chunk: 'target-review', match: 'prefix', path: 'src/ui/automation/jobs/target-review-lazy/' },
   { chunk: 'guide-workflow', match: 'prefix', path: 'src/ui/canvas/guide-workflow-lazy/' },
   { chunk: 'layer-clipping', match: 'prefix', path: 'src/ui/panels/layer-clipping-lazy/' },
@@ -1791,6 +1815,7 @@ export function emittedChunkFileName(chunkName: string): string {
   const exportComparisonRoot = exportComparisonOnDemandChunkRoot(chunkName);
   if (exportComparisonRoot) return `${exportComparisonRoot}/[name]-[hash].js`;
   if (chunkName === 'target-results-snapshot') return 'target-review-lazy/[name]-[hash].js';
+  if (chunkName === 'job-history-checkpoint') return 'job-history-lazy/[name]-[hash].js';
   const targetReviewRoot = targetReviewOnDemandChunkRoot(chunkName);
   if (targetReviewRoot) return `${targetReviewRoot}/[name]-[hash].js`;
   const guideWorkflowRoot = guideWorkflowOnDemandChunkRoot(chunkName);

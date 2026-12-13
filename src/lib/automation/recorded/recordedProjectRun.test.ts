@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+
+import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
+import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
+import { compileRecordedForReplayV1 } from './recordedReplayPlan';
+import { planRecordedReplayV1 } from './recordedReplay';
+import { recordedRoleAtlasFromPixelsV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
+import { buildRecordedStepContextV1 } from './recordedStepContext';
+import { recordedReplayDraftPhotoV1 } from './useRecordedReplayDraft';
+import { reproduceRecordedProjectOutputV1, runRecordedProjectBatchV1, type RecordedProjectRunRowV1 } from './recordedProjectRun';
+
+/** Light grey backdrop and a product square; `noise` makes a photo with no product to find. */
+function shot(size: number, tint: number, noise = false): RecordedRoleSampleV1 {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
+    const inside = x >= size / 4 && x < (size * 3) / 4 && y >= size / 4 && y < (size * 3) / 4;
+    data.set(inside ? [40 + tint, 60, 120, 255] : [242, 242, 242, 255], (y * size + x) * 4);
+  }
+  if (noise) for (let i = 0; i < data.length; i += 4) data.set([(i * 7) % 256, (i * 13) % 256, (i * 3) % 256, 255], i);
+  return { width: size, height: size, data };
+}
+
+const brighten: RecordedStepV1 = {
+  id: 's1', say: 'Brighten the product', from: { historyIndex: 1, producer: 'operator-add-adjustment' }, kind: 'role-layer',
+  literal: { id: 's1', kind: 'adjust', intent: 'Brighten', where: { role: 'subject' }, node: { type: 'brightness-contrast', params: { brightness: 0.4 } } },
+  binding: { kind: 'role', where: { role: 'subject' } }, status: 'decided',
+};
+const caption: RecordedStepV1 = {
+  id: 't', say: 'Add text under the product', from: { historyIndex: 2, producer: 'operator-add-text' }, kind: 'document',
+  literal: { type: 'add-text-layer', text: { content: 'SALE', fontSize: 12 } },
+  binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 }, status: 'decided',
+};
+const automation = (steps: readonly RecordedStepV1[]): RecordedAutomationV1 => ({
+  schema: 'recorded-automation-v1', id: 'a', name: 'T', createdAt: '2026-12-12T00:00:00.000Z', steer: null, constraints: [], steps,
+});
+
+const photos: Record<string, RecordedRoleSampleV1> = { p1: shot(64, 0), held: shot(64, 0, true), p3: shot(48, 30), big: shot(256, 0) };
+const read = async (photoId: string) => photos[photoId]!;
+
+async function tryOnPlan(auto: RecordedAutomationV1, pixels: RecordedRoleSampleV1) {
+  const atlas = recordedRoleAtlasFromPixelsV1(pixels);
+  const document = { width: pixels.width, height: pixels.height, layers: [{ type: 'raster', visible: true, opacity: 1, blendMode: 'normal', offset: { x: 0, y: 0 }, size: { width: pixels.width, height: pixels.height } }] };
+  const sourceSha256 = await recordedPixelDigestV1(pixels.width, pixels.height, Uint8Array.from(pixels.data));
+  return planRecordedReplayV1(compileRecordedForReplayV1(auto), { sourceSha256, atlas, context: buildRecordedStepContextV1(document, null, atlas) });
+}
+
+describe('runRecordedProjectBatchV1 (rec-batchrun2)', () => {
+  it('runs two photos pixel-equal to Try on and holds the third with Try on reasons and no raster', async () => {
+    const auto = automation([brighten]);
+    const visits: { row: RecordedProjectRunRowV1; raster: RecordedRoleSampleV1 | null }[] = [];
+    await runRecordedProjectBatchV1(auto, ['p1', 'held', 'p3'], read, (row, raster) => { visits.push({ row, raster }); });
+    expect(visits.map((v) => v.row.photoId)).toEqual(['p1', 'held', 'p3']);
+    for (const id of ['p1', 'p3']) {
+      const visit = visits.find((v) => v.row.photoId === id)!;
+      const tryOn = await recordedReplayDraftPhotoV1(auto, { photoId: id, name: id, pixels: photos[id]! });
+      expect(tryOn.after).not.toBeNull();
+      expect(visit.row.holds).toEqual([]);
+      expect(visit.raster).not.toBeNull();
+      expect(Array.from(visit.raster!.data)).toEqual(Array.from(tryOn.after!.data));
+      expect(visit.row.output?.outputDigest).toBe(await recordedPixelDigestV1(tryOn.after!.width, tryOn.after!.height, tryOn.after!.data));
+    }
+    const held = visits.find((v) => v.row.photoId === 'held')!;
+    const plan = await tryOnPlan(auto, photos.held!);
+    expect(plan.status).toBe('held');
+    expect(held.row.holds).toEqual(plan.status === 'held' ? plan.holds : null);
+    expect(held.row.holds.length).toBeGreaterThan(0);
+    expect(held.raster).toBeNull();
+    expect(held.row.output).toBeNull();
+  });
+
+  it('holds a photo whose steps have no headless runner as needs-the-app, never a partial output', async () => {
+    const visits: { row: RecordedProjectRunRowV1; raster: unknown }[] = [];
+    await runRecordedProjectBatchV1(automation([brighten, caption]), ['big'], read, (row, raster) => { visits.push({ row, raster }); });
+    expect(visits[0]!.raster).toBeNull();
+    expect(visits[0]!.row.holds).toContainEqual({ stepId: 't', reason: 'needs-the-app' });
+  });
+
+  it('stops after photo 1 when aborted and delivers nothing further', async () => {
+    const controller = new AbortController();
+    const seen: string[] = [];
+    await expect(runRecordedProjectBatchV1(automation([brighten]), ['p1', 'held', 'p3'], read, (row) => {
+      seen.push(row.photoId);
+      controller.abort();
+    }, controller.signal)).rejects.toThrow();
+    expect(seen).toEqual(['p1']);
+  });
+
+  it('refuses more than 300 or repeated photos', async () => {
+    await expect(runRecordedProjectBatchV1(automation([brighten]), ['p1', 'p1'], read, () => {})).rejects.toThrow();
+  });
+
+  it('reproduces an approved output only when digests still match', async () => {
+    const auto = automation([brighten]);
+    let row = null as RecordedProjectRunRowV1 | null;
+    await runRecordedProjectBatchV1(auto, ['p1'], read, (r) => { row = r; });
+    expect(await reproduceRecordedProjectOutputV1(auto, row!, read)).not.toBeNull();
+    expect(await reproduceRecordedProjectOutputV1(auto, row!, async () => photos.p3!)).toBeNull();
+  });
+
+  it('holds a photo that cannot be read and keeps going (fix round 1)', async () => {
+    const failing = async (photoId: string) => { if (photoId === 'gone') throw new Error('gone'); return photos[photoId]!; };
+    const rows: RecordedProjectRunRowV1[] = [];
+    await runRecordedProjectBatchV1(automation([brighten]), ['p1', 'gone', 'p3'], failing, (row, raster) => { rows.push(row); expect(raster === null).toBe(row.output === null); });
+    expect(rows.map((r) => r.photoId)).toEqual(['p1', 'gone', 'p3']);
+    expect(rows[1]).toEqual({ photoId: 'gone', holds: [{ stepId: '*', reason: 'unreadable' }], output: null });
+    expect(rows[2]!.output).not.toBeNull();
+  });
+
+  it('returns null instead of throwing when the source for review cannot be read (fix round 1)', async () => {
+    const rows: RecordedProjectRunRowV1[] = [];
+    await runRecordedProjectBatchV1(automation([brighten]), ['p1'], read, (row) => { rows.push(row); });
+    await expect(reproduceRecordedProjectOutputV1(automation([brighten]), rows[0]!, async () => { throw new Error('gone'); })).resolves.toBeNull();
+  });
+
+  it('holds a photo when the automation has nothing to do, so every row is held or run (fix round 1)', async () => {
+    const rows: RecordedProjectRunRowV1[] = [];
+    await runRecordedProjectBatchV1(automation([]), ['p1'], read, (row) => { rows.push(row); });
+    expect(rows[0]).toEqual({ photoId: 'p1', holds: [{ stepId: '*', reason: 'nothing-to-do' }], output: null });
+  });
+
+  it('holds a photo whose read rejects with an AbortError while the run is not aborted, and keeps going (fix round 2)', async () => {
+    const reader = async (photoId: string) => { if (photoId === 'p2') throw new DOMException('The read was aborted', 'AbortError'); return photos[photoId]!; };
+    const rows: RecordedProjectRunRowV1[] = [];
+    await runRecordedProjectBatchV1(automation([brighten]), ['p1', 'p2', 'p3'], reader, (row) => { rows.push(row); });
+    expect(rows.map((r) => r.photoId)).toEqual(['p1', 'p2', 'p3']);
+    expect(rows[1]).toEqual({ photoId: 'p2', holds: [{ stepId: '*', reason: 'unreadable' }], output: null });
+  });
+});

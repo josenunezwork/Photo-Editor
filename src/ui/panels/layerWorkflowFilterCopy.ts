@@ -7,12 +7,12 @@ export const LAYER_WORKFLOW_FILTER_COPY = {
   visibility: 'Visibility',
   lock: 'Lock',
   mask: 'Mask',
-  meaning: 'Type and state filters combine with search and label. Eye state describes each layer’s own eye flag; parent visibility still applies.',
+  meaning: 'Filters combine with search and label. Eye state is each layer’s own eye; a hidden group still hides it.',
   clear: 'Clear all layer filters',
   typeLabel: 'Filter layers by type',
   visibilityLabel: 'Filter layers by their own eye state',
   lockLabel: 'Filter layers by lock state',
-  maskLabel: 'Filter layers by stored mask state',
+  maskLabel: 'Filter layers by mask',
 } as const;
 
 type FilterOptions<K extends keyof LayerWorkflowFilters> = Array<{ value: LayerWorkflowFilters[K]; label: string }>;
