@@ -975,24 +975,73 @@ export function partToSymbolicRole(partId: PartId, partKind?: string): Exclude<R
  * if ANY pixel in it is on (thin wires and handles survive). Blobs closer than `bridgeShortSide` of the frame's shorter
  * side join (a shadow, reflection, saucer or cap); blobs stacked in one column (their x-spans overlap by
  * `stackOverlap` of the narrower) join; blobs touching the same frame edge join (one product cut by the frame). A blob
- * then counts only if it holds `minTotalShare` of the subject area and `minLargestShare` of the largest blob.
+ * then counts only if it holds `minTotalShare` of the subject area and `minLargestShare` of the largest blob, both
+ * measured in SUBSTANTIAL cells (1 each): a cell holding a pixel whose 8-connected pixel component spans at least
+ * `substantialCells` cell sides (the larger of its bounding box's width and height). A wire at any angle, a dash
+ * longer than that and a solid part all span it; a speck or a compact dust clump of k pixels spans about sqrt(k), so
+ * dust only joins things and never counts. A solid part weighs the same per cell as a wire, so it does not outweigh a
+ * wire-frame product. Any-pixel cells drive connectivity.
  */
 export const SUBJECT_COMPONENT_LIMITS = Object.freeze({
-  grid: 128, bridgeShortSide: 0.09, minTotalShare: 0.15, minLargestShare: 0.25, stackOverlap: 0.5,
+  grid: 128, bridgeShortSide: 0.09, minTotalShare: 0.15, minLargestShare: 0.25, stackOverlap: 0.5, substantialCells: 2,
 });
 
 export function countSubjectComponents(values: ArrayLike<number>, width: number, height: number, threshold = 127): number {
-  const { grid, bridgeShortSide, minTotalShare, minLargestShare, stackOverlap } = SUBJECT_COMPONENT_LIMITS;
+  const { grid, bridgeShortSide, minTotalShare, minLargestShare, stackOverlap, substantialCells } = SUBJECT_COMPONENT_LIMITS;
   if (width <= 0 || height <= 0 || values.length < width * height) return 0;
   const cells = grid * grid;
+  const cellX = new Int32Array(width);
+  for (let x = 0; x < width; x++) cellX[x] = Math.min(grid - 1, Math.floor((x * grid) / width));
+  // One pass over the mask as row runs: a cell is on (for connectivity) if any pixel in it is on. Runs join one pixel
+  // component, which keeps its bounding box, when they are 8-connected or a knight's move apart (a 1 px line drawn
+  // one pixel per row or column at a shallow or steep slope steps two pixels across). Dust stays apart unless dense.
+  const runX0: number[] = [], runX1: number[] = [], runRow: number[] = [], up: number[] = [];
+  const boxX0: number[] = [], boxX1: number[] = [], boxY0: number[] = [], boxY1: number[] = [];
+  const root = (i: number): number => {
+    while (up[i] !== i) { up[i] = up[up[i]!]!; i = up[i]!; }
+    return i;
+  };
   const on = new Uint8Array(cells);
+  const join = (q: number, id: number) => {
+    const a = root(q), b = root(id);
+    if (a === b) return;
+    up[b] = a;
+    boxX0[a] = Math.min(boxX0[a]!, boxX0[b]!); boxX1[a] = Math.max(boxX1[a]!, boxX1[b]!);
+    boxY0[a] = Math.min(boxY0[a]!, boxY0[b]!); boxY1[a] = Math.max(boxY1[a]!, boxY1[b]!);
+  };
+  let above2 = 0, above = 0, aboveEnd = 0;
   for (let y = 0; y < height; y++) {
     const row = Math.min(grid - 1, Math.floor((y * grid) / height)) * grid;
-    for (let x = 0; x < width; x++) if ((values[y * width + x] ?? 0) > threshold) on[row + Math.min(grid - 1, Math.floor((x * grid) / width))] = 1;
+    const base = y * width, rowStart = runX0.length;
+    let p = above, p2 = above2;
+    for (let x = 0; x < width; x++) {
+      if (values[base + x]! <= threshold) continue;
+      const x0 = x;
+      while (x + 1 < width && values[base + x + 1]! > threshold) x++;
+      const id = runX0.length;
+      runX0.push(x0); runX1.push(x); runRow.push(row); up.push(id);
+      boxX0.push(x0); boxX1.push(x); boxY0.push(y); boxY1.push(y);
+      on.fill(1, row + cellX[x0]!, row + cellX[x]! + 1);
+      // Row above: within two pixels across. Two rows up: within one pixel across.
+      while (p < aboveEnd && runX1[p]! < x0 - 2) p++;
+      for (let q = p; q < aboveEnd && runX0[q]! <= x + 2; q++) join(q, id);
+      while (p2 < above && runX1[p2]! < x0 - 1) p2++;
+      for (let q = p2; q < above && runX0[q]! <= x + 1; q++) join(q, id);
+    }
+    above2 = above; above = rowStart; aboveEnd = runX0.length;
+  }
+  if (runX0.length === 0) return 0;
+  // Area weight: 1 per cell holding a pixel of a component that spans `substantialCells` cell sides.
+  const minSpan = Math.max(2, (substantialCells * Math.min(width, height)) / grid);
+  const weight = new Uint8Array(cells);
+  for (let i = 0; i < runX0.length; i++) {
+    const r = root(i);
+    if (Math.max(boxX1[r]! - boxX0[r]!, boxY1[r]! - boxY0[r]!) + 1 >= minSpan) weight.fill(1, runRow[i]! + cellX[runX0[i]!]!, runRow[i]! + cellX[runX1[i]!]! + 1);
   }
   let total = 0;
-  for (let i = 0; i < cells; i++) total += on[i]!;
-  if (total === 0) return 0;
+  for (let i = 0; i < cells; i++) total += weight[i]!;
+  // Nothing substantial (a subject smaller than two cells, or only specks): one product at most.
+  if (total === 0) return 1;
   // Half the bridge on each side, in cells of each axis, so a gap up to the bridge closes.
   const halfBridge = (bridgeShortSide * Math.min(width, height)) / 2;
   const rx = Math.max(1, Math.round((halfBridge * grid) / width));
@@ -1019,7 +1068,7 @@ export function countSubjectComponents(values: ArrayLike<number>, width: number,
       const index = stack.pop()!;
       const x = index % grid, y = (index - x) / grid;
       if (on[index]) {
-        blob.area++;
+        blob.area += weight[index]!;
         blob.x0 = Math.min(blob.x0, x);
         blob.x1 = Math.max(blob.x1, x);
         if (x === 0) blob.edges |= 1;
@@ -1036,7 +1085,7 @@ export function countSubjectComponents(values: ArrayLike<number>, width: number,
         }
       }
     }
-    if (blob.area > 0) blobs.push(blob);
+    if (blob.x1 >= 0) blobs.push(blob); // dust-only blobs (area 0) still join by edge and column, as before
   }
   // Join stacked blobs and blobs cut by the same frame edge (union-find), then apply the size floors.
   const parent = blobs.map((_, i) => i);
