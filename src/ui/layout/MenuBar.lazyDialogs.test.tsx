@@ -180,6 +180,17 @@ describe('MenuBar lazy dialog group', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Image Size' });
     expect(dialog).toBeTruthy();
     expect(screen.getByTestId('menu-dialog-group-sentinel')).toBeTruthy();
+
+    // One verb for the one action: the button says Resize, and the summary names what changes.
+    const sized = within(dialog);
+    expect(sized.getByRole('button', { name: 'Resize' })).toBeTruthy();
+    expect(sized.queryByRole('button', { name: 'Resize Photo' })).toBeNull();
+    const width = sized.getByRole('spinbutton', { name: 'Width in pixels' });
+    await user.clear(width);
+    await user.type(width, '12');
+    await user.tab();
+    expect(sized.getByText('New size')).toBeTruthy();
+    expect(sized.queryByText('Scale output')).toBeNull();
   });
 
   it.each([

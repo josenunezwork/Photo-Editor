@@ -360,7 +360,7 @@ For documents opened outside a Library project, use these file commands.
   preview (`Downloads as My Photo.gimpshop`, or `Blank names download as Untitled.gimpshop`) shown
   only when the download name differs from what you typed, the note *"This downloads a copy, and
   Save stops updating any file on this device that this document was opened from."*, and a
-  **Download Copy** button. While saving, the dialog shows progress and prevents duplicate
+  **Save Copy** button (**Save Copy as Download** in a browser). While saving, the dialog shows progress and prevents duplicate
   submission or dismissal. Before delivery, refusal keeps the typed name and a retryable error.
   After delivery, a terminal receipt shows the captured filename, requested or uncertain download,
   and any editor follow-up. Check browser downloads, then choose **Done** or **Return to Editor**;

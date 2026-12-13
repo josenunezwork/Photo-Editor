@@ -395,7 +395,7 @@ concerned.
 
 ## Image Size
 
-**Menu:** Image ▸ Image Size… Action button: **Resize Photo**.
+**Menu:** Image ▸ Image Size… Action button: **Resize**.
 
 Image Size is the explicit resampling boundary. It scales the whole document and **resamples every
 raster layer's source texture and mask** to match.
@@ -403,7 +403,7 @@ raster layer's source texture and mask** to match.
 - **W** and **H** fields, minimum 1, maximum 16384.
 - **Constrain proportions** — on by default. With it on, editing one field updates the other from the
   ratio captured when the dialog opened.
-- A **Scale output** summary line, for example
+- A **New size** summary line, for example
   `1600 × 1000 px → 800 × 500 px · 50% × 50% · Locked ratio`, shown only once the target size
   differs from the document's.
 
