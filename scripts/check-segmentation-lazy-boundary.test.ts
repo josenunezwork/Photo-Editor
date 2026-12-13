@@ -277,11 +277,12 @@ describe('native SAM artifact scope', () => {
     '../../src/ui/canvas/segmentation-lazy/samSelectionClient.ts',
     '../../src/ui/canvas/segmentation-lazy/samSelectionCopy.ts',
     '../../src/lib/segmentation/samSelectionProtocol.ts',
+    '../../src/ui/canvas/segmentation-lazy/desktopSamSelectionClient.ts',
   ];
   it('admits the complete SAM family only with the emitted agentic policy', () => {
     const dist = artifact();
     writeFileSync(resolve(dist, 'segmentation-lazy/local-segmentation-test.js.map'), JSON.stringify({ sources: [...LOCAL_SOURCES, ...sam] }));
-    expect(evaluateSegmentationLazyArtifact(dist)).toHaveLength(4);
+    expect(evaluateSegmentationLazyArtifact(dist)).toHaveLength(sam.length);
     writeFileSync(resolve(dist, 'index.html'), `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue('agentic')}" />`);
     expect(evaluateSegmentationLazyArtifact(dist)).toEqual([]);
     writeFileSync(resolve(dist, 'assets/sam-leak.js.map'), JSON.stringify({ sources: [sam[3]] }));
