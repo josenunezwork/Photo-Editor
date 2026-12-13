@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e2072d38c9242405b03153b325e7f3a2d683e99e",
-  "editorRevision": "e2072d38c9242405b03153b325e7f3a2d683e99e",
+  "qualifiedBase": "d7a45392c0cea8030f2114a391342f95fa50e68e",
+  "editorRevision": "d7a45392c0cea8030f2114a391342f95fa50e68e",
   "files": [
     {
       "path": "index.html",
@@ -14201,8 +14201,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/compositeExportActions.ts",
-      "sha256": "ad4ef7ca715963e1689b00c57200ef88f16afbabf30661f3472df42d4c9e6be4",
-      "bytes": 23534
+      "sha256": "f253fdb5f0a1b69e8758407c7f752fefdfb7a195788ceb8fc8c64e3d9f947839",
+      "bytes": 23606
     },
     {
       "path": "src/ui/canvas/hooks/contextRestoreSource.ts",
@@ -14216,8 +14216,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/documentIoErrorCopy.ts",
-      "sha256": "a15a7641ca13ce11c88036e308cccef195b003138f84a58b78dfb93683d80183",
-      "bytes": 2113
+      "sha256": "b353b19e97b376d0eef2e96bc56650d118a06aa9df5b94b2e684a412e39f4079",
+      "bytes": 2476
     },
     {
       "path": "src/ui/canvas/hooks/documentPagingCopy.ts",
@@ -14241,8 +14241,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
-      "sha256": "e7fcac4b229039c178e0f173225bcf1964945e91364d2e6a40612972f2ae6d05",
-      "bytes": 1593
+      "sha256": "67f60e69ffbbaab33c613e370d03d31e8aca73e482d9d9487a2c61806dd7ec71",
+      "bytes": 2178
     },
     {
       "path": "src/ui/canvas/hooks/matchColorCopy.ts",
@@ -14266,8 +14266,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/projectSaveCopy.ts",
-      "sha256": "68535a7d260da633680ae4b9b56ef5f0f79bcbcb72cabc8d947ce25bcd26252b",
-      "bytes": 300
+      "sha256": "a8db26d9374c1c55e74da022c53b3880579ec4414c8cccbab6ef9179dafa64b2",
+      "bytes": 1340
     },
     {
       "path": "src/ui/canvas/hooks/replaceContentsCopy.ts",
@@ -14356,8 +14356,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "5cb8d3bd51be2cc786116c1b514306e47296ab58f7c05989d0c563f42abfe6b0",
-      "bytes": 230473
+      "sha256": "d203c3714c37cca5bc32308818f86f056952442b5d1f128bbcb4929be1eeddc7",
+      "bytes": 230437
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
@@ -15286,8 +15286,8 @@
     },
     {
       "path": "src/ui/dialogs/ProjectSaveDetailsDialog.tsx",
-      "sha256": "76e6407711a71c1cf1b1c2061e2c87f4e1569cda77f00d495a44c56d3e43b001",
-      "bytes": 14730
+      "sha256": "79b68aea3821b59483dbf49286d9160b0413cd6eaa4379be95d6763d60e91186",
+      "bytes": 14872
     },
     {
       "path": "src/ui/dialogs/RecentFilesDialog.tsx",
@@ -15626,8 +15626,8 @@
     },
     {
       "path": "src/ui/dialogs/projectSaveDetailsCopy.ts",
-      "sha256": "2ac25052d50279260bdf9dab1bf03bbbe5579f283122e240c50921b6685931ec",
-      "bytes": 5125
+      "sha256": "7acc1bbe02521d71e3e09acbbece99824ea74bed5187c06081b5018d65873ca3",
+      "bytes": 5392
     },
     {
       "path": "src/ui/dialogs/quickExport.ts",
@@ -18926,8 +18926,8 @@
     },
     {
       "path": "src/ui/projects/projectArchiveReceiptCopy.ts",
-      "sha256": "9f8c99cc79eed7cc229bb4e5117355ee239eb970ad35a126337373b734b7a98d",
-      "bytes": 4838
+      "sha256": "fa589d73e43b13c074229868c3f0980689039c86265bcaea8e61820f237c1874",
+      "bytes": 4982
     },
     {
       "path": "src/ui/projects/projectArchiveReceiptModel.ts",
@@ -18951,8 +18951,8 @@
     },
     {
       "path": "src/ui/projects/projectBatchExportCopy.ts",
-      "sha256": "50245c4bac4e73612160733d3049a04d464159cb002de36d1bffa115d4bd1a6d",
-      "bytes": 4329
+      "sha256": "96883fa57e45bd7d179eaf2799347a06d9ffd7271ed39cdddb4c95f96a0870e8",
+      "bytes": 4455
     },
     {
       "path": "src/ui/projects/projectBatchExportPace.ts",
@@ -19036,8 +19036,8 @@
     },
     {
       "path": "src/ui/projects/projectDetailCopy.ts",
-      "sha256": "6f1eef2dbc2de359ac54c9464579b82c9db416a8b7d879b612426c5e63462998",
-      "bytes": 13860
+      "sha256": "1ad285c8247f23452085ab2246d45c42063743f2aa497aeae313e3ad77491103",
+      "bytes": 14659
     },
     {
       "path": "src/ui/projects/projectDetailEscape.ts",
