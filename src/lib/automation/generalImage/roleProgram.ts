@@ -976,47 +976,71 @@ export function partToSymbolicRole(partId: PartId, partKind?: string): Exclude<R
  * side join (a shadow, reflection, saucer or cap); blobs stacked in one column (their x-spans overlap by
  * `stackOverlap` of the narrower) join; blobs touching the same frame edge join (one product cut by the frame). A blob
  * then counts only if it holds `minTotalShare` of the subject area and `minLargestShare` of the largest blob, both
- * measured in SUBSTANTIAL cells (1 each): a cell whose LINKED pixels (on, with at least two of their eight neighbours
- * on) reach one cell side less one pixel. Every pixel of a wire crossing the cell is linked, as is a solid part;
- * scattered specks and small clumps are not, so backdrop dust only joins things and never counts. A solid part
- * weighs the same per cell as a wire, so it does not outweigh a wire-frame product. Any-pixel cells drive
- * connectivity.
+ * measured in SUBSTANTIAL cells (1 each): a cell holding a pixel whose 8-connected pixel component spans at least
+ * `substantialCells` cell sides (the larger of its bounding box's width and height). A wire at any angle, a dash
+ * longer than that and a solid part all span it; a speck or a compact dust clump of k pixels spans about sqrt(k), so
+ * dust only joins things and never counts. A solid part weighs the same per cell as a wire, so it does not outweigh a
+ * wire-frame product. Any-pixel cells drive connectivity.
  */
 export const SUBJECT_COMPONENT_LIMITS = Object.freeze({
-  grid: 128, bridgeShortSide: 0.09, minTotalShare: 0.15, minLargestShare: 0.25, stackOverlap: 0.5,
+  grid: 128, bridgeShortSide: 0.09, minTotalShare: 0.15, minLargestShare: 0.25, stackOverlap: 0.5, substantialCells: 2,
 });
 
 export function countSubjectComponents(values: ArrayLike<number>, width: number, height: number, threshold = 127): number {
-  const { grid, bridgeShortSide, minTotalShare, minLargestShare, stackOverlap } = SUBJECT_COMPONENT_LIMITS;
+  const { grid, bridgeShortSide, minTotalShare, minLargestShare, stackOverlap, substantialCells } = SUBJECT_COMPONENT_LIMITS;
   if (width <= 0 || height <= 0 || values.length < width * height) return 0;
   const cells = grid * grid;
-  // A cell is on (for connectivity) if any pixel in it is on; `linked` counts its on pixels with two or more on neighbours.
+  const cellX = new Int32Array(width);
+  for (let x = 0; x < width; x++) cellX[x] = Math.min(grid - 1, Math.floor((x * grid) / width));
+  // One pass over the mask as row runs: a cell is on (for connectivity) if any pixel in it is on. Runs join one pixel
+  // component, which keeps its bounding box, when they are 8-connected or a knight's move apart (a 1 px line drawn
+  // one pixel per row or column at a shallow or steep slope steps two pixels across). Dust stays apart unless dense.
+  const runX0: number[] = [], runX1: number[] = [], runRow: number[] = [], up: number[] = [];
+  const boxX0: number[] = [], boxX1: number[] = [], boxY0: number[] = [], boxY1: number[] = [];
+  const root = (i: number): number => {
+    while (up[i] !== i) { up[i] = up[up[i]!]!; i = up[i]!; }
+    return i;
+  };
   const on = new Uint8Array(cells);
-  const linked = new Uint32Array(cells);
-  const lit = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height && (values[y * width + x] ?? 0) > threshold;
+  const join = (q: number, id: number) => {
+    const a = root(q), b = root(id);
+    if (a === b) return;
+    up[b] = a;
+    boxX0[a] = Math.min(boxX0[a]!, boxX0[b]!); boxX1[a] = Math.max(boxX1[a]!, boxX1[b]!);
+    boxY0[a] = Math.min(boxY0[a]!, boxY0[b]!); boxY1[a] = Math.max(boxY1[a]!, boxY1[b]!);
+  };
+  let above2 = 0, above = 0, aboveEnd = 0;
   for (let y = 0; y < height; y++) {
     const row = Math.min(grid - 1, Math.floor((y * grid) / height)) * grid;
+    const base = y * width, rowStart = runX0.length;
+    let p = above, p2 = above2;
     for (let x = 0; x < width; x++) {
-      if ((values[y * width + x] ?? 0) <= threshold) continue;
-      const cell = row + Math.min(grid - 1, Math.floor((x * grid) / width));
-      on[cell] = 1;
-      let neighbours = 0;
-      for (let dy = -1; dy <= 1 && neighbours < 2; dy++) {
-        for (let dx = -1; dx <= 1 && neighbours < 2; dx++) if ((dx !== 0 || dy !== 0) && lit(x + dx, y + dy)) neighbours++;
-      }
-      if (neighbours >= 2) linked[cell]++;
+      if (values[base + x]! <= threshold) continue;
+      const x0 = x;
+      while (x + 1 < width && values[base + x + 1]! > threshold) x++;
+      const id = runX0.length;
+      runX0.push(x0); runX1.push(x); runRow.push(row); up.push(id);
+      boxX0.push(x0); boxX1.push(x); boxY0.push(y); boxY1.push(y);
+      on.fill(1, row + cellX[x0]!, row + cellX[x]! + 1);
+      // Row above: within two pixels across. Two rows up: within one pixel across.
+      while (p < aboveEnd && runX1[p]! < x0 - 2) p++;
+      for (let q = p; q < aboveEnd && runX0[q]! <= x + 2; q++) join(q, id);
+      while (p2 < above && runX1[p2]! < x0 - 1) p2++;
+      for (let q = p2; q < above && runX0[q]! <= x + 1; q++) join(q, id);
     }
+    above2 = above; above = rowStart; aboveEnd = runX0.length;
   }
-  // A wire crossing a cell links at least floor(cell side) pixels; one less leaves room, dust rarely gets there.
-  const minLinked = Math.max(2, Math.floor(Math.min(width, height) / grid) - 1);
-  // Area weight: 1 per substantial cell. Specks fail it; wires and solid parts pass it at the same weight.
+  if (runX0.length === 0) return 0;
+  // Area weight: 1 per cell holding a pixel of a component that spans `substantialCells` cell sides.
+  const minSpan = Math.max(2, (substantialCells * Math.min(width, height)) / grid);
   const weight = new Uint8Array(cells);
+  for (let i = 0; i < runX0.length; i++) {
+    const r = root(i);
+    if (Math.max(boxX1[r]! - boxX0[r]!, boxY1[r]! - boxY0[r]!) + 1 >= minSpan) weight.fill(1, runRow[i]! + cellX[runX0[i]!]!, runRow[i]! + cellX[runX1[i]!]! + 1);
+  }
   let total = 0;
-  for (let i = 0; i < cells; i++) if (linked[i]! >= minLinked) { weight[i] = 1; total++; }
-  let any = false;
-  for (let i = 0; i < cells && !any; i++) any = on[i] === 1;
-  if (!any) return 0;
-  // Nothing substantial (a subject smaller than a cell, or only specks): one product at most.
+  for (let i = 0; i < cells; i++) total += weight[i]!;
+  // Nothing substantial (a subject smaller than two cells, or only specks): one product at most.
   if (total === 0) return 1;
   // Half the bridge on each side, in cells of each axis, so a gap up to the bridge closes.
   const halfBridge = (bridgeShortSide * Math.min(width, height)) / 2;
