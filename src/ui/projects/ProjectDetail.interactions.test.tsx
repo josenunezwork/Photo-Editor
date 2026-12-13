@@ -10,6 +10,7 @@ import { useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff
 import type { IngestSummary } from '@/lib/library/bulkIngest';
 import { browserStoragePersisted, estimateBrowserStorage, storageMeterMeta } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import { supportsDirectoryPicker } from '@/lib/platform/fsAccess';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -196,6 +197,20 @@ describe('Project Detail footer', () => {
     expect(await footer.findByRole('group', { name: storageMeterMeta(usageBytes, quotaBytes).ariaLabel })).toBeTruthy();
     expect(footer.getByRole('button', { name: FOOTER_COPY.details }).getAttribute('aria-expanded')).toBe('false');
     expect(Boolean(footer.queryByText(FOOTER_COPY.storageEviction))).toBe(!persisted);
+  });
+
+  it('says saved on this Mac and hides the eviction notice in the desktop app', async () => {
+    installPlatformHost({ ...webPlatformHost, engine: {} as never });
+    try {
+      vi.mocked(estimateBrowserStorage).mockResolvedValueOnce({ usageBytes: 800, quotaBytes: 1000 });
+      vi.mocked(browserStoragePersisted).mockResolvedValueOnce(false);
+      renderDetail(project());
+      expect(await screen.findByText(FOOTER_COPY.desktopStorage)).toBeTruthy();
+      expect(screen.queryByText(FOOTER_COPY.storageEviction)).toBeNull();
+      expect(screen.queryByText(FOOTER_COPY.browserStorage)).toBeNull();
+    } finally {
+      installPlatformHost(webPlatformHost);
+    }
   });
 
   it('shows the eviction notice when a storage estimate is unavailable', async () => {

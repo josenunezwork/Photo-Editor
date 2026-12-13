@@ -1,4 +1,5 @@
 import type { RestoreProjectDocumentVersionExpectationV1 } from '@/lib/library/libraryDb';
+import { getPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
@@ -2058,6 +2059,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   const footerSummary = useMemo(() => projectFooterSummary(project, sizeBytes), [project, sizeBytes]);
   const meter = storage && storage.quotaBytes > 0 ? storageMeterMeta(storage.usageBytes, storage.quotaBytes) : null;
+  const isDesktopHost = getPlatformHost() !== webPlatformHost;
+  const storageLabel = isDesktopHost ? PROJECT_FOOTER_COPY.desktopStorage : PROJECT_FOOTER_COPY.browserStorage;
   const showStorageMeter = showProjectStorageMeter(storage, storagePersisted);
   const projectDetailsId = `project-footer-details-${project.id}`;
   const notesLength = notesDraft.length;
@@ -3480,7 +3483,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               ))}
               {meter && !showStorageMeter ? (
                 <div className="flex basis-full flex-wrap items-baseline gap-x-2 text-[11px]">
-                  <dt className="text-muted">{PROJECT_FOOTER_COPY.browserStorage}</dt>
+                  <dt className="text-muted">{storageLabel}</dt>
                   <dd className="numeric text-secondary">{PROJECT_FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel)}</dd>
                 </div>
               ) : null}
@@ -3501,7 +3504,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             tabIndex={0}
           >
             <HardDrive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-            <span className="shrink-0 text-[11px] text-muted">{PROJECT_FOOTER_COPY.browserStorage}</span>
+            <span className="shrink-0 text-[11px] text-muted">{storageLabel}</span>
             <div className="h-1 flex-1 overflow-hidden rounded-full bg-border">
               <div
                 className="h-full rounded-full bg-accent"
@@ -3513,7 +3516,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             </span>
           </div>
         ) : null}
-        {storagePersisted === false ? (
+        {storagePersisted === false && !isDesktopHost ? (
           <p className="mt-2 text-[11px] text-secondary">{PROJECT_FOOTER_COPY.storageEviction}</p>
         ) : null}
       </section>
