@@ -82,7 +82,7 @@ it('D5 "Choose another place" is offered exactly when one of the other places cl
     }
     if (!offers && clears.length > 0) underOffer.push(line + ' CLEARS=' + JSON.stringify(clears[0]));
     // D6 independent truth of the named cause.
-    let fr: { kind: string } | null = null;
+    let fr = null as { kind: string } | null;
     for (const s of steps) { if (s.id === first.id) break; if (s.kind === 'reframe' && !fr) fr = s.literal as never; }
     const b = first.binding as { kind: string; of?: unknown };
     const lit = first.literal as { where?: unknown; protect?: unknown };
