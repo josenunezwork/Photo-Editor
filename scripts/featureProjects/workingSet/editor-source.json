@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8be37a4877107db21639a7810dd33ada203456cb",
-  "editorRevision": "8be37a4877107db21639a7810dd33ada203456cb",
+  "qualifiedBase": "c590a427fb7690d34fe4f8b4c3200537b765d556",
+  "editorRevision": "c590a427fb7690d34fe4f8b4c3200537b765d556",
   "files": [
     {
       "path": "index.html",
@@ -16411,8 +16411,8 @@
     },
     {
       "path": "src/ui/panels/automationPanelCopy.ts",
-      "sha256": "4013b2fc24e6527b7ce0adf9b51d996a97fa8ff3dfe7de978894069be9f03827",
-      "bytes": 2384
+      "sha256": "86f019593677f190f990195083c608c8e7e880eb9aa93bc3c66bb77931d4d72e",
+      "bytes": 2220
     },
     {
       "path": "src/ui/panels/blend-if-review-lazy/BlendIfReview.tsx",
