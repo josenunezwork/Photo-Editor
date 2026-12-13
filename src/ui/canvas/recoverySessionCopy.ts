@@ -1,12 +1,12 @@
 /**
- * Recovery presentation names confirmed outcomes and retained offers. Reviewed
+ * Recovery copy names outcomes, not storage: what was restored or deleted and what stays. Reviewed
  * deletion uses exact offered identities; restoration and dismissal do not
  * promise checkpoint cleanup. See sessionRecovery's conditional deletion.
  */
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { RecoveryRestoreStatus } from './recoveryRestoreBatch';
 
-export const recoveryCheckpointUnavailableMessage = 'The offered recovery checkpoint is unavailable or incomplete.';
+export const recoveryCheckpointUnavailableMessage = 'This recovery checkpoint is unavailable or incomplete.';
 
 export const RECOVERY_RESTORE_BATCH_COPY = {
   title: 'Recovery Progress and Results',
@@ -68,7 +68,7 @@ export const recoveryDiscardPendingLabel = 'Discarding…';
 export const recoveryDiscardRetryLabel = 'Retry Discard';
 
 export const RECOVERY_REVIEW_LABEL = 'Review Recovery Checkpoints';
-export const RECOVERY_REVIEW_EMPTY = 'No eligible recovery checkpoints are currently offered by this review.';
+export const RECOVERY_REVIEW_EMPTY = 'There are no recovery checkpoints to restore.';
 export const RECOVERY_REVIEW_NONE_AVAILABLE = 'The checkpoints found belong to open tabs or were already restored in this session.';
 export const RECOVERY_REVIEW_LOADING = 'Reading recovery checkpoints…';
 export const RECOVERY_REVIEW_RESTORING = 'Restoring recovery checkpoints…';
@@ -122,7 +122,7 @@ export const RECOVERY_REVIEW_COPY = {
     'New tiled checkpoints also keep named selections; older checkpoints may omit them.',
     'Recovery starts with empty undo history.',
     RECOVERY_REVIEW_EXCLUSION,
-    'Reading the checkpoint list does not validate every stored record or checkpoint pixel resource.',
+    'A listed checkpoint can still fail to restore if its saved data is damaged.',
   ],
   notNow: 'Not Now',
   loading: RECOVERY_REVIEW_LOADING,
@@ -131,17 +131,17 @@ export const RECOVERY_REVIEW_COPY = {
   restoreLabel: recoveryReviewRestoreLabel,
   count: recoveryReviewCount,
   autosave: recoveryReviewAutosave,
-  identities: 'Recovered checkpoint identities',
+  identities: 'Recovery checkpoints',
   selectAll: 'Select All',
   clearSelection: 'Clear Selection',
   selectedCount: recoveryReviewSelectedCount,
   selectionLabel: recoveryReviewSelectionLabel,
   retryReading: 'Retry Reading',
   refresh: 'Refresh Checkpoints',
-  inventoryRead: 'The recognized recovery inventory was read. This does not validate every stored record or checkpoint pixel resource.',
-  inventoryUnavailable: 'Recovery storage is unavailable. The checkpoint inventory is unknown. Retry Reading when storage is available.',
-  inventoryUnconfirmed: 'The recovery inventory read could not be confirmed. This does not mean checkpoints are absent. Retry Reading to try again.',
-  previousResults: 'Previous results are shown for reference only. Their names, ages and choices come from the previous read. Read the inventory successfully before restoring or deleting checkpoints.',
+  inventoryRead: 'Checkpoint list loaded.',
+  inventoryUnavailable: 'Recovery storage is unavailable, so the checkpoint list cannot be shown. Your checkpoints may still be there. Use Retry Reading later.',
+  inventoryUnconfirmed: 'Could not read the checkpoint list. Your checkpoints may still be there. Use Retry Reading to try again.',
+  previousResults: 'This list is from the last successful read and may be out of date. Restore and Delete are off until the checkpoint list loads again.',
 } as const;
 
 /**
@@ -173,23 +173,26 @@ export const RECOVERY_SELECTED_DELETE_COPY = {
   /** The one opener: checked rows when any are checked, else every offered row. */
   openAll: 'Delete…',
   title: 'Delete Recovery Checkpoints',
-  boundary: 'Delete only the reviewed checkpoints from this device. This cannot be undone. Saved project files and Library snapshots are unchanged. A separately stored older checkpoint may still appear on a later review.',
-  unsupported: 'This checkpoint has no exact version identity. It stays on this device and cannot be deleted through this review.',
-  unsupportedHelp: 'Legacy archives and older tiled checkpoints without an exact version identity remain available to restore, but this review cannot delete them. Restoring a checkpoint does not guarantee its deletion from this device.',
+  boundary: 'The checkpoints listed here are deleted from this device. This cannot be undone. Saved project files and Library snapshots are not affected. An older checkpoint saved separately for the same document may still appear in a later review.',
+  unsupported: 'This older checkpoint will be kept. It can be restored but not deleted here.',
+  unsupportedHelp: 'Older checkpoints cannot be deleted here, so they stay on this device and can still be restored. Restoring a checkpoint does not always delete it from this device.',
   ready: 'Ready for deletion after confirmation.',
   cleared: 'This reviewed checkpoint was deleted.',
-  superseded: 'This reviewed checkpoint changed or is no longer available. No replacement was deleted. Return to Checkpoints, then use Refresh Checkpoints to inspect the current inventory.',
+  superseded: 'This checkpoint changed or is gone since you reviewed it, so nothing was deleted. Go back to Checkpoints and use Refresh Checkpoints to see the current list.',
   protected: 'Deletion was skipped because this checkpoint belongs to an open tab or another live window. Close that tab before retrying this same checkpoint.',
-  failed: 'Deletion could not be confirmed. Retry checks this same checkpoint; it never deletes a replacement.',
+  failed: 'Could not confirm this checkpoint was deleted. Retry checks this same checkpoint and never deletes a newer one.',
   pending: 'Deleting reviewed checkpoints…',
   cancel: 'Cancel',
   back: 'Back to Checkpoints',
   retry: 'Retry Unconfirmed or Skipped',
   confirm: 'Delete Reviewed Checkpoints',
-  inventoryNotice: 'The deletion results were reviewed. Any remaining offers still refer to their original checkpoints. Use Refresh Checkpoints to read the current inventory.',
-  scope: (reviewed: number, admitted: number) => countNoun(reviewed, 'reviewed checkpoint') + ': '
-    + countNoun(admitted, 'checkpoint') + ' with an exact version identity, '
-    + countNoun(reviewed - admitted, 'unsupported checkpoint') + ' retained.',
-  settled: (deleted: number, total: number) => 'Confirmed deletion of ' + countNoun(deleted, 'reviewed checkpoint')
-    + ' from ' + countNoun(total, 'reviewed checkpoint') + '. Review the individual outcomes.',
+  inventoryNotice: 'Deletion finished. The checkpoints still listed are the ones you reviewed earlier. Use Refresh Checkpoints to see the current list.',
+  /** Before confirming: how many go, and how many older ones stay. */
+  scope: (reviewed: number, admitted: number) => {
+    const kept = reviewed - admitted;
+    const deleted = admitted === 0 ? 'No checkpoints will be deleted' : countNoun(admitted, 'checkpoint') + ' will be deleted';
+    return deleted + (kept > 0 ? '; ' + countNoun(kept, 'older checkpoint') + ' will be kept.' : '.');
+  },
+  settled: (deleted: number, total: number) => 'Deleted ' + deleted.toString() + ' of ' + countNoun(total, 'checkpoint')
+    + '. Each result is listed below.',
 } as const;

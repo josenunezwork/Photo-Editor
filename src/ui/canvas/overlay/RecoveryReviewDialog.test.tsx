@@ -11,7 +11,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import type { RecoveryReviewRow } from '@/ui/canvas/hooks/useRecoveryReview';
-import { RECOVERY_REVIEW_COPY as copy, RECOVERY_SELECTED_DELETE_COPY as deleteCopy, recoveryDismissalNote } from '@/ui/canvas/recoverySessionCopy';
+import { RECOVERY_REVIEW_COPY as copy, RECOVERY_SELECTED_DELETE_COPY as deleteCopy, RECOVERY_STARTUP_NOTICE_COPY, recoveryDismissalNote } from '@/ui/canvas/recoverySessionCopy';
+import type { RecoveryCheckpointWitness } from '@/lib/platform/sessionRecovery';
+import type { SelectedRecoveryDeletionRow } from '@/ui/canvas/selectedRecoveryDeletion';
 import { RecoveryReviewDialog } from './RecoveryReviewDialog';
 
 afterEach(cleanup);
@@ -111,5 +113,54 @@ describe('RecoveryReviewDialog', () => {
     expect(footerButtons().some((button) => button.textContent === copy.refresh)).toBe(false);
     fireEvent.click(within(dialog).getByRole('button', { name: copy.refresh }));
     expect(handlers.onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('states every deletion fact in the Delete step: what goes, no undo, projects untouched, older ones kept', () => {
+    const witness = { checkpointId: 'c1' } as unknown as RecoveryCheckpointWitness;
+    const deletionRow = (key: string, deletable: boolean): SelectedRecoveryDeletionRow => ({
+      key, summary: key + ' · 10 × 10', age: 'just now', witness: deletable ? witness : null, outcome: deletable ? 'ready' : 'unsupported',
+    });
+    const handlers = {
+      onClose: vi.fn(), onRefresh: vi.fn(), onRestore: vi.fn(), onRestoreSelected: vi.fn(), onStopRestore: vi.fn(),
+      onSelectionChange: vi.fn(), onReviewAllDeletion: vi.fn(), onReviewDeletion: vi.fn(), onLeaveDeletion: vi.fn(), onConfirmDeletion: vi.fn(),
+    };
+    render(<TooltipProvider><RecoveryReviewDialog inventory="read" notice={null} open phase="ready" rows={[row('a'), row('b'), row('old')]}
+      deletion={{ identity: {}, rows: [deletionRow('a', true), deletionRow('b', true), deletionRow('old', false)] }} {...handlers} /></TooltipProvider>);
+    const dialog = screen.getByRole('dialog', { name: deleteCopy.title });
+    const text = dialog.textContent ?? '';
+    expect(text).toContain('2 checkpoints will be deleted; 1 older checkpoint will be kept.');
+    expect(text).toContain('deleted from this device');
+    expect(text).toContain('cannot be undone');
+    expect(text).toContain('Saved project files and Library snapshots are not affected');
+    expect(text).toContain('can be restored but not deleted here');
+    expect(text).toContain(deleteCopy.unsupportedHelp);
+    expect(text.split(deleteCopy.ready).length - 1).toBe(2);
+    expect(text.split(deleteCopy.unsupported).length - 1).toBe(1);
+  });
+
+  it('counts what will be deleted and kept at the edges', () => {
+    expect(deleteCopy.scope(2, 2)).toBe('2 checkpoints will be deleted.');
+    expect(deleteCopy.scope(1, 1)).toBe('1 checkpoint will be deleted.');
+    expect(deleteCopy.scope(3, 1)).toBe('1 checkpoint will be deleted; 2 older checkpoints will be kept.');
+    expect(deleteCopy.scope(1, 0)).toBe('No checkpoints will be deleted; 1 older checkpoint will be kept.');
+    expect(deleteCopy.settled(1, 2)).toBe('Deleted 1 of 2 checkpoints. Each result is listed below.');
+  });
+
+  it('names outcomes, not storage internals, in every recovery line', () => {
+    const lines: string[] = [];
+    const collect = (value: unknown): void => {
+      if (typeof value === 'string') lines.push(value);
+      else if (typeof value === 'function') {
+        const call = value as (...args: unknown[]) => unknown;
+        let out: unknown;
+        try { out = call(2, 1, 1); } catch { out = call('Poster', 'just now'); }
+        if (typeof out === 'string') lines.push(out);
+      }
+      else if (Array.isArray(value)) value.forEach(collect);
+      else if (value && typeof value === 'object') Object.values(value).forEach(collect);
+    };
+    collect([copy, deleteCopy, RECOVERY_STARTUP_NOTICE_COPY]);
+    expect(lines.length).toBeGreaterThan(40);
+    for (const line of lines) expect(line).not.toMatch(/inventory|identit|\boffer(s|ed)?\b|validate|unsupported|legacy|recognized|pixel resource/i);
   });
 });
