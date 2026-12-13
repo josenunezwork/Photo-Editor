@@ -78,7 +78,7 @@ describe('guide tools', () => {
     expect(store().document!.guides[0]!.position).toBe(123.456789);
   });
 
-  it.each(['horizontal', 'vertical'] as const)('adds an editable %s guide at the centre, focuses the field, and has one exact Undo', (orientation) => {
+  it.each(['horizontal', 'vertical'] as const)('adds an editable %s guide at the center, focuses the field, and has one exact Undo', (orientation) => {
     const before = store().document;
     open();
     expect(screen.getByText('Or drag from a ruler')).toBeTruthy();

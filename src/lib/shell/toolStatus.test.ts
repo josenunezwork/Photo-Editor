@@ -733,8 +733,8 @@ describe('paintToolFixedBehavior', () => {
 
   it('explains why eraser does not expose a paint blend mode', () => {
     expect(paintToolFixedBehavior('eraser')).toEqual({
-      label: 'Erases alpha',
-      tooltip: 'Eraser removes layer alpha instead of applying a paint blend mode',
+      label: 'Erases to transparent',
+      tooltip: 'Eraser makes pixels transparent, so it has no blend mode',
     });
   });
 
@@ -743,11 +743,22 @@ describe('paintToolFixedBehavior', () => {
     expect(paintToolFixedBehavior('clone')).toBeNull();
   });
 
-  it('explains the smudge pickup model', () => {
+  it('explains in plain words that smudge drags color', () => {
     expect(paintToolFixedBehavior('smudge')).toEqual({
-      label: 'Iterative pickup',
-      tooltip: 'Smudge uses a persistent pickup buffer; opacity and paint flow do not apply',
+      label: 'Drags color',
+      tooltip: 'Smudge drags the color under the brush along the stroke, so opacity and flow do not apply',
     });
+  });
+});
+
+describe('paintToolFixedBehavior copy', () => {
+  it('uses no engine terms and no final period in any chip tooltip', () => {
+    for (const tool of ['pencil', 'eraser', 'smudge'] as const) {
+      const behavior = paintToolFixedBehavior(tool);
+      expect(behavior).not.toBeNull();
+      expect(behavior!.label + ' ' + behavior!.tooltip).not.toMatch(/alpha|buffer|pickup|iterative/i);
+      expect(behavior!.tooltip.endsWith('.')).toBe(false);
+    }
   });
 });
 

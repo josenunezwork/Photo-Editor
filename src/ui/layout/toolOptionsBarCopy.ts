@@ -1,6 +1,6 @@
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import { CLONE_SOURCE_ROUTES } from '@/lib/shell/cloneSourceRoutes';
-import { SHORTCUTS } from '@/lib/shell/keymap';
+import { SHORTCUTS, shortcutPlatform } from '@/lib/shell/keymap';
 
 import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 
@@ -12,6 +12,11 @@ import type { ToolOptionsGroupId } from './toolOptionsOverflow';
  */
 export const GHOST_OPTION_BUTTON_CLASS =
   'focus-ring h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-pressed:bg-accent-surface aria-pressed:text-primary';
+
+/** The Mac keyboard labels the key Option; elsewhere it reads Alt. */
+function altModifierWord(platform?: string): 'Option' | 'Alt' {
+  return shortcutPlatform(platform) === 'mac' ? 'Option' : 'Alt';
+}
 
 export const toolOptionsBarCopy = {
   /** While Ask's Point or Brush has the canvas, the bar names Ask's mode instead of the tool's. */
@@ -142,5 +147,22 @@ export const toolOptionsBarCopy = {
   healAutomaticLabel: 'Spot Healing',
   healSampledLabel: 'Healing Brush',
   healSourceRequired: `Choose a source — ${CLONE_SOURCE_ROUTES}.`,
-  healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Heal finds surrounding texture automatically up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px; ${CLONE_SOURCE_ROUTES} to pin a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
+  healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Healing finds surrounding texture automatically up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px; ${CLONE_SOURCE_ROUTES} to pin a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
+
+  /**
+   * Inline tooltips follow one rule: a single phrase in plain words, no final period, no engine names.
+   * Longer guide text (several sentences) keeps its periods.
+   */
+  blurSharpenRateTooltip: 'How much each stroke blurs or sharpens',
+  smudgeRateTooltip: 'How far each stroke drags color',
+  liquifySizeTooltip: 'Diameter of the liquify brush, in pixels',
+  liquifyStrengthTooltip: 'How strongly each pass warps the pixels',
+  shapeCornerRadiusTooltip: 'Corner radius in pixels, up to half the shape’s shorter side',
+  vectorStrokeWidthTooltip: 'Stroke width in pixels, centered on the path',
+  brushTipsHeading: 'Brush tips',
+  noDocumentRegion: 'Tool options unavailable without a document',
+  ready: 'Ready',
+  altModifier: altModifierWord,
+  directSelectGuide: (platform?: string) =>
+    `Drag an anchor or its handles on the active shape or path layer. ${altModifierWord(platform)}-drag breaks a tangent, Arrows nudge the selected anchor and Shift+Arrows nudge by 10 px. Select a shape or path layer to begin.`,
 } as const;

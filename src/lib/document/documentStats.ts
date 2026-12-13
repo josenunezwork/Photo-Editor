@@ -198,7 +198,7 @@ export function documentSaveStatusMeta(
     return {
       ariaLabel: 'Document save state: No document',
       label,
-      tooltip: 'No document open - create or open a document before saving',
+      tooltip: 'No document open · create or open a document before saving',
     };
   }
 
@@ -215,7 +215,7 @@ export function documentSaveStatusMeta(
   return {
     ariaLabel: 'Document save state: ' + label + '. ' + projectDetail,
     label,
-    tooltip: label + ' - ' + projectDetail,
+    tooltip: label + ' · ' + projectDetail,
   };
 }
 
@@ -233,7 +233,7 @@ export function documentStructureStatusMeta(document: Document | null): Document
   return {
     ariaLabel: 'Document structure: ' + label,
     label,
-    tooltip: 'Document structure - ' + label,
+    tooltip: 'Document structure · ' + label,
   };
 }
 

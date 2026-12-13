@@ -123,18 +123,16 @@ const ESSENTIALS_SUGGESTED_QUERIES: PaletteSuggestedQuery[] = [
   { ariaLabel: 'Find commands to crop or reframe a photo', label: 'Crop', query: 'crop photo' },
   { ariaLabel: 'Find commands to add a headline or text', label: 'Add text', query: 'add headline' },
   { ariaLabel: 'Find commands to export for the web', label: 'Export', query: 'export for web' },
-  { ariaLabel: 'Find handoff commands', label: 'Handoff', query: 'handoff' },
 ];
 
 const PRO_SUGGESTED_QUERIES: PaletteSuggestedQuery[] = [
-  { ariaLabel: 'Search command palette for handoff commands', label: 'Handoff', query: 'handoff' },
-  { ariaLabel: 'Search command palette for text commands', label: 'Text', query: 'text' },
+  { ariaLabel: 'Search command palette for adjustment commands', label: 'Adjust', query: 'adjust' },
+  { ariaLabel: 'Search command palette for selection commands', label: 'Select', query: 'select' },
   { ariaLabel: 'Search command palette for layer commands', label: 'Layers', query: 'layer' },
-  { ariaLabel: 'Search command palette for panel and workspace commands', label: 'Panels', query: 'panel' },
+  { ariaLabel: 'Search command palette for filter commands', label: 'Filters', query: 'filter' },
+  { ariaLabel: 'Search command palette for text commands', label: 'Text', query: 'text' },
   { ariaLabel: 'Search command palette for view commands', label: 'View', query: 'view' },
-  { ariaLabel: 'Search command palette for color commands', label: 'Color', query: 'color' },
-  { ariaLabel: 'Search command palette for effects and presets', label: 'Effects', query: 'effect preset' },
-  { ariaLabel: 'Search command palette for benchmark and performance commands', label: 'Benchmark', query: 'benchmark' },
+  { ariaLabel: 'Search command palette for export commands', label: 'Export', query: 'export' },
 ];
 
 function suggestedQueriesForMode(mode: ExperienceMode): readonly PaletteSuggestedQuery[] {
