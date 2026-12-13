@@ -5,34 +5,34 @@ import type { LookPresetWriteReason } from '@/state/slices/presetSlices';
 export const SAVE_LOOK_COPY = {
   title: 'Save Look', name: 'Name', save: 'Save', retry: 'Retry Save', cancel: 'Cancel', done: 'Done',
   show: 'Show Saved Look', refresh: 'Refresh Capture', custom: 'Custom Look',
-  description: 'Choose the portable effects to save in their current processing order. Saving does not change this layer.',
-  stale: 'This source changed after capture. Refresh Capture to review its current effects.',
-  admissionRefused: 'Finish or cancel the current adjustment, or resolve the current document operation, before saving or refreshing this capture.',
-  refreshed: 'Captured the current effects and replaced the selection with all portable effects.',
-  uncertainRefresh: 'The earlier save may already be in browser storage. Refresh Capture starts a new reviewed save.',
-  empty: 'Choose at least one portable effect to save.',
-  refused: 'The Look was not written to browser storage. Your reviewed capture is still available for Retry Save.',
-  uncertain: 'The save result could not be confirmed. The Look may already be in browser storage. Retry Save uses the same Look identity.',
-  showUnavailable: 'This saved Look is unavailable in the current list.',
-  applyUnconfirmed: 'Look application was not confirmed. Review the effect stack before applying it again.',
+  description: 'Choose the effects to save, in their current order. Saving does not change this layer.',
+  stale: 'This layer changed. Refresh Capture to see its current effects.',
+  admissionRefused: 'Finish or cancel the current adjustment or document task before saving.',
+  refreshed: 'Updated to the current effects, with all of them chosen.',
+  uncertainRefresh: 'The earlier save may have gone through. Refresh Capture starts a new save.',
+  empty: 'Choose at least one effect to save.',
+  refused: 'The Look was not saved. Your choices are kept for Retry Save.',
+  uncertain: 'Could not confirm the save. The Look may already be saved; Retry Save will not make a second copy.',
+  showUnavailable: 'This Look is no longer in the list.',
+  applyUnconfirmed: 'Could not confirm the Look was applied. Check the effect stack before applying it again.',
   deleteTitle: 'Delete Custom Look', deleteAction: 'Delete Preset',
-  deleteRefused: 'The Look was not deleted from browser storage. Try again or cancel.',
-  deleteUncertain: 'The browser storage write completed, but deletion from the current list was not confirmed. Review the list before trying again.',
+  deleteRefused: 'The Look was not deleted. Try again or cancel.',
+  deleteUncertain: 'Could not confirm the Look was deleted. Check the list before trying again.',
 } as const;
 
 export const LOOK_WRITE_REASON_COPY: Readonly<Record<LookPresetWriteReason, string>> = {
   'storage-unavailable': 'Browser storage is unavailable.',
-  'storage-write-failed': 'The browser refused the storage write.',
-  'invalid-candidate': 'This capture has no valid portable Look to save.',
-  'identity-conflict': 'Another saved Look uses this identity with different contents.',
-  'publication-changed': 'The list of saved Looks changed during publication.',
-  'save-unconfirmed': 'The save operation ended without a confirmed result.',
+  'storage-write-failed': 'The browser would not save it.',
+  'invalid-candidate': 'Nothing in this capture can be saved.',
+  'identity-conflict': 'Another saved Look already uses this ID.',
+  'publication-changed': 'The list of saved Looks changed while saving.',
+  'save-unconfirmed': 'The save did not confirm.',
 };
 
 export const LOOK_EXCLUSION_COPY: Readonly<Record<NonNullable<LookCaptureRow['exclusion']>, string>> = {
-  lut: 'Excluded: this LUT depends on local binary data.',
-  unsupported: 'Excluded: this operation is unavailable.',
-  'unavailable-params': 'Excluded: portable parameters could not be captured.',
+  lut: 'Excluded: this LUT needs a file on this device.',
+  unsupported: 'Excluded: this effect is unavailable.',
+  'unavailable-params': 'Excluded: its settings could not be read.',
 };
 
 export function lookCapturePosition(index: number): string { return `Effect ${index + 1}`; }
@@ -43,7 +43,7 @@ export function lookCaptureState(enabled: boolean, strength: number): string {
 export function lookChosenCount(count: number): string { return `${countNoun(count, 'effect')} selected`; }
 export function savedLookText(label: string): string { return `Saved “${label}” in this browser’s storage.`; }
 export function lookAppliedText(label: string, count: number): string {
-  return `“${label}” applied. ${countNoun(count, 'editable adjustment node')} added as one undoable step.`;
+  return `“${label}” applied. ${countNoun(count, 'effect')} added in one Undo step.`;
 }
 export function lookUndoLabel(label: string): string { return `Apply “${label}”`; }
 export function deleteLookText(label: string | undefined): string {
