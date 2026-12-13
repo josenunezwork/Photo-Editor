@@ -19,6 +19,7 @@ import {
 import { RECORDED_PICTURE_COPY } from './recordedPictureCopy';
 import {
   RECORDED_ASK_MODEL_COPY,
+  askSendMatchesV1,
   askSentNoteV1,
   RECORDED_ASK_SEND_COPY,
   RECORDED_CHECK_COPY,
@@ -29,6 +30,8 @@ import {
   recordedCheckViewV1,
   recordedSteerSentTextV1,
   type RecordedCheckSuggestionV1,
+  type RecordedAskSendPhaseV1,
+  type RecordedAskSendSnapshotV1,
 } from './recordedSheetModel';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
 
@@ -75,8 +78,11 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [packet, setPacket] = useState<RecordedCompilePacketV1 | null | 'refused'>(null);
   const [busy, setBusy] = useState(false);
-  // Whether anything has left this card, so the line beside Send never claims nothing was sent after a send.
-  const [sentOnce, setSentOnce] = useState(false);
+  // The latest press of Send and the last send that actually left (at least one turn), so the line beside Send
+  // states only what happened, about that send, not the current recipient, text or picture.
+  const [attempt, setAttempt] = useState<RecordedAskSendSnapshotV1 | null>(null);
+  const [phase, setPhase] = useState<RecordedAskSendPhaseV1>('never');
+  const [lastSent, setLastSent] = useState<RecordedAskSendSnapshotV1 | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   const [withPicture, setWithPicture] = useState(false);
@@ -142,13 +148,20 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
     const grant = mintRecordedCompileGrantV1({ runId, documentId, source, imageBytesDigest: image ? image.bytesDigest : null });
     const controller = new AbortController();
     abort.current = controller;
+    const snapshot: RecordedAskSendSnapshotV1 = { sourceId: source.id, recipient: source.label, text: prompt ?? '', pictureDigest: image ? image.bytesDigest : null };
+    let settled = false;
     setBusy(true);
-    setSentOnce(true);
+    setAttempt(snapshot);
+    setPhase('sending');
     setMessage(null);
     void compileUndecidedStepsWithModelV1({
       automation, packet, grant, source, ai, runId, documentId, signal: controller.signal,
       includeImage: image !== null, image: image ? { jpeg: image.jpeg, pixelDigest: image.pixelDigest } : null,
     }).then((result) => {
+      settled = true;
+      // Sent only if a turn was spent; refused and cached results never left this computer.
+      if (result.turns > 0) setLastSent(snapshot);
+      setPhase(result.turns > 0 ? 'sent' : 'not-sent');
       if (controller.signal.aborted && result.status !== 'answered') {
         setMessage(askModelResultCopyV1({ status: 'gave-up', turns: result.turns, reason: 'cancelled' }, 0));
         return;
@@ -169,6 +182,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
       }
       setMessage(askModelResultCopyV1(result, 0));
     }).finally(() => {
+      if (!settled) setPhase('unknown');
       setBusy(false);
       abort.current = null;
     });
@@ -221,7 +235,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
           </div>
         </>
       ) : null}
-      <p className="text-[11px] text-secondary">{askSentNoteV1(busy ? 'sending' : sentOnce ? 'sent' : 'never', source?.label ?? null)}</p>
+      <p className="text-[11px] text-secondary">{askSentNoteV1(phase, attempt, lastSent, lastSent !== null && askSendMatchesV1(lastSent, sourceId, prompt, sentPicture ? sentPicture.bytesDigest : null))}</p>
       {message ? <p className="text-[11px] text-secondary" role="status">{message}</p> : null}
     </section>
   );

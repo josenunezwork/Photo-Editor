@@ -10,7 +10,15 @@ import {
   type RecordedSteerModelChipV1,
 } from '@/lib/automation/recorded/recordedModelCompile';
 
-import { askSentNoteV1, RECORDED_ASK_SEND_COPY, RECORDED_STEER_ASK_COPY, type RecordedKeptModelRuleV1 } from './recordedSheetModel';
+import {
+  askSendMatchesV1,
+  askSentNoteV1,
+  RECORDED_ASK_SEND_COPY,
+  RECORDED_STEER_ASK_COPY,
+  type RecordedAskSendPhaseV1,
+  type RecordedAskSendSnapshotV1,
+  type RecordedKeptModelRuleV1,
+} from './recordedSheetModel';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
@@ -39,8 +47,11 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }
   const { sources, ai } = useRecordedAskSourcesV1();
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Whether anything has left this card, so the line beside Send never claims nothing was sent after a send.
-  const [sentOnce, setSentOnce] = useState(false);
+  // The latest press of Send and the last send that actually left (at least one turn), so the line beside Send
+  // states only what happened, about that send, not the current recipient, text or picture.
+  const [attempt, setAttempt] = useState<RecordedAskSendSnapshotV1 | null>(null);
+  const [phase, setPhase] = useState<RecordedAskSendPhaseV1>('never');
+  const [lastSent, setLastSent] = useState<RecordedAskSendSnapshotV1 | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [offered, setOffered] = useState<readonly RecordedSteerModelChipV1[]>([]);
   const abort = useRef<AbortController | null>(null);
@@ -56,17 +67,24 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }
     const grant = mintRecordedSteerGrantV1({ runId, documentId, source });
     const controller = new AbortController();
     abort.current = controller;
+    const snapshot: RecordedAskSendSnapshotV1 = { sourceId: source.id, recipient: source.label, text: prompt, pictureDigest: null };
+    let settled = false;
     setBusy(true);
-    setSentOnce(true);
+    setAttempt(snapshot);
+    setPhase('sending');
     setMessage(null);
     setOffered([]);
     void askModelToUnderstandSteerV1({ automation, phrases, grant, source, ai, runId, documentId, signal: controller.signal })
       .then((result) => {
+        settled = true;
+        // Sent only if a turn was spent; a refused ask never left this computer.
+        if (result.turns > 0) setLastSent(snapshot);
+        setPhase(result.turns > 0 ? 'sent' : 'not-sent');
         if (result.status !== 'answered') { setMessage(RECORDED_STEER_ASK_COPY.gaveUp); return; }
         setOffered(result.chips);
         if (result.chips.length === 0) setMessage(RECORDED_STEER_ASK_COPY.noMatch);
       })
-      .finally(() => { setBusy(false); abort.current = null; });
+      .finally(() => { if (!settled) setPhase('unknown'); setBusy(false); abort.current = null; });
   };
 
   return (
@@ -122,7 +140,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }
           })}
         </ul>
       ) : null}
-      <p className="text-[11px] text-secondary">{askSentNoteV1(busy ? 'sending' : sentOnce ? 'sent' : 'never', source?.label ?? null)}</p>
+      <p className="text-[11px] text-secondary">{askSentNoteV1(phase, attempt, lastSent, lastSent !== null && askSendMatchesV1(lastSent, sourceId, prompt, null))}</p>
       {message ? <p className="text-[11px] text-secondary" role="status">{message}</p> : null}
     </section>
   );

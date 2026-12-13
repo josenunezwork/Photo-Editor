@@ -93,13 +93,48 @@ export const RECORDED_ASK_MODEL_COPY = Object.freeze({
   onDevice: 'Nothing has been sent yet. You can save without sending.',
 } as const);
 
-/** The line beside Send: true before, during and after a send from this card. */
-export function askSentNoteV1(phase: 'never' | 'sending' | 'sent', recipient: string | null): string {
-  if (phase === 'never') return RECORDED_ASK_MODEL_COPY.onDevice;
-  const to = recipient ? ' to ' + recipient : '';
-  return phase === 'sending'
-    ? 'Sending' + to + ' now: the text above is leaving this computer.'
-    : 'Sent' + to + '. The text above was sent. You can save without sending again.';
+/** One press of Send, as it actually went out: who it went to, the exact text and the picture's bytes digest, if any. */
+export interface RecordedAskSendSnapshotV1 {
+  readonly sourceId: string;
+  readonly recipient: string;
+  readonly text: string;
+  readonly pictureDigest: string | null;
+}
+
+/** never: no press yet; sending: in flight; sent: at least one turn left; not-sent: refused or cached (0 turns); unknown: the send failed without a result. */
+export type RecordedAskSendPhaseV1 = 'never' | 'sending' | 'sent' | 'not-sent' | 'unknown';
+
+/** Whether what the card shows now is still what that send carried. */
+export function askSendMatchesV1(sent: RecordedAskSendSnapshotV1, sourceId: string | null, text: string | null, pictureDigest: string | null): boolean {
+  return sent.sourceId === sourceId && sent.text === text && sent.pictureDigest === pictureDigest;
+}
+
+function what(snapshot: RecordedAskSendSnapshotV1): string {
+  return snapshot.pictureDigest ? 'the text and the picture' : 'the text';
+}
+
+function sentLine(sent: RecordedAskSendSnapshotV1, matches: boolean): string {
+  return 'Sent to ' + sent.recipient + '. What went: ' + what(sent) + ' shown when you pressed Send.'
+    + (matches ? ' You can save without sending again.' : ' What is shown now has changed since, so it no longer matches that send.');
+}
+
+/**
+ * The line beside Send. It states only what happened: the latest press (`attempt`) and the last send that
+ * actually left (`lastSent`, at least one turn), never the current selection or the current text.
+ */
+export function askSentNoteV1(
+  phase: RecordedAskSendPhaseV1,
+  attempt: RecordedAskSendSnapshotV1 | null,
+  lastSent: RecordedAskSendSnapshotV1 | null,
+  matches: boolean,
+): string {
+  if (phase === 'sending' && attempt) return 'Sending to ' + attempt.recipient + ' now: ' + what(attempt) + ' shown is leaving this computer.';
+  if (phase === 'unknown' && attempt) {
+    return 'The send to ' + attempt.recipient + ' failed. It is not known whether ' + what(attempt) + ' reached it.';
+  }
+  if (phase === 'not-sent') return 'Nothing was sent this time.' + (lastSent ? ' Earlier: ' + sentLine(lastSent, matches) : ' You can save without sending.');
+  if (phase === 'sent' && lastSent) return sentLine(lastSent, matches);
+  return RECORDED_ASK_MODEL_COPY.onDevice;
 }
 
 export function startRecordedSessionV1(documentId: string, undoStack: readonly Command[]): RecordedSessionV1 {
