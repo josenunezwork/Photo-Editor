@@ -29,7 +29,7 @@ export const PROJECT_IMPORT_RESULT_COPY = {
   incompleteBody: 'Import was interrupted. Some photos may have been added. Check the project before adding the same files again.',
   evidence: 'Reported additions are the importer’s count, not confirmation of durable writes. A skipped input may still have written data before its diagnostic was returned.',
   scope: 'Resolved sources do not inventory every excluded, unreadable, unsupported or depth-limited folder entry.',
-  recovery: 'Inspect the project before explicitly choosing files again with Add Files. Repeated selection may create duplicates; filenames do not identify safe retry targets.',
+  recovery: 'Inspect the project before explicitly choosing files again with Add Photos. Repeated selection may create duplicates; filenames do not identify safe retry targets.',
   retention: 'Your latest import results are available here during this visit.',
   previous: 'Previous Page', next: 'Next Page', pagination: 'Import result pages',
   beforeAdding: 'Stopped during preparation before the importer started.',
