@@ -294,8 +294,8 @@ to Palette**, **Clear Recent Colors**. Palette searches: `paste palette css`,
 
 ## Selecting by colour: Select ▸ Color Range
 
-**Select ▸ Color Range…** opens a dialog described as *"Selects every pixel in
-the merged image within the threshold of the reference color."* It is global —
+**Select ▸ Color Range…** opens a dialog described as *"Selects every pixel
+close to the reference color, across all visible layers."* It is global —
 it does not care where you clicked.
 
 Controls:
@@ -304,11 +304,9 @@ Controls:
 - **Select by** — **Composite**, **Red**, **Green**, **Blue**, **Alpha**,
   **Hue**, **Saturation**, or **Value**.
 - **Combine** — **New**, **Add**, **Subtract**, **Intersect**.
-- **Threshold** — 0 to 255.
-- **Feather** — 0 to 256.
+- **Threshold** — 0 to 255, a slider plus a number field.
+- **Feather** — 0 to 256 px, a slider plus a number field.
 - **Edge** — **Smooth** (antialiased) or **Hard**.
-- A **Color range result guide** line summarises what the current settings will
-  produce.
 
 The canvas previews the match live while the dialog is open. **Select** commits
 it as one undoable step. The command is disabled with no document open

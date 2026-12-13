@@ -307,34 +307,26 @@ than the generic *unavailable* every greyed command used to share.
 around a click. Its palette title is **Color Range**; its command id is
 `editor.select.color-range`.
 
-The dialog's description reads: "Selects every pixel in the merged image within the threshold of the
-reference color."
+The dialog's description reads: "Selects every pixel close to the reference color, across all
+visible layers."
 
 | Field | Range / values | Seeded from |
 | --- | --- | --- |
 | **Reference** | a colour swatch (`#rrggbb`) | the current foreground colour |
 | **Select by** | Composite, Red, Green, Blue, Alpha, Hue, Saturation, Value | the wand's **Select by** |
 | **Combine** | New, Add, Subtract, Intersect | the current selection mode |
-| **Threshold** | 0–255 | the wand's **Threshold** |
-| **Feather** | 0–256 | the tool options **Feather** |
+| **Threshold** | 0–255 (slider and field) | the wand's **Threshold** |
+| **Feather** | 0–256 px (slider and field) | the tool options **Feather** |
 | **Edge** | Smooth / Hard | the wand's **Smooth / Hard** |
 
 Opening the dialog copies those current tool settings as starting values; changing them in the
 dialog does not write back to the tool options.
 
-A **Color range result guide** line under the controls restates the settings and the live match
-footprint, for example:
-
-```
-New · Composite ≤ 32 · Smooth · Feather 4 px · Matches 1280 × 720 px at x 0, y 0
-```
-
-It reads `Nothing matches yet` when the current settings match no pixels, and `No document` when
-there is no document.
+With no document open, **Select Colors** is disabled and the line "Open a photo first" says why.
 
 While the dialog is open the canvas previews the match as a blue outline, recomputed about 150 ms
 after you stop changing a control. The preview is presentation only — `document.selection` and
-History move exactly once, when you press **Select**.
+History move exactly once, when you press **Select Colors**.
 
 Color Range samples the merged composite once when the dialog opens and reuses those pixels for the
 rest of the dialog session. If the document changes underneath (for example from another window or
