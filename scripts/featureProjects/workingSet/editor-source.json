@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "65224fc2abb87c16c31eba7113c3d360e6aefb52",
-  "editorRevision": "65224fc2abb87c16c31eba7113c3d360e6aefb52",
+  "qualifiedBase": "41496f132248a681cab7322c8aaaaa37fcd1c66e",
+  "editorRevision": "41496f132248a681cab7322c8aaaaa37fcd1c66e",
   "files": [
     {
       "path": "index.html",
@@ -16326,8 +16326,8 @@
     },
     {
       "path": "src/ui/panels/ChannelsPanel.tsx",
-      "sha256": "82ed7610b0bd0a71f7fafd97152e39f6cc0241c647bf3fb57edb60b4842ad171",
-      "bytes": 6056
+      "sha256": "696c01452d89355c826acfe04cb48fd93975c013351a41bdbac72f47ae58df06",
+      "bytes": 6564
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
@@ -16971,8 +16971,8 @@
     },
     {
       "path": "src/ui/panels/properties/GradientRampWidget.tsx",
-      "sha256": "788e864bf8a4b7cba888d86f87caf75d5f023080692fa1896cf7cc5ce654224d",
-      "bytes": 4227
+      "sha256": "9547ccbeba223b3daafed3b880f051236d49c180cf0c3900e95c27c4eff46177",
+      "bytes": 5922
     },
     {
       "path": "src/ui/panels/properties/LayerStylePresetWorkspace.tsx",
@@ -17126,8 +17126,8 @@
     },
     {
       "path": "src/ui/panels/properties/gradientRampWidgetCopy.ts",
-      "sha256": "dc290eca377e1d9dd594ca2eb802fbd3534ae129af0bb2080f100e3d59afef07",
-      "bytes": 113
+      "sha256": "3784de630ab9da4fdd6a70178a549003137311848e6ba358e0f53f7e73dd833d",
+      "bytes": 396
     },
     {
       "path": "src/ui/panels/properties/inspectorPrimitives.tsx",
