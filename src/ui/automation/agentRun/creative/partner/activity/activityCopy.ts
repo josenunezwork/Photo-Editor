@@ -1,4 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import { ASK_STATUS_COPY as STATUS } from './askStatusCopy';
 
 export type ActivitySavedReadState = 'idle' | 'loading' | 'ready' | 'partial' | 'unavailable';
 
@@ -9,17 +10,17 @@ export const ACTIVITY_COPY = {
   emptyPartial: 'Some earlier work couldn’t be read, so nothing is shown yet.',
   emptyUnavailable: 'Earlier work couldn’t be read on this device.',
   history: 'What Ask has done for your photos. Undo and History stay in the editor.',
-  attention: 'Needs You', current: 'Working Now', parked: 'Set Aside', completed: 'Done',
+  attention: STATUS.needsYou, current: 'Working Now', parked: 'Set Aside', completed: 'Done',
   openReview: 'Open Review', stopAssignment: 'Stop', stop: 'Stop Remaining Work',
   liveReviewUnavailable: 'This series isn’t open any more. Activity stays open.',
   liveStopUnavailable: 'Nothing is left to stop in this series.',
-  live: 'In this session', metadata: 'From earlier', preparation: 'From earlier', needsDecision: 'Waiting for your choice', unavailable: 'Original photo unavailable', unknown: 'May not have finished',
+  live: 'In this session', metadata: 'From earlier', preparation: 'From earlier', needsDecision: STATUS.waitingForChoice, unavailable: 'Original photo unavailable', unknown: STATUS.mayNotHaveFinished,
   snapshotsUnavailable: 'Earlier previews weren’t kept. Opening this won’t restart anything.',
-  partial: 'Part of what you asked for isn’t done yet.', draft: 'Draft ready, not saved',
-  kept: 'Kept on your photo', developingDraft: 'Draft on the way, not saved', saved: 'Saved as a new version', stopped: 'Stopped',
+  partial: 'Part of what you asked for isn’t done yet.', draft: STATUS.draftReady,
+  kept: 'Kept on your photo', developingDraft: STATUS.draftOnTheWay, saved: STATUS.saved, stopped: 'Stopped',
   working: 'Working on your photo', paused: 'Paused', queued: 'Up next',
-  failed: 'Couldn’t finish', unreviewed: 'Ready for you to look at', putBack: 'Earlier version put back',
-  noPublication: 'Not saved as a version', unchanged: 'Left as it was',
+  failed: STATUS.couldNotFinish, unreviewed: 'Ready for you to look at', putBack: STATUS.putBack,
+  noPublication: 'Not saved as a version', unchanged: STATUS.leftAsItWas,
   savedSeries: 'Saved Series',
   savedAt: (time: string) => `Last changed ${time}`,
 } as const;
