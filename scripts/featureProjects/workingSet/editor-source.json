@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fa6e6509463271e84b326e5b2ed378c70d4cc966",
-  "editorRevision": "fa6e6509463271e84b326e5b2ed378c70d4cc966",
+  "qualifiedBase": "83ee035ea3d5ca7214e3212890259370977b4581",
+  "editorRevision": "83ee035ea3d5ca7214e3212890259370977b4581",
   "files": [
     {
       "path": "index.html",
@@ -6536,8 +6536,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneStagingRequest.ts",
-      "sha256": "e973eae1d9f5f23198d8c4c8a7e51b3780c5fbada67457987cc26f64943e45bc",
-      "bytes": 3010
+      "sha256": "727ed560fae1ab47d91e502d52a1f53efbb597e8985150d28f7c2414d287aeee",
+      "bytes": 3734
     },
     {
       "path": "src/lib/automation/generalImage/screenedPoissonBlend.ts",
