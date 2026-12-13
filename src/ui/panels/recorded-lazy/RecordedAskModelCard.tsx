@@ -171,17 +171,17 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   };
 
   return (
-    <section className="space-y-1 rounded border border-border p-2">
+    <section className="min-w-0 space-y-1 overflow-hidden rounded border border-border p-2">
       <h3 className="text-[12px] text-primary">{mode === 'check' ? RECORDED_CHECK_COPY.title : askModelCardTitleV1(undecided)}</h3>
       <p className="text-[11px] text-secondary">{mode === 'check' ? RECORDED_CHECK_COPY.body : RECORDED_ASK_MODEL_COPY.body}</p>
       {mode === 'check' && undecided === 0 ? <p className="text-[11px] text-secondary">{RECORDED_CHECK_COPY.nothingToCheck}</p> : null}
       {undecided === 0 && mode === 'check' ? null : sources && sources.length === 0 ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.noRecipient}</p> : null}
       {sources && sources.length > 0 && undecided > 0 ? (
         <>
-          <label className="flex items-center gap-2 text-[11px] text-secondary">
-            <span>{RECORDED_ASK_SEND_COPY.recipientLabel}</span>
+          <label className="block min-w-0 space-y-0.5 text-[11px] text-secondary">
+            <span className="block">{RECORDED_ASK_SEND_COPY.recipientLabel}</span>
             <select
-              className="focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-primary"
+              className="focus-ring block w-full min-w-0 max-w-full truncate rounded border border-border bg-input px-2 py-0.5 text-[11px] text-primary"
               disabled={busy}
               onChange={(event) => setSourceId(event.currentTarget.value)}
               value={sourceId ?? ''}

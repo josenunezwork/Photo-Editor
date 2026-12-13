@@ -57,11 +57,29 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   'history-rewound': 'The recording stopped because steps before it were undone.',
   fileSaved: 'Automation file saved',
   fileRefused: 'This automation could not be written to a file.',
+  discardQuestion: 'Discard these recorded steps? They have not been saved.',
+  discard: 'Discard',
+  keepEditing: 'Keep Editing',
+  savedWhere: 'Run it from a project’s ⋯ menu › Run Automation….',
+  cancelShort: 'Cancel',
+  stoppedShort: { 'nothing-recorded': 'Nothing recorded', 'document-changed': 'Recording stopped', 'history-rewound': 'Recording stopped' },
   pickPlace: 'Pick where this goes on other photos — a part of the photo or the whole photo — to save.',
 } as const);
 
 export function recordingStepsLabelV1(count: number): string {
   return 'Recording ' + count.toString() + (count === 1 ? ' step…' : ' steps…');
+}
+
+/** The visible strip label; the dot and the full label say it is recording. */
+export function recordingStepsShortV1(count: number): string {
+  return count.toString() + (count === 1 ? ' step' : ' steps');
+}
+
+/** Why Save is off, shown beside the buttons. */
+export function recordedSaveBlockedReasonV1(fixedSays: readonly string[]): string | null {
+  if (fixedSays.length === 0) return null;
+  const count = fixedSays.length;
+  return count.toString() + (count === 1 ? ' step needs' : ' steps need') + ' a place — see “' + fixedSays[0]! + '”.';
 }
 
 export function askModelCardTitleV1(count: number): string {
@@ -70,7 +88,7 @@ export function askModelCardTitleV1(count: number): string {
 
 export const RECORDED_ASK_MODEL_COPY = Object.freeze({
   body: 'Some steps could go more than one way. Until they are decided, they repeat exactly as recorded.',
-  onDevice: 'You can save now; nothing leaves this computer.',
+  onDevice: 'Nothing has been sent yet. You can save without sending.',
 } as const);
 
 export function startRecordedSessionV1(documentId: string, undoStack: readonly Command[]): RecordedSessionV1 {

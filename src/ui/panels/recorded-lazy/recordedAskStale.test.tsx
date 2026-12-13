@@ -30,9 +30,9 @@ it('an answer that arrives after the person deleted a step does not bring the st
   const send = await screen.findByRole('button', { name: 'Send' });
   await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(send);
-  const before = screen.getAllByRole('button', { name: 'Delete step' }).length;
-  fireEvent.click(screen.getAllByRole('button', { name: 'Delete step' })[0]!);
-  expect(screen.getAllByRole('button', { name: 'Delete step' }).length).toBe(before - 1);
+  const before = screen.getAllByRole('button', { name: /^Delete step/u }).length;
+  fireEvent.click(screen.getAllByRole('button', { name: /^Delete step/u })[0]!);
+  expect(screen.getAllByRole('button', { name: /^Delete step/u }).length).toBe(before - 1);
   await act(async () => { pending.resolve({ status: 'answered', turns: 1, cacheKey: 'k', answer: { answers: [] }, constraints: [] }); });
-  expect(screen.getAllByRole('button', { name: 'Delete step' }).length).toBe(before - 1);
+  expect(screen.getAllByRole('button', { name: /^Delete step/u }).length).toBe(before - 1);
 });

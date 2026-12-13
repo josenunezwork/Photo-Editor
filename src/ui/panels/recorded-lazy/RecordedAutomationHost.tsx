@@ -15,6 +15,7 @@ import {
   RECORDED_SHEET_COPY,
   recordedSessionStatusV1,
   recordingStepsLabelV1,
+  recordingStepsShortV1,
   stopRecordedSessionV1,
   type RecordedSessionV1,
   type RecordedStopRefusalV1,
@@ -43,7 +44,7 @@ async function pixelsOfDataUrl(dataUrl: string): Promise<RecordedRasterV1 | null
   }
 }
 
-const BUTTON_CLASS = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
+const BUTTON_CLASS = 'focus-ring shrink-0 whitespace-nowrap rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
 
 /** The recording bar (red dot, step count, Stop) and, after Stop, the Automation sheet. */
 export default function RecordedAutomationHost({ session, onEnd }: RecordedAutomationHostProps) {
@@ -94,8 +95,11 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
   const reason = refusal ?? (status.ok ? null : status.reason);
   if (reason) {
     return (
-      <div className="flex items-center gap-2" role="status">
-        <span className="text-[11px] text-secondary">{RECORDED_SHEET_COPY[reason]}</span>
+      <div className="flex min-w-0 shrink-0 items-center gap-1" role="status">
+        <span className="max-w-[9rem] truncate whitespace-nowrap text-[11px] text-secondary" title={RECORDED_SHEET_COPY[reason]}>
+          <span aria-hidden="true">{RECORDED_SHEET_COPY.stoppedShort[reason]}</span>
+          <span className="sr-only">{RECORDED_SHEET_COPY[reason]}</span>
+        </span>
         <button className={BUTTON_CLASS} onClick={onEnd} type="button">{RECORDED_SHEET_COPY.close}</button>
       </div>
     );
@@ -115,11 +119,14 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
   };
 
   return (
-    <div className="flex items-center gap-2" role="status">
-      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-danger-action" />
-      <span className="text-[11px] text-primary">{recordingStepsLabelV1(status.ok ? status.count : 0)}</span>
+    <div className="flex shrink-0 items-center gap-1 whitespace-nowrap" role="status">
+      <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-danger-action" />
+      <span className="text-[11px] text-primary" title={recordingStepsLabelV1(status.ok ? status.count : 0)}>
+        <span aria-hidden="true">{recordingStepsShortV1(status.ok ? status.count : 0)}</span>
+        <span className="sr-only">{recordingStepsLabelV1(status.ok ? status.count : 0)}</span>
+      </span>
       <button className={BUTTON_CLASS} onClick={stop} type="button">{RECORDED_SHEET_COPY.stop}</button>
-      <button className={BUTTON_CLASS} onClick={onEnd} type="button">{RECORDED_SHEET_COPY.cancel}</button>
+      <button aria-label={RECORDED_SHEET_COPY.cancel} className={BUTTON_CLASS} onClick={onEnd} title={RECORDED_SHEET_COPY.cancel} type="button">{RECORDED_SHEET_COPY.cancelShort}</button>
     </div>
   );
 }

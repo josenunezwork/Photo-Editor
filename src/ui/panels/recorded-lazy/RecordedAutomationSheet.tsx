@@ -29,6 +29,7 @@ import {
   recordedAutomationIdV1,
   fixedPlaceStepIdsV1,
   recordedSteerViewV1,
+  recordedSaveBlockedReasonV1,
   stepBindingChoicesV1,
   withStepBindingV1,
   withoutStepV1,
@@ -66,7 +67,6 @@ function StepRow({ step, onBinding, onDelete, fixedPlace = false, suggestion = n
     <li className="space-y-1 rounded border border-border p-2">
       <div className="flex items-start justify-between gap-2">
         <span className="text-[12px] text-primary">{step.say}</span>
-        <button className={SMALL_BUTTON} onClick={onDelete} type="button">{RECORDED_SHEET_COPY.deleteStep}</button>
       </div>
       {step.status === 'cannot-repeat' ? (
         <p className="text-[11px] text-secondary">{RECORDED_STEP_STATUS_COPY['cannot-repeat']}</p>
@@ -86,6 +86,7 @@ function StepRow({ step, onBinding, onDelete, fixedPlace = false, suggestion = n
         </div>
       )}
       {fixedPlace ? <p className="text-[11px] text-secondary">{RECORDED_SHEET_COPY.pickPlace}</p> : null}
+      <button aria-label={RECORDED_SHEET_COPY.deleteStep + ': ' + step.say} className={SMALL_BUTTON} onClick={onDelete} type="button">{RECORDED_SHEET_COPY.deleteStep}</button>
       {suggestion ? (
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-secondary">
           <span>{RECORDED_CHECK_COPY.suggests + ' ' + describeRecordedBindingV1(suggestion.binding)}</span>
@@ -111,6 +112,9 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const [name, setName] = useState<string>(RECORDED_SHEET_COPY.defaultName);
   const [message, setMessage] = useState<string | null>(null);
+  // The draft as last saved (to the app or a file); closing with anything else asks first.
+  const [savedDraft, setSavedDraft] = useState<unknown>(null);
+  const [confirmingClose, setConfirmingClose] = useState(false);
   const [checking, setChecking] = useState(false);
   const [suggestions, setSuggestions] = useState<readonly RecordedCheckSuggestionV1[]>([]);
   const dropSuggestion = (stepId: string) => setSuggestions((current) => current.filter((entry) => entry.stepId !== stepId));
@@ -127,8 +131,15 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const automation = () => draft;
 
   const save = () => {
-    const result = saveRecordedAutomation(automation());
-    setMessage(RECORDED_STORAGE_COPY[result.status === 'stale' ? 'uncertain' : result.status]);
+    const current = automation();
+    const result = saveRecordedAutomation(current);
+    const text = RECORDED_STORAGE_COPY[result.status === 'stale' ? 'uncertain' : result.status];
+    if (result.status === 'saved') {
+      setSavedDraft(current);
+      setMessage(text + ' ' + RECORDED_SHEET_COPY.savedWhere);
+    } else {
+      setMessage(text);
+    }
   };
   const saveToFile = () => {
     const current = automation();
@@ -138,19 +149,36 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
       return;
     }
     saveFile(text, recordedAutomationFileNameV1(current.name));
+    setSavedDraft(current);
     setMessage(RECORDED_SHEET_COPY.fileSaved);
   };
 
-  const footer = (
+  const unsaved = steps.length > 0 && savedDraft !== draft;
+  const requestClose = () => {
+    if (unsaved) setConfirmingClose(true);
+    else onClose();
+  };
+  const blockedReason = recordedSaveBlockedReasonV1(steps.filter((step) => fixedPlace.has(step.id)).map((step) => step.say));
+  const blockedTitle = blockedReason ?? undefined;
+
+  const footer = confirmingClose ? (
     <>
-      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{RECORDED_SHEET_COPY.close}</button>
-      <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={steps.length === 0 || fixedPlace.size > 0} onClick={saveToFile} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
-      <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={steps.length === 0 || fixedPlace.size > 0} onClick={save} type="button">{RECORDED_SHEET_COPY.save}</button>
+      <p className="mr-auto self-center text-[12px] text-primary" role="alert">{RECORDED_SHEET_COPY.discardQuestion}</p>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setConfirmingClose(false)} type="button">{RECORDED_SHEET_COPY.keepEditing}</button>
+      <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} type="button">{RECORDED_SHEET_COPY.discard}</button>
+    </>
+  ) : (
+    <>
+      {blockedReason ? <p className="mr-auto self-center text-[11px] text-secondary" data-testid="recorded-save-reason">{blockedReason}</p> : null}
+      {!blockedReason && message ? <p className="mr-auto self-center text-[11px] text-secondary" role="status">{message}</p> : null}
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={requestClose} type="button">{RECORDED_SHEET_COPY.close}</button>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={steps.length === 0 || fixedPlace.size > 0} onClick={saveToFile} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
+      <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={steps.length === 0 || fixedPlace.size > 0} onClick={save} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.save}</button>
     </>
   );
 
   return (
-    <Dialog description={RECORDED_SHEET_COPY.description} footer={footer} onOpenChange={(open) => { if (!open) onClose(); }} open title={RECORDED_SHEET_COPY.title}>
+    <Dialog description={RECORDED_SHEET_COPY.description} footer={footer} onOpenChange={(open) => { if (!open) requestClose(); }} open title={RECORDED_SHEET_COPY.title}>
       <div className="space-y-3">
         {steps.length === 0 ? <p className="text-[12px] text-secondary">{RECORDED_SHEET_COPY.noSteps}</p> : (
           <ol className="space-y-2">
@@ -248,9 +276,8 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
         {steps.length > 0 ? <Suspense fallback={null}><RecordedTryOnPhotos automation={draft} /></Suspense> : null}
         <label className="block space-y-1">
           <span className="text-[12px] text-primary">{RECORDED_SHEET_COPY.nameLabel}</span>
-          <input className={FIELD} maxLength={RECORDED_AUTOMATION_LIMITS.maxNameChars} onChange={(event) => setName(event.currentTarget.value)} value={name} />
+          <input aria-label={RECORDED_SHEET_COPY.nameLabel} className={FIELD} maxLength={RECORDED_AUTOMATION_LIMITS.maxNameChars} onChange={(event) => setName(event.currentTarget.value)} value={name} />
         </label>
-        {message ? <p className="text-[11px] text-secondary" role="status">{message}</p> : null}
       </div>
     </Dialog>
   );
