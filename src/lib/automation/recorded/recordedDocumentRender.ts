@@ -26,8 +26,9 @@ export type RecordedRasterV1 = Readonly<{ width: number; height: number; data: U
 /** How text reaches pixels; injectable so tests run without a DOM canvas. */
 export interface RecordedTextPainterV1 {
   fontReady(text: TextContent): boolean;
+  /** Null when the ink cannot be measured; the step then holds, since its fit cannot be checked. */
   inkBounds(text: TextContent): { left: number; top: number; right: number; bottom: number } | null;
-  /** Straight-alpha RGBA, `width * height * 4`. */
+  /** Straight-alpha RGBA, `width * height * 4`. Throws when it cannot paint (the step then holds). */
   paint(text: TextContent, width: number, height: number): Uint8Array;
 }
 
@@ -44,12 +45,28 @@ export interface RecordedDocumentRenderOptionsV1 {
 /** The page painter (text.ts), or null where there is no DOM canvas. */
 async function pagePainter(): Promise<RecordedTextPainterV1 | null> {
   if (typeof document === 'undefined' || !document.fonts) return null;
-  const { fragmentFontShorthand, measureTextInkBounds, renderTextToPixels } = await import('@/lib/text/text');
+  const { fragmentFontShorthand, measureTextInkBounds, paintText } = await import('@/lib/text/text');
   const { resolveRunStyle } = await import('@/model/Layer');
   return {
     fontReady: (text) => document.fonts.check(fragmentFontShorthand(resolveRunStyle(text, undefined)), text.content),
     inkBounds: (text) => measureTextInkBounds(text),
-    paint: (text, width, height) => renderTextToPixels(text, width, height),
+    // renderTextToPixels' own steps, except a missing 2D context throws instead of returning blank pixels, and
+    // the canvas is shrunk afterwards so a long run does not keep one full-size backing store per photo.
+    paint: (text, width, height) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, width);
+      canvas.height = Math.max(1, height);
+      try {
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('No 2D canvas context for text.');
+        ctx.clearRect(0, 0, width, height);
+        paintText(ctx, text);
+        return new Uint8Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer.slice(0));
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    },
   };
 }
 
@@ -113,7 +130,8 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
     try {
       if (!painter.fontReady(text)) return { status: 'held', stepId: idOf(index), reason: 'font-missing' };
       const ink = painter.inkBounds(text);
-      if (ink && (ink.left < 0 || ink.top < 0 || ink.right > width || ink.bottom > height)) {
+      if (!ink) return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
+      if (ink.left < 0 || ink.top < 0 || ink.right > width || ink.bottom > height) {
         return { status: 'held', stepId: idOf(index), reason: 'text-does-not-fit' };
       }
       layer = painter.paint(text, width, height);
