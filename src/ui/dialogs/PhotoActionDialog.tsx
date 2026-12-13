@@ -3,7 +3,15 @@ import { useMemo, useRef, type ReactNode, type RefObject } from 'react';
 import { RotateCcw } from 'lucide-react';
 
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { photoActionOptionLabel, photoActionParamLabel } from '@/lib/wholeLayerFilterCopy';
+import {
+  formatPhotoActionParamValue,
+  photoActionDisplayNumber,
+  photoActionOptionLabel,
+  photoActionParamLabel,
+  photoActionParamUnit,
+  photoActionStoredNumber,
+  photoActionUnitSuffix,
+} from '@/lib/wholeLayerFilterCopy';
 import {
   WHOLE_LAYER_FILTER_PARAMS,
   photoActionHistoryLabel,
@@ -51,27 +59,37 @@ function sliderStep(spec: Extract<EditorCommandParamSpec, { kind: 'number' }>): 
   return 1;
 }
 
-/** Trims float noise for display without rounding a value the user deliberately set. */
-function displayValue(value: number, integer: boolean): string {
-  return integer ? Math.round(value).toString() : parseFloat(value.toFixed(2)).toString();
-}
+/**
+ * Label column: wide enough for the longest label at 11px ('Color restoration'), and wrapping
+ * rather than truncating if a future label is longer. The last column holds the unit after the
+ * number field and is always present, so fields line up across rows with and without a unit.
+ */
+const LABEL_CLASS = 'break-words text-[11px] leading-tight text-secondary';
+const NUMBER_ROW_CLASS = 'grid grid-cols-[112px_1fr_64px_16px] items-center gap-2';
+const CHOICE_ROW_CLASS = 'grid grid-cols-[112px_1fr] items-center gap-2';
 
 function ParamControl({
   label,
+  method,
   onChange,
   spec,
   value,
 }: {
   readonly label: string;
+  readonly method: string;
   readonly onChange: (name: string, value: boolean | number | string) => void;
   readonly spec: EditorCommandParamSpec;
   readonly value: boolean | number | string | undefined;
 }) {
   if (spec.kind === 'number') {
     const current = typeof value === 'number' ? value : spec.min;
+    const unit = photoActionParamUnit(method, spec.name);
+    const suffix = photoActionUnitSuffix(unit);
+    // A percent field shows and takes whole percents; the stored value stays the 0-1 fraction.
+    const percent = unit === 'percent';
     return (
-      <div className="grid grid-cols-[92px_1fr_64px] items-center gap-2">
-        <span className="truncate text-[11px] text-secondary">{label}</span>
+      <div className={NUMBER_ROW_CLASS}>
+        <span className={LABEL_CLASS}>{label}</span>
         <Slider
           label={label}
           max={spec.max}
@@ -79,18 +97,25 @@ function ParamControl({
           onChange={(next) => onChange(spec.name, next)}
           step={sliderStep(spec)}
           value={current}
-          valueText={displayValue(current, spec.integer)}
+          valueText={formatPhotoActionParamValue(method, spec.name, current, spec.integer)}
         />
         <DraftNumberInput
           aria-label={`${label} value`}
           label=""
-          max={spec.max}
-          min={spec.min}
+          max={percent ? Math.round(spec.max * 100) : spec.max}
+          min={percent ? Math.round(spec.min * 100) : spec.min}
           // The field clamps to min/max; an integer parameter also never takes a typed fraction.
-          onCommit={(next) => onChange(spec.name, spec.integer ? Math.round(next) : next)}
-          step={sliderStep(spec)}
-          value={spec.integer ? Math.round(current) : parseFloat(current.toFixed(2))}
+          onCommit={(next) => onChange(spec.name, photoActionStoredNumber(unit, next, spec.integer))}
+          step={percent ? 1 : sliderStep(spec)}
+          value={photoActionDisplayNumber(unit, current, spec.integer)}
         />
+        {suffix ? (
+          <span aria-hidden="true" className="text-[11px] text-muted" data-testid={`photo-action-unit-${spec.name}`}>
+            {suffix}
+          </span>
+        ) : (
+          <span aria-hidden="true" />
+        )}
       </div>
     );
   }
@@ -98,8 +123,8 @@ function ParamControl({
   if (spec.kind === 'boolean') {
     const current = value === true;
     return (
-      <div className="grid grid-cols-[92px_1fr] items-center gap-2">
-        <span className="truncate text-[11px] text-secondary">{label}</span>
+      <div className={CHOICE_ROW_CLASS}>
+        <span className={LABEL_CLASS}>{label}</span>
         <ToggleGroup
           coarse="floor"
           items={[
@@ -118,8 +143,8 @@ function ParamControl({
     const current = typeof value === 'string' ? value : (spec.options[0] ?? '');
     // Three or fewer reads better as a visible row than as a collapsed menu.
     return (
-      <div className="grid grid-cols-[92px_1fr] items-center gap-2">
-        <span className="truncate text-[11px] text-secondary">{label}</span>
+      <div className={CHOICE_ROW_CLASS}>
+        <span className={LABEL_CLASS}>{label}</span>
         {spec.options.length <= 3 ? (
           <ToggleGroup
             coarse="floor"
@@ -204,7 +229,7 @@ export function PhotoActionDialog({
           {/* Outside the header so initial focus lands on the first parameter, never on Reset. */}
           <div className="space-y-2" ref={paramsRef}>
             {table.params.map((spec) => (
-              <ParamControl key={spec.name} label={photoActionParamLabel(method, spec.name)} onChange={setValue} spec={spec} value={values[spec.name]} />
+              <ParamControl key={spec.name} label={photoActionParamLabel(method, spec.name)} method={method} onChange={setValue} spec={spec} value={values[spec.name]} />
             ))}
           </div>
         </div>

@@ -81,6 +81,41 @@ describe('PhotoActionDialog', () => {
     expect(onValuesChange).toHaveBeenCalledWith({ radius: 4, rangeSigma: 30 });
   });
 
+  it('shows a 0-1 parameter as a whole percent', () => {
+    renderDialog('dehazeImage', { patchRadius: 7, omega: 0.95, smoothRadius: 12 });
+    expect(screen.getByRole('slider', { name: 'Haze removal' }).getAttribute('aria-valuetext')).toBe('95%');
+    expect((screen.getByRole('spinbutton', { name: 'Haze removal value' }) as HTMLInputElement).value).toBe('95');
+  });
+
+  it('stores a typed percent as the fraction the filter reads', () => {
+    const onValuesChange = renderDialog('dehazeImage', { patchRadius: 7, omega: 0.95, smoothRadius: 12 });
+    const field = screen.getByRole('spinbutton', { name: 'Haze removal value' });
+    fireEvent.change(field, { target: { value: '80' } });
+    fireEvent.blur(field);
+    expect(onValuesChange).toHaveBeenCalledWith({ patchRadius: 7, omega: 0.8, smoothRadius: 12 });
+  });
+
+  it('names the unit after the number field', () => {
+    renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
+    expect(screen.getByTestId('photo-action-unit-radius').textContent).toBe('px');
+    expect(screen.getByRole('slider', { name: 'Radius' }).getAttribute('aria-valuetext')).toBe('4 px');
+    expect(screen.queryByTestId('photo-action-unit-rangeSigma')).toBeNull();
+    cleanup();
+    renderDialog('dehazeImage', { patchRadius: 7, omega: 0.95, smoothRadius: 12 });
+    expect(screen.getByTestId('photo-action-unit-omega').textContent).toBe('%');
+  });
+
+  it('wraps long labels instead of clipping them', () => {
+    renderDialog('retinexImage', WHOLE_LAYER_FILTER_PARAMS.retinexImage.defaults);
+    const label = screen.getByText('Color restoration');
+    expect(label.className).not.toContain('truncate');
+  });
+
+  it('shows the History entry with the same unit the controls use', () => {
+    renderDialog('dehazeImage', { patchRadius: 7, omega: 0.8, smoothRadius: 12 });
+    expect(screen.getByText('Filter (Haze removal 80%)')).toBeTruthy();
+  });
+
   it('shows the History entry on one line with plain labels', () => {
     renderDialog('pixelSortImage', { direction: 'horizontal', low: 60, high: 200, ascending: false });
     expect(screen.getByText('Filter (Ascending off)')).toBeTruthy();

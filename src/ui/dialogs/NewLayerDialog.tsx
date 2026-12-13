@@ -1,7 +1,9 @@
 import { useRef } from 'react';
 
-import { DialogButtons, Dialog, ToggleGroup } from '@/ui/primitives';
+import { DialogButtons, Dialog } from '@/ui/primitives';
 import type { LayerFill } from '@/model/EditorValueTypes';
+
+import { LAYER_FILL_DIALOG_WIDTH_CLASS, LayerFillChoice } from './LayerFillChoice';
 
 export function NewLayerDialog({
   fill,
@@ -25,7 +27,7 @@ export function NewLayerDialog({
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   return (
-    <Dialog initialFocusRef={nameInputRef} open={open} onOpenChange={onOpenChange} title="New Layer">
+    <Dialog initialFocusRef={nameInputRef} open={open} onOpenChange={onOpenChange} title="New Layer" surfaceWidthClass={LAYER_FILL_DIALOG_WIDTH_CLASS}>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -45,24 +47,7 @@ export function NewLayerDialog({
         </div>
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
           <span className="text-[11px] text-muted">Fill</span>
-          <ToggleGroup
-            coarse="floor"
-            items={[
-              { label: 'Transparent', value: 'transparent' },
-              { label: 'White', value: 'white' },
-              { label: 'Foreground', value: 'foreground' },
-              { label: 'Background', value: 'background' },
-            ]}
-            label="Layer fill"
-            onValueChange={(value) => {
-              if (value === 'white' || value === 'foreground' || value === 'background') {
-                onFillChange(value);
-              } else {
-                onFillChange('transparent');
-              }
-            }}
-            value={fill}
-          />
+          <LayerFillChoice label="Layer fill" onValueChange={onFillChange} value={fill} />
         </div>
         <DialogButtons actionLabel="Create Layer" onCancel={() => onOpenChange(false)} />
       </form>

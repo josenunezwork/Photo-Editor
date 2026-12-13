@@ -1,5 +1,5 @@
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { photoActionOptionLabel, photoActionParamLabel } from './wholeLayerFilterCopy';
+import { formatPhotoActionParamValue, photoActionOptionLabel, photoActionParamLabel } from './wholeLayerFilterCopy';
 
 /**
  * Parameter descriptors and defaults for the whole-layer photo actions (IMP32).
@@ -288,16 +288,6 @@ export function photoActionCommandParameters(): Readonly<Record<string, readonly
   return Object.freeze(Object.fromEntries(entries));
 }
 
-/**
- * Renders a number with the minimum digits that read cleanly: an `integer: true` descriptor never
- * prints a decimal point, and a float prints at most two places with trailing zeros dropped.
- * `Strength 48`, never `Strength 48.0` or `Strength 48.00000000001`.
- */
-function formatParamNumber(value: number, integer: boolean): string {
-  if (integer) return Math.round(value).toString();
-  return parseFloat(value.toFixed(2)).toString();
-}
-
 /** Longest parameter suffix a one-line History row can carry before it starts eliding the action. */
 const MAX_LABELLED_PARAMS = 3;
 
@@ -329,7 +319,8 @@ export function photoActionHistoryLabel(
     if (value === fallback) continue;
 
     if (spec.kind === 'number' && typeof value === 'number') {
-      changed.push(`${photoActionParamLabel(method, spec.name)} ${formatParamNumber(value, spec.integer)}`);
+      // Same formatter as the dialog's slider text, so History reads 'Haze removal 80%', never '0.8'.
+      changed.push(`${photoActionParamLabel(method, spec.name)} ${formatPhotoActionParamValue(method, spec.name, value, spec.integer)}`);
     } else if (spec.kind === 'boolean' && typeof value === 'boolean') {
       // Read as the dialog's own toggle: `Ascending on` / `Ascending off`.
       changed.push(`${photoActionParamLabel(method, spec.name)} ${value ? 'on' : 'off'}`);
