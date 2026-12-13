@@ -7,6 +7,7 @@ import type { AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { ParamControl } from './ParamControl';
+import { sliderView } from './ParameterSliderControls';
 import { useEffectDraftGesture } from './useEffectDraftGesture';
 import { ADJUSTMENT_CONTROL_COPY } from './adjustmentControlCopy';
 
@@ -25,7 +26,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); useEditorStore.getState().setDocument(null); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-function fixture(type: 'exposure' | 'color-balance' | 'gradient-map' = 'exposure') {
+function fixture(type: 'exposure' | 'brightness-contrast' | 'color-balance' | 'gradient-map' = 'exposure') {
   const store = useEditorStore.getState();
   store.newDocument(40, 30, 'transparent');
   useEditorStore.getState().addEffectToActiveLayer(type);
@@ -34,7 +35,7 @@ function fixture(type: 'exposure' | 'color-balance' | 'gradient-map' = 'exposure
   const nodeId = document.layers.find(layer => layer.id === layerId)!.effects[0]!.id;
   const spec = type === 'exposure' ? getOpDefinition(type).params.find(parameter => parameter.name === 'exposure')!
     : getOpDefinition(type).params[0]!;
-  if (type === 'exposure') useEditorStore.getState().setEffectParam(layerId, nodeId, spec.name, 0.25);
+  if (type === 'exposure' || type === 'brightness-contrast') useEditorStore.getState().setEffectParam(layerId, nodeId, spec.name, 0.25);
   useEditorStore.getState().clearHistory();
   const begin = vi.fn();
   const commit = vi.fn();
@@ -51,7 +52,7 @@ function fixture(type: 'exposure' | 'color-balance' | 'gradient-map' = 'exposure
   }
   render(<TooltipProvider><Control parameter={spec} /><button type="button" aria-label="Outside" /></TooltipProvider>);
   const value = (): AdjustmentParamValue => useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!.effects.find(effect => effect.id === nodeId)!.params[spec.name]!;
-  const slider = () => type === 'exposure' ? screen.getByRole('slider', { name: spec.label })
+  const slider = () => type === 'exposure' || type === 'brightness-contrast' ? screen.getByRole('slider', { name: spec.label })
     : screen.getAllByRole('slider').find(element => element.getAttribute('aria-label')?.startsWith(spec.label + ' '))!;
   return { begin, commit, value, slider, spec };
 }
@@ -232,7 +233,7 @@ describe('property slider native history gestures', () => {
   it('holds an array parameter entry until blur and names the field after its range', () => {
     const control = fixture('color-balance');
     const input = screen.getByRole('spinbutton', { name: control.spec.label + ' Shadows value' });
-    fireEvent.change(input, { target: { value: '0.4' } });
+    fireEvent.change(input, { target: { value: '40' } });
     expect(control.value()).toEqual([0, 0, 0]); expect(historySize()).toBe(0);
     fireEvent.blur(input);
     expect(control.value()).toEqual([0.4, 0, 0]); expect(historySize()).toBe(1);
@@ -334,5 +335,58 @@ describe('gradient numeric scrubbing', () => {
     expect(historySize()).toBe(1);
     act(() => useEditorStore.getState().undo());
     expect(control.value()).toEqual(before);
+  });
+});
+
+describe('effect slider display units', () => {
+  const readout = (label: string) => document.querySelector<HTMLElement>(`[data-scrub-readout="${label}"]`)!;
+
+  it('shows a -1..1 tone value as a signed percent and stores typed percents back in engine units', () => {
+    const control = fixture('brightness-contrast');
+    const input = screen.getByRole('spinbutton', { name: control.spec.label + ' value' }) as HTMLInputElement;
+    expect(input.value).toBe('25');
+    expect(readout(control.spec.label).textContent).toBe('+25%');
+    expect(control.slider().getAttribute('aria-valuenow')).toBe('25');
+    expect(control.slider().getAttribute('aria-valuemin')).toBe('-100');
+    fireEvent.change(input, { target: { value: '50' } });
+    fireEvent.blur(input);
+    expect(control.value()).toBe(0.5); expect(historySize()).toBe(1);
+    expect(readout(control.spec.label).textContent).toBe('+50%');
+    fireEvent.change(input, { target: { value: '-29' } });
+    fireEvent.blur(input);
+    expect(control.value()).toBe(-0.29);
+    expect(readout(control.spec.label).textContent).toBe('-29%');
+  });
+
+  it('steps the scaled slider by one percent and resets to the stored default', async () => {
+    const control = fixture('brightness-contrast'); const user = userEvent.setup(); control.slider().focus();
+    await user.keyboard('{ArrowRight}');
+    expect(control.value()).toBe(0.26); expect(historySize()).toBe(1);
+    fireEvent.doubleClick(screen.getByRole('button', { name: ADJUSTMENT_CONTROL_COPY.resetLabel(control.spec.label) }));
+    expect(control.value()).toBe(0); expect(historySize()).toBe(2);
+    expect(readout(control.spec.label).textContent).toBe('0%');
+  });
+
+  it('shows range entries in display units and leaves untouched entries exact', () => {
+    fixture('color-balance');
+    const input = screen.getByRole('spinbutton', { name: 'Cyan / Red Midtones value' }) as HTMLInputElement;
+    expect(input.value).toBe('0');
+    expect(readout('Midtones').textContent).toBe('0%');
+  });
+
+  it('maps hue ranges to degrees and keeps specs without display unchanged', () => {
+    const hue = getOpDefinition('hue-saturation').params.find(parameter => parameter.name === 'hue')!;
+    if (hue.kind !== 'angle') throw new Error('hue is an angle');
+    const view = sliderView(hue);
+    expect([view.min, view.max, view.suffix]).toEqual([-180, 180, '°']);
+    expect(view.format(view.toView(0.5))).toBe('+90');
+    expect(view.toStored(90)).toBe(0.5);
+    const exposure = getOpDefinition('exposure').params.find(parameter => parameter.name === 'exposure')!;
+    if (exposure.kind !== 'slider') throw new Error('exposure is a slider');
+    const plain = sliderView(exposure);
+    expect(plain.scaled).toBe(false);
+    expect([plain.min, plain.max, plain.step, plain.suffix]).toEqual([-8, 8, 0.05, ' stops']);
+    expect(plain.toView(0.123456)).toBe(0.123456);
+    expect(plain.format(0.25)).toBe('0.25');
   });
 });
