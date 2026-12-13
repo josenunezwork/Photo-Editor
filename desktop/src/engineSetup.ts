@@ -6,8 +6,10 @@
 // - Sandbox: docker and colima only at fixed paths (never PATH); sockets in a fixed order, each asked
 //   `docker --host unix://<s> version` (5 s, scrubbed env). Nothing is created, installed or built here.
 // - Planner: the person's saved choice while it is still available, else the first installed CLI in the order
-//   claude, codex, agy, else null ("Add an account"). A key provider (each planner turn costs money) is only ever
-//   the planner when picked explicitly, and only while its key switch is on.
+//   claude, codex, agy whose sign-in is confirmed (`cliSignIns`, the Accounts section's offline status probe: only
+//   claude and codex can say yes, so agy is never picked by itself), else null ("Add an account"). A key provider
+//   (each planner turn costs money) is only ever the planner when picked explicitly, and only while its key switch
+//   is on. The reply's `planner.saved` is the saved choice, so the UI can tell it from an automatic pick.
 // - Keys: `<userData>/engine-preferences.json` holds `{ planner, keyUse }` and never a key. A key reaches the
 //   engine only in the fork's environment, only for a provider whose switch is on (default off), read from the
 //   key store at start. Never in argv, the settings file, the log or a reply.
@@ -18,6 +20,7 @@ import * as nodePath from 'node:path';
 import {
   DESKTOP_ENGINE_PLANNERS,
   DESKTOP_KEY_PROVIDERS,
+  type DesktopAccountList,
   type DesktopEnginePlanner,
   type DesktopEngineSetup,
   type DesktopKeyProvider,
@@ -39,6 +42,7 @@ const TOOL_DIRECTORIES = ['/opt/homebrew/bin', '/usr/local/bin'] as const;
 /** The only environment variables a start may add to the bundled engine's environment. */
 export const ENGINE_KEY_ENV: Readonly<Record<DesktopKeyProvider, string>> = Object.freeze({ openai: 'OPENAI_API_KEY', gemini: 'GEMINI_API_KEY' });
 const CLI_PLANNERS = [['claude', 'claude-cli'], ['codex', 'codex-cli'], ['agy', 'agy-cli']] as const;
+const NO_SIGN_INS: ReadonlySet<DesktopEnginePlanner> = new Set();
 
 export type KeyUse = { readonly openai: boolean; readonly gemini: boolean };
 export interface EnginePreferences { readonly planner: DesktopEnginePlanner | null; readonly keyUse: KeyUse }
@@ -65,6 +69,11 @@ export interface EngineSetupDeps {
   /** execFile with no shell and the given env; resolves stdout, rejects on non-zero exit or timeout. */
   readonly exec: (file: string, args: readonly string[], options: { readonly timeoutMs: number; readonly env: Readonly<Record<string, string>> }) => Promise<string>;
   readonly keys: KeyReader;
+  /**
+   * The CLIs' sign-in state (`CliAccounts.list` from cliAccounts.ts). Asked only when no saved choice is available.
+   * Absent or failing: no CLI counts as signed in, so nothing is picked automatically.
+   */
+  readonly cliSignIns?: () => Promise<DesktopAccountList>;
   /** Source of the scrubbed environment's allowlisted variables (HOME, USER, ...). */
   readonly baseEnv?: NodeJS.ProcessEnv;
 }
@@ -191,11 +200,31 @@ export function plannerAvailable(planner: DesktopEnginePlanner, choices: readonl
   return isKeyProvider(planner) ? keyUse[planner] : true;
 }
 
-/** The saved choice while available, else the first CLI (claude, codex, agy), else null. Never a key provider by default. */
-export function choosePlanner(saved: DesktopEnginePlanner | null, choices: readonly DesktopEnginePlanner[], keyUse: KeyUse): DesktopEnginePlanner | null {
+/**
+ * The saved choice while available, else the first installed CLI (claude, codex, agy) in `signedIn` (sign-in
+ * confirmed), else null. Never a key provider unless saved.
+ */
+export function choosePlanner(
+  saved: DesktopEnginePlanner | null,
+  choices: readonly DesktopEnginePlanner[],
+  keyUse: KeyUse,
+  signedIn: ReadonlySet<DesktopEnginePlanner>,
+): DesktopEnginePlanner | null {
   if (saved !== null && plannerAvailable(saved, choices, keyUse)) return saved;
-  for (const [, planner] of CLI_PLANNERS) if (choices.includes(planner)) return planner;
+  for (const [, planner] of CLI_PLANNERS) if (choices.includes(planner) && signedIn.has(planner)) return planner;
   return null;
+}
+
+/** The CLI planners whose sign-in the Accounts probe confirmed (`yes`); empty when there is no reader or it fails. */
+async function confirmedSignIns(deps: Pick<EngineSetupDeps, 'cliSignIns'>): Promise<ReadonlySet<DesktopEnginePlanner>> {
+  if (deps.cliSignIns === undefined) return NO_SIGN_INS;
+  let list: DesktopAccountList;
+  try { list = await deps.cliSignIns(); } catch { return NO_SIGN_INS; }
+  const confirmed = new Set<DesktopEnginePlanner>();
+  for (const [id, planner] of CLI_PLANNERS) {
+    if (list.clis.some(cli => cli.id === id && cli.installed && cli.signedIn === 'yes')) confirmed.add(planner);
+  }
+  return confirmed;
 }
 
 async function storedKeys(keys: KeyReader): Promise<readonly DesktopKeyProvider[]> {
@@ -216,13 +245,16 @@ export async function engineSetup(deps: EngineSetupDeps): Promise<SetupDetail> {
   const keyProviders = await storedKeys(deps.keys);
   const choices: DesktopEnginePlanner[] = [...clis.map(entry => entry.planner), ...DESKTOP_KEY_PROVIDERS.filter(provider => keyProviders.includes(provider))];
   const preferences = readPreferences(deps);
-  const chosen = choosePlanner(preferences.planner, choices, preferences.keyUse);
+  const savedAvailable = preferences.planner !== null && plannerAvailable(preferences.planner, choices, preferences.keyUse);
+  // The sign-in probes run only when an automatic pick is needed.
+  const signedIn = savedAvailable ? NO_SIGN_INS : await confirmedSignIns(deps);
+  const chosen = choosePlanner(preferences.planner, choices, preferences.keyUse, signedIn);
   const nativeModels = readModelsConfig({ userDataPath: deps.userDataPath, home: deps.home, readText: deps.readText }) === null ? 'not-configured' : 'configured';
   return {
     reply: {
       runtime,
       sandbox: sandbox.state,
-      planner: { chosen, choices },
+      planner: { chosen, choices, saved: preferences.planner },
       keyUse: { openai: preferences.keyUse.openai, gemini: preferences.keyUse.gemini },
       nativeModels,
     },
