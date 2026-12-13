@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { CalendarClock } from 'lucide-react';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
@@ -125,6 +125,7 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
   const [openAtLogin, setOpenAtLogin] = useState<boolean | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const live = useRef(true);
+  const reasonId = useId();
   useEffect(() => () => { live.current = false; }, []);
 
   // The scheduler starts with the first project page the app shows, so a time missed while closed is judged then.
@@ -149,10 +150,12 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
   const lookName = (id: string) => looks?.find(look => look.value === id)?.label ?? id;
   const at = parseLocalDateTime(when);
   const waiting = entries.filter(entry => entry.state === 'waiting').length;
+  // Why Schedule Run cannot go yet; shown under it, so the button stays focusable and says so.
+  const blocked = !methodId ? COPY.chooseLook : at === null ? COPY.timeInvalid : null;
 
   const submit = () => {
+    if (blocked || at === null) return;
     setMessage(null);
-    if (at === null) { setMessage(COPY.timeInvalid); return; }
     if (at <= Date.now()) { setMessage(COPY.timePast); return; }
     const scheduler = realScheduler();
     const saved = scheduler?.schedule({ projectId: project.id, methodId, at, runIfMissed: catchUp }) ?? null;
@@ -185,7 +188,7 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
         <label className="block space-y-1">
           <span>{COPY.when}</span>
           <input className="focus-ring h-7 w-full rounded border border-control bg-input px-2 text-primary" type="datetime-local" value={when}
-            aria-invalid={at === null ? true : undefined} onChange={event => setWhen(event.currentTarget.value)} />
+            aria-invalid={at === null ? true : undefined} aria-describedby={at === null && blocked === COPY.timeInvalid ? reasonId : undefined} onChange={event => setWhen(event.currentTarget.value)} />
         </label>
         <label className="flex items-start gap-2">
           <input className="focus-ring mt-0.5 accent-accent" type="checkbox" checked={catchUp} onChange={event => setCatchUp(event.currentTarget.checked)} />
@@ -196,15 +199,18 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
           <span>{COPY.openAtLogin}</span>
         </label> : null}
         {message ? <p className="text-danger" role="alert">{message}</p> : null}
-        <div className="flex justify-end">
-          <button className={PRIMARY} type="button" disabled={!methodId || at === null} onClick={submit}>{COPY.schedule}</button>
+        <div className="flex flex-col items-end gap-1">
+          <button className={PRIMARY} type="button" aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? reasonId : undefined}
+            onClick={submit}>{COPY.schedule}</button>
+          {blocked ? <p id={reasonId}>{blocked}</p> : null}
         </div>
         <p className="font-medium text-primary">{COPY.scheduledHeading}</p>
         {entries.length === 0 ? <p>{COPY.none}</p> : <ul className="space-y-1" aria-label={COPY.scheduledHeading}>
           {entries.map(entry => <li key={entry.id} className="flex items-center justify-between gap-2">
             <span className="min-w-0">{COPY.row(lookName(entry.methodId), formatWhen(entry.at), entry.state)}</span>
             {entry.state === 'waiting'
-              ? <button className={DANGER_GHOST} type="button" onClick={() => { realScheduler()?.cancel(entry.id); }}>{COPY.cancel}</button>
+              ? <button className={DANGER_GHOST} type="button" aria-label={COPY.cancelRunLabel(lookName(entry.methodId), formatWhen(entry.at))}
+                onClick={() => { realScheduler()?.cancel(entry.id); }}>{COPY.cancelRun}</button>
               : null}
           </li>)}
         </ul>}
