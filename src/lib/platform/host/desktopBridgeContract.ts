@@ -176,11 +176,15 @@ export type DesktopEnginePlanner = (typeof DESKTOP_ENGINE_PLANNERS)[number];
 export const DESKTOP_ENGINE_RUNTIMES = Object.freeze(['bundled', 'repo', 'missing'] as const);
 export const DESKTOP_ENGINE_SANDBOXES = Object.freeze(['ready', 'stopped', 'image-missing', 'not-installed'] as const);
 export const DESKTOP_ENGINE_NATIVE_MODELS = Object.freeze(['configured', 'not-configured'] as const);
-/** `planner.chosen: null` is the needs-account state. */
+/**
+ * `planner.chosen: null` is the needs-account state. `planner.saved` is the person's saved choice (null when none,
+ * absent from an older main process); it may name a planner no longer in `choices`. `chosen !== saved` means an
+ * automatic pick, which the desktop makes only for a CLI whose sign-in is confirmed.
+ */
 export interface DesktopEngineSetup {
   readonly runtime: (typeof DESKTOP_ENGINE_RUNTIMES)[number];
   readonly sandbox: (typeof DESKTOP_ENGINE_SANDBOXES)[number];
-  readonly planner: { readonly chosen: DesktopEnginePlanner | null; readonly choices: readonly DesktopEnginePlanner[] };
+  readonly planner: { readonly chosen: DesktopEnginePlanner | null; readonly choices: readonly DesktopEnginePlanner[]; readonly saved?: DesktopEnginePlanner | null };
   readonly keyUse: { readonly openai: boolean; readonly gemini: boolean };
   readonly nativeModels: (typeof DESKTOP_ENGINE_NATIVE_MODELS)[number];
 }
@@ -457,7 +461,9 @@ const engineSetup: Parse<DesktopEngineSetup> = input => {
   const { runtime, sandbox, planner, keyUse, nativeModels } = input;
   if (!isOneOf(DESKTOP_ENGINE_RUNTIMES, runtime) || !isOneOf(DESKTOP_ENGINE_SANDBOXES, sandbox)) return undefined;
   if (!isOneOf(DESKTOP_ENGINE_NATIVE_MODELS, nativeModels)) return undefined;
-  if (!hasExactKeys(planner, ['chosen', 'choices']) || !(planner.chosen === null || isEnginePlanner(planner.chosen))) return undefined;
+  if (!hasExactKeys(planner, ['chosen', 'choices'], ['saved']) || !(planner.chosen === null || isEnginePlanner(planner.chosen))) return undefined;
+  const hasSaved = Object.prototype.hasOwnProperty.call(planner, 'saved');
+  if (hasSaved && !(planner.saved === null || isEnginePlanner(planner.saved))) return undefined;
   if (!arrayOf(planner.choices, DESKTOP_ENGINE_PLANNERS.length, isEnginePlanner) || new Set(planner.choices).size !== planner.choices.length) return undefined;
   if (!hasExactKeys(keyUse, ['openai', 'gemini']) || typeof keyUse.openai !== 'boolean' || typeof keyUse.gemini !== 'boolean') return undefined;
   // The chosen planner is one of the choices, and a key-backed planner needs its key switch on.
@@ -465,7 +471,7 @@ const engineSetup: Parse<DesktopEngineSetup> = input => {
   if ((planner.chosen === 'openai' && !keyUse.openai) || (planner.chosen === 'gemini' && !keyUse.gemini)) return undefined;
   return {
     runtime, sandbox, nativeModels,
-    planner: { chosen: planner.chosen, choices: [...planner.choices] },
+    planner: { chosen: planner.chosen, choices: [...planner.choices], ...(hasSaved ? { saved: planner.saved as DesktopEnginePlanner | null } : {}) },
     keyUse: { openai: keyUse.openai, gemini: keyUse.gemini },
   };
 };

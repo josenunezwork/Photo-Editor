@@ -9,7 +9,7 @@ import { commandPaletteToolTitle } from './commandPaletteCore';
 import { commandAliasKeywords } from './commandAliases';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 
-interface Item { label: string; commandId?: string; menuOnly?: boolean; humanOnly?: boolean; children?: Item[] }
+interface Item { label: string; checked?: boolean; commandId?: string; menuOnly?: boolean; humanOnly?: boolean; children?: Item[] }
 interface Surface { surface: string; menus: { label: string; items: Item[] }[] }
 const surfaces = JSON.parse(readFileSync('src/ui/layout/MenuBar.menuTreePin.json', 'utf8')) as Surface[];
 const commands: PaletteCommand[] = [];
@@ -20,9 +20,12 @@ function visit(items: Item[], group: string) {
     if (item.label === '-' || item.menuOnly || item.humanOnly) continue;
     const menuTitle = item.label.replace(/^✓\s*/u, '').replace(/…$/u, '').trim();
     const id = item.commandId ?? editorCommandAutomationMeta(group, menuTitle).id;
-    const title = fileCommandsWithPinnedTitles.has(id)
-      ? PINNED_EDITOR_COMMANDS.find(command => command.id === id)!.title
-      : menuTitle;
+    // A checked on/off row shows a noun ("Before and After ✓"); the palette registers the action
+    // title MenuBar gives it, which the catalog pin records.
+    const pinnedTitle = fileCommandsWithPinnedTitles.has(id) || typeof item.checked === 'boolean'
+      ? PINNED_EDITOR_COMMANDS.find(command => command.id === id)?.title
+      : undefined;
+    const title = pinnedTitle ?? menuTitle;
     commands.push({ id, title, group, keywords: commandAliasKeywords(title), enabled: true, run: () => {} });
   }
 }

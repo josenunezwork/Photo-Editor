@@ -1,5 +1,5 @@
 // engineSetup.ts over fake fs, exec and key store: sandbox states and socket order, the planner default
-// (never a key provider), key switches off by default, the settings file (exact keys, no key value), and which
+// (a signed-in CLI, never a key provider), key switches off by default, the settings file (exact keys, no key value), and which
 // key variables reach the bundled engine's environment. No Docker, colima, CLI or real key is touched.
 
 import { EventEmitter } from 'node:events';
@@ -40,6 +40,8 @@ interface World {
   stored: Map<string, string>;
   calls: Array<{ file: string; args: readonly string[] }>;
   writes: Map<string, string>;
+  /** CLI ids whose offline sign-in status says yes (the Accounts probe). */
+  signedIn: Set<string>;
 }
 
 let userData: string;
@@ -47,7 +49,7 @@ let resources: string;
 let world: World;
 
 function newWorld(): World {
-  return { executables: new Set(), directories: new Set(), files: new Map(), sockets: new Set(), answering: new Set(), images: '', stored: new Map(), calls: [], writes: new Map() };
+  return { executables: new Set(), directories: new Set(), files: new Map(), sockets: new Set(), answering: new Set(), images: '', stored: new Map(), calls: [], writes: new Map(), signedIn: new Set() };
 }
 
 function deps(): EngineSetupDeps {
@@ -74,6 +76,11 @@ function deps(): EngineSetupDeps {
       list: async () => (['openai', 'gemini'] as const).filter(provider => world.stored.has(provider)),
       get: async provider => world.stored.get(provider) ?? null,
     },
+    cliSignIns: async () => ({
+      clis: (['claude', 'codex', 'gemini', 'agy'] as const).map(id => ({
+        id, installed: [...world.executables].some(path => path.endsWith(`/${id}`)), signedIn: world.signedIn.has(id) ? 'yes' as const : 'unknown' as const,
+      })),
+    }),
     baseEnv: { HOME, USER: 'dev', OPENAI_API_KEY: 'sk-inherited-never', PATH: '/Users/dev/bin' },
   };
 }
@@ -153,11 +160,12 @@ describe('sandbox state', () => {
 });
 
 describe('planner', () => {
-  it('defaults to the first installed CLI in the order claude, codex, agy', async () => {
+  it('defaults to the first signed-in CLI in the order claude, codex, agy', async () => {
     world.executables.add('/usr/local/bin/agy');
     world.executables.add(nodePath.join(HOME, '.local', 'bin', 'codex'));
+    world.signedIn = new Set(['codex', 'claude']);
     let detail = await engineSetup(deps());
-    expect(detail.reply.planner).toEqual({ chosen: 'codex-cli', choices: ['codex-cli', 'agy-cli'] });
+    expect(detail.reply.planner).toEqual({ chosen: 'codex-cli', choices: ['codex-cli', 'agy-cli'], saved: null });
     world.executables.add('/opt/homebrew/bin/claude');
     detail = await engineSetup(deps());
     expect(detail.reply.planner.chosen).toBe('claude-cli');
@@ -169,14 +177,16 @@ describe('planner', () => {
     world.stored.set('gemini', FAKE_GEMINI);
     world.files.set(nodePath.join(userData, ENGINE_PREFERENCES_FILE), JSON.stringify({ planner: null, keyUse: { openai: true, gemini: true } }));
     const detail = await engineSetup(deps());
-    expect(detail.reply.planner).toEqual({ chosen: null, choices: ['openai', 'gemini'] });
-    world.executables.add('/opt/homebrew/bin/agy');
-    expect((await engineSetup(deps())).reply.planner.chosen).toBe('agy-cli');
+    expect(detail.reply.planner).toEqual({ chosen: null, choices: ['openai', 'gemini'], saved: null });
+    world.executables.add('/opt/homebrew/bin/codex');
+    world.signedIn.add('codex');
+    expect((await engineSetup(deps())).reply.planner.chosen).toBe('codex-cli');
   });
 
   it('keeps the saved choice while available, and a key provider only while its switch is on', async () => {
     world.executables.add('/opt/homebrew/bin/claude');
     world.executables.add('/opt/homebrew/bin/agy');
+    world.signedIn.add('claude');
     world.stored.set('openai', FAKE_OPENAI);
     const d = deps();
     expect(await configureEngine(d, { planner: 'agy-cli' })).toBe('saved');
@@ -247,6 +257,7 @@ describe('bundled start', () => {
   it('writes exactly the listed settings and no key value', async () => {
     readySandbox();
     world.executables.add('/opt/homebrew/bin/claude');
+    world.signedIn.add('claude');
     world.stored.set('openai', FAKE_OPENAI);
     world.stored.set('gemini', FAKE_GEMINI);
     await configureEngine(deps(), { keyUse: { provider: 'openai', allowed: true } });
@@ -276,6 +287,7 @@ describe('bundled start', () => {
 
   it('the fork env carries a key only for a provider whose switch is on', async () => {
     world.executables.add('/opt/homebrew/bin/claude');
+    world.signedIn.add('claude');
     world.stored.set('openai', FAKE_OPENAI);
     world.stored.set('gemini', FAKE_GEMINI);
     // Defaults: both switches off, no key variable at all.
@@ -310,6 +322,7 @@ describe('bundled start', () => {
 
   it('the supervisor passes the allowed key in the fork env only, never in argv', async () => {
     world.executables.add('/opt/homebrew/bin/claude');
+    world.signedIn.add('claude');
     world.stored.set('openai', FAKE_OPENAI);
     world.stored.set('gemini', FAKE_GEMINI);
     await configureEngine(deps(), { keyUse: { provider: 'openai', allowed: true } });

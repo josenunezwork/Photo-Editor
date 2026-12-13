@@ -1007,7 +1007,7 @@ describe('layer panel header control metadata', () => {
   it('names the active layer for blend, opacity, and lock controls', () => {
     expect(layerPanelHeaderControlMeta('blend-mode', { name: 'Retouch', type: 'raster' })).toEqual({
       ariaLabel: 'Blend mode for layer Retouch',
-      tooltip: 'Preview blend modes for Retouch (hover or arrow keys · Enter/Space applies · Esc cancels)',
+      tooltip: 'Blend mode for Retouch. Hover a mode to preview it.',
     });
     expect(layerPanelHeaderControlMeta('opacity', { name: 'Retouch', type: 'raster' })).toEqual({
       ariaLabel: 'Opacity for layer Retouch',

@@ -330,8 +330,35 @@ const visibleDialogCommandTitles = new Set([
   'Reset Workspace',
 ]);
 
+/**
+ * On/off rows in View and Window read as a noun with a checkmark ("Rulers ✓"), the way desktop
+ * menus show state. The palette, the automation catalog and saved recipes still need the verb the
+ * row performs, so the title they register is the action: "Hide Rulers" while the check is on,
+ * "Show Rulers" while it is off. Keyed by the declared command id, so only rows listed here (and
+ * the per-panel Window rows) are rewritten.
+ */
+const CHECKED_TOGGLE_TITLES: Readonly<Record<string, readonly [whenOn: string, whenOff: string]>> = {
+  'editor.view.toggle-rulers': ['Hide Rulers', 'Show Rulers'],
+  'editor.view.toggle-annotations': ['Hide Annotations', 'Show Annotations'],
+  'editor.view.toggle-guides': ['Hide Guides', 'Show Guides'],
+  'editor.view.toggle-snap-to-guides': ['Disable Snap to Guides', 'Enable Snap to Guides'],
+  'editor.view.toggle-pixel-grid': ['Hide Pixel Grid', 'Show Pixel Grid'],
+  'editor.view.toggle-before-after-compare': ['Hide Before and After', 'Show Before and After'],
+  'editor.view.toggle-panels': ['Hide Panels', 'Show Panels'],
+  'editor.view.toggle-performance-hud': ['Hide Performance HUD', 'Show Performance HUD'],
+  'editor.view.toggle-zen-mode': ['Exit Zen Mode', 'Zen Mode'],
+};
+const PANEL_TOGGLE_ID = /^editor\.window\.toggle-[a-z-]+-panel$/;
+
+function checkedToggleCommandTitle(item: Pick<DropdownItem, 'checked' | 'commandId' | 'label' | 'standaloneToggle'>): string | null {
+  if (!item.standaloneToggle || typeof item.checked !== 'boolean' || !item.commandId) return null;
+  const pair = CHECKED_TOGGLE_TITLES[item.commandId];
+  if (pair) return item.checked ? pair[0] : pair[1];
+  return PANEL_TOGGLE_ID.test(item.commandId) ? (item.checked ? 'Hide ' : 'Show ') + item.label : null;
+}
+
 function menuCommandTitle(item: DropdownItem): string {
-  return stripMenuCommandTitle(item.label);
+  return checkedToggleCommandTitle(item) ?? stripMenuCommandTitle(item.label);
 }
 
 function commandNeedsFullPhoto(group: string, id: string, sideEffect?: ReturnType<typeof editorCommandAutomationMeta>['sideEffect']): boolean {
@@ -2393,7 +2420,9 @@ export function MenuBar() {
       return {
         commandAliasTitle: 'Toggle Automation Panel',
         commandId: 'editor.window.toggle-automation-panel',
-        label: (automationPanelCollapsed ? 'Show ' : 'Hide ') + 'Automation Panel',
+        label: 'Automation Panel',
+        checked: !automationPanelCollapsed,
+        standaloneToggle: true,
         onSelect: () => automationPanelCollapsed ? openAutomationPanel(false) : dispatchAutomationPanelCommand('hide'),
       };
     };
@@ -2466,7 +2495,9 @@ export function MenuBar() {
       return {
         commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
         commandId: 'editor.window.toggle-' + panel + '-panel',
-        label: (collapsedPanels[panel] ? 'Show ' : 'Hide ') + panelLabels[panel] + ' Panel',
+        label: panelLabels[panel] + ' Panel',
+        checked: !collapsedPanels[panel],
+        standaloneToggle: true,
         onSelect: () => collapsedPanels[panel] ? openProPanel(panel, false) : togglePanel(panel),
       };
     };
@@ -2854,7 +2885,6 @@ export function MenuBar() {
             children: [
               { label: 'Pixel Sort…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'pixelSortImage', 'Pixel Sort') },
               { label: 'Quantize Colors…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'quantizeColors', 'Quantize Colors') },
-              { label: 'Dither (Floyd–Steinberg)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'ditherImage', 'Dither (Floyd–Steinberg)') },
               { label: 'Superpixel Mosaic…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'superpixelMosaic', 'Superpixel Mosaic') },
               { label: 'Low Poly…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'lowPolyImage', 'Low Poly') },
               { label: 'Ink Sketch (XDoG)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'inkSketch', 'Ink Sketch (XDoG)') },
@@ -2867,6 +2897,11 @@ export function MenuBar() {
           },
           { label: 'Canny Edges…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'cannyEdges', 'Canny Edges') },
           { label: 'Normal Map…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'generateNormalMap', 'Normal Map') },
+        ],
+        paletteOnly: [
+          // Filter ▸ Stylize ▸ Dither is the one Dither row in the menus; the baked Floyd–Steinberg
+          // pass keeps its command id for the palette, search and saved recipes.
+          { label: 'Dither (Floyd–Steinberg)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'ditherImage', 'Dither (Floyd–Steinberg)') },
         ],
       },
       {
@@ -3605,9 +3640,9 @@ export function MenuBar() {
       },
       {
         label: 'Filter',
-        items: opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort'], {
-          Noise: [{ ...denoiseItem, menuOnly: true }],
-        }),
+        // Denoise lives once, in Image ▸ Repair & Detail beside the other noise removers; the
+        // palette and search still find it from anywhere.
+        items: opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']),
       },
       {
         label: 'View',
@@ -3633,7 +3668,7 @@ export function MenuBar() {
             onSelect: fitViewToActiveLayer,
           },
           { label: '-' },
-          { commandId: 'editor.view.toggle-rulers', label: showRulers ? 'Hide Rulers' : 'Show Rulers', shortcut: SHORTCUTS.showRulers, onSelect: toggleRulers },
+          { commandId: 'editor.view.toggle-rulers', label: 'Rulers', checked: showRulers, standaloneToggle: true, shortcut: SHORTCUTS.showRulers, onSelect: toggleRulers },
           {
             commandId: 'editor.view.add-annotation',
             humanOnly: true,
@@ -3653,7 +3688,9 @@ export function MenuBar() {
           {
             commandId: 'editor.view.toggle-annotations',
             humanOnly: true,
-            label: showAnnotations ? 'Hide Annotations' : 'Show Annotations',
+            label: 'Annotations',
+            checked: showAnnotations,
+            standaloneToggle: true,
             disabled: !hasDocument,
             disabledReason: 'Open or create a document before showing annotations',
             onSelect: toggleAnnotations,
@@ -3661,8 +3698,8 @@ export function MenuBar() {
           {
             label: 'Guides',
             children: [
-              { commandId: 'editor.view.toggle-guides', label: showGuides ? 'Hide Guides' : 'Show Guides', shortcut: SHORTCUTS.showGuides, disabled: !hasDocument, onSelect: toggleGuides },
-              { commandId: 'editor.view.toggle-snap-to-guides', label: snapToGuides ? 'Disable Snap to Guides' : 'Enable Snap to Guides', disabled: !hasDocument, onSelect: toggleGuideSnapping },
+              { commandId: 'editor.view.toggle-guides', label: 'Show Guides', checked: showGuides, standaloneToggle: true, shortcut: SHORTCUTS.showGuides, disabled: !hasDocument, onSelect: toggleGuides },
+              { commandId: 'editor.view.toggle-snap-to-guides', label: 'Snap to Guides', checked: snapToGuides, standaloneToggle: true, disabled: !hasDocument, onSelect: toggleGuideSnapping },
               { label: 'New Guide…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGuideDialog },
               {
                 label: 'Clear Guides',
@@ -3672,19 +3709,21 @@ export function MenuBar() {
               },
             ],
           },
-          { commandId: 'editor.view.toggle-pixel-grid', label: showPixelGrid ? 'Hide Pixel Grid' : 'Show Pixel Grid', shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
+          { commandId: 'editor.view.toggle-pixel-grid', label: 'Pixel Grid', checked: showPixelGrid, standaloneToggle: true, shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
           {
             commandAliasTitle: 'Compare Effects',
             commandId: 'editor.view.toggle-before-after-compare',
-            label: compareEffectsEnabled ? 'Hide Before and After' : 'Show Before and After',
+            label: 'Before and After',
+            checked: compareEffectsEnabled,
+            standaloneToggle: true,
             shortcut: SHORTCUTS.compareEffects,
             disabled: effectComparisonMeta.disabled,
             disabledReason: effectComparisonMeta.disabledReason ?? undefined,
             onSelect: toggleCompareEffects,
           },
-          { commandId: 'editor.view.toggle-panels', label: showPanels ? 'Hide Panels' : 'Show Panels', onSelect: togglePanels },
-          { commandId: 'editor.view.toggle-performance-hud', label: showPerfHud ? 'Hide Performance HUD' : 'Show Performance HUD', onSelect: togglePerfHud },
-          { commandId: 'editor.view.toggle-zen-mode', label: zenMode ? 'Exit Zen Mode' : 'Zen Mode', shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
+          { commandId: 'editor.view.toggle-panels', label: 'Panels', checked: showPanels, standaloneToggle: true, onSelect: togglePanels },
+          { commandId: 'editor.view.toggle-performance-hud', label: 'Performance HUD', checked: showPerfHud, standaloneToggle: true, onSelect: togglePerfHud },
+          { commandId: 'editor.view.toggle-zen-mode', label: 'Zen Mode', checked: zenMode, standaloneToggle: true, shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
           { label: '-' },
           {
             checked: experienceMode === 'essentials',
