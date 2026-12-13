@@ -704,6 +704,8 @@ async function renderLocalMethodProgram(input: {
   };
   const compiled = compileRoleProgramToLayerProgram(boundTemplate, { sourceSha256: input.pixelDigest, atlas, tier: 'browser-only' });
   if (compiled.missingRequiredRoles.length) throw new Error('Method program is missing an admitted role.');
+  // A fixed place that could not be placed (including one in `protect`) never runs as no edit or no protection.
+  if (compiled.boxHolds?.length) throw new Error('Method program has a fixed place that cannot be placed on this photo.');
   let raster: Raster | undefined;
   let inspection: RasterInspection | undefined;
   const programSource: ProgramRaster = { width: source.width, height: source.height, data: source.rgba };

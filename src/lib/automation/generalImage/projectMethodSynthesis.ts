@@ -64,6 +64,7 @@ function refersTo(matte: RoleMatteExpr, role: string): boolean {
   if ('minus' in matte) return matte.minus.some(item => refersTo(item, role));
   if ('ring' in matte) return refersTo(matte.ring, role);
   if ('holesOf' in matte) return refersTo(matte.holesOf, role);
+  if ('box' in matte) return matte.of !== undefined && refersTo(matte.of, role);
   return refersTo(matte.not, role);
 }
 

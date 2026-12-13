@@ -1,14 +1,14 @@
 {
-  "base": "c31b7f926444aadbd1b4cb755e072f25212924dd4aac495a2554dae64df72830",
-  "accepted": "aea3bece4c4bc019614074120a0862e1141dfe556956d649309b5b3ae28a4292",
+  "base": "ca9647faa893ef2bcdfd500fe1fa8ccc796143117c02d20abd5885483dde9721",
+  "accepted": "12800b41382d7dc0aeb5546b0d3d8189cb7d85c77924690ff3c8901d3ab0bf19",
   "declarations": [
     {
-      "lane": "rec-personflag",
+      "lane": "rec-rectaudit",
       "files": [
-        "src/lib/automation/generalImage/catalogueLayerRunner.ts"
+        "src/lib/automation/generalImage/methodLocalRunner.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Strict project runs whose caller face check is clear no longer treat a few atlas body-outline pixels as a person: holds change (people-free products are released; a face or a body outline over 35% of the frame still holds)."
+      "kind": "equivalent",
+      "reason": "Adds a throw when the role compile reports boxHolds. The runner replaces the template's pre and post with its own part-only layers and sets reframe.subject to { role: 'subject' }, so no fixed place reaches this compile and boxHolds is always empty: no saved Look changes output or holds."
     }
   ],
   "legacyIdentity": []

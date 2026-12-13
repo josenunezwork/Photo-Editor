@@ -4,8 +4,8 @@
 import type { DesktopEngineSetup } from '@/lib/platform/host/desktopBridgeContract';
 
 export const SANDBOX_COPY = Object.freeze({
-  ready: 'Sandbox ready',
-  stopped: 'Sandbox stopped',
-  'image-missing': 'Sandbox image missing: the engine runs without it',
-  'not-installed': 'Not installed: Ask can still plan and adjust; cut-outs and tools it writes need Colima (brew install colima docker)',
+  ready: 'Cut-out helper ready',
+  stopped: 'Cut-out helper stopped',
+  'image-missing': 'Cut-out helper is incomplete: the engine runs without it',
+  'not-installed': 'Cut-outs need an extra helper app, which isn’t installed. Ask can still plan and adjust.',
 } satisfies Record<DesktopEngineSetup['sandbox'], string>);

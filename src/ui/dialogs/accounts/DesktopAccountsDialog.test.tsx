@@ -82,7 +82,7 @@ describe('DesktopAccountsDialog', () => {
     expect(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.test })).toBeTruthy();
     expect(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget })).toBeTruthy();
     expect(within(row('[data-key-row="gemini"]')).getByLabelText('Google Gemini API key')).toBeTruthy();
-    expect(within(row('[data-cli-row="claude"]')).getByText('Installed · v2.1.340 · Signed in')).toBeTruthy();
+    expect(within(row('[data-cli-row="claude"]')).getByText('Installed · Signed in')).toBeTruthy();
     expect(within(row('[data-cli-row="codex"]')).getByRole('button', { name: COPY.signIn })).toBeTruthy();
     expect(within(row('[data-cli-row="gemini"]')).getByRole('button', { name: COPY.checkAgain })).toBeTruthy();
     expect(within(row('[data-cli-row="agy"]')).getByText(COPY.notInstalled)).toBeTruthy();
@@ -92,6 +92,28 @@ describe('DesktopAccountsDialog', () => {
     expect(screen.getByRole('option', { name: 'OpenAI API key · costs per request' })).toBeTruthy();
     // The key-use switch shows the shell's value, off.
     expect(screen.getByRole('switch', { name: COPY.keyUse }).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('speaks plainly: no versions, a next step for Can’t tell, not-signed-in planners marked, no Terminal command by default', async () => {
+    await mount(fakeHost());
+    const body = document.body.textContent ?? '';
+    expect(body).not.toMatch(/v\d+\.\d+/);
+    expect(within(row('[data-cli-row="gemini"]')).getByText('Open Terminal and run gemini once to sign in.')).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Codex · not signed in' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Claude Code' })).toBeTruthy();
+    expect(SANDBOX_COPY['not-installed']).not.toMatch(/brew|docker|Colima|sandbox/i);
+    expect(Object.values(SANDBOX_COPY).join(' ')).not.toMatch(/sandbox/i);
+  });
+
+  it('a missing helper app explains itself and keeps the install command behind How to install', async () => {
+    const f = fakeHost();
+    f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...SETUP, sandbox: 'not-installed' as const } });
+    await mount(f);
+    const sandboxRow = row('[data-engine-sandbox="not-installed"]');
+    expect(within(sandboxRow).getByText(SANDBOX_COPY['not-installed'])).toBeTruthy();
+    const details = sandboxRow.querySelector('details') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(within(details).getByText(COPY.sandboxHowTo)).toBeTruthy();
   });
 
   it('never fills the key field from a reply, and the key leaves the page once saved', async () => {
@@ -152,7 +174,7 @@ describe('DesktopAccountsDialog', () => {
     const f = fakeHost();
     await mount(f);
     await f.emit({ clis: LIST.clis.map(cli => (cli.id === 'codex' ? { ...cli, signedIn: 'yes' as const } : cli)) });
-    expect(within(row('[data-cli-row="codex"]')).getByText('Installed · v0.9.1 · Signed in')).toBeTruthy();
+    expect(within(row('[data-cli-row="codex"]')).getByText('Installed · Signed in')).toBeTruthy();
     expect(within(row('[data-cli-row="codex"]')).queryByRole('button', { name: COPY.signIn })).toBeNull();
   });
 

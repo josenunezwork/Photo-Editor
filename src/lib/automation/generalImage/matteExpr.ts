@@ -11,6 +11,7 @@ import type {
   MatteExpr,
   MatteGrid,
   MatteWriteScope,
+  NormRect,
   PartAtlas,
   PartRef,
   PixelRect,
@@ -44,6 +45,7 @@ export function normalizeMatteExpr(expr: MatteExpr, maxChildren: number = MATTE_
   const visit = (child: MatteExpr) => normalizeMatteExpr(child, maxChildren);
   if ('pick' in expr) return Object.freeze({ pick: expr.pick });
   if ('part' in expr) return Object.freeze({ part: expr.part });
+  if ('rect' in expr) return Object.freeze({ rect: Object.freeze({ ...expr.rect }) });
   if ('ring' in expr) return Object.freeze({ ring: visit(expr.ring), px: expr.px });
   if ('holesOf' in expr) return Object.freeze({ holesOf: visit(expr.holesOf) });
   if ('not' in expr) {
@@ -66,6 +68,7 @@ export function normalizeMatteExpr(expr: MatteExpr, maxChildren: number = MATTE_
 export function mapMattePartRefs(expr: MatteExpr, map: (ref: PartRef) => PartRef): MatteExpr {
   const visit = (child: MatteExpr) => mapMattePartRefs(child, map);
   if ('pick' in expr || 'part' in expr) return map(expr);
+  if ('rect' in expr) return expr;
   if ('union' in expr) return Object.freeze({ union: Object.freeze(expr.union.map(visit)) });
   if ('intersect' in expr) return Object.freeze({ intersect: Object.freeze(expr.intersect.map(visit)) });
   if ('minus' in expr) return Object.freeze({ minus: Object.freeze([visit(expr.minus[0]), visit(expr.minus[1])] as const) });
@@ -136,7 +139,7 @@ export function tightBounds(alpha: Uint8Array, width: number, height: number): P
 
 function maxRingMargin(expr: MatteExpr | undefined): number {
   if (!expr) return 0;
-  if ('pick' in expr || 'part' in expr) return 0;
+  if ('pick' in expr || 'part' in expr || 'rect' in expr) return 0;
   if ('not' in expr) return maxRingMargin(expr.not);
   if ('holesOf' in expr) return Math.max(4, maxRingMargin(expr.holesOf));
   if ('ring' in expr) {
@@ -158,7 +161,7 @@ function maxRingMargin(expr: MatteExpr | undefined): number {
 
 function exprUsesGlobalInversion(expr: MatteExpr | undefined): boolean {
   if (!expr) return false;
-  if ('pick' in expr || 'part' in expr) return false;
+  if ('pick' in expr || 'part' in expr || 'rect' in expr) return false;
   if ('not' in expr) return true;
   if ('holesOf' in expr) return exprUsesGlobalInversion(expr.holesOf);
   if ('ring' in expr) return exprUsesGlobalInversion(expr.ring);
@@ -275,14 +278,26 @@ function erodedProductCoreMask(atlas: PartAtlas, ref: PartRef, grid: MatteGrid, 
   return result;
 }
 
+/**
+ * Hard-edged `{ rect }` coverage on a grid of `size`, cropped to `roi`: a pixel is inside when its centre is, so the
+ * working and native grids cover the same place.
+ */
+export function rectMatteAlpha(rect: NormRect, size: Size, roi: PixelRect): Uint8Array {
+  const out = new Uint8Array(roi.width * roi.height);
+  const edge = (value: number, extent: number) => Math.min(extent, Math.max(0, Math.ceil((value * extent) / 10_000 - 0.5)));
+  const x0 = Math.max(edge(rect.left, size.width), roi.x), x1 = Math.min(edge(rect.right, size.width), roi.x + roi.width);
+  const y0 = Math.max(edge(rect.top, size.height), roi.y), y1 = Math.min(edge(rect.bottom, size.height), roi.y + roi.height);
+  for (let y = y0; y < y1; y++) out.fill(255, (y - roi.y) * roi.width + x0 - roi.x, (y - roi.y) * roi.width + x1 - roi.x);
+  return out;
+}
+
 interface ProtectionMode {
   readonly productCoreLock?: PartRef;
 }
 
 /**
  * Evaluates a `MatteExpr` on the requested grid (full working grid or a bounded native ROI).
- * `MatteExpr` only accepts grounded `PartRef` leaves and set-algebra operators; there is no
- * code path that rasterises a rectangle as a mask.
+ * Leaves are grounded `PartRef`s and, only from a saved role method's fixed place, a hard `{ rect }`.
  */
 function evaluateExpr(
   expr: MatteExpr,
@@ -303,6 +318,10 @@ function evaluateExpr(
       return { alpha: new Uint8Array(n), reliable: false };
     }
     return { alpha: mask, reliable: atlas.isReliable(expr) };
+  }
+  if ('rect' in expr) {
+    const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
+    return { alpha: rectMatteAlpha(expr.rect, size, roi ?? { x: 0, y: 0, width, height }), reliable: true };
   }
   if ('not' in expr) {
     const closed = bridge && ('part' in expr.not || 'pick' in expr.not) && bridge.getProduct(expr.not);
@@ -428,6 +447,10 @@ export function projectWriteScope(alpha: Uint8Array, source: Size, target: Size,
  */
 export function matteWriteScope(expr: MatteExpr, atlas: PartAtlas): MatteWriteScope | undefined {
   if ('part' in expr || 'pick' in expr) return atlas.getWriteScope?.(expr);
+  if ('rect' in expr) {
+    const rect = expr.rect;
+    return (grid, roi, gridSize) => rectMatteAlpha(rect, gridSize ?? (grid === 'working' ? atlas.workingSize : atlas.nativeSize), roi);
+  }
   if ('not' in expr) return 'not' in expr.not ? matteWriteScope(expr.not.not, atlas) : undefined;
   if ('holesOf' in expr) return matteWriteScope(expr.holesOf, atlas);
   if ('ring' in expr) return matteWriteScope(expr.ring, atlas);
@@ -491,7 +514,7 @@ function productRef(ref: PartRef, atlas: PartAtlas): boolean {
 }
 
 function collectNegatedRefs(expr: MatteExpr): readonly PartRef[] {
-  if ('part' in expr || 'pick' in expr) return [];
+  if ('part' in expr || 'pick' in expr || 'rect' in expr) return [];
   if ('not' in expr) return 'part' in expr.not || 'pick' in expr.not ? [expr.not] : collectNegatedRefs(expr.not);
   if ('ring' in expr) return collectNegatedRefs(expr.ring);
   if ('holesOf' in expr) return collectNegatedRefs(expr.holesOf);
@@ -851,7 +874,7 @@ export function compositeThroughMatte(
 
 /** Counts atomic `PartRef` leaf terms in a `MatteExpr`. */
 export function countMatteTerms(expr: MatteExpr): number {
-  if ('pick' in expr || 'part' in expr) return 1;
+  if ('pick' in expr || 'part' in expr || 'rect' in expr) return 1;
   if ('not' in expr) return countMatteTerms(expr.not);
   if ('holesOf' in expr) return countMatteTerms(expr.holesOf);
   if ('ring' in expr) return countMatteTerms(expr.ring);
@@ -868,6 +891,7 @@ export function collectMatteRefs(expr: MatteExpr): readonly PartRef[] {
       refs.push(node);
       return;
     }
+    if ('rect' in node) return;
     if ('not' in node) { visit(node.not); return; }
     if ('holesOf' in node) { visit(node.holesOf); return; }
     if ('ring' in node) { visit(node.ring); return; }
@@ -896,16 +920,28 @@ export function parsePartRef(value: unknown): PartRef | null {
   return null;
 }
 
-/** Strictly validates and freezes an untrusted `MatteExpr` AST. Rejects any box/rect fields. */
+/**
+ * Strictly validates and freezes an untrusted `MatteExpr` AST. Rejects any box/rect fields unless `allowRect`
+ * (host-compiled role methods only; a model plan never carries a rectangle matte).
+ */
 export function parseMatteExpr(
   value: unknown,
   maxDepth: number = MATTE_EXPR_LIMITS.maxDepth,
   maxTerms: number = MATTE_EXPR_LIMITS.maxTerms,
+  options: Readonly<{ allowRect?: boolean }> = {},
 ): MatteExpr | null {
   const parseNode = (node: unknown, depth: number): MatteExpr | null => {
     if (depth > maxDepth || !node || typeof node !== 'object' || Array.isArray(node)) return null;
     const ref = parsePartRef(node);
     if (ref) return ref;
+    if ('rect' in node) {
+      const raw = options.allowRect ? readExactDataRecord(node, { required: ['rect'] }) : null;
+      const box = raw ? readExactDataRecord(raw.rect, { required: ['left', 'top', 'right', 'bottom'] }) : null;
+      const grid = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= 10_000;
+      if (!box || !grid(box.left) || !grid(box.top) || !grid(box.right) || !grid(box.bottom)
+        || box.left >= box.right || box.top >= box.bottom) return null;
+      return Object.freeze({ rect: Object.freeze({ left: box.left, top: box.top, right: box.right, bottom: box.bottom }) });
+    }
 
     if ('not' in node) {
       const raw = readExactDataRecord(node, { required: ['not'] });

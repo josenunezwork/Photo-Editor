@@ -43,9 +43,12 @@ export const ACCOUNTS_COPY = Object.freeze({
   plannerLabel: 'Ask plans with',
   plannerNone: 'Choose…',
   plannerFailed: 'Couldn’t change how Ask plans. Try again.',
-  startSandbox: 'Start sandbox',
-  startingSandbox: 'Starting the sandbox…',
-  sandboxFailed: 'Couldn’t start the sandbox.',
+  startSandbox: 'Start helper',
+  startingSandbox: 'Starting the cut-out helper…',
+  sandboxFailed: 'Couldn’t start the cut-out helper.',
+  sandboxHowToSummary: 'How to install…',
+  sandboxHowTo: 'The helper app is Colima. In Terminal, run: brew install colima docker. Then reopen Accounts.',
+  notSignedInPlanner: 'not signed in',
   nativeModels: {
     configured: 'Mac GPU models: set up',
     'not-configured': 'Mac GPU models: not set up; the editor uses its built-in models',
@@ -76,7 +79,27 @@ export const CLI_WHERE = Object.freeze({
 
 const KEY_PLANNERS: ReadonlySet<DesktopEnginePlanner> = new Set(['openai', 'gemini']);
 
-export function plannerLabel(planner: DesktopEnginePlanner): string {
+const PLANNER_CLI: Partial<Record<DesktopEnginePlanner, DesktopAccountCliId>> = { 'claude-cli': 'claude', 'codex-cli': 'codex', 'agy-cli': 'agy' };
+
+/** The command each tool answers to in Terminal, for the "Can’t tell" next step. */
+const CLI_COMMAND = Object.freeze({ claude: 'claude', codex: 'codex', gemini: 'gemini', agy: 'agy' } satisfies Record<DesktopAccountCliId, string>);
+
+/** The next step when the app can't tell whether a tool is signed in. */
+export function cantTellNextStep(id: DesktopAccountCliId): string {
+  return `Open Terminal and run ${CLI_COMMAND[id]} once to sign in.`;
+}
+
+/** A planner backed by a tool that is not installed or not signed in says so in the menu. */
+export function plannerLabel(planner: DesktopEnginePlanner, clis?: readonly { readonly id: DesktopAccountCliId; readonly installed: boolean; readonly signedIn: 'yes' | 'no' | 'unknown' }[]): string {
+  const base = plannerBaseLabel(planner);
+  const cliId = PLANNER_CLI[planner];
+  const cli = cliId && clis ? clis.find(entry => entry.id === cliId) : undefined;
+  if (cli && !cli.installed) return `${base} · ${ACCOUNTS_COPY.notInstalled.toLowerCase()}`;
+  if (cli && cli.signedIn === 'no') return `${base} · ${ACCOUNTS_COPY.notSignedInPlanner}`;
+  return base;
+}
+
+function plannerBaseLabel(planner: DesktopEnginePlanner): string {
   const name = planner === 'claude-cli' ? CLI_NAMES.claude
     : planner === 'codex-cli' ? CLI_NAMES.codex
       : planner === 'agy-cli' ? 'Antigravity'
@@ -86,9 +109,9 @@ export function plannerLabel(planner: DesktopEnginePlanner): string {
 
 export { SANDBOX_COPY } from './sandboxCopy';
 
-/** "Installed · v1.2 · Signed in", or "Not installed". */
+/** "Installed · Signed in", or "Not installed". Versions stay out of a person's way. */
 export function cliStatusLine(cli: { readonly installed: boolean; readonly version?: string; readonly signedIn: 'yes' | 'no' | 'unknown' }): string {
   if (!cli.installed) return ACCOUNTS_COPY.notInstalled;
   const state = cli.signedIn === 'yes' ? ACCOUNTS_COPY.signedIn : cli.signedIn === 'no' ? ACCOUNTS_COPY.notSignedIn : ACCOUNTS_COPY.cantTell;
-  return [ACCOUNTS_COPY.installed, cli.version ? `v${cli.version}` : null, state].filter(Boolean).join(' · ');
+  return `${ACCOUNTS_COPY.installed} · ${state}`;
 }

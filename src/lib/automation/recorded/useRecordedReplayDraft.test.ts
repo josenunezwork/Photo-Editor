@@ -49,3 +49,21 @@ describe('recordedReplayDraftPhotoV1 (Try on 3 photos)', () => {
     expect(result.steps[1]).toMatchObject({ stepId: 'c1', ok: false, reason: RECORDED_REPLAY_DRAFT_COPY.cannotRepeat });
   });
 });
+
+describe('recordedReplayDraftPhotoV1 draws fixed places (rec-rectrun)', () => {
+  it('a box-placed step changes pixels inside its rect only', async () => {
+    const boxed = { ...brighten, binding: { kind: 'relative-box', of: 'canvas', x0: 0, y0: 0, x1: 0.5, y1: 0.5 } } as RecordedStepV1;
+    const before = productShot();
+    const result = await recordedReplayDraftPhotoV1(automation([boxed]), { photoId: 'p1', name: 'one', pixels: before });
+    expect(result.steps[0]).toMatchObject({ ok: true });
+    expect(result.after).not.toBeNull();
+    let inside = 0, outside = 0;
+    for (let y = 0; y < 64; y += 1) for (let x = 0; x < 64; x += 1) {
+      const o = (y * 64 + x) * 4;
+      if (result.after!.data[o] === before.data[o]) continue;
+      if (x < 32 && y < 32) inside += 1; else outside += 1;
+    }
+    expect(inside).toBeGreaterThan(0);
+    expect(outside).toBe(0);
+  });
+});
