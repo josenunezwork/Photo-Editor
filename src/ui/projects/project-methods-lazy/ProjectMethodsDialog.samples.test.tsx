@@ -48,9 +48,13 @@ const ids = ['a', 'b', 'c', 'd'];
 const project = { id: 'catalogue', documents: ids.map(id => ({ id, title: `Photo ${id}`, width: 2, height: 2,
   source: { kind: 'snapshot', tileDocumentId: id } })) } as LibraryProject;
 let release: (() => void)[] = [];
+let cores: { mockRestore(): void } | null = null;
 
 beforeEach(() => {
   release = [];
+  // The picker checks up to three photos at once (sampleSubjectCheckConcurrency); these tests drive one check at a
+  // time through a single fake worker, so report 3 cores (one check at once). Parallel checks: useProjectSampleSubjectChecks.parallel.test.ts.
+  cores = vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(3);
   mocks.readSaved.mockResolvedValue({ methods: [] });
   mocks.readSource.mockRejectedValue(new Error('Photo unavailable'));
   mocks.learnBrandMarks.mockResolvedValue(null);
@@ -66,7 +70,7 @@ beforeEach(() => {
     return trials;
   });
 });
-afterEach(() => { cleanup(); sessionStorage.clear(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.resetAllMocks(); vi.unstubAllGlobals(); cores?.mockRestore(); cores = null; });
 
 const cards = () => [...document.querySelectorAll('[data-project-method-sample]')].map(node => node.getAttribute('data-project-method-sample'));
 const chosen = () => [...document.querySelectorAll('[data-project-method-sample-option][aria-pressed="true"]')].map(node => node.getAttribute('data-project-method-sample-option')!);
