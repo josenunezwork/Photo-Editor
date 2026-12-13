@@ -79,7 +79,7 @@ export function LayerMoveDialog({ owner, onClose, onMove }: LayerMoveDialogProps
           </div>
         </fieldset>
         <p className="min-h-5 break-words text-[12px] text-secondary" role="status">{refusal ?? selected?.path}</p>
-        <DialogButtons actionLabel={LAYER_MOVE_COPY.submit} disabled={Boolean(refusal)} onCancel={onClose} />
+        <DialogButtons actionLabel={LAYER_MOVE_COPY.submit} disabled={Boolean(refusal)} disabledReason={refusal ?? undefined} onCancel={onClose} />
       </form>
     </Dialog>
   );
