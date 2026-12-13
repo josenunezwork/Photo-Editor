@@ -1,4 +1,4 @@
-import { Suspense, lazy, useId, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useId, useRef, useState } from 'react';
 
 import { Check } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -29,6 +29,7 @@ const DesktopAccountsDialog = lazy(() => import('./accounts/DesktopAccountsDialo
 const PREFERENCES_RESET_WORKSPACE_REASON = 'Already the default layout.';
 
 export function PreferencesDialog({
+  accountsOnOpen = false,
   appearance,
   canResetWorkspace,
   experienceMode,
@@ -51,6 +52,8 @@ export function PreferencesDialog({
   onThemeChange: (theme: ThemeMode) => void;
   onTogglePixelGrid: () => void;
   open: boolean;
+  /** Opened from Settings… (Cmd+,): go straight to Accounts on desktop. */
+  accountsOnOpen?: boolean;
   showPixelGrid: boolean;
 }) {
   // The first section, not the header's close button and not the workspace
@@ -63,6 +66,7 @@ export function PreferencesDialog({
   const [accountsOpen, setAccountsOpen] = useState(false);
   const host = getPlatformHost();
   const desktopAccounts = Boolean(host.keys) || Boolean(host.accounts);
+  useEffect(() => { if (open && accountsOnOpen && desktopAccounts) setAccountsOpen(true); }, [open, accountsOnOpen, desktopAccounts]);
 
   return (
     <Dialog initialFocusRef={experienceSectionRef} open={open} onOpenChange={onOpenChange} title="Preferences" surfaceWidthClass="w-[min(680px,calc(100vw-32px))]">

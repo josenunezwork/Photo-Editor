@@ -1,4 +1,6 @@
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
+import { appHeaderName, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { closeMaskCommand, useMaskCommandStore, runMaskCommand } from '@/ui/dialogs/maskCommandStore';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
@@ -748,6 +750,8 @@ export function MenuBar() {
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [recentDialogOpen, setRecentDialogOpen] = useState(false);
   const [preferencesDialogOpen, setPreferencesDialogOpen] = useState(false);
+  const [preferencesOnAccounts, setPreferencesOnAccounts] = useState(false);
+  useOpenSettingsEvent(() => { setPreferencesOnAccounts(true); setPreferencesDialogOpen(true); });
   const [newLayerDialogOpen, setNewLayerDialogOpen] = useState(false);
   const [newGroupDialogOpen, setNewGroupDialogOpen] = useState(false);
   const layerDuplicateWorkflow = useLayerDuplicateWorkflow();
@@ -2790,7 +2794,7 @@ export function MenuBar() {
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           { label: '-' },
-          { label: 'Preferences…', opensDialog: true, onSelect: () => setPreferencesDialogOpen(true) },
+          { label: 'Preferences…', opensDialog: true, onSelect: () => { setPreferencesOnAccounts(false); setPreferencesDialogOpen(true); } },
         ],
       },
       {
@@ -4251,7 +4255,7 @@ export function MenuBar() {
             <Box aria-hidden="true" className="h-4 w-4" />
           </div>
           <div className="hidden min-w-0 leading-none xl:block">
-            <div className="truncate text-[13px] font-semibold tracking-normal text-primary">GIMPshop Web</div>
+            <div className="truncate text-[13px] font-semibold tracking-normal text-primary">{appHeaderName(getPlatformHost())}</div>
           </div>
         </button>
         {menuRowOverflow.present ? (
@@ -4543,6 +4547,7 @@ export function MenuBar() {
             copyReason={detachedProjectName ? PROJECT_LINKED_COPY.photoRemoved(detachedProjectName) : undefined}
           />
           <PreferencesDialog
+            accountsOnOpen={preferencesOnAccounts}
             appearance={appearance}
             experienceMode={experienceMode}
             canResetWorkspace={canResetWorkspace}
