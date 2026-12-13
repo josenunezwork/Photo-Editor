@@ -18,6 +18,7 @@ vi.mock('@/ui/primitives', () => ({
     min,
     onChange,
     step,
+    tooltip,
     value,
     valueText,
   }: {
@@ -26,11 +27,13 @@ vi.mock('@/ui/primitives', () => ({
     min: number;
     onChange: (value: number) => void;
     step: number;
+    tooltip?: ReactNode;
     value: number;
     valueText: string;
   }) => (
     <input
       aria-label={ariaLabel}
+      data-tooltip={tooltip === undefined ? undefined : String(tooltip)}
       aria-valuetext={valueText}
       max={max}
       min={min}
@@ -196,7 +199,7 @@ describe('NavigatorPanel', () => {
     render(<NavigatorPanel />);
 
     const minimap = screen.getByRole('application', {
-      name: /^Navigator view at 200%; View 400 × 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 × 1000 px\./,
+      name: /^Navigator view at 200%, showing 400 × 250 px, 6\.3% of the document, from 100, 50 to 500, 300, in a 1600 × 1000 px document\./,
     });
     expect(minimap).not.toBeNull();
     expect(captureCompositeSample).toHaveBeenCalledWith(240);
@@ -217,18 +220,19 @@ describe('NavigatorPanel', () => {
     // The readout is plain text, never a live region: its labels are recomputed from `viewport`
     // on every pan and zoom frame, so role="status" announced a stream instead of a result.
     expect(screen.getByRole('status').textContent).toBe('');
-    expect(screen.getByText('View 400 × 250 px').closest('[role="status"]')).toBeNull();
+    expect(screen.getByText('400 × 250 px').closest('[role="status"]')).toBeNull();
     expect(screen.getByText('1600 × 1000 px')).not.toBeNull();
-    expect(screen.getByText('View 400 × 250 px')).not.toBeNull();
-    expect(screen.getByText('6.3% visible')).not.toBeNull();
-    expect(screen.getByText('x 100-500, y 50-300')).not.toBeNull();
+    expect(screen.getByText('400 × 250 px')).not.toBeNull();
+    expect(screen.getByText('6.3%')).not.toBeNull();
+    expect(screen.getByText('From 100, 50 to 500, 300')).not.toBeNull();
+    expect(screen.queryByText(/View \d/)).toBeNull();
+    expect(screen.queryByText(/% visible$/)).toBeNull();
 
-    // The zoom readout's sentence rides on content, not on an aria-label a roleless span would
-    // lose: ARIA 1.2 prohibits naming role=generic and Chromium discards it.
-    const zoomReadout = screen.getByText('200%');
-    expect(zoomReadout.getAttribute('aria-hidden')).toBe('true');
-    expect(zoomReadout.parentElement?.textContent).toContain(
-      'Navigator view at 200%; View 400 × 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 × 1000 px',
+    // The zoom percent is not repeated in a readout box (the view bar shows it); the full
+    // sentence that box carried for screen readers rides on the slider's aria-valuetext.
+    expect(screen.queryByText('200%')).toBeNull();
+    expect(screen.getByRole('slider', { name: 'Canvas zoom' }).getAttribute('aria-valuetext')).toBe(
+      'Navigator view at 200%, showing 400 × 250 px, 6.3% of the document, from 100, 50 to 500, 300, in a 1600 × 1000 px document',
     );
     expect(
       window.document.body.querySelectorAll(
@@ -459,6 +463,29 @@ describe('NavigatorPanel', () => {
     expect(screen.getByRole('slider', { name: 'Canvas zoom' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Fit on screen' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Actual size, 100%' })).toBeTruthy();
+  });
+
+  it('shows the zoom percent once (the 100% button) and no "log scale" jargon', () => {
+    installDocument({
+      canvasHeight: 500,
+      canvasWidth: 500,
+      documentHeight: 1000,
+      documentWidth: 1000,
+      panX: 0,
+      panY: 0,
+      zoom: 1,
+    });
+    const { container } = render(<NavigatorPanel />);
+
+    const percentNodes = Array.from(container.querySelectorAll('*')).filter((element) =>
+      element.children.length === 0
+      && element.textContent?.trim() === '100%'
+      && !element.closest('.sr-only'));
+    expect(percentNodes).toHaveLength(1);
+    expect(percentNodes[0]?.closest('button')?.getAttribute('aria-label')).toBe('Actual size, 100%');
+
+    expect(screen.getByRole('slider', { name: 'Canvas zoom' }).getAttribute('data-tooltip')).toBe('Drag to zoom in or out');
+    expect(window.document.body.innerHTML).not.toMatch(/log scale/i);
   });
 
   it('holds the existing thumbnail across transient negative preview revisions and refreshes on commit', () => {
