@@ -6,6 +6,14 @@ import { projectItemCount } from './projectDetailCopy';
 
 export const PROJECT_CARD_COPY = {
   openAction: 'Open',
+  /** The card's actions button tooltip; its accessible name adds the project name. */
+  menuTitle: 'Project actions',
+  /**
+   * Why a card menu row is refused, phrased like `refusedProjectControlCopy.ts` so it reads both as
+   * a tooltip and after an em dash.
+   */
+  ingestRefusal: 'Unavailable while photos are being added',
+  duplicateRefusal: 'Unavailable while another project is being copied',
   /** An empty project's cover: the card is where its photos go. */
   dropHere: 'Drop photos here',
   /** While files hover a card: which project the drop adds to. */
