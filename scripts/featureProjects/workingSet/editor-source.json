@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e289762c51d7d8c116c6c689f970ec3810915582",
-  "editorRevision": "e289762c51d7d8c116c6c689f970ec3810915582",
+  "qualifiedBase": "082e24b0b78564a898bbedff4e8b11fbd0477212",
+  "editorRevision": "082e24b0b78564a898bbedff4e8b11fbd0477212",
   "files": [
     {
       "path": "index.html",
@@ -2826,8 +2826,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "96e9a5b839d98b3a1fa1a41a588c62d289b34bb577fd9819afd736048badbade",
-      "bytes": 183906
+      "sha256": "dec1b49c6cb5132f30a9f7eb0dd264519327755fd15788615d711448409587dc",
+      "bytes": 183936
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -2941,8 +2941,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "71e645667ccd5e58b072fd95ecbb6309f6ea8bf965df1692d3bb8d5c0b31f147",
-      "bytes": 412997
+      "sha256": "548fc7a7697dd0453e416e74ec94138491076e2dcc32f97318e3cc94e0b0ab07",
+      "bytes": 415148
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -5661,13 +5661,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAutomation.ts",
-      "sha256": "50d54db8b8a4041013425b3ed048510b67aa525c93958e915007fed9a90c69b2",
-      "bytes": 6886
+      "sha256": "cd8ac275de80dd5800cc026cbe4490bfcd313a8a77db2b4ee23baf20778cd177",
+      "bytes": 7080
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "101540e0a6df77f6f4bcd8ac11ec2affabc7dcb8c3ea9db88fc715c98c3b6e93",
-      "bytes": 202959
+      "sha256": "b14db5700411cbb6485415efbda406ef51beb22576b96121610e2cf5f91db05d",
+      "bytes": 203296
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
@@ -5936,8 +5936,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "sha256": "9dfab0f48332a069840f6e66c6a6f6db7b8a9ab645777b597c8c146c600eda11",
-      "bytes": 114825
+      "sha256": "cebafbf216ea457885c7984bf49a7c4f11f21837ab1ecda10c43df2d623e7561",
+      "bytes": 115061
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
@@ -6486,8 +6486,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/roleProgramMemory.ts",
-      "sha256": "23e6b8af9a127be04ee36d2758e7518809c84cdfb5b1addfafcb3ebe75b94cf2",
-      "bytes": 70022
+      "sha256": "8289a4c2a5c3ced04f1e8ffbd0ff1f34a131b7dcc73e77a0c1511487f12c87b9",
+      "bytes": 70186
     },
     {
       "path": "src/lib/automation/generalImage/roleProgramReplayChecks.ts",
@@ -7811,8 +7811,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedCompile.ts",
-      "sha256": "e2cd21a16da6d9e8a1fda45d02c2bc4bcb367640441fb74b6cd496791dc17cb4",
-      "bytes": 23516
+      "sha256": "9245020aa2fecad2e3dcdeb4acb5de4758240cc93cab4f6a246682b3c38d1a91",
+      "bytes": 26051
     },
     {
       "path": "src/lib/automation/recorded/recordedCompileTestRecording.ts",

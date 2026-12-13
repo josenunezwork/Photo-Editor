@@ -1,14 +1,14 @@
 {
-  "base": "122463c9513777b735156f4b79951e9c8b65286688de334e4444ecfb114a1fd3",
-  "accepted": "ca9647faa893ef2bcdfd500fe1fa8ccc796143117c02d20abd5885483dde9721",
+  "base": "ca9647faa893ef2bcdfd500fe1fa8ccc796143117c02d20abd5885483dde9721",
+  "accepted": "12800b41382d7dc0aeb5546b0d3d8189cb7d85c77924690ff3c8901d3ab0bf19",
   "declarations": [
     {
-      "lane": "fix-closure",
+      "lane": "rec-rectaudit",
       "files": [
-        "src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts"
+        "src/lib/automation/generalImage/methodLocalRunner.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Now listed as a saved-Look implementation file: catalogueLayerRunner imports its person-matte hold share (rec-personflag), so the file decides holds; its content is unchanged."
+      "kind": "equivalent",
+      "reason": "Adds a throw when the role compile reports boxHolds. The runner replaces the template's pre and post with its own part-only layers and sets reframe.subject to { role: 'subject' }, so no fixed place reaches this compile and boxHolds is always empty: no saved Look changes output or holds."
     }
   ],
   "legacyIdentity": []
