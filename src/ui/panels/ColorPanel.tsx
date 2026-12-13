@@ -423,7 +423,7 @@ function ColorPanelBody() {
 
   const refreshPinnedReadout = (id: string) => {
     if (refreshPinnedColorSampler(id) && lastPickedColor) {
-      actions?.showToast('Updated pinned readout from ' + lastPickedColor.hex, 'success');
+      actions?.showToast('Updated saved pick from ' + lastPickedColor.hex, 'success');
     }
   };
 
@@ -866,7 +866,7 @@ function PinnedColorReadouts({
             onClick={onClear}
             side="bottom"
             size="sm"
-            tooltip={records.length === 0 ? 'No pinned readouts to clear' : 'Clear every pinned picker snapshot'}
+            tooltip={records.length === 0 ? 'No saved picks to clear' : 'Clear every pinned picker snapshot'}
           >
             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
@@ -999,7 +999,7 @@ function PinnedColorReadoutRow({
         />
         <div className="min-w-0 flex-1">
           <input
-            aria-label={'Rename pinned readout ' + record.name}
+            aria-label={'Rename saved pick ' + record.name}
             className="focus-ring h-6 w-full rounded border border-transparent bg-transparent px-1 text-[11px] font-medium text-primary hover:border-border focus:border-accent focus:bg-input"
             maxLength={80}
             onBlur={commitName}
@@ -1036,7 +1036,7 @@ function PinnedColorReadoutRow({
             <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton
-            label={'Delete pinned readout ' + record.name}
+            label={'Delete saved pick ' + record.name}
             onClick={() => onDelete(record.id)}
             side="bottom"
             size="sm"
