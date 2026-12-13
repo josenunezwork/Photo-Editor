@@ -35,6 +35,32 @@ function scrollBehavior(): ScrollBehavior {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 }
 
+type TabDocumentLog = {
+  documents: Map<string, string>;
+  last: Readonly<{ tabId: string; documentId: string }> | null;
+  // The log before a render where only one of tab id or document moved, and which half moved.
+  pending: Readonly<{ before: Map<string, string>; moved: 'tab' | 'document' }> | null;
+};
+
+// A tab switch publishes the tab id and the editor document in either order, so one render
+// pairs a tab with the other tab's document. When the next render moves the other half, that
+// half-way pairing is undone; a tab that really changed document keeps its new one. A document
+// lives in one tab, so seeing it in a tab drops it from any other.
+function observeTabDocument(log: TabDocumentLog, tabId: string, documentId: string | null): void {
+  if (!tabId || !documentId) return;
+  const last = log.last;
+  if (last && last.tabId === tabId && last.documentId === documentId) return;
+  const moved = !last ? null : last.tabId === tabId ? 'document' : last.documentId === documentId ? 'tab' : null;
+  const undo = log.pending !== null && moved !== null && moved !== log.pending.moved;
+  if (undo && log.pending) log.documents = new Map(log.pending.before);
+  log.pending = moved && !undo ? { before: new Map(log.documents), moved } : null;
+  for (const [otherTab, otherDocument] of log.documents) {
+    if (otherDocument === documentId && otherTab !== tabId) log.documents.delete(otherTab);
+  }
+  log.documents.set(tabId, documentId);
+  log.last = { tabId, documentId };
+}
+
 export function DocumentTabStrip() {
   const actions = useCanvasActionsView();
   const recovery = useDocumentTabRecovery();
@@ -63,19 +89,24 @@ export function DocumentTabStrip() {
   const transitionBusy = busy || operationPending;
   const recordingDocumentId = useHistoryRecordingStore((state) => state.documentId);
   const recordingTabId = useHistoryRecordingStore((state) => state.tabId);
-  // Tie the recording to the tab that shows its document, so the pill stays with that tab
-  // after another tab is made active. Re-tie whenever the active tab shows the recording
-  // document, so a tie made in a mismatched render is corrected.
+  // Which document each tab was last seen showing (the active tab with the editor document).
+  // The pill's tab is derived from this each render rather than from a stored tie, so a render
+  // where the tab id lands before the document cannot move the recording to another tab, and a
+  // tab later seen with another document stops being named.
+  const tabDocumentsRef = useRef<TabDocumentLog>({ documents: new Map(), last: null, pending: null });
+  observeTabDocument(tabDocumentsRef.current, activeTabId, activeDocumentId);
+  const showsRecording = (tabId: string | null | undefined) => (
+    !!tabId && !!recordingDocumentId && tabDocumentsRef.current.documents.get(tabId) === recordingDocumentId
+  );
+  const recordingTab = !recordingDocumentId
+    ? undefined
+    : showsRecording(recordingTabId)
+      ? tabs.find((tab) => tab.id === recordingTabId)
+      : tabs.find((tab) => showsRecording(tab.id));
+  const derivedRecordingTabId = recordingTab?.id;
   useEffect(() => {
-    if (recordingDocumentId && activeTabId && recordingDocumentId === activeDocumentId) {
-      tieHistoryRecordingTab(recordingDocumentId, activeTabId);
-    }
-  }, [activeDocumentId, activeTabId, recordingDocumentId, recordingTabId]);
-  // The tied tab is not named while it is seen showing another document.
-  const recordingTab = recordingDocumentId && recordingTabId
-    && !(recordingTabId === activeTabId && activeDocumentId !== recordingDocumentId)
-    ? tabs.find((tab) => tab.id === recordingTabId)
-    : undefined;
+    if (recordingDocumentId && derivedRecordingTabId) tieHistoryRecordingTab(recordingDocumentId, derivedRecordingTabId);
+  }, [derivedRecordingTabId, recordingDocumentId]);
 
   activeTabIdRef.current = activeTabId;
   tabsRef.current = tabs;
