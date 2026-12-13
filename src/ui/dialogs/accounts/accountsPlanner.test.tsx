@@ -163,4 +163,42 @@ describe('DesktopAccountsDialog focus on open', () => {
     await mount(f);
     expect(document.activeElement).toBe(within(document.querySelector('[data-key-row="openai"]') as HTMLElement).getByLabelText('OpenAI API key'));
   });
+
+  it('reopened with a slow tool list, focus still moves to the first useful control once the reads settle', async () => {
+    const f = fakeHost(CANT_TELL, setupWith('claude-cli', ['claude-cli']));
+    const props = { onOpenChange: vi.fn(), host: f.host, actions: f.actions, keyStore: f.store };
+    const { rerender } = render(<DesktopAccountsDialog open {...props} />);
+    await flush();
+    rerender(<DesktopAccountsDialog open={false} {...props} />);
+    await flush();
+    let release: () => void = () => undefined;
+    f.accounts.list.mockImplementationOnce(async () => { await new Promise<void>(resolve => { release = resolve; }); return { ok: true as const, value: CANT_TELL }; });
+    rerender(<DesktopAccountsDialog open {...props} />);
+    await flush();
+    await act(async () => { release(); });
+    await flush();
+    const active = document.activeElement as HTMLElement;
+    expect(active.hasAttribute('data-desktop-accounts')).toBe(false);
+    expect(active.textContent).toBe(COPY.checkAgain);
+  });
+
+  it('closed before the first reads settle and reopened, the old reads do not count as loaded', async () => {
+    const f = fakeHost(CANT_TELL, setupWith('claude-cli', ['claude-cli']));
+    const props = { onOpenChange: vi.fn(), host: f.host, actions: f.actions, keyStore: f.store };
+    const releases: (() => void)[] = [];
+    f.accounts.list.mockImplementation(async () => { await new Promise<void>(resolve => { releases.push(resolve); }); return { ok: true as const, value: CANT_TELL }; });
+    const { rerender } = render(<DesktopAccountsDialog open {...props} />);
+    await flush();
+    rerender(<DesktopAccountsDialog open={false} {...props} />);
+    await flush();
+    rerender(<DesktopAccountsDialog open {...props} />);
+    await flush();
+    // The first open's read settles late; the second open's is still out.
+    await act(async () => { releases[0]!(); });
+    await flush();
+    expect((document.activeElement as HTMLElement | null)?.textContent).not.toBe(COPY.checkAgain);
+    await act(async () => { releases[1]!(); });
+    await flush();
+    expect((document.activeElement as HTMLElement).textContent).toBe(COPY.checkAgain);
+  });
 });

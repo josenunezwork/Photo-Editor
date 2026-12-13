@@ -102,11 +102,13 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
     if (!open) return undefined;
     patch({ loaded: false });
     const seq = setupSeq.current;
+    // `loaded` belongs to this open: reads from an earlier open that settle late never mark it.
+    let current = true;
     void Promise.allSettled([
       reloadKeys(),
       checkClis(false),
       readSetup(host).then(setup => { if (setup !== null && seq === setupSeq.current) patch({ setup }); }),
-    ]).then(() => patch({ loaded: true }));
+    ]).then(() => { if (current) patch({ loaded: true }); });
     const accounts = host.accounts;
     let detach = null as (() => void) | null;
     try { detach = accounts?.onChanged(list => patch({ clis: list })) ?? null; } catch { detach = null; }
@@ -121,6 +123,9 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
     const onFocus = () => { void checkClis(true); };
     window.addEventListener('focus', onFocus);
     return () => {
+      // Closed (or a new host): the next open starts unloaded, so its focus step waits for its own reads.
+      current = false;
+      patch({ loaded: false });
       window.removeEventListener('focus', onFocus);
       try { detach?.(); } catch { /* Already gone. */ }
       try { detachEngine?.(); } catch { /* Already gone. */ }

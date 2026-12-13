@@ -18,9 +18,9 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
-import {
-  DESKTOP_ACCOUNT_CLIS, DESKTOP_KEY_PROVIDERS, type DesktopAccountCli, type DesktopEnginePlanner, type DesktopEngineSetup,
-  type DesktopKeyProvider,
+import type {
+  DESKTOP_ACCOUNT_CLIS as CONTRACT_ACCOUNT_CLIS, DESKTOP_KEY_PROVIDERS as CONTRACT_KEY_PROVIDERS, DesktopAccountCli, DesktopEnginePlanner,
+  DesktopEngineSetup, DesktopKeyProvider,
 } from '@/lib/platform/host/desktopBridgeContract';
 import {
   ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, cantTellNextStep, KEY_TEST_COPY, PROVIDER_NAMES, SANDBOX_COPY, cliStatusLine, plannerBaseName,
@@ -28,6 +28,11 @@ import {
 } from './accountsCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
+
+// Feature code reaches the host only through platformHost, so the contract is imported for types only; these lists are
+// pinned to its literals at compile time (a provider or tool added there fails the typecheck here).
+const DESKTOP_KEY_PROVIDERS: typeof CONTRACT_KEY_PROVIDERS = Object.freeze(['openai', 'gemini'] as const);
+const DESKTOP_ACCOUNT_CLIS: typeof CONTRACT_ACCOUNT_CLIS = Object.freeze(['claude', 'codex', 'gemini', 'agy'] as const);
 
 const BUTTON = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`;
 const DANGER_BUTTON = `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-danger bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-40`;
