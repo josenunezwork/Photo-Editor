@@ -99,6 +99,7 @@ function exprReferencesPart(expr: MatteExpr, partId: PartId): boolean {
   if ('minus' in expr) return exprReferencesPart(expr.minus[0], partId) || exprReferencesPart(expr.minus[1], partId);
   if ('ring' in expr) return exprReferencesPart(expr.ring, partId);
   if ('holesOf' in expr) return exprReferencesPart(expr.holesOf, partId);
+  if ('rect' in expr) return false;
   return exprReferencesPart(expr.not, partId);
 }
 

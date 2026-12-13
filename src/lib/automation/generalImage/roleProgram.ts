@@ -9,6 +9,7 @@ import type {
   LayerProgram,
   MatteExpr,
   NamedPartQuery,
+  NormRect,
   PartAtlas,
   PartId,
   PartQuery,
@@ -141,12 +142,27 @@ function parseParameter(value: unknown): GeneralImageMethodParameter | null {
   return null;
 }
 
-function parseRoleMatteExpr(value: unknown, depth = 0): RoleMatteExpr | null {
+const validBoxFraction = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= -0.5 && value <= 1.5;
+
+function parseRoleBoxLeaf(value: unknown): RoleMatteExpr | null {
+  const node = readExactDataRecord(value, { required: ['box'], optional: ['of'] });
+  const box = node ? readExactDataRecord(node.box, { required: ['x0', 'y0', 'x1', 'y1'] }) : null;
+  if (!node || !box || !validBoxFraction(box.x0) || !validBoxFraction(box.y0) || !validBoxFraction(box.x1)
+    || !validBoxFraction(box.y1) || box.x0 >= box.x1 || box.y0 >= box.y1) return null;
+  const of = node.of === undefined ? undefined : parseRoleRef(node.of);
+  if (node.of !== undefined && !of) return null;
+  return { box: { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 }, ...(of ? { of } : {}) };
+}
+
+/** `allowBox`: a fixed-place `{ box }` leaf is admitted in layer `where`/`protect` only, never a frame subject. */
+function parseRoleMatteExpr(value: unknown, depth = 0, allowBox = false): RoleMatteExpr | null {
   if (depth > ROLE_PROGRAM_LIMITS.maxMatteDepth || !value || typeof value !== 'object' || Array.isArray(value)) {
     return null;
   }
   const obj = value as Record<string, unknown>;
   const keys = Object.keys(obj);
+  if (keys.includes('box')) return allowBox ? parseRoleBoxLeaf(value) : null;
   if (keys.includes('role')) {
     if (obj.role === 'capability-mask') {
       const cap = readExactDataRecord(value, { required: ['role', 'capabilityId'] });
@@ -168,38 +184,38 @@ function parseRoleMatteExpr(value: unknown, depth = 0): RoleMatteExpr | null {
     const node = readExactDataRecord(value, { required: ['union'] });
     const list = node ? readDenseDataArray(node.union, ROLE_PROGRAM_LIMITS.maxMatteTerms) : null;
     if (!list || list.length === 0) return null;
-    const parsed = list.map(item => parseRoleMatteExpr(item, depth + 1));
+    const parsed = list.map(item => parseRoleMatteExpr(item, depth + 1, allowBox));
     return parsed.every(Boolean) ? { union: parsed as RoleMatteExpr[] } : null;
   }
   if (keys.includes('intersect')) {
     const node = readExactDataRecord(value, { required: ['intersect'] });
     const list = node ? readDenseDataArray(node.intersect, ROLE_PROGRAM_LIMITS.maxMatteTerms) : null;
     if (!list || list.length === 0) return null;
-    const parsed = list.map(item => parseRoleMatteExpr(item, depth + 1));
+    const parsed = list.map(item => parseRoleMatteExpr(item, depth + 1, allowBox));
     return parsed.every(Boolean) ? { intersect: parsed as RoleMatteExpr[] } : null;
   }
   if (keys.includes('minus')) {
     const node = readExactDataRecord(value, { required: ['minus'] });
     const pair = node ? readDenseDataArray(node.minus, 2) : null;
     if (!pair || pair.length !== 2) return null;
-    const left = parseRoleMatteExpr(pair[0], depth + 1);
-    const right = parseRoleMatteExpr(pair[1], depth + 1);
+    const left = parseRoleMatteExpr(pair[0], depth + 1, allowBox);
+    const right = parseRoleMatteExpr(pair[1], depth + 1, allowBox);
     return left && right ? { minus: [left, right] } : null;
   }
   if (keys.includes('ring')) {
     const node = readExactDataRecord(value, { required: ['ring', 'px'] });
     if (!node || !validInt(node.px, 1, 256)) return null;
-    const inner = parseRoleMatteExpr(node.ring, depth + 1);
+    const inner = parseRoleMatteExpr(node.ring, depth + 1, allowBox);
     return inner ? { ring: inner, px: node.px } : null;
   }
   if (keys.includes('holesOf')) {
     const node = readExactDataRecord(value, { required: ['holesOf'] });
-    const inner = node ? parseRoleMatteExpr(node.holesOf, depth + 1) : null;
+    const inner = node ? parseRoleMatteExpr(node.holesOf, depth + 1, allowBox) : null;
     return inner ? { holesOf: inner } : null;
   }
   if (keys.includes('not')) {
     const node = readExactDataRecord(value, { required: ['not'] });
-    const inner = node ? parseRoleMatteExpr(node.not, depth + 1) : null;
+    const inner = node ? parseRoleMatteExpr(node.not, depth + 1, allowBox) : null;
     return inner ? { not: inner } : null;
   }
   return null;
@@ -315,8 +331,8 @@ function parseRoleLayer(value: unknown): RoleLayer | null {
       optional: ['protect', 'toneSync', 'optional'],
     });
     if (!rec || !validId(rec.id) || !validText(rec.intent, 240)) return null;
-    const where = parseRoleMatteExpr(rec.where);
-    const protect = rec.protect === undefined ? undefined : parseRoleMatteExpr(rec.protect);
+    const where = parseRoleMatteExpr(rec.where, 0, true);
+    const protect = rec.protect === undefined ? undefined : parseRoleMatteExpr(rec.protect, 0, true);
     const node = parseAdjustmentNode(rec.node);
     const toneSync = rec.toneSync === undefined ? undefined : parseToneSync(rec.toneSync);
     if (!where || (rec.protect !== undefined && !protect) || !node || (rec.toneSync !== undefined && !toneSync)) return null;
@@ -339,8 +355,8 @@ function parseRoleLayer(value: unknown): RoleLayer | null {
     });
     if (!rec || !validId(rec.id) || !validText(rec.intent, 240)) return null;
     if (rec.detail !== 'none' && rec.detail !== 'preserve-hf' && rec.detail !== 'match-grain') return null;
-    const where = parseRoleMatteExpr(rec.where);
-    const protect = rec.protect === undefined ? undefined : parseRoleMatteExpr(rec.protect);
+    const where = parseRoleMatteExpr(rec.where, 0, true);
+    const protect = rec.protect === undefined ? undefined : parseRoleMatteExpr(rec.protect, 0, true);
     const source = parseLocalSource(rec.source);
     const colorTarget = rec.colorTarget === undefined ? undefined : parseColorTarget(rec.colorTarget);
     const browserFallback = rec.browserFallback === undefined ? undefined : parseLocalSource(rec.browserFallback);
@@ -1040,6 +1056,7 @@ function primaryRoleFromMatteExpr(expr: RoleMatteExpr): RoleName | null {
   if ('minus' in expr) return primaryRoleFromMatteExpr(expr.minus[0]);
   if ('ring' in expr) return primaryRoleFromMatteExpr(expr.ring);
   if ('holesOf' in expr) return primaryRoleFromMatteExpr(expr.holesOf);
+  if ('box' in expr) return expr.of ? primaryRoleFromMatteExpr(expr.of) : null;
   return primaryRoleFromMatteExpr(expr.not);
 }
 
@@ -1361,6 +1378,8 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
       const inner = liftMatte(expr.holesOf);
       return inner ? { holesOf: inner } : null;
     }
+    // A compiled fixed place is bound to one photo's canvas; it does not generalize back to a role.
+    if ('rect' in expr) return null;
     const inner = liftMatte(expr.not);
     return inner ? { not: inner } : null;
   };
@@ -1821,6 +1840,26 @@ export function compileRoleProgramToLayerProgram(
     if ('holesOf' in expr) {
       const inner = compileExpr(expr.holesOf, optional, absentIsClean, subtractive);
       return inner.matte ? { matte: { holesOf: inner.matte }, missing: [] } : inner;
+    }
+    if ('box' in expr) {
+      let frame: NormRect = { left: 0, top: 0, right: 10_000, bottom: 10_000 };
+      if (expr.of) {
+        const of = compileExpr(expr.of, optional, absentIsClean, subtractive);
+        const meta = of.matte && 'part' in of.matte ? context.atlas.getPartMeta?.(of.matte) : null;
+        // A grounded part without a box cannot place the rectangle: report its role as missing (a hold), never guess.
+        if (!meta) {
+          const role = !of.matte || optional || !('role' in expr.of) ? null : expr.of.role;
+          return { matte: null, missing: role ? [role] : of.missing };
+        }
+        frame = meta.box;
+      }
+      const at = (from: number, to: number, f: number) => Math.min(10_000, Math.max(0, Math.round(from + f * (to - from))));
+      const rect: NormRect = {
+        left: at(frame.left, frame.right, expr.box.x0), top: at(frame.top, frame.bottom, expr.box.y0),
+        right: at(frame.left, frame.right, expr.box.x1), bottom: at(frame.top, frame.bottom, expr.box.y1),
+      };
+      if (rect.left >= rect.right || rect.top >= rect.bottom) return { matte: null, missing: [] };
+      return { matte: { rect }, missing: [] };
     }
     const inner = subtractive ? compileExpr(expr.not, optional) : compileExpr(expr.not, optional, absentIsClean);
     return inner.matte ? { matte: { not: inner.matte }, missing: [] } : inner;

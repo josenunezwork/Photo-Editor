@@ -96,7 +96,15 @@ export type RoleMatteExpr =
   | Readonly<{ minus: readonly [RoleMatteExpr, RoleMatteExpr] }>
   | Readonly<{ ring: RoleMatteExpr; px: number }>
   | Readonly<{ holesOf: RoleMatteExpr }>
-  | Readonly<{ not: RoleMatteExpr }>;
+  | Readonly<{ not: RoleMatteExpr }>
+  /**
+   * A fixed place, as fractions of the canvas (no `of`) or of a role's grounded box, each in [-0.5, 1.5].
+   * Compiles to a hard `{ rect }` clamped to the canvas. Layer `where`/`protect` only, never a frame subject.
+   */
+  | Readonly<{ box: RoleBox; of?: RoleRef }>;
+
+/** Box of a `RoleMatteExpr` box leaf; `x0 < x1`, `y0 < y1`. */
+export type RoleBox = Readonly<{ x0: number; y0: number; x1: number; y1: number }>;
 
 /** Optional dynamic binding to set-summary or scene-relative tone targets for an adjustment layer. */
 export interface RoleToneSyncBinding {

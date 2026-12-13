@@ -105,6 +105,30 @@ describe('bindRecordedToPhotoV1 preconditions (decision 9)', () => {
     expect(bound.preconditions).toEqual([{ stepId: 's1', ok: false, reason: 'box-outside' }]);
   });
 
+  it('a box-placed step is carried by the RoleProgram as a box leaf and binds to a rect', () => {
+    const boxed: RecordedStepV1 = { ...brightenProduct, binding: { kind: 'relative-box', of: 'canvas', x0: 0.25, y0: 0.25, x1: 0.5, y1: 0.75 } } as RecordedStepV1;
+    const plan = compileRecordedV1(automationOf([boxed]));
+    expect(plan.roleProgram?.pre).toEqual([{ ...brightenProduct.literal, where: { box: { x0: 0.25, y0: 0.25, x1: 0.5, y1: 0.75 } } }]);
+    expect(plan.unrepeatable).toEqual([]);
+    const reread = parseStoredRecordedAutomationV1({ ...sampleRecordedAutomationJson(), compiled: JSON.parse(JSON.stringify(storedCompiledV1(plan))) });
+    expect(reread.ok).toBe(true);
+    const bound = bindRecordedToPhotoV1(plan, photo(64, { subject: [[16, 16, 48, 48]] }));
+    expect(bound.preconditions).toEqual([{ stepId: 's1', ok: true, reason: null }]);
+    expect(bound.layerProgram?.pre[0]?.where).toEqual({ rect: { left: 2500, top: 2500, right: 5000, bottom: 7500 } });
+
+    const ofSubject: RecordedStepV1 = { ...brightenProduct, binding: { kind: 'relative-box', of: { role: 'subject' }, x0: 0, y0: 0, x1: 0.5, y1: 1 } } as RecordedStepV1;
+    expect(compileRecordedV1(automationOf([ofSubject])).roleProgram?.pre[0]?.where)
+      .toEqual({ box: { x0: 0, y0: 0, x1: 0.5, y1: 1 }, of: { role: 'subject' } });
+  });
+
+  it('a pinned box moves the program layer too', () => {
+    const boxed: RecordedStepV1 = { ...brightenProduct, binding: { kind: 'relative-box', of: 'canvas', x0: 0.25, y0: 0.25, x1: 0.5, y1: 0.75 } } as RecordedStepV1;
+    const pinned = applyConstraintsV1(compileRecordedV1(automationOf([boxed])),
+      [{ kind: 'pin', stepId: 's1', binding: { kind: 'relative-box', of: 'canvas', x0: 0, y0: 0, x1: 0.5, y1: 0.5 } }]);
+    expect(pinned.roleProgram?.pre[0]?.where).toEqual({ box: { x0: 0, y0: 0, x1: 0.5, y1: 0.5 } });
+    expect(pinned.boxLayers[0]?.binding).toMatchObject({ x0: 0, y0: 0, x1: 0.5, y1: 0.5 });
+  });
+
   it('text that cannot fit is held with the text reason', () => {
     const text: RecordedStepV1 = {
       id: 't', say: 'Add text', from: { historyIndex: 2, producer: 'operator-add-text' }, kind: 'document',

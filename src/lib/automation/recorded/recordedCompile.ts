@@ -5,9 +5,9 @@
  *
  * `compileRecordedV1` splits the steps: role-layer steps placed by a role go
  * into one `RoleProgram` (pre layers before the reframe step, post layers
- * after it); role-layer steps placed by a box are kept as `boxLayers` (a
- * `RoleMatteExpr` cannot hold a rectangle) for the replay lane to mask by the
- * bound box; document steps become `documentSteps`. `applyConstraintsV1` turns
+ * after it); a role-layer step placed by a box goes into the same program
+ * with a `{ box }` where, and is also listed in `boxLayers` so binding can
+ * check its place lands on the canvas; document steps become `documentSteps`. `applyConstraintsV1` turns
  * steering constraints into holds, policies and binding overrides, and
  * `bindRecordedToPhotoV1` binds everything to one photo and checks every
  * precondition before a draft is made.
@@ -95,6 +95,12 @@ function buildProgram(
   }));
 }
 
+/** The program `where` of a box-placed step: the same fractions, of the canvas or of a role's box. */
+function boxWhere(binding: BoxBinding): RoleMatteExpr {
+  const box = { x0: binding.x0, y0: binding.y0, x1: binding.x1, y1: binding.y1 };
+  return binding.of === 'canvas' ? { box } : { box, of: { role: binding.of.role } };
+}
+
 /** Splits a recorded automation into its role tier and document tier. */
 export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCompiledPlanV1 {
   const pre: RoleLayer[] = [];
@@ -115,12 +121,10 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
     switch (step.kind) {
       case 'role-layer': {
         const binding = step.binding;
-        if (binding.kind === 'relative-box') {
-          boxLayers.push({ stepId: step.id, layer: copy(step.literal), binding: copy(binding) });
-          continue;
-        }
         let where = step.literal.where;
-        if (binding.kind === 'role') {
+        if (binding.kind === 'relative-box') {
+          where = boxWhere(binding);
+        } else if (binding.kind === 'role') {
           if ('kind' in binding.where) {
             const queryId = 'find-' + step.id;
             queries.push({ id: queryId, query: { kind: 'find', noun: binding.where.noun, count: binding.where.count } });
@@ -136,7 +140,8 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
           continue;
         }
         target.push(copy({ ...step.literal, where }) as RoleLayer);
-        layerSteps.push({ stepId: step.id, layerId: step.literal.id });
+        if (binding.kind === 'relative-box') boxLayers.push({ stepId: step.id, layer: copy(step.literal), binding: copy(binding) });
+        else layerSteps.push({ stepId: step.id, layerId: step.literal.id });
         continue;
       }
       case 'reframe': {
@@ -158,9 +163,9 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
   const roleProgram = buildProgram(automation.name, pre, reframe, post, queries, BASE_POLICIES);
   if (!roleProgram && (pre.length > 0 || post.length > 0 || reframe !== null)) {
     // The program did not validate: no role-tier step may run.
-    for (const entry of layerSteps) unrepeatable.push({ stepId: entry.stepId, reason: 'cannot-repeat' });
+    for (const entry of [...layerSteps, ...boxLayers]) unrepeatable.push({ stepId: entry.stepId, reason: 'cannot-repeat' });
     if (reframeStepId) unrepeatable.push({ stepId: reframeStepId, reason: 'cannot-repeat' });
-    return { roleProgram: null, documentSteps, boxLayers, layerSteps: [], reframeStepId: null, unrepeatable, holds: [], ignoredConstraints: [] };
+    return { roleProgram: null, documentSteps, boxLayers: [], layerSteps: [], reframeStepId: null, unrepeatable, holds: [], ignoredConstraints: [] };
   }
   return { roleProgram, documentSteps, boxLayers, layerSteps, reframeStepId, unrepeatable, holds: [], ignoredConstraints: [] };
 }
@@ -257,6 +262,8 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
         const boxIndex = boxLayers.findIndex((entry) => entry.stepId === constraint.stepId);
         if (boxIndex >= 0 && binding.kind === 'relative-box') {
           boxLayers = boxLayers.map((entry, index) => index === boxIndex ? { ...entry, binding: copy(binding) } : entry);
+          const layerId = boxLayers[boxIndex]!.layer.id;
+          mapLayer(layerId, (layer) => ({ ...layer, where: boxWhere(binding) }) as RoleLayer);
           break;
         }
         const layerId = layerIdOf(constraint.stepId);
@@ -325,6 +332,7 @@ function rolesIn(expr: RoleMatteExpr, out: Set<RoleName> = new Set(), selectionO
   else if ('ring' in expr) rolesIn(expr.ring, out, selectionOne);
   else if ('holesOf' in expr) rolesIn(expr.holesOf, out, selectionOne);
   else if ('not' in expr) rolesIn(expr.not, out, selectionOne);
+  else if ('box' in expr && expr.of) rolesIn(expr.of, out, selectionOne);
   return { roles: out, one: selectionOne };
 }
 

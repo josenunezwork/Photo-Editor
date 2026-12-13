@@ -980,6 +980,7 @@ function roleWhereNamesMark(where: RoleMatteExpr): boolean {
   if ('minus' in where) return roleWhereNamesMark(where.minus[0]);
   if ('ring' in where) return roleWhereNamesMark(where.ring);
   if ('holesOf' in where) return roleWhereNamesMark(where.holesOf);
+  if ('box' in where) return false;
   return roleWhereNamesMark(where.not);
 }
 

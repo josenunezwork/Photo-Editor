@@ -1,0 +1,11 @@
+{
+  "lane": "rec-rectmask",
+  "files": [
+    "src/lib/automation/generalImage/roleProgram.ts",
+    "src/lib/automation/generalImage/roleProgramTypes.ts",
+    "src/lib/automation/generalImage/matteExpr.ts",
+    "src/lib/automation/generalImage/catalogueLayerRunner.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Adds a role-method { box } leaf compiled to a MatteExpr { rect } leaf; every change is a new branch reached only when a program holds that leaf, which no existing saved Look or method holds and the model-facing parser rejects. roleProgram.boxIdentity.test.ts pins parse, compile and goal-shape digests taken on main for box-free programs."
+}
