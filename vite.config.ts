@@ -750,6 +750,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/recorded/recordedAutomationValidation.ts',
     'src/lib/automation/recorded/recordedAnnotatedImage.ts',
     'src/lib/automation/recorded/recordedDigitFont.ts',
+    // Nothing in the app imports it yet (tests only); pinned so the every-recorded-module guard holds when it is.
+    'src/lib/automation/recorded/recordedProjectRun.ts',
   ] as const).map(path => ({ chunk: 'recorded-automation' as const, match: 'exact' as const, path })),
   ...AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'automation-jobs-dialog' as const, match: 'exact' as const, path })),
   // History's Automation sheet, its Ask cards and the model compile path: opened only through `import()` from
@@ -978,7 +980,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/project/context/photoContext.ts',
     'src/lib/automation/project/context/photoSceneLog.ts',
   ] as const).map((path): ManualChunkSourcePin => ({
-    chunk: 'project-method-contracts', match: 'exact', modes: ['standalone', 'hosted'], path,
+    // Their own chunk, not project-method-contracts: the image task statically loads contracts, so in there they
+    // sat inside the Jobs dialog's first-use closure although only the method run and the hub read them.
+    chunk: 'project-method-batch', match: 'exact', modes: ['standalone', 'hosted'], path,
   })),
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportCopy.ts' },
