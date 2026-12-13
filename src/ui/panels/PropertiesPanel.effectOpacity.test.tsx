@@ -14,7 +14,9 @@ import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
   persistInspectorDisclosurePrefs,
 } from '@/lib/shell/panelDock';
+import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { effectOpacityPercent } from '@/lib/effect/effectMeta';
+import { historyIconForCommand } from '@/state/history';
 import { createLutAsset } from '@/model/LutAsset';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
@@ -54,9 +56,9 @@ const lastHistoryLabel = () => {
   return entries[entries.length - 1]?.label;
 };
 
-function renderOpacityEditor(startingOpacity = 0.5) {
+function renderOpacityEditor(startingOpacity = 0.5, effectType: AdjustmentOpType = 'exposure') {
   useEditorStore.getState().newDocument(40, 30, 'transparent');
-  useEditorStore.getState().addEffectToActiveLayer('exposure');
+  useEditorStore.getState().addEffectToActiveLayer(effectType);
 
   const document = useEditorStore.getState().document!;
   const layerId = document.activeLayerId!;
@@ -111,7 +113,7 @@ describe('PropertiesPanel effect opacity native history gestures', () => {
 
     expect(editor.opacity()).toBeCloseTo(0.51, 5);
     expect(historySize()).toBe(1);
-    expect(lastHistoryLabel()).toBe('Change effect opacity');
+    expect(lastHistoryLabel()).toBe('Change Exposure opacity');
     expect(useEditorStore.getState().effectDraft).toBeNull();
 
     act(() => { useEditorStore.getState().undo(); });
@@ -183,13 +185,31 @@ describe('PropertiesPanel effect opacity native history gestures', () => {
     fireEvent.lostPointerCapture(root, { pointerId: 1 });
 
     expect(historySize()).toBe(1);
-    expect(lastHistoryLabel()).toBe('Change effect opacity');
+    expect(lastHistoryLabel()).toBe('Change Exposure opacity');
 
     act(() => { useEditorStore.getState().undo(); });
     expect(editor.opacity()).toBeCloseTo(0.5, 5);
 
     act(() => { useEditorStore.getState().redo(); });
     expect(editor.opacity()).toBeCloseTo(0.7, 5);
+  });
+
+  it('names the effect in the History entry and keeps it under Adjust whatever its name contains', async () => {
+    const editor = renderOpacityEditor(0.5, 'unsharp-mask');
+    const user = userEvent.setup();
+    editor.slider().focus();
+    await user.keyboard('{ArrowRight}');
+
+    expect(lastHistoryLabel()).toBe('Change Unsharp Mask opacity');
+    expect(historyIconForCommand(useEditorStore.getState().history.undoStack.at(-1) ?? null)).toBe('adjustment');
+
+    const percent = screen.getByRole('spinbutton', { name: PERCENT_LABEL });
+    fireEvent.change(percent, { target: { value: '30' } });
+    fireEvent.blur(percent);
+
+    expect(editor.opacity()).toBeCloseTo(0.3, 5);
+    expect(lastHistoryLabel()).toBe('Change Unsharp Mask opacity');
+    expect(historyIconForCommand(useEditorStore.getState().history.undoStack.at(-1) ?? null)).toBe('adjustment');
   });
 
   it('leaves the adjacent percent field on its own command path without a stray draft', async () => {

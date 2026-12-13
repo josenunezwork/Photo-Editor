@@ -2450,7 +2450,7 @@ describe('editorStore effect-param preview revisions', () => {
     expect(useEditorStore.getState().history.undoStack.at(-1)?.icon).toBe('adjustment');
   });
 
-  it('labels an opacity-slider drag "Change effect opacity" regardless of input method', () => {
+  it('labels an opacity-slider drag with the effect name regardless of input method', () => {
     const { layerId, nodeId } = setupEffectDraft();
 
     const draft = useEditorStore.getState().beginEffectParamChange(layerId, nodeId, 'opacity');
@@ -2460,7 +2460,7 @@ describe('editorStore effect-param preview revisions', () => {
 
     expect(activeLayer().effects[0]?.opacity).toBe(0.5);
     // Direct number entry (setEffectOpacity) and slider drag must share one label.
-    expect(topUndoLabel()).toBe('Change effect opacity');
+    expect(topUndoLabel()).toBe('Change Brightness-Contrast opacity');
   });
 
   it('restores a real revision on the opacity preview/commit path too', () => {

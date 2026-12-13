@@ -4,7 +4,7 @@ import { prepareMaskSelection } from '@/lib/selection/maskSelectionWorker';
 import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
-import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
+import { effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
@@ -6991,10 +6991,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (!before) return;
       const after = setEffectOpacityValue(before, layerId, nodeId, value);
       runOperatorDocumentCommand(
-        'Change effect opacity',
+        effectOpacityHistoryLabel([findLayerEffect(before, layerId, nodeId)]),
         before,
         after,
         operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId),
+        'adjustment',
       );
     },
     setEffectsOpacity: (layerId, values) => {
@@ -7004,7 +7005,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || values.some(({ nodeId, opacity }) => !Number.isFinite(opacity) || !findLayerEffect(before, layerId, nodeId))) return;
       const after = values.reduce((document, { nodeId, opacity }) =>
         setEffectOpacityValue(document, layerId, nodeId, opacity), before);
-      runOperatorDocumentCommand('Change effect opacity', before, after, null);
+      runOperatorDocumentCommand(
+        effectOpacityHistoryLabel(values.map(({ nodeId }) => findLayerEffect(before, layerId, nodeId))),
+        before, after, null, 'adjustment');
     },
     previewEffectOpacity: (token, value) => previewOwnedEffect(token, 'opacity', (document, draft) =>
       setEffectOpacityValue(document, draft.layerId, draft.nodeId, value)),
@@ -7048,7 +7051,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const selectedLayerIds = draft.beforeSelectedLayerIds;
       const command: Command = {
         icon: 'adjustment',
-        label: draft.kind === 'opacity' ? 'Change effect opacity' : effectParameterHistoryLabel(
+        label: draft.kind === 'opacity' ? effectOpacityHistoryLabel([findLayerEffect(before, draft.layerId, draft.nodeId)]) : effectParameterHistoryLabel(
           findLayerEffect(before, draft.layerId, draft.nodeId),
           Object.keys(findLayerEffect(committed, draft.layerId, draft.nodeId)?.params ?? {}).filter((name) =>
             !Object.is(findLayerEffect(before, draft.layerId, draft.nodeId)?.params[name],
