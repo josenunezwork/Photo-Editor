@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { projectSavePresentationText, type ProjectSaveAttempt, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { useEditorStore } from '@/state/editorStore';
@@ -36,8 +36,9 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
   const destination = actions?.readProjectSaveDestination() ?? null;
   const attempt = actions?.readProjectSaveAttempt() ?? null;
   const pending = saving || attempt?.pending === true;
-  const repeatNeedsReview = attempt !== null && !attempt.pending;
+  const repeatNeedsReview = needsAcknowledgement(attempt);
   const canSave = !pending && (!repeatNeedsReview || acknowledged === attempt);
+  const reviewBoxId = useId();
 
   useLayoutEffect(() => {
     const ownership = ownershipRef.current;
@@ -57,10 +58,12 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
     ownershipRef.current.retired = true;
     onClose();
   };
+  const mayStart = () => isCurrentVisit() && !ownershipRef.current.submitting && actions !== null
+    && actions.readProjectSaveAttempt()?.pending !== true;
+  // Save Again over an uncertain result needs the tick; Save Project As makes a separate copy and never does.
   const mayRecover = () => {
-    const latest = actions?.readProjectSaveAttempt();
-    return isCurrentVisit() && !ownershipRef.current.submitting && actions !== null
-      && latest?.pending !== true && (!latest || acknowledged === latest);
+    const latest = actions?.readProjectSaveAttempt() ?? null;
+    return mayStart() && (!needsAcknowledgement(latest) || acknowledged === latest);
   };
 
   const save = async () => {
@@ -82,7 +85,7 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
     }
   };
   const openSaveAs = async () => {
-    if (collectionStatus ? !isCurrentVisit() || pending : !mayRecover()) return;
+    if (collectionStatus ? !isCurrentVisit() || pending : !mayStart()) return;
     const state = useEditorStore.getState();
     if (!state.document) return;
     const link = getProjectDocumentLink(state.document.id);
@@ -197,7 +200,7 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
           {shortened ? <p>{COPY.abbreviated}</p> : null}
         </div>
       </details>
-      {repeatNeedsReview && attempt ? <div className="space-y-2 rounded border border-warn-border bg-warn-surface p-3">
+      {repeatNeedsReview && attempt ? <div id={reviewBoxId} className="space-y-2 rounded border border-warn-border bg-warn-surface p-3">
         <p>{attempt.outcome?.delivery === 'on-disk' ? COPY.repeatDisk
           : attempt.outcome ? COPY.repeatDownload : COPY.missingReceipt}</p>
         <label className="flex items-start gap-2">
@@ -212,13 +215,21 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
       {requestError ? <p role="alert" className="break-words rounded border border-danger bg-danger-surface p-3">{requestError}</p> : null}
       <div className={`${DIALOG_FOOTER_CLASS} flex-wrap`}>
         <button type="button" ref={closeButtonRef} className={buttonClass} onClick={close}>{COPY.close}</button>
-        <button type="button" className={buttonClass} aria-disabled={!canSave} onClick={openSaveAs}>{COPY.saveAs}</button>
-        <button type="button" className={primaryButtonClass} aria-disabled={!canSave} onClick={() => { void save(); }}>
+        <button type="button" className={buttonClass} aria-disabled={pending} onClick={() => { void openSaveAs(); }}>{COPY.saveAs}</button>
+        <button type="button" className={primaryButtonClass} aria-disabled={!canSave} onClick={() => { void save(); }}
+          aria-describedby={!pending && !canSave ? reviewBoxId : undefined} title={!pending && !canSave ? COPY.saveAgainGated : undefined}>
           {pending ? COPY.saving : attempt ? COPY.saveAgain : COPY.save}
         </button>
       </div>
     </div>
   </Dialog>;
+}
+
+/** Only an uncertain finished save asks for a check before Save Again: no outcome, an unconfirmed download, or unfinished editor steps. */
+function needsAcknowledgement(attempt: Readonly<ProjectSaveAttempt> | null): boolean {
+  if (attempt === null || attempt.pending) return false;
+  const outcome = attempt.outcome;
+  return !outcome || outcome.delivery === 'download-unconfirmed' || outcome.editorCompletion === 'needs-review';
 }
 
 /** A presentation copy ends in the ellipsis only when projectSavePresentationText cut it. */
