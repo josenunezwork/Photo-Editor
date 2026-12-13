@@ -57,7 +57,7 @@ describe('a part the plan declined flags the photo as partly done', () => {
     const f = fixture(true);
     await f.controller.start(f.input);
     const view = f.controller.getSnapshot();
-    const selected = view.candidates.find(candidate => candidate.id === view.selectedCandidateId);
+    const selected = view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null;
     console.info(`[declinedPartial] plain phase=${p.phase} unmet=${p.unmet.length} | declined phase=${view.phase} reason=${view.terminalReason} unmet=${JSON.stringify(view.unmet)} review=${selected?.review} canKeep=${canKeepGeneralImageSelection({ selected, view })}`);
     // Without a declined part the run is unchanged: ready, nothing unmet.
     expect(p.phase).toBe('ready');
