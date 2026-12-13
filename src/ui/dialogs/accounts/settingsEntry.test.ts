@@ -17,9 +17,20 @@ describe('settings entry', () => {
 
   it('Cmd+, opens settings in the page too (desktop only)', () => {
     const onOpen = vi.fn();
-    renderHook(() => useOpenSettingsEvent(onOpen));
+    const { unmount } = renderHook(() => useOpenSettingsEvent(onOpen, true));
     window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', metaKey: true }));
     expect(onOpen).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it('on the web Ctrl+, stays the browser\'s: no new shortcut', () => {
+    const onOpen = vi.fn();
+    const { unmount } = renderHook(() => useOpenSettingsEvent(onOpen, false));
+    const event = new KeyboardEvent('keydown', { key: ',', ctrlKey: true, cancelable: true });
+    window.dispatchEvent(event);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+    unmount();
   });
 
   it('the header says GIMPshop on desktop and keeps GIMPshop Web on the web', () => {

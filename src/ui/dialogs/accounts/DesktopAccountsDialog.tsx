@@ -50,7 +50,7 @@ export function DesktopAccountsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={COPY.title} description={COPY.description}
       surfaceWidthClass="w-[min(620px,calc(100vw-32px))]">
-      <div className="grid gap-4 text-[12px] text-secondary" data-desktop-accounts="true">
+      <div className="grid gap-4 pt-2 text-[12px] text-secondary" data-desktop-accounts="true">
         {host.keys !== null ? <Section heading={COPY.keysHeading} id="accounts-keys">
           {state.keys?.saved === null ? <p role="status">{COPY.keysUnreadable}</p> : null}
           {DESKTOP_KEY_PROVIDERS.map(provider => <KeyRow key={provider} provider={provider}

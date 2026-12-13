@@ -1,5 +1,5 @@
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
-import { appHeaderName, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
+import { appHeaderName, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { closeMaskCommand, useMaskCommandStore, runMaskCommand } from '@/ui/dialogs/maskCommandStore';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
@@ -750,8 +750,9 @@ export function MenuBar() {
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [recentDialogOpen, setRecentDialogOpen] = useState(false);
   const [preferencesDialogOpen, setPreferencesDialogOpen] = useState(false);
-  const [preferencesOnAccounts, setPreferencesOnAccounts] = useState(false);
-  useOpenSettingsEvent(() => { setPreferencesOnAccounts(true); setPreferencesDialogOpen(true); });
+  // Each Settings… (Cmd+,) bumps the request so Accounts opens again even when nothing else changed.
+  const [accountsRequest, setAccountsRequest] = useState(0);
+  useOpenSettingsEvent(() => setAccountsRequest(request => request + 1), isDesktopAccountsHost(getPlatformHost()));
   const [newLayerDialogOpen, setNewLayerDialogOpen] = useState(false);
   const [newGroupDialogOpen, setNewGroupDialogOpen] = useState(false);
   const layerDuplicateWorkflow = useLayerDuplicateWorkflow();
@@ -2794,7 +2795,7 @@ export function MenuBar() {
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           { label: '-' },
-          { label: 'Preferences…', opensDialog: true, onSelect: () => { setPreferencesOnAccounts(false); setPreferencesDialogOpen(true); } },
+          { label: 'Preferences…', opensDialog: true, onSelect: () => setPreferencesDialogOpen(true) },
         ],
       },
       {
@@ -4547,7 +4548,7 @@ export function MenuBar() {
             copyReason={detachedProjectName ? PROJECT_LINKED_COPY.photoRemoved(detachedProjectName) : undefined}
           />
           <PreferencesDialog
-            accountsOnOpen={preferencesOnAccounts}
+            accountsRequest={accountsRequest}
             appearance={appearance}
             experienceMode={experienceMode}
             canResetWorkspace={canResetWorkspace}

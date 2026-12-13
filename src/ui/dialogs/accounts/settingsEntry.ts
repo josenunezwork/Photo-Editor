@@ -19,19 +19,19 @@ export function appHeaderName(host: Pick<PlatformHost, 'keys' | 'accounts'>): st
 /** A quiet first-run line for Start (see the lane report's UI request). */
 export const setupAccountsHint = Object.freeze({ text: 'Ask and Automate use an AI account.', action: 'Set up…' });
 
-/** Calls `onOpen` for the shell's Settings… item and for Cmd+, in the page. */
-export function useOpenSettingsEvent(onOpen: () => void): void {
+/** Calls `onOpen` for the shell's Settings… item and, on desktop only, for Cmd+, in the page. */
+export function useOpenSettingsEvent(onOpen: () => void, desktop: boolean): void {
   const latest = useRef(onOpen);
   latest.current = onOpen;
   useEffect(() => {
     const open = () => latest.current();
     const key = (event: KeyboardEvent) => {
-      if (event.key !== ',' || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+      if (!desktop || event.key !== ',' || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
       event.preventDefault();
       open();
     };
     window.addEventListener(OPEN_SETTINGS_EVENT, open);
     window.addEventListener('keydown', key);
     return () => { window.removeEventListener(OPEN_SETTINGS_EVENT, open); window.removeEventListener('keydown', key); };
-  }, []);
+  }, [desktop]);
 }
