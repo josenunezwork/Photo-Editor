@@ -19,7 +19,9 @@ export function projectRunAutomationRouteV1(automation: RecordedAutomationV1): P
 export function projectRunAutomationBlockerV1(automation: RecordedAutomationV1): ProjectRunAutomationBlockerV1 | null {
   const compiled = compileRecordedForReplayV1(automation);
   if (compiled.documentSteps.length) {
-    return compiled.documentSteps.some(entry => entry.step.type === 'add-text-layer') ? 'adds-text' : 'needs-the-editor';
+    const types = compiled.documentSteps.map(entry => entry.step.type);
+    if (types.includes('add-text-layer')) return 'adds-text';
+    return types.includes('resize-canvas') ? 'resizes-canvas' : 'needs-the-editor';
   }
   if (compiled.unrepeatable.length) return 'cannot-repeat';
   if (recordedBatchRouteV1(compiled) === 'recipe-batch') return 'nothing-to-do';

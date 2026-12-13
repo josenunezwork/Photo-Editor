@@ -70,11 +70,22 @@ describe('project Run Automation… routing', () => {
     render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={onRoute} onOpenInEditor={onOpenInEditor} storage={storageWith([sampleRecordedAutomationJson(), roleOnly])} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Bright product with sale text' }));
     expect(onRoute).not.toHaveBeenCalled();
-    expect(screen.getByRole('status').textContent).toBe(PROJECT_RUN_AUTOMATION_COPY.refused['adds-text']);
+    expect(screen.getByRole('status').textContent).toBe(`Bright product with sale text${PROJECT_RUN_AUTOMATION_COPY.refused['adds-text']}`);
     // No per-row line that names a different screen.
     expect(screen.queryByText('Opens Make These Consistent')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: PROJECT_RUN_AUTOMATION_COPY.openInEditor }));
     expect(onOpenInEditor).toHaveBeenCalledTimes(1);
+  });
+
+  it('a canvas resize is refused for its canvas size, not as a layer change, and the line names the automation (fable)', async () => {
+    const resize = { ...roleOnly, id: 'c1', name: 'Square canvas', steps: [{ id: 's2', say: 'Resize the canvas', from: { historyIndex: 1, producer: 'operator-resize-canvas' }, kind: 'document', literal: { type: 'resize-canvas', width: 800, height: 800, anchor: 'center' }, binding: { kind: 'literal' }, status: 'decided' }] } as unknown as RecordedAutomationV1;
+    expect(projectRunAutomationBlockerV1(resize)).toBe('resizes-canvas');
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={vi.fn()} storage={storageWith([resize, roleOnly])} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Square canvas' }));
+    const line = screen.getByRole('status').textContent!;
+    expect(line).not.toMatch(/layers/);
+    expect(line).toMatch(/Square canvas/);
+    expect(line).toMatch(/canvas size/);
   });
 
   it('names the reason: unrepeatable steps and empty automations', () => {

@@ -300,7 +300,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     const firstPhoto = recipeTargets[0]?.id;
     // Known from the steps alone: the runner would hold every photo, so there is no run to offer.
     if (blocker) return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
-      <ProjectRunAutomationRefusal blocker={blocker} />
+      <ProjectRunAutomationRefusal blocker={blocker} name={automation.name} />
       {onOpenInEditor && firstPhoto ? <div><button className={BUTTON} type="button"
         onClick={event => onOpenInEditor(firstPhoto, event.currentTarget)}>{RUN_COPY.openInEditor}</button></div> : null}
     </section>;

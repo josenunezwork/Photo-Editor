@@ -18,7 +18,8 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   /** Why a chosen automation can't run on a whole project, known from its steps before any photo is read. */
   refused: Object.freeze({
     'adds-text': 'This automation adds text, which needs the editor.',
-    'needs-the-editor': 'This automation changes layers, which needs the editor.',
+    'resizes-canvas': 'This automation changes the canvas size, which needs the editor.',
+    'needs-the-editor': 'This automation has a step that needs the editor.',
     'cannot-repeat': "This automation has a step that can't be repeated on other photos.",
     'nothing-to-do': 'This automation has no steps that change a photo.',
   } satisfies Record<ProjectRunAutomationBlockerV1, string>),
@@ -42,7 +43,7 @@ export interface ProjectRunAutomationRouteV1 {
   readonly automationId: string;
 }
 
-export type ProjectRunAutomationBlockerV1 = 'adds-text' | 'needs-the-editor' | 'cannot-repeat' | 'nothing-to-do';
+export type ProjectRunAutomationBlockerV1 = 'adds-text' | 'resizes-canvas' | 'needs-the-editor' | 'cannot-repeat' | 'nothing-to-do';
 
 /** The quiet line for stored rows this version skips (kept in storage, never shown as choices). */
 export function projectRunAutomationUnreadableRowsCopy(count: number): string {

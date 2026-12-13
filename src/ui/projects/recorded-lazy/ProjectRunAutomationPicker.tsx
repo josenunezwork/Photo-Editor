@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Ban, CircleSlash, Info, Layers, Type, type LucideIcon } from 'lucide-react';
+import { Ban, CircleSlash, Info, Layers, Scaling, Type, type LucideIcon } from 'lucide-react';
 
 import type { RecordedAutomationInventory, RecordedAutomationStorageLike } from '@/lib/automation/recorded/recordedAutomationStorage';
 import { Dialog } from '@/ui/primitives';
@@ -12,14 +12,14 @@ type RouteOf = (automation: RecordedAutomationV1) => ProjectRunAutomationRouteV1
 type BlockerOf = (automation: RecordedAutomationV1) => ProjectRunAutomationBlockerV1 | null;
 
 const REFUSAL_ICON: Readonly<Record<ProjectRunAutomationBlockerV1, LucideIcon>> = {
-  'adds-text': Type, 'needs-the-editor': Layers, 'cannot-repeat': Ban, 'nothing-to-do': CircleSlash,
+  'adds-text': Type, 'resizes-canvas': Scaling, 'needs-the-editor': Layers, 'cannot-repeat': Ban, 'nothing-to-do': CircleSlash,
 };
 
 /** The one honest line for an automation that can't run on a whole project, with its reason's icon. */
-export function ProjectRunAutomationRefusal({ blocker }: { blocker: ProjectRunAutomationBlockerV1 }) {
+export function ProjectRunAutomationRefusal({ blocker, name }: { blocker: ProjectRunAutomationBlockerV1; name: string }) {
   const Icon = REFUSAL_ICON[blocker];
   return <p className="flex items-center gap-2 text-[12px] text-secondary" role="status">
-    <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />{PROJECT_RUN_AUTOMATION_COPY.refused[blocker]}
+    <Icon aria-hidden="true" className="h-4 w-4 shrink-0" /><span className="font-medium text-primary">{name}</span>{PROJECT_RUN_AUTOMATION_COPY.refused[blocker]}
   </p>;
 }
 
@@ -52,7 +52,7 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, s
     : []), [loaded]);
   // Rows this version skips stay in storage untouched; the picker only counts them.
   const skipped = inventory?.status === 'readable' ? inventory.unreadableRows.length : 0;
-  const [refused, setRefused] = useState<ProjectRunAutomationBlockerV1 | null>(null);
+  const [refused, setRefused] = useState<{ blocker: ProjectRunAutomationBlockerV1; name: string } | null>(null);
   const footer = (
     <>
       {refused && onOpenInEditor ? <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onOpenInEditor} type="button">{PROJECT_RUN_AUTOMATION_COPY.openInEditor}</button> : null}
@@ -68,14 +68,14 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, s
           <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{projectRunAutomationUnreadableRowsCopy(skipped)}
         </p>
       ) : null}
-      {refused ? <ProjectRunAutomationRefusal blocker={refused} /> : null}
+      {refused ? <ProjectRunAutomationRefusal blocker={refused.blocker} name={refused.name} /> : null}
       {rows.length > 0 ? (
         <ul className="space-y-1">
           {rows.map(({ automation, route }) => (
             <li key={automation.id}>
               <button className={ROW} type="button" onClick={() => {
                 const blocker = loaded!.blockerOf(automation);
-                if (blocker) setRefused(blocker);
+                if (blocker) setRefused({ blocker, name: automation.name });
                 else onRoute(route);
               }}>{automation.name}</button>
             </li>
