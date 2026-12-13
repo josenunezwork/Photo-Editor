@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "693ab90389eb9258d7314ce6e78de35c2ded9189",
-  "editorRevision": "693ab90389eb9258d7314ce6e78de35c2ded9189",
+  "qualifiedBase": "0abb1a18ec66b3e7c0417705ffaee3e6407fd55d",
+  "editorRevision": "0abb1a18ec66b3e7c0417705ffaee3e6407fd55d",
   "files": [
     {
       "path": "index.html",
@@ -17591,13 +17591,13 @@
     },
     {
       "path": "src/ui/projects/CullFilmstrip.tsx",
-      "sha256": "2209ed78a2d69e1eb947eb6be894db623bee79c1b4bf52b7bb80b87db162471d",
-      "bytes": 5744
+      "sha256": "dd8666f46cd3483ebd334fb19e6d750108f8419d1f612f164c22271b7dfe2c50",
+      "bytes": 5741
     },
     {
       "path": "src/ui/projects/CullMode.tsx",
-      "sha256": "494634a984d30aa3a7952218acc9611ab2c14aafd882986ba4a279e990e57adb",
-      "bytes": 52045
+      "sha256": "3b2f057c1dd6090633534744d089856f8757ef85deba5bc72f5bbdad1273d412",
+      "bytes": 52666
     },
     {
       "path": "src/ui/projects/CullPreviewCanvas.tsx",
@@ -18096,8 +18096,8 @@
     },
     {
       "path": "src/ui/projects/cullModeCopy.ts",
-      "sha256": "7179c3da6a92638d0d163090c330c390a1a216a090b75f4df9f215003b6d8545",
-      "bytes": 3479
+      "sha256": "532f52ad7cc6abad49d01f5774290f3d15ff7112df29445e67d90c8606380117",
+      "bytes": 3823
     },
     {
       "path": "src/ui/projects/cullPersistenceCopy.ts",
