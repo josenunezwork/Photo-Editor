@@ -6,12 +6,14 @@ import {
 } from '@/lib/export/workspace';
 import { sameExportWidthSetContext, type ExportWidthSetContext } from '@/ui/dialogs/ExportWidthSetOwner';
 import { projectExportQueue, type ExportQueueRow } from '@/ui/dialogs/exportWorkspaceModel';
-import { EXPORT_WIDTH_SET_COPY as COPY, exportWidthSetUnattainable } from './exportWidthSetCopy';
+import {
+  EXPORT_WIDTH_SET_COPY as COPY, exportWidthSetBadEntry, exportWidthSetTooMany, exportWidthSetUnattainable, exportWidthSetUpscale,
+} from './exportWidthSetCopy';
 
 export const EXPORT_WIDTH_SET_TEXT_LIMIT = 256;
 export const EXPORT_WIDTH_SET_FILENAME_LIMIT = 320;
 
-export interface ExportWidthSetRow extends ExportQueueRow { requestedWidth: number }
+export interface ExportWidthSetRow extends ExportQueueRow { requestedWidth: number; note: string | null }
 export interface ExportWidthSetPlan {
   readonly context: ExportWidthSetContext;
   readonly text: string;
@@ -36,9 +38,12 @@ export function reviewExportWidthSet(text: string, context: ExportWidthSetContex
       || !Number.isFinite(item.scale) || item.scale < MIN_EXPORT_SCALE || item.scale > MAX_EXPORT_SCALE || item.suffix.length > 32
       || queue.items.some((other, otherIndex) => index !== otherIndex && item.id === other.id))) return empty(COPY.invalidQueue);
   const parts = text.trim().split(/,\s*|\n/).map((part) => part.trim());
-  if (parts.length < 1 || parts.length > MAX_EXPORT_QUEUE_ITEMS
-    || parts.some((part) => !/^\d+$/.test(part) || !Number.isSafeInteger(Number(part)) || Number(part) < 1)) return empty(COPY.parse);
+  if (!text.trim()) return empty(COPY.parse);
+  const bad = parts.find((part) => !/^\d+$/.test(part) || !Number.isSafeInteger(Number(part)) || Number(part) < 1);
+  if (bad !== undefined) return empty(exportWidthSetBadEntry(bad));
+  if (parts.length < 1 || parts.length > MAX_EXPORT_QUEUE_ITEMS) return empty(exportWidthSetTooMany(parts.length));
   const widths = parts.map(Number);
+  const photoWidth = context.width;
   const targets = widths.map((requestedWidth, index) => ({
     id: index + 1,
     scale: exportScaleFromWidth(context.width, requestedWidth),
@@ -52,6 +57,7 @@ export function reviewExportWidthSet(text: string, context: ExportWidthSetContex
     const dimensions = exportTargetDimensions(context.width, context.height, row.scale);
     return {
       ...row, requestedWidth,
+      note: requestedWidth > photoWidth ? exportWidthSetUpscale(photoWidth, Math.round(requestedWidth / photoWidth * 100)) : null,
       error: requestedWidth > MAX_IMAGE_DATA_DIMENSION ? COPY.widthLimit
         : dimensions.width !== requestedWidth && dimensions.width !== null && dimensions.height !== null
           ? exportWidthSetUnattainable(dimensions.width, dimensions.height) : row.error,
