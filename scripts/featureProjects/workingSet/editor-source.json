@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "07ae7b16f2279cf8b555978bd2e720e52fa36427",
-  "editorRevision": "07ae7b16f2279cf8b555978bd2e720e52fa36427",
+  "qualifiedBase": "7febbbafaf896b72e703c5e98943bcdcb351e024",
+  "editorRevision": "7febbbafaf896b72e703c5e98943bcdcb351e024",
   "files": [
     {
       "path": "index.html",
@@ -17261,28 +17261,28 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx",
-      "sha256": "6a73d3ac128e2ba37a7f1564b02d4de6152b001b38a89e939441a8548dc83177",
-      "bytes": 11898
+      "sha256": "7bc1cfd4e140c741570e72d1def05852b163a49b857a220c12d67a2675368fd7",
+      "bytes": 14788
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx",
-      "sha256": "4424237a67e52b784667d40da754c61c474d5a6d86cde903f653f3eca2081850",
-      "bytes": 6105
+      "sha256": "275beb5abf48d05d7a4c3d9f6db1b29ce6dbed4d1104ec5f197ef886d5db9b8e",
+      "bytes": 6707
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationSheet.tsx",
-      "sha256": "eb65c591e1f2ba2280a5be3ca04d53c81e9a4a063d76e1c5172c368f1de23245",
-      "bytes": 13088
+      "sha256": "740b45dbcb366997dd887813ae19571970d779711a69d60d5c2345c8342bd9d2",
+      "bytes": 18721
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedSteerAskCard.tsx",
-      "sha256": "086be57d700aa01ab4234e6462a9e4a3c8bdf02ff73df7b4ca9c89b5675663a8",
-      "bytes": 6562
+      "sha256": "1d4c43856f6bc9f468e1c5fec190c8400eb77e6468a933e9a8500e94f6315d0c",
+      "bytes": 9266
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx",
-      "sha256": "e60e8f228ac3687cdefea8470b46e87426e1d94910ea74e03f2de9ac97d11cb2",
-      "bytes": 6023
+      "sha256": "789af0fe0ab0188fc8f8323eb4ff7ee4b88e5d87f7ed2ca4476bc664a80c4509",
+      "bytes": 7856
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedContextCapture.ts",
@@ -17296,8 +17296,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedSheetModel.ts",
-      "sha256": "89c39cdde548771ec6a00e63137ef674518939d55bdc98d8c20dcf93d3de9b26",
-      "bytes": 16772
+      "sha256": "d7d4aa5934cf4e0ed730b59ffc78034007ee013b22a0aa17812e5e38a3d524e6",
+      "bytes": 22682
     },
     {
       "path": "src/ui/panels/recorded-lazy/useRecordedAskSources.ts",
