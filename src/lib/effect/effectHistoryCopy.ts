@@ -1,4 +1,5 @@
 import { getOpDefinition } from '@/engine/ops/registry';
+import { countNoun } from '@/lib/shell/copyFormat';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
 export function effectParameterHistoryLabel(node: AdjustmentNode | null, parameterNames: readonly string[]): string {
@@ -13,5 +14,5 @@ export function effectOpacityHistoryLabel(nodes: readonly (AdjustmentNode | null
   const present = nodes.filter((node): node is AdjustmentNode => !!node);
   const names = new Set(present.map((node) => getOpDefinition(node.type).label));
   if (names.size === 1) return `Change ${[...names][0]} opacity`;
-  return present.length > 1 ? `Change opacity of ${present.length} effects` : 'Change effect opacity';
+  return present.length > 1 ? `Change opacity of ${countNoun(present.length, 'effect')}` : 'Change effect opacity';
 }
