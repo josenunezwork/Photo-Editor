@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3dc0b0ae41faa3ee6066ed1296b1b7c0e71d587a",
-  "editorRevision": "3dc0b0ae41faa3ee6066ed1296b1b7c0e71d587a",
+  "qualifiedBase": "8be37a4877107db21639a7810dd33ada203456cb",
+  "editorRevision": "8be37a4877107db21639a7810dd33ada203456cb",
   "files": [
     {
       "path": "index.html",
@@ -6481,8 +6481,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/roleProgram.ts",
-      "sha256": "934d1d2423d59a73773c6b490695a505ff4172c2d22a03b2696957986f1b9986",
-      "bytes": 104927
+      "sha256": "2350ff461864f8438c44fc06d7f7a074635a281623c09e50ed519df8194a26d1",
+      "bytes": 108076
     },
     {
       "path": "src/lib/automation/generalImage/roleProgramMemory.ts",
