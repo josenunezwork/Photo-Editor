@@ -170,12 +170,12 @@
     {
       "file": "src/lib/automation/generalImage/roleProgram.ts",
       "row": "5858b4d64ccdfdbff5202a7dd4524ce64639614bf10acecb75ff66fbaa138dbf",
-      "accepted": "5858b4d64ccdfdbff5202a7dd4524ce64639614bf10acecb75ff66fbaa138dbf"
+      "accepted": "87d7d3ee4e3865f072d3adc7cc8e7b514035801bd2420b89f0b66bcb16def81c"
     },
     {
       "file": "src/lib/automation/generalImage/roleProgramTypes.ts",
       "row": "4fa6237e435f85241d2a4779b46ec539d593c683d510702108d76d8d4c6d02d6",
-      "accepted": "4fa6237e435f85241d2a4779b46ec539d593c683d510702108d76d8d4c6d02d6"
+      "accepted": "64071fc616821b443111b647fdc5f067e1583a749c3eef8ab8a4aed52420d5df"
     },
     {
       "file": "src/lib/automation/generalImage/methodTypes.ts",
@@ -195,7 +195,7 @@
     {
       "file": "src/lib/automation/generalImage/matteExpr.ts",
       "row": "1591c4361b6f04ca5d7890ddd62daf2a1328fdc36c8e8f0a73ff988474462082",
-      "accepted": "1591c4361b6f04ca5d7890ddd62daf2a1328fdc36c8e8f0a73ff988474462082"
+      "accepted": "0d6493acfc879959aa58586249790d5cd1031ce895295df9417d80e93e512347"
     },
     {
       "file": "src/lib/automation/generalImage/groundingConfirmation.ts",
@@ -285,7 +285,7 @@
     {
       "file": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
       "row": "9f87627684d39ccd6aae89d79298f1b9a676de17db7c9f3e37f12d9a2bffb341",
-      "accepted": "9f87627684d39ccd6aae89d79298f1b9a676de17db7c9f3e37f12d9a2bffb341"
+      "accepted": "d40d27302ddd2001f7a6f60af77f4783a44889a4165e79846806c8a3051ded0b"
     },
     {
       "file": "src/lib/automation/generalImage/methodOutputs.ts",

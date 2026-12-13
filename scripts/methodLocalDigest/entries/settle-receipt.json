@@ -1,14 +1,17 @@
 {
-  "base": "c31b7f926444aadbd1b4cb755e072f25212924dd4aac495a2554dae64df72830",
-  "accepted": "aea3bece4c4bc019614074120a0862e1141dfe556956d649309b5b3ae28a4292",
+  "base": "aea3bece4c4bc019614074120a0862e1141dfe556956d649309b5b3ae28a4292",
+  "accepted": "122463c9513777b735156f4b79951e9c8b65286688de334e4444ecfb114a1fd3",
   "declarations": [
     {
-      "lane": "rec-personflag",
+      "lane": "rec-rectmask",
       "files": [
+        "src/lib/automation/generalImage/roleProgram.ts",
+        "src/lib/automation/generalImage/roleProgramTypes.ts",
+        "src/lib/automation/generalImage/matteExpr.ts",
         "src/lib/automation/generalImage/catalogueLayerRunner.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Strict project runs whose caller face check is clear no longer treat a few atlas body-outline pixels as a person: holds change (people-free products are released; a face or a body outline over 35% of the frame still holds)."
+      "kind": "equivalent",
+      "reason": "Adds a role-method { box } leaf compiled to a MatteExpr { rect } leaf; every change is a new branch reached only when a program holds that leaf, which no existing saved Look or method holds and the model-facing parser rejects. roleProgram.boxIdentity.test.ts pins parse, compile and goal-shape digests taken on main for box-free programs."
     }
   ],
   "legacyIdentity": []
