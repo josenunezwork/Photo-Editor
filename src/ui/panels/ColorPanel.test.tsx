@@ -1033,12 +1033,12 @@ describe('ColorPanel pinned picker readouts', () => {
     expect(useEditorStore.getState().pinnedColorSamplers).toHaveLength(1);
     expect(useEditorStore.getState().pinnedColorSamplers[0]).toMatchObject({
       hex: '#123456',
-      name: 'Pinned readout 1',
+      name: 'Saved pick 1',
       sampleSize: 3,
       source: 'merged',
     });
 
-    let rename = screen.getByRole<HTMLInputElement>('textbox', { name: 'Rename pinned readout Pinned readout 1' });
+    let rename = screen.getByRole<HTMLInputElement>('textbox', { name: 'Rename pinned readout Saved pick 1' });
     await user.clear(rename);
     await user.type(rename, 'Sky tone');
     await user.keyboard('{Enter}');

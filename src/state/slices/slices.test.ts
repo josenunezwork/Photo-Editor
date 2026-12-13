@@ -121,7 +121,7 @@ describe('color sampler slice', () => {
     const pinnedId = slice.pinLastPickedColor();
     expect(pinnedId).not.toBeNull();
     expect(get().pinnedColorSamplers).toHaveLength(1);
-    expect(get().pinnedColorSamplers[0]!.name).toBe('Pinned readout 1');
+    expect(get().pinnedColorSamplers[0]!.name).toBe('Saved pick 1');
 
     slice.renamePinnedColorSampler(pinnedId!, '  Sky tone  ');
     expect(get().pinnedColorSamplers[0]!.name).toBe('Sky tone');
