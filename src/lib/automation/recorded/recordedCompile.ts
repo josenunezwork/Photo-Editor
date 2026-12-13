@@ -155,9 +155,10 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
         // on a part of the source photo would land at the part's old place. Hold it until it is measured on the output.
         // Only a frame step says the output size; after a straighten or upscale a box has no grid to be placed on.
         // The causes are told apart so the sheet names the right one and offers another place only where it helps.
+        // A part box in the recorded where counts only when the binding keeps that where.
         const placeHeld = reframeStepId === null ? null
           : hasPartBox(step.literal.protect) ? 'protect-box'
-            : hasPartBox(step.literal.where) ? (reframe?.kind === 'frame' ? 'part-after-frame' : 'part-after-reframe')
+            : binding.kind !== 'relative-box' && binding.kind !== 'role' && hasPartBox(step.literal.where) ? (reframe?.kind === 'frame' ? 'part-after-frame' : 'part-after-reframe')
               : reframe?.kind !== 'frame' && binding.kind === 'relative-box' ? 'after-reframe'
                 : binding.kind === 'relative-box' && binding.of !== 'canvas' ? 'after-frame'
                   : null;
@@ -165,14 +166,16 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
           hold(step.id, placeHeld);
           continue;
         }
-        // A canvas box is placed by its own fractions, so a box under one pixel of the smallest draft grid (or of the
-        // frame's output grid when it runs after one) is held by the binder on every photo. A part box is judged on
-        // the placed rectangle, per photo.
-        if (binding.kind === 'relative-box' && binding.of === 'canvas'
-          && boxTooThinV1(binding, reframeStepId !== null && reframe?.kind === 'frame' ? reframe : null)) {
+        // A canvas box is placed by its own fractions, so a box under one pixel of the smallest draft grid is held by
+        // the binder on every photo. A part box is judged on the placed rectangle, per photo.
+        if (binding.kind === 'relative-box' && binding.of === 'canvas' && boxTooThinV1(binding, null)) {
           hold(step.id, 'thin', 'box-too-thin');
           continue;
         }
+        // Thin only on the recorded frame's output grid: held, but kept in the program, so a frame constraint that
+        // changes the output size hands it back to the binder, which judges it on the grid it really runs on.
+        const frameThin = binding.kind === 'relative-box' && binding.of === 'canvas'
+          && reframeStepId !== null && reframe?.kind === 'frame' && boxTooThinV1(binding, reframe);
         const target = reframeStepId === null ? pre : post;
         const limit = reframeStepId === null ? ROLE_PROGRAM_LIMITS.maxPreLayers : ROLE_PROGRAM_LIMITS.maxPostLayers;
         if (target.length >= limit) {
@@ -180,6 +183,7 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
           continue;
         }
         target.push(copy({ ...step.literal, where }) as RoleLayer);
+        if (frameThin) hold(step.id, 'thin', 'box-too-thin');
         if (binding.kind === 'relative-box') boxLayers.push({ stepId: step.id, layer: copy(step.literal), binding: copy(binding) });
         else layerSteps.push({ stepId: step.id, layerId: step.literal.id });
         continue;
@@ -235,6 +239,7 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
   let boxLayers = [...plan.boxLayers];
   const holds: RecordedHoldConstraintV1[] = [...plan.holds];
   const ignored: RecordedConstraintV1[] = [...plan.ignoredConstraints];
+  let frameResized = false;
   const layerIdOf = (stepId: string): string | null => plan.layerSteps.find((entry) => entry.stepId === stepId)?.layerId ?? null;
   const mapLayer = (layerId: string, change: (layer: RoleLayer) => RoleLayer | null): boolean => {
     let hit = false;
@@ -271,6 +276,7 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
         const base: FrameSpec = reframe?.kind === 'frame' ? reframe
           : { kind: 'frame', width: constraint.width, height: constraint.height, square: false, margin: null, marginPixels: null, subject: { role: 'subject' }, padding: 'auto' };
         reframe = { ...base, width: constraint.width, height: constraint.height, square: constraint.width === constraint.height, margin: constraint.margin, marginPixels: null };
+        frameResized = true;
         break;
       }
       case 'tone': {
@@ -323,6 +329,11 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
     roleProgram: roleProgram ?? (pre.length || post.length || reframe ? plan.roleProgram : null),
     documentSteps,
     boxLayers,
+    // A box held as thin on the recorded frame's grid only (it stayed in the program) is judged by the binder on the
+    // constrained output instead.
+    unrepeatable: frameResized
+      ? plan.unrepeatable.filter((entry) => !(entry.why === 'thin' && plan.boxLayers.some((box) => box.stepId === entry.stepId)))
+      : plan.unrepeatable,
     holds,
     ignoredConstraints: ignored,
   };
