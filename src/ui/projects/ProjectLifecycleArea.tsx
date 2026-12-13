@@ -10,32 +10,63 @@ import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 import { SECONDARY } from './projectButtonStyles';
 
 
-export function ProjectDeletionNotice() {
-  const id = useLibraryStore(state => state.lastDeletedProjectId);
-  const project = useLibraryStore(state => state.projects.find(item => item.id === id));
+/** The one lifecycle Undo bar: the most recent Archive or move to Recently deleted, named, with Undo and ⌘Z. */
+export function ProjectLifecycleNotice() {
+  const deletedId = useLibraryStore(state => state.lastDeletedProjectId);
+  const archivedId = useLibraryStore(state => state.lastArchivedProjectId);
+  const deleted = useLibraryStore(state => state.projects.find(item => item.id === deletedId && item.deletedAt !== undefined));
+  const archived = useLibraryStore(state => state.projects.find(item => item.id === archivedId && item.archivedAt !== undefined && item.deletedAt === undefined));
+  const notice = deleted ? { kind: 'deleted' as const, project: deleted } : archived ? { kind: 'archived' as const, project: archived } : null;
+  if (!notice) return null;
+  return <LifecycleUndoBar key={`${notice.kind}:${notice.project.id}`} kind={notice.kind} project={notice.project} />;
+}
+
+/** Kept for existing importers: the delete bar is now the lifecycle bar. */
+export const ProjectDeletionNotice = ProjectLifecycleNotice;
+
+/** Surfaces with their own Undo or text editing: the lifecycle Cmd+Z never acts inside them. */
+const OWNS_UNDO = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], canvas, '
+  + '[role="grid"], [role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], '
+  + '[data-project-doc-grid], [data-project-families-grid]';
+const OPEN_MODAL = '[role="dialog"][aria-modal="true"], [role="alertdialog"], [role="dialog"][data-state="open"]';
+function ownsUndo(target: EventTarget | null) {
+  return target instanceof HTMLElement && (target.isContentEditable || target.closest(OWNS_UNDO) !== null);
+}
+
+function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; project: LibraryProject }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const undo = async () => {
-    if (!id || busy) return;
+    if (busy) return;
     setBusy(true); setError(false);
-    try { await useLibraryStore.getState().restoreDeletedProject(id); }
+    try {
+      const library = useLibraryStore.getState();
+      if (kind === 'deleted') await library.restoreDeletedProject(project.id);
+      else await library.archiveProject(project.id, false);
+    }
     catch { setError(true); }
     finally { setBusy(false); }
   };
+  // Leaving the hub (or opening it from the editor) withdraws the offer, like opening a project.
+  useEffect(() => useEditorStore.subscribe((state, before) => {
+    if (state.hubOpen !== before.hubOpen) useLibraryStore.getState().clearLifecycleUndo();
+  }), []);
   useEffect(() => {
+    // Bubble phase, after every surface's own handler: one that handled Cmd+Z marks it
+    // defaultPrevented. Acts only on the hub's project list, never on a surface that owns Undo.
     const keydown = (event: KeyboardEvent) => {
-      const target = event.target;
-      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.key.toLowerCase() !== 'z'
-        || project?.deletedAt === undefined || !useEditorStore.getState().hubOpen
-        || (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, [role="dialog"], [role="alertdialog"]')))) return;
-      event.preventDefault(); event.stopPropagation(); void undo();
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey)
+        || event.key.toLowerCase() !== 'z' || !useEditorStore.getState().hubOpen || useLibraryStore.getState().hubProjectId !== null
+        || ownsUndo(event.target) || document.querySelector(OPEN_MODAL)) return;
+      event.preventDefault(); void undo();
     };
-    window.addEventListener('keydown', keydown, true);
-    return () => window.removeEventListener('keydown', keydown, true);
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
   });
-  if (!project || project.deletedAt === undefined) return null;
-  return <div className="flex flex-wrap items-center gap-2 border-b border-border bg-panel-raised px-4 py-2" data-project-deleted-notice>
-    <p className="text-[12px] text-primary" role="status">{COPY.deletedNotice} ·</p>
+  return <div className="flex flex-wrap items-center gap-2 border-b border-border bg-panel-raised px-4 py-2"
+    data-project-deleted-notice={kind === 'deleted' ? true : undefined} data-project-lifecycle-notice={kind}>
+    <p className="min-w-0 max-w-full truncate text-[12px] text-primary" role="status" title={project.name}>
+      {kind === 'deleted' ? COPY.deletedNotice(project.name) : COPY.archivedNotice(project.name)}</p>
     <button className={SECONDARY} disabled={busy} onClick={() => void undo()} type="button">{COPY.undo}</button>
     {error ? <p className="text-[12px] text-primary" role="alert">{COPY.failure}</p> : null}
   </div>;

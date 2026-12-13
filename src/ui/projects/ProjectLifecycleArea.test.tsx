@@ -31,7 +31,8 @@ it('offers immediate Undo and Cmd+Z without taking text-field Undo', async () =>
   useEditorStore.setState({ hubOpen: true });
   useLibraryStore.setState({ projects: [project], lastDeletedProjectId: project.id, restoreDeletedProject: restore });
   render(<><ProjectDeletionNotice /><input aria-label="Notes" /></>);
-  expect(screen.getByText(COPY.deletedNotice + ' ·')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe(COPY.deletedNotice(project.name));
+  expect(screen.getByRole('status').textContent).not.toContain('·');
   fireEvent.keyDown(screen.getByLabelText('Notes'), { key: 'z', metaKey: true });
   expect(restore).not.toHaveBeenCalled();
   fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
@@ -51,4 +52,37 @@ it('shows the shared empty state, without its box or the long retention paragrap
   expect(screen.getByText(COPY.emptyArchivedDescription)).toBeTruthy();
   expect(screen.queryByText(COPY.archivedDescription)).toBeNull();
   expect(container.querySelector('[data-lifecycle-empty="archived"] .border')).toBeNull();
+});
+it('names the archived project, Undo unarchives it, and Cmd+Z follows the same rules', async () => {
+  const archive = vi.fn(async () => {});
+  const restore = vi.fn(async () => {});
+  useEditorStore.setState({ hubOpen: true });
+  const archived = { ...project, id: 'archived', name: 'Spring line', deletedAt: undefined, archivedAt: 2 };
+  useLibraryStore.setState({ projects: [archived], lastDeletedProjectId: null, lastArchivedProjectId: archived.id, archiveProject: archive, restoreDeletedProject: restore });
+  render(<><ProjectDeletionNotice /><input aria-label="Notes" /></>);
+  expect(screen.getByRole('status').textContent).toBe(COPY.archivedNotice('Spring line'));
+  expect(document.querySelector('[data-project-lifecycle-notice="archived"]')).not.toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.undo }));
+  await waitFor(() => expect(archive).toHaveBeenCalledWith('archived', false));
+  fireEvent.keyDown(screen.getByLabelText('Notes'), { key: 'z', metaKey: true });
+  expect(archive).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+  await waitFor(() => expect(archive).toHaveBeenCalledTimes(2));
+  expect(restore).not.toHaveBeenCalled();
+});
+it('shows nothing once the archived project is back, deleted, or gone, and only the most recent action', () => {
+  useEditorStore.setState({ hubOpen: true });
+  const base = { ...project, id: 'a', name: 'Spring line', deletedAt: undefined };
+  for (const projects of [[base], [{ ...base, archivedAt: 2, deletedAt: 3 }], []]) {
+    useLibraryStore.setState({ projects, lastDeletedProjectId: null, lastArchivedProjectId: 'a' });
+    const view = render(<ProjectDeletionNotice />);
+    expect(screen.queryByRole('status')).toBeNull();
+    view.unmount();
+  }
+  // Deleted wins when the store still names both (it never should).
+  useLibraryStore.setState({ projects: [{ ...base, id: 'd', name: 'Gone', deletedAt: 4 }, { ...base, archivedAt: 2 }],
+    lastDeletedProjectId: 'd', lastArchivedProjectId: 'a' });
+  render(<ProjectDeletionNotice />);
+  expect(screen.getAllByRole('status')).toHaveLength(1);
+  expect(screen.getByRole('status').textContent).toBe(COPY.deletedNotice('Gone'));
 });

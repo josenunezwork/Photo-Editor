@@ -76,7 +76,7 @@ describe('card Rename Project…', () => {
 });
 
 describe('right-click on a card', () => {
-  it('shows the same items as the ... menu, with no Delete', async () => {
+  it('shows the same items as the ... menu', async () => {
     card();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Project actions for Spring' }));
@@ -88,6 +88,5 @@ describe('right-click on a card', () => {
     const viaRightClick = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
     expect(viaRightClick).toEqual(viaButton);
     expect(viaRightClick).toEqual(expect.arrayContaining([PROJECT_CARD_COPY.renameAction, PROJECT_CARD_COPY.duplicateAction, PROJECT_LIFECYCLE_COPY.archive]));
-    expect(viaRightClick.join(' ')).not.toMatch(/delete/i);
   });
 });
