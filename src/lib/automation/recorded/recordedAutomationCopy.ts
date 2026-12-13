@@ -113,7 +113,7 @@ export function recordedQuoteFontFamilyV1(family: string): string {
 const FONT_NAME_MAX = 60;
 /** Controls, format characters (bidi overrides and isolates, zero-width, BOM), default-ignorables (Hangul fillers, variation
  * selectors, U+034F), the braille blank, lone surrogates, line/paragraph separators and quotes. */
-const FONT_NAME_DROP = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800\u3164\u115F\u1160\uFFA0\u034F"“”„‟″‶＂\u301D\u301E\u301F]/gu;
+const FONT_NAME_DROP = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800\u3164\u115F\u1160\uFFA0"“”„‟″‶＂\u301D\u301E\u301F]/gu;
 
 /** The font-missing hold naming its family: the first family of the list not ready (by `isReady`, else the first), unquoted,
  * invisible and quote characters dropped, at most 60 code points with an ellipsis. */
