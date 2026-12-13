@@ -76,14 +76,14 @@ describe('encoded byte measurement policy', () => {
   it('allows measured estimates for moderate source and target sizes', () => {
     expect(exportEstimateEligibility(2400, 1600, 2)).toEqual({
       eligible: true,
-      reason: 'Measured from a full-resolution compositor snapshot using the selected encoder settings.',
+      reason: 'Measured from the full-size image with these settings.',
     });
   });
 
   it('measures ordinary high-resolution photographs off the UI thread', () => {
     expect(exportEstimateEligibility(5000, 4000, 1)).toEqual({
       eligible: true,
-      reason: 'Measured from a full-resolution compositor snapshot using the selected encoder settings.',
+      reason: 'Measured from the full-size image with these settings.',
     });
   });
 
