@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "477593b1a4d9e506ab4a68347f656af6c66ee4ba",
-  "editorRevision": "477593b1a4d9e506ab4a68347f656af6c66ee4ba",
+  "qualifiedBase": "6f88b183e7243a163d1b21453f88596b6bbf89ba",
+  "editorRevision": "6f88b183e7243a163d1b21453f88596b6bbf89ba",
   "files": [
     {
       "path": "index.html",
@@ -16011,8 +16011,8 @@
     },
     {
       "path": "src/ui/layout/DocumentTabStrip.tsx",
-      "sha256": "b2dbb8d79273020711e0f2c371f35d5d129ad8394a98bb869758c736d9d76b8d",
-      "bytes": 26384
+      "sha256": "189885a7c943a79a89aa878d0678ab23470152afb0f353c7b06c55ba6eb166a8",
+      "bytes": 26727
     },
     {
       "path": "src/ui/layout/EditorChrome.tsx",
@@ -16316,8 +16316,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "7cafc8e9599d854a95c614625fb481e2bcd8ce64aa6110eb8263b82b92d5d660",
-      "bytes": 91819
+      "sha256": "eef54d839f14b4f81ef908b516817999e069ca4d8e4ad82d073faf4b2212f64f",
+      "bytes": 93734
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",
