@@ -21,7 +21,7 @@ import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { GHOST, PRIMARY, TINTED } from '@/ui/projects/projectButtonStyles';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
-import { projectDeliverableDocuments } from '@/ui/projects/projectDeliverableDocuments';
+import { projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
 import { ProjectWaitingReviewMenu } from '@/ui/projects/ProjectWaitingNotice';
 import type { ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
@@ -42,8 +42,8 @@ export interface CatalogueDelivery {
 
 /**
  * The newest export receipt for this project on this device and what changed since, read the way the old
- * delivery receipt bar read it: held and need-a-check photos are not delivered by the next export, so they
- * never count as changed.
+ * delivery receipt bar read it: held and need-a-check photos are not delivered by the next export, and culled
+ * rejects never exported were left out on purpose, so they never count as changed.
  */
 export function useCatalogueDelivery(
   project: Pick<LibraryProject, 'id' | 'createdAt'>,
@@ -54,7 +54,7 @@ export function useCatalogueDelivery(
   const heads = useSyncExternalStore(subscribeDelivery,
     () => readProjectDeliveryHeads(project.id, project.createdAt), () => readProjectDeliveryHeads(project.id, project.createdAt));
   const receipt = receipts.find(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt);
-  const changed = useMemo(() => heads ? diffProjectDeliveryState(projectDeliverableDocuments(documents, lookStates), heads).changedOrNew : null,
+  const changed = useMemo(() => heads ? diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, lookStates, heads), heads).changedOrNew : null,
     [documents, heads, lookStates]);
   return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed } : null, [changed, receipt]);
 }
