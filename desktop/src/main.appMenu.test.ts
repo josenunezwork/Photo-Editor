@@ -9,8 +9,10 @@ vi.mock('electron', () => ({
   BrowserWindow: {}, ipcMain: {}, session: {}, shell: {}, Menu: {},
 }));
 
-import { OPEN_SETTINGS_EVENT as PAGE_EVENT } from '../../src/ui/dialogs/accounts/settingsEntry';
 import { APP_MENU_NAME, OPEN_SETTINGS_EVENT, appMenuTemplate, openSettingsScript } from './main';
+
+// Literal copy of OPEN_SETTINGS_EVENT in src/ui/dialogs/accounts/settingsEntry.ts (desktop/ may not import src/).
+const PAGE_EVENT = 'gimpshop-open-settings';
 
 type Item = { label?: string; role?: string; accelerator?: string; click?: () => void; submenu?: Item[] };
 

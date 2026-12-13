@@ -310,9 +310,12 @@ describe('what the Library says about its own storage', () => {
     cleanup();
 
     persistedMock.mockResolvedValue(false);
-    renderSection();
-    await userEvent.click(await screen.findByRole('button', { name: PROJECTS_SECTION_COPY.moreActions }));
-    const keep = await screen.findByRole('menuitem', { name: LIBRARY_STORAGE_COPY.keepLabel });
+    const offered = renderSection();
+    // A direct icon control, not a one-item overflow menu.
+    const keep = await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel });
+    expect(keep.getAttribute('data-project-keep-on-device')).toBe('true');
+    expect(offered.container.querySelector('[data-project-more]')).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: LIBRARY_STORAGE_COPY.keepLabel })).toBeNull();
     // Reading the gate must never raise the browser's permission prompt.
     expect(requestMock).not.toHaveBeenCalled();
 
@@ -330,8 +333,7 @@ describe('what the Library says about its own storage', () => {
     expect(region).not.toBeNull();
     expect(region?.textContent).toBe('');
 
-    await userEvent.click(await screen.findByRole('button', { name: PROJECTS_SECTION_COPY.moreActions }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: LIBRARY_STORAGE_COPY.keepLabel }));
+    await userEvent.click(await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel }));
 
     await waitFor(() => {
       expect(

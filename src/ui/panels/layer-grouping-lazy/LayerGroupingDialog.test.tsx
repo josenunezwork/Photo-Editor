@@ -7,7 +7,7 @@ import { LAYER_GROUPING_REVIEW_COPY as COPY } from './layerGroupingReviewCopy';
 import { LAYER_GROUPING_WORKFLOW_COPY } from '@/ui/panels/layerGroupingWorkflowCopy';
 import { buildGroupingReview } from './layerGroupingReviewModel';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
 
 function props(): LayerGroupingDialogProps {
   const layer = createRasterLayer({ id: 'technical-layer-id', name: 'Retouch', width: 10, height: 10 });
@@ -23,10 +23,10 @@ it('leads with names and keeps identifiers and unchanged relationships behind cl
   expect(screen.getAllByText('Retouch', { exact: true })[0]!.closest('details')).toBeNull();
   const details = screen.getByText(COPY.details).closest('details')!;
   expect(details.open).toBe(false);
-  const identified = screen.getByTitle(COPY.identity('technical-layer-id'));
-  expect(identified.textContent).toBe('Retouch');
-  expect(identified.closest('details')).toBe(details);
+  // Details adds facts; it does not list the selected layer a second time.
+  expect(screen.getAllByText('Retouch', { exact: true })).toHaveLength(1);
   expect(screen.queryByText(/technical-layer-id/)).toBeNull();
+  expect(screen.getByText(COPY.image('Photo')).closest('details')).toBe(details);
   expect(screen.getByText(COPY.unchanged).closest('details')).toBe(details);
   expect(screen.queryByText(COPY.consequences)).toBeNull();
   expect(fixture.onApply).not.toHaveBeenCalled();
@@ -59,4 +59,26 @@ it('replaces only confirmed success with a compact visible result; uncertainty r
   expect((screen.getByRole('textbox', { name: COPY.name }) as HTMLInputElement).disabled).toBe(true);
   expect(screen.getByRole('status').textContent).toBe(LAYER_GROUPING_WORKFLOW_COPY.uncertain);
   expect((screen.getByRole('button', { name: COPY.apply }) as HTMLButtonElement).disabled).toBe(true);
+});
+it('shows each layer of a product shot once across the whole dialog', () => {
+  const size = { width: 40, height: 30 };
+  const layers = [
+    createRasterLayer({ id: 'bg', name: 'Backdrop photo', ...size }),
+    createGroupLayer({ id: 'product', name: 'Product', ...size }),
+    createRasterLayer({ id: 'shadow', name: 'Shadow', parentId: 'product', ...size }),
+    createRasterLayer({ id: 'bottle', name: 'Bottle', parentId: 'product', ...size }),
+    createAdjustmentLayer({ id: 'tone', name: 'Tone', parentId: 'product', clipToBelow: true, effects: [], ...size }),
+    createRasterLayer({ id: 'label', name: 'Label', parentId: 'product', ...size }),
+  ];
+  const shot = createDocument({ name: 'Bottle shot', ...size, layers, activeLayerId: 'bottle' });
+  const review = buildGroupingReview(shot, ['bottle']);
+  render(<LayerGroupingDialog {...props()} documentName={shot.name} review={review} />);
+  const dialog = document.querySelector('[data-layer-grouping-dialog]')!;
+  const lines = [...dialog.querySelectorAll('p, h4')].map((node) => node.textContent ?? '');
+  expect(lines.filter((line) => line === 'Product → Bottle')).toHaveLength(1);
+  expect(lines.filter((line) => line === 'Product → Tone')).toHaveLength(1);
+  const text = dialog.textContent ?? '';
+  expect(text.split('Bottle').length - 1).toBe(3); // the layer row, Tone's before line, and the image name
+  expect(text).toContain(COPY.above('Tone'));
+  expect(text).toContain(COPY.below('Shadow'));
 });

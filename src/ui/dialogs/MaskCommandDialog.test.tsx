@@ -45,8 +45,10 @@ describe('mask property dialog', () => {
     const before = state().document; const count = state().history.undoStack.length;
     fireEvent.click(screen.getByRole('button', { name: COPY.setFeather }));
     expect(state().document).toBe(before); expect(state().history.undoStack).toHaveLength(count);
-    expect(screen.getByText(COPY.unavailable)).toBeTruthy();
-    expect((screen.getByRole('button', { name: COPY.setFeather }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe(COPY.unavailable);
+    const action = screen.getByRole('button', { name: COPY.setFeather });
+    expect(action.getAttribute('aria-disabled')).toBe('true');
+    expect(action.getAttribute('title')).toBe(COPY.unavailable);
   });
   it('submits on Enter in the number field with one undoable edit', () => {
     open('feather');
@@ -71,7 +73,9 @@ describe('mask property dialog', () => {
   });
   it('names Copy Mask and explains why it is unavailable without a destination', () => {
     openMaskCommand('copyTo', 'a'); render(<TooltipProvider><MaskCommandDialog request={useMaskCommandStore.getState().request!} /></TooltipProvider>);
-    expect((screen.getByRole('button', { name: COPY.copyMask }) as HTMLButtonElement).disabled).toBe(true);
+    const action = screen.getByRole('button', { name: COPY.copyMask });
+    expect(action.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(action.getAttribute('aria-describedby')!)?.textContent).toBe(COPY.noDestination);
     expect(screen.getByRole('status').textContent).toBe(COPY.noDestination);
   });
 });

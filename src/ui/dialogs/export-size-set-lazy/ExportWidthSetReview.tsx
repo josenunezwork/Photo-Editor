@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { exportScaleLabel } from '@/lib/export/workspace';
@@ -32,7 +32,8 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
   const [notice, setNotice] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const containerRef = useRef<HTMLElement>(null);
-  const guardRef = useRef({ composing: false, retired: false, applying: false });
+  const returnRef = useRef<HTMLButtonElement>(null);
+  const guardRef = useRef({ composing: false, retired: false, applying: false, focusInside: false });
   const plan = review?.plan ?? null;
   const applied = review?.phase === 'applied';
   const retired = review?.phase === 'retired' || guardRef.current.retired;
@@ -60,6 +61,13 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
     }
   }, [context, expected, review]);
 
+  // Once the list is replaced the proposal is history: hide it and hand focus to Back to Sizes.
+  useEffect(() => {
+    if (!applied || !guardRef.current.focusInside) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || containerRef.current?.contains(active)) returnRef.current?.focus();
+  }, [applied]);
+
   const reviewWidths = () => {
     if (guardRef.current.composing || guardRef.current.retired || guardRef.current.applying) return;
     const current = getCurrent();
@@ -78,6 +86,7 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
     if (guardRef.current.composing || guardRef.current.retired || guardRef.current.applying
       || review?.phase !== 'reviewed' || review.plan.error || review.plan.text !== text) return;
     guardRef.current.applying = true;
+    guardRef.current.focusInside = Boolean(containerRef.current?.contains(document.activeElement));
     const reviewed = review.plan;
     const replacement = onApply(reviewed.context, reviewed.rows,
       (current, targets) => exportWidthSetPlanIsCurrent(reviewed, current, targets));
@@ -94,6 +103,7 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
   return <section className="space-y-3 rounded border border-control bg-input p-3" id="export-width-set-review" ref={containerRef} aria-labelledby="export-width-set-title">
     <h3 className="text-[12px] font-semibold text-primary" id="export-width-set-title">{COPY.title}</h3>
     <p className="text-[11px] leading-4 text-secondary" id="export-width-set-description">{COPY.description}</p>
+    {applied ? null : <>
     <label className="block space-y-1 text-[11px] text-primary">
       <span>{COPY.widths}</span>
       <textarea aria-describedby="export-width-set-description export-width-set-limits" aria-invalid={Boolean(plan?.error)}
@@ -129,6 +139,7 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
         {plan.rows.map((row, index) => <li className={'rounded border p-2 ' + (row.error ? 'border-danger bg-danger-surface' : 'border-border bg-panel')} key={index}>
           <p className="numeric mb-1 text-[11px] text-primary">{COPY.requested + ': ' + exportWidthSetRequested(row.requestedWidth)}</p>
           <SizeDescription row={row} />
+          {row.note ? <p className="mt-1 text-[11px] leading-4 text-secondary" data-width-set-note="">{row.note}</p> : null}
           {row.error ? <p className="mt-1 text-[11px] leading-4 text-primary">{row.error}</p> : null}
         </li>)}
       </ol>
@@ -137,13 +148,14 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
     </> : null}
     <p className="text-[10px] leading-4 text-secondary">{COPY.queueOnly}</p>
     <p className="text-[10px] leading-4 text-secondary">{COPY.receipts}</p>
+    </>}
     <p className="text-[11px] leading-4 text-primary" role="status">{notice}</p>
     {review?.phase === 'applied' && context.queue !== review.replacement ? <p className="text-[11px] leading-4 text-secondary">{COPY.changedAfterApply}</p> : null}
     <div className="flex flex-wrap gap-2">
-      <button className={BUTTON_CLASS + ' border-action-border bg-action text-white hover:bg-action-hover'}
+      {applied ? null : <button className={BUTTON_CLASS + ' border-action-border bg-action text-white hover:bg-action-hover'}
         disabled={retired || applied || pending || !plan || Boolean(plan.error) || plan.text !== text}
-        onClick={replace} type="button">{COPY.replace}</button>
-      <button className={BUTTON_CLASS} onClick={(event) => {
+        onClick={replace} type="button">{COPY.replace}</button>}
+      <button className={BUTTON_CLASS} ref={returnRef} onClick={(event) => {
         if (guardRef.current.composing || pending || !containerRef.current?.contains(event.currentTarget)) return;
         onReturn(event.currentTarget);
       }} type="button">{applied || retired ? COPY.return : COPY.cancel}</button>

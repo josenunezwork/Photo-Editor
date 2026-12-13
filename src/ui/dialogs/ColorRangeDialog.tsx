@@ -85,7 +85,8 @@ export function ColorRangeDialog({
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          onSubmit();
+          // The action stays focusable while unavailable, so refuse here too.
+          if (!noDocument) onSubmit();
         }}
       >
         <div className={ROW_CLASS}>
@@ -166,7 +167,7 @@ export function ColorRangeDialog({
             {COPY.noDocumentReason}
           </p>
         ) : null}
-        <DialogButtons actionLabel={COPY.action} disabled={noDocument} onCancel={() => onOpenChange(false)} />
+        <DialogButtons actionLabel={COPY.action} disabled={noDocument} disabledReason={COPY.noDocumentReason} onCancel={() => onOpenChange(false)} />
       </form>
     </Dialog>
   );

@@ -183,6 +183,12 @@ export const namespaceProofCounters = { followed: 0 };
 /** Rule 12 evidence for the read forms: namespace uses read through assignment destructuring, and through a cast/parens/`!`. */
 export const namespaceFormCounters = { assignment: 0, unwrapped: 0 };
 
+/** Built-ins on `Object` that store nothing and call nothing on their one argument (no function, no getter). */
+export const OBJECT_SEAL_BUILTINS: readonly string[] = ['freeze', 'seal', 'preventExtensions'];
+
+/** Rule 12 evidence: `Object.freeze`-style calls whose argument was not treated as run now, and seen through as containers. */
+export const objectSealProofCounters = { skipped: 0, seen: 0 };
+
 /** Re-export hops the proof follows before it gives up on a name (a real barrel chain is 1-3 deep). */
 export const BARREL_FOLLOW_DEPTH = 16;
 
@@ -512,6 +518,30 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       return at;
     };
     const localFunctions = new Map<string, import('typescript').SignatureDeclaration>();
+    // `Object` declared or imported anywhere in the module: then `Object.freeze` may be anything (u-desktopbundle).
+    let objectShadowed = false;
+    const findObjectBinding = (node: import('typescript').Node): void => {
+      if (objectShadowed) return;
+      if (ts.isIdentifier(node) && node.text === 'Object') {
+        const parent = node.parent;
+        if ((ts.isVariableDeclaration(parent) || ts.isParameter(parent) || ts.isFunctionDeclaration(parent) || ts.isClassDeclaration(parent)
+          || ts.isBindingElement(parent) || ts.isImportClause(parent) || ts.isNamespaceImport(parent) || ts.isEnumDeclaration(parent)
+          || ts.isModuleDeclaration(parent)) && parent.name === node) objectShadowed = true;
+        if (ts.isImportSpecifier(parent) && parent.name === node) objectShadowed = true;
+      }
+      ts.forEachChild(node, findObjectBinding);
+    };
+    findObjectBinding(source);
+    /**
+     * `Object.freeze(x)` / `Object.seal(x)` / `Object.preventExtensions(x)`: built-ins that run no function and no
+     * getter of x (u-desktopbundle). Their argument is not "passed to a load-time call"; the result is x itself.
+     */
+    const isPlainObjectSeal = (node: import('typescript').Node): node is import('typescript').CallExpression => {
+      if (objectShadowed || !ts.isCallExpression(node) || node.arguments.length !== 1) return false;
+      const callee = unwrap(node.expression);
+      return ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === 'Object'
+        && OBJECT_SEAL_BUILTINS.includes(callee.name.text);
+    };
     /** Module-level object literals by binding name, so `o.g()` / `o['g']()` resolve to the function in slot g (u-chunkcalls2). */
     const objects = new Map<string, import('typescript').ObjectLiteralExpression>();
     /** Module-level classes by name (declarations and `const K = class { … }`), so `new K()` and `K.m()` resolve (u-chunkcalls3). */
@@ -702,6 +732,7 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
         return [{ cls: base, isStatic }];
       }
       if (ts.isNewExpression(at)) { const cls = classOf(at.expression); return cls === undefined ? [] : [{ cls, isStatic: false }]; }
+      if (isPlainObjectSeal(at)) { objectSealProofCounters.seen++; return containersOf(at.arguments[0]!, depth + 1); }
       if (ts.isIdentifier(at)) {
         const scoped = scopedContainers(at, depth);
         if (scoped !== undefined) return scoped;
@@ -936,7 +967,8 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
         const indirect = viaMethod || members !== undefined || ts.isCallExpression(callee) || (ts.isIdentifier(callee) && aliasNames.has(callee.text));
         for (const target of members ?? [functionOf(named)]) follow(target, indirect);
         if (ts.isNewExpression(node)) followClass(classOf(callee));
-        for (const argument of node.arguments ?? []) followArgument(argument);
+        if (isPlainObjectSeal(node)) objectSealProofCounters.skipped++;
+        else for (const argument of node.arguments ?? []) followArgument(argument);
       }
       ts.forEachChild(node, reach);
     };

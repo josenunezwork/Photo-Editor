@@ -88,7 +88,8 @@ describe('DesktopAccountsDialog', () => {
     expect(within(row('[data-cli-row="agy"]')).getByText(COPY.notInstalled)).toBeTruthy();
     expect(screen.getByText(SANDBOX_COPY.stopped)).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.startSandbox })).toBeTruthy();
-    expect(screen.getByText(COPY.nativeModels['not-configured'])).toBeTruthy();
+    // Mac GPU models not set up needs nothing from the person, so nothing shows.
+    expect(document.querySelector('[data-engine-native]')).toBeNull();
     expect(screen.getByRole('option', { name: 'OpenAI API key · costs per request' })).toBeTruthy();
     // The key-use switch shows the shell's value, off.
     expect(screen.getByRole('switch', { name: COPY.keyUse }).getAttribute('aria-checked')).toBe('false');

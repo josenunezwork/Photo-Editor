@@ -88,8 +88,8 @@ describe('DesktopAccountsDialog status glyphs', () => {
     expect(icon(row('[data-cli-row="gemini"]'), 'cant-tell')).toBeTruthy();
     expect(icon(row('[data-cli-row="agy"]'), 'missing')).toBeTruthy();
     expect(within(row('[data-cli-row="agy"]')).getByText(COPY.notInstalled)).toBeTruthy();
-    // Each section heading carries its glyph; the native-models row says its state in words only.
-    expect(icon(row('[data-engine-native]'), 'chip-off')).toBeNull();
+    // Each section heading carries its glyph; the default native-models state (not set up) shows no row at all.
+    expect(document.querySelector('[data-engine-native]')).toBeNull();
     expect(icon(row('#accounts-keys'), 'lock')).toBeTruthy();
     expect(icon(row('#accounts-clis'), 'terminal')).toBeTruthy();
     expect(icon(row('#accounts-engine'), 'chip')).toBeTruthy();
@@ -104,7 +104,7 @@ describe('DesktopAccountsDialog status glyphs', () => {
       ['[data-key-row="openai"]', 'Saved · ends in 0000', 'Ends in 0000'],
       ['[data-cli-row="claude"]', 'Installed · Signed in', COPY.signedIn],
       ['[data-cli-row="codex"]', 'Installed · Not signed in', COPY.notSignedIn],
-      ['[data-cli-row="gemini"]', 'Installed · Can’t tell', 'Installed · Can’t tell'],
+      ['[data-cli-row="gemini"]', 'Installed · Sign-in not confirmed', 'Installed · Sign-in not confirmed'],
       ['[data-cli-row="agy"]', COPY.notInstalled, COPY.notInstalled],
     ] as const;
     for (const [selector, full, shown] of cases) {

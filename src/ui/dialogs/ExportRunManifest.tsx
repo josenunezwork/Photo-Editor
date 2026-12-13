@@ -1,3 +1,5 @@
+import { CircleCheck, CircleMinus, Clock, LoaderCircle, TriangleAlert, type LucideIcon } from 'lucide-react';
+
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ExportRunRecord } from './exportWorkspaceModel';
@@ -8,6 +10,24 @@ import { EXPORT_SOURCE_REVIEW_COPY, exportReviewedSourceLabel } from './exportSo
 import { exportByteLimitSummary } from './exportByteLimitCopy';
 import type { ExportRemainingRevisionPlan } from './exportRemainingRevisionModel';
 import { EXPORT_REMAINING_REVISION_COPY as REVISION_COPY, exportRemainingRevisionChange, exportRemainingRevisionSummary } from './exportRemainingRevisionCopy';
+
+type ManifestStatusTone = 'done' | 'busy' | 'warn' | 'waiting' | 'skipped';
+const STATUS_ICON: Record<ManifestStatusTone, { Icon: LucideIcon; className: string }> = {
+  done: { Icon: CircleCheck, className: 'text-success' },
+  busy: { Icon: LoaderCircle, className: 'animate-spin text-accent motion-reduce:animate-none' },
+  warn: { Icon: TriangleAlert, className: 'text-warn' },
+  waiting: { Icon: Clock, className: 'text-muted' },
+  skipped: { Icon: CircleMinus, className: 'text-muted' },
+};
+
+/** The per-file status reads at a glance; the icon carries the same words as the line beside it. */
+function ManifestStatus({ tone, label, prefix }: { tone: ManifestStatusTone; label: string; prefix: string }) {
+  const { Icon, className } = STATUS_ICON[tone];
+  return <p className="flex items-center gap-1 text-secondary" data-export-file-status={tone}>
+    <span className="inline-flex shrink-0" title={label}><Icon aria-hidden="true" className={'h-3.5 w-3.5 ' + className} /></span>
+    <span>{prefix + label}</span>
+  </p>;
+}
 
 export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, revision = null, onDecision }: {
   run: ExportRunRecord;
@@ -38,10 +58,10 @@ export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, 
           const file = run.files[index]!;
           const change = revision?.changes.find((entry) => entry.index === index);
           const uncertain = file.hadUnconfirmedRequest && file.status !== 'download-requested';
-          const status = file.status === 'download-requested' ? COPY.downloadRequested
-            : run.outcome === 'running' && index === run.activeIndex ? stopRequested ? COPY.stopping : COPY.encoding
-              : file.status === 'request-unconfirmed' ? COPY.unconfirmed
-                : run.outcome === 'running' && file.decision !== 'omit' ? COPY.waiting : COPY.notRequested;
+          const [status, tone]: [string, ManifestStatusTone] = file.status === 'download-requested' ? [COPY.downloadRequested, 'done']
+            : run.outcome === 'running' && index === run.activeIndex ? [stopRequested ? COPY.stopping : COPY.encoding, 'busy']
+              : file.status === 'request-unconfirmed' ? [COPY.unconfirmed, 'warn']
+                : run.outcome === 'running' && file.decision !== 'omit' ? [COPY.waiting, 'waiting'] : [COPY.notRequested, 'skipped'];
           return <li className="rounded border border-border bg-input p-2 text-[10px] leading-4" key={index}>
             <p className="break-all text-primary">{file.fileName}</p>
             <p className="text-secondary">{COPY.planned}: {dimensionText(target.width, target.height)}</p>
@@ -51,7 +71,7 @@ export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, 
             <p className="text-secondary">{target.metadata ? EXPORT_FORMAT_SET_COPY.metadataIncluded : COPY.noMetadata}</p>
             <p className="text-secondary">{exportByteLimitSummary(target.maxBytes)}</p>
             {change ? <p className="text-primary">{REVISION_COPY.proposal}: {exportRemainingRevisionChange(change)}</p> : null}
-            <p className="text-secondary">{file.hadUnconfirmedRequest && file.status === 'not-requested' ? COPY.latestAttempt + ': ' : ''}{status}</p>
+            <ManifestStatus label={status} prefix={file.hadUnconfirmedRequest && file.status === 'not-requested' ? COPY.latestAttempt + ': ' : ''} tone={tone} />
             {file.reason ? <p className="break-words text-primary">{file.sourceChanged ? EXPORT_SOURCE_REVIEW_COPY.stopped : file.reason}</p> : null}
             {file.hadUnconfirmedRequest ? <p className="text-secondary">{COPY.earlierUnconfirmed}</p> : null}
             {uncertain ? <div className="mt-2 space-y-2">

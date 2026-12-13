@@ -40,9 +40,11 @@ export interface DesktopAccountsState {
   readonly setup: DesktopEngineSetup | null;
   /** The engine runs now, so a changed key switch needs a restart. */
   readonly engineRunning: boolean;
+  /** The first reads after opening (keys, tools, setup) have all answered or failed, so the rows are in place. */
+  readonly loaded: boolean;
 }
 
-const EMPTY: DesktopAccountsState = Object.freeze({ keys: null, clis: null, checkingClis: false, setup: null, engineRunning: false });
+const EMPTY: DesktopAccountsState = Object.freeze({ keys: null, clis: null, checkingClis: false, setup: null, engineRunning: false, loaded: false });
 
 /** Whether this host can show the Accounts dialog at all. */
 export function hasDesktopAccounts(host: PlatformHost): boolean {
@@ -98,10 +100,15 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
 
   useEffect(() => {
     if (!open) return undefined;
-    void reloadKeys();
-    void checkClis(false);
+    patch({ loaded: false });
     const seq = setupSeq.current;
-    void readSetup(host).then(setup => { if (setup !== null && seq === setupSeq.current) patch({ setup }); });
+    // `loaded` belongs to this open: reads from an earlier open that settle late never mark it.
+    let current = true;
+    void Promise.allSettled([
+      reloadKeys(),
+      checkClis(false),
+      readSetup(host).then(setup => { if (setup !== null && seq === setupSeq.current) patch({ setup }); }),
+    ]).then(() => { if (current) patch({ loaded: true }); });
     const accounts = host.accounts;
     let detach = null as (() => void) | null;
     try { detach = accounts?.onChanged(list => patch({ clis: list })) ?? null; } catch { detach = null; }
@@ -116,6 +123,9 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
     const onFocus = () => { void checkClis(true); };
     window.addEventListener('focus', onFocus);
     return () => {
+      // Closed (or a new host): the next open starts unloaded, so its focus step waits for its own reads.
+      current = false;
+      patch({ loaded: false });
       window.removeEventListener('focus', onFocus);
       try { detach?.(); } catch { /* Already gone. */ }
       try { detachEngine?.(); } catch { /* Already gone. */ }

@@ -656,16 +656,16 @@ describe('text option metadata', () => {
 
 describe('paintToolStatusText', () => {
   it('formats brush settings with pixel size and percentages', () => {
-    expect(paintToolStatusText('brush', paintOptions)).toBe('Size 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10%');
+    expect(paintToolStatusText('brush', paintOptions)).toBe('Size 48 px · Hardness 80% · Opacity 100% · Flow 35% · Spacing 10%');
   });
 
   it('shows pencil as hard-edged regardless of the shared hardness option', () => {
-    expect(paintToolStatusText('pencil', { ...paintOptions, brushHardness: 12 })).toBe('Size 48 px · Hard 100% · Opac 100% · Flow 35% · Spc 10%');
+    expect(paintToolStatusText('pencil', { ...paintOptions, brushHardness: 12 })).toBe('Size 48 px · Hardness 100% · Opacity 100% · Flow 35% · Spacing 10%');
   });
 
   it('includes clone alignment and source mode', () => {
     expect(paintToolStatusText('clone', { ...paintOptions, cloneAligned: true, cloneSampleMerged: true })).toBe(
-      'Size 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10% · Aligned · Merged',
+      'Size 48 px · Hardness 80% · Opacity 100% · Flow 35% · Spacing 10% · Aligned · Merged',
     );
   });
 
@@ -674,10 +674,10 @@ describe('paintToolStatusText', () => {
   // (never rendered there, never read by the bounded-spot path).
   it('gives heal its own chip without clone’s alignment, flow or spacing', () => {
     expect(paintToolStatusText('heal', { ...paintOptions, cloneAligned: true, cloneSampleMerged: true })).toBe(
-      'Size 48 px · Hard 80% · Opac 100% · Merged',
+      'Size 48 px · Hardness 80% · Opacity 100% · Merged',
     );
     expect(paintToolStatusText('heal', { ...paintOptions, cloneAligned: true })).toBe(
-      'Size 48 px · Hard 80% · Opac 100% · Layer',
+      'Size 48 px · Hardness 80% · Opacity 100% · Layer',
     );
     expect(paintToolStatusText('heal', paintOptions)).not.toBe(paintToolStatusText('clone', paintOptions));
   });
@@ -693,16 +693,16 @@ describe('paintToolStatusText', () => {
   });
 
   it('summarizes tonal modes and keeps smudge controls honest', () => {
-    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'burn', dodgeBurnRange: 'shadows', dodgeBurnExposure: 60 })).toContain('Burn · Shadows · Exp 60%');
+    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'burn', dodgeBurnRange: 'shadows', dodgeBurnExposure: 60 })).toContain('Burn · Shadows · Exposure 60%');
     expect(paintToolStatusText('sponge', { ...paintOptions, spongeMode: 'desaturate', spongeRate: 40 })).toContain('Desaturate · Rate 40%');
     expect(paintToolStatusText('blurSharpen', { ...paintOptions, blurSharpenMode: 'sharpen', blurSharpenRate: 70 })).toContain('Sharpen · Rate 70%');
-    expect(paintToolStatusText('smudge', { ...paintOptions, smudgeRate: 80 })).toBe('Smudge · Rate 80% · Size 48 px · Hard 80% · Spc 10%');
+    expect(paintToolStatusText('smudge', { ...paintOptions, smudgeRate: 80 })).toBe('Smudge · Rate 80% · Size 48 px · Hardness 80% · Spacing 10%');
   });
 
   it('names the tonal range in the words its own toggle renders', () => {
     // The chip and the pill both used to print the stored enum, so a Dodge user
     // read `highlights` beside a ToggleGroup that says `Highlights`.
-    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).toContain('Dodge · Highlights · Exp 50%');
+    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).toContain('Dodge · Highlights · Exposure 50%');
     expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).not.toContain('highlights');
   });
 
@@ -792,10 +792,10 @@ describe('healToolGuideText', () => {
   it('derives its threshold and its diameter from heal’s own limits', () => {
     expect(HEAL_AUTOMATIC_MAX_DIAMETER).toBe(SPOT_HEAL_AUTOMATIC_MAX_RADIUS * 2);
     expect(healToolGuideText({ ...paintOptions, brushSize: 12 })).toBe(
-      'Finds its own source · Layer sample · Blends texture · 12 px · Hard 80% · Opac 100%',
+      'Finds its own source · Layer sample · Blends texture · 12 px · Hardness 80% · Opacity 100%',
     );
     expect(healToolGuideText({ ...paintOptions, brushSize: 256, cloneSampleMerged: true })).toBe(
-      altKey + '-click or Set source · Merged sample · Blends texture · ' + HEAL_MAX_DIAMETER.toString() + ' px · Hard 80% · Opac 100%',
+      altKey + '-click or Set source · Merged sample · Blends texture · ' + HEAL_MAX_DIAMETER.toString() + ' px · Hardness 80% · Opacity 100%',
     );
   });
 });
@@ -1521,4 +1521,14 @@ it('reports quad position and dimensions after a handle transform', () => {
     quad: { corners: [{ x: 120, y: 50 }, { x: 320, y: 50 }, { x: 320, y: 210 }, { x: 120, y: 210 }] as const } };
   expect(geometryToolGuideText('transform', layer)).toBe('200 × 160 px');
   expect(geometryToolGuideTooltip('transform', layer)).toContain('x 120, y 50 · 200 × 160 px');
+});
+
+describe('paint chip vocabulary', () => {
+  it('spells slider labels out and never uses clipped abbreviations', () => {
+    expect(paintToolStatusText('brush', paintOptions)).toBe('Size 48 px · Hardness 80% · Opacity 100% · Flow 35% · Spacing 10%');
+    for (const tool of ['brush', 'pencil', 'eraser', 'clone', 'heal', 'smudge', 'dodgeBurn'] as const) {
+      const chip = paintToolStatusText(tool, paintOptions) ?? '';
+      expect(chip).not.toMatch(/Opac |Spc |Hard \d|Exp \d/);
+    }
+  });
 });

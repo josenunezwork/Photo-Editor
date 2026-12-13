@@ -30,7 +30,6 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   title: 'Projects',
   loading: 'Loading projects…',
   sortLabel: 'Sort:',
-  moreActions: 'More project actions',
   emptyTitle: 'No projects yet',
   emptyDescription: 'Group a folder of photos to review and edit together.',
   newProject: 'New Project',

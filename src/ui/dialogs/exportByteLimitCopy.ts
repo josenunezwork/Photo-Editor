@@ -18,7 +18,7 @@ export const EXPORT_BYTE_LIMIT_COPY = {
 } as const;
 
 export function exportByteLimitSummary(maxBytes: number | undefined): string {
-  return maxBytes === undefined ? 'Maximum per file: unlimited.' : `Maximum per file: ${countNoun(maxBytes, 'byte')}.`;
+  return maxBytes === undefined ? 'No file size limit.' : `File size limit: ${countNoun(maxBytes, 'byte')}.`;
 }
 
 export function exportByteLimitPreview(byteSize: number, maxBytes: number): string {
