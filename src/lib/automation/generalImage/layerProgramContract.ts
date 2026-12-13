@@ -784,55 +784,74 @@ export function parseMatteExpr(value: unknown, depth = 0, onDepthLimit?: () => v
   return parseMatteExprWith(value, depth, onDepthLimit, false);
 }
 
+/**
+ * Trusted-program parse options. `allowRect` admits the `{ rect }` leaf, which only a host-compiled program (saved role
+ * method, recorded automation) carries; model replies and the wire context never pass it, so they still refuse it.
+ */
+export type LayerProgramParseOptions = Readonly<{ allowRect?: boolean }>;
+
 /** A layer's `where` or `protect`: also admits the inner ring (negative px), which shrinks a matte by |px|. */
-export function parseLayerMatteExpr(value: unknown, depth = 0, onDepthLimit?: () => void): MatteExpr | null {
-  return parseMatteExprWith(value, depth, onDepthLimit, true);
+export function parseLayerMatteExpr(
+  value: unknown, depth = 0, onDepthLimit?: () => void, options: LayerProgramParseOptions = {},
+): MatteExpr | null {
+  return parseMatteExprWith(value, depth, onDepthLimit, true, options.allowRect === true);
 }
 
-function parseMatteExprWith(value: unknown, depth: number, onDepthLimit: (() => void) | undefined, innerRings: boolean): MatteExpr | null {
+const isRectEdge = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= 10_000;
+
+function parseMatteExprWith(
+  value: unknown, depth: number, onDepthLimit: (() => void) | undefined, innerRings: boolean, allowRect = false,
+): MatteExpr | null {
   if (depth > LIMIT.maxMatteDepth) {
     onDepthLimit?.();
     return null;
   }
   if (!isExactDataRecord(value)) return null;
+  if (Object.hasOwn(value, 'rect')) {
+    const v = allowRect ? readExactDataRecord(value, { required: ['rect'] }) : null;
+    const box = v ? readExactDataRecord(v.rect, { required: ['left', 'top', 'right', 'bottom'] }) : null;
+    if (!box || !isRectEdge(box.left) || !isRectEdge(box.top) || !isRectEdge(box.right) || !isRectEdge(box.bottom)
+      || box.left >= box.right || box.top >= box.bottom) return null;
+    return Object.freeze({ rect: Object.freeze({ left: box.left, top: box.top, right: box.right, bottom: box.bottom }) });
+  }
   if (Object.hasOwn(value, 'pick') || Object.hasOwn(value, 'part')) return parsePartRef(value);
   if (Object.hasOwn(value, 'union')) {
     const v = readExactDataRecord(value, { required: ['union'] });
     const items = v ? readDenseDataArray(v.union, LIMIT.maxMatteTerms) : null;
     if (!items || items.length < 1) return null;
-    const parsed = items.map(item => parseMatteExprWith(item, depth + 1, onDepthLimit, innerRings));
+    const parsed = items.map(item => parseMatteExprWith(item, depth + 1, onDepthLimit, innerRings, allowRect));
     return parsed.every(item => item !== null) ? Object.freeze({ union: Object.freeze(parsed as MatteExpr[]) }) : null;
   }
   if (Object.hasOwn(value, 'intersect')) {
     const v = readExactDataRecord(value, { required: ['intersect'] });
     const items = v ? readDenseDataArray(v.intersect, LIMIT.maxMatteTerms) : null;
     if (!items || items.length < 1) return null;
-    const parsed = items.map(item => parseMatteExprWith(item, depth + 1, onDepthLimit, innerRings));
+    const parsed = items.map(item => parseMatteExprWith(item, depth + 1, onDepthLimit, innerRings, allowRect));
     return parsed.every(item => item !== null) ? Object.freeze({ intersect: Object.freeze(parsed as MatteExpr[]) }) : null;
   }
   if (Object.hasOwn(value, 'minus')) {
     const v = readExactDataRecord(value, { required: ['minus'] });
     const pair = v ? readDenseDataArray(v.minus, 2) : null;
     if (!pair || pair.length !== 2) return null;
-    const left = parseMatteExprWith(pair[0], depth + 1, onDepthLimit, innerRings);
-    const right = parseMatteExprWith(pair[1], depth + 1, onDepthLimit, innerRings);
+    const left = parseMatteExprWith(pair[0], depth + 1, onDepthLimit, innerRings, allowRect);
+    const right = parseMatteExprWith(pair[1], depth + 1, onDepthLimit, innerRings, allowRect);
     return left && right ? Object.freeze({ minus: Object.freeze([left, right] as const) }) : null;
   }
   if (Object.hasOwn(value, 'ring')) {
     const v = readExactDataRecord(value, { required: ['ring', 'px'] });
-    const inner = v ? parseMatteExprWith(v.ring, depth + 1, onDepthLimit, innerRings) : null;
+    const inner = v ? parseMatteExprWith(v.ring, depth + 1, onDepthLimit, innerRings, allowRect) : null;
     // A negative px is the inner ring (`matteExpr.computeRing`): `{ ring: A, px: -k }` is the band k px inside A.
     return v && inner && safeInt(v.px, innerRings ? -LIMIT.maxRingPx : 1, LIMIT.maxRingPx) && v.px !== 0
       ? Object.freeze({ ring: inner, px: v.px }) : null;
   }
   if (Object.hasOwn(value, 'holesOf')) {
     const v = readExactDataRecord(value, { required: ['holesOf'] });
-    const inner = v ? parseMatteExprWith(v.holesOf, depth + 1, onDepthLimit, innerRings) : null;
+    const inner = v ? parseMatteExprWith(v.holesOf, depth + 1, onDepthLimit, innerRings, allowRect) : null;
     return inner ? Object.freeze({ holesOf: inner }) : null;
   }
   if (Object.hasOwn(value, 'not')) {
     const v = readExactDataRecord(value, { required: ['not'] });
-    const inner = v ? parseMatteExprWith(v.not, depth + 1, onDepthLimit, innerRings) : null;
+    const inner = v ? parseMatteExprWith(v.not, depth + 1, onDepthLimit, innerRings, allowRect) : null;
     return inner ? Object.freeze({ not: inner }) : null;
   }
   return null;
@@ -1092,13 +1111,14 @@ function parseAdjustmentNodeValue(
 export function parseLayer(
   value: unknown,
   allowedAdjustOps: readonly LayerProgramAdjustOp[] = LAYER_PROGRAM_PARSED_ADJUST_OPS,
+  options: LayerProgramParseOptions = {},
 ): Layer | null {
   if (!isExactDataRecord(value)) return null;
   if (value.kind === 'adjust') {
     const v = readExactDataRecord(value, { required: ['id', 'kind', 'where', 'node'], optional: ['protect'] });
     if (!v || !safeId(v.id)) return null;
-    const where = parseLayerMatteExpr(v.where);
-    const protect = v.protect === undefined || v.protect === null ? undefined : parseLayerMatteExpr(v.protect);
+    const where = parseLayerMatteExpr(v.where, 0, undefined, options);
+    const protect = v.protect === undefined || v.protect === null ? undefined : parseLayerMatteExpr(v.protect, 0, undefined, options);
     const node = parseAdjustmentNodeValue(v.node, allowedAdjustOps);
     if (!where || (v.protect !== undefined && v.protect !== null && !protect) || !node) return null;
     return Object.freeze({
@@ -1112,8 +1132,8 @@ export function parseLayer(
   if (value.kind === 'patch') {
     const v = readExactDataRecord(value, { required: ['id', 'kind', 'where', 'source', 'detail'], optional: ['protect', 'over', 'blend'] });
     if (!v || !safeId(v.id)) return null;
-    const where = parseLayerMatteExpr(v.where);
-    const protect = v.protect === undefined || v.protect === null ? undefined : parseLayerMatteExpr(v.protect);
+    const where = parseLayerMatteExpr(v.where, 0, undefined, options);
+    const protect = v.protect === undefined || v.protect === null ? undefined : parseLayerMatteExpr(v.protect, 0, undefined, options);
     const over = v.over === undefined || v.over === null ? undefined : safeId(v.over) ? v.over : null;
     const source = parseSource(v.source);
     const blend = v.blend === undefined || v.blend === null ? undefined : parseBlendSpec(v.blend);
@@ -1351,7 +1371,8 @@ export function parseDoubt(value: unknown): Doubt | null {
   });
 }
 
-export function parseLayerProgram(value: unknown): LayerProgram | null {
+/** Parses a whole program; pass `{ allowRect: true }` only for a host-compiled program (see `LayerProgramParseOptions`). */
+export function parseLayerProgram(value: unknown, options: LayerProgramParseOptions = {}): LayerProgram | null {
   const v = readExactDataRecord(value, {
     required: ['programId', 'sourceSha256', 'steerEpoch', 'intent', 'queries', 'pre', 'reframe', 'post', 'attempts'],
   });
@@ -1363,8 +1384,8 @@ export function parseLayerProgram(value: unknown): LayerProgram | null {
   const rawPost = readDenseDataArray(v.post, LIMIT.maxPostLayers);
   const attempts = parseAttempts(v.attempts);
   if (!intent || !queries || !rawPre || !rawPost || !attempts) return null;
-  const pre = rawPre.map(item => parseLayer(item));
-  const post = rawPost.map(item => parseLayer(item));
+  const pre = rawPre.map(item => parseLayer(item, undefined, options));
+  const post = rawPost.map(item => parseLayer(item, undefined, options));
   const reframe = v.reframe === null ? null : parseReframeSpec(v.reframe);
   if (pre.some(l => l === null) || post.some(l => l === null) || (v.reframe !== null && !reframe)) return null;
   const program = Object.freeze({
