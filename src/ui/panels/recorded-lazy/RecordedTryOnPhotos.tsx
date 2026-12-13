@@ -67,7 +67,6 @@ function Thumb({ label, pixels }: { label: string; pixels: { width: number; heig
   );
 }
 
-/** "Try on 3 photos": before/after thumbnails and a ✓ or ✗ with its reason per step. Nothing is saved. */
 /** A photo that has not opened by then counts as unreadable, so Try always finishes. */
 export const RECORDED_TRY_DECODE_TIMEOUT_MS = 20_000;
 
@@ -81,6 +80,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+/** "Try on 3 photos": before/after thumbnails and a ✓ or ✗ with its reason per step. Nothing is saved. */
 export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhotoV1, decodeTimeoutMs = RECORDED_TRY_DECODE_TIMEOUT_MS }: {
   automation: RecordedAutomationV1;
   decode?: (file: File) => Promise<RecordedReplayDraftInputV1>;

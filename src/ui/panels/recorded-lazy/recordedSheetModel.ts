@@ -498,7 +498,6 @@ export interface RecordedCheckSuggestionV1 {
   readonly binding: RecordedBindingV1;
 }
 
-/** Only the answers that point somewhere other than the step's current place; nothing is applied here. */
 /** The line for a check with no suggestion: says how many of the asked steps the model answered, never more. */
 export function recordedCheckNoChangeCopyV1(
   askedStepIds: readonly string[],
@@ -511,6 +510,7 @@ export function recordedCheckNoChangeCopyV1(
     : 'The model answered ' + answered + ' of ' + asked.size + ' steps and suggested no changes to them.';
 }
 
+/** Only the answers that point somewhere other than the step's current place; nothing is applied here. */
 export function recordedCheckSuggestionsV1(
   steps: readonly RecordedStepV1[],
   answer: Readonly<{ answers: readonly Readonly<{ stepId: string; choice: number }>[] }>,

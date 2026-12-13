@@ -1043,11 +1043,6 @@ export function contactShadowBoxesFor(scene: LayerProgramWireScene): Readonly<{ 
 }
 
 /**
- * Bridges L1's working-grid `resolveMatte` (which returns tight `roi` with full-grid `alpha`/`band`)
- * to L2's `executeLayerProgram` and L1's `runSource` (which require `alpha`/`band` to match `roi`
- * and include the surround ring inside the crop).
- */
-/**
  * Re-parses a host-built candidate (repair splice, retained local layers) of `base`. A `{ rect }` is admitted only when
  * it is identical to one `base` already carried (compiled on-device from a role method or recorded automation): a
  * candidate never adds, moves or widens a fixed place.
