@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "960882fb0fc5c4f51a50e9db6b83c546de44dcb0",
-  "editorRevision": "960882fb0fc5c4f51a50e9db6b83c546de44dcb0",
+  "qualifiedBase": "b0d371b39dbef64564e09893920364fd01abab94",
+  "editorRevision": "b0d371b39dbef64564e09893920364fd01abab94",
   "files": [
     {
       "path": "index.html",
@@ -17696,8 +17696,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDocumentSelectionToolbar.tsx",
-      "sha256": "e80ee81a9910cb9718d0b3ba3a81370b4d02451d89b192f5b14f8b0f8b13287f",
-      "bytes": 13571
+      "sha256": "2ddf92611ec24e3657df3a19855cc1510e0fab50784673cc547b1e9d0973e842",
+      "bytes": 15639
     },
     {
       "path": "src/ui/projects/ProjectDuplicateDialog.tsx",
@@ -17876,8 +17876,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog.tsx",
-      "sha256": "8f0dab58fcade815478a9e1247c49721c81a93c8c66a7f6775fa22a0df92361f",
-      "bytes": 67198
+      "sha256": "e99f3512980f4c8ef9e8831549fe477ee8d3e61c8e3eb6d67dc5a0ab785545d2",
+      "bytes": 70120
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportAltTextCopy.ts",
@@ -17906,8 +17906,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportReviewCopy.ts",
-      "sha256": "4129a922f43b5d4f547288c13a42806c3345c78cb21e7dd695bb7b4a330538cc",
-      "bytes": 16956
+      "sha256": "5cb4e87fe7d650039201896286d96d63ed94396176ac228447e659b56140ba41",
+      "bytes": 17561
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/catalogueQuickExport.ts",
@@ -19036,8 +19036,8 @@
     },
     {
       "path": "src/ui/projects/projectDetailCopy.ts",
-      "sha256": "1ad285c8247f23452085ab2246d45c42063743f2aa497aeae313e3ad77491103",
-      "bytes": 14659
+      "sha256": "7b2e15f47facd7282f1226bccfc517f81a0c50ce25e39012bace4c92ea1e8af3",
+      "bytes": 14802
     },
     {
       "path": "src/ui/projects/projectDetailEscape.ts",
