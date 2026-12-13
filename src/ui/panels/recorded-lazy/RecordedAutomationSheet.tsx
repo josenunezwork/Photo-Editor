@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 
 import {
   RECORDED_STEP_STATUS_COPY,
@@ -26,6 +26,8 @@ import {
   type RecordedAskSendKindV1,
   type RecordedAskSendSnapshotV1,
   type RecordedSendLogEntryV1,
+  type RecordedSendLogStatusV1,
+  latestSendOfKindV1,
   type RecordedKeptModelRuleV1,
   needsDecisionCountV1,
   recordedAutomationFileNameV1,
@@ -151,12 +153,16 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const [identity] = useState(() => ({ id: recordedAutomationIdV1(Date.now(), Math.random()), createdAt: new Date().toISOString() }));
   const [keptRules, setKeptRules] = useState<readonly RecordedKeptModelRuleV1[]>([]);
   const [askingSteer, setAskingSteer] = useState(false);
-  // Every send that actually left, kept here so a card that unmounts and comes back still says what went.
+  // Every press of Send, logged at the press and updated with its outcome, so a card that unmounts and comes back still says what happened.
   const [sendLog, setSendLog] = useState<readonly RecordedSendLogEntryV1[]>([]);
+  const nextSendId = useRef(0);
   const [sendingCount, setSendingCount] = useState(0);
   const sending = sendingCount > 0;
   const logSend = useCallback((kind: RecordedAskSendKindV1) => (snapshot: RecordedAskSendSnapshotV1) => {
-    setSendLog((current) => [...current, { ...snapshot, kind, at: new Date().toISOString() }]);
+    nextSendId.current += 1;
+    const id = nextSendId.current;
+    setSendLog((current) => [...current, { ...snapshot, id, kind, pressedAt: new Date().toISOString(), status: 'sending' }]);
+    return (status: RecordedSendLogStatusV1) => setSendLog((current) => current.map((entry) => (entry.id === id ? { ...entry, status } : entry)));
   }, []);
   const onSendingChange = useCallback((on: boolean) => setSendingCount((count) => Math.max(0, count + (on ? 1 : -1))), []);
   const steer = useMemo(() => withKeptModelRulesV1(recordedSteerViewV1(steerText, steps, removed), keptRules), [steerText, steps, removed, keptRules]);
@@ -305,13 +311,14 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
             documentId={documentId}
             onKeep={(rule) => setKeptRules((current) => [...current.filter((entry) => entry.phrase !== rule.phrase), rule])}
             onSendingChange={onSendingChange}
-            onSent={logSend('steer')}
+            onSend={logSend('steer')}
+            latest={latestSendOfKindV1(sendLog, 'steer')}
             phrases={steer.unmapped}
             sent={lastSentOfKindV1(sendLog, 'steer')}
           />
         ) : null}
         {undecided > 0 ? (
-          <RecordedAskModelCard automation={draft} contexts={contexts} documentId={documentId} onDecided={setSteps} onSendingChange={onSendingChange} onSent={logSend('compile')} raster={raster} sent={lastSentOfKindV1(sendLog, 'compile')} />
+          <RecordedAskModelCard automation={draft} contexts={contexts} documentId={documentId} onDecided={setSteps} onSendingChange={onSendingChange} latest={latestSendOfKindV1(sendLog, 'compile')} onSend={logSend('compile')} raster={raster} sent={lastSentOfKindV1(sendLog, 'compile')} />
         ) : null}
         {undecided === 0 && steps.length > 0 && !checking ? (
           <button className="focus-ring text-[11px] text-secondary underline hover:text-primary" onClick={() => setChecking(true)} type="button">{RECORDED_CHECK_COPY.open}</button>
@@ -324,7 +331,8 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
             mode="check"
             onDecided={setSteps}
             onSendingChange={onSendingChange}
-            onSent={logSend('compile')}
+            onSend={logSend('compile')}
+            latest={latestSendOfKindV1(sendLog, 'compile')}
             onSuggested={setSuggestions}
             raster={raster}
             sent={lastSentOfKindV1(sendLog, 'compile')}
