@@ -111,8 +111,9 @@ export function recordedQuoteFontFamilyV1(family: string): string {
 }
 
 const FONT_NAME_MAX = 60;
-/** Controls, format characters (bidi overrides and isolates, zero-width, BOM), line/paragraph separators and quotes. */
-const FONT_NAME_DROP = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}"“”„‟″‶＂]/gu;
+/** Controls, format characters (bidi overrides and isolates, zero-width, BOM), default-ignorables (Hangul fillers, variation
+ * selectors, U+034F), the braille blank, lone surrogates, line/paragraph separators and quotes. */
+const FONT_NAME_DROP = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800\u3164\u115F\u1160\uFFA0\u034F"“”„‟″‶＂\u301D\u301E\u301F]/gu;
 
 /** The font-missing hold naming its family: the first family of the list not ready (by `isReady`, else the first), unquoted,
  * invisible and quote characters dropped, at most 60 code points with an ellipsis. */
@@ -120,7 +121,7 @@ export function recordedFontMissingSentenceV1(font: string, isReady: (family: st
   const families = recordedFontFamiliesV1(font);
   const raw = families.find(family => !isReady(family)) ?? families[0] ?? '';
   const points = Array.from(raw.replace(FONT_NAME_DROP, '').replace(/\s+/g, ' ').trim());
-  const family = points.length > FONT_NAME_MAX ? `${points.slice(0, FONT_NAME_MAX).join('')}…` : points.join('');
+  const family = points.length > FONT_NAME_MAX ? `${points.slice(0, FONT_NAME_MAX).join('').trimEnd()}…` : points.join('');
   return family ? `Font "${family}" isn't available on this device` : RECORDED_HOLD_REASON_COPY['font-missing'];
 }
 

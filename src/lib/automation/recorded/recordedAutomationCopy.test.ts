@@ -110,5 +110,31 @@ describe('font-missing name is cleaned (rec-fontmissing fix round 1)', () => {
   it('never lets the name close the quotation', () => {
     expect(s('A" is fine. Font "B').split('"').length - 1).toBe(2);
   });
+  describe('invisible-only names and lone surrogates (round 2)', () => {
+    const generic = 'A font this automation uses isn\'t installed';
+    it('falls back to the generic sentence for names of only invisible characters', () => {
+      for (const ch of ['\u3164', '\u115F', '\u1160', '\uFFA0', '\u2800', '\uFE0F', '\u034F', '\u{E0100}']) {
+        expect(s(ch)).toBe(generic);
+        expect(s(`"${ch}${ch}"`)).toBe(generic);
+      }
+    });
+    it('drops fillers and variation selectors inside a name', () => {
+      expect(s('"Inter\u3164"')).toBe('Font "Inter" isn\'t available on this device');
+      expect(s('In\u034Fter\uFE0F\u{E0101}')).toBe('Font "Inter" isn\'t available on this device');
+    });
+    it('never emits a lone surrogate', () => {
+      const out = s('"A\uD800B\uDC00C"');
+      expect(out).toBe('Font "ABC" isn\'t available on this device');
+      expect(out).not.toMatch(/[\uD800-\uDFFF]/);
+    });
+    it('strips the angle-style CJK quotes', () => {
+      expect(s('\u301DBrand\u301E')).toBe('Font "Brand" isn\'t available on this device');
+      expect(s('\u301FBrand')).toBe('Font "Brand" isn\'t available on this device');
+    });
+    it('does not leave a space before the ellipsis on a cut', () => {
+      const out = s(`${'x'.repeat(59)} y`);
+      expect(out).toBe(`Font "${'x'.repeat(59)}…" isn't available on this device`);
+    });
+  });
 });
 
