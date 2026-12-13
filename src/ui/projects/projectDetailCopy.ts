@@ -1,5 +1,6 @@
 import type { LibraryDocumentVersion } from '@/lib/library/types';
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 const backUpProject = 'Back Up Project';
 
@@ -56,8 +57,15 @@ export const PROJECT_DETAIL_COPY = {
   exportFailed: 'Could not export the document. The project is unchanged. Try again.',
   removeDocumentFailed: 'Could not remove the document. Check the project and try again.',
   notesSaveUnconfirmed: 'Could not confirm the project notes were saved.',
-  archivePartialRequested: 'Browser download requested. Check your downloads before requesting another copy; GIMPshop Web cannot confirm it saved.',
-  archivePartialFailed: 'Could not request the browser download. Try again.',
+  /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
+  get archivePartialRequested(): string {
+    return savesGoStraightToDownloads()
+      ? 'Backup saved to Downloads.'
+      : 'Browser download requested. Check your downloads before requesting another copy; GIMPshop Web cannot confirm it saved.';
+  },
+  get archivePartialFailed(): string {
+    return savesGoStraightToDownloads() ? 'Could not save the backup to Downloads. Try again.' : 'Could not request the browser download. Try again.';
+  },
   openPending: (title: string, projectName: string, versionDescription?: string): string =>
     versionDescription
       ? `Opening a copy of ${versionDescription} for “${title}” from “${projectName}”…`
@@ -186,7 +194,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
       [unconfirmed, `${countNoun(unconfirmed, 'photo')} to check`],
       [missing, countNoun(missing, 'missing project')],
       [notAttempted, `${countNoun(notAttempted, 'photo')} not processed`],
-      [requested, `${countNoun(requested, 'download')} started`],
+      [requested, savesGoStraightToDownloads() ? `${countNoun(requested, 'photo')} saved to Downloads` : `${countNoun(requested, 'download')} started`],
     ] as const;
     const shown = parts.filter(([count]) => count > 0).map(([, text]) => text);
     return shown.length > 0 ? shown.join(' · ') : parts[0][1];
@@ -197,19 +205,27 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   missing: 'Project no longer exists; the rest were skipped',
   unconfirmed: 'Not confirmed; check the project before retrying',
   'not-attempted': 'Not attempted',
-  'download-requested': 'Browser download requested',
+  get 'download-requested'(): string {
+    return savesGoStraightToDownloads() ? 'Saved to Downloads' : 'Browser download requested';
+  },
   written: 'Written',
   skipped: 'Skipped',
   exportFailed: 'Failed',
   deliverySummary: (written: number, skipped: number, failed: number) =>
     `${written} written · ${skipped} skipped · ${failed} failed`,
   zipSaved: (count: number, fileName: string) => `Saved ${countNoun(count, 'photo')} in “${fileName}”`,
-  zipNotice: 'Check Downloads to confirm the ZIP saved.',
+  get zipNotice(): string {
+    return savesGoStraightToDownloads() ? 'The ZIP is in your Downloads folder.' : 'Check Downloads to confirm the ZIP saved.';
+  },
 
   mutationFailed: 'Could not confirm this document’s change. Review the project before trying again.',
   sourceChanged: 'This document’s source changed. Review its current source before confirming removal again.',
   stopped: 'The remaining photos were not processed.',
-  exportNotice: 'Check Downloads to confirm the files saved. Downloads already requested cannot be undone here.',
+  get exportNotice(): string {
+    return savesGoStraightToDownloads()
+      ? 'Exported photos are in your Downloads folder.'
+      : 'Check Downloads to confirm the files saved. Downloads already requested cannot be undone here.';
+  },
   retryNotice: 'Retries only the photos that failed here and are still in this project.',
   busy: 'Finish the current document work before starting another action.',
   previous: 'Previous Photos',

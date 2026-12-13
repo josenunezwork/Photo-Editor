@@ -1,3 +1,24 @@
+import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+
+/**
+ * True in the desktop app, where a download is saved straight into the Downloads folder with no dialog,
+ * so save and export words can say where the file went. A browser owns its downloads, so the web keeps
+ * its "check your downloads" wording. Tests the capability (a host offering any desktop section), never
+ * the platform name.
+ */
+export function savesGoStraightToDownloads(host: PlatformHost = getPlatformHost()): boolean {
+  return Object.entries(host).some(([section, value]) => section !== 'window' && value !== null);
+}
+
 export function projectSaveTabChangedReason(fileName: string, destination: 'on-disk' | 'downloaded'): string {
-  return `${destination === 'on-disk' ? 'Saved on disk' : 'Requested a browser download for'} “${fileName}”, but the tab changed during save. Review the editor before saving again.`;
+  const lead = destination === 'on-disk' ? 'Saved on disk'
+    : savesGoStraightToDownloads() ? 'Saved to Downloads' : 'Requested a browser download for';
+  return `${lead} “${fileName}”, but the tab changed during save. Review the editor before saving again.`;
+}
+
+/** The finish line after Save Project File sends the file as a download. */
+export function projectSaveDownloadedCopy(fileName: string): string {
+  return savesGoStraightToDownloads()
+    ? `Saved ${fileName} to Downloads.`
+    : `Sent ${fileName} to your browser downloads — check that it arrived; the browser owns the copy.`;
 }
