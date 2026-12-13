@@ -379,29 +379,19 @@ export function NavigatorPanel() {
           <div className="flex w-full max-w-[240px] items-center gap-2">
             <Slider
               ariaLabel="Canvas zoom"
-              disabled={!hasDocument}
-              disabledTooltip="Open a document to adjust zoom"
               label="Canvas zoom"
               max={1}
               min={0}
               onChange={(position) => { zoomViewportAtCenter(useEditorStore.getState, sliderPositionToZoom(position)); }}
               step={0.001}
-              tooltip="Drag to zoom (log scale)"
-              value={hasDocument ? zoomToSliderPosition(viewport.zoom) : zoomToSliderPosition(1)}
-              valueText={summary?.zoomLabel ?? '—'}
+              tooltip="Drag to zoom in or out"
+              value={zoomToSliderPosition(viewport.zoom)}
+              // No visible zoom readout here (the view bar shows the percent); the full view
+              // sentence the old readout box carried for screen readers rides on the slider.
+              valueText={summary?.ariaLabel ?? '—'}
             />
           </div>
-          <div className="flex w-full max-w-[240px] items-center justify-between gap-1">
-            {/*
-              A roleless span is role=generic, where ARIA 1.2 PROHIBITS aria-label — Chromium
-              discards the name, so the sentence this readout carried never reached a screen
-              reader. StatusBar's shipped answer: hide the abbreviation and put the sentence
-              beside it as content, which no role prohibits. The visible text is unchanged.
-            */}
-            <span className="numeric min-w-[58px] rounded border border-border bg-input px-2 py-1 text-center text-[11px] text-primary">
-              <span aria-hidden="true">{summary?.zoomLabel}</span>
-              <span className="sr-only">{summary?.ariaLabel}</span>
-            </span>
+          <div className="flex w-full max-w-[240px] items-center justify-end gap-1">
             <TooltipIconButton
               className="border-border bg-input hover:bg-hover"
               label={fitMeta.label}
@@ -449,7 +439,7 @@ export function NavigatorPanel() {
             // minimap drag, the 0.001-step zoom slider and a held arrow key all rewrite per frame,
             // so a polite live region announced a stream instead of one settled result. The block
             // stays plain readable text, and the same sentence is available on demand as the
-            // minimap's accessible name and beside the zoom readout.
+            // minimap's accessible name and the zoom slider's value text.
             <div className="grid w-full max-w-[240px] gap-1 rounded border border-border bg-input px-2 py-1.5 text-[10px] text-muted">
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span>Document</span>
@@ -461,7 +451,7 @@ export function NavigatorPanel() {
               </div>
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span>Coverage</span>
-                <span className="numeric truncate text-secondary">{summary.coverageLabel}</span>
+                <span className="numeric truncate text-secondary">{summary.coveragePercentLabel}</span>
               </div>
               <div className="numeric truncate text-secondary">{summary.positionLabel}</div>
             </div>
