@@ -1,4 +1,5 @@
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import type { ProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 /**
@@ -16,7 +17,19 @@ export function projectDeliverableDocuments(
   });
 }
 
-const isRejected = (ref: LibraryDocumentRef) => (ref as LibraryDocumentRef & { readonly flag?: unknown }).flag === 'reject';
+const isRejected = (ref: LibraryDocumentRef) => ref.flag === 'reject';
+
+/**
+ * The photos the delivery bar compares with the last export. A culled reject that was never exported was left out on
+ * purpose (one-click Export and the dialog's "All except rejects"), so it is not "changed"; one already exported still is.
+ */
+export function projectDeliveryDiffDocuments(
+  documents: readonly LibraryDocumentRef[],
+  lookStates: ReadonlyMap<string, ProjectPhotoLookState> | undefined,
+  heads: Pick<ProjectDeliveryHeads, 'heads'>,
+): readonly LibraryDocumentRef[] {
+  return projectDeliverableDocuments(documents, lookStates).filter(ref => !isRejected(ref) || heads.heads[ref.id] !== undefined);
+}
 
 /**
  * The one-click export leaves culled rejects out when the photos hold both rejects and others, as the export dialog's

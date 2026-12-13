@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
+import { projectDeliveryDiffDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
 
 const photo = (id: string, flag?: 'pick' | 'reject') => ({ id, title: id, width: 10, height: 10, layerCount: 1, thumbnail: null,
   addedAt: 1, source: { kind: 'snapshot', tileDocumentId: id }, ...(flag ? { flag } : {}) }) as LibraryDocumentRef;
@@ -30,5 +30,11 @@ describe('one-click export leaves culled rejects out', () => {
     // 5 exportable: 1 reject left out, 1 held look left out earlier, 3 exported.
     expect(quickExportScopeKind(3, 5, 1)).toBe('finished');
     expect(quickExportScopeKind(3, 5, 0)).toBe('finished');
+  });
+
+  it('the delivery diff skips rejects never exported but keeps rejects that were', () => {
+    const docs = [photo('a'), photo('b', 'reject'), photo('c'), photo('d', 'reject')];
+    const heads = { heads: { a: 'x', c: 'x', d: 'x' } };
+    expect(projectDeliveryDiffDocuments(docs, undefined, heads).map(ref => ref.id)).toEqual(['a', 'c', 'd']);
   });
 });

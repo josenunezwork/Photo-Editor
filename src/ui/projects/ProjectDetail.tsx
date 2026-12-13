@@ -1,5 +1,5 @@
 import type { RestoreProjectDocumentVersionExpectationV1 } from '@/lib/library/libraryDb';
-import { getPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
@@ -224,13 +224,13 @@ import { PROJECT_IMPORT_RESULT_COPY } from './projectImportResultCopy';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 import { projectImportFeedback, type ProjectImportResultTicket, type ProjectImportRoute } from './projectImportResultModel';
 
-/** The "Add files…" picker: the shared single-image list plus the layered formats project import reads. */
 /** The receipt's scope name for a one-click export of every deliverable photo. */
 const QUICK_EXPORT_SCOPE_NAMES = {
   all: PROJECT_BATCH_EXPORT_COPY.photoScopes.all,
   'except-rejects': PROJECT_BATCH_EXPORT_COPY.photoScopes['except-rejects'],
   finished: CATALOGUE_BAND_COPY.exportFinishedScope,
 } as const;
+/** The "Add files…" picker: the shared single-image list plus the layered formats project import reads. */
 const PROJECT_FILE_INPUT_ACCEPT = [...RASTER_IMAGE_EXTENSIONS, '.psd', '.psb', '.ora', '.gimpshop'].join(',');
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -2070,7 +2070,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   const footerSummary = useMemo(() => projectFooterSummary(project, sizeBytes), [project, sizeBytes]);
   const meter = storage && storage.quotaBytes > 0 ? storageMeterMeta(storage.usageBytes, storage.quotaBytes) : null;
-  const isDesktopHost = getPlatformHost() !== webPlatformHost;
+  // The desktop app is a host offering any desktop section (the capability test the save words use), never a host identity.
+  const isDesktopHost = savesGoStraightToDownloads();
   const storageLabel = isDesktopHost ? PROJECT_FOOTER_COPY.desktopStorage : PROJECT_FOOTER_COPY.browserStorage;
   const showStorageMeter = showProjectStorageMeter(storage, storagePersisted);
   const projectDetailsId = `project-footer-details-${project.id}`;
