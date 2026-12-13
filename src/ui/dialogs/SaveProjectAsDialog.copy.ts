@@ -1,4 +1,5 @@
 import type { ProjectSaveOutcome } from '@/lib/project/projectSaveOutcome';
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 export const SAVE_PROJECT_AS_DIALOG_COPY = {
   title: 'Save Project As',
@@ -10,14 +11,21 @@ export const SAVE_PROJECT_AS_DIALOG_COPY = {
   cancelAction: 'Cancel',
   doneAction: 'Done',
   returnAction: 'Return to Editor',
-  browserCaveat: 'Check that the file arrived in your browser downloads. The browser owns the copy, and the editor cannot confirm its arrival.',
+  /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
+  get browserCaveat(): string {
+    return savesGoStraightToDownloads()
+      ? 'Check that the file arrived in your Downloads folder. The editor cannot confirm its arrival.'
+      : 'Check that the file arrived in your browser downloads. The browser owns the copy, and the editor cannot confirm its arrival.';
+  },
   needsReview: 'The editor could not finish every save step. Review its state before saving again or closing the document.',
   newVisit: 'To request another copy, open Save Project As again.',
   delivery: (outcome: Readonly<ProjectSaveOutcome>): string => outcome.delivery === 'on-disk'
     ? `Saved “${outcome.fileName}” on disk.`
     : outcome.delivery === 'download-requested'
-      ? `Requested a browser download for “${outcome.fileName}”.`
-      : `The download request for “${outcome.fileName}” could not be confirmed. It may already have reached your browser.`,
+      ? (savesGoStraightToDownloads() ? `Saved “${outcome.fileName}” to Downloads.` : `Requested a browser download for “${outcome.fileName}”.`)
+      : savesGoStraightToDownloads()
+        ? `Saving “${outcome.fileName}” to Downloads could not be confirmed. It may already be in your Downloads folder.`
+        : `The download request for “${outcome.fileName}” could not be confirmed. It may already have reached your browser.`,
   /**
    * Save Project As always forces a download and always drops the tab's file
    * handle, so a document opened from disk stops receiving Save. Both halves
