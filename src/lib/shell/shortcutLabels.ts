@@ -124,22 +124,34 @@ export const TOOL_SHORTCUTS: Record<ToolId, string> = Object.fromEntries(
 
 const MAC_GLYPHS: Readonly<Record<string, string>> = { Ctrl: '⌃', Alt: '⌥', Option: '⌥', Shift: '⇧', Cmd: '⌘' };
 const MAC_GLYPH_ORDER = ['Ctrl', 'Alt', 'Shift', 'Cmd'];
+/** The Windows and Linux order: Ctrl+Alt+Shift+Key. */
+const OTHER_MODIFIER_ORDER = ['Ctrl', 'Alt', 'Shift'];
 const PLAIN_KEY = /^(.|F\d{1,2}|Enter|Esc|Home|End|Tab|Space|Backspace|Delete)$/;
 
+/** Splits `Cmd+Shift+Z` into modifiers and key; `Cmd++` keeps `+` as the key. */
+function splitChord(chord: string): { mods: string[]; key: string } {
+  if (chord.endsWith('++')) return { mods: chord.slice(0, -2).split('+'), key: '+' };
+  const parts = chord.split('+');
+  return { mods: parts.slice(0, -1), key: parts[parts.length - 1] ?? '' };
+}
+
+/** One real key, or alternatives of one such as `Home/End`. */
+const isPlainKey = (key: string) => key.split('/').every((part) => PLAIN_KEY.test(part));
+
 /**
- * A chord spelled for the sheet's key caps: Mac glyphs (⇧⌘E) or plain words (Ctrl+Shift+E). Only a modifier run
- * ending in one real key is turned into glyphs; gestures like "Alt+click mask" keep their words.
+ * A chord spelled for the viewer: Mac glyphs in Apple's order (⇧⌘E), or words in the Windows order elsewhere
+ * (Ctrl+Alt+Shift+E). Only a modifier run ending in one real key is rewritten; gestures like "Alt+click mask" keep
+ * their words. Render-only: the `SHORTCUTS` strings stay as they are for the menu pin and `aria-keyshortcuts`.
  */
 export function shortcutGlyphLabel(shortcut: string, platform = currentPlatformLabel()): string {
   const spelled = shortcutDisplayLabel(shortcut, platform);
-  if (shortcutPlatform(platform) !== 'mac') return spelled;
+  const mac = shortcutPlatform(platform) === 'mac';
   return spelled.split(' / ').map((chord) => {
-    const parts = chord.split('+');
-    const key = parts[parts.length - 1] ?? '';
-    const mods = parts.slice(0, -1);
-    if (mods.length === 0 || !PLAIN_KEY.test(key) || !mods.every((mod) => mod in MAC_GLYPHS)) return chord;
+    const { mods, key } = splitChord(chord);
+    if (mods.length === 0 || !isPlainKey(key) || !mods.every((mod) => mod in MAC_GLYPHS)) return chord;
+    const order = mac ? MAC_GLYPH_ORDER : OTHER_MODIFIER_ORDER;
     const ordered = [...new Set(mods.map((mod) => (mod === 'Option' ? 'Alt' : mod)))]
-      .sort((a, b) => MAC_GLYPH_ORDER.indexOf(a) - MAC_GLYPH_ORDER.indexOf(b));
-    return ordered.map((mod) => MAC_GLYPHS[mod]).join('') + key;
+      .sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    return mac ? ordered.map((mod) => MAC_GLYPHS[mod]).join('') + key : [...ordered, key].join('+');
   }).join(' / ');
 }

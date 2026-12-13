@@ -66,4 +66,21 @@ describe('Open Documents key help', () => {
     // The long sentence is printed nowhere a person reads it.
     expect(screen.getAllByText(copy.keyboardHint)).toEqual([description]);
   });
+
+  it('spells the jump keys for one platform, never both at once', () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get');
+    try {
+      platform.mockReturnValue('MacIntel');
+      expect(copy.keyboardHintShort).toBe('↑ ↓ inspect · Enter switch · ⌘Home/End first or last');
+      expect(copy.keyboardHint).toContain('Command with Home or End');
+      platform.mockReturnValue('Win32');
+      expect(copy.keyboardHintShort).toBe('↑ ↓ inspect · Enter switch · Ctrl+Home/End first or last');
+      expect(copy.keyboardHint).toContain('Ctrl with Home or End');
+      for (const text of [copy.keyboardHint, copy.keyboardHintShort]) {
+        expect(text).not.toMatch(/Ctrl or|Ctrl\/⌘/u);
+      }
+    } finally {
+      platform.mockRestore();
+    }
+  });
 });
