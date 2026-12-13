@@ -22,3 +22,22 @@ export function projectSaveDownloadedCopy(fileName: string): string {
     ? `Saved ${fileName} to Downloads.`
     : `Sent ${fileName} to your browser downloads — check that it arrived; the browser owns the copy.`;
 }
+
+export const SHOW_IN_FINDER_LABEL = 'Show in Finder';
+
+/**
+ * The "Show in Finder" toast action for a file just saved to Downloads, only when the host offers a
+ * reveal (the desktop app); undefined on the web, so the toast carries no action. The host is asked by
+ * file name only: it reveals a file it saved itself in this session, or does nothing.
+ */
+export function revealSavedFileAction(
+  fileName: string,
+  host: PlatformHost = getPlatformHost(),
+): { readonly label: string; readonly run: () => void } | undefined {
+  const reveal = host.files?.reveal;
+  if (typeof reveal !== 'function') return undefined;
+  return {
+    label: SHOW_IN_FINDER_LABEL,
+    run: () => { void reveal({ name: fileName }).catch(() => undefined); },
+  };
+}

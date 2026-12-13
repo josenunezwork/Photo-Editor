@@ -106,6 +106,7 @@ export async function createDesktopPlatformHost(bridge: DesktopBridge): Promise<
       ? Object.freeze({
         dragOut: call('files.dragOut'),
         takeOpened: call('files.takeOpened'),
+        reveal: call('files.reveal'),
         onOpened: (listener: (opened: DesktopEventTable['files.opened']) => void) => subscribe(bridge, 'files.opened', listener),
       })
       : null,

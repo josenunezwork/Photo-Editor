@@ -1,5 +1,6 @@
 import type { CompositeExportPorts, CompositeExportActions } from './useCompositeExport';
 import { imageExportedCopy } from './layeredExportCopy';
+import { revealSavedFileAction } from './projectSaveCopy';
 
 import { sha256Blob } from '@/lib/automation/core/digest';
 import {
@@ -175,7 +176,9 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           handoffCompleted = true;
           if (delivery) delivery.current = { status: 'download-requested', fileName: deepFileName, byteSize: deepBlob.size };
           rememberRecentFile(deepFileName, 'export');
-          showToast(imageExportedCopy(deepFileName), 'success');
+          const revealAction = revealSavedFileAction(deepFileName);
+          if (revealAction) showToast(imageExportedCopy(deepFileName), 'success', revealAction);
+          else showToast(imageExportedCopy(deepFileName), 'success');
           return;
         }
 
@@ -211,7 +214,10 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
         handoffCompleted = true;
         if (delivery) delivery.current = { status: 'download-requested', fileName, byteSize: blob.size };
         rememberRecentFile(fileName, 'export');
-        if (typeof URL.createObjectURL === 'function') {
+        // The desktop app saved it to Downloads: offer Finder instead of a preview tab.
+        const revealAction = revealSavedFileAction(fileName);
+        if (revealAction) showToast(imageExportedCopy(fileName), 'success', revealAction);
+        else if (typeof URL.createObjectURL === 'function') {
           const previewUrl = URL.createObjectURL(blob);
           window.setTimeout(() => URL.revokeObjectURL(previewUrl), 60_000);
           showToast(imageExportedCopy(fileName), 'success', { label: 'Show', run: () => { window.open(previewUrl, '_blank', 'noopener'); } });

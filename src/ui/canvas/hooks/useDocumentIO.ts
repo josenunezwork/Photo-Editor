@@ -74,7 +74,7 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
-import { projectSaveDownloadedCopy, projectSaveTabChangedReason } from './projectSaveCopy';
+import { projectSaveDownloadedCopy, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
   createEmptyDocumentTab,
@@ -3295,7 +3295,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           // dialog, is the same code path as a file that landed. "Saved to …"
           // is earned — `writeFileHandle` resolves only after close — but the
           // download half must claim only what the app actually observed.
-          showToast(destination === 'on-disk'
+          const revealAction = destination === 'on-disk' ? undefined : revealSavedFileAction(fileName);
+          if (revealAction) showToast(projectSaveDownloadedCopy(fileName), 'success', revealAction);
+          else showToast(destination === 'on-disk'
             ? `Saved to ${fileName} · on disk`
             : projectSaveDownloadedCopy(fileName), 'success');
           editorComplete = true;
