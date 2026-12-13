@@ -2,14 +2,11 @@ import { Zip, ZipPassThrough } from 'fflate';
 
 import { automationExportFileName } from '@/lib/automation/recipe/runtime';
 import type { RecordedProjectRasterV1, RecordedProjectRunRowV1 } from '@/lib/automation/recorded/recordedProjectRun';
-import { reserveExportFileName } from '@/lib/library/batchExportNames';
+import { writeFolderFile } from '@/lib/export/folderConflictWriter';
+import { batchExportBaseName, reserveExportFileName } from '@/lib/library/batchExportNames';
 
-/** The slice of a File System Access directory handle this export writes through. */
-export interface ExportAllDirectory {
-  getFileHandle(name: string, options: { create: true }): Promise<{
-    createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }>;
-  }>;
-}
+/** The picked folder; writes go through the shared conflict writer, which never overwrites. */
+export type ExportAllDirectory = FileSystemDirectoryHandle;
 
 export interface ExportAllDeps {
   /** Re-renders one ready row; null when its source or output digest no longer matches. */
@@ -39,6 +36,7 @@ export const EXPORT_ALL_COPY = {
   done: (result: ExportAllResult) => {
     const skipped = result.skipped.length
       ? ` ${result.skipped.length} skipped because ${result.skipped.length === 1 ? 'it' : 'they'} changed since the run.` : '';
+    if (result.written === 0 && !result.cancelled) return `Nothing was exported.${skipped}`;
     if (result.cancelled) {
       return result.kind === 'zip' ? 'Stopped. No zip was made.'
         : `Stopped. ${result.written} of ${photos(result.total)} saved to the folder.`;
@@ -69,9 +67,11 @@ export async function exportAllRecordedReady(rows: readonly RecordedProjectRunRo
   const kind = directory ? 'folder' : 'zip';
   const used = new Set<string>();
   const skipped: { photoId: string; reason: 'changed' }[] = [];
-  const chunks: Uint8Array[] = [];
+  // Each chunk is copied into its own Blob as it arrives, so encoded arrays are never held until the end.
+  const parts: Blob[] = [];
   let zipError = null as unknown;
-  const zip = directory ? null : new Zip((error, chunk) => { if (error) zipError = error; else chunks.push(chunk); });
+  const zip = directory ? null : new Zip((error, chunk) => { if (error) zipError = error; else parts.push(new Blob([new Uint8Array(chunk)])); });
+  const folderNames = new Set<string>();
   let written = 0;
   let done = 0;
   for (const row of planned) {
@@ -82,12 +82,13 @@ export async function exportAllRecordedReady(rows: readonly RecordedProjectRunRo
       skipped.push({ photoId: row.photoId, reason: 'changed' });
     } else {
       const bytes = deps.encode(raster);
-      const stem = automationExportFileName(deps.title(row.photoId), 'result', 'png').replace(/\.png$/, '');
+      const stem = automationExportFileName(batchExportBaseName(deps.title(row.photoId)), 'result', 'png').replace(/\.png$/, '');
       const name = reserveExportFileName(stem, '.png', used);
       if (directory) {
-        const writable = await (await directory.getFileHandle(name, { create: true })).createWritable();
-        await writable.write(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
-        await writable.close();
+        // keep-both: a file already in the folder is never replaced; a failed write is aborted by the writer.
+        // Cancel is checked between photos, so the fence stays open for the photo in flight.
+        await writeFolderFile(directory, new File([new Uint8Array(bytes)], name, { type: 'image/png' }), name,
+          { policy: 'keep-both', current: () => true, names: folderNames, plannedNames: used });
       } else {
         const entry = new ZipPassThrough(name);
         zip!.add(entry);
@@ -102,7 +103,7 @@ export async function exportAllRecordedReady(rows: readonly RecordedProjectRunRo
   if (zip && !cancelled && written > 0) {
     zip.end();
     if (zipError) throw zipError;
-    deps.download(new Blob(chunks.map(chunk => new Uint8Array(chunk)), { type: 'application/zip' }), 'ready-photos.zip');
+    deps.download(new Blob(parts, { type: 'application/zip' }), 'ready-photos.zip');
   }
   return { kind, written: cancelled && zip ? 0 : written, total, skipped, cancelled };
 }
