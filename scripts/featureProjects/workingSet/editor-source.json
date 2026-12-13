@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a6b21044359864fae2bfbc3e64294af7a8c14b9c",
-  "editorRevision": "a6b21044359864fae2bfbc3e64294af7a8c14b9c",
+  "qualifiedBase": "e2942281ffb6ba194b158ef8e476ff43f6ecbd82",
+  "editorRevision": "e2942281ffb6ba194b158ef8e476ff43f6ecbd82",
   "files": [
     {
       "path": "index.html",
@@ -15281,8 +15281,8 @@
     },
     {
       "path": "src/ui/dialogs/PreferencesDialog.tsx",
-      "sha256": "f3b58107201895dab27fe631ac155a69b9ed706f683aef680bb8925dc03df73f",
-      "bytes": 12333
+      "sha256": "e58e537ddab3dc23cac0ae0a229d33883955ba92271407dcac5ada308d8a2687",
+      "bytes": 13945
     },
     {
       "path": "src/ui/dialogs/ProjectSaveDetailsDialog.tsx",
@@ -15836,8 +15836,8 @@
     },
     {
       "path": "src/ui/hub/ProjectHub.tsx",
-      "sha256": "ff3636a2ffda546223aec9ba1ac23a29d84f1a9eb50cf98a339a9cbb904e11e3",
-      "bytes": 50475
+      "sha256": "27f923d70fdc15170777240743348ce02b18d7889bee3c94072db2f8ed30125c",
+      "bytes": 51068
     },
     {
       "path": "src/ui/hub/ProjectsLoading.tsx",
