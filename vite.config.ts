@@ -17,6 +17,7 @@ import {
   EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS,
   DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS,
   AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS,
+  RECORDED_RUN_ON_DEMAND_SOURCE_PATHS,
   WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS,
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
@@ -741,12 +742,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // outside installed shared chunks, so this chunk imports no other lazy chunk. Before both lists below: first pin wins.
   { chunk: 'recorded-leaf', match: 'exact', path: 'src/lib/automation/recorded/recordedAutomationCopy.ts' },
   { chunk: 'recorded-leaf', match: 'exact', path: 'src/ui/projects/recorded-lazy/ProjectRunAutomationPicker.tsx' },
-  // Recorded-automation modules shared by the Jobs dialog's recorded halves (above) and History's Automation sheet
-  // (below). They are reached only through `import()` and statically import never-warmed lazy roots, so precaching
-  // them bought nothing offline. Their own chunk keeps each side's static closure free of the other's code.
+  // Recorded-automation modules shared by the try-on and project-run halves (recorded-run) and History's Automation
+  // sheet (both below). They are reached only through `import()` and statically import never-warmed lazy roots, so
+  // precaching them bought nothing offline. Their own chunk keeps each side's static closure free of the other's code.
   ...([
     'src/ui/panels/recorded-lazy/recordedPictureCopy.ts',
-    // Also on the Jobs dialog list; this earlier pin wins, so History's sheet does not pull in the dialog.
     'src/lib/automation/recorded/recordedBatch.ts',
     'src/lib/automation/recorded/recordedStepContext.ts',
     'src/lib/automation/recorded/recordedCompile.ts',
@@ -759,9 +759,16 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/recorded/recordedAutomationValidation.ts',
     'src/lib/automation/recorded/recordedAnnotatedImage.ts',
     'src/lib/automation/recorded/recordedDigitFont.ts',
-    // recordedProjectRun.ts is pinned with the Jobs dialog's recorded halves (chunk-policy.ts): it imports the
-    // try-on renderer there, and here that edge closed a recorded-automation <-> Jobs dialog cycle (TDZ, df0c82061).
+    // recordedBatch.ts above imports it, and its only runtime import (recordedCompile) is here: in recorded-run it
+    // would give this chunk a static edge to recorded-run, which imports this chunk back.
+    'src/lib/automation/recorded/recordedReplay.ts',
+    // recordedProjectRun.ts is pinned to recorded-run with the try-on renderer it calls (chunk-policy.ts): here that
+    // edge closed a recorded-automation <-> renderer-chunk cycle (TDZ, df0c82061).
   ] as const).map(path => ({ chunk: 'recorded-automation' as const, match: 'exact' as const, path })),
+  // The try-on and project-run halves (chunk-policy.ts): loaded through `import()` only when a try-on or project run
+  // starts. In the Jobs dialog chunk they put recorded-automation in its first-use closure though no Jobs module uses
+  // them. This chunk imports recorded-automation and recorded-leaf; neither imports it back.
+  ...RECORDED_RUN_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'recorded-run' as const, match: 'exact' as const, path })),
   ...AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'automation-jobs-dialog' as const, match: 'exact' as const, path })),
   // History's Automation sheet, its Ask cards and the model compile path: opened only through `import()` from
   // History (or a project's role methods), never from the Jobs dialog, so they get their own first-use chunk and
@@ -1924,7 +1931,7 @@ export function emittedChunkFileName(chunkName: string): string {
               ? 'creative-studio-lazy/[name]-[hash].js'
               : isLocalSegmentationChunk
                 ? 'segmentation-lazy/[name]-[hash].js'
-                : chunkName === 'history-recipe-recorder' || chunkName === 'recorded-automation' || chunkName === 'recorded-leaf'
+                : chunkName === 'history-recipe-recorder' || chunkName === 'recorded-automation' || chunkName === 'recorded-leaf' || chunkName === 'recorded-run'
                   ? 'history-recorder-lazy/[name]-[hash].js'
                   : 'assets/[name]-[hash].js';
 }

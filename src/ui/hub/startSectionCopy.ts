@@ -11,7 +11,7 @@ export const START_SECTION_COPY = Object.freeze({
   folderDescription: 'Each folder becomes a project you can look over and restyle together. To work on one photo with Ask beside it, open a photo instead.',
   openingPhoto: 'Opening your photo…',
   description: 'Ask for brighter light or a new look. Preview it, then Keep what you like.',
-  manualDescription: 'Adjust light and colour, crop, and build with layers.',
+  manualDescription: 'Adjust light and color, crop, and build with layers.',
   dropFormats: 'Drop a photo anywhere, or several to start a project.',
   dropProjectRegion: 'New project from dropped photos',
   dropProjectAdding: (done: number, total: number, name: string) => `Adding ${done.toString()} of ${countNoun(total, 'photo')} to “${name}”…`,
