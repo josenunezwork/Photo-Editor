@@ -1307,6 +1307,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/workingInputProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/workingInputTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/guards.ts': ['worker-codec-core', 'AutomationRoot'],
+  'src/lib/automation/recorded/recordedBatch.ts': ['recorded-automation', 'automation-jobs-dialog'],
   'src/lib/document/documentTabs.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/export/pngSizePack/admission.ts': ['codec-worker-pack', 'image-size-pack'],
   'src/lib/export/pngSizePack/baselineJpeg.ts': ['codec-worker-pack', 'image-size-pack'],
@@ -2499,5 +2500,23 @@ describe('the agent-provider load-time reads', () => {
       expect(backEdgeImports, mode).toBeGreaterThan(0);
       expect(reads).toEqual([]);
     }
+  });
+});
+
+// fix-bundle (2026-12-12): the recorded-automation surface and Brand Kits leave the install precache.
+describe('first-use routing of the recorded-automation surface and Brand Kits', () => {
+  it.each([
+    ['src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx', 'history-recipe-recorder', 'history-recorder-lazy/'],
+    ['src/ui/projects/recorded-lazy/projectRunAutomationPrograms.ts', 'history-recipe-recorder', 'history-recorder-lazy/'],
+    ['src/lib/automation/recorded/recordedStepContext.ts', 'recorded-automation', 'history-recorder-lazy/'],
+    ['src/lib/automation/recorded/recordedBatch.ts', 'recorded-automation', 'history-recorder-lazy/'],
+    ['src/ui/hub/BrandKitsDialog.tsx', 'brand-kits', 'project-methods-lazy/'],
+  ])('%s joins %s under %s', (path, chunk, root) => {
+    expect(manualChunkForPinnedSource(`/repo/${path}`)).toBe(chunk);
+    expect(emittedChunkFileName(chunk).startsWith(root)).toBe(true);
+  });
+
+  it('keeps the project menu copy precached, since the project page imports it statically', () => {
+    expect(manualChunkForPinnedSource('/repo/src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts')).toBeUndefined();
   });
 });

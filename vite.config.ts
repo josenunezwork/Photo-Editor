@@ -731,7 +731,45 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts' },
   ...WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'wand-select-host' as const, match: 'exact' as const, path })),
   ...DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'desktop-host' as const, match: 'exact' as const, path })),
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitsDialog.tsx' },
+  // Recorded-automation modules shared by the Jobs dialog's recorded halves (above) and History's Automation sheet
+  // (below). They are reached only through `import()` and statically import never-warmed lazy roots, so precaching
+  // them bought nothing offline. Their own chunk keeps each side's static closure free of the other's code.
+  ...([
+    'src/ui/panels/recorded-lazy/recordedPictureCopy.ts',
+    // Also on the Jobs dialog list; this earlier pin wins, so History's sheet does not pull in the dialog.
+    'src/lib/automation/recorded/recordedBatch.ts',
+    'src/lib/automation/recorded/recordedStepContext.ts',
+    'src/lib/automation/recorded/recordedCompile.ts',
+    'src/lib/automation/recorded/recordedGeneralize.ts',
+    'src/lib/automation/recorded/recordedAutomationTypes.ts',
+    'src/lib/automation/recorded/recordedAutomationCopy.ts',
+    'src/lib/automation/recorded/recordedAutomationStorage.ts',
+    'src/lib/automation/recorded/recordedAutomationValidation.ts',
+    'src/lib/automation/recorded/recordedAnnotatedImage.ts',
+    'src/lib/automation/recorded/recordedDigitFont.ts',
+  ] as const).map(path => ({ chunk: 'recorded-automation' as const, match: 'exact' as const, path })),
   ...AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'automation-jobs-dialog' as const, match: 'exact' as const, path })),
+  // History's Automation sheet, its Ask cards and the model compile path: opened only through `import()` from
+  // History (or a project's role methods), never from the Jobs dialog, so they get their own first-use chunk and
+  // stay out of the Jobs dialog's static closure.
+  ...([
+    'src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx',
+    'src/ui/panels/recorded-lazy/RecordedAutomationSheet.tsx',
+    'src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx',
+    'src/ui/panels/recorded-lazy/RecordedSteerAskCard.tsx',
+    'src/ui/panels/recorded-lazy/recordedContextCapture.ts',
+    'src/ui/panels/recorded-lazy/recordedHeldBox.ts',
+    'src/ui/panels/recorded-lazy/recordedSheetModel.ts',
+    'src/ui/panels/recorded-lazy/useRecordedAskSources.ts',
+    'src/ui/projects/recorded-lazy/projectRunAutomationPrograms.ts',
+    'src/lib/automation/recorded/recordedFromHistory.ts',
+    'src/lib/automation/recorded/recordedSteer.ts',
+    'src/lib/automation/recorded/recordedContextPacket.ts',
+    'src/lib/automation/recorded/recordedModelCompile.ts',
+    'src/lib/automation/provider/recordedBrowserProviderTurn.ts',
+    'src/lib/automation/provider/desktopCliProviderTurn.ts',
+  ] as const).map(path => ({ chunk: 'history-recipe-recorder' as const, match: 'exact' as const, path })),
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/open.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/density.ts' },
@@ -1814,6 +1852,8 @@ export function emittedChunkFileName(chunkName: string): string {
   const projectMethodsRoot = projectMethodsOnDemandChunkRoot(chunkName);
   if (projectMethodsRoot) return `${projectMethodsRoot}/[name]-[hash].js`;
   if (chunkName === 'project-photo-prep') return 'project-methods-lazy/[name]-[hash].js';
+  // Brand Kits opens from the hub's button through `import()`; it is brand setup for project methods, not editing.
+  if (chunkName === 'brand-kits') return 'project-methods-lazy/[name]-[hash].js';
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
   // arm here and keeps falling through to `assets/`: it still carries the
   // Layer > Merge float-pyramid trio, which must stay install-precached so a
@@ -1840,7 +1880,7 @@ export function emittedChunkFileName(chunkName: string): string {
               ? 'creative-studio-lazy/[name]-[hash].js'
               : isLocalSegmentationChunk
                 ? 'segmentation-lazy/[name]-[hash].js'
-                : chunkName === 'history-recipe-recorder'
+                : chunkName === 'history-recipe-recorder' || chunkName === 'recorded-automation'
                   ? 'history-recorder-lazy/[name]-[hash].js'
                   : 'assets/[name]-[hash].js';
 }
