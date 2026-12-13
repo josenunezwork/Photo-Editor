@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6b143b4e40a97d2e3494dc4a0613e49e82da449a",
-  "editorRevision": "6b143b4e40a97d2e3494dc4a0613e49e82da449a",
+  "qualifiedBase": "6bddd515bed60fba40ce716ac3953884415c119c",
+  "editorRevision": "6bddd515bed60fba40ce716ac3953884415c119c",
   "files": [
     {
       "path": "index.html",
@@ -16226,8 +16226,8 @@
     },
     {
       "path": "src/ui/layout/shape-selection-lazy/ShapeSelectionDialog.tsx",
-      "sha256": "cf2571322bc1f0cd5a4741128656e3c96cabd161af34bd99c50da3e4f871cf14",
-      "bytes": 9551
+      "sha256": "faa899298996261b8ca2a718af431cada81d476c43b68c97a1ac548adaade8ac",
+      "bytes": 9679
     },
     {
       "path": "src/ui/layout/shape-selection-lazy/shapeSelectionModel.ts",
@@ -16236,13 +16236,13 @@
     },
     {
       "path": "src/ui/layout/shapeSelectionCopy.ts",
-      "sha256": "299ec02ad005dde6d6224f798a19fb03569c577b519efeb769a8951135def88e",
-      "bytes": 2296
+      "sha256": "f17b6940fdece2206223c4fea8970e2840d5179d763404390311aee4205edaf9",
+      "bytes": 1900
     },
     {
       "path": "src/ui/layout/toolGeometryDraftCopy.ts",
-      "sha256": "4cca7338fffa120ba9c69757c00c07fab3d4d39489c3e997f88ed68c81155a0a",
-      "bytes": 690
+      "sha256": "a07b40d46bf4b386895fa9ac7c3075a41d2001f80c144878be6f0c92d32e3457",
+      "bytes": 649
     },
     {
       "path": "src/ui/layout/toolOptionsBarCopy.ts",
