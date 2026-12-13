@@ -352,6 +352,12 @@ export function ProjectHub(props: ProjectHubProps) {
   const activeResultIndex = clampSearchResultIndex(activeIndex, orderedResultCount);
   const allMatchTotal = kindTotals.project + kindTotals.document + kindTotals.recent;
   const searchActive = !!trimmedQuery;
+  // A kind chip filtered out every match while other kinds still hold some:
+  // say so and offer the rest, rather than the false "No matches".
+  const kindHidesMatches = searchKind !== 'all' && !orderedResultCount && allMatchTotal > 0;
+  const emptySentence = searchKind !== 'all' && kindHidesMatches
+    ? PROJECT_HUB_SEARCH_COPY.kindNoMatches(searchKind, trimmedQuery)
+    : PROJECT_HUB_SEARCH_COPY.noMatches(trimmedQuery);
 
   // Clamp/reset the roving selection whenever the result set changes so the
   // highlight never points past the list (or lingers on a stale row).
@@ -936,22 +942,22 @@ export function ProjectHub(props: ProjectHubProps) {
                 >
                   {!orderedResults.length ? (
                     <div className="px-3 py-2 text-[12px] text-secondary" data-hub-search-empty>
-                      {PROJECT_HUB_SEARCH_COPY.noMatches(trimmedQuery)}
+                      {emptySentence}
                     </div>
                   ) : (
                     <>
                       {projectResults.length ? (
-                        <div aria-label="Projects" role="group">
+                        <div aria-label={PROJECT_HUB_SEARCH_COPY.projectsGroup} role="group">
                           <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
-                            Projects
+                            {PROJECT_HUB_SEARCH_COPY.projectsGroup}
                           </div>
                           {projectResults.map(renderSearchRow)}
                         </div>
                       ) : null}
                       {documentResults.length ? (
-                        <div aria-label="Documents" role="group">
+                        <div aria-label={PROJECT_HUB_SEARCH_COPY.documentsGroup} role="group">
                           <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
-                            Documents
+                            {PROJECT_HUB_SEARCH_COPY.documentsGroup}
                           </div>
                           {documentResults.map(renderSearchRow)}
                         </div>
@@ -988,12 +994,30 @@ export function ProjectHub(props: ProjectHubProps) {
                     </button>
                   </div>
                 ) : null}
+                {kindHidesMatches ? (
+                  <div className="border-t border-border px-3 py-1.5">
+                    <button
+                      aria-controls={HUB_SEARCH_LIST_ID}
+                      className="focus-ring min-h-7 min-w-11 rounded px-2 text-[11px] text-accent-hover hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+                      data-hub-search-show-all
+                      onClick={() => {
+                        setSearchKind('all');
+                        setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);
+                        setActiveIndex(0);
+                        searchInputRef.current?.focus({ preventScroll: true });
+                      }}
+                      type="button"
+                    >
+                      {PROJECT_HUB_SEARCH_COPY.showAll(allMatchTotal)}
+                    </button>
+                  </div>
+                ) : null}
               </div>
             ) : null}
             <span aria-live="polite" className="sr-only" data-hub-search-announcement>
               {searchActive
                 ? !orderedResults.length
-                  ? PROJECT_HUB_SEARCH_COPY.noMatches(trimmedQuery)
+                  ? emptySentence
                   : matchTotal > orderedResults.length
                     ? PROJECT_HUB_SEARCH_COPY.truncated(orderedResults.length, matchTotal, trimmedQuery)
                     : PROJECT_HUB_SEARCH_COPY.resultCount(orderedResults.length, trimmedQuery)

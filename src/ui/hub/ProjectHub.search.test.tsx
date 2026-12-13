@@ -306,6 +306,74 @@ describe('hub search result total', () => {
   });
 });
 
+describe('hub search kind filter with no matches', () => {
+  function documentOnly(): LibraryProject[] {
+    return [{
+      ...sunsets(1)[0]!,
+      id: 'holder',
+      name: 'Holder',
+      documents: [{ id: 'doc', title: 'Harbor poster', width: 1, height: 1, layerCount: 1, thumbnail: null, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-doc' }, addedAt: 0 }],
+    }];
+  }
+
+  it('names the empty kind and offers every result instead of a false dead end', async () => {
+    renderHub(documentOnly());
+    typeQuery('harbor');
+    await userEvent.setup().click(screen.getByRole('button', { name: /Projects 0/ }));
+
+    const sentence = PROJECT_HUB_SEARCH_COPY.kindNoMatches('project', 'harbor');
+    expect(sentence).toBe('No projects match “harbor”.');
+    expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe(sentence);
+    expect(screen.queryByText(PROJECT_HUB_SEARCH_COPY.noMatches('harbor'))).toBeNull();
+    const showAll = screen.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.showAll(1) });
+    expect(within(screen.getByRole('listbox')).queryByRole('button')).toBeNull();
+    expect(showAll.closest('[role="listbox"]')).toBeNull();
+  });
+
+  it('shows the hidden result and returns focus to the field from Show All', async () => {
+    const user = userEvent.setup();
+    renderHub(documentOnly());
+    const search = typeQuery('harbor');
+    await user.click(screen.getByRole('button', { name: /Projects 0/ }));
+
+    await user.click(screen.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.showAll(1) }));
+
+    expect(screen.getByRole('option').textContent).toContain('Harbor poster');
+    expect(screen.getByRole('button', { name: /All 1/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement).toBe(search);
+    expect(document.querySelector('[data-hub-search-show-all]')).toBeNull();
+  });
+
+  it('keeps the plain sentence when nothing in the library matches', async () => {
+    renderHub(documentOnly());
+    typeQuery('zebra');
+    expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe(PROJECT_HUB_SEARCH_COPY.noMatches('zebra'));
+    await userEvent.setup().click(screen.getByRole('button', { name: /Projects 0/ }));
+
+    expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe(PROJECT_HUB_SEARCH_COPY.noMatches('zebra'));
+    expect(document.querySelector('[data-hub-search-show-all]')).toBeNull();
+  });
+
+  it('announces the same sentence the list shows', async () => {
+    renderHub(documentOnly());
+    typeQuery('harbor');
+    await userEvent.setup().click(screen.getByRole('button', { name: /Projects 0/ }));
+
+    expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe(
+      document.querySelector('[data-hub-search-empty]')?.textContent,
+    );
+    expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe('No projects match “harbor”.');
+  });
+
+  it('labels the result groups with the kind chip words', () => {
+    renderHub(documentOnly());
+    typeQuery('harbor');
+    expect(screen.getByRole('group', { name: PROJECT_HUB_SEARCH_COPY.kindDocument })).toBeTruthy();
+    expect(PROJECT_HUB_SEARCH_COPY.documentsGroup).toBe(PROJECT_HUB_SEARCH_COPY.kindDocument);
+    expect(PROJECT_HUB_SEARCH_COPY.projectsGroup).toBe(PROJECT_HUB_SEARCH_COPY.kindProject);
+  });
+});
+
 describe('hub search roving highlight', () => {
   it('scrolls the roving highlight into view so Enter never fires on a row off-screen', () => {
     renderHub(sunsets(5));
