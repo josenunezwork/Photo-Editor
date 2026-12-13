@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e8095873295a43576784df06bda87385842ec5d9",
-  "editorRevision": "e8095873295a43576784df06bda87385842ec5d9",
+  "qualifiedBase": "7d1b349fa43b8e557800e069a4d88786b31ba7df",
+  "editorRevision": "7d1b349fa43b8e557800e069a4d88786b31ba7df",
   "files": [
     {
       "path": "index.html",
@@ -8541,8 +8541,8 @@
     },
     {
       "path": "src/lib/effect/effectHistoryCopy.ts",
-      "sha256": "8f289be9e3d730f1c8fc24fd1a108f1e49112ca7811a5c47b62f76ecf1e41c81",
-      "bytes": 547
+      "sha256": "847b0e5af3ad4274e3a62d84fa6e70a918244426b9ab7cc447f028ee690c0de6",
+      "bytes": 1301
     },
     {
       "path": "src/lib/effect/effectMeta.ts",
@@ -10796,8 +10796,8 @@
     },
     {
       "path": "src/lib/shell/navigator.ts",
-      "sha256": "2ecb5b480df45afe65b047ae36143ad1e9e921b967e7d878cd3b1a3380701181",
-      "bytes": 13505
+      "sha256": "02bab4f44ad9190e80da29396b5c80bd096da52112f78c2132537b34280136b9",
+      "bytes": 14324
     },
     {
       "path": "src/lib/shell/opSearch.ts",
@@ -11226,8 +11226,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "e29633afc21bb624ff3ffc93c041ba71e0983e868a0fe934e9fe4e569307f4d9",
-      "bytes": 354251
+      "sha256": "4d857a964ee8b1118eb5f09dda71bc16215b9751b3aacf582231c00e5b1b85bc",
+      "bytes": 354507
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -16331,8 +16331,8 @@
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
-      "sha256": "6c6023a30497fbd018da13776a0018076e06a41419b6adb8fd707e4fb3e499af",
-      "bytes": 86780
+      "sha256": "838a4dcdf074254d10d12a72dfc9722b6d76fcb6fbec3b31055d370bd6420059",
+      "bytes": 86065
     },
     {
       "path": "src/ui/panels/FontBrowser.tsx",
@@ -16406,8 +16406,8 @@
     },
     {
       "path": "src/ui/panels/NavigatorPanel.tsx",
-      "sha256": "236b1a94289e5f287d4bd23fabeeb18dd1a43d8e87686bfde9d12cfdf5076567",
-      "bytes": 19968
+      "sha256": "4c0ade84549d8b57a37fce914eb48d9eb93a844290c3f76e3226b20a5aa2a6ff",
+      "bytes": 19323
     },
     {
       "path": "src/ui/panels/NavigatorViewMemory.tsx",
@@ -16536,8 +16536,8 @@
     },
     {
       "path": "src/ui/panels/color/colorPanelMoreCopy.ts",
-      "sha256": "fb0a3f3a3ca40b30afca0c64823c24237484d8536d5fc78ad3576e575c256fa6",
-      "bytes": 1268
+      "sha256": "c96524ddea8d4c9ec01372b4eff1ad66ad8c58c5c25fb3c48bf9e75653d2cc9c",
+      "bytes": 1259
     },
     {
       "path": "src/ui/panels/color/colorPanelMoreState.ts",
