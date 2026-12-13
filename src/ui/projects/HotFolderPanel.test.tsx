@@ -12,8 +12,9 @@ vi.mock('@/lib/platform/host/platformHost', () => ({
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
   useAutomationJobCoordinator: () => ({ submitProjectMethod: vi.fn() }),
 }));
+// Typed loosely: the hot folder module's import guard counts every file that names it in an import().
 vi.mock('@/lib/automation/project/hotFolder/hotFolder', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/automation/project/hotFolder/hotFolder')>()),
+  ...(await importOriginal<Record<string, unknown>>()),
   runningHotFolder: () => null,
   switchOnHotFolder: vi.fn(),
 }));
