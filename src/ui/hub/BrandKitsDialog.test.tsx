@@ -119,13 +119,70 @@ it('saves a kit to a portable file and opens it back as a new kit, refusing othe
   expect(kitsOf(storage).map(kit => kit.name)).toEqual(['Portable', 'Portable']);
 });
 
-it('shows an unreadable store and does not offer changes', () => {
+it('shows an unreadable store and refuses changes on buttons that say why', () => {
   const storage = memoryStorage();
   storage.setItem('gimpshop.brandKits.v1', '{broken');
   renderDialog(storage);
   expect(screen.getByText(COPY.unreadable)).toBeTruthy();
-  expect((screen.getByRole('button', { name: COPY.newKit }) as HTMLButtonElement).disabled).toBe(true);
+  const newKit = screen.getByRole('button', { name: COPY.newKit });
+  const openFile = screen.getByRole('button', { name: COPY.openFile });
+  for (const button of [newKit, openFile]) {
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).toBe(COPY.unreadable);
+  }
+  expect(screen.getAllByText(COPY.unreadable)).toHaveLength(1);
+  fireEvent.click(newKit);
+  expect(document.querySelector('[data-brand-kit-form]')).toBeNull();
   expect(storage.getItem('gimpshop.brandKits.v1')).toBe('{broken');
+});
+
+const twoKits = (storage: Storage) => {
+  const lookText = JSON.stringify(savedLook.version.definition);
+  expect(saveBrandKit({ name: 'A', swatches: [], lookName: 'Pure White', lookText }, storage).status).toBe('saved');
+  expect(saveBrandKit({ name: 'B', swatches: [], lookName: 'Pure White', lookText }, storage).status).toBe('saved');
+};
+
+it('moves focus into the form and back to the button that opened it', async () => {
+  const storage = memoryStorage();
+  twoKits(storage);
+  renderDialog(storage);
+
+  fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: COPY.nameLabel })));
+  fireEvent.click(screen.getByRole('button', { name: COPY.cancel }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.newKit })));
+
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.edit} B` }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: COPY.nameLabel })));
+  fireEvent.click(screen.getByRole('button', { name: COPY.cancel }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: `${COPY.edit} B` })));
+
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.edit} A` }));
+  fireEvent.change(screen.getByRole('textbox', { name: COPY.nameLabel }), { target: { value: 'A2' } });
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  await screen.findByText(COPY.saved('A2'));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: `${COPY.edit} A2` })));
+});
+
+it('after a delete, focuses the next kit, or New Brand Kit… when none is left', async () => {
+  const storage = memoryStorage();
+  twoKits(storage);
+  renderDialog(storage);
+
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.delete} A` }));
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: COPY.deleteConfirm }));
+  await screen.findByText(COPY.deleted('A'));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: `${COPY.edit} B` }));
+
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.delete} B` }));
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: COPY.deleteConfirm }));
+  await screen.findByText(COPY.deleted('B'));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.newKit }));
 });
 
 it('refuses a kit file whose Look has the v6 schema but does not parse as a method', async () => {
