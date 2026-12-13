@@ -307,7 +307,7 @@ import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
-import { createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { BAKED_FILTER_SOURCE_COPY, DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
@@ -315,7 +315,7 @@ import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
-import { MENU_BAR_COPY } from './menuBarCopy';
+import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from './menuBarCopy';
 
 afterEach(() => {
   capturedMenus.clear();
@@ -394,7 +394,7 @@ describe('history commands', () => {
   });
 });
 
-describe('explicit panel focus commands', () => {
+describe('explicit panel focus commands (Go to Panel)', () => {
   it.each(['pro', 'essentials'] as const)('can refocus an already-selected Inspector in %s', async (experienceMode) => {
     const previous = useEditorStore.getState();
     useEditorStore.setState({
@@ -409,7 +409,7 @@ describe('explicit panel focus commands', () => {
     render(<MenuBar />);
 
     try {
-      const command = screen.getByRole('button', { name: 'Focus Inspector Panel' });
+      const command = screen.getByRole('button', { name: 'Go to Inspector Panel' });
       expect((command as HTMLButtonElement).disabled).toBe(false);
       expect(command.getAttribute('data-manages-focus-on-close')).toBe('true');
       await user.click(command);
@@ -1875,5 +1875,47 @@ describe('every mask gesture has a command', () => {
     expect(rows.find(row => row.commandId === 'editor.layer.mask-paste')?.disabledReason).toBe(MASK_COMMAND_COPY.locked);
     act(() => useEditorStore.setState({ maskClipboard: { selection: createSelectionFromMask(1, 1, new Float32Array([1])), properties: undefined, enabled: true }, document: { ...useEditorStore.getState().document!, layers: useEditorStore.getState().document!.layers.map(layer => ({ ...layer, locked: false })) } }));
     expect(capturedMenu('Layer').find(item => item.label === 'Masks')!.children!.find(row => row.commandId === 'editor.layer.mask-paste')?.disabled).toBe(false);
+  });
+});
+
+describe('menu tidy: transform reasons, one theme control, one panel submenu', () => {
+  function transformRows(layer: ReturnType<typeof createRasterLayer> | ReturnType<typeof createGroupLayer>) {
+    useEditorStore.setState({ document: createDocument({ name: 'Transform', width: 16, height: 12, layers: [layer], activeLayerId: layer.id }), experienceMode: 'pro', hubOpen: false });
+    render(<MenuBar />);
+    return capturedMenu('Layer').find(item => item.label === 'Transform')!.children!;
+  }
+  const transformLabels = ['Reset Layer Transform', 'Flip Layer Horizontal', 'Flip Layer Vertical', 'Rotate Layer 90° CCW', 'Rotate Layer 90° CW'];
+
+  it('explains unavailable transform rows without the align verb', () => {
+    const group = transformRows(createGroupLayer({ id: 'transform-group', name: 'Group', width: 16, height: 12 }));
+    for (const label of transformLabels) {
+      expect(group.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason: LAYER_TRANSFORM_COPY.needsLayer });
+    }
+    cleanup();
+    const locked = transformRows(createRasterLayer({ id: 'transform-locked', name: 'Locked', width: 16, height: 12, locked: true }));
+    for (const label of transformLabels) {
+      expect(locked.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason: LAYER_TRANSFORM_COPY.unlockLayer });
+    }
+    // Align rows keep their own wording.
+    const align = capturedMenu('Layer').find(item => item.label === 'Align & Snap')!.children!;
+    expect(align.find(row => row.label === 'Center Layer in Canvas')?.disabledReason).toBe('Unlock the active layer before aligning it');
+  });
+
+  it('keeps Appearance as the only theme control in View and Go to Panel as the only focus submenu in Window', () => {
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Tidy'), experienceMode: 'pro', hubOpen: false });
+    render(<MenuBar />);
+
+    const view = capturedMenu('View');
+    expect(view.some(item => /^Switch to (Light|Dark) Theme$/.test(item.label))).toBe(false);
+    expect(view.some(item => item.commandId === 'editor.view.toggle-theme')).toBe(false);
+    expect(view.some(item => item.label === 'Appearance' || item.children?.some(child => child.label === 'System'))).toBe(true);
+
+    const window = capturedMenu('Window');
+    expect(window.map(item => item.label)).not.toContain('Focus Panel');
+    expect(window.map(item => item.label)).toContain('Go to Panel');
+    const leaves: TestDropdownItem[] = [];
+    const walk = (items: readonly TestDropdownItem[]) => items.forEach(item => (item.children ? walk(item.children) : leaves.push(item)));
+    walk(window);
+    expect(leaves.filter(item => item.commandId?.startsWith('editor.window.focus-'))).toEqual([]);
   });
 });

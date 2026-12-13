@@ -1179,27 +1179,27 @@
               {
                 "label": "Reset Layer Transform",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Flip Layer Horizontal",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Flip Layer Vertical",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Rotate Layer 90° CCW",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Rotate Layer 90° CW",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               }
             ]
           },
@@ -2412,10 +2412,6 @@
                 "humanOnly": true
               }
             ]
-          },
-          {
-            "label": "Switch to Light Theme",
-            "commandId": "editor.view.toggle-theme"
           }
         ],
         "label": "View"
@@ -2490,48 +2486,6 @@
               {
                 "label": "Open Project Panel in Pro Workspace",
                 "commandId": "editor.window.toggle-project-panel"
-              }
-            ]
-          },
-          {
-            "label": "Focus Panel",
-            "children": [
-              {
-                "label": "Focus Layers Panel",
-                "commandId": "editor.window.focus-layers-panel"
-              },
-              {
-                "label": "Focus Inspector Panel",
-                "commandId": "editor.window.focus-properties-panel"
-              },
-              {
-                "label": "Focus History Panel",
-                "commandId": "editor.window.focus-history-panel"
-              },
-              {
-                "label": "Focus Color Panel",
-                "commandId": "editor.window.focus-color-panel"
-              },
-              {
-                "label": "Focus Scopes Panel in Pro Workspace",
-                "commandId": "editor.window.focus-scopes-panel"
-              },
-              {
-                "label": "Focus Navigator Panel in Pro Workspace",
-                "commandId": "editor.window.focus-navigator-panel"
-              },
-              {
-                "label": "Focus Channels Panel in Pro Workspace",
-                "commandId": "editor.window.focus-channels-panel"
-              },
-              {
-                "label": "Focus Project Panel in Pro Workspace",
-                "commandId": "editor.window.focus-project-panel"
-              },
-              {
-                "label": "Focus Automation Panel in Pro Workspace",
-                "disabled": false,
-                "commandId": "editor.window.focus-automation-panel"
               }
             ]
           },
@@ -3806,27 +3760,27 @@
               {
                 "label": "Reset Layer Transform",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Flip Layer Horizontal",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Flip Layer Vertical",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Rotate Layer 90° CCW",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Rotate Layer 90° CW",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               }
             ]
           },
@@ -5039,10 +4993,6 @@
                 "humanOnly": true
               }
             ]
-          },
-          {
-            "label": "Switch to Light Theme",
-            "commandId": "editor.view.toggle-theme"
           }
         ],
         "label": "View"
@@ -5112,48 +5062,6 @@
               {
                 "label": "Show Project Panel",
                 "commandId": "editor.window.toggle-project-panel"
-              }
-            ]
-          },
-          {
-            "label": "Focus Panel",
-            "children": [
-              {
-                "label": "Focus Layers Panel",
-                "commandId": "editor.window.focus-layers-panel"
-              },
-              {
-                "label": "Focus Inspector Panel",
-                "commandId": "editor.window.focus-properties-panel"
-              },
-              {
-                "label": "Focus History Panel",
-                "commandId": "editor.window.focus-history-panel"
-              },
-              {
-                "label": "Focus Color Panel",
-                "commandId": "editor.window.focus-color-panel"
-              },
-              {
-                "label": "Focus Scopes Panel",
-                "commandId": "editor.window.focus-scopes-panel"
-              },
-              {
-                "label": "Focus Navigator Panel",
-                "commandId": "editor.window.focus-navigator-panel"
-              },
-              {
-                "label": "Focus Channels Panel",
-                "commandId": "editor.window.focus-channels-panel"
-              },
-              {
-                "label": "Focus Project Panel",
-                "commandId": "editor.window.focus-project-panel"
-              },
-              {
-                "label": "Focus Automation Panel",
-                "disabled": false,
-                "commandId": "editor.window.focus-automation-panel"
               }
             ]
           },
@@ -6389,27 +6297,27 @@
               {
                 "label": "Reset Layer Transform",
                 "disabled": true,
-                "disabledReason": "Select a raster or text layer before aligning it"
+                "disabledReason": "Select a raster or text layer first"
               },
               {
                 "label": "Flip Layer Horizontal",
                 "disabled": true,
-                "disabledReason": "Select a raster or text layer before aligning it"
+                "disabledReason": "Select a raster or text layer first"
               },
               {
                 "label": "Flip Layer Vertical",
                 "disabled": true,
-                "disabledReason": "Select a raster or text layer before aligning it"
+                "disabledReason": "Select a raster or text layer first"
               },
               {
                 "label": "Rotate Layer 90° CCW",
                 "disabled": true,
-                "disabledReason": "Select a raster or text layer before aligning it"
+                "disabledReason": "Select a raster or text layer first"
               },
               {
                 "label": "Rotate Layer 90° CW",
                 "disabled": true,
-                "disabledReason": "Select a raster or text layer before aligning it"
+                "disabledReason": "Select a raster or text layer first"
               }
             ]
           },
@@ -7611,10 +7519,6 @@
                 "humanOnly": true
               }
             ]
-          },
-          {
-            "label": "Switch to Light Theme",
-            "commandId": "editor.view.toggle-theme"
           }
         ],
         "label": "View"
@@ -7683,48 +7587,6 @@
               {
                 "label": "Show Project Panel",
                 "commandId": "editor.window.toggle-project-panel"
-              }
-            ]
-          },
-          {
-            "label": "Focus Panel",
-            "children": [
-              {
-                "label": "Focus Layers Panel",
-                "commandId": "editor.window.focus-layers-panel"
-              },
-              {
-                "label": "Focus Inspector Panel",
-                "commandId": "editor.window.focus-properties-panel"
-              },
-              {
-                "label": "Focus History Panel",
-                "commandId": "editor.window.focus-history-panel"
-              },
-              {
-                "label": "Focus Color Panel",
-                "commandId": "editor.window.focus-color-panel"
-              },
-              {
-                "label": "Focus Scopes Panel",
-                "commandId": "editor.window.focus-scopes-panel"
-              },
-              {
-                "label": "Focus Navigator Panel",
-                "commandId": "editor.window.focus-navigator-panel"
-              },
-              {
-                "label": "Focus Channels Panel",
-                "commandId": "editor.window.focus-channels-panel"
-              },
-              {
-                "label": "Focus Project Panel",
-                "commandId": "editor.window.focus-project-panel"
-              },
-              {
-                "label": "Focus Automation Panel",
-                "disabled": false,
-                "commandId": "editor.window.focus-automation-panel"
               }
             ]
           },
