@@ -8,7 +8,7 @@
 // `photos.pick` answers a person's click only (ADR 0263, rule 3): `importFromPhotos` refuses unless it is
 // handed the trusted user event that started it, so automation, an agent or an MCP tool cannot open it.
 
-import { dispatchFileDrop, mimeForName } from '@/lib/platform/desktopFileOpen';
+import { dispatchFileDrop, mimeForName, OPEN_MAX_ATTEMPTS, OPEN_RETRY_MS } from '@/lib/platform/desktopFileOpen';
 import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 
 /** Most photos one import asks the picker for (the contract's own ceiling). */
@@ -16,7 +16,7 @@ export const PHOTOS_IMPORT_MAX = 100;
 
 export type PhotosImportResult =
   | { readonly status: 'imported'; readonly count: number }
-  /** The editor did not take the drop (still loading). */
+  /** The editor did not take the drop, even after the retries (or the caller's target is gone). */
   | { readonly status: 'not-taken'; readonly count: number }
   | { readonly status: 'cancelled' | 'denied' | 'unavailable' | 'too-large' | 'timeout' | 'failed' | 'refused' };
 
@@ -30,6 +30,13 @@ export interface PhotosImportDeps {
   /** Sends a drop; true when the editor took it. */
   readonly drop: (files: readonly File[]) => boolean;
   readonly max: number;
+  /**
+   * Keep the picks and send the drop again (every OPEN_RETRY_MS, up to OPEN_MAX_ATTEMPTS, as the Finder-open
+   * path does) while the editor has not taken it. Default: on for the editor's window drop, whose refusal
+   * means "still loading"; off for a caller-supplied `drop`, whose refusal means its target is gone.
+   */
+  readonly retry: boolean;
+  readonly setTimer: (fn: () => void, ms: number) => unknown;
 }
 
 /** The event a person's click or key press produced; `isTrusted` is false for script-made events. */
@@ -55,7 +62,14 @@ export async function importFromPhotos(trigger: PersonEvent, deps: Partial<Photo
     }
     const files = reply.value.items.map(item => new File([item.bytes as BlobPart], item.name, { type: mimeForName(item.name) }));
     if (files.length === 0) return { status: 'cancelled' };
-    const taken = drop(files);
+    const retry = deps.retry ?? deps.drop === undefined;
+    const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+    let taken = false;
+    for (let attempt = 0; attempt < (retry ? OPEN_MAX_ATTEMPTS : 1); attempt++) {
+      if (attempt > 0) await new Promise<void>((resolve) => { setTimer(resolve, OPEN_RETRY_MS); });
+      try { taken = drop(files); } catch { taken = false; }
+      if (taken) break;
+    }
     return { status: taken ? 'imported' : 'not-taken', count: files.length };
   } catch {
     return { status: 'failed' };

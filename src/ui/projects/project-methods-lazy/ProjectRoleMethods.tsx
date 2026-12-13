@@ -17,6 +17,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodSourceReader } from './projectMethodFlow';
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { PROJECT_ROLE_METHOD_COPY as COPY } from './projectRoleMethodCopy';
+import { recordedAutoPickV1 } from './recordedMethodMatch';
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import type { LocalSegmentationRuntime as PeopleRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
@@ -86,6 +87,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
 }) {
   const [runtime, setRuntime] = useState<RoleRuntime | null>(null);
   const [stored, setStored] = useState<Awaited<ReturnType<typeof RoleMethodLibrary.listProjectRoleMethods>>>(null);
+  // The saved-methods read has finished (a list, null, or a failure); Run Automation… waits for it before opening.
+  const [storeRead, setStoreRead] = useState(false);
   const [method, setMethod] = useState<ProjectRoleMethod | null>(null);
   const [program, setProgram] = useState<RoleProgram | null>(null);
   const [sampleIds, setSampleIds] = useState<readonly string[]>([]);
@@ -109,7 +112,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   const title = (id: string) => photos.find(photo => photo.id === id)?.title ?? id;
   const remembered = useMemo(() => runtime?.memory.listRememberedProjectEdits({ id: projectId, createdAt }).filter(entry => !repeatGoal
     || normalized(entry.roleProgram.description) === normalized(repeatGoal)) ?? [], [runtime, projectId, createdAt, repeatGoal]);
-  // Run Automation… names a saved recorded automation; its RoleProgram is offered directly, and methods saved from it match.
+  // Run Automation… names a saved recorded automation; its RoleProgram is offered directly. Every recorded program shares
+  // one description, so the list shows all methods saved from recorded automations, and only a method whose program is
+  // this automation's own opens on arrival (recordedMethodMatch).
   const recorded = useMemo(() => repeatGoal && runtime ? runtime.recorded.recordedRoleProgramsNamedV1(repeatGoal) : [], [runtime, repeatGoal]);
   const goals = new Set([repeatGoal, ...recorded.map(entry => entry.program.description)].filter(Boolean).map(value => normalized(value!)));
   const savedMethods = stored?.methods.filter(item => !repeatGoal || goals.has(normalized(item.program.description))) ?? [];
@@ -120,8 +125,11 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
       if (!active) return;
       setRuntime(loaded);
       if (typeof indexedDB === 'undefined') return;
-      const value = await loaded.library.listProjectRoleMethods({ id: projectId, createdAt });
-      if (active) setStored(value);
+      const value = await loaded.library.listProjectRoleMethods({ id: projectId, createdAt }).catch(error => {
+        if (active) setStoreRead(true);
+        throw error;
+      });
+      if (active) { setStored(value); setStoreRead(true); }
     }).catch(() => { if (active) setMessage(COPY.loadFailed); });
     return () => { active = false; activity.current?.abort(); activity.current = null; };
   }, [projectId, createdAt]);
@@ -180,14 +188,15 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
     setMessage('');
   }
 
-  // Run Automation… already named the automation: open straight into its samples (or its saved version).
+  // Run Automation… already named the automation: open straight into its samples, or the method saved from it. A null
+  // or failed store read still opens the samples step.
   const autoPicked = useRef(false);
   useEffect(() => {
     if (autoPicked.current || !runtime || !repeatGoal || recorded.length !== 1 || program || method) return;
-    if (typeof indexedDB !== 'undefined' && !stored) return;
+    if (typeof indexedDB !== 'undefined' && !storeRead) return;
     autoPicked.current = true;
-    const saved = savedMethods.length === 1 ? savedMethods[0] : null;
-    if (saved) chooseMethod(saved); else if (!savedMethods.length) chooseProgram(recorded[0]!.program, null);
+    const pick = recordedAutoPickV1(recorded[0]!.program, savedMethods, runtime.synthesis.projectRoleProgram);
+    if (pick.kind === 'method') chooseMethod(pick.method); else if (pick.kind === 'program') chooseProgram(pick.program, null);
   });
 
   // Small before/after thumbnails for each checked photo, one photo at a time after the check finishes. Only the
@@ -236,7 +245,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
     {!remembered.length && !savedMethods.length && !recorded.length
       ? repeatGoal ? <p className="text-xs text-secondary">{COPY.noMatch}</p>
         : <div className="flex items-center gap-2"><EmptyGlyph /><p className="text-xs text-secondary">{COPY.empty}</p></div> : null}
-    {recorded.length > 1 || (recorded.length === 1 && savedMethods.length > 1) ? <ul className="flex flex-wrap gap-2">{recorded.map(entry => <li key={entry.id}>
+    {recorded.length ? <ul className="flex flex-wrap gap-2">{recorded.map(entry => <li key={entry.id}>
       <button className={BUTTON} type="button" disabled={busy} aria-pressed={program === entry.program}
         onClick={() => chooseProgram(entry.program, null)}>{entry.name}</button>
     </li>)}</ul> : null}

@@ -163,7 +163,7 @@ table:
 | Group Selected Layers (panel, **Cmd/Ctrl+G**, or the plural command) | Set-aware; moves the normalized roots under one new group at the active root's parent and selects that group — noncontiguous or mixed-parent roots therefore move together deliberately |
 | Layer-row drag/reorder | Set-aware; moves the normalized roots as one ordered block and keeps the exact selection |
 | Move Selected Layers dialog | Set-aware; choose Above, Below or Inside Group without changing selection while browsing |
-| Rename Selected Layers dialog | Names every explicitly selected member in one Undo step, including selected groups and children as separate targets |
+| Rename Selected Layers dialog | Renames every selected layer in one Undo step; a selected group and a selected layer inside it each get their own field |
 | Colour label | Set-aware when the initiating row belongs to the selection; otherwise labels that row only |
 | Opacity | Set-aware for direct edits and scrub/slider gestures; a mixed set reads **Mixed** until editing normalizes it, every preview covers the fixed target set, and the commit is one history step |
 | Blend mode | Set-aware and all-or-nothing; an adjustment layer in the set makes it ineligible, and Pass-through requires only groups |
@@ -172,25 +172,25 @@ table:
 | Clipping, adjustment scope, masks, effects/styles, text, rasterize, transform/crop/align/snap/flip/rotate, collapse/expand, layer handoff | Single-target; operates only on the active layer or the explicitly named row |
 | Show Only This Layer | Single-target visibility isolation; Show All Layers stays document-wide |
 
-**Rename Selected Layers…**, beside the selection inventory, lists the complete explicit selection
-from top to bottom with ancestry and original names. Hidden, collapsed and locked members remain
-available. Selecting a group includes its own name; children appear only when explicitly selected.
+**Rename Selected Layers…**, beside the selection inventory, lists every selected layer from top
+to bottom with its group path and original name. Hidden and locked layers, and ones in closed
+groups, can be renamed here. A selected group renames only the group; layers inside it appear only
+when they are selected too.
 Edit each proposed name or use **Number from Base Name** to fill numbered drafts. **Rename Layers**
 commits changed names in one Undo step. Duplicate names are allowed; edited names are trimmed and
 blank names are refused. Unchanged names stay exact. Filters, collapse and selection remain in place.
-If the document or selection changes during review, the drafts remain visible but cannot apply;
-close and reopen the review against the current selection.
+If the document or selection changes while the dialog is open, the drafts stay visible but cannot
+apply; close it and open it again.
 
 How a batch is normalized before it acts:
 
 - Invalid or duplicate ids are removed in document order.
-- Structural actions (delete, duplicate, group, reorder) treat a selected ancestor group as the
-  owner of its selected descendants, so a subtree is never moved, duplicated, grouped, or deleted
-  twice. They preserve only the explicitly selected members of a clipping run, as one ordered block,
-  and never pull an unselected dependent into the action.
-- Absolute property changes (visibility, lock, opacity, blend mode) apply once to every explicitly
-  selected layer, including selected children and clipping dependents, so the active layer is always
-  inside the write set.
+- A selected group brings the layers inside it along when you move, group, duplicate or delete,
+  so nothing inside it is moved, duplicated, grouped or deleted twice. Of a clipping run, only the
+  selected layers take part, as one ordered block; an unselected clipped layer is never pulled in.
+- Property changes (visibility, lock, opacity, blend mode) apply once to every selected layer,
+  including selected layers inside groups and clipped layers, so the active layer is always
+  included.
 - Each duplicated root is inserted after its own source subtree and complete clipping run; roots
   from separate runs are not collapsed behind one global anchor.
 - Every structural result passes through the normal parent/clipping repair.
@@ -265,10 +265,10 @@ unselected row first makes it the only selection. A group can never be dropped i
 one of its own descendants; unavailable destinations do not show an insertion indicator.
 
 The drag belongs to the stack and selection where it began. Changing documents, editing the stack,
-changing the selection or filters, or leaving the window retires it. Start a new drag from the
+changing the selection or filters, or leaving the window ends it. Start a new drag from the
 current stack. Text dragged from another application cannot reorder layers. After a drop, the
-panel reports the native result; an uncertain result asks you to inspect Layers and History before
-trying again. Moving the pointer over a destination alone never changes the document.
+panel reports the result; if it cannot be confirmed, check Layers and History before trying
+again. Moving the pointer over a destination alone never changes the document.
 
 **Drag is disabled while a search, label, type or state filter is active.** Rows then show the title
 "Clear filters to reorder layers". Clear the filters first.
@@ -303,7 +303,7 @@ somewhere the filtered list cannot show it. Clear the filters to reorder.
 active root's parent, so a noncontiguous or mixed-parent selection deliberately moves together.
 
 **Ungroup Layer** opens **Review Ungroup Impact** from either **Layer → Groups** or the row menu.
-Review the captured group path, destination, direct-child order and descendant count. The review
+Review the group path, destination, the order of the layers directly inside it, and how many layers it holds. The review
 names group settings that will be removed, including enabled or disabled masks, effects and styles,
 as well as modified appearance settings. It also lists clipping and adjustment-scope changes inside
 and outside the group.
@@ -372,24 +372,24 @@ Rules worth knowing:
   contributing its own alpha. The disabled reason reads "Needs a raster or group below".
 - Clipping metadata is canonicalized after every layer-tree change. A clip flag with no valid base
   below it is dropped rather than left dangling.
-- Structural actions preserve only the explicitly selected members of a clipping run as one ordered
-  block; they never drag an unselected dependent along.
+- Moving, grouping, duplicating or deleting takes only the selected layers of a clipping run, as
+  one ordered block; an unselected clipped layer is never dragged along.
 - If other layers are clipped to the layer you are deleting, the confirmation says so before you
   commit: the lowest one is released onto the backdrop and the rest re-anchor to it.
 
 ### Reviewing a clipping relationship change
 
-Choose **Clipping Relationships…** to inspect the current base and members before changing a
-relationship. The review shows affected layers in their native order, including hidden members.
-Choosing a member here does not activate or select it in the document.
+Choose **Clipping Relationships…** to see which layers clip to which before changing one. The
+list shows the related layers in stack order, including hidden ones. Picking a row changes nothing
+until you apply; it does not select the layer in the document.
 
 Review the proposed bases and adjustment scopes, then apply one Create/Release Clipping or scope
 change. A middle member can become the base for later members even when their clip flags do not
 change; the before-and-after review includes those dependencies. A confirmed change is one Undo
 step. Use **Review Current Relationships** before another change.
 
-The review requires a complete, unambiguous set of at most 64 members and refuses locked targets.
-It does not promise unchanged appearance. Existing clipping controls keep their usual behavior.
+The list shows up to 64 layers and refuses locked layers. Clipping can change how the image looks;
+the list shows the layer links, not a preview. The usual clipping controls still work.
 
 ## Adjustment layers and scope
 
@@ -442,8 +442,8 @@ active layer already has that value and the selection is Mixed.
 - **Digit keys 1–9 set 10%–90%, and 0 sets 100%** on the current layer selection. This matches the
   Photoshop and GIMP shortcut.
 - With several layers selected the readout shows **Mixed** until you edit it; the edit then applies
-  one value to every explicitly selected layer, including selected children and clipping
-  dependents, in a single history step.
+  one value to every selected layer, including selected layers inside groups and clipped layers,
+  in a single history step.
 - With no layer selected the field reads `--` and the control is disabled with the tooltip "Select a
   layer to edit opacity".
 
@@ -485,9 +485,9 @@ Light, Hard Mix, Exclusion, or Luma Darken/Lighten equivalents, matching GIMP.
 ### Previewing a mode on the canvas
 
 Open the blend-mode menu and hover a mode, or move through the list with **Arrow Up / Down**: the
-canvas previews that mode on every explicitly selected property target. Hidden, filtered and
-collapsed selected members remain part of the set. A selected group and its selected child are
-separate targets; unselected descendants are not added. The menu footer
+canvas previews that mode on every selected layer, including ones hidden by filters or inside
+closed groups. A selected group and a selected layer inside it each count once; unselected layers
+inside a group are not added. The menu footer
 names the mode being previewed while the trigger, the checkmark, the row metadata, history, save
 state, and project data all continue to show the *applied* mode.
 
@@ -495,10 +495,10 @@ state, and project data all continue to show the *applied* mode.
 - **Escape** or dismissing the menu restores the applied result without creating history or marking
   the document dirty.
 
-Applying a mode to several layers is one native undoable command. An unchanged choice creates no
-History entry. Changing the selection or document, leaving the panel, or another preview taking
-over retires the open exploration; reopen it from the current state. If the native outcome cannot
-be confirmed, inspect Layers and History before trying again. If any selected layer is an adjustment layer the
+Applying a mode to several layers is one undoable step. An unchanged choice creates no History
+entry. If the selection or document changes, you leave the panel, or another preview takes over,
+the menu closes; open it again. Finish any other edit or preview before opening it. If the change
+cannot be confirmed, check Layers and History before trying again. If any selected layer is an adjustment layer the
 control is disabled with the tooltip "Remove adjustment layers from the selection before changing
 blend mode", and **Pass-through** is offered only when every selected layer is a group. A selection
 whose layers disagree shows **Mixed** in the trigger until you choose a mode.
@@ -534,18 +534,18 @@ Adding a mask switches the edit target to the mask automatically.
 
 ### Reusing mask coverage
 
-With a masked layer active, choose **Reuse Mask Coverage**. Review the source and choose
-**Make Selection** to replace the document selection with its stored mask coverage. A disabled
-mask still supplies its stored coverage. Closing the review leaves that selection in place.
+With a masked layer active, choose **Reuse Mask Coverage** to copy this layer's mask shape to
+another layer. Choose **Make Selection** to replace the document selection with the mask's shape. A
+turned-off mask still supplies its shape. Closing the dialog leaves that selection in place.
 
-Then search the complete destination paths, including hidden layers and collapsed groups.
-Choosing a row only prepares the destination. **Add Mask** activates it, makes it the sole selected
-layer and creates a mask from the selection. Locked destinations and layers with an existing mask
-are unavailable. Successful completion normally has two separate Undo steps: selection, then mask.
+Then search the layer paths, including hidden layers and ones in closed groups. Choosing a row
+only picks the layer. **Add Mask** makes it the active and only selected layer and adds a mask from
+the selection; you are then painting on that mask. Locked layers and layers that already have a
+mask are unavailable. This adds two Undo steps: one for the selection, then one for the mask.
 
-Coverage passes through the source, document and destination grids, so transformed layers can
-resample it. This is not a promise of identical mask bytes or appearance. If the editing context
-changes or a result cannot be confirmed, inspect the canvas and History before starting again.
+The mask is resized to fit the other layer, so its edges may look slightly different. If the editor
+changes while the dialog is open or a result cannot be confirmed, check Layers and History before
+trying again.
 
 ### Editing a mask
 
@@ -674,13 +674,13 @@ Refused or unconfirmed writes remain in the dialog, and **Retry Save** keeps the
 Custom presets appear beside the built-ins with a `×` to delete them. Deletion reports unavailable
 or uncertain storage outcomes while leaving applied document settings intact.
 
-For a complete explicit selection, use **Style Selected Layers…** in Layers. Choose an existing
-built-in or custom preset and review every member, its ancestry, current stack and appended styles.
-Hidden, filtered and collapsed selected layers remain included. Pagination changes only the view.
-Groups and adjustment layers refuse the whole application; layer locks follow the existing style
-metadata policy and do not block it. Apply appends fresh style instances in one Undo step, preserving
-each existing stack. Cancel and an empty preset make no change. A changed source or preset requires
-a fresh review; uncertain application asks you to inspect History instead of automatically retrying.
+To add one preset to every selected layer, use **Style Selected Layers…** in Layers. Choose a
+built-in or custom preset and check each layer, its group path, current styles and the styles to be
+added. Layers hidden by filters or inside closed groups are included. Paging changes only the view.
+A selected group or adjustment layer stops the whole set. Locked layers can still get styles;
+pixels and positions do not change. Apply adds the preset's styles after each layer's existing ones
+in one Undo step. Cancel and an empty preset make no change. If the layers or preset change, open
+it again; if the result cannot be confirmed, check History before trying again.
 
 ## Blend If
 
@@ -712,15 +712,15 @@ never having carried the property.
 
 ### Editing both Blend If bands together
 
-For one unlocked, solely selected raster-family layer, choose **Edit Ranges…**. Edit the channel
+With one unlocked image layer selected, choose **Edit Ranges…**. Edit the channel
 and all eight endpoints as drafts. Blank or crossed values can remain while you type; **Apply Ranges** requires
 whole values from 0–255 in the named endpoint order. Equal endpoints remain valid hard cuts.
 The range strips describe tonal coverage, without previewing the photo.
 
 Resetting a band or restoring the original values changes only the draft. **Apply Ranges** commits both bands
-and the channel as one native edit with one Undo step; an unchanged setting adds no command.
-Closing without applying leaves the layer unchanged. A changed document, target or preview context retires the review.
-The quick tracks and their existing controls remain available.
+and the channel as one edit with one Undo step; if nothing changed, nothing is added.
+Closing without applying leaves the layer unchanged. If the layer changes while the dialog is open,
+close it and open it again from Properties. The quick tracks and their controls still work.
 
 Boundaries worth knowing:
 
@@ -797,18 +797,19 @@ visible.
 - **Layer ▸ Selected Layers ▸ Focus Stack Selected Layers** combines a focus bracket into one frame
   sharp throughout.
 
-These menu paths keep their existing eligibility filtering. To review every selected member before
-merging, use **Photographic Merge…** in the Layers panel. It includes members hidden by the list
-filter or inside collapsed groups, with ancestry, eligibility and bottom-to-top native input order.
-The entire reviewed selection must contain 2–8 visible raster layers. Hidden or unsupported members,
-or ambiguous ancestry, block this reviewed merge instead of silently reducing it to a subset.
+These menu paths keep their existing eligibility filtering. To combine the selected photos into
+one new layer after checking each one, use **Photographic Merge…** in the Layers panel. Every
+selected layer is listed, including ones hidden by filters or inside closed groups, with its group
+path, whether it qualifies, and its order from bottom to top. All of them must qualify: 2–8 visible
+raster layers. A hidden or unsupported layer, or one whose group cannot be read, stops the merge
+rather than merging only some of them.
 
 Choose **Exposure Fusion** or **Focus Stack**, then inspect **Result** for the generated name,
-parent, placement and document-sized dimensions. The memory estimates show existing admission
-limits; they are not measured peak usage. GPU textures, browser overhead and History add costs.
-**Create Result** requests one native merge. Sources keep their positions, the result is inserted
-directly above the topmost input in the reported parent, and only the result becomes selected.
-One native History command supports Undo and Redo; Undo removes the result and restores selection.
+parent, placement and document-sized dimensions. The **Image memory** estimates show the existing
+limits; they are not measured peak usage, and the graphics card, browser and History use more.
+**Create Result** runs one merge. Source layers stay where they are, the new layer is inserted
+directly above the topmost source in the reported parent, and only the new layer is selected. You
+can undo it; Undo removes the new layer and restores the selection.
 
 Each input is rendered **alone in document space**, including its transform, enabled mask, opacity,
 blend mode, enabled styles and effects. Other layers, parent-group compositing and clipping to a
@@ -817,12 +818,11 @@ input. This is not the current whole-stack appearance. Inputs and output use **8
 Fusion is not a radiance HDR or float-output workflow. Both algorithms assume aligned frames and
 do not align, scale-correct or remove motion ghosts.
 
-Refusal, retirement and unconfirmed outcomes remain visible. **Review Current Selection** opens a
-fresh review after source or context changes. If creation is unconfirmed, inspect Layers and History
-before making another result; no automatic retry or compensating Undo occurs. Closing retires work
-that has not started, but the pixel calculation cannot be interrupted once it starts. The review
-loads on first use, separately from the existing photographic kernels; loading failure starts no
-pixel work.
+Refused, out-of-date and unconfirmed outcomes stay visible. If the layers change while it is open,
+**Review Current Selection** opens it again. If the merge cannot be confirmed, check Layers and
+History before trying again; nothing is retried or undone automatically. Closing cancels the merge
+unless the calculation has already started. The dialog loads on first use, separately from the
+existing photographic code; if it cannot load, nothing changes.
 
 ## Visibility, locking, and colour labels
 
@@ -881,9 +881,9 @@ count chip beside the field reads `4/17`, and its tooltip distinguishes matches 
 
 Open **Filters** to combine an exact **Type**, **Visibility**, **Lock** and **Mask** with search and
 colour label. All chosen criteria must match. Type and state choices read layer properties rather
-than words in names: a raster layer named “Text” does not match the Text type. Eye On/Off describes
-the layer's own flag; a hidden parent can still hide an Eye On child. Enabled/Disabled Mask requires
-a stored mask, so a clipping relationship alone does not match Has Mask.
+than words in names: a raster layer named “Text” does not match the Text type. Eye On/Off is each
+layer's own eye; a hidden group still hides an Eye On layer inside it. Enabled/Disabled Mask needs
+a real mask, so a clipping relationship alone does not match Has Mask.
 
 The first label swatch is **All labels**; the dashed swatch is “unlabeled layers”. Each tooltip
 includes its count. The **X** beside Filters clears every criterion and remains available when the
@@ -909,27 +909,28 @@ included only if they match too. An empty match set leaves the selection alone.
 
 **Review Selected Layers** appears when more than one layer is selected; once open, it stays until
 you collapse it. Collapsing it with one layer left selected removes the control and moves focus to
-**Find Layers** (or **Filters**). It lists every selected member with its numbered ancestry path, active
-state and whether it sits outside the current filter. It explains the descendants covered by
-selected groups and lets you remove individual members while keeping at least one selected.
-Changing the active member targets layer pixels and may clear effect targeting or Solo preview.
+**Find Layers** (or **Filters**). It lists every selected layer with its numbered group path, whether
+it is active and whether it sits outside the current filter. It says how many layers inside each
+selected group come along, and lets you deselect individual layers while keeping at least one
+selected. After Select Matches, Add Matches or a removal, edits go to layer pixels; changing the
+active layer may clear the selected effect and Solo preview.
 
 **Clear Filters to Organize** preserves that selection and the groups' stored expansion state.
 Then use the existing Move or Group controls. Reviewing or collecting never moves or groups layers.
 
 ### Aligning the complete selection
 
-**Align Selected Layers…** reviews every explicitly selected member, including filtered-out layers
-and members inside collapsed groups. Choose **Canvas** or **Current Selection Bounds**, then an
-edge or center. The review shows each member's ancestry and current/proposed position. Apply changes
-the complete eligible set in one Undo step; an unchanged proposal adds no command.
+**Align Selected Layers…** lines up every selected layer, including ones hidden by filters or
+inside closed groups. Choose **Canvas** or **Current Selection Bounds**, then an edge or center.
+The list shows each layer's group path and its current and new position. Apply moves them all in
+one Undo step; if nothing would move, nothing is added.
 
 Alignment uses stored layer boxes and rounds both coordinates through the existing alignment
 operation. It does not align a rotated silhouette or a perspective outline. Selection bounds are
-their bounding rectangle, not a mask contour. Group and adjustment layers, locked members or
-ancestors, and invalid geometry block the entire proposal; no member is silently skipped. The
-review retires when its document, selection or editing context changes. An uncertain outcome asks
-for inspection instead of offering a blind repeat.
+their bounding rectangle, not a mask contour. A selected group or adjustment layer, a locked layer
+or a layer in a locked group, or a layer whose position cannot be read stops the whole set; no
+layer is skipped. If the document or selection changes, open it again. If the result cannot be
+confirmed, check Layers and History before trying again.
 
 ### The stack status readout
 

@@ -3,13 +3,13 @@ import type { TextRunStyleCommitStatus } from '@/state/editorStore';
 export const SELECTED_TEXT_FORMAT_COPY = {
   launch: 'Format Selected Text…',
   title: 'Format Selected Text',
-  description: 'Choose character formatting for the captured selection. Changes apply together in one History step.',
+  description: 'Format the selected text. All changes apply in one Undo step.',
   hint: 'Select a word or phrase in the content field first. Its formatting overrides the layer defaults below.',
-  unsettled: 'Finish the content edit before formatting. Composition and uncommitted or refused edits must be settled first.',
+  unsettled: 'Finish typing in the text before formatting it.',
   unavailable: 'Select text in an unlocked, current text layer before formatting.',
-  stale: 'The captured selection is no longer current. Close this review and select the text again.',
+  stale: 'The selected text changed. Close this and select the text again.',
   loading: 'Loading text formatting…',
-  loadFailed: 'Text formatting could not load. Close this review and open it again when the editor is available online.',
+  loadFailed: 'Could not open text formatting. Close this and try again when you are online.',
   cancel: 'Cancel',
   close: 'Close',
   defaultsTitle: 'Layer Defaults',
@@ -18,16 +18,16 @@ export const SELECTED_TEXT_FORMAT_COPY = {
 
 export function selectedTextFormatOutcome(status: TextRunStyleCommitStatus): string {
   switch (status) {
-    case 'committed': return 'Selected text formatting was added to History. Use Undo to restore the previous formatting.';
-    case 'unchanged': return 'The selected text already has this formatting. No History step was added.';
-    case 'publication-unconfirmed': return 'Formatting could not be confirmed. Inspect the text and History before making another edit.';
-    case 'run-cap-exceeded': return 'This change would exceed the limit of 256 text style ranges. No formatting was applied.';
-    case 'grapheme-unavailable': return 'This browser cannot safely identify complete characters for selected-text formatting. No formatting was applied.';
+    case 'committed': return 'Formatting applied. You can undo it.';
+    case 'unchanged': return 'The selected text already has this formatting.';
+    case 'publication-unconfirmed': return 'Could not confirm the formatting. Check the text and History before trying again.';
+    case 'run-cap-exceeded': return 'This text would have more than 256 differently formatted parts. Nothing was changed.';
+    case 'grapheme-unavailable': return 'This browser cannot tell where each character ends, so nothing was changed.';
     case 'invalid-range': case 'non-grapheme-boundary': return 'Select complete characters in the content field before formatting.';
-    case 'invalid-style': return 'Use values within the displayed formatting limits. No formatting was applied.';
-    case 'invalid-runs': return 'The stored text ranges cannot be formatted safely. No formatting was applied.';
-    case 'resource-unavailable': return 'Text rendering is unavailable. No formatting was applied.';
-    case 'mutation-refused': return 'The editor refused this formatting change. Close the review before trying again.';
+    case 'invalid-style': return 'Use values within the limits shown. Nothing was changed.';
+    case 'invalid-runs': return 'This text’s formatting could not be read. Nothing was changed.';
+    case 'resource-unavailable': return 'Text drawing is unavailable. Nothing was changed.';
+    case 'mutation-refused': return 'The formatting was not changed. Close this before trying again.';
     default: return SELECTED_TEXT_FORMAT_COPY.stale;
   }
 }
