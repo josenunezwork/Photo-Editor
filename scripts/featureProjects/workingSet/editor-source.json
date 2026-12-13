@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "528a025c45f48c6d891660d725923f1c8789cc47",
-  "editorRevision": "528a025c45f48c6d891660d725923f1c8789cc47",
+  "qualifiedBase": "dd8be0ba57b5e1f12f43c956869f643c0807ec66",
+  "editorRevision": "dd8be0ba57b5e1f12f43c956869f643c0807ec66",
   "files": [
     {
       "path": "index.html",
@@ -15461,8 +15461,8 @@
     },
     {
       "path": "src/ui/dialogs/exportDeepColorCopy.ts",
-      "sha256": "0ab8c6f1c4e73cb6eeeb188657e3a5812730d932ac1f6224cf888f754d1fdc97",
-      "bytes": 1037
+      "sha256": "8bd576718e7462ca2ba73668756cdaddf6093e5e05e0ec9701a8a0ec6b1d86a0",
+      "bytes": 1035
     },
     {
       "path": "src/ui/dialogs/exportDeliveryReceiptModel.ts",
@@ -15561,8 +15561,8 @@
     },
     {
       "path": "src/ui/dialogs/layerMaskReviewCopy.ts",
-      "sha256": "1d1526ba7daece39cef4c126abba2c200e7ba3a73ea995d78b2dba555c99a6cc",
-      "bytes": 2943
+      "sha256": "c090ab85f7426604f784914d3adf80c877d3c7c4ea2347df608851873362b6f1",
+      "bytes": 2944
     },
     {
       "path": "src/ui/dialogs/layerMaskReviewStore.ts",
@@ -15581,8 +15581,8 @@
     },
     {
       "path": "src/ui/dialogs/layeredExportCopy.ts",
-      "sha256": "fb684444de91d34132c1bab1be8771db2c33ddfad9bb23338c420444ea4a0451",
-      "bytes": 4879
+      "sha256": "380fd6279a51e22500f325c0c9da389698f2ddb0ca64c2139b30591789061f6e",
+      "bytes": 4863
     },
     {
       "path": "src/ui/dialogs/layeredExportReportReference.ts",
@@ -16796,8 +16796,8 @@
     },
     {
       "path": "src/ui/panels/layerDragCopy.ts",
-      "sha256": "40ccadf545d9acab33286856ba6ec533ef48ef128c032692eb6f96f43d51a211",
-      "bytes": 691
+      "sha256": "df463e1fbafbf13f13b984c4a94854fc585eb943f65c51949c41d763edc81cf4",
+      "bytes": 690
     },
     {
       "path": "src/ui/panels/layerFindTools.ts",
