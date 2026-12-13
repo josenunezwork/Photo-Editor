@@ -8,6 +8,8 @@ import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 import { SECONDARY } from './projectButtonStyles';
+import { pickCoverThumbnails } from './browserModel';
+import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 
 
 /** The one lifecycle Undo bar: the most recent Archive or move to Recently deleted, named, with Undo and ⌘Z. */
@@ -72,13 +74,14 @@ function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; pro
   </div>;
 }
 
-const SEGMENT = 'focus-ring inline-flex h-6 items-center rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary aria-[current=page]:bg-[var(--control-fill)] aria-[current=page]:text-primary [@media(pointer:coarse)]:h-9';
+/** The current view reads as selected: the app's selected-surface fill, primary ink and a semibold label. */
+export const LIFECYCLE_SEGMENT_CLASS = 'focus-ring inline-flex h-6 items-center whitespace-nowrap rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-[current=page]:bg-accent-surface aria-[current=page]:font-semibold aria-[current=page]:text-primary aria-[current=page]:hover:bg-accent-surface [@media(pointer:coarse)]:h-9';
 
 /** The scope switch: one segmented control, the current view marked with `aria-current`. */
 export function ProjectLifecycleNavigation({ view, onChange }: { view: ProjectLifecycleView; onChange: (view: ProjectLifecycleView) => void }) {
   return <nav aria-label={COPY.views} className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-border bg-input p-0.5" data-project-scope>
     {(['active', 'archived', 'deleted'] as const).map(value => <button aria-current={value === view ? 'page' : undefined}
-      className={SEGMENT} key={value}
+      className={LIFECYCLE_SEGMENT_CLASS} key={value}
       onClick={() => onChange(value)} type="button">{COPY[value]}</button>)}
   </nav>;
 }
@@ -135,6 +138,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
         data-project-archive-search-hit={project.id === searchHitId ? true : undefined}
         data-project-row={project.id}
         key={project.id} ref={project.id === searchHitId ? searchHit : undefined} tabIndex={project.id === searchHitId ? -1 : undefined}>
+        <LifecycleRowThumbnail project={project} />
         <div className="min-w-0 flex-1"><p className="break-words text-[13px] font-medium text-primary">{project.name}</p>
           <p className="text-[12px] text-secondary">{COPY.photos(project.documents.length)}</p></div>
         <button className={SECONDARY} disabled={busy} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
@@ -144,4 +148,14 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
       onConfirm={async () => { if (target) { await useLibraryStore.getState().permanentlyDeleteProject(target.id, target.deletedAt); setTarget(null); } }}
       onOpenChange={open => { if (!open) setTarget(null); }} open={target !== null} title={COPY.permanentTitle} />
   </section>;
+}
+
+/** The newest photo with a stored thumbnail, as on the project's card; nothing when no photo has one. */
+function LifecycleRowThumbnail({ project }: { project: LibraryProject }) {
+  const cover = pickCoverThumbnails(project.documents)[0];
+  const source = useLibraryThumbnailSource(cover?.thumbnail);
+  if (!cover) return null;
+  return <div aria-hidden="true" className="h-10 w-10 shrink-0 overflow-hidden rounded bg-inset" data-project-row-thumbnail={project.id}>
+    {source ? <img alt="" className="block h-full w-full object-cover" decoding="async" src={source} /> : null}
+  </div>;
 }

@@ -45,6 +45,20 @@ export function exportWidthSetUnattainable(width: number, height: number): strin
   return 'This width can\'t be hit exactly; you\'ll get ' + dimensionText(width, height) + '.';
 }
 
+/** Names the first entry the parser refused, so a long list does not have to be searched by eye. */
+export function exportWidthSetBadEntry(entry: string): string {
+  return (entry ? '“' + entry + '” is not a whole width. ' : 'One entry is empty. ') + EXPORT_WIDTH_SET_COPY.parse;
+}
+
+export function exportWidthSetTooMany(count: number): string {
+  return 'That is ' + countNoun(count, 'width') + '; enter up to 8.';
+}
+
+/** A note, not an error: enlarging is allowed, but the person should know the photo is smaller. */
+export function exportWidthSetUpscale(photoWidth: number, percent: number): string {
+  return 'Wider than the photo (' + photoWidth.toString() + ' px), so it is enlarged to ' + percent.toString() + '% and may look soft.';
+}
+
 export function exportWidthSetApplied(count: number): string {
   return 'Replaced the size list with ' + countNoun(count, 'size') + '. Nothing exports until you choose Export.';
 }

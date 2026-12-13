@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useId, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { Check, KeyRound } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -74,8 +74,39 @@ export function PreferencesDialog({
     setAccountsOpen(true);
     if (openRef.current) onOpenChange(false);
   };
+  // Accounts opened from Preferences' own button goes back there on close, with focus on that button, rather
+  // than dropping it on the page: the button that opened Accounts no longer exists while Preferences is closed.
+  const accountsButtonRef = useRef<HTMLButtonElement>(null);
+  const accountsFromPreferencesRef = useRef(false);
+  const [returnToAccountsButton, setReturnToAccountsButton] = useState(false);
+  // What first opened Preferences, kept across the trip through Accounts so the final close still returns there.
+  const preferencesOpenerRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+  useLayoutEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!open) {
+      setReturnToAccountsButton(false);
+      return;
+    }
+    if (wasOpen || returnToAccountsButton) return;
+    const active = document.activeElement;
+    preferencesOpenerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+  }, [open, returnToAccountsButton]);
+  const openAccountsFromPreferences = () => {
+    accountsFromPreferencesRef.current = true;
+    openAccounts();
+  };
+  const closeAccounts = () => {
+    setAccountsOpen(false);
+    if (!accountsFromPreferencesRef.current) return;
+    accountsFromPreferencesRef.current = false;
+    setReturnToAccountsButton(true);
+    onOpenChange(true);
+  };
   useEffect(() => {
     if (!accountsRequest || !desktopAccounts) return;
+    accountsFromPreferencesRef.current = false;
     openAccounts();
     onAccountsRequestHandled?.(accountsRequest);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request opens Accounts; new callback identities are not one
@@ -83,7 +114,8 @@ export function PreferencesDialog({
 
   return (
     <>
-    <Dialog initialFocusRef={experienceSectionRef} open={open} onOpenChange={onOpenChange} title={COPY.title} surfaceWidthClass="w-[min(680px,calc(100vw-32px))]">
+    <Dialog initialFocusRef={returnToAccountsButton ? accountsButtonRef : experienceSectionRef} open={open}
+      returnFocusFallback={() => preferencesOpenerRef.current} onOpenChange={onOpenChange} title={COPY.title} surfaceWidthClass="w-[min(680px,calc(100vw-32px))]">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <section aria-labelledby="preferences-experience-heading" className="space-y-2 outline-none" ref={experienceSectionRef} tabIndex={-1}>
           <div className="text-[11px] text-secondary" id="preferences-experience-heading">{COPY.modeHeading}</div>
@@ -202,7 +234,8 @@ export function PreferencesDialog({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
-                onClick={openAccounts}
+                onClick={openAccountsFromPreferences}
+                ref={accountsButtonRef}
                 type="button"
               >
                 <KeyRound aria-hidden="true" focusable="false" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
@@ -215,7 +248,7 @@ export function PreferencesDialog({
     </Dialog>
     {accountsOpen ? (
       <Suspense fallback={null}>
-        <DesktopAccountsDialog host={host} onOpenChange={(next) => { if (!next) setAccountsOpen(false); }} open />
+        <DesktopAccountsDialog host={host} onOpenChange={(next) => { if (!next) closeAccounts(); }} open />
       </Suspense>
     ) : null}
     </>

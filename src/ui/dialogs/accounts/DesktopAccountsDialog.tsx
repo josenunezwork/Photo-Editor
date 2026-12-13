@@ -7,7 +7,7 @@
 // `desktopAccountsActions.ts` with the person's own event.
 
 import {
-  useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent,
+  useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent,
   type ReactNode, type RefObject,
 } from 'react';
 import { clsx } from 'clsx';
@@ -18,16 +18,21 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
-import {
-  DESKTOP_ACCOUNT_CLIS, DESKTOP_KEY_PROVIDERS, type DesktopAccountCli, type DesktopEnginePlanner, type DesktopEngineSetup,
-  type DesktopKeyProvider,
+import type {
+  DESKTOP_ACCOUNT_CLIS as CONTRACT_ACCOUNT_CLIS, DESKTOP_KEY_PROVIDERS as CONTRACT_KEY_PROVIDERS, DesktopAccountCli, DesktopEnginePlanner,
+  DesktopEngineSetup, DesktopKeyProvider,
 } from '@/lib/platform/host/desktopBridgeContract';
 import {
-  ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, cantTellNextStep, KEY_TEST_COPY, PROVIDER_NAMES, SANDBOX_COPY, cliStatusLine, plannerLabel,
-  type KeyTestResult,
+  ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, cantTellNextStep, KEY_TEST_COPY, PROVIDER_NAMES, SANDBOX_COPY, cliStatusLine, plannerBaseName,
+  plannerLabel, plannerReadiness, plannerReadinessLine, type KeyTestResult, type PlannerReadiness,
 } from './accountsCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
+
+// Feature code reaches the host only through platformHost, so the contract is imported for types only; these lists are
+// pinned to its literals at compile time (a provider or tool added there fails the typecheck here).
+const DESKTOP_KEY_PROVIDERS: typeof CONTRACT_KEY_PROVIDERS = Object.freeze(['openai', 'gemini'] as const);
+const DESKTOP_ACCOUNT_CLIS: typeof CONTRACT_ACCOUNT_CLIS = Object.freeze(['claude', 'codex', 'gemini', 'agy'] as const);
 
 const BUTTON = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`;
 const DANGER_BUTTON = `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-danger bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-40`;
@@ -51,12 +56,14 @@ function cliGlyph(cli: DesktopAccountCli): readonly [LucideIcon, string] {
 }
 
 const ROW = 'grid gap-1 border-t border-border py-2 first:border-t-0';
+// What the dialog focuses once its rows are in place: the first control that is there and enabled, in reading order.
+const USEFUL_CONTROL = 'button:not([disabled]):not([aria-disabled="true"]), input:not([disabled]), select:not([disabled]), summary';
 // Beside its glyph a status shows only what the glyph does not say ("Ends in 1234" by the key, "Signed in" by the
 // check); the words dropped stay in the tooltip and, for screen readers, in a hidden lead-in, since glyphs are hidden.
 function ShortStatus({ full, lead, shown }: Readonly<{ full: string; lead: string; shown: string }>) {
   return <span className="min-w-0 flex-1" title={full}>{lead !== '' ? <span className="sr-only">{lead}</span> : null}{shown}</span>;
 }
-/** Signed in / Not signed in already mean installed; Can't tell keeps "Installed" so it still says what is known. */
+/** Signed in / Not signed in already mean installed; Sign-in not confirmed keeps "Installed" so it still says what is known. */
 function cliShortStatus(cli: DesktopAccountCli): string {
   if (!cli.installed || cli.signedIn === 'unknown') return cliStatusLine(cli);
   return cli.signedIn === 'yes' ? COPY.signedIn : COPY.notSignedIn;
@@ -80,19 +87,46 @@ export function DesktopAccountsDialog({
   const [actions] = useState(() => actionsProp ?? desktopAccountsActionsFor(host));
   const { state, reloadKeys, checkClis, setSetup } = useDesktopAccounts(host, keyStore, open);
   const engineRunning = state.engineRunning;
+  // The last Test answer per key in this dialog, so a planner whose key the provider refused is flagged.
+  const [keyTests, setKeyTests] = useState<Partial<Record<DesktopKeyProvider, KeyTestResult>>>({});
+  const onTested = useCallback((provider: DesktopKeyProvider, result: KeyTestResult | null) => {
+    setKeyTests(current => {
+      if (current[provider] === (result ?? undefined)) return current;
+      const next = { ...current };
+      if (result === null) delete next[provider]; else next[provider] = result;
+      return next;
+    });
+  }, []);
+  // The dialog opens on its content (never the close button); once the first reads settle, focus moves to the first
+  // useful control, unless the person has already moved it.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const focusedOnOpen = useRef(false);
+  useEffect(() => {
+    if (!open) { focusedOnOpen.current = false; return; }
+    if (!state.loaded || focusedOnOpen.current) return;
+    focusedOnOpen.current = true;
+    const body = bodyRef.current;
+    const active = body?.ownerDocument.activeElement ?? null;
+    if (body === null || (active !== body && active !== body.ownerDocument.body)) return;
+    body.querySelector<HTMLElement>(USEFUL_CONTROL)?.focus();
+  }, [open, state.loaded]);
   if (!hasDesktopAccounts(host)) return null;
   const setup = state.setup;
+  const clis = state.clis === null ? (host.accounts === null ? null : undefined) : state.clis === 'unreadable' ? null : state.clis.clis;
+  const readiness = setup === null ? null : plannerReadiness(setup.planner, clis, keyTests);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={COPY.title} description={COPY.description}
-      surfaceWidthClass="w-[min(620px,calc(100vw-32px))]">
-      <div className="grid gap-4 pt-2 text-[12px] text-secondary" data-desktop-accounts="true">
+      surfaceWidthClass="w-[min(620px,calc(100vw-32px))]" initialFocusRef={bodyRef as RefObject<HTMLElement>}>
+      <div ref={bodyRef} tabIndex={-1} className="grid gap-4 pt-2 text-[12px] text-secondary outline-none" data-desktop-accounts="true">
+        {readiness !== null && setup !== null ? <PlannerNotice readiness={readiness} clis={clis ?? undefined} canCheck={host.accounts !== null}
+          checking={state.checkingClis} actions={actions} onCheck={checkClis} onSetup={setSetup} /> : null}
         {host.keys !== null ? <Section heading={COPY.keysHeading} id="accounts-keys" glyph={<Glyph icon={Lock} name="lock" />}>
           {state.keys?.saved === null ? <p role="status">{COPY.keysUnreadable}</p> : null}
           {DESKTOP_KEY_PROVIDERS.map(provider => <KeyRow key={provider} provider={provider}
             saved={state.keys?.saved?.has(provider) ?? false} hint={state.keys?.hints[provider] ?? null}
             loaded={state.keys !== null} listed={state.keys?.saved != null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'} engineRunning={engineRunning} actions={actions} store={keyStore}
-            onStored={reloadKeys} onSetup={setSetup} />)}
+            onStored={reloadKeys} onSetup={setSetup} onTested={onTested} />)}
         </Section> : null}
         {host.accounts !== null ? <Section heading={COPY.clisHeading} id="accounts-clis" glyph={<Glyph icon={SquareTerminal} name="terminal" />}>
           {state.clis === 'unreadable' ? <p role="status">{COPY.clisUnreadable}</p> : null}
@@ -101,7 +135,8 @@ export function DesktopAccountsDialog({
             return cli ? <CliRow key={id} cli={cli} checking={state.checkingClis} actions={actions} onCheck={checkClis} /> : null;
           }) : null}
         </Section> : null}
-        {setup !== null ? <EngineSection setup={setup} actions={actions} onSetup={setSetup} clis={state.clis !== null && state.clis !== 'unreadable' ? state.clis.clis : undefined} /> : null}
+        {setup !== null ? <EngineSection setup={setup} actions={actions} onSetup={setSetup} clis={clis ?? undefined}
+          confirmed={readiness?.kind === 'ready'} /> : null}
       </div>
     </Dialog>
   );
@@ -118,10 +153,11 @@ function Section({ heading, id, glyph, children }: Readonly<{ heading: string; i
 
 type RowFocus = 'field' | 'test' | 'forget' | 'keep' | 'switch';
 
-function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurable, engineRunning, actions, store, onStored, onSetup }: Readonly<{
+function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurable, engineRunning, actions, store, onStored, onSetup, onTested }: Readonly<{
   provider: DesktopKeyProvider; saved: boolean; hint: string | null; loaded: boolean; listed: boolean; setup: DesktopEngineSetup | null;
   engineConfigurable: boolean; engineRunning: boolean; actions: DesktopAccountsActions; store: AccountsKeyStore;
   onStored: () => Promise<void>; onSetup: (setup: DesktopEngineSetup) => void;
+  onTested: (provider: DesktopKeyProvider, result: KeyTestResult | null) => void;
 }>) {
   const name = PROVIDER_NAMES[provider];
   const fieldId = useId();
@@ -153,6 +189,7 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
   useEffect(() => { if (setup !== null && !setup.keyUse[provider]) setSwitchStillOn(false); }, [setup, provider]);
   // A different stored key (saved, forgotten) drops the last test's answer.
   useEffect(() => { setTested(null); setConfirming(false); }, [saved, hint]);
+  useEffect(() => { onTested(provider, tested); }, [onTested, provider, tested]);
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -287,8 +324,8 @@ function CliRow({ cli, checking, actions, onCheck }: Readonly<{
   </div>;
 }
 
-function EngineSection({ setup, actions, onSetup, clis }: Readonly<{
-  clis?: readonly DesktopAccountCli[];
+function EngineSection({ setup, actions, onSetup, clis, confirmed }: Readonly<{
+  clis?: readonly DesktopAccountCli[]; confirmed: boolean;
   setup: DesktopEngineSetup; actions: DesktopAccountsActions; onSetup: (setup: DesktopEngineSetup) => void;
 }>) {
   const selectId = useId();
@@ -314,7 +351,8 @@ function EngineSection({ setup, actions, onSetup, clis }: Readonly<{
     <div className={ROW}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <label htmlFor={selectId} className="w-28 shrink-0 text-primary">{COPY.plannerLabel}</label>
-        <select id={selectId} className={FIELD} value={setup.planner.chosen ?? ''} onChange={event => void pick(event)}>
+        <select id={selectId} className={FIELD} value={setup.planner.chosen ?? ''} onChange={event => void pick(event)}
+          aria-invalid={confirmed ? undefined : true} data-planner-confirmed={confirmed ? 'true' : 'false'}>
           {setup.planner.chosen === null ? <option value="" disabled>{COPY.plannerNone}</option> : null}
           {setup.planner.choices.map(choice => <option key={choice} value={choice}>{plannerLabel(choice, clis)}</option>)}
         </select>
@@ -332,7 +370,56 @@ function EngineSection({ setup, actions, onSetup, clis }: Readonly<{
         {setup.sandbox === 'stopped' ? <button type="button" className={BUTTON} disabled={starting} onClick={event => void startSandbox(event)}>{COPY.startSandbox}</button> : null}
       </div>
     </div>
-    <div className={ROW} data-engine-native={setup.nativeModels}><p>{COPY.nativeModels[setup.nativeModels]}</p></div>
+    {COPY.nativeModels[setup.nativeModels] !== null ? <div className={ROW} data-engine-native={setup.nativeModels}><p>{COPY.nativeModels[setup.nativeModels]}</p></div> : null}
     {note ? <p role="status">{note}</p> : null}
   </Section>;
+}
+
+/**
+ * Says plainly when Ask has no planner confirmed working, with the one thing to do about it. It never changes the
+ * planner by itself: "Use …" is offered only for a signed-in tool, and acts on the person's click.
+ */
+function PlannerNotice({ readiness, clis, canCheck, checking, actions, onCheck, onSetup }: Readonly<{
+  readiness: PlannerReadiness; clis?: readonly DesktopAccountCli[]; canCheck: boolean; checking: boolean;
+  actions: DesktopAccountsActions; onCheck: () => Promise<void>; onSetup: (setup: DesktopEngineSetup) => void;
+}>) {
+  const [note, setNote] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const pending = useRef(false);
+  const line = plannerReadinessLine(readiness);
+  useEffect(() => { setNote(null); }, [line]);
+  if (line === null || readiness.kind === 'ready' || readiness.kind === 'checking') return null;
+  const cliId = readiness.kind === 'unconfirmed' ? readiness.cli : null;
+  const cli = cliId === null ? undefined : clis?.find(entry => entry.id === cliId);
+  const signIn = async (event: ReactMouseEvent<HTMLButtonElement>) => {
+    if (pending.current || cliId === null) return;
+    pending.current = true; setSigningIn(true);
+    try {
+      const opened = await actions.signInCli(event, cliId);
+      if (opened !== REFUSED) setNote(opened ? COPY.signInOpened : COPY.signInFailed);
+    } finally { pending.current = false; setSigningIn(false); }
+  };
+  const switchTo = readiness.switchTo;
+  const use = async (event: ReactMouseEvent<HTMLButtonElement>) => {
+    if (switchTo === null) return;
+    setNote(null);
+    const next = await actions.configureEngine(event, { planner: switchTo });
+    if (next === REFUSED) return;
+    if (next === null) setNote(COPY.plannerFailed); else onSetup(next);
+  };
+  const reason = readiness.kind === 'unconfirmed' ? readiness.reason : 'none';
+  return <div role="status" data-planner-notice={reason}
+    className="grid gap-2 rounded border border-[var(--warn-border)] bg-[var(--warn-surface)] px-3 py-2 text-primary">
+    <p className="flex items-start gap-1.5"><Glyph icon={CircleAlert} name="planner-unconfirmed" className="mt-0.5 text-[var(--warn)]" />
+      <span className="min-w-0 flex-1">{line}</span></p>
+    <div className="flex flex-wrap items-center gap-2">
+      {reason === 'not-signed-in' && cli?.installed ? <button type="button"
+        className={clsx(BUTTON, 'aria-disabled:cursor-wait aria-disabled:opacity-60')} aria-disabled={signingIn || undefined} aria-busy={signingIn || undefined}
+        onClick={event => void signIn(event)}>{COPY.signIn}</button> : null}
+      {reason === 'cant-tell' && canCheck ? <button type="button" className={BUTTON} disabled={checking} onClick={() => void onCheck()}>
+        {checking ? COPY.checking : COPY.checkAgain}</button> : null}
+      {switchTo !== null ? <button type="button" className={BUTTON} onClick={event => void use(event)}>{COPY.switchPlanner(plannerBaseName(switchTo))}</button> : null}
+    </div>
+    {note ? <p>{note}</p> : null}
+  </div>;
 }

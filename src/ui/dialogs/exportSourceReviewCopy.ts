@@ -1,16 +1,16 @@
 import type { ExportSourceSummary } from '@/lib/export/exportSource';
 
 export const EXPORT_SOURCE_REVIEW_COPY = {
-  title: 'Reviewed source',
-  changed: 'The export source changed. Use Current Source to review it before exporting again.',
-  unavailable: 'Open or create a document to review an export source.',
-  refresh: 'Use Current Source',
-  refreshHint: 'Refresh the source and preview while keeping your export settings',
-  stopped: 'The source changed before the next file was captured. Remaining files were not requested.',
-  remaining: 'The previous export was made from an earlier source. Review the current source and start a new export.',
+  title: 'Exporting',
+  changed: 'The photo changed. Choose Use Latest Photo to update the preview before exporting again.',
+  unavailable: 'Open or create a photo to export.',
+  refresh: 'Use Latest Photo',
+  refreshHint: 'Update the preview to the photo as it is now, keeping your export settings',
+  stopped: 'The photo changed before the next file was made. The rest were not downloaded.',
+  remaining: 'The last export was made from an earlier version of the photo. Use Latest Photo and export again.',
 } as const;
 
 export function exportReviewedSourceLabel(source: ExportSourceSummary): string {
-  return `“${source.documentName}” · Revision ${source.documentRevision.toString()}`
-    + (source.activeLayerName ? ` · Layer “${source.activeLayerName}”` : '');
+  // The revision number stays in the source summary for matching; people only need the photo and layer names.
+  return `“${source.documentName}”` + (source.activeLayerName ? ` · layer “${source.activeLayerName}”` : '');
 }
