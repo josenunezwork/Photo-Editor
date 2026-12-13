@@ -83,8 +83,11 @@ export const SHORTCUTS = {
   invertColors: displayShortcut('Cmd+I'),
   desaturate: displayShortcut('Shift+Cmd+U'),
   clearSelection: 'Delete',
-  fillForeground: 'Alt+Delete / Alt+Backspace',
-  fillBackground: displayShortcut('Cmd+Delete / Cmd+Backspace'),
+  // One chord each: screen readers read this string as "shortcut …", and two alternatives
+  // read as a riddle. The Delete key still fills too; Backspace is the key every keyboard has
+  // (the Mac key labelled "delete" sends it).
+  fillForeground: 'Alt+Backspace',
+  fillBackground: displayShortcut('Cmd+Backspace'),
   opacity: '1–9, 0',
   fit: displayShortcut('Cmd+0'),
   actualSize: displayShortcut('Cmd+1'),

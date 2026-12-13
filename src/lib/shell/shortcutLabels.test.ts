@@ -38,6 +38,14 @@ describe('shortcutGlyphLabel', () => {
     expect(shortcutGlyphLabel('Shift+Cmd+[ / Cmd+]', WINDOWS)).toBe('Ctrl+Shift+[ / Ctrl+]');
   });
 
+  it('publishes one plain shortcut per command, never a pair of alternatives', () => {
+    // The palette and its favorites read `shortcut ` + this string aloud.
+    const pairs = Object.entries(SHORTCUTS).filter(([, shortcut]) => shortcut.includes(' / '));
+    expect(pairs).toEqual([]);
+    expect(SHORTCUTS.fillBackground).toBe('Cmd+Backspace');
+    expect(SHORTCUTS.fillForeground).toBe('Alt+Backspace');
+  });
+
   it('gives every published chord one modifier order per platform', () => {
     for (const shortcut of Object.values(SHORTCUTS)) {
       const other = shortcutGlyphLabel(shortcut, WINDOWS);
