@@ -6,7 +6,8 @@ import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import { planRecordedReplayV1 } from './recordedReplay';
 import { recordedRoleAtlasFromPixelsV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
-import { recordedReplayDraftPhotoV1 } from './useRecordedReplayDraft';
+import { recordedReplayDraftPhotoV1, recordedTryOnRenderV1 } from './useRecordedReplayDraft';
+import { recordedFontMissingSentenceV1 } from './recordedAutomationCopy';
 import { boxPainter } from './recordedDocumentRender.test';
 import { reproduceRecordedProjectOutputV1, runRecordedProjectBatchV1, type RecordedProjectRunRowV1 } from './recordedProjectRun';
 
@@ -168,6 +169,24 @@ describe('runRecordedProjectBatchV1 with text steps (rec-textrun)', () => {
     const rows: RecordedProjectRunRowV1[] = [];
     await runRecordedProjectBatchV1(automation([resize]), ['a'], readText, (row, raster) => { rows.push(row); expect(raster).toBeNull(); }, undefined, { textPainter: boxPainter() });
     expect(rows[0]!.holds).toEqual([{ stepId: 'r', reason: 'needs-the-app' }]);
+  });
+
+  it('holds a missing font with its name, equal to Try on, and a failed step stays needs-the-app', async () => {
+    const missing = { ...boxPainter(), fontReady: () => false };
+    const rows: RecordedProjectRunRowV1[] = [];
+    await runRecordedProjectBatchV1(automation([caption]), ['a'], readText, (row, raster) => { rows.push(row); expect(raster).toBeNull(); }, undefined, { textPainter: missing });
+    const hold = rows[0]!.holds[0]!;
+    expect(hold.reason).toBe('font-missing');
+    expect(typeof hold.font).toBe('string');
+    expect(hold.font!.length).toBeGreaterThan(0);
+    const tryOn = await recordedTryOnRenderV1(automation([caption]), textPhotos.a!, { textPainter: missing });
+    expect(tryOn.documentHolds).toEqual(rows[0]!.holds);
+    const draft = await recordedReplayDraftPhotoV1(automation([caption]), { photoId: 'a', name: 'a', pixels: textPhotos.a! }, { textPainter: missing });
+    expect(draft.steps.find((step) => step.stepId === 't')).toMatchObject({ ok: false, reason: recordedFontMissingSentenceV1(hold.font!) });
+    const failing = { ...boxPainter(), inkBounds: () => null };
+    const failed: RecordedProjectRunRowV1[] = [];
+    await runRecordedProjectBatchV1(automation([caption]), ['a'], readText, (row) => { failed.push(row); }, undefined, { textPainter: failing });
+    expect(failed[0]!.holds).toEqual([{ stepId: 't', reason: 'needs-the-app' }]);
   });
 
   it('delivers nothing when aborted mid-photo', async () => {
