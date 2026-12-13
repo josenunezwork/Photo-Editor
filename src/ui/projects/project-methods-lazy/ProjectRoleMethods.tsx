@@ -156,6 +156,16 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
     setMessage('');
   }
 
+  // Run Automation… already named the automation: open straight into its samples (or its saved version).
+  const autoPicked = useRef(false);
+  useEffect(() => {
+    if (autoPicked.current || !runtime || !repeatGoal || recorded.length !== 1 || program || method) return;
+    if (typeof indexedDB !== 'undefined' && !stored) return;
+    autoPicked.current = true;
+    const saved = savedMethods.length === 1 ? savedMethods[0] : null;
+    if (saved) chooseMethod(saved); else if (!savedMethods.length) chooseProgram(recorded[0]!.program, null);
+  });
+
   const training = new Set(method?.proof.samples.map(sample => sample.photoId));
   const targets = photos.filter(photo => !training.has(photo.id) && (!selectedIds.length || selectedIds.includes(photo.id)));
   const ready = rows.filter(row => row.output !== null);
@@ -171,7 +181,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
     {!remembered.length && !savedMethods.length && !recorded.length
       ? <p className="text-xs text-secondary">{repeatGoal ? COPY.noMatch : COPY.empty}</p> : null}
-    {recorded.length ? <ul className="flex flex-wrap gap-2">{recorded.map(entry => <li key={entry.id}>
+    {recorded.length > 1 || (recorded.length === 1 && savedMethods.length > 1) ? <ul className="flex flex-wrap gap-2">{recorded.map(entry => <li key={entry.id}>
       <button className={BUTTON} type="button" disabled={busy} aria-pressed={program === entry.program}
         onClick={() => chooseProgram(entry.program, null)}>{entry.name}</button>
     </li>)}</ul> : null}
@@ -214,13 +224,18 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
       {samples.length ? <ul className="grid gap-2 sm:grid-cols-3">{samples.map(({ before, after, photo }) => <li key={photo.photoId} className="grid min-w-0 content-start gap-2 rounded border border-border p-2 text-xs">
         <p className="truncate font-medium" title={title(photo.photoId)}>{title(photo.photoId)}</p>
         <div className="grid min-w-0 grid-cols-2 gap-1">
-          {before ? <img alt={COPY.before} className="h-28 w-full object-contain" src={before} /> : null}
-          {after ? <img alt={COPY.after} className="h-28 w-full object-contain" src={after} /> : null}
+          {before ? <figure className="grid gap-0.5"><img alt={COPY.before} className="h-28 w-full object-contain" src={before} /><figcaption aria-hidden="true" className="text-secondary">{COPY.before}</figcaption></figure> : null}
+          {after ? <figure className="grid gap-0.5"><img alt={COPY.after} className="h-28 w-full object-contain" src={after} /><figcaption aria-hidden="true" className="text-secondary">{COPY.after}</figcaption></figure> : null}
         </div>
         {after ? <label className="flex min-h-9 items-center gap-2"><input type="checkbox" disabled={busy}
           checked={approved.includes(photo)} onChange={event => setApproved(event.target.checked
             ? [...approved, photo] : approved.filter(item => item !== photo))} />{COPY.approve}</label>
-          : <span>{photo.confidence.reasons.map(COPY.reason).join(' ')}</span>}
+          : <div className="grid gap-1"><span>{COPY.reasons(photo.confidence.reasons)}</span>
+            <button className={BUTTON} type="button" disabled={busy} onClick={() => {
+              setSampleIds(sampleIds.filter(id => id !== photo.photoId));
+              setSamples(samples.filter(item => item.photo.photoId !== photo.photoId));
+              setApproved(approved.filter(item => item.photoId !== photo.photoId));
+            }}>{COPY.pickAnother}</button></div>}
       </li>)}</ul> : null}
       <button className={PRIMARY} type="button" disabled={busy || !stored || !approved.length} onClick={() => void perform(async signal => {
         const fresh: ProjectRolePhoto[] = [];
@@ -240,6 +255,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
         setStored(current);
         chooseMethod(next);
       }, COPY.savingFailed)}>{COPY.save}</button>
+      {!approved.length ? <p className="text-xs text-secondary">{COPY.saveHint}</p> : null}
     </> : null}
     {method && !program ? <>
       <div className="flex flex-wrap items-center gap-2">
@@ -263,7 +279,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
       {ready.length ? <details className="text-xs">
         <summary className="focus-ring cursor-pointer">{COPY.ready} ({ready.length})</summary>
         <ul className="grid gap-1">{ready.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
-          <span>{title(row.photoId)} · {COPY.confidence(row.confidence.score)}</span>
+          <span>{title(row.photoId)}</span>
           <button className={BUTTON} type="button" disabled={busy} onClick={() => void perform(async signal => {
             const raster = await reproduceApprovedRoleOutput(method, row, read);
             signal.throwIfAborted();
@@ -305,7 +321,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
       {held.length ? <div className="grid gap-2">
         <h4 className="text-xs font-medium">{COPY.held}</h4>
         <ul className="grid max-h-48 gap-1 overflow-y-auto text-xs">{held.map(row => <li key={row.photoId}>
-          <strong>{title(row.photoId)}</strong> · {COPY.confidence(row.confidence.score)} · {row.confidence.reasons.map(COPY.reason).join(' ')}
+          <strong>{title(row.photoId)}</strong> · {COPY.reasons(row.confidence.reasons)}
           {onOpenInAsk ? <button className={`${BUTTON} ml-2`} type="button" disabled={busy} title={PROJECT_METHODS_COPY.openInAskHelp}
             onClick={() => onOpenInAsk(row.photoId)}>{PROJECT_METHODS_COPY.openInAsk}</button> : null}
         </li>)}</ul>
@@ -330,7 +346,10 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
         setQueue(next);
       }, COPY.queueFailed);
     }} />
-    <button className={BUTTON} type="button" disabled={busy} onClick={() => queueFile.current?.click()}>{COPY.openQueue}</button>
+    <details className="text-xs">
+      <summary className="focus-ring w-fit cursor-pointer text-secondary">{COPY.more}</summary>
+      <button className={`${BUTTON} mt-1`} type="button" disabled={busy} onClick={() => queueFile.current?.click()}>{COPY.openQueue}</button>
+    </details>
     {queue ? <section aria-label={COPY.queue} className="grid gap-1 rounded border border-border p-2 text-xs">
       <h4 className="font-medium">{COPY.queue} ({queue.requests.length})</h4>
       <p>{COPY.queueDetail}</p>

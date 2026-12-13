@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { RECORDED_AUTOMATIONS_STORAGE_KEY } from '@/lib/automation/recorded/recordedAutomationStorage';
@@ -27,14 +27,23 @@ describe('ProjectRoleMethods with a saved recorded automation (Run Automation…
   it('offers the saved automation as an edit to run instead of the dead end', async () => {
     localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([saved]));
     render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="My automation" readSource={() => Promise.reject(new Error('unused'))} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'My automation' }));
-    expect(screen.queryByText(COPY.noMatch)).toBeNull();
     expect(await screen.findByText(COPY.samples)).toBeTruthy();
+    expect(screen.queryByText(COPY.noMatch)).toBeNull();
   });
 
   it('still says nothing matches when no saved automation has that name', async () => {
     localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([saved]));
     render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Something else" readSource={() => Promise.reject(new Error('unused'))} />);
     expect(await screen.findByText(COPY.noMatch)).toBeTruthy();
+  });
+});
+
+describe('Run Automation… opens straight into samples', () => {
+  it('needs no second click when one automation matches', async () => {
+    localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([saved]));
+    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="My automation" readSource={() => Promise.reject(new Error('unused'))} />);
+    expect(await screen.findByText(COPY.samples)).toBeTruthy();
+    expect(screen.getByText(COPY.saveHint)).toBeTruthy();
+    expect(screen.getByText(COPY.more)).toBeTruthy();
   });
 });
