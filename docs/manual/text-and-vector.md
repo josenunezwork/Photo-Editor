@@ -480,7 +480,7 @@ layer keeps its id, its type, and everything else about it.
    stroke is on.
 4. Drag on the canvas.
 
-Modifiers during the drag: **Shift** constrains to a square or circle, **Alt** draws from the
+Modifiers during the drag: **Shift** constrains to a square or circle, **Alt** (**Option** on a Mac) draws from the
 center — the same as the Marquee. **Esc** during the drag abandons it.
 
 Colors are captured once, at creation: **fill takes the foreground swatch, stroke takes the
@@ -566,7 +566,7 @@ anchors become live:
   keep their shape.
 - **Drag a handle** to reshape the curve. The opposite handle mirrors the dragged direction
   and keeps its own length — the standard smooth-point behaviour.
-- **Alt while dragging a handle breaks the tangent**: only the grabbed handle moves for the
+- **Alt while dragging a handle breaks the tangent** (**Option** on a Mac): only the grabbed handle moves for the
   rest of that drag, leaving a corner that still has curvature on each side.
 - **Arrow keys nudge** the selected anchor 1 px in document space, **Shift+Arrows** 10 px, even
   on scaled or rotated layers. A run
@@ -767,7 +767,7 @@ annotation; if you want words in the picture, use a text layer.
 | Remove last pen anchor | **Backspace** / **Delete** |
 | Cancel pen path or shape drag | **Esc** |
 | Constrain shape to square/circle | hold **Shift** while dragging |
-| Draw shape from center | hold **Alt** while dragging |
+| Draw shape from center | hold **Alt** (**Option** on a Mac) while dragging |
 | Command palette | **Cmd+K** / **Ctrl+K** |
 | Keyboard shortcut reference | **?** |
 
