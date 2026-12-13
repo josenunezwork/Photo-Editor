@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "88cf0de06e3add11e64a9c8780f1473e46e4c705",
-  "editorRevision": "88cf0de06e3add11e64a9c8780f1473e46e4c705",
+  "qualifiedBase": "e4a0fb51ae34886a07496e001afc525d8ac9224f",
+  "editorRevision": "e4a0fb51ae34886a07496e001afc525d8ac9224f",
   "files": [
     {
       "path": "index.html",
@@ -16011,8 +16011,8 @@
     },
     {
       "path": "src/ui/layout/DocumentTabStrip.tsx",
-      "sha256": "207b308cbcdaaa04714e571ae4582f876cc8451e461bd332978d9ce9843a04ab",
-      "bytes": 22371
+      "sha256": "b2dbb8d79273020711e0f2c371f35d5d129ad8394a98bb869758c736d9d76b8d",
+      "bytes": 26384
     },
     {
       "path": "src/ui/layout/EditorChrome.tsx",
@@ -16321,8 +16321,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",
-      "sha256": "9a124ef88d0e2862df869a93816aff3d8e4f5b7c772b56e0c1d2eabc97e3c3b7",
-      "bytes": 521
+      "sha256": "45c50fc51067b8c074d5477fe4afa785d32b81e81c9604f4473817f471760177",
+      "bytes": 1041
     },
     {
       "path": "src/ui/panels/HistoryRecipeRecorderDialog.tsx",
