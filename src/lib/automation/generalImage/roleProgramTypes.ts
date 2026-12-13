@@ -332,6 +332,8 @@ export interface RoleProgramCompileResult {
   readonly missingRequiredRoles: readonly RoleName[];
   readonly ambiguousRoles?: readonly RoleName[];
   readonly incompatibleParameters?: readonly string[];
+  /** Fixed places (boxes) that could not be placed exactly: each holds the photo. */
+  readonly boxHolds?: readonly string[];
   readonly degradations: readonly RoleProgramDegradation[];
   readonly tokensUsed: 0;
   readonly providerCalls: 0;

@@ -70,7 +70,9 @@ describe('RoleMatteExpr box leaf', () => {
     expect(missing.missingRequiredRoles).toContain('subject');
     const noMeta = compileRoleProgramToLayerProgram(program(where), { sourceSha256: 'a'.repeat(64), tier: 'browser-only',
       atlas: atlasOf({ subject: SUBJECT }, false), strictRoleBinding: true });
-    expect(noMeta.program.pre).toHaveLength(0);
+    // Without a meta box the place is measured from the part's mask bounds (the catalogue atlas has no meta).
+    expect(noMeta.program.pre).toHaveLength(1);
+    expect(noMeta.boxHolds).toBeUndefined();
   });
 
   it('is accepted as a project role method', () => {

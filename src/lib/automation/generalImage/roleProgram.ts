@@ -1624,6 +1624,8 @@ export function compileRoleProgramToLayerProgram(
   const missingRequiredRoles = new Set<RoleName>();
   const ambiguousRoles = new Set<RoleName>();
   const incompatibleParameters: string[] = [];
+  // A fixed place (box) that cannot be placed exactly holds the photo, whatever the layer's position or optionality.
+  const boxHolds = new Set<string>();
   const skippedOptionalLayerIds: string[] = [];
   const absentOptionalLayerIds: string[] = [];
   // Counts every ambiguous-role hit, including repeats of a role already in `ambiguousRoles`, so each layer can tell
@@ -1845,20 +1847,25 @@ export function compileRoleProgramToLayerProgram(
       let frame: NormRect = { left: 0, top: 0, right: 10_000, bottom: 10_000 };
       if (expr.of) {
         const of = compileExpr(expr.of, optional, absentIsClean, subtractive);
-        const meta = of.matte && 'part' in of.matte ? context.atlas.getPartMeta?.(of.matte) : null;
-        // A grounded part without a box cannot place the rectangle: report its role as missing (a hold), never guess.
-        if (!meta) {
-          const role = !of.matte || optional || !('role' in expr.of) ? null : expr.of.role;
-          return { matte: null, missing: role ? [role] : of.missing };
+        if (!of.matte) return of;
+        const meta = 'part' in of.matte ? context.atlas.getPartMeta?.(of.matte) ?? null : null;
+        const box = meta?.box ?? ('part' in of.matte ? partMaskBox(context.atlas, of.matte) : null);
+        // A grounded part whose place cannot be measured cannot place the rectangle: hold, never guess or drop it.
+        if (!box) {
+          boxHolds.add('A fixed place on a part could not be placed on this photo.');
+          return { matte: null, missing: [] };
         }
-        frame = meta.box;
+        frame = box;
       }
       const at = (from: number, to: number, f: number) => Math.min(10_000, Math.max(0, Math.round(from + f * (to - from))));
       const rect: NormRect = {
         left: at(frame.left, frame.right, expr.box.x0), top: at(frame.top, frame.bottom, expr.box.y0),
         right: at(frame.left, frame.right, expr.box.x1), bottom: at(frame.top, frame.bottom, expr.box.y1),
       };
-      if (rect.left >= rect.right || rect.top >= rect.bottom) return { matte: null, missing: [] };
+      if (rect.left >= rect.right || rect.top >= rect.bottom) {
+        boxHolds.add('A fixed place falls off the canvas on this photo.');
+        return { matte: null, missing: [] };
+      }
       return { matte: { rect }, missing: [] };
     }
     const inner = subtractive ? compileExpr(expr.not, optional) : compileExpr(expr.not, optional, absentIsClean);
@@ -2083,8 +2090,31 @@ export function compileRoleProgramToLayerProgram(
     missingRequiredRoles: [...missingRequiredRoles],
     ...(ambiguousRoles.size > 0 ? { ambiguousRoles: [...ambiguousRoles] } : {}),
     ...(incompatibleParameters.length > 0 ? { incompatibleParameters } : {}),
+    ...(boxHolds.size > 0 ? { boxHolds: [...boxHolds] } : {}),
     degradations,
     tokensUsed: 0,
     providerCalls: 0,
+  };
+}
+
+/** Bounds of a part's working-grid mask as a canvas NormRect (0..10000), or null when the mask is absent or empty. */
+function partMaskBox(atlas: PartAtlas, ref: PartRef): NormRect | null {
+  const { width, height } = atlas.workingSize;
+  const mask = atlas.getMask(ref, 'working');
+  if (!mask || width <= 0 || height <= 0 || mask.length !== width * height) return null;
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (mask[y * width + x]! < 128) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return null;
+  return {
+    left: Math.floor(minX * 10_000 / width), top: Math.floor(minY * 10_000 / height),
+    right: Math.ceil((maxX + 1) * 10_000 / width), bottom: Math.ceil((maxY + 1) * 10_000 / height),
   };
 }
