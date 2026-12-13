@@ -10,7 +10,7 @@ import { recordedBatchRouteV1, toProjectRoleMethodProgram } from '@/lib/automati
 import { buildRecordedStepContextV1 } from '@/lib/automation/recorded/recordedStepContext';
 
 type Rect = readonly [number, number, number, number];
-function facts(size: number, parts: Readonly<Record<string, readonly Rect[]>>) {
+function facts(size: number, parts: Readonly<Record<string, readonly Rect[]>>, native = size) {
   const masks = new Map(Object.entries(parts).map(([id, rects]) => {
     const mask = new Uint8Array(size * size);
     for (const [x0, y0, x1, y1] of rects) for (let y = y0; y < y1; y++) mask.fill(255, y * size + x0, y * size + x1);
@@ -18,7 +18,7 @@ function facts(size: number, parts: Readonly<Record<string, readonly Rect[]>>) {
   }));
   const ids = [...masks.keys()];
   const atlas: PartAtlas = {
-    workingSize: { width: size, height: size }, nativeSize: { width: size, height: size },
+    workingSize: { width: size, height: size }, nativeSize: { width: native, height: native },
     getMask: (ref) => ('part' in ref ? masks.get(ref.part) ?? null : null),
     isReliable: () => true, listPicks: () => ids.map((_, i) => i + 1), listParts: () => ids, getPartMeta: () => null,
   };
@@ -78,11 +78,9 @@ describe('roleProgram box edges agree with the recorded binder', () => {
     expect(full.program.pre[0]?.where).toEqual({ rect: { left: 0, top: 0, right: 10_000, bottom: 10_000 } });
   });
 
-  it('a part box off the top-left holds, and so does a box in protect that runs off the canvas', () => {
+  it('a part box off the top-left holds', () => {
     const photo = facts(128, { subject: [[0, 0, 32, 32]] });
     expect(compile(programOf({ box: { x0: -0.5, y0: 0, x1: 0.5, y1: 0.5 }, of: { role: 'subject' } }), photo).boxHolds?.length).toBe(1);
-    const prot = compile(programOf({ role: 'subject' }, { box: { x0: 0, y0: -0.25, x1: 0.5, y1: 0.5 }, of: { role: 'subject' } }), photo);
-    expect(prot.boxHolds?.length).toBe(1);
   });
 
   it('note 1: a box in protect on a part that is absent holds instead of dropping the protection', () => {
@@ -106,5 +104,60 @@ describe('roleProgram box edges agree with the recorded binder', () => {
     expect(thin.boxHolds).toEqual(['A fixed place is too small to cover a pixel on this photo.']);
     const onePixel = compile(programOf({ box: { x0: 0.5, y0: 0.1, x1: 0.5 + 1 / 128, y1: 0.9 } }), photo);
     expect(onePixel.boxHolds).toBeUndefined();
+  });
+
+  describe('fix round 1', () => {
+    it('F1 a post-frame box is judged on the frame output grid, as single replay judges it', () => {
+      const photo = facts(128, { subject: [[32, 32, 96, 96]] });
+      const base = programOf({ role: 'subject' });
+      const post: RoleLayer = { ...layer({ box: { x0: 0.5, y0: 0.1, x1: 0.5 + 4 / 1024, y1: 0.9 } }), id: 'p1' };
+      const program: RoleProgram = { ...base, pre: [], post: [post],
+        reframe: { kind: 'frame', width: 1024, height: 1024, square: true, margin: 0.08, marginPixels: null, padding: 'auto' } };
+      // 4 px wide on the 1024 px output it runs on (0.5 px on the 128 px source).
+      const wide = compile(program, photo);
+      expect(wide.boxHolds).toBeUndefined();
+      expect(wide.program.post).toHaveLength(1);
+      // 0.3 px on the output holds.
+      const thin = compile({ ...program, post: [{ ...post, where: { box: { x0: 0.5, y0: 0.1, x1: 0.5 + 0.3 / 1024, y1: 0.9 } } }] }, photo);
+      expect(thin.boxHolds).toEqual(['A fixed place is too small to cover a pixel on this photo.']);
+    });
+
+    it('F2 a protect box that runs off the photo is clipped to it, in the batch and in single replay', () => {
+      const photo = facts(128, { subject: [[32, 32, 96, 96]], logo: [[112, 0, 128, 16]] });
+      const padded: RoleMatteExpr = { box: { x0: -0.25, y0: -0.25, x1: 1.25, y1: 1.25 }, of: { role: 'corner-marks' } };
+      const result = compile(programOf({ role: 'subject' }, padded), photo);
+      expect(result.boxHolds).toBeUndefined();
+      expect(JSON.stringify(result.program.pre[0]?.protect)).toContain('"rect":{"left":8438,"top":0,"right":10000,"bottom":1563}');
+      const step = { ...brighten, literal: { ...brighten.literal, protect: padded } } as unknown as RecordedStepV1;
+      expect(planRecordedReplayV1(compileRecordedV1(automationOf([step])), photo).status).toBe('ready');
+      // A minus subtrahend only keeps the edit out too: clipped, no hold.
+      const minus = compile(programOf({ minus: [{ role: 'subject' }, padded] }), photo);
+      expect(minus.boxHolds).toBeUndefined();
+      // A write box that runs off the photo still holds (P1).
+      const write = compile(programOf({ box: { x0: 0, y0: -0.25, x1: 0.5, y1: 0.5 }, of: { role: 'corner-marks' } }), photo);
+      expect(write.boxHolds).toEqual(['A fixed place falls off the canvas on this photo.']);
+    });
+
+    it('F3 a protect union holds only when every member is absent', () => {
+      const photo = facts(128, { subject: [[32, 32, 96, 96]], hardware: [[40, 40, 60, 60]] });
+      const of = (role: RoleMatteExpr) => ({ box: { x0: 0, y0: 0, x1: 1, y1: 1 }, of: role }) as RoleMatteExpr;
+      const partly = compile(programOf({ role: 'subject' }, { union: [of({ role: 'hardware' }), of({ role: 'corner-marks' })] }), photo);
+      expect(partly.boxHolds).toBeUndefined();
+      expect(JSON.stringify(partly.program.pre[0]?.protect)).toContain('"rect":{"left":3125,"top":3125,"right":4688,"bottom":4688}');
+      // Every member absent: nothing is left to protect what the person marked.
+      const none = compile(programOf({ role: 'subject' }, { union: [of({ role: 'corner-marks' }), of({ role: 'margin-text' })] }), photo);
+      expect(none.boxHolds).toEqual(['A fixed place on a part could not be placed on this photo.']);
+      // A subtrahend with a present member does not hold either.
+      const minus = compile(programOf({ minus: [{ role: 'subject' }, { union: [of({ role: 'hardware' }), of({ role: 'corner-marks' })] }] }), photo);
+      expect(minus.boxHolds).toBeUndefined();
+    });
+
+    it('F4 a pre-frame box is judged on the native grid it is written at, not the working grid', () => {
+      const photo = facts(128, { subject: [[32, 32, 96, 96]] }, 1024);
+      // 2 native px wide, 0.26 working px.
+      const result = compile(programOf({ box: { x0: 0.5, y0: 0.1, x1: 0.5 + 2 / 1024, y1: 0.9 } }), photo);
+      expect(result.boxHolds).toBeUndefined();
+      expect(result.program.pre[0]?.where).toEqual({ rect: { left: 5000, top: 1000, right: 5020, bottom: 9000 } });
+    });
   });
 });
