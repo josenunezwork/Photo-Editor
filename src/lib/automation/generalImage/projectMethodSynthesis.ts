@@ -138,7 +138,9 @@ function plain(layer: ProgramLayer | undefined): boolean {
   if ((layer.node.opacity !== undefined && layer.node.opacity !== 1) || layer.node.enabled === false) return false;
   const params = layer.node.params as Readonly<Record<string, unknown>>;
   const where = layer.where as Readonly<Record<string, unknown>> | undefined;
-  return !params.blackLevel && !!where && Object.keys(where).length === 1 && where.role === 'subject';
+  // `selection: 'one'` (recorder's one-product wording) and `'all'` still name the whole subject.
+  return !params.blackLevel && !!where && where.role === 'subject'
+    && Object.keys(where).every(key => key === 'role' || (key === 'selection' && (where.selection === 'one' || where.selection === 'all')));
 }
 
 /**
