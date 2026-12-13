@@ -1,14 +1,14 @@
 {
-  "base": "a4a2a6a74b7637dde025ec1106520bf68e4bd99429274ac2724fe0cd7d3af35d",
-  "accepted": "e187c08adade16d974248496d443fb62be2cae899ffd4cb08aa0570488935bd2",
+  "base": "e187c08adade16d974248496d443fb62be2cae899ffd4cb08aa0570488935bd2",
+  "accepted": "1b03af70afd7143b668722687c613a22cead685c169e391585fc3b08cd305e4a",
   "declarations": [
     {
-      "lane": "rec-tonesync",
+      "lane": "u-effectunits",
       "files": [
-        "src/lib/automation/generalImage/catalogueLayerRunner.ts"
+        "src/engine/ops/registry.ts"
       ],
       "kind": "equivalent",
-      "reason": "The set-median tone pre-pass moved unchanged into the exported summarizeRoleProgramToneSet; prepareRoleProgramCatalogue calls it. projectMethodSynthesis.tone.test.ts shows the helper JSON-equals the old inline pre-pass and pins a Try on output digest taken on main."
+      "reason": "Display-only: adds an optional UI readout field (display) and ' px' suffixes to slider specs and renames the Vignette labels Centre X/Y to Center X/Y. No op type, param name, min, max, step or default changed (registry.test.ts and presets.test.ts green), and no executor or shader reads label, suffix or display, so no saved Look can render differently."
     }
   ],
   "legacyIdentity": []
