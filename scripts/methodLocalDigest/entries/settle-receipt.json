@@ -1,17 +1,14 @@
 {
-  "base": "aea3bece4c4bc019614074120a0862e1141dfe556956d649309b5b3ae28a4292",
-  "accepted": "122463c9513777b735156f4b79951e9c8b65286688de334e4444ecfb114a1fd3",
+  "base": "122463c9513777b735156f4b79951e9c8b65286688de334e4444ecfb114a1fd3",
+  "accepted": "ca9647faa893ef2bcdfd500fe1fa8ccc796143117c02d20abd5885483dde9721",
   "declarations": [
     {
-      "lane": "rec-rectmask",
+      "lane": "fix-closure",
       "files": [
-        "src/lib/automation/generalImage/roleProgram.ts",
-        "src/lib/automation/generalImage/roleProgramTypes.ts",
-        "src/lib/automation/generalImage/matteExpr.ts",
-        "src/lib/automation/generalImage/catalogueLayerRunner.ts"
+        "src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Adds a role-method { box } leaf compiled to a MatteExpr { rect } leaf; every change is a new branch reached only when a program holds that leaf, which no existing saved Look or method holds and the model-facing parser rejects. roleProgram.boxIdentity.test.ts pins parse, compile and goal-shape digests taken on main for box-free programs."
+      "kind": "identity-change",
+      "reason": "Now listed as a saved-Look implementation file: catalogueLayerRunner imports its person-matte hold share (rec-personflag), so the file decides holds; its content is unchanged."
     }
   ],
   "legacyIdentity": []
