@@ -107,7 +107,7 @@ async function pendingNativeCancel() {
   return { inspected, native, cancel, close, method, removeNative, nativeOpener };
 }
 
-describe('native close settlement focus', () => {
+describe('Close dialog focus', () => {
   it('waits for exact portal cleanup without retiring the review, then focuses the cancelled inspected row', async () => {
     const { inspected, cancel, close, method, removeNative } = await pendingNativeCancel();
     flushFrames();
