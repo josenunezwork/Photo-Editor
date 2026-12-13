@@ -20,7 +20,7 @@ export const ACTIVITY_COPY = {
   working: 'Working on your photo', paused: 'Paused', queued: 'Up next',
   failed: 'Couldn’t finish', unreviewed: 'Ready for you to look at', putBack: 'Earlier version put back',
   noPublication: 'Not saved as a version', unchanged: 'Left as it was',
-  savedSeries: 'Earlier Series',
+  savedSeries: 'Saved Series',
   savedAt: (time: string) => `Last changed ${time}`,
 } as const;
 export function activityEmptyCopy(savedReadState: ActivitySavedReadState): string {
