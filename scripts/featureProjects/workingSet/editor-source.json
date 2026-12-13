@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f36d84f621de56a451e77a02de3dc0dbf5a4885d",
-  "editorRevision": "f36d84f621de56a451e77a02de3dc0dbf5a4885d",
+  "qualifiedBase": "ed5543fd5e011670edb6d4ba9edf5842cce4c8b4",
+  "editorRevision": "ed5543fd5e011670edb6d4ba9edf5842cce4c8b4",
   "files": [
     {
       "path": "index.html",
@@ -17651,8 +17651,8 @@
     },
     {
       "path": "src/ui/projects/ProjectCard.tsx",
-      "sha256": "1e8c608a0b57a7f41ebea158030bce3345a556761a1a9ef937b20ae97b7e3c0c",
-      "bytes": 30181
+      "sha256": "afc6aad71fc99d0f9c3033c815f946ede8530112ddb361b4259a0d5465bc284a",
+      "bytes": 31787
     },
     {
       "path": "src/ui/projects/ProjectCleanupNotice.tsx",
@@ -18431,13 +18431,13 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "aa3bb51b433f4ec07d8794885daca037a5df0cee1c39467db8f1e2d90ffe1213",
-      "bytes": 149887
+      "sha256": "8a106f7933341dc1e4a21dc8a7b439fc4ab6b7eb07ba41c50d77ab130aee91a3",
+      "bytes": 150752
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReviewMoreMenu.tsx",
-      "sha256": "8b32bbacdce256a7fd328c2f99b7198eaa99de2d5ed89431ccc97105ea21415c",
-      "bytes": 3606
+      "sha256": "9004c1ac229ecde721195e5a4b1447285c13a3fe25f45e6e01103e603d29afa6",
+      "bytes": 3828
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReviewShortcuts.tsx",
@@ -18741,8 +18741,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodReviewCopy.ts",
-      "sha256": "c84669bb4eb2f74fc8967318b4f3b3a1d493c441a501ff941a1b0d0ad2da6f7b",
-      "bytes": 7286
+      "sha256": "e594828543987b06a2a5705c578c14ea6769b990d5894eb183c9c472e92c78eb",
+      "bytes": 7754
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodReviewKeysCopy.ts",
@@ -18891,8 +18891,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectRecordedExportAll.ts",
-      "sha256": "1b04b42b8ea8282b341f0c93e37dcad67dc004ce334dc5f015d82f7a038a04c9",
-      "bytes": 6566
+      "sha256": "a9c996f73cad8613e8ce3c55032d0c75aa65561903fb8588a4a44e7a6501cb74",
+      "bytes": 11678
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectRoleMethodCopy.ts",
@@ -18966,8 +18966,8 @@
     },
     {
       "path": "src/ui/projects/projectCardCopy.ts",
-      "sha256": "3601e5bfa9236f5e1071e2f46a658e4da555f134ffbe9dedd09e136f6f704ada",
-      "bytes": 6357
+      "sha256": "b961570defab58522a7825c7f4f6ccd63bb1b304ffd4fa81643712d1c8895193",
+      "bytes": 6760
     },
     {
       "path": "src/ui/projects/projectCleanupCopy.ts",
