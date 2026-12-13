@@ -12,8 +12,9 @@ import {
   COMMAND_PALETTE_EFFECT_COPY,
   COMMAND_PALETTE_SHORTCUT_HINTS,
   commandPaletteFavoriteCommandAriaLabel,
+  commandPaletteFooterHintLabel,
 } from '@/lib/command/commandPaletteCopy';
-import { shortcutDisplayLabel } from '@/lib/shell/keymap';
+import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription } from '@/lib/shell/askEntryCopy';
 import {
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
@@ -271,7 +272,7 @@ export function CommandPalette({
   // left out: the header's Esc key beside Close already says it once.
   const footerKeyStrip = COMMAND_PALETTE_SHORTCUT_HINTS
     .filter((hint) => hint.shortcut !== 'Esc')
-    .map((hint) => shortcutDisplayLabel(hint.footer))
+    .map((hint) => commandPaletteFooterHintLabel(hint.footer))
     .join(' · ');
   const queryInsight = commandPaletteQueryInsight(scopedMatches, query);
   const clearMeta = commandPaletteClearQueryMeta(query, experienceMode);
@@ -728,7 +729,7 @@ export function CommandPalette({
                           <span className="truncate">{suggestion.command.group}</span>
                           {suggestion.command.shortcut ? (
                             <kbd className="numeric shrink-0 rounded border border-border bg-panel px-1 py-0.5 leading-none">
-                              {suggestion.command.shortcut}
+                              {shortcutGlyphLabel(suggestion.command.shortcut)}
                             </kbd>
                           ) : null}
                         </span>
@@ -767,7 +768,7 @@ export function CommandPalette({
                 >
                   <span className="max-w-[180px] truncate">{command.title}</span>
                   <span className="numeric shrink-0 rounded border border-border bg-panel px-1 py-0.5 text-[10px] leading-none text-muted">
-                    {command.shortcut ?? command.group}
+                    {command.shortcut ? shortcutGlyphLabel(command.shortcut) : command.group}
                   </span>
                 </button>
               ))}
@@ -1057,7 +1058,7 @@ export function CommandPalette({
                           </span>
                         ) : null}
                         <span className={clsx('max-w-[90px] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.menuLocation ?? command.group}</span>
-                        {command.shortcut ? <span className={clsx('numeric text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.shortcut}</span> : null}
+                        {command.shortcut ? <span className={clsx('numeric text-[11px] text-muted', !command.enabled && 'opacity-55')}>{shortcutGlyphLabel(command.shortcut)}</span> : null}
                       </span>
                     </div>
                   </li>

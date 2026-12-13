@@ -8,7 +8,7 @@
 // a class that is moved between the constant and the JSX cannot pass by accident.
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Dropdown, type DropdownItem } from './Dropdown';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
@@ -98,6 +98,19 @@ describe('Dropdown secondary-column legibility', () => {
 
     expect(shortcut.className).toContain('text-secondary');
     expect(shortcut.className).not.toContain('text-muted');
+  });
+
+  it('spells the chord the way the Keyboard Shortcuts sheet does', async () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    try {
+      await openMenu([{ label: 'Redo', shortcut: 'Shift+Cmd+Z' }, { label: 'Zoom In', shortcut: 'Cmd++' }]);
+
+      expect(screen.getByText('⇧⌘Z')).toBeTruthy();
+      expect(screen.getByText('⌘+')).toBeTruthy();
+      expect(screen.queryByText('Shift+Cmd+Z')).toBeNull();
+    } finally {
+      platform.mockRestore();
+    }
   });
 
   it('dims the label and the chord of a disabled item', async () => {

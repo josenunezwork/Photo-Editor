@@ -66,7 +66,7 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
 describe('key caps', () => {
   it('uses glyphs on a Mac and words elsewhere', () => {
     expect(shortcutGlyphLabel('Alt+Shift+Cmd+E', 'MacIntel')).toBe('⌥⇧⌘E');
-    expect(shortcutGlyphLabel('Alt+Shift+Cmd+E', 'Win32')).toBe('Alt+Shift+Ctrl+E');
+    expect(shortcutGlyphLabel('Alt+Shift+Cmd+E', 'Win32')).toBe('Ctrl+Alt+Shift+E');
     expect(shortcutGlyphLabel('Cmd+Home / Cmd+End', 'MacIntel')).toBe('⌘Home / ⌘End');
     expect(shortcutGlyphLabel('Alt+click mask', 'MacIntel')).toBe('Alt+click mask');
   });

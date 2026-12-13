@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+
+import { SHORTCUTS, shortcutGlyphLabel } from './shortcutLabels';
+
+const MAC = 'MacIntel';
+const WINDOWS = 'Win32';
+
+describe('shortcutGlyphLabel', () => {
+  it('spells chords with Mac glyphs in Apple order', () => {
+    expect(shortcutGlyphLabel('Cmd++', MAC)).toBe('⌘+');
+    expect(shortcutGlyphLabel('Cmd+-', MAC)).toBe('⌘-');
+    expect(shortcutGlyphLabel('Alt+Shift+Cmd+E', MAC)).toBe('⌥⇧⌘E');
+    expect(shortcutGlyphLabel('Cmd+Shift+P', MAC)).toBe('⇧⌘P');
+    expect(shortcutGlyphLabel('Cmd+Alt+G', MAC)).toBe('⌥⌘G');
+    expect(shortcutGlyphLabel('Alt+S', MAC)).toBe('⌥S');
+    expect(shortcutGlyphLabel('Cmd+Home/End', MAC)).toBe('⌘Home/End');
+  });
+
+  it('spells chords in the Windows order, Ctrl+Alt+Shift+Key, elsewhere', () => {
+    expect(shortcutGlyphLabel('Cmd++', WINDOWS)).toBe('Ctrl++');
+    expect(shortcutGlyphLabel('Alt+Shift+Cmd+E', WINDOWS)).toBe('Ctrl+Alt+Shift+E');
+    expect(shortcutGlyphLabel('Shift+Cmd+Z', WINDOWS)).toBe('Ctrl+Shift+Z');
+    expect(shortcutGlyphLabel('Cmd+Shift+P', WINDOWS)).toBe('Ctrl+Shift+P');
+    expect(shortcutGlyphLabel('Cmd+Alt+I', WINDOWS)).toBe('Ctrl+Alt+I');
+    expect(shortcutGlyphLabel('Alt+S', WINDOWS)).toBe('Alt+S');
+    expect(shortcutGlyphLabel('Cmd+Home/End', WINDOWS)).toBe('Ctrl+Home/End');
+  });
+
+  it('leaves gestures, bare keys and prose untouched on both platforms', () => {
+    for (const platform of [MAC, WINDOWS]) {
+      expect(shortcutGlyphLabel('Alt+click', platform)).toBe('Alt+click');
+      expect(shortcutGlyphLabel('Shift+click mask', platform)).toBe('Shift+click mask');
+      expect(shortcutGlyphLabel('?', platform)).toBe('?');
+      expect(shortcutGlyphLabel('1–9, 0', platform)).toBe('1–9, 0');
+      expect(shortcutGlyphLabel('⌘Z', platform)).toBe('⌘Z');
+    }
+    expect(shortcutGlyphLabel('Alt+Delete / Alt+Backspace', MAC)).toBe('⌥Delete / ⌥Backspace');
+    expect(shortcutGlyphLabel('Shift+Cmd+[ / Cmd+]', WINDOWS)).toBe('Ctrl+Shift+[ / Ctrl+]');
+  });
+
+  it('gives every published chord one modifier order per platform', () => {
+    for (const shortcut of Object.values(SHORTCUTS)) {
+      const other = shortcutGlyphLabel(shortcut, WINDOWS);
+      for (const chord of other.split(' / ')) {
+        const mods = chord.split('+').slice(0, -1).filter((mod) => ['Ctrl', 'Alt', 'Shift'].includes(mod));
+        expect([...mods].sort((a, b) => ['Ctrl', 'Alt', 'Shift'].indexOf(a) - ['Ctrl', 'Alt', 'Shift'].indexOf(b))).toEqual(mods);
+      }
+      expect(shortcutGlyphLabel(shortcut, MAC)).not.toMatch(/\bCmd\+/);
+    }
+  });
+});

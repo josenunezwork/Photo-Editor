@@ -6,6 +6,7 @@ import { Check, ChevronRight } from 'lucide-react';
 import type { EditorCommandSideEffect } from '@/lib/automation/recipe/editorCommands';
 
 import { MENU_PREVIEW_COPY } from '@/lib/shell/menuEffectPreviewCopy';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 
 import { Tooltip } from './Tooltip';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
@@ -131,7 +132,7 @@ function DropdownItemContent({ item, previewing = false }: { item: DropdownItem;
       </span>
       <span className="flex shrink-0 items-center gap-2">
         {previewing ? <span aria-hidden="true" className="text-[11px] text-secondary">{MENU_PREVIEW_COPY.hint}</span> : null}
-        {item.shortcut ? <span className="numeric text-right text-[11px] text-secondary group-data-[disabled]:opacity-55">{item.shortcut}</span> : null}
+        {item.shortcut ? <span className="numeric text-right text-[11px] text-secondary group-data-[disabled]:opacity-55">{shortcutGlyphLabel(item.shortcut)}</span> : null}
         {item.children?.length ? <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : null}
       </span>
     </>

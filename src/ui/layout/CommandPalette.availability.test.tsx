@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { commandPaletteRecentCommandItems, type PaletteCommand } from '@/lib/command/commandPalette';
 import { type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { COMMAND_PALETTE_PAGE_COPY, COMMAND_PALETTE_SHORTCUT_HINTS, commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
-import { shortcutDisplayLabel } from '@/lib/shell/keymap';
+import { shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { FAVORITE_COMMANDS_STORAGE_KEY } from '@/lib/shell/favoriteCommands';
 import { TooltipProvider } from '@/ui/primitives';
@@ -265,7 +265,8 @@ describe('CommandPalette unavailable-reason chip', () => {
     const chip = screen.getByText(disabled.disabledReason ?? '');
     const title = screen.getByText(disabled.title);
     const group = screen.getByText(disabled.group);
-    const shortcut = screen.getByText(disabled.shortcut ?? '');
+    // Rows spell the chord through the sheet's formatter, so the cap reads the viewer's platform.
+    const shortcut = screen.getByText(shortcutGlyphLabel(disabled.shortcut ?? ''));
 
     expect(row.className).not.toContain('opacity-55');
     expect(row.className).toContain('cursor-not-allowed');
