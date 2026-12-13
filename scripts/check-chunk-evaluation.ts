@@ -399,7 +399,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     const source = parse(module);
     if (source === null) { failures.push(`cannot read ${relative(root, module)}`); continue; }
     const imported = new Map<string, string>();
-    /** Imported names bound to an exported `function` declaration: linked before any module runs, so never in TDZ. */
     /** Namespace imports of a same-chunk (or elided) barrel: local name → that barrel's cross-chunk exports. */
     const namespaces = new Map<string, { barrel: string; cross: Map<string, string>; all?: string[] }>();
     for (const statement of source.statements) {
