@@ -507,7 +507,7 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     const reach = (node: import('typescript').Node): void => {
       if (skipped(node)) return;
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
-        let callee = node.expression;
+        let callee: import('typescript').Expression = node.expression;
         while (ts.isParenthesizedExpression(callee) || ts.isAsExpression(callee) || ts.isSatisfiesExpression(callee) || ts.isNonNullExpression(callee)) callee = callee.expression;
         const target = ts.isIdentifier(callee) ? localFunctions.get(callee.text) : ts.isArrowFunction(callee) || ts.isFunctionExpression(callee) ? callee : undefined;
         if (target !== undefined && !loadReached.has(target)) {

@@ -35,14 +35,14 @@ function fakeBuild(sources: Record<string, string>, alphaModules: string[]): str
   return dist;
 }
 
-async function failures(path: string, a: string, importer: string): Promise<string[]> {
+async function failures(path: string, a: string, importer: string): Promise<readonly string[]> {
   const b = `import { a } from '${importer}';\nexport const B = 1;\nexport function build(): number { return B; }\nexport function buildCreativeSeriesDocumentV1(): number { return B; }\nexport function b() { return a(); }\n`;
   const dist = fakeBuild({ [path]: a, 'src/b.ts': b }, [path]);
   const manifest = JSON.parse(readFileSync(join(dist, '.vite', 'manifest.json'), 'utf8')) as Manifest;
   const proof = await checker.proveCycleLoadTimeSafe(dist, manifest, ['assets/alpha-AAAAAAAA.js', 'assets/beta-BBBBBBBB.js'], dirname(dist));
   return proof.failures;
 }
-const plain = (body: string): Promise<string[]> => failures('src/a.ts', `import { build } from './b';\n${body}export function a() { return 1; }\n`, './a');
+const plain = (body: string): Promise<readonly string[]> => failures('src/a.ts', `import { build } from './b';\n${body}export function a() { return 1; }\n`, './a');
 
 describe('load-time proof follows module-level calls of local functions', () => {
   const flagged: Record<string, string> = {
