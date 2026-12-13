@@ -969,6 +969,69 @@ export function partToSymbolicRole(partId: PartId, partKind?: string): Exclude<R
   return null;
 }
 
+/**
+ * How many separate products a subject mask holds, tolerant of one product's holes, thin gaps and loose specks.
+ * The mask is sampled onto a `grid × grid` lattice, dilated by `bridgeCells` (so gaps up to about twice that many
+ * cells join), and only components holding at least `minShare` of the mask's own area count.
+ */
+export const SUBJECT_COMPONENT_LIMITS = Object.freeze({ grid: 128, bridgeCells: 2, minShare: 0.04 });
+
+export function countSubjectComponents(values: ArrayLike<number>, width: number, height: number, threshold = 127): number {
+  const { grid, bridgeCells, minShare } = SUBJECT_COMPONENT_LIMITS;
+  if (width <= 0 || height <= 0 || values.length < width * height) return 0;
+  const cells = grid * grid;
+  const on = new Uint8Array(cells);
+  let total = 0;
+  for (let gy = 0; gy < grid; gy++) {
+    const y = Math.min(height - 1, Math.floor(((gy + 0.5) / grid) * height));
+    for (let gx = 0; gx < grid; gx++) {
+      const x = Math.min(width - 1, Math.floor(((gx + 0.5) / grid) * width));
+      if ((values[y * width + x] ?? 0) > threshold) { on[gy * grid + gx] = 1; total++; }
+    }
+  }
+  if (total === 0) return 0;
+  const grown = new Uint8Array(cells);
+  for (let y = 0; y < grid; y++) {
+    for (let x = 0; x < grid; x++) {
+      if (!on[y * grid + x]) continue;
+      for (let dy = -bridgeCells; dy <= bridgeCells; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= grid) continue;
+        for (let dx = -bridgeCells; dx <= bridgeCells; dx++) {
+          const xx = x + dx;
+          if (xx >= 0 && xx < grid) grown[yy * grid + xx] = 1;
+        }
+      }
+    }
+  }
+  const label = new Int32Array(cells);
+  const stack: number[] = [];
+  let components = 0;
+  let next = 0;
+  for (let start = 0; start < cells; start++) {
+    if (!grown[start] || label[start]) continue;
+    next++;
+    label[start] = next;
+    stack.push(start);
+    let area = 0;
+    while (stack.length > 0) {
+      const index = stack.pop()!;
+      area += on[index]!;
+      const x = index % grid, y = (index - x) / grid;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= grid || yy >= grid) continue;
+          const n = yy * grid + xx;
+          if (grown[n] && !label[n]) { label[n] = next; stack.push(n); }
+        }
+      }
+    }
+    if (area / total >= minShare) components++;
+  }
+  return Math.max(1, components);
+}
+
 const MULTI_INSTANCE_ROLES = new Set<RoleName>(['margin-text', 'corner-marks', 'interior-holes', 'glass-pane']);
 
 const EXPLICIT_NAMED_RGB: Readonly<Record<string, Rgb>> = Object.freeze({
@@ -1633,6 +1696,22 @@ export function compileRoleProgramToLayerProgram(
   let ambiguousHits = 0;
   const degradations: RoleProgramDegradation[] = [];
 
+  // Separate products across every subject part (aliases of one product overlap, so they union into one component).
+  let subjectProducts = null as number | null;
+  const subjectProductCount = (): number => {
+    if (subjectProducts !== null) return subjectProducts;
+    const { width, height } = context.atlas.workingSize;
+    const merged = new Uint8Array(Math.max(0, width * height));
+    for (const id of availableParts) {
+      if (partToSymbolicRole(id, context.atlas.getPartMeta?.({ part: id })?.kind) !== 'subject') continue;
+      const mask = context.atlas.getMask({ part: id }, 'working');
+      if (!mask || mask.length < merged.length) continue;
+      for (let i = 0; i < merged.length; i++) if (mask[i]! > 127) merged[i] = 255;
+    }
+    subjectProducts = countSubjectComponents(merged, width, height);
+    return subjectProducts;
+  };
+
   const ensureQuery = (query: NamedPartQuery) => {
     if (addedQueryIds.has(query.id)) return;
     addedQueryIds.add(query.id);
@@ -1784,6 +1863,12 @@ export function compileRoleProgramToLayerProgram(
           boundRoles['corner-marks'] = effectiveCorners[0]!;
           return { matte: { union: effectiveCorners.map(part => ({ part })) }, missing: [] };
         }
+      }
+      // Only an explicit "exactly one product" (a hold-if constraint) counts products; every other subject is unchanged.
+      if (expr.role === 'subject' && selection === 'one' && subjectProductCount() > 1) {
+        ambiguousRoles.add('subject');
+        ambiguousHits++;
+        return { matte: null, missing: optional ? [] : ['subject'] };
       }
       if (expr.role === 'margin-text') {
         const marginParts = [...availableParts].filter(id =>
