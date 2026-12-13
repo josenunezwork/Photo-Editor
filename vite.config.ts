@@ -1958,6 +1958,21 @@ export function sharedChunkFileName(chunk: {
 }
 
 /**
+ * Build options that only cost time. `GIMPSHOP_FAST_BUILD=1` (`npm run build:fast`) is for local check builds:
+ * no Terser and no sourcemaps. Anything else keeps the release options byte-for-byte. Gzip size reporting is off
+ * for every build; it only prints sizes and never changes output.
+ */
+export function buildSpeedOptions(env: Record<string, string | undefined>) {
+  const fast = env.GIMPSHOP_FAST_BUILD === '1';
+  return {
+    fast,
+    minify: fast ? (false as const) : ('terser' as const),
+    terserOptions: fast ? undefined : { compress: { passes: 2 }, maxWorkers: terserWorkerCount(env.GIMPSHOP_TERSER_WORKERS) },
+    sourcemap: fast ? (false as const) : ('hidden' as const),
+    reportCompressedSize: false,
+  };
+}
+/**
  * True when this config is being loaded by the `vite-node` CLI (the `method` parent and its forked workers,
  * `catalogue:*`, Prepare, every `npm run <vite-node script>`). Detected from the entry script's basename, which
  * vite-node leaves in `process.argv[1]`; `GIMPSHOP_VITE_NODE_WATCH=1` opts a deliberate watch session back in.
@@ -1973,6 +1988,7 @@ export default defineConfig(({ command }) => {
   const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
   const chunkPolicyCache = new Map<string, boolean>();
+  const speed = buildSpeedOptions(process.env);
   return {
   base: './',
   // Export and size-pack workers share this decoder; first use must not trigger a dev-page reload.
@@ -2006,8 +2022,9 @@ export default defineConfig(({ command }) => {
     modulePreload: { resolveDependencies: (_url, deps, context) => context.hostId.includes('worker-lazy/') || context.hostId.includes('image-codecs-lazy/') ? [] : deps },
     // Safe Terser compression recovers space for the reachable Autopilot flow
     // without moving optional code into install or increasing byte budgets.
-    minify: 'terser',
-    terserOptions: { compress: { passes: 2 }, maxWorkers: terserWorkerCount(process.env.GIMPSHOP_TERSER_WORKERS) },
+    minify: speed.minify,
+    terserOptions: speed.terserOptions,
+    reportCompressedSize: speed.reportCompressedSize,
     outDir: buildOutDir,
     // The production evaluation smoke imports each emitted application chunk before warming its peers.
     manifest: true,
@@ -2015,7 +2032,7 @@ export default defineConfig(({ command }) => {
     // Emit sourcemaps but keep them out of the shipped JS (no sourceMappingURL
     // comment): production stacks stay symbolicatable from the .map files
     // without exposing sources to every visitor.
-    sourcemap: 'hidden',
+    sourcemap: speed.sourcemap,
     rollupOptions: {
       output: {
         onlyExplicitManualChunks: true,
