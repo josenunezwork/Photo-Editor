@@ -731,6 +731,15 @@ export const DESKTOP_CHANNELS = Object.freeze({
     ),
     response: nothing,
   },
+  // Shows, in Finder, a file this app session itself saved to Downloads, named by its file name only.
+  // Main reveals only a save path it recorded for a completed download; any other name is `not-found`.
+  'files.reveal': {
+    section: 'files',
+    request: (input: unknown): { readonly name: string } | undefined => (
+      hasExactKeys(input, ['name']) && isSafeFileName(input.name) ? { name: input.name } : undefined
+    ),
+    response: nothing,
+  },
   'files.takeOpened': {
     section: 'files',
     request: empty,

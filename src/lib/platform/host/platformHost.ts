@@ -101,6 +101,8 @@ export interface PlatformModelsSection {
 export interface PlatformFilesSection {
   readonly dragOut: Call<'files.dragOut'>;
   readonly takeOpened: Call<'files.takeOpened'>;
+  /** Shows in Finder a file this session saved to Downloads, by file name; anything else is `not-found`. */
+  readonly reveal: Call<'files.reveal'>;
   onOpened(listener: (opened: DesktopEventTable['files.opened']) => void): Unsubscribe;
 }
 

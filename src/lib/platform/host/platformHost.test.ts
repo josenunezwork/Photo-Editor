@@ -549,6 +549,16 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     goodReply: null,
     badReplies: [{ path: '/tmp/a.png' }],
   },
+  'files.reveal': {
+    good: { name: 'cut out.png' },
+    badRequests: [
+      { name: '../a.png' }, { name: 'sub/a.png' }, { name: '/Users/dev/.ssh/id_rsa' }, { name: 'a\\b.png' }, { name: '..' },
+      { name: 'gpj\u202eexe.png' }, { name: 'x'.repeat(256) }, { name: '' }, { name: 1 }, { path: '/tmp/a.png' },
+      { name: 'a.png', path: '/tmp/a.png' }, { name: 'a.png', id: 3 },
+    ],
+    goodReply: null,
+    badReplies: [{ path: '/Users/dev/Downloads/a.png' }, true],
+  },
   'files.takeOpened': {
     good: {}, badRequests: [{ max: 3 }],
     goodReply: { files: [{ name: 'a.jpg', bytes: BYTES }] },
@@ -730,5 +740,35 @@ describe('channel parsers', () => {
     expect(parseEvent('engine.changed', { state: 'running' })).toEqual({ state: 'running' });
     expect(parseEvent('engine.changed', { state: 'running', token: 'x' })).toBeUndefined();
     expect(parseEvent('folders.changed', { grantId: GRANT, paths: ['a/../b'] })).toBeUndefined();
+  });
+});
+
+describe('Show in Finder after a save to Downloads', () => {
+  it('the desktop files section routes reveal by name only, and refuses a path before it leaves', async () => {
+    const { bridge, invoke } = fakeBridge((channel) => (channel === 'capabilities'
+      ? { ok: true, value: { version: 1, sections: ['window', 'files'] } }
+      : { ok: true, value: null }));
+    const host = await createDesktopPlatformHost(bridge);
+    expect(await host.files!.reveal({ name: 'photo.png' })).toEqual({ ok: true, value: null });
+    expect(invoke).toHaveBeenLastCalledWith('files.reveal', { name: 'photo.png' });
+    const before = invoke.mock.calls.length;
+    expect(await host.files!.reveal({ name: '/Users/dev/.ssh/id_rsa' })).toEqual({ ok: false, code: 'bad-request' });
+    expect(invoke.mock.calls.length).toBe(before);
+  });
+
+  it('offers the action only when the host offers a reveal, and asks by file name', async () => {
+    const { revealSavedFileAction, SHOW_IN_FINDER_LABEL } = await import('@/ui/canvas/hooks/projectSaveCopy');
+    expect(revealSavedFileAction('photo.png', webPlatformHost)).toBeUndefined();
+    const withoutFiles = await createDesktopPlatformHost(fakeBridge(capabilitiesOnly(['window', 'keys'])).bridge);
+    expect(revealSavedFileAction('photo.png', withoutFiles)).toBeUndefined();
+
+    const { bridge, invoke } = fakeBridge((channel) => (channel === 'capabilities'
+      ? { ok: true, value: { version: 1, sections: ['window', 'files'] } }
+      : { ok: false, code: 'not-found' }));
+    const host = await createDesktopPlatformHost(bridge);
+    const action = revealSavedFileAction('photo (1).png', host);
+    expect(action?.label).toBe(SHOW_IN_FINDER_LABEL);
+    action!.run();
+    await vi.waitFor(() => expect(invoke).toHaveBeenLastCalledWith('files.reveal', { name: 'photo (1).png' }));
   });
 });
