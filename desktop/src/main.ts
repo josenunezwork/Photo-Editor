@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir, totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, type MenuItemConstructorOptions } from 'electron';
 
 import {
   createEmitter,
@@ -126,8 +126,22 @@ export function openSettingsScript(): string {
   return `window.dispatchEvent(new Event('${OPEN_SETTINGS_EVENT}')); true`;
 }
 
-/** The app menu: "GIMPshop" with Settings… (Cmd+,), then Electron's standard File, Edit, View and Window menus. */
-export function appMenuTemplate(openSettings: () => void): MenuItemConstructorOptions[] {
+/**
+ * The View menu. Not Electron's `viewMenu` role: that adds Reload (which an unsaved page refuses) and
+ * the zoom items, whose Cmd+= / Cmd+- / Cmd+0 belong to the canvas. Reload and the developer tools
+ * are only in unpackaged builds.
+ */
+export function viewMenu(isPackaged: boolean): MenuItemConstructorOptions {
+  const developer: MenuItemConstructorOptions[] = isPackaged ? [] : [
+    { role: 'reload' },
+    { role: 'toggleDevTools' },
+    { type: 'separator' },
+  ];
+  return { label: 'View', submenu: [...developer, { role: 'togglefullscreen' }] };
+}
+
+/** The app menu: "GIMPshop" with Settings… (Cmd+,), then File, Edit, View and Window. */
+export function appMenuTemplate(openSettings: () => void, isPackaged = true): MenuItemConstructorOptions[] {
   return [
     {
       label: APP_MENU_NAME,
@@ -147,7 +161,7 @@ export function appMenuTemplate(openSettings: () => void): MenuItemConstructorOp
     },
     { role: 'fileMenu' },
     { role: 'editMenu' },
-    { role: 'viewMenu' },
+    viewMenu(isPackaged),
     { role: 'windowMenu' },
   ];
 }
@@ -163,12 +177,57 @@ if (!app.requestSingleInstanceLock()) {
   void run();
 }
 
+/** What the person is about to lose unsaved edits to. */
+export type UnloadKind = 'quit' | 'close' | 'reload';
+
+/** The native warning for an unsaved page. Cancel is the default and the Escape answer. */
+export function unsavedChangesMessage(kind: UnloadKind): {
+  type: 'warning'; message: string; detail: string; buttons: string[]; defaultId: number; cancelId: number;
+} {
+  const verb = kind === 'quit' ? 'Quit' : kind === 'close' ? 'Close' : 'Reload';
+  return {
+    type: 'warning',
+    message: 'You have unsaved changes',
+    detail: `If you ${verb.toLowerCase()} now, your unsaved edits are lost.`,
+    buttons: [`${verb} Anyway`, 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+  };
+}
+
 /**
- * The `before-quit` listener. The first quit that has to wait for the sections to stop hides every
- * window at once (the engine drain can take minutes, and a visible, frozen window looks hung), then
- * quits when every stop has finished. No stop is skipped; a second quit while waiting is ignored.
+ * Asks before an unsaved page is unloaded. The page's `beforeunload` refuses whenever a tab has
+ * unsaved work, and without a `will-prevent-unload` handler Electron cancels the quit, close or
+ * reload silently. `beforeQuit` and `windowClose` record what is being asked for; `willPreventUnload`
+ * shows one sheet and lets the unload go ahead only on "… Anyway". A Cancel clears both marks, so a
+ * later close is asked about as a close.
  */
-export function createBeforeQuitHandler(deps: {
+export function createUnloadGuard(deps: { confirm: (kind: UnloadKind) => boolean }): {
+  beforeQuit: () => void;
+  windowClose: () => void;
+  willPreventUnload: (event: { preventDefault: () => void }) => void;
+} {
+  let quitting = false;
+  let closing = false;
+  return {
+    beforeQuit: () => { quitting = true; },
+    windowClose: () => { closing = true; },
+    willPreventUnload: (event) => {
+      const kind: UnloadKind = quitting ? 'quit' : closing ? 'close' : 'reload';
+      closing = false;
+      if (deps.confirm(kind)) { event.preventDefault(); return; }
+      quitting = false;
+    },
+  };
+}
+
+/**
+ * The `will-quit` listener. Electron emits `will-quit` only once every window has agreed to unload
+ * and closed, so a quit the person cancels never gets here: nothing is hidden and nothing stopped.
+ * The first one waits for the sections to stop (the engine drain can take minutes), hiding any
+ * window still open, then quits. No stop is skipped; a second quit while waiting is ignored.
+ */
+export function createStopThenQuitHandler(deps: {
   stop: () => Promise<void>;
   hideWindows: () => void;
   quit: () => void;
@@ -183,6 +242,12 @@ export function createBeforeQuitHandler(deps: {
     deps.hideWindows();
     void deps.stop().finally(() => { stopped = true; deps.quit(); });
   };
+}
+
+/** The Dock icon was clicked: bring back the app window if it is hidden. */
+export function showHiddenWindow(window: { isDestroyed(): boolean; isVisible(): boolean; show(): void } | null): void {
+  if (window === null || window.isDestroyed() || window.isVisible()) return;
+  window.show();
 }
 
 function sweepSmokeFolders(): void {
@@ -267,11 +332,20 @@ async function run(): Promise<void> {
     handle: (channel, listener) => ipcMain.handle(channel, (event, payload: unknown) => listener(event as unknown as InvokeEventLike, payload)),
   }, route);
 
-  app.on('before-quit', createBeforeQuitHandler({
+  const unloadGuard = createUnloadGuard({
+    confirm: (kind) => {
+      const options = unsavedChangesMessage(kind);
+      const parent = window !== null && !window.isDestroyed() ? window : null;
+      return (parent === null ? dialog.showMessageBoxSync(options) : dialog.showMessageBoxSync(parent, options)) === 0;
+    },
+  });
+  app.on('before-quit', () => unloadGuard.beforeQuit());
+  app.on('will-quit', createStopThenQuitHandler({
     stop: () => stopSections(sections),
     hideWindows: () => { for (const open of BrowserWindow.getAllWindows()) open.hide(); },
     quit: () => app.quit(),
   }));
+  app.on('activate', () => showHiddenWindow(window));
   app.on('window-all-closed', () => app.quit());
   app.on('second-instance', () => {
     if (window === null || window.isDestroyed()) return;
@@ -299,12 +373,14 @@ async function run(): Promise<void> {
     }),
   });
   if (!isSmoke) window.once('ready-to-show', () => window?.show());
+  window.on('close', () => unloadGuard.windowClose());
+  window.webContents.on('will-prevent-unload', event => unloadGuard.willPreventUnload(event));
   Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(() => {
     const target = window;
     if (target === null || target.isDestroyed()) return;
     target.show();
     void target.webContents.executeJavaScript(openSettingsScript(), true).catch(() => undefined);
-  })));
+  }, app.isPackaged)));
 
   if (isSmoke) {
     const win = window;
