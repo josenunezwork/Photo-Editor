@@ -26,6 +26,13 @@ function fixedStep(): RecordedStepV1 {
   } as RecordedStepV1;
 }
 
+/** A box on the product recorded after a frame step: the engine still holds this shape, so Save is off. */
+function heldSteps(): RecordedStepV1[] {
+  const frame = { kind: 'frame', width: 128, height: 128, square: true, margin: 0.1, marginPixels: null, subject: { role: 'subject' }, padding: 'auto' };
+  const frameStep = { id: 'f', say: 'Frame', from: { historyIndex: 0, producer: 'operator-resize-canvas' }, kind: 'reframe', literal: frame, binding: { kind: 'frame', frame }, status: 'decided' } as unknown as RecordedStepV1;
+  return [frameStep, { ...fixedStep(), binding: { kind: 'relative-box', of: { role: 'subject' }, x0: 0, y0: 0, x1: 1, y1: 1 } } as RecordedStepV1];
+}
+
 beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
 
@@ -45,10 +52,10 @@ it('sheet safety: Escape with recorded steps asks first and keeps the steps; Dis
 
 it('sheet safety: disabled Save explains why beside the buttons; Save says where to find it', async () => {
   let closed = 0;
-  render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={[fixedStep()]} onClose={() => { closed += 1; }} raster={null} />);
+  render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={heldSteps()} onClose={() => { closed += 1; }} raster={null} />);
   const reason = screen.getByTestId('recorded-save-reason');
-  expect(reason.textContent).toMatch(/1 step needs a place/u);
-  fireEvent.change(screen.getByRole('combobox', { name: 'Where: ' + fixedStep().say }), { target: { value: '1' } });
+  expect(reason.textContent).toMatch(/can’t repeat yet/u);
+  fireEvent.click(screen.getByRole('button', { name: RECORDED_SHEET_COPY.deleteStep + ': Frame' }));
   await waitFor(() => expect(screen.queryByTestId('recorded-save-reason')).toBeNull());
   fireEvent.click(screen.getByRole('button', { name: RECORDED_SHEET_COPY.save }));
   await waitFor(() => expect(document.body.textContent).toMatch(/Run Automation…/u));

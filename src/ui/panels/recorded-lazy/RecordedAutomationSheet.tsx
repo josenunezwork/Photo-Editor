@@ -3,7 +3,6 @@ import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import {
   RECORDED_STEP_STATUS_COPY,
   RECORDED_STORAGE_COPY,
-  describeRecordedBindingV1,
 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import { saveRecordedAutomation } from '@/lib/automation/recorded/recordedAutomationStorage';
 import { RECORDED_AUTOMATION_LIMITS, type RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
@@ -16,6 +15,7 @@ import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotat
 
 import { RecordedAskModelCard } from './RecordedAskModelCard';
 import { RecordedSteerAskCard } from './RecordedSteerAskCard';
+import { heldBoxStepIdsV1 } from './recordedHeldBox';
 
 import {
   RECORDED_CHECK_COPY,
@@ -33,7 +33,7 @@ import {
   recordedAutomationFileNameV1,
   recordedAutomationFromDraftV1,
   recordedAutomationIdV1,
-  fixedPlaceStepIdsV1,
+  placeChoiceLabelV1,
   recordedSteerViewV1,
   recordedSaveBlockedReasonV1,
   stepBindingChoicesV1,
@@ -78,12 +78,11 @@ async function saveFile(text: string, fileName: string): Promise<'written' | 'ca
   return 'unknown';
 }
 
-function StepRow({ step, onBinding, onDelete, fixedPlace = false, suggestion = null, onUse, onIgnore, locked = false }: {
+function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore, locked = false }: {
   step: RecordedStepV1;
   /** A send is in flight: the step cannot change while its text is leaving. */
   locked?: boolean;
   /** The step is still at a fixed place, which blocks Save until a part or the whole photo is picked. */
-  fixedPlace?: boolean;
   onBinding: (index: number) => void;
   onDelete: () => void;
   /** A model's suggested place for this step, shown until the person uses or ignores it. */
@@ -109,17 +108,16 @@ function StepRow({ step, onBinding, onDelete, fixedPlace = false, suggestion = n
             value="0"
           >
             {choices.map((binding, index) => (
-              <option key={index} value={index}>{describeRecordedBindingV1(binding)}</option>
+              <option key={index} value={index}>{placeChoiceLabelV1(binding)}</option>
             ))}
           </select>
           {step.status === 'needs-decision' ? <span className="text-[11px] text-secondary">{RECORDED_STEP_STATUS_COPY['needs-decision']}</span> : null}
         </div>
       )}
-      {fixedPlace ? <p className="text-[11px] text-secondary">{RECORDED_SHEET_COPY.pickPlace}</p> : null}
       <button aria-label={RECORDED_SHEET_COPY.deleteStep + ': ' + step.say} className={SMALL_BUTTON} disabled={locked} onClick={onDelete} title={locked ? RECORDED_SHEET_COPY.lockedWhileSending : undefined} type="button">{RECORDED_SHEET_COPY.deleteStep}</button>
       {suggestion ? (
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-secondary">
-          <span>{RECORDED_CHECK_COPY.suggests + ' ' + describeRecordedBindingV1(suggestion.binding)}</span>
+          <span>{RECORDED_CHECK_COPY.suggests + ' ' + placeChoiceLabelV1(suggestion.binding)}</span>
           <button aria-label={RECORDED_CHECK_COPY.use + ': ' + step.say} className={SMALL_BUTTON} disabled={locked} onClick={onUse} type="button">{RECORDED_CHECK_COPY.use}</button>
           <button aria-label={RECORDED_CHECK_COPY.ignore + ': ' + step.say} className={SMALL_BUTTON} onClick={onIgnore} type="button">{RECORDED_CHECK_COPY.ignore}</button>
         </div>
@@ -167,7 +165,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const onSendingChange = useCallback((on: boolean) => setSendingCount((count) => Math.max(0, count + (on ? 1 : -1))), []);
   const steer = useMemo(() => withKeptModelRulesV1(recordedSteerViewV1(steerText, steps, removed), keptRules), [steerText, steps, removed, keptRules]);
   const undecided = needsDecisionCountV1(steps);
-  const fixedPlace = useMemo(() => new Set(fixedPlaceStepIdsV1(steps)), [steps]);
+  const held = useMemo(() => new Set(heldBoxStepIdsV1(steps)), [steps]);
   const draft = useMemo(
     () => recordedAutomationFromDraftV1({ ...identity, name, steerText, constraints: steer.constraints, steps }),
     [identity, name, steerText, steer.constraints, steps],
@@ -210,7 +208,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     if (unsaved) setConfirmingClose(true);
     else onClose();
   };
-  const blockedReason = recordedSaveBlockedReasonV1(steps.filter((step) => fixedPlace.has(step.id)).map((step) => step.say));
+  const blockedReason = recordedSaveBlockedReasonV1(steps.filter((step) => held.has(step.id)));
   const blockedTitle = blockedReason ?? undefined;
 
   const footer = confirmingClose ? (
@@ -224,8 +222,8 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
       {blockedReason ? <p className="mr-auto self-center text-[11px] text-secondary" data-testid="recorded-save-reason">{blockedReason}</p> : null}
       {!blockedReason && message ? <p className="mr-auto self-center text-[11px] text-secondary" role="status">{message}</p> : null}
       <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={requestClose} type="button">{RECORDED_SHEET_COPY.close}</button>
-      <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={steps.length === 0 || fixedPlace.size > 0} onClick={saveToFile} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
-      <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={steps.length === 0 || fixedPlace.size > 0} onClick={save} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.save}</button>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={steps.length === 0 || held.size > 0} onClick={saveToFile} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
+      <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={steps.length === 0 || held.size > 0} onClick={save} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.save}</button>
     </>
   );
 
@@ -248,7 +246,6 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
                   dropSuggestion(step.id);
                   if (chosen) setSteps((current) => withStepBindingV1(current, step.id, chosen.binding));
                 }}
-                fixedPlace={fixedPlace.has(step.id)}
                 locked={sending}
                 step={step}
                 suggestion={suggestions.find((entry) => entry.stepId === step.id) ?? null}
