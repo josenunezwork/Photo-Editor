@@ -46,7 +46,7 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
         })}
       </select></label> : <DraftNumberInput inputRef={fieldRef} label={label} min={0} max={max} step={1} value={value} onCommit={setValue} />}
       {reason !== null ? <p role="status" className="text-[12px] text-secondary">{reason}</p> : null}
-      <DialogButtons actionLabel={action} disabled={reason !== null} onCancel={closeMaskCommand} />
+      <DialogButtons actionLabel={action} disabled={reason !== null} disabledReason={reason ?? undefined} onCancel={closeMaskCommand} />
     </form>
   </Dialog>;
 }

@@ -12,9 +12,9 @@ afterEach(cleanup);
 
 const SETTINGS: ColorRangeSettings = { antialias: true, color: '#ff0000', criterion: 'composite', feather: 4, mode: 'replace', threshold: 32 };
 
-function renderDialog({ documentWidth = 800 as number | null, onSettingsChange = vi.fn() } = {}) {
+function renderDialog({ documentWidth = 800 as number | null, onSettingsChange = vi.fn(), onSubmit = vi.fn() } = {}) {
   render(<TooltipProvider><ColorRangeDialog documentHeight={documentWidth === null ? null : 600} documentWidth={documentWidth}
-    onOpenChange={vi.fn()} onSettingsChange={onSettingsChange} onSubmit={vi.fn()} open
+    onOpenChange={vi.fn()} onSettingsChange={onSettingsChange} onSubmit={onSubmit} open
     previewBounds={{ x: 0, y: 0, w: 40, h: 30 }} settings={SETTINGS} /></TooltipProvider>);
   return { dialog: screen.getByRole('dialog'), onSettingsChange };
 }
@@ -68,15 +68,28 @@ describe('Threshold and Feather', () => {
 describe('disabled action', () => {
   it('says why Select Colors is unavailable with no photo open', () => {
     const { dialog } = renderDialog({ documentWidth: null });
-    expect((screen.getByRole('button', { name: 'Select Colors' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(COLOR_RANGE_COPY.noDocumentReason)).toBeTruthy();
+    const action = screen.getByRole('button', { name: 'Select Colors' });
+    expect(action.getAttribute('aria-disabled')).toBe('true');
+    expect(action.getAttribute('title')).toBe(COLOR_RANGE_COPY.noDocumentReason);
+    expect(document.getElementById(action.getAttribute('aria-describedby')!)?.textContent).toBe(COLOR_RANGE_COPY.noDocumentReason);
     expect(dialog.querySelectorAll('[data-color-range-disabled-reason]').length).toBe(1);
   });
 
   it('shows no reason while a photo is open', () => {
     const { dialog } = renderDialog();
-    expect((screen.getByRole('button', { name: 'Select Colors' }) as HTMLButtonElement).disabled).toBe(false);
+    const action = screen.getByRole('button', { name: 'Select Colors' }) as HTMLButtonElement;
+    expect(action.disabled).toBe(false);
+    expect(action.getAttribute('aria-disabled')).toBeNull();
     expect(screen.queryByText(COLOR_RANGE_COPY.noDocumentReason)).toBeNull();
     expect(dialog.querySelector('[data-color-range-disabled-reason]')).toBeNull();
   });
+});
+
+it('does not run Select Colors from the unavailable action or a submitted form', () => {
+  const onSubmit = vi.fn();
+  renderDialog({ documentWidth: null, onSubmit });
+  const action = screen.getByRole('button', { name: 'Select Colors' }) as HTMLButtonElement;
+  fireEvent.click(action);
+  fireEvent.submit(action.form!);
+  expect(onSubmit).not.toHaveBeenCalled();
 });
