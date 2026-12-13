@@ -17,4 +17,6 @@ export const DOCUMENT_TAB_STRIP_COPY = {
   next: 'Show more document tabs',
   busyStatus: 'Changing open documents.',
   status: (memoryLabel: string) => memoryLabel,
+  recording: 'Recording',
+  recordingAction: 'Recording: show History to stop or cancel',
 } as const;

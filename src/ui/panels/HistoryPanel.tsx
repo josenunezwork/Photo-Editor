@@ -147,6 +147,7 @@ import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
 import { HistoryTimelineReturnNotice } from './HistoryTimelineReturnNotice';
 import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
 import type { RecordedSessionV1 } from './recorded-lazy/recordedSheetModel';
+import { setHistoryRecordingDocument } from './HistoryPanelRecording';
 import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
 import { useHistoryBookmarkReturnReview } from './useHistoryBookmarkReturnReview';
 import {
@@ -275,6 +276,10 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
   // coalesced drag-preview frame — must not re-render a timeline whose content did not change.
   const documentId = useEditorStore((state) => state.document?.id ?? null);
   const [recordedSession, setRecordedSession] = useState<RecordedSessionV1 | null>(null);
+  useEffect(() => {
+    setHistoryRecordingDocument(recordedSession?.documentId ?? null);
+    return () => setHistoryRecordingDocument(null);
+  }, [recordedSession]);
   // Reveal requires the exact rendered document without subscribing to revision-only rewraps
   // or retaining its pixel sources. See useHistorySnapshotWorkflow for the mutation review.
   const renderedState = useEditorStore.getState();
@@ -991,9 +996,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           meta={redoMeta}
           onClick={() => redo('press')}
         />
-        {recordedSession ? (
-          <RecordedAutomationHost onEnd={() => setRecordedSession(null)} session={recordedSession} />
-        ) : (
+        {recordedSession ? null : (
           <Tooltip content={RECORDED_RECORD_HINT} side="bottom">
             <button
               className={clsx(HISTORY_SMALL_ACTION_CLASS, 'w-auto gap-1 px-1.5')}
@@ -1106,6 +1109,13 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           />
         ) : null}
       </div>
+      {recordedSession ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-1" data-history-recording-row="">
+          <Suspense fallback={null}>
+            <RecordedAutomationHost onEnd={() => setRecordedSession(null)} session={recordedSession} />
+          </Suspense>
+        </div>
+      ) : null}
       {historyFindVisible ? (
         <div className="space-y-2" id={historyFindRegionId}>
           <SearchInput
