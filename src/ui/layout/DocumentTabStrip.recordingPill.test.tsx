@@ -28,8 +28,8 @@ describe('DocumentTabStrip recording indicator', () => {
   });
 
   it('shows a recording pill that brings History forward to stop', () => {
-    const focusPanel = vi.spyOn(useEditorStore.getState(), 'focusPanel');
-    useEditorStore.setState({ focusPanel });
+    const focusPanel = vi.fn<(panel: string) => void>();
+    useEditorStore.setState({ focusPanel: focusPanel as (panel: Parameters<ReturnType<typeof useEditorStore.getState>['focusPanel']>[0]) => void });
     renderStrip();
     act(() => setHistoryRecordingDocument('doc-1'));
     const pill = screen.getByRole('button', { name: DOCUMENT_TAB_STRIP_COPY.recordingAction });
