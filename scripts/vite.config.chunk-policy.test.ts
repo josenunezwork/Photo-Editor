@@ -1386,6 +1386,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskStrength.tsx': ['agent-ask-draft', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/activity/askStatusCopy.ts': ['agent-run-contracts', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts': ['segmentation-worker-math', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askCanvasExtension.ts': ['canvas-extension', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetCompare.ts': ['ask-set-compare', 'agent-run'],
