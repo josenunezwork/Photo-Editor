@@ -98,7 +98,7 @@ describe('font-missing name is cleaned (rec-fontmissing fix round 1)', () => {
   it('cuts by code point with an ellipsis, never leaving half an emoji', () => {
     const out = s('x'.repeat(59) + cp(0x1f600) + 'tail');
     expect(out).toBe(`Font "${'x'.repeat(59)}${cp(0x1f600)}…" isn't available on this device`);
-    expect(out.isWellFormed()).toBe(true);
+    expect(out).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
   });
   it('keeps a quoted family whole, commas included', () => {
     expect(s('"Foo, Bar", serif')).toBe('Font "Foo, Bar" isn\'t available on this device');
