@@ -19,7 +19,7 @@ import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
 import { bindRecordedToPhotoV1, type RecordedCompiledPlanV1, type RecordedPhotoFactsV1 } from './recordedCompile';
-import { recordedHoldsOfV1 } from './recordedReplay';
+import { recordedHoldsOfV1, type RecordedReplayHoldV1, type RecordedReplayPlanV1 } from './recordedReplay';
 
 export type RecordedBatchRouteV1 = 'role-method' | 'recipe-batch';
 
@@ -82,4 +82,20 @@ export function toPerPhotoRecipes(compiled: RecordedCompiledPlanV1, photos: read
     if (binding.recipe) bound.push({ photoId: photo.photoId, recipe: binding.recipe });
   }
   return { bound, held };
+}
+
+/**
+ * Holds for the client-side project runner (`runRecordedProjectBatchV1`, rec-batchrun2). Unlike
+ * `toPerPhotoRecipes`, role-tier steps are not held when the runner rendered them; `needs-the-app` stays only for
+ * steps with no headless runner: document steps always, role-tier steps when the role tier was tried and could not
+ * be rendered. `roleTier` is `'not-tried'` when the photo is already held for a document step. Precondition holds
+ * are returned exactly as the replay plan has them.
+ */
+export function recordedProjectRunHoldsV1(compiled: RecordedCompiledPlanV1, replay: RecordedReplayPlanV1,
+  roleTier: 'rendered' | 'unrendered' | 'not-tried'): RecordedReplayHoldV1[] {
+  if (replay.status === 'held') return [...replay.holds];
+  const holds: RecordedReplayHoldV1[] = [];
+  if (roleTier === 'unrendered') for (const stepId of roleTierStepIds(compiled)) holds.push({ stepId, reason: 'needs-the-app' });
+  for (const entry of compiled.documentSteps) holds.push({ stepId: entry.stepId, reason: 'needs-the-app' });
+  return holds;
 }
