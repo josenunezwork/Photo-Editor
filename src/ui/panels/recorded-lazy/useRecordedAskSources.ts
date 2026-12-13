@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import type { DesktopCliSourceV1 } from '@/lib/automation/provider/desktopCliProviderTurn';
-import { desktopCliProviderSourcesV1 } from '@/lib/automation/provider/desktopCliProviderTurn';
-import type { RecordedAskAiV1 } from '@/lib/automation/recorded/recordedModelCompile';
+import { desktopCliProviderSourcesV1, type DesktopCliSourceV1, type RecordedAskAiV1 } from '@/lib/automation/recorded/recordedModelCompile';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 
 /**

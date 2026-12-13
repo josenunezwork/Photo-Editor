@@ -11,7 +11,6 @@
 
 import { getProviderKey, listStoredProviders, type BrowserProviderId } from '@/lib/library/providerKeyStore';
 import type { DesktopReply } from '@/lib/platform/host/desktopBridgeContract';
-import type { DesktopCliSourceV1 } from './desktopCliProviderTurn';
 import {
   AGENT_BROWSER_PROVIDER_MODELS_V1,
   agentBrowserProviderTurnAvailable,
@@ -19,7 +18,7 @@ import {
 } from './agentBrowserProviderTurn';
 import { parseOpenAiAutomationResponse, type OpenAiResponsesRequest } from './responsesProtocol';
 
-import { RECORDED_WEB_SOURCE_PREFIX_V1 } from '@/lib/automation/recorded/recordedModelCompile';
+import { RECORDED_WEB_SOURCE_PREFIX_V1, type DesktopCliSourceV1 } from '@/lib/automation/recorded/recordedModelCompile';
 
 export { RECORDED_WEB_SOURCE_PREFIX_V1 };
 const MAX_OUTPUT_TOKENS = 2048;
@@ -56,7 +55,7 @@ export interface RecordedWebRunRequestV1 {
 
 export interface RecordedWebAiV1 {
   readonly run: (request: RecordedWebRunRequestV1) => Promise<DesktopReply<{ readonly text: string }>>;
-  readonly cancel: (request: { readonly runId: string }) => Promise<DesktopReply<undefined>>;
+  readonly cancel: (request: { readonly runId: string }) => Promise<DesktopReply<null>>;
 }
 
 function jpegDataUrl(bytes: Uint8Array): string {
@@ -108,9 +107,9 @@ export function recordedWebAiV1(deps: Readonly<{ fetcher?: typeof fetch }> = {})
       handle?.dispose();
     }
   };
-  const cancel = async (request: { readonly runId: string }): Promise<DesktopReply<undefined>> => {
+  const cancel = async (request: { readonly runId: string }): Promise<DesktopReply<null>> => {
     inFlight.get(request.runId)?.abort();
-    return { ok: true, value: undefined };
+    return { ok: true, value: null };
   };
   return Object.freeze({ run, cancel });
 }

@@ -26,6 +26,7 @@ import {
   DESKTOP_CLI_PROVIDER_MAX_PROMPT_LENGTH_V1,
   DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1,
   desktopCliProviderGrantRemainingV1,
+  desktopCliProviderSourcesV1,
   desktopCliReplyObjectV1,
   mintDesktopCliProviderGrantV1,
   type DesktopCliProviderGrantDescriptorV1,
@@ -55,6 +56,9 @@ import {
   type RecordedCompilePacketV1,
 } from './recordedContextPacket';
 import { RECORDED_STEER_TEMPLATES, type RecordedSteerTemplateV1 } from './recordedSteer';
+
+/** The desktop source list and type, re-exported so the Ask cards reach the CLI turn only through this module. */
+export { desktopCliProviderSourcesV1, type DesktopCliSourceV1 };
 
 /** Web Ask-a-model source ids (`recordedBrowserProviderTurn.ts`): this prefix plus the provider. No desktop CLI id has it. */
 export const RECORDED_WEB_SOURCE_PREFIX_V1 = 'web-' as const;
