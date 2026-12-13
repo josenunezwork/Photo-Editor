@@ -1,9 +1,10 @@
 import { useRef } from 'react';
 
-import { DialogButtons, Dialog, DraftNumberInput, Select } from '@/ui/primitives';
+import { DialogButtons, Dialog, DraftNumberInput } from '@/ui/primitives';
 import { DOCUMENT_SIZE_PRESETS, presetMatchesSize, presetSizeLabel } from '@/lib/document/documentPresets';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
 
+import { LAYER_FILL_DIALOG_WIDTH_CLASS, LayerFillChoice } from './LayerFillChoice';
 import { SizeFields } from './SizeOnlyDialog';
 
 interface DocumentSizeDialogProps {
@@ -42,7 +43,7 @@ export function DocumentSizeDialog({
   const widthInputRef = useRef<HTMLInputElement>(null);
 
   return (
-    <Dialog initialFocusRef={widthInputRef} open={open} onOpenChange={onOpenChange} title={title}>
+    <Dialog initialFocusRef={widthInputRef} open={open} onOpenChange={onOpenChange} title={title} surfaceWidthClass={LAYER_FILL_DIALOG_WIDTH_CLASS}>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -99,23 +100,7 @@ export function DocumentSizeDialog({
         ) : null}
         <div className="grid grid-cols-[72px_1fr] items-center gap-2" data-document-size-row="fill">
           <span className="text-[11px] text-muted">Fill</span>
-          <Select
-            label="Document fill"
-            onChange={(value) => {
-              if (value === 'white' || value === 'foreground' || value === 'background') {
-                onFillChange(value);
-              } else {
-                onFillChange('transparent');
-              }
-            }}
-            options={[
-              { value: 'transparent', label: 'Transparent' },
-              { value: 'white', label: 'White' },
-              { value: 'foreground', label: 'Foreground' },
-              { value: 'background', label: 'Background' },
-            ]}
-            value={fill}
-          />
+          <LayerFillChoice label="Document fill" onValueChange={onFillChange} value={fill} />
         </div>
         <DialogButtons actionLabel={actionLabel} onCancel={() => onOpenChange(false)} />
       </form>
