@@ -4,7 +4,9 @@ export const MASK_COMMAND_COPY = {
   selection: 'Mask to Selection', add: 'Add Mask to Selection', subtract: 'Subtract Mask from Selection', intersect: 'Intersect Mask with Selection',
   noLayer: 'Select a layer first', noMask: 'Add a layer mask first', noClipboard: 'Copy a mask first',
   locked: 'Unlock the destination layer first', noDestination: 'Add another unlocked layer first',
-  noSelection: 'Make a selection first', keep: 'Keep', cancel: 'Cancel',
+  noSelection: 'Make a selection first', cancel: 'Cancel',
+  setFeather: 'Set Feather', setDensity: 'Set Density', copyMask: 'Copy Mask',
+  featherRange: 'Enter 0 to 1000 px', densityRange: 'Enter 0 to 100 %',
   featherLabel: 'Mask feather (px)', densityLabel: 'Mask density (%)', destination: 'Destination layer',
   unavailable: 'The mask changed. Close this dialog and try again.',
 } as const;

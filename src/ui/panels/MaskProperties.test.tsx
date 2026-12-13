@@ -64,3 +64,21 @@ it('draws close and link as icon buttons that keep their names', () => {
   expect(link.textContent).toBe('');
   expect(link.querySelector('svg')).not.toBeNull();
 });
+
+it('clamps a typed value to the field range before sending it', () => {
+  const document = createBlankDocument(2, 2, 'white');
+  document.layers[0]!.hasMask = true;
+  useEditorStore.getState().setDocument(document);
+  const original = useEditorStore.getState().setLayerMaskProperties;
+  const set = vi.fn(); useEditorStore.setState({ setLayerMaskProperties: set });
+  try {
+    render(<MaskProperties layer={document.layers[0]!} documentId={document.id} maskActive />);
+    fireEvent.click(screen.getByText(COPY.properties));
+    const commit = (name: string, value: string) => {
+      const field = screen.getByRole('spinbutton', { name });
+      field.focus(); fireEvent.change(field, { target: { value } }); fireEvent.keyDown(field, { key: 'Enter' }); fireEvent.blur(field);
+    };
+    commit(COPY.feather, '5000'); commit(COPY.density, '250'); commit(COPY.density, '-20');
+    expect(set.mock.calls).toEqual([[document.layers[0]!.id, { feather: 1000 }], [document.layers[0]!.id, { density: 1 }], [document.layers[0]!.id, { density: 0 }]]);
+  } finally { useEditorStore.setState({ setLayerMaskProperties: original }); }
+});
