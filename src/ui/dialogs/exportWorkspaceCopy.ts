@@ -3,6 +3,7 @@ import { exportSummary, type ExportBackground } from '@/lib/export/summary';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { ExportWorkspacePreset } from '@/lib/export/workspace';
 import { exportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 export const EXPORT_WORKSPACE_COPY = {
   batchOptions: 'Batch and File Limits',
@@ -65,7 +66,12 @@ export const EXPORT_WORKSPACE_COPY = {
   unconfirmed: 'Download request unconfirmed',
   notRequested: 'Not requested',
   waiting: 'Waiting',
-  uncertainHint: 'Check browser downloads before choosing a retry. This file may already have been requested; retrying can download a duplicate.',
+  /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
+  get uncertainHint(): string {
+    return savesGoStraightToDownloads()
+      ? 'Check your Downloads folder before choosing a retry. This file may already have been saved; retrying can save a duplicate.'
+      : 'Check browser downloads before choosing a retry. This file may already have been requested; retrying can download a duplicate.';
+  },
   retryFile: 'Retry This File',
   omitFile: 'Continue Without This File',
   retryChosen: 'Selected for retry',
