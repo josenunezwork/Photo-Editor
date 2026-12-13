@@ -24,8 +24,9 @@ function runtimeImports(path: string): string[] {
 
 describe('recorded closure chunk pins', () => {
   it('keeps the project batch run with the try-on renderer it calls, not in recorded-automation', () => {
-    expect(manualChunkForPinnedSource(`/repo/${PROJECT_RUN}`)).toBe('automation-jobs-dialog');
-    expect(manualChunkForPinnedSource('/repo/src/lib/automation/recorded/useRecordedReplayDraft.ts')).toBe('automation-jobs-dialog');
+    // u-jobsplit moved both from the Jobs dialog chunk to `recorded-run` (check-bundle-budget.recordedRunPins.test.ts).
+    expect(manualChunkForPinnedSource(`/repo/${PROJECT_RUN}`)).toBe('recorded-run');
+    expect(manualChunkForPinnedSource('/repo/src/lib/automation/recorded/useRecordedReplayDraft.ts')).toBe('recorded-run');
   });
 
   it('pins the statically imported leaves to an on-demand leaf chunk', () => {

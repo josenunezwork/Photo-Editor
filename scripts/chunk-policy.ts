@@ -681,23 +681,28 @@ export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/automation/jobs/useAutomationJobHistoryReview.ts',
   'src/ui/automation/jobs/jobStartReviewCopy.ts',
   'src/ui/automation/jobs/useAutomationJobStartReview.ts',
-  // Recorded automations' on-demand halves (rec-wire2): "Try on 3 photos" and the project "Run Automation…"
-  // reader and router load through `import()` only when opened, and reach the role-program compiler, which is
-  // never warmed at install. Sharing this on-demand chunk keeps them out of the install precache without a new
-  // lazy root (vite.config.ts is sha-pinned).
+  // Recorded automations' try-on and project-run halves are pinned to `recorded-run` (RECORDED_RUN_ON_DEMAND_SOURCE_PATHS
+  // below): no Jobs module imports them, and here they put recorded-automation and its renderer in the dialog's
+  // first-use closure (1,491.96 of 1,500 kB after u-recclosure).
+] as const);
+
+/**
+ * Recorded automations' try-on and project-run halves, pinned to the on-demand `recorded-run` chunk (served from
+ * `history-recorder-lazy/`, never precached). "Try on 3 photos" (History's Automation sheet), the project "Run
+ * Automation…" reader and router (ProjectRunAutomationPicker) and the project batch run (ProjectRoleMethods) load them
+ * only through `import()` when a try-on or run starts. They used to share the Jobs dialog chunk, which no Jobs module
+ * imports, so opening Jobs downloaded them. recordedReplay.ts is not here: recordedBatch.ts (recorded-automation)
+ * imports it, so it lives in recorded-automation and this chunk only imports that one, never the reverse.
+ */
+export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx',
   'src/ui/panels/recorded-lazy/useRecordedReplayDraftState.ts',
   'src/lib/automation/recorded/useRecordedReplayDraft.ts',
-  'src/lib/automation/recorded/recordedDocumentRender.ts',
   'src/lib/automation/recorded/recordedRoleAtlas.ts',
-  // ProjectRunAutomationPicker.tsx is pinned to `recorded-leaf` in vite.config.ts: project methods import its
-  // refusal statically, and here it made the methods chunk statically load this whole dialog.
   'src/ui/projects/recorded-lazy/projectRunAutomationModel.ts',
   'src/ui/projects/recorded-lazy/projectRunAutomationRoute.ts',
-  'src/lib/automation/recorded/recordedBatch.ts',
-  'src/lib/automation/recorded/recordedReplay.ts',
-  // The project batch run (project methods load it through `import()`) calls the try-on renderer above. In
-  // recorded-automation it gave that chunk a static edge back to this dialog: a cycle whose evaluation read
+  // The project batch run calls the try-on renderer (useRecordedReplayDraft) and must stay beside it: in
+  // recorded-automation it gave that chunk a static edge back to the renderer's chunk, a cycle whose evaluation read
   // RECORDED_PICTURE_COPY before initialization (check-chunk-evaluation, main df0c82061).
   'src/lib/automation/recorded/recordedProjectRun.ts',
 ] as const);
