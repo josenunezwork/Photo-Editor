@@ -26,7 +26,7 @@ import {
   type RoleReframeSpec,
   type NamedRoleQuery,
 } from '@/lib/automation/generalImage/roleProgramTypes';
-import type { LayerProgram, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LayerProgram, NormRect, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { AutomationRecipe, AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { AUTOMATION_MINTED_RECIPE_TAG, isAutomationMintedStepType, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
@@ -364,6 +364,22 @@ function boxOn(binding: BoxBinding, reference: RecordedPixelBoxV1): RecordedPixe
   };
 }
 
+/** Pixel edge of a 0..10000 rect coordinate, rounded exactly as `rectMatteAlpha` rasterises it. */
+function rectEdge(value: number, extent: number): number {
+  return Math.min(extent, Math.max(0, Math.ceil((value * extent) / 10_000 - 0.5)));
+}
+
+function rectPixelArea(rect: NormRect, size: Readonly<{ width: number; height: number }>): number {
+  const width = rectEdge(rect.right, size.width) - rectEdge(rect.left, size.width);
+  const height = rectEdge(rect.bottom, size.height) - rectEdge(rect.top, size.height);
+  return width > 0 && height > 0 ? width * height : 0;
+}
+
+function rectToPixelBox(rect: NormRect, size: RecordedStepContextV1['size']): RecordedPixelBoxV1 {
+  const x = (rect.left * size.width) / 10_000, y = (rect.top * size.height) / 10_000;
+  return { x, y, width: (rect.right * size.width) / 10_000 - x, height: (rect.bottom * size.height) / 10_000 - y };
+}
+
 /** Smallest legible text height after binding (decision 9). */
 export const RECORDED_MIN_TEXT_PX = 8;
 const GLYPH_WIDTH = 0.6;
@@ -425,10 +441,12 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
   }
 
   let layerProgram = null as LayerProgram | null;
+  let compiledBoxHolds = [] as readonly string[];
   if (plan.roleProgram) {
     const compileContext: RoleProgramCompileContext = { sourceSha256: photo.sourceSha256, atlas: photo.atlas, tier: photo.tier ?? 'browser-only' };
     const result = compileRoleProgramToLayerProgram(plan.roleProgram, compileContext);
     layerProgram = result.program;
+    compiledBoxHolds = result.boxHolds ?? [];
     const missing = new Set<RoleName>(result.missingRequiredRoles);
     const ambiguous = new Set<RoleName>(result.ambiguousRoles ?? []);
     const layers = [...plan.roleProgram.pre, ...plan.roleProgram.post];
@@ -454,20 +472,47 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     }
   }
 
+  // The compiled rect is the single judge of a box step: the hold check and the reported placement read the rect
+  // that is written, never a second estimate of it.
   const placements: RecordedBoxPlacementV1[] = [];
+  const compiledLayers = layerProgram ? [...layerProgram.pre, ...layerProgram.post] : [];
+  const boxHeld = compiledBoxHolds.length > 0;
   for (const entry of plan.boxLayers) {
-    const reference = referenceBoxV1(entry.binding.of, context);
-    if (!reference) {
+    const of = entry.binding.of;
+    const reference = referenceBoxV1(of, context);
+    if (!reference || (of !== 'canvas' && !rolePresent(context, of.role))) {
       fail(entry.stepId, 'part-missing');
       continue;
     }
-    const box = boxOn(entry.binding, reference);
-    if (!insideCanvas(box, context.size)) {
+    // A box of a role with more than one instance lands on whichever part binds first: hold, like a role step.
+    if (of !== 'canvas' && instancesOf(context, of.role) > 1) {
+      fail(entry.stepId, 'part-ambiguous');
+      continue;
+    }
+    if (!insideCanvas(boxOn(entry.binding, reference), context.size)) {
+      fail(entry.stepId, 'box-outside');
+      continue;
+    }
+    const where = compiledLayers.find((layer) => layer.id === entry.layer.id)?.where;
+    const rect = where && 'rect' in where ? where.rect : null;
+    if (boxHeld || !rect) {
+      fail(entry.stepId, of === 'canvas' ? 'box-outside' : 'part-missing');
+      continue;
+    }
+    const box = rectToPixelBox(rect, context.size);
+    if (rectPixelArea(rect, context.size) === 0 || rectPixelArea(rect, photo.atlas.workingSize) === 0
+      || rectPixelArea(rect, photo.atlas.nativeSize) === 0) {
       fail(entry.stepId, 'box-outside');
       continue;
     }
     placements.push({ stepId: entry.stepId, layer: copy(entry.layer), box });
     pass(entry.stepId);
+  }
+  // A program with layer or box steps that compiled to nothing would be reported ready and write nothing.
+  if (layerProgram && plan.roleProgram && layerProgram.pre.length === 0 && layerProgram.post.length === 0
+    && layerProgram.reframe === null && (plan.layerSteps.length > 0 || plan.boxLayers.length > 0)
+    && preconditions.every((entry) => entry.ok)) {
+    fail('*', 'part-missing');
   }
 
   const bound: AutomationRecipeStep[] = [];

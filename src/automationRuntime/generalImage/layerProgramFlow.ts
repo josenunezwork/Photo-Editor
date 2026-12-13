@@ -70,6 +70,7 @@ import {
   partitionProgramAroundLayer,
   parseGeneralImageLayerProgramReply,
   layerProgramCarriesRect,
+  layerProgramRectLeaves,
   parseLayerProgram,
   parseMatteExpr,
   parsePartRef,
@@ -1048,10 +1049,25 @@ export function contactShadowBoxesFor(scene: LayerProgramWireScene): Readonly<{ 
  */
 /**
  * Re-parses a host-built candidate (repair splice, retained local layers) of `base`. A `{ rect }` is admitted only when
- * `base` already carried one, i.e. was compiled on-device from a role method or recorded automation.
+ * it is identical to one `base` already carried (compiled on-device from a role method or recorded automation): a
+ * candidate never adds, moves or widens a fixed place.
  */
 export function reparseHostLayerProgram(candidate: LayerProgram, base: LayerProgram): LayerProgram | null {
-  return parseLayerProgram(candidate, { allowRect: layerProgramCarriesRect(base) });
+  const baseRects = layerRectKeys(base);
+  const parsed = parseLayerProgram(candidate, { allowRect: baseRects.size > 0 });
+  if (!parsed) return null;
+  return [...layerRectKeys(parsed)].every(key => baseRects.has(key)) ? parsed : null;
+}
+
+/** `layerId:left,top,right,bottom` for every rect leaf, so a fixed place stays on the layer that carried it. */
+function layerRectKeys(program: LayerProgram): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const layer of [...program.pre, ...program.post]) {
+    for (const rect of layerProgramRectLeaves({ ...program, pre: [layer], post: [] })) {
+      keys.add(`${layer.id}:${rect.left},${rect.top},${rect.right},${rect.bottom}`);
+    }
+  }
+  return keys;
 }
 
 export function adaptResolveMatteForRunner(baseResolveMatte: ResolveMatteFn = defaultResolveMatte): ResolveMatteFn {
@@ -2295,14 +2311,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let warmupStarted = false;
   const runInitialPlanCall = async (allowStartingProgram = true): Promise<LayerProgramFlowOutcome | null> => {
     onPhase?.('planning', COPY.planningStatus);
-    const startingProgram = allowStartingProgram ? input.startingProgram ?? undefined : undefined;
+    // A program carrying a fixed place (`{ rect }`) was compiled on-device: the wire refuses it and model text must
+    // never edit it, so it is never a model's starting program; plan fresh instead.
+    const offered = allowStartingProgram && input.startingProgram && !layerProgramCarriesRect(input.startingProgram);
+    const startingProgram = offered ? input.startingProgram ?? undefined : undefined;
     const planCtx: GeneralImageLayerProgramContext = Object.freeze({
       mode: 'plan',
       scene,
       ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
       refusedRungs: initialImageServicesAllowed ? Object.freeze([]) : Object.freeze(['source:generative']),
       ...(startingProgram ? { startingProgram } : {}),
-      ...(allowStartingProgram && input.startingProgramInfo ? { startingProgramInfo: input.startingProgramInfo } : {}),
+      ...(offered && input.startingProgramInfo ? { startingProgramInfo: input.startingProgramInfo } : {}),
     });
     modelCalls += 1;
     let reply;
@@ -2458,6 +2477,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (parametric && perspectiveProgramScopeAllowed(parametric)) {
       program = parametric;
       onProgram?.(program);
+    } else if (layerProgramCarriesRect(program)) {
+      // A fixed place compiled on-device is never sent to, or edited by, a model: the wire refuses it anyway.
+      const verdict: Verdict = Object.freeze({ state: 'partial', doubts: Object.freeze([]) });
+      return Object.freeze({
+        status: 'cannot-meet' as const,
+        program,
+        execution: null,
+        verdict,
+        reason: 'A program with a fixed place cannot take a typed direction.',
+        deliverBestDraft: false,
+        modelCalls,
+        reviewCalls,
+        repairSteps,
+      });
     } else {
       onPhase?.('planning', COPY.planningStatus);
       const diffCtx: GeneralImageLayerProgramContext = Object.freeze({
@@ -6701,6 +6734,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       triedOperations.add(operationKey(named.reply));
       repairReply = named.target === targetVersion(currentProgram, step.layerId)
         && !doesRepairChangeExistingQuery(currentProgram, named.reply) ? named.reply : null;
+    } else if (layerProgramCarriesRect(currentProgram)) {
+      // A program with a fixed place never goes to a model turn (the wire refuses it): skip the rung, spend nothing.
+      findings.recordRung(repairDoubt, step.rung);
+      program = recordLayerProgramAttempt(program, {
+        attemptId: nextAttemptId(), layerId: step.layerId, rung: assessmentRung, sourceKind: assessmentSource,
+        outcome: 'refused', reason: 'A program with a fixed place is not sent to a model repair turn.', costMicros: 0,
+      });
+      onProgram?.(program);
+      continue;
     } else {
       modelCalls += 1;
       try {
