@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c09afffb101193d05072042895bb6f8e5c8f7397",
-  "editorRevision": "c09afffb101193d05072042895bb6f8e5c8f7397",
+  "qualifiedBase": "c746a0f20beb237efa715312d00a5d2d3d076275",
+  "editorRevision": "c746a0f20beb237efa715312d00a5d2d3d076275",
   "files": [
     {
       "path": "index.html",
@@ -9576,8 +9576,8 @@
     },
     {
       "path": "src/lib/library/storageUsage.ts",
-      "sha256": "81f7681c7d447c0c560b3eefe69091c375b42d9ed5f5827294259d7d811d4167",
-      "bytes": 5702
+      "sha256": "eb7109a9e01cd2e62c099be298d86c4c357f1e33c02878c24d28c6832d5f4f79",
+      "bytes": 5892
     },
     {
       "path": "src/lib/library/syncArchive.ts",
@@ -15521,8 +15521,8 @@
     },
     {
       "path": "src/ui/dialogs/exportRemainingRevisionCopy.ts",
-      "sha256": "8e2630b9bfefac3ba30c5ca6439ce0e06553c5aef52a76962f675e24fd466f66",
-      "bytes": 1997
+      "sha256": "df0fe2812a84852f5e467df5780c2178890e821e340da356816672ada06aba92",
+      "bytes": 2027
     },
     {
       "path": "src/ui/dialogs/exportRemainingRevisionModel.ts",
@@ -15846,8 +15846,8 @@
     },
     {
       "path": "src/ui/hub/ProjectsSection.tsx",
-      "sha256": "d9fcfa06e83a6060dadd4fde81235765a429a3d144e1f7a8b03a54fa1b5d8142",
-      "bytes": 86482
+      "sha256": "9f91f552f101172df07b9090c02b71688a0a79d2705d10a78cd65560fa76a5f5",
+      "bytes": 86364
     },
     {
       "path": "src/ui/hub/RecentsSection.tsx",
@@ -15946,8 +15946,8 @@
     },
     {
       "path": "src/ui/hub/projectsSectionCopy.ts",
-      "sha256": "069a59bbaa68f8615ce7c104c4009a8d969f8f3983d73085f04ab100ebbb34d2",
-      "bytes": 5212
+      "sha256": "1047fdec509ac44e0a9f4df1cacc26341e90996a545d22f7e387d5c3cd4eb387",
+      "bytes": 5173
     },
     {
       "path": "src/ui/hub/recentsSectionCopy.ts",
@@ -17741,8 +17741,8 @@
     },
     {
       "path": "src/ui/projects/ProjectLifecycleArea.tsx",
-      "sha256": "31536dfeffa4c6f0cdcf902c8cdb2c8e0e3595c7afdd479c21ffd281ee5b6f6a",
-      "bytes": 10119
+      "sha256": "bcf97b69d6355c04eb5018d06adff9b64c476dd202b80e1f48a2863d0cb39502",
+      "bytes": 11143
     },
     {
       "path": "src/ui/projects/ProjectOpenSessionActions.tsx",
