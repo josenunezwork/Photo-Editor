@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "53407cfbf0f803d8c00a79a57df4c8ffe41c63ce",
-  "editorRevision": "53407cfbf0f803d8c00a79a57df4c8ffe41c63ce",
+  "qualifiedBase": "83097b8d5c98a652c9e4fccc0ec0fac4be00cda0",
+  "editorRevision": "83097b8d5c98a652c9e4fccc0ec0fac4be00cda0",
   "files": [
     {
       "path": "index.html",
@@ -14396,8 +14396,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useRecoveryReview.ts",
-      "sha256": "d3f9a130c751d4f1ae7484281153c77283ae882916923c06e58f953fb9a5b2b7",
-      "bytes": 29892
+      "sha256": "ec163e7071970b61c77872849ea4069be34d36eead832333b571ba8f293b4594",
+      "bytes": 30059
     },
     {
       "path": "src/ui/canvas/hooks/useSelectionRefinementWorkflow.ts",
@@ -14536,8 +14536,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/RecoveryReviewDialog.tsx",
-      "sha256": "51c13c600296f8cf5221d745038c29f09cda6d380e881875d60019dc0bf83d7e",
-      "bytes": 12031
+      "sha256": "09cded3f0f4985a1c5fde421f474033b6ebd2037533aac26dd00f9da8c48409c",
+      "bytes": 12069
     },
     {
       "path": "src/ui/canvas/overlay/ResultSplitCompare.tsx",
@@ -14836,8 +14836,8 @@
     },
     {
       "path": "src/ui/canvas/recoverySessionCopy.ts",
-      "sha256": "6914463a6ddb58575ecc3356f63541c3d537963af9bbc2e0ce7670ac0a6d72de",
-      "bytes": 11839
+      "sha256": "8438ad20e6fe52b664dd6a8cc9d9afc5d1eb66702c9fd0f081d7dae0fe3aee0a",
+      "bytes": 12185
     },
     {
       "path": "src/ui/canvas/recoverySessionDiscard.ts",
@@ -15136,8 +15136,8 @@
     },
     {
       "path": "src/ui/dialogs/CloseDocumentDialog.copy.ts",
-      "sha256": "099e04bc58b654e5c0f8a304a89929438f0ab870cee5989a78df1518b52c7783",
-      "bytes": 956
+      "sha256": "f092520073ad66f0822aaab6aa5501dc80f0f04aa197f295d24c6ef98b031010",
+      "bytes": 1268
     },
     {
       "path": "src/ui/dialogs/CloseDocumentDialog.tsx",
@@ -15306,8 +15306,8 @@
     },
     {
       "path": "src/ui/dialogs/SaveProjectAsDialog.copy.ts",
-      "sha256": "9fbba3d347280d8db86ca1f7fa4c8ba1ca02bcbe3b25c0c43be09f7a4033f718",
-      "bytes": 1892
+      "sha256": "4ee484f5068292aee1d501574c1e7bc1c1c69339c6348f8ed4f548c8e92a1548",
+      "bytes": 2489
     },
     {
       "path": "src/ui/dialogs/SaveProjectAsDialog.tsx",
@@ -15461,8 +15461,8 @@
     },
     {
       "path": "src/ui/dialogs/exportCompletionCopy.ts",
-      "sha256": "2b68cfc6b48a930c5d696770b8ea02a24836f77d2ad6ec1a583179e7d835eff7",
-      "bytes": 1519
+      "sha256": "ad0a9a9e55e989474e2316a05fec404629bd0b82d99c5f523da598dbd7c550f5",
+      "bytes": 2053
     },
     {
       "path": "src/ui/dialogs/exportDeepColorCopy.ts",
@@ -15546,8 +15546,8 @@
     },
     {
       "path": "src/ui/dialogs/exportWorkspaceCopy.ts",
-      "sha256": "efb452d0bd6349c15baa3f8a01fa9f325db47e9d71a2de8b1531744da2e49dff",
-      "bytes": 11006
+      "sha256": "e71a281b459725535f8027cb1569c59fcd63a25560cdf56ed5ae378dc9d1be8f",
+      "bytes": 11385
     },
     {
       "path": "src/ui/dialogs/exportWorkspaceModel.ts",
