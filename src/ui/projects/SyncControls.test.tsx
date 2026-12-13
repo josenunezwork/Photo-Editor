@@ -180,7 +180,7 @@ describe('Cloud backup authority controls', () => {
     expect(CLOUD_BACKUP_NOW).toBe('Back Up Now');
     const note = view.container.querySelector('[data-cloud-handle-note]')?.textContent;
     expect(note).toBe(cloudLinkedFilesNote(2));
-    expect(note).toBe("2 photos are linked files on this device and aren’t backed up. Save them in the project to include them.");
+    expect(note).toBe('2 photos are linked files on this device and aren’t backed up. Save them in the project to include them.');
     expect(note).not.toMatch(/snapshot/i);
     expect(cloudLinkedFilesNote(1)).toMatch(/^1 photo is a linked file/);
 
