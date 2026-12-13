@@ -248,6 +248,8 @@ export class GeneralImageDockerRunner {
   private standbyStart = null as Promise<void> | null;
   /** Bumped by drain so a standby start that finishes afterwards removes its container instead of parking it. */
   private standbyGeneration = 0;
+  /** Drains in progress; no standby starts or parks while one runs. */
+  private draining = 0;
   private readonly standbyCounts = { started: 0, leased: 0, expired: 0, mismatched: 0, heavySkipped: 0 };
   constructor(options: GeneralImageDockerRunnerOptions = {}) {
     const namespace = options.namespace ?? '1';
@@ -333,7 +335,7 @@ export class GeneralImageDockerRunner {
 
   /** Starts one standby in the background when none is ready or starting. Failures only leave the next frame cold. */
   private replenishStandby(): void {
-    if (!this.standbyEnabled || this.standby || this.standbyStart || this.legacyImage || this.quarantined || !this.resolvedImage) return;
+    if (!this.standbyEnabled || this.draining > 0 || this.standby || this.standbyStart || this.legacyImage || this.quarantined || !this.resolvedImage) return;
     const generation = this.standbyGeneration;
     const start = this.startStandby(generation).catch(() => undefined).finally(() => {
       if (this.standbyStart === start) this.standbyStart = null;
@@ -370,7 +372,7 @@ export class GeneralImageDockerRunner {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const greeting = await Promise.race([opened.next(), new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), CLI_TIMEOUT); })]).finally(() => clearTimeout(timer));
       if (greeting !== 'gimpshop-binary-v1' || opened.isClosed() || job.cancelled) throw new Error('The standby sandbox did not greet.');
-      if (generation !== this.standbyGeneration || this.quarantined || this.standby) throw new Error('The standby sandbox is no longer wanted.');
+      if (generation !== this.standbyGeneration || this.draining > 0 || this.quarantined || this.standby) throw new Error('The standby sandbox is no longer wanted.');
       const attached: AttachedLayerSource = { job, channel: opened, limit, frames: 0 };
       const expire = () => {
         const current = this.standby;
@@ -510,6 +512,8 @@ export class GeneralImageDockerRunner {
     let stderrBytes = 0;
     let leaseStderrStart = 0;
     let wantStandby = false;
+    // A session a drain overlapped does not start a standby after drain's cleanup has run.
+    const generation = this.standbyGeneration;
     const revoke = () => {
       if (!job) return;
       job.cancelled = true;
@@ -721,7 +725,7 @@ export class GeneralImageDockerRunner {
         else await recycle();
       } finally {
         signal.removeEventListener('abort', revoke);
-        if (wantStandby) this.replenishStandby();
+        if (wantStandby && generation === this.standbyGeneration) this.replenishStandby();
         if (ranFrame || dockerProcesses > 0) recordWorkerSandbox({ cause, exitCode, peakMemoryBytes,
           stderrBytes: stderrBytes + ((attached?.channel.stderrBytes() ?? 0) - leaseStderrStart), dockerProcesses });
       }
@@ -865,15 +869,20 @@ export class GeneralImageDockerRunner {
   }
   async drain(): Promise<void> {
     this.standbyGeneration++;
-    await this.standbyStart;
-    this.retireStandby();
-    const taskIds = new Set([
-      ...[...this.jobs.values()].map(job => job.taskId),
-      ...[...this.idle.values()].map(({ attached }) => attached.job.taskId),
-      ...[...this.recycling.keys()].map(job => job.taskId),
-    ]);
-    const results = await Promise.allSettled([...taskIds].map(id => this.cancel(id)));
-    if (results.some(result => result.status === 'rejected') || this.quarantined) throw new Error('Container cleanup requires reconciliation.');
+    this.draining++;
+    try {
+      await this.standbyStart;
+      this.retireStandby();
+      const taskIds = new Set([
+        ...[...this.jobs.values()].map(job => job.taskId),
+        ...[...this.idle.values()].map(({ attached }) => attached.job.taskId),
+        ...[...this.recycling.keys()].map(job => job.taskId),
+      ]);
+      const results = await Promise.allSettled([...taskIds].map(id => this.cancel(id)));
+      if (results.some(result => result.status === 'rejected') || this.quarantined) throw new Error('Container cleanup requires reconciliation.');
+    } finally {
+      this.draining--;
+    }
   }
   private cleanup(job: RunningJob): Promise<void> {
     if (job.cleanup) return job.cleanup;
