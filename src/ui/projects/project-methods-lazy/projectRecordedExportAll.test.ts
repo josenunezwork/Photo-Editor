@@ -120,6 +120,16 @@ describe('exportAllRecordedReady', () => {
     expect([...files.get('Shoe-result (2).png')!]).toEqual([9, 9]);
   });
 
+  it('a very long title or a C1 control character still exports every photo to the folder', async () => {
+    const { files, directory } = folder();
+    const titles: Record<string, string> = { a: 'p'.repeat(250) + '.jpg', b: 'Bad\u0085Name.jpg', c: '\u6f22'.repeat(100) + '.jpg' };
+    const { deps: d } = deps({ pickDirectory: async () => directory, title: id => titles[id]! });
+    const result = await exportAllRecordedReady([ready('a'), ready('b'), ready('c')], d);
+    expect(result).toMatchObject({ written: 3 });
+    expect(files.size).toBe(3);
+    for (const name of files.keys()) expect(new TextEncoder().encode(name).length).toBeLessThanOrEqual(255);
+  });
+
   it('a title with a path separator still exports every photo to the folder', async () => {
     const { files, directory } = folder();
     const { deps: d } = deps({ pickDirectory: async () => directory, title: id => ({ a: 'First.jpg', b: 'Sets/Red: Shoe.jpg', c: 'Third.jpg' } as Record<string, string>)[id]! });

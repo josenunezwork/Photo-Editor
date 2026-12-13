@@ -45,6 +45,23 @@ export const EXPORT_ALL_COPY = {
   },
 } as const;
 
+/** Room left for `-result (NNNN).png` inside the 255-byte file name limit. */
+const STEM_BYTE_BUDGET = 255 - 18;
+
+/** Drops C1 controls and cuts the stem on a character boundary so the final name always fits. */
+function fitStem(stem: string): string {
+  const encoder = new TextEncoder();
+  let out = '';
+  let bytes = 0;
+  for (const char of stem.replace(/[\u0080-\u009f]+/g, '_')) {
+    const size = encoder.encode(char).length;
+    if (bytes + size > STEM_BYTE_BUDGET) break;
+    out += char;
+    bytes += size;
+  }
+  return out || 'document';
+}
+
 export function exportAllAvailable(rows: readonly RecordedProjectRunRowV1[]): boolean {
   return rows.some(row => row.output !== null);
 }
@@ -82,7 +99,7 @@ export async function exportAllRecordedReady(rows: readonly RecordedProjectRunRo
       skipped.push({ photoId: row.photoId, reason: 'changed' });
     } else {
       const bytes = deps.encode(raster);
-      const stem = automationExportFileName(batchExportBaseName(deps.title(row.photoId)), 'result', 'png').replace(/\.png$/, '');
+      const stem = automationExportFileName(fitStem(batchExportBaseName(deps.title(row.photoId))), 'result', 'png').replace(/\.png$/, '');
       const name = reserveExportFileName(stem, '.png', used);
       if (directory) {
         // keep-both: a file already in the folder is never replaced; a failed write is aborted by the writer.
