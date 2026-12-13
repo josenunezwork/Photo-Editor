@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e4a0fb51ae34886a07496e001afc525d8ac9224f",
-  "editorRevision": "e4a0fb51ae34886a07496e001afc525d8ac9224f",
+  "qualifiedBase": "06246b40918334202eb3898fc5711ab141035d3a",
+  "editorRevision": "06246b40918334202eb3898fc5711ab141035d3a",
   "files": [
     {
       "path": "index.html",
@@ -7811,8 +7811,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedCompile.ts",
-      "sha256": "e90ac2beb9957cfceed0132a95995baf1f05af73449d4c21d0ed96dfc02e378a",
-      "bytes": 28213
+      "sha256": "834e91239dbb5a71cbefbc0c9207448eeeae1953a0ae329ab0a67f8df3204c23",
+      "bytes": 29429
     },
     {
       "path": "src/lib/automation/recorded/recordedCompileTestRecording.ts",
@@ -17261,8 +17261,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx",
-      "sha256": "00cf540ac8916324f48409a2d0e61dba136cac356347b84d6601180314063f43",
-      "bytes": 15291
+      "sha256": "b5fe27902f7ea7cb51b7e1aba188b72369712ecf9e7432508da5529d1a4c8345",
+      "bytes": 15283
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx",
@@ -17291,8 +17291,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedHeldBox.ts",
-      "sha256": "e68181e76a4e295d1f6876b754602ae37fdec61df351c537b5f3e2c8a38652c7",
-      "bytes": 1262
+      "sha256": "de2de88a36b23885f996a0837b6a21d56725fc7725c29f0be045ad8885e6c5dd",
+      "bytes": 1581
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedPictureCopy.ts",
@@ -17301,8 +17301,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedSheetModel.ts",
-      "sha256": "7529032ce341a780360f0aed98d952a69552d92beeb84f56c92274c862325ed9",
-      "bytes": 24061
+      "sha256": "98d2eaf8de5fb19e33fcd83e6af07ed39b79fe3b7f68822ec477ea62062c621a",
+      "bytes": 24935
     },
     {
       "path": "src/ui/panels/recorded-lazy/useRecordedAskSources.ts",
