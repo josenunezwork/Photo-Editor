@@ -58,12 +58,16 @@ export interface RecordedCompiledPlanV1 extends RecordedCompiledV1 {
   /** Which RoleProgram layer each role-layer step became. */
   readonly layerSteps: readonly Readonly<{ stepId: string; layerId: string }>[];
   readonly reframeStepId: string | null;
-  /** Steps that are held on every photo, with why. */
-  readonly unrepeatable: readonly Readonly<{ stepId: string; reason: RecordedHoldReasonKeyV1 }>[];
+  /** Steps that are held on every photo, with the engine reason and the plain cause (`why`). */
+  readonly unrepeatable: readonly RecordedUnrepeatableV1[];
   readonly holds: readonly RecordedHoldConstraintV1[];
   /** Constraints that had nothing to act on (an unmapped phrase, a colour pin on an adjustment). */
   readonly ignoredConstraints: readonly RecordedConstraintV1[];
 }
+
+/** Why a step is held on every photo, so the sheet can name the real cause. */
+export type RecordedUnrepeatableWhyV1 = 'marked' | 'thin' | 'after-frame' | 'after-reframe' | 'too-many' | 'second-reframe' | 'invalid';
+export type RecordedUnrepeatableV1 = Readonly<{ stepId: string; reason: RecordedHoldReasonKeyV1; why: RecordedUnrepeatableWhyV1 }>;
 
 const BASE_POLICIES: RoleProgramPolicies = { personProtection: 'fail-closed', browserFallback: 'degrade' };
 
@@ -118,13 +122,16 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
   const boxLayers: RecordedBoxLayerV1[] = [];
   const layerSteps: { stepId: string; layerId: string }[] = [];
   const documentSteps: RecordedDocumentStepV1[] = [];
-  const unrepeatable: { stepId: string; reason: RecordedHoldReasonKeyV1 }[] = [];
+  const unrepeatable: RecordedUnrepeatableV1[] = [];
+  const hold = (stepId: string, why: RecordedUnrepeatableWhyV1, reason: RecordedHoldReasonKeyV1 = 'cannot-repeat') => {
+    unrepeatable.push({ stepId, reason, why });
+  };
   let reframe = null as RoleReframeSpec | null;
   let reframeStepId = null as string | null;
 
   for (const step of automation.steps) {
     if (step.status === 'cannot-repeat') {
-      unrepeatable.push({ stepId: step.id, reason: 'cannot-repeat' });
+      hold(step.id, 'marked');
       continue;
     }
     switch (step.kind) {
@@ -146,13 +153,23 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
         // on a part of the source photo would land at the part's old place. Hold it until it is measured on the output.
         if (reframeStepId !== null && ((binding.kind === 'relative-box' && binding.of !== 'canvas')
           || hasPartBox(step.literal.where) || hasPartBox(step.literal.protect))) {
-          unrepeatable.push({ stepId: step.id, reason: 'cannot-repeat' });
+          hold(step.id, 'after-frame');
+          continue;
+        }
+        // Only a frame step says the output size; after a straighten or upscale a box has no grid to be placed on.
+        if (reframe !== null && reframe.kind !== 'frame' && binding.kind === 'relative-box') {
+          hold(step.id, 'after-reframe');
+          continue;
+        }
+        // Under one pixel of the smallest grid a draft decides on, the binder holds the box on every photo.
+        if (binding.kind === 'relative-box' && boxTooThinV1(binding)) {
+          hold(step.id, 'thin', 'box-too-thin');
           continue;
         }
         const target = reframeStepId === null ? pre : post;
         const limit = reframeStepId === null ? ROLE_PROGRAM_LIMITS.maxPreLayers : ROLE_PROGRAM_LIMITS.maxPostLayers;
         if (target.length >= limit) {
-          unrepeatable.push({ stepId: step.id, reason: 'cannot-repeat' });
+          hold(step.id, 'too-many');
           continue;
         }
         target.push(copy({ ...step.literal, where }) as RoleLayer);
@@ -163,7 +180,7 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
       case 'reframe': {
         if (reframeStepId !== null) {
           // A RoleProgram frames once; a second framing step cannot be repeated as recorded.
-          unrepeatable.push({ stepId: step.id, reason: 'cannot-repeat' });
+          hold(step.id, 'second-reframe');
           continue;
         }
         reframe = copy(step.binding.kind === 'frame' ? step.binding.frame : step.literal);
@@ -179,8 +196,8 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
   const roleProgram = buildProgram(automation.name, pre, reframe, post, queries, BASE_POLICIES);
   if (!roleProgram && (pre.length > 0 || post.length > 0 || reframe !== null)) {
     // The program did not validate: no role-tier step may run.
-    for (const entry of [...layerSteps, ...boxLayers]) unrepeatable.push({ stepId: entry.stepId, reason: 'cannot-repeat' });
-    if (reframeStepId) unrepeatable.push({ stepId: reframeStepId, reason: 'cannot-repeat' });
+    for (const entry of [...layerSteps, ...boxLayers]) hold(entry.stepId, 'invalid');
+    if (reframeStepId) hold(reframeStepId, 'invalid');
     return { roleProgram: null, documentSteps, boxLayers: [], layerSteps: [], reframeStepId: null, unrepeatable, holds: [], ignoredConstraints: [] };
   }
   return { roleProgram, documentSteps, boxLayers, layerSteps, reframeStepId, unrepeatable, holds: [], ignoredConstraints: [] };
@@ -398,6 +415,12 @@ function rectToPixelBox(rect: NormRect, size: RecordedStepContextV1['size']): Re
 
 /** Smallest grid a Try-on draft decides a box on; a box under one pixel here holds on every photo. */
 const RECORDED_MIN_BOX_GRID = Object.freeze({ width: 64, height: 64 });
+
+/** True when the box's own fractions round to nothing on the smallest grid: thin on every photo, whatever it is of. */
+function boxTooThinV1(binding: BoxBinding): boolean {
+  const scale = (value: number) => Math.round(value * 10_000);
+  return rectPixelArea({ left: scale(binding.x0), top: scale(binding.y0), right: scale(binding.x1), bottom: scale(binding.y1) }, RECORDED_MIN_BOX_GRID) === 0;
+}
 
 /** Smallest legible text height after binding (decision 9). */
 export const RECORDED_MIN_TEXT_PX = 8;
