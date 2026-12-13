@@ -189,4 +189,91 @@ describe('exportAllRecordedReady', () => {
     const entries = unzipSync(new Uint8Array(await downloads[0]!.blob.arrayBuffer()));
     expect(Object.values(entries).map(bytes => [...bytes])).toEqual([[9, 9], [9, 9]]);
   });
+
+  describe('with origin-private storage', () => {
+    /** An OPFS stand-in: staged files are listed, writes are logged in order, a removed entry is gone. */
+    function opfs(options: { failWrite?: boolean; noWritable?: boolean } = {}) {
+      const files = new Map<string, Uint8Array[]>();
+      const log: string[] = [];
+      const staging = {
+        async getFileHandle(name: string) {
+          files.set(name, []);
+          return {
+            async createWritable() {
+              if (options.noWritable) throw new Error('no writable');
+              return {
+                async write(data: Uint8Array) {
+                  if (options.failWrite) throw new Error('disk full');
+                  files.get(name)!.push(new Uint8Array(data));
+                  log.push('write');
+                },
+                async close() { log.push('close'); },
+                async abort() { log.push('abort'); },
+              };
+            },
+            async getFile() {
+              const chunks = files.get(name)!;
+              return new File(chunks as BlobPart[], name, { type: 'application/zip' });
+            },
+          };
+        },
+        async removeEntry(name: string) { files.delete(name); log.push('remove'); },
+        async *entries() { for (const name of files.keys()) yield [name, {}] as const; },
+      };
+      const root = { async getDirectoryHandle() { return staging; } };
+      return { files, log, storage: { getDirectory: async () => root } as unknown as StorageManager };
+    }
+
+    it('streams zip bytes to the staged file while photos render, then downloads that file', async () => {
+      const store = opfs();
+      let rendered = 0;
+      let writesBeforeLast = -1;
+      const { deps: d, downloads } = deps({
+        storage: store.storage,
+        reproduce: async () => {
+          rendered += 1;
+          if (rendered === 3) writesBeforeLast = store.log.filter(entry => entry === 'write').length;
+          return raster;
+        },
+      });
+      const result = await exportAllRecordedReady([ready('a'), ready('b'), ready('c')], d);
+      expect(writesBeforeLast).toBeGreaterThan(0);
+      expect(downloads).toHaveLength(1);
+      expect(downloads[0]!.name).toBe('ready-photos.zip');
+      expect(downloads[0]!.blob).toBeInstanceOf(File);
+      const entries = unzipSync(new Uint8Array(await downloads[0]!.blob.arrayBuffer()));
+      expect(Object.keys(entries)).toEqual(['Shoe-result.png', 'Shoe-result (2).png', 'c-result.png']);
+      expect(Object.values(entries).map(bytes => [...bytes])).toEqual([[9, 9], [9, 9], [9, 9]]);
+      expect(result).toMatchObject({ kind: 'zip', written: 3, cancelled: false });
+      expect(store.files.size).toBe(1);
+    });
+
+    it('cancel after the first photo removes the staged file and offers no download', async () => {
+      const controller = new AbortController();
+      const store = opfs();
+      const { deps: d, downloads } = deps({ storage: store.storage, signal: controller.signal,
+        onProgress: done => { if (done === 1) controller.abort(); } });
+      const result = await exportAllRecordedReady([ready('a'), ready('b')], d);
+      expect(downloads).toHaveLength(0);
+      expect(store.files.size).toBe(0);
+      expect(result).toMatchObject({ kind: 'zip', written: 0, cancelled: true });
+    });
+
+    it('a write error removes the staged file and rejects like the in-memory path', async () => {
+      const store = opfs({ failWrite: true });
+      const { deps: d, downloads } = deps({ storage: store.storage });
+      await expect(exportAllRecordedReady([ready('a'), ready('b')], d)).rejects.toThrow();
+      expect(downloads).toHaveLength(0);
+      expect(store.files.size).toBe(0);
+    });
+
+    it('falls back to the in-memory zip when storage is missing or cannot write', async () => {
+      for (const storage of [undefined, opfs({ noWritable: true }).storage]) {
+        const { deps: d, downloads } = deps({ storage });
+        await exportAllRecordedReady([ready('a'), ready('b')], d);
+        expect(downloads[0]!.blob).not.toBeInstanceOf(File);
+        expect(Object.keys(unzipSync(new Uint8Array(await downloads[0]!.blob.arrayBuffer())))).toEqual(['Shoe-result.png', 'Shoe-result (2).png']);
+      }
+    });
+  });
 });
