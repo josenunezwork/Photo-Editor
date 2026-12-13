@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "83097b8d5c98a652c9e4fccc0ec0fac4be00cda0",
-  "editorRevision": "83097b8d5c98a652c9e4fccc0ec0fac4be00cda0",
+  "qualifiedBase": "1c276d794d405ac7d15b6b597a12b50a5cbea456",
+  "editorRevision": "1c276d794d405ac7d15b6b597a12b50a5cbea456",
   "files": [
     {
       "path": "index.html",
@@ -18041,8 +18041,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueStage.ts",
-      "sha256": "f5f83bf97ed9336b9ce9cc10f2f9505c149f646d8c20881f68b35bb2b54d09f0",
-      "bytes": 12948
+      "sha256": "8061c0a0d767f83df52ea11b4237f6780540d23f75c2bfd333cd2440f219a053",
+      "bytes": 13771
     },
     {
       "path": "src/ui/projects/catalogue-flow/runJobFixture.ts",
