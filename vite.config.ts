@@ -746,6 +746,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/recorded/recordedCompile.ts',
     // Replay planning over the compiler; History's sheet and the project Run Automation reader both reach it.
     'src/lib/automation/recorded/recordedReplayPlan.ts',
+    'src/lib/automation/recorded/recordedDocumentRender.ts',
     'src/lib/automation/recorded/recordedGeneralize.ts',
     'src/lib/automation/recorded/recordedAutomationTypes.ts',
     'src/lib/automation/recorded/recordedAutomationCopy.ts',

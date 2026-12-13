@@ -688,6 +688,7 @@ export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx',
   'src/ui/panels/recorded-lazy/useRecordedReplayDraftState.ts',
   'src/lib/automation/recorded/useRecordedReplayDraft.ts',
+  'src/lib/automation/recorded/recordedDocumentRender.ts',
   'src/lib/automation/recorded/recordedRoleAtlas.ts',
   'src/ui/projects/recorded-lazy/ProjectRunAutomationPicker.tsx',
   'src/ui/projects/recorded-lazy/projectRunAutomationModel.ts',
