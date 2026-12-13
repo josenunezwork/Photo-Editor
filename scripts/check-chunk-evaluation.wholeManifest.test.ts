@@ -148,4 +148,17 @@ describe('evaluation-safe allow-list', () => {
     expect(verdict.out).toContain('folderConflictWriter-DUGAP80O.js');
     expect(verdict.out).not.toContain('agent-run');
   });
+
+  // 2026-12-12 desktop build: History crashed with a TDZ in agent-image-task. Its cycle with agent-run shared one
+  // component with the allow-listed agent-ask-draft pair, and only the shortest path was compared to the list.
+  it('fails when an allow-listed pair shares its component with agent-image-task', async () => {
+    const dist = writeManifest({
+      draft: { file: 'agent-lazy/agent-ask-draft-CXAOMYzU.js', imports: ['run'] },
+      run: { file: 'agent-lazy/agent-run-XVSZzc8y.js', imports: ['draft', 'task'] },
+      task: { file: 'agent-lazy/agent-image-task-DUEZAkSI.js', imports: ['run'] },
+    });
+    const verdict = await run(['--whole-manifest', dist], EVALUATION_SAFE_IMPORT_CYCLES);
+    expect(verdict.code).toBe(1);
+    expect(verdict.out).toContain('agent-image-task-DUEZAkSI.js');
+  });
 });
