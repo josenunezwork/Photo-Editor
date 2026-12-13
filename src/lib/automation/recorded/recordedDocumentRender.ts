@@ -1,0 +1,129 @@
+/**
+ * Headless renderer for a recorded automation's document steps (plan rec-automate, rec-textrun). One photo at a
+ * time: the steps are drawn on a detached per-photo document (a copy of the role-tier output, never the open
+ * document), each text layer is flattened onto it in order, and the flattened raster is returned, or a typed hold
+ * and no raster. Try on and the project runner both call this one function, so a run's output equals Try on's
+ * after picture. Main thread only: text rasterises through the page canvas and FontFaceSet (src/lib/text/text.ts).
+ */
+
+import { createTextContent, type TextContent } from '@/model/Layer';
+import { normalizeHexColor } from '@/lib/color/color';
+import type { AutomationRecipe, AutomationRecipeStep, AutomationTextLayerStep } from '@/lib/automation/recipe/recipeTypes';
+import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
+
+/** Document step kinds this renderer draws; any other kind stays "needs the app". */
+export const RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1: ReadonlySet<AutomationRecipeStep['type']> = new Set(['add-text-layer']);
+
+export type RecordedDocumentRenderReasonV1 = 'text-does-not-fit' | 'font-missing' | 'step-failed' | 'needs-the-app';
+
+/** The hold key a render reason shows as (no new keys: a missing font or a failed step is finished in the app). */
+export function recordedRenderHoldKeyV1(reason: RecordedDocumentRenderReasonV1): RecordedHoldReasonKeyV1 {
+  return reason === 'text-does-not-fit' ? 'text-does-not-fit' : 'needs-the-app';
+}
+
+export type RecordedRasterV1 = Readonly<{ width: number; height: number; data: Uint8Array }>;
+
+/** How text reaches pixels; injectable so tests run without a DOM canvas. */
+export interface RecordedTextPainterV1 {
+  fontReady(text: TextContent): boolean;
+  inkBounds(text: TextContent): { left: number; top: number; right: number; bottom: number } | null;
+  /** Straight-alpha RGBA, `width * height * 4`. */
+  paint(text: TextContent, width: number, height: number): Uint8Array;
+}
+
+export type RecordedDocumentRenderResultV1 =
+  | Readonly<{ status: 'rendered'; raster: RecordedRasterV1 }>
+  | Readonly<{ status: 'held'; stepId: string; reason: RecordedDocumentRenderReasonV1 }>;
+
+export interface RecordedDocumentRenderOptionsV1 {
+  /** Omitted: the page painter; null: none (holds). */
+  readonly painter?: RecordedTextPainterV1 | null;
+  readonly signal?: AbortSignal;
+}
+
+/** The page painter (text.ts), or null where there is no DOM canvas. */
+async function pagePainter(): Promise<RecordedTextPainterV1 | null> {
+  if (typeof document === 'undefined' || !document.fonts) return null;
+  const { fragmentFontShorthand, measureTextInkBounds, renderTextToPixels } = await import('@/lib/text/text');
+  const { resolveRunStyle } = await import('@/model/Layer');
+  return {
+    fontReady: (text) => document.fonts.check(fragmentFontShorthand(resolveRunStyle(text, undefined)), text.content),
+    inkBounds: (text) => measureTextInkBounds(text),
+    paint: (text, width, height) => renderTextToPixels(text, width, height),
+  };
+}
+
+/** `editorStore.addTextLayer`'s font-size clamp. */
+const MIN_FONT_SIZE = 6;
+const MAX_FONT_SIZE = 400;
+
+/** The text layer `editorStore.addTextLayer` would make for this step (its defaults and clamps). */
+function textContentOf(step: AutomationTextLayerStep, width: number, height: number): TextContent {
+  const base = createTextContent(width, height);
+  const fontSize = typeof step.fontSize === 'number' && Number.isFinite(step.fontSize)
+    ? Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, step.fontSize)) : base.fontSize;
+  const bold = typeof step.bold === 'boolean' ? step.bold : base.bold;
+  const text: TextContent = {
+    ...base,
+    align: step.align ?? base.align,
+    bold,
+    color: normalizeHexColor(step.color ?? '') ?? base.color,
+    content: step.content.trim() ? step.content : base.content,
+    fontSize,
+    fontWeight: bold ? 700 : 400,
+    italic: typeof step.italic === 'boolean' ? step.italic : base.italic,
+  };
+  if (!step.position) return text;
+  return { ...text, x: Math.max(0, Math.min(width - 1, Math.round(step.position.x))), y: Math.max(0, Math.min(height - 1, Math.round(step.position.y))) };
+}
+
+/** Normal blend, opacity 1, straight alpha: the layer flattened onto the document in place. */
+function flattenOnto(target: Uint8Array, layer: Uint8Array): void {
+  for (let i = 0; i < target.length; i += 4) {
+    const sa = layer[i + 3]! / 255;
+    if (sa === 0) continue;
+    const da = target[i + 3]! / 255;
+    const oa = sa + da * (1 - sa);
+    for (let c = 0; c < 3; c += 1) target[i + c] = Math.round((layer[i + c]! * sa + target[i + c]! * da * (1 - sa)) / oa);
+    target[i + 3] = Math.round(oa * 255);
+  }
+}
+
+/**
+ * Runs a bound recipe's steps on a detached copy of `source` and returns the flattened raster. `stepIds[i]` names
+ * the recorded step of `recipe.steps[i]`. All or nothing: the first step that cannot be drawn holds the photo.
+ * Throws when `signal` aborts.
+ */
+export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, recipe: AutomationRecipe,
+  stepIds: readonly string[], options: RecordedDocumentRenderOptionsV1 = {}): Promise<RecordedDocumentRenderResultV1> {
+  const { signal } = options;
+  signal?.throwIfAborted();
+  const idOf = (index: number) => stepIds[index] ?? '*';
+  const refused = recipe.steps.findIndex((step) => !RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1.has(step.type));
+  if (refused >= 0) return { status: 'held', stepId: idOf(refused), reason: 'needs-the-app' };
+  const painter = options.painter === undefined ? await pagePainter() : options.painter;
+  if (!painter) return { status: 'held', stepId: idOf(0), reason: 'step-failed' };
+  const { width, height } = source;
+  const flat = Uint8Array.from(source.data);
+  for (const [index, step] of recipe.steps.entries()) {
+    signal?.throwIfAborted();
+    if (step.type !== 'add-text-layer') return { status: 'held', stepId: idOf(index), reason: 'needs-the-app' };
+    const text = textContentOf(step.text, width, height);
+    let layer: Uint8Array;
+    try {
+      if (!painter.fontReady(text)) return { status: 'held', stepId: idOf(index), reason: 'font-missing' };
+      const ink = painter.inkBounds(text);
+      if (ink && (ink.left < 0 || ink.top < 0 || ink.right > width || ink.bottom > height)) {
+        return { status: 'held', stepId: idOf(index), reason: 'text-does-not-fit' };
+      }
+      layer = painter.paint(text, width, height);
+    } catch {
+      return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
+    }
+    signal?.throwIfAborted();
+    if (layer.length !== flat.length) return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
+    flattenOnto(flat, layer);
+  }
+  signal?.throwIfAborted();
+  return { status: 'rendered', raster: { width, height, data: flat } };
+}

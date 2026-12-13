@@ -7,6 +7,7 @@ import { planRecordedReplayV1 } from './recordedReplay';
 import { recordedRoleAtlasFromPixelsV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
 import { recordedReplayDraftPhotoV1 } from './useRecordedReplayDraft';
+import { boxPainter } from './recordedDocumentRender.test';
 import { reproduceRecordedProjectOutputV1, runRecordedProjectBatchV1, type RecordedProjectRunRowV1 } from './recordedProjectRun';
 
 /** Light grey backdrop and a product square; `noise` makes a photo with no product to find. */
@@ -124,5 +125,57 @@ describe('runRecordedProjectBatchV1 (rec-batchrun2)', () => {
     await runRecordedProjectBatchV1(automation([brighten]), ['p1', 'p2', 'p3'], reader, (row) => { rows.push(row); });
     expect(rows.map((r) => r.photoId)).toEqual(['p1', 'p2', 'p3']);
     expect(rows[1]).toEqual({ photoId: 'p2', holds: [{ stepId: '*', reason: 'unreadable' }], output: null });
+  });
+});
+
+describe('runRecordedProjectBatchV1 with text steps (rec-textrun)', () => {
+  const textPhotos: Record<string, RecordedRoleSampleV1> = { a: shot(128, 0), b: shot(160, 20), tight: shot(72, 0) };
+  const readText = async (photoId: string) => textPhotos[photoId]!;
+
+  it('runs two photos pixel-equal to Try on and holds the third as text-does-not-fit with no raster', async () => {
+    const auto = automation([caption]);
+    const calls = { paint: 0 };
+    const textPainter = boxPainter(calls);
+    const visits: { row: RecordedProjectRunRowV1; raster: RecordedRoleSampleV1 | null }[] = [];
+    await runRecordedProjectBatchV1(auto, ['a', 'tight', 'b'], readText, (row, raster) => { visits.push({ row, raster }); }, undefined, { textPainter });
+    expect(calls.paint).toBe(2);
+    for (const id of ['a', 'b']) {
+      const visit = visits.find((v) => v.row.photoId === id)!;
+      const tryOn = await recordedReplayDraftPhotoV1(auto, { photoId: id, name: id, pixels: textPhotos[id]! }, { textPainter });
+      expect(visit.row.holds).toEqual([]);
+      expect(tryOn.after).not.toBeNull();
+      expect(Array.from(visit.raster!.data)).toEqual(Array.from(tryOn.after!.data));
+      expect(Array.from(visit.raster!.data)).not.toEqual(Array.from(textPhotos[id]!.data));
+      expect(visit.row.output?.outputDigest).toBe(await recordedPixelDigestV1(tryOn.after!.width, tryOn.after!.height, tryOn.after!.data));
+    }
+    const tight = visits.find((v) => v.row.photoId === 'tight')!;
+    expect(tight.row).toEqual({ photoId: 'tight', holds: [{ stepId: 't', reason: 'text-does-not-fit' }], output: null });
+    expect(tight.raster).toBeNull();
+  });
+
+  it('renders a role step and a text step together, equal to Try on', async () => {
+    const auto = automation([brighten, caption]);
+    const textPainter = boxPainter();
+    const visits: { row: RecordedProjectRunRowV1; raster: RecordedRoleSampleV1 | null }[] = [];
+    await runRecordedProjectBatchV1(auto, ['a'], readText, (row, raster) => { visits.push({ row, raster }); }, undefined, { textPainter });
+    const tryOn = await recordedReplayDraftPhotoV1(auto, { photoId: 'a', name: 'a', pixels: textPhotos.a! }, { textPainter });
+    expect(visits[0]!.row.holds).toEqual([]);
+    expect(Array.from(visits[0]!.raster!.data)).toEqual(Array.from(tryOn.after!.data));
+  });
+
+  it('still holds a document kind the renderer refuses as needs-the-app', async () => {
+    const resize: RecordedStepV1 = { ...caption, id: 'r', literal: { type: 'resize-canvas', width: 100, height: 100 }, binding: { kind: 'literal' } } as RecordedStepV1;
+    const rows: RecordedProjectRunRowV1[] = [];
+    await runRecordedProjectBatchV1(automation([resize]), ['a'], readText, (row, raster) => { rows.push(row); expect(raster).toBeNull(); }, undefined, { textPainter: boxPainter() });
+    expect(rows[0]!.holds).toEqual([{ stepId: 'r', reason: 'needs-the-app' }]);
+  });
+
+  it('delivers nothing when aborted mid-photo', async () => {
+    const controller = new AbortController();
+    const painter = boxPainter();
+    const textPainter = { ...painter, paint: (t: Parameters<typeof painter.paint>[0], w: number, h: number) => { controller.abort(); return painter.paint(t, w, h); } };
+    const seen: string[] = [];
+    await expect(runRecordedProjectBatchV1(automation([caption]), ['a', 'b'], readText, (row) => { seen.push(row.photoId); }, controller.signal, { textPainter })).rejects.toThrow();
+    expect(seen).toEqual([]);
   });
 });
