@@ -61,26 +61,26 @@ const fixedBc = { id: 'bcfix', kind: 'adjust', intent: 'Brighten.', where: { rol
 
 const mk = (id: string, ev: number, extra: object = {}, opacity?: number) => ({ ...lift, id, where: { role: 'subject' }, node: { type: 'exposure', params: { exposure: ev, blackLevel: 0 }, ...(opacity === undefined ? {} : { opacity }) }, ...extra }) as RoleProgram['post'][number];
 const bcMatch = bc.post[0]!;
-const cases: Array<[string, Partial<RoleProgram>, number[], string?, boolean?]> = [
+const cases: Array<[string, Partial<RoleProgram>, number[], string?]> = [
   // Finding 1: a faded lift before or after a brightness-contrast Match must not release an off-set photo.
   ['u1 faded lift 0.8 op0 before bcMatch', { post: [mk('lifta', 0.8, {}, 0), bcMatch] }, [45, 60, 64, 68, 62]],
   ['u2 faded lift 0.8 op0.05 before bcMatch', { post: [mk('lifta', 0.8, {}, 0.05), bcMatch] }, [45, 60, 64, 68, 62, 40, 50]],
   ['u5 bcMatch then faded lift', { post: [bcMatch, mk('lifta', 0.8, {}, 0)] }, [45, 60, 64, 68, 62]],
-  // Finding 2 (follow-up, fails closed): a fixed step that is not a plain lift before a plain Match holds every row.
-  ['r protect lift then match', { post: [mk('lifta', 0.6, { protect: { role: 'backdrop' } }), match] }, [62, 66, 64, 63, 65], 'all', true],
-  ['s fixedBc then match', { post: [fixedBc, match] }, [62, 66, 64, 63, 65], 'all', true],
+  // Finding 2: a fixed step that is not a plain lift makes the program unsupported, so every row holds (by design).
+  ['r protect lift then match', { post: [mk('lifta', 0.6, { protect: { role: 'backdrop' } }), match] }, [62, 66, 64, 63, 65], 'held'],
+  ['s fixedBc then match', { post: [fixedBc, match] }, [62, 66, 64, 63, 65], 'held'],
 ];
-for (const [name, patch, levels, want, skip] of cases) {
-  (skip ? it.skip : it)(name, async () => {
+for (const [name, patch, levels, want] of cases) {
+  it(name, async () => {
     const out = await run({ ...lifted, templateId: `t-${name.split(' ')[0]}`, pre: [], ...patch } as RoleProgram, levels);
     expect(out).not.toBeNull();
     if (!out) return;
-    const { rows, recorded } = out;
+    const { rows } = out;
     const outs = rows.map(r => r.confidence.metrics.exposureLog2!).filter(v => v !== undefined).sort((a, b) => a - b);
     const med = outs[Math.floor(outs.length / 2)]!;
-    if (want === 'all') {
-      expect(recorded.map(c => c.tier)).toEqual(levels.map(() => 'auto-pass'));
-      expect(rows.map(r => r.confidence.tier)).toEqual(levels.map(() => 'auto-pass'));
+    if (want === 'held') {
+      expect(rows.map(r => r.confidence.tier)).toEqual(levels.map(() => 'review-warn'));
+      expect(rows.every(r => r.confidence.reasons.includes('tone-check-unsupported'))).toBe(true);
     }
     for (const row of rows.filter(r => r.confidence.tier === 'auto-pass')) {
       expect(Math.abs(row.confidence.metrics.exposureLog2! - med), `${row.photoId} off the set`).toBeLessThanOrEqual(0.35);

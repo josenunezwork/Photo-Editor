@@ -130,11 +130,34 @@ export function scoreProjectRolePhoto(metrics: Metrics, proof: ProjectRoleMethod
     score: Number((1 / (1 + distance)).toFixed(3)), reasons: Object.freeze(reasons), metrics });
 }
 
+type ProgramLayer = RoleProgram['pre'][number] | RoleProgram['post'][number];
+
+/** Plain means the full move lands: an exposure node, no fade, no disabled slot, no protect, no black level, the whole subject only. */
+function plain(layer: ProgramLayer | undefined): boolean {
+  if (!layer || layer.kind !== 'adjust' || layer.node.type !== 'exposure' || layer.protect) return false;
+  if ((layer.node.opacity !== undefined && layer.node.opacity !== 1) || layer.node.enabled === false) return false;
+  const params = layer.node.params as Readonly<Record<string, unknown>>;
+  const where = layer.where as Readonly<Record<string, unknown>> | undefined;
+  return !params.blackLevel && !!where && Object.keys(where).length === 1 && where.role === 'subject';
+}
+
+/**
+ * The set-median check is supported only when every exposure it must predict is exact: one set-median layer that is a
+ * plain exposure node, and every other layer a plain exposure lift (no other adjust type, no patch). Anything else holds
+ * every row: estimating an expected exposure for unusual programs has failed open more than once.
+ */
+function setMedianCheckSupported(program: RoleProgram): boolean {
+  const layers: readonly ProgramLayer[] = [...program.pre, ...program.post];
+  const syncs = layers.filter(layer => layer.kind === 'adjust' && layer.toneSync);
+  if (syncs.length !== 1 || syncs[0]!.kind !== 'adjust' || syncs[0]!.toneSync?.mode !== 'set-median' || !plain(syncs[0])) return false;
+  return layers.every(layer => layer === syncs[0] || plain(layer));
+}
+
 /**
  * When a layer matches brightness to the run's median, the samples' exposure range (rendered without one) no longer
- * applies. The deviation is judged at that layer: the subject exposure it leaves (source plus its capped move) against
- * the run median, with the same floor, so a recorded brightness step after it does not hold every row. A photo the
- * layer could not bring to the set (its move is capped) stays out of auto-pass. Without such a layer, or without a
+ * applies. For a supported program (see `setMedianCheckSupported`) the deviation is judged at that layer: the subject
+ * exposure it leaves (source plus its capped move) against the run median, and the measured output against the median
+ * plus the plain lifts. Any other program with a set-median layer holds every row. Without such a layer, or without a
  * median, the recorded range check stands.
  */
 function scoreAgainstRun(program: RoleProgram, metrics: Metrics, proof: ProjectRoleMethodProof,
@@ -143,6 +166,10 @@ function scoreAgainstRun(program: RoleProgram, metrics: Metrics, proof: ProjectR
     .some(layer => layer.kind === 'adjust' && layer.toneSync?.mode === 'set-median');
   if (!matchesSet) return scoreProjectRolePhoto(metrics, proof);
   const base = scoreProjectRolePhoto(metrics, proof, ['exposureLog2']);
+  if (!setMedianCheckSupported(program)) {
+    return Object.freeze({ tier: 'review-warn', score: Number(Math.min(base.score, 1 / 3).toFixed(3)),
+      reasons: Object.freeze([...base.reasons, 'tone-check-unsupported']), metrics });
+  }
   const measured = atLayer?.length ? atLayer : undefined;
   const predicted = measured
     ? Math.max(...measured.map(value => Math.abs(value - runMedian))) / metricFloors.exposureLog2 : 2;
@@ -155,36 +182,16 @@ function scoreAgainstRun(program: RoleProgram, metrics: Metrics, proof: ProjectR
 }
 
 /**
- * The predicted check above trusts the compiled move; this one checks the render. The measured output exposure must sit
- * within the floor of the run median plus the fixed exposure that plain subject exposure layers add before or
- * after the set-median layer. When a later layer's move cannot be computed, the output is still checked against the median if
- * the set-median node is not a plain exposure node (its move is only an estimate). Missing output measurement holds.
+ * The predicted check above trusts the compiled move; this one checks the render of a supported program. The measured
+ * output exposure must sit within the floor of the run median plus the fixed exposure of the plain lifts before or
+ * after the set-median layer (the move is computed from the source, so a lift before it stays in the output too).
+ * Missing output measurement holds.
  */
 function measuredDeviation(program: RoleProgram, output: number | undefined, runMedian: number): number {
   if (output === undefined || !Number.isFinite(output)) return 2;
-  const layers = [...program.pre, ...program.post];
-  const at = layers.map(layer => layer.kind === 'adjust' && layer.toneSync?.mode === 'set-median').lastIndexOf(true);
-  // Plain means the full move lands: no fade, no disabled slot, no protect, no black level, the whole subject only.
-  const plain = (layer: (typeof layers)[number] | undefined) => {
-    if (!layer || layer.kind !== 'adjust' || layer.node.type !== 'exposure' || layer.protect) return false;
-    if ((layer.node.opacity !== undefined && layer.node.opacity !== 1) || layer.node.enabled === false) return false;
-    const params = layer.node.params as Readonly<Record<string, unknown>>;
-    const where = layer.where as Readonly<Record<string, unknown>> | undefined;
-    return !params.blackLevel && !!where && Object.keys(where).length === 1 && where.role === 'subject';
-  };
-  const before = layers.slice(0, at).filter(layer => layer.kind === 'adjust' && !layer.toneSync);
-  // A lift before the set-median layer whose effect cannot be computed leaves only the bare median to check against.
-  if (before.some(layer => layer.kind === 'adjust' && layer.node.type === 'exposure' && !plain(layer))) {
-    return Math.abs(output - runMedian) / metricFloors.exposureLog2;
-  }
-  // The set-median move is computed from the source, so a plain lift recorded before it stays in the output too.
-  let offset = before.filter(layer => plain(layer))
-    .reduce((sum, layer) => sum + (layer.kind !== 'adjust' ? 0 : Number((layer.node.params as Readonly<Record<string, unknown>>).exposure) || 0), 0);
-  for (const layer of layers.slice(at + 1)) {
-    if (layer.kind !== 'adjust') continue;
-    if (!plain(layer) || layer.toneSync) return plain(layers[at]) ? 0 : Math.abs(output - runMedian) / metricFloors.exposureLog2;
-    offset += Number((layer.node.params as Readonly<Record<string, unknown>>).exposure) || 0;
-  }
+  const offset = [...program.pre, ...program.post]
+    .reduce((sum, layer) => sum + (layer.kind !== 'adjust' || layer.toneSync ? 0
+      : Number((layer.node.params as Readonly<Record<string, unknown>>).exposure) || 0), 0);
   return Math.abs(output - (runMedian + offset)) / metricFloors.exposureLog2;
 }
 
