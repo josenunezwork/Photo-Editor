@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e2942281ffb6ba194b158ef8e476ff43f6ecbd82",
-  "editorRevision": "e2942281ffb6ba194b158ef8e476ff43f6ecbd82",
+  "qualifiedBase": "c09afffb101193d05072042895bb6f8e5c8f7397",
+  "editorRevision": "c09afffb101193d05072042895bb6f8e5c8f7397",
   "files": [
     {
       "path": "index.html",
@@ -15361,13 +15361,13 @@
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
-      "sha256": "aa8ad30231656ccc09cb77d22d9305dc095482cab27d2d6d90203ac7989f2fe1",
-      "bytes": 22668
+      "sha256": "7c9291afd4fe9dbbc5947187deaf555a00dbcdf0231ce116ebea60d5803a7572",
+      "bytes": 28769
     },
     {
       "path": "src/ui/dialogs/accounts/accountsCopy.ts",
-      "sha256": "768a856b44028a93e74c98d3f2c44b30383937afb1e832a890c5ebef17748fc1",
-      "bytes": 5966
+      "sha256": "10ab2b6ba363f0286a6bad553e985b94af3fc9a56219ad46ea3c2517cda7d9bd",
+      "bytes": 10020
     },
     {
       "path": "src/ui/dialogs/accounts/desktopAccountsActions.ts",
@@ -15386,8 +15386,8 @@
     },
     {
       "path": "src/ui/dialogs/accounts/useDesktopAccounts.ts",
-      "sha256": "0eae6734d066adf5020381e0474a0a4e45157bcdf00f51d20d9e60be1ac850bf",
-      "bytes": 6374
+      "sha256": "2274f961576f2ae9e98805cf34308047cb662b5cb1e24bd2ef9644c589a4414c",
+      "bytes": 6928
     },
     {
       "path": "src/ui/dialogs/colorRangeDialogCopy.ts",
