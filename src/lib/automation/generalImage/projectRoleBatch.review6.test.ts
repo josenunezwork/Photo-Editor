@@ -38,7 +38,7 @@ function photo(level: number, index: number): Photo {
   }
   return { source: { width, height, data }, subjectMask, peopleChecked: 'clear' };
 }
-async function run(program: RoleProgram, levels: number[], must = true) {
+async function run(program: RoleProgram, levels: number[]) {
   const samples = [photo(60, 0), photo(64, 1), photo(68, 2)];
   const approvals = await Promise.all(samples.map((p, i) => prepareProjectRoleSample(program, { photoId: `d${i}`, ...p })));
   const method = (await synthesizeProjectRoleMethod(program, approvals))!;
@@ -59,7 +59,6 @@ const fixedBc = { id: 'bcfix', kind: 'adjust', intent: 'Brighten.', where: { rol
   node: { type: 'brightness-contrast', params: { brightness: 0.3, contrast: 0 } } } as const;
 
 
-const wide = [30, 60, 64, 68, 120];
 const mk = (id: string, ev: number, extra: object = {}, opacity?: number) => ({ ...lift, id, where: { role: 'subject' }, node: { type: 'exposure', params: { exposure: ev, blackLevel: 0 }, ...(opacity === undefined ? {} : { opacity }) }, ...extra }) as RoleProgram['post'][number];
 const bcMatch = bc.post[0]!;
 const cases: Array<[string, Partial<RoleProgram>, number[], string?, boolean?]> = [
@@ -73,7 +72,7 @@ const cases: Array<[string, Partial<RoleProgram>, number[], string?, boolean?]> 
 ];
 for (const [name, patch, levels, want, skip] of cases) {
   (skip ? it.skip : it)(name, async () => {
-    const out = await run({ ...lifted, templateId: `t-${name.split(" ")[0]}`, pre: [], ...patch } as RoleProgram, levels);
+    const out = await run({ ...lifted, templateId: `t-${name.split(' ')[0]}`, pre: [], ...patch } as RoleProgram, levels);
     expect(out).not.toBeNull();
     if (!out) return;
     const { rows, recorded } = out;
