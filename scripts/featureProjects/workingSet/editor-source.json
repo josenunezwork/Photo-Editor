@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d0f45e05d2697084063af4afe170615832f11737",
-  "editorRevision": "d0f45e05d2697084063af4afe170615832f11737",
+  "qualifiedBase": "546db7f417f0411e68e60be8ca2c0e4d47363633",
+  "editorRevision": "546db7f417f0411e68e60be8ca2c0e4d47363633",
   "files": [
     {
       "path": "index.html",
@@ -15126,8 +15126,8 @@
     },
     {
       "path": "src/ui/dialogs/AboutDialog.tsx",
-      "sha256": "171fb121adc4f907d81ea5858cd7f5e08ea3fe25230faa5cdbe6f819e85286a9",
-      "bytes": 2615
+      "sha256": "90dec1373e5a7b77d9af2199fc008770f9d23cd8c65678e27f393aa195704a57",
+      "bytes": 1153
     },
     {
       "path": "src/ui/dialogs/ClearHistoryDialog.tsx",
