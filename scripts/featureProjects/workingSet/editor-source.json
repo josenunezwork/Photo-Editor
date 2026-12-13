@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0e320f2e92ae2816e10105814efaf110940d1990",
-  "editorRevision": "0e320f2e92ae2816e10105814efaf110940d1990",
+  "qualifiedBase": "8cfee8f05047569339c4226be7e4ce205590fd75",
+  "editorRevision": "8cfee8f05047569339c4226be7e4ce205590fd75",
   "files": [
     {
       "path": "index.html",
@@ -17286,8 +17286,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationSheet.tsx",
-      "sha256": "626f8fd939cdbc88dc5d6e27defab4390ac6457c2053fa98545cd7c98a4bfb48",
-      "bytes": 20412
+      "sha256": "d4899bb6b6923c9968b279a6031056eaf3da3b73b5f02b838ada8815e339fe7b",
+      "bytes": 20361
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedSteerAskCard.tsx",
@@ -18486,8 +18486,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
-      "sha256": "5f9a71f1adabf8d52dd6dc699982ab8fc94c720e83395b6082643bc1c39d625f",
-      "bytes": 27221
+      "sha256": "1f50bb81887c12bf44b92608efa64b644a14ab0e20a40f2ac5cd141451cf9943",
+      "bytes": 27204
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",
