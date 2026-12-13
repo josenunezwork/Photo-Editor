@@ -7,7 +7,9 @@ import type { ProjectColorTag } from '@/lib/library/types';
 
 import { Tooltip } from '@/ui/primitives';
 
+import { PROJECT_CARD_COPY } from './projectCardCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
+import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 import { PROJECT_HEADER_GHOST_ICON } from './projectToolbarStyles';
 
 /** One secondary project action. A `refusal` keeps it focusable and names why it cannot run. */
@@ -114,9 +116,9 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
             return action.detail ? <Tooltip content={action.detail} key={action.key} side="left">{item}</Tooltip> : item;
           })}
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
-          <DropdownMenu.Item className={ITEM} onSelect={() => { renameRequestedRef.current = true; }}>
+          <DropdownMenu.Item aria-label="Rename Project" className={ITEM} onSelect={() => { renameRequestedRef.current = true; }}>
             <IconSlot icon={Pencil} />
-            Rename Project
+            {PROJECT_CARD_COPY.renameAction}
           </DropdownMenu.Item>
           <ProjectColorSubmenu
             colorTag={colorTag}
@@ -128,7 +130,7 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
             onColor={onColor}
             trigger={<>
               <IconSlot icon={Palette} />
-              Color Label
+              {PROJECT_CARD_COPY.colorLabel}
               <ChevronRight aria-hidden="true" className="ml-auto h-3.5 w-3.5" />
             </>}
             triggerClassName={ITEM}
@@ -142,7 +144,7 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
             onSelect={onDelete}
           >
             <IconSlot icon={Trash2} />
-            Delete Project…
+            {PROJECT_LIFECYCLE_COPY.deleteProject}
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
