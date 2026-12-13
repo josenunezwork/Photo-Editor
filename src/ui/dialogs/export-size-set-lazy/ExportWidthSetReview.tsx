@@ -137,7 +137,6 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
     </> : null}
     <p className="text-[10px] leading-4 text-secondary">{COPY.queueOnly}</p>
     <p className="text-[10px] leading-4 text-secondary">{COPY.receipts}</p>
-    <p className="text-[10px] leading-4 text-secondary">{COPY.comparison}</p>
     <p className="text-[11px] leading-4 text-primary" role="status">{notice}</p>
     {review?.phase === 'applied' && context.queue !== review.replacement ? <p className="text-[11px] leading-4 text-secondary">{COPY.changedAfterApply}</p> : null}
     <div className="flex flex-wrap gap-2">
