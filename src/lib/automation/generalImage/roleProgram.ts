@@ -976,7 +976,11 @@ export function partToSymbolicRole(partId: PartId, partKind?: string): Exclude<R
  * side join (a shadow, reflection, saucer or cap); blobs stacked in one column (their x-spans overlap by
  * `stackOverlap` of the narrower) join; blobs touching the same frame edge join (one product cut by the frame). A blob
  * then counts only if it holds `minTotalShare` of the subject area and `minLargestShare` of the largest blob, both
- * measured in subject PIXELS: any-pixel cells serve connectivity only, so sparse backdrop specks are not inflated.
+ * measured in SUBSTANTIAL cells (1 each): a cell whose LINKED pixels (on, with at least two of their eight neighbours
+ * on) reach one cell side less one pixel. Every pixel of a wire crossing the cell is linked, as is a solid part;
+ * scattered specks and small clumps are not, so backdrop dust only joins things and never counts. A solid part
+ * weighs the same per cell as a wire, so it does not outweigh a wire-frame product. Any-pixel cells drive
+ * connectivity.
  */
 export const SUBJECT_COMPONENT_LIMITS = Object.freeze({
   grid: 128, bridgeShortSide: 0.09, minTotalShare: 0.15, minLargestShare: 0.25, stackOverlap: 0.5,
@@ -986,16 +990,34 @@ export function countSubjectComponents(values: ArrayLike<number>, width: number,
   const { grid, bridgeShortSide, minTotalShare, minLargestShare, stackOverlap } = SUBJECT_COMPONENT_LIMITS;
   if (width <= 0 || height <= 0 || values.length < width * height) return 0;
   const cells = grid * grid;
-  // On-pixel count per cell: a cell is on (for connectivity) if it holds any on pixel; areas are pixel sums.
-  const on = new Uint32Array(cells);
-  let total = 0;
+  // A cell is on (for connectivity) if any pixel in it is on; `linked` counts its on pixels with two or more on neighbours.
+  const on = new Uint8Array(cells);
+  const linked = new Uint32Array(cells);
+  const lit = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height && (values[y * width + x] ?? 0) > threshold;
   for (let y = 0; y < height; y++) {
     const row = Math.min(grid - 1, Math.floor((y * grid) / height)) * grid;
     for (let x = 0; x < width; x++) {
-      if ((values[y * width + x] ?? 0) > threshold) { on[row + Math.min(grid - 1, Math.floor((x * grid) / width))]++; total++; }
+      if ((values[y * width + x] ?? 0) <= threshold) continue;
+      const cell = row + Math.min(grid - 1, Math.floor((x * grid) / width));
+      on[cell] = 1;
+      let neighbours = 0;
+      for (let dy = -1; dy <= 1 && neighbours < 2; dy++) {
+        for (let dx = -1; dx <= 1 && neighbours < 2; dx++) if ((dx !== 0 || dy !== 0) && lit(x + dx, y + dy)) neighbours++;
+      }
+      if (neighbours >= 2) linked[cell]++;
     }
   }
-  if (total === 0) return 0;
+  // A wire crossing a cell links at least floor(cell side) pixels; one less leaves room, dust rarely gets there.
+  const minLinked = Math.max(2, Math.floor(Math.min(width, height) / grid) - 1);
+  // Area weight: 1 per substantial cell. Specks fail it; wires and solid parts pass it at the same weight.
+  const weight = new Uint8Array(cells);
+  let total = 0;
+  for (let i = 0; i < cells; i++) if (linked[i]! >= minLinked) { weight[i] = 1; total++; }
+  let any = false;
+  for (let i = 0; i < cells && !any; i++) any = on[i] === 1;
+  if (!any) return 0;
+  // Nothing substantial (a subject smaller than a cell, or only specks): one product at most.
+  if (total === 0) return 1;
   // Half the bridge on each side, in cells of each axis, so a gap up to the bridge closes.
   const halfBridge = (bridgeShortSide * Math.min(width, height)) / 2;
   const rx = Math.max(1, Math.round((halfBridge * grid) / width));
@@ -1022,7 +1044,7 @@ export function countSubjectComponents(values: ArrayLike<number>, width: number,
       const index = stack.pop()!;
       const x = index % grid, y = (index - x) / grid;
       if (on[index]) {
-        blob.area += on[index]!;
+        blob.area += weight[index]!;
         blob.x0 = Math.min(blob.x0, x);
         blob.x1 = Math.max(blob.x1, x);
         if (x === 0) blob.edges |= 1;
@@ -1039,7 +1061,7 @@ export function countSubjectComponents(values: ArrayLike<number>, width: number,
         }
       }
     }
-    if (blob.area > 0) blobs.push(blob);
+    if (blob.x1 >= 0) blobs.push(blob); // dust-only blobs (area 0) still join by edge and column, as before
   }
   // Join stacked blobs and blobs cut by the same frame edge (union-find), then apply the size floors.
   const parent = blobs.map((_, i) => i);

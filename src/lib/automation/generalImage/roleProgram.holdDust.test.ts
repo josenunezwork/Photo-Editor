@@ -64,3 +64,49 @@ describe('thin-wire single products stay one (F1)', () => {
     expect(countSubjectComponents(rects(size, [[100, 300, 400, 700], [400, 500, 950, 501], [949, 200, 950, 800]]), size, size)).toBe(1);
   });
 });
+
+// Review round 1 repros: sparse-but-real products and heavy single-pixel dust, through the real atlas path.
+function atlasMask(w: number, h: number, paint: (x: number, y: number, r: () => number) => number | null) {
+  const d = new Uint8ClampedArray(w * h * 4); let s = 11; const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; const v = paint(x, y, r) ?? 246; d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 255; }
+  const mask = recordedRoleAtlasFromPixelsV1({ width: w, height: h, data: d }).getMask({ part: 'subject' }, 'working');
+  if (!mask) throw new Error('no subject');
+  return mask;
+}
+// Open wire rack: vertical 3 px bars every `pitch` px joined by a 3 px base, open top (its interior is backdrop).
+const rack = (x: number, y: number, x0: number, x1: number, y0: number, y1: number, pitch: number) =>
+  x >= x0 && x < x1 && y >= y0 && y < y1 && ((x - x0) % pitch < 3 || y >= y1 - 3);
+describe('sparse products and heavy dust (review round 1)', () => {
+  it('a 2 px wire-frame product with a small solid detached part beside it is one product', () => {
+    const size = 1000;
+    const frame = rects(size, [[50, 200, 650, 202], [50, 798, 650, 800], [50, 200, 52, 800], [648, 200, 650, 800], [800, 470, 850, 520]]);
+    expect(countSubjectComponents(frame, size, size)).toBe(1);
+  });
+  it('a solid box beside an open wire rack is two products (2400 px)', () => {
+    const m = atlasMask(2400, 2400, (x, y) => (x >= 200 && x < 900 && y >= 600 && y < 1800) || rack(x, y, 1300, 2200, 500, 1900, 60) ? 60 : null);
+    expect(countSubjectComponents(m, 2400, 2400)).toBe(2);
+  });
+  it('a solid box beside an open wire rack is two products (1000 px)', () => {
+    const m = atlasMask(1000, 1000, (x, y) => (x >= 80 && x < 380 && y >= 250 && y < 750) || rack(x, y, 550, 920, 200, 800, 25) ? 60 : null);
+    expect(countSubjectComponents(m, 1000, 1000)).toBe(2);
+  });
+  for (const density of [0.02, 0.03, 0.04, 0.06, 0.1]) {
+    it(`a small product (4% of the frame) with ${density * 100}% dust on the right 30% is one product (2000 px)`, () => {
+      const m = atlasMask(2000, 2000, (x, y, r) => (x >= 300 && x < 700 && y >= 800 && y < 1200) ? 60 : (x >= 1400 && r() < density ? 150 : null));
+      expect(countSubjectComponents(m, 2000, 2000)).toBe(1);
+    });
+  }
+  it('a product with 2x2 dust clumps over the right 30% is one product (3000 px)', () => {
+    const clump = new Set<number>(); let s = 3; const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+    for (let y = 0; y < 3000; y += 2) for (let x = 2100; x < 3000; x += 2) if (r() < 0.01) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) clump.add((y + b) * 3000 + x + a);
+    const m = atlasMask(3000, 3000, (x, y) => (x >= 450 && x < 1650 && y >= 600 && y < 2400) ? 60 : clump.has(y * 3000 + x) ? 150 : null);
+    expect(countSubjectComponents(m, 3000, 3000)).toBe(1);
+  });
+  for (const size of [1000, 2000, 3000]) {
+    it(`a solid box beside an open rack of 1 px bars is two products (${size} px)`, () => {
+      const k = size / 1000; const list: Rect[] = [[80 * k, 250 * k, 380 * k, 750 * k], [550 * k, 800 * k - 1, 920 * k, 800 * k]];
+      for (let x = 550 * k; x < 920 * k; x += 25 * k) list.push([x, 200 * k, x + 1, 800 * k]);
+      expect(countSubjectComponents(rects(size, list), size, size)).toBe(2);
+    });
+  }
+});
