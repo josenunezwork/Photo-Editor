@@ -1767,6 +1767,28 @@ describe('useDocumentLifecycle close ordering', () => {
     clear.mockRestore();
   });
 
+  it('after a disk save removes the recovery checkpoint only while the tab still shows the saved document', async () => {
+    const document = createBlankDocument(8, 8, 'Saved');
+    useEditorStore.getState().setDocument(document, { dirty: true });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const ports = lifecyclePorts(document, vi.fn());
+    ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
+    ports.documentFileHandlesRef.current.set('source', { kind: 'file', name: 'saved.gimpshop', queryPermission: vi.fn().mockResolvedValue('granted'), createWritable: vi.fn().mockResolvedValue({ write: vi.fn(), close: vi.fn() }) } as unknown as FileSystemFileHandle);
+    ports.documentFileHandleDocumentsRef.current.set('source', document);
+    vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    const clear = vi.spyOn(sessionRecovery, 'cleanupRecoveryCheckpoint').mockResolvedValue({ outcome: 'cleared', witness: null });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    await vi.waitFor(() => expect(clear).toHaveBeenCalledTimes(1));
+    const admit = clear.mock.calls[0]?.[2];
+    expect(admit?.()).toBe(true);
+    // A later edit: the checkpoint now holds work newer than the save and must stay.
+    useEditorStore.getState().setDocument({ ...document, name: 'Edited after save', revision: document.revision + 1 }, { dirty: true });
+    expect(admit?.()).toBe(false);
+    clear.mockRestore();
+  });
+
   it('refuses a dirty discard when the document changes during confirmation', async () => {
     const document = createBlankDocument(8, 8, 'Original');
     useEditorStore.getState().setDocument(document, { dirty: true });

@@ -319,8 +319,12 @@ function savepointHolds(savepoint: RecoverySavepoint | undefined): savepoint is 
   }
 }
 
-/** True only while `document` (and its named selections) is exactly what this tab last saved and that save still stands. */
-function savepointCovers(
+/**
+ * True only while `document` (and its named selections) is exactly what this tab
+ * last saved and that save still stands. Pass it as `cleanupRecoveryCheckpoint`'s
+ * `admit` to remove a checkpoint after a save without touching later edits.
+ */
+export function recoverySavepointCovers(
   tabId: string,
   document: Document | null | undefined,
   savedSelections?: readonly SavedSelection[],
@@ -352,22 +356,6 @@ export function noteRecoverySavepoint(
 /** Whether the tab already has this exact savepoint, so a repeated notice can be ignored. */
 export function hasRecoverySavepoint(tabId: string, document: Document): boolean {
   return savepointByTab.get(tabId)?.document === document;
-}
-
-/**
- * Removes the tab's checkpoint after a save, but only while the tab still shows
- * the saved document. The check runs inside the delete itself, so a checkpoint
- * holding edits made after the save is never removed.
- */
-export function settleRecoveryCheckpointAfterSave(
-  tabId: string,
-  live: () => { readonly document: Document | null | undefined; readonly savedSelections?: readonly SavedSelection[] },
-  previousWitness: RecoveryCheckpointWitness | null = null,
-): Promise<RecoveryCheckpointCleanupAttempt> {
-  return cleanupRecoveryCheckpoint(tabId, previousWitness, () => {
-    const state = live();
-    return savepointCovers(tabId, state.document, state.savedSelections);
-  });
 }
 
 /** A checkpoint written after a save of the same tab holds edits newer than that save. */
@@ -677,10 +665,10 @@ async function runTiledRecoverySave({
       // tab dirty). The save holds it, so no checkpoint is written, and any stored
       // one holds only states the user has since moved past. The delete re-checks
       // both conditions at its own decision point.
-      if (savepointCovers(tabId, document, savedSelections)) {
+      if (recoverySavepointCovers(tabId, document, savedSelections)) {
         if (previousRecord) {
           const removed = await tileStore.deleteDocumentIf(tileDocumentId, () =>
-            savepointCovers(tabId, document, savedSelections) && (!isCurrent || isCurrent()));
+            recoverySavepointCovers(tabId, document, savedSelections) && (!isCurrent || isCurrent()));
           if (removed) {
             lastSavedDocumentByTab.delete(tabId);
             releaseRecoverySessionOwnerLock(tabId);

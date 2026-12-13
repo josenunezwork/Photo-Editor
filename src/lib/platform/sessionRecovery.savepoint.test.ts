@@ -11,8 +11,9 @@ import {
   loadRecoverySession,
   noteRecoverySavepoint,
   recoveryCheckpointNewerThanSave,
+  cleanupRecoveryCheckpoint,
+  recoverySavepointCovers,
   saveTiledRecoverySession,
-  settleRecoveryCheckpointAfterSave,
 } from './sessionRecovery';
 
 // A save marks the exact document it wrote. A checkpoint of that document is
@@ -40,7 +41,10 @@ describe('recovery checkpoints after a save', () => {
     tabId,
     viewport: { zoom: 1, panX: 0, panY: 0 },
   });
-  const live = (document: Document) => () => ({ document, savedSelections: EMPTY_SAVED_SELECTIONS });
+  // What useDocumentIO passes after a save: remove only while the tab shows the saved document.
+  const settleRecoveryCheckpointAfterSave = (tabId: string, liveDocument: () => Document) =>
+    cleanupRecoveryCheckpoint(tabId, null, () => recoverySavepointCovers(tabId, liveDocument(), EMPTY_SAVED_SELECTIONS));
+  const live = (document: Document) => () => document;
 
   it('save then quit: the saved document leaves nothing to offer, even while its tab stays dirty', async () => {
     const tabId = 'tab-save-quit';

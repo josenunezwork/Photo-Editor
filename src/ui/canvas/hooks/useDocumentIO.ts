@@ -32,7 +32,7 @@ import {
   cleanupRecoveryCheckpoint,
   hasRecoverySavepoint,
   noteRecoverySavepoint,
-  settleRecoveryCheckpointAfterSave,
+  recoverySavepointCovers,
 } from '@/lib/platform/sessionRecovery';
 import { operationNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
 import {
@@ -540,6 +540,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       : documentTabsRef.current.find((tab) => tab.id === tabId)?.session?.document) ?? null;
     return { document, savedSelections: document ? useEditorStore.getState().savedSelectionsForDocument(document.id) : undefined };
   }, [activeDocumentTabIdRef, documentTabsRef]);
+  // Decided inside the delete: a checkpoint of edits made after the save is never removed.
+  const tabStillShowsItsSave = useCallback((tabId: string) => () => {
+    const live = liveTabDocument(tabId);
+    return recoverySavepointCovers(tabId, live.document, live.savedSelections);
+  }, [liveTabDocument]);
   // A Library project save keeps the tab dirty, so the checkpoint writer would
   // keep offering it after a quit. Record the savepoint as each save lands and
   // remove a checkpoint only while the tab still shows the saved document.
@@ -552,9 +557,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         savedSelections,
         stillSaved: () => readProjectCollectionSave(document, useLibraryStore.getState().projects) !== null,
       });
-      void settleRecoveryCheckpointAfterSave(tab.id, () => liveTabDocument(tab.id));
+      void cleanupRecoveryCheckpoint(tab.id, null, tabStillShowsItsSave(tab.id));
     }
-  }), [documentTabsRef, liveTabDocument]);
+  }), [documentTabsRef, liveTabDocument, tabStillShowsItsSave]);
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
@@ -3281,7 +3286,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           noteRecoverySavepoint(savingTabId, currentDocument, { savedSelections: savingSavedSelections });
           // Only while the tab still shows the saved document: a checkpoint of later edits stays.
           if (destination === 'on-disk') void clearRecoveryCheckpointAfterCompletedAction(savingTabId,
-            (tabId, witness) => settleRecoveryCheckpointAfterSave(tabId, () => liveTabDocument(tabId), witness), reportRecoveryCleanupFailure);
+            (tabId, witness) => cleanupRecoveryCheckpoint(tabId, witness, tabStillShowsItsSave(tabId)), reportRecoveryCleanupFailure);
           // `downloadBlob` clicks a synthetic anchor and returns; a blocked
           // download, or one the user cancelled in the browser's own Save
           // dialog, is the same code path as a file that landed. "Saved to …"
@@ -3371,7 +3376,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // eslint-disable-next-line no-unsafe-finally -- the try's catch turns every save failure into `return false` before this runs, so this can only ever downgrade a result to false (never report a failed save as saved); a stuck transition/edit fence must be reported as an unsuccessful save, and the toasts above explain that the bytes did land.
       if (cleanupFailed) return false;
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, latestRecentCaptureTokensRef, liveTabDocument, markDocumentSaved, normalizeProjectFileName, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, latestRecentCaptureTokensRef, markDocumentSaved, normalizeProjectFileName, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef, tabStillShowsItsSave]);
 
   const leaveEditorForProjectHub = useCallback(async (options?: OpenProjectHubOptions) => {
     const source = useEditorStore.getState();
