@@ -113,9 +113,9 @@ it('holds a compound method when the port cannot report its stages', async () =>
   expect(result).toMatchObject({ raster: null, confidence: { reasons: ['outside-matte-delta'] } });
 }, 120_000);
 
-it('still refuses post layers without a frame and set-median tone', () => {
+it('still refuses post layers without a frame; carries a set-median tone policy', () => {
   expect(projectRoleProgram({ ...compound, reframe: null })).toBeNull();
-  expect(projectRoleProgram({ ...compound, policies: { ...compound.policies, toneSync: 'set-median' } })).toBeNull();
+  expect(projectRoleProgram({ ...compound, policies: { ...compound.policies, toneSync: 'set-median' } })).not.toBeNull();
   expect(projectRoleProgram({ ...compound, post: [] })).not.toBeNull();
   expect(projectRoleProgram({ ...compound, pre: [] })).not.toBeNull();
 });
