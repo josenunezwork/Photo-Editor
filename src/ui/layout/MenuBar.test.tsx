@@ -1525,7 +1525,10 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
   const leaves = (menu: string): TestDropdownItem[] => {
     const out: TestDropdownItem[] = [];
     const walk = (items: readonly TestDropdownItem[]): void => {
-      for (const item of items) item.children ? walk(item.children) : out.push(item);
+      for (const item of items) {
+        if (item.children) walk(item.children);
+        else out.push(item);
+      }
     };
     walk(capturedMenu(menu));
     return out;
