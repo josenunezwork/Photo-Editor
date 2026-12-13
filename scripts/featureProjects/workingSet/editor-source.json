@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0abb1a18ec66b3e7c0417705ffaee3e6407fd55d",
-  "editorRevision": "0abb1a18ec66b3e7c0417705ffaee3e6407fd55d",
+  "qualifiedBase": "6c3f389cd7b6e0e610363af7bf4b782a693bba29",
+  "editorRevision": "6c3f389cd7b6e0e610363af7bf4b782a693bba29",
   "files": [
     {
       "path": "index.html",
@@ -15796,8 +15796,8 @@
     },
     {
       "path": "src/ui/hub/BrandKitsDialog.tsx",
-      "sha256": "6ef1b1c2f27bef517a3fe2e721de16d7544823f4688a20069b480df50dde59a6",
-      "bytes": 13785
+      "sha256": "0dfcfdc50469ab0cf1d8aed59b5abccb7d8161d7ce22e8e052ae0ad4d9c14c34",
+      "bytes": 15568
     },
     {
       "path": "src/ui/hub/ContinueStrip.tsx",
