@@ -49,7 +49,10 @@ export interface CatalogueStage {
   readonly tone: CatalogueTone;
   readonly secondary?: string;
   readonly primary?: CataloguePrimary;
-  /** The secondary line is photos needing a check: the band makes it a button that opens them on the page. */
+  /**
+   * The secondary line is a follow-up the band makes a button that opens it on the page: photos needing a check, or
+   * a cull's rejects or photos left to sort beside a suggested look.
+   */
   readonly secondaryChecks?: ProjectWaiting;
   readonly details: readonly CatalogueDetail[];
   /**
@@ -73,7 +76,10 @@ export interface CatalogueStageInputs {
   /** The resolved waiting pair (`resolveProjectWaitingPair`); its priority rules are kept as they are. */
   readonly waiting: ProjectWaiting | null;
   readonly secondaryWaiting: ProjectWaiting | null;
-  /** Rejects to review or photos left to sort; shown only when no look work is waiting, as before. */
+  /**
+   * Rejects to review or photos left to sort; shown only when no look work is waiting, as before. Beside a suggested
+   * look (on show or put away) it is the band's second, smaller item, so the suggestion stays where it was.
+   */
   readonly cullWaiting: ProjectWaiting | null;
   /** Photos kept with a look. */
   readonly withLook: number;
@@ -174,6 +180,14 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   if (exportRun?.problem) {
     return result('export-problem', COPY.exportProblem, 'attention', { kind: 'export', label: COPY.exportPhotos },
       exportRun.label);
+  }
+  // A cull does not take the place of a suggested look: the look keeps the band and the cull follow-up sits beside it.
+  const suggesting = photoCount > 0 && withLook === 0 && !delivery && inputs.canChooseLook
+    && (inputs.proposal === 'showing' || inputs.proposal === 'dismissed');
+  if (cullWaiting && suggesting) {
+    return inputs.proposal === 'showing'
+      ? result('no-look', COPY.proposalShowing, 'active', undefined, importNote, cullWaiting)
+      : result('no-look', COPY.noLook(photoCount), 'quiet', { kind: 'show-proposal', label: COPY.showProposal }, importNote, cullWaiting);
   }
   if (cullWaiting) {
     return result('sorting', cullWaiting.label, 'quiet', { kind: 'waiting', label: catalogueWaitingAction(cullWaiting), waiting: cullWaiting },
