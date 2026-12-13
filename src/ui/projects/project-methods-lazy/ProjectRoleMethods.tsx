@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CircleCheck, CirclePause, FolderDown, Play, Scan, TriangleAlert, User, X, type LucideIcon } from 'lucide-react';
+import { CircleCheck, CirclePause, FolderDown, Play, Scan, TriangleAlert, Type, User, X, type LucideIcon } from 'lucide-react';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { projectRoleReviewQueue, readMethodReviewQueue, type MethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
@@ -55,19 +55,24 @@ function reasonGlyph(reasons: readonly string[]): readonly [string, LucideIcon] 
 /** Recorded hold keys mapped onto the same three glyphs. */
 const RECORDED_PEOPLE = new Set(['has-person']);
 const RECORDED_OUTLINE = new Set(['part-missing', 'part-ambiguous', 'more-than-one-product']);
-function recordedReasonGlyph(reasons: readonly string[]): readonly [string, LucideIcon] {
+/** Text steps the renderer held (does not fit, or its font is missing and it needs the editor). */
+const RECORDED_TEXT = new Set(['text-does-not-fit']);
+function recordedReasonGlyph(reasons: readonly string[], textStep = false): readonly [string, LucideIcon] {
+  if (reasons.some(reason => RECORDED_TEXT.has(reason)) || textStep) return ['text', Type];
   if (reasons.some(reason => RECORDED_PEOPLE.has(reason))) return ['person', User];
   if (reasons.some(reason => RECORDED_OUTLINE.has(reason))) return ['outline', Scan];
   return ['alert', TriangleAlert];
 }
 /** Held photos grouped by reason, first-seen order: each sentence is shown once, with the photos it held. */
-function recordedHoldGroups(rows: readonly RecordedProjectRunRowV1[]) {
+function recordedHoldGroups(rows: readonly RecordedProjectRunRowV1[], textStepIds: ReadonlySet<string>) {
   const groups = new Map<RecordedHoldReasonKeyV1, string[]>();
+  const onText = new Set<RecordedHoldReasonKeyV1>();
   for (const row of rows) for (const reason of new Set(row.holds.map(hold => hold.reason))) {
     groups.set(reason, [...groups.get(reason) ?? [], row.photoId]);
   }
+  for (const row of rows) for (const hold of row.holds) if (textStepIds.has(hold.stepId)) onText.add(hold.reason);
   return [...groups].map(([reason, photoIds]) => ({
-    reason, photoIds,
+    reason, photoIds, textStep: onText.has(reason),
     // The recorded sentence says "open the photo"; here the button beside it says Open in editor.
     sentence: reason === 'needs-the-app' ? RUN_COPY.heldNeedsEditor : RECORDED_HOLD_REASON_COPY[reason],
   }));
@@ -359,8 +364,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       </details> : null}
       {recipeHeld.length ? <div className="grid gap-1">
         <h4 className="flex items-center gap-1 text-xs font-medium"><CirclePause data-glyph="held" {...GLYPH} />{COPY.held}</h4>
-        {recordedHoldGroups(recipeHeld).map(({ reason, photoIds, sentence }) => {
-          const [kind, Icon] = recordedReasonGlyph([reason]);
+        {recordedHoldGroups(recipeHeld, new Set(automation.steps.filter(step => step.kind === 'document' && step.literal.type === 'add-text-layer').map(step => step.id))).map(({ reason, photoIds, sentence, textStep }) => {
+          const [kind, Icon] = recordedReasonGlyph([reason], textStep);
           return <details key={reason} className="text-xs">
             <summary className="focus-ring cursor-pointer"><span data-glyph={kind} className="mr-1 inline-flex align-[-2px]"><Icon {...GLYPH} /></span>{RUN_COPY.heldGroup(sentence, photoIds.length)}</summary>
             <ul className="grid max-h-48 gap-1 overflow-y-auto pl-5">{photoIds.map(photoId => <li key={photoId} className="flex flex-wrap items-center gap-2">

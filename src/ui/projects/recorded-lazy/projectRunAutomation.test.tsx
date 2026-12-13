@@ -3,8 +3,13 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
+import { RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1 } from '@/lib/automation/recorded/recordedDocumentRender';
 import { RECORDED_AUTOMATIONS_STORAGE_KEY } from '@/lib/automation/recorded/recordedAutomationStorage';
 import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
+
+import type { LibraryProject } from '@/lib/library/types';
+import { ProjectRoleMethods } from '@/ui/projects/project-methods-lazy/ProjectRoleMethods';
+import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from '@/ui/projects/project-methods-lazy/projectRoleMethodCopy';
 
 import { PROJECT_RUN_AUTOMATION_COPY, projectRunAutomationChoicesV1 } from './projectRunAutomationModel';
 import { projectRunAutomationUnreadableRowsCopy } from './projectRunAutomationCopy';
@@ -64,15 +69,25 @@ describe('project Run Automation… routing', () => {
     expect(await screen.findByRole('button', { name: 'Brighten' })).toBeTruthy();
   });
 
-  it('an automation the runner would hold on every photo is refused with its reason and Open in editor (opus F1)', async () => {
+  it('a text automation is offered: the renderer draws text, so it routes to the run with no refusal (rec-textrun-ui)', async () => {
+    const onRoute = vi.fn();
+    const caption = { ...roleOnly, id: 'cap', name: 'Sale caption', steps: [{ id: 't', say: 'Add text', from: { historyIndex: 1, producer: 'operator-add-text' }, kind: 'document',
+      literal: { type: 'add-text-layer', text: { content: 'SALE', fontSize: 12 } }, binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 }, status: 'decided' }] } as unknown as RecordedAutomationV1;
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={onRoute} onOpenInEditor={vi.fn()} storage={storageWith([caption, roleOnly])} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sale caption' }));
+    expect(onRoute).toHaveBeenCalledWith(expect.objectContaining({ route: 'recipe-batch', automationId: 'cap' }));
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('button', { name: PROJECT_RUN_AUTOMATION_COPY.openInEditor })).toBeNull();
+  });
+
+  it('an unsupported document step is still refused with its reason and Open in editor (opus F1)', async () => {
     const onRoute = vi.fn();
     const onOpenInEditor = vi.fn();
-    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={onRoute} onOpenInEditor={onOpenInEditor} storage={storageWith([sampleRecordedAutomationJson(), roleOnly])} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Bright product with sale text' }));
+    const resize = { ...roleOnly, id: 'c1', name: 'Square canvas', steps: [{ id: 's2', say: 'Resize the canvas', from: { historyIndex: 1, producer: 'operator-resize-canvas' }, kind: 'document', literal: { type: 'resize-canvas', width: 800, height: 800, anchor: 'center' }, binding: { kind: 'literal' }, status: 'decided' }] } as unknown as RecordedAutomationV1;
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={onRoute} onOpenInEditor={onOpenInEditor} storage={storageWith([resize, roleOnly])} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Square canvas' }));
     expect(onRoute).not.toHaveBeenCalled();
-    expect(screen.getByRole('status').textContent).toBe(`Bright product with sale text${PROJECT_RUN_AUTOMATION_COPY.refused['adds-text']}`);
-    // No per-row line that names a different screen.
-    expect(screen.queryByText('Opens Make These Consistent')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe(`Square canvas${PROJECT_RUN_AUTOMATION_COPY.refused['resizes-canvas']}`);
     fireEvent.click(screen.getByRole('button', { name: PROJECT_RUN_AUTOMATION_COPY.openInEditor }));
     expect(onOpenInEditor).toHaveBeenCalledTimes(1);
   });
@@ -86,6 +101,14 @@ describe('project Run Automation… routing', () => {
     expect(line).not.toMatch(/layers/);
     expect(line).toMatch(/Square canvas/);
     expect(line).toMatch(/canvas size/);
+  });
+
+  it('the blocker follows RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1: renderable kinds pass, others keep their reason', () => {
+    const text = (type: string) => ({ ...roleOnly, steps: [{ id: 't', say: 'Doc step', from: { historyIndex: 1, producer: 'operator-add-text' }, kind: 'document',
+      literal: type === 'add-text-layer' ? { type, text: { content: 'SALE', fontSize: 12, position: { x: 4, y: 4 } } } : { type, width: 800, height: 800, anchor: 'center' },
+      binding: { kind: 'literal' }, status: 'decided' }] } as unknown as RecordedAutomationV1);
+    for (const kind of RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1) expect(projectRunAutomationBlockerV1(text(kind))).toBeNull();
+    expect(projectRunAutomationBlockerV1(text('resize-canvas'))).toBe('resizes-canvas');
   });
 
   it('names the reason: unrepeatable steps and empty automations', () => {
@@ -125,4 +148,85 @@ describe('project Run Automation… routing', () => {
     expect(storage.setItem).not.toHaveBeenCalled();
     expect(storage.removeItem).not.toHaveBeenCalled();
   });
+});
+
+/** Light grey backdrop and a product square; `noise` makes a photo with no product to find. */
+function shot(size: number, noise = false) {
+  const rgba = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
+    const inside = x >= size / 4 && x < (size * 3) / 4 && y >= size / 4 && y < (size * 3) / 4;
+    rgba.set(inside ? [40, 60, 120, 255] : [242, 242, 242, 255], (y * size + x) * 4);
+  }
+  if (noise) for (let i = 0; i < rgba.length; i += 4) rgba.set([(i * 7) % 256, (i * 13) % 256, (i * 3) % 256, 255], i);
+  return { width: size, height: size, rgba };
+}
+
+/** jsdom has no 2D canvas: every glyph is a `size * 0.6` wide box that fillText paints white. Other elements stay real. */
+function fakeTextCanvas(fontReady: boolean) {
+  const realCreate = document.createElement.bind(document);
+  vi.spyOn(document, 'createElement').mockImplementation(((tag: string, options?: ElementCreationOptions) => {
+    if (tag !== 'canvas') return realCreate(tag, options);
+    const canvas = { width: 0, height: 0, getContext: (): unknown => null };
+    let buffer: Uint8ClampedArray | null = null;
+    const ctx = {
+      font: '', fillStyle: '', textAlign: 'left', textBaseline: 'alphabetic',
+      size() { return Number(/(\d+(?:\.\d+)?)px/.exec(this.font)?.[1] ?? 10); },
+      clearRect() { buffer = new Uint8ClampedArray(canvas.width * canvas.height * 4); },
+      save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, fillRect() {},
+      measureText(value: string) {
+        const s = this.size();
+        const top = this.textBaseline === 'top';
+        return { width: value.length * s * 0.6, actualBoundingBoxLeft: 0, actualBoundingBoxRight: value.length * s * 0.6,
+          actualBoundingBoxAscent: top ? 0 : s * 0.8, actualBoundingBoxDescent: top ? s : s * 0.2, fontBoundingBoxAscent: s * 0.8, fontBoundingBoxDescent: s * 0.2 };
+      },
+      fillText(value: string, x: number, y: number) {
+        const s = this.size();
+        const y0 = this.textBaseline === 'top' ? y : y - s * 0.8;
+        buffer ??= new Uint8ClampedArray(canvas.width * canvas.height * 4);
+        for (let py = Math.max(0, Math.floor(y0)); py < Math.min(canvas.height, y0 + s); py += 1)
+          for (let px = Math.max(0, Math.floor(x)); px < Math.min(canvas.width, x + value.length * s * 0.6); px += 1)
+            buffer.set([255, 255, 255, 255], (py * canvas.width + px) * 4);
+      },
+      getImageData() { return { data: buffer ?? new Uint8ClampedArray(canvas.width * canvas.height * 4) }; },
+    };
+    canvas.getContext = () => ctx;
+    return canvas as unknown as HTMLElement;
+  }) as typeof document.createElement);
+  Object.defineProperty(document, 'fonts', { configurable: true, value: { check: () => fontReady } });
+}
+
+describe('a text automation on a whole project, real recorded runner (rec-textrun-ui)', () => {
+  const caption: RecordedStepV1 = {
+    id: 't', say: 'Add text under the product', from: { historyIndex: 2, producer: 'operator-add-text' }, kind: 'document',
+    literal: { type: 'add-text-layer', text: { content: 'SALE', fontSize: 12 } },
+    binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 }, status: 'decided',
+  };
+  const textAuto: RecordedAutomationV1 = { ...roleOnly, id: 'cap', name: 'Sale caption', steps: [caption] };
+  const pixels: Record<string, ReturnType<typeof shot>> = { a: shot(256), b: shot(200), c: shot(64, true) };
+  const project = { id: 'p1', createdAt: '2026-12-01T00:00:00.000Z',
+    documents: Object.keys(pixels).map(id => ({ id, title: `${id}.png`, source: { kind: 'file' } })) } as unknown as LibraryProject;
+  const readSource = ((_project: unknown, id: string) => Promise.resolve(pixels[id]!)) as never;
+
+  afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); delete (document as { fonts?: unknown }).fonts; });
+
+  it('reaches Run on Photos with no refusal and yields Ready rows', async () => {
+    fakeTextCanvas(true);
+    localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([textAuto]));
+    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Sale caption" recipeAutomationId="cap" readSource={readSource} onOpenInEditor={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: PROJECT_RUN_AUTOMATION_COPY.recipeRun }));
+    expect(await screen.findByText(ROLE_COPY.summary(2, 1), {}, { timeout: 10_000 })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: ROLE_COPY.exportCopy })).toHaveLength(2);
+    expect(screen.queryByText(new RegExp(PROJECT_RUN_AUTOMATION_COPY.heldNeedsEditor))).toBeNull();
+  }, 30_000);
+
+  it('a missing font holds with one sentence and its own glyph, no repeated tooltip', async () => {
+    fakeTextCanvas(false);
+    localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([textAuto]));
+    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Sale caption" recipeAutomationId="cap" readSource={readSource} onOpenInEditor={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: PROJECT_RUN_AUTOMATION_COPY.recipeRun }));
+    const line = await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.heldGroup(PROJECT_RUN_AUTOMATION_COPY.heldNeedsEditor, 2), {}, { timeout: 10_000 });
+    expect(screen.getAllByText(new RegExp(PROJECT_RUN_AUTOMATION_COPY.heldNeedsEditor))).toHaveLength(1);
+    expect(document.querySelectorAll(`[title*="${PROJECT_RUN_AUTOMATION_COPY.heldNeedsEditor}"]`)).toHaveLength(0);
+    expect(line.querySelector('[data-glyph="text"]')).toBeTruthy();
+  }, 30_000);
 });

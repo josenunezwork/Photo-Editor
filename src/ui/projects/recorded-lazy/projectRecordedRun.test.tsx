@@ -56,7 +56,7 @@ describe('Run Automation… on a whole project, real recorded runner', () => {
     const onOpenInEditor = vi.fn();
     render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Bright product with sale text" recipeAutomationId="automation-1"
       readSource={readSource} onOpenInEditor={onOpenInEditor} />);
-    expect(await screen.findByText(COPY.refused['adds-text'])).toBeTruthy();
+    expect(await screen.findByText(COPY.refused['needs-the-editor'])).toBeTruthy();
     expect(screen.queryByRole('button', { name: COPY.recipeRun })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.openInEditor }));
     expect(onOpenInEditor.mock.calls[0]![0]).toBe('a');
