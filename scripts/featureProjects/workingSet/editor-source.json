@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3b75fd3f2a87237bf37a110b796f70e5e3236329",
-  "editorRevision": "3b75fd3f2a87237bf37a110b796f70e5e3236329",
+  "qualifiedBase": "f8c641776f456227e7602acecc5862498aef5e09",
+  "editorRevision": "f8c641776f456227e7602acecc5862498aef5e09",
   "files": [
     {
       "path": "index.html",
@@ -9091,8 +9091,8 @@
     },
     {
       "path": "src/lib/layer/layerMeta.ts",
-      "sha256": "682eb2b2d628061732b27da59659441c89087d3b50bcd93fe7857e8abd197e89",
-      "bytes": 27300
+      "sha256": "55b5ae0d5173a3a3cdc3da666d97976e53fd11cb8370d209b3a43550540fb650",
+      "bytes": 26722
     },
     {
       "path": "src/lib/layer/layerNames.ts",
@@ -15256,8 +15256,8 @@
     },
     {
       "path": "src/ui/dialogs/NewGroupDialog.tsx",
-      "sha256": "881dd6e0e2d76b2508266b9ab669215bf79f3f018fe2582db00db1de390b6bed",
-      "bytes": 1850
+      "sha256": "df17013ecce4b54508af1fe1b4ebd09d760dff8a7366ab653061ce2194d9c140",
+      "bytes": 1578
     },
     {
       "path": "src/ui/dialogs/NewGuideDialog.tsx",
@@ -15296,13 +15296,13 @@
     },
     {
       "path": "src/ui/dialogs/RenameLayerDialog.copy.ts",
-      "sha256": "1e51cbd26e13ca1724af9be7acd860e4f298bee3d340fb4d283e12be49654958",
-      "bytes": 293
+      "sha256": "3af85414a0b9c5339dd3ed2a5a785fd1de3ce33ceae56caf4762c2052c334cd2",
+      "bytes": 278
     },
     {
       "path": "src/ui/dialogs/RenameLayerDialog.tsx",
-      "sha256": "f10082e35e04592154a6ae2c7fe08697aa2dc072953b8cca36239f0b252058f2",
-      "bytes": 3045
+      "sha256": "5e0905938da7a2c9ac680272d47450dd572dc58321ce23d47576d720cd4a0d61",
+      "bytes": 2547
     },
     {
       "path": "src/ui/dialogs/SaveProjectAsDialog.copy.ts",
@@ -15351,13 +15351,13 @@
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.copy.ts",
-      "sha256": "adf972d9b1cf9bc1f13388a639bfde1f5ae4eead7e5210afdce75948e447fbfe",
-      "bytes": 532
+      "sha256": "5df18150b7e658ab2a2ddd8dcdfaee4a41e49ba6f2e193b648523ed8cdd7c7d2",
+      "bytes": 655
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.tsx",
-      "sha256": "b759b330d5fec497ff33a170abc020284dab4890ec40304c3370fc46d017574d",
-      "bytes": 9389
+      "sha256": "a8807cd0da929d665d10902981d72f2797e69640c96afe6d652165f33626d5de",
+      "bytes": 9519
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
@@ -15608,6 +15608,11 @@
       "path": "src/ui/dialogs/menuBarDialogs.ts",
       "sha256": "033e1336def5a36903b1917f3b2f0c1ffc8f392789710b8393af7e195e3a7320",
       "bytes": 2108
+    },
+    {
+      "path": "src/ui/dialogs/newGroupDialogCopy.ts",
+      "sha256": "db0c32563c4c01d2be43995c63c2b9efb5b61abc58b36fc8679c437597359d69",
+      "bytes": 178
     },
     {
       "path": "src/ui/dialogs/newGuideDialogCopy.ts",
