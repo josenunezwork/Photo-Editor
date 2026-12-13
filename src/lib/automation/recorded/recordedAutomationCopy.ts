@@ -73,6 +73,7 @@ export const RECORDED_HOLD_REASON_COPY = Object.freeze({
   'part-missing': "Couldn't find the product",
   'part-ambiguous': 'Found more than one product',
   'box-outside': 'The change would fall outside the photo',
+  'box-too-thin': 'The box is too thin to change anything on this photo',
   'text-does-not-fit': 'Text would not fit under the product',
   'frame-enlarges': 'The photo would have to be made bigger',
   'has-person': 'Has a person',
