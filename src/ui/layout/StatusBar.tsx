@@ -1,4 +1,5 @@
 import { Component, Suspense, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Brush, Layers, MemoryStick, Move, SquareDashed, type LucideIcon } from 'lucide-react';
 
 import {
   useEditorStore,
@@ -153,7 +154,11 @@ const FACT_DOT = "before:mr-2 before:text-muted before:content-['·']";
  * host makes it the containing block, so its own clipping applies and the
  * invisible sentence stops widening the page.
  */
-function StatusValue({ className, compactLabel, meta }: { className?: string; compactLabel?: string; meta: StatusBarMeta }) {
+/**
+ * `icon` names what a bare value is ("128 MB" is memory, not file size). It is
+ * decoration only: aria-hidden, and the spoken sentence and tooltip are unchanged.
+ */
+function StatusValue({ className, compactLabel, icon: Icon, meta }: { className?: string; compactLabel?: string; icon?: LucideIcon; meta: StatusBarMeta }) {
   const descriptionId = useId();
   const hostRef = useRef<HTMLSpanElement>(null);
   const fullLabelRef = useRef<HTMLSpanElement>(null);
@@ -183,6 +188,7 @@ function StatusValue({ className, compactLabel, meta }: { className?: string; co
             <span className="inline-block whitespace-nowrap" ref={fullLabelRef}>{meta.label}</span>
           </span>
         ) : null}
+        {Icon ? <Icon aria-hidden="true" className="mr-1 inline-block shrink-0 align-[-2px]" size={14} /> : null}
         <span aria-hidden="true">{compact && compactLabel ? <LayerName name={compactLabel} /> : meta.label}</span>
         <span className="sr-only" id={descriptionId}>{meta.ariaLabel}</span>
       </span>
@@ -381,17 +387,17 @@ export function StatusBar() {
       <StatusBarColorPipelineField colorSettings={document.colorSettings} />
       <span className={statusBarFieldClass('document-size') + ' ' + FACT_DOT}>{dimensionText(document.width, document.height)}</span>
       <span className={statusBarFieldClass('document-dpi') + ' ' + FACT_DOT}>{document.dpi.toString() + ' dpi'}</span>
-      <span className={statusBarFieldClass('structure') + ' min-w-0 max-w-[280px] shrink items-center ' + FACT_DOT}><StatusValue meta={documentStructureMeta} /></span>
-      <span className={statusBarFieldClass('memory') + ' ' + FACT_DOT}><StatusValue className="text-secondary" meta={memoryMeta} /></span>
+      <span className={statusBarFieldClass('structure') + ' min-w-0 max-w-[280px] shrink items-center ' + FACT_DOT}><StatusValue icon={Layers} meta={documentStructureMeta} /></span>
+      <span className={statusBarFieldClass('memory') + ' ' + FACT_DOT}><StatusValue className="text-secondary" icon={MemoryStick} meta={memoryMeta} /></span>
       <span className={statusBarFieldClass('layer') + ' min-w-0 max-w-[220px] shrink items-center ' + FACT_DOT}>
         <StatusValue compactLabel={activeLayer?.name} meta={layerMeta} />
       </span>
       {activeLayer || quickMaskActive ? (
-        <span className={statusBarFieldClass('target') + ' ' + FACT_DOT}><StatusValue className="text-secondary" meta={targetMeta} /></span>
+        <span className={statusBarFieldClass('target') + ' ' + FACT_DOT}><StatusValue className="text-secondary" icon={quickMaskActive || editingMask ? SquareDashed : Brush} meta={targetMeta} /></span>
       ) : null}
       {layerGeometryMeta ? (
         <span className={statusBarFieldClass('geometry') + ' min-w-0 max-w-[250px] shrink items-center ' + FACT_DOT}>
-          <StatusValue meta={layerGeometryMeta} />
+          <StatusValue icon={Move} meta={layerGeometryMeta} />
         </span>
       ) : null}
       {activeTool === 'picker' ? (

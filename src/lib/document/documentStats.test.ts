@@ -303,7 +303,7 @@ describe('documentSaveStatusMeta', () => {
     expect(documentSaveStatusMeta(null, true, 'Retouch.gimpshop')).toEqual({
       ariaLabel: 'Document save state: No document',
       label: 'No document',
-      tooltip: 'No document open - create or open a document before saving',
+      tooltip: 'No document open · create or open a document before saving',
     });
   });
 
@@ -311,7 +311,7 @@ describe('documentSaveStatusMeta', () => {
     expect(documentSaveStatusMeta(makeDoc([]), true, 'Retouch.gimpshop')).toEqual({
       ariaLabel: 'Document save state: Unsaved changes. Project file Retouch.gimpshop',
       label: 'Unsaved changes',
-      tooltip: 'Unsaved changes - Project file Retouch.gimpshop',
+      tooltip: 'Unsaved changes · Project file Retouch.gimpshop',
     });
   });
 
@@ -319,7 +319,7 @@ describe('documentSaveStatusMeta', () => {
     expect(documentSaveStatusMeta(makeDoc([]), false, null)).toEqual({
       ariaLabel: 'Document save state: No unsaved changes. No project file saved yet',
       label: 'No unsaved changes',
-      tooltip: 'No unsaved changes - No project file saved yet',
+      tooltip: 'No unsaved changes · No project file saved yet',
     });
   });
 
@@ -328,20 +328,20 @@ describe('documentSaveStatusMeta', () => {
     expect(documentSaveStatusMeta(doc, true, null, null, { state: 'saved', projectName: 'Catalogue' })).toEqual({
       ariaLabel: 'Document save state: Saved in Catalogue. Saved to this photo in “Catalogue” on this device',
       label: 'Saved in Catalogue',
-      tooltip: 'Saved in Catalogue - Saved to this photo in “Catalogue” on this device',
+      tooltip: 'Saved in Catalogue · Saved to this photo in “Catalogue” on this device',
     });
     expect(documentSaveStatusMeta(doc, true, 'shoe.gimpshop', 'downloaded', { state: 'saved', projectName: 'Catalogue' }).label)
       .toBe('Saved in Catalogue');
     expect(documentSaveStatusMeta(doc, true, null, null, { state: 'unsaved', projectName: 'Catalogue' })).toEqual({
       ariaLabel: 'Document save state: Unsaved changes. Save to “Catalogue” with this button or the Save shortcut',
       label: 'Unsaved changes',
-      tooltip: 'Unsaved changes - Save to “Catalogue” with this button or the Save shortcut',
+      tooltip: 'Unsaved changes · Save to “Catalogue” with this button or the Save shortcut',
     });
     expect(documentSaveStatusMeta(doc, false, 'shoe.gimpshop', 'on-disk', { state: 'unsaved', projectName: 'Catalogue' }).label)
       .toBe('Unsaved changes');
     expect(documentSaveStatusMeta(doc, true, null, null, { state: 'saving', projectName: 'Catalogue' }).label).toBe('Saving…');
     expect(documentSaveStatusMeta(doc, true, null, null, { state: 'failed', projectName: 'Catalogue', reason: 'Storage is full.' }))
-      .toMatchObject({ label: 'Could not save', tooltip: 'Could not save - Storage is full.' });
+      .toMatchObject({ label: 'Could not save', tooltip: 'Could not save · Storage is full.' });
   });
 });
 
@@ -352,7 +352,7 @@ describe('documentStructureStatusMeta', () => {
     ]))).toEqual({
       ariaLabel: 'Document structure: 1 layer · all visible',
       label: '1 layer · all visible',
-      tooltip: 'Document structure - 1 layer · all visible',
+      tooltip: 'Document structure · 1 layer · all visible',
     });
   });
 

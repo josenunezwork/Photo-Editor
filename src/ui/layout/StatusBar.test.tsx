@@ -249,6 +249,33 @@ describe('StatusBar', () => {
     expect(footer.textContent).toContain('x -, y -');
   });
 
+  it('marks the ambiguous Pro facts with a hidden icon and leaves the spoken sentence alone', () => {
+    const document = createBlankDocument(20, 10, 'Icons', 300);
+    useEditorStore.setState({ document, experienceMode: 'pro' });
+    const pro = render(<StatusBar />);
+
+    const iconBeside = (sentence: string | RegExp, iconClass: string) => {
+      const spoken = expectStatusField(sentence);
+      const icon = spoken.parentElement!.querySelector('svg');
+      expect(icon).not.toBeNull();
+      expect(icon!.getAttribute('class')).toContain(iconClass);
+      expect(icon!.getAttribute('aria-hidden')).toBe('true');
+      expect(icon!.getAttribute('width')).toBe('14');
+    };
+    iconBeside(/^Approximate document memory: /, 'lucide-memory-stick');
+    iconBeside(/^Document structure: /, 'lucide-layers');
+    iconBeside('Layer geometry for Background: x 0, y 0 · 20 × 10 px', 'lucide-move');
+    iconBeside('Editing pixels for Background', 'lucide-brush');
+    // The layer name, the hint and the selection are not ambiguous: no icon.
+    expect(expectStatusField(/^Active layer: /).parentElement!.querySelector('svg')).toBeNull();
+    pro.unmount();
+
+    useEditorStore.setState({ quickMaskActive: true });
+    render(<StatusBar />);
+    iconBeside('Editing the selection mask in Quick Mask', 'lucide-square-dashed');
+    expect(screen.getByRole('contentinfo', { name: 'Editor status' }).querySelector('svg.lucide-brush')).toBeNull();
+  });
+
   it('prints no label: no Hint caption and no Label: keys, only middot-led facts', () => {
     const document = createBlankDocument(20, 10, 'Keys', 300);
     useEditorStore.setState({ document, experienceMode: 'pro' });

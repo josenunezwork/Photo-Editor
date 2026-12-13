@@ -387,6 +387,10 @@ interface LibraryState {
   archiveProject: (id: string, archived: boolean) => Promise<void>;
   permanentlyDeleteProject: (id: string, expectedDeletedAt?: number) => Promise<void>;
   lastDeletedProjectId: string | null;
+  /** The project the last Archive acted on, for its Undo bar; cleared by Unarchive, delete or restore. */
+  lastArchivedProjectId: string | null;
+  /** Withdraws the lifecycle Undo offer (archive or delete): the user moved to another surface. */
+  clearLifecycleUndo: () => void;
   setProjectEditingSession: (id: string, session: NonNullable<LibraryProject['editingSession']>) => Promise<void>;
   /** Appends a document ref to a project (bumps `updatedAt`) and persists it; rejects when the project is gone. */
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
@@ -811,6 +815,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrationFailure: null,
   projects: [],
   lastDeletedProjectId: null,
+  lastArchivedProjectId: null,
   recentAssets: {},
   pendingProjectCleanup: [],
   projectCleanupStatus: 'idle',
@@ -1005,6 +1010,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set(state => ({
       projects: applyProjectMutation(state.projects, id, result, true),
       lastDeletedProjectId: id,
+      // Only the most recent lifecycle action offers Undo.
+      lastArchivedProjectId: null,
       cullRequest: state.cullRequest?.projectId === id ? null : state.cullRequest,
       hubProjectId: state.hubProjectId === id ? null : state.hubProjectId,
       projectAutomationProjectId: state.projectAutomationProjectId === id ? null : state.projectAutomationProjectId,
@@ -1025,7 +1032,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     });
     projectDeletionRevision += 1;
     set(state => ({ projects: applyProjectMutation(state.projects, id, result, true),
-      lastDeletedProjectId: state.lastDeletedProjectId === id ? null : state.lastDeletedProjectId }));
+      lastDeletedProjectId: state.lastDeletedProjectId === id ? null : state.lastDeletedProjectId,
+      lastArchivedProjectId: state.lastArchivedProjectId === id ? null : state.lastArchivedProjectId }));
   },
 
   archiveProject: async (id, archived) => {
@@ -1037,8 +1045,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       return next;
     });
     projectDeletionRevision += 1;
+    const changed = result.status === 'changed';
     set(state => ({ projects: applyProjectMutation(state.projects, id, result, true),
-      hubProjectId: state.hubProjectId === id ? null : state.hubProjectId }));
+      hubProjectId: state.hubProjectId === id ? null : state.hubProjectId,
+      // An archive this call made offers Undo (and replaces any delete Undo); Unarchive withdraws it.
+      ...(changed && archived ? { lastArchivedProjectId: id, lastDeletedProjectId: null } : {}),
+      ...(!archived && state.lastArchivedProjectId === id ? { lastArchivedProjectId: null } : {}) }));
   },
 
   permanentlyDeleteProject: async (id, expectedDeletedAt) => {
@@ -1469,12 +1481,19 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     return result;
   },
 
+  // Moving to another section or into a project withdraws the lifecycle Undo offer, so a
+  // later Cmd+Z there cannot reach back to a project archived or deleted on the list.
   setHubSection: (section) => {
-    set({ hubSection: section, hubAdaptiveLandingPending: false });
+    set(state => ({ hubSection: section, hubAdaptiveLandingPending: false,
+      ...(state.hubSection !== section ? { lastArchivedProjectId: null, lastDeletedProjectId: null } : {}) }));
   },
 
   selectHubProject: (id) => {
-    set({ hubProjectId: id });
+    set(id === null ? { hubProjectId: id } : { hubProjectId: id, lastArchivedProjectId: null, lastDeletedProjectId: null });
+  },
+
+  clearLifecycleUndo: () => {
+    set({ lastArchivedProjectId: null, lastDeletedProjectId: null });
   },
 
   openProjectAutomation: (projectId) => {

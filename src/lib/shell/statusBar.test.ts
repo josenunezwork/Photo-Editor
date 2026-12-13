@@ -37,7 +37,7 @@ describe('statusBarColorPipelineMeta', () => {
     expect(statusBarColorPipelineMeta()).toEqual({
       ariaLabel: 'Color pipeline: RGB linear-light compositing, sRGB display',
       label: 'RGB/Linear',
-      tooltip: 'RGB pipeline - compositing and filters use linear-light RGB, then convert to sRGB for display',
+      tooltip: 'RGB pipeline · compositing and filters use linear-light RGB, then convert to sRGB for display',
     });
   });
 
@@ -97,7 +97,7 @@ describe('statusBarEffectComparisonMeta', () => {
     expect(statusBarEffectComparisonMeta(true, 1.4, false)).toEqual({
       ariaLabel: 'Before and After effects comparison, split at 100%',
       label: 'Before 100% · After',
-      tooltip: 'Before effects on the left and After on the right - split at 100%',
+      tooltip: 'Before effects on the left and After on the right · split at 100%',
     });
   });
 
@@ -105,7 +105,7 @@ describe('statusBarEffectComparisonMeta', () => {
     expect(statusBarEffectComparisonMeta(true, 0.35, true)).toEqual({
       ariaLabel: 'Before effects preview is active',
       label: 'Before effects',
-      tooltip: 'Before effects preview - eligible effects and layer styles are temporarily bypassed',
+      tooltip: 'Before effects preview · eligible effects and layer styles are temporarily bypassed',
     });
   });
 });
@@ -134,7 +134,7 @@ describe('statusBarLayerMeta', () => {
     expect(statusBarLayerMeta(layer)).toEqual({
       ariaLabel: 'Active layer: Retouch · Raster layer · 72% · Multiply · Blue, hidden, locked',
       label: 'Retouch · Raster layer · 72% · Multiply · Blue',
-      tooltip: 'Active layer Retouch - Raster layer - 72% · Multiply · Blue - hidden - locked',
+      tooltip: 'Active layer Retouch · Raster layer · 72% · Multiply · Blue · hidden · locked',
     });
   });
 
@@ -165,7 +165,7 @@ describe('statusBarLayerMeta', () => {
     expect(statusBarLayerMeta(layer)).toEqual({
       ariaLabel: 'Active layer: Group 2 · Group layer · Group · 50% · Isolated, visible, unlocked, Pass-through group is isolated by opacity below 100%. Reset that modifier to let child blend modes see the backdrop.',
       label: 'Group 2 · Group layer · Group · 50% · Isolated',
-      tooltip: 'Active layer Group 2 - Group layer - Group · 50% · Isolated - visible - unlocked - Pass-through group is isolated by opacity below 100%. Reset that modifier to let child blend modes see the backdrop.',
+      tooltip: 'Active layer Group 2 · Group layer · Group · 50% · Isolated · visible · unlocked · Pass-through group is isolated by opacity below 100%. Reset that modifier to let child blend modes see the backdrop.',
     });
   });
 
@@ -179,7 +179,7 @@ describe('statusBarLayerMeta', () => {
     expect(statusBarLayerMeta(layer, 4)).toEqual({
       ariaLabel: 'Active layer: Design stack · Group layer · Group · 4 children, visible, unlocked, Contains 4 direct children. Pass-through group: child blend modes see the layers below the group.',
       label: 'Design stack · Group layer · Group · 4 children',
-      tooltip: 'Active layer Design stack - Group layer - Group · 4 children - visible - unlocked - Contains 4 direct children. Pass-through group: child blend modes see the layers below the group.',
+      tooltip: 'Active layer Design stack · Group layer · Group · 4 children · visible · unlocked · Contains 4 direct children. Pass-through group: child blend modes see the layers below the group.',
     });
   });
 });
@@ -208,7 +208,7 @@ describe('statusBarTargetMeta', () => {
     expect(statusBarTargetMeta(layer, true, false)).toEqual({
       ariaLabel: 'Editing disabled layer mask for Portrait',
       label: 'Mask off',
-      tooltip: 'Editing disabled layer mask for Portrait - enable the mask to affect compositing',
+      tooltip: 'Editing disabled layer mask for Portrait · enable the mask to affect compositing',
     });
   });
 
@@ -236,9 +236,9 @@ describe('statusBarGeometryMeta', () => {
     });
 
     expect(statusBarGeometryMeta(layer)).toEqual({
-      ariaLabel: 'Layer geometry for Retouch: x 10, y 22 · 240 × 120 px · 15 deg',
-      label: 'x 10, y 22 · 240 × 120 px · 15 deg',
-      tooltip: 'Layer geometry for Retouch - x 10, y 22 · 240 × 120 px · 15 deg',
+      ariaLabel: 'Layer geometry for Retouch: x 10, y 22 · 240 × 120 px · 15°',
+      label: 'x 10, y 22 · 240 × 120 px · 15°',
+      tooltip: 'Layer geometry for Retouch · x 10, y 22 · 240 × 120 px · 15°',
     });
   });
 });
@@ -256,7 +256,7 @@ describe('statusBarSelectionMeta', () => {
     expect(statusBarSelectionMeta(selection())).toEqual({
       ariaLabel: 'Selection bounds: 80 × 40 px, bounding box covers 32% of the canvas, feather 4 px at x 12, y 8',
       label: '80 × 40 px · box 32% of canvas · feather 4 px',
-      tooltip: 'Selection bounds x 12, y 8 - 80 × 40 px - bounding box covers 32% of the canvas - feather 4 px',
+      tooltip: 'Selection bounds x 12, y 8 · 80 × 40 px · bounding box covers 32% of the canvas · feather 4 px',
     });
   });
 
@@ -280,7 +280,7 @@ describe('statusBarSelectionMeta', () => {
     }))).toEqual({
       ariaLabel: 'Selection bounds: 1 × 1 px, bounding box covers <0.1% of the canvas at x 0, y 0',
       label: '1 × 1 px · box <0.1% of canvas',
-      tooltip: 'Selection bounds x 0, y 0 - 1 × 1 px - bounding box covers <0.1% of the canvas',
+      tooltip: 'Selection bounds x 0, y 0 · 1 × 1 px · bounding box covers <0.1% of the canvas',
     });
   });
 });
@@ -291,7 +291,7 @@ describe('statusBarPickerMeta', () => {
       ariaLabel: 'Next pick samples into the foreground swatch from the visible merged composite using a 3 by 3 average',
       label: 'FG · Merged · 3×3',
       swatchHex: null,
-      tooltip: 'Next pick: foreground swatch - visible merged composite - 3 by 3 average',
+      tooltip: 'Next pick: foreground swatch · visible merged composite · 3 by 3 average',
     });
   });
 
@@ -303,7 +303,7 @@ describe('statusBarPickerMeta', () => {
       ariaLabel: 'Next pick samples into the foreground swatch #F2F2F4 from the visible merged composite using a 3 by 3 average',
       label: 'FG · Merged · 3×3',
       swatchHex: '#F2F2F4',
-      tooltip: 'Next pick: foreground swatch #F2F2F4 - visible merged composite - 3 by 3 average',
+      tooltip: 'Next pick: foreground swatch #F2F2F4 · visible merged composite · 3 by 3 average',
     });
 
     expect(statusBarPickerMeta(null, {
@@ -327,7 +327,7 @@ describe('statusBarPickerMeta', () => {
       ariaLabel: 'Last picked color #AABBCC into the background swatch from the active layer using a 5 by 5 average at x 42, y 17',
       label: '#AABBCC to BG · Layer · 5×5 · x 42, y 17',
       swatchHex: '#AABBCC',
-      tooltip: 'Last pick: #AABBCC - background swatch - active layer - 5 by 5 average - x 42, y 17',
+      tooltip: 'Last pick: #AABBCC · background swatch · active layer · 5 by 5 average · x 42, y 17',
     });
   });
 });

@@ -2,7 +2,10 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export const PROJECT_LIFECYCLE_COPY = {
   views: 'Project views', active: 'Active', archived: 'Archived', deleted: 'Recently deleted',
   archive: 'Archive Project', unarchive: 'Unarchive', restore: 'Restore',
-  undo: 'Undo', deletedNotice: 'Project deleted',
+  undo: 'Undo',
+  archivedNotice: (name: string) => `“${name}” archived`,
+  deletedNotice: (name: string) => `“${name}” moved to Recently deleted`,
+  deleteProject: 'Delete Project…', deleteTitle: 'Delete Project', deleteConfirm: 'Delete Project',
   retained: 'Deleted projects stay here for at least 30 days. Restore brings back their photos and saved versions. Nothing is removed permanently until you choose Delete Permanently.',
   archivedDescription: 'Archived projects stay on this device. Unarchive to return one to Projects.',
   emptyArchived: 'No archived projects', emptyDeleted: 'No recently deleted projects',
