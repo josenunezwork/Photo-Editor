@@ -58,7 +58,7 @@ const RECORDED_OUTLINE = new Set(['part-missing', 'part-ambiguous', 'more-than-o
 /** Text steps the renderer held (does not fit, or its font is missing and it needs the editor). */
 const RECORDED_TEXT = new Set(['text-does-not-fit']);
 function recordedReasonGlyph(reasons: readonly string[], textStep = false): readonly [string, LucideIcon] {
-  if (reasons.some(reason => RECORDED_TEXT.has(reason)) || textStep) return ['text', Type];
+  if (reasons.some(reason => RECORDED_TEXT.has(reason) || (textStep && reason === 'needs-the-app'))) return ['text', Type];
   if (reasons.some(reason => RECORDED_PEOPLE.has(reason))) return ['person', User];
   if (reasons.some(reason => RECORDED_OUTLINE.has(reason))) return ['outline', Scan];
   return ['alert', TriangleAlert];
