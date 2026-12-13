@@ -17,6 +17,7 @@ import {
   RECORDED_STEER_ASK_COPY,
   type RecordedAskSendPhaseV1,
   type RecordedAskSendSnapshotV1,
+  type RecordedSendLogEntryV1,
   type RecordedKeptModelRuleV1,
 } from './recordedSheetModel';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
@@ -38,8 +39,14 @@ export function recordedModelChipLabelV1(chip: RecordedSteerModelChipV1): string
  * no picture, no steps), Send. Each mapping comes back as a suggestion the person keeps or removes; nothing applies
  * without Keep.
  */
-export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }: {
+export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, sent, onSent, onSendingChange }: {
   automation: RecordedAutomationV1;
+  /** The sheet's last real steering send (from its send log); undefined when the card stands alone. */
+  sent?: RecordedSendLogEntryV1 | null;
+  /** Told of each send that actually left (at least one turn). */
+  onSent?: (snapshot: RecordedAskSendSnapshotV1) => void;
+  /** Told when a send starts and settles, so the sheet can lock what is shown while it is leaving. */
+  onSendingChange?: (sending: boolean) => void;
   documentId: string;
   phrases: readonly string[];
   onKeep: (rule: RecordedKeptModelRuleV1) => void;
@@ -51,7 +58,9 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }
   // states only what happened, about that send, not the current recipient, text or picture.
   const [attempt, setAttempt] = useState<RecordedAskSendSnapshotV1 | null>(null);
   const [phase, setPhase] = useState<RecordedAskSendPhaseV1>('never');
-  const [lastSent, setLastSent] = useState<RecordedAskSendSnapshotV1 | null>(null);
+  const [ownLastSent, setLastSent] = useState<RecordedAskSendSnapshotV1 | null>(null);
+  // In the sheet, the sheet's send log is the record (it outlives this card); alone, the card keeps its own.
+  const lastSent: RecordedAskSendSnapshotV1 | null = sent !== undefined ? sent : ownLastSent;
   const [message, setMessage] = useState<string | null>(null);
   const [offered, setOffered] = useState<readonly RecordedSteerModelChipV1[]>([]);
   const abort = useRef<AbortController | null>(null);
@@ -70,6 +79,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }
     const snapshot: RecordedAskSendSnapshotV1 = { sourceId: source.id, recipient: source.label, text: prompt, pictureDigest: null };
     let settled = false;
     setBusy(true);
+    onSendingChange?.(true);
     setAttempt(snapshot);
     setPhase('sending');
     setMessage(null);
@@ -78,13 +88,15 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }
       .then((result) => {
         settled = true;
         // Sent only if a turn was spent; a refused ask never left this computer.
-        if (result.turns > 0) setLastSent(snapshot);
+        if (result.turns > 0) { setLastSent(snapshot); onSent?.(snapshot); }
         setPhase(result.turns > 0 ? 'sent' : 'not-sent');
         if (result.status !== 'answered') { setMessage(RECORDED_STEER_ASK_COPY.gaveUp); return; }
         setOffered(result.chips);
         if (result.chips.length === 0) setMessage(RECORDED_STEER_ASK_COPY.noMatch);
       })
-      .finally(() => { if (!settled) setPhase('unknown'); setBusy(false); abort.current = null; });
+      .finally(() => { if (!settled) setPhase('unknown'); setBusy(false); onSendingChange?.(false); abort.current = null; })
+      // The line already says the outcome is not known; nothing else to do with the rejection.
+      .catch(() => undefined);
   };
 
   return (
@@ -140,7 +152,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }
           })}
         </ul>
       ) : null}
-      <p className="text-[11px] text-secondary">{askSentNoteV1(phase, attempt, lastSent, lastSent !== null && askSendMatchesV1(lastSent, sourceId, prompt, null))}</p>
+      <p className="text-[11px] text-secondary">{askSentNoteV1(phase, attempt, lastSent, lastSent !== null && askSendMatchesV1(lastSent, sourceId, prompt, null), attempt !== null && askSendMatchesV1(attempt, sourceId, prompt, null))}</p>
       {message ? <p className="text-[11px] text-secondary" role="status">{message}</p> : null}
     </section>
   );

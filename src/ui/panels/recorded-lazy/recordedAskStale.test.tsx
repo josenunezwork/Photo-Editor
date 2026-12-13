@@ -22,7 +22,7 @@ vi.mock('@/lib/automation/recorded/recordedModelCompile', async (original) => ({
 import { RecordedAutomationSheet } from './RecordedAutomationSheet';
 afterEach(cleanup);
 
-it('an answer that arrives after the person deleted a step does not bring the step back', async () => {
+it('steps cannot be deleted while a send is in flight, and the answer changes no step count', async () => {
   const parsed = parseStoredRecordedAutomationV1(sampleRecordedAutomationJson());
   if (!parsed.ok) throw new Error('fixture');
   const steps = parsed.automation.steps.map((step, index) => (index < 2 ? { ...step, status: 'needs-decision' as const } : step));
@@ -31,8 +31,12 @@ it('an answer that arrives after the person deleted a step does not bring the st
   await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(send);
   const before = screen.getAllByRole('button', { name: /^Delete step/u }).length;
+  // Locked while the text is leaving, so what is shown stays what left.
+  expect((screen.getAllByRole('button', { name: /^Delete step/u })[0] as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getAllByRole('button', { name: /^Delete step/u })[0]!);
-  expect(screen.getAllByRole('button', { name: /^Delete step/u }).length).toBe(before - 1);
+  expect(screen.getAllByRole('button', { name: /^Delete step/u }).length).toBe(before);
   await act(async () => { pending.resolve({ status: 'answered', turns: 1, cacheKey: 'k', answer: { answers: [] }, constraints: [] }); });
+  expect(screen.getAllByRole('button', { name: /^Delete step/u }).length).toBe(before);
+  fireEvent.click(screen.getAllByRole('button', { name: /^Delete step/u })[0]!);
   expect(screen.getAllByRole('button', { name: /^Delete step/u }).length).toBe(before - 1);
 });

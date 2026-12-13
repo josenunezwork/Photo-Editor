@@ -65,6 +65,7 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   savedWhere: 'Run it from a project’s ⋯ menu › Run Automation….',
   cancelShort: 'Cancel',
   stoppedShort: { 'nothing-recorded': 'Nothing recorded', 'document-changed': 'Recording stopped', 'history-rewound': 'Recording stopped' },
+  lockedWhileSending: 'Locked while sending, so what is shown stays what is leaving.',
   pickPlace: 'Pick where this goes on other photos — a part of the photo or the whole photo — to save.',
 } as const);
 
@@ -101,6 +102,29 @@ export interface RecordedAskSendSnapshotV1 {
   readonly pictureDigest: string | null;
 }
 
+/** Which ask a send came from: the steering ask, or the decide/check ask (one pipeline, one history). */
+export type RecordedAskSendKindV1 = 'steer' | 'compile';
+
+/** One send that actually left this computer (at least one turn), kept by the sheet so a card remount never forgets it. */
+export interface RecordedSendLogEntryV1 extends RecordedAskSendSnapshotV1 {
+  readonly kind: RecordedAskSendKindV1;
+  /** ISO time the send settled as sent. */
+  readonly at: string;
+}
+
+/** The last real send of that kind, or null. */
+export function lastSentOfKindV1(log: readonly RecordedSendLogEntryV1[], kind: RecordedAskSendKindV1): RecordedSendLogEntryV1 | null {
+  for (let index = log.length - 1; index >= 0; index -= 1) if (log[index]!.kind === kind) return log[index]!;
+  return null;
+}
+
+function timeOf(at: string | undefined): string {
+  if (!at) return '';
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return '';
+  return ' (at ' + date.getHours().toString().padStart(2, '0') + ':' + date.getMinutes().toString().padStart(2, '0') + ')';
+}
+
 /** never: no press yet; sending: in flight; sent: at least one turn left; not-sent: refused or cached (0 turns); unknown: the send failed without a result. */
 export type RecordedAskSendPhaseV1 = 'never' | 'sending' | 'sent' | 'not-sent' | 'unknown';
 
@@ -113,8 +137,8 @@ function what(snapshot: RecordedAskSendSnapshotV1): string {
   return snapshot.pictureDigest ? 'the text and the picture' : 'the text';
 }
 
-function sentLine(sent: RecordedAskSendSnapshotV1, matches: boolean): string {
-  return 'Sent to ' + sent.recipient + '. What went: ' + what(sent) + ' shown when you pressed Send.'
+function sentLine(sent: RecordedAskSendSnapshotV1 & { readonly at?: string }, matches: boolean): string {
+  return 'Sent to ' + sent.recipient + '. What went: ' + what(sent) + ' shown when you pressed Send' + timeOf(sent.at) + '.'
     + (matches ? ' You can save without sending again.' : ' What is shown now has changed since, so it no longer matches that send.');
 }
 
@@ -127,13 +151,19 @@ export function askSentNoteV1(
   attempt: RecordedAskSendSnapshotV1 | null,
   lastSent: RecordedAskSendSnapshotV1 | null,
   matches: boolean,
+  /** While sending: whether what the card shows now is still what is leaving. */
+  attemptMatches = true,
 ): string {
-  if (phase === 'sending' && attempt) return 'Sending to ' + attempt.recipient + ' now: ' + what(attempt) + ' shown is leaving this computer.';
+  if (phase === 'sending' && attempt) {
+    return 'Sending to ' + attempt.recipient + ' now: ' + what(attempt)
+      + (attemptMatches ? ' shown is leaving this computer.' : ' as it was when you pressed Send is leaving this computer; what is shown now has changed since.');
+  }
   if (phase === 'unknown' && attempt) {
     return 'The send to ' + attempt.recipient + ' failed. It is not known whether ' + what(attempt) + ' reached it.';
   }
   if (phase === 'not-sent') return 'Nothing was sent this time.' + (lastSent ? ' Earlier: ' + sentLine(lastSent, matches) : ' You can save without sending.');
-  if (phase === 'sent' && lastSent) return sentLine(lastSent, matches);
+  // 'never' with a lastSent: this card was remounted after an earlier real send; the sheet's log remembers it.
+  if ((phase === 'sent' || phase === 'never') && lastSent) return sentLine(lastSent, matches);
   return RECORDED_ASK_MODEL_COPY.onDevice;
 }
 

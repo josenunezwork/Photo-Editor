@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 
 import {
   RECORDED_STEP_STATUS_COPY,
@@ -21,7 +21,11 @@ import {
   RECORDED_CHECK_COPY,
   RECORDED_SHEET_COPY,
   RECORDED_STEER_ASK_COPY,
+  lastSentOfKindV1,
   withKeptModelRulesV1,
+  type RecordedAskSendKindV1,
+  type RecordedAskSendSnapshotV1,
+  type RecordedSendLogEntryV1,
   type RecordedKeptModelRuleV1,
   needsDecisionCountV1,
   recordedAutomationFileNameV1,
@@ -72,8 +76,10 @@ async function saveFile(text: string, fileName: string): Promise<'written' | 'ca
   return 'unknown';
 }
 
-function StepRow({ step, onBinding, onDelete, fixedPlace = false, suggestion = null, onUse, onIgnore }: {
+function StepRow({ step, onBinding, onDelete, fixedPlace = false, suggestion = null, onUse, onIgnore, locked = false }: {
   step: RecordedStepV1;
+  /** A send is in flight: the step cannot change while its text is leaving. */
+  locked?: boolean;
   /** The step is still at a fixed place, which blocks Save until a part or the whole photo is picked. */
   fixedPlace?: boolean;
   onBinding: (index: number) => void;
@@ -95,7 +101,8 @@ function StepRow({ step, onBinding, onDelete, fixedPlace = false, suggestion = n
         <div className="flex items-center gap-2">
           <select
             aria-label={'Where: ' + step.say}
-            className="focus-ring rounded-full border border-border bg-input px-2 py-0.5 text-[11px] text-primary"
+            className="focus-ring rounded-full border border-border bg-input px-2 py-0.5 text-[11px] text-primary disabled:opacity-50"
+            disabled={locked}
             onChange={(event) => onBinding(Number(event.currentTarget.value))}
             value="0"
           >
@@ -107,11 +114,11 @@ function StepRow({ step, onBinding, onDelete, fixedPlace = false, suggestion = n
         </div>
       )}
       {fixedPlace ? <p className="text-[11px] text-secondary">{RECORDED_SHEET_COPY.pickPlace}</p> : null}
-      <button aria-label={RECORDED_SHEET_COPY.deleteStep + ': ' + step.say} className={SMALL_BUTTON} onClick={onDelete} type="button">{RECORDED_SHEET_COPY.deleteStep}</button>
+      <button aria-label={RECORDED_SHEET_COPY.deleteStep + ': ' + step.say} className={SMALL_BUTTON} disabled={locked} onClick={onDelete} title={locked ? RECORDED_SHEET_COPY.lockedWhileSending : undefined} type="button">{RECORDED_SHEET_COPY.deleteStep}</button>
       {suggestion ? (
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-secondary">
           <span>{RECORDED_CHECK_COPY.suggests + ' ' + describeRecordedBindingV1(suggestion.binding)}</span>
-          <button aria-label={RECORDED_CHECK_COPY.use + ': ' + step.say} className={SMALL_BUTTON} onClick={onUse} type="button">{RECORDED_CHECK_COPY.use}</button>
+          <button aria-label={RECORDED_CHECK_COPY.use + ': ' + step.say} className={SMALL_BUTTON} disabled={locked} onClick={onUse} type="button">{RECORDED_CHECK_COPY.use}</button>
           <button aria-label={RECORDED_CHECK_COPY.ignore + ': ' + step.say} className={SMALL_BUTTON} onClick={onIgnore} type="button">{RECORDED_CHECK_COPY.ignore}</button>
         </div>
       ) : null}
@@ -144,6 +151,14 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const [identity] = useState(() => ({ id: recordedAutomationIdV1(Date.now(), Math.random()), createdAt: new Date().toISOString() }));
   const [keptRules, setKeptRules] = useState<readonly RecordedKeptModelRuleV1[]>([]);
   const [askingSteer, setAskingSteer] = useState(false);
+  // Every send that actually left, kept here so a card that unmounts and comes back still says what went.
+  const [sendLog, setSendLog] = useState<readonly RecordedSendLogEntryV1[]>([]);
+  const [sendingCount, setSendingCount] = useState(0);
+  const sending = sendingCount > 0;
+  const logSend = useCallback((kind: RecordedAskSendKindV1) => (snapshot: RecordedAskSendSnapshotV1) => {
+    setSendLog((current) => [...current, { ...snapshot, kind, at: new Date().toISOString() }]);
+  }, []);
+  const onSendingChange = useCallback((on: boolean) => setSendingCount((count) => Math.max(0, count + (on ? 1 : -1))), []);
   const steer = useMemo(() => withKeptModelRulesV1(recordedSteerViewV1(steerText, steps, removed), keptRules), [steerText, steps, removed, keptRules]);
   const undecided = needsDecisionCountV1(steps);
   const fixedPlace = useMemo(() => new Set(fixedPlaceStepIdsV1(steps)), [steps]);
@@ -228,6 +243,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
                   if (chosen) setSteps((current) => withStepBindingV1(current, step.id, chosen.binding));
                 }}
                 fixedPlace={fixedPlace.has(step.id)}
+                locked={sending}
                 step={step}
                 suggestion={suggestions.find((entry) => entry.stepId === step.id) ?? null}
               />
@@ -237,13 +253,15 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
         <label className="block space-y-1">
           <span className="text-[12px] text-primary">{RECORDED_SHEET_COPY.guideLabel}</span>
           <textarea
-            className={FIELD}
+            className={FIELD + ' disabled:opacity-50'}
+            disabled={sending}
             maxLength={RECORDED_AUTOMATION_LIMITS.maxSteerChars}
             onChange={(event) => setSteerText(event.currentTarget.value)}
             placeholder={RECORDED_SHEET_COPY.guidePlaceholder}
             rows={2}
             value={steerText}
           />
+          {sending ? <span className="block text-[11px] text-secondary">{RECORDED_SHEET_COPY.lockedWhileSending}</span> : null}
         </label>
         {steer.chips.length > 0 || steer.unmapped.length > 0 ? (
           <ul aria-label={RECORDED_SHEET_COPY.guideLabel} className="flex flex-wrap gap-1">
@@ -253,6 +271,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
                 <button
                   aria-label={RECORDED_SHEET_COPY.removeRule + ': ' + chip.label}
                   className="focus-ring text-secondary hover:text-primary"
+                  disabled={sending}
                   onClick={() => setRemoved((current) => new Set([...current, chip.key]))}
                   type="button"
                 >×</button>
@@ -264,6 +283,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
                 <button
                   aria-label={RECORDED_SHEET_COPY.removeRule + ': ' + rule.label}
                   className="focus-ring text-secondary hover:text-primary"
+                  disabled={sending}
                   onClick={() => setKeptRules((current) => current.filter((entry) => entry !== rule))}
                   type="button"
                 >×</button>
@@ -284,11 +304,14 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
             automation={draft}
             documentId={documentId}
             onKeep={(rule) => setKeptRules((current) => [...current.filter((entry) => entry.phrase !== rule.phrase), rule])}
+            onSendingChange={onSendingChange}
+            onSent={logSend('steer')}
             phrases={steer.unmapped}
+            sent={lastSentOfKindV1(sendLog, 'steer')}
           />
         ) : null}
         {undecided > 0 ? (
-          <RecordedAskModelCard automation={draft} contexts={contexts} documentId={documentId} onDecided={setSteps} raster={raster} />
+          <RecordedAskModelCard automation={draft} contexts={contexts} documentId={documentId} onDecided={setSteps} onSendingChange={onSendingChange} onSent={logSend('compile')} raster={raster} sent={lastSentOfKindV1(sendLog, 'compile')} />
         ) : null}
         {undecided === 0 && steps.length > 0 && !checking ? (
           <button className="focus-ring text-[11px] text-secondary underline hover:text-primary" onClick={() => setChecking(true)} type="button">{RECORDED_CHECK_COPY.open}</button>
@@ -300,8 +323,11 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
             documentId={documentId}
             mode="check"
             onDecided={setSteps}
+            onSendingChange={onSendingChange}
+            onSent={logSend('compile')}
             onSuggested={setSuggestions}
             raster={raster}
+            sent={lastSentOfKindV1(sendLog, 'compile')}
           />
         ) : null}
         {steps.length > 0 ? <Suspense fallback={null}><RecordedTryOnPhotos automation={draft} /></Suspense> : null}
