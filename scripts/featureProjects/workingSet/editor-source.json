@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "afaf75d0b4a85ec5638e5e2fb04f76994b4ee333",
-  "editorRevision": "afaf75d0b4a85ec5638e5e2fb04f76994b4ee333",
+  "qualifiedBase": "5f82e658baa789f88dab610fb94bbaac72532e03",
+  "editorRevision": "5f82e658baa789f88dab610fb94bbaac72532e03",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "a853181a0c3d0041db660aaefb3e2bb4d5dbdf17578a8ced8a7b21a8078217e4",
-      "bytes": 203918
+      "sha256": "c84ca169a9911a6a50ab55a969baf8ea77225a26bf14aae81a94185db63385f7",
+      "bytes": 208106
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -731,8 +731,8 @@
     },
     {
       "path": "scripts/check-segmentation-lazy-boundary.ts",
-      "sha256": "7cb3d15a06fba49e71d9f81950ab73d7efebc1792810bc6315c2e42f88cc19ff",
-      "bytes": 16089
+      "sha256": "978cce453dfd7b507bacfd57963aca64b95f1664822fa4a61f36689ef255dc62",
+      "bytes": 16381
     },
     {
       "path": "scripts/check-ui-contract.ts",
