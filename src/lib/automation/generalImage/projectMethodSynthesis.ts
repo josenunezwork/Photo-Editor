@@ -164,13 +164,21 @@ function measuredDeviation(program: RoleProgram, output: number | undefined, run
   if (output === undefined || !Number.isFinite(output)) return 2;
   const layers = [...program.pre, ...program.post];
   const at = layers.map(layer => layer.kind === 'adjust' && layer.toneSync?.mode === 'set-median').lastIndexOf(true);
+  // Plain means the full move lands: no fade, no disabled slot, no protect, no black level, the whole subject only.
   const plain = (layer: (typeof layers)[number] | undefined) => {
     if (!layer || layer.kind !== 'adjust' || layer.node.type !== 'exposure' || layer.protect) return false;
+    if ((layer.node.opacity !== undefined && layer.node.opacity !== 1) || layer.node.enabled === false) return false;
     const params = layer.node.params as Readonly<Record<string, unknown>>;
-    return !params.blackLevel && !!layer.where && 'role' in layer.where && layer.where.role === 'subject';
+    const where = layer.where as Readonly<Record<string, unknown>> | undefined;
+    return !params.blackLevel && !!where && Object.keys(where).length === 1 && where.role === 'subject';
   };
+  const before = layers.slice(0, at).filter(layer => layer.kind === 'adjust' && !layer.toneSync);
+  // A lift before the set-median layer whose effect cannot be computed leaves only the bare median to check against.
+  if (before.some(layer => layer.kind === 'adjust' && layer.node.type === 'exposure' && !plain(layer))) {
+    return Math.abs(output - runMedian) / metricFloors.exposureLog2;
+  }
   // The set-median move is computed from the source, so a plain lift recorded before it stays in the output too.
-  let offset = layers.slice(0, at).filter(layer => layer.kind === 'adjust' && !layer.toneSync && plain(layer))
+  let offset = before.filter(layer => plain(layer))
     .reduce((sum, layer) => sum + (layer.kind !== 'adjust' ? 0 : Number((layer.node.params as Readonly<Record<string, unknown>>).exposure) || 0), 0);
   for (const layer of layers.slice(at + 1)) {
     if (layer.kind !== 'adjust') continue;
