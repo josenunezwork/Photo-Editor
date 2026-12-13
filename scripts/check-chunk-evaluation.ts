@@ -387,11 +387,28 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     const declaration = literal.parent;
     if (!ts.isObjectLiteralExpression(literal) || !ts.isVariableDeclaration(declaration) || declaration.initializer !== literal || !ts.isIdentifier(declaration.name)) return undefined;
     const list = declaration.parent;
-    if (!ts.isVariableDeclarationList(list) || !(list.flags & ts.NodeFlags.Const) || !ts.isVariableStatement(list.parent) || exported(list.parent)) return undefined;
+    // A plain top-level `const` (no `using` / `await using`), not exported.
+    if (!ts.isVariableDeclarationList(list) || (list.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const
+      || !ts.isVariableStatement(list.parent) || !ts.isSourceFile(list.parent.parent) || exported(list.parent)) return undefined;
     const file = relative(root, module);
     const slot = property.name.text;
-    return LOAD_TIME_REFERENCE_ALLOWANCES.find(entry => entry.file === file && entry.name === node.text
-      && entry.container === declaration.name.getText() && entry.property === slot);
+    const entry = LOAD_TIME_REFERENCE_ALLOWANCES.find(candidate => candidate.file === file && candidate.name === node.text
+      && candidate.container === declaration.name.getText() && candidate.property === slot);
+    if (entry === undefined) return undefined;
+    // The reason holds only if every other use of the container sits in a function declaration's body: none at load, none exported.
+    const containerName = declaration.name;
+    const insideFunctionDeclaration = (use: import('typescript').Node): boolean => {
+      for (let at = use.parent; !ts.isSourceFile(at); at = at.parent) if (ts.isFunctionDeclaration(at) && at.body !== undefined && use.pos >= at.body.pos && use.end <= at.body.end) return true;
+      return false;
+    };
+    let confined = true;
+    const check = (child: import('typescript').Node): void => {
+      if (!confined) return;
+      if (ts.isIdentifier(child) && child !== containerName && child.text === containerName.text && !insideFunctionDeclaration(child)) { confined = false; return; }
+      ts.forEachChild(child, check);
+    };
+    check(declaration.getSourceFile());
+    return confined ? entry : undefined;
   };
   let barrelImports = 0;
   let namespaceMembers = 0;
