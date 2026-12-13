@@ -68,7 +68,7 @@ wording is **"Select an unlocked raster layer to paint."**; for Dodge / Burn, Sp
 and Smudge it is **"Select unlocked raster-layer pixels to use this brush."**; Clone says **"Select an
 unlocked raster layer to clone."**, Healing Brush **"Select an unlocked raster layer to heal."**, and
 Liquify **"Select an unlocked raster layer to liquify."** When the tool *is* usable, the same hint
-tells you the gesture, for example **"Alt-click or Set source pins the clone source, then drag to
+tells you the gesture (the hint says Option instead of Alt on a Mac), for example **"Alt-click or Set source pins the clone source, then drag to
 paint pixels."**
 
 ### While Quick Mask is on
@@ -439,7 +439,7 @@ committed.
 
 Clone (`S`) copies pixels from one place to another.
 
-1. Set the source point, by **Alt-click** on the canvas or by pressing **Set source** in Tool
+1. Set the source point, by **Alt-click** (**Option-click** on a Mac) on the canvas or by pressing **Set source** in Tool
    Options and then pressing the canvas once. You get a **Clone source set** toast, and a blue
    crosshair plus a small HUD panel appear at that point showing the current mode and coordinates,
    for example `Fixed · Layer` and `x 812, y 344`.
