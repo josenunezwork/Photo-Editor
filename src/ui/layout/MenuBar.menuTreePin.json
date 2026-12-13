@@ -258,21 +258,21 @@
               {
                 "label": "Cut Pixels at 75%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-75-percent",
                 "sideEffect": "destructive"
               },
               {
                 "label": "Cut Pixels at 50%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-50-percent",
                 "sideEffect": "destructive"
               },
               {
                 "label": "Cut Pixels at 25%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-25-percent",
                 "sideEffect": "destructive"
               }
@@ -282,7 +282,7 @@
             "label": "Copy Composite",
             "shortcut": "Ctrl+C",
             "disabled": true,
-            "disabledReason": "Unavailable in the current document state",
+            "disabledReason": "Open or create a document first",
             "commandId": "editor.edit.copy-composite",
             "sideEffect": "external"
           },
@@ -293,21 +293,21 @@
               {
                 "label": "Copy Composite at 75%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Open or create a document first",
                 "commandId": "editor.edit.copy-composite-at-75-percent",
                 "sideEffect": "external"
               },
               {
                 "label": "Copy Composite at 50%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Open or create a document first",
                 "commandId": "editor.edit.copy-composite-at-50-percent",
                 "sideEffect": "external"
               },
               {
                 "label": "Copy Composite at 25%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Open or create a document first",
                 "commandId": "editor.edit.copy-composite-at-25-percent",
                 "sideEffect": "external"
               }
@@ -517,7 +517,7 @@
             "label": "Free Transform",
             "shortcut": "Ctrl+T",
             "disabled": true,
-            "disabledReason": "Unavailable in the current document state"
+            "disabledReason": "Select a layer first"
           },
           {
             "label": "-"
@@ -1114,7 +1114,7 @@
             "label": "Merge Down",
             "shortcut": "Ctrl+E",
             "disabled": true,
-            "disabledReason": "Open a document and select a layer first",
+            "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
           },
           {
@@ -2885,21 +2885,21 @@
               {
                 "label": "Cut Pixels at 75%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-75-percent",
                 "sideEffect": "destructive"
               },
               {
                 "label": "Cut Pixels at 50%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-50-percent",
                 "sideEffect": "destructive"
               },
               {
                 "label": "Cut Pixels at 25%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-25-percent",
                 "sideEffect": "destructive"
               }
@@ -2909,7 +2909,7 @@
             "label": "Copy Composite",
             "shortcut": "Ctrl+C",
             "disabled": true,
-            "disabledReason": "Unavailable in the current document state",
+            "disabledReason": "Open or create a document first",
             "commandId": "editor.edit.copy-composite",
             "sideEffect": "external"
           },
@@ -2920,21 +2920,21 @@
               {
                 "label": "Copy Composite at 75%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Open or create a document first",
                 "commandId": "editor.edit.copy-composite-at-75-percent",
                 "sideEffect": "external"
               },
               {
                 "label": "Copy Composite at 50%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Open or create a document first",
                 "commandId": "editor.edit.copy-composite-at-50-percent",
                 "sideEffect": "external"
               },
               {
                 "label": "Copy Composite at 25%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Open or create a document first",
                 "commandId": "editor.edit.copy-composite-at-25-percent",
                 "sideEffect": "external"
               }
@@ -3144,7 +3144,7 @@
             "label": "Free Transform",
             "shortcut": "Ctrl+T",
             "disabled": true,
-            "disabledReason": "Unavailable in the current document state"
+            "disabledReason": "Select a layer first"
           },
           {
             "label": "-"
@@ -3741,7 +3741,7 @@
             "label": "Merge Down",
             "shortcut": "Ctrl+E",
             "disabled": true,
-            "disabledReason": "Open a document and select a layer first",
+            "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
           },
           {
@@ -5490,21 +5490,21 @@
               {
                 "label": "Cut Pixels at 75%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-75-percent",
                 "sideEffect": "destructive"
               },
               {
                 "label": "Cut Pixels at 50%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-50-percent",
                 "sideEffect": "destructive"
               },
               {
                 "label": "Cut Pixels at 25%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-25-percent",
                 "sideEffect": "destructive"
               }
@@ -5745,7 +5745,7 @@
             "label": "Free Transform",
             "shortcut": "Ctrl+T",
             "disabled": true,
-            "disabledReason": "Unavailable in the current document state"
+            "disabledReason": "Select a layer first"
           },
           {
             "label": "-"
@@ -5788,66 +5788,66 @@
               {
                 "label": "Brightness-Contrast",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Levels",
                 "shortcut": "Ctrl+L",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Curves",
                 "shortcut": "Ctrl+M",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Shadows-Highlights",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Exposure",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Threshold",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Invert",
                 "shortcut": "Ctrl+I",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Linear Invert",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Desaturate",
                 "shortcut": "Shift+Ctrl+U",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Posterize",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Solarize",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Clarity",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               }
             ]
           },
@@ -5858,68 +5858,68 @@
                 "label": "Hue-Saturation",
                 "shortcut": "Ctrl+U",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Color Balance",
                 "shortcut": "Ctrl+B",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Selective Color",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Vibrance",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Color Temperature",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Black & White",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Channel Mixer",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Gradient Map",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Tritone",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Sepia",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Photo Filter",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Color Fill",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Split Toning",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               }
             ]
           },
@@ -5968,7 +5968,7 @@
           {
             "label": "Crop to Selection",
             "disabled": true,
-            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
+            "disabledReason": "Make a selection first (M)",
             "sideEffect": "destructive"
           },
           {
@@ -6324,7 +6324,7 @@
             "label": "Merge Down",
             "shortcut": "Ctrl+E",
             "disabled": true,
-            "disabledReason": "Open a document and select a layer first",
+            "disabledReason": "Select a layer first",
             "sideEffect": "destructive"
           },
           {
@@ -7162,25 +7162,25 @@
           {
             "label": "Feather…",
             "disabled": true,
-            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
+            "disabledReason": "Make a selection first (M)",
             "opensDialog": true
           },
           {
             "label": "Grow…",
             "disabled": true,
-            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
+            "disabledReason": "Make a selection first (M)",
             "opensDialog": true
           },
           {
             "label": "Shrink…",
             "disabled": true,
-            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
+            "disabledReason": "Make a selection first (M)",
             "opensDialog": true
           },
           {
             "label": "Border…",
             "disabled": true,
-            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
+            "disabledReason": "Make a selection first (M)",
             "opensDialog": true
           },
           {
