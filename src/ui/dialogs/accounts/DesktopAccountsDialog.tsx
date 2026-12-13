@@ -413,7 +413,7 @@ function PlannerNotice({ readiness, clis, canCheck, checking, actions, onCheck, 
         onClick={event => void signIn(event)}>{COPY.signIn}</button> : null}
       {reason === 'cant-tell' && canCheck ? <button type="button" className={BUTTON} disabled={checking} onClick={() => void onCheck()}>
         {checking ? COPY.checking : COPY.checkAgain}</button> : null}
-      {switchTo !== null ? <button type="button" className={BUTTON} onClick={event => void use(event)}>{COPY.usePlanner(plannerBaseName(switchTo))}</button> : null}
+      {switchTo !== null ? <button type="button" className={BUTTON} onClick={event => void use(event)}>{COPY.switchPlanner(plannerBaseName(switchTo))}</button> : null}
     </div>
     {note ? <p>{note}</p> : null}
   </div>;

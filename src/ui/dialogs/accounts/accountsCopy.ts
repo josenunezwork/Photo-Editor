@@ -57,7 +57,7 @@ export const ACCOUNTS_COPY = Object.freeze({
     configured: 'This Mac’s GPU models are set up.',
     'not-configured': null,
   } satisfies Record<DesktopEngineSetup['nativeModels'], string | null>,
-  usePlanner: (name: string) => `Use ${name}`,
+  switchPlanner: (name: string) => `Use ${name}`,
 });
 
 export const PROVIDER_NAMES = Object.freeze({ openai: 'OpenAI', gemini: 'Google Gemini' } satisfies Record<DesktopKeyProvider, string>);
