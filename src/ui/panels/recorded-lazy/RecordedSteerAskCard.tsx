@@ -132,7 +132,6 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
               <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-1 text-[10px]">{prompt}</pre>
             </details>
           ) : null}
-          <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.turns}</p>
           <div className="flex items-center gap-2">
             <button className={SMALL_BUTTON} disabled={busy || !source || !prompt} onClick={send} type="button">
               {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
