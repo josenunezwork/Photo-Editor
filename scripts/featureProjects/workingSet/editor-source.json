@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "052155e234023d6124414c5775f4a46e54f0064b",
-  "editorRevision": "052155e234023d6124414c5775f4a46e54f0064b",
+  "qualifiedBase": "3faa100f5d14bc74562038f6657ff19ff385c191",
+  "editorRevision": "3faa100f5d14bc74562038f6657ff19ff385c191",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "d1a8fb26357d09265699cff1d8d6116c5fc4650e26e240611f7e70d2281c5fd9",
-      "bytes": 195768
+      "sha256": "8d42724c2a9671ed6d24ce90e34b135281277c3921c15f64e1a6188a6691bcb4",
+      "bytes": 203399
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "ee3a2be15ecc755562e54fd5ad8b0e1bf73c03d9290ce69e22fa26602ec2025e",
-      "bytes": 63319
+      "sha256": "2f728e8b2a75e8897039685d5e380fbf7e7305e2af17a8d445993151cc92dc32",
+      "bytes": 63568
     },
     {
       "path": "scripts/ci-unit-gate.ts",
@@ -19571,8 +19571,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "62b98e6e124aceb6974bb6004fdc6d62bdc10d226f43d106d176eba6d8b8914c",
-      "bytes": 170536
+      "sha256": "f319368d67337f39ae10f6c206a411ac43091f822509ea660b204f3cd5a2a69a",
+      "bytes": 170924
     }
   ]
 }
