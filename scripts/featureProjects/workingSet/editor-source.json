@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d666344c4d515232c8729fb06d3ab745e76aaf29",
-  "editorRevision": "d666344c4d515232c8729fb06d3ab745e76aaf29",
+  "qualifiedBase": "2102abbabeb4324d2e6bb7f24e17057ad1ffad8c",
+  "editorRevision": "2102abbabeb4324d2e6bb7f24e17057ad1ffad8c",
   "files": [
     {
       "path": "index.html",
@@ -17656,8 +17656,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "f50bf6128bd27a016900ea269237280d884e7fd49e812ba4332742796a553fb7",
-      "bytes": 226945
+      "sha256": "ea165c5f3315ce78fdc26b80aae8d02e4decc657fcc3ff89f1267bd90eac602b",
+      "bytes": 227256
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -19251,13 +19251,13 @@
     },
     {
       "path": "src/ui/projects/recorded-lazy/ProjectRunAutomationPicker.tsx",
-      "sha256": "6061417a8812629ebcc1068a653bea893996b654de275d9ab68a879d4568a915",
-      "bytes": 3251
+      "sha256": "49f951bec867507adbb43dfeb24aba0ee3f19df81e0cd157c91c4b3e6644592e",
+      "bytes": 4409
     },
     {
       "path": "src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts",
-      "sha256": "79ea5c932147d0c1708dbaba8ecb1d6e9425ef6d34256d0e3415db137b884929",
-      "bytes": 990
+      "sha256": "54f52ce6b13d0f245920befb8a183917a831851f9820d62490fd4dabf27d61aa",
+      "bytes": 1082
     },
     {
       "path": "src/ui/projects/recorded-lazy/projectRunAutomationModel.ts",
