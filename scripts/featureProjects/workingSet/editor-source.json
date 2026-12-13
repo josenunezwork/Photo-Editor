@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e734276c505a32c0fc71c54846b25aefabd7e003",
-  "editorRevision": "e734276c505a32c0fc71c54846b25aefabd7e003",
+  "qualifiedBase": "29176138291673420221bfde95e150e4a87a9a17",
+  "editorRevision": "29176138291673420221bfde95e150e4a87a9a17",
   "files": [
     {
       "path": "index.html",
@@ -7846,8 +7846,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedReplay.ts",
-      "sha256": "74ef5aeeab37fbc2c3fe88ab0dca17594d97ef7467e38b3abbad4458c3173188",
-      "bytes": 4263
+      "sha256": "1f8598088b33351447469e602a927f52498c6d207cd0825af611dd365da93280",
+      "bytes": 4193
     },
     {
       "path": "src/lib/automation/recorded/recordedRoleAtlas.ts",
@@ -7866,8 +7866,8 @@
     },
     {
       "path": "src/lib/automation/recorded/useRecordedReplayDraft.ts",
-      "sha256": "2c057b99d725b60e23276b828b2ee6570bf942cec56a3e2b479822cb675501a9",
-      "bytes": 6412
+      "sha256": "e475170dda7dd83a2f5db7be5282fc5af82597324454e1347864fcd34f9a10cd",
+      "bytes": 6933
     },
     {
       "path": "src/lib/automation/spatial/approvedMaskAuthority.ts",
