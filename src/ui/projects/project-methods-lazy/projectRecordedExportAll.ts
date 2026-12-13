@@ -76,10 +76,22 @@ const STAGED_QUEUE_CAP = 1024 * 1024;
 interface StagedZip {
   readonly write: (chunk: Uint8Array) => void;
   /** Waits for the disk once queued bytes pass the cap; throws the first write error so the export stops promptly. */
-  readonly drain: () => Promise<void>;
+  readonly drain: (signal: AbortSignal) => Promise<void>;
   /** Resolves once every queued write landed and the file closed; rejects with the first write error. */
-  readonly finish: () => Promise<File>;
+  readonly finish: (signal: AbortSignal) => Promise<File | null>;
   readonly discard: () => Promise<void>;
+}
+
+/** True when the promise settled first, false when the signal aborted first; a stuck write cannot hold Cancel. */
+async function settledBeforeAbort(promise: Promise<unknown>, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return false;
+  let onAbort = () => {};
+  const aborted = new Promise<false>(resolve => { onAbort = () => resolve(false); signal.addEventListener('abort', onAbort, { once: true }); });
+  try {
+    return await Promise.race([promise.then(() => true as const), aborted]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
 }
 
 /** Opens a temp file in origin-private storage for the zip; null when storage or `createWritable` is unavailable. */
@@ -114,14 +126,14 @@ async function openStagedZip(storage: StorageManager | undefined): Promise<Stage
             .catch((error: unknown) => { if (!failed) { failed = true; failure = error; } })
             .finally(() => { queued -= copy.byteLength; });
         },
-        async drain() {
+        async drain(signal) {
           if (failed) throw failure;
           if (queued <= STAGED_QUEUE_CAP) return;
-          await queue;
+          if (!await settledBeforeAbort(queue, signal)) return;
           if (failed) throw failure;
         },
-        async finish() {
-          await queue;
+        async finish(signal) {
+          if (!await settledBeforeAbort(queue, signal)) return null;
           if (failed) throw failure;
           await writer.close();
           return handle.getFile();
@@ -204,7 +216,7 @@ async function openStagedZip(storage: StorageManager | undefined): Promise<Stage
           const entry = new ZipPassThrough(name);
           zip!.add(entry);
           entry.push(bytes, true);
-          await staged?.drain();
+          await staged?.drain(deps.signal);
         }
         written += 1;
       }
@@ -215,10 +227,10 @@ async function openStagedZip(storage: StorageManager | undefined): Promise<Stage
     if (zip && !cancelled && written > 0) {
       zip.end();
       if (zipError) throw zipError;
-      const archive = staged ? await staged.finish() : new Blob(parts, { type: 'application/zip' });
+      const archive = staged ? await staged.finish(deps.signal) : new Blob(parts, { type: 'application/zip' });
       // finish() awaits the disk, so Cancel may have been pressed meanwhile: a cancelled zip is never offered.
       cancelled = deps.signal.aborted;
-      if (!cancelled) {
+      if (!cancelled && archive) {
         deps.download(archive, 'ready-photos.zip');
         keepStaged = true;
       }

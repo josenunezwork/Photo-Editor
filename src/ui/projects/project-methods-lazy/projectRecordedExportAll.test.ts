@@ -426,4 +426,28 @@ describe('staged zip: review round 1 cases', () => {
     ]);
     expect(outcome).toBe('returned');
   });
+
+  const stuckStore = () => stagedOpfs({ write: () => new Promise<void>(() => {}) });
+  const raceRun = (run: Promise<unknown>) => Promise.race([
+    run.then(() => 'returned', () => 'rejected'),
+    new Promise(resolve => setTimeout(() => resolve('hung'), 500)),
+  ]);
+
+  it('H2 cancel returns when a disk write is stuck and photos exceed the queue cap', async () => {
+    const controller = new AbortController();
+    const { deps: d, downloads } = stagedDeps({ storage: stuckStore().storage, signal: controller.signal, encode: () => new Uint8Array(2 * 1024 * 1024) });
+    const run = exportAllRecordedReady(stagedRows(3), d);
+    setTimeout(() => controller.abort(), 20);
+    expect(await raceRun(run)).toBe('returned');
+    expect(downloads).toHaveLength(0);
+  });
+
+  it('H3 cancel returns when a disk write is stuck while finish waits', async () => {
+    const controller = new AbortController();
+    const { deps: d, downloads } = stagedDeps({ storage: stuckStore().storage, signal: controller.signal });
+    const run = exportAllRecordedReady(stagedRows(3), d);
+    setTimeout(() => controller.abort(), 20);
+    expect(await raceRun(run)).toBe('returned');
+    expect(downloads).toHaveLength(0);
+  });
 });
