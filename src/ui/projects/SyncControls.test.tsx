@@ -43,13 +43,17 @@ import {
   CLOUD_BACKUP_CHECKING,
   CLOUD_BACKUP_CHECK_FAILED,
   CLOUD_BACKUP_CHECK_RETRY,
-  CLOUD_COPY_RETAINED,
+  CLOUD_BACKUP_NOW,
+  CLOUD_COPY_KEPT,
   CLOUD_DELETE_COPY,
   CLOUD_DELETE_PENDING,
   CLOUD_PROJECT_CONTENT_UNAVAILABLE,
   CLOUD_PROJECT_DELETE_FAILED,
   CLOUD_PROJECTS_REFRESH_FAILED,
+  CLOUD_RETRY_BACKUP,
   CLOUD_RETRY_DELETE_COPY,
+  cloudLinkedFilesNote,
+  cloudTurnOffBody,
 } from './syncCopy';
 
 vi.stubGlobal('ResizeObserver', class {
@@ -164,6 +168,32 @@ describe('Cloud backup authority controls', () => {
     ).toBe(detail);
   });
 
+  it('uses Title Case backup buttons, plain linked-file wording and a one-sentence turn-off dialog', () => {
+    controls.state.syncAuthorityReady = true;
+    controls.state.syncAuthorityByProjectId = { [project.id]: true };
+    const linked = {
+      ...project,
+      documents: [{ source: { kind: 'handle' } }, { source: { kind: 'folder' } }] as unknown as LibraryProject['documents'],
+    };
+    const view = renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={linked} />);
+    expect(screen.getByRole('button', { name: 'Back Up Now' })).toBeTruthy();
+    expect(CLOUD_BACKUP_NOW).toBe('Back Up Now');
+    const note = view.container.querySelector('[data-cloud-handle-note]')?.textContent;
+    expect(note).toBe(cloudLinkedFilesNote(2));
+    expect(note).toBe("2 photos are linked files on this device and aren’t backed up. Save them in the project to include them.");
+    expect(note).not.toMatch(/snapshot/i);
+    expect(cloudLinkedFilesNote(1)).toMatch(/^1 photo is a linked file/);
+
+    fireEvent.click(screen.getByRole('switch'));
+    expect(screen.getByText(cloudTurnOffBody('Project'))).toBeTruthy();
+    expect(cloudTurnOffBody('Project')).toBe('Keep the cloud copy of “Project”, or delete it? Your project stays on this device either way.');
+
+    view.unmount();
+    renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={{ ...project, sync: { ...project.sync!, lastError: 'boom' } }} />);
+    expect(screen.getByRole('button', { name: 'Retry Backup' }).textContent).toBe(CLOUD_RETRY_BACKUP);
+    expect(CLOUD_RETRY_BACKUP).toBe('Retry Backup');
+  });
+
   it('manages a retained copy only for the exact current-account disabled authority', () => {
     controls.state.syncAuthorityReady = true;
     controls.state.syncAuthorityByProjectId = { [project.id]: false };
@@ -178,14 +208,14 @@ describe('Cloud backup authority controls', () => {
       <CloudBackupSection onDialogOpenChange={() => undefined} project={retained} />,
     );
 
-    expect(screen.getByText(CLOUD_COPY_RETAINED)).toBeTruthy();
+    expect(screen.getByText(CLOUD_COPY_KEPT)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: CLOUD_DELETE_COPY }));
     expect(disableBackup).toHaveBeenCalledWith(project.id, { deleteRemote: true });
 
     rendered.unmount();
     controls.state.syncAuthorityAccountId = 'account-b';
     renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={retained} />);
-    expect(screen.queryByText(CLOUD_COPY_RETAINED)).toBeNull();
+    expect(screen.queryByText(CLOUD_COPY_KEPT)).toBeNull();
     expect(screen.queryByRole('button', { name: CLOUD_DELETE_COPY })).toBeNull();
   });
 
@@ -293,7 +323,7 @@ describe('Cloud backup authority controls', () => {
     expect(screen.getByText(CLOUD_PROJECT_CONTENT_UNAVAILABLE)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Delete Historical project from cloud' }));
     const confirmation = screen.getByRole('alertdialog', { name: 'Delete From Cloud?' });
-    const confirm = within(confirmation).getByRole('button', { name: 'Delete from cloud' });
+    const confirm = within(confirmation).getByRole('button', { name: 'Delete from Cloud' });
 
     fireEvent.click(confirm);
     await waitFor(() => {
