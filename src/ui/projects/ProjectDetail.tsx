@@ -5,7 +5,7 @@ import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { CatalogueBand, useCatalogueDelivery } from './catalogue-flow/CatalogueBand';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
-import { projectDeliverableDocuments } from './projectDeliverableDocuments';
+import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
 import { catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueStage } from './catalogue-flow/catalogueStage';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
@@ -225,6 +225,12 @@ import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 import { projectImportFeedback, type ProjectImportResultTicket, type ProjectImportRoute } from './projectImportResultModel';
 
 /** The "Add files…" picker: the shared single-image list plus the layered formats project import reads. */
+/** The receipt's scope name for a one-click export of every deliverable photo. */
+const QUICK_EXPORT_SCOPE_NAMES = {
+  all: PROJECT_BATCH_EXPORT_COPY.photoScopes.all,
+  'except-rejects': CATALOGUE_BAND_COPY.exportExceptRejectsScope,
+  finished: CATALOGUE_BAND_COPY.exportFinishedScope,
+} as const;
 const PROJECT_FILE_INPUT_ACCEPT = [...RASTER_IMAGE_EXTENSIONS, '.psd', '.psb', '.ora', '.gimpshop'].join(',');
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -2189,11 +2195,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const quickExportKind = stageModel.stage !== 'export-problem'
     && (stageModel.primary?.kind === 'export' || stageModel.primary?.kind === 'export-changed') ? stageModel.primary.kind : null;
   const quickExportCode = useCatalogueQuickExport(quickExportKind !== null);
+  const quickExportRejects = useMemo(() => {
+    if (quickExportKind !== 'export') return null;
+    return withoutCulledRejects(projectDeliverableDocuments(exportableProjectDocuments, photoLookStates));
+  }, [exportableProjectDocuments, photoLookStates, quickExportKind]);
   const quickExportDocuments = useMemo(() => {
-    if (quickExportKind === 'export') return projectDeliverableDocuments(exportableProjectDocuments, photoLookStates);
+    if (quickExportRejects) return quickExportRejects.documents;
     const changedIds = quickExportKind === 'export-changed' && delivery?.changed ? new Set(delivery.changed.map(ref => ref.id)) : null;
     return changedIds ? exportableProjectDocuments.filter(ref => changedIds.has(ref.id)) : [];
-  }, [delivery?.changed, exportableProjectDocuments, photoLookStates, quickExportKind]);
+  }, [delivery?.changed, exportableProjectDocuments, quickExportKind, quickExportRejects]);
   // Read on each render (one small local read): the export dialog rewrites the remembered settings when it confirms.
   const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
@@ -2213,8 +2223,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       namingUniverse: exportableProjectDocuments,
       projectName: project.name,
       scope: kind === 'export-changed' ? PROJECT_BATCH_EXPORT_COPY.photoScopes.changed
-        : quickExportDocuments.length === exportableProjectDocuments.length ? PROJECT_BATCH_EXPORT_COPY.photoScopes.all
-          : CATALOGUE_BAND_COPY.exportFinishedScope,
+        : QUICK_EXPORT_SCOPE_NAMES[quickExportScopeKind(quickExportDocuments.length, exportableProjectDocuments.length,
+          quickExportRejects?.rejectsLeftOut ?? 0)],
       lookStates: photoLookStates,
       fixKinds: photoFixKinds,
     });

@@ -15,3 +15,27 @@ export function projectDeliverableDocuments(
     return state !== 'ready' && state !== 'needs-check';
   });
 }
+
+const isRejected = (ref: LibraryDocumentRef) => (ref as LibraryDocumentRef & { readonly flag?: unknown }).flag === 'reject';
+
+/**
+ * The one-click export leaves culled rejects out when the photos hold both rejects and others, as the export dialog's
+ * "All except rejects" default does. All rejects, or none, export as before. `rejectsLeftOut` is how many went.
+ */
+export function withoutCulledRejects(documents: readonly LibraryDocumentRef[]): {
+  readonly documents: readonly LibraryDocumentRef[];
+  readonly rejectsLeftOut: number;
+} {
+  const kept = documents.filter(ref => !isRejected(ref));
+  return kept.length === 0 || kept.length === documents.length ? { documents, rejectsLeftOut: 0 }
+    : { documents: kept, rejectsLeftOut: documents.length - kept.length };
+}
+
+/**
+ * Which scope name a one-click export of every deliverable photo records: everything, everything but culled rejects,
+ * or only the finished photos (some held or needing a check stayed out too).
+ */
+export function quickExportScopeKind(exported: number, exportable: number, rejectsLeftOut: number): 'all' | 'except-rejects' | 'finished' {
+  if (exported === exportable) return 'all';
+  return rejectsLeftOut > 0 && exported + rejectsLeftOut === exportable ? 'except-rejects' : 'finished';
+}
