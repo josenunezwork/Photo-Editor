@@ -85,8 +85,6 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   return <div className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] animate-slide-up-fade [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
     <section aria-label={COPY.select} className="floating-material flex min-h-10 flex-wrap items-center gap-1 rounded-floating border border-border px-1.5 py-1 shadow-[0_8px_24px_var(--shadow-floating)]" data-project-selection-bar="true">
       {active ? <>
-        <span hidden id={selectFirstId}>{COPY.selectFirst}</span>
-        <span hidden id={notReadyId}>{PROJECT_EDITOR_NOT_READY_REFUSAL}</span>
         {clearButton}
         <span aria-live="polite" aria-atomic="true" className="numeric px-1 text-[12px] font-medium text-primary" data-project-selection-count="true">{COPY.selected(total, hidden)}</span>
         {busyTitle ? <span className="px-1 text-[12px] text-secondary" data-project-selection-busy="true" role="status">{busyTitle}</span> : null}
@@ -213,5 +211,8 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
         </DropdownMenu.Root>
       </> : null}
     </section>
+    {/* Descriptions for the refused buttons; kept outside the bar so its row holds only controls. */}
+    <span hidden id={selectFirstId}>{COPY.selectFirst}</span>
+    <span hidden id={notReadyId}>{PROJECT_EDITOR_NOT_READY_REFUSAL}</span>
   </div>;
 }
