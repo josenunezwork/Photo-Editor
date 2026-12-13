@@ -391,7 +391,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
           <strong>{title(row.photoId)}</strong> · {(() => {
             const sentence = COPY.reasons(row.confidence.reasons);
             const [kind, Icon] = reasonGlyph(row.confidence.reasons);
-            return <span className="inline-flex items-center gap-1"><span data-glyph={kind} title={sentence} className="inline-flex"><Icon {...GLYPH} /></span>{sentence}</span>;
+            return <span className="inline-flex items-center gap-1"><span data-glyph={kind} className="inline-flex"><Icon {...GLYPH} /></span>{sentence}</span>;
           })()}
           {onOpenInAsk ? <button className={`${BUTTON} ml-2`} type="button" disabled={busy} title={PROJECT_METHODS_COPY.openInAskHelp}
             onClick={() => onOpenInAsk(row.photoId)}>{PROJECT_METHODS_COPY.openInAsk}</button> : null}

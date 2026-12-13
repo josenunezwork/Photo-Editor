@@ -112,7 +112,7 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore
         <span className="text-[12px] text-primary">{step.say}</span>
       </div>
       {step.status === 'cannot-repeat' ? (
-        <p className="flex items-start gap-1 text-[11px] text-secondary" data-step-status="cannot-repeat" title={RECORDED_STEP_STATUS_COPY['cannot-repeat']}>
+        <p className="flex items-start gap-1 text-[11px] text-secondary" data-step-status="cannot-repeat">
           <Ban aria-hidden="true" className="mt-px h-3 w-3 shrink-0" />
           <span>{RECORDED_STEP_STATUS_COPY['cannot-repeat']}</span>
         </p>

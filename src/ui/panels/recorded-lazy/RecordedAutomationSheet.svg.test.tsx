@@ -46,7 +46,7 @@ it('status words become icons with the sentence kept for title and screen reader
   const cannot = row('Stuck').querySelector('[data-step-status="cannot-repeat"]') as HTMLElement;
   expect(cannot.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   expect(cannot.textContent).toBe(RECORDED_STEP_STATUS_COPY['cannot-repeat']);
-  expect(cannot.getAttribute('title')).toBe(RECORDED_STEP_STATUS_COPY['cannot-repeat']);
+  expect(cannot.hasAttribute('title')).toBe(false);
 });
 
 it('delete is a trash icon button with its name unchanged, and the empty list draws a small picture', () => {
@@ -68,4 +68,12 @@ it('needs-decision cue is readable and described without a mouse', () => {
   const select = screen.getByRole('combobox', { name: 'Where: Fixed' });
   const described = document.getElementById(select.getAttribute('aria-describedby') ?? '');
   expect(described?.textContent).toBe(RECORDED_STEP_STATUS_COPY['needs-decision']);
+});
+
+it('no element shows a sentence that is also its own title', () => {
+  render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={steps} onClose={() => undefined} raster={null} />);
+  const dupes = Array.from(document.querySelectorAll('[title]')).filter((n) => (n.textContent ?? '').trim() === n.getAttribute('title'));
+  expect(dupes.map((n) => n.getAttribute('title'))).toEqual([]);
+  const cannot = row('Stuck').querySelector('[data-step-status="cannot-repeat"]') as HTMLElement;
+  expect(cannot.textContent).toBe(RECORDED_STEP_STATUS_COPY['cannot-repeat']);
 });
