@@ -11,7 +11,7 @@ import type * as RecordedPrograms from '@/ui/projects/recorded-lazy/projectRunAu
 import type * as RecordedRoute from '@/ui/projects/recorded-lazy/projectRunAutomationRoute';
 import type * as RecordedProjectRun from '@/lib/automation/recorded/recordedProjectRun';
 import type { RecordedProjectPhotoReaderV1, RecordedProjectRunRowV1 } from '@/lib/automation/recorded/recordedProjectRun';
-import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1, type RecordedHoldReasonKeyV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
+import { RECORDED_HOLD_REASON_COPY, type RecordedHoldReasonKeyV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import { ProjectRunAutomationRefusal } from '@/ui/projects/recorded-lazy/ProjectRunAutomationPicker';
 import { PROJECT_RUN_AUTOMATION_COPY as RUN_COPY } from '@/ui/projects/recorded-lazy/projectRunAutomationCopy';
 import type { ProjectRoleBatchRow, ProjectRolePhotoReader } from '@/lib/automation/generalImage/projectRoleBatch';
@@ -56,7 +56,7 @@ function reasonGlyph(reasons: readonly string[]): readonly [string, LucideIcon] 
 const RECORDED_PEOPLE = new Set(['has-person']);
 const RECORDED_OUTLINE = new Set(['part-missing', 'part-ambiguous', 'more-than-one-product']);
 /** Text steps the renderer held (does not fit, or its font is missing and it needs the editor). */
-const RECORDED_TEXT = new Set(['text-does-not-fit', 'font-missing']);
+const RECORDED_TEXT = new Set(['text-does-not-fit']);
 function recordedReasonGlyph(reasons: readonly string[], textStep = false): readonly [string, LucideIcon] {
   if (reasons.some(reason => RECORDED_TEXT.has(reason) || (textStep && reason === 'needs-the-app'))) return ['text', Type];
   if (reasons.some(reason => RECORDED_PEOPLE.has(reason))) return ['person', User];
@@ -65,26 +65,17 @@ function recordedReasonGlyph(reasons: readonly string[], textStep = false): read
 }
 /** Held photos grouped by reason, first-seen order: each sentence is shown once, with the photos it held. */
 function recordedHoldGroups(rows: readonly RecordedProjectRunRowV1[], textStepIds: ReadonlySet<string>) {
-  // Lines are keyed by the sentence shown, so no sentence is ever on two lines (a missing font gets one line per family).
-  const sentenceOf = (hold: Readonly<{ reason: RecordedHoldReasonKeyV1; font?: string }>) =>
-    // The recorded sentence says "open the photo"; here the button beside it says Open in editor.
-    hold.reason === 'needs-the-app' ? RUN_COPY.heldNeedsEditor
-      : hold.reason === 'font-missing' && hold.font !== undefined ? recordedFontMissingSentenceV1(hold.font) : RECORDED_HOLD_REASON_COPY[hold.reason];
-  const groups = new Map<string, { reason: RecordedHoldReasonKeyV1; photoIds: string[] }>();
-  const onText = new Set<string>();
-  for (const row of rows) {
-    const seen = new Set<string>();
-    for (const hold of row.holds) {
-      const key = sentenceOf(hold);
-      if (textStepIds.has(hold.stepId)) onText.add(key);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const group = groups.get(key) ?? { reason: hold.reason, photoIds: [] };
-      group.photoIds.push(row.photoId);
-      groups.set(key, group);
-    }
+  const groups = new Map<RecordedHoldReasonKeyV1, string[]>();
+  const onText = new Set<RecordedHoldReasonKeyV1>();
+  for (const row of rows) for (const reason of new Set(row.holds.map(hold => hold.reason))) {
+    groups.set(reason, [...groups.get(reason) ?? [], row.photoId]);
   }
-  return [...groups].map(([sentence, { reason, photoIds }]) => ({ key: sentence, reason, photoIds, textStep: onText.has(sentence), sentence }));
+  for (const row of rows) for (const hold of row.holds) if (textStepIds.has(hold.stepId)) onText.add(hold.reason);
+  return [...groups].map(([reason, photoIds]) => ({
+    reason, photoIds, textStep: onText.has(reason),
+    // The recorded sentence says "open the photo"; here the button beside it says Open in editor.
+    sentence: reason === 'needs-the-app' ? RUN_COPY.heldNeedsEditor : RECORDED_HOLD_REASON_COPY[reason],
+  }));
 }
 /** Three sample slots, one filled (24 grid, stroke 2, currentColor). */
 const SamplesGlyph = () => <svg data-glyph="samples" aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
@@ -373,9 +364,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       </details> : null}
       {recipeHeld.length ? <div className="grid gap-1">
         <h4 className="flex items-center gap-1 text-xs font-medium"><CirclePause data-glyph="held" {...GLYPH} />{COPY.held}</h4>
-        {recordedHoldGroups(recipeHeld, new Set(automation.steps.filter(step => step.kind === 'document' && step.literal.type === 'add-text-layer').map(step => step.id))).map(({ key, reason, photoIds, sentence, textStep }) => {
+        {recordedHoldGroups(recipeHeld, new Set(automation.steps.filter(step => step.kind === 'document' && step.literal.type === 'add-text-layer').map(step => step.id))).map(({ reason, photoIds, sentence, textStep }) => {
           const [kind, Icon] = recordedReasonGlyph([reason], textStep);
-          return <details key={key} className="text-xs">
+          return <details key={reason} className="text-xs">
             <summary className="focus-ring cursor-pointer"><span data-glyph={kind} className="mr-1 inline-flex align-[-2px]"><Icon {...GLYPH} /></span>{RUN_COPY.heldGroup(sentence, photoIds.length)}</summary>
             <ul className="grid max-h-48 gap-1 overflow-y-auto pl-5">{photoIds.map(photoId => <li key={photoId} className="flex flex-wrap items-center gap-2">
               <span>{title(photoId)}</span>

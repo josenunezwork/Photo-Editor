@@ -2,14 +2,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { recordedFontMissingSentenceV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
 import { RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1 } from '@/lib/automation/recorded/recordedDocumentRender';
 import { RECORDED_AUTOMATIONS_STORAGE_KEY } from '@/lib/automation/recorded/recordedAutomationStorage';
 import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 
 import type { LibraryProject } from '@/lib/library/types';
-import { createTextContent } from '@/model/Layer';
 import { ProjectRoleMethods } from '@/ui/projects/project-methods-lazy/ProjectRoleMethods';
 import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from '@/ui/projects/project-methods-lazy/projectRoleMethodCopy';
 
@@ -226,10 +224,9 @@ describe('a text automation on a whole project, real recorded runner (rec-textru
     localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([textAuto]));
     render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Sale caption" recipeAutomationId="cap" readSource={readSource} onOpenInEditor={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: PROJECT_RUN_AUTOMATION_COPY.recipeRun }));
-    const sentence = recordedFontMissingSentenceV1(createTextContent(1, 1).fontFamily);
-    const line = await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.heldGroup(sentence, 2), {}, { timeout: 10_000 });
-    expect(screen.queryByText(new RegExp(PROJECT_RUN_AUTOMATION_COPY.heldNeedsEditor))).toBeNull();
-    expect(document.querySelectorAll('[title*="available on this device"]')).toHaveLength(0);
+    const line = await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.heldGroup(PROJECT_RUN_AUTOMATION_COPY.heldNeedsEditor, 2), {}, { timeout: 10_000 });
+    expect(screen.getAllByText(new RegExp(PROJECT_RUN_AUTOMATION_COPY.heldNeedsEditor))).toHaveLength(1);
+    expect(document.querySelectorAll(`[title*="${PROJECT_RUN_AUTOMATION_COPY.heldNeedsEditor}"]`)).toHaveLength(0);
     expect(line.querySelector('[data-glyph="text"]')).toBeTruthy();
   }, 30_000);
 });
