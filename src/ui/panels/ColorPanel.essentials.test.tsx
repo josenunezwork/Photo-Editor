@@ -203,6 +203,6 @@ describe('Color panel More state', () => {
   it('summarises only what is present', () => {
     expect(colorPanelMoreSummary({ lastPickHex: null, pinnedCount: 0, savedCount: 0 })).toBe('');
     expect(colorPanelMoreSummary({ lastPickHex: '#abcdef', pinnedCount: 1, savedCount: 3 }))
-      .toBe(['Last pick #ABCDEF', '1 pinned readout', '3 saved colors'].join(' · '));
+      .toBe(['Last pick #ABCDEF', '1 saved pick', '3 saved colors'].join(' · '));
   });
 });
