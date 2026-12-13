@@ -28,13 +28,13 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('askRecipientLabelV1', () => {
   it('drops version numbers and says how it is sent', () => {
-    expect(askRecipientLabelV1({ id: 'claude', kind: 'cli', label: 'Claude Code 2.1.37 CLI', billing: 'own-account', availability: 'offered' })).toBe('Claude Code (your sign-in)');
-    expect(askRecipientLabelV1({ id: 'codex', kind: 'cli', label: 'Codex (v0.46.0)', billing: 'own-account', availability: 'offered' })).toBe('Codex (your sign-in)');
-    expect(askRecipientLabelV1({ id: 'claude', kind: 'cli', label: 'Claude Code (your Claude sign-in)', billing: 'own-account', availability: 'offered' })).toBe('Claude Code (your sign-in)');
-    expect(askRecipientLabelV1({ id: 'o', kind: 'local', label: 'Ollama v0.12.3', billing: 'free', availability: 'offered' })).toBe('Ollama (stays on this Mac)');
+    expect(askRecipientLabelV1({ id: 'claude', label: 'Claude Code 2.1.37 CLI', billing: 'own-account' })).toBe('Claude Code (your sign-in)');
+    expect(askRecipientLabelV1({ id: 'codex', label: 'Codex (v0.46.0)', billing: 'own-account' })).toBe('Codex (your sign-in)');
+    expect(askRecipientLabelV1({ id: 'claude', label: 'Claude Code (your Claude sign-in)', billing: 'own-account' })).toBe('Claude Code (your sign-in)');
+    expect(askRecipientLabelV1({ id: 'o', label: 'Ollama v0.12.3', billing: 'free' })).toBe('Ollama (stays on this Mac)');
   });
   it('keeps a web label, which already names the key', () => {
-    expect(askRecipientLabelV1({ id: 'web-openai', kind: 'cli', label: 'OpenAI (your own key, sent from this browser)', billing: 'own-account', availability: 'offered' })).toBe('OpenAI (your own key, sent from this browser)');
+    expect(askRecipientLabelV1({ id: 'web-openai', label: 'OpenAI (your own key, sent from this browser)', billing: 'own-account' })).toBe('OpenAI (your own key, sent from this browser)');
   });
 });
 
