@@ -22,3 +22,8 @@ export interface ProjectRunAutomationRouteV1 {
   readonly route: 'role-method' | 'recipe-batch';
   readonly repeatGoal: string;
 }
+
+/** The quiet line for stored rows this version skips (kept in storage, never shown as choices). */
+export function projectRunAutomationUnreadableRowsCopy(count: number): string {
+  return `${count} saved automation${count === 1 ? '' : 's'} can't be opened in this version.`;
+}
