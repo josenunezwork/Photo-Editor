@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8ea091456c761829278ea634b7b540026384719a",
-  "editorRevision": "8ea091456c761829278ea634b7b540026384719a",
+  "qualifiedBase": "e1581a0c16b12fe07c08330f300fa9aff370c718",
+  "editorRevision": "e1581a0c16b12fe07c08330f300fa9aff370c718",
   "files": [
     {
       "path": "index.html",
@@ -17591,8 +17591,8 @@
     },
     {
       "path": "src/ui/projects/CullMode.tsx",
-      "sha256": "332e5c2beb33307b04704e95ec069b10c76dbf256725822a2fcb2383176986dc",
-      "bytes": 51367
+      "sha256": "494634a984d30aa3a7952218acc9611ab2c14aafd882986ba4a279e990e57adb",
+      "bytes": 52045
     },
     {
       "path": "src/ui/projects/CullPreviewCanvas.tsx",
@@ -17671,8 +17671,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "60221b1e959d5dc86bf12c9cf1ac8c0c77c17c4730602d77c8673225b0007d30",
-      "bytes": 227404
+      "sha256": "ee3ce649e9aa1a030cd5418d09817faa35df8937f0a7c04502441f9c9ebb836c",
+      "bytes": 229060
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -18091,8 +18091,8 @@
     },
     {
       "path": "src/ui/projects/cullModeCopy.ts",
-      "sha256": "04a6fc2b8bfb39b3bbe4e546bff3c2c5f47286eb033862c7f3840f0f4cd305b0",
-      "bytes": 2464
+      "sha256": "7179c3da6a92638d0d163090c330c390a1a216a090b75f4df9f215003b6d8545",
+      "bytes": 3479
     },
     {
       "path": "src/ui/projects/cullPersistenceCopy.ts",
@@ -19031,8 +19031,8 @@
     },
     {
       "path": "src/ui/projects/projectDetailCopy.ts",
-      "sha256": "060e970126d681598eae71e0ec70d5b0b62a84ef71db13420f581b00bb9d9187",
-      "bytes": 13678
+      "sha256": "c5b5e08f6912fec5472d336858d898adf6ccf9a46cec107f1791f00d5cbd4740",
+      "bytes": 13967
     },
     {
       "path": "src/ui/projects/projectDetailEscape.ts",
@@ -19301,8 +19301,8 @@
     },
     {
       "path": "src/ui/projects/refusedProjectControlCopy.ts",
-      "sha256": "c2c9c8ec42f5c582133aca5a246bed2ed65387cb690c2a50e0ed920d63c5f77b",
-      "bytes": 2093
+      "sha256": "a1def671ae32ab7fe84bc67878c5082efd9c7310f7d112aa692967a9e141879d",
+      "bytes": 2287
     },
     {
       "path": "src/ui/projects/rejectRemovalResultModel.ts",
