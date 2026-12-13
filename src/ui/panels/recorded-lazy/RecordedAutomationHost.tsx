@@ -95,8 +95,8 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
   const reason = refusal ?? (status.ok ? null : status.reason);
   if (reason) {
     return (
-      <div className="flex min-w-0 shrink-0 items-center gap-1" role="status">
-        <span className="max-w-[9rem] truncate whitespace-nowrap text-[11px] text-secondary" title={RECORDED_SHEET_COPY[reason]}>
+      <div className="flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap" role="status">
+        <span className="min-w-0 truncate whitespace-nowrap text-[11px] text-secondary" title={RECORDED_SHEET_COPY[reason]}>
           <span aria-hidden="true">{RECORDED_SHEET_COPY.stoppedShort[reason]}</span>
           <span className="sr-only">{RECORDED_SHEET_COPY[reason]}</span>
         </span>
@@ -119,9 +119,9 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
   };
 
   return (
-    <div className="flex shrink-0 items-center gap-1 whitespace-nowrap" role="status">
+    <div className="flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap" role="status">
       <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-danger-action" />
-      <span className="text-[11px] text-primary" title={recordingStepsLabelV1(status.ok ? status.count : 0)}>
+      <span className="min-w-0 truncate text-[11px] text-primary" data-recording-label="" title={recordingStepsLabelV1(status.ok ? status.count : 0)}>
         <span aria-hidden="true">{recordingStepsShortV1(status.ok ? status.count : 0)}</span>
         <span className="sr-only">{recordingStepsLabelV1(status.ok ? status.count : 0)}</span>
       </span>
