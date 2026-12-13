@@ -39,8 +39,30 @@ import {
   CLOUD_BACKUP_CHECK_RETRY,
   CLOUD_BACKUP_LOCAL_ONLY,
   CLOUD_BACKUP_UNAVAILABLE,
-  CLOUD_COPY_RETAINED,
+  CLOUD_COPY_KEPT,
+  CLOUD_ACTION_IN_PROGRESS,
+  CLOUD_BACKUP_HEADING,
+  CLOUD_BACKUP_IN_PROGRESS,
+  CLOUD_BACKUP_NOW,
+  CLOUD_BACKUP_TOGGLE_LABEL,
+  CLOUD_CANCEL,
   CLOUD_DELETE_COPY,
+  CLOUD_DELETE_FROM_CLOUD,
+  CLOUD_DELETE_FROM_CLOUD_TITLE,
+  CLOUD_DISMISS,
+  CLOUD_DOWNLOAD,
+  CLOUD_KEEP_COPY,
+  CLOUD_REFRESHING,
+  CLOUD_REFRESH_LABEL,
+  CLOUD_RETRY_BACKUP,
+  CLOUD_RETRY_BACKUP_LABEL,
+  CLOUD_TURN_OFF_TITLE,
+  cloudBackupSrLabel,
+  cloudDeleteLabel,
+  cloudDeleteRemoteBody,
+  cloudDownloadLabel,
+  cloudLinkedFilesNote,
+  cloudTurnOffBody,
   CLOUD_DELETE_PENDING,
   CLOUD_PROJECT_CONTENT_UNAVAILABLE,
   CLOUD_PROJECT_DELETE_FAILED,
@@ -136,7 +158,7 @@ export function SyncBadge({ state, label, title }: { state: SyncState; label: st
           sentence sits beside it as content — which also keeps it in the enclosing
           project card's name-from-content. Visible text is unchanged. */}
       <span aria-hidden="true" className="truncate">{label}</span>
-      <span className="sr-only">{'Cloud backup: ' + label}</span>
+      <span className="sr-only">{cloudBackupSrLabel(label)}</span>
     </span>
   );
 }
@@ -186,7 +208,7 @@ function HostedBrowserRefreshButton() {
   }
   const backend = getProjectSyncBackend();
   const disabled = !backend || busy;
-  const disabledReason = busy ? 'Refreshing cloud projects…' : CLOUD_BACKUP_UNAVAILABLE;
+  const disabledReason = busy ? CLOUD_REFRESHING : CLOUD_BACKUP_UNAVAILABLE;
   const refresh = () => {
     if (!backend) {
       return;
@@ -198,10 +220,10 @@ function HostedBrowserRefreshButton() {
       .finally(() => setBusy(false));
   };
   return (<>
-    <Tooltip content={disabled ? disabledReason : 'Refresh cloud projects'}>
+    <Tooltip content={disabled ? disabledReason : CLOUD_REFRESH_LABEL}>
       {disabled ? (
         <DisabledCloudAction
-          ariaLabel="Refresh cloud projects"
+          ariaLabel={CLOUD_REFRESH_LABEL}
           className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro"
           dataAttributes={{ 'data-cloud-refresh': 'true' }}
         >
@@ -209,7 +231,7 @@ function HostedBrowserRefreshButton() {
         </DisabledCloudAction>
       ) : (
       <button
-        aria-label="Refresh cloud projects"
+        aria-label={CLOUD_REFRESH_LABEL}
         className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
         data-cloud-refresh="true"
         onClick={refresh}
@@ -252,7 +274,7 @@ function HostedRemoteProjectActions({
   const busy = Boolean(busyLabel);
   const disabled = !backend || busy;
   const deleteDisabled = disabled || !backend?.canMutateCloud;
-  const disabledReason = busy ? busyLabel ?? 'Cloud action in progress…' : CLOUD_BACKUP_UNAVAILABLE;
+  const disabledReason = busy ? busyLabel ?? CLOUD_ACTION_IN_PROGRESS : CLOUD_BACKUP_UNAVAILABLE;
 
   const setDialog = (open: boolean) => {
     setConfirmOpen(open);
@@ -282,28 +304,28 @@ function HostedRemoteProjectActions({
         {remote.status === 'readable' && (disabled ? (
           <Tooltip content={disabledReason}>
             <DisabledCloudAction
-              ariaLabel={'Download ' + remoteName + ' from cloud'}
+              ariaLabel={cloudDownloadLabel(remoteName)}
               className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro"
               dataAttributes={{ 'data-remote-download': remoteId }}
             >
               <Download aria-hidden="true" className="h-3 w-3" />
-              {busy ? busyLabel : 'Download'}
+              {busy ? busyLabel : CLOUD_DOWNLOAD}
             </DisabledCloudAction>
           </Tooltip>
         ) : <button
-          aria-label={'Download ' + remoteName + ' from cloud'}
+          aria-label={cloudDownloadLabel(remoteName)}
           className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
           data-remote-download={remoteId}
           onClick={download}
           type="button"
         >
           <Download aria-hidden="true" className="h-3 w-3" />
-          {busy ? busyLabel : 'Download'}
+          {busy ? busyLabel : CLOUD_DOWNLOAD}
         </button>)}
         {deleteDisabled ? (
           <Tooltip content={disabledReason}>
             <DisabledCloudAction
-              ariaLabel={'Delete ' + remoteName + ' from cloud'}
+              ariaLabel={cloudDeleteLabel(remoteName)}
               className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro"
               dataAttributes={{ 'data-remote-delete': remoteId }}
             >
@@ -311,7 +333,7 @@ function HostedRemoteProjectActions({
             </DisabledCloudAction>
           </Tooltip>
         ) : <button
-          aria-label={'Delete ' + remoteName + ' from cloud'}
+          aria-label={cloudDeleteLabel(remoteName)}
           className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
           data-remote-delete={remoteId}
           onClick={() => setDialog(true)}
@@ -324,16 +346,14 @@ function HostedRemoteProjectActions({
       {confirmOpen ? (
         <ConfirmDialog
           body={
-            'Permanently delete the cloud backup of “' +
-            remoteName +
-            '”? This removes the stored copy and its files from your account. Copies already on other devices are untouched.'
+            cloudDeleteRemoteBody(remoteName)
           }
-          confirmLabel="Delete from cloud"
+          confirmLabel={CLOUD_DELETE_FROM_CLOUD}
           failureMessage={CLOUD_PROJECT_DELETE_FAILED}
           onConfirm={confirmDelete}
           onOpenChange={setDialog}
           open
-          title="Delete From Cloud?"
+          title={CLOUD_DELETE_FROM_CLOUD_TITLE}
         />
       ) : null}
     </>
@@ -376,7 +396,7 @@ function HostedPlaceholderDownloadButton({ projectId, documentId, title, source,
 
 /**
  * The detail-view "Cloud backup" section: a toggle to opt the project in/out, a
- * status line (badge + Back up now / Retry / dismiss), and the handle-source
+ * status line (badge + Back Up Now / Retry Backup / dismiss), and the handle-source
  * note. Hosted-only. The disable-flow dialog reports its open state up so the
  * overlay Esc-guard stands down while it is showing.
  */
@@ -424,7 +444,7 @@ function HostedCloudBackupSection({
   const toggleDisabled = authorityUnknown || !backend || busy || (!enabled && !backend.canMutateCloud);
   const controlsDisabledReason = authorityUnknown
     ? authorityError ? CLOUD_BACKUP_CHECK_FAILED : CLOUD_BACKUP_CHECKING
-    : busy ? busyLabel ?? 'Cloud backup is in progress…' : CLOUD_BACKUP_UNAVAILABLE;
+    : busy ? busyLabel ?? CLOUD_BACKUP_IN_PROGRESS : CLOUD_BACKUP_UNAVAILABLE;
   const retainedCopyState = retainedCloudCopyState(project, accountBoundDisabled);
   const deleteNeedsRetry = retainedCopyState === 'delete-pending';
   const hasRetainedCopy = retainedCopyState === 'retained' || deleteNeedsRetry;
@@ -475,15 +495,15 @@ function HostedCloudBackupSection({
   };
 
   return (
-    <section aria-label="Cloud backup" className="mt-5" data-cloud-backup-section="true">
+    <section aria-label={CLOUD_BACKUP_HEADING} className="mt-5" data-cloud-backup-section="true">
       <h3 className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-primary">
         <Cloud aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
-        Cloud backup
+        {CLOUD_BACKUP_HEADING}
       </h3>
       <div className="rounded border border-border bg-panel-raised p-3">
         <div className="flex items-center justify-between gap-3">
           <label className="text-[12px] text-primary" htmlFor="cloud-backup-toggle">
-            Back up this project to your account
+            {CLOUD_BACKUP_TOGGLE_LABEL}
           </label>
           {authorityUnknown ? (
             <span
@@ -500,7 +520,7 @@ function HostedCloudBackupSection({
             <Tooltip content={controlsDisabledReason}>
               <DisabledCloudAction
                 ariaChecked={enabled}
-                ariaLabel="Back up this project to your account"
+                ariaLabel={CLOUD_BACKUP_TOGGLE_LABEL}
                 className={'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150 ease-pro ' + (enabled ? 'border-accent bg-accent' : 'border-border bg-input')}
                 dataAttributes={{ 'data-cloud-backup-toggle': 'true' }}
                 id="cloud-backup-toggle"
@@ -511,7 +531,7 @@ function HostedCloudBackupSection({
             </Tooltip>
           ) : <button
             aria-checked={enabled}
-            aria-label="Back up this project to your account"
+            aria-label={CLOUD_BACKUP_TOGGLE_LABEL}
             className={
               'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ' +
               (enabled ? 'border-accent bg-accent' : 'border-border bg-input')
@@ -552,12 +572,12 @@ function HostedCloudBackupSection({
               {writeControlsDisabled ? (
               <Tooltip content={controlsDisabledReason}>
                 <DisabledCloudAction
-                  ariaLabel={state === 'error' ? 'Retry cloud backup' : 'Back up now'}
+                  ariaLabel={state === 'error' ? CLOUD_RETRY_BACKUP_LABEL : CLOUD_BACKUP_NOW}
                   className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro"
                   dataAttributes={{ 'data-cloud-backup-now': 'true' }}
                 >
                   <Cloud aria-hidden="true" className="h-3.5 w-3.5" />
-                  {state === 'error' ? 'Retry' : 'Back up now'}
+                  {state === 'error' ? CLOUD_RETRY_BACKUP : CLOUD_BACKUP_NOW}
                 </DisabledCloudAction>
               </Tooltip>
               ) : <button
@@ -567,7 +587,7 @@ function HostedCloudBackupSection({
               type="button"
             >
               <Cloud aria-hidden="true" className="h-3.5 w-3.5" />
-              {state === 'error' ? 'Retry' : 'Back up now'}
+              {state === 'error' ? CLOUD_RETRY_BACKUP : CLOUD_BACKUP_NOW}
               </button>}
               {state === 'conflict' ? (
               <button
@@ -577,7 +597,7 @@ function HostedCloudBackupSection({
                 type="button"
               >
                 <X aria-hidden="true" className="h-3.5 w-3.5" />
-                Dismiss
+                {CLOUD_DISMISS}
                 </button>
               ) : null}
             </div>
@@ -596,7 +616,7 @@ function HostedCloudBackupSection({
             <p className="text-[11px] leading-4 text-secondary">
               {deleteNeedsRetry
                 ? CLOUD_DELETE_PENDING
-                : hasRetainedCopy ? CLOUD_COPY_RETAINED : CLOUD_BACKUP_LOCAL_ONLY}
+                : hasRetainedCopy ? CLOUD_COPY_KEPT : CLOUD_BACKUP_LOCAL_ONLY}
             </p>
             {hasRetainedCopy ? (
               <button
@@ -614,23 +634,16 @@ function HostedCloudBackupSection({
 
         {enabled && handleCount > 0 ? (
           <p className="mt-2 text-[11px] leading-4 text-secondary" data-cloud-handle-note="true">
-            {handleCount === 1
-              ? '1 document is a file on this device and isn’t uploaded — snapshot it to include it in the backup.'
-              : handleCount.toString() +
-                ' documents are files on this device and aren’t uploaded — snapshot them to include them in the backup.'}
+            {cloudLinkedFilesNote(handleCount)}
           </p>
         ) : null}
       </div>
 
       <Dialog
-        description={
-          'Keep the cloud copy of “' +
-          project.name +
-          '”, or delete it? Turning off backup stops future uploads either way; your local project stays on this device.'
-        }
+        description={cloudTurnOffBody(project.name)}
         onOpenChange={setDialog}
         open={disableOpen}
-        title="Turn Off Cloud Backup"
+        title={CLOUD_TURN_OFF_TITLE}
       >
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button
@@ -638,7 +651,7 @@ function HostedCloudBackupSection({
             onClick={() => setDialog(false)}
             type="button"
           >
-            Cancel
+            {CLOUD_CANCEL}
           </button>
           <button
             className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
@@ -646,7 +659,7 @@ function HostedCloudBackupSection({
             onClick={() => disableBackup(false)}
             type="button"
           >
-            Keep cloud copy
+            {CLOUD_KEEP_COPY}
           </button>
           <button
             className="focus-ring-danger h-8 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
@@ -654,7 +667,7 @@ function HostedCloudBackupSection({
             onClick={() => disableBackup(true)}
             type="button"
           >
-            Delete cloud copy
+            {CLOUD_DELETE_COPY}
           </button>
         </div>
       </Dialog>

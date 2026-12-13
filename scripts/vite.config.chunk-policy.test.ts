@@ -1307,8 +1307,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/workingInputProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/workingInputTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/guards.ts': ['worker-codec-core', 'AutomationRoot'],
-  'src/lib/automation/recorded/recordedBatch.ts': ['recorded-automation', 'automation-jobs-dialog'],
-  'src/lib/automation/recorded/recordedDocumentRender.ts': ['recorded-automation', 'automation-jobs-dialog'],
   'src/lib/document/documentTabs.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/export/pngSizePack/admission.ts': ['codec-worker-pack', 'image-size-pack'],
   'src/lib/export/pngSizePack/baselineJpeg.ts': ['codec-worker-pack', 'image-size-pack'],

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The card menu: Rename… through the store, and right-click opening the same items. */
+/** The card menu: Rename Project… through the store, and right-click opening the same items. */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,7 +37,7 @@ async function openRename(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction }));
 }
 
-describe('card Rename…', () => {
+describe('card Rename Project…', () => {
   it('renames through the store with the trimmed name', async () => {
     card();
     const user = userEvent.setup();
