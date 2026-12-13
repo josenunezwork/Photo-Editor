@@ -44,3 +44,14 @@ describe('EffectDraftRecovery render cost', () => {
     expect(screen.getByRole('button', { name: EFFECT_DRAFT_COPY.keep })).toBeTruthy();
   });
 });
+
+describe('EffectDraftRecovery copy', () => {
+  it('uses plain words, names Properties, and stays within two sentences', () => {
+    for (const [key, value] of Object.entries(EFFECT_DRAFT_COPY)) {
+      expect(value, key).not.toMatch(/inspector|settled|context/i);
+      expect(value.split(/(?<=[.!?])\s+/).length, key).toBeLessThanOrEqual(2);
+    }
+    expect(EFFECT_DRAFT_COPY.refused).toContain('Properties');
+    expect(EFFECT_DRAFT_COPY.conflictBody).toContain('Keep Current State');
+  });
+});
