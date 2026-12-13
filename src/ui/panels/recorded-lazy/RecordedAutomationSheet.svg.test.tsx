@@ -42,7 +42,7 @@ it('status words become icons with the sentence kept for title and screen reader
   const needs = row('Fixed').querySelector('[data-step-status="needs-decision"]') as HTMLElement;
   expect(needs.getAttribute('title')).toBe(RECORDED_STEP_STATUS_COPY['needs-decision']);
   expect(needs.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-  expect(needs.textContent).toBe(RECORDED_STEP_STATUS_COPY['needs-decision']);
+  expect(needs.textContent).toContain(RECORDED_STEP_STATUS_COPY['needs-decision']);
   const cannot = row('Stuck').querySelector('[data-step-status="cannot-repeat"]') as HTMLElement;
   expect(cannot.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   expect(cannot.textContent).toBe(RECORDED_STEP_STATUS_COPY['cannot-repeat']);
@@ -58,4 +58,14 @@ it('delete is a trash icon button with its name unchanged, and the empty list dr
   fireEvent.click(del);
   const empty = screen.getByText('No steps left. Close this and record again.');
   expect(empty.parentElement?.querySelector('svg[data-empty-steps]')?.getAttribute('aria-hidden')).toBe('true');
+});
+
+it('needs-decision cue is readable and described without a mouse', () => {
+  render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={steps} onClose={() => undefined} raster={null} />);
+  const needs = row('Fixed').querySelector('[data-step-status="needs-decision"]') as HTMLElement;
+  const visible = Array.from(needs.querySelectorAll('span')).filter((n) => !n.className.includes('sr-only') && n.getAttribute('aria-hidden') === 'true');
+  expect(visible.map((n) => n.textContent)).toEqual(['Choose']);
+  const select = screen.getByRole('combobox', { name: 'Where: Fixed' });
+  const described = document.getElementById(select.getAttribute('aria-describedby') ?? '');
+  expect(described?.textContent).toBe(RECORDED_STEP_STATUS_COPY['needs-decision']);
 });

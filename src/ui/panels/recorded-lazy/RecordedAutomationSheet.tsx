@@ -1,5 +1,5 @@
 import { Ban, CircleHelp, Crop, Focus, ListX, Lock, MapPin, ScanSearch, Trash2, type LucideIcon } from 'lucide-react';
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useId, useMemo, useRef, useState } from 'react';
 
 import {
   RECORDED_STEP_STATUS_COPY,
@@ -104,6 +104,7 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore
   onUse?: () => void;
   onIgnore?: () => void;
 }) {
+  const statusId = useId();
   const choices = stepBindingChoicesV1(step);
   return (
     <li className="space-y-1 rounded border border-border p-2">
@@ -124,6 +125,7 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore
             return <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" data-place-glyph={glyph} />;
           })()}
           <select
+            aria-describedby={step.status === 'needs-decision' ? statusId : undefined}
             aria-label={'Where: ' + step.say}
             className="focus-ring rounded-full border border-border bg-input px-2 py-0.5 text-[11px] text-primary disabled:opacity-50"
             disabled={locked}
@@ -135,9 +137,10 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore
             ))}
           </select>
           {step.status === 'needs-decision' ? (
-            <span className="inline-flex text-secondary" data-step-status="needs-decision" title={RECORDED_STEP_STATUS_COPY['needs-decision']}>
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-primary" data-step-status="needs-decision" title={RECORDED_STEP_STATUS_COPY['needs-decision']}>
               <CircleHelp aria-hidden="true" className="h-3.5 w-3.5" />
-              <span className="sr-only">{RECORDED_STEP_STATUS_COPY['needs-decision']}</span>
+              <span aria-hidden="true">Choose</span>
+              <span className="sr-only" id={statusId}>{RECORDED_STEP_STATUS_COPY['needs-decision']}</span>
             </span>
           ) : null}
         </div>
