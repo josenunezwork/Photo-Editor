@@ -13,7 +13,7 @@
  * Never `PhotoStatistics` (`creativePartner/photoStatistics.ts`, ADR 0103: "never provider input").
  */
 
-import { countSubjectComponents, partToSymbolicRole } from '@/lib/automation/generalImage/roleProgram';
+import { partToSymbolicRole } from '@/lib/automation/generalImage/roleProgram';
 import type { PartAtlas, PartId } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { RecordedRoleNameV1 } from './recordedAutomationTypes';
 
@@ -221,8 +221,7 @@ export function buildRecordedStepContextV1(
     roleMasks.set(role, mask);
     roles.push({
       role,
-      // One subject part can still hold several separate products; count them, tolerant of holes, gaps and specks.
-      instances: role === 'subject' && list.length === 1 ? Math.max(1, countSubjectComponents(list[0]!.mask, grid, grid, 0)) : list.length,
+      instances: list.length,
       bbox,
       area: round3(count(mask) / cells),
       confidence: list.every((part) => part.reliable) ? 1 : 0.5,
