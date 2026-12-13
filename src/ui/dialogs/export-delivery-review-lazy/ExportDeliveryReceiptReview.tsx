@@ -1,3 +1,4 @@
+import { CircleHelp, Download, Minus } from 'lucide-react';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { ExportDeliveryReceiptReviewProps } from '@/ui/dialogs/ExportDeliveryReceiptOwner';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from '@/ui/dialogs/exportDeliveryReceiptOwnerCopy';
@@ -37,8 +38,11 @@ export function ExportDeliveryReceiptReview({ receipt, onReturn }: ExportDeliver
             <div><dt>{COPY.settings}</dt><dd className="break-words">{exportReceiptFileSettings(file)}</dd></div>
           </dl>
           <p className="text-secondary">{exportReceiptByteLimit(file.maxBytes)}</p>
-          <p className="font-medium text-primary">{file.status === 'download-requested' ? COPY.requested
-            : file.status === 'request-unconfirmed' ? COPY.unconfirmed : COPY.notRequested}</p>
+          <p className="flex items-center gap-1 font-medium text-primary">
+            {file.status === 'download-requested' ? <Download aria-hidden="true" className="size-3" />
+              : file.status === 'request-unconfirmed' ? <CircleHelp aria-hidden="true" className="size-3" /> : <Minus aria-hidden="true" className="size-3" />}
+            {file.status === 'download-requested' ? COPY.requested
+              : file.status === 'request-unconfirmed' ? COPY.unconfirmed : COPY.notRequested}</p>
           {file.omitted ? <p className="text-secondary">{COPY.omitted}</p> : null}
           {file.earlierUnconfirmed ? <p className="text-secondary">{COPY.earlier}</p> : null}
           {file.reason ? <p className="break-words text-primary">{file.reason}</p> : null}

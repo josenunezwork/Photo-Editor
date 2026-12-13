@@ -30,7 +30,7 @@ function ownsReceiptRequest(request: ReceiptRequest, context: ReceiptContext | n
     && request.visit === context.visit && request.receipt === context.receipt;
 }
 
-/** Historical details load on a gesture; visit, replacement and closing retire every pending request. */
+/** Details load on a gesture; visit, replacement and closing retire every pending request. */
 export function ExportDeliveryReceiptOwner({ receipt, open, visit, busy, onClear }: ReceiptContext & {
   readonly onClear: () => void;
 }) {
