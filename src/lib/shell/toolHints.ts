@@ -1,9 +1,7 @@
-import { transformGeometryCopy } from './transformGeometryCopy';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, TOOL_LABELS, TOOL_SHORTCUTS, shortcutAccessibleLabel } from '@/lib/shell/keymap';
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from './healReadout';
-import { CLONE_SOURCE_ROUTES_BRIEF } from '@/lib/shell/cloneSourceRoutes';
 import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
 type ToolHintLayerType = 'adjustment' | 'group' | 'raster';
@@ -75,8 +73,35 @@ export interface ToolHintStatusMeta {
   tooltip: string;
 }
 
+/**
+ * The modifier key's name as the keyboard prints it: Option on a Mac, Alt
+ * elsewhere. "Alt-click" names a key a Mac keyboard does not label.
+ */
+export function altKeyName(platform = currentPlatformLabel()): string {
+  return shortcutPlatform(platform) === 'mac' ? 'Option' : 'Alt';
+}
+
+/**
+ * The two routes to a clone or healing source, sized for the status line and
+ * spelled for the platform. `CLONE_SOURCE_ROUTES_BRIEF` says the same thing for
+ * surfaces that have not learned the platform word yet.
+ */
+function cloneSourceRoutesHint(platform: string): string {
+  return altKeyName(platform) + '-click or Set source';
+}
+
 /** Healing keeps source texture and publishes one undoable stroke on release. */
-export const HEAL_TOOL_HINT = `Drag to repair with overlapping dabs; up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px, Spot Heal finds surrounding texture automatically. ${CLONE_SOURCE_ROUTES_BRIEF} pins a source that follows the stroke.`;
+export function healToolHint(platform = currentPlatformLabel()): string {
+  return `Drag to repair; Spot Healing works up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px. ${cloneSourceRoutesHint(platform)} pins a source.`;
+}
+
+/** Transform's idle hints. Esc and Enter belong to Distort only. */
+export function transformToolHint(mode: 'scale' | 'distort' | undefined, platform = currentPlatformLabel()): string {
+  if (mode === 'distort') {
+    return 'Drag a corner to distort; Enter applies, Esc cancels; release applies, Undo reverts.';
+  }
+  return 'Drag corners to scale; ' + altKeyName(platform) + ' scales from the centre; release applies, Undo reverts.';
+}
 
 /**
  * The tools quick mask pauses, read from the one place per-tool facts live.
@@ -114,7 +139,7 @@ export const DIRECT_SELECT_LAYER_REQUIRED_HINT = 'Select a shape or path layer f
 export const GRADIENT_TARGET_REQUIRED_HINT = 'Select an unlocked raster layer or its mask before using Gradient';
 export const GRADIENT_TARGET_REQUIRED_TOAST = GRADIENT_TARGET_REQUIRED_HINT + '.';
 
-export const WAND_TOOL_HINT = 'Hover to preview. Click to select similar pixels. Use the options bar for New/Add/Subtract/Intersect.';
+export const WAND_TOOL_HINT = 'Click to select similar pixels; hover to preview. The options bar sets the mode.';
 
 /** What a rerouted brush, pencil or eraser stroke does while quick mask is on. */
 export const QUICK_MASK_PAINT_HINT =
@@ -157,10 +182,18 @@ function targetName(context: ToolHintContext): string {
 }
 
 function selectionClearHint(context: ToolHintContext): string {
-  return context.hasSelection ? ' ' + SHORTCUTS.selectNone + ' clears the current selection.' : '';
+  return context.hasSelection ? ' ' + SHORTCUTS.selectNone + ' deselects.' : '';
 }
 
-export function toolHintText(activeTool: ToolId, context: ToolHintContext): string {
+/**
+ * The status-bar and tool-tooltip hint for the active tool. Idle hints lead with
+ * the primary action and stay short enough for the one-line status hint (the
+ * test holds every tool to 100 characters); refusals say why a press would fail.
+ * `platform` spells the modifier key and exists for tests.
+ */
+export function toolHintText(activeTool: ToolId, context: ToolHintContext, platform = currentPlatformLabel()): string {
+  const alt = altKeyName(platform);
+
   if (!context.hasDocument) {
     return 'Open, paste, or create a document to start editing.';
   }
@@ -194,7 +227,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
       return 'Select an unlocked raster layer to paint.';
     }
 
-    return 'Drag to paint ' + targetName(context) + '; hold Shift to preview, then Shift-click to connect the last painted endpoint with a straight line. Escape clears the endpoint; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes brush size.';
+    return 'Drag to paint ' + targetName(context) + '; Shift-click draws a line, Esc resets it; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
   }
 
   if (toolHasFamily(activeTool, 'effect-brush')) {
@@ -209,7 +242,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
       return 'Select an unlocked raster layer to clone.';
     }
 
-    return CLONE_SOURCE_ROUTES_BRIEF + ' pins the clone source, then drag to paint ' + targetName(context) + '.';
+    return cloneSourceRoutesHint(platform) + ' pins the clone source, then drag to paint ' + targetName(context) + '.';
   }
 
   if (activeTool === 'heal') {
@@ -217,7 +250,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
       return 'Select an unlocked raster layer to heal.';
     }
 
-    return HEAL_TOOL_HINT;
+    return healToolHint(platform);
   }
 
   if (activeTool === 'liquify') {
@@ -241,14 +274,14 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
       return 'Select an unlocked raster layer to transform.';
     }
 
-    return context.transformMode === 'distort' ? transformGeometryCopy.distortHint : transformGeometryCopy.scaleHint;
+    return transformToolHint(context.transformMode, platform);
   }
 
   if (activeTool === 'magneticLasso') {
     // Esc is the only way out of a half-drawn boundary, and the pen's hint one
     // branch below has always said so. The clause lands inside the sentence, not
     // after `selectionClearHint`, which is a separate statement about selections.
-    return 'Click to drop anchors that snap to edges; Backspace removes the last, Enter closes, Esc cancels.' + selectionClearHint(context);
+    return 'Click edge-snapping anchors; Backspace undoes one, Enter closes, Esc cancels.' + selectionClearHint(context);
   }
 
   if (activeTool === 'wand') {
@@ -256,11 +289,11 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
   }
 
   if (toolHasFamily(activeTool, 'selection')) {
-    return 'Drag to define the selection; use the options bar for New/Add/Subtract/Intersect.' + selectionClearHint(context);
+    return 'Drag to select; New, Add, Subtract and Intersect are in the options bar.' + selectionClearHint(context);
   }
 
   if (activeTool === 'crop') {
-    return 'Start from Canvas or Start from Selection in tool options, or draw a crop box; refine handles or fields, Enter applies, Esc cancels.';
+    return 'Drag a crop box, then refine its handles; Enter applies, Esc cancels.';
   }
 
   if (activeTool === 'bucket') {
@@ -284,7 +317,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
   }
 
   if (activeTool === 'pen') {
-    return 'Click to add corner anchors, drag for smooth ones; Enter commits, Backspace removes the last, Esc cancels.';
+    return 'Click for corner anchors, drag for smooth ones; Enter commits, Esc cancels.';
   }
 
   if (activeTool === 'directSelect') {
@@ -295,15 +328,15 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
       return DIRECT_SELECT_LAYER_REQUIRED_HINT;
     }
 
-    return 'Drag anchors or handles on the active shape or path layer; Alt-drag breaks a tangent, Arrows nudge (Shift = 10 px).';
+    return 'Drag anchors or handles; ' + alt + '-drag breaks a tangent, Arrows nudge (Shift = 10 px).';
   }
 
   if (activeTool === 'picker') {
-    return 'Click to sample the active color target; Alt-click samples the opposite target.';
+    return 'Click to sample the active color target; ' + alt + '-click samples the opposite one.';
   }
 
   if (activeTool === 'zoom') {
-    return 'Click to zoom in, Alt-click to zoom out, or Shift-drag with a mouse or pen to frame an area without changing the selection; Escape cancels the frame. Pinch with two fingers to zoom. Use the viewport controls for keyboard zoom.';
+    return 'Click to zoom in, ' + alt + '-click to zoom out, Shift-drag to frame an area; Esc cancels.';
   }
 
   if (activeTool === 'hand') {
