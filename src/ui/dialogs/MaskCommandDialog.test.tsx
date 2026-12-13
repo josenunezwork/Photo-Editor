@@ -18,12 +18,17 @@ afterEach(() => { cleanup(); closeMaskCommand(); });
 function open(kind: 'feather' | 'density') {
   openMaskCommand(kind, 'a'); render(<TooltipProvider><MaskCommandDialog request={useMaskCommandStore.getState().request!} /></TooltipProvider>);
 }
-describe('mask property Keep', () => {
-  it('holds typed feather outside the document until Keep, then records exactly one undoable edit', () => {
+function type(name: string, value: string) {
+  const field = screen.getByRole('spinbutton', { name }) as HTMLInputElement;
+  field.focus(); fireEvent.change(field, { target: { value } }); fireEvent.blur(field);
+  return field;
+}
+describe('mask property dialog', () => {
+  it('holds typed feather outside the document until Set Feather, then records exactly one undoable edit', () => {
     const before = state().document;
-    open('feather'); fireEvent.change(screen.getByRole('spinbutton', { name: COPY.featherLabel }), { target: { value: '8' } });
+    open('feather'); type(COPY.featherLabel, '8');
     expect(state().document).toBe(before); expect(state().history.undoStack).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.setFeather }));
     expect(state().document!.layers[0]!.maskProperties?.feather).toBe(8); expect(state().history.undoStack).toHaveLength(1);
     state().undo(); expect(state().document).toBe(before);
   });
@@ -35,12 +40,38 @@ describe('mask property Keep', () => {
     expect(useMaskCommandStore.getState().request).toBeNull();
   });
   it('refuses to publish against a changed document', () => {
-    open('feather'); fireEvent.change(screen.getByRole('spinbutton', { name: COPY.featherLabel }), { target: { value: '8' } });
+    open('feather'); type(COPY.featherLabel, '8');
     act(() => state().setLayerMaskProperties('a', { density: 0.5 }));
     const before = state().document; const count = state().history.undoStack.length;
-    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.setFeather }));
     expect(state().document).toBe(before); expect(state().history.undoStack).toHaveLength(count);
     expect(screen.getByText(COPY.unavailable)).toBeTruthy();
-    expect((screen.getByRole('button', { name: COPY.keep }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: COPY.setFeather }) as HTMLButtonElement).disabled).toBe(true);
+  });
+  it('submits on Enter in the number field with one undoable edit', () => {
+    open('feather');
+    const field = screen.getByRole('spinbutton', { name: COPY.featherLabel }) as HTMLInputElement;
+    field.focus(); fireEvent.change(field, { target: { value: '12' } });
+    fireEvent.keyDown(field, { key: 'Enter' }); fireEvent.submit(field.form!);
+    expect(state().document!.layers[0]!.maskProperties?.feather).toBe(12);
+    expect(state().history.undoStack).toHaveLength(1);
+    expect(useMaskCommandStore.getState().request).toBeNull();
+  });
+  it('clamps an out-of-range density to 100 % instead of sending it', () => {
+    open('density'); type(COPY.densityLabel, '250');
+    expect((screen.getByRole('spinbutton', { name: COPY.densityLabel }) as HTMLInputElement).value).toBe('100');
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.setDensity }));
+    expect(state().document!.layers[0]!.maskProperties?.density).toBe(1);
+  });
+  it('clamps an out-of-range feather to 1000 px', () => {
+    open('feather'); type(COPY.featherLabel, '5000');
+    fireEvent.click(screen.getByRole('button', { name: COPY.setFeather }));
+    expect(state().document!.layers[0]!.maskProperties?.feather).toBe(1000);
+  });
+  it('names Copy Mask and explains why it is unavailable without a destination', () => {
+    openMaskCommand('copyTo', 'a'); render(<TooltipProvider><MaskCommandDialog request={useMaskCommandStore.getState().request!} /></TooltipProvider>);
+    expect((screen.getByRole('button', { name: COPY.copyMask }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe(COPY.noDestination);
   });
 });

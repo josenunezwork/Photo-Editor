@@ -7,12 +7,13 @@ import { MASK_PROPERTIES_COPY as COPY } from './maskPropertiesCopy';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { shortenName } from '@/lib/shell/copyFormat';
 
+/** The field's max is only a browser hint; a typed value is clamped to [0, max] before it reaches the mask. */
 function MaskNumber({ label, value, max, onCommit }: { label: string; value: number; max: number; onCommit: (value: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   return <label className="flex items-center justify-between gap-2 text-[12px] text-secondary">
     {label}<input aria-label={label} className="focus-ring w-20 rounded border border-control bg-input px-2 py-1 text-primary"
       type="number" min={0} max={max} step={1} value={draft ?? value} onChange={event => setDraft(event.target.value)}
-      onBlur={() => { if (draft !== null && draft.trim() && Number.isFinite(Number(draft))) onCommit(Number(draft)); setDraft(null); }}
+      onBlur={() => { if (draft !== null && draft.trim() && Number.isFinite(Number(draft))) onCommit(Math.min(max, Math.max(0, Number(draft)))); setDraft(null); }}
       onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setDraft(null); } }} />
   </label>;
 }
