@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f0cffab47a0eff796e39cbb94e4e87ed407b6ebe",
-  "editorRevision": "f0cffab47a0eff796e39cbb94e4e87ed407b6ebe",
+  "qualifiedBase": "63e62fe636d5e445eeb13456373483e4918ab9ec",
+  "editorRevision": "63e62fe636d5e445eeb13456373483e4918ab9ec",
   "files": [
     {
       "path": "index.html",
@@ -7806,8 +7806,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedBatch.ts",
-      "sha256": "4977295f6771f85a8ae65f8e44b055300aafbc2b07d53e45eca0aba4bcf8509e",
-      "bytes": 5124
+      "sha256": "d1c0b89a0e7025d0f285579f7cc8c9b1707b1cf0f20af31657926c372ebe5859",
+      "bytes": 5439
     },
     {
       "path": "src/lib/automation/recorded/recordedCompile.ts",
@@ -7830,6 +7830,11 @@
       "bytes": 1598
     },
     {
+      "path": "src/lib/automation/recorded/recordedDocumentRender.ts",
+      "sha256": "5821563c3537a8f839987633d5a301c060a988bf8ae0c5fd5e90ab5630a93ebf",
+      "bytes": 8719
+    },
+    {
       "path": "src/lib/automation/recorded/recordedFromHistory.ts",
       "sha256": "e3591d0c9defdb3a32e5dcd0d635d0923de113054433743061799e89a9ee6f8e",
       "bytes": 10295
@@ -7846,8 +7851,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedProjectRun.ts",
-      "sha256": "a16fb59d97834f3600010bf1bbbed0f5123e17054c70c03c7e1ae835b136debd",
-      "bytes": 5588
+      "sha256": "9517b674c24de2a02df9a436e2a268ca5f73d6e6dca864e9cf901ab64762d972",
+      "bytes": 5470
     },
     {
       "path": "src/lib/automation/recorded/recordedReplay.ts",
@@ -7876,8 +7881,8 @@
     },
     {
       "path": "src/lib/automation/recorded/useRecordedReplayDraft.ts",
-      "sha256": "452c7abc843fbf489eb16c8c70f1f90b976c6498e8d7dc24b2abe043fd34c8e9",
-      "bytes": 6954
+      "sha256": "e41430073c3a2099642d7c0c00748d22f11206ae099a9eb1c8cc134984dba627",
+      "bytes": 10053
     },
     {
       "path": "src/lib/automation/spatial/approvedMaskAuthority.ts",
