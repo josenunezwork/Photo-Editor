@@ -13,7 +13,7 @@ export const PRODUCT_FAMILY_COPY = {
   findingTitle: 'Same product, framed differently',
   findingSummary: (count: number) => `${countNoun(count, 'product family', 'product families')} with different size or position`,
   makeConsistent: 'Make These Consistent…',
-  makeFamilyConsistentLabel: (familyLabel: string) => `Make ${familyLabel} consistent`,
+  makeFamilyConsistentLabel: (familyLabel: string) => `Make These Consistent: ${familyLabel}`,
   jumpToFamilyLabel: (familyLabel: string) => `Show ${familyLabel}`,
   notThisProduct: 'Not This Product',
   moveTo: 'Move to…',

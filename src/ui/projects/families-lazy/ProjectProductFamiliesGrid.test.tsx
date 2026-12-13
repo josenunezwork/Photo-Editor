@@ -1035,3 +1035,88 @@ describe('famwindow', () => {
   });
 
 });
+
+describe('refusal reasons', () => {
+  function doorFamilyPhotos(): LibraryDocumentRef[] {
+    const shapes = new Map<string, ProductShapeSignature | null>([
+      ['d1', makeShape(0.62, 0.5)],
+      ['d2', makeShape(0.63, 0.5)],
+      ['d3', makeShape(0.84, 0.57)],
+    ]);
+    vi.mocked(cachedProductShape).mockReturnValue(undefined);
+    vi.mocked(scanProjectFamilyShapes).mockResolvedValue(shapes);
+    return [
+      makePhoto('d1', '01-custom-door-engraving-silver.jpg'),
+      makePhoto('d2', '28-custom-door-engraving-green.jpg'),
+      makePhoto('d3', '31-custom-door-engraving-black.jpg'),
+    ];
+  }
+
+  function renderGrid(photos: readonly LibraryDocumentRef[], props: { working?: boolean; methodsRefusal?: string | null; onMake?: () => void }) {
+    return render(
+      <ProjectProductFamiliesGrid
+        methodsRefusal={props.methodsRefusal ?? null}
+        onActivatePhoto={vi.fn()}
+        onMakeFamilyConsistent={props.onMake ?? vi.fn()}
+        onOpenPhoto={vi.fn()}
+        onQuickLookPhoto={vi.fn()}
+        onRenamePhoto={vi.fn()}
+        onToggleCheckPhoto={vi.fn()}
+        photos={photos}
+        projectId="proj"
+        selectedIds={new Set()}
+        selectionMode={false}
+        square={false}
+        tileSize={{ width: 168, height: 140 }}
+        working={props.working ?? false}
+      />,
+    );
+  }
+
+  it('names Make These Consistent with its visible words first', async () => {
+    renderGrid(doorFamilyPhotos(), {});
+    await waitFor(() => expect(screen.getByText(COPY.findingTitle)).toBeTruthy());
+    const make = within(screen.getByRole('region', { name: 'Door Engraving' })).getByRole('button', { name: /^Make These Consistent/u });
+    expect(make.getAttribute('aria-label')).toBe(COPY.makeFamilyConsistentLabel('Door Engraving'));
+    expect(make.getAttribute('aria-label')?.startsWith(COPY.makeConsistent.replace('…', ''))).toBe(true);
+  });
+
+  it('shows why Make These Consistent is refused in its name and tooltip', async () => {
+    const reason = 'Add at least 3 photos to use Looks';
+    const onMake = vi.fn();
+    const user = userEvent.setup();
+    renderGrid(doorFamilyPhotos(), { methodsRefusal: reason, onMake });
+    await waitFor(() => expect(screen.getByText(COPY.findingTitle)).toBeTruthy());
+    const make = screen.getByRole('button', { name: name => name.startsWith('Make These Consistent') && name.endsWith(' — ' + reason) });
+    expect(make.getAttribute('aria-disabled')).toBe('true');
+    act(() => make.focus());
+    expect((await screen.findByRole('tooltip')).textContent).toContain(reason);
+    await user.click(make);
+    expect(onMake).not.toHaveBeenCalled();
+  });
+
+  it('keeps Group Automatically focusable but refused while another action finishes', async () => {
+    const customA: LibraryDocumentRef = {
+      ...makePhoto('c1', '67-band-room-installation.jpg', 1800, 1200),
+      productFamily: { kind: 'family', id: 'manual:c1', label: 'Custom Pair' },
+    };
+    const customB: LibraryDocumentRef = {
+      ...makePhoto('c2', '70-club-house-corridor.jpg', 1800, 1200),
+      productFamily: { kind: 'family', id: 'manual:c1', label: 'Custom Pair' },
+    };
+    vi.mocked(cachedProductShape).mockReturnValue(null);
+    vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map());
+    const user = userEvent.setup();
+    renderGrid([customA, customB], { working: true });
+    const group = within(screen.getByRole('region', { name: 'Custom Pair' }))
+      .getByRole('button', { name: name => name.startsWith(COPY.groupFamilyAutomaticallyLabel('Custom Pair')) && name.endsWith(' — Unavailable while another action finishes') });
+    expect((group as HTMLButtonElement).disabled).toBe(false);
+    expect(group.getAttribute('aria-disabled')).toBe('true');
+    act(() => group.focus());
+    expect(document.activeElement).toBe(group);
+    expect((await screen.findByRole('tooltip')).textContent).toContain('Unavailable while another action finishes');
+    await user.click(group);
+    expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
+    expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+  });
+});
