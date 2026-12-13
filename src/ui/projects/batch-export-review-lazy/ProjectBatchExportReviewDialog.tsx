@@ -173,7 +173,20 @@ function ExportPresetRow({ draft, onApply }: {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
+  // The id being confirmed, not a flag: the confirm only counts while that preset is still the chosen one.
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
   const chosen = presets.find(preset => preset.id === chosenId) ?? null;
+  const confirmingDelete = chosen !== null && confirmingId === chosen.id;
+  const selectRef = useRef<HTMLSelectElement>(null);
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  // Keeping the preset brings the Delete button back; focus returns to it once it is mounted.
+  const refocusDelete = useRef(false);
+  useLayoutEffect(() => {
+    if (!refocusDelete.current || confirmingDelete) return;
+    refocusDelete.current = false;
+    deleteRef.current?.focus();
+  }, [confirmingDelete]);
   const changed = chosen ? presetDiffersFromDraft(chosen, draft) : false;
   if (!canSave && presets.length === 0) return null;
 
@@ -185,7 +198,15 @@ function ExportPresetRow({ draft, onApply }: {
     if (!added.ok) { setProblem(COPY.presets.problems[added.problem]); return; }
     commit(added.presets);
     setChosenId(added.preset.id);
-    setNaming(false); setName(''); setProblem(null);
+    setNaming(false); setName(''); setProblem(null); setStatus(null); setConfirmingId(null);
+  };
+  const cancelDelete = () => { setConfirmingId(null); refocusDelete.current = true; };
+  const confirmDelete = () => {
+    if (!chosen) return;
+    commit(removeBatchExportPreset(presets, chosen.id));
+    setChosenId(''); setConfirmingId(null);
+    setStatus(COPY.presets.deleted(chosen.name));
+    selectRef.current?.focus();
   };
   return (
     <div className="grid gap-1.5" data-batch-export-presets="true">
@@ -196,9 +217,10 @@ function ExportPresetRow({ draft, onApply }: {
           id={`${id}-select`}
           onChange={(event) => {
             const next = presets.find(preset => preset.id === event.target.value);
-            setChosenId(next?.id ?? '');
+            setChosenId(next?.id ?? ''); setConfirmingId(null); setStatus(null);
             if (next) onApply(next);
           }}
+          ref={selectRef}
           value={chosen ? chosen.id : ''}
         >
           <option value="">{COPY.presets.none}</option>
@@ -209,19 +231,59 @@ function ExportPresetRow({ draft, onApply }: {
           ))}
         </select>
         {canSave && !naming ? (
-          <button className={SECONDARY} onClick={() => { setNaming(true); setProblem(null); }} type="button">{COPY.presets.save}</button>
+          <button className={SECONDARY} onClick={() => { setNaming(true); setProblem(null); setStatus(null); }} type="button">{COPY.presets.save}</button>
         ) : null}
         {chosen && canSave ? (
-          <button className={SECONDARY} disabled={!changed} onClick={() => commit(updateBatchExportPreset(presets, chosen.id, draft))} type="button">
-            {COPY.presets.update}
-          </button>
+          <>
+            {/* aria-disabled, not disabled: the button stays focusable and says why it does nothing. */}
+            <button
+              aria-describedby={changed ? undefined : `${id}-update-reason`}
+              aria-disabled={changed ? undefined : true}
+              aria-label={COPY.presets.updateLabel(chosen.name)}
+              className={`${SECONDARY} aria-disabled:cursor-default aria-disabled:opacity-50`}
+              onClick={() => { if (changed) { commit(updateBatchExportPreset(presets, chosen.id, draft)); setStatus(null); } }}
+              title={changed ? undefined : COPY.presets.updateUnchanged}
+              type="button"
+            >
+              {COPY.presets.update}
+            </button>
+            {changed ? null : <span className="sr-only" id={`${id}-update-reason`}>{COPY.presets.updateUnchanged}</span>}
+          </>
         ) : null}
-        {chosen ? (
-          <button className={GHOST} onClick={() => { commit(removeBatchExportPreset(presets, chosen.id)); setChosenId(''); }} type="button">
-            {COPY.presets.remove}
+        {chosen && !confirmingDelete ? (
+          <button
+            aria-label={COPY.presets.deleteLabel(chosen.name)}
+            className={GHOST}
+            onClick={() => { setConfirmingId(chosen.id); setStatus(null); }}
+            ref={deleteRef}
+            type="button"
+          >
+            {COPY.presets.delete}
           </button>
         ) : null}
       </div>
+      {chosen && confirmingDelete ? (
+        <div
+          className="flex flex-wrap items-center gap-2"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelDelete(); }
+          }}
+        >
+          <p className={META_CLASS} id={`${id}-delete-body`}>{COPY.presets.deleteConfirmBody(chosen.name)}</p>
+          <button
+            aria-describedby={`${id}-delete-body`}
+            aria-label={COPY.presets.deleteConfirmLabel(chosen.name)}
+            autoFocus
+            className={SECONDARY}
+            onClick={confirmDelete}
+            type="button"
+          >
+            {COPY.presets.deleteConfirm}
+          </button>
+          <button className={GHOST} onClick={cancelDelete} type="button">{COPY.presets.deleteCancel}</button>
+        </div>
+      ) : null}
+      {status ? <p className={META_CLASS} role="status">{status}</p> : null}
       {naming ? (
         <div className="flex flex-wrap items-center gap-2">
           <input

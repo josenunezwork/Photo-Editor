@@ -37,31 +37,82 @@ async function saveAs(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(screen.getByRole('button', { name: COPY.presets.nameSave }));
 }
 
-it('saves, chooses, marks changed, updates and removes a preset by keyboard-reachable controls', async () => {
+it('saves, chooses, marks changed, updates and deletes a preset by keyboard-reachable controls', async () => {
   const user = userEvent.setup();
   renderDialog();
   expect(presetSelect().value).toBe('');
   await saveAs(user, 'Site');
   expect(readBatchExportPresets()).toHaveLength(1);
   expect(presetSelect().selectedOptions[0]!.textContent).toBe('Site');
-  expect(screen.getByRole('button', { name: COPY.presets.update }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: COPY.presets.updateLabel('Site') }).getAttribute('aria-disabled')).toBe('true');
 
   // Edit the draft: the preset shows (changed) and Update turns on.
   const quality = screen.getAllByRole('slider')[0] ?? null;
   if (quality) quality.focus();
   await user.click(screen.getByRole('checkbox', { name: /list/i }).closest('label') ? screen.getByRole('checkbox', { name: /list/i }) : document.body);
   expect(presetSelect().selectedOptions[0]!.textContent).toBe(COPY.presets.changed('Site'));
-  const update = screen.getByRole('button', { name: COPY.presets.update });
-  expect(update.hasAttribute('disabled')).toBe(false);
+  const update = screen.getByRole('button', { name: COPY.presets.updateLabel('Site') });
+  expect(update.getAttribute('aria-disabled')).toBeNull();
   await user.click(update);
   expect(readBatchExportPresets()[0]!.settings.includeExportListCsv).toBe(true);
   expect(presetSelect().selectedOptions[0]!.textContent).toBe('Site');
 
-  // Switching to No Preset keeps the draft; Remove detaches and deletes the stored preset.
-  await user.click(screen.getByRole('button', { name: COPY.presets.remove }));
+  // Deleting the stored preset (after confirming) keeps the draft.
+  await user.click(screen.getByRole('button', { name: COPY.presets.deleteLabel('Site') }));
+  await user.click(screen.getByRole('button', { name: COPY.presets.deleteConfirmLabel('Site') }));
   expect(readBatchExportPresets()).toHaveLength(0);
   expect(presetSelect().value).toBe('');
   expect((screen.getByRole('checkbox', { name: /list/i }) as HTMLInputElement).checked).toBe(true);
+});
+
+it('asks before deleting a preset, and Cancel keeps it', async () => {
+  const user = userEvent.setup();
+  renderDialog();
+  await saveAs(user, 'Site');
+  await user.click(screen.getByRole('button', { name: COPY.presets.deleteLabel('Site') }));
+  expect(readBatchExportPresets()).toHaveLength(1);
+  expect(screen.getByText(COPY.presets.deleteConfirmBody('Site'))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: COPY.presets.deleteCancel }));
+  expect(readBatchExportPresets()).toHaveLength(1);
+  expect(screen.queryByText(COPY.presets.deleteConfirmBody('Site'))).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.presets.deleteLabel('Site') }));
+});
+
+it('after confirming, deletes the stored preset, says so and moves focus to the Preset select', async () => {
+  const user = userEvent.setup();
+  renderDialog();
+  await saveAs(user, 'Site');
+  await user.click(screen.getByRole('button', { name: COPY.presets.deleteLabel('Site') }));
+  await user.click(screen.getByRole('button', { name: COPY.presets.deleteConfirmLabel('Site') }));
+  expect(readBatchExportPresets()).toHaveLength(0);
+  expect(screen.getByRole('status').textContent).toBe(COPY.presets.deleted('Site'));
+  expect(document.activeElement).toBe(presetSelect());
+  expect(presetSelect().value).toBe('');
+});
+
+it('an unchanged preset\'s Update is aria-disabled with a reason and saves nothing', async () => {
+  const user = userEvent.setup();
+  renderDialog();
+  await saveAs(user, 'Site');
+  const update = screen.getByRole('button', { name: COPY.presets.updateLabel('Site') });
+  expect(update.getAttribute('aria-disabled')).toBe('true');
+  expect(update.hasAttribute('disabled')).toBe(false);
+  const reasonId = update.getAttribute('aria-describedby');
+  expect(reasonId && document.getElementById(reasonId)?.textContent).toBe(COPY.presets.updateUnchanged);
+  const before = JSON.stringify(readBatchExportPresets());
+  await user.click(update);
+  expect(JSON.stringify(readBatchExportPresets())).toBe(before);
+});
+
+it('no visible text in the preset row says Remove', async () => {
+  const user = userEvent.setup();
+  renderDialog();
+  await saveAs(user, 'Site');
+  const row = document.querySelector('[data-batch-export-presets="true"]')!;
+  expect(row.textContent).not.toMatch(/remove/i);
+  await user.click(screen.getByRole('button', { name: COPY.presets.deleteLabel('Site') }));
+  expect(row.textContent).not.toMatch(/remove/i);
+  expect(COPY.presets.problems.full).not.toMatch(/remove/i);
 });
 
 it('refuses an empty and a duplicate name in words and keeps the field open', async () => {
@@ -99,4 +150,17 @@ it('hides the row when storage is refused and there are no presets', () => {
   } finally {
     spy.mockRestore();
   }
+});
+
+it('does not carry an open delete confirm over to a preset saved afterwards', async () => {
+  const user = userEvent.setup();
+  renderDialog();
+  await saveAs(user, 'A');
+  await user.click(screen.getByRole('button', { name: COPY.presets.deleteLabel('A') }));
+  expect(screen.getByText(COPY.presets.deleteConfirmBody('A'))).toBeTruthy();
+  await saveAs(user, 'B');
+  expect(screen.queryByText(COPY.presets.deleteConfirmBody('B'))).toBeNull();
+  expect(screen.queryByText(COPY.presets.deleteConfirmBody('A'))).toBeNull();
+  expect(readBatchExportPresets()).toHaveLength(2);
+  expect(screen.getByRole('button', { name: COPY.presets.deleteLabel('B') })).toBeTruthy();
 });
