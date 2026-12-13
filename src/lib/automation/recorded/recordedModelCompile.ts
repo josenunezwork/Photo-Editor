@@ -54,6 +54,13 @@ import {
   RECORDED_STEER_TEMPLATE_FIELDS_V1,
   type RecordedCompilePacketV1,
 } from './recordedContextPacket';
+import { RECORDED_STEER_TEMPLATES, type RecordedSteerTemplateV1 } from './recordedSteer';
+
+/** Web Ask-a-model source ids (`recordedBrowserProviderTurn.ts`): this prefix plus the provider. No desktop CLI id has it. */
+export const RECORDED_WEB_SOURCE_PREFIX_V1 = 'web-' as const;
+
+/** The `ai.run` / `ai.cancel` pair a turn uses: the desktop shell's, or the web adapter of the same shape. */
+export type RecordedAskAiV1 = Pick<PlatformAiSection, 'run' | 'cancel'>;
 
 /** One answer turn and one repair turn. */
 export const RECORDED_COMPILE_MAX_TURNS_V1 = 2;
@@ -86,6 +93,8 @@ const JPEG_SOI = (bytes: Uint8Array): boolean => bytes.length >= 2 && bytes[0] =
 
 /** The recipient line on the card: a local model never leaves the Mac; a CLI uses the person's own sign-in. */
 export function recordedCompileRecipientCopyV1(source: DesktopCliSourceV1): string {
+  // A web source's label already names the recipient and the person's own key.
+  if (source.id.startsWith(RECORDED_WEB_SOURCE_PREFIX_V1)) return source.label;
   return source.billing === 'free'
     ? `${source.label}: stays on this Mac`
     : `${source.label}: sent with your own sign-in`;
@@ -96,8 +105,8 @@ export interface RecordedModelCompileInputV1 {
   readonly packet: RecordedCompilePacketV1;
   readonly grant: object | null;
   readonly source: DesktopCliSourceV1;
-  /** `getPlatformHost().ai`; null on the web. */
-  readonly ai: PlatformAiSection | null;
+  /** `getPlatformHost().ai` on the desktop, `recordedWebAiV1()` on the web (the person's own stored key); null when neither. */
+  readonly ai: RecordedAskAiV1 | null;
   /** The run and document the grant was minted for. */
   readonly runId: string;
   readonly documentId: string;
@@ -329,4 +338,135 @@ export function applyRecordedCompileAnswerV1(steps: readonly RecordedStepV1[], a
     if (!entry || !candidate) return step;
     return { ...step, binding: chosenBinding(candidate, entry.noun), status: 'decided', ...(entry.say !== undefined ? { say: entry.say } : {}) } as RecordedStepV1;
   });
+}
+
+// --- Asking a model to understand steering phrases ---------------------------------------------------
+
+/** What each steering rule means, for the model. Rule names are the closed `RECORDED_STEER_TEMPLATES` list. */
+const STEER_RULE_MEANING: Readonly<Record<RecordedSteerTemplateV1, string>> = Object.freeze({
+  'skip-people': 'skip photos that show a person',
+  'one-product-only': 'skip photos with more than one product',
+  'keep-logo': 'keep logos untouched',
+  frame: 'fit the product into a width x height canvas with a margin (fraction of the side)',
+  'never-enlarge': 'never make a photo larger than it is',
+  'match-brightness': 'match brightness across the photos',
+  'text-under-product': 'put the added text under the product',
+  'white-background': 'make the background white',
+});
+
+/**
+ * The whole request for a steering ask: the not-understood phrases and the rule list, nothing else (no steps, no
+ * picture, no file names). This exact string is what the card shows and what is sent.
+ */
+export function recordedSteerAskPromptV1(phrases: readonly string[]): string {
+  const rules = RECORDED_STEER_TEMPLATES.map((name) => {
+    const fields = Object.entries(RECORDED_STEER_TEMPLATE_FIELDS_V1[name])
+      .map(([field, range]) => `${field}: ${range.integer ? 'int ' : ''}${range.min}..${range.max}`);
+    return `- ${name}: ${STEER_RULE_MEANING[name]}; values {${fields.join(', ')}}`;
+  });
+  return [
+    'A person described how a photo edit should be repeated. These phrases were not understood on the device.',
+    'Map each phrase to at most one rule from the list, only when the phrase clearly asks for it. Skip a phrase that fits no rule.',
+    'Reply with exactly one JSON object: {"mappings":[{"phraseIndex":0,"template":"<rule name>","values":{}}]}. No other keys.',
+    '',
+    'Rules:',
+    ...rules,
+    '',
+    'Phrases:',
+    ...phrases.map((phrase, index) => `${index}: ${JSON.stringify(phrase)}`),
+  ].join('\n');
+}
+
+/** One model-proposed mapping: shown as a chip; it changes nothing until the person keeps it. */
+export interface RecordedSteerModelChipV1 {
+  readonly phraseIndex: number;
+  readonly phrase: string;
+  readonly template: RecordedSteerTemplateV1;
+  readonly values: Readonly<Record<string, number>>;
+  readonly constraints: readonly RecordedConstraintV1[];
+}
+
+/** Null unless the reply is `{mappings:[...]}`; entries that do not fit a rule are dropped (that phrase stays not understood). */
+export function parseRecordedSteerMappingV1(value: unknown, phrases: readonly string[], automation: RecordedAutomationV1): RecordedSteerModelChipV1[] | null {
+  if (!isPlainRecord(value) || !hasOnlyKeys(value, ['mappings']) || !Array.isArray(value.mappings)) return null;
+  const chips: RecordedSteerModelChipV1[] = [];
+  for (const entry of value.mappings as unknown[]) {
+    if (!isPlainRecord(entry) || !hasOnlyKeys(entry, ['phraseIndex', 'template', 'values']) || !isPlainRecord(entry.values)) continue;
+    if (!isIndex(entry.phraseIndex, phrases.length) || chips.some((chip) => chip.phraseIndex === entry.phraseIndex)) continue;
+    const template = RECORDED_STEER_TEMPLATES.find((name) => name === entry.template);
+    if (!template) continue;
+    const mapped = constraintFromEntry(
+      { phraseIndex: 0, template: 0, values: entry.values },
+      { unmapped: [{ text: phrases[entry.phraseIndex]!, templates: [template] }] } as unknown as RecordedCompilePacketV1,
+      automation,
+    );
+    if (!mapped) continue;
+    chips.push(Object.freeze({ phraseIndex: entry.phraseIndex, phrase: phrases[entry.phraseIndex]!, template, values: mapped.entry.values, constraints: mapped.constraints }));
+  }
+  return chips;
+}
+
+/** Steering-ask grants. Only a grant minted here pays for a steering ask, and it never pays for a compile. */
+const steerGrants = new WeakSet<object>();
+
+/** Mints the steering-ask grant from the person's click on Send (null outside a live click). Text only, 2 turns. */
+export function mintRecordedSteerGrantV1(input: Readonly<{ runId: string; documentId: string; source: DesktopCliSourceV1 }>): object | null {
+  const grant = mintDesktopCliProviderGrantV1({ descriptor: recordedCompileGrantDescriptorV1(input) });
+  if (grant) steerGrants.add(grant);
+  return grant;
+}
+
+export type RecordedSteerAskResultV1 =
+  | Readonly<{ status: 'answered'; turns: number; chips: readonly RecordedSteerModelChipV1[] }>
+  | Readonly<{ status: 'refused'; turns: 0; reason: 'nothing-to-ask' | 'too-large' | 'provider-unavailable' | 'consent-required' }>
+  | Readonly<{ status: 'gave-up'; turns: number; reason: 'invalid-response' | 'provider-request-failed' | 'timeout' | 'cancelled' | 'grant-exhausted' }>;
+
+/** Asks once (plus one repair) what the not-understood phrases mean. Never sends a picture or any step. */
+export async function askModelToUnderstandSteerV1(input: Readonly<{
+  automation: RecordedAutomationV1;
+  phrases: readonly string[];
+  grant: object | null;
+  source: DesktopCliSourceV1;
+  ai: RecordedAskAiV1 | null;
+  runId: string;
+  documentId: string;
+  model?: string;
+  signal?: AbortSignal;
+}>): Promise<RecordedSteerAskResultV1> {
+  const phrases = input.phrases.slice(0, RECORDED_AUTOMATION_LIMITS.maxConstraints);
+  if (phrases.length === 0) return { status: 'refused', turns: 0, reason: 'nothing-to-ask' };
+  const prompt = recordedSteerAskPromptV1(phrases);
+  const repairPrompt = prompt + '\n\nYour previous reply was not valid. Reply again with exactly one JSON object in the shape above.';
+  if (repairPrompt.length > DESKTOP_CLI_PROVIDER_MAX_PROMPT_LENGTH_V1) return { status: 'refused', turns: 0, reason: 'too-large' };
+  const { ai } = input;
+  if (ai === null) return { status: 'refused', turns: 0, reason: 'provider-unavailable' };
+  if (!input.grant || !steerGrants.has(input.grant) || desktopCliProviderGrantRemainingV1(input.grant) !== RECORDED_COMPILE_MAX_TURNS_V1) {
+    return { status: 'refused', turns: 0, reason: 'consent-required' };
+  }
+  let turns = 0;
+  for (let attempt = 0; attempt < RECORDED_COMPILE_MAX_TURNS_V1; attempt += 1) {
+    if (input.signal?.aborted) return { status: 'gave-up', turns, reason: 'cancelled' };
+    // Spent before anything is sent, never given back.
+    const consumed = consumeDesktopCliProviderGrantV1(input.grant, { runId: input.runId, documentId: input.documentId, source: input.source });
+    if (!consumed.ok) return { status: 'gave-up', turns, reason: 'grant-exhausted' };
+    turns += 1;
+    const runId = mintRunId();
+    const onAbort = () => { void ai.cancel({ runId }).catch(() => undefined); };
+    input.signal?.addEventListener('abort', onAbort, { once: true });
+    let text: string;
+    try {
+      const reply = await ai.run({
+        runId, id: input.source.id, prompt: attempt === 0 ? prompt : repairPrompt, timeoutMs: DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1,
+        ...(input.model !== undefined ? { model: input.model } : {}),
+      }).catch(() => ({ ok: false as const, code: 'failed' as const }));
+      if (input.signal?.aborted) return { status: 'gave-up', turns, reason: 'cancelled' };
+      if (!reply.ok) return { status: 'gave-up', turns, reason: reply.code === 'timeout' ? 'timeout' : reply.code === 'cancelled' ? 'cancelled' : 'provider-request-failed' };
+      text = reply.value.text;
+    } finally {
+      input.signal?.removeEventListener('abort', onAbort);
+    }
+    const chips = parseRecordedSteerMappingV1(desktopCliReplyObjectV1(text), phrases, input.automation);
+    if (chips) return { status: 'answered', turns, chips };
+  }
+  return { status: 'gave-up', turns, reason: 'invalid-response' };
 }
