@@ -61,7 +61,7 @@ describe('parent-owned project duplication', () => {
     render(<Harness />);
     await begin();
 
-    const disclosed = { name: COPY.duplicateTitle, description: /saved looks and pending review.*stay in the original project/i };
+    const disclosed = { name: COPY.duplicateTitle, description: /looks and photos waiting for review stay here/i };
     expect(screen.queryByRole('alertdialog', disclosed)).not.toBeNull();
     expect(screen.queryByRole('button', { name: COPY.duplicateOpen })).toBeNull();
 
