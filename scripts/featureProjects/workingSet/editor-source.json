@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fb51a42a9b26b2208f4e72690ae325bcef781da9",
-  "editorRevision": "fb51a42a9b26b2208f4e72690ae325bcef781da9",
+  "qualifiedBase": "ab7ab4fd4953e512de8c1f8333b5d3d20f665601",
+  "editorRevision": "ab7ab4fd4953e512de8c1f8333b5d3d20f665601",
   "files": [
     {
       "path": "index.html",
@@ -16421,8 +16421,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "b3f1c568d0fd071dc4556b62ef51cead6c3676a0fa42287de60b48477b818b53",
-      "bytes": 191144
+      "sha256": "812b82d80ebcb6edd20ef4d08a0d01558c5a7e6b0ea6c0bb5ddd61025e3ac640",
+      "bytes": 192121
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
@@ -17006,13 +17006,13 @@
     },
     {
       "path": "src/ui/panels/properties/SelectedEffectStateControls.tsx",
-      "sha256": "a93906df9e5bf73593b2cf43b1339eef01ee0d2e0ce77cc570615dfcc7b4eb89",
-      "bytes": 2385
+      "sha256": "6b521e10475bbe070a178b3904c419d08b5e67a5f8e4ee4ea21406abfe3062b8",
+      "bytes": 1565
     },
     {
       "path": "src/ui/panels/properties/SelectedEffectToolbar.tsx",
-      "sha256": "a8ed57d38c25bb1fb7e3ea01d1dd95577d0fd29af3519911b51bc4d12d7c7dd0",
-      "bytes": 7179
+      "sha256": "a2983f181fa288c47bf79e5508daa2bed860e62945ba4696529d905bae9b60c7",
+      "bytes": 8081
     },
     {
       "path": "src/ui/panels/properties/TextMetricField.tsx",
@@ -17111,8 +17111,8 @@
     },
     {
       "path": "src/ui/panels/properties/effectWorkspaceCopy.ts",
-      "sha256": "af57982c6ca4abcd11321232a123ece8ae6b49272d6d0c4d6750d6b1e62f5da5",
-      "bytes": 5293
+      "sha256": "10f083cc8615fa665119edb3d22b731a35a0234d35b04276ee7f4f449a201f00",
+      "bytes": 5119
     },
     {
       "path": "src/ui/panels/properties/gradientRampReviewCopy.ts",
