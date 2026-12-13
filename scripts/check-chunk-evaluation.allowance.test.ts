@@ -54,3 +54,38 @@ describe('r3 allowance, in the allow-listed file', () => {
   it('nested literal', async () => { expect(await fails(`const defaults = { build: { build: ${N} } };\n`)).toBeGreaterThan(0); });
   it('destructure', async () => { expect(await fails(`const { build } = { build: ${N} };\n`)).toBeGreaterThan(0); });
 });
+// u-chunkcalls2: the allow-list matches whole components but printed only the shortest cycle, so the desktop build said
+// "allowed: agent-ask-draft → agent-run" and "allow-listed cycle not in this build: agent-ask-draft + agent-run" in one
+// run (the component held agent-project and agent-provider too, matched by the four-chunk entry).
+describe('allow-list summary names the component a listed pair sits inside', () => {
+  const component = {
+    alpha: { file: 'assets/alpha-AAAAAAAA.js', modules: ['src/a.ts'], imports: ['beta'] },
+    beta: { file: 'assets/beta-BBBBBBBB.js', modules: ['src/b.ts'], imports: ['alpha', 'gamma'] },
+    gamma: { file: 'assets/gamma-CCCCCCCC.js', modules: ['src/c.ts'], imports: ['alpha'] },
+  };
+  const sources = {
+    'src/a.ts': "import { b } from './b';\nexport function a() { return b(); }\n",
+    'src/b.ts': "import { a } from './a';\nimport { c } from './c';\nexport function b() { return a() + c(); }\n",
+    'src/c.ts': "import { a } from './a';\nexport function c() { return a(); }\n",
+  };
+  async function run(list: readonly (readonly string[])[]): Promise<{ code: number; out: string }> {
+    const dist = fakeBuild(sources, component);
+    const lines: string[] = [];
+    const code = await checker.runChunkEvaluationCli(['--whole-manifest', dist], {}, { full: () => Promise.reject(new Error('no browser')), log: line => { lines.push(line); } }, list);
+    return { code, out: lines.join('\n') };
+  }
+  it('a pair inside the allowed larger component is not reported missing from the build', async () => {
+    const verdict = await run([['alpha', 'beta'], ['gamma', 'beta', 'alpha'], ['gone', 'missing']]);
+    expect(verdict.code).toBe(0);
+    expect(verdict.out).toContain('allowed (0 load-time reads): assets/alpha-AAAAAAAA.js → assets/beta-BBBBBBBB.js → assets/alpha-AAAAAAAA.js (');
+    expect(verdict.out).toContain('; component alpha + beta + gamma)');
+    expect(verdict.out).not.toContain('allow-listed cycle not in this build: alpha + beta');
+    expect(verdict.out).toContain('allow-listed cycle not its own component in this build: alpha + beta (inside the allowed component alpha + beta + gamma)');
+    expect(verdict.out).toContain('allow-listed cycle not in this build: gone + missing');
+  });
+  it('the allowed set is matched whatever order the list writes it in', async () => {
+    const verdict = await run([['gamma', 'beta', 'alpha']]);
+    expect(verdict.code).toBe(0);
+    expect(verdict.out).not.toContain('allow-listed cycle not');
+  });
+});
