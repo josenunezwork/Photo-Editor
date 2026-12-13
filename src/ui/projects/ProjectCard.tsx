@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent } from 'react';
+import { useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, Pencil, Trash2, type LucideIcon } from 'lucide-react';
@@ -8,7 +8,7 @@ import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/
 import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ConfirmDialog, Dialog } from '@/ui/primitives';
+import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
@@ -182,8 +182,37 @@ function focusAfterArchive(ownerDocument: Document, archivedId: string, neighbou
 }
 
 /** The card menu's rows: the same 16 px icon column as the project page's Project options menu. */
-const MENU_ITEM = 'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:opacity-50 data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+const MENU_ITEM = 'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro aria-disabled:opacity-60 data-[highlighted]:bg-hover data-[highlighted]:text-primary';
 const DANGER_MENU_ITEM = MENU_ITEM.replace('text-secondary', 'text-danger').replace('data-[highlighted]:text-primary', 'data-[highlighted]:text-danger');
+
+/**
+ * A card menu row that may be refused. A refused row keeps focus (`aria-disabled`, not `disabled`), so a
+ * keyboard user can land on it, and names its reason in a tooltip and an sr-only description; choosing it
+ * does nothing. The pattern of the project page's Project options menu.
+ */
+function RefusableMenuItem({ children, className, data, label, onSelect, refusal }: {
+  children: ReactNode; className: string; data: Readonly<Record<string, string>>; label: string; onSelect: () => void; refusal: string | null;
+}) {
+  const reasonId = useId();
+  const item = (
+    <DropdownMenu.Item
+      aria-describedby={refusal ? reasonId : undefined}
+      aria-disabled={refusal ? true : undefined}
+      // The name stays the label alone; the reason is announced after it as the description.
+      aria-label={refusal ? label : undefined}
+      className={className}
+      onSelect={(event) => {
+        if (refusal) { event.preventDefault(); return; }
+        onSelect();
+      }}
+      {...data}
+    >
+      {children}
+      {refusal ? <span className="sr-only" id={reasonId}>{refusal}</span> : null}
+    </DropdownMenu.Item>
+  );
+  return refusal ? <Tooltip content={refusal} side="left">{item}</Tooltip> : item;
+}
 
 function MenuIcon({ icon: Icon }: { icon: LucideIcon }) {
   return <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />;
@@ -303,6 +332,7 @@ export function ProjectCard({
   const shownIngestPhase = ingestPhase ?? (addingProgress ? 'adding' : ingestProgress ? 'preparing' : null);
 
   // Archive keeps every photo and version; Archived offers Unarchive. No confirmation, as in the project's own menu.
+  const ingestRefusal = shownIngestPhase !== null ? PROJECT_CARD_COPY.ingestRefusal : null;
   const handleArchive = () => {
     if (archiving.current || shownIngestPhase) return;
     const library = useLibraryStore.getState();
@@ -414,7 +444,7 @@ export function ProjectCard({
               (menuOpen ? 'opacity-100' : 'opacity-0')
             }
             data-project-card-menu={project.id}
-            title="Project actions"
+            title={PROJECT_CARD_COPY.menuTitle}
             onClick={(event) => event.stopPropagation()}
             ref={menuTrigger}
             type="button"
@@ -452,15 +482,16 @@ export function ProjectCard({
               <MenuIcon icon={Pencil} />
               {PROJECT_CARD_COPY.renameAction}
             </DropdownMenu.Item>
-            <DropdownMenu.Item
+            <RefusableMenuItem
               className={MENU_ITEM}
-              data-project-duplicate={project.id}
-              disabled={duplicateBusy}
+              data={{ 'data-project-duplicate': project.id }}
+              label={PROJECT_CARD_COPY.duplicateAction}
               onSelect={handleDuplicate}
+              refusal={duplicateBusy ? PROJECT_CARD_COPY.duplicateRefusal : null}
             >
               <MenuIcon icon={Copy} />
               {PROJECT_CARD_COPY.duplicateAction}
-            </DropdownMenu.Item>
+            </RefusableMenuItem>
             <ProjectColorSubmenu
               colorTag={project.colorTag}
               itemAttributes={(colorTag) => colorTag ? { 'data-project-set-color': `${project.id}:${colorTag}` } : { 'data-project-clear-color': project.id }}
@@ -473,26 +504,28 @@ export function ProjectCard({
               </>}
               triggerClassName={MENU_ITEM}
             />
-            {/* Refused only while this card is adding photos, as the project's own menu refuses it. */}
-            <DropdownMenu.Item
+            {/* Refused only while this card is adding photos; like the project's own menu, the row stays focusable and says why. */}
+            <RefusableMenuItem
               className={MENU_ITEM}
-              data-project-card-archive={project.id}
-              disabled={shownIngestPhase !== null}
+              data={{ 'data-project-card-archive': project.id }}
+              label={PROJECT_LIFECYCLE_COPY.archive}
               onSelect={handleArchive}
+              refusal={ingestRefusal}
             >
               <MenuIcon icon={Archive} />
               {PROJECT_LIFECYCLE_COPY.archive}
-            </DropdownMenu.Item>
+            </RefusableMenuItem>
             <DropdownMenu.Separator className="my-1 h-px bg-border" />
-            <DropdownMenu.Item
+            <RefusableMenuItem
               className={DANGER_MENU_ITEM}
-              data-project-card-delete={project.id}
-              disabled={shownIngestPhase !== null}
+              data={{ 'data-project-card-delete': project.id }}
+              label={PROJECT_LIFECYCLE_COPY.deleteProject}
               onSelect={() => { deleteHandoff.current = true; setDeleting(true); }}
+              refusal={ingestRefusal}
             >
               <MenuIcon icon={Trash2} />
               {PROJECT_LIFECYCLE_COPY.deleteProject}
-            </DropdownMenu.Item>
+            </RefusableMenuItem>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
