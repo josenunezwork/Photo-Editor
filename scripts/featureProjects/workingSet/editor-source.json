@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "082e24b0b78564a898bbedff4e8b11fbd0477212",
-  "editorRevision": "082e24b0b78564a898bbedff4e8b11fbd0477212",
+  "qualifiedBase": "a717a8e7615fdad5c234e2588b886468a003d6c0",
+  "editorRevision": "a717a8e7615fdad5c234e2588b886468a003d6c0",
   "files": [
     {
       "path": "index.html",
@@ -15101,8 +15101,8 @@
     },
     {
       "path": "src/ui/dialogs/AboutDialog.tsx",
-      "sha256": "70eb46d3402c5707128b94fa0594357a39170b59b2d6a0601041c4bb032d80ae",
-      "bytes": 863
+      "sha256": "90dec1373e5a7b77d9af2199fc008770f9d23cd8c65678e27f393aa195704a57",
+      "bytes": 1153
     },
     {
       "path": "src/ui/dialogs/ClearHistoryDialog.tsx",
@@ -15256,8 +15256,8 @@
     },
     {
       "path": "src/ui/dialogs/PreferencesDialog.tsx",
-      "sha256": "fad8ff6341b87a7af02c379d55faa61692d20aa34ffb384830242b4a6aa91c5e",
-      "bytes": 11372
+      "sha256": "fc49a733dbeb8c2f51ed50e865125f978dc5e70fefa0f8ce0db06aad6eb49530",
+      "bytes": 12163
     },
     {
       "path": "src/ui/dialogs/ProjectSaveDetailsDialog.tsx",
@@ -15336,13 +15336,13 @@
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
-      "sha256": "14079638b88a2adc31acc17818fa6f6d5f590e69e2554b271128892319c62aa2",
-      "bytes": 14995
+      "sha256": "d346913349a732edbe6afc1396d84ca5a7109a0205a17d834630f9f8af9acbd9",
+      "bytes": 15505
     },
     {
       "path": "src/ui/dialogs/accounts/accountsCopy.ts",
-      "sha256": "2eeff7d84bd4acadd273134bd7288b5bdeef3154800f29fb91ee35f92bd27937",
-      "bytes": 4440
+      "sha256": "2d4c3667f9621ec6c419ae035b5abee97a9abe146832096b72d6abae53ddfb94",
+      "bytes": 5876
     },
     {
       "path": "src/ui/dialogs/accounts/desktopAccountsActions.ts",
@@ -15351,8 +15351,13 @@
     },
     {
       "path": "src/ui/dialogs/accounts/sandboxCopy.ts",
-      "sha256": "5593b72971f44d1a7470a65ef32d8f15626b1c0481c8ca69e33b9540051aed65",
-      "bytes": 620
+      "sha256": "70478279b80445b2f8ffe1afd30b4152879d4d0bc36420c1b11fbd06be7c0bf9",
+      "bytes": 616
+    },
+    {
+      "path": "src/ui/dialogs/accounts/settingsEntry.ts",
+      "sha256": "1d5e111f71ae0a19c0595df1c59c447d33e9ab3c17db0ad68b3166b2544413d2",
+      "bytes": 2201
     },
     {
       "path": "src/ui/dialogs/accounts/useDesktopAccounts.ts",
@@ -16056,8 +16061,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "a03b362b5443e7c08435e38362f796a9a5307e8f15561a81bf9161de31bec28d",
-      "bytes": 242748
+      "sha256": "b2f7b9318e5bbd8a41ea4d3da691a6fe43372ca212a0c228fa120ef9a1aba3c8",
+      "bytes": 243853
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
