@@ -975,7 +975,8 @@ export function partToSymbolicRole(partId: PartId, partKind?: string): Exclude<R
  * if ANY pixel in it is on (thin wires and handles survive). Blobs closer than `bridgeShortSide` of the frame's shorter
  * side join (a shadow, reflection, saucer or cap); blobs stacked in one column (their x-spans overlap by
  * `stackOverlap` of the narrower) join; blobs touching the same frame edge join (one product cut by the frame). A blob
- * then counts only if it holds `minTotalShare` of the subject area and `minLargestShare` of the largest blob.
+ * then counts only if it holds `minTotalShare` of the subject area and `minLargestShare` of the largest blob, both
+ * measured in subject PIXELS: any-pixel cells serve connectivity only, so sparse backdrop specks are not inflated.
  */
 export const SUBJECT_COMPONENT_LIMITS = Object.freeze({
   grid: 128, bridgeShortSide: 0.09, minTotalShare: 0.15, minLargestShare: 0.25, stackOverlap: 0.5,
@@ -985,13 +986,15 @@ export function countSubjectComponents(values: ArrayLike<number>, width: number,
   const { grid, bridgeShortSide, minTotalShare, minLargestShare, stackOverlap } = SUBJECT_COMPONENT_LIMITS;
   if (width <= 0 || height <= 0 || values.length < width * height) return 0;
   const cells = grid * grid;
-  const on = new Uint8Array(cells);
+  // On-pixel count per cell: a cell is on (for connectivity) if it holds any on pixel; areas are pixel sums.
+  const on = new Uint32Array(cells);
+  let total = 0;
   for (let y = 0; y < height; y++) {
     const row = Math.min(grid - 1, Math.floor((y * grid) / height)) * grid;
-    for (let x = 0; x < width; x++) if ((values[y * width + x] ?? 0) > threshold) on[row + Math.min(grid - 1, Math.floor((x * grid) / width))] = 1;
+    for (let x = 0; x < width; x++) {
+      if ((values[y * width + x] ?? 0) > threshold) { on[row + Math.min(grid - 1, Math.floor((x * grid) / width))]++; total++; }
+    }
   }
-  let total = 0;
-  for (let i = 0; i < cells; i++) total += on[i]!;
   if (total === 0) return 0;
   // Half the bridge on each side, in cells of each axis, so a gap up to the bridge closes.
   const halfBridge = (bridgeShortSide * Math.min(width, height)) / 2;
@@ -1019,7 +1022,7 @@ export function countSubjectComponents(values: ArrayLike<number>, width: number,
       const index = stack.pop()!;
       const x = index % grid, y = (index - x) / grid;
       if (on[index]) {
-        blob.area++;
+        blob.area += on[index]!;
         blob.x0 = Math.min(blob.x0, x);
         blob.x1 = Math.max(blob.x1, x);
         if (x === 0) blob.edges |= 1;
