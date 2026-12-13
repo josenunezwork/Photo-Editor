@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "398d3b6a562f5a7244ee48430fbe0ed477c7490d",
-  "editorRevision": "398d3b6a562f5a7244ee48430fbe0ed477c7490d",
+  "qualifiedBase": "196b5d58b1caec082ccdadaa21c2d5ad74eb4ae2",
+  "editorRevision": "196b5d58b1caec082ccdadaa21c2d5ad74eb4ae2",
   "files": [
     {
       "path": "index.html",
@@ -17616,8 +17616,8 @@
     },
     {
       "path": "src/ui/projects/HotFolderPanel.tsx",
-      "sha256": "14d8466f86ead7209c67358385959a666383e21c328294287101e8341f6323a9",
-      "bytes": 13540
+      "sha256": "ad650a73ca2ccd9c7eb835827d03e01fee7a2f49eb50a93d478ef1299f0e235d",
+      "bytes": 14179
     },
     {
       "path": "src/ui/projects/ImageSizePackOwner.tsx",
@@ -17836,8 +17836,8 @@
     },
     {
       "path": "src/ui/projects/ScheduleRunDialog.tsx",
-      "sha256": "d0545636df8b3585d6002e54a2d96ab638572e956bab9798099d49a1f36b5715",
-      "bytes": 11982
+      "sha256": "b2d42d2b4e413efa9a6e6449be696c50144a1b28d7a348edd13b903eb3937607",
+      "bytes": 12505
     },
     {
       "path": "src/ui/projects/SyncControls.tsx",
@@ -18191,8 +18191,8 @@
     },
     {
       "path": "src/ui/projects/hotFolderCopy.ts",
-      "sha256": "8c0210ddc83f64dc8304c18ddff65e497011dd575a3271ef9379c040d6112c13",
-      "bytes": 2524
+      "sha256": "df1eeac0fbf2a5f68beffc0742c719870513704f6b5f28deaedd68816d3ab66c",
+      "bytes": 2619
     },
     {
       "path": "src/ui/projects/image-size-pack-lazy/ImageSizePack.tsx",
@@ -19331,8 +19331,8 @@
     },
     {
       "path": "src/ui/projects/scheduleRunCopy.ts",
-      "sha256": "b5a2afc968ab2b2ea5792eb344119307c78075d202922b7124361168bb80b1d8",
-      "bytes": 1614
+      "sha256": "191f90a1f9ed3f6b1a5a550e688ebb7a75cb56b29bfb74b70d4933bdbd87152a",
+      "bytes": 1752
     },
     {
       "path": "src/ui/projects/snapshot-open-lazy/ProjectSnapshotOpenDialog.tsx",
