@@ -62,11 +62,11 @@ describe('Run Automation glyphs', () => {
     expect(held.querySelector('svg[aria-hidden="true"][data-glyph="held"]')).toBeTruthy();
   });
 
-  it('gives each held photo a reason glyph titled with the reason sentence', async () => {
+  it('gives each held photo a reason glyph beside the reason sentence, shown once', async () => {
     await runReview();
     const row = screen.getByText('c.png').closest('li')!;
     const glyph = row.querySelector('[data-glyph="person"]')!;
-    expect(glyph.getAttribute('title')).toBe(COPY.reason('person-detected'));
+    expect(glyph.hasAttribute('title')).toBe(false);
     expect(glyph.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
     expect(row.textContent).toContain(COPY.reason('person-detected'));
   });
