@@ -317,7 +317,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'pen') {
-    return 'Click for corner anchors, drag for smooth ones; Enter commits, Esc cancels.';
+    return 'Click for corner anchors, drag for curves; Enter commits, Backspace undoes one, Esc cancels.';
   }
 
   if (activeTool === 'directSelect') {
