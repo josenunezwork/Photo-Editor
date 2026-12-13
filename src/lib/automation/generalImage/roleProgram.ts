@@ -969,6 +969,113 @@ export function partToSymbolicRole(partId: PartId, partKind?: string): Exclude<R
   return null;
 }
 
+/**
+ * How many separate products a subject mask holds, counted conservatively: a missed hold falls back to running the
+ * automation as before, a false hold stops a good photo. The mask goes onto a `grid × grid` lattice where a cell is on
+ * if ANY pixel in it is on (thin wires and handles survive). Blobs closer than `bridgeShortSide` of the frame's shorter
+ * side join (a shadow, reflection, saucer or cap); blobs stacked in one column (their x-spans overlap by
+ * `stackOverlap` of the narrower) join; blobs touching the same frame edge join (one product cut by the frame). A blob
+ * then counts only if it holds `minTotalShare` of the subject area and `minLargestShare` of the largest blob.
+ */
+export const SUBJECT_COMPONENT_LIMITS = Object.freeze({
+  grid: 128, bridgeShortSide: 0.09, minTotalShare: 0.15, minLargestShare: 0.25, stackOverlap: 0.5,
+});
+
+export function countSubjectComponents(values: ArrayLike<number>, width: number, height: number, threshold = 127): number {
+  const { grid, bridgeShortSide, minTotalShare, minLargestShare, stackOverlap } = SUBJECT_COMPONENT_LIMITS;
+  if (width <= 0 || height <= 0 || values.length < width * height) return 0;
+  const cells = grid * grid;
+  const on = new Uint8Array(cells);
+  for (let y = 0; y < height; y++) {
+    const row = Math.min(grid - 1, Math.floor((y * grid) / height)) * grid;
+    for (let x = 0; x < width; x++) if ((values[y * width + x] ?? 0) > threshold) on[row + Math.min(grid - 1, Math.floor((x * grid) / width))] = 1;
+  }
+  let total = 0;
+  for (let i = 0; i < cells; i++) total += on[i]!;
+  if (total === 0) return 0;
+  // Half the bridge on each side, in cells of each axis, so a gap up to the bridge closes.
+  const halfBridge = (bridgeShortSide * Math.min(width, height)) / 2;
+  const rx = Math.max(1, Math.round((halfBridge * grid) / width));
+  const ry = Math.max(1, Math.round((halfBridge * grid) / height));
+  const grown = new Uint8Array(cells);
+  for (let y = 0; y < grid; y++) {
+    for (let x = 0; x < grid; x++) {
+      if (!on[y * grid + x]) continue;
+      for (let yy = Math.max(0, y - ry); yy <= Math.min(grid - 1, y + ry); yy++) {
+        grown.fill(1, yy * grid + Math.max(0, x - rx), yy * grid + Math.min(grid - 1, x + rx) + 1);
+      }
+    }
+  }
+  type Blob = { area: number; x0: number; x1: number; edges: number };
+  const blobs: Blob[] = [];
+  const label = new Int32Array(cells);
+  const stack: number[] = [];
+  for (let start = 0; start < cells; start++) {
+    if (!grown[start] || label[start]) continue;
+    const blob: Blob = { area: 0, x0: grid, x1: -1, edges: 0 };
+    label[start] = blobs.length + 1;
+    stack.push(start);
+    while (stack.length > 0) {
+      const index = stack.pop()!;
+      const x = index % grid, y = (index - x) / grid;
+      if (on[index]) {
+        blob.area++;
+        blob.x0 = Math.min(blob.x0, x);
+        blob.x1 = Math.max(blob.x1, x);
+        if (x === 0) blob.edges |= 1;
+        if (x === grid - 1) blob.edges |= 2;
+        if (y === 0) blob.edges |= 4;
+        if (y === grid - 1) blob.edges |= 8;
+      }
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= grid || yy >= grid) continue;
+          const n = yy * grid + xx;
+          if (grown[n] && !label[n]) { label[n] = blobs.length + 1; stack.push(n); }
+        }
+      }
+    }
+    if (blob.area > 0) blobs.push(blob);
+  }
+  // Join stacked blobs and blobs cut by the same frame edge (union-find), then apply the size floors.
+  const parent = blobs.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+  for (let i = 0; i < blobs.length; i++) {
+    for (let j = i + 1; j < blobs.length; j++) {
+      const a = blobs[i]!, b = blobs[j]!;
+      const overlap = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1;
+      const narrower = Math.min(a.x1 - a.x0, b.x1 - b.x0) + 1;
+      if ((a.edges & b.edges) !== 0 || overlap >= stackOverlap * narrower) parent[find(i)] = find(j);
+    }
+  }
+  const areas = new Map<number, number>();
+  blobs.forEach((blob, i) => areas.set(find(i), (areas.get(find(i)) ?? 0) + blob.area));
+  const largest = Math.max(...areas.values());
+  let products = 0;
+  for (const area of areas.values()) if (area >= minTotalShare * total && area >= minLargestShare * largest) products++;
+  return Math.max(1, products);
+}
+
+/** Separate products across every subject part of a photo (aliases of one product overlap and union into one). */
+export function subjectProductCountV1(atlas: PartAtlas): number {
+  const { width, height } = atlas.workingSize;
+  const merged = new Uint8Array(Math.max(0, width * height));
+  for (const id of atlas.listParts()) {
+    if (partToSymbolicRole(id, atlas.getPartMeta?.({ part: id })?.kind) !== 'subject') continue;
+    const mask = atlas.getMask({ part: id }, 'working');
+    if (!mask || mask.length < merged.length) continue;
+    for (let i = 0; i < merged.length; i++) if (mask[i]! > 127) merged[i] = 255;
+  }
+  return countSubjectComponents(merged, width, height);
+}
+
+/**
+ * The template id of a recorded program carrying "hold if more than one product". Only this program counts products;
+ * on two or more the subject is ambiguous and required, whatever its layers name.
+ */
+export const RECORDED_HOLD_ONE_TEMPLATE_ID = 'recorded-automation-hold-one';
+
 const MULTI_INSTANCE_ROLES = new Set<RoleName>(['margin-text', 'corner-marks', 'interior-holes', 'glass-pane']);
 
 const EXPLICIT_NAMED_RGB: Readonly<Record<string, Rgb>> = Object.freeze({
@@ -1632,6 +1739,13 @@ export function compileRoleProgramToLayerProgram(
   // whether its own `where` met an ambiguous role.
   let ambiguousHits = 0;
   const degradations: RoleProgramDegradation[] = [];
+
+  // "Hold if more than one product": only the recorded program that carries it counts products, and two or more hold
+  // the photo whatever its layers name (backdrop, full frame, not-subject).
+  if (template.templateId === RECORDED_HOLD_ONE_TEMPLATE_ID && subjectProductCountV1(context.atlas) > 1) {
+    ambiguousRoles.add('subject');
+    missingRequiredRoles.add('subject');
+  }
 
   const ensureQuery = (query: NamedPartQuery) => {
     if (addedQueryIds.has(query.id)) return;
