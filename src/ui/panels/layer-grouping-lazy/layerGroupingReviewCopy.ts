@@ -12,7 +12,7 @@ export const LAYER_GROUPING_REVIEW_COPY = {
   destination: 'Destination and Placement',
   consequences: 'What Changes',
   unchanged: 'Clipping and adjustment links stay the same.',
-  root: 'Document root',
+  root: 'Top level',
   newGroup: 'New group',
   none: 'None',
   independent: 'Independent',

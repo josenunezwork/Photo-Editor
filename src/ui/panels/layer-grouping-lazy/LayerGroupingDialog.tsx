@@ -104,7 +104,7 @@ export function LayerGroupingDialog({ review, reviewToken, documentName, phase, 
             <div className="mt-3 space-y-3">
               <p>{documentName}</p>
               <p>{COPY.nameHint} {COPY.order}</p>
-              {review.roots.map((row) => <p className="break-words" key={row.id}>{row.path} · {COPY.identity(row.id)}</p>)}
+              {review.roots.map((row) => <p className="break-words" key={row.id} title={COPY.identity(row.id)}>{row.path}</p>)}
               {!review.reason ? <section className="space-y-2 rounded border border-border bg-input p-3 text-[12px]">
                 <h3 className="font-medium text-primary">{COPY.destination}</h3>
                 <p className="break-words text-primary">{review.destination}</p>
@@ -115,7 +115,7 @@ export function LayerGroupingDialog({ review, reviewToken, documentName, phase, 
                 {review.destinationCollapsed ? <p className="text-secondary">{COPY.collapsed}</p> : null}
               </section> : null}
               <p className="text-[12px] leading-5 text-secondary">{COPY.behavior}</p>
-              {review.consequences.length === 0 ? <p>{COPY.unchanged}</p> : review.consequences.map((row) => <p className="break-words" key={row.id}>{row.path} · {COPY.identity(row.id)}</p>)}
+              {review.consequences.length === 0 ? <p>{COPY.unchanged}</p> : review.consequences.map((row) => <p className="break-words" key={row.id} title={COPY.identity(row.id)}>{row.path}</p>)}
             </div>
           </details>
           <p aria-atomic="true" className="min-h-5 break-words text-[12px] leading-5 text-primary" role="status">{message || review.reason}</p>

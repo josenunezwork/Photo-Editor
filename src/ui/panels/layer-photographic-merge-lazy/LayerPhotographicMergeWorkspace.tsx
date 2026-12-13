@@ -77,8 +77,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
             <h3 className="text-[12px] font-medium text-primary" id={fieldId + '-members'}>{COPY.members(review.members.length)}</h3>
             <ol className="space-y-2" start={start + 1}>
               {review.members.slice(start, end).map((member, index) => <li className="min-w-0 space-y-1 rounded border border-border bg-input p-3 text-[12px]" key={member.id + ':' + (start + index).toString()}>
-                <p className="break-words font-medium text-primary">{member.path}</p>
-                <p className="break-words text-secondary">{COPY.identity(member.id)}</p>
+                <p className="break-words font-medium text-primary" title={COPY.identity(member.id)}>{member.path}</p>
                 <p className="leading-5 text-primary">{member.block ?? COPY.eligible}</p>
                 {member.inputIndex !== null ? <p className="text-secondary">{COPY.order(member.inputIndex)}</p> : null}
                 {member.filtered ? <p className="text-secondary">{COPY.filtered}</p> : null}

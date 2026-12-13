@@ -120,11 +120,11 @@ export function buildGroupingReview(document: Document, selectedIds: readonly st
     const destinationState = plan.parentId ? visibility(document, plan.parentId) : null;
     return { suggestedName, roots: plan.rootIds.map((rootId) => ({ id: rootId, path: path(rootId),
       descendants: getLayerAndDescendantIds(document, rootId).size - 1, ...visibility(document, rootId) })),
-    destination: actualGroup.parentId ? afterPath(actualGroup.parentId) + ' (' + actualGroup.parentId + ')' : COPY.root,
+    destination: actualGroup.parentId ? afterPath(actualGroup.parentId) : COPY.root,
     destinationHidden: destinationState?.hidden ?? false, destinationCollapsed: destinationState?.collapsed ?? false,
     position: index + 1, siblings: siblings.length,
-    above: siblings[index - 1] ? afterPath(siblings[index - 1]!.id) + ' (' + siblings[index - 1]!.id + ')' : null,
-    below: siblings[index + 1] ? afterPath(siblings[index + 1]!.id) + ' (' + siblings[index + 1]!.id + ')' : null,
+    above: siblings[index - 1] ? afterPath(siblings[index - 1]!.id) : null,
+    below: siblings[index + 1] ? afterPath(siblings[index + 1]!.id) : null,
     consequences, reason: null };
   } catch { return failed; }
 }
