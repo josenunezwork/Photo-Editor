@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8e777f05e0bce1ce11c7f4e641e1a753353cce31",
-  "editorRevision": "8e777f05e0bce1ce11c7f4e641e1a753353cce31",
+  "qualifiedBase": "5181b8e1214d7de265a5bf993950df740903b3d8",
+  "editorRevision": "5181b8e1214d7de265a5bf993950df740903b3d8",
   "files": [
     {
       "path": "index.html",
@@ -3251,8 +3251,8 @@
     },
     {
       "path": "src/engine/ops/registry.ts",
-      "sha256": "2b59f8c8d4b34a03d2bb28bfc921d7545d00b107f0801e78ae679e26f07cc344",
-      "bytes": 39635
+      "sha256": "b43167f365a2ff416c01be4355ab42b28506c860f3fe6ddeafd8f9b9724202dd",
+      "bytes": 38305
     },
     {
       "path": "src/engine/ops/shadowsHighlights.ts",
@@ -5896,7 +5896,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "5965f182e1c5f1759a005aca912192d878059a36fde416ddb35f97a4fa3a2ece",
+      "sha256": "7aca4ab484b9a69b7ec22af63b2451aa7490ad7bfc6cad2867e251d8e50f88ae",
       "bytes": 19764
     },
     {
@@ -16986,13 +16986,13 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "c7e5eb31b45d89e362e5734f4132163959f7ad973c217b071428c9dd94eedf81",
-      "bytes": 9866
+      "sha256": "e5d5a64831bbff97ae53761db9c2732a0d31967d9bf5bfb44a15c2f0f20ab0ef",
+      "bytes": 9831
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
-      "sha256": "13afee7ed7f893ee17c6f6d3c328cb2732372cc3507943b79c9cf20c853fe5c9",
-      "bytes": 12428
+      "sha256": "40303f3dcca188e3499ef0258c082e184f2d5c17a66ee5233898e46a8987dd4f",
+      "bytes": 10279
     },
     {
       "path": "src/ui/panels/properties/RangeAdjustmentEditor.tsx",

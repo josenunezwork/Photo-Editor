@@ -1,14 +1,14 @@
 {
-  "base": "e187c08adade16d974248496d443fb62be2cae899ffd4cb08aa0570488935bd2",
-  "accepted": "1b03af70afd7143b668722687c613a22cead685c169e391585fc3b08cd305e4a",
+  "base": "1b03af70afd7143b668722687c613a22cead685c169e391585fc3b08cd305e4a",
+  "accepted": "213b395868129cd6d07d7646f8eeaddeaa4a8e1ffea0e5b634eedbaf06f3a7a0",
   "declarations": [
     {
-      "lane": "u-effectunits",
+      "lane": "revert-e259bcb95",
       "files": [
         "src/engine/ops/registry.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Display-only: adds an optional UI readout field (display) and ' px' suffixes to slider specs and renames the Vignette labels Centre X/Y to Center X/Y. No op type, param name, min, max, step or default changed (registry.test.ts and presets.test.ts green), and no executor or shader reads label, suffix or display, so no saved Look can render differently."
+      "kind": "identity-change",
+      "reason": "Automatic revert of e259bcb95 (Merge branch cx/u-effectunits) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
     }
   ],
   "legacyIdentity": []

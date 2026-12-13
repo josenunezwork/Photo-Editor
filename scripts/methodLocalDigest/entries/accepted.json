@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 54,
+  "epoch": 55,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -284,7 +284,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-      "row": "d40d27302ddd2001f7a6f60af77f4783a44889a4165e79846806c8a3051ded0b",
+      "row": "b22e0d1ed6d315cd16820ae8c4bc6d08bccfdf69fe3d8deb6638d64b75f98a7e",
       "accepted": "b22e0d1ed6d315cd16820ae8c4bc6d08bccfdf69fe3d8deb6638d64b75f98a7e"
     },
     {
@@ -925,7 +925,7 @@
     {
       "file": "src/engine/ops/registry.ts",
       "row": "b43167f365a2ff416c01be4355ab42b28506c860f3fe6ddeafd8f9b9724202dd",
-      "accepted": "2b59f8c8d4b34a03d2bb28bfc921d7545d00b107f0801e78ae679e26f07cc344"
+      "accepted": "b43167f365a2ff416c01be4355ab42b28506c860f3fe6ddeafd8f9b9724202dd"
     },
     {
       "file": "src/engine/ops/presets.ts",
