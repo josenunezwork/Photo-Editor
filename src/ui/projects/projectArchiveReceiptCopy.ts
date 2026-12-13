@@ -1,5 +1,6 @@
 import { formatBytes } from '@/lib/document/documentStats';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import type { ProjectArchiveReceipt, ProjectArchiveRequestStatus } from './projectArchiveReceiptModel';
 
 export const PROJECT_ARCHIVE_RECEIPT_COPY = {
@@ -48,7 +49,7 @@ export const PROJECT_ARCHIVE_RECEIPT_COPY = {
 } as const;
 
 export function projectArchiveRequestCopy(status: ProjectArchiveRequestStatus): string {
-  return status === 'requested' ? 'Download started; confirm your browser saved it.'
+  return status === 'requested' ? (savesGoStraightToDownloads() ? 'Backup saved to Downloads.' : 'Download started; confirm your browser saved it.')
     : status === 'uncertain' ? 'The download hit an error. It may already have started; check your downloads before trying again. Trying again may download a second copy.'
       : 'This backup has not been downloaded yet.';
 }

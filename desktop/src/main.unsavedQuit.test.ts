@@ -9,6 +9,7 @@ vi.mock('electron', () => ({
   BrowserWindow: {}, ipcMain: {}, session: {}, shell: {}, Menu: {}, dialog: {},
 }));
 
+import { stopSections, type LoadedSections } from './ipcRouter';
 import { createStopThenQuitHandler, createUnloadGuard, showHiddenWindow, unsavedChangesMessage, type UnloadKind } from './main';
 
 const event = () => ({ preventDefault: vi.fn() });
@@ -26,7 +27,7 @@ function fakeApp(answer: boolean, unsaved = true) {
   const willQuit = createStopThenQuitHandler({
     stop: () => { log.push('stop'); return new Promise<void>((resolve) => { finishStop = resolve; }); },
     hideWindows: () => { log.push('hide'); },
-    quit: () => { log.push('quit'); },
+    app: { exit: (code) => { log.push(`exit ${String(code)}`); } },
   });
   const unload = (): boolean => {
     if (!unsaved) return true;
@@ -60,7 +61,7 @@ describe('quitting with unsaved edits', () => {
     expect(app.log).toEqual(['quit-cancelled']);
   });
 
-  it('Quit Anyway lets the page unload, then stops the sections and quits once', async () => {
+  it('Quit Anyway lets the page unload, then stops the sections and exits once', async () => {
     const app = fakeApp(true);
     expect(app.quit()).toBe(true);
     expect(app.asked).toEqual(['quit']);
@@ -70,11 +71,7 @@ describe('quitting with unsaved edits', () => {
     app.willQuit(again);
     expect(again.preventDefault).toHaveBeenCalledTimes(1);
     app.finishStop();
-    await vi.waitFor(() => expect(app.log).toEqual(['window-closed', 'hide', 'stop', 'quit']));
-    // The final quit passes through.
-    const last = event();
-    app.willQuit(last);
-    expect(last.preventDefault).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(app.log).toEqual(['window-closed', 'hide', 'stop', 'exit 0']));
   });
 
   it('with nothing unsaved there is no sheet', () => {
@@ -104,6 +101,69 @@ describe('quitting with unsaved edits', () => {
     });
     expect(unsavedChangesMessage('close').buttons).toEqual(['Close Anyway', 'Cancel']);
     expect(unsavedChangesMessage('close').detail).toBe('If you close now, your unsaved edits are lost.');
+  });
+});
+
+/**
+ * A fake of Electron's own quit bookkeeping (shell/browser/browser.cc, Electron 45): `app.quit()` is
+ * ignored while a quit is in progress; `will-quit` is emitted from inside that quit, and promise
+ * callbacks run before the emit returns to C++ (Node drains microtasks on the way out); only then,
+ * if the listener prevented it, is the quit marked as no longer in progress. `exit` shuts down.
+ */
+function fakeElectron(stop: () => Promise<void>) {
+  const log: string[] = [];
+  let quitting = false;
+  let shutdown = false;
+  const app = {
+    quit(): void {
+      if (shutdown || quitting) { log.push('quit-ignored'); return; }
+      quitting = true;
+      log.push('before-quit');
+      emitWillQuit();
+    },
+    exit(code: number): void { if (!shutdown) { shutdown = true; log.push(`exit ${String(code)}`); } },
+  };
+  let settled = Promise.resolve();
+  const emitWillQuit = (): void => {
+    let prevented = false;
+    willQuit({ preventDefault: () => { prevented = true; } });
+    settled = (async () => {
+      // The microtask checkpoint inside the emit: a stop with nothing to drain settles here.
+      for (let tick = 0; tick < 50; tick += 1) await null;
+      if (prevented) { quitting = false; return; }
+      shutdown = true;
+      log.push('shutdown');
+    })();
+  };
+  const willQuit = createStopThenQuitHandler({ stop, hideWindows: () => { log.push('hide'); }, app });
+  return { app, log, isShutdown: () => shutdown, settled: () => settled };
+}
+
+describe('one quit ends the process (Electron quit bookkeeping)', () => {
+  it('a stop that settles inside the will-quit emit still ends the process on the first quit', async () => {
+    const stop = vi.fn((): Promise<void> => stopSections({ names: ['a', 'b'], sections: new Map([['a', { stop: async () => undefined }], ['b', {}]]) } as unknown as LoadedSections));
+    const electron = fakeElectron(stop);
+    electron.app.quit();
+    await electron.settled();
+    await vi.waitFor(() => expect(electron.isShutdown()).toBe(true));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(electron.log).toEqual(['before-quit', 'hide', 'exit 0']);
+  });
+
+  it('a slow stop ignores a second quit, then ends the process once it settles', async () => {
+    let finish = () => undefined as void;
+    const stop = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const electron = fakeElectron(stop);
+    electron.app.quit();
+    await electron.settled();
+    electron.app.quit();
+    await electron.settled();
+    expect(electron.isShutdown()).toBe(false);
+    expect(stop).toHaveBeenCalledTimes(1);
+    finish();
+    await vi.waitFor(() => expect(electron.isShutdown()).toBe(true));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(electron.log).toEqual(['before-quit', 'hide', 'before-quit', 'exit 0']);
   });
 });
 

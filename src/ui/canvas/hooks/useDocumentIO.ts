@@ -74,7 +74,7 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
-import { projectSaveTabChangedReason } from './projectSaveCopy';
+import { projectSaveDownloadedCopy, projectSaveTabChangedReason } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
   createEmptyDocumentTab,
@@ -3295,7 +3295,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           // download half must claim only what the app actually observed.
           showToast(destination === 'on-disk'
             ? `Saved to ${fileName} · on disk`
-            : `Sent ${fileName} to your browser downloads — check that it arrived; the browser owns the copy.`, 'success');
+            : projectSaveDownloadedCopy(fileName), 'success');
           editorComplete = true;
           return true;
         } else {

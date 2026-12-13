@@ -263,9 +263,9 @@ export function searchHitNeedsFilterReset(
  */
 export function cullTooltip(cull: DocumentCullFilter, shownCount: number): string {
   if (cull === 'all') {
-    return 'Cull this project keyboard-first';
+    return 'Cull this project with the keyboard';
   }
-  return `Cull the ${countNoun(shownCount, 'document')} shown, keyboard-first`;
+  return `Cull the ${countNoun(shownCount, 'document')} shown with the keyboard`;
 }
 
 /**
