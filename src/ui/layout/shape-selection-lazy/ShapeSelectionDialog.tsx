@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { selectionModeToggleItems } from '@/lib/shell/toolStatus';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -100,10 +101,10 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
         <fieldset className="mt-3" disabled={!editable}>
           <legend className="mb-2 text-[12px] text-secondary">{COPY.mode}</legend>
           <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {(['replace', 'add', 'subtract', 'intersect'] as const).map(mode => <label key={mode} className="flex min-h-8 items-center gap-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11">
+            {selectionModeToggleItems().map(item => { const mode = item.value as ShapeSelectionDraft['mode']; return <label key={mode} title={item.tooltip} className="flex min-h-8 items-center gap-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11">
               <input type="radio" name={id + '-mode'} checked={draft.mode === mode} value={mode} className="focus-ring accent-[var(--accent)]"
-                onChange={() => { if (editable && !composingRef.current) updateDraft({ ...draftRef.current, mode }); }} />{COPY[mode]}
-            </label>)}
+                onChange={() => { if (editable && !composingRef.current) updateDraft({ ...draftRef.current, mode }); }} />{item.label}
+            </label>; })}
           </div>
         </fieldset>
         <fieldset className="mt-3 grid grid-cols-2 gap-3" disabled={!editable}>
