@@ -31,7 +31,7 @@ not there:
 
 **The Color panel in Essentials** shows the colour field and hue slider, the
 foreground/background pair with swap and reset, HEX, and swatches. RGB and HSV
-fields, contrast, **Compare Captured Colors…**, pinned picker readouts, saved
+fields, contrast, **Compare Captured Colors…**, saved picks, saved
 colors, harmony, tints and shades, and recent colors sit in one **More**
 disclosure; this browser remembers whether it is open. Closed, **More** names a
 canvas pick and the pinned and saved counts beside it, and the entry status
@@ -157,31 +157,31 @@ active raster layer, choose another raster layer, or switch the Color Picker
 source back to Merged."). Both carry a **Use Merged** button that switches the
 source immediately.
 
-## Pinned picker readouts
+## Saved picks
 
-The Color panel's **Pinned picker readouts** section keeps static measurement
-points (in Essentials it is inside **More**). The panel states the contract
-itself: *"Pinned readouts are saved snapshots. They do not resample when the
-canvas changes."* They are references, not live samplers. In Essentials, with
-nothing picked or pinned yet, the section is one line: *"Use the Color Picker
-on the canvas, then pin its last readout here."*
+The Color panel's **Saved picks** section keeps static measurement points (in
+Essentials it is inside **More**). The panel states the contract itself:
+*"Saved picks stay as picked, even if the image changes."* They are references,
+not live samplers. In Essentials, with nothing picked or saved yet, the section
+is one line: *"Use the Color Picker on the canvas, then save the pick here."*
 
-- Sample with the Color Picker, then press **Pin** on the last-pick row (or the
-  pin button in the section header) to store it.
+- Sample with the Color Picker, then press **Save the last pick** (the pin
+  button in the section header) to store it. The last-pick row below it is a
+  readout only.
 - Each stored row shows the swatch, an editable name, the HEX, the document
   coordinates, the source (Merged image, or `Layer: <name>`), the sample size,
   the target swatch, and the document name plus the revision it was captured at.
   A row whose document identity is unknown reads **Document identity
   unavailable**.
-- **Update** (the refresh icon) replaces a snapshot with the current last-pick
-  value; it is disabled until you have picked something. **Delete** removes one
-  row; **Clear pinned picker readouts** removes all of them behind a confirmation
-  ("Remove all N pinned picker readouts? This does not change the canvas or
-  current colors.").
-- **Copy HEX** copies the captured color from the last pick or a pinned readout. **Save to
+- **Update from the last pick** (the refresh icon) replaces a saved pick with
+  the current last-pick value; it is disabled until you have picked something.
+  **Delete saved pick** removes one row; **Clear all saved picks** removes all of
+  them behind a confirmation ("Remove all N saved picks? This does not change
+  the canvas or current colors.").
+- **Copy HEX** copies the captured color from the last pick or a saved pick. **Save to
   Palette…** reviews that exact color before adding it to Saved. These actions do not resample
   the image or change foreground/background colors.
-- Up to **24** readouts are kept, and they persist in this browser's local
+- Up to **24** saved picks are kept, and they persist in this browser's local
   storage.
 
 ## Comparing captured colors

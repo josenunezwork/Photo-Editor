@@ -63,7 +63,7 @@ import {
 } from '@/lib/shell/toolbarColors';
 import { ConfirmDialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { clamp01, hsvToRgb, normalizeHexColor, rgbaToHex, type HsvColor } from '@/lib/color/color';
-import { gridText } from '@/lib/shell/copyFormat';
+import { countNoun, gridText } from '@/lib/shell/copyFormat';
 import { PaletteReviewDialog } from '@/ui/panels/color/PaletteReviewDialog';
 import { SampleColorActions } from '@/ui/panels/color/SampleColorActions';
 import { CapturedColorComparisonLauncher } from '@/ui/panels/color/CapturedColorComparisonLauncher';
@@ -84,7 +84,7 @@ import { EXTRACTED_PALETTE_WORKFLOW_COPY } from '@/ui/panels/color/extractedPale
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Color Models and Swatches       — Channel contracts, clamping, and base swatches define the panel's editing vocabulary.
 //   2. Color Panel Closure             — Targets, clipboard actions, RGB/HSV state, palettes, and primary JSX share store state.
-//   3. Pinned Picker Readouts          — Source labels, sampled channels, and pinned rows share one sampling presentation.
+//   3. Saved Picks                     — Source labels, sampled channels, and pinned rows share one sampling presentation.
 //   4. RGB and HSV Input Controls      — Channel fields and the spectrum control edit one synchronized color model.
 //   5. Contrast Analysis               — Rating and readable-pair actions remain coupled to the active foreground/background pair.
 //   6. Palette Collections             — Base, recent, and saved grids share keyboard and swatch behavior.
@@ -417,7 +417,7 @@ function ColorPanelBody() {
     const id = pinLastPickedColor();
 
     if (id && lastPickedColor) {
-      actions?.showToast('Pinned ' + lastPickedColor.hex + ' picker readout', 'success');
+      actions?.showToast('Saved pick ' + lastPickedColor.hex, 'success');
     }
   };
 
@@ -429,13 +429,13 @@ function ColorPanelBody() {
 
   const deletePinnedReadout = (id: string) => {
     deletePinnedColorSampler(id);
-    actions?.showToast('Removed pinned picker readout', 'success');
+    actions?.showToast('Removed saved pick', 'success');
   };
 
   const clearPinnedReadouts = () => {
     const count = pinnedColorSamplers.length;
     clearPinnedColorSamplers();
-    actions?.showToast('Cleared ' + count.toString() + ' pinned ' + (count === 1 ? 'readout' : 'readouts'), 'success');
+    actions?.showToast('Cleared ' + countNoun(count, 'saved pick'), 'success');
   };
 
   // Pro shows every section in reading order. Essentials keeps the field, targets, HEX, and
@@ -784,14 +784,14 @@ function ColorPanelBody() {
       <ConfirmDialog
         body={
           pinnedColorSamplers.length === 1
-            ? 'Remove the pinned picker readout? This does not change the canvas or current colors.'
-            : 'Remove all ' + pinnedColorSamplers.length.toString() + ' pinned picker readouts? This does not change the canvas or current colors.'
+            ? 'Remove the saved pick? This does not change the canvas or current colors.'
+            : 'Remove all ' + pinnedColorSamplers.length.toString() + ' saved picks? This does not change the canvas or current colors.'
         }
-        confirmLabel="Clear Readouts"
+        confirmLabel="Clear Saved Picks"
         onConfirm={clearPinnedReadouts}
         onOpenChange={setClearPinnedReadoutsOpen}
         open={clearPinnedReadoutsOpen}
-        title="Clear Pinned Picker Readouts"
+        title="Clear Saved Picks"
       />
       <PaletteReviewDialog controller={paletteReview.controller} snapshot={paletteReview.snapshot}
         hasCanvasActions={actions !== null} onOutcome={notifyPaletteOutcome} />
@@ -808,7 +808,7 @@ function ColorPanelBody() {
 // there the compare fails on every parent render and memo is pure overhead.
 export const ColorPanel = memo(ColorPanelBody);
 
-// ── 3. Pinned Picker Readouts ─────────────────────────────────────────────────
+// ── 3. Saved Picks ────────────────────────────────────────────────────────────
 
 function pickerSampleSizeLabel(sampleSize: PickedColorReadout['sampleSize']): string {
   return sampleSize === 1 ? 'Point sample' : gridText(sampleSize) + ' average';
@@ -848,35 +848,35 @@ function PinnedColorReadouts({
     <section aria-labelledby={headingId} className="rounded border border-border bg-input p-2">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <div className="text-[11px] text-secondary" id={headingId}>Pinned picker readouts</div>
+          <div className="text-[11px] text-secondary" id={headingId}>Saved picks</div>
           {/* The StatusBar pattern: a bare span is role=generic, where ARIA 1.2
               prohibits naming, so the count sentence was dropped. Hide the
               abbreviated readout and put the sentence beside it as content. */}
           <span className="numeric rounded border border-border px-1.5 py-0.5 text-[10px] text-muted">
             <span aria-hidden="true">{records.length}</span>
             <span className="sr-only">
-              {records.length.toString() + ' pinned picker ' + (records.length === 1 ? 'readout' : 'readouts')}
+              {countNoun(records.length, 'saved pick')}
             </span>
           </span>
         </div>
         <div className="flex items-center gap-1">
           <TooltipIconButton
             disabled={records.length === 0}
-            label="Clear pinned picker readouts"
+            label="Clear all saved picks"
             onClick={onClear}
             side="bottom"
             size="sm"
-            tooltip={records.length === 0 ? 'No saved picks to clear' : 'Clear every pinned picker snapshot'}
+            tooltip={records.length === 0 ? 'No saved picks to clear' : 'Clear all saved picks'}
           >
             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton
             disabled={!lastPickedColor}
-            label="Pin last picker readout"
+            label="Save the last pick"
             onClick={onPin}
             side="bottom"
             size="sm"
-            tooltip={lastPickedColor ? 'Save the last picker result as a static readout' : 'Use the Color Picker on the canvas before pinning a readout'}
+            tooltip={lastPickedColor ? 'Save the last pick' : 'Use the Color Picker on the canvas before saving a pick'}
           >
             <Pin aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
@@ -905,14 +905,6 @@ function PinnedColorReadouts({
                 Last pick at ({lastPickedColor.x}, {lastPickedColor.y}) · {pickerSourceLabel(lastPickedColor.source)} · {pickerSampleSizeLabel(lastPickedColor.sampleSize)}
               </div>
             </div>
-            <button
-              className="focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={onPin}
-              type="button"
-            >
-              <Pin aria-hidden="true" className="h-3.5 w-3.5" />
-              Pin
-            </button>
           </div>
         ) : (
           <div className="mt-2 rounded border border-dashed border-border bg-panel px-2 py-2 text-[11px] leading-4 text-muted">
@@ -928,7 +920,7 @@ function PinnedColorReadouts({
       </div> : null}
 
       {records.length > 0 ? (
-        <ul aria-label="Pinned picker readout snapshots" className="mt-2 space-y-1.5">
+        <ul aria-label="Saved picks" className="mt-2 space-y-1.5">
           {records.map((record) => (
             <PinnedColorReadoutRow
               canRefresh={lastPickedColor !== null}
@@ -1027,11 +1019,11 @@ function PinnedColorReadoutRow({
         <div className="flex shrink-0 items-center gap-1">
           <TooltipIconButton
             disabled={!canRefresh}
-            label={'Update ' + record.name + ' from last picker readout'}
+            label={'Update ' + record.name + ' from the last pick'}
             onClick={() => onRefresh(record.id)}
             side="bottom"
             size="sm"
-            tooltip={canRefresh ? 'Replace this snapshot with the current last picker readout' : 'Use the Color Picker before updating this snapshot'}
+            tooltip={canRefresh ? 'Update from the last pick' : 'Use the Color Picker before updating this saved pick'}
           >
             <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
@@ -1040,7 +1032,7 @@ function PinnedColorReadoutRow({
             onClick={() => onDelete(record.id)}
             side="bottom"
             size="sm"
-            tooltip="Delete this pinned picker snapshot"
+            tooltip="Delete saved pick"
           >
             <X aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
@@ -1051,7 +1043,6 @@ function PinnedColorReadoutRow({
         <span>{pickerSampleSizeLabel(record.sampleSize)}</span>
         <span>{record.target === 'foreground' ? 'Foreground target' : 'Background target'}</span>
         <span title={record.documentId ?? undefined}>{document}</span>
-        <span>Snapshot</span>
       </div>
       <SampleColorActions context={pickerCaptureDescription(record, record)} hex={record.hex} name={record.name} onReview={onReviewSample} />
     </li>

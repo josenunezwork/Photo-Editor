@@ -139,7 +139,7 @@ describe('ColorPanel in Essentials', () => {
 
     await user.click(moreButton());
     expect(screen.queryByText(summary)).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Pin last picker readout' }));
+    await user.click(screen.getByRole('button', { name: 'Save the last pick' }));
     expect(useEditorStore.getState().pinnedColorSamplers).toHaveLength(1);
   });
 

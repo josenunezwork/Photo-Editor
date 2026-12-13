@@ -5,8 +5,8 @@ export const COLOR_PANEL_MORE_COPY = {
   label: 'More',
   regionLabel: 'More color controls',
   contents: 'RGB and HSV fields, contrast, captured-color comparison, saved picks, and palettes',
-  pinnedEmpty: 'Use the Color Picker on the canvas, then pin its last readout here.',
-  pinnedSnapshotNote: 'Pinned colors stay as picked, even if the image changes.',
+  pinnedEmpty: 'Use the Color Picker on the canvas, then save the pick here.',
+  pinnedSnapshotNote: 'Saved picks stay as picked, even if the image changes.',
 } as const;
 
 export interface ColorPanelMoreSummaryInput {
