@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ed5543fd5e011670edb6d4ba9edf5842cce4c8b4",
-  "editorRevision": "ed5543fd5e011670edb6d4ba9edf5842cce4c8b4",
+  "qualifiedBase": "170dd7cec0132a9fd2fffc3b0802989daae8d834",
+  "editorRevision": "170dd7cec0132a9fd2fffc3b0802989daae8d834",
   "files": [
     {
       "path": "index.html",
@@ -15136,13 +15136,13 @@
     },
     {
       "path": "src/ui/dialogs/CloseDocumentDialog.copy.ts",
-      "sha256": "f092520073ad66f0822aaab6aa5501dc80f0f04aa197f295d24c6ef98b031010",
-      "bytes": 1268
+      "sha256": "536788a648368ed81dcad75e9cbd0dbd9b3254c5c42879526fa1741146d55e92",
+      "bytes": 1440
     },
     {
       "path": "src/ui/dialogs/CloseDocumentDialog.tsx",
-      "sha256": "3c5c72c37c738d8a37b258fa18690303640701578a2e59eecb6e19b6c8f3f413",
-      "bytes": 6559
+      "sha256": "4f3eb46dc7b5629e123aeaecc752d91f3734d8ff92724e685c0bf66223018c35",
+      "bytes": 6632
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialog.tsx",
