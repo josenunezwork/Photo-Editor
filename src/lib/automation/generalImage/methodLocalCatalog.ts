@@ -71,6 +71,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodCapabilitySessions.ts',
   'src/lib/automation/generalImage/capability/capabilityProof.ts',
   'src/lib/automation/generalImage/catalogueLayerRunner.ts',
+  'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts', // person-matte hold share read by catalogueLayerRunner
   'src/lib/automation/generalImage/methodOutputs.ts',
   'src/lib/dimensions.ts',
   'src/lib/automation/generalImage/pixelDigest.ts',
