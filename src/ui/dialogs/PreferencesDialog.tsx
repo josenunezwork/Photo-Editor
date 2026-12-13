@@ -72,8 +72,7 @@ export function PreferencesDialog({
     if (!accountsRequest || !desktopAccounts) return;
     setAccountsOpen(true);
     if (openRef.current) onOpenChange(false);
-    // Only a new request opens Accounts; onOpenChange identity is not a request.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request opens Accounts; a new onOpenChange identity is not one
   }, [accountsRequest, desktopAccounts]);
 
   return (
