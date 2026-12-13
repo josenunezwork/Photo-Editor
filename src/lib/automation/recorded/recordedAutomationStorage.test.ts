@@ -89,17 +89,21 @@ describe('recorded automation storage', () => {
     expect(saveRecordedAutomation({ ...withId('a7'), name: 'Seven' }, storage).status).toBe('saved');
   });
 
-  it('never overwrites an inventory it cannot read', () => {
+  it('keeps rows it cannot read and never overwrites a list it cannot read', () => {
     const storage = new MemoryStorage();
     const good = JSON.parse(JSON.stringify(withId('a'))) as unknown;
-    const unreadable = JSON.stringify([good, { schema: 'recorded-automation-v2', id: 'future' }]);
-    storage.values.set(RECORDED_AUTOMATIONS_STORAGE_KEY, unreadable);
+    const futureRow = { schema: 'recorded-automation-v2', id: 'future' };
+    storage.values.set(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([good, futureRow]));
+    const inventory = readRecordedAutomationInventory(storage);
+    expect(inventory.status === 'readable' && [inventory.automations.map((entry) => entry.id), inventory.unreadableRows])
+      .toEqual([['a'], [{ index: 1, id: 'future' }]]);
+    expect(saveRecordedAutomation(withId('b'), storage)).toEqual({ status: 'saved' });
+    expect(JSON.parse(storage.getItem(RECORDED_AUTOMATIONS_STORAGE_KEY)!)).toEqual([good, futureRow, JSON.parse(JSON.stringify(withId('b')))]);
+    const notAList = JSON.stringify({ rows: [good] });
+    storage.values.set(RECORDED_AUTOMATIONS_STORAGE_KEY, notAList);
     expect(readRecordedAutomationInventory(storage)).toEqual({ status: 'unreadable' });
     expect(saveRecordedAutomation(withId('b'), storage)).toEqual({ status: 'unreadable' });
-    expect(storage.getItem(RECORDED_AUTOMATIONS_STORAGE_KEY)).toBe(unreadable);
-    const duplicate = JSON.stringify([good, good]);
-    storage.values.set(RECORDED_AUTOMATIONS_STORAGE_KEY, duplicate);
-    expect(readRecordedAutomationInventory(storage)).toEqual({ status: 'unreadable' });
+    expect(storage.getItem(RECORDED_AUTOMATIONS_STORAGE_KEY)).toBe(notAList);
   });
 
   it('refuses an invalid automation without touching storage', () => {
