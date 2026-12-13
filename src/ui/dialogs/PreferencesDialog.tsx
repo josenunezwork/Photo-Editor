@@ -34,6 +34,7 @@ export function PreferencesDialog({
   canResetWorkspace,
   experienceMode,
   onAccentChange,
+  onAccountsRequestHandled,
   onExperienceModeChange,
   onOpenChange,
   onResetWorkspace,
@@ -54,6 +55,8 @@ export function PreferencesDialog({
   open: boolean;
   /** Bumped by each Settings… (Cmd+,): open Accounts alone on desktop, in place of Preferences. */
   accountsRequest?: number;
+  /** Called with the request once Accounts is open, so the owner can clear it and it is never replayed. */
+  onAccountsRequestHandled?: (request: number) => void;
   showPixelGrid: boolean;
 }) {
   // The first section, not the header's close button and not the workspace
@@ -72,7 +75,8 @@ export function PreferencesDialog({
     if (!accountsRequest || !desktopAccounts) return;
     setAccountsOpen(true);
     if (openRef.current) onOpenChange(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request opens Accounts; a new onOpenChange identity is not one
+    onAccountsRequestHandled?.(accountsRequest);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request opens Accounts; new callback identities are not one
   }, [accountsRequest, desktopAccounts]);
 
   return (

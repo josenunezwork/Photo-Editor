@@ -750,9 +750,15 @@ export function MenuBar() {
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [recentDialogOpen, setRecentDialogOpen] = useState(false);
   const [preferencesDialogOpen, setPreferencesDialogOpen] = useState(false);
-  // Each Settings… (Cmd+,) bumps the request so Accounts opens again even when nothing else changed.
+  // Each Settings… (Cmd+,) bumps the request so Accounts opens again even when nothing else changed. A pending
+  // request (> 0) mounts the lazy dialog group; PreferencesDialog hands it back once Accounts is open, so a stale
+  // request can never reopen Accounts over a later Edit › Preferences….
   const [accountsRequest, setAccountsRequest] = useState(0);
-  useOpenSettingsEvent(() => setAccountsRequest(request => request + 1), isDesktopAccountsHost(getPlatformHost()));
+  const settingsSeq = useRef(0);
+  useOpenSettingsEvent(() => { settingsSeq.current += 1; setAccountsRequest(settingsSeq.current); }, isDesktopAccountsHost(getPlatformHost()));
+  const handleAccountsRequest = useCallback((request: number) => {
+    setAccountsRequest(current => (current === request ? 0 : current));
+  }, []);
   const [newLayerDialogOpen, setNewLayerDialogOpen] = useState(false);
   const [newGroupDialogOpen, setNewGroupDialogOpen] = useState(false);
   const layerDuplicateWorkflow = useLayerDuplicateWorkflow();
@@ -867,7 +873,7 @@ export function MenuBar() {
     || canvasDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
     || colorRangeDialogOpen || recentDialogOpen || photoAction !== null
     || savedSelectionDialogMode !== null || handoffFallbackText !== null || saveAsDialogOpen
-    || preferencesDialogOpen || shortcutsDialogOpen || aboutDialogOpen || layerUngroupReviewOpen;
+    || preferencesDialogOpen || accountsRequest > 0 || shortcutsDialogOpen || aboutDialogOpen || layerUngroupReviewOpen;
   const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
 
   useEffect(() => {
@@ -4549,6 +4555,7 @@ export function MenuBar() {
           />
           <PreferencesDialog
             accountsRequest={accountsRequest}
+            onAccountsRequestHandled={handleAccountsRequest}
             appearance={appearance}
             experienceMode={experienceMode}
             canResetWorkspace={canResetWorkspace}
