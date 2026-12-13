@@ -106,6 +106,22 @@ function flattenOnto(target: Uint8Array, layer: Uint8Array): void {
   }
 }
 
+type InkBoxV1 = { left: number; top: number; right: number; bottom: number };
+
+/** True when the ink box is non-empty yet the painted layer has no alpha inside it. */
+function paintedNothingIn(layer: Uint8Array, width: number, ink: InkBoxV1): boolean {
+  const height = layer.length / 4 / width;
+  const x0 = Math.max(0, Math.floor(ink.left));
+  const y0 = Math.max(0, Math.floor(ink.top));
+  const x1 = Math.min(width, Math.ceil(ink.right));
+  const y1 = Math.min(height, Math.ceil(ink.bottom));
+  if (x1 <= x0 || y1 <= y0) return false;
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) if (layer[(y * width + x) * 4 + 3]! > 0) return false;
+  }
+  return true;
+}
+
 /**
  * Runs a bound recipe's steps on a detached copy of `source` and returns the flattened raster. `stepIds[i]` names
  * the recorded step of `recipe.steps[i]`. All or nothing: the first step that cannot be drawn holds the photo.
@@ -127,9 +143,10 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
     if (step.type !== 'add-text-layer') return { status: 'held', stepId: idOf(index), reason: 'needs-the-app' };
     const text = textContentOf(step.text, width, height);
     let layer: Uint8Array;
+    let ink: InkBoxV1 | null;
     try {
       if (!painter.fontReady(text)) return { status: 'held', stepId: idOf(index), reason: 'font-missing' };
-      const ink = painter.inkBounds(text);
+      ink = painter.inkBounds(text);
       if (!ink) return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
       if (ink.left < 0 || ink.top < 0 || ink.right > width || ink.bottom > height) {
         return { status: 'held', stepId: idOf(index), reason: 'text-does-not-fit' };
@@ -140,6 +157,8 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
     }
     signal?.throwIfAborted();
     if (layer.length !== flat.length) return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
+    // A context that exists but paints nothing (lost or unallocated backing store) must not drop the text silently.
+    if (paintedNothingIn(layer, width, ink)) return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
     flattenOnto(flat, layer);
   }
   signal?.throwIfAborted();
