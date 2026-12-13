@@ -156,8 +156,8 @@ function scoreAgainstRun(program: RoleProgram, metrics: Metrics, proof: ProjectR
 
 /**
  * The predicted check above trusts the compiled move; this one checks the render. The measured output exposure must sit
- * within the floor of the run median plus the fixed exposure that plain subject exposure layers add after the
- * set-median layer. When a later layer's move cannot be computed, the output is still checked against the median if
+ * within the floor of the run median plus the fixed exposure that plain subject exposure layers add before or
+ * after the set-median layer. When a later layer's move cannot be computed, the output is still checked against the median if
  * the set-median node is not a plain exposure node (its move is only an estimate). Missing output measurement holds.
  */
 function measuredDeviation(program: RoleProgram, output: number | undefined, runMedian: number): number {
@@ -169,7 +169,9 @@ function measuredDeviation(program: RoleProgram, output: number | undefined, run
     const params = layer.node.params as Readonly<Record<string, unknown>>;
     return !params.blackLevel && !!layer.where && 'role' in layer.where && layer.where.role === 'subject';
   };
-  let offset = 0;
+  // The set-median move is computed from the source, so a plain lift recorded before it stays in the output too.
+  let offset = layers.slice(0, at).filter(layer => plain(layer) && !layer.toneSync)
+    .reduce((sum, layer) => sum + (layer.kind !== 'adjust' ? 0 : Number((layer.node.params as Readonly<Record<string, unknown>>).exposure) || 0), 0);
   for (const layer of layers.slice(at + 1)) {
     if (layer.kind !== 'adjust') continue;
     if (!plain(layer) || layer.toneSync) return plain(layers[at]) ? 0 : Math.abs(output - runMedian) / metricFloors.exposureLog2;
