@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { ProjectMutationResult } from '@/lib/library/libraryDb';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { useLibraryStore } from '@/state/libraryStore';
+
+vi.mock('@/lib/library/projectDocuments', () => ({ loadProjectDocumentComposite: vi.fn(async () => null) }));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: () => null }));
+
+import { CullMode } from './CullMode';
+import { cullCompleteHeading, cullTally, cullTallySummary } from './cullModeCopy';
+import { PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
+
+Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
+
+type Flag = 'pick' | 'reject' | undefined;
+
+function documentRef(id: string, flag?: Flag): LibraryDocumentRef {
+  const ref = {
+    id,
+    title: `Photo ${id}`,
+    width: 1,
+    height: 1,
+    layerCount: 1,
+    thumbnail: null,
+    source: { kind: 'placeholder', reason: 'remote-pending' },
+    addedAt: 1,
+  } as LibraryDocumentRef;
+  return flag ? ({ ...ref, flag } as LibraryDocumentRef) : ref;
+}
+
+function project(documents: LibraryDocumentRef[]): LibraryProject {
+  return { id: 'project', name: 'Cull', createdAt: 1, updatedAt: 1, documents };
+}
+
+const initialLibrary = useLibraryStore.getState();
+
+afterEach(() => {
+  cleanup();
+  useLibraryStore.setState(initialLibrary);
+  localStorage.removeItem(PROJECT_GRID_VIEW_STORAGE_PREFIX + 'project');
+});
+
+/**
+ * Opens cull on the last of `documents`, then picks it: the write lands the
+ * pick in the store (as the real store does) and the end band appears.
+ */
+async function cullToTheEnd(documents: LibraryDocumentRef[]) {
+  const last = documents[documents.length - 1]!;
+  const setDocumentFlag = vi.fn(async (_projectId: string, documentId: string, flag: 'pick' | 'reject' | null) => {
+    const next = documents.map((ref) => (ref.id === documentId ? documentRef(ref.id, flag ?? undefined) : ref));
+    useLibraryStore.setState({ projects: [project(next)] });
+    return { status: 'changed', project: project(next) } satisfies ProjectMutationResult;
+  });
+  useLibraryStore.setState({
+    projects: [project(documents)],
+    cullRequest: {
+      source: 'library',
+      projectId: 'project',
+      initialIndex: documents.length - 1,
+      documentIds: documents.map(({ id }) => id),
+    },
+    setDocumentFlag,
+    setDocumentRating: vi.fn(async () => ({ status: 'changed', project: project(documents) }) satisfies ProjectMutationResult),
+  });
+  render(<CullMode />);
+  const root = screen.getByRole('dialog', { name: 'Cull mode' });
+  root.focus();
+  await act(async () => { fireEvent.keyDown(root, { key: 'p' }); });
+  expect(setDocumentFlag).toHaveBeenCalledExactlyOnceWith('project', last.id, 'pick');
+  return document.querySelector<HTMLElement>('[data-cull-complete]');
+}
+
+describe('CullMode end band', () => {
+  it('names the photo count and tallies picks, rejects and unflagged from the photos in view', async () => {
+    const band = await cullToTheEnd([
+      documentRef('a', 'pick'),
+      documentRef('b', 'reject'),
+      documentRef('c'),
+      documentRef('d', 'reject'),
+      documentRef('e'),
+    ]);
+    expect(band).not.toBeNull();
+    expect(band?.querySelector('h2')?.textContent).toBe('All 5 photos sorted');
+    // The final pick is counted: the tally reads the store after the write.
+    expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('2 picks · 2 rejects · 1 unflagged');
+  });
+
+  it('moves focus to Done when the band appears, and Done closes cull', async () => {
+    const band = await cullToTheEnd([documentRef('a'), documentRef('b')]);
+    expect(band).not.toBeNull();
+    const done = screen.getByRole('button', { name: 'Done' });
+    expect(document.activeElement).toBe(done);
+    expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('1 pick · 1 unflagged');
+    fireEvent.click(done);
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+  });
+});
+
+describe('cull end band copy', () => {
+  it('leaves out zero parts and handles a single photo', () => {
+    expect(cullTallySummary(cullTally(['pick', 'pick', 'pick']))).toBe('3 picks');
+    expect(cullTallySummary(cullTally([null, 'reject']))).toBe('1 reject · 1 unflagged');
+    expect(cullTallySummary(cullTally([]))).toBe('');
+    expect(cullCompleteHeading(1)).toBe('1 photo sorted');
+    expect(cullCompleteHeading(12)).toBe('All 12 photos sorted');
+  });
+});

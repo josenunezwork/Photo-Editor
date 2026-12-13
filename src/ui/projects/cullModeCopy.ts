@@ -38,9 +38,41 @@ export function cullCompleteStatus(title: string): string {
   return `Culling complete. “${title}” is the final photo.`;
 }
 
-export const CULL_COMPLETE_HEADING = 'Culling complete';
-export const CULL_COMPLETE_BODY = 'You reached the final photo. Review it again before making another change.';
-export const CULL_REENTER_LABEL = 'Review final photo';
+/** Heading of the end-of-cull band: how many photos this cull walked. */
+export function cullCompleteHeading(total: number): string {
+  return total === 1 ? '1 photo sorted' : `All ${countNoun(total, 'photo')} sorted`;
+}
+
+export type CullTally = {
+  readonly picks: number;
+  readonly rejects: number;
+  readonly unflagged: number;
+};
+
+/** Counts the pick/reject flags of the photos in this cull. */
+export function cullTally(flags: Iterable<CullIdentity['flag']>): CullTally {
+  let picks = 0;
+  let rejects = 0;
+  let unflagged = 0;
+  for (const flag of flags) {
+    if (flag === 'pick') picks += 1;
+    else if (flag === 'reject') rejects += 1;
+    else unflagged += 1;
+  }
+  return { picks, rejects, unflagged };
+}
+
+/** `'3 picks · 1 reject · 2 unflagged'`, leaving out parts that are zero. */
+export function cullTallySummary(tally: CullTally): string {
+  const parts: string[] = [];
+  if (tally.picks > 0) parts.push(countNoun(tally.picks, 'pick'));
+  if (tally.rejects > 0) parts.push(countNoun(tally.rejects, 'reject'));
+  if (tally.unflagged > 0) parts.push(`${tally.unflagged.toString()} unflagged`);
+  return parts.join(' · ');
+}
+
+export const CULL_DONE_LABEL = 'Done';
+export const CULL_REENTER_LABEL = 'Review Last Photo';
 
 export const CULL_COMPACT_KEY_LEGEND = '← → navigate · Space next · 1–5 rate & next · P pick & next · X reject & next · Z zoom · Esc close';
 export const CULL_KEY_LEGEND = `${CULL_COMPACT_KEY_LEGEND} · C compare · L lock zoom`;
