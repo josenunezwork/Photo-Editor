@@ -8,17 +8,17 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { DocumentTabStrip } from '@/ui/layout/DocumentTabStrip';
 import { HistoryPanel } from './HistoryPanel';
 import { setHistoryRecordingDocument, tieHistoryRecordingTab, useHistoryRecordingStore } from './HistoryPanelRecording';
 
 const hostLife = vi.hoisted(() => ({ mounts: 0, unmounts: 0 }));
 vi.mock('./recorded-lazy/RecordedAutomationHost', async () => {
   const React = await import('react');
-  return { default: () => {
+  function MockHost() {
     React.useEffect(() => { hostLife.mounts += 1; return () => { hostLife.unmounts += 1; }; }, []);
     return <div data-testid="recording-host">host</div>;
-  } };
+  }
+  return { default: MockHost };
 });
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
 
