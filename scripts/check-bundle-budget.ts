@@ -1592,6 +1592,148 @@ export function evaluatePrecacheStaticImportBoundary(
 }
 
 
+// ── Precache orphans ──────────────────────────────────────────────────────────
+
+/** One reviewed install-precached chunk that no precached code reaches, and why it stays precached. */
+export interface PrecacheOrphanAllowance {
+  /** Hash-free dist path, as `logicalChunkStem` prints it (e.g. `worker-lazy/codec-worker-pack`). */
+  readonly stem: string;
+  readonly reason: string;
+}
+
+/**
+ * Reviewed precache orphans. Add an entry only when the chunk must stay precached for a reason the chunk graph cannot
+ * show; otherwise pin its modules into a first-use chunk their importers already load.
+ */
+export const PRECACHE_ORPHAN_ALLOWANCES: readonly PrecacheOrphanAllowance[] = Object.freeze([
+  {
+    stem: 'worker-lazy/codec-worker-pack',
+    reason: 'Shared codec worker pack, precached on purpose so a cold offline decode/export can start its worker.',
+  },
+  {
+    // u-dialogbudget pinned its 16 modules into agent-run-contracts (which all ten importers already load): precache
+    // fell 10.56 kB, but Rollup then merged six boot leaves into clipboardCopy and check-chunk-evaluation failed on a
+    // static editor-core -> clipboardCopy -> editor-core cycle. Pin it again only together with a fix for that merge.
+    stem: 'assets/automationJobControlOutcomeCopy',
+    reason: 'Ask/Jobs shared leaf; moving it into agent-run-contracts merged boot leaves into an editor-core cycle.',
+  },
+  {
+    stem: 'assets/groundedContactShadow',
+    reason: 'A main-pass worker chunk (project photo prep) imports it; it needs a worker-safe first-use home first.',
+  },
+]);
+
+/**
+ * Orphans below this size each are tolerated without an allowance, up to the total below: Rollup names these tiny
+ * cross-root leaves after whichever module it likes, so an allowance by name would break on unrelated edits, and each
+ * would cost every importer an extra request on its own.
+ */
+export const PRECACHE_ORPHAN_SMALL_CHUNK_GZIP_BYTES = 1 * KB;
+export const PRECACHE_ORPHAN_SMALL_TOTAL_GZIP_BYTES = 5 * KB;
+
+export interface PrecacheOrphanChunk {
+  readonly path: string;
+  readonly stem: string;
+  readonly gzipBytes: number;
+  /** Every emitted JS file that names this chunk (all unprecached, or themselves unreachable offline). */
+  readonly referencedBy: readonly string[];
+}
+
+const EMITTED_JS_BASENAME = /[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.js/g;
+
+/**
+ * Basenames an emitted file references. Vite's `__vite__mapDeps` preload list is dropped first: it names every chunk a
+ * dynamic import will need, so it would make each dependency of a first-use chunk look reached by its precached caller.
+ */
+function referencedJsBasenames(source: string): Set<string> {
+  const withoutPreloadLists = source.replace(/\bm\.f=\[[^\]]*\]/g, '');
+  return new Set(withoutPreloadLists.match(EMITTED_JS_BASENAME) ?? []);
+}
+
+/**
+ * Install-precached JS chunks that offline code can never run: not reachable from index.html through precached files.
+ * Reachability counts every way an emitted file names another (static import, `import()`, worker `new URL`), so a
+ * chunk is an orphan only when every file that names it is itself unprecached or unreachable. Such a chunk costs every
+ * install its bytes and buys nothing offline, because whatever imports it must be fetched online first.
+ */
+export function findPrecacheOrphanChunks(
+  artifacts: Readonly<Record<string, string>>,
+  report: PrecacheReport,
+  indexHtml: string,
+): PrecacheOrphanChunk[] {
+  if (!report.offlineArtifact || report.urls === null) return [];
+  const normalize = (url: string): string => url.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  const precached = new Set(report.urls.map(normalize).filter((url) => url.endsWith('.js') && url in artifacts));
+  const pathsByBasename = new Map<string, string[]>();
+  for (const path of Object.keys(artifacts)) {
+    const basename = path.slice(path.lastIndexOf('/') + 1);
+    pathsByBasename.set(basename, [...(pathsByBasename.get(basename) ?? []), path]);
+  }
+  const targetsOf = (source: string): string[] =>
+    [...referencedJsBasenames(source)].flatMap((basename) => pathsByBasename.get(basename) ?? []);
+
+  const reachable = new Set<string>();
+  const queue = targetsOf(indexHtml).filter((path) => precached.has(path));
+  while (queue.length > 0) {
+    const current = queue.pop()!;
+    if (reachable.has(current)) continue;
+    reachable.add(current);
+    for (const next of targetsOf(artifacts[current] ?? '')) {
+      if (precached.has(next) && !reachable.has(next)) queue.push(next);
+    }
+  }
+
+  const orphans = [...precached].filter((path) => !reachable.has(path)).sort();
+  if (orphans.length === 0) return [];
+  const orphanSet = new Set(orphans);
+  const referencedBy = new Map<string, Set<string>>(orphans.map((path) => [path, new Set<string>()]));
+  for (const [path, source] of Object.entries(artifacts)) {
+    for (const target of targetsOf(source)) {
+      if (target !== path && orphanSet.has(target)) referencedBy.get(target)!.add(path);
+    }
+  }
+  return orphans.map((path) => ({
+    path,
+    stem: logicalChunkStem(path),
+    gzipBytes: measureGzipBytes(new TextEncoder().encode(artifacts[path] ?? '')),
+    referencedBy: [...referencedBy.get(path)!].sort(),
+  }));
+}
+
+/**
+ * The precache-orphan guard. Fails on an orphan of PRECACHE_ORPHAN_SMALL_CHUNK_GZIP_BYTES or more that is not on the
+ * allowance list, and when the unallowed small ones together reach PRECACHE_ORPHAN_SMALL_TOTAL_GZIP_BYTES. Written
+ * after Rollup parked a 10 kB shared chunk of Ask and Jobs-dialog modules in `assets/`, where it was precached while
+ * only first-use chunks imported it, with every other fence green.
+ */
+export function evaluatePrecacheOrphanChunks(
+  orphans: readonly PrecacheOrphanChunk[],
+  allowances: readonly PrecacheOrphanAllowance[] = PRECACHE_ORPHAN_ALLOWANCES,
+): string[] {
+  const allowed = new Set(allowances.map((allowance) => allowance.stem));
+  const errors: string[] = [];
+  let smallTotal = 0;
+  const small: string[] = [];
+  for (const orphan of orphans) {
+    if (allowed.has(orphan.stem)) continue;
+    const importers = orphan.referencedBy.length > 0 ? orphan.referencedBy.join(', ') : 'nothing';
+    if (orphan.gzipBytes >= PRECACHE_ORPHAN_SMALL_CHUNK_GZIP_BYTES) {
+      errors.push(
+        `Install-precached ${orphan.path} (${kb(orphan.gzipBytes)} gzip) is reached only from unprecached chunks (${importers}): every install pays for it and offline code can never run it. Pin its modules into a first-use chunk its importers already load, or add a reviewed entry to PRECACHE_ORPHAN_ALLOWANCES.`,
+      );
+    } else {
+      smallTotal += orphan.gzipBytes;
+      small.push(orphan.path);
+    }
+  }
+  if (smallTotal >= PRECACHE_ORPHAN_SMALL_TOTAL_GZIP_BYTES) {
+    errors.push(
+      `Small install-precached orphans total ${kb(smallTotal)} gzip (limit ${kb(PRECACHE_ORPHAN_SMALL_TOTAL_GZIP_BYTES)}): ${small.join(', ')}. Each is reached only from unprecached chunks; pin the largest into first-use chunks their importers already load.`,
+    );
+  }
+  return errors;
+}
+
 /**
  * Resolve one emitted-artifact reference against the directory of the file that
  * contains it, producing a dist-relative path.
@@ -4204,6 +4346,12 @@ function run(): void {
     precacheReport,
     precachePolicy,
   );
+  const precacheOrphans = findPrecacheOrphanChunks(
+    javaScriptArtifacts,
+    precacheReport,
+    existsSync(indexHtmlPath) ? readFileSync(indexHtmlPath, 'utf8') : '',
+  );
+  const precacheOrphanErrors = evaluatePrecacheOrphanChunks(precacheOrphans);
   const workerOutputErrors = evaluateWorkerOutputRouting(
     Object.fromEntries(
       WORKER_OUTPUT_FILE_KINDS.map((kind) => [kind, workerOutputFileName(kind)]),
@@ -4296,6 +4444,7 @@ function run(): void {
     ...precacheManifestErrors,
     ...precacheStorageErrors,
     ...precacheStaticImportErrors,
+    ...precacheOrphanErrors,
     ...workerOutputErrors,
     ...workerArtifactErrors,
     ...companionErrors,
@@ -4351,6 +4500,10 @@ function run(): void {
   });
 
   console.log(formattedReport);
+  if (precacheOrphans.length > 0) {
+    console.log(`Precache orphans (precached, reached only from unprecached chunks): ${precacheOrphans
+      .map((orphan) => `${orphan.stem} ${kb(orphan.gzipBytes)}`).join(', ')}`);
+  }
 
   if (allErrors.length > 0) {
     console.error('\nBundle guard FAILED:');

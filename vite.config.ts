@@ -978,7 +978,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/project/context/photoContext.ts',
     'src/lib/automation/project/context/photoSceneLog.ts',
   ] as const).map((path): ManualChunkSourcePin => ({
-    chunk: 'project-method-contracts', match: 'exact', modes: ['standalone', 'hosted'], path,
+    // Their own chunk, not project-method-contracts: the image task statically loads contracts, so in there they
+    // sat inside the Jobs dialog's first-use closure although only the method run and the hub read them.
+    chunk: 'project-method-batch', match: 'exact', modes: ['standalone', 'hosted'], path,
   })),
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportCopy.ts' },

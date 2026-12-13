@@ -77,14 +77,14 @@ describe('job history chunk pins', () => {
 // Modules whose emitted chunks only first-use chunks imported (main 16379a0ea): precaching them bought nothing
 // offline, ~10.4 kB gzip of install-precache JS. Each must join a first-use chunk, never fall back to `assets/`.
 const PRECACHE_TRIM_PINS: Readonly<Record<string, string>> = {
-  'src/lib/automation/project/jobs/projectMethodBatchProtocol.ts': 'project-method-contracts',
-  'src/lib/automation/project/jobs/projectMethodCandidateCodec.ts': 'project-method-contracts',
-  'src/lib/automation/project/jobs/projectMethodStorageReclaim.ts': 'project-method-contracts',
-  'src/lib/automation/project/jobs/projectMethodTiming.ts': 'project-method-contracts',
-  'src/lib/automation/project/context/reviewLedgerStore.ts': 'project-method-contracts',
-  'src/lib/automation/project/context/photoSceneClass.ts': 'project-method-contracts',
-  'src/lib/automation/project/context/photoContext.ts': 'project-method-contracts',
-  'src/lib/automation/project/context/photoSceneLog.ts': 'project-method-contracts',
+  'src/lib/automation/project/jobs/projectMethodBatchProtocol.ts': 'project-method-batch',
+  'src/lib/automation/project/jobs/projectMethodCandidateCodec.ts': 'project-method-batch',
+  'src/lib/automation/project/jobs/projectMethodStorageReclaim.ts': 'project-method-batch',
+  'src/lib/automation/project/jobs/projectMethodTiming.ts': 'project-method-batch',
+  'src/lib/automation/project/context/reviewLedgerStore.ts': 'project-method-batch',
+  'src/lib/automation/project/context/photoSceneClass.ts': 'project-method-batch',
+  'src/lib/automation/project/context/photoContext.ts': 'project-method-batch',
+  'src/lib/automation/project/context/photoSceneLog.ts': 'project-method-batch',
   'src/lib/library/brandKitStore.ts': 'brand-kits',
   'src/ui/dialogs/layeredExportCopy.ts': 'export-dialog',
   'src/lib/export/exportCodecCopy.ts': 'export-dialog',
