@@ -115,13 +115,13 @@ it('a tone-synced project batch converges to the set median and equals Try on fo
   const after = rasters.map((r, i) => subjectExposure(r!, i));
   const spread = (v: number[]) => Math.max(...v) - Math.min(...v);
   expect(spread(after)).toBeLessThan(spread(before) * 0.5);
-  // Review and reproduce get the same summary (cached, no recompute) and the same bytes.
+  // Review and reproduce get the same summary (carried on the row, no recompute) and the same bytes.
   spy.mockClear();
   for (let i = 0; i < rows.length; i++) {
-    const again = await reproduceApprovedRoleOutput(method, rows[i]!, read, ids);
+    const again = await reproduceApprovedRoleOutput(method, rows[i]!, read);
     expect(again && await sha256Bytes(again.data)).toBe(await sha256Bytes(rasters[i]!.data));
   }
-  const review = await renderApprovedRolePhoto(method, ids[0]!, read, ids);
+  const review = await renderApprovedRolePhoto(method, ids[0]!, read, rows[0]!.setSummary);
   expect(review.raster && await sha256Bytes(review.raster.data)).toBe(await sha256Bytes(rasters[0]!.data));
   expect(spy).not.toHaveBeenCalled();
 });

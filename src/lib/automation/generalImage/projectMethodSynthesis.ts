@@ -96,10 +96,16 @@ function median(values: readonly number[]): number {
   return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
 
-export function scoreProjectRolePhoto(metrics: Metrics, proof: ProjectRoleMethodProof): ProjectRoleConfidence {
+/**
+ * `ignore` names metrics the run sets on purpose: with a set summary, Match brightness pulls exposure to the run's
+ * median, so the samples' exposure range (rendered without one) says nothing about whether the photo is right.
+ */
+export function scoreProjectRolePhoto(metrics: Metrics, proof: ProjectRoleMethodProof,
+  ignore: readonly Metric[] = []): ProjectRoleConfidence {
   const reasons: string[] = [];
   let distance = 0;
   for (const key of keys) {
+    if (ignore.includes(key)) continue;
     const approved = proof.samples.flatMap(sample => sample.metrics[key] ?? []);
     if (approved.length === 0) continue;
     const value = metrics[key];
@@ -177,7 +183,7 @@ async function renderProjectRolePhoto(program: RoleProgram, programDigest: strin
     && m.width === m.outputWidth && m.height === m.outputHeight) reasons.push('no-measured-change');
   if (reasons.length) return holdProjectRolePhoto(input.photoId, reasons, metrics);
 
-  const confidence = proof ? scoreProjectRolePhoto(metrics, proof)
+  const confidence = proof ? scoreProjectRolePhoto(metrics, proof, input.setSummary ? ['exposureLog2'] : [])
     : Object.freeze({ tier: 'auto-pass' as const, score: 1, reasons: [], metrics });
   if (confidence.tier !== 'auto-pass') return Object.freeze({ photoId: input.photoId, confidence, raster: null });
   const bindRaster = (width: number, height: number, digest: string) =>
