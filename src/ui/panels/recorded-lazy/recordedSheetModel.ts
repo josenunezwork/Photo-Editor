@@ -361,12 +361,28 @@ export const RECORDED_ASK_SEND_COPY = Object.freeze({
   noRecipient: 'No model is set up on this computer. Steps that are not decided repeat exactly as recorded.',
   whatIsSent: 'What is sent: the step names, their choices in plain words and your guide text. No photo is sent.',
   showText: 'Show the exact text',
-  turns: 'Up to 2 replies: one answer, and one retry if the answer cannot be read.',
   send: 'Send',
   sending: 'Waiting for the model…',
   cancel: 'Stop waiting',
   packRefused: 'These steps cannot be packed for a model. Save them as they are.',
 } as const);
+
+/** The recipient as the person reads it: its name without version numbers, and how the text goes. */
+export function askRecipientLabelV1(source: Readonly<{ id: string; label: string; billing: string }>): string {
+  // A web source's label already names the recipient and the person's own key.
+  if (source.id.startsWith('web-')) return source.label;
+  const name = source.label
+    .replace(/\(\s*v?\d[\w.-]*\s*\)/giu, ' ')
+    .split(/\s+/u)
+    .filter((word) => word && !/^v?\d[\w.-]*$/iu.test(word) && word.toUpperCase() !== 'CLI')
+    .join(' ') || source.label;
+  return name + (source.billing === 'free' ? ' (stays on this Mac)' : ' (your sign-in)');
+}
+
+/** The line shown while a send is out, counting whole seconds. */
+export function askWaitingCopyV1(seconds: number): string {
+  return 'Waiting for the model… ' + Math.max(0, Math.floor(seconds)) + ' s';
+}
 
 /** "Ask a model to understand these": the not understood phrases only, never a picture or the steps. */
 export const RECORDED_STEER_ASK_COPY = Object.freeze({
@@ -435,7 +451,7 @@ export const RECORDED_CHECK_COPY = Object.freeze({
   suggests: 'The model suggests:',
   use: 'Use this',
   ignore: 'Ignore',
-  agreed: 'The model suggested no changes.',
+  agreed: 'The model agrees with every step.',
 } as const);
 
 /**

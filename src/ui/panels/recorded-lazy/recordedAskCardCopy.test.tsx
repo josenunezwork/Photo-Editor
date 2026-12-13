@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
+import { parseStoredRecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
+
+const pending: { resolve: (value: unknown) => void } = { resolve: () => undefined };
+vi.mock('@/lib/automation/provider/desktopCliProviderTurn', async (original) => ({
+  ...(await original<object>()),
+  desktopCliProviderSourcesV1: async () => [
+    { id: 'claude', kind: 'cli', label: 'Claude Code 2.1.37 CLI', billing: 'own-account', availability: 'offered' },
+    { id: 'ollama', kind: 'local', label: 'Ollama v0.12.3', billing: 'free', availability: 'offered' },
+  ],
+}));
+vi.mock('@/lib/automation/recorded/recordedContextPacket', async (original) => ({
+  ...(await original<object>()),
+  packRecordedCompileRequestV1: async () => ({ ok: true, packet: {} }),
+  recordedCompilePromptV1: () => 'PROMPT',
+}));
+vi.mock('@/lib/automation/recorded/recordedModelCompile', async (original) => ({
+  ...(await original<object>()),
+  mintRecordedCompileGrantV1: () => ({}),
+  compileUndecidedStepsWithModelV1: () => new Promise((resolve) => { pending.resolve = resolve; }),
+}));
+import { RecordedAskModelCard } from './RecordedAskModelCard';
+import { askRecipientLabelV1, askWaitingCopyV1, RECORDED_CHECK_COPY } from './recordedSheetModel';
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+describe('askRecipientLabelV1', () => {
+  it('drops version numbers and says how it is sent', () => {
+    expect(askRecipientLabelV1({ id: 'claude', kind: 'cli', label: 'Claude Code 2.1.37 CLI', billing: 'own-account', availability: 'offered' })).toBe('Claude Code (your sign-in)');
+    expect(askRecipientLabelV1({ id: 'codex', kind: 'cli', label: 'Codex (v0.46.0)', billing: 'own-account', availability: 'offered' })).toBe('Codex (your sign-in)');
+    expect(askRecipientLabelV1({ id: 'o', kind: 'local', label: 'Ollama v0.12.3', billing: 'free', availability: 'offered' })).toBe('Ollama (stays on this Mac)');
+  });
+  it('keeps a web label, which already names the key', () => {
+    expect(askRecipientLabelV1({ id: 'web-openai', kind: 'cli', label: 'OpenAI (your own key, sent from this browser)', billing: 'own-account', availability: 'offered' })).toBe('OpenAI (your own key, sent from this browser)');
+  });
+});
+
+it('check copy: an empty answer says the model agrees', () => {
+  expect(RECORDED_CHECK_COPY.agreed).toBe('The model agrees with every step.');
+});
+
+it('waiting copy counts seconds', () => {
+  expect(askWaitingCopyV1(0)).toBe('Waiting for the model… 0 s');
+  expect(askWaitingCopyV1(12)).toBe('Waiting for the model… 12 s');
+});
+
+it('card: stacked full-width select, no retry line, elapsed seconds while waiting', async () => {
+  const parsed = parseStoredRecordedAutomationV1(sampleRecordedAutomationJson());
+  if (!parsed.ok) throw new Error('fixture');
+  const steps = parsed.automation.steps.map((step, index) => (index < 2 ? { ...step, status: 'needs-decision' as const } : step));
+  render(<RecordedAskModelCard automation={{ ...parsed.automation, steps }} contexts={new Map()} documentId="d1" onDecided={() => undefined} />);
+  const select = await screen.findByRole('combobox');
+  expect(select.className).toMatch(/\bw-full\b/u);
+  expect(select.closest('label')?.className ?? '').not.toMatch(/\bflex\b/u);
+  expect(screen.getByRole('option', { name: 'Claude Code (your sign-in)' })).toBeTruthy();
+  expect(screen.getByRole('option', { name: 'Ollama (stays on this Mac)' })).toBeTruthy();
+  expect(screen.queryByText(/Up to 2 replies/u)).toBeNull();
+  const send = screen.getByRole('button', { name: 'Send' });
+  await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+  vi.useFakeTimers();
+  fireEvent.click(send);
+  expect(screen.getByText('Waiting for the model… 0 s')).toBeTruthy();
+  await act(async () => { vi.advanceTimersByTime(3100); });
+  expect(screen.getByText('Waiting for the model… 3 s')).toBeTruthy();
+  await act(async () => { pending.resolve({ status: 'answered', turns: 1, cacheKey: 'k', answer: { answers: [] }, constraints: [] }); });
+  expect(screen.queryByText(/Waiting for the model… \d/u)).toBeNull();
+});

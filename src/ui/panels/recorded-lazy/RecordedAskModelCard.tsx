@@ -13,7 +13,6 @@ import {
   applyRecordedCompileAnswerV1,
   compileUndecidedStepsWithModelV1,
   mintRecordedCompileGrantV1,
-  recordedCompileRecipientCopyV1,
 } from '@/lib/automation/recorded/recordedModelCompile';
 
 import { RECORDED_PICTURE_COPY } from './recordedPictureCopy';
@@ -25,6 +24,8 @@ import {
   RECORDED_CHECK_COPY,
   askModelCardTitleV1,
   askModelResultCopyV1,
+  askRecipientLabelV1,
+  askWaitingCopyV1,
   needsDecisionCountV1,
   recordedCheckSuggestionsV1,
   recordedCheckViewV1,
@@ -89,6 +90,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [packet, setPacket] = useState<RecordedCompilePacketV1 | null | 'refused'>(null);
   const [busy, setBusy] = useState(false);
+  const [waited, setWaited] = useState(0);
   // The latest press of Send and the last send that actually left (at least one turn), so the line beside Send
   // states only what happened, about that send, not the current recipient, text or picture.
   const [attempt, setAttempt] = useState<RecordedAskSendSnapshotV1 | null>(null);
@@ -150,6 +152,14 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   }, [automation.steps, steerText, contexts, sentPicture]);
 
   useEffect(() => () => abort.current?.abort(), []);
+
+  useEffect(() => {
+    if (!busy) return undefined;
+    const started = Date.now();
+    setWaited(0);
+    const timer = setInterval(() => setWaited(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [busy]);
 
   const source = useMemo(() => sources?.find((entry) => entry.id === sourceId) ?? null, [sources, sourceId]);
   const prompt = packet && packet !== 'refused' ? recordedCompilePromptV1(packet) : null;
@@ -224,7 +234,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
               onChange={(event) => setSourceId(event.currentTarget.value)}
               value={sourceId ?? ''}
             >
-              {sources.map((entry) => <option key={entry.id} value={entry.id}>{recordedCompileRecipientCopyV1(entry)}</option>)}
+              {sources.map((entry) => <option key={entry.id} value={entry.id}>{askRecipientLabelV1(entry)}</option>)}
             </select>
           </label>
           <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.whatIsSent}</p>
@@ -246,13 +256,13 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
             </div>
           ) : null}
           {packet === 'refused' ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.packRefused}</p> : null}
-          <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.turns}</p>
           <div className="flex items-center gap-2">
             <button className={SMALL_BUTTON} disabled={busy || !source || !prompt || (withPicture && picture === null)} onClick={send} type="button">
               {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
             </button>
             {busy ? <button className={SMALL_BUTTON} onClick={() => abort.current?.abort()} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
           </div>
+          {busy ? <p className="text-[11px] text-secondary" role="timer">{askWaitingCopyV1(waited)}</p> : null}
         </>
       ) : null}
       <p className="text-[11px] text-secondary">{askSentNoteV1(shownPhase, shownAttempt, lastSent, lastSent !== null && askSendMatchesV1(lastSent, sourceId, prompt, sentPicture ? sentPicture.bytesDigest : null), shownAttempt !== null && askSendMatchesV1(shownAttempt, sourceId, prompt, sentPicture ? sentPicture.bytesDigest : null))}</p>
