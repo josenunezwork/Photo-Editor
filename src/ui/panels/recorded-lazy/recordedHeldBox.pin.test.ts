@@ -7,7 +7,7 @@ import { compileRecordedForReplayV1 } from '@/lib/automation/recorded/recordedRe
 import { buildRecordedStepContextV1 } from '@/lib/automation/recorded/recordedStepContext';
 
 import { heldBoxStepIdsV1 } from './recordedHeldBox';
-import { recordedSaveBlockedReasonV1 } from './recordedSheetModel';
+import { recordedSaveBlockedReasonV1, withStepBindingV1 } from './recordedSheetModel';
 
 type Rect = readonly [number, number, number, number];
 function facts(size: number, rects: readonly Rect[]) {
@@ -78,5 +78,81 @@ describe('heldBoxStepIdsV1 with pin constraints', () => {
     const steps = [box('b1', 0.5, 0.5001, [canvasBox(0.2, 0.6)])];
     expect(expectAgrees(steps, [])).toEqual(['b1']);
     expect(recordedSaveBlockedReasonV1([steps[0]!])).toMatch(/too thin.*Choose another place or delete it to save\.$/);
+  });
+});
+
+const rolePin = (stepId: string) => pinOf(stepId, { kind: 'role', where: { role: 'subject' } });
+const replayHeld = (steps: readonly RecordedStepV1[], constraints: readonly RecordedConstraintV1[]) =>
+  planRecordedReplayV1(compileRecordedForReplayV1(automationOf(steps, constraints)), PHOTO).status === 'held';
+
+describe('hold check follows the pins replay applies', () => {
+  it('P1 thin box pin followed by a pin replay ignores: check must still hold', () => {
+    const steps = [box('b1', 0.2, 0.6)];
+    const pins = [pinOf('b1', canvasBox(0.5, 0.5001)), rolePin('b1')];
+    expect(replayHeld(steps, pins)).toBe(true);
+    expect(heldBoxStepIdsV1(steps, pins)).toEqual(['b1']);
+  });
+  it('P1b part pin after frame then role pin', () => {
+    const steps = [frameStep, box('b1', 0.2, 0.6)];
+    const pins = [pinOf('b1', canvasBox(0.5, 0.5001)), rolePin('b1')];
+    expect(replayHeld(steps, pins)).toBe(true);
+    expect(heldBoxStepIdsV1(steps, pins)).toEqual(['b1']);
+  });
+  it('P2 thin recorded box, role candidate, box pin: the other place clears and the pin does not override it', () => {
+    const role = { kind: 'role', where: { role: 'subject' } } as RecordedBindingV1;
+    const steps = [box('b1', 0.5, 0.5001, [role])];
+    const pins = [pinOf('b1', canvasBox(0.2, 0.6))];
+    expect(heldBoxStepIdsV1(steps, pins)).toEqual(['b1']);
+    const reason = recordedSaveBlockedReasonV1([steps[0]!]);
+    const chosen = withStepBindingV1(steps, 'b1', role);
+    expect(replayHeld(chosen, pins)).toBe(false);
+    expect(heldBoxStepIdsV1(chosen, pins)).toEqual([]);
+    const plan = compileRecordedForReplayV1(automationOf(chosen, pins));
+    expect(plan.ignoredConstraints.length).toBe(1);
+    expect(reason).toMatch(/Choose another place or delete it to save\.$/);
+  });
+  it('P3 thin recorded box, clear candidate, a pin replay ignores (role kind): other place must be offered', () => {
+    const steps = [box('b1', 0.5, 0.5001, [canvasBox(0.2, 0.6)])];
+    const pins = [rolePin('b1')];
+    expect(heldBoxStepIdsV1(steps, pins)).toEqual(['b1']);
+    const reason = recordedSaveBlockedReasonV1([steps[0]!]);
+    const chosen = withStepBindingV1(steps, 'b1', canvasBox(0.2, 0.6));
+    expect(replayHeld(chosen, pins)).toBe(false);
+    expect(heldBoxStepIdsV1(chosen, pins)).toEqual([]);
+    expect(reason).toMatch(/Choose another place or delete it to save\.$/);
+  });
+  it('P3b thin recorded box, clear box candidate, clear box pin: choosing the candidate clears', () => {
+    const steps = [box('b1', 0.5, 0.5001, [canvasBox(0.3, 0.7)])];
+    const pins = [pinOf('b1', canvasBox(0.2, 0.6))];
+    expect(heldBoxStepIdsV1(steps, pins)).toEqual(['b1']);
+    const reason = recordedSaveBlockedReasonV1([steps[0]!]);
+    const chosen = withStepBindingV1(steps, 'b1', canvasBox(0.3, 0.7));
+    expect(replayHeld(chosen, pins)).toBe(false);
+    expect(heldBoxStepIdsV1(chosen, pins)).toEqual([]);
+    expect(reason).toMatch(/Choose another place or delete it to save\.$/);
+  });
+  it('P4 a pin on a thin recorded box must not hold an unrelated later step', () => {
+    const steps = [box('a', 0.5, 0.5001), ...Array.from({ length: 12 }, (_, i) => box('z' + i, 0.2, 0.6))];
+    const pins = [pinOf('a', canvasBox(0.2, 0.6))];
+    const plan = compileRecordedForReplayV1(automationOf(steps, pins));
+    expect(heldBoxStepIdsV1(steps, pins)).toEqual(plan.unrepeatable.map((e) => e.stepId));
+  });
+  it('P5 pin swap that makes program invalid / throws stays quiet', () => {
+    const steps = [box('b1', 0.2, 0.6)];
+    const pins = [pinOf('b1', { kind: 'relative-box', of: 'canvas', x0: 0.9, y0: 0.9, x1: 0.1, y1: 0.1 })];
+    const held = heldBoxStepIdsV1(steps, pins);
+    expect(held.length > 0).toBe(replayHeld(steps, pins));
+  });
+  it('P6 needs-decision pinned step', () => {
+    const s = { ...box('b1', 0.2, 0.6, [canvasBox(0.3, 0.7)]), status: 'needs-decision' } as RecordedStepV1;
+    const pins = [pinOf('b1', canvasBox(0.5, 0.5001))];
+    expect(heldBoxStepIdsV1([s], pins).length > 0).toBe(replayHeld([s], pins));
+  });
+  it('P7 part recorded box pre-frame, pin to part thin-ish and frame constraint', () => {
+    const steps = [frameStep, box('b1', 0.2, 0.21)];
+    const cons = [{ kind: 'frame', width: 2000, height: 2000, margin: 0.1 } as RecordedConstraintV1, pinOf('b1', canvasBox(0.2, 0.2005))];
+    expect(heldBoxStepIdsV1(steps, cons).length > 0).toBe(replayHeld(steps, cons));
+    const cons2 = [pinOf('b1', canvasBox(0.2, 0.215))];
+    expect(heldBoxStepIdsV1(steps, cons2).length > 0).toBe(replayHeld(steps, cons2));
   });
 });
