@@ -80,6 +80,8 @@ export const RECORDED_HOLD_REASON_COPY = Object.freeze({
   'more-than-one-product': 'Has more than one product',
   'needs-the-app': 'This step needs the app; open the photo to finish it',
   'cannot-repeat': "This step can't be repeated on other photos",
+  unreadable: "Couldn't open this photo",
+  'nothing-to-do': 'Nothing in this automation changes this photo',
 } as const);
 
 export type RecordedHoldReasonKeyV1 = keyof typeof RECORDED_HOLD_REASON_COPY;

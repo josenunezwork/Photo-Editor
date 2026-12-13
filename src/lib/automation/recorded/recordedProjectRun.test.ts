@@ -96,4 +96,25 @@ describe('runRecordedProjectBatchV1 (rec-batchrun2)', () => {
     expect(await reproduceRecordedProjectOutputV1(auto, row!, read)).not.toBeNull();
     expect(await reproduceRecordedProjectOutputV1(auto, row!, async () => photos.p3!)).toBeNull();
   });
+
+  it('holds a photo that cannot be read and keeps going (fix round 1)', async () => {
+    const failing = async (photoId: string) => { if (photoId === 'gone') throw new Error('gone'); return photos[photoId]!; };
+    const rows: RecordedProjectRunRowV1[] = [];
+    await runRecordedProjectBatchV1(automation([brighten]), ['p1', 'gone', 'p3'], failing, (row, raster) => { rows.push(row); expect(raster === null).toBe(row.output === null); });
+    expect(rows.map((r) => r.photoId)).toEqual(['p1', 'gone', 'p3']);
+    expect(rows[1]).toEqual({ photoId: 'gone', holds: [{ stepId: '', reason: 'unreadable' }], output: null });
+    expect(rows[2]!.output).not.toBeNull();
+  });
+
+  it('returns null instead of throwing when the source for review cannot be read (fix round 1)', async () => {
+    const rows: RecordedProjectRunRowV1[] = [];
+    await runRecordedProjectBatchV1(automation([brighten]), ['p1'], read, (row) => { rows.push(row); });
+    await expect(reproduceRecordedProjectOutputV1(automation([brighten]), rows[0]!, async () => { throw new Error('gone'); })).resolves.toBeNull();
+  });
+
+  it('holds a photo when the automation has nothing to do, so every row is held or run (fix round 1)', async () => {
+    const rows: RecordedProjectRunRowV1[] = [];
+    await runRecordedProjectBatchV1(automation([]), ['p1'], read, (row) => { rows.push(row); });
+    expect(rows[0]).toEqual({ photoId: 'p1', holds: [{ stepId: '', reason: 'nothing-to-do' }], output: null });
+  });
 });

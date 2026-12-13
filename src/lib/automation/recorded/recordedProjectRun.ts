@@ -49,10 +49,17 @@ async function runPhoto(automation: RecordedAutomationV1, photoId: string, pixel
     signal?.throwIfAborted();
     roleTier = raster ? 'rendered' : 'unrendered';
   }
-  const holds = recordedProjectRunHoldsV1(compiled, replay, roleTier);
+  const holds = replay.status === 'nothing' ? [{ stepId: '', reason: 'nothing-to-do' as const }] : recordedProjectRunHoldsV1(compiled, replay, roleTier);
   if (holds.length > 0 || !raster) return { row: { photoId, holds, output: null }, raster: null };
   const outputDigest = await recordedPixelDigestV1(raster.width, raster.height, raster.data);
   return { row: { photoId, holds, output: { sourceDigest, outputDigest } }, raster };
+}
+
+/** A photo that could not be read or drawn: held, not fatal to the run (unless the run was aborted). */
+function unreadableRow(photoId: string, error: unknown, signal?: AbortSignal): PhotoResult {
+  signal?.throwIfAborted();
+  if (error instanceof DOMException && error.name === 'AbortError') throw error;
+  return { row: { photoId, holds: [{ stepId: '', reason: 'unreadable' }], output: null }, raster: null };
 }
 
 /** Delivers at most one raster at a time; a held photo carries reasons and no raster. An aborted run throws and delivers nothing further. */
@@ -65,9 +72,14 @@ export async function runRecordedProjectBatchV1(automation: RecordedAutomationV1
   }
   for (const photoId of photoIds) {
     signal?.throwIfAborted();
-    const pixels = await read(photoId);
-    signal?.throwIfAborted();
-    const result = await runPhoto(automation, photoId, pixels, signal);
+    let result: PhotoResult;
+    try {
+      const pixels = await read(photoId);
+      signal?.throwIfAborted();
+      result = await runPhoto(automation, photoId, pixels, signal);
+    } catch (error) {
+      result = unreadableRow(photoId, error, signal);
+    }
     signal?.throwIfAborted();
     await visit(result.row, result.raster);
   }
@@ -77,7 +89,12 @@ export async function runRecordedProjectBatchV1(automation: RecordedAutomationV1
 export async function reproduceRecordedProjectOutputV1(automation: RecordedAutomationV1, row: RecordedProjectRunRowV1,
   read: RecordedProjectPhotoReaderV1): Promise<RecordedProjectRasterV1 | null> {
   if (!row.output) return null;
-  const result = await runPhoto(automation, row.photoId, await read(row.photoId));
+  let result: PhotoResult;
+  try {
+    result = await runPhoto(automation, row.photoId, await read(row.photoId));
+  } catch {
+    return null;
+  }
   return result.raster && result.row.output?.sourceDigest === row.output.sourceDigest
     && result.row.output.outputDigest === row.output.outputDigest ? result.raster : null;
 }
