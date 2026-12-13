@@ -19,6 +19,7 @@ import { homedir } from 'node:os';
 import { safeStorage, utilityProcess } from 'electron';
 
 import { DESKTOP_APP_ORIGIN } from '../../../src/lib/platform/host/desktopBridgeContract';
+import { createCliAccounts, nodeCliAccountsDeps } from '../cliAccounts';
 import {
   configureEngine,
   createSandboxControl,
@@ -108,6 +109,8 @@ function execTool(file: string, args: readonly string[], options: { readonly tim
 }
 
 function nodeSetupDeps(context: SectionContext): EngineSetupDeps {
+  // Sign-in state for the automatic planner pick; only `list` is used (no Terminal sign-in from here).
+  const accounts = createCliAccounts(nodeCliAccountsDeps(context.userDataPath));
   return {
     ...nodeSetupFs(),
     home: homedir(),
@@ -116,6 +119,7 @@ function nodeSetupDeps(context: SectionContext): EngineSetupDeps {
     writeAtomic: writeFileAtomic,
     exec: execTool,
     keys: createKeyStore(context.userDataPath, safeStorage),
+    cliSignIns: () => accounts.list(),
   };
 }
 
