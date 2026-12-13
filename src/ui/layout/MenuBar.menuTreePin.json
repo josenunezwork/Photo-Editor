@@ -847,12 +847,6 @@
                 "opensDialog": true
               },
               {
-                "label": "Dither (Floyd–Steinberg)…",
-                "disabled": true,
-                "disabledReason": "Select a raster layer first",
-                "opensDialog": true
-              },
-              {
                 "label": "Superpixel Mosaic…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
@@ -915,7 +909,15 @@
             "opensDialog": true
           }
         ],
-        "label": "Image"
+        "label": "Image",
+        "paletteOnly": [
+          {
+            "label": "Dither (Floyd–Steinberg)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.dither-floyd-steinberg"
+          }
+        ]
       },
       {
         "items": [
@@ -2105,13 +2107,6 @@
                 "label": "Film Grain",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
-              },
-              {
-                "label": "Denoise (Non-Local Means)…",
-                "disabled": true,
-                "disabledReason": "Select a raster layer first",
-                "opensDialog": true,
-                "menuOnly": true
               }
             ]
           },
@@ -2294,8 +2289,9 @@
             "label": "-"
           },
           {
-            "label": "Hide Rulers",
+            "label": "Rulers",
             "shortcut": "Ctrl+R",
+            "checked": true,
             "commandId": "editor.view.toggle-rulers"
           },
           {
@@ -2313,7 +2309,8 @@
             "humanOnly": true
           },
           {
-            "label": "Hide Annotations",
+            "label": "Annotations",
+            "checked": true,
             "disabled": true,
             "disabledReason": "Open or create a document before showing annotations",
             "commandId": "editor.view.toggle-annotations",
@@ -2323,14 +2320,16 @@
             "label": "Guides",
             "children": [
               {
-                "label": "Hide Guides",
+                "label": "Show Guides",
                 "shortcut": "Ctrl+;",
+                "checked": true,
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "commandId": "editor.view.toggle-guides"
               },
               {
-                "label": "Disable Snap to Guides",
+                "label": "Snap to Guides",
+                "checked": true,
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "commandId": "editor.view.toggle-snap-to-guides"
@@ -2349,30 +2348,35 @@
             ]
           },
           {
-            "label": "Show Pixel Grid",
+            "label": "Pixel Grid",
             "shortcut": "Ctrl+'",
+            "checked": false,
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.view.toggle-pixel-grid"
           },
           {
-            "label": "Show Before and After",
+            "label": "Before and After",
             "shortcut": "Y",
+            "checked": false,
             "disabled": true,
             "disabledReason": "Open or create a document before comparing effects",
             "commandId": "editor.view.toggle-before-after-compare"
           },
           {
-            "label": "Hide Panels",
+            "label": "Panels",
+            "checked": true,
             "commandId": "editor.view.toggle-panels"
           },
           {
-            "label": "Show Performance HUD",
+            "label": "Performance HUD",
+            "checked": false,
             "commandId": "editor.view.toggle-performance-hud"
           },
           {
             "label": "Zen Mode",
             "shortcut": "F",
+            "checked": false,
             "commandId": "editor.view.toggle-zen-mode"
           },
           {
@@ -3472,12 +3476,6 @@
                 "opensDialog": true
               },
               {
-                "label": "Dither (Floyd–Steinberg)…",
-                "disabled": true,
-                "disabledReason": "Select a raster layer first",
-                "opensDialog": true
-              },
-              {
                 "label": "Superpixel Mosaic…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
@@ -3540,7 +3538,15 @@
             "opensDialog": true
           }
         ],
-        "label": "Image"
+        "label": "Image",
+        "paletteOnly": [
+          {
+            "label": "Dither (Floyd–Steinberg)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.dither-floyd-steinberg"
+          }
+        ]
       },
       {
         "items": [
@@ -4730,13 +4736,6 @@
                 "label": "Film Grain",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
-              },
-              {
-                "label": "Denoise (Non-Local Means)…",
-                "disabled": true,
-                "disabledReason": "Select a raster layer first",
-                "opensDialog": true,
-                "menuOnly": true
               }
             ]
           },
@@ -4919,8 +4918,9 @@
             "label": "-"
           },
           {
-            "label": "Hide Rulers",
+            "label": "Rulers",
             "shortcut": "Ctrl+R",
+            "checked": true,
             "commandId": "editor.view.toggle-rulers"
           },
           {
@@ -4938,7 +4938,8 @@
             "humanOnly": true
           },
           {
-            "label": "Hide Annotations",
+            "label": "Annotations",
+            "checked": true,
             "disabled": true,
             "disabledReason": "Open or create a document before showing annotations",
             "commandId": "editor.view.toggle-annotations",
@@ -4948,14 +4949,16 @@
             "label": "Guides",
             "children": [
               {
-                "label": "Hide Guides",
+                "label": "Show Guides",
                 "shortcut": "Ctrl+;",
+                "checked": true,
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "commandId": "editor.view.toggle-guides"
               },
               {
-                "label": "Disable Snap to Guides",
+                "label": "Snap to Guides",
+                "checked": true,
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "commandId": "editor.view.toggle-snap-to-guides"
@@ -4974,30 +4977,35 @@
             ]
           },
           {
-            "label": "Show Pixel Grid",
+            "label": "Pixel Grid",
             "shortcut": "Ctrl+'",
+            "checked": false,
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.view.toggle-pixel-grid"
           },
           {
-            "label": "Show Before and After",
+            "label": "Before and After",
             "shortcut": "Y",
+            "checked": false,
             "disabled": true,
             "disabledReason": "Open or create a document before comparing effects",
             "commandId": "editor.view.toggle-before-after-compare"
           },
           {
-            "label": "Hide Panels",
+            "label": "Panels",
+            "checked": true,
             "commandId": "editor.view.toggle-panels"
           },
           {
-            "label": "Show Performance HUD",
+            "label": "Performance HUD",
+            "checked": false,
             "commandId": "editor.view.toggle-performance-hud"
           },
           {
             "label": "Zen Mode",
             "shortcut": "F",
+            "checked": false,
             "commandId": "editor.view.toggle-zen-mode"
           },
           {
@@ -5073,19 +5081,23 @@
             "label": "Panels",
             "children": [
               {
-                "label": "Hide Layers Panel",
+                "label": "Layers Panel",
+                "checked": true,
                 "commandId": "editor.window.toggle-layers-panel"
               },
               {
-                "label": "Hide Inspector Panel",
+                "label": "Inspector Panel",
+                "checked": true,
                 "commandId": "editor.window.toggle-properties-panel"
               },
               {
-                "label": "Show History Panel",
+                "label": "History Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-history-panel"
               },
               {
-                "label": "Show Color Panel",
+                "label": "Color Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
@@ -5094,23 +5106,28 @@
                 "commandId": "editor.window.agent-run"
               },
               {
-                "label": "Show Automation Panel",
+                "label": "Automation Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-automation-panel"
               },
               {
-                "label": "Show Scopes Panel",
+                "label": "Scopes Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-scopes-panel"
               },
               {
-                "label": "Show Navigator Panel",
+                "label": "Navigator Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-navigator-panel"
               },
               {
-                "label": "Show Channels Panel",
+                "label": "Channels Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-channels-panel"
               },
               {
-                "label": "Show Project Panel",
+                "label": "Project Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-project-panel"
               }
             ]
@@ -6062,12 +6079,6 @@
                 "opensDialog": true
               },
               {
-                "label": "Dither (Floyd–Steinberg)…",
-                "disabled": true,
-                "disabledReason": "Select a raster layer first",
-                "opensDialog": true
-              },
-              {
                 "label": "Superpixel Mosaic…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
@@ -6130,7 +6141,15 @@
             "opensDialog": true
           }
         ],
-        "label": "Image"
+        "label": "Image",
+        "paletteOnly": [
+          {
+            "label": "Dither (Floyd–Steinberg)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.dither-floyd-steinberg"
+          }
+        ]
       },
       {
         "items": [
@@ -7308,13 +7327,6 @@
                 "label": "Film Grain",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
-              },
-              {
-                "label": "Denoise (Non-Local Means)…",
-                "disabled": true,
-                "disabledReason": "Select a raster layer first",
-                "opensDialog": true,
-                "menuOnly": true
               }
             ]
           },
@@ -7493,8 +7505,9 @@
             "label": "-"
           },
           {
-            "label": "Hide Rulers",
+            "label": "Rulers",
             "shortcut": "Ctrl+R",
+            "checked": true,
             "commandId": "editor.view.toggle-rulers"
           },
           {
@@ -7512,7 +7525,8 @@
             "humanOnly": true
           },
           {
-            "label": "Hide Annotations",
+            "label": "Annotations",
+            "checked": true,
             "disabled": false,
             "disabledReason": "Open or create a document before showing annotations",
             "commandId": "editor.view.toggle-annotations",
@@ -7522,13 +7536,15 @@
             "label": "Guides",
             "children": [
               {
-                "label": "Hide Guides",
+                "label": "Show Guides",
                 "shortcut": "Ctrl+;",
+                "checked": true,
                 "disabled": false,
                 "commandId": "editor.view.toggle-guides"
               },
               {
-                "label": "Disable Snap to Guides",
+                "label": "Snap to Guides",
+                "checked": true,
                 "disabled": false,
                 "commandId": "editor.view.toggle-snap-to-guides"
               },
@@ -7545,29 +7561,34 @@
             ]
           },
           {
-            "label": "Show Pixel Grid",
+            "label": "Pixel Grid",
             "shortcut": "Ctrl+'",
+            "checked": false,
             "disabled": false,
             "commandId": "editor.view.toggle-pixel-grid"
           },
           {
-            "label": "Show Before and After",
+            "label": "Before and After",
             "shortcut": "Y",
+            "checked": false,
             "disabled": true,
             "disabledReason": "Add or enable an effect, layer style, or adjustment layer to compare",
             "commandId": "editor.view.toggle-before-after-compare"
           },
           {
-            "label": "Hide Panels",
+            "label": "Panels",
+            "checked": true,
             "commandId": "editor.view.toggle-panels"
           },
           {
-            "label": "Show Performance HUD",
+            "label": "Performance HUD",
+            "checked": false,
             "commandId": "editor.view.toggle-performance-hud"
           },
           {
             "label": "Zen Mode",
             "shortcut": "F",
+            "checked": false,
             "commandId": "editor.view.toggle-zen-mode"
           },
           {
@@ -7642,19 +7663,23 @@
             "label": "Panels",
             "children": [
               {
-                "label": "Hide Layers Panel",
+                "label": "Layers Panel",
+                "checked": true,
                 "commandId": "editor.window.toggle-layers-panel"
               },
               {
-                "label": "Hide Inspector Panel",
+                "label": "Inspector Panel",
+                "checked": true,
                 "commandId": "editor.window.toggle-properties-panel"
               },
               {
-                "label": "Show History Panel",
+                "label": "History Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-history-panel"
               },
               {
-                "label": "Show Color Panel",
+                "label": "Color Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
@@ -7663,23 +7688,28 @@
                 "commandId": "editor.window.agent-run"
               },
               {
-                "label": "Show Automation Panel",
+                "label": "Automation Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-automation-panel"
               },
               {
-                "label": "Show Scopes Panel",
+                "label": "Scopes Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-scopes-panel"
               },
               {
-                "label": "Show Navigator Panel",
+                "label": "Navigator Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-navigator-panel"
               },
               {
-                "label": "Show Channels Panel",
+                "label": "Channels Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-channels-panel"
               },
               {
-                "label": "Show Project Panel",
+                "label": "Project Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-project-panel"
               }
             ]
