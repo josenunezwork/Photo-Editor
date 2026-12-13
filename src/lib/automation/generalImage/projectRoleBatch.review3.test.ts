@@ -60,7 +60,7 @@ it('I: Match brightness followed by a fixed lift still releases the rows the rec
 });
 
 // Still skipped: the brightness-contrast node overshoots the median by itself (roleProgram.ts maps EV to brightness/1.5,
-// outside this lane). The gate predicts the layer result from the compiled move, so it cannot see that overshoot yet.
+// outside this lane). The measured check now holds that overshoot (review4 test M), so this expectation is not met.
 it.skip('K: brightness-contrast Match brightness, photos within the 1 EV cap', async () => {
   const { rows } = await run(bc, [45, 60, 64, 68, 90]);
   expect(rows.map(r => r.confidence.tier)).toEqual(all);

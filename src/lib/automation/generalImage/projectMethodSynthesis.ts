@@ -144,13 +144,38 @@ function scoreAgainstRun(program: RoleProgram, metrics: Metrics, proof: ProjectR
   if (!matchesSet) return scoreProjectRolePhoto(metrics, proof);
   const base = scoreProjectRolePhoto(metrics, proof, ['exposureLog2']);
   const measured = atLayer?.length ? atLayer : undefined;
-  const deviation = measured
+  const predicted = measured
     ? Math.max(...measured.map(value => Math.abs(value - runMedian))) / metricFloors.exposureLog2 : 2;
+  const deviation = Math.max(predicted, measuredDeviation(program, metrics.exposureLog2, runMedian));
   const reason = measured ? 'outside-set-median:exposureLog2' : 'measurement-missing:exposureLog2';
   if (deviation <= 1) return base;
   const distance = Math.max(1 / base.score - 1, deviation);
   return Object.freeze({ tier: 'review-warn', score: Number((1 / (1 + distance)).toFixed(3)),
     reasons: Object.freeze([...base.reasons, reason]), metrics });
+}
+
+/**
+ * The predicted check above trusts the compiled move; this one checks the render. The measured output exposure must sit
+ * within the floor of the run median plus the fixed exposure that plain subject exposure layers add after the
+ * set-median layer. When a later layer's move cannot be computed, the output is still checked against the median if
+ * the set-median node is not a plain exposure node (its move is only an estimate). Missing output measurement holds.
+ */
+function measuredDeviation(program: RoleProgram, output: number | undefined, runMedian: number): number {
+  if (output === undefined || !Number.isFinite(output)) return 2;
+  const layers = [...program.pre, ...program.post];
+  const at = layers.map(layer => layer.kind === 'adjust' && layer.toneSync?.mode === 'set-median').lastIndexOf(true);
+  const plain = (layer: (typeof layers)[number] | undefined) => {
+    if (!layer || layer.kind !== 'adjust' || layer.node.type !== 'exposure' || layer.protect) return false;
+    const params = layer.node.params as Readonly<Record<string, unknown>>;
+    return !params.blackLevel && !!layer.where && 'role' in layer.where && layer.where.role === 'subject';
+  };
+  let offset = 0;
+  for (const layer of layers.slice(at + 1)) {
+    if (layer.kind !== 'adjust') continue;
+    if (!plain(layer) || layer.toneSync) return plain(layers[at]) ? 0 : Math.abs(output - runMedian) / metricFloors.exposureLog2;
+    offset += Number((layer.node.params as Readonly<Record<string, unknown>>).exposure) || 0;
+  }
+  return Math.abs(output - (runMedian + offset)) / metricFloors.exposureLog2;
 }
 
 export function holdProjectRolePhoto(photoId: string, reasons: readonly string[], metrics: Metrics = {}): ProjectRolePhoto {
