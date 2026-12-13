@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "546db7f417f0411e68e60be8ca2c0e4d47363633",
-  "editorRevision": "546db7f417f0411e68e60be8ca2c0e4d47363633",
+  "qualifiedBase": "10f24a3fd06fcf8113c4e00646e0d2a7b2953c6e",
+  "editorRevision": "10f24a3fd06fcf8113c4e00646e0d2a7b2953c6e",
   "files": [
     {
       "path": "index.html",
@@ -15156,8 +15156,8 @@
     },
     {
       "path": "src/ui/dialogs/DocumentSizeDialog.tsx",
-      "sha256": "f8153ffe427e7040d3d13ea914e3a7cc88123af59d2bfc7ffd92fba0208ec94a",
-      "bytes": 4174
+      "sha256": "d921fbf94bdc2a4d98e255e2f5b5fba9fde6f3fc69a4e0f6e28edb32e5847aeb",
+      "bytes": 3772
     },
     {
       "path": "src/ui/dialogs/DuplicateLayerDialog.tsx",
@@ -15225,6 +15225,11 @@
       "bytes": 2158
     },
     {
+      "path": "src/ui/dialogs/LayerFillChoice.tsx",
+      "sha256": "2de7c6889850a0dc7c3285d85766fc9b8bfd6e4712d868e54043ae44edd64c9f",
+      "bytes": 2599
+    },
+    {
       "path": "src/ui/dialogs/LayerMaskReviewDialogHost.tsx",
       "sha256": "0d13d5e7203af05e7185223fa0877d992173e67970f28a9a6c2ac7905a2ad43a",
       "bytes": 9512
@@ -15266,8 +15271,8 @@
     },
     {
       "path": "src/ui/dialogs/NewLayerDialog.tsx",
-      "sha256": "2de4e723caa8e8162924ccbea76c37258a64cf6c3f3e70171dd8f112c17cdc3e",
-      "bytes": 2275
+      "sha256": "00eba38829ea8e697e24a861879b2ccc980a5bdb3faf858c1b424402571f3738",
+      "bytes": 1834
     },
     {
       "path": "src/ui/dialogs/PhotoActionDialog.tsx",
