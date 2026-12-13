@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c57fe5c33742cba6a7466a58d731e50c03164306",
-  "editorRevision": "c57fe5c33742cba6a7466a58d731e50c03164306",
+  "qualifiedBase": "0e320f2e92ae2816e10105814efaf110940d1990",
+  "editorRevision": "0e320f2e92ae2816e10105814efaf110940d1990",
   "files": [
     {
       "path": "index.html",
@@ -4981,8 +4981,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-      "sha256": "d40d27302ddd2001f7a6f60af77f4783a44889a4165e79846806c8a3051ded0b",
-      "bytes": 54767
+      "sha256": "b22e0d1ed6d315cd16820ae8c4bc6d08bccfdf69fe3d8deb6638d64b75f98a7e",
+      "bytes": 56977
     },
     {
       "path": "src/lib/automation/generalImage/catalogueSetSummary.ts",
@@ -6346,13 +6346,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/projectMethodSynthesis.ts",
-      "sha256": "8276664c0237af78cabc0595be25a3fd71f3deea1c4755cf4404370af6b745be",
-      "bytes": 15494
+      "sha256": "3b22c79a4fb45ab1a560bb574aad7c91360ea1b46fe52b786aca9feccb4906f9",
+      "bytes": 20420
     },
     {
       "path": "src/lib/automation/generalImage/projectRoleBatch.ts",
-      "sha256": "61b71a25e8b5375c20845c444d2b3c41fa3adb4a29235dbbc2e69d6c845bbfa2",
-      "bytes": 2928
+      "sha256": "49523c8315961220500427f6471a05340ecb0fca9375dcc1b0068c83fde6d8fa",
+      "bytes": 5036
     },
     {
       "path": "src/lib/automation/generalImage/projectRoleMethodLibrary.ts",
@@ -18486,8 +18486,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
-      "sha256": "aed7563ae231671eabf0c325652820ef9cd36491fb8242bdf6f8a2a78fff9d08",
-      "bytes": 27205
+      "sha256": "5f9a71f1adabf8d52dd6dc699982ab8fc94c720e83395b6082643bc1c39d625f",
+      "bytes": 27221
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",
