@@ -713,11 +713,11 @@ never having carried the property.
 ### Editing both Blend If bands together
 
 With one unlocked image layer selected, choose **Edit Ranges…**. Edit the channel
-and all eight endpoints as drafts. Blank or crossed values can remain while you type; **Apply Ranges** requires
-whole values from 0–255 in the named endpoint order. Equal endpoints remain valid hard cuts.
-The range strips describe tonal coverage, without previewing the photo.
+and all eight values; nothing changes until you apply. Blank or crossed values can stay while you type; **Apply Ranges** needs
+whole numbers from 0–255, in order (Black start ≤ Black end ≤ White start ≤ White end). Equal values still make a hard cut.
+The range strips show the ranges, not a preview of the photo.
 
-Resetting a band or restoring the original values changes only the draft. **Apply Ranges** commits both bands
+Resetting a range or restoring the original values changes only what is in the dialog. **Apply Ranges** commits both bands
 and the channel as one edit with one Undo step; if nothing changed, nothing is added.
 Closing without applying leaves the layer unchanged. If the layer changes while the dialog is open,
 close it and open it again from Properties. The quick tracks and their controls still work.

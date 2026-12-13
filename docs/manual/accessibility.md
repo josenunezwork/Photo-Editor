@@ -468,7 +468,7 @@ Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or Search Comma
 ## Current local workflow additions
 
 The current local improvement round adds named controls for vector anchor coordinates, layer criteria and alignment,
-effect-color and Channel Mixer recipe review, export formats and report references, collection and
+effect color and Channel Mixer editing, export formats and report references, collection and
 import-result review, recovery batch stopping and exact deletion, job earliest-start review,
 checkpoint lifecycle and saved Ask questions/draft recovery. They use the existing form, dialog
 and focus patterns. Their keyboard,
@@ -477,7 +477,7 @@ assistive-technology acceptance remains deferred until the owner authorizes clos
 
 The straight-stroke guide is described by the canvas and uses Shift with a mouse or pen. Arbitrary
 endpoint placement remains pointer-only, as does the area-zoom gesture. These additions do not
-establish keyboard equivalence for canvas geometry. The optional effect-color review must load
+establish keyboard equivalence for canvas geometry. The optional effect color dialog must load
 before it is available offline; cold first use can require a connection.
 
 ## Known gaps

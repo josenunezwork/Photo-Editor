@@ -298,6 +298,11 @@ for just that set. Prior versions remain available. **Review Put Back** reviews 
 an exact prior version; later manual work is not silently overwritten. Only local snapshot
 sources in projects with Cloud backup off qualify for this workflow.
 
+Each photo in the review uses the same status words as Activity: **Draft ready, not saved**,
+**Draft on the way, not saved**, **Waiting for your choice**, **Saved as a new version**,
+**Earlier version put back**, **Left as it was**, **Couldn’t finish** and **May not have
+finished**. The **Needs You** filter shows the photos that need you.
+
 Stopping leaves confirmed saved versions in place. **Review Remaining Photos** lets you consider
 unfinished photos separately. Reopening saved outcomes after a reload is read-only; it does not
 recreate old previews or restart work.
@@ -312,8 +317,8 @@ Draft** prepares words for you to edit and send; it does not send them.
 ### Forget
 
 **Start Fresh for This Ask** leaves saved project context out of the current request without
-deleting it. **Forget This Project’s Companion Context…** reviews deletion of that project's
-saved Ask context. Neither action removes your document edits. A Keep alone is not permission to
+deleting it. **Forget What This Project Remembers…** shows what will be deleted from that
+project's saved Ask context before you confirm. Neither action removes your document edits. A Keep alone is not permission to
 save a preference. The visible exchange belongs to this session; deliberately saved project
 context is the durable part.
 
