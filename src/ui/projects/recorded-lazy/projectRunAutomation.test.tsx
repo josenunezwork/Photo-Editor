@@ -64,23 +64,19 @@ describe('project Run Automation… routing', () => {
     expect(await screen.findByRole('button', { name: 'Brighten' })).toBeTruthy();
   });
 
-  it('a recipe-batch automation is refused plainly in the picker, never handed to the generic recipe dialog', async () => {
+  it('a recipe-batch automation routes to the project run like a role method, with no refusal', async () => {
     const onRoute = vi.fn();
-    const onOpenInEditor = vi.fn();
-    const onClose = vi.fn();
-    render(<ProjectRunAutomationPicker onClose={onClose} onOpenInEditor={onOpenInEditor} onRoute={onRoute} storage={storageWith([sampleRecordedAutomationJson(), roleOnly])} />);
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={onRoute} storage={storageWith([sampleRecordedAutomationJson(), roleOnly])} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Bright product with sale text' }));
-    expect(onRoute).not.toHaveBeenCalled();
-    expect(screen.getByRole('status').textContent).toContain(PROJECT_RUN_AUTOMATION_COPY.recipeBatchRefused);
-    expect(screen.queryByText('Opens Apply Recipe')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: PROJECT_RUN_AUTOMATION_COPY.openInEditor }));
-    expect(onOpenInEditor).toHaveBeenCalledTimes(1);
-    expect(onRoute).not.toHaveBeenCalled();
+    expect(onRoute).toHaveBeenCalledWith({ route: 'recipe-batch', repeatGoal: 'Bright product with sale text' });
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(/can't run on a whole project/)).toBeNull();
+    expect(Object.keys(PROJECT_RUN_AUTOMATION_COPY)).not.toContain('recipeBatchRefused');
   });
 
   it('the role-method route still opens the methods with the repeat goal', async () => {
     const onRoute = vi.fn();
-    render(<ProjectRunAutomationPicker onClose={() => undefined} onOpenInEditor={() => undefined} onRoute={onRoute} storage={storageWith([roleOnly])} />);
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={onRoute} storage={storageWith([roleOnly])} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Brighten' }));
     expect(onRoute).toHaveBeenCalledWith({ route: 'role-method', repeatGoal: 'Brighten' });
     expect(screen.queryByRole('status')).toBeNull();
@@ -107,7 +103,6 @@ describe('project Run Automation… routing', () => {
     render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storage} />);
     expect(await screen.findByText(projectRunAutomationUnreadableRowsCopy(1))).toBeTruthy();
     expect(screen.queryByText(PROJECT_RUN_AUTOMATION_COPY.empty)).toBeNull();
-    expect(screen.queryByRole('button', { name: PROJECT_RUN_AUTOMATION_COPY.openInEditor })).toBeNull();
     expect(storage.setItem).not.toHaveBeenCalled();
     expect(storage.removeItem).not.toHaveBeenCalled();
   });

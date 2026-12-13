@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CircleCheck, CirclePause, Scan, TriangleAlert, User, type LucideIcon } from 'lucide-react';
+import { CircleCheck, CirclePause, Play, Scan, TriangleAlert, User, X, type LucideIcon } from 'lucide-react';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { projectRoleReviewQueue, readMethodReviewQueue, type MethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
@@ -8,6 +8,11 @@ import type * as RoleMethodMemory from '@/lib/automation/generalImage/projectRol
 import type * as RoleBatch from '@/lib/automation/generalImage/projectRoleBatch';
 import type * as RoleSynthesis from '@/lib/automation/generalImage/projectMethodSynthesis';
 import type * as RecordedPrograms from '@/ui/projects/recorded-lazy/projectRunAutomationPrograms';
+import type * as RecordedRoute from '@/ui/projects/recorded-lazy/projectRunAutomationRoute';
+import type * as RecordedProjectRun from '@/lib/automation/recorded/recordedProjectRun';
+import type { RecordedProjectPhotoReaderV1, RecordedProjectRunRowV1 } from '@/lib/automation/recorded/recordedProjectRun';
+import { RECORDED_HOLD_REASON_COPY } from '@/lib/automation/recorded/recordedAutomationCopy';
+import { PROJECT_RUN_AUTOMATION_COPY as RUN_COPY } from '@/ui/projects/recorded-lazy/projectRunAutomationCopy';
 import type { ProjectRoleBatchRow, ProjectRolePhotoReader } from '@/lib/automation/generalImage/projectRoleBatch';
 import type { ProjectRoleMethod, ProjectRolePhoto } from '@/lib/automation/generalImage/projectMethodSynthesis';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
@@ -44,6 +49,17 @@ function reasonGlyph(reasons: readonly string[]): readonly [string, LucideIcon] 
   if (reasons.some(reason => OUTLINE_REASONS.has(reason))) return ['outline', Scan];
   return ['alert', TriangleAlert];
 }
+/** Recorded hold keys mapped onto the same three glyphs. */
+const RECORDED_PEOPLE = new Set(['has-person']);
+const RECORDED_OUTLINE = new Set(['part-missing', 'part-ambiguous', 'more-than-one-product']);
+function recordedReasonGlyph(reasons: readonly string[]): readonly [string, LucideIcon] {
+  if (reasons.some(reason => RECORDED_PEOPLE.has(reason))) return ['person', User];
+  if (reasons.some(reason => RECORDED_OUTLINE.has(reason))) return ['outline', Scan];
+  return ['alert', TriangleAlert];
+}
+/** One sentence per distinct reason, joined; a photo is one row however many steps held it. */
+const recordedReasons = (row: RecordedProjectRunRowV1) =>
+  [...new Set(row.holds.map(hold => hold.reason))].map(reason => RECORDED_HOLD_REASON_COPY[reason]).join('; ');
 /** Three sample slots, one filled (24 grid, stroke 2, currentColor). */
 const SamplesGlyph = () => <svg data-glyph="samples" aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
   strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mr-1 inline-block shrink-0 align-[-2px]">
@@ -61,19 +77,23 @@ interface RoleRuntime {
   readonly batch: typeof RoleBatch;
   readonly synthesis: typeof RoleSynthesis;
   readonly recorded: typeof RecordedPrograms;
+  readonly route: typeof RecordedRoute;
+  readonly projectRun: typeof RecordedProjectRun;
 }
 
 // The role runner shares the image task's code, so Project Methods fetches it when this panel opens
 // instead of carrying it in the Project Methods closure.
 async function loadRoleRuntime(): Promise<RoleRuntime> {
-  const [library, memory, batch, synthesis, recorded] = await Promise.all([
+  const [library, memory, batch, synthesis, recorded, route, projectRun] = await Promise.all([
     import('@/lib/automation/generalImage/projectRoleMethodLibrary'),
     import('@/lib/automation/generalImage/projectRoleMethodMemory'),
     import('@/lib/automation/generalImage/projectRoleBatch'),
     import('@/lib/automation/generalImage/projectMethodSynthesis'),
     import('@/ui/projects/recorded-lazy/projectRunAutomationPrograms'),
+    import('@/ui/projects/recorded-lazy/projectRunAutomationRoute'),
+    import('@/lib/automation/recorded/recordedProjectRun'),
   ]);
-  return { library, memory, batch, synthesis, recorded };
+  return { library, memory, batch, synthesis, recorded, route, projectRun };
 }
 
 const filename = (title: string) => title.replace(/\.[a-z0-9]+$/i, '').replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 80) || 'Photo';
@@ -98,6 +118,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   const [queue, setQueue] = useState<MethodReviewQueue | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [recipeRows, setRecipeRows] = useState<readonly RecordedProjectRunRowV1[]>([]);
   const [rowThumbs, setRowThumbs] = useState<ReadonlyMap<string, RowThumbs>>(new Map());
   const activity = useRef<AbortController | null>(null);
   const queueFile = useRef<HTMLInputElement>(null);
@@ -116,6 +137,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   // one description, so the list shows all methods saved from recorded automations, and only a method whose program is
   // this automation's own opens on arrival (recordedMethodMatch).
   const recorded = useMemo(() => repeatGoal && runtime ? runtime.recorded.recordedRoleProgramsNamedV1(repeatGoal) : [], [runtime, repeatGoal]);
+  // A recorded automation with document steps runs through the recorded project runner instead of a role method.
+  const recipe = useMemo(() => repeatGoal && runtime ? runtime.route.recordedRecipeBatchNamedV1(repeatGoal) : null, [runtime, repeatGoal]);
   const goals = new Set([repeatGoal, ...recorded.map(entry => entry.program.description)].filter(Boolean).map(value => normalized(value!)));
   const savedMethods = stored?.methods.filter(item => !repeatGoal || goals.has(normalized(item.program.description))) ?? [];
 
@@ -167,6 +190,11 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
     } catch {
       return { source: raster };
     }
+  };
+
+  const readRecorded: RecordedProjectPhotoReaderV1 = async photoId => {
+    const source = await readSource(projectRef.current, photoId);
+    return { width: source.width, height: source.height, data: source.rgba };
   };
 
   function chooseProgram(next: RoleProgram, previous: ProjectRoleMethod | null) {
@@ -223,6 +251,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   const targets = photos.filter(photo => !training.has(photo.id) && (!selectedIds.length || selectedIds.includes(photo.id)));
   const ready = rows.filter(row => row.output !== null);
   const held = rows.filter(row => row.output === null);
+  const recipeTargets = photos.filter(photo => !selectedIds.length || selectedIds.includes(photo.id));
+  const recipeReady = recipeRows.filter(row => row.output !== null);
+  const recipeHeld = recipeRows.filter(row => row.output === null);
 
   if (!runtime) return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-busy={!message} aria-label={COPY.heading}>
     <p role="status" className="text-xs text-secondary">{message || COPY.loading}</p>
@@ -240,6 +271,58 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
         aria-busy={!pair}>{pair ? COPY.noResult : ''}</span>;
     return <span className="flex gap-1">{cell(pair?.before, COPY.rowBefore(name))}{cell(pair?.after, COPY.rowAfter(name))}</span>;
   };
+
+  if (recipe) {
+    const { RECORDED_PROJECT_RUN_MAX_PHOTOS, reproduceRecordedProjectOutputV1, runRecordedProjectBatchV1 } = runtime.projectRun;
+    const total = recipeTargets.length;
+    return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
+      <p className="text-xs text-secondary">{RUN_COPY.recipeScope(total)}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button className={PRIMARY} type="button" disabled={busy || total === 0 || total > RECORDED_PROJECT_RUN_MAX_PHOTOS}
+          onClick={() => void perform(async signal => {
+            const next: RecordedProjectRunRowV1[] = [];
+            setRecipeRows([]);
+            setMessage(COPY.checking(0, total));
+            signal.addEventListener('abort', () => setMessage(RUN_COPY.recipeStopped(next.length, total)), { once: true });
+            // Rasters are dropped here: export re-renders a ready photo and checks it against its digests.
+            await runRecordedProjectBatchV1(recipe, recipeTargets.map(photo => photo.id), readRecorded, row => {
+              next.push(row);
+              setRecipeRows([...next]);
+              setMessage(COPY.checking(next.length, total));
+            }, signal);
+            setMessage('');
+          }, COPY.loadFailed)}><Play {...GLYPH} className={`${GLYPH.className} mr-1`} />{RUN_COPY.recipeRun}</button>
+        {busy ? <button className={BUTTON} type="button" onClick={() => activity.current?.abort()}>
+          <X {...GLYPH} className={`${GLYPH.className} mr-1`} />{RUN_COPY.recipeCancel}</button> : null}
+      </div>
+      {total > RECORDED_PROJECT_RUN_MAX_PHOTOS ? <p className="text-xs text-secondary">{COPY.chooseFewer}</p> : null}
+      {recipeRows.length && !busy ? <p className="text-xs font-medium">{COPY.summary(recipeReady.length, recipeHeld.length)}</p> : null}
+      {recipeReady.length ? <details className="text-xs">
+        <summary className="focus-ring cursor-pointer"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} />{COPY.ready} ({recipeReady.length})</summary>
+        <ul className="grid gap-1">{recipeReady.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
+          <span>{title(row.photoId)}</span>
+          <button className={BUTTON} type="button" disabled={busy} onClick={() => void perform(async signal => {
+            const raster = await reproduceRecordedProjectOutputV1(recipe, row, readRecorded);
+            signal.throwIfAborted();
+            if (!raster) throw new Error();
+            downloadBlob(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png(raster))], { type: 'image/png' }), `${filename(title(row.photoId))}-result.png`);
+          }, COPY.exportFailed)}>{COPY.exportCopy}</button>
+        </li>)}</ul>
+      </details> : null}
+      {recipeHeld.length ? <div className="grid gap-2">
+        <h4 className="flex items-center gap-1 text-xs font-medium"><CirclePause data-glyph="held" {...GLYPH} />{COPY.held}</h4>
+        <ul className="grid max-h-48 gap-1 overflow-y-auto text-xs">{recipeHeld.map(row => {
+          const [kind, Icon] = recordedReasonGlyph(row.holds.map(hold => hold.reason));
+          return <li key={row.photoId} className="flex flex-wrap items-center gap-2">
+            <strong>{title(row.photoId)}</strong> · <span className="inline-flex items-center gap-1"><span data-glyph={kind} className="inline-flex"><Icon {...GLYPH} /></span>{recordedReasons(row)}</span>
+            {onOpenInAsk ? <button className={`${BUTTON} ml-2`} type="button" disabled={busy} title={PROJECT_METHODS_COPY.openInAskHelp}
+              onClick={() => onOpenInAsk(row.photoId)}>{PROJECT_METHODS_COPY.openInAsk}</button> : null}
+          </li>;
+        })}</ul>
+      </div> : null}
+      {message ? <p role="status" className="text-xs text-secondary">{message}</p> : null}
+    </section>;
+  }
 
   return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
     {!remembered.length && !savedMethods.length && !recorded.length

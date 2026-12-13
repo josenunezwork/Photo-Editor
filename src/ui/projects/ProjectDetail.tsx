@@ -876,9 +876,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (target) openSession.begin([target], opener);
     else void handleOpenDocument(ref);
   };
-  // "Open in editor" from Run Automation: the first selected photo, else the first shown one.
-  const runAutomationEditorPhoto = (visibleDocuments.find(ref => selection.ids.has(ref.id) && ref.source.kind !== 'placeholder')
-    ?? visibleDocuments.find(ref => ref.source.kind !== 'placeholder')) ?? null;
   const canContinueProject = project.documents.length > 0 && hasProjectContinueHistory(project, openSession.sessions);
   const titleRow = useProjectTitleRow(project.documents.length > 0, canContinueProject);
   const detailTitleRef = titleRow.title;
@@ -2459,10 +2456,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       onDrop={handleIngestDrop}
     >
       {runAutomationOpen ? <Suspense fallback={null}><ProjectRunAutomationPicker onClose={() => setRunAutomationOpen(false)}
-        onOpenInEditor={runAutomationEditorPhoto ? () => {
-          setRunAutomationOpen(false);
-          void handleOpenDocument(runAutomationEditorPhoto);
-        } : undefined}
         onRoute={({ repeatGoal }) => {
           setRunAutomationOpen(false);
           setMethodsOpen({ reviewJobId: null, repeatGoal });
