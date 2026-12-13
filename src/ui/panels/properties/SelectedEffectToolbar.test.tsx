@@ -3,8 +3,10 @@ import { createPortal } from 'react-dom';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { SelectedEffectStateControls } from './SelectedEffectStateControls';
 import { SelectedEffectToolbar } from './SelectedEffectToolbar';
-import { EFFECT_WORKSPACE_COPY, effectWorkspaceActionLabel } from './effectWorkspaceCopy';
+import { EFFECT_WORKSPACE_COPY, effectWorkspaceActionLabel, selectedEffectToggleLabel } from './effectWorkspaceCopy';
 
 beforeEach(() => vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -52,11 +54,11 @@ it('keeps the full reset seat reachable, refuses an unavailable operation, and l
 
 it('collapses management by default and omits unavailable Reveal and Undo seats', () => {
   fixture();
-  const details = screen.getByText(EFFECT_WORKSPACE_COPY.actions).closest('details')!;
+  const details = screen.getByLabelText(EFFECT_WORKSPACE_COPY.actions).closest('details')!;
   expect(details.open).toBe(false);
   expect(screen.queryByRole('button', { name: EFFECT_WORKSPACE_COPY.revealSelected })).toBeNull();
   expect(screen.queryByRole('button', { name: EFFECT_WORKSPACE_COPY.undo })).toBeNull();
-  fireEvent.click(screen.getByText(EFFECT_WORKSPACE_COPY.actions));
+  fireEvent.click(screen.getByLabelText(EFFECT_WORKSPACE_COPY.actions));
   expect(details.open).toBe(true);
   fireEvent.keyDown(details, { key: 'Escape' });
   expect(details.open).toBe(false);
@@ -67,7 +69,7 @@ it('keeps Reveal actionable and shows the last change as status without an Undo 
   render(<TooltipProvider><SelectedEffectToolbar node={{ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } }}
     index={0} total={1} filtering hidden known onAction={vi.fn()} onBack={vi.fn()} onReveal={onReveal}
     undoLabel="Exposure" onUndo={onUndo} message="" /></TooltipProvider>);
-  fireEvent.click(screen.getByText(EFFECT_WORKSPACE_COPY.actions));
+  fireEvent.click(screen.getByLabelText(EFFECT_WORKSPACE_COPY.actions));
   fireEvent.click(screen.getByRole('button', { name: EFFECT_WORKSPACE_COPY.revealSelected }));
   expect(onReveal).toHaveBeenCalledOnce();
   expect(screen.getByRole('status').textContent).toBe('Exposure');
@@ -90,11 +92,69 @@ it('leaves Escape inside a portaled review to that review', () => {
   render(<TooltipProvider><SelectedEffectToolbar node={{ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } }}
     index={0} total={1} filtering={false} hidden={false} known onAction={vi.fn()} onBack={vi.fn()} onReveal={vi.fn()}
     undoLabel={null} onUndo={vi.fn()} message="" management={createPortal(<button>Portal</button>, document.body)} /></TooltipProvider>);
-  const summary = screen.getByText(EFFECT_WORKSPACE_COPY.actions), details = summary.closest('details')!;
+  const summary = screen.getByLabelText(EFFECT_WORKSPACE_COPY.actions), details = summary.closest('details')!;
   fireEvent.click(summary);
   const portal = screen.getByRole('button', { name: 'Portal' });
   portal.focus();
   fireEvent.keyDown(portal, { key: 'Escape' });
   expect(details.open).toBe(true);
   expect(document.activeElement).toBe(portal);
+});
+
+function headerFixture(node: AdjustmentNode, options: { eligible?: boolean; known?: boolean } = {}) {
+  const onAction = vi.fn(), onToggle = vi.fn();
+  const known = options.known ?? true;
+  render(<TooltipProvider delayDuration={0}><SelectedEffectToolbar node={node} index={0} total={1} filtering={false} hidden={false}
+    known={known} onAction={onAction} onBack={vi.fn()} onReveal={vi.fn()} undoLabel={null} message=""
+    stateToggle={<SelectedEffectStateControls eligible={options.eligible ?? true} known={known} label="Exposure" node={node} onToggle={onToggle} />} /></TooltipProvider>);
+  return { onAction, onToggle };
+}
+
+it('puts the on/off eye in the header, outside the menu, and toggles in one click', () => {
+  const { onToggle } = headerFixture({ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } });
+  const eye = screen.getByRole('button', { name: selectedEffectToggleLabel('Exposure', true) });
+  expect(eye.closest('details')).toBeNull();
+  expect(screen.queryByText('Disable Effect')).toBeNull();
+  expect(screen.queryByText('Enabled in stack')).toBeNull();
+  fireEvent.click(eye);
+  expect(onToggle).toHaveBeenCalledOnce();
+});
+
+it('offers Enable on a disabled effect and keeps each refusal reason on the eye', async () => {
+  headerFixture({ id: 'effect', type: 'exposure', enabled: false, params: { exposure: 0 } });
+  expect(screen.getByRole('button', { name: selectedEffectToggleLabel('Exposure', false) })).toBeTruthy();
+  cleanup();
+  const lut = headerFixture({ id: 'lut', type: '3d-lut', enabled: false, disabledReason: 'missing-lut-asset', params: { assetId: '', digest: '' } });
+  const refused = screen.getByRole('button', { name: selectedEffectToggleLabel('Exposure', false) });
+  expect(refused.getAttribute('aria-disabled')).toBe('true');
+  refused.focus();
+  expect((await screen.findByRole('tooltip')).textContent).toBe(EFFECT_WORKSPACE_COPY.missingLutHelp);
+  fireEvent.click(refused); expect(lut.onToggle).not.toHaveBeenCalled();
+  cleanup();
+  const stale = headerFixture({ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } }, { eligible: false });
+  const ineligible = screen.getByRole('button', { name: selectedEffectToggleLabel('Exposure', true) });
+  ineligible.focus();
+  expect((await screen.findByRole('tooltip')).textContent).toBe(EFFECT_WORKSPACE_COPY.selectedTargetUnavailable);
+  fireEvent.click(ineligible); expect(stale.onToggle).not.toHaveBeenCalled();
+});
+
+it('shows the menu as an icon with its name and resets to defaults from the header', () => {
+  const { onAction } = headerFixture({ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } });
+  const summary = screen.getByLabelText(EFFECT_WORKSPACE_COPY.actions);
+  expect(summary.textContent).toBe('');
+  expect(summary.querySelector('svg')).not.toBeNull();
+  const reset = screen.getByRole('button', { name: effectWorkspaceActionLabel('reset', 'Exposure') });
+  expect(reset.closest('details')).toBeNull();
+  fireEvent.click(reset);
+  expect(onAction).toHaveBeenCalledWith('reset');
+  expect(screen.queryByText(EFFECT_WORKSPACE_COPY.fullReset)).toBeNull();
+});
+
+it('keeps a 3D LUT reset behind the menu with its warning, not in the header', () => {
+  headerFixture({ id: 'lut', type: '3d-lut', enabled: true, params: { assetId: 'lut-a', digest: 'sha256:a' } });
+  const reset = screen.getByRole('button', { name: effectWorkspaceActionLabel('reset', '3D LUT') });
+  expect(reset.closest('details')).not.toBeNull();
+  expect(reset.textContent).toBe(EFFECT_WORKSPACE_COPY.fullReset);
+  expect(screen.getAllByRole('button', { name: effectWorkspaceActionLabel('reset', '3D LUT') })).toHaveLength(1);
+  expect(screen.getByText(EFFECT_WORKSPACE_COPY.fullResetHelp)).toBeTruthy();
 });

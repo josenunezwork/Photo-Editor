@@ -9,6 +9,7 @@ import { createTextContent } from '@/model/Layer';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { SPOT_HEAL_AUTOMATIC_MAX_RADIUS } from '@/tools/paint/spotHeal';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER } from '@/lib/shell/healReadout';
+import { altKeyLabel } from '@/lib/shell/cloneSourceRoutes';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import {
   BRUSH_SIZE_MAX,
@@ -77,6 +78,8 @@ const paintOptions: Pick<
   cloneSampleMerged: false,
   paintBlendMode: 'normal',
 };
+
+const altKey = altKeyLabel();
 
 describe('compactToolNumberMeta', () => {
   it('uses whole numeric labels and keeps contextual accessible names', () => {
@@ -220,13 +223,13 @@ describe('picker toggle metadata', () => {
       {
         ariaLabel: 'Sample into foreground swatch',
         label: 'FG',
-        tooltip: 'Click samples into the foreground swatch; Alt samples the background swatch',
+        tooltip: 'Click samples into the foreground swatch; ' + altKey + ' samples the background swatch',
         value: 'foreground',
       },
       {
         ariaLabel: 'Sample into background swatch',
         label: 'BG',
-        tooltip: 'Click samples into the background swatch; Alt samples the foreground swatch',
+        tooltip: 'Click samples into the background swatch; ' + altKey + ' samples the foreground swatch',
         value: 'background',
       },
     ]);
@@ -561,7 +564,7 @@ describe('clone toggle metadata', () => {
       {
         ariaLabel: 'Use fixed clone source',
         label: 'Fixed',
-        tooltip: 'Each clone stroke starts from the original Alt-click source point',
+        tooltip: 'Each clone stroke starts from the original ' + altKey + '-click source point',
         value: 'fixed',
       },
       {
@@ -780,7 +783,7 @@ describe('healToolGuideText', () => {
 
   it('says whether this brush size finds its own source', () => {
     expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER })).toContain('Finds its own source');
-    expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER + 1 })).toContain('Alt-click or Set source');
+    expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER + 1 })).toContain(altKey + '-click or Set source');
   });
 
   // The threshold and the cap belong to the heal tool, not to this string: the
@@ -792,18 +795,18 @@ describe('healToolGuideText', () => {
       'Finds its own source · Layer sample · Blends texture · 12 px · Hard 80% · Opac 100%',
     );
     expect(healToolGuideText({ ...paintOptions, brushSize: 256, cloneSampleMerged: true })).toBe(
-      'Alt-click or Set source · Merged sample · Blends texture · ' + HEAL_MAX_DIAMETER.toString() + ' px · Hard 80% · Opac 100%',
+      altKey + '-click or Set source · Merged sample · Blends texture · ' + HEAL_MAX_DIAMETER.toString() + ' px · Hard 80% · Opac 100%',
     );
   });
 });
 
 describe('pickerToolGuideText', () => {
-  it('shows that normal clicks sample the foreground swatch and Alt samples background by default', () => {
+  it('shows that normal clicks sample the foreground swatch and the modifier samples background by default', () => {
     expect(pickerToolGuideText({
       pickerSampleMerged: true,
       pickerSampleSize: 1,
       pickerTarget: 'foreground',
-    })).toBe('Click samples Foreground swatch · Alt samples Background swatch · Merged composite · Point sample');
+    })).toBe('Click samples Foreground swatch · ' + altKey + ' samples Background swatch · Merged composite · Point sample');
   });
 
   it('flips the Alt target when background is the primary picker target', () => {
@@ -811,12 +814,12 @@ describe('pickerToolGuideText', () => {
       pickerSampleMerged: false,
       pickerSampleSize: 5,
       pickerTarget: 'background',
-    })).toBe('Click samples Background swatch · Alt samples Foreground swatch · Active layer · 5×5 average');
+    })).toBe('Click samples Background swatch · ' + altKey + ' samples Foreground swatch · Active layer · 5×5 average');
   });
 });
 
 describe('pickerIntentMeta', () => {
-  it('shows click and Alt-click swatch targets with current colors', () => {
+  it('shows click and modifier-click swatch targets with current colors', () => {
     expect(pickerIntentMeta({
       pickerSampleMerged: true,
       pickerSampleSize: 1,
@@ -824,18 +827,18 @@ describe('pickerIntentMeta', () => {
     }, '#f2f2f4', '#17171a')).toEqual({
       alternate: {
         color: '#17171A',
-        gesture: 'Alt-click',
+        gesture: altKey + '-click',
         label: 'BG',
         target: 'background',
       },
-      ariaLabel: 'Color picker intent: Click samples into Foreground swatch #F2F2F4; Alt-click samples into Background swatch #17171A; using merged composite and point sample.',
+      ariaLabel: 'Color picker intent: Click samples into Foreground swatch #F2F2F4; ' + altKey + '-click samples into Background swatch #17171A; using merged composite and point sample.',
       primary: {
         color: '#F2F2F4',
         gesture: 'Click',
         label: 'FG',
         target: 'foreground',
       },
-      tooltip: 'Click updates Foreground swatch (#F2F2F4); Alt-click updates Background swatch (#17171A) using merged composite and point sample.',
+      tooltip: 'Click updates Foreground swatch (#F2F2F4); ' + altKey + '-click updates Background swatch (#17171A) using merged composite and point sample.',
     });
   });
 
@@ -847,18 +850,18 @@ describe('pickerIntentMeta', () => {
     }, '#abcdef', '#123456')).toEqual({
       alternate: {
         color: '#ABCDEF',
-        gesture: 'Alt-click',
+        gesture: altKey + '-click',
         label: 'FG',
         target: 'foreground',
       },
-      ariaLabel: 'Color picker intent: Click samples into Background swatch #123456; Alt-click samples into Foreground swatch #ABCDEF; using active layer and 5×5 average.',
+      ariaLabel: 'Color picker intent: Click samples into Background swatch #123456; ' + altKey + '-click samples into Foreground swatch #ABCDEF; using active layer and 5×5 average.',
       primary: {
         color: '#123456',
         gesture: 'Click',
         label: 'BG',
         target: 'background',
       },
-      tooltip: 'Click updates Background swatch (#123456); Alt-click updates Foreground swatch (#ABCDEF) using active layer and 5×5 average.',
+      tooltip: 'Click updates Background swatch (#123456); ' + altKey + '-click updates Foreground swatch (#ABCDEF) using active layer and 5×5 average.',
     });
   });
 });
@@ -1037,7 +1040,7 @@ describe('geometryToolGuideText', () => {
       'Move · Raster layer · ' + layer.name + ' · x 12, y -4 · 640 × 480 px',
     );
     expect(geometryToolGuideTooltip('transform', { ...layer, name: 'Hero', rotation: Math.PI / 6 })).toBe(
-      'Transform · Raster layer · Hero · x 12, y -4 · 640 × 480 px · Angle 30 deg',
+      'Transform · Raster layer · Hero · x 12, y -4 · 640 × 480 px · Angle 30°',
     );
   });
 
@@ -1108,7 +1111,7 @@ describe('geometryToolGuideText', () => {
     } as const;
 
     expect(geometryToolGuideTooltip('move', placed)).toBe('Move · Smart Object layer · Retouch · x 12, y -4 · 640 × 480 px');
-    expect(geometryToolGuideTooltip('transform', placed)).toBe('Transform · Smart Object layer · Retouch · x 12, y -4 · 640 × 480 px · Angle 22.5 deg');
+    expect(geometryToolGuideTooltip('transform', placed)).toBe('Transform · Smart Object layer · Retouch · x 12, y -4 · 640 × 480 px · Angle 22.5°');
     const locked = geometryToolGuideText('transform', { ...placed, locked: true, name: 'Locked plate' });
     expect(locked).toBe('Locked Smart Object layer · Locked plate');
     expect(locked).not.toContain('raster');

@@ -496,7 +496,7 @@ export function activeLayerStatusCopyText(layer: LayerStatusMeta | null, groupCh
     'State: ' + (layer.visible ? 'Visible' : 'Hidden') + ', ' + (layer.locked ? 'Locked' : 'Unlocked'),
     'Size: ' + dimensionText(layer.size.w, layer.size.h),
     'Position: x ' + Math.round(layer.offset.x).toString() + ', y ' + Math.round(layer.offset.y).toString(),
-    'Rotation: ' + Math.round(layer.rotation).toString() + ' deg',
+    'Rotation: ' + Math.round(layer.rotation).toString() + '°',
     'Opacity: ' + opacityPercent(layer.opacity),
     'Blend: ' + getBlendModeDefinition(layer.blendMode).label,
     'Details: ' + layerRowMetaText(layer, groupChildCount),

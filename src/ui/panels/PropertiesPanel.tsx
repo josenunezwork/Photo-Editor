@@ -137,6 +137,7 @@ import { textCommitRefusalMessage, textInputRefusalMessage, textPlacementCopy } 
 import type { HistogramData } from '@/model/Histogram';
 import { createId, findLayerById, layerSourceSize, layerStyleDefaultParams, MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_PARAGRAPH_METRIC_PX, type Layer, type LayerStyleType } from '@/model/Layer';
 import type { Document } from '@/model/Document';
+import type { DocumentLutAssets } from '@/model/LutAsset';
 import type { EffectDropPosition } from '@/model/EditorValueTypes';
 import {
   useEditorStore,
@@ -991,7 +992,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       id="source-provenance"
       onOpenChange={(open) => setInspectorDisclosureOpen('source-provenance', open)}
       open={inspectorDisclosures['source-provenance']}
-      summary={activeLayer.sourceProvenance ? 'Embedded, not linked' : 'No metadata, not linked'}
+      summary={activeLayer.sourceProvenance ? 'From file' : 'No file details'}
       title="Source file"
     >
       <RasterSourceDetails layer={activeLayer} />
@@ -1220,15 +1221,14 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           </div>
         </div>
         <SelectedEffectToolbar
+          stateToggle={selectedNode ? <SelectedEffectStateControls
+            eligible={selectedEffectId === selectedNode.id && activeLayer.effects.filter((node) => node.id === selectedNode.id).length === 1}
+            known={hasOp(selectedNode.type)}
+            label={hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type}
+            node={selectedNode}
+            onToggle={() => effectBrowser.mutate(selectedNode.id, 'selected-toggle')}
+          /> : null}
           management={selectedNode ? <>
-            <SelectedEffectStateControls
-              eligible={selectedEffectId === selectedNode.id && activeLayer.effects.filter((node) => node.id === selectedNode.id).length === 1}
-              known={hasOp(selectedNode.type)}
-              label={hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type}
-              node={selectedNode}
-              onToggle={() => effectBrowser.mutate(selectedNode.id, 'selected-toggle')}
-              soloing={effectSoloActive}
-            />
             {hasOp(selectedNode.type) && supportsSettingsReuse(selectedNode.type) ? <EffectSettingsReuseLauncher
               active={active}
               documentId={document?.id ?? null}
@@ -1309,6 +1309,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   histogram={histogram}
                   key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
                   layerId={activeLayer.id}
+                  lutAssets={document?.lutAssets}
                   node={selectedNode}
                   setEffectOpacity={setEffectOpacity}
                   setEffectParam={setEffectParam}
@@ -1649,9 +1650,6 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
         <span className="rounded border border-accent-muted bg-accent-muted px-1.5 py-0.5 text-[9px] uppercase tracking-normal text-primary">
           Embedded pixels
         </span>
-        <span className="rounded border border-border bg-input px-1.5 py-0.5 text-[9px] uppercase tracking-normal text-muted">
-          Not linked
-        </span>
       </div>
       <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-2 gap-y-1.5 px-3 py-2 text-[10px] leading-4">
         <dt className="text-muted">Imported</dt>
@@ -1666,7 +1664,7 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
         </dd>
         <dt className="text-muted">Modified</dt>
         <dd className="text-secondary">{modified}</dd>
-        <dt className="text-muted">Fingerprint</dt>
+        <dt className="text-muted">File check</dt>
         <dd>
           <div className="text-secondary">{sourceFingerprintLabel(provenance)}</div>
           {provenance.original.fingerprint ? (
@@ -3884,6 +3882,8 @@ interface NodeEditorProps {
   admit: () => boolean;
   histogram: HistogramData | null;
   layerId: string;
+  /** The document's imported LUT files: a 3D LUT effect names its file from here, read-only. */
+  lutAssets?: DocumentLutAssets;
   node: AdjustmentNode;
   setEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
   setEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
@@ -3905,25 +3905,38 @@ const EffectOpacityControls = memo(function EffectOpacityControls({ createGestur
   const opacityPercent = effectOpacityPercent({ opacity });
   return <>
     <div className="flex items-center justify-between text-[11px] text-muted">
-      <EffectParameterLabel createGesture={createGesture} defaultValue={1} label="Adjustment/filter opacity" value={opacity} />
+      <EffectParameterLabel createGesture={createGesture} defaultValue={1} label="Strength" value={opacity} />
       <span className="numeric text-secondary">{opacityPercent}%</span>
     </div>
     <div className="mt-1 grid grid-cols-[1fr_56px] items-center gap-2">
       <EffectDraftSlider
         createGesture={createGesture}
-        label="Adjustment or filter opacity"
+        label="Effect strength"
         max={1}
         min={0}
         step={0.01}
         value={opacity}
       />
       <EffectNumberInput createGesture={mapEffectGesture(createGesture, (next: number) => next / 100)}
-        label="Adjustment or filter opacity percent" max={100} min={0}
+        label="Effect strength percent" max={100} min={0}
         onSet={value => setEffectOpacity(layerId, nodeId, clampFinite(value, 0, 100) / 100)}
         step={1} value={opacityPercent} />
     </div>
   </>;
 });
+
+function LutFileLine({ lutAssets, node }: { lutAssets: DocumentLutAssets | undefined; node: AdjustmentNode }) {
+  const assetId = typeof node.params.assetId === 'string' ? node.params.assetId : '';
+  const asset = assetId && lutAssets && Object.prototype.hasOwnProperty.call(lutAssets, assetId) ? lutAssets[assetId] : undefined;
+  return (
+    <div className="flex items-baseline justify-between gap-2 py-1 text-[11px]">
+      <span className="shrink-0 text-muted">{EFFECT_WORKSPACE_COPY.lutFile}</span>
+      <span className="min-w-0 truncate text-secondary" title={asset?.title ?? undefined}>
+        {asset?.title || EFFECT_WORKSPACE_COPY.lutUntitled}
+      </span>
+    </div>
+  );
+}
 
 /**
  * The node editor with the live node. The panel above it holds the pre-drag document while a
@@ -3940,6 +3953,7 @@ function NodeEditor({
   admit,
   histogram,
   layerId,
+  lutAssets,
   node,
   setEffectOpacity,
   setEffectParam,
@@ -3962,9 +3976,13 @@ function NodeEditor({
       onCompositionEndCapture={() => { rangeComposingRef.current = false; }}>
       <div className="space-y-3 pb-2">
         {tone.composite ? <div className="text-[11px] text-secondary">{LEVELS_INLINE_COPY.compositeSource}</div> : null}
-        {definition.params.length === 0 ? (
+        {node.type === '3d-lut' ? (
+          // The LUT reference is set only by importing a file. Its registry params are choices
+          // whose one option is "none", so rendering them would offer a one-click unlink.
+          <LutFileLine lutAssets={lutAssets} node={node} />
+        ) : definition.params.length === 0 ? (
           <p className="py-2 text-[11px] text-secondary">
-            This node has no editable parameters.
+            {EFFECT_WORKSPACE_COPY.noSettings}
           </p>
         ) : rangeLayout ? (
           <RangeAdjustmentEditor admit={admit} createGesture={gestures.parameter} histogram={histogram}

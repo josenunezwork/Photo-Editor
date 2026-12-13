@@ -15,6 +15,4 @@ export const transformGeometryCopy = {
   width: 'Layer width',
   height: 'Layer height',
   corners: ['Top left', 'Top right', 'Bottom right', 'Bottom left'],
-  scaleHint: 'Drag corners to scale; Shift frees proportions, Alt scales about the centre. Edges stretch; outside a corner rotates. Ctrl/Cmd-drag a corner distorts; release applies, Undo reverts.',
-  distortHint: 'Drag a corner to distort; edges stretch, outside a corner rotates. Enter applies, Esc cancels; release applies, Undo reverts.',
 };

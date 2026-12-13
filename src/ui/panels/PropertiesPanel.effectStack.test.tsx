@@ -18,7 +18,6 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { PropertiesPanel } from './PropertiesPanel';
-import { EFFECT_WORKSPACE_COPY } from './properties/effectWorkspaceCopy';
 import { LOOK_EXCLUSION_COPY, SAVE_LOOK_COPY, lookChosenCount } from './properties/saveLookCopy';
 
 
@@ -488,5 +487,8 @@ it('puts parameters immediately after the compact heading and keeps management c
   expect(editor.previousElementSibling).toBe(toolbar);
   const management = toolbar.querySelector('details')!;
   expect(management.open).toBe(false);
-  expect(management.querySelector('[aria-label="' + EFFECT_WORKSPACE_COPY.selectedState + '"]')).not.toBeNull();
+  // The on/off eye sits in the header beside Back, not behind the menu.
+  const eye = toolbar.querySelector('[data-selected-effect-state]');
+  expect(eye).not.toBeNull();
+  expect(management.contains(eye)).toBe(false);
 });

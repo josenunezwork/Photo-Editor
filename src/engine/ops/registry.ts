@@ -29,7 +29,23 @@ export interface SliderParamSpec extends BaseParamSpec {
   max: number;
   step: number;
   suffix?: string;
+  /** UI-only readout scaling; stored params, defaults and the engine never see it. */
+  display?: SliderDisplay;
 }
+
+/**
+ * How a slider shows its stored value: shown = stored * scale, typed / scale is stored.
+ * `signed` puts a "+" on positive readouts for centred (-1..1) controls.
+ */
+export interface SliderDisplay {
+  scale: number;
+  suffix: string;
+  signed?: boolean;
+}
+
+const PERCENT: SliderDisplay = { scale: 100, suffix: '%' };
+const SIGNED_PERCENT: SliderDisplay = { scale: 100, suffix: '%', signed: true };
+const HUE_DEGREES: SliderDisplay = { scale: 180, suffix: '°', signed: true };
 
 export interface ChoiceParamSpec extends BaseParamSpec {
   kind: 'choice';
@@ -172,8 +188,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Brightness-Contrast',
     category: 'Tone',
     params: [
-      { name: 'brightness', label: 'Brightness', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
-      { name: 'contrast', label: 'Contrast', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'brightness', label: 'Brightness', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: 0 },
+      { name: 'contrast', label: 'Contrast', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: 0 },
     ],
   },
   'levels': {
@@ -196,8 +212,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Shadows-Highlights',
     category: 'Tone',
     params: [
-      { name: 'shadows', label: 'Shadows', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
-      { name: 'highlights', label: 'Highlights', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'shadows', label: 'Shadows', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: 0 },
+      { name: 'highlights', label: 'Highlights', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: 0 },
       { name: 'radius', label: 'Radius (0 = auto)', kind: 'slider', min: 0, max: 1500, step: 0.1, suffix: ' px', defaultValue: 0 },
     ],
   },
@@ -213,8 +229,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Threshold',
     category: 'Tone',
     params: [
-      { name: 'low', label: 'Low', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0.5 },
-      { name: 'high', label: 'High', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 1 },
+      { name: 'low', label: 'Low', kind: 'slider', min: 0, max: 1, step: 0.001, display: PERCENT, defaultValue: 0.5 },
+      { name: 'high', label: 'High', kind: 'slider', min: 0, max: 1, step: 0.001, display: PERCENT, defaultValue: 1 },
     ],
   },
   'invert-perceptual': { label: 'Invert', category: 'Tone', params: [] },
@@ -247,19 +263,19 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Hue-Saturation',
     category: 'Color',
     params: [
-      { name: 'hue', label: 'Hue ranges', kind: 'angle', min: -1, max: 1, step: 0.005, defaultValue: numberArray(7, 0) },
-      { name: 'saturation', label: 'Saturation ranges', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: numberArray(7, 0) },
-      { name: 'lightness', label: 'Lightness ranges', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: numberArray(7, 0) },
-      { name: 'overlap', label: 'Overlap', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'hue', label: 'Hue ranges', kind: 'angle', min: -1, max: 1, step: 0.005, display: HUE_DEGREES, defaultValue: numberArray(7, 0) },
+      { name: 'saturation', label: 'Saturation ranges', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: numberArray(7, 0) },
+      { name: 'lightness', label: 'Lightness ranges', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: numberArray(7, 0) },
+      { name: 'overlap', label: 'Overlap', kind: 'slider', min: 0, max: 1, step: 0.01, display: PERCENT, defaultValue: 0 },
     ],
   },
   'color-balance': {
     label: 'Color Balance',
     category: 'Color',
     params: [
-      { name: 'cyanRed', label: 'Cyan / Red', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: [0, 0, 0] },
-      { name: 'magentaGreen', label: 'Magenta / Green', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: [0, 0, 0] },
-      { name: 'yellowBlue', label: 'Yellow / Blue', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: [0, 0, 0] },
+      { name: 'cyanRed', label: 'Cyan / Red', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: [0, 0, 0] },
+      { name: 'magentaGreen', label: 'Magenta / Green', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: [0, 0, 0] },
+      { name: 'yellowBlue', label: 'Yellow / Blue', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: [0, 0, 0] },
       { name: 'preserveLuminosity', label: 'Preserve luminosity', kind: 'checkbox', defaultValue: true },
     ],
   },
@@ -267,10 +283,10 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Selective Color',
     category: 'Color',
     params: [
-      { name: 'cyan', label: 'Cyan', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: numberArray(9, 0) },
-      { name: 'magenta', label: 'Magenta', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: numberArray(9, 0) },
-      { name: 'yellow', label: 'Yellow', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: numberArray(9, 0) },
-      { name: 'black', label: 'Black', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: numberArray(9, 0) },
+      { name: 'cyan', label: 'Cyan', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: numberArray(9, 0) },
+      { name: 'magenta', label: 'Magenta', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: numberArray(9, 0) },
+      { name: 'yellow', label: 'Yellow', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: numberArray(9, 0) },
+      { name: 'black', label: 'Black', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: numberArray(9, 0) },
       {
         name: 'mode',
         label: 'Method',
@@ -287,15 +303,15 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Gaussian Blur',
     category: 'Blur',
     params: [
-      { name: 'stdDevX', label: 'Size X', kind: 'slider', min: 0, max: 300, step: 0.1, defaultValue: 1.5 },
-      { name: 'stdDevY', label: 'Size Y', kind: 'slider', min: 0, max: 300, step: 0.1, defaultValue: 1.5 },
+      { name: 'stdDevX', label: 'Size X', kind: 'slider', min: 0, max: 300, step: 0.1, suffix: ' px', defaultValue: 1.5 },
+      { name: 'stdDevY', label: 'Size Y', kind: 'slider', min: 0, max: 300, step: 0.1, suffix: ' px', defaultValue: 1.5 },
     ],
   },
   'unsharp-mask': {
     label: 'Unsharp Mask',
     category: 'Sharpen',
     params: [
-      { name: 'stdDev', label: 'Radius', kind: 'slider', min: 0, max: 40, step: 0.1, defaultValue: 3 },
+      { name: 'stdDev', label: 'Radius', kind: 'slider', min: 0, max: 40, step: 0.1, suffix: ' px', defaultValue: 3 },
       { name: 'scale', label: 'Amount', kind: 'slider', min: 0, max: 10, step: 0.05, defaultValue: 0.5 },
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0 },
     ],
@@ -304,7 +320,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Sharpen',
     category: 'Sharpen',
     params: [
-      { name: 'stdDev', label: 'Radius', kind: 'slider', min: 0.24, max: 4, step: 0.05, defaultValue: 0.75 },
+      { name: 'stdDev', label: 'Radius', kind: 'slider', min: 0.24, max: 4, step: 0.05, suffix: ' px', defaultValue: 0.75 },
       { name: 'scale', label: 'Strength', kind: 'slider', min: 0, max: 3, step: 0.05, defaultValue: 0.6 },
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0 },
     ],
@@ -347,8 +363,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Pixelize',
     category: 'Pixel',
     params: [
-      { name: 'sizeX', label: 'Size X', kind: 'slider', min: 1, max: 96, step: 1, defaultValue: 16 },
-      { name: 'sizeY', label: 'Size Y', kind: 'slider', min: 1, max: 96, step: 1, defaultValue: 16 },
+      { name: 'sizeX', label: 'Size X', kind: 'slider', min: 1, max: 96, step: 1, suffix: ' px', defaultValue: 16 },
+      { name: 'sizeY', label: 'Size Y', kind: 'slider', min: 1, max: 96, step: 1, suffix: ' px', defaultValue: 16 },
       { name: 'offsetX', label: 'Offset X', kind: 'slider', min: -96, max: 96, step: 1, defaultValue: 0 },
       { name: 'offsetY', label: 'Offset Y', kind: 'slider', min: -96, max: 96, step: 1, defaultValue: 0 },
       { name: 'ratioX', label: 'Ratio X', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 1 },
@@ -359,16 +375,16 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Vibrance',
     category: 'Color',
     params: [
-      { name: 'vibrance', label: 'Vibrance', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
-      { name: 'saturation', label: 'Saturation', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'vibrance', label: 'Vibrance', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: 0 },
+      { name: 'saturation', label: 'Saturation', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: 0 },
     ],
   },
   'color-temperature': {
     label: 'Color Temperature',
     category: 'Color',
     params: [
-      { name: 'temperature', label: 'Temperature', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
-      { name: 'tint', label: 'Tint', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'temperature', label: 'Temperature', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: 0 },
+      { name: 'tint', label: 'Tint', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: 0 },
     ],
   },
   'black-white': {
@@ -403,15 +419,15 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Solarize',
     category: 'Tone',
     params: [
-      { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.005, defaultValue: 0.5 },
+      { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.005, display: PERCENT, defaultValue: 0.5 },
     ],
   },
   'box-blur': {
     label: 'Box Blur',
     category: 'Blur',
     params: [
-      { name: 'radiusX', label: 'Radius X', kind: 'slider', min: 0, max: 50, step: 1, defaultValue: 4 },
-      { name: 'radiusY', label: 'Radius Y', kind: 'slider', min: 0, max: 50, step: 1, defaultValue: 4 },
+      { name: 'radiusX', label: 'Radius X', kind: 'slider', min: 0, max: 50, step: 1, suffix: ' px', defaultValue: 4 },
+      { name: 'radiusY', label: 'Radius Y', kind: 'slider', min: 0, max: 50, step: 1, suffix: ' px', defaultValue: 4 },
     ],
   },
   'motion-blur': {
@@ -445,12 +461,12 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Vignette',
     category: 'Stylize',
     params: [
-      { name: 'amount', label: 'Amount', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: -0.5 },
-      { name: 'midpoint', label: 'Midpoint', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
-      { name: 'roundness', label: 'Roundness', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
-      { name: 'feather', label: 'Feather', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 0.4 },
-      { name: 'centerX', label: 'Centre X', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
-      { name: 'centerY', label: 'Centre Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'amount', label: 'Amount', kind: 'slider', min: -1, max: 1, step: 0.01, display: SIGNED_PERCENT, defaultValue: -0.5 },
+      { name: 'midpoint', label: 'Midpoint', kind: 'slider', min: 0, max: 1, step: 0.01, display: PERCENT, defaultValue: 0.5 },
+      { name: 'roundness', label: 'Roundness', kind: 'slider', min: 0, max: 1, step: 0.01, display: PERCENT, defaultValue: 0.5 },
+      { name: 'feather', label: 'Feather', kind: 'slider', min: 0.01, max: 1, step: 0.01, display: PERCENT, defaultValue: 0.4 },
+      { name: 'centerX', label: 'Center X', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'centerY', label: 'Center Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
       { name: 'radiusX', label: 'Horizontal radius', kind: 'slider', min: 0.001, max: 2, step: 0.01, defaultValue: 1 },
       { name: 'radiusY', label: 'Vertical radius', kind: 'slider', min: 0.001, max: 2, step: 0.01, defaultValue: 1 },
     ],
@@ -475,7 +491,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Glow',
     category: 'Stylize',
     params: [
-      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 50, step: 0.5, defaultValue: 8 },
+      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 50, step: 0.5, suffix: ' px', defaultValue: 8 },
       { name: 'strength', label: 'Strength', kind: 'slider', min: 0, max: 2, step: 0.01, defaultValue: 0.7 },
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.4 },
     ],

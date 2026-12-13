@@ -5,7 +5,7 @@ import type { Layer } from '@/model/Layer';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textFontLabel } from '@/lib/text/textOptions';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
-import { CLONE_SOURCE_ROUTES_BRIEF } from '@/lib/shell/cloneSourceRoutes';
+import { altKeyLabel, cloneSourceRoutesBrief } from '@/lib/shell/cloneSourceRoutes';
 import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelState';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { vectorSelectionSummary, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
@@ -142,7 +142,7 @@ export interface ToolToggleOptionMeta {
 
 export interface PickerIntentSwatchMeta {
   color: string;
-  gesture: 'Alt-click' | 'Click';
+  gesture: string;
   label: 'BG' | 'FG';
   target: PickerToolOptions['pickerTarget'];
 }
@@ -308,13 +308,13 @@ export function pickerTargetToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Sample into foreground swatch',
       label: 'FG',
-      tooltip: 'Click samples into the foreground swatch; Alt samples the background swatch',
+      tooltip: 'Click samples into the foreground swatch; ' + altKeyLabel() + ' samples the background swatch',
       value: 'foreground',
     },
     {
       ariaLabel: 'Sample into background swatch',
       label: 'BG',
-      tooltip: 'Click samples into the background swatch; Alt samples the foreground swatch',
+      tooltip: 'Click samples into the background swatch; ' + altKeyLabel() + ' samples the foreground swatch',
       value: 'background',
     },
   ];
@@ -668,7 +668,7 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Use fixed clone source',
       label: 'Fixed',
-      tooltip: 'Each clone stroke starts from the original Alt-click source point',
+      tooltip: 'Each clone stroke starts from the original ' + altKeyLabel() + '-click source point',
       value: 'fixed',
     },
     {
@@ -822,7 +822,7 @@ function geometryLabel(layer: Pick<GeometryGuideLayer, 'offset' | 'rotation' | '
   ];
 
   if (includeRotation) {
-    parts.push('Angle ' + roundedDegrees(layer.rotation) + ' deg');
+    parts.push('Angle ' + roundedDegrees(layer.rotation) + '°');
   }
 
   return parts.join(' · ');
@@ -1032,7 +1032,7 @@ export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavi
 /** Healing shares bounded source geometry across overlapping dabs, with automatic source selection at small sizes. */
 export function healToolGuideText(options: PaintToolOptions): string {
   return [
-    options.healAutomatic === true || (options.healAutomatic === undefined && options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER) ? 'Finds its own source' : CLONE_SOURCE_ROUTES_BRIEF,
+    options.healAutomatic === true || (options.healAutomatic === undefined && options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER) ? 'Finds its own source' : cloneSourceRoutesBrief(),
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',
     roundedInteger(healEffectiveDiameter(options.brushSize, options.healAutomatic === true)) + ' px',
@@ -1046,7 +1046,7 @@ export function pickerToolGuideText(options: PickerToolOptions): string {
   const alternateTarget = pickerTargetGuideLabel(options.pickerTarget === 'foreground' ? 'background' : 'foreground');
   const source = options.pickerSampleMerged ? 'Merged composite' : 'Active layer';
 
-  return 'Click samples ' + primaryTarget + ' · Alt samples ' + alternateTarget + ' · ' + source + ' · ' + pickerSampleSizeGuideLabel(options.pickerSampleSize);
+  return 'Click samples ' + primaryTarget + ' · ' + altKeyLabel() + ' samples ' + alternateTarget + ' · ' + source + ' · ' + pickerSampleSizeGuideLabel(options.pickerSampleSize);
 }
 
 export function pickerIntentMeta(
@@ -1065,7 +1065,7 @@ export function pickerIntentMeta(
   };
   const alternate: PickerIntentSwatchMeta = {
     color: pickerTargetColor(alternateTarget, foregroundColor, backgroundColor),
-    gesture: 'Alt-click',
+    gesture: altKeyLabel() + '-click',
     label: pickerTargetShortGuideLabel(alternateTarget),
     target: alternateTarget,
   };
@@ -1073,11 +1073,11 @@ export function pickerIntentMeta(
   return {
     alternate,
     ariaLabel: 'Color picker intent: Click samples into ' + pickerTargetGuideLabel(primary.target) +
-      ' ' + primary.color + '; Alt-click samples into ' + pickerTargetGuideLabel(alternate.target) +
+      ' ' + primary.color + '; ' + altKeyLabel() + '-click samples into ' + pickerTargetGuideLabel(alternate.target) +
       ' ' + alternate.color + '; using ' + source + ' and ' + sample + '.',
     primary,
     tooltip: 'Click updates ' + pickerTargetGuideLabel(primary.target) + ' (' + primary.color +
-      '); Alt-click updates ' + pickerTargetGuideLabel(alternate.target) + ' (' + alternate.color +
+      '); ' + altKeyLabel() + '-click updates ' + pickerTargetGuideLabel(alternate.target) + ' (' + alternate.color +
       ') using ' + source + ' and ' + sample + '.',
   };
 }
