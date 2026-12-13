@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2102abbabeb4324d2e6bb7f24e17057ad1ffad8c",
-  "editorRevision": "2102abbabeb4324d2e6bb7f24e17057ad1ffad8c",
+  "qualifiedBase": "247f36add10a3aab9e153b38d9941479ec4ac636",
+  "editorRevision": "247f36add10a3aab9e153b38d9941479ec4ac636",
   "files": [
     {
       "path": "index.html",
@@ -6346,8 +6346,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/projectMethodSynthesis.ts",
-      "sha256": "b9d8707d065130440448809d510f558687ee4554c114295c9082affd6c149f24",
-      "bytes": 15322
+      "sha256": "8276664c0237af78cabc0595be25a3fd71f3deea1c4755cf4404370af6b745be",
+      "bytes": 15494
     },
     {
       "path": "src/lib/automation/generalImage/projectRoleBatch.ts",
@@ -7801,8 +7801,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationValidation.ts",
-      "sha256": "0cfee393e9500611dd35b7d90cafc3236a77e07511311a2bf94a97912647be4b",
-      "bytes": 29596
+      "sha256": "4da6283ed9707d1de1fca736e661d0469095bd6186e2a9a7488dd06d851f651e",
+      "bytes": 30100
     },
     {
       "path": "src/lib/automation/recorded/recordedBatch.ts",
@@ -7811,8 +7811,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedCompile.ts",
-      "sha256": "847e096aa84909b872a3115483804e2b15e4d968e0122444805ba5d01337c33f",
-      "bytes": 31044
+      "sha256": "f7b5ffaef2fc91111c0db06766e57b4f364ca441b6f93a0e4b3e45aafcbc8a2c",
+      "bytes": 33808
     },
     {
       "path": "src/lib/automation/recorded/recordedCompileTestRecording.ts",
@@ -7851,8 +7851,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedReplayPlan.ts",
-      "sha256": "911bb7bdb9f63b901f02fbaacc2d28b7b1510a6181ef9188361df51a499ca818",
-      "bytes": 846
+      "sha256": "15b6daeaf836fa5e6affb0ac8f2c8eebda9c6a4f3d3ac42d88f97166fa0c3d13",
+      "bytes": 1022
     },
     {
       "path": "src/lib/automation/recorded/recordedRoleAtlas.ts",
@@ -17296,8 +17296,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedHeldBox.ts",
-      "sha256": "1f477f3cba069adc7dab513e51f5162e08860360eb2a2197eeaee2482a2aef08",
-      "bytes": 3661
+      "sha256": "decf62f4a6362764aa220dfb31cc5a0cc9ee900169b549b498549b38275d3d87",
+      "bytes": 2806
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedPictureCopy.ts",
