@@ -54,9 +54,9 @@ describe('PreferencesDialog groups', () => {
     expect(useAgentWorkspaceStore.getState().showAskOnPhotoOpen).toBe(true);
     expect(useAgentWorkspaceStore.getState().open).toBe(false);
   });
-  it('groups the three settings sections in two columns on desktop, Workspace across both', () => {
+  it('groups the three settings sections in two columns on desktop, Editor across both', () => {
     renderPreferences();
-    const workspace = screen.getByRole('region', { name: 'Workspace' });
+    const workspace = screen.getByRole('region', { name: 'Editor' });
     expect(workspace.parentElement!.className).toContain('sm:grid-cols-2');
     expect(workspace.className).toContain('sm:col-span-2');
   });
@@ -67,16 +67,17 @@ describe('PreferencesDialog groups', () => {
     const regions = screen.getAllByRole('region');
     expect(regions).toHaveLength(3);
     expect(regions).toEqual([
-      screen.getByRole('region', { name: 'Mode' }),
-      screen.getByRole('region', { name: 'Appearance' }),
       screen.getByRole('region', { name: 'Workspace' }),
+      screen.getByRole('region', { name: 'Appearance' }),
+      screen.getByRole('region', { name: 'Editor' }),
     ]);
   });
 
   it('keeps pixel grid, Ask on open, paid generation and Reset Workspace; drops rulers, panels and colours', () => {
     renderPreferences();
 
-    const workspace = screen.getByRole('region', { name: 'Workspace' });
+    expect(screen.queryByRole('region', { name: 'Mode' })).toBeNull();
+    const workspace = screen.getByRole('region', { name: 'Editor' });
     expect(within(workspace).getByRole('button', { name: 'Reset Workspace' })).toBeTruthy();
     expect(within(workspace).getAllByRole('checkbox').map((box) => box.getAttribute('aria-label'))).toEqual([
       'Show pixel grid',
@@ -125,7 +126,7 @@ describe('PreferencesDialog groups', () => {
   it('carries the workspace-experience note inside the region that names it', () => {
     renderPreferences();
 
-    const experience = screen.getByRole('region', { name: 'Mode' });
+    const experience = screen.getByRole('region', { name: 'Workspace' });
     expect(within(experience).getByRole('radio', { name: 'Use Essentials workspace' })).toBeTruthy();
     expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' })).toBeTruthy();
     // Read with each card (its accessible description), not printed under both.
@@ -133,7 +134,7 @@ describe('PreferencesDialog groups', () => {
     expect(note.className).toContain('sr-only');
     expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' }).getAttribute('aria-describedby')).toBe(note.id);
     // The region replaces the old inner role="group": one name for one thing.
-    expect(screen.queryByRole('group', { name: 'Mode' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Workspace' })).toBeNull();
   });
 
   it('opens straight into the first section, with nothing restating the dialog above it', () => {
@@ -143,7 +144,7 @@ describe('PreferencesDialog groups', () => {
     // first section, so any future restatement of the dialog fails here too.
     renderPreferences();
 
-    const experience = screen.getByRole('region', { name: 'Mode' });
+    const experience = screen.getByRole('region', { name: 'Workspace' });
     const body = experience.parentElement;
 
     expect(body).not.toBeNull();
@@ -164,7 +165,7 @@ describe('PreferencesDialog workspace choice', () => {
   it('is a segmented control with the current workspace selected and its description shown', () => {
     const onChange = vi.fn();
     renderPreferences(true, onChange);
-    const experience = screen.getByRole('region', { name: 'Mode' });
+    const experience = screen.getByRole('region', { name: 'Workspace' });
     expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' }).getAttribute('aria-checked')).toBe('true');
     expect(within(experience).getByRole('radio', { name: 'Use Essentials workspace' }).getAttribute('aria-checked')).toBe('false');
     expect(within(experience).getByText(experienceModeOption('pro').description)).toBeTruthy();
@@ -179,7 +180,7 @@ describe('PreferencesDialog form pattern (E2-6)', () => {
   it('sets group labels in sentence case at Meta size, not as uppercase 10px labels', () => {
     renderPreferences();
 
-    for (const name of ['Mode', 'Appearance', 'Workspace']) {
+    for (const name of ['Workspace', 'Appearance', 'Editor']) {
       const heading = screen.getByText(name, { selector: 'div' });
       expect(heading.className).not.toMatch(/\buppercase\b/);
       expect(heading.className).not.toMatch(/text-\[10px\]/);
@@ -189,7 +190,7 @@ describe('PreferencesDialog form pattern (E2-6)', () => {
   it('keeps the workspace choice from drawing a focus box through its heading', () => {
     renderPreferences();
 
-    const experience = screen.getByRole('region', { name: 'Mode' });
+    const experience = screen.getByRole('region', { name: 'Workspace' });
     expect(experience.className).toMatch(/\boutline-none\b/);
   });
 

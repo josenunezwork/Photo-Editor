@@ -455,7 +455,7 @@ describe('dialog initial focus for the dialogs that teach the app', () => {
     );
 
     await expectInitialFocus(
-      screen.getByRole('region', { name: 'Mode' }),
+      screen.getByRole('region', { name: 'Workspace' }),
       'Preferences',
     );
   });
