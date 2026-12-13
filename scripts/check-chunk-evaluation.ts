@@ -116,6 +116,9 @@ export interface LoadTimeReferenceAllowance {
  * The only load-time references the proof accepts. Each matches one file, one import, one `const container = { property: name }`
  * slot and nothing else; any other reference to a cross-chunk import outside a function body is a load-time read.
  */
+/** Local functions (and IIFEs) the load-time proof followed into because a module-level call runs them. */
+export const localCallProofCounters = { followed: 0 };
+
 export const LOAD_TIME_REFERENCE_ALLOWANCES: readonly LoadTimeReferenceAllowance[] = [
   {
     file: 'src/ui/automation/agentRun/project/creativeSeriesRenderHost.ts',
@@ -378,6 +381,8 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     }
     return undefined;
   };
+  /** Local functions this module runs while it loads (fix-chunkcycle3); set per module before the scan. */
+  let loadReached = new Set<import('typescript').Node>();
   let crossImports = 0;
   /** The written allowance for this load-time reference, if one names exactly this file, import and `const container = { property: … }` slot. */
   const allowanceFor = (module: string, node: import('typescript').Identifier): LoadTimeReferenceAllowance | undefined => {
@@ -398,7 +403,7 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     // The reason holds only if every other use of the container sits in a function declaration's body: none at load, none exported.
     const containerName = declaration.name;
     const insideFunctionDeclaration = (use: import('typescript').Node): boolean => {
-      for (let at = use.parent; !ts.isSourceFile(at); at = at.parent) if (ts.isFunctionDeclaration(at) && at.body !== undefined && use.pos >= at.body.pos && use.end <= at.body.end) return true;
+      for (let at = use.parent; !ts.isSourceFile(at); at = at.parent) if (ts.isFunctionDeclaration(at) && at.body !== undefined && !loadReached.has(at) && use.pos >= at.body.pos && use.end <= at.body.end) return true;
       return false;
     };
     let confined = true;
@@ -483,10 +488,42 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       count(source);
     }
     if (imported.size === 0 && namespaces.size === 0) continue;
+    /** Code that does not run at load: function bodies (unless reached below), types, imports, instance fields. */
+    const skipped = (node: import('typescript').Node): boolean => (ts.isFunctionLike(node) && !ts.isClassStaticBlockDeclaration(node))
+      || ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)
+      || (ts.isPropertyDeclaration(node) && !node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword));
+    // Local functions a load-time call runs (`f()`, `new F()`, IIFEs), followed transitively within the module.
+    const localFunctions = new Map<string, import('typescript').SignatureDeclaration>();
+    for (const statement of source.statements) {
+      if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) localFunctions.set(statement.name.text, statement);
+      if (ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) {
+        let initializer = declaration.initializer;
+        while (initializer !== undefined && (ts.isParenthesizedExpression(initializer) || ts.isAsExpression(initializer) || ts.isSatisfiesExpression(initializer))) initializer = initializer.expression;
+        if (ts.isIdentifier(declaration.name) && initializer !== undefined && (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))) localFunctions.set(declaration.name.text, initializer);
+      }
+    }
+    loadReached = new Set();
+    const reached: import('typescript').SignatureDeclaration[] = [];
+    const reach = (node: import('typescript').Node): void => {
+      if (skipped(node)) return;
+      if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+        let callee: import('typescript').Expression = node.expression;
+        while (ts.isParenthesizedExpression(callee) || ts.isAsExpression(callee) || ts.isSatisfiesExpression(callee) || ts.isNonNullExpression(callee)) callee = callee.expression;
+        const target = ts.isIdentifier(callee) ? localFunctions.get(callee.text) : ts.isArrowFunction(callee) || ts.isFunctionExpression(callee) ? callee : undefined;
+        if (target !== undefined && !loadReached.has(target)) {
+          loadReached.add(target);
+          reached.push(target);
+          localCallProofCounters.followed++;
+          for (const parameter of target.parameters) reach(parameter);
+          const body = (target as import('typescript').FunctionLikeDeclarationBase).body;
+          if (body !== undefined) reach(body);
+        }
+      }
+      ts.forEachChild(node, reach);
+    };
+    reach(source);
     const visit = (node: import('typescript').Node): void => {
-      if (ts.isFunctionLike(node) && !ts.isClassStaticBlockDeclaration(node)) return;
-      if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) return;
-      if (ts.isPropertyDeclaration(node) && !node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword)) return;
+      if (skipped(node)) return;
       if (ts.isIdentifier(node) && imported.has(node.text)) {
         // Any load-time reference is a read: a stored function can still run at load (round 2 of fix-chunkcycle2).
         if (!isName(node) && allowanceFor(module, node) === undefined) failures.push(`${relative(root, module)}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)} reads ${node.text} imported from ${imported.get(node.text)!}`);
@@ -501,6 +538,11 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       ts.forEachChild(node, visit);
     };
     visit(source);
+    for (const target of reached) {
+      for (const parameter of target.parameters) visit(parameter);
+      const body = (target as import('typescript').FunctionLikeDeclarationBase).body;
+      if (body !== undefined) visit(body);
+    }
   }
   // A chunk-level cycle the scan cannot see at module level proves nothing.
   if (crossImports === 0 && failures.length === 0) failures.push('no cross-chunk value import found in the sourcemapped modules; cannot prove evaluation-safe');
