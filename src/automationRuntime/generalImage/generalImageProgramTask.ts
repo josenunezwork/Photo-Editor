@@ -9,7 +9,7 @@ import {
   coverReviewChangesWithRemainder, GENERAL_IMAGE_REVIEW_DIFFERENCE_GAIN, GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE,
   type ReviewCropPair, type UncoveredChange,
 } from '@/lib/automation/generalImage/criticCoverageKernel';
-import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramPartialDraftNote, layerProgramSummaryWithDeclined } from '@/lib/automation/generalImage/layerProgramCopy';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramDeclinedLine, layerProgramPartialDraftNote, layerProgramSummaryWithDeclined } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   type PartQueryResolver,
 } from '@/lib/automation/generalImage/layerProgramGrounding';
@@ -2676,6 +2676,8 @@ export function createGeneralImageProgramTask<RequestToken>(
     let repairStarted = forcedRepairDoubt !== null;
     // Parts the plan turn declined while doing the rest; only a plan-mode plan reply sets it, so repairs never drop it.
     let planDeclined = undefined as GeneralImageLayerProgramPlanReply['declined'];
+    // A declined part is an unmet intent: one unmet entry per part, its plain name and the plan's reason.
+    const declinedUnmet = (): readonly string[] => (planDeclined ?? []).map(layerProgramDeclinedLine);
     let flowOutcome;
     try {
       if (current() && ports.view().paidRescueTrace) ports.set({ paidRescueTrace: undefined });
@@ -3175,7 +3177,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           phase: 'partial',
           terminalReason: 'planner-complete',
           summary: layerProgramSummaryWithDeclined(partialDraftNote, planDeclined),
-          unmet,
+          unmet: Object.freeze([...unmet, ...declinedUnmet()]),
           layerProgram: flowOutcome.program,
           layerProgramVerdict: flowOutcome.verdict,
           delivery: ports.deliveryOf(reviewed, 'best-effort', 'cannot-meet', { gate: ports.settledGate(reviewed), rank: [] }),
@@ -3220,12 +3222,14 @@ export function createGeneralImageProgramTask<RequestToken>(
           ? LAYER_PROGRAM_COPY.verdictLook : flowOutcome.verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
     const metIds = isClean ? flowOutcome.program.intent.map(i => i.id) : [];
     const reviewed = ports.updateCandidate(finalCandidate, isClean ? 'accepted' : 'revise', headline, metIds);
-    const finalPhase: GeneralImageTaskPhase = isClean ? 'ready' : 'partial';
+    // The kept edit for the parts done stays accepted and keepable; a declined part only flags the photo as partly done.
+    const declined = declinedUnmet();
+    const finalPhase: GeneralImageTaskPhase = isClean && declined.length === 0 ? 'ready' : 'partial';
     ports.set({
       phase: finalPhase,
       terminalReason: isClean ? 'accepted' : 'budget-minor',
       summary: layerProgramSummaryWithDeclined(headline, planDeclined),
-      unmet: Object.freeze(flowOutcome.verdict.doubts.map(d => d.note)),
+      unmet: Object.freeze([...flowOutcome.verdict.doubts.map(d => d.note), ...declined]),
       layerProgram: flowOutcome.program,
       layerProgramVerdict: flowOutcome.verdict,
       requirements: ports.candidateRequirements(metIds, reviewed.id),
