@@ -591,7 +591,7 @@ describe('Project Detail confirmation recovery', () => {
 });
 
 describe('Project Detail fallback picker intent', () => {
-  it('ignores a file change without a chooser opening and admits one after Add Files', async () => {
+  it('ignores a file change without a chooser opening and admits one after Add Photos…', async () => {
     const user = userEvent.setup();
     renderDetail(project('project-1', []));
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
