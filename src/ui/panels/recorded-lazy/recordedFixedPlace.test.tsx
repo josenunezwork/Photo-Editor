@@ -55,3 +55,15 @@ it('fixed place: Save is disabled with a plain line; choosing the whole photo en
   expect(inventory.automations).toHaveLength(1);
   expect(recordedBatchRouteV1(compileRecordedV1(inventory.automations[0]!))).toBe('role-method');
 });
+
+it('fixed place: Save to File… is disabled like Save; choosing the whole photo enables it', async () => {
+  const step = fixedStep();
+  render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={[step]} onClose={() => undefined} raster={null} />);
+  const toFile = () => screen.getByRole('button', { name: 'Save to File…' }) as HTMLButtonElement;
+  expect(toFile().disabled).toBe(true);
+  expect(screen.getByText(PICK)).toBeTruthy();
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Where: ' + step.say }), { target: { value: '1' } });
+  await waitFor(() => expect(toFile().disabled).toBe(false));
+  expect(screen.queryByText(PICK)).toBeNull();
+});

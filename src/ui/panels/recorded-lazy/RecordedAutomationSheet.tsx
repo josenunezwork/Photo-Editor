@@ -138,7 +138,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const footer = (
     <>
       <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{RECORDED_SHEET_COPY.close}</button>
-      <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={steps.length === 0} onClick={saveToFile} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={steps.length === 0 || fixedPlace.size > 0} onClick={saveToFile} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
       <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={steps.length === 0 || fixedPlace.size > 0} onClick={save} type="button">{RECORDED_SHEET_COPY.save}</button>
     </>
   );
