@@ -25,8 +25,8 @@ function pinnedBindingsV1(constraints: readonly RecordedConstraintV1[]): Readonl
 
 /**
  * The steps judged at their effective place: a pinned box step carries its pin's place, so a pin that makes a box thin
- * (or moves a post-frame box onto a part) is judged where replay will put it. A step the compiler already holds at its
- * recorded place never reaches replay's pin (it is out of the program), so it is left alone.
+ * (or moves a post-frame box onto a part) is judged where replay will put it. The compiler judges a thin box at its
+ * pinned place itself, so a step it still holds is held there and is left alone.
  */
 function withPinnedPlacesV1(steps: readonly RecordedStepV1[], pins: ReadonlyMap<string, RecordedBindingV1>, heldAtRecorded: ReadonlyMap<string, string>): readonly RecordedStepV1[] | null {
   let changed = false;
