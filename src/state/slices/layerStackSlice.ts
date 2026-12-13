@@ -484,7 +484,8 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       });
     },
     toggleGroupCollapsed: (layerId) => {
-      runDocumentCommand('Toggle group', (document) => {
+      const collapsed = findLayerById(get().document?.layers, layerId)?.collapsed;
+      runDocumentCommand(collapsed ? 'Expand group' : 'Collapse group', (document) => {
         const layer = findLayerById(document.layers, layerId);
 
         if (layer?.type !== 'group' || !document.layers.some((candidate) => candidate.parentId === layerId)) {

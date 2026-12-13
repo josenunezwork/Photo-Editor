@@ -646,8 +646,8 @@ Inspector dock. Every color, choice, slider, and numeric control names its style
 parameters on different cards remain distinguishable.
 
 Dragging any of these parameters is one undoable gesture, not one History entry per step: the drag
-commits a single `Change layer style` command and Undo returns to the look you had before you
-started. Typing a value into a style's numeric field, and double-clicking its scrubby readout to
+commits a single History entry named for the style and the parameter (for example *Drop Shadow
+Opacity*) and Undo returns to the look you had before you started. Typing a value into a style's numeric field, and double-clicking its scrubby readout to
 reset it, each commit their own separate entry.
 
 Parameter ranges, exactly as shipped:
@@ -970,8 +970,10 @@ printed beside them in a small chip.
 Every layer action described here is a single, named history command, and Undo/Redo restore the
 document, the active layer, and the layer selection together. Named commands you will see in History
 include *Reorder layer*, *Show layer*, *Lock layer*, *Change layer opacity*, *Change blend mode*,
-*Add white mask*, *Add mask from selection*, *Toggle layer mask*, *Apply layer mask*,
-*Delete layer mask*, *Group layer*, and *Ungroup layer*.
+*Add white mask*, *Add mask from selection*, *Disable layer mask* / *Enable layer mask*,
+*Feather layer mask*, *Unlink layer mask* / *Link layer mask*, *Apply layer mask*,
+*Delete layer mask*, *Group layer*, *Collapse group* / *Expand group*, and *Ungroup layer*. Layer
+style rows name the style: *Add Drop Shadow*, *Hide Drop Shadow*, *Delete Drop Shadow*.
 
 Two related tools help when a stack does not look the way you expect:
 

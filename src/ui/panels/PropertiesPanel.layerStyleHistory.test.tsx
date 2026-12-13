@@ -167,7 +167,7 @@ describe('Inspector layer-style slider history', () => {
     scrub(readout, [8, 16]);
     addStyle();
     expect(distance()).toBe(12);
-    expect(styleHistoryLabels()).toEqual(['Change layer style', 'Add layer style']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Distance', 'Add Stroke']);
     act(() => useEditorStore.getState().undo());
     act(() => useEditorStore.getState().undo());
     expect(useEditorStore.getState().document).toBe(before.document);
@@ -243,7 +243,7 @@ describe('Inspector layer-style slider history', () => {
 
     // Eight pointer-moves, eight distinct values, one history entry.
     expect(distance()).toBe(24);
-    expect(styleHistoryLabels()).toEqual(['Change layer style']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Distance']);
 
     // Undo reaches the pre-drag look, not the penultimate step.
     act(() => {
@@ -266,7 +266,7 @@ describe('Inspector layer-style slider history', () => {
     scrub(second, [8, 16, 32]);
 
     expect(distance()).toBe(22);
-    expect(styleHistoryLabels()).toEqual(['Change layer style', 'Change layer style']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Distance', 'Drop Shadow Distance']);
 
     // The second drag's undo returns to where the first drag left off.
     act(() => {
@@ -289,7 +289,7 @@ describe('Inspector layer-style slider history', () => {
     stubPointerCapture(readout);
     scrub(readout, [8, 16, 32]);
 
-    expect(styleHistoryLabels()).toEqual(['Change layer style', 'Change layer style']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Distance', 'Drop Shadow Distance']);
     act(() => useEditorStore.getState().undo());
     expect(distance()).toBe(afterFirst);
     act(() => useEditorStore.getState().undo());
@@ -307,14 +307,14 @@ describe('Inspector layer-style slider history', () => {
     expect(styleHistoryLabels()).toEqual([]);
     fireEvent.blur(opacity);
     expect(styleParams().opacity).toBe(0.37);
-    expect(styleHistoryLabels()).toEqual(['Change layer style']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Opacity']);
 
     angle.focus();
     fireEvent.change(angle, { target: { value: '-45' } });
     expect(styleParams().angle).not.toBe(-45);
     fireEvent.keyDown(angle, { key: 'Enter' });
     expect(styleParams().angle).toBe(-45);
-    expect(styleHistoryLabels()).toEqual(['Change layer style', 'Change layer style']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Opacity', 'Drop Shadow Angle']);
 
     opacity.focus();
     fireEvent.change(opacity, { target: { value: '0.72' } });
@@ -338,6 +338,6 @@ describe('Inspector layer-style slider history', () => {
     fireEvent.doubleClick(scrubReadout('Distance'));
 
     expect(distance()).toBe(8);
-    expect(styleHistoryLabels()).toEqual(['Change layer style', 'Change layer style']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Distance', 'Drop Shadow Distance']);
   });
 });
