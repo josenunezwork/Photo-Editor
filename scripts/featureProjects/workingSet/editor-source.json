@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "762d8729306cba40a8f26cdc5727ad016ec44015",
-  "editorRevision": "762d8729306cba40a8f26cdc5727ad016ec44015",
+  "qualifiedBase": "eb0791d220167c7ffecdbed0a2aa61eb764db30f",
+  "editorRevision": "eb0791d220167c7ffecdbed0a2aa61eb764db30f",
   "files": [
     {
       "path": "index.html",
@@ -10906,8 +10906,8 @@
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
-      "sha256": "227d83a90fd6b991b319312a0f8596a186f989270688ff06aad81d65a22dd342",
-      "bytes": 48697
+      "sha256": "5aa032f35216211fac8f4ac4d68e5d9446ed6733a973e6898a7e3fa9dd63b336",
+      "bytes": 48706
     },
     {
       "path": "src/lib/shell/toolbarColors.ts",
@@ -16111,8 +16111,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "49e001e91a6b65c5659875a9fbd098a187fad8b8ebe3a6a0d58a67370ecc1e52",
-      "bytes": 111280
+      "sha256": "d369f980eabe7debf1a1c2e3d21b8b7c78fd1332b55acb1db22e4e24b22e8521",
+      "bytes": 111089
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
@@ -16251,8 +16251,8 @@
     },
     {
       "path": "src/ui/layout/toolOptionsBarCopy.ts",
-      "sha256": "92ca7989b4fa0e92500cc53386989572ee2433f03d36de3bc591ba75df848d3e",
-      "bytes": 7669
+      "sha256": "f182a771c3549d41dcbaa5e4e46bc5d3c49f066695500745a86934d0ae58277e",
+      "bytes": 8926
     },
     {
       "path": "src/ui/layout/toolOptionsOverflow.ts",
