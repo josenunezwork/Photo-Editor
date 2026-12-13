@@ -8,9 +8,9 @@ import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLo
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { encodePngBytes, resizeRgbaBilinear } from '../engine-eval/imageIo';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
-import { openLocalPersonModel } from './localPersonEvidence';
 import { readRegularMethodFile } from './methodFileIO';
 import { assertMethodDestination, writeVerified } from './methodRun';
+import { openRoleMethodPeopleCheck } from './projectRoleMethodFilesPeople';
 
 const sourceLimit = 128 * 1024 ** 2;
 const controlLimit = 4 * 1024 ** 2;
@@ -42,7 +42,7 @@ export async function listRoleMethodImages(directory: string): Promise<{ root: s
 }
 
 export function roleMethodFileReader(root: string) {
-  const detector = openLocalPersonModel();
+  const detector = openRoleMethodPeopleCheck();
   let decoder: Promise<BrowserColorDecoder> | undefined;
   return {
     async read(photo: string): ReturnType<ProjectRolePhotoReader> {
@@ -56,8 +56,7 @@ export function roleMethodFileReader(root: string) {
       const source = { width, height, data: rgba };
       try {
         const working = localMethodWorkingSource({ width, height, rgba });
-        const people = await detector.segmentPeople({ width: working.width, height: working.height, rgba: working.data });
-        return { source, peopleChecked: people?.some(pixel => pixel >= 128) ? 'detected' : 'clear' };
+        return { source, peopleChecked: await detector.check({ width: working.width, height: working.height, rgba: working.data }) };
       } catch {
         return { source };
       }
