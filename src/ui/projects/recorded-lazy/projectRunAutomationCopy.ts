@@ -13,7 +13,8 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   roleMethod: 'Opens Make These Consistent',
   recipeBatchRefused: "This automation can't run on a whole project yet.",
   openInEditor: 'Open in editor',
-  close: 'Close',
+  close: 'Cancel',
+  dismiss: 'Close',
 });
 
 /** Which batch path a saved automation goes to, and the name role methods match remembered edits by. */

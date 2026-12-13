@@ -40,7 +40,7 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, s
   const footer = (
     <>
       {refused && onOpenInEditor ? <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onOpenInEditor} type="button">{PROJECT_RUN_AUTOMATION_COPY.openInEditor}</button> : null}
-      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{PROJECT_RUN_AUTOMATION_COPY.close}</button>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{refused ? PROJECT_RUN_AUTOMATION_COPY.dismiss : PROJECT_RUN_AUTOMATION_COPY.close}</button>
     </>
   );
   return (
