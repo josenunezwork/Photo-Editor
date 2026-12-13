@@ -502,7 +502,31 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       return at;
     };
     const localFunctions = new Map<string, import('typescript').SignatureDeclaration>();
-    /** The local function an expression names: `f`, an inline function, or `f.bind(...)` (u-chunkcalls). */
+    /** Module-level object literals by binding name, so `o.g()` / `o['g']()` resolve to the function in slot g (u-chunkcalls2). */
+    const objects = new Map<string, import('typescript').ObjectLiteralExpression>();
+    /** The local functions `o.g` / `o['g']` names for a module-level `o = { … }`; every function member for a computed key. */
+    const memberTargets = (expression: import('typescript').Expression): import('typescript').SignatureDeclaration[] | undefined => {
+      const at = unwrap(expression);
+      if (!ts.isPropertyAccessExpression(at) && !ts.isElementAccessExpression(at)) return undefined;
+      const owner = unwrap(at.expression);
+      const literal = ts.isIdentifier(owner) ? objects.get(owner.text) : undefined;
+      if (literal === undefined) return undefined;
+      const argument = ts.isElementAccessExpression(at) ? unwrap(at.argumentExpression) : undefined;
+      const key = ts.isPropertyAccessExpression(at) ? at.name.text
+        : argument !== undefined && (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument) || ts.isNumericLiteral(argument)) ? argument.text : undefined;
+      const targets: import('typescript').SignatureDeclaration[] = [];
+      for (const property of literal.properties) {
+        const name = property.name === undefined ? undefined
+          : ts.isIdentifier(property.name) || ts.isStringLiteral(property.name) || ts.isNumericLiteral(property.name) ? property.name.text : undefined;
+        if (key !== undefined && name !== key) continue;
+        const target = ts.isPropertyAssignment(property) ? functionOf(property.initializer)
+          : ts.isShorthandPropertyAssignment(property) ? localFunctions.get(property.name.text)
+            : ts.isMethodDeclaration(property) ? property : undefined;
+        if (target !== undefined) targets.push(target);
+      }
+      return targets;
+    };
+    /** The local function an expression names: `f`, an inline function, `f.bind(...)` (u-chunkcalls), or `o.g` (u-chunkcalls2). */
     const functionOf = (expression: import('typescript').Expression): import('typescript').SignatureDeclaration | undefined => {
       const at = unwrap(expression);
       if (ts.isIdentifier(at)) return localFunctions.get(at.text);
@@ -511,8 +535,10 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
         const callee = unwrap(at.expression);
         if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'bind') return functionOf(callee.expression);
       }
-      return undefined;
+      return memberTargets(at)?.[0];
     };
+    /** Every local function an expression may name: all members for `o[k]`, else functionOf's one. */
+    const targetsOf = (expression: import('typescript').Expression): (import('typescript').SignatureDeclaration | undefined)[] => memberTargets(expression) ?? [functionOf(expression)];
     const aliases: [name: string, initializer: import('typescript').Expression][] = [];
     for (const statement of source.statements) {
       if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) localFunctions.set(statement.name.text, statement);
@@ -520,7 +546,8 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
         if (!ts.isIdentifier(declaration.name) || declaration.initializer === undefined) continue;
         const initializer = unwrap(declaration.initializer);
         if (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)) localFunctions.set(declaration.name.text, initializer);
-        else if (ts.isIdentifier(initializer) || ts.isCallExpression(initializer)) aliases.push([declaration.name.text, initializer]);
+        else if (ts.isObjectLiteralExpression(initializer)) objects.set(declaration.name.text, initializer);
+        else if (ts.isIdentifier(initializer) || ts.isCallExpression(initializer) || ts.isPropertyAccessExpression(initializer) || ts.isElementAccessExpression(initializer)) aliases.push([declaration.name.text, initializer]);
       }
     }
     // `const g = f` and `const g = f.bind(x)` name f; resolved to a fixed point so alias order does not matter.
@@ -546,19 +573,28 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (body !== undefined) reach(body);
     };
     /** A function passed to a load-time call may run now (`arr.forEach(f)`, `new Promise(f)`, `init({ f })`): conservative. */
+    const passedObjects = new Set<string>();
     const followArgument = (argument: import('typescript').Expression): void => {
       const at = unwrap(argument);
       if (ts.isSpreadElement(at)) { followArgument(at.expression); return; }
+      // A module-level object passed whole (or spread) may have any of its functions run by the callee (u-chunkcalls2).
+      if (ts.isIdentifier(at) && objects.has(at.text) && !localFunctions.has(at.text)) {
+        if (passedObjects.has(at.text)) return;
+        passedObjects.add(at.text);
+        followArgument(objects.get(at.text)!);
+        return;
+      }
       if (ts.isArrayLiteralExpression(at)) { for (const element of at.elements) followArgument(element); return; }
       if (ts.isObjectLiteralExpression(at)) {
         for (const property of at.properties) {
           if (ts.isPropertyAssignment(property)) followArgument(property.initializer);
           else if (ts.isShorthandPropertyAssignment(property)) follow(localFunctions.get(property.name.text), true);
           else if (ts.isSpreadAssignment(property)) followArgument(property.expression);
+          else if (ts.isMethodDeclaration(property)) follow(property, true);
         }
         return;
       }
-      follow(functionOf(at), true);
+      for (const target of targetsOf(at)) follow(target, true);
     };
     const reach = (node: import('typescript').Node): void => {
       if (skipped(node)) return;
@@ -566,8 +602,10 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
         const callee = unwrap(node.expression);
         // `f.call(...)` / `f.apply(...)` run f; `f.bind(...)()` and a stored bound or aliased f resolve through functionOf.
         const viaMethod = ts.isPropertyAccessExpression(callee) && (callee.name.text === 'call' || callee.name.text === 'apply');
-        const indirect = viaMethod || ts.isCallExpression(callee) || (ts.isIdentifier(callee) && aliasNames.has(callee.text));
-        follow(functionOf(viaMethod ? callee.expression : callee), indirect);
+        const named = viaMethod ? callee.expression : callee;
+        const members = memberTargets(named);
+        const indirect = viaMethod || members !== undefined || ts.isCallExpression(callee) || (ts.isIdentifier(callee) && aliasNames.has(callee.text));
+        for (const target of members ?? [functionOf(named)]) follow(target, indirect);
         for (const argument of node.arguments ?? []) followArgument(argument);
       }
       ts.forEachChild(node, reach);
@@ -811,12 +849,24 @@ export async function runChunkEvaluationCli(
     const manifest = cycles.length > 0 ? JSON.parse(readFileSync(resolve(args.dist, '.vite/manifest.json'), 'utf8')) as Manifest : {};
     // Prove every chunk of the component, not only the shortest cycle: a read can sit on any edge (fix-chunkcycle2).
     const proofs = await Promise.all(cycles.map(async (cycle, i) => ({ ...await proveCycleLoadTimeSafe(args.dist, manifest, components[i]!), cycle })));
-    const present = components.map(component => [...new Set(component.map(chunkName))].sort().join(' + '));
-    const absent = allowList.map(entry => [...entry].sort().join(' + ')).filter(entry => !present.includes(entry));
-    const lines = proofs.map(proof => proof.failures.length === 0
-      ? `allowed (0 load-time reads): ${proof.cycle.join(' → ')} (${String(proof.crossImports)} cross-chunk imports scanned${proof.barrelImports ? `, ${String(proof.barrelImports)} through barrels` : ''})`
-      : `NOT evaluation-safe (${String(proof.failures.length)} load-time reads): ${proof.cycle.join(' → ')}\n${proof.failures.map(failure => `  ${failure}`).join('\n')}`);
-    lines.push(...absent.map(entry => `allow-listed cycle not in this build: ${entry}`));
+    // The allow-list matches whole components, while the printed path is the shortest cycle: name the component when it is
+    // larger, and say when a listed set is present only inside a larger allowed component (u-chunkcalls2: the desktop build
+    // printed "agent-ask-draft → agent-run" as allowed and that pair as "not in this build" in the same run).
+    const componentNames = components.map(component => [...new Set(component.map(chunkName))].sort());
+    const present = componentNames.map(names => names.join(' + '));
+    const absent = allowList.map(entry => [...new Set(entry)].sort()).filter(entry => !present.includes(entry.join(' + ')));
+    const lines = proofs.map((proof, i) => {
+      const cycleNames = new Set(proof.cycle.map(chunkName));
+      const component = componentNames[i]!.length > cycleNames.size ? `; component ${present[i]!}` : '';
+      return proof.failures.length === 0
+        ? `allowed (0 load-time reads): ${proof.cycle.join(' → ')} (${String(proof.crossImports)} cross-chunk imports scanned${proof.barrelImports ? `, ${String(proof.barrelImports)} through barrels` : ''}${component})`
+        : `NOT evaluation-safe (${String(proof.failures.length)} load-time reads): ${proof.cycle.join(' → ')}${component ? ` (${component.slice(2)})` : ''}\n${proof.failures.map(failure => `  ${failure}`).join('\n')}`;
+    });
+    lines.push(...absent.map((entry) => {
+      const inside = componentNames.findIndex(names => entry.every(name => names.includes(name)));
+      return inside === -1 ? `allow-listed cycle not in this build: ${entry.join(' + ')}`
+        : `allow-listed cycle not its own component in this build: ${entry.join(' + ')} (inside the allowed component ${present[inside]!})`;
+    }));
     if (cycles.length > 0) lines.push(`Load-time proof: ${String(cycles.length)} allowed cycles in ${(performance.now() - started).toFixed(0)} ms`);
     if (proofs.some(proof => proof.failures.length > 0)) {
       deps.log(`Allow-listed import cycles read across the cycle while loading:\n${lines.join('\n')}`);
