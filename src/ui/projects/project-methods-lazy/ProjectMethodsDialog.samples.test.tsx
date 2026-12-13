@@ -428,7 +428,8 @@ it('rechecks transparent photos against the flush-edge choice when returning to 
   expect(suggestions()).toContain('d');
   fireEvent.click(tile('d'));
   const latest = workers.at(-1)!;
-  while (latest.reads().at(-1) !== 'd') latest.finish(found);
+  for (let index = 0; index < 10 && latest.reads().at(-1) !== 'd'; index++) latest.finish(found);
+  expect(latest.reads().at(-1)).toBe('d');
   expect(latest.postMessage.mock.lastCall?.[0]).toMatchObject({ id: 'd', anchorClipped: true });
 });
 
@@ -464,9 +465,10 @@ it('carries the local check count into settings and updates the measured margin'
   expect(screen.getByText(COPY.sampleCheckProgress(0, 3))).toBeTruthy();
   expect(screen.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
 
-  while (!screen.queryByText(COPY.sampleCheckProgress(3, 3))) {
-    workers.at(-1)!.finish({ ...found, framing });
-  }
+  // Bounded: an unbounded synchronous poll here never yields, so a copy change hung the gate's worker for 29 h.
+  const done = () => screen.queryByText(COPY.sampleCheckProgress(3, 3), { exact: false });
+  for (let index = 0; index < 10 && !done(); index++) workers.at(-1)!.finish({ ...found, framing });
+  expect(done()).toBeTruthy();
   expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '12');
   expect(screen.getByText(new RegExp(COPY.measuredMargin))).toBeTruthy();
   expect(workers.at(-1)!.terminate).toHaveBeenCalledOnce();
