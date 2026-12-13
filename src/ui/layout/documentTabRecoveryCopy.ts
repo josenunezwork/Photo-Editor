@@ -27,7 +27,7 @@ export const DOCUMENT_TAB_RECOVERY_COPY = {
       case 'changed': return 'The photo changed. Check it, then try again.';
       case 'save': return 'Save and Close didn’t finish. Check the photo and its file, then try again.';
       case 'cleanup': return 'Done, but some temporary files couldn’t be cleared. Your photo is fine.';
-      case 'quarantined': return 'This tab is paused to protect your work. Save a copy, then close it.';
+      case 'quarantined': return 'This tab is paused to protect your work. Save a copy of your work, then reload the app.';
       case 'failure': return 'That didn’t work. Try again.';
     }
   },

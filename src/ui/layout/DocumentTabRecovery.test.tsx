@@ -32,7 +32,10 @@ describe('DocumentTabRecovery', () => {
   });
   it('uses concrete next-step copy', () => {
     expect(COPY.heading('close', 'A', 'unconfirmed')).toBe('Couldn’t confirm “A” closed');
-    expect(COPY.reason({ disposition: 'unconfirmed', code: 'quarantined' } as never)).toContain('Save a copy');
+    const quarantined = COPY.reason({ disposition: 'unconfirmed', code: 'quarantined' } as never);
+    expect(quarantined).toContain('Save a copy');
+    expect(quarantined).toContain('reload');
+    expect(quarantined).not.toMatch(/close/i);
     expect(COPY.reason({ disposition: 'refused', code: 'failure' } as never)).toBe('That didn’t work. Try again.');
   });
 });
