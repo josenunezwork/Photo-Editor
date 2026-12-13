@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e259bcb9591e5c1d941b863cdac49cbc8cb5d136",
-  "editorRevision": "e259bcb9591e5c1d941b863cdac49cbc8cb5d136",
+  "qualifiedBase": "8e777f05e0bce1ce11c7f4e641e1a753353cce31",
+  "editorRevision": "8e777f05e0bce1ce11c7f4e641e1a753353cce31",
   "files": [
     {
       "path": "index.html",
@@ -9091,8 +9091,8 @@
     },
     {
       "path": "src/lib/layer/layerMeta.ts",
-      "sha256": "d22a39ad697b99c8fe6e7d72f79849a26de60755ba9e075d2b9b7653b43fa822",
-      "bytes": 27342
+      "sha256": "ab328274ceec527c259835bfca145d2c3281b4b4f46bb610d9c6e16bbe3682c8",
+      "bytes": 27340
     },
     {
       "path": "src/lib/layer/layerNames.ts",
@@ -9121,8 +9121,8 @@
     },
     {
       "path": "src/lib/layer/layerStyleMeta.ts",
-      "sha256": "6abd0f39eb9e22505604ee618b01f39db078f12ca49ca4d0cd06448cd9dfe137",
-      "bytes": 11675
+      "sha256": "837dde5a34150c235d603567d6c8707f2d655a0598386d07e1641f0109185951",
+      "bytes": 11673
     },
     {
       "path": "src/lib/layer/layerStylePresetCapture.ts",
@@ -10646,8 +10646,8 @@
     },
     {
       "path": "src/lib/shell/cloneSourceRoutes.ts",
-      "sha256": "010ea5c9ab543080f44a3d9981dedc44348ec8c16f842f24e89298dc0b33d7b7",
-      "bytes": 1338
+      "sha256": "84a49a289a3725fcda35a4c1be6d88993f8e757c5a31614c0c9475ddbbf1f5e8",
+      "bytes": 2075
     },
     {
       "path": "src/lib/shell/contextualActionBar.ts",
@@ -10906,8 +10906,8 @@
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
-      "sha256": "5aa032f35216211fac8f4ac4d68e5d9446ed6733a973e6898a7e3fa9dd63b336",
-      "bytes": 48706
+      "sha256": "e396f44a20416288ce1176f068bf6877f92e31b4009b68dd59500a1bb2b10279",
+      "bytes": 48819
     },
     {
       "path": "src/lib/shell/toolbarColors.ts",
@@ -10926,8 +10926,8 @@
     },
     {
       "path": "src/lib/shell/transformGeometryCopy.ts",
-      "sha256": "d8f52e6899e9e31e9357aa450edec89593235e6cd49ffbc64fec2084a4a6f203",
-      "bytes": 993
+      "sha256": "50ffc65f740d9b3f7f00cf2c641a59db85313fd4d0d40cda031acb60d6c55065",
+      "bytes": 651
     },
     {
       "path": "src/lib/shell/transientDocumentPreview.ts",
