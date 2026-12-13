@@ -34,7 +34,7 @@ function folder(seed: Record<string, number[]> = {}, failWriteOn?: string) {
   });
   const directory = {
     async getFileHandle(name: string, options?: { create?: boolean }) {
-      if (/[\\/]/.test(name) || name === '.' || name === '..') throw new TypeError('Name is not allowed.');
+      if (/[\\/]/.test(name) || name === '.' || name === '..' || new TextEncoder().encode(name).length > 255) throw new TypeError('Name is not allowed.');
       if (!files.has(name)) {
         if (!options?.create) throw new DOMException('missing', 'NotFoundError');
         files.set(name, new Uint8Array());
@@ -146,11 +146,32 @@ describe('exportAllRecordedReady', () => {
     expect(names.filter(name => /[\\/]/.test(name))).toEqual([]);
   });
 
-  it('a failed write leaves no open half-written file', async () => {
+  it('a failed write leaves no open half-written file and skips only that photo', async () => {
     const { directory, open } = folder({}, 'Shoe-result.png');
     const { deps: d } = deps({ pickDirectory: async () => directory });
-    await expect(exportAllRecordedReady([ready('a')], d)).rejects.toThrow();
+    const result = await exportAllRecordedReady([ready('a')], d);
+    expect(result).toMatchObject({ written: 0, skipped: [{ photoId: 'a', reason: 'write' }] });
     expect([...open]).toEqual([]);
+  });
+
+  it('one failing write does not stop the other photos and the done line says why', async () => {
+    const { files, directory } = folder({}, 'Two-result.png');
+    const { deps: d } = deps({ pickDirectory: async () => directory, title: id => ({ a: 'One', b: 'Two', c: 'Three' } as Record<string, string>)[id]! });
+    const result = await exportAllRecordedReady([ready('a'), ready('b'), ready('c')], d);
+    expect(result).toMatchObject({ written: 2, skipped: [{ photoId: 'b', reason: 'write' }] });
+    expect([...files.keys()].sort()).toEqual(['One-result.png', 'Three-result.png']);
+    expect(EXPORT_ALL_COPY.done(result)).toBe('Exported 2 photos to the folder. 1 could not be saved.');
+  });
+
+  it('long titles sharing a prefix export twice into one folder without a name over the limit', async () => {
+    const titles: Record<string, string> = { a: 'p'.repeat(250) + '-front.jpg', b: 'p'.repeat(250) + '-back.jpg', c: 'Third.jpg' };
+    const { files, directory } = folder();
+    const { deps: d } = deps({ pickDirectory: async () => directory, title: id => titles[id]! });
+    const rows = [ready('a'), ready('b'), ready('c')];
+    expect(await exportAllRecordedReady(rows, d)).toMatchObject({ written: 3, skipped: [] });
+    expect(await exportAllRecordedReady(rows, d)).toMatchObject({ written: 3, skipped: [] });
+    expect(files.size).toBe(6);
+    expect([...files.keys()].filter(name => new TextEncoder().encode(name).length > 255)).toEqual([]);
   });
 
   it('when every photo is skipped no zip is made and the line does not claim one', async () => {

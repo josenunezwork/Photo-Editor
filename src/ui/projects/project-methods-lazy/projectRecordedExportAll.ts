@@ -24,7 +24,7 @@ export interface ExportAllResult {
   readonly kind: 'folder' | 'zip';
   readonly written: number;
   readonly total: number;
-  readonly skipped: readonly { photoId: string; reason: 'changed' }[];
+  readonly skipped: readonly { photoId: string; reason: 'changed' | 'write' }[];
   readonly cancelled: boolean;
 }
 
@@ -34,8 +34,10 @@ export const EXPORT_ALL_COPY = {
   progress: (done: number, total: number) => `Exporting ${done} of ${total}`,
   failed: 'The export stopped. Check the folder, then try again.',
   done: (result: ExportAllResult) => {
-    const skipped = result.skipped.length
-      ? ` ${result.skipped.length} skipped because ${result.skipped.length === 1 ? 'it' : 'they'} changed since the run.` : '';
+    const changed = result.skipped.filter(item => item.reason === 'changed').length;
+    const unsaved = result.skipped.length - changed;
+    const skipped = (changed ? ` ${changed} skipped because ${changed === 1 ? 'it' : 'they'} changed since the run.` : '')
+      + (unsaved ? ` ${unsaved} could not be saved.` : '');
     if (result.written === 0 && !result.cancelled) return `Nothing was exported.${skipped}`;
     if (result.cancelled) {
       return result.kind === 'zip' ? 'Stopped. No zip was made.'
@@ -45,10 +47,10 @@ export const EXPORT_ALL_COPY = {
   },
 } as const;
 
-/** Room left for `-result (NNNN).png` inside the 255-byte file name limit. */
-const STEM_BYTE_BUDGET = 255 - 18;
+/** Stem budget: leaves room for `-result`, two ` (NNNN)` suffixes (reserved name, then folder keep-both) and `.png` inside 255 bytes. */
+const STEM_BYTE_BUDGET = 200;
 
-/** Drops C1 controls and cuts the stem on a character boundary so the final name always fits. */
+/** Replaces each run of C1 controls with one `_` and cuts the stem on a character boundary so the final name always fits. */
 function fitStem(stem: string): string {
   const encoder = new TextEncoder();
   let out = '';
@@ -83,7 +85,7 @@ export async function exportAllRecordedReady(rows: readonly RecordedProjectRunRo
   const directory = deps.pickDirectory ? await deps.pickDirectory() : null;
   const kind = directory ? 'folder' : 'zip';
   const used = new Set<string>();
-  const skipped: { photoId: string; reason: 'changed' }[] = [];
+  const skipped: { photoId: string; reason: 'changed' | 'write' }[] = [];
   // Each chunk is copied into its own Blob as it arrives, so encoded arrays are never held until the end.
   const parts: Blob[] = [];
   let zipError = null as unknown;
@@ -104,8 +106,16 @@ export async function exportAllRecordedReady(rows: readonly RecordedProjectRunRo
       if (directory) {
         // keep-both: a file already in the folder is never replaced; a failed write is aborted by the writer.
         // Cancel is checked between photos, so the fence stays open for the photo in flight.
-        await writeFolderFile(directory, new File([new Uint8Array(bytes)], name, { type: 'image/png' }), name,
-          { policy: 'keep-both', current: () => true, names: folderNames, plannedNames: used });
+        try {
+          await writeFolderFile(directory, new File([new Uint8Array(bytes)], name, { type: 'image/png' }), name,
+            { policy: 'keep-both', current: () => true, names: folderNames, plannedNames: used });
+        } catch {
+          // One photo the folder refuses must not stop the rest; the done line says how many were not saved.
+          skipped.push({ photoId: row.photoId, reason: 'write' });
+          done += 1;
+          deps.onProgress(done, total);
+          continue;
+        }
       } else {
         const entry = new ZipPassThrough(name);
         zip!.add(entry);
