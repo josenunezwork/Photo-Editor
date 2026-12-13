@@ -69,9 +69,15 @@ describe('heldBoxStepIdsV1 with pin constraints', () => {
     expect(expectAgrees(steps, [pinOf('b1', canvasBox(0.2, 0.6))])).toEqual([]);
   });
 
-  it('a pin to a clear box over a thin recorded box follows replay (which still holds the recorded box)', () => {
+  it('a pin to a clear box over a thin recorded box is not held (judged at the pinned place)', () => {
     const steps = [box('b1', 0.5, 0.5001)];
-    expect(expectAgrees(steps, [pinOf('b1', canvasBox(0.2, 0.6))])).toEqual(['b1']);
+    expect(expectAgrees(steps, [pinOf('b1', canvasBox(0.2, 0.6))])).toEqual([]);
+  });
+
+  it('a pin to a thin box over a thin recorded box is still held as thin', () => {
+    const steps = [box('b1', 0.5, 0.5001)];
+    expect(expectAgrees(steps, [pinOf('b1', canvasBox(0.3, 0.3001))])).toEqual(['b1']);
+    expect(recordedSaveBlockedReasonV1([steps[0]!])).toMatch(/too thin/);
   });
 
   it('with no constraints a thin box with a clear candidate is held and offers another place (unchanged)', () => {
@@ -98,10 +104,11 @@ describe('hold check follows the pins replay applies', () => {
     expect(replayHeld(steps, pins)).toBe(true);
     expect(heldBoxStepIdsV1(steps, pins)).toEqual(['b1']);
   });
-  it('P2 thin recorded box, role candidate, box pin: the other place clears and the pin does not override it', () => {
+  it('P2 thin recorded box, role candidate, thin box pin: the other place clears and the pin does not override it', () => {
     const role = { kind: 'role', where: { role: 'subject' } } as RecordedBindingV1;
     const steps = [box('b1', 0.5, 0.5001, [role])];
-    const pins = [pinOf('b1', canvasBox(0.2, 0.6))];
+    expect(heldBoxStepIdsV1(steps, [pinOf('b1', canvasBox(0.2, 0.6))])).toEqual([]);
+    const pins = [pinOf('b1', canvasBox(0.3, 0.3001))];
     expect(heldBoxStepIdsV1(steps, pins)).toEqual(['b1']);
     const reason = recordedSaveBlockedReasonV1([steps[0]!]);
     const chosen = withStepBindingV1(steps, 'b1', role);
@@ -121,15 +128,11 @@ describe('hold check follows the pins replay applies', () => {
     expect(heldBoxStepIdsV1(chosen, pins)).toEqual([]);
     expect(reason).toMatch(/Choose another place or delete it to save\.$/);
   });
-  it('P3b thin recorded box, clear box candidate, clear box pin: choosing the candidate clears', () => {
+  it('P3b thin recorded box, clear box candidate, clear box pin: not held at all, replay agrees', () => {
     const steps = [box('b1', 0.5, 0.5001, [canvasBox(0.3, 0.7)])];
     const pins = [pinOf('b1', canvasBox(0.2, 0.6))];
-    expect(heldBoxStepIdsV1(steps, pins)).toEqual(['b1']);
-    const reason = recordedSaveBlockedReasonV1([steps[0]!]);
-    const chosen = withStepBindingV1(steps, 'b1', canvasBox(0.3, 0.7));
-    expect(replayHeld(chosen, pins)).toBe(false);
-    expect(heldBoxStepIdsV1(chosen, pins)).toEqual([]);
-    expect(reason).toMatch(/Choose another place or delete it to save\.$/);
+    expect(heldBoxStepIdsV1(steps, pins)).toEqual([]);
+    expect(replayHeld(steps, pins)).toBe(false);
   });
   it('P4 a pin on a thin recorded box must not hold an unrelated later step', () => {
     const steps = [box('a', 0.5, 0.5001), ...Array.from({ length: 12 }, (_, i) => box('z' + i, 0.2, 0.6))];

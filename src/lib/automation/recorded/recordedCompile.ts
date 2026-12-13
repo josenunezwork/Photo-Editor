@@ -148,6 +148,11 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
   };
   let reframe = null as RoleReframeSpec | null;
   let reframeStepId = null as string | null;
+  // The last box pin per step, as `applyConstraintsV1` applies them (a role pin on a box step is ignored there).
+  const pinnedBoxes = new Map<string, BoxBinding>();
+  for (const constraint of automation.constraints) {
+    if (constraint.kind === 'pin' && 'binding' in constraint && constraint.binding.kind === 'relative-box') pinnedBoxes.set(constraint.stepId, constraint.binding);
+  }
 
   for (const step of automation.steps) {
     if (step.status === 'cannot-repeat') {
@@ -186,14 +191,16 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
         }
         // A canvas box is placed by its own fractions, so a box under one pixel of the smallest draft grid is held by
         // the binder on every photo. A part box is judged on the placed rectangle, per photo.
-        if (binding.kind === 'relative-box' && binding.of === 'canvas' && boxTooThinV1(binding, null)) {
+        // A saved box pin moves a box step before replay: thinness is judged at that pinned place, not the recorded one.
+        const placed = binding.kind === 'relative-box' ? pinnedBoxes.get(step.id) ?? binding : null;
+        if (placed && placed.of === 'canvas' && boxTooThinV1(placed, null)) {
           hold(step.id, 'thin', 'box-too-thin');
           continue;
         }
         // Thin only on the recorded frame's output grid: held, but kept in the program, so a frame constraint that
         // changes the output size hands it back to the binder, which judges it on the grid it really runs on.
-        const frameThin = binding.kind === 'relative-box' && binding.of === 'canvas'
-          && reframeStepId !== null && reframe?.kind === 'frame' && boxTooThinV1(binding, reframe);
+        const frameThin = placed !== null && placed.of === 'canvas'
+          && reframeStepId !== null && reframe?.kind === 'frame' && boxTooThinV1(placed, reframe);
         const target = reframeStepId === null ? pre : post;
         const limit = reframeStepId === null ? ROLE_PROGRAM_LIMITS.maxPreLayers : ROLE_PROGRAM_LIMITS.maxPostLayers;
         if (target.length >= limit) {
