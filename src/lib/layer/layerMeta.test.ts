@@ -24,7 +24,6 @@ import {
   layerTypeLabel,
   layerVisibilityActionMeta,
   layerVisibilityAnnouncement,
-  newGroupSetupSummary,
 } from './layerMeta';
 
 function effect(id: string, enabled = true): AdjustmentNode {
@@ -202,20 +201,6 @@ describe('layerPanelFilterDisclosureMeta', () => {
       label: 'Filters · 1 active',
       tooltip: 'Hide layer label filters, 1 active filter',
     });
-  });
-});
-
-describe('newGroupSetupSummary', () => {
-  it('summarizes the group layer that will be created', () => {
-    expect(newGroupSetupSummary('Retouch group', 1600, 1000)).toBe(
-      'Retouch group · Group layer · Empty, blends with layers below · 1600 × 1000 px',
-    );
-  });
-
-  it('shows a required-name state for blank group names', () => {
-    expect(newGroupSetupSummary('   ', null, null)).toBe(
-      'Name required · Group layer · Empty, blends with layers below · Document size',
-    );
   });
 });
 

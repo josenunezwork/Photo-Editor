@@ -269,27 +269,6 @@ function opacityPercent(opacity: number): string {
   return Math.round(opacity * 100).toString() + '%';
 }
 
-function roundedSizePart(width: number | null, height: number | null): string {
-  if (!width || !height) {
-    return 'Document size';
-  }
-
-  return dimensionText(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)));
-}
-
-function requiredName(name: string): string {
-  return name.trim() || 'Name required';
-}
-
-export function newGroupSetupSummary(name: string, width: number | null, height: number | null): string {
-  return [
-    requiredName(name),
-    'Group layer',
-    'Empty, blends with layers below',
-    roundedSizePart(width, height),
-  ].join(' · ');
-}
-
 function effectsText(layer: Pick<LayerMeta, 'effects'>): string | null {
   if (layer.effects.length === 0) {
     return null;
