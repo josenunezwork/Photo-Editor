@@ -625,6 +625,17 @@ export function ProjectHub(props: ProjectHubProps) {
     if (focusIsUnclaimed || sameChromeOpener) rail.focus();
   }, []);
 
+  // Focus left on another rail item follows the page, so its ring never marks a page that is not shown:
+  // WebKit does not focus a clicked button, and other routes (Start's links, adaptive landing) change the page too.
+  useEffect(() => {
+    for (const refs of [desktopRailRefs, mobileRailRefs]) {
+      const held = [...refs.current.entries()].find(([, node]) => node !== null && node === node.ownerDocument.activeElement);
+      if (!held) continue;
+      if (held[0] !== hubSection) refs.current.get(hubSection)?.focus({ preventScroll: true });
+      return;
+    }
+  }, [hubSection]);
+
   const navigate = (section: HubSection) => {
     guardExportDeparture(() => setHubSection(section));
   };
