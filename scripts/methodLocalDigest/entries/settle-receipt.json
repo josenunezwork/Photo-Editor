@@ -1,14 +1,14 @@
 {
-  "base": "6973fca3bee5d7186ce760c36e30bee480ca8e9a407b88ac88e2a54f0eb19e2a",
-  "accepted": "19367fd4b4c80ffe956b45ceb26f229943c5b069bd561d47e799b0c7c912d4c0",
+  "base": "19367fd4b4c80ffe956b45ceb26f229943c5b069bd561d47e799b0c7c912d4c0",
+  "accepted": "a4a2a6a74b7637dde025ec1106520bf68e4bd99429274ac2724fe0cd7d3af35d",
   "declarations": [
     {
-      "lane": "u-holdifdust",
+      "lane": "u-rectedge",
       "files": [
         "src/lib/automation/generalImage/roleProgram.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Post-review fix to rec-holdif2: countSubjectComponents now measures each blob's size floors in substantial cells (cells holding a pixel whose connected pixel component, 8-connected or a knight's move apart, spans at least two cell sides) instead of any-pixel cells (any-pixel cells still decide connectivity), so backdrop specks and dust clumps no longer count as a second product while wires at any angle, long dashes and solid parts keep their cell weight. The function is read only through subjectProductCountV1, which runs only for a program whose templateId is 'recorded-automation-hold-one' (written only by recordedCompile applyConstraintsV1 for a subject hold-if) and in the Try-on hold-if loop. No saved Look or catalogue method carries that template id or a hold-if constraint, so none compiles or holds differently; recordedHoldifMainEquiv.test.ts (no-hold-if automations JSON-equal) stays green."
+      "kind": "identity-change",
+      "reason": "compileRoleProgramToLayerProgram's { box } leaf now adds a boxHolds entry (instead of writing a clamped or empty place) when a write box leaves the photo by more than half a pixel, or rasterises to no pixel, on the grid it is written on (native before a reframe, the reframed output after it); and when a protect/subtrahend loses every member because its part boxes cannot be placed. Keep-out boxes are clipped to the photo and an absent one drops out while other members remain. A saved method that carries such a box now holds where it used to write a clipped place, a no-op, or drop the whole protection. Programs without a { box } leaf, and in-canvas boxes of at least one pixel, compile byte-identically."
     }
   ],
   "legacyIdentity": []

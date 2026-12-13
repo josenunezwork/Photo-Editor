@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3faa100f5d14bc74562038f6657ff19ff385c191",
-  "editorRevision": "3faa100f5d14bc74562038f6657ff19ff385c191",
+  "qualifiedBase": "67144ede30aed420057b2a99b79a290fbab224b2",
+  "editorRevision": "67144ede30aed420057b2a99b79a290fbab224b2",
   "files": [
     {
       "path": "index.html",
@@ -2941,8 +2941,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "fad25ca1b9bbba4f79be75f2af72d81fb2d3a140c9246cc4e96fe7994b094da9",
-      "bytes": 416752
+      "sha256": "96f9789881ee3993b818f69b78bf55a1598d660da16de3365b652e75e77786a1",
+      "bytes": 417193
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -5896,7 +5896,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "fdfa17c56deb1be4e7a1f4716f3b17436e2615fb3ab7dd65df5cab7123270f1f",
+      "sha256": "5965f182e1c5f1759a005aca912192d878059a36fde416ddb35f97a4fa3a2ece",
       "bytes": 19764
     },
     {
@@ -6481,8 +6481,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/roleProgram.ts",
-      "sha256": "2350ff461864f8438c44fc06d7f7a074635a281623c09e50ed519df8194a26d1",
-      "bytes": 108076
+      "sha256": "6f5f0d4dcd9bd82ae37221a4bb284b8cfb3ade6094b10acfba7bdb3e47cedce0",
+      "bytes": 111978
     },
     {
       "path": "src/lib/automation/generalImage/roleProgramMemory.ts",
