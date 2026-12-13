@@ -361,12 +361,28 @@ export const RECORDED_ASK_SEND_COPY = Object.freeze({
   noRecipient: 'No model is set up on this computer. Steps that are not decided repeat exactly as recorded.',
   whatIsSent: 'What is sent: the step names, their choices in plain words and your guide text. No photo is sent.',
   showText: 'Show the exact text',
-  turns: 'Up to 2 replies: one answer, and one retry if the answer cannot be read.',
   send: 'Send',
   sending: 'Waiting for the model…',
   cancel: 'Stop waiting',
   packRefused: 'These steps cannot be packed for a model. Save them as they are.',
 } as const);
+
+/** The recipient as the person reads it: its name without version numbers, and how the text goes. */
+export function askRecipientLabelV1(source: Readonly<{ id: string; label: string; billing: string }>): string {
+  // A web source's label already names the recipient and the person's own key.
+  if (source.id.startsWith('web-')) return source.label;
+  const name = source.label
+    .replace(/\([^)]*\)/gu, ' ')
+    .split(/\s+/u)
+    .filter((word) => word && !/^v?\d[\w.-]*$/iu.test(word) && word.toUpperCase() !== 'CLI')
+    .join(' ') || source.label.replace(/\([^)]*\)/gu, ' ').replace(/\s+/gu, ' ').trim() || source.id;
+  return name + (source.billing === 'free' ? ' (stays on this Mac)' : ' (your sign-in)');
+}
+
+/** The line shown while a send is out, counting whole seconds. */
+export function askWaitingCopyV1(seconds: number): string {
+  return 'Waiting for the model… ' + Math.max(0, Math.floor(seconds)) + ' s';
+}
 
 /** "Ask a model to understand these": the not understood phrases only, never a picture or the steps. */
 export const RECORDED_STEER_ASK_COPY = Object.freeze({
@@ -457,6 +473,18 @@ export interface RecordedCheckSuggestionV1 {
 }
 
 /** Only the answers that point somewhere other than the step's current place; nothing is applied here. */
+/** The line for a check with no suggestion: says how many of the asked steps the model answered, never more. */
+export function recordedCheckNoChangeCopyV1(
+  askedStepIds: readonly string[],
+  answer: Readonly<{ answers: readonly Readonly<{ stepId: string; choice: number }>[] }>,
+): string {
+  const asked = new Set(askedStepIds);
+  const answered = new Set(answer.answers.map((entry) => entry.stepId).filter((id) => asked.has(id))).size;
+  return answered >= asked.size
+    ? RECORDED_CHECK_COPY.agreed
+    : 'The model answered ' + answered + ' of ' + asked.size + ' steps and suggested no changes to them.';
+}
+
 export function recordedCheckSuggestionsV1(
   steps: readonly RecordedStepV1[],
   answer: Readonly<{ answers: readonly Readonly<{ stepId: string; choice: number }>[] }>,
