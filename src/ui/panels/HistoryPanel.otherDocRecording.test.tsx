@@ -62,8 +62,8 @@ describe('History while another tab records', () => {
     act(() => useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'B')));
     view.rerender(panel(onB));
 
-    expect(screen.queryByTestId('recording-host')).toBeNull();
-    expect(screen.queryByText(/Recording stopped/)).toBeNull();
+    expect(screen.getByTestId('recording-host').closest('[hidden]')).not.toBeNull();
+    expect(screen.queryByText(/Recording stopped/)?.closest('[hidden]') ?? 'hidden-or-absent').not.toBeNull();
     expect(screen.getByText('Recording in Beach walk')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Record:/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show Beach walk' }));

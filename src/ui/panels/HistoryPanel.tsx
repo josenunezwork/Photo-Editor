@@ -1118,18 +1118,22 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       {recordedSession && recordingElsewhereTab ? (
         <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" data-history-recording-row="" data-history-recording-elsewhere="">
           <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-danger-action" />
-          <span className="min-w-0 truncate text-[11px]">{'Recording in ' + recordingElsewhereTab.title}</span>
+          <span className="min-w-0 truncate text-[11px]" title={'Recording in ' + recordingElsewhereTab.title}>{'Recording in ' + recordingElsewhereTab.title}</span>
           <button
+            aria-label={'Show ' + recordingElsewhereTab.title}
             className={clsx(HISTORY_SMALL_ACTION_CLASS, 'w-auto shrink-0 px-1.5')}
             disabled={actions?.documentTabsBusy ?? true}
             onClick={() => { if (actions && !actions.documentTabsBusy) void actions.switchDocumentTab(recordingElsewhereTab.id); }}
+            title={'Show ' + recordingElsewhereTab.title}
             type="button"
           >
-            <span className="text-[11px]">{'Show ' + recordingElsewhereTab.title}</span>
+            <span className="text-[11px]">Show</span>
           </button>
         </div>
-      ) : recordedSession ? (
-        <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" data-history-recording-row="">
+      ) : null}
+      {recordedSession ? (
+        // Stays mounted while another tab shows: the host owns the capture, first raster and any open sheet.
+        <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" data-history-recording-row="" hidden={recordingElsewhereTab ? true : undefined}>
           <Suspense fallback={null}>
             <RecordedAutomationHost onEnd={() => setRecordedSession(null)} session={recordedSession} />
           </Suspense>
