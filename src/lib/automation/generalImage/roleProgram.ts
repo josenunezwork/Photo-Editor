@@ -2010,7 +2010,12 @@ export function compileRoleProgramToLayerProgram(
       let frame: NormRect = { left: 0, top: 0, right: 10_000, bottom: 10_000 };
       if (expr.of) {
         const of = compileExpr(expr.of, optional, absentIsClean, subtractive);
-        if (!of.matte) return of;
+        if (!of.matte) {
+          // In a `protect` or subtrahend an absent part reads as "nothing to keep out", but a box on that part was a
+          // place the edit must stay out of: hold rather than drop the protection.
+          if (subtractive) boxHolds.add('A fixed place on a part could not be placed on this photo.');
+          return of;
+        }
         const meta = 'part' in of.matte ? context.atlas.getPartMeta?.(of.matte) ?? null : null;
         const box = meta?.box ?? ('part' in of.matte ? partMaskBox(context.atlas, of.matte) : null);
         // A grounded part whose place cannot be measured cannot place the rectangle: hold, never guess or drop it.
@@ -2020,13 +2025,26 @@ export function compileRoleProgramToLayerProgram(
         }
         frame = box;
       }
-      const at = (from: number, to: number, f: number) => Math.min(10_000, Math.max(0, Math.round(from + f * (to - from))));
-      const rect: NormRect = {
-        left: at(frame.left, frame.right, expr.box.x0), top: at(frame.top, frame.bottom, expr.box.y0),
-        right: at(frame.left, frame.right, expr.box.x1), bottom: at(frame.top, frame.bottom, expr.box.y1),
+      const raw = (from: number, to: number, f: number) => from + f * (to - from);
+      const edges = {
+        left: raw(frame.left, frame.right, expr.box.x0), top: raw(frame.top, frame.bottom, expr.box.y0),
+        right: raw(frame.left, frame.right, expr.box.x1), bottom: raw(frame.top, frame.bottom, expr.box.y1),
       };
-      if (rect.left >= rect.right || rect.top >= rect.bottom) {
+      const at = (value: number) => Math.min(10_000, Math.max(0, Math.round(value)));
+      const rect: NormRect = { left: at(edges.left), top: at(edges.top), right: at(edges.right), bottom: at(edges.bottom) };
+      // Same rule as the recorded binder (`insideCanvas`): a box that leaves the photo by more than half a pixel, on the
+      // finest grid the photo is run at, holds; clamping it would write a smaller place than was recorded.
+      const { workingSize, nativeSize } = context.atlas;
+      const slackX = 5_000 / Math.max(1, workingSize.width, nativeSize.width);
+      const slackY = 5_000 / Math.max(1, workingSize.height, nativeSize.height);
+      if (rect.left >= rect.right || rect.top >= rect.bottom
+        || edges.left < -slackX || edges.top < -slackY || edges.right > 10_000 + slackX || edges.bottom > 10_000 + slackY) {
         boxHolds.add('A fixed place falls off the canvas on this photo.');
+        return { matte: null, missing: [] };
+      }
+      // A place that rasterises to no pixel on a grid the photo is run at would write nothing there: hold, never no-op.
+      if ([workingSize, nativeSize].some(size => rectCoversNoPixel(rect, size))) {
+        boxHolds.add('A fixed place is too small to cover a pixel on this photo.');
         return { matte: null, missing: [] };
       }
       return { matte: { rect }, missing: [] };
@@ -2258,6 +2276,12 @@ export function compileRoleProgramToLayerProgram(
     tokensUsed: 0,
     providerCalls: 0,
   };
+}
+
+/** True when a 0..10000 rect rasterises to no pixel on `size`, with the pixel edges `rectMatteAlpha` uses. */
+function rectCoversNoPixel(rect: NormRect, size: Readonly<{ width: number; height: number }>): boolean {
+  const edge = (value: number, extent: number) => Math.min(extent, Math.max(0, Math.ceil((value * extent) / 10_000 - 0.5)));
+  return edge(rect.right, size.width) <= edge(rect.left, size.width) || edge(rect.bottom, size.height) <= edge(rect.top, size.height);
 }
 
 /** Bounds of a part's working-grid mask as a canvas NormRect (0..10000), or null when the mask is absent or empty. */

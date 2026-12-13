@@ -1068,6 +1068,12 @@ export function reparseHostLayerProgram(candidate: LayerProgram, base: LayerProg
       if ((slotHasRect(base, mine) || slotHasRect(base, theirs)) && canonicalJson(mine ?? null) !== canonicalJson(theirs ?? null)) return null;
     }
   }
+  // Every fixed-place layer of base survives under its id (the loop above then holds its slots equal): a candidate
+  // never drops a fixed place or swaps it for a layer aimed elsewhere.
+  const parsedIds = new Set([...parsed.pre, ...parsed.post].map(layer => layer.id));
+  for (const layer of baseLayers.values()) {
+    if ((slotHasRect(base, layer.where) || slotHasRect(base, layer.protect)) && !parsedIds.has(layer.id)) return null;
+  }
   return parsed;
 }
 

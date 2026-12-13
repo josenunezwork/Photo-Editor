@@ -1,0 +1,6 @@
+{
+  "lane": "u-rectedge",
+  "files": ["src/lib/automation/generalImage/roleProgram.ts"],
+  "kind": "identity-change",
+  "reason": "compileRoleProgramToLayerProgram's { box } leaf now adds a boxHolds entry (instead of writing a clamped or empty place) when the unclamped box leaves the photo by more than half a pixel on the finest grid, when the compiled rect rasterises to no pixel on the working or native grid, and when a part box in a protect/subtrahend has no part to measure. A saved method that carries such a box now holds where it used to write a clipped place, a no-op, or drop the protection. Programs without a { box } leaf, and in-canvas boxes of at least one pixel, compile byte-identically."
+}
