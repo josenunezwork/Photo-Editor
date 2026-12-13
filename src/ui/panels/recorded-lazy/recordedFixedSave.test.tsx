@@ -69,6 +69,6 @@ it('held shape: a part box after a frame step keeps Save and Save to File off wi
   expect(saveButton().disabled).toBe(true);
   expect(fileButton().disabled).toBe(true);
   expect(screen.getByTestId('recorded-save-reason').textContent).toBe(
-    '“Brighten the product” can’t repeat yet: a place on the product after a frame step. Choose another place or delete it to save.',
+    '“Brighten the product” can’t repeat yet: its place is measured on the photo before the frame step, and the frame moves it. Delete it to save.',
   );
 });

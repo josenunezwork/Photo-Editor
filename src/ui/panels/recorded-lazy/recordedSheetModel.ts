@@ -78,12 +78,30 @@ export function recordingStepsShortV1(count: number): string {
   return count.toString() + (count === 1 ? ' step' : ' steps');
 }
 
-/** Why Save is off, shown beside the buttons: the first held box step and where it was. */
+const heldWhy = new WeakMap<RecordedStepV1, string>();
+
+/** Called by the held-step check (lazy chunk) so the reason below names the cause the compiler found. */
+export function rememberHeldWhyV1(step: RecordedStepV1, why: string): void {
+  heldWhy.set(step, why);
+}
+
+const HELD_WHY_COPY: Readonly<Record<string, string>> = Object.freeze({
+  thin: 'its box is too thin to place on a photo',
+  'after-frame': 'its place is measured on the photo before the frame step, and the frame moves it',
+  'after-reframe': 'a box can’t be placed after the photo is straightened or resized',
+  'too-many': 'there are too many steps of this kind to repeat',
+  'second-reframe': 'only one framing step can repeat',
+  invalid: 'the steps together can’t be repeated',
+  marked: 'it was recorded in a way that can’t repeat',
+});
+
+/** Why Save is off, shown beside the buttons: the first held step and the real cause. */
 export function recordedSaveBlockedReasonV1(held: readonly RecordedStepV1[]): string | null {
   const step = held[0];
   if (!step) return null;
-  const place = describeRecordedBindingV1(step.binding).replace(/^Same spot on /u, '');
-  return '“' + step.say + '” can’t repeat yet: a place on ' + place + ' after a frame step. Choose another place or delete it to save.';
+  const cause = HELD_WHY_COPY[heldWhy.get(step) ?? 'invalid'] ?? HELD_WHY_COPY.invalid!;
+  const fix = stepBindingChoicesV1(step).length > 1 ? 'Choose another place or delete it to save.' : 'Delete it to save.';
+  return '“' + step.say + '” can’t repeat yet: ' + cause + '. ' + fix;
 }
 
 export function askModelCardTitleV1(count: number): string {
