@@ -25,15 +25,15 @@ export const EXPORT_WIDTH_SET_COPY = {
   textLimit: 'The width text exceeds 256 characters. Shorten it and try again.',
   nameLimit: 'A file name is too long. Shorten the export file name first.',
   invalidName: 'Choose a file name without special characters first.',
-  invalidQueue: 'These sizes can't be checked here. Go back and edit the sizes directly.',
+  invalidQueue: "These sizes can't be checked here. Go back and edit the sizes directly.",
   stale: 'Export settings changed. Go back and prepare the sizes again.',
   refused: 'The sizes were not replaced. Go back and prepare them again.',
-  unconfirmed: 'We couldn't confirm the change. Check the current size list before trying again.',
+  unconfirmed: "We couldn't confirm the change. Check the current size list before trying again.",
   pending: 'Updating sizes…',
   changedAfterApply: 'The size list changed after this. The result below describes the earlier change.',
   ready: 'Check the new file names and the sizes being replaced, then replace the size list.',
   draft: 'The widths changed. Check them again before replacing the size list.',
-  invalid: 'Some widths can't be used. Fix them and check again; nothing was changed.',
+  invalid: "Some widths can't be used. Fix them and check again; nothing was changed.",
   widthLimit: 'This width is larger than the maximum size.',
 } as const;
 
