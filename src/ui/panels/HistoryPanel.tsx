@@ -3,7 +3,6 @@ import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { historyTimelineRowIsVisible, historyTimelineScrollports } from './historyTimelineScroll';
 import {
-  ArrowUpRight,
   Bookmark,
   BookmarkPlus,
   CheckCircle2,
@@ -20,6 +19,7 @@ import {
   RotateCw,
   Search,
   SlidersHorizontal,
+  SquareArrowOutUpRight,
   Trash2,
   X,
   type LucideIcon,
@@ -1122,14 +1122,14 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           <span className="min-w-0 truncate text-[11px]" title={'Recording in ' + recordingElsewhereTab.title}>{'Recording in ' + recordingElsewhereTab.title}</span>
           <button
             aria-label={'Show ' + recordingElsewhereTab.title}
-            className={clsx(HISTORY_SMALL_ACTION_CLASS, 'w-auto shrink-0 gap-0.5 px-1.5')}
+            className={HISTORY_SMALL_ACTION_CLASS}
+            data-history-show-recording-tab=""
             disabled={actions?.documentTabsBusy ?? true}
             onClick={() => { if (actions && !actions.documentTabsBusy) void actions.switchDocumentTab(recordingElsewhereTab.id); }}
             title={'Show ' + recordingElsewhereTab.title}
             type="button"
           >
-            <ArrowUpRight aria-hidden="true" className="h-3 w-3" />
-            <span className="text-[11px]">Show</span>
+            <SquareArrowOutUpRight aria-hidden="true" className="h-3.5 w-3.5" focusable="false" />
           </button>
         </div>
       ) : null}

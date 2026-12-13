@@ -43,6 +43,16 @@ function cliGlyph(cli: DesktopAccountCli): readonly [LucideIcon, string] {
 }
 
 const ROW = 'grid gap-1 border-t border-border py-2 first:border-t-0';
+// Beside its glyph a status shows only what the glyph does not say ("Ends in 1234" by the key, "Signed in" by the
+// check); the words dropped stay in the tooltip and, for screen readers, in a hidden lead-in, since glyphs are hidden.
+function ShortStatus({ full, lead, shown }: Readonly<{ full: string; lead: string; shown: string }>) {
+  return <span className="min-w-0 flex-1" title={full}>{lead !== '' ? <span className="sr-only">{lead}</span> : null}{shown}</span>;
+}
+/** Signed in / Not signed in already mean installed; Can't tell keeps "Installed" so it still says what is known. */
+function cliShortStatus(cli: DesktopAccountCli): string {
+  if (!cli.installed || cli.signedIn === 'unknown') return cliStatusLine(cli);
+  return cli.signedIn === 'yes' ? COPY.signedIn : COPY.notSignedIn;
+}
 
 export interface DesktopAccountsDialogProps {
   readonly open: boolean;
@@ -169,7 +179,7 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
       <span className="w-28 shrink-0 text-primary">{name}</span>
       {saved ? <>
         <Glyph icon={KeyRound} name="key" />
-        <span className="min-w-0 flex-1" title={COPY.saved(hint)}>{COPY.saved(hint)}</span>
+        <ShortStatus full={COPY.saved(hint)} lead={hint ? `${COPY.saved(null)} · ` : ''} shown={hint ? `Ends in ${hint}` : COPY.saved(null)} />
         <button type="button" className={BUTTON} disabled={busy !== null} onClick={event => void test(event)}>{busy === 'test' ? COPY.testing : COPY.test}</button>
         <button type="button" className={BUTTON} disabled={busy !== null} onClick={event => void forget(event)}>{COPY.forget}</button>
       </> : <form className="flex min-w-0 flex-1 items-center gap-2" onSubmit={event => void save(event)}>
@@ -210,7 +220,7 @@ function CliRow({ cli, checking, actions, onCheck }: Readonly<{
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <span className="w-28 shrink-0 text-primary">{CLI_NAMES[cli.id]}</span>
       <Glyph icon={cliIcon} name={cliIconName} />
-      <span className="min-w-0 flex-1" title={cliStatusLine(cli)}>{cliStatusLine(cli)}</span>
+      <ShortStatus full={cliStatusLine(cli)} lead={cliShortStatus(cli) === cliStatusLine(cli) ? '' : `${COPY.installed} · `} shown={cliShortStatus(cli)} />
       {cli.installed && cli.signedIn === 'no' ? <button type="button" className={BUTTON} onClick={event => void signIn(event)}>{COPY.signIn}</button> : null}
       {cli.installed && cli.signedIn === 'unknown' ? <button type="button" className={BUTTON} disabled={checking} onClick={() => void onCheck()}>
         {checking ? COPY.checking : COPY.checkAgain}</button> : null}
