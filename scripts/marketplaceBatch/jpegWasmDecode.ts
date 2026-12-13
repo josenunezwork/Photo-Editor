@@ -19,6 +19,7 @@
 // WASM memory only grows: one 64 MP decode leaves the instance's heap at about 263 MB (the RGBA size) for the rest of
 // the process. After a decode above JPEG_WASM_RESET_PIXELS the instance is dropped and the next file instantiates a fresh one
 // from the compiled module (scripts/bench/jpegWasmHeap/measure.ts has the numbers); smaller files keep one instance.
+// An instance whose decode threw (libjpeg error_exit on a corrupt file) is dropped the same way, whatever the size.
 // Pixels do not depend on the instance (libjpeg has no state between files), so they are identical either way.
 //
 // The glue copies the RGBA out of the WASM heap into a fresh JS Uint8ClampedArray (embind has no caller-buffer API).
@@ -49,6 +50,9 @@ export const JPEG_WASM_RESET_PIXELS = 24_000_000;
 
 /** WASM instances created in this process, and how many were dropped after a large decode (never reset). */
 export const jpegWasmInstances = { created: 0, dropped: 0 };
+
+/** WASM instances dropped because a decode threw (libjpeg error_exit), so the next file gets a fresh one (never reset). */
+export const jpegWasmErrorDrops = { dropped: 0 };
 
 /** WASM frames returned as a fresh copy, and frames returned over the glue's own buffer without one (never reset). */
 export const jpegWasmFrames = { copied: 0, views: 0 };
@@ -146,6 +150,14 @@ function dropWasmAfter(pixels: number): void {
   jpegWasmInstances.dropped += 1;
 }
 
+/** Drops the instance after a decode threw; no frame from it is held, so nothing can alias its memory. */
+function dropWasmAfterError(): void {
+  if (!wasm) return;
+  wasm = undefined;
+  wasmMemory = null;
+  jpegWasmErrorDrops.dropped += 1;
+}
+
 /** The backend GIMPSHOP_JPEG_DECODER asks for: `js` forces jpeg-js, `wasm` skips the add-on, anything else the add-on. */
 export function requestedJpegDecoder(): JpegDecoderBackend {
   const value = process.env.GIMPSHOP_JPEG_DECODER;
@@ -186,7 +198,13 @@ export function decodeJpegRgbaFast(bytes: Uint8Array, options: FastJpegOptions =
   if (backend === 'wasm') {
     let result = null as ReturnType<WasmDecoder['decode']>;
     wasmMessages.length = 0;
-    try { result = wasm!.decode(bytes, false); } catch { result = null; }
+    try { result = wasm!.decode(bytes, false); } catch {
+      // libjpeg's error_exit throws out of the WASM stack and leaves that instance's decoder state behind; kept, it
+      // degrades (after ~70 such files a valid decode hung, after 80 in a row valid files fell to jpeg-js). Drop it so
+      // the next file instantiates a fresh one; this file still goes to jpeg-js below, which refuses it as before.
+      result = null;
+      dropWasmAfterError();
+    }
     // The frame is settled before the drop: result.data could be a view of the instance's memory.
     const pixels = result ? result.width * result.height : 0;
     if (result && wasmMessages.length === 0 && result.width > 0 && result.height > 0 && result.data.length === result.width * result.height * 4) {
