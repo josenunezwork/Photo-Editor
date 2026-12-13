@@ -31,10 +31,8 @@ vi.mock('@/lib/automation/recorded/recordedAnnotatedImage', async (original) => 
   ...(await original<object>()),
   renderRecordedAnnotatedImageV1: async () => ({ jpeg: new Uint8Array([1, 2, 3]), width: 1, height: 1, quality: 80, pixelDigest: 'p', bytesDigest: 'b', legendText: 'legend' }),
 }));
-import { RecordedAskModelCard } from './RecordedAskModelCard';
 import { RecordedAutomationSheet } from './RecordedAutomationSheet';
 import { RECORDED_CHECK_COPY, RECORDED_SHEET_COPY, RECORDED_STEER_ASK_COPY } from './recordedSheetModel';
-import { RecordedSteerAskCard } from './RecordedSteerAskCard';
 
 afterEach(() => { cleanup(); state.calls = 0; state.hold = null; state.fail = false; });
 Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
