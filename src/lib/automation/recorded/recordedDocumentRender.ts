@@ -6,19 +6,19 @@
  * after picture. Main thread only: text rasterises through the page canvas and FontFaceSet (src/lib/text/text.ts).
  */
 
-import { createTextContent, resolveRunStyle, type TextContent } from '@/model/Layer';
+import { createTextContent, type TextContent } from '@/model/Layer';
 import { normalizeHexColor } from '@/lib/color/color';
 import type { AutomationRecipe, AutomationRecipeStep, AutomationTextLayerStep } from '@/lib/automation/recipe/recipeTypes';
-import { recordedFontFamiliesV1, recordedQuoteFontFamilyV1, type RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
+import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
 
 /** Document step kinds this renderer draws; any other kind stays "needs the app". */
 export const RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1: ReadonlySet<AutomationRecipeStep['type']> = new Set(['add-text-layer']);
 
 export type RecordedDocumentRenderReasonV1 = 'text-does-not-fit' | 'font-missing' | 'step-failed' | 'needs-the-app';
 
-/** The hold key a render reason shows as: a failed step is finished in the app; a missing font names itself. */
+/** The hold key a render reason shows as (no new keys: a missing font or a failed step is finished in the app). */
 export function recordedRenderHoldKeyV1(reason: RecordedDocumentRenderReasonV1): RecordedHoldReasonKeyV1 {
-  return reason === 'text-does-not-fit' || reason === 'font-missing' ? reason : 'needs-the-app';
+  return reason === 'text-does-not-fit' ? 'text-does-not-fit' : 'needs-the-app';
 }
 
 export type RecordedRasterV1 = Readonly<{ width: number; height: number; data: Uint8Array }>;
@@ -34,7 +34,7 @@ export interface RecordedTextPainterV1 {
 
 export type RecordedDocumentRenderResultV1 =
   | Readonly<{ status: 'rendered'; raster: RecordedRasterV1 }>
-  | Readonly<{ status: 'held'; stepId: string; reason: RecordedDocumentRenderReasonV1; /** Only for 'font-missing': the step's family. */ font?: string }>;
+  | Readonly<{ status: 'held'; stepId: string; reason: RecordedDocumentRenderReasonV1 }>;
 
 export interface RecordedDocumentRenderOptionsV1 {
   /** Omitted: the page painter; null: none (holds). */
@@ -145,7 +145,7 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
     let layer: Uint8Array;
     let ink: InkBoxV1 | null;
     try {
-      if (!painter.fontReady(text)) return { status: 'held', stepId: idOf(index), reason: 'font-missing', font: missingFamily(painter, text) };
+      if (!painter.fontReady(text)) return { status: 'held', stepId: idOf(index), reason: 'font-missing' };
       ink = painter.inkBounds(text);
       if (!ink) return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
       if (ink.left < 0 || ink.top < 0 || ink.right > width || ink.bottom > height) {
@@ -163,16 +163,4 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
   }
   signal?.throwIfAborted();
   return { status: 'rendered', raster: { width, height, data: flat } };
-}
-
-const GENERIC_FAMILIES = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif',
-  'ui-monospace', 'ui-rounded', 'math', 'emoji', 'fangsong', '-apple-system', 'blinkmacsystemfont']);
-/** The family that is actually missing, as a one-family CSS list: the first family of the list the painter can't use alone. */
-function missingFamily(painter: Pick<RecordedTextPainterV1, 'fontReady'>, text: TextContent): string {
-  const list = resolveRunStyle(text, undefined).fontFamily;
-  const families = recordedFontFamiliesV1(list);
-  // Generic families (serif, system-ui…) are always there; a quoted one would name a font, so they are skipped.
-  const missing = families.find(family => !GENERIC_FAMILIES.has(family.toLowerCase())
-    && !painter.fontReady({ ...text, fontFamily: recordedQuoteFontFamilyV1(family) }));
-  return missing !== undefined ? recordedQuoteFontFamilyV1(missing) : list.trim();
 }
