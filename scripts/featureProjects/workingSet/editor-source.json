@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f55dbf8b689c524efa614471f42ca2e04295d85c",
-  "editorRevision": "f55dbf8b689c524efa614471f42ca2e04295d85c",
+  "qualifiedBase": "6a33d1eeb164dc7ad1cb21145efdbe6c178c94f0",
+  "editorRevision": "6a33d1eeb164dc7ad1cb21145efdbe6c178c94f0",
   "files": [
     {
       "path": "index.html",
@@ -9086,8 +9086,8 @@
     },
     {
       "path": "src/lib/layer/layerMerge.ts",
-      "sha256": "5a3810316fc7bc5f91415e644470ba4172cf2000915685ca8b8288c1cfb47dc3",
-      "bytes": 4454
+      "sha256": "a17b883e334431d7090264bbd5f21cc1f73f24613e7e72391fc0e4530ae8d7bd",
+      "bytes": 4557
     },
     {
       "path": "src/lib/layer/layerMeta.ts",
@@ -16081,8 +16081,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.menuTreePin.json",
-      "sha256": "f8fbab0490230378a3a73a4cee365efb0852719700bb0b8270ce043a6e6e7c0f",
-      "bytes": 271786
+      "sha256": "4231eadd2d32734a4595368e1c1f5a997c4c9846cd617a453af2d1ca4e52e741",
+      "bytes": 271089
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
@@ -16186,8 +16186,8 @@
     },
     {
       "path": "src/ui/layout/menuBar/paletteDisabledReason.ts",
-      "sha256": "9ac95409604c6d56e8fd4aca5d6c25c1f872799466e2eb48b687723114da1b88",
-      "bytes": 9489
+      "sha256": "5ae267df82b02a7ac4f3f347de9647ca97e8af6db4ad3fa1dd9ce6045b947349",
+      "bytes": 10494
     },
     {
       "path": "src/ui/layout/menuBar/recentFilesCopy.ts",
