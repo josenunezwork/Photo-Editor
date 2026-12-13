@@ -7,13 +7,13 @@ import { commandAliasKeywords } from './commandAliases';
 import { commandPaletteRowAppliesAtOnce, rankPaletteCommands, type PaletteCommand } from './commandPalette';
 
 /**
- * MAGIC2 P2 — the palette's real menu corpus (the pinned Pro-with-a-document menu tree, every leaf, with its
- * curated aliases joined on exactly as MenuBar does) ranked for ordinary command searches. The expected orders
+ * MAGIC2 P2 — the palette's real menu corpus (the pinned Pro-with-a-document menu tree, every leaf, then each
+ * menu's palette-only rows, with its curated aliases joined on exactly as MenuBar does) ranked for ordinary command searches. The expected orders
  * below were recorded from the alias table as it stood before MAGIC2 added request phrases to it; adding an alias
  * must not move an ordinary search.
  */
 interface PinnedItem { label: string; commandId?: string; menuOnly?: boolean; children?: PinnedItem[] }
-interface PinnedSurface { surface: string; menus: Array<{ label: string; items: PinnedItem[] }> }
+interface PinnedSurface { surface: string; menus: Array<{ label: string; items: PinnedItem[]; paletteOnly?: PinnedItem[] }> }
 
 const pin = JSON.parse(readFileSync(resolve(process.cwd(), 'src/ui/layout/MenuBar.menuTreePin.json'), 'utf8')) as PinnedSurface[];
 
@@ -33,7 +33,11 @@ function menuCorpus(): PaletteCommand[] {
       commands.push({ id, title, group, keywords: commandAliasKeywords(title), enabled: true, run: () => {} });
     }
   };
-  for (const menu of surface.menus) visit(menu.label, menu.items);
+  // MenuBar registers each menu's rows, then its palette-only rows (retired rows whose commands stay searchable).
+  for (const menu of surface.menus) {
+    visit(menu.label, menu.items);
+    visit(menu.label, menu.paletteOnly ?? []);
+  }
   return commands;
 }
 
