@@ -258,7 +258,31 @@ function scopeLabel(option: BatchExportScopeOption): string {
   return option.label ?? PROJECT_BATCH_EXPORT_COPY.photoScopes[option.id];
 }
 
+const isRejected = (ref: LibraryDocumentRef) => (ref as LibraryDocumentRef & { readonly flag?: unknown }).flag === 'reject';
+
+/** Adds "All except rejects" right after All when All holds both rejects and other photos. */
+function withRejectsLeftOut(
+  scopeOptions: readonly BatchExportScopeOption[] | undefined,
+): readonly BatchExportScopeOption[] | undefined {
+  const index = scopeOptions?.findIndex(option => option.id === 'all') ?? -1;
+  if (!scopeOptions || index < 0) return scopeOptions;
+  const all = scopeOptions[index]!.documents;
+  const kept = all.filter(ref => !isRejected(ref));
+  if (kept.length === 0 || kept.length === all.length) return scopeOptions;
+  return [...scopeOptions.slice(0, index + 1), { id: 'except-rejects', documents: kept }, ...scopeOptions.slice(index + 1)];
+}
+
 function suggestedScope(
+  scopeOptions: readonly BatchExportScopeOption[] | undefined,
+  hasLookReview: boolean,
+  lookStatus: ProjectPhotoLookStatus,
+): BatchExportScopeId {
+  const suggested = suggestedScopeBeforeRejects(scopeOptions, hasLookReview, lookStatus);
+  // After a cull, All would send the rejects too; leave them out unless the person picks All.
+  return suggested === 'all' && scopeOptions?.some(option => option.id === 'except-rejects') ? 'except-rejects' : suggested;
+}
+
+function suggestedScopeBeforeRejects(
   scopeOptions: readonly BatchExportScopeOption[] | undefined,
   hasLookReview: boolean,
   lookStatus: ProjectPhotoLookStatus,
@@ -329,7 +353,7 @@ export function ProjectBatchExportReviewDialog({
   fixKinds,
   hasLookReview = false,
   unsavedPhotoIds,
-  scopeOptions,
+  scopeOptions: suppliedScopeOptions,
   keptOnly,
   initialSettings,
   lookName,
@@ -338,6 +362,7 @@ export function ProjectBatchExportReviewDialog({
   onCancel,
 }: ProjectBatchExportReviewDialogProps) {
   const formId = useId();
+  const scopeOptions = useMemo(() => withRejectsLeftOut(suppliedScopeOptions), [suppliedScopeOptions]);
   const lookStatus = suppliedLookStatus ?? 'ready';
   const [draft, setDraft] = useState<BatchExportSettings>(() =>
     startingSettings(resume, initialSettings),

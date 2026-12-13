@@ -24,6 +24,7 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   all: 'All Documents',
   photoScopes: {
     all: 'All photos',
+    'except-rejects': 'All except rejects',
     'edited-kept': 'Edited or kept photos',
     kept: 'Kept photos',
     selected: 'Selected photos',
