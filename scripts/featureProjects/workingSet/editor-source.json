@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "08effb99922c04e0088ef062832038b1d69ff9bd",
-  "editorRevision": "08effb99922c04e0088ef062832038b1d69ff9bd",
+  "qualifiedBase": "b1f23e5e44f11eaf89d8361720627657edb545be",
+  "editorRevision": "b1f23e5e44f11eaf89d8361720627657edb545be",
   "files": [
     {
       "path": "index.html",
@@ -14096,8 +14096,8 @@
     },
     {
       "path": "src/ui/canvas/document-close-review-lazy/documentCloseReviewCopy.ts",
-      "sha256": "44a01b16edb9d08e7e924d1b7a548fb44df5275a99ff57b21f170f6bbcfeb011",
-      "bytes": 4558
+      "sha256": "6938a8da5fc7a9367085cab95f801fbc89abc34132641fa64a370da63fcc4229",
+      "bytes": 4344
     },
     {
       "path": "src/ui/canvas/document-close-review-lazy/documentCloseReviewModel.ts",
@@ -14186,8 +14186,8 @@
     },
     {
       "path": "src/ui/canvas/guide-workflow-lazy/guideWorkflowCopy.ts",
-      "sha256": "0b94cbc6c548398764b31f525d6784e4e5d6e26cc089a26d3de948a6f41930c8",
-      "bytes": 3140
+      "sha256": "96c6efeb0d56ec9bf8db9c4558bc1ad96c70c12165e55d691fcc1800095e8e33",
+      "bytes": 2753
     },
     {
       "path": "src/ui/canvas/guide-workflow-lazy/guideWorkflowModel.ts",
@@ -14531,8 +14531,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/PixelProvenanceInspector.tsx",
-      "sha256": "d1d24402ff2ecccb5b822fd93d6073b8d8e3a080be65cd472753ed41c1702745",
-      "bytes": 13050
+      "sha256": "d252234d3d2c200ad4d3cdf2ed415f2c42f61aee4b85c9ed32d22a3032793d88",
+      "bytes": 12558
     },
     {
       "path": "src/ui/canvas/overlay/RecoveryReviewDialog.tsx",
@@ -14571,8 +14571,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/guideWorkflowLauncherCopy.ts",
-      "sha256": "0b608d258c91387b49804e807887dffb91794671ff61705bf4d4338c408a33e2",
-      "bytes": 550
+      "sha256": "c9f42f68e6f218e7bfb8af86fc4225c4c297e2d5e9e8d29904823d59dc49ec61",
+      "bytes": 433
     },
     {
       "path": "src/ui/canvas/overlay/guideWorkflowTypes.ts",
@@ -14593,6 +14593,11 @@
       "path": "src/ui/canvas/overlay/overlayPainters.tsx",
       "sha256": "c12daaa1384ee0937e4a059341a7107f809d3b6c4211b4a0ba846e5f9fcaf341",
       "bytes": 15171
+    },
+    {
+      "path": "src/ui/canvas/overlay/pixelProvenanceCopy.ts",
+      "sha256": "b41ece4a98b09e4bfd1e2b0d49f554476250fa8151f5553612da24c8d3be62c3",
+      "bytes": 1727
     },
     {
       "path": "src/ui/canvas/overlay/pixelProvenancePlacement.ts",
