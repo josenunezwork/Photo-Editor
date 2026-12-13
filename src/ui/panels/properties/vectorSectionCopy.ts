@@ -59,6 +59,7 @@ export const VECTOR_STYLE_COPY = {
   editStrokeCap: 'Edit vector stroke cap',
   editStrokeJoin: 'Edit vector stroke join',
   editStrokeDash: 'Edit vector stroke dash',
+  deleteAnchorBlocked: 'A path needs at least 2 points (3 if closed)',
 } as const;
 
 export function vectorAppearancePosition(ordinal: number, total: number): string {
@@ -83,7 +84,7 @@ export const VECTOR_ANCHOR_NAVIGATION_HELP =
 export function vectorAnchorRowLabel(ref: VectorAnchorRef, index: number, multiShape: boolean): string {
   if (!multiShape) return 'Anchor ' + (index + 1).toString();
   return 'Shape ' + (ref.shapeIndex + 1).toString()
-    + ' · Subpath ' + (ref.subpathIndex + 1).toString()
+    + ' · Path ' + (ref.subpathIndex + 1).toString()
     + ' · Anchor ' + (ref.anchorIndex + 1).toString();
 }
 
@@ -95,7 +96,7 @@ export function vectorAnchorSelectLabel(
 ): string {
   if (!multiShape) return 'Select anchor ' + (index + 1).toString() + ' of ' + total.toString();
   return 'Select shape ' + (ref.shapeIndex + 1).toString()
-    + ', subpath ' + (ref.subpathIndex + 1).toString()
+    + ', path ' + (ref.subpathIndex + 1).toString()
     + ', anchor ' + (ref.anchorIndex + 1).toString()
     + ' (' + (index + 1).toString() + ' of ' + total.toString() + ')';
 }

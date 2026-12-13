@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c0b1cf4c83041614f1ff824a7655446b456dbca0",
-  "editorRevision": "c0b1cf4c83041614f1ff824a7655446b456dbca0",
+  "qualifiedBase": "91d4f69ab4e6a5a035f647eeccb66619c6e11412",
+  "editorRevision": "91d4f69ab4e6a5a035f647eeccb66619c6e11412",
   "files": [
     {
       "path": "index.html",
@@ -15056,8 +15056,8 @@
     },
     {
       "path": "src/ui/canvas/selectionRefinementCopy.ts",
-      "sha256": "8cf86c292d7dab80621eb828e2f5a3d9e8e3bf5f259db59b779c176f6cee7cb3",
-      "bytes": 3613
+      "sha256": "0bb378a5a70b01f68fba571121d751bf6d8d740b23d57566433b20bb6477cbcd",
+      "bytes": 3036
     },
     {
       "path": "src/ui/canvas/selectionRefinementPlacement.ts",
@@ -15146,8 +15146,8 @@
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialog.tsx",
-      "sha256": "57ba2c2435783497d507991ef480cc9f7b51b59bfab1fcb71319803d53dcdd31",
-      "bytes": 4742
+      "sha256": "55421c59fd79ff3bef193a47cef1667cb8f174bd26a49cf149c553c9643cf371",
+      "bytes": 6142
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialogHost.tsx",
@@ -15391,8 +15391,8 @@
     },
     {
       "path": "src/ui/dialogs/colorRangeDialogCopy.ts",
-      "sha256": "967df247ef60a1b31fef5fd14d263cf3e1ceb9ada5c15e36c64378d6016a2671",
-      "bytes": 92
+      "sha256": "47361149faf461158dcd71ca16ee5d210b59393e85e2067090d1ac8af9445841",
+      "bytes": 918
     },
     {
       "path": "src/ui/dialogs/colorRangeDialogStore.ts",
@@ -17031,8 +17031,8 @@
     },
     {
       "path": "src/ui/panels/properties/VectorSection.tsx",
-      "sha256": "ed5d3f63570091c3579dce645f16b7f72c3dde60a524cc062951e85185306d9d",
-      "bytes": 12043
+      "sha256": "3f07a107e140faf3ff23208c548c787c23fc6d722d46cefbd300ce8e5f1232c6",
+      "bytes": 12004
     },
     {
       "path": "src/ui/panels/properties/VectorShapeStyleSection.tsx",
@@ -17281,8 +17281,8 @@
     },
     {
       "path": "src/ui/panels/properties/vectorSectionCopy.ts",
-      "sha256": "561a277959eefc5edc1751c3061ff37f7b2c93374966478810526b647174f1ec",
-      "bytes": 4444
+      "sha256": "3c491f90c6ee31a3b0763d65fae891aeccb5b8aca57e513089bf23de85ba953b",
+      "bytes": 4509
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx",

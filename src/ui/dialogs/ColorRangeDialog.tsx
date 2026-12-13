@@ -1,6 +1,6 @@
-import { useRef } from 'react';
+import { useRef, type Ref } from 'react';
 
-import { Dialog, DialogButtons, DraftNumberInput, Select, ToggleGroup } from '@/ui/primitives';
+import { Dialog, DialogButtons, DraftNumberInput, Select, Slider, ToggleGroup } from '@/ui/primitives';
 import {
   COLOR_RANGE_CRITERION_OPTIONS,
   COLOR_RANGE_MODE_OPTIONS,
@@ -8,6 +8,44 @@ import {
 } from '@/lib/color/colorRange';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
 import type { SelectionBounds, SelectionCombineMode } from '@/model/Selection';
+
+import { COLOR_RANGE_COPY as COPY } from './colorRangeDialogCopy';
+
+const ROW_CLASS = 'grid grid-cols-[88px_1fr] items-center gap-2';
+const ROW_LABEL_CLASS = 'text-[11px] text-muted';
+
+/**
+ * A label-grid row holding a slider and its number field, laid out like the
+ * Inspector's ScalarSliderControl (slider, then a 68px field). The unit cell is
+ * always present so Threshold and Feather line up whether or not they carry one.
+ * The slider moves the setting live; the field commits once on blur or Enter.
+ */
+function SliderFieldRow({
+  inputRef,
+  label,
+  max,
+  onChange,
+  unit,
+  value,
+}: {
+  inputRef?: Ref<HTMLInputElement>;
+  label: string;
+  max: number;
+  onChange: (value: number) => void;
+  unit?: string;
+  value: number;
+}) {
+  return (
+    <div className={ROW_CLASS}>
+      <span className={ROW_LABEL_CLASS}>{label}</span>
+      <div className="grid grid-cols-[1fr_68px_16px] items-center gap-2">
+        <Slider label={label} max={max} min={0} onChange={onChange} step={1} value={value} />
+        <DraftNumberInput aria-label={label} inputRef={inputRef} label="" max={max} min={0} onCommit={onChange} value={value} />
+        <span className="text-[11px] text-secondary">{unit ?? ''}</span>
+      </div>
+    </div>
+  );
+}
 
 /**
  * Select ▸ Color Range. Presentational only: ColorRangeDialogHost owns the
@@ -33,14 +71,15 @@ export function ColorRangeDialog({
   submitError?: string | null;
 }) {
   const thresholdInputRef = useRef<HTMLInputElement>(null);
+  const noDocument = documentWidth === null;
 
   return (
     <Dialog
-      description="Selects every pixel in the merged image within the threshold of the reference color."
+      description={COPY.description}
       initialFocusRef={thresholdInputRef}
       onOpenChange={onOpenChange}
       open={open}
-      title="Color Range"
+      title={COPY.title}
     >
       <form
         className="space-y-4"
@@ -49,13 +88,13 @@ export function ColorRangeDialog({
           onSubmit();
         }}
       >
-        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-          <label className="text-[11px] text-muted" htmlFor="color-range-reference">
-            Reference
+        <div className={ROW_CLASS}>
+          <label className={ROW_LABEL_CLASS} htmlFor="color-range-reference">
+            {COPY.reference}
           </label>
           <div className="flex items-center gap-2">
             <input
-              aria-label="Color range reference color"
+              aria-label={COPY.referenceAria}
               className="h-7 w-12 cursor-pointer rounded border border-border bg-transparent p-0"
               id="color-range-reference"
               onChange={(event) => onSettingsChange({ color: event.currentTarget.value })}
@@ -65,53 +104,52 @@ export function ColorRangeDialog({
             <span className="numeric text-[11px] uppercase text-secondary">{settings.color}</span>
           </div>
         </div>
-        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Select by</span>
+        <div className={ROW_CLASS}>
+          <span className={ROW_LABEL_CLASS}>{COPY.selectBy}</span>
           <Select
-            label="Color range criterion"
+            label={COPY.selectByAria}
             onChange={(value) => onSettingsChange({ criterion: value as SelectCriterion })}
             options={COLOR_RANGE_CRITERION_OPTIONS.map((option) => ({ ...option }))}
             value={settings.criterion}
           />
         </div>
-        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Combine</span>
+        <div className={ROW_CLASS}>
+          <span className={ROW_LABEL_CLASS}>{COPY.combine}</span>
           <ToggleGroup
             coarse="floor"
             items={COLOR_RANGE_MODE_OPTIONS.map((option) => ({
-              ariaLabel: option.label + ' color range selection',
+              ariaLabel: COPY.combineItemAria(option.label),
               label: option.label,
               value: option.value,
             }))}
-            label="Color range combine mode"
+            label={COPY.combineAria}
             onValueChange={(value) => onSettingsChange({ mode: value as SelectionCombineMode })}
             value={settings.mode}
           />
         </div>
-        <DraftNumberInput
+        <SliderFieldRow
           inputRef={thresholdInputRef}
-          label="Threshold"
+          label={COPY.threshold}
           max={255}
-          min={0}
-          onCommit={(threshold) => onSettingsChange({ threshold })}
+          onChange={(threshold) => onSettingsChange({ threshold })}
           value={settings.threshold}
         />
-        <DraftNumberInput
-          label="Feather"
+        <SliderFieldRow
+          label={COPY.feather}
           max={256}
-          min={0}
-          onCommit={(feather) => onSettingsChange({ feather })}
+          onChange={(feather) => onSettingsChange({ feather })}
+          unit={COPY.pixelsUnit}
           value={settings.feather}
         />
-        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Edge</span>
+        <div className={ROW_CLASS}>
+          <span className={ROW_LABEL_CLASS}>{COPY.edge}</span>
           <ToggleGroup
             coarse="floor"
             items={[
-              { ariaLabel: 'Smooth color range edge', label: 'Smooth', value: 'on' },
-              { ariaLabel: 'Hard color range edge', label: 'Hard', value: 'off' },
+              { ariaLabel: COPY.edgeSmoothAria, label: COPY.edgeSmooth, value: 'on' },
+              { ariaLabel: COPY.edgeHardAria, label: COPY.edgeHard, value: 'off' },
             ]}
-            label="Color range edge antialiasing"
+            label={COPY.edgeAria}
             onValueChange={(value) => onSettingsChange({ antialias: value === 'on' })}
             value={settings.antialias ? 'on' : 'off'}
           />
@@ -121,7 +159,14 @@ export function ColorRangeDialog({
             {submitError}
           </div>
         ) : null}
-        <DialogButtons actionLabel="Select Colors" disabled={documentWidth === null} onCancel={() => onOpenChange(false)} />
+        {noDocument ? (
+          // DialogButtons owns the footer, so the reason sits directly above the
+          // disabled action, aligned with it, rather than leaving it unexplained.
+          <p className="text-right text-[11px] text-muted" data-color-range-disabled-reason="">
+            {COPY.noDocumentReason}
+          </p>
+        ) : null}
+        <DialogButtons actionLabel={COPY.action} disabled={noDocument} onCancel={() => onOpenChange(false)} />
       </form>
     </Dialog>
   );
