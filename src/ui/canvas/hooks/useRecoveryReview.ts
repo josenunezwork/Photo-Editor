@@ -4,6 +4,7 @@ import {
   isTiledRecoverySession,
   readRecoveryInventory,
   MAX_RECOVERY_SESSION_RECORDS,
+  recoveryCheckpointNewerThanSave,
   recoveryCheckpointWitnessFromOffer,
   recoveryAgeLabel,
   recoverySummary,
@@ -277,7 +278,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         setState({ open: false, phase: 'ready', inventory: 'read', notice: copy.inventoryRead, rows, visit: request });
         const single = eligible.length === 1 ? { name: eligible[0]!.name } : null;
         const message = [
-          single ? noticeCopy.single(single.name, rows[0]!.age) : eligible.length > 0 ? noticeCopy.waiting(eligible.length) : '',
+          single ? noticeCopy.single(single.name, rows[0]!.age, recoveryCheckpointNewerThanSave(eligible[0]!)) : eligible.length > 0 ? noticeCopy.waiting(eligible.length) : '',
+          !single && eligible.some(recoveryCheckpointNewerThanSave) ? noticeCopy.newerCopies : '',
           rows.some((row) => row.mayMissLatestEdits) ? (single ? noticeCopy.olderCopy : noticeCopy.olderCopies) : '',
           missing.length > 0 ? noticeCopy.missing(missing.length) : '',
         ].filter(Boolean).join(' ');

@@ -184,6 +184,8 @@ export interface RecoveryLayerTileReferences {
 export interface StoredTiledSession extends SessionRecoveryMeta {
   /** Opaque per-write identity used to fence delayed cleanup retries. */
   checkpointId?: string;
+  /** When this tab's document was last saved before the edits this checkpoint holds; absent when no save is known. */
+  lastDocumentSaveAt?: number;
   kind: 'tiled-v2';
   document: RecoveryDocumentMetadata;
   layerResources: RecoveryLayerTileReferences[];
@@ -295,6 +297,89 @@ const tileStore = new IndexedDbTileStore();
 const lastSavedDocumentByTab = new Map<string, SavedTabResourceState>();
 let pendingRecoveryCapture: (RecoveryCaptureIdentity & { tabId: string }) | null = null;
 let recoveryMutationQueue: Promise<void> = Promise.resolve();
+
+interface RecoverySavepoint {
+  readonly document: Document;
+  /** The named selections saved with the document, when the save captured them. */
+  readonly savedSelections?: readonly SavedSelection[];
+  /**
+   * False when the destination keeps no named selections (a Library editable
+   * snapshot stores the document and its pixels only). Such a save covers a
+   * checkpoint only while the tab has no named selections to lose.
+   */
+  readonly storesSavedSelections: boolean;
+  readonly savedAt: number;
+  /** Re-checked at every decision: a Library save can stop counting when its photo changes. */
+  readonly stillSaved: () => boolean;
+}
+
+/** The last save each tab completed, in any destination (file, download, Library project). */
+const savepointByTab = new Map<string, RecoverySavepoint>();
+
+function savepointHolds(savepoint: RecoverySavepoint | undefined): savepoint is RecoverySavepoint {
+  if (!savepoint) return false;
+  try {
+    return savepoint.stillSaved();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True only while `document` (and its named selections) is exactly what this tab
+ * last saved and that save still stands. Pass it as `cleanupRecoveryCheckpoint`'s
+ * `admit` to remove a checkpoint after a save without touching later edits.
+ */
+export function recoverySavepointCovers(
+  tabId: string,
+  document: Document | null | undefined,
+  savedSelections?: readonly SavedSelection[],
+): boolean {
+  const savepoint = savepointByTab.get(tabId);
+  if (!document || savepoint?.document !== document) return false;
+  // The checkpoint is the only copy of named selections the save did not store.
+  if (!savepoint.storesSavedSelections && (!savedSelections || savedSelections.length > 0)) return false;
+  if (savepoint.savedSelections && savedSelections && savepoint.savedSelections !== savedSelections) return false;
+  return savepointHolds(savepoint);
+}
+
+/**
+ * Records that `document` was just saved for `tabId`. From now on a checkpoint
+ * of that exact document is not written (the save holds it), and a checkpoint of
+ * a later document records that it is newer than this save.
+ */
+export function noteRecoverySavepoint(
+  tabId: string,
+  document: Document,
+  options: {
+    readonly savedSelections?: readonly SavedSelection[];
+    readonly storesSavedSelections?: boolean;
+    readonly stillSaved?: () => boolean;
+    readonly savedAt?: number;
+  } = {},
+): void {
+  const storesSavedSelections = options.storesSavedSelections ?? true;
+  savepointByTab.set(tabId, {
+    document,
+    savedSelections: storesSavedSelections ? options.savedSelections : undefined,
+    storesSavedSelections,
+    savedAt: options.savedAt ?? Date.now(),
+    stillSaved: options.stillSaved ?? (() => true),
+  });
+}
+
+/** Whether the tab already has this exact savepoint, so a repeated notice can be ignored. */
+export function hasRecoverySavepoint(tabId: string, document: Document): boolean {
+  return savepointByTab.get(tabId)?.document === document;
+}
+
+/** A checkpoint written after a save of the same tab holds edits newer than that save. */
+export function recoveryCheckpointNewerThanSave(session: StoredSession): boolean {
+  return isTiledRecoverySession(session)
+    && typeof session.lastDocumentSaveAt === 'number'
+    && Number.isFinite(session.lastDocumentSaveAt)
+    && session.savedAt >= session.lastDocumentSaveAt;
+}
 
 /** Startup must verify which of these matching captures actually landed on disk. */
 export function recoveryCheckpointIdsForDeparture(
@@ -591,6 +676,22 @@ async function runTiledRecoverySave({
         return { ...emptySaveResult('superseded'), elapsedMs: elapsedMilliseconds(startedAt) };
       }
 
+      // The live document is the one this tab last saved (Library saves keep the
+      // tab dirty). The save holds it, so no checkpoint is written, and any stored
+      // one holds only states the user has since moved past. The delete re-checks
+      // both conditions at its own decision point.
+      if (recoverySavepointCovers(tabId, document, savedSelections)) {
+        if (previousRecord) {
+          const removed = await tileStore.deleteDocumentIf(tileDocumentId, () =>
+            recoverySavepointCovers(tabId, document, savedSelections) && (!isCurrent || isCurrent()));
+          if (removed) {
+            lastSavedDocumentByTab.delete(tabId);
+            releaseRecoverySessionOwnerLock(tabId);
+          }
+        }
+        return { ...emptySaveResult('unchanged'), elapsedMs: elapsedMilliseconds(startedAt) };
+      }
+
       const previousSession = previousRecord ? tiledSessionFromRecord(previousRecord) : null;
       const previousCapture = lastSavedDocumentByTab.get(tabId);
       if (
@@ -631,8 +732,11 @@ async function runTiledRecoverySave({
       departureCandidate = { tabId, checkpointId, document, savedSelections: savedSelectionsRef };
       pendingRecoveryCapture = departureCandidate;
       const capturedSavedSelections = captureRecoverySavedSelections(savedSelections);
+      const savepoint = savepointByTab.get(tabId);
+      const lastDocumentSaveAt = savepointHolds(savepoint) && savepoint.savedAt <= savedAt ? savepoint.savedAt : undefined;
       const initialSession: StoredTiledSession = {
         checkpointId,
+        ...(lastDocumentSaveAt !== undefined ? { lastDocumentSaveAt } : {}),
         kind: TILED_PAYLOAD_KIND,
         document: documentMetadata,
         layerResources: placeholderLayerResources,
@@ -1569,6 +1673,8 @@ export async function clearRecoverySessionIfCurrent(
 export async function cleanupRecoveryCheckpoint(
   tabId = KEY,
   previousWitness: RecoveryCheckpointWitness | null = null,
+  /** Checked at the delete's own decision point; false keeps the checkpoint (`superseded`). */
+  admit?: () => boolean,
 ): Promise<RecoveryCheckpointCleanupAttempt> {
   if (!idbAvailable()) return { outcome: 'cleared', witness: null };
 
@@ -1589,7 +1695,8 @@ export async function cleanupRecoveryCheckpoint(
             const session = tiledSessionFromRecord(record);
             return session?.checkpointId === witness!.checkpointId
               && session.tabId === witness!.tabId
-              && session.tileDocumentId === witness!.tileDocumentId;
+              && session.tileDocumentId === witness!.tileDocumentId
+              && (!admit || admit());
           });
         }
       } catch {
