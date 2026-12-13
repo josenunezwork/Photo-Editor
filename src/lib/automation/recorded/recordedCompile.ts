@@ -5,9 +5,9 @@
  *
  * `compileRecordedV1` splits the steps: role-layer steps placed by a role go
  * into one `RoleProgram` (pre layers before the reframe step, post layers
- * after it); role-layer steps placed by a box are kept as `boxLayers` (a
- * `RoleMatteExpr` cannot hold a rectangle) for the replay lane to mask by the
- * bound box; document steps become `documentSteps`. `applyConstraintsV1` turns
+ * after it); a role-layer step placed by a box goes into the same program
+ * with a `{ box }` where, and is also listed in `boxLayers` so binding can
+ * check its place lands on the canvas; document steps become `documentSteps`. `applyConstraintsV1` turns
  * steering constraints into holds, policies and binding overrides, and
  * `bindRecordedToPhotoV1` binds everything to one photo and checks every
  * precondition before a draft is made.
@@ -26,7 +26,7 @@ import {
   type RoleReframeSpec,
   type NamedRoleQuery,
 } from '@/lib/automation/generalImage/roleProgramTypes';
-import type { LayerProgram, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LayerProgram, NormRect, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { AutomationRecipe, AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { AUTOMATION_MINTED_RECIPE_TAG, isAutomationMintedStepType, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
@@ -95,6 +95,21 @@ function buildProgram(
   }));
 }
 
+/** The program `where` of a box-placed step: the same fractions, of the canvas or of a role's box. */
+function boxWhere(binding: BoxBinding): RoleMatteExpr {
+  const box = { x0: binding.x0, y0: binding.y0, x1: binding.x1, y1: binding.y1 };
+  return binding.of === 'canvas' ? { box } : { box, of: { role: binding.of.role } };
+}
+
+/** True when a role expression carries a `box` measured on a part (`of`). */
+function hasPartBox(expr: unknown): boolean {
+  if (Array.isArray(expr)) return expr.some(hasPartBox);
+  if (!expr || typeof expr !== 'object') return false;
+  const record = expr as Record<string, unknown>;
+  if ('box' in record && record.of !== undefined) return true;
+  return Object.values(record).some(hasPartBox);
+}
+
 /** Splits a recorded automation into its role tier and document tier. */
 export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCompiledPlanV1 {
   const pre: RoleLayer[] = [];
@@ -115,12 +130,10 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
     switch (step.kind) {
       case 'role-layer': {
         const binding = step.binding;
-        if (binding.kind === 'relative-box') {
-          boxLayers.push({ stepId: step.id, layer: copy(step.literal), binding: copy(binding) });
-          continue;
-        }
         let where = step.literal.where;
-        if (binding.kind === 'role') {
+        if (binding.kind === 'relative-box') {
+          where = boxWhere(binding);
+        } else if (binding.kind === 'role') {
           if ('kind' in binding.where) {
             const queryId = 'find-' + step.id;
             queries.push({ id: queryId, query: { kind: 'find', noun: binding.where.noun, count: binding.where.count } });
@@ -129,6 +142,13 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
             where = binding.where;
           }
         }
+        // After a frame step a layer runs on the framed output, where a rect is fixed canvas fractions: a box measured
+        // on a part of the source photo would land at the part's old place. Hold it until it is measured on the output.
+        if (reframeStepId !== null && ((binding.kind === 'relative-box' && binding.of !== 'canvas')
+          || hasPartBox(step.literal.where) || hasPartBox(step.literal.protect))) {
+          unrepeatable.push({ stepId: step.id, reason: 'cannot-repeat' });
+          continue;
+        }
         const target = reframeStepId === null ? pre : post;
         const limit = reframeStepId === null ? ROLE_PROGRAM_LIMITS.maxPreLayers : ROLE_PROGRAM_LIMITS.maxPostLayers;
         if (target.length >= limit) {
@@ -136,7 +156,8 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
           continue;
         }
         target.push(copy({ ...step.literal, where }) as RoleLayer);
-        layerSteps.push({ stepId: step.id, layerId: step.literal.id });
+        if (binding.kind === 'relative-box') boxLayers.push({ stepId: step.id, layer: copy(step.literal), binding: copy(binding) });
+        else layerSteps.push({ stepId: step.id, layerId: step.literal.id });
         continue;
       }
       case 'reframe': {
@@ -158,9 +179,9 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
   const roleProgram = buildProgram(automation.name, pre, reframe, post, queries, BASE_POLICIES);
   if (!roleProgram && (pre.length > 0 || post.length > 0 || reframe !== null)) {
     // The program did not validate: no role-tier step may run.
-    for (const entry of layerSteps) unrepeatable.push({ stepId: entry.stepId, reason: 'cannot-repeat' });
+    for (const entry of [...layerSteps, ...boxLayers]) unrepeatable.push({ stepId: entry.stepId, reason: 'cannot-repeat' });
     if (reframeStepId) unrepeatable.push({ stepId: reframeStepId, reason: 'cannot-repeat' });
-    return { roleProgram: null, documentSteps, boxLayers, layerSteps: [], reframeStepId: null, unrepeatable, holds: [], ignoredConstraints: [] };
+    return { roleProgram: null, documentSteps, boxLayers: [], layerSteps: [], reframeStepId: null, unrepeatable, holds: [], ignoredConstraints: [] };
   }
   return { roleProgram, documentSteps, boxLayers, layerSteps, reframeStepId, unrepeatable, holds: [], ignoredConstraints: [] };
 }
@@ -257,6 +278,8 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
         const boxIndex = boxLayers.findIndex((entry) => entry.stepId === constraint.stepId);
         if (boxIndex >= 0 && binding.kind === 'relative-box') {
           boxLayers = boxLayers.map((entry, index) => index === boxIndex ? { ...entry, binding: copy(binding) } : entry);
+          const layerId = boxLayers[boxIndex]!.layer.id;
+          mapLayer(layerId, (layer) => ({ ...layer, where: boxWhere(binding) }) as RoleLayer);
           break;
         }
         const layerId = layerIdOf(constraint.stepId);
@@ -325,6 +348,7 @@ function rolesIn(expr: RoleMatteExpr, out: Set<RoleName> = new Set(), selectionO
   else if ('ring' in expr) rolesIn(expr.ring, out, selectionOne);
   else if ('holesOf' in expr) rolesIn(expr.holesOf, out, selectionOne);
   else if ('not' in expr) rolesIn(expr.not, out, selectionOne);
+  else if ('box' in expr && expr.of) rolesIn(expr.of, out, selectionOne);
   return { roles: out, one: selectionOne };
 }
 
@@ -355,6 +379,25 @@ function boxOn(binding: BoxBinding, reference: RecordedPixelBoxV1): RecordedPixe
     height: (binding.y1 - binding.y0) * reference.height,
   };
 }
+
+/** Pixel edge of a 0..10000 rect coordinate, rounded exactly as `rectMatteAlpha` rasterises it. */
+function rectEdge(value: number, extent: number): number {
+  return Math.min(extent, Math.max(0, Math.ceil((value * extent) / 10_000 - 0.5)));
+}
+
+function rectPixelArea(rect: NormRect, size: Readonly<{ width: number; height: number }>): number {
+  const width = rectEdge(rect.right, size.width) - rectEdge(rect.left, size.width);
+  const height = rectEdge(rect.bottom, size.height) - rectEdge(rect.top, size.height);
+  return width > 0 && height > 0 ? width * height : 0;
+}
+
+function rectToPixelBox(rect: NormRect, size: RecordedStepContextV1['size']): RecordedPixelBoxV1 {
+  const x = (rect.left * size.width) / 10_000, y = (rect.top * size.height) / 10_000;
+  return { x, y, width: (rect.right * size.width) / 10_000 - x, height: (rect.bottom * size.height) / 10_000 - y };
+}
+
+/** Smallest grid a Try-on draft decides a box on; a box under one pixel here holds on every photo. */
+const RECORDED_MIN_BOX_GRID = Object.freeze({ width: 64, height: 64 });
 
 /** Smallest legible text height after binding (decision 9). */
 export const RECORDED_MIN_TEXT_PX = 8;
@@ -417,10 +460,12 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
   }
 
   let layerProgram = null as LayerProgram | null;
+  let compiledBoxHolds = [] as readonly string[];
   if (plan.roleProgram) {
     const compileContext: RoleProgramCompileContext = { sourceSha256: photo.sourceSha256, atlas: photo.atlas, tier: photo.tier ?? 'browser-only' };
     const result = compileRoleProgramToLayerProgram(plan.roleProgram, compileContext);
     layerProgram = result.program;
+    compiledBoxHolds = result.boxHolds ?? [];
     const missing = new Set<RoleName>(result.missingRequiredRoles);
     const ambiguous = new Set<RoleName>(result.ambiguousRoles ?? []);
     const layers = [...plan.roleProgram.pre, ...plan.roleProgram.post];
@@ -446,20 +491,61 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     }
   }
 
+  // The compiled rect is the single judge of a box step: the hold check and the reported placement read the rect
+  // that is written, never a second estimate of it.
   const placements: RecordedBoxPlacementV1[] = [];
+  const compiledLayers = layerProgram ? [...layerProgram.pre, ...layerProgram.post] : [];
+  const boxHeld = compiledBoxHolds.length > 0;
   for (const entry of plan.boxLayers) {
-    const reference = referenceBoxV1(entry.binding.of, context);
-    if (!reference) {
+    const of = entry.binding.of;
+    const reference = referenceBoxV1(of, context);
+    if (!reference || (of !== 'canvas' && !rolePresent(context, of.role))) {
       fail(entry.stepId, 'part-missing');
       continue;
     }
-    const box = boxOn(entry.binding, reference);
-    if (!insideCanvas(box, context.size)) {
+    // A box of a role with more than one instance lands on whichever part binds first: hold, like a role step.
+    if (of !== 'canvas' && instancesOf(context, of.role) > 1) {
+      fail(entry.stepId, 'part-ambiguous');
+      continue;
+    }
+    if (!insideCanvas(boxOn(entry.binding, reference), context.size)) {
       fail(entry.stepId, 'box-outside');
+      continue;
+    }
+    const where = compiledLayers.find((layer) => layer.id === entry.layer.id)?.where;
+    const rect = where && 'rect' in where ? where.rect : null;
+    if (boxHeld || !rect) {
+      fail(entry.stepId, of === 'canvas' ? 'box-outside' : 'part-missing');
+      continue;
+    }
+    // A post-frame layer runs on the framed output: its canvas box is checked on that grid, not the source's.
+    const isPost = layerProgram?.post.some((layer) => layer.id === entry.layer.id) === true;
+    const reframe = plan.roleProgram?.reframe ?? null;
+    const outputSize = isPost ? (reframe?.kind === 'frame' ? { width: reframe.width, height: reframe.height } : null) : null;
+    if (isPost && !outputSize) {
+      fail(entry.stepId, 'cannot-repeat');
+      continue;
+    }
+    const grids = outputSize ? [outputSize] : [context.size, photo.atlas.workingSize, photo.atlas.nativeSize];
+    const box = rectToPixelBox(rect, outputSize ?? context.size);
+    // The same thin box gets the same answer on a Try-on thumbnail and the full photo: below one pixel on the
+    // smallest grid a draft uses, it holds on every photo, as well as on any grid where it rounds to nothing.
+    if (rectPixelArea(rect, RECORDED_MIN_BOX_GRID) === 0 || grids.some((grid) => rectPixelArea(rect, grid) === 0)) {
+      fail(entry.stepId, 'box-too-thin');
       continue;
     }
     placements.push({ stepId: entry.stepId, layer: copy(entry.layer), box });
     pass(entry.stepId);
+  }
+  // A box anywhere in the program (a role step's `protect` too) that could not be placed was dropped: never run the
+  // program without it.
+  if (boxHeld && plan.boxLayers.length === 0) fail('*', 'cannot-repeat');
+  // A program with box steps that compiled to nothing would be reported ready and write nothing. Role steps alone
+  // keep main's answer: an optional layer that binds nothing is a clean skip.
+  if (layerProgram && plan.roleProgram && layerProgram.pre.length === 0 && layerProgram.post.length === 0
+    && layerProgram.reframe === null && plan.boxLayers.length > 0
+    && preconditions.every((entry) => entry.ok)) {
+    fail('*', 'part-missing');
   }
 
   const bound: AutomationRecipeStep[] = [];

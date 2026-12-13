@@ -52,24 +52,28 @@ export interface RecordedReplayDraftPhotoV1 {
   readonly steps: readonly RecordedReplayDraftStepV1[];
 }
 
-function matte(expr: MatteExpr, atlas: PartAtlas, n: number): Uint8Array | null {
+type RectAlpha = typeof import('@/lib/automation/generalImage/matteExpr').rectMatteAlpha;
+
+function matte(expr: MatteExpr, atlas: PartAtlas, n: number, rectAlpha: RectAlpha): Uint8Array | null {
+  // A fixed place: the engine's own rasteriser, so the preview covers the pixels Keep would.
+  if ('rect' in expr) return rectAlpha(expr.rect, atlas.workingSize, { x: 0, y: 0, width: atlas.workingSize.width, height: atlas.workingSize.height });
   // A part this photo does not have (no person found, say) covers nothing.
   if ('part' in expr) return atlas.listParts().includes(expr.part) ? atlas.getMask(expr, 'working') : new Uint8Array(n);
   if ('pick' in expr) return null;
   if ('union' in expr || 'intersect' in expr) {
     const items = 'union' in expr ? expr.union : expr.intersect;
-    const masks = items.map((item) => matte(item, atlas, n));
+    const masks = items.map((item) => matte(item, atlas, n, rectAlpha));
     if (masks.some((mask) => mask === null)) return null;
     const out = new Uint8Array(n).fill('union' in expr ? 0 : 255);
     for (const mask of masks as Uint8Array[]) for (let i = 0; i < n; i += 1) out[i] = 'union' in expr ? Math.max(out[i]!, mask[i]!) : Math.min(out[i]!, mask[i]!);
     return out;
   }
   if ('minus' in expr) {
-    const [a, b] = [matte(expr.minus[0], atlas, n), matte(expr.minus[1], atlas, n)];
+    const [a, b] = [matte(expr.minus[0], atlas, n, rectAlpha), matte(expr.minus[1], atlas, n, rectAlpha)];
     return a && b ? a.map((value, i) => Math.max(0, value - b[i]!)) : null;
   }
   if ('not' in expr) {
-    const a = matte(expr.not, atlas, n);
+    const a = matte(expr.not, atlas, n, rectAlpha);
     return a ? a.map((value) => 255 - value) : null;
   }
   // Rings and holes need the full matte resolver; not previewed here.
@@ -80,16 +84,17 @@ function matte(expr: MatteExpr, atlas: PartAtlas, n: number): Uint8Array | null 
 async function previewLayerProgram(program: LayerProgram, atlas: PartAtlas, pixels: RecordedRoleSampleV1): Promise<{ width: number; height: number; data: Uint8Array } | null> {
   // The pixel kernels load only when a preview is drawn.
   const { applyAdjustmentNodeToRaster } = await import('@/lib/automation/generalImage/layerProgramAdjustments');
+  const { rectMatteAlpha } = await import('@/lib/automation/generalImage/matteExpr');
   const { width, height } = pixels;
   const n = width * height;
   if (program.reframe !== null) return null;
   let raster: { width: number; height: number; data: Uint8Array } = { width, height, data: Uint8Array.from(pixels.data) };
   for (const layer of [...program.pre, ...program.post]) {
     if (layer.kind !== 'adjust') return null;
-    let alpha = matte(layer.where, atlas, n);
+    let alpha = matte(layer.where, atlas, n, rectMatteAlpha);
     if (!alpha) return null;
     if (layer.protect) {
-      const keep = matte(layer.protect, atlas, n);
+      const keep = matte(layer.protect, atlas, n, rectMatteAlpha);
       if (!keep) return null;
       alpha = alpha.map((value, i) => Math.max(0, value - keep[i]!));
     }

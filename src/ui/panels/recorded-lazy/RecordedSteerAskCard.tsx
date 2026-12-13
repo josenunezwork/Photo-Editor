@@ -1,0 +1,126 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+import { describeRecordedConstraintV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
+import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
+import {
+  askModelToUnderstandSteerV1,
+  mintRecordedSteerGrantV1,
+  recordedCompileRecipientCopyV1,
+  recordedSteerAskPromptV1,
+  type RecordedSteerModelChipV1,
+} from '@/lib/automation/recorded/recordedModelCompile';
+
+import { RECORDED_ASK_MODEL_COPY, RECORDED_ASK_SEND_COPY, RECORDED_STEER_ASK_COPY, type RecordedKeptModelRuleV1 } from './recordedSheetModel';
+import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
+
+const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
+
+function mintRunId(): string {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export function recordedModelChipLabelV1(chip: RecordedSteerModelChipV1): string {
+  return chip.constraints.map(describeRecordedConstraintV1).join(', ');
+}
+
+/**
+ * "Ask a model to understand these": recipient, the exact text (only the Not understood phrases and the rule list;
+ * no picture, no steps), Send. Each mapping comes back as a suggestion the person keeps or removes; nothing applies
+ * without Keep.
+ */
+export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }: {
+  automation: RecordedAutomationV1;
+  documentId: string;
+  phrases: readonly string[];
+  onKeep: (rule: RecordedKeptModelRuleV1) => void;
+}) {
+  const { sources, ai } = useRecordedAskSourcesV1();
+  const [sourceId, setSourceId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [offered, setOffered] = useState<readonly RecordedSteerModelChipV1[]>([]);
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => { if (sources) setSourceId((current) => current ?? sources[0]?.id ?? null); }, [sources]);
+  useEffect(() => () => abort.current?.abort(), []);
+  const source = useMemo(() => sources?.find((entry) => entry.id === sourceId) ?? null, [sources, sourceId]);
+  const prompt = phrases.length > 0 ? recordedSteerAskPromptV1(phrases) : null;
+
+  const send = () => {
+    if (!source || !prompt || busy) return;
+    const runId = mintRunId();
+    // Minted synchronously inside the click; null outside a live click, and then the ask refuses.
+    const grant = mintRecordedSteerGrantV1({ runId, documentId, source });
+    const controller = new AbortController();
+    abort.current = controller;
+    setBusy(true);
+    setMessage(null);
+    setOffered([]);
+    void askModelToUnderstandSteerV1({ automation, phrases, grant, source, ai, runId, documentId, signal: controller.signal })
+      .then((result) => {
+        if (result.status !== 'answered') { setMessage(RECORDED_STEER_ASK_COPY.gaveUp); return; }
+        setOffered(result.chips);
+        if (result.chips.length === 0) setMessage(RECORDED_STEER_ASK_COPY.noMatch);
+      })
+      .finally(() => { setBusy(false); abort.current = null; });
+  };
+
+  return (
+    <section className="space-y-1 rounded border border-border p-2">
+      <h3 className="text-[12px] text-primary">{RECORDED_STEER_ASK_COPY.title}</h3>
+      {sources && sources.length === 0 ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.noRecipient}</p> : null}
+      {sources && sources.length > 0 ? (
+        <>
+          <label className="flex items-center gap-2 text-[11px] text-secondary">
+            <span>{RECORDED_ASK_SEND_COPY.recipientLabel}</span>
+            <select
+              className="focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-primary"
+              disabled={busy}
+              onChange={(event) => setSourceId(event.currentTarget.value)}
+              value={sourceId ?? ''}
+            >
+              {sources.map((entry) => <option key={entry.id} value={entry.id}>{recordedCompileRecipientCopyV1(entry)}</option>)}
+            </select>
+          </label>
+          <p className="text-[11px] text-secondary">{RECORDED_STEER_ASK_COPY.whatIsSent}</p>
+          {prompt ? (
+            <details className="text-[11px] text-secondary">
+              <summary className="cursor-pointer">{RECORDED_ASK_SEND_COPY.showText}</summary>
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-1 text-[10px]">{prompt}</pre>
+            </details>
+          ) : null}
+          <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.turns}</p>
+          <div className="flex items-center gap-2">
+            <button className={SMALL_BUTTON} disabled={busy || !source || !prompt} onClick={send} type="button">
+              {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
+            </button>
+            {busy ? <button className={SMALL_BUTTON} onClick={() => abort.current?.abort()} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
+          </div>
+        </>
+      ) : null}
+      {offered.length > 0 ? (
+        <ul aria-label={RECORDED_STEER_ASK_COPY.suggested} className="space-y-1">
+          {offered.map((chip) => {
+            const label = recordedModelChipLabelV1(chip);
+            const drop = () => setOffered((current) => current.filter((entry) => entry !== chip));
+            return (
+              <li className="flex flex-wrap items-center gap-1 text-[11px] text-secondary" key={chip.phraseIndex}>
+                <span>{'“' + chip.phrase + '” → ' + label}</span>
+                <button
+                  aria-label={RECORDED_STEER_ASK_COPY.keep + ': ' + label}
+                  className={SMALL_BUTTON}
+                  onClick={() => { drop(); onKeep({ phrase: chip.phrase, label, constraints: chip.constraints }); }}
+                  type="button"
+                >{RECORDED_STEER_ASK_COPY.keep}</button>
+                <button aria-label={RECORDED_STEER_ASK_COPY.discard + ': ' + label} className={SMALL_BUTTON} onClick={drop} type="button">{RECORDED_STEER_ASK_COPY.discard}</button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      <p className="text-[11px] text-secondary">{RECORDED_ASK_MODEL_COPY.onDevice}</p>
+      {message ? <p className="text-[11px] text-secondary" role="status">{message}</p> : null}
+    </section>
+  );
+}

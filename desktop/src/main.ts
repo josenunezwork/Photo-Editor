@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir, totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { app, BrowserWindow, ipcMain, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell, type MenuItemConstructorOptions } from 'electron';
 
 import {
   createEmitter,
@@ -114,6 +114,42 @@ export interface OpenEventApp {
 export function registerOpenHandlers(target: OpenEventApp, router: OpenPathRouter): void {
   target.on('open-file', (event, path) => { event.preventDefault(); router.push([path]); });
   target.on('second-instance', (_event, args) => { router.push(pathsFromArgv(args.slice(1))); });
+}
+
+/** The name in the macOS app menu. Not `app.setName`: that would rename the keychain item `safeStorage` keys use. */
+export const APP_MENU_NAME = 'GIMPshop';
+/** The window event the page listens for (the same string as `OPEN_SETTINGS_EVENT` in src/ui/dialogs/accounts/settingsEntry.ts). */
+export const OPEN_SETTINGS_EVENT = 'gimpshop-open-settings';
+
+/** A fixed script, no input: tells the page to open Preferences on Accounts. */
+export function openSettingsScript(): string {
+  return `window.dispatchEvent(new Event('${OPEN_SETTINGS_EVENT}')); true`;
+}
+
+/** The app menu: "GIMPshop" with Settings… (Cmd+,), then Electron's standard File, Edit, View and Window menus. */
+export function appMenuTemplate(openSettings: () => void): MenuItemConstructorOptions[] {
+  return [
+    {
+      label: APP_MENU_NAME,
+      submenu: [
+        { label: `About ${APP_MENU_NAME}`, role: 'about' },
+        { type: 'separator' },
+        { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => openSettings() },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { label: `Hide ${APP_MENU_NAME}`, role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { label: `Quit ${APP_MENU_NAME}`, role: 'quit' },
+      ],
+    },
+    { role: 'fileMenu' },
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' },
+  ];
 }
 
 const openRouter = createOpenPathRouter();
@@ -263,6 +299,12 @@ async function run(): Promise<void> {
     }),
   });
   if (!isSmoke) window.once('ready-to-show', () => window?.show());
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(() => {
+    const target = window;
+    if (target === null || target.isDestroyed()) return;
+    target.show();
+    void target.webContents.executeJavaScript(openSettingsScript(), true).catch(() => undefined);
+  })));
 
   if (isSmoke) {
     const win = window;

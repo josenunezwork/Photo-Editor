@@ -28,10 +28,9 @@ export function toProjectRoleMethodProgram(compiled: RecordedCompiledPlanV1): Ro
   return compiled.roleProgram ? projectRoleProgram(compiled.roleProgram) : null;
 }
 
-/** Role-method only when every step is carried by the RoleProgram; otherwise the recipe batch with holds. */
+/** Role-method only when every step is carried by the RoleProgram (box-placed steps included); otherwise the recipe batch with holds. */
 export function recordedBatchRouteV1(compiled: RecordedCompiledPlanV1): RecordedBatchRouteV1 {
   const roleOnly = compiled.documentSteps.length === 0
-    && compiled.boxLayers.length === 0
     && compiled.unrepeatable.length === 0
     && toProjectRoleMethodProgram(compiled) !== null;
   return roleOnly ? 'role-method' : 'recipe-batch';
