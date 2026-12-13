@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { DesktopCliSourceV1 } from '@/lib/automation/provider/desktopCliProviderTurn';
-import { desktopCliProviderSourcesV1 } from '@/lib/automation/provider/desktopCliProviderTurn';
 import {
   renderRecordedAnnotatedImageV1,
   type RecordedAnnotatedImageV1,
@@ -17,7 +15,6 @@ import {
   mintRecordedCompileGrantV1,
   recordedCompileRecipientCopyV1,
 } from '@/lib/automation/recorded/recordedModelCompile';
-import { getPlatformHost } from '@/lib/platform/host/platformHost';
 
 import { RECORDED_PICTURE_COPY } from './recordedPictureCopy';
 import {
@@ -32,6 +29,7 @@ import {
   recordedSteerSentTextV1,
   type RecordedCheckSuggestionV1,
 } from './recordedSheetModel';
+import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
 
@@ -68,12 +66,11 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   /** The recorded photo as it was before the first step, or null when it could not be read. */
   raster?: RecordedRasterV1 | null;
 }) {
-  const ai = getPlatformHost().ai;
+  const { sources, ai } = useRecordedAskSourcesV1();
   const automation = useMemo(
     () => (mode === 'check' ? { ...draft, steps: recordedCheckViewV1(draft.steps) } : draft),
     [mode, draft],
   );
-  const [sources, setSources] = useState<readonly DesktopCliSourceV1[] | null>(null);
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [packet, setPacket] = useState<RecordedCompilePacketV1 | null | 'refused'>(null);
   const [busy, setBusy] = useState(false);
@@ -90,14 +87,8 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   );
 
   useEffect(() => {
-    let live = true;
-    void desktopCliProviderSourcesV1(ai).then((list) => {
-      if (!live) return;
-      setSources(list);
-      setSourceId((current) => current ?? list[0]?.id ?? null);
-    });
-    return () => { live = false; };
-  }, [ai]);
+    if (sources) setSourceId((current) => current ?? sources[0]?.id ?? null);
+  }, [sources]);
 
   useEffect(() => {
     if (!withPicture || !raster) {

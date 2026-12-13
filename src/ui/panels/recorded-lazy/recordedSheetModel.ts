@@ -262,6 +262,50 @@ export const RECORDED_ASK_SEND_COPY = Object.freeze({
   packRefused: 'These steps cannot be packed for a model. Save them as they are.',
 } as const);
 
+/** "Ask a model to understand these": the not understood phrases only, never a picture or the steps. */
+export const RECORDED_STEER_ASK_COPY = Object.freeze({
+  open: 'Ask a model to understand these',
+  title: 'Ask a model what these mean',
+  whatIsSent: 'What is sent: only the phrases marked Not understood and the list of rules this app knows. No photo and no steps are sent.',
+  keep: 'Keep',
+  discard: 'Remove',
+  noMatch: 'The model found no rule for these. They stay ignored.',
+  gaveUp: 'No usable answer came back. Nothing changed.',
+  suggested: 'Suggested rule',
+} as const);
+
+/** One model-mapped rule the person kept: replaces its phrase's Not understood entry. */
+export interface RecordedKeptModelRuleV1 {
+  readonly phrase: string;
+  readonly label: string;
+  readonly constraints: readonly RecordedConstraintV1[];
+}
+
+/**
+ * The steering view with kept model rules applied: each kept rule whose phrase is still Not understood takes that
+ * phrase's place (chip in, Not understood entry out). A kept rule whose phrase is gone from the text drops out.
+ */
+export function withKeptModelRulesV1(view: RecordedSteerViewV1, kept: readonly RecordedKeptModelRuleV1[]): RecordedSteerViewV1 & { readonly kept: readonly RecordedKeptModelRuleV1[] } {
+  const live = kept.filter((rule) => view.unmapped.includes(rule.phrase));
+  if (live.length === 0) return { ...view, kept: [] };
+  const phrases = new Set(live.map((rule) => rule.phrase));
+  const constraints: RecordedConstraintV1[] = [];
+  for (const constraint of view.constraints) {
+    if (constraint.kind === 'unmapped' && phrases.has(constraint.text)) continue;
+    constraints.push(constraint);
+  }
+  const seen = new Set(constraints.map(stableKey));
+  for (const rule of live) {
+    for (const constraint of rule.constraints) {
+      const key = stableKey(constraint);
+      if (seen.has(key) || constraints.length >= RECORDED_AUTOMATION_LIMITS.maxConstraints) continue;
+      seen.add(key);
+      constraints.push(constraint);
+    }
+  }
+  return { chips: view.chips, unmapped: view.unmapped.filter((text) => !phrases.has(text)), constraints, kept: live };
+}
+
 /** The one line shown after a send. Only an answer changes the steps; every other outcome leaves them as recorded. */
 export function askModelResultCopyV1(result: Readonly<{ status: string; turns: number; reason?: string }>, decided: number): string {
   switch (result.status) {

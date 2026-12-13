@@ -15,10 +15,14 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotatedImage';
 
 import { RecordedAskModelCard } from './RecordedAskModelCard';
+import { RecordedSteerAskCard } from './RecordedSteerAskCard';
 
 import {
   RECORDED_CHECK_COPY,
   RECORDED_SHEET_COPY,
+  RECORDED_STEER_ASK_COPY,
+  withKeptModelRulesV1,
+  type RecordedKeptModelRuleV1,
   needsDecisionCountV1,
   recordedAutomationFileNameV1,
   recordedAutomationFromDraftV1,
@@ -111,7 +115,9 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const [suggestions, setSuggestions] = useState<readonly RecordedCheckSuggestionV1[]>([]);
   const dropSuggestion = (stepId: string) => setSuggestions((current) => current.filter((entry) => entry.stepId !== stepId));
   const [identity] = useState(() => ({ id: recordedAutomationIdV1(Date.now(), Math.random()), createdAt: new Date().toISOString() }));
-  const steer = useMemo(() => recordedSteerViewV1(steerText, steps, removed), [steerText, steps, removed]);
+  const [keptRules, setKeptRules] = useState<readonly RecordedKeptModelRuleV1[]>([]);
+  const [askingSteer, setAskingSteer] = useState(false);
+  const steer = useMemo(() => withKeptModelRulesV1(recordedSteerViewV1(steerText, steps, removed), keptRules), [steerText, steps, removed, keptRules]);
   const undecided = needsDecisionCountV1(steps);
   const fixedPlace = useMemo(() => new Set(fixedPlaceStepIdsV1(steps)), [steps]);
   const draft = useMemo(
@@ -193,12 +199,34 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
                 >×</button>
               </li>
             ))}
+            {steer.kept.map((rule) => (
+              <li className="flex items-center gap-1 rounded-full border border-border bg-input px-2 py-0.5 text-[11px] text-primary" key={'model-' + rule.phrase}>
+                <span>{rule.label}</span>
+                <button
+                  aria-label={RECORDED_SHEET_COPY.removeRule + ': ' + rule.label}
+                  className="focus-ring text-secondary hover:text-primary"
+                  onClick={() => setKeptRules((current) => current.filter((entry) => entry !== rule))}
+                  type="button"
+                >×</button>
+              </li>
+            ))}
             {steer.unmapped.map((text, index) => (
               <li className="rounded-full border border-dashed border-border px-2 py-0.5 text-[11px] text-secondary" key={'unmapped-' + index.toString()}>
                 {'“' + text + '” · ' + RECORDED_SHEET_COPY.notUnderstood}
               </li>
             ))}
           </ul>
+        ) : null}
+        {steer.unmapped.length > 0 && !askingSteer ? (
+          <button className="focus-ring text-[11px] text-secondary underline hover:text-primary" onClick={() => setAskingSteer(true)} type="button">{RECORDED_STEER_ASK_COPY.open}</button>
+        ) : null}
+        {steer.unmapped.length > 0 && askingSteer ? (
+          <RecordedSteerAskCard
+            automation={draft}
+            documentId={documentId}
+            onKeep={(rule) => setKeptRules((current) => [...current.filter((entry) => entry.phrase !== rule.phrase), rule])}
+            phrases={steer.unmapped}
+          />
         ) : null}
         {undecided > 0 ? (
           <RecordedAskModelCard automation={draft} contexts={contexts} documentId={documentId} onDecided={setSteps} raster={raster} />
