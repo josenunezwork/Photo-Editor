@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 
+import { countNoun } from '@/lib/shell/copyFormat';
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import {
   RECORDED_REPLAY_DRAFT_COPY,
@@ -13,13 +14,13 @@ import { useRecordedReplayDraft } from './useRecordedReplayDraftState';
 export { RECORDED_PICTURE_COPY } from './recordedPictureCopy';
 
 export function tryingLabelV1(count: number): string {
-  return 'Trying on ' + count.toString() + (count === 1 ? ' photo…' : ' photos…');
+  return 'Trying on ' + countNoun(count, 'photo') + '…';
 }
 
 /** A clear error naming how many picked photos could not be opened. */
 export function unreadableLabelV1(count: number, of: number): string {
-  if (count >= of) return (of === 1 ? 'The photo could not be read.' : 'None of the ' + of.toString() + ' photos could be read.') + ' Try JPEG or PNG files.';
-  return count.toString() + ' of ' + of.toString() + ' photos could not be read and were skipped.';
+  if (count >= of) return (of === 1 ? 'The photo could not be read.' : 'None of the ' + countNoun(of, 'photo') + ' could be read.') + ' Try JPEG or PNG files.';
+  return 'Skipped ' + countNoun(count, 'photo') + ' that could not be read.';
 }
 
 const THUMB_EDGE = 160;
