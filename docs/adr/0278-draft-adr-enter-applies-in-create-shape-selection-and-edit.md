@@ -1,4 +1,4 @@
-# Draft ADR: Enter applies in Create Shape Selection and Edit Anchor
+# ADR 0278 — Draft ADR: Enter applies in Create Shape Selection and Edit Anchor
 
 Status: draft (u-shapeapply). Product decision taken under the owner's delegation (2026-12-13): Enter applies when
 the values are valid.

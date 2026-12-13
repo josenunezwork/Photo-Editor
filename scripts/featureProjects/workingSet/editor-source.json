@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f8c641776f456227e7602acecc5862498aef5e09",
-  "editorRevision": "f8c641776f456227e7602acecc5862498aef5e09",
+  "qualifiedBase": "e9cbb25413aa9f6b22655c8d68bad7a931353f8d",
+  "editorRevision": "e9cbb25413aa9f6b22655c8d68bad7a931353f8d",
   "files": [
     {
       "path": "index.html",
@@ -15126,8 +15126,8 @@
     },
     {
       "path": "src/ui/dialogs/AboutDialog.tsx",
-      "sha256": "90dec1373e5a7b77d9af2199fc008770f9d23cd8c65678e27f393aa195704a57",
-      "bytes": 1153
+      "sha256": "171fb121adc4f907d81ea5858cd7f5e08ea3fe25230faa5cdbe6f819e85286a9",
+      "bytes": 2615
     },
     {
       "path": "src/ui/dialogs/ClearHistoryDialog.tsx",
@@ -15346,8 +15346,8 @@
     },
     {
       "path": "src/ui/dialogs/SizeOnlyDialog.tsx",
-      "sha256": "cbbd811bf4357dcf09c07f1341d83776acf599d40ae2967ea89c65d6a6579e21",
-      "bytes": 6311
+      "sha256": "6c68752b77c069bac601fc08b33580308b23313eea5ebaf34b111f62ce198a90",
+      "bytes": 7071
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.copy.ts",
@@ -16236,8 +16236,8 @@
     },
     {
       "path": "src/ui/layout/shape-selection-lazy/ShapeSelectionDialog.tsx",
-      "sha256": "faa899298996261b8ca2a718af431cada81d476c43b68c97a1ac548adaade8ac",
-      "bytes": 9679
+      "sha256": "3dfa8146bbc735f62b9a25522fd46793d20e4bb3f56b73a820729953c40889fd",
+      "bytes": 10288
     },
     {
       "path": "src/ui/layout/shape-selection-lazy/shapeSelectionModel.ts",
@@ -16246,8 +16246,8 @@
     },
     {
       "path": "src/ui/layout/shapeSelectionCopy.ts",
-      "sha256": "f17b6940fdece2206223c4fea8970e2840d5179d763404390311aee4205edaf9",
-      "bytes": 1900
+      "sha256": "c5c864ba5e283759e8fd6ed9981a3c2fdb4e54c3c1cb3b0cc93b7c796040faa8",
+      "bytes": 1869
     },
     {
       "path": "src/ui/layout/toolGeometryDraftCopy.ts",
@@ -16311,8 +16311,8 @@
     },
     {
       "path": "src/ui/layout/vector-anchor-geometry-lazy/VectorAnchorGeometryDialog.tsx",
-      "sha256": "8ab4dd5bc3d436cf49d6272f6cfb327e2a7f2d8e901d5986fb8ae429ddf872df",
-      "bytes": 10027
+      "sha256": "a4d69035d0f3b5cdcf5837e8d4e5d97575d18bcdce72e0ba1c7a3b3e2efe3c1f",
+      "bytes": 10602
     },
     {
       "path": "src/ui/layout/vector-anchor-geometry-lazy/vectorAnchorGeometryModel.ts",
@@ -16321,8 +16321,8 @@
     },
     {
       "path": "src/ui/layout/vectorAnchorGeometryCopy.ts",
-      "sha256": "2dbca80c276f8942bccd7d01f14a587a42a95718994def55d486e7394623fa43",
-      "bytes": 2089
+      "sha256": "313f37848711c1bc6eb8902c82d7947d8ad8b09e54f1e442f435a680255f76fe",
+      "bytes": 2058
     },
     {
       "path": "src/ui/panels/AutomationPanel.tsx",
