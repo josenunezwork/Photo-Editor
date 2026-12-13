@@ -3,9 +3,9 @@ import { createFallbackCataloguePorts, runRoleProgramPhoto } from './catalogueLa
 import type { Raster } from './layerProgramTypes';
 import { buildCatalogueFramingRoleProgram } from './roleProgram';
 import type { RoleLayer, RoleMatteExpr, RoleProgram } from './roleProgramTypes';
-import { recordedBatchRouteV1, toProjectRoleMethodProgram } from '../recorded/recordedBatch';
-import { compileRecordedV1 } from '../recorded/recordedCompile';
-import type { RecordedAutomationV1 } from '../recorded/recordedAutomationTypes';
+import { recordedBatchRouteV1, toProjectRoleMethodProgram } from '@/lib/automation/recorded/recordedBatch';
+import { compileRecordedV1 } from '@/lib/automation/recorded/recordedCompile';
+import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 
 const SIZE = 100;
 const framing = buildCatalogueFramingRoleProgram({ name: 'Box', width: 300, height: 300, margin: 0.08, removeCornerMarks: false });
@@ -44,7 +44,7 @@ describe('fable review: rec-rectmask', () => {
   });
 
   it('F2 a protect box on a grounded product is kept out of the edit', async () => {
-    const { result, changed, count } = await run(program({ box: { x0: 0, y0: 0, x1: 1, y1: 1 } },
+    const { changed } = await run(program({ box: { x0: 0, y0: 0, x1: 1, y1: 1 } },
       { box: { x0: 0, y0: 0, x1: 1, y1: 1 }, of: { role: 'subject' } }));
     expect(changed(50, 50)).toBe(false);
   });
