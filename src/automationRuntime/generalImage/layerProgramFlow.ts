@@ -69,6 +69,7 @@ import {
   layerProgramFindingTarget,
   partitionProgramAroundLayer,
   parseGeneralImageLayerProgramReply,
+  layerProgramCarriesRect,
   parseLayerProgram,
   parseMatteExpr,
   parsePartRef,
@@ -1045,6 +1046,14 @@ export function contactShadowBoxesFor(scene: LayerProgramWireScene): Readonly<{ 
  * to L2's `executeLayerProgram` and L1's `runSource` (which require `alpha`/`band` to match `roi`
  * and include the surround ring inside the crop).
  */
+/**
+ * Re-parses a host-built candidate (repair splice, retained local layers) of `base`. A `{ rect }` is admitted only when
+ * `base` already carried one, i.e. was compiled on-device from a role method or recorded automation.
+ */
+export function reparseHostLayerProgram(candidate: LayerProgram, base: LayerProgram): LayerProgram | null {
+  return parseLayerProgram(candidate, { allowRect: layerProgramCarriesRect(base) });
+}
+
 export function adaptResolveMatteForRunner(baseResolveMatte: ResolveMatteFn = defaultResolveMatte): ResolveMatteFn {
   return (where, protect, atlas, grid) => {
     const resolved = baseResolveMatte(where, protect, atlas, grid);
@@ -2846,7 +2855,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const lastLayer = localLayers.reduce((index, layer, i) => memberIds.has(layer.id) || layer.id === localId ? i : index, -1);
     localLayers.splice(lastLayer + 1, 0, paidLayer);
     const candidate = { ...repaired, intent: local.intent, [evidence.section]: localLayers };
-    return parseLayerProgram(candidate) ? { program: candidate, localId } : null;
+    return reparseHostLayerProgram(candidate, local) ? { program: candidate, localId } : null;
   };
   let pendingPaidRepair: PendingPaidRepair | null = null;
   let resumedLocalExecution: LayerProgramExecutionResult | undefined;
@@ -3590,7 +3599,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       attemptId: nextAttemptId(), layerId, rung: 'source:generative', sourceKind: 'source:generative', outcome: 'applied', costMicros: 0,
     });
     const repaired = spliceLayerProgramRepair(program, layerId, [{ ...layer, source, detail: 'none' }], [], null, attempt);
-    if (!parseLayerProgram(repaired)) return trace('program', 'The regional repair could not be built.');
+    if (!reparseHostLayerProgram(repaired, program)) return trace('program', 'The regional repair could not be built.');
     const secondDraft = secondDraftLayer === layerId;
     // A second draft asks for a wider zone: a refused or losing first draft most often left a ring or a shadow at its edge.
     const removalZone = buildPaidRemovalZoneForLayer(active, layer, roi, core, admitted, secondDraft ? SECOND_DRAFT_HALO_PX : undefined);
@@ -3713,7 +3722,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         say: (doubt.note.trim() || 'Clean the leftover the paid removal left.').slice(0, 240) })]),
       attempts: Object.freeze([...current.attempts, attempt]),
     });
-    if (!parseLayerProgram(repaired)) {
+    if (!reparseHostLayerProgram(repaired, current)) {
       paidCache.discard(source);
       return false;
     }
@@ -5754,7 +5763,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 item.kind === 'patch' && item.over && removed.has(item.over) ? { ...item, over: evidence.layer.id } : item),
               intent: repaired.intent.map(item => removed.has(item.layerId) ? { ...item, layerId: evidence.layer.id } : item) };
             }
-            if (!parseLayerProgram(repaired)) continue;
+            if (!reparseHostLayerProgram(repaired, program)) continue;
             if ((evidence.memberLayerIds || evidence.protectedClippedPixels) && !withRetainedLocalLayers(evidence, repaired, program)) continue;
             const removalZone = evidence.surgicalScope
               ? null
@@ -6156,7 +6165,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           postPaidRefineSpent = true;
           const attemptId = nextAttemptId();
           const repaired = applyHostRepairStep(activeProgram, step, refinement.doubt, attemptId);
-          if (repaired === activeProgram || !parseLayerProgram(repaired)) return completed;
+          if (repaired === activeProgram || !reparseHostLayerProgram(repaired, activeProgram)) return completed;
           input.onRepairStarted?.();
           findings.recordRung(refinement.doubt, step.rung);
           lastRepairTargetDoubt = refinement.doubt;
@@ -6556,7 +6565,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }
       const repaired = applyHostRepairStep(program, step, repairDoubt, attemptId);
       const collar = step.rung === MARK_COLLAR_RUNG ? collars.get(step.layerId) : undefined;
-      if (repaired === program || !parseLayerProgram(repaired) || (step.rung === MARK_COLLAR_RUNG && !collar)) {
+      if (repaired === program || !reparseHostLayerProgram(repaired, program) || (step.rung === MARK_COLLAR_RUNG && !collar)) {
         const reason = repaired === program ? 'The local repair could not be built.' : describeLayerProgramRejection(repaired);
         program = recordLayerProgramAttempt(program, {
           attemptId, layerId: step.layerId, rung: step.rung, sourceKind: 'host:repair', outcome: 'refused', reason, costMicros: 0,
