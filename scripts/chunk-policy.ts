@@ -671,8 +671,8 @@ export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/automation/jobs/automationJobCriticDigest.ts',
   'src/ui/automation/jobs/AutomationJobCriticDisclosure.tsx',
   'src/ui/automation/jobs/automationJobSeriesCopy.ts',
-  'src/ui/automation/jobs/automationJobTargetResults.ts',
-  'src/ui/automation/jobs/automationJobTargetResultsCopy.ts',
+  // automationJobTargetResults(.ts|Copy.ts) are pinned to `target-results-snapshot` in vite.config.ts: the review
+  // chunk imports them, and here they made it statically load this whole dialog.
   'src/ui/automation/jobs/useAutomationJobTargetResults.ts',
   'src/ui/automation/jobs/interactiveRunCheckpointReview.ts',
   'src/ui/automation/jobs/interactiveRunCheckpointReviewCopy.ts',
