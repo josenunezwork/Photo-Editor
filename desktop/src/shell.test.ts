@@ -745,13 +745,13 @@ describe('quit and smoke (main process)', () => {
     expect(electron.appendSwitch.mock.calls[0]?.[1]).toMatch(/^--max-old-space-size=\d+$/u);
   });
 
-  it('hides every window before the stops start, waits for them, then quits once', async () => {
+  it('hides every window before the stops start, waits for them, then exits once', async () => {
     const { createStopThenQuitHandler } = await import('./main');
     const log: string[] = [];
     let finishStop = () => undefined as void;
     const stop = vi.fn(() => { log.push('stop'); return new Promise<void>((resolve) => { finishStop = resolve; }); });
-    const quit = vi.fn(() => { log.push('quit'); });
-    const handler = createStopThenQuitHandler({ stop, hideWindows: () => { log.push('hide'); }, quit });
+    const exit = vi.fn((code: number) => { log.push(`exit ${String(code)}`); });
+    const handler = createStopThenQuitHandler({ stop, hideWindows: () => { log.push('hide'); }, app: { exit } });
 
     const first = event();
     handler(first);
@@ -761,24 +761,22 @@ describe('quit and smoke (main process)', () => {
     handler(second);
     expect(second.preventDefault).toHaveBeenCalledTimes(1);
     expect(stop).toHaveBeenCalledTimes(1);
-    expect(quit).not.toHaveBeenCalled();
+    expect(exit).not.toHaveBeenCalled();
 
     finishStop();
-    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
-    expect(log).toEqual(['hide', 'stop', 'quit']);
-    const last = event();
-    handler(last);
-    expect(last.preventDefault).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(1));
+    expect(log).toEqual(['hide', 'stop', 'exit 0']);
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
-  it('still quits when a stop rejects, and runs every section stop through stopSections', async () => {
+  it('still exits when a stop rejects, and runs every section stop through stopSections', async () => {
     const { createStopThenQuitHandler } = await import('./main');
     const stops = [vi.fn(async () => { throw new Error('x'); }), vi.fn(async () => undefined)];
     const loaded = { names: stops.map((_, index) => `s${String(index)}`), sections: new Map(stops.map((stopFn, index) => [`s${String(index)}`, { stop: stopFn }])) } as unknown as LoadedSections;
-    const quit = vi.fn();
-    createStopThenQuitHandler({ stop: () => stopSections(loaded), hideWindows: vi.fn(), quit })(event());
-    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
+    const exit = vi.fn();
+    createStopThenQuitHandler({ stop: () => stopSections(loaded), hideWindows: vi.fn(), app: { exit } })(event());
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(1));
+    expect(exit).toHaveBeenCalledWith(0);
     for (const stopFn of stops) expect(stopFn).toHaveBeenCalledTimes(1);
   });
 
