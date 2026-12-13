@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 /** Every user-visible string of the pixel provenance dialog, in plain words. */
 export const PIXEL_PROVENANCE_COPY = {
   title: 'Pixel provenance',
@@ -17,11 +19,11 @@ export const PIXEL_PROVENANCE_COPY = {
   contributionTitle: (deltaE: string): string => `Change in color, ΔE ${deltaE}`,
   tableLabel: (layer: string): string => `Pixel provenance for ${layer}`,
   tableCaption: (layer: string): string => `Color after each step for ${layer}`,
-  quietRun: (count: number): string => `${count} steps, no visible change (ΔE below 1.00)`,
+  quietRun: (count: number): string => `${countNoun(count, 'step')}, no visible change (ΔE below 1.00)`,
   stageCap: (evaluated: number, planned: number): string =>
-    `Step limit reached: ${evaluated} of ${planned} steps were checked. The rest were not ranked.`,
+    `Step limit reached: ${evaluated} of ${countNoun(planned, 'step')} were checked. The rest were not ranked.`,
   headline: (label: string, layer: string, deltaE: string): string =>
     `${label} on “${layer}” moved this pixel most (ΔE ${deltaE}).`,
-  layerCount: (count: number): string => `${count} ${count === 1 ? 'step' : 'steps'}`,
+  layerCount: (count: number): string => countNoun(count, 'step'),
   agentPlace: (marker: string, stage: string, layer: string): string => `${marker} made “${stage}” on “${layer}”.`,
 } as const;
