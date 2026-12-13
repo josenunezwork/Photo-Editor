@@ -188,7 +188,7 @@ export function exportEstimateEligibility(
   }
   return {
     eligible: true,
-    reason: 'Measured from a full-resolution compositor snapshot using the selected encoder settings.',
+    reason: 'Measured from the full-size image with these settings.',
   };
 }
 
