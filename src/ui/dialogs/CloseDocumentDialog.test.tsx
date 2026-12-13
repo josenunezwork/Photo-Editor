@@ -51,7 +51,7 @@ describe('CloseDocumentDialog', () => {
     expect(actions.every((action) => action.className.includes('md:min-h-8'))).toBe(true);
     expect(actions.every((action) => action.className.includes('whitespace-nowrap'))).toBe(true);
 
-    await user.click(screen.getByRole('button', { name: 'Close without saving' }));
+    await user.click(screen.getByRole('button', { name: 'Close Without Saving' }));
     expect(resolve).toHaveBeenCalledWith('discard');
   });
 
@@ -66,7 +66,7 @@ describe('CloseDocumentDialog', () => {
     const copy = screen.getByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy });
     expect(copy.className).toContain('bg-action');
     expect(copy.parentElement?.lastElementChild).toBe(copy);
-    expect(screen.getByRole('button', { name: 'Close without saving' }).className).not.toContain('bg-danger-action');
+    expect(screen.getByRole('button', { name: 'Close Without Saving' }).className).not.toContain('bg-danger-action');
     await user.click(copy);
     expect(resolve).toHaveBeenCalledWith('save-copy');
     expect(resolve).not.toHaveBeenCalledWith('discard');
@@ -106,9 +106,12 @@ describe('CloseDocumentDialog', () => {
     render(<CloseDocumentDialog request={{ canSave: false, canSwitchToSave: true, resolve, title: 'Inactive' }} />);
 
     expect(screen.getByRole('alertdialog').textContent).toContain(CLOSE_DOCUMENT_DIALOG_COPY.description('Inactive'));
-    expect(screen.getByRole('alertdialog').textContent).toContain(CLOSE_DOCUMENT_DIALOG_COPY.switchToSave);
-    expect(screen.queryByRole('button', { name: 'Save and Close' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Switch to Tab to Save' }));
+    expect(screen.getByRole('alertdialog').textContent).toContain(CLOSE_DOCUMENT_DIALOG_COPY.switchToSave('Inactive'));
+    const text = screen.getByRole('alertdialog').textContent ?? '';
+    expect(text).toContain('another tab');
+    expect(text).not.toContain('recheck');
+    expect(screen.queryByRole('button', { name: 'Switch to Tab to Save' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save and Close' }));
     expect(resolve).toHaveBeenCalledWith('switch-to-save');
   });
 });
@@ -118,7 +121,7 @@ it('offers keeping work or saving when local storage is full, with no destructiv
   const user = userEvent.setup();
   render(<CloseDocumentDialog request={{ canSave: true, storagePressure: true, resolve, title: 'Photo' }} />);
   expect(screen.getByText(DOCUMENT_PAGING_COPY.unavailable)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Close without saving' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Close Without Saving' })).toBeNull();
   expect(screen.getByRole('button', { name: DOCUMENT_PAGING_COPY.saveAndClose })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: DOCUMENT_PAGING_COPY.keepWorking }));
   expect(resolve).toHaveBeenCalledWith('cancel');

@@ -2,6 +2,10 @@ import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 /** A download request keeps the close decision with the person. */
 export const CLOSE_DOCUMENT_DIALOG_COPY = {
+  title: 'Close Document',
+  closeWithoutSaving: 'Close Without Saving',
+  saveAndClose: 'Save and Close',
+  cancel: 'Cancel',
   leaveTitle: 'Leave the Editor?',
   leaveWithoutSaving: 'Leave Without Saving',
   leaveDescription: (title: string) => `“${title}” has unsaved changes. If you leave, the tab stays open.`,
@@ -18,5 +22,5 @@ export const CLOSE_DOCUMENT_DIALOG_COPY = {
   },
   copyFailed: 'The copy could not be saved. Your document is still open.',
   copyChanged: 'The document changed. Review it before saving a copy.',
-  switchToSave: 'Switch to this tab to recheck its opened file, then save and close it.',
+  switchToSave: (title: string) => `“${title}” is in another tab. Save and Close switches to it, saves its file, then closes it.`,
 } as const;

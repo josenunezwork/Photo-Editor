@@ -21,8 +21,6 @@ export interface CloseDocumentRequest {
   title: string;
 }
 
-const CLOSE_WITHOUT_SAVING_LABEL = 'Close without saving';
-
 /** Memoised on `request`, so CanvasView's other renders skip the closed dialog. */
 export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }: { request: CloseDocumentRequest | null }) {
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
@@ -33,7 +31,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
   const title = request?.title ?? lastTitleRef.current;
 
   const lines = request?.saveToProject ? [] : request?.canSave === false && request.canSwitchToSave
-    ? [CLOSE_DOCUMENT_DIALOG_COPY.switchToSave]
+    ? [CLOSE_DOCUMENT_DIALOG_COPY.switchToSave(title)]
     : request?.canSave === false
     ? [CLOSE_DOCUMENT_DIALOG_COPY.noFile, CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice]
     : [];
@@ -57,7 +55,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
   const discardButton = (
     <button
       aria-label={request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveWithoutSaving
-        : request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : CLOSE_WITHOUT_SAVING_LABEL}
+        : request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : CLOSE_DOCUMENT_DIALOG_COPY.closeWithoutSaving}
       className={savePrimary
         ? `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-danger bg-input px-3 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-danger-surface`
         : `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`}
@@ -65,7 +63,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
       type="button"
     >
       {request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveWithoutSaving
-        : request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : 'Close Without Saving'}
+        : request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : CLOSE_DOCUMENT_DIALOG_COPY.closeWithoutSaving}
     </button>
   );
 
@@ -81,7 +79,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
       open={request !== null}
       role={CONFIRM_DIALOG_ACCESSIBILITY.role}
       showCloseButton={CONFIRM_DIALOG_ACCESSIBILITY.showCloseButton}
-      title={request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveTitle : 'Close Document'}
+      title={request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveTitle : CLOSE_DOCUMENT_DIALOG_COPY.title}
     >
       <div className={DIALOG_FOOTER_CLASS + ' mt-4 flex-wrap'}>
         {savePrimary && (!request?.storagePressure || request.feedback === CLOSE_DOCUMENT_DIALOG_COPY.copyRequested) ? discardButton : null}
@@ -91,7 +89,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
           ref={cancelButtonRef}
           type="button"
         >
-          {request?.storagePressure ? DOCUMENT_PAGING_COPY.keepWorking : 'Cancel'}
+          {request?.storagePressure ? DOCUMENT_PAGING_COPY.keepWorking : CLOSE_DOCUMENT_DIALOG_COPY.cancel}
         </button>
         {request?.saveToProject ? (
           <button className={primaryClass} onClick={() => request.resolve('save-to-project')} type="button">
@@ -99,12 +97,12 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
           </button>
         ) : request?.canSave ? (
           <button className={primaryClass} onClick={() => request.resolve('save')} type="button">
-            {request?.storagePressure ? DOCUMENT_PAGING_COPY.saveAndClose : 'Save and Close'}
+            {request?.storagePressure ? DOCUMENT_PAGING_COPY.saveAndClose : CLOSE_DOCUMENT_DIALOG_COPY.saveAndClose}
           </button>
         ) : null}
         {!request?.saveToProject && request?.canSave === false && request.canSwitchToSave ? (
           <button className={primaryClass} onClick={() => request.resolve('switch-to-save')} type="button">
-            Switch to Tab to Save
+            {CLOSE_DOCUMENT_DIALOG_COPY.saveAndClose}
           </button>
         ) : null}
         {!request?.saveToProject && request?.canSave === false && !request.canSwitchToSave && request.canSaveCopy !== false ? (
