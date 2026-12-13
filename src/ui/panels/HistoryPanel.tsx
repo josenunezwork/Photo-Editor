@@ -1110,7 +1110,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
         ) : null}
       </div>
       {recordedSession ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-1" data-history-recording-row="">
+        <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" data-history-recording-row="">
           <Suspense fallback={null}>
             <RecordedAutomationHost onEnd={() => setRecordedSession(null)} session={recordedSession} />
           </Suspense>
