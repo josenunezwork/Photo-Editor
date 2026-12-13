@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "af01b15cc23afa3e1edb2b32d251561a5465727d",
-  "editorRevision": "af01b15cc23afa3e1edb2b32d251561a5465727d",
+  "qualifiedBase": "65224fc2abb87c16c31eba7113c3d360e6aefb52",
+  "editorRevision": "65224fc2abb87c16c31eba7113c3d360e6aefb52",
   "files": [
     {
       "path": "index.html",
@@ -10016,8 +10016,8 @@
     },
     {
       "path": "src/lib/platform/host/desktopBridgeContract.ts",
-      "sha256": "8391404b7c7baaec5c7bba3b12f283fce8d9b5c66a2014c17f61311448f2f3d5",
-      "bytes": 49560
+      "sha256": "41fe7cdce85dc5e1353a8329d99e5e98974cb22778d596da6dd04533c5644d8d",
+      "bytes": 50132
     },
     {
       "path": "src/lib/platform/host/desktopPlatformHost.ts",
@@ -10886,8 +10886,8 @@
     },
     {
       "path": "src/lib/shell/shortcutLabels.ts",
-      "sha256": "2afe42dc480a04f45a026a9ffcd50150f9c52a8a1cb26f1017d0c5fade89621c",
-      "bytes": 7082
+      "sha256": "97eba6f2d2c36b170efb085c8ffef8c7d002a7fecf515b580675df35f8c5be21",
+      "bytes": 7291
     },
     {
       "path": "src/lib/shell/statusBar.ts",
@@ -16081,13 +16081,13 @@
     },
     {
       "path": "src/ui/layout/MenuBar.menuTreePin.json",
-      "sha256": "3f066fd34cf4b59b95d399a71bac9d1aced0786f5183b8597151ff6c86c1c3c4",
-      "bytes": 270217
+      "sha256": "29261460ecd21caec4af12df6b82288f2da2203f92d4d36416a6c0c10f347c8a",
+      "bytes": 270780
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "73973254790530b345911fd05060e6b5fe9a08403399b28e3c0b06ed062254e9",
-      "bytes": 244849
+      "sha256": "580c0ee6006b91f7a3fb59b3ce0214665535c119754584276c45ca1e794ba121",
+      "bytes": 247107
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
