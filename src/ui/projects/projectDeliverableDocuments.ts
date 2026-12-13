@@ -20,18 +20,6 @@ export function projectDeliverableDocuments(
 const isRejected = (ref: LibraryDocumentRef) => ref.flag === 'reject';
 
 /**
- * The photos the delivery bar compares with the last export. A culled reject that was never exported was left out on
- * purpose (one-click Export and the dialog's "All except rejects"), so it is not "changed"; one already exported still is.
- */
-export function projectDeliveryDiffDocuments(
-  documents: readonly LibraryDocumentRef[],
-  lookStates: ReadonlyMap<string, ProjectPhotoLookState> | undefined,
-  heads: Pick<ProjectDeliveryHeads, 'heads'>,
-): readonly LibraryDocumentRef[] {
-  return projectDeliverableDocuments(documents, lookStates).filter(ref => !isRejected(ref) || heads.heads[ref.id] !== undefined);
-}
-
-/**
  * The one-click export leaves culled rejects out when the photos hold both rejects and others, as the export dialog's
  * "All except rejects" default does. All rejects, or none, export as before. `rejectsLeftOut` is how many went.
  */
@@ -42,6 +30,21 @@ export function withoutCulledRejects(documents: readonly LibraryDocumentRef[]): 
   const kept = documents.filter(ref => !isRejected(ref));
   return kept.length === 0 || kept.length === documents.length ? { documents, rejectsLeftOut: 0 }
     : { documents: kept, rejectsLeftOut: documents.length - kept.length };
+}
+
+/**
+ * The photos the delivery bar compares with the last export. Built on withoutCulledRejects so it never drifts from
+ * one-click Export: a culled reject that was never exported was left out on purpose, so it is not "changed"; one
+ * already exported still is. When every photo is a reject nothing is culled, so all of them count.
+ */
+export function projectDeliveryDiffDocuments(
+  documents: readonly LibraryDocumentRef[],
+  lookStates: ReadonlyMap<string, ProjectPhotoLookState> | undefined,
+  heads: Pick<ProjectDeliveryHeads, 'heads'>,
+): readonly LibraryDocumentRef[] {
+  const deliverable = projectDeliverableDocuments(documents, lookStates);
+  const delivered = new Set(withoutCulledRejects(deliverable).documents);
+  return deliverable.filter(ref => delivered.has(ref) || heads.heads[ref.id] !== undefined);
 }
 
 /**

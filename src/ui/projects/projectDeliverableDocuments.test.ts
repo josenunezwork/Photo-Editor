@@ -37,4 +37,10 @@ describe('one-click export leaves culled rejects out', () => {
     const heads = { heads: { a: 'x', c: 'x', d: 'x' } };
     expect(projectDeliveryDiffDocuments(docs, undefined, heads).map(ref => ref.id)).toEqual(['a', 'c', 'd']);
   });
+  it('the delivery diff offers never-exported rejects when every photo is a reject, as one-click Export delivers them', () => {
+    const docs = [photo('r1', 'reject'), photo('r2', 'reject'), photo('r3', 'reject'), photo('r4', 'reject')];
+    const heads = { heads: { r1: 'x', r2: 'x', r3: 'x' } };
+    expect(withoutCulledRejects(docs).documents.map(ref => ref.id)).toContain('r4');
+    expect(projectDeliveryDiffDocuments(docs, undefined, heads).map(ref => ref.id)).toEqual(['r1', 'r2', 'r3', 'r4']);
+  });
 });
