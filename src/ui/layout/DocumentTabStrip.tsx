@@ -1,4 +1,4 @@
-import { useHistoryRecordingStore } from '@/ui/panels/HistoryPanelRecording';
+import { tieHistoryRecordingTab, useHistoryRecordingStore } from '@/ui/panels/HistoryPanelRecording';
 import { ChevronLeft, ChevronRight, FilePlus2, Files, X } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
@@ -61,6 +61,16 @@ export function DocumentTabStrip() {
   const operationFocusOriginRef = useRef<HTMLElement | null>(null);
   const mountedRef = useRef(true);
   const transitionBusy = busy || operationPending;
+  const recordingDocumentId = useHistoryRecordingStore((state) => state.documentId);
+  const recordingTabId = useHistoryRecordingStore((state) => state.tabId);
+  // Tie the recording to the tab that shows its document when recording begins, so the
+  // pill stays with that tab after another tab is made active.
+  useEffect(() => {
+    if (recordingDocumentId && !recordingTabId && activeTabId && recordingDocumentId === activeDocumentId) {
+      tieHistoryRecordingTab(recordingDocumentId, activeTabId);
+    }
+  }, [activeDocumentId, activeTabId, recordingDocumentId, recordingTabId]);
+  const recordingTab = recordingDocumentId && recordingTabId ? tabs.find((tab) => tab.id === recordingTabId) : undefined;
 
   activeTabIdRef.current = activeTabId;
   tabsRef.current = tabs;
@@ -344,6 +354,22 @@ export function DocumentTabStrip() {
                 <span className="min-w-0 truncate">{shortenName(baseTitle, DOCUMENT_TAB_STRIP_COPY.nameMax)}</span>
                 {suffix ? <span className="shrink-0">{suffix}</span> : null}
               </button>
+              {recordingTab?.id === tab.id ? (
+                <DocumentRecordingPill
+                  onShow={(origin) => {
+                    const focusHistory = () => useEditorStore.getState().focusPanel('history');
+                    if (!actions || tab.id === activeTabIdRef.current) {
+                      focusHistory();
+                      return;
+                    }
+                    void runStripOperation(async () => {
+                      await recovery.run('switch', tab.id, (observer) => actions.switchDocumentTab(tab.id, observer));
+                      focusHistory();
+                    }, origin);
+                  }}
+                  tabTitle={tab.title}
+                />
+              ) : null}
               <button
                 aria-label={`Close ${tab.title}${tabDirty ? ', unsaved changes' : ''}`}
                 className="focus-ring mr-1 grid h-5 w-5 shrink-0 place-items-center rounded text-muted opacity-70 transition-colors duration-150 ease-pro hover:bg-active hover:text-primary group-hover:opacity-100 focus:opacity-100"
@@ -429,27 +455,33 @@ export function DocumentTabStrip() {
         onDismiss={(view) => {
           if (recovery.dismiss(view.attempt)) tabRefs.current.get(activeTabIdRef.current)?.focus();
         }} />
-      <DocumentRecordingPill />
+      {recordingDocumentId && !recordingTab ? (
+        <div className="flex shrink-0 items-center px-1">
+          <DocumentRecordingPill onShow={() => useEditorStore.getState().focusPanel('history')} />
+        </div>
+      ) : null}
     </nav>
   );
 }
 
-/** While the History panel is recording, a small pill keeps that visible from any panel and brings History forward. */
-function DocumentRecordingPill() {
-  const recording = useHistoryRecordingStore((state) => state.documentId !== null);
-  if (!recording) return null;
+/**
+ * While the History panel is recording, a small pill keeps that visible from any panel.
+ * It sits on the recording document's tab, names it, and brings that tab and History forward.
+ */
+function DocumentRecordingPill({ onShow, tabTitle }: { onShow: (origin: HTMLElement) => void; tabTitle?: string }) {
+  const action = tabTitle ? `Recording in ${tabTitle}: show it and History to stop or cancel` : DOCUMENT_TAB_STRIP_COPY.recordingAction;
   return (
-    <div className="flex shrink-0 items-center px-1">
-      <button
-        aria-label={DOCUMENT_TAB_STRIP_COPY.recordingAction}
-        className="focus-ring inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium text-primary hover:bg-hover"
-        onClick={() => useEditorStore.getState().focusPanel('history')}
-        title={DOCUMENT_TAB_STRIP_COPY.recordingAction}
-        type="button"
-      >
-        <span aria-hidden="true" className="h-2 w-2 rounded-full bg-danger-action" />
-        {DOCUMENT_TAB_STRIP_COPY.recording}
-      </button>
-    </div>
+    <button
+      aria-label={action}
+      className="focus-ring mr-0.5 inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-primary hover:bg-hover"
+      data-recording-pill={tabTitle ? 'tab' : 'strip'}
+      onClick={(event) => onShow(event.currentTarget)}
+      tabIndex={tabTitle ? -1 : 0}
+      title={action}
+      type="button"
+    >
+      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-danger-action" />
+      {DOCUMENT_TAB_STRIP_COPY.recording}
+    </button>
   );
 }
