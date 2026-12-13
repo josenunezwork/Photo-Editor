@@ -1,0 +1,8 @@
+{
+  "lane": "u-rectedge",
+  "files": [
+    "src/lib/automation/generalImage/roleProgram.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "compileRoleProgramToLayerProgram's { box } leaf now adds a boxHolds entry (instead of writing a clamped or empty place) when a write box leaves the photo by more than half a pixel, or rasterises to no pixel, on the grid it is written on (native before a reframe, the reframed output after it); and when a protect/subtrahend loses every member because its part boxes cannot be placed. Keep-out boxes are clipped to the photo and an absent one drops out while other members remain. A saved method that carries such a box now holds where it used to write a clipped place, a no-op, or drop the whole protection. Programs without a { box } leaf, and in-canvas boxes of at least one pixel, compile byte-identically."
+}

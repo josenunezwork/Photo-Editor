@@ -1788,6 +1788,11 @@ export function compileRoleProgramToLayerProgram(
   // whether its own `where` met an ambiguous role.
   let ambiguousHits = 0;
   const degradations: RoleProgramDegradation[] = [];
+  // The grid a box is written on: the native photo before a reframe, the reframed output after it (set per section
+  // below). A box is judged only there, as the recorded binder judges it.
+  let boxGrid: Readonly<{ width: number; height: number }> = context.atlas.nativeSize;
+  // Boxes in keep-out position (a `protect` or a subtrahend) whose part is absent or that land wholly off the photo.
+  let absentKeepOutBoxes = 0;
 
   // "Hold if more than one product": only the recorded program that carries it counts products, and two or more hold
   // the photo whatever its layers name (backdrop, full frame, not-subject).
@@ -1994,8 +1999,14 @@ export function compileRoleProgramToLayerProgram(
       if (!left.matte) return left;
       // Subtracting an absent region is a no-op (the minuend's matte is returned unchanged), so an absent role
       // anywhere in subtrahend position is a clean absence for every layer, not only optional ones.
+      const absentBefore = absentKeepOutBoxes;
       const right = compileExpr(expr.minus[1], true, true, true);
-      if (!right.matte) return { matte: left.matte, missing: [] };
+      if (!right.matte) {
+        // Every member of the carve-out was a box that could not be placed: nothing is left of what was marked. Inside
+        // a keep-out, a lost carve-out only keeps more out, so it never holds there.
+        if (!subtractive && absentKeepOutBoxes > absentBefore) boxHolds.add('A fixed place on a part could not be placed on this photo.');
+        return { matte: left.matte, missing: [] };
+      }
       return { matte: { minus: [left.matte, right.matte] }, missing: [] };
     }
     if ('ring' in expr) {
@@ -2010,7 +2021,12 @@ export function compileRoleProgramToLayerProgram(
       let frame: NormRect = { left: 0, top: 0, right: 10_000, bottom: 10_000 };
       if (expr.of) {
         const of = compileExpr(expr.of, optional, absentIsClean, subtractive);
-        if (!of.matte) return of;
+        if (!of.matte) {
+          // In a `protect` or subtrahend a box on an absent part drops out like an absent role; the keep-out holds only
+          // when every member of it is gone (judged where the keep-out is compiled).
+          if (subtractive) absentKeepOutBoxes++;
+          return of;
+        }
         const meta = 'part' in of.matte ? context.atlas.getPartMeta?.(of.matte) ?? null : null;
         const box = meta?.box ?? ('part' in of.matte ? partMaskBox(context.atlas, of.matte) : null);
         // A grounded part whose place cannot be measured cannot place the rectangle: hold, never guess or drop it.
@@ -2020,13 +2036,32 @@ export function compileRoleProgramToLayerProgram(
         }
         frame = box;
       }
-      const at = (from: number, to: number, f: number) => Math.min(10_000, Math.max(0, Math.round(from + f * (to - from))));
-      const rect: NormRect = {
-        left: at(frame.left, frame.right, expr.box.x0), top: at(frame.top, frame.bottom, expr.box.y0),
-        right: at(frame.left, frame.right, expr.box.x1), bottom: at(frame.top, frame.bottom, expr.box.y1),
+      const raw = (from: number, to: number, f: number) => from + f * (to - from);
+      const edges = {
+        left: raw(frame.left, frame.right, expr.box.x0), top: raw(frame.top, frame.bottom, expr.box.y0),
+        right: raw(frame.left, frame.right, expr.box.x1), bottom: raw(frame.top, frame.bottom, expr.box.y1),
       };
-      if (rect.left >= rect.right || rect.top >= rect.bottom) {
+      const at = (value: number) => Math.min(10_000, Math.max(0, Math.round(value)));
+      const rect: NormRect = { left: at(edges.left), top: at(edges.top), right: at(edges.right), bottom: at(edges.bottom) };
+      const empty = rect.left >= rect.right || rect.top >= rect.bottom;
+      // A keep-out box only restricts where the edit writes: clipped to the photo it still keeps out every pixel of the
+      // marked place that is on the photo. One with nothing left on the photo drops out like an absent member.
+      if (subtractive) {
+        if (!empty) return { matte: { rect }, missing: [] };
+        absentKeepOutBoxes++;
+        return { matte: null, missing: [] };
+      }
+      // Same rule as the recorded binder (`insideCanvas`): a write box that leaves the photo by more than half a pixel of
+      // the grid it is written on holds; clamping it would write a smaller place than was recorded.
+      const slackX = 5_000 / Math.max(1, boxGrid.width);
+      const slackY = 5_000 / Math.max(1, boxGrid.height);
+      if (empty || edges.left < -slackX || edges.top < -slackY || edges.right > 10_000 + slackX || edges.bottom > 10_000 + slackY) {
         boxHolds.add('A fixed place falls off the canvas on this photo.');
+        return { matte: null, missing: [] };
+      }
+      // A place that rasterises to no pixel on the grid it is written on would write nothing: hold, never no-op.
+      if (rectCoversNoPixel(rect, boxGrid)) {
+        boxHolds.add('A fixed place is too small to cover a pixel on this photo.');
         return { matte: null, missing: [] };
       }
       return { matte: { rect }, missing: [] };
@@ -2058,7 +2093,12 @@ export function compileRoleProgramToLayerProgram(
       }
       // `protect` is kept out of the edit exactly like a subtrahend: an absent role in it has nothing to protect on this
       // photo, and a null matte leaves only the fail-closed person term (`missing` is always empty here).
+      const absentBefore = absentKeepOutBoxes;
       const protectCompiled = roleLayer.protect ? compileExpr(roleLayer.protect, true, true, true) : { matte: null, missing: [] };
+      // A protect left with no member at all after a box in it could not be placed: hold, never drop what was marked.
+      if (!protectCompiled.matte && absentKeepOutBoxes > absentBefore) {
+        boxHolds.add('A fixed place on a part could not be placed on this photo.');
+      }
       const protect = withFailClosedPersonProtection(protectCompiled.matte ?? undefined);
 
       if (roleLayer.kind === 'adjust') {
@@ -2169,18 +2209,32 @@ export function compileRoleProgramToLayerProgram(
     return { layers, intents };
   };
 
+  const native = context.atlas.nativeSize;
+  const rememberedAbsoluteSize = template.reframe && context.bindRememberedGeometry ? parseFrameSizeFromText(template.description) : null;
+  const resolveSize = (scale: number, square = false) => {
+    const width = square ? Math.max(native.width, native.height) : native.width;
+    const height = square ? width : native.height;
+    return { width: Math.round(width * scale), height: Math.round(height * scale) };
+  };
+  // Post layers run on the reframed output: the same size the reframe below resolves to (native when it has none).
+  const postGrid = (() => {
+    const stored = template.reframe;
+    if (!stored) return native;
+    const size = !context.bindRememberedGeometry || rememberedAbsoluteSize ? { width: stored.width, height: stored.height }
+      : stored.kind === 'frame' ? resolveSize(1, stored.square)
+        : stored.kind === 'straighten' ? resolveSize(1)
+          : resolveSize(stored.scale);
+    return size.width > 0 && size.height > 0 ? size : native;
+  })();
+
+  boxGrid = native;
   const preCompiled = compileLayers(template.pre);
+  boxGrid = postGrid;
   const postCompiled = compileLayers(template.post);
+  boxGrid = native;
 
   let reframe: ReframeSpec | null = null;
   if (template.reframe) {
-    const native = context.atlas.nativeSize;
-    const rememberedAbsoluteSize = context.bindRememberedGeometry ? parseFrameSizeFromText(template.description) : null;
-    const resolveSize = (scale: number, square = false) => {
-      const width = square ? Math.max(native.width, native.height) : native.width;
-      const height = square ? width : native.height;
-      return { width: Math.round(width * scale), height: Math.round(height * scale) };
-    };
     const storedSize = { width: template.reframe.width, height: template.reframe.height };
     if (template.reframe.kind === 'frame') {
       const size = context.bindRememberedGeometry && !rememberedAbsoluteSize
@@ -2258,6 +2312,12 @@ export function compileRoleProgramToLayerProgram(
     tokensUsed: 0,
     providerCalls: 0,
   };
+}
+
+/** True when a 0..10000 rect rasterises to no pixel on `size`, with the pixel edges `rectMatteAlpha` uses. */
+function rectCoversNoPixel(rect: NormRect, size: Readonly<{ width: number; height: number }>): boolean {
+  const edge = (value: number, extent: number) => Math.min(extent, Math.max(0, Math.ceil((value * extent) / 10_000 - 0.5)));
+  return edge(rect.right, size.width) <= edge(rect.left, size.width) || edge(rect.bottom, size.height) <= edge(rect.top, size.height);
 }
 
 /** Bounds of a part's working-grid mask as a canvas NormRect (0..10000), or null when the mask is absent or empty. */
