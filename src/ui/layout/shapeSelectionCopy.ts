@@ -2,8 +2,8 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 
 export const SHAPE_SELECTION_COPY = {
   launch: 'Create Shape Selection…',
-  tooltip: 'Create a rectangle or ellipse at an exact document position',
-  unavailable: 'Open or create a document and choose Marquee to create a shape selection',
+  tooltip: 'Create a rectangle or ellipse at an exact position',
+  unavailable: 'Open an image and choose Marquee to create a shape selection',
   loading: 'Loading shape selection controls…',
   failed: 'Shape selection controls could not load. Marquee remains available.',
   retired: 'This shape review has ended. Close it and open a new review to continue.',
@@ -33,7 +33,7 @@ export const SHAPE_SELECTION_COPY = {
   cancel: 'Cancel',
   dismiss: 'Dismiss',
   historyLabel: 'Marquee select',
-  source: (name: string, width: number, height: number) => 'Document “' + name + '” · ' + dimensionText(width, height),
+  source: (name: string, width: number, height: number) => 'Image “' + name + '” · ' + dimensionText(width, height),
   summary: (shape: string, x: number, y: number, width: number, height: number, feather: number, mode: string) =>
     shape + ' · X ' + x.toString() + ', Y ' + y.toString() + ' px · ' + dimensionText(width, height)
       + ' · Feather ' + feather.toString() + ' px · ' + mode,
