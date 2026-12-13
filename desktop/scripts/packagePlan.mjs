@@ -55,6 +55,9 @@ export function packagePlan(options) {
     { id: 'web-typecheck', kind: 'run', command: 'npx', args: ['tsc', '-b'], cwd: root, env: {} },
     { id: 'web-build', kind: 'run', command: 'node', args: [`${root}/${VITE_CLI}`, 'build'], cwd: root, env: WEB_ENV },
     { id: 'web-privacy', kind: 'run', command: 'npm', args: ['run', 'agentic:inspect:dist'], cwd: root, env: WEB_ENV },
+    // Every static import cycle between chunks of the desktop build fails here, not only those reaching editor-core:
+    // a cycle can evaluate a chunk before its import and crash on first use with a TDZ error (History, 2026-12-12).
+    { id: 'web-chunk-cycles', kind: 'run', command: 'npx', args: ['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', web], cwd: root, env: WEB_ENV },
     { id: 'check-headers', kind: 'exists', path: `${web}/_headers` },
     // `npm --prefix desktop run build` also builds the engine bundle (scripts/buildEngine.mjs) into
     // `.tmp/desktop-engine`, which electron-builder copies to `Contents/Resources/engine`.

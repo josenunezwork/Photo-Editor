@@ -115,6 +115,13 @@ export function chunkName(file: string): string {
  */
 export const EVALUATION_SAFE_IMPORT_CYCLES: readonly (readonly string[])[] = [
   ['agent-ask-draft', 'agent-run'],
+  // Desktop (VITE_AGENTIC_BUILD) build only, 2026-12-12 (fix-chunkcycle2): agent-run's satellites read the
+  // creative-partner contracts (assignmentValidation, providerTypes, replyLine, ...) back from agent-run, and
+  // project-method-engine reads the method protocol cluster (~80 modules) back from agent-image-task. Breaking either
+  // means moving most of the host chunk. Evidence: the load-time proof below (0 load-time reads) and the full mode
+  // green on that desktop build.
+  ['agent-ask-draft', 'agent-project', 'agent-provider', 'agent-run'],
+  ['agent-image-task', 'project-method-engine'],
   ['decodeWorkerClient', 'image-open'],
   ['selectionMask8', 'worker-codec-core'],
 ];
@@ -345,12 +352,23 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     return undefined;
   };
   let crossImports = 0;
+  const exportsFunctionDeclaration = (module: string, name: string): boolean => parse(module)?.statements.some(statement =>
+    ts.isFunctionDeclaration(statement) && statement.body !== undefined && statement.name?.text === name && exported(statement) && !isDefault(statement)) ?? false;
+  /** Anything but storing the function by reference (`{ build: fn }`, `const f = fn`, `[fn]`) may run it. */
+  const isCallee = (node: import('typescript').Identifier): boolean => {
+    const parent = node.parent;
+    const stored = (ts.isPropertyAssignment(parent) && parent.initializer === node) || ts.isShorthandPropertyAssignment(parent)
+      || (ts.isVariableDeclaration(parent) && parent.initializer === node) || ts.isArrayLiteralExpression(parent);
+    return !stored;
+  };
   let barrelImports = 0;
   let namespaceMembers = 0;
   for (const [module, file] of [...chunkOf].sort(([a], [b]) => a.localeCompare(b))) {
     const source = parse(module);
     if (source === null) { failures.push(`cannot read ${relative(root, module)}`); continue; }
     const imported = new Map<string, string>();
+    /** Imported names bound to an exported `function` declaration: linked before any module runs, so never in TDZ. */
+    const hoisted = new Set<string>();
     /** Namespace imports of a same-chunk (or elided) barrel: local name → that barrel's cross-chunk exports. */
     const namespaces = new Map<string, { barrel: string; cross: Map<string, string>; all?: string[] }>();
     for (const statement of source.statements) {
@@ -383,6 +401,9 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (bindings && ts.isNamedImports(bindings)) for (const element of bindings.elements) if (!element.isTypeOnly) names.push(element.name.text);
       crossImports += names.length;
       for (const name of names) imported.set(name, `${relative(root, dependency)} (chunk ${chunkName(other)})`);
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const element of bindings.elements) if (!element.isTypeOnly && exportsFunctionDeclaration(dependency, (element.propertyName ?? element.name).text)) hoisted.add(element.name.text);
+      }
     }
     const isName = (node: import('typescript').Identifier): boolean => {
       const parent = node.parent;
@@ -423,7 +444,8 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) return;
       if (ts.isPropertyDeclaration(node) && !node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword)) return;
       if (ts.isIdentifier(node) && imported.has(node.text)) {
-        if (!isName(node)) failures.push(`${relative(root, module)}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)} reads ${node.text} imported from ${imported.get(node.text)!}`);
+        // Passing a hoisted function by reference is safe; calling it runs its body, which may read the other chunk.
+        if (!isName(node) && !(hoisted.has(node.text) && !isCallee(node))) failures.push(`${relative(root, module)}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)} reads ${node.text} imported from ${imported.get(node.text)!}`);
       } else if (ts.isIdentifier(node) && namespaces.has(node.text) && !isName(node)) {
         const line = String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1);
         const escapes = namespaceReads(node) === undefined;
@@ -650,8 +672,9 @@ export async function runChunkEvaluationCli(
     // Each allowed cycle must still prove itself: no load-time read across it (w-chunkevalproof).
     const started = performance.now();
     const manifest = cycles.length > 0 ? JSON.parse(readFileSync(resolve(args.dist, '.vite/manifest.json'), 'utf8')) as Manifest : {};
-    const proofs = await Promise.all(cycles.map(cycle => proveCycleLoadTimeSafe(args.dist, manifest, cycle)));
-    const present = cycles.map(cycle => [...new Set(cycle.map(chunkName))].sort().join(' + '));
+    // Prove every chunk of the component, not only the shortest cycle: a read can sit on any edge (fix-chunkcycle2).
+    const proofs = await Promise.all(cycles.map(async (cycle, i) => ({ ...await proveCycleLoadTimeSafe(args.dist, manifest, components[i]!), cycle })));
+    const present = components.map(component => [...new Set(component.map(chunkName))].sort().join(' + '));
     const absent = allowList.map(entry => [...entry].sort().join(' + ')).filter(entry => !present.includes(entry));
     const lines = proofs.map(proof => proof.failures.length === 0
       ? `allowed (0 load-time reads): ${proof.cycle.join(' → ')} (${String(proof.crossImports)} cross-chunk imports scanned${proof.barrelImports ? `, ${String(proof.barrelImports)} through barrels` : ''})`

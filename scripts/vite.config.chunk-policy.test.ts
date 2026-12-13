@@ -180,6 +180,12 @@ it('keeps the Ask connection UI with the workspace and the engine host behind it
   expect(manualChunkForPinnedSource(directory + 'GeneralImageTaskHost.tsx', 'agentic')).toBe('agent-image-task');
 });
 
+it('keeps the desktop SAM client in local-segmentation with its only importer, so no shared chunk imports it back', () => {
+  const directory = '/src/ui/canvas/segmentation-lazy/';
+  expect(manualChunkForPinnedSource(directory + 'desktopSamSelectionClient.ts', 'agentic')).toBe('local-segmentation');
+  expect(manualChunkForPinnedSource(directory + 'SamSelectionHost.tsx', 'agentic')).toBe('local-segmentation');
+});
+
 it.each(['standalone', 'agentic'] as const)('loads local mark removal with its pixel helpers in the %s build', mode => {
   expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/markRemovalPatch.ts', mode)).toBe('project-method');
 });
