@@ -372,7 +372,7 @@ export function askRecipientLabelV1(source: Readonly<{ id: string; label: string
   // A web source's label already names the recipient and the person's own key.
   if (source.id.startsWith('web-')) return source.label;
   const name = source.label
-    .replace(/\(\s*v?\d[\w.-]*\s*\)/giu, ' ')
+    .replace(/\([^)]*\)/gu, ' ')
     .split(/\s+/u)
     .filter((word) => word && !/^v?\d[\w.-]*$/iu.test(word) && word.toUpperCase() !== 'CLI')
     .join(' ') || source.label;

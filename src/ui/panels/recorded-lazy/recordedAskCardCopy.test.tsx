@@ -30,6 +30,7 @@ describe('askRecipientLabelV1', () => {
   it('drops version numbers and says how it is sent', () => {
     expect(askRecipientLabelV1({ id: 'claude', kind: 'cli', label: 'Claude Code 2.1.37 CLI', billing: 'own-account', availability: 'offered' })).toBe('Claude Code (your sign-in)');
     expect(askRecipientLabelV1({ id: 'codex', kind: 'cli', label: 'Codex (v0.46.0)', billing: 'own-account', availability: 'offered' })).toBe('Codex (your sign-in)');
+    expect(askRecipientLabelV1({ id: 'claude', kind: 'cli', label: 'Claude Code (your Claude sign-in)', billing: 'own-account', availability: 'offered' })).toBe('Claude Code (your sign-in)');
     expect(askRecipientLabelV1({ id: 'o', kind: 'local', label: 'Ollama v0.12.3', billing: 'free', availability: 'offered' })).toBe('Ollama (stays on this Mac)');
   });
   it('keeps a web label, which already names the key', () => {
