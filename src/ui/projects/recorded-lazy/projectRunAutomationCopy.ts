@@ -11,8 +11,10 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   empty: 'No saved automations yet. Record some steps from the History panel and save them.',
   unreadable: "Your saved automations couldn't be read.",
   roleMethod: 'Opens Make These Consistent',
-  recipeBatch: 'Opens Apply Recipe',
+  recipeBatchRefused: "This automation can't run on a whole project yet.",
+  openInEditor: 'Open in editor',
   close: 'Cancel',
+  dismiss: 'Close',
 });
 
 /** Which batch path a saved automation goes to, and the name role methods match remembered edits by. */
