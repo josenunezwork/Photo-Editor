@@ -302,7 +302,7 @@ describe('Inspector layer-style slider history', () => {
     const angle = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Drop Shadow Angle' });
 
     fireEvent.focus(opacity);
-    fireEvent.change(opacity, { target: { value: '0.37' } });
+    fireEvent.change(opacity, { target: { value: '37' } });
     expect(styleParams().opacity).not.toBe(0.37);
     expect(styleHistoryLabels()).toEqual([]);
     fireEvent.blur(opacity);
@@ -317,12 +317,12 @@ describe('Inspector layer-style slider history', () => {
     expect(styleHistoryLabels()).toEqual(['Change layer style', 'Change layer style']);
 
     opacity.focus();
-    fireEvent.change(opacity, { target: { value: '0.72' } });
+    fireEvent.change(opacity, { target: { value: '72' } });
     fireEvent.keyDown(opacity, { key: 'Escape' });
     expect(styleParams().opacity).toBe(0.37);
     expect(styleHistoryLabels()).toHaveLength(2);
     fireEvent.focus(opacity);
-    fireEvent.change(opacity, { target: { value: '0.37' } });
+    fireEvent.change(opacity, { target: { value: '37' } });
     fireEvent.blur(opacity);
     expect(styleHistoryLabels()).toHaveLength(2);
   });
