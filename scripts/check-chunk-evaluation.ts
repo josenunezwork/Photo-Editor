@@ -119,6 +119,9 @@ export interface LoadTimeReferenceAllowance {
 /** Local functions (and IIFEs) the load-time proof followed into because a module-level call runs them. */
 export const localCallProofCounters = { followed: 0 };
 
+/** Local functions followed through an indirect call: `.call` / `.apply` / `.bind`, an alias, or a function argument (u-chunkcalls). */
+export const indirectCallProofCounters = { followed: 0 };
+
 export const LOAD_TIME_REFERENCE_ALLOWANCES: readonly LoadTimeReferenceAllowance[] = [
   {
     file: 'src/ui/automation/agentRun/project/creativeSeriesRenderHost.ts',
@@ -493,31 +496,79 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       || ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)
       || (ts.isPropertyDeclaration(node) && !node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword));
     // Local functions a load-time call runs (`f()`, `new F()`, IIFEs), followed transitively within the module.
+    const unwrap = (expression: import('typescript').Expression): import('typescript').Expression => {
+      let at = expression;
+      while (ts.isParenthesizedExpression(at) || ts.isAsExpression(at) || ts.isSatisfiesExpression(at) || ts.isNonNullExpression(at) || ts.isTypeAssertionExpression(at)) at = at.expression;
+      return at;
+    };
     const localFunctions = new Map<string, import('typescript').SignatureDeclaration>();
+    /** The local function an expression names: `f`, an inline function, or `f.bind(...)` (u-chunkcalls). */
+    const functionOf = (expression: import('typescript').Expression): import('typescript').SignatureDeclaration | undefined => {
+      const at = unwrap(expression);
+      if (ts.isIdentifier(at)) return localFunctions.get(at.text);
+      if (ts.isArrowFunction(at) || ts.isFunctionExpression(at)) return at;
+      if (ts.isCallExpression(at)) {
+        const callee = unwrap(at.expression);
+        if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'bind') return functionOf(callee.expression);
+      }
+      return undefined;
+    };
+    const aliases: [name: string, initializer: import('typescript').Expression][] = [];
     for (const statement of source.statements) {
       if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) localFunctions.set(statement.name.text, statement);
       if (ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) {
-        let initializer = declaration.initializer;
-        while (initializer !== undefined && (ts.isParenthesizedExpression(initializer) || ts.isAsExpression(initializer) || ts.isSatisfiesExpression(initializer))) initializer = initializer.expression;
-        if (ts.isIdentifier(declaration.name) && initializer !== undefined && (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))) localFunctions.set(declaration.name.text, initializer);
+        if (!ts.isIdentifier(declaration.name) || declaration.initializer === undefined) continue;
+        const initializer = unwrap(declaration.initializer);
+        if (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)) localFunctions.set(declaration.name.text, initializer);
+        else if (ts.isIdentifier(initializer) || ts.isCallExpression(initializer)) aliases.push([declaration.name.text, initializer]);
       }
     }
+    // `const g = f` and `const g = f.bind(x)` name f; resolved to a fixed point so alias order does not matter.
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const [name, initializer] of aliases) {
+        if (localFunctions.has(name)) continue;
+        const target = functionOf(initializer);
+        if (target !== undefined) { localFunctions.set(name, target); changed = true; }
+      }
+    }
+    const aliasNames = new Set(aliases.map(([name]) => name).filter(name => localFunctions.has(name)));
     loadReached = new Set();
     const reached: import('typescript').SignatureDeclaration[] = [];
+    const follow = (target: import('typescript').SignatureDeclaration | undefined, indirect: boolean): void => {
+      if (target === undefined || loadReached.has(target)) return;
+      loadReached.add(target);
+      reached.push(target);
+      localCallProofCounters.followed++;
+      if (indirect) indirectCallProofCounters.followed++;
+      for (const parameter of target.parameters) reach(parameter);
+      const body = (target as import('typescript').FunctionLikeDeclarationBase).body;
+      if (body !== undefined) reach(body);
+    };
+    /** A function passed to a load-time call may run now (`arr.forEach(f)`, `new Promise(f)`, `init({ f })`): conservative. */
+    const followArgument = (argument: import('typescript').Expression): void => {
+      const at = unwrap(argument);
+      if (ts.isSpreadElement(at)) { followArgument(at.expression); return; }
+      if (ts.isArrayLiteralExpression(at)) { for (const element of at.elements) followArgument(element); return; }
+      if (ts.isObjectLiteralExpression(at)) {
+        for (const property of at.properties) {
+          if (ts.isPropertyAssignment(property)) followArgument(property.initializer);
+          else if (ts.isShorthandPropertyAssignment(property)) follow(localFunctions.get(property.name.text), true);
+          else if (ts.isSpreadAssignment(property)) followArgument(property.expression);
+        }
+        return;
+      }
+      follow(functionOf(at), true);
+    };
     const reach = (node: import('typescript').Node): void => {
       if (skipped(node)) return;
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
-        let callee: import('typescript').Expression = node.expression;
-        while (ts.isParenthesizedExpression(callee) || ts.isAsExpression(callee) || ts.isSatisfiesExpression(callee) || ts.isNonNullExpression(callee)) callee = callee.expression;
-        const target = ts.isIdentifier(callee) ? localFunctions.get(callee.text) : ts.isArrowFunction(callee) || ts.isFunctionExpression(callee) ? callee : undefined;
-        if (target !== undefined && !loadReached.has(target)) {
-          loadReached.add(target);
-          reached.push(target);
-          localCallProofCounters.followed++;
-          for (const parameter of target.parameters) reach(parameter);
-          const body = (target as import('typescript').FunctionLikeDeclarationBase).body;
-          if (body !== undefined) reach(body);
-        }
+        const callee = unwrap(node.expression);
+        // `f.call(...)` / `f.apply(...)` run f; `f.bind(...)()` and a stored bound or aliased f resolve through functionOf.
+        const viaMethod = ts.isPropertyAccessExpression(callee) && (callee.name.text === 'call' || callee.name.text === 'apply');
+        const indirect = viaMethod || ts.isCallExpression(callee) || (ts.isIdentifier(callee) && aliasNames.has(callee.text));
+        follow(functionOf(viaMethod ? callee.expression : callee), indirect);
+        for (const argument of node.arguments ?? []) followArgument(argument);
       }
       ts.forEachChild(node, reach);
     };
