@@ -71,10 +71,25 @@ describe('planRecordedReplayV1 (decision 9)', () => {
     expect(plan).toMatchObject({ status: 'blocked', blocker: 'documentSteps' });
   });
 
-  it('a box-placed role step is blocked', () => {
+  it('a box-placed role step is ready for the LayerProgram Keep, masked by its rect', () => {
     const boxed = { ...brighten, binding: { kind: 'relative-box', of: 'canvas', x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.5 } } as RecordedStepV1;
     const plan = planRecordedReplayV1(compileRecordedV1(automationOf([boxed])), facts(128, product));
-    expect(plan).toMatchObject({ status: 'blocked', blocker: 'boxLayers' });
+    expect(plan.status).toBe('ready');
+    if (plan.status !== 'ready' || plan.keep !== 'layer-program') throw new Error('expected a layer-program Keep');
+    expect(plan.layerProgram.pre).toHaveLength(1);
+    expect(plan.layerProgram.pre[0]!.where).toEqual({ rect: { left: 1000, top: 1000, right: 5000, bottom: 5000 } });
+  });
+
+  it('a box-placed role step off the canvas holds, never replays at another place', () => {
+    const boxed = { ...brighten, binding: { kind: 'relative-box', of: 'canvas', x0: 1.2, y0: 1.2, x1: 1.4, y1: 1.4 } } as RecordedStepV1;
+    const plan = planRecordedReplayV1(compileRecordedV1(automationOf([boxed])), facts(128, product));
+    expect(plan.status).toBe('held');
+  });
+
+  it('a box of a part this photo lacks holds', () => {
+    const boxed = { ...brighten, binding: { kind: 'relative-box', of: { role: 'subject' }, x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.5 } } as RecordedStepV1;
+    const plan = planRecordedReplayV1(compileRecordedV1(automationOf([boxed])), facts(128, { backdrop: [[0, 0, 128, 128]] }));
+    expect(plan.status).toBe('held');
   });
 
   it('a failed precondition holds the photo with each reason before any Keep is chosen', () => {

@@ -12,9 +12,10 @@
  * `GeneralImageProjectKeepMutation` = `isolationToken | deferHistoryCleanup`),
  * so an automation with both tiers cannot be one command today. Such a plan is
  * `blocked` with `RECORDED_REPLAY_BLOCKERS.mixedTiers`; it is never split into
- * two commands. Box-placed role steps have no Keep that masks by a rectangle,
- * so they are blocked the same way, and so is more than one document step
- * (each recipe step is its own editor action).
+ * two commands. Box-placed role steps are in the bound program as a `{ rect }`
+ * where (rec-rectrun), so they take the LayerProgram Keep; a box that cannot be
+ * placed on this photo is a failed precondition and holds. More than one
+ * document step is blocked (each recipe step is its own editor action).
  */
 
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -30,7 +31,6 @@ import {
 /** Why a ready plan has no single-command Keep. Developer text for the report and logs, not UI copy. */
 export const RECORDED_REPLAY_BLOCKERS = Object.freeze({
   mixedTiers: 'The role-tier Keep (GeneralImageCanvasPort.publish) takes pixels only and accepts no document steps, so role and document steps cannot be one History command.',
-  boxLayers: 'No existing Keep masks a role-tier step by a bound rectangle.',
   documentSteps: 'Recipe steps run as separate editor actions; no existing Keep groups several of them into one History command.',
 } as const);
 
@@ -63,7 +63,6 @@ export function planRecordedReplayV1(plan: RecordedCompiledPlanV1, photo: Record
   const binding = bindRecordedToPhotoV1(plan, photo);
   const holds = recordedHoldsOfV1(binding);
   if (binding.held || holds.length > 0) return { status: 'held', holds, binding };
-  if (binding.placements.length > 0) return { status: 'blocked', blocker: 'boxLayers', binding };
   const roleTier = binding.layerProgram;
   const documentTier = binding.recipe;
   if (roleTier && documentTier) return { status: 'blocked', blocker: 'mixedTiers', binding };
