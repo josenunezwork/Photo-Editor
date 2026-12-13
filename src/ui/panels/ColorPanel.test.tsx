@@ -1038,13 +1038,13 @@ describe('ColorPanel pinned picker readouts', () => {
       source: 'merged',
     });
 
-    let rename = screen.getByRole<HTMLInputElement>('textbox', { name: 'Rename pinned readout Saved pick 1' });
+    let rename = screen.getByRole<HTMLInputElement>('textbox', { name: 'Rename saved pick Saved pick 1' });
     await user.clear(rename);
     await user.type(rename, 'Sky tone');
     await user.keyboard('{Enter}');
     expect(useEditorStore.getState().pinnedColorSamplers[0]?.name).toBe('Sky tone');
 
-    rename = screen.getByRole('textbox', { name: 'Rename pinned readout Sky tone' });
+    rename = screen.getByRole('textbox', { name: 'Rename saved pick Sky tone' });
     await user.click(rename);
     await user.clear(rename);
     await user.type(rename, 'Temporary');
@@ -1081,7 +1081,7 @@ describe('ColorPanel pinned picker readouts', () => {
       y: 78,
     });
 
-    await user.click(screen.getByRole('button', { name: 'Delete pinned readout Sky tone' }));
+    await user.click(screen.getByRole('button', { name: 'Delete saved pick Sky tone' }));
     expect(useEditorStore.getState().pinnedColorSamplers).toEqual([]);
     expect(actions.showToast).toHaveBeenCalledWith('Removed pinned picker readout', 'success');
   });
