@@ -1,4 +1,4 @@
-/** History bookmarks name retained undo states; identifiers and storage keep their existing names. */
+/** Every sentence the History panel shows; bookmark identifiers and storage keep their existing names. */
 
 import { historyStateLabel } from '@/lib/history/historySummary';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -20,9 +20,9 @@ export const HISTORY_MORE_ACTIONS_LABEL = 'More history actions';
 
 export const HISTORY_SNAPSHOT_SHOW_STATE_LABEL = 'Show State in Timeline';
 export const HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE =
-  'This bookmark state could not be shown in the current timeline. Review the current document and filters, then select a retained bookmark again.';
+  'This bookmark’s step could not be shown in the current timeline. Review the current document and filters, then select the bookmark again.';
 export const HISTORY_SNAPSHOT_NO_MATCHES_BODY =
-  'No bookmarks match the active filters. Clear filters to see the retained bookmarks.';
+  'No bookmarks match the active filters. Clear filters to see every bookmark.';
 
 export function historySnapshotRevealLabel(name: string): string {
   return 'Show state in timeline for bookmark “' + name + '”';
@@ -32,12 +32,13 @@ export function historySnapshotRevealTooltip(name: string): string {
   return 'Show the state marked by “' + name + '” without returning to it';
 }
 
-export function historySnapshotMatchCount(matching: number, retained: number): string {
-  return countNoun(matching, 'matching bookmark') + ' of ' + countNoun(retained, 'retained bookmark') + '.';
+/** "2 of 5 bookmarks." while a search or kind filter hides some bookmarks. */
+export function historySnapshotMatchCount(matching: number, total: number): string {
+  return `${matching} of ` + countNoun(total, 'bookmark') + '.';
 }
 
-export function historySnapshotRetentionCount(retained: number, limit: number): string {
-  return countNoun(retained, 'retained bookmark') + ' · Limit: ' + countNoun(limit, 'bookmark');
+export function historySnapshotRetentionCount(saved: number, limit: number): string {
+  return countNoun(saved, 'bookmark') + ' · Limit: ' + countNoun(limit, 'bookmark');
 }
 
 export const HISTORY_CURRENT_STATE_HIDDEN_NOTICE =
@@ -71,32 +72,32 @@ export function historyTimelineRowTooltip(entryIndex: number, label: string, act
 }
 
 /**
- * The explainer under the History Bookmarks heading: one sentence that still says all three facts — it
- * names a retained Undo or Redo state, it lasts for this editor session, and it is not a pixel copy.
+ * The explainer under the History Bookmarks heading. It still says all three facts: it marks a step in
+ * Undo history, it lasts for this session, and it is not a copy of the image.
  */
 export const HISTORY_SNAPSHOT_EXPLAINER =
-  'A bookmark names a retained Undo or Redo state for this editor session, not a copy of its pixels.';
+  'A bookmark marks a step in Undo history for this session. It is not a copy of the image.';
 
 /** The one-line empty state beside the History Bookmarks heading's **New** button. */
 export const HISTORY_SNAPSHOT_EMPTY_BODY = 'No bookmarks yet.';
 
-/** This runtime-only warning appears when browser storage cannot retain the snapshot names. */
+/** Shown when browser storage would not keep the bookmark names past this visit. */
 export const HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE =
-  'History Bookmarks are available for this editor runtime only because saving their names to browser storage could not be confirmed.';
+  'Bookmark names will be lost when you close the app: the browser didn’t let us save them.';
 
 export const HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE =
   'This bookmark is no longer available. Select another bookmark or create a new one.';
 
 export const HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE =
-  'The document or History changed. Refresh Retained States to review the same state if it is still available, while keeping this name.';
+  'The document or History changed. Refresh Steps to find the same step if it is still there; this name is kept.';
 
 export const HISTORY_SNAPSHOT_TARGET_MISSING_NOTICE =
-  'The chosen state is no longer retained. Choose another state explicitly; this name is kept.';
+  'The chosen step is no longer in History. Choose another step; this name is kept.';
 export const HISTORY_SNAPSHOT_STATE_LABEL = 'History state to name';
 export const HISTORY_SNAPSHOT_STATE_HEADING = 'State';
-export const HISTORY_SNAPSHOT_CHOOSE_STATE_LABEL = 'Choose a retained state';
+export const HISTORY_SNAPSHOT_CHOOSE_STATE_LABEL = 'Choose a step';
 export const HISTORY_SNAPSHOT_CHOICE_BOUNDARY =
-  'Choosing and naming a state keeps the canvas at its current state. It does not preview or replay History.';
+  'Choosing and naming a step leaves the canvas as it is now. Nothing is undone or redone.';
 
 export const HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE =
   'This review belongs to a document that was closed or replaced. Close this dialog and create a new bookmark.';
@@ -107,7 +108,7 @@ export const HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE =
 export const HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE =
   'The bookmark return could not be confirmed. History may have moved. Review the current timeline before continuing.';
 
-export const HISTORY_SNAPSHOT_REFRESH_LABEL = 'Refresh Retained States';
+export const HISTORY_SNAPSHOT_REFRESH_LABEL = 'Refresh Steps';
 
 export function historySnapshotStateChoice(entryIndex: number, label: string, currentIndex = entryIndex): string {
   return historyStateLabel(entryIndex) + ' · ' + label + ' · '
@@ -119,17 +120,17 @@ export function historySnapshotReviewedState(entryIndex: number, label: string):
 }
 
 /** The create button's name, and the tooltip above it, while another snapshot may still be made. */
-export const HISTORY_SNAPSHOT_CREATE_LABEL = 'Name a retained history state';
+export const HISTORY_SNAPSHOT_CREATE_LABEL = 'Name this step';
 
 /** The boundary card inside the create/rename dialog: what a snapshot is, and when it disappears. */
 export const HISTORY_SNAPSHOT_BOUNDARY =
-  'This marks a state on the retained Undo and Redo timeline for this editor session, not a separate raster copy or recovery archive.'
-  + ' If that state is trimmed or its branch is discarded, the bookmark is removed.';
+  'A bookmark marks a step in Undo history for this session. It is not a copy of the image.'
+  + ' If that step is trimmed from History or its Redo branch is discarded, the bookmark is removed.';
 
 /** The live notice after reconciliation drops snapshots whose marked state is gone. */
 export function historyStaleSnapshotNotice(count: number): string {
   return 'Removed ' + count.toString() + ' history ' + (count === 1 ? 'bookmark' : 'bookmarks')
-    + ' because the marked state is no longer retained.';
+    + ' because the marked step is no longer in History.';
 }
 
 /** The create button's name once the panel is holding as many snapshots as it will keep. */
@@ -139,3 +140,105 @@ export function historySnapshotLimitLabel(max: number): string {
 
 // Alternation gives identical explicit outcomes a new live-region text mutation.
 export const HISTORY_TIMELINE_RETURN_REPEAT_MARK = '\u200b';
+
+// ── Header, menu and timeline controls ──────────────────────────────────────
+
+/** The Record button beside Undo and Redo; its hint names what it does, or why it cannot. */
+export const HISTORY_RECORD_LABEL = 'Record';
+export const HISTORY_RECORD_HINT = 'Record the next steps so you can repeat them on other photos';
+export const HISTORY_RECORD_NO_DOCUMENT_HINT = 'Open a photo to record steps';
+
+/** The More history actions menu items, Title Case like the menu bar. Clear opens a confirm dialog. */
+export const HISTORY_COPY_SUMMARY_LABEL = 'Copy Summary';
+export const HISTORY_CLEAR_LABEL = 'Clear History…';
+/** The name of the lazily loaded Clear History dialog when it fails to load. */
+export const HISTORY_CLEAR_SURFACE_NAME = 'Clear History';
+export const HISTORY_COPY_SUMMARY_FAILED = 'Could not copy history summary.';
+
+export const HISTORY_RECIPE_READY_HINT = 'Preview selected applied history steps as a reusable recipe';
+export const HISTORY_RECIPE_REDO_FIRST_HINT = 'Redo an edit before recording a recipe';
+export const HISTORY_RECIPE_EDIT_FIRST_HINT = 'Make an edit before recording a recipe';
+
+export function historyRecordingElsewhereLabel(tabTitle: string): string {
+  return `Recording in ${tabTitle}`;
+}
+
+export function historyShowRecordingTabLabel(tabTitle: string): string {
+  return `Show ${tabTitle}`;
+}
+
+/** The scope line a filtered summary copy carries; it is part of the copied text. */
+export function historyFilteredTimelineScope(shown: number, total: number): string {
+  return `Filtered timeline (${shown}/${total} rows)`;
+}
+
+export const HISTORY_SEARCH_CLEAR_LABEL = 'Clear history search';
+export const HISTORY_KIND_FILTERS_LABEL = 'History kind filters';
+export const HISTORY_CLEAR_FILTERS_LABEL = 'Clear history filters';
+export const HISTORY_CLEAR_FILTERS_BUTTON = 'Clear';
+export const HISTORY_TIMELINE_LABEL = 'History timeline';
+
+export function historyKindFilterTooltip(active: boolean, kindLabel: string, count: number): string {
+  const states = count === 1 ? 'state' : 'states';
+  return (active ? 'Clear ' : 'Filter history by ') + `${kindLabel}`.toLowerCase() + ` (${count} ${states})`;
+}
+
+export const HISTORY_THUMBNAIL_UNAVAILABLE_LABEL = 'History thumbnail unavailable';
+export const HISTORY_THUMBNAIL_PLACEHOLDER_LABEL = 'History thumbnail placeholder';
+
+// ── Bookmark rows, dialog and toasts ────────────────────────────────────────
+
+export const HISTORY_BOOKMARK_NEW_BUTTON = 'New';
+export const HISTORY_BOOKMARK_CURRENT_BADGE = 'Current';
+export const HISTORY_BOOKMARK_CURRENT_TOOLTIP = 'Current history state';
+export const HISTORY_BOOKMARK_LIMIT_TOAST = 'History bookmark limit reached.';
+export const HISTORY_BOOKMARK_NAME_REQUIRED_TOAST = 'Enter a bookmark name.';
+
+/** A bookmark row's step: the timeline's own numbering, where the initial state is State 1. */
+export function historyBookmarkStateLabel(entryIndex: number, targetLabel: string): string {
+  return `State ${entryIndex + 2} · ${targetLabel}`;
+}
+
+export function historyBookmarkJumpTooltip(stateLabel: string): string {
+  return `Jump to ${stateLabel}`;
+}
+
+export function historyBookmarkJumpLabel(current: boolean, name: string, stateLabel: string): string {
+  return (current ? 'Current bookmark' : 'Jump to bookmark') + `: ${name}, ${stateLabel}`;
+}
+
+export function historyBookmarkRenameLabel(name: string): string {
+  return `Rename bookmark ${name}`;
+}
+
+export function historyBookmarkDeleteLabel(name: string): string {
+  return `Delete bookmark ${name}`;
+}
+
+export const HISTORY_BOOKMARK_CREATE_TITLE = 'Create History Bookmark';
+export const HISTORY_BOOKMARK_RENAME_TITLE = 'Rename History Bookmark';
+export const HISTORY_BOOKMARK_NAME_HEADING = 'Name';
+export const HISTORY_BOOKMARK_NAME_INPUT_LABEL = 'History bookmark name';
+export const HISTORY_BOOKMARK_CANCEL = 'Cancel';
+export const HISTORY_BOOKMARK_CREATE_SUBMIT = 'Create Bookmark';
+export const HISTORY_BOOKMARK_RENAME_SUBMIT = 'Save Name';
+
+/** Toast after the panel writes a new named bookmark of the current state. */
+export function historySnapshotCreatedToast(name: string): string {
+  return `Created history bookmark “${name}”.`;
+}
+
+/** Toast after an existing bookmark is given a new name. */
+export function historySnapshotRenamedToast(name: string): string {
+  return `Renamed history bookmark to “${name}”.`;
+}
+
+/** Toast after the timeline jumps to the state a bookmark marks. */
+export function historySnapshotJumpedToast(name: string): string {
+  return `Jumped to history bookmark “${name}”.`;
+}
+
+/** Toast after a bookmark is removed. The state itself is untouched. */
+export function historySnapshotDeletedToast(name: string): string {
+  return `Deleted history bookmark “${name}”.`;
+}
