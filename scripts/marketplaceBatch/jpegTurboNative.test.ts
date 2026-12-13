@@ -2,20 +2,20 @@
 // decodes first, and its RGBA equals the mozjpeg WASM decode byte for byte on every shape it accepts (4:2:0, 4:2:2,
 // 4:1:1, 4:4:4, RGB, grey, progressive, restart markers, odd sizes, pure white). Shapes where the two libraries differ
 // or where today's decoders refuse the file (4:4:0, arithmetic) and truncated files throw natively and get exactly the
-// WASM path's result. A missing or broken add-on means WASM. The add-on is built here when it is missing or older than
-// its source and clang plus libjpeg-turbo 3 are present; elsewhere (CI) the native cases are skipped with a logged reason.
-// Synthetic pixels only.
+// WASM path's result. A missing or broken add-on means WASM. The add-on is built by build.sh into a temporary directory
+// that is removed afterwards (never the checkout's .tmp/native/, which would switch that checkout's CLI to native), or
+// taken from GIMPSHOP_JPEG_TURBO_TEST_ADDON when set; without clang plus libjpeg-turbo 3 (CI) the native cases are skipped
+// with a logged reason. Corrupt files: jpegTurboNative.corrupt.test.ts. Synthetic pixels only.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import encodeJpegWasm, { init as initEncoder } from '@jsquash/jpeg/encode.js';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { decodeSource } from './decode';
 import {
-  JPEG_TURBO_ADDON_DEFAULT_PATH,
   jpegTurboAddonLoadError,
   loadJpegTurboAddon,
   setJpegTurboAddonPath,
@@ -25,16 +25,19 @@ import { JPEG_WASM_PACKAGE, activeJpegDecoder, decodeJpegRgbaFast, jpegDecodeBac
 const require = createRequire(import.meta.url);
 const ADDON_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../native/jpeg-turbo-node');
 
-/** Builds the add-on when it is missing or stale; returns why it is unavailable, or null when it loads. */
+/** The add-on this file tests: GIMPSHOP_JPEG_TURBO_TEST_ADDON, else a fresh build in a temporary directory (removed in afterAll). */
+let addonPath = process.env.GIMPSHOP_JPEG_TURBO_TEST_ADDON ?? '';
+const buildDir = addonPath ? null : mkdtempSync(join(tmpdir(), 'jpeg-turbo-test-'));
+
+/** Builds the add-on into the temporary directory when no prebuilt one is given; returns why it is unavailable, or null. */
 function ensureAddon(): string | null {
-  const source = join(ADDON_DIR, 'turbo_decode.c');
-  const stale = !existsSync(JPEG_TURBO_ADDON_DEFAULT_PATH) || statSync(JPEG_TURBO_ADDON_DEFAULT_PATH).mtimeMs < statSync(source).mtimeMs;
-  if (stale) {
-    try { execFileSync(join(ADDON_DIR, 'build.sh'), [], { stdio: 'pipe' }); } catch (error) {
+  if (buildDir) {
+    addonPath = join(buildDir, 'turbo_decode.node');
+    try { execFileSync(join(ADDON_DIR, 'build.sh'), [addonPath], { stdio: 'pipe' }); } catch (error) {
       return 'build.sh failed: ' + String((error as { stderr?: Buffer }).stderr ?? error).trim();
     }
   }
-  setJpegTurboAddonPath(null);
+  setJpegTurboAddonPath(addonPath);
   return loadJpegTurboAddon() ? null : 'add-on did not load: ' + jpegTurboAddonLoadError();
 }
 
@@ -109,9 +112,14 @@ beforeAll(async () => {
   }
 });
 
+afterAll(() => {
+  setJpegTurboAddonPath(null);
+  if (buildDir) rmSync(buildDir, { recursive: true, force: true });
+});
+
 const previous = process.env.GIMPSHOP_JPEG_DECODER;
 afterEach(() => {
-  setJpegTurboAddonPath(null);
+  setJpegTurboAddonPath(addonPath || null);
   if (previous === undefined) delete process.env.GIMPSHOP_JPEG_DECODER; else process.env.GIMPSHOP_JPEG_DECODER = previous;
 });
 
@@ -148,6 +156,10 @@ describe.skipIf(!NATIVE)('decodeJpegRgbaFast with the libjpeg-turbo add-on built
       expect(Buffer.from(native.data).equals(Buffer.from(wasm.data)), name).toBe(true);
       expect(native.data.byteOffset === 0 && native.data.byteLength === native.data.buffer.byteLength, name).toBe(true);
       if (name.includes('white')) expect(native.data.every(v => v === 255), name).toBe(true);
+      // Both corrupt-data guards ran on this file (the add-on throws when either hook saw nothing).
+      const direct = loadJpegTurboAddon()!.decode(bytes) as { guardedBlocks?: number; scans?: number };
+      expect(direct.guardedBlocks! >= Math.ceil(wasm.width / 8) * Math.ceil(wasm.height / 8), name).toBe(true);
+      expect(direct.scans! >= 1, name).toBe(true);
     }
     const { data } = decodeWith('default', shapes['moz 4:4:4']!);
     const moved = structuredClone(data.buffer, { transfer: [data.buffer] });
