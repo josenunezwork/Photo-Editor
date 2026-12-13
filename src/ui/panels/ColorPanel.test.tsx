@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useEffect, type ReactNode } from 'react';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -53,6 +53,7 @@ import { TooltipProvider } from '@/ui/primitives';
 
 import { ColorPanel } from './ColorPanel';
 import { SampleColorActions } from './color/SampleColorActions';
+import { COLOR_PANEL_MORE_COPY } from './color/colorPanelMoreCopy';
 import { PALETTE_REVIEW_COPY } from './color/paletteReviewCopy';
 import { EXTRACTED_PALETTE_WORKFLOW_COPY as EXTRACTION } from './color/extractedPaletteCopy';
 import { EXTRACTED_PALETTE_REVIEW_COPY as EXTRACTED } from './palette-extraction-lazy/extractedPaletteCopy';
@@ -1014,7 +1015,7 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
   });
 });
 
-describe('ColorPanel pinned picker readouts', () => {
+describe('ColorPanel saved picks', () => {
   const firstPick: PickedColorReadout = {
     hex: '#123456',
     sampleSize: 3,
@@ -1024,12 +1025,12 @@ describe('ColorPanel pinned picker readouts', () => {
     y: 34,
   };
 
-  it('pins, renames by Enter, restores by Escape or blank blur, refreshes, and deletes a readout', async () => {
+  it('saves, renames by Enter, restores by Escape or blank blur, updates, and deletes a pick', async () => {
     recordPickedColor(firstPick);
     const user = userEvent.setup();
     const actions = renderPanel();
 
-    await user.click(screen.getByRole('button', { name: 'Pin last picker readout' }));
+    await user.click(screen.getByRole('button', { name: 'Save the last pick' }));
     expect(useEditorStore.getState().pinnedColorSamplers).toHaveLength(1);
     expect(useEditorStore.getState().pinnedColorSamplers[0]).toMatchObject({
       hex: '#123456',
@@ -1071,7 +1072,7 @@ describe('ColorPanel pinned picker readouts', () => {
       x: 56,
       y: 78,
     });
-    await user.click(screen.getByRole('button', { name: 'Update Sky tone from last picker readout' }));
+    await user.click(screen.getByRole('button', { name: 'Update Sky tone from the last pick' }));
     expect(useEditorStore.getState().pinnedColorSamplers[0]).toMatchObject({
       hex: '#fedcba',
       sampleSize: 1,
@@ -1083,23 +1084,80 @@ describe('ColorPanel pinned picker readouts', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete saved pick Sky tone' }));
     expect(useEditorStore.getState().pinnedColorSamplers).toEqual([]);
-    expect(actions.showToast).toHaveBeenCalledWith('Removed pinned picker readout', 'success');
+    expect(actions.showToast).toHaveBeenCalledWith('Removed saved pick', 'success');
   });
 
-  it('pins from both affordances and clears every snapshot only after confirmation', async () => {
+  it('saves twice from the one Save control and clears every saved pick only after confirmation', async () => {
     recordPickedColor(firstPick);
     const user = userEvent.setup();
     renderPanel();
 
-    await user.click(screen.getByRole('button', { name: 'Pin' }));
+    await user.click(screen.getByRole('button', { name: 'Save the last pick' }));
     recordPickedColor({ ...firstPick, hex: '#abcdef', x: 90 });
-    await user.click(screen.getByRole('button', { name: 'Pin last picker readout' }));
+    await user.click(screen.getByRole('button', { name: 'Save the last pick' }));
     expect(useEditorStore.getState().pinnedColorSamplers).toHaveLength(2);
 
-    await user.click(screen.getByRole('button', { name: 'Clear pinned picker readouts' }));
-    expect(screen.getByRole('alertdialog', { name: 'Clear Pinned Picker Readouts' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Clear Readouts' }));
+    await user.click(screen.getByRole('button', { name: 'Clear all saved picks' }));
+    expect(screen.getByRole('alertdialog', { name: 'Clear Saved Picks' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear Saved Picks' }));
     await waitFor(() => expect(useEditorStore.getState().pinnedColorSamplers).toEqual([]));
+  });
+
+  /** Every string a person sees or hears in the section: text, names, and each control's tooltip. */
+  async function savedPicksStrings(): Promise<string[]> {
+    const section = document.getElementById('color-panel-pinned-readouts-heading')!.closest('section')!;
+    const strings = [section.textContent ?? ''];
+    for (const element of Array.from(section.querySelectorAll('[aria-label], [title], [placeholder]'))) {
+      for (const attribute of ['aria-label', 'title', 'placeholder']) {
+        const value = element.getAttribute(attribute);
+        if (value) strings.push(value);
+      }
+    }
+    // Radix marks each tooltip trigger with data-state; the copy and review buttons carry no tooltip.
+    for (const control of Array.from(section.querySelectorAll<HTMLElement>('[role="button"][data-state], button[data-state]'))) {
+      act(() => control.focus());
+      const tooltip = await screen.findByRole('tooltip');
+      strings.push(tooltip.textContent ?? '');
+      act(() => control.blur());
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    }
+    return strings;
+  }
+
+  it('names the section and every control with one noun and offers one Save control', async () => {
+    recordPickedColor(firstPick);
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(screen.getByRole('button', { name: 'Save the last pick' }));
+
+    const section = document.getElementById('color-panel-pinned-readouts-heading')!.closest('section')!;
+    expect(within(section).getAllByRole('button', { name: /save the last pick/i })).toHaveLength(1);
+    expect(within(section).queryByRole('button', { name: /^pin\b/i })).toBeNull();
+    expect(document.getElementById('color-panel-pinned-readouts-heading')!.textContent).toBe('Saved picks');
+
+    // With a last pick: every control enabled.
+    const enabled = await savedPicksStrings();
+    expect(enabled).toContain('Save the last pick');
+    expect(enabled).toContain('Clear all saved picks');
+    expect(enabled).toContain('Update from the last pick');
+    expect(enabled).toContain('Delete saved pick');
+    // Without one: Save and Update disabled, with their own tooltips.
+    act(() => useEditorStore.setState({ lastPickedColor: null, lastPickedColorContext: null }));
+    const disabled = await savedPicksStrings();
+    for (const text of [...enabled, ...disabled]) expect(text).not.toMatch(/readout|snapshot/i);
+  });
+
+  it('says saved pick in the toasts, the clear dialog and the empty line', async () => {
+    recordPickedColor(firstPick);
+    const user = userEvent.setup();
+    const actions = renderPanel();
+    await user.click(screen.getByRole('button', { name: 'Save the last pick' }));
+    expect(actions.showToast).toHaveBeenCalledWith('Saved pick #123456', 'success');
+    await user.click(screen.getByRole('button', { name: 'Clear all saved picks' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Clear Saved Picks' });
+    expect(dialog.textContent).not.toMatch(/readout|snapshot|pinned/i);
+    expect(COLOR_PANEL_MORE_COPY.pinnedEmpty).toBe('Use the Color Picker on the canvas, then save the pick here.');
+    expect(Object.values(COLOR_PANEL_MORE_COPY).join(' ')).not.toMatch(/readout|snapshot|pinned/i);
   });
 });
 
@@ -1127,8 +1185,8 @@ describe('ColorPanel accessible names', () => {
     const user = userEvent.setup();
     renderPanel();
 
-    // Pin one readout so the pinned-row swatch and the count badge both render.
-    await user.click(screen.getByRole('button', { name: 'Pin last picker readout' }));
+    // Save one pick so the saved-pick row swatch and the count badge both render.
+    await user.click(screen.getByRole('button', { name: 'Save the last pick' }));
 
     expect(Array.from(document.body.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
 
@@ -1145,7 +1203,7 @@ describe('ColorPanel accessible names', () => {
     expect(contrast.getAttribute('aria-label')).toBe(readout.ariaLabel);
 
     // The count sentence survives as content rather than as a dropped label.
-    expect(screen.getByText('1 pinned picker readout').className).toContain('sr-only');
+    expect(screen.getByText('1 saved pick').className).toContain('sr-only');
   });
 });
 
