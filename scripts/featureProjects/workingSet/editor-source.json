@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "196b5d58b1caec082ccdadaa21c2d5ad74eb4ae2",
-  "editorRevision": "196b5d58b1caec082ccdadaa21c2d5ad74eb4ae2",
+  "qualifiedBase": "960882fb0fc5c4f51a50e9db6b83c546de44dcb0",
+  "editorRevision": "960882fb0fc5c4f51a50e9db6b83c546de44dcb0",
   "files": [
     {
       "path": "index.html",
@@ -18156,8 +18156,8 @@
     },
     {
       "path": "src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx",
-      "sha256": "f790b023249256cb1ac68c52192259ba276f4e530ebef2c9c5850a40f89b879a",
-      "bytes": 57944
+      "sha256": "4bbb51019786d43f2e24877151694ed93dfbb65c9a7e5178b81f0f8e04c21ed9",
+      "bytes": 59306
     },
     {
       "path": "src/ui/projects/families-lazy/productFamilies.ts",
@@ -18166,8 +18166,8 @@
     },
     {
       "path": "src/ui/projects/families-lazy/productFamilyCopy.ts",
-      "sha256": "8c8ff35a667c03d6f243777937361be3e6824379e13fd5cda5da6c075c40bf06",
-      "bytes": 2102
+      "sha256": "cbbdf69e0de46f863868fb661ff02fd01d3beace881add5d2d2ae341cdff4341",
+      "bytes": 2109
     },
     {
       "path": "src/ui/projects/families-lazy/productFamilyShapes.ts",
