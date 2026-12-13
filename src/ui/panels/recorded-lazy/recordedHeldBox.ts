@@ -1,5 +1,5 @@
 /** Loaded with the sheet only (HistoryPanel imports recordedSheetModel eagerly; the compiler stays in the lazy chunk). */
-import type { RecordedAutomationV1, RecordedConstraintV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
+import type { RecordedAutomationV1, RecordedBindingV1, RecordedConstraintV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { compileRecordedForReplayV1 } from '@/lib/automation/recorded/recordedReplayPlan';
 
 import { rememberHeldWhyV1, stepBindingChoicesV1, withStepBindingV1 } from './recordedSheetModel';
@@ -13,9 +13,35 @@ function heldWhyByStepV1(steps: readonly RecordedStepV1[], constraints: readonly
   return new Map(plan.unrepeatable.map((entry) => [entry.stepId, entry.why]));
 }
 
-/** True when one of the step's other places is one the compiler would not hold (judged by compiling with it). */
+/** Step id to the place a saved pin moves it to (place pins only; colour pins leave the place alone). */
+function pinnedBindingsV1(constraints: readonly RecordedConstraintV1[]): ReadonlyMap<string, RecordedBindingV1> {
+  const out = new Map<string, RecordedBindingV1>();
+  for (const constraint of constraints) if (constraint.kind === 'pin' && 'binding' in constraint) out.set(constraint.stepId, constraint.binding);
+  return out;
+}
+
+/**
+ * The steps judged at their effective place: a pinned box step carries its pin's place, so a pin that makes a box thin
+ * (or moves a post-frame box onto a part) is judged where replay will put it. Only same-kind places are swapped.
+ */
+function withPinnedPlacesV1(steps: readonly RecordedStepV1[], pins: ReadonlyMap<string, RecordedBindingV1>): readonly RecordedStepV1[] | null {
+  let changed = false;
+  const next = steps.map((step) => {
+    const pin = pins.get(step.id);
+    if (!pin || step.kind === 'reframe' || step.kind === 'document' || step.status === 'cannot-repeat' || pin.kind !== step.binding.kind) return step;
+    changed = true;
+    return { ...step, binding: structuredClone(pin) } as RecordedStepV1;
+  });
+  return changed ? next : null;
+}
+
+/**
+ * True when one of the step's other places is one the compiler would not hold (judged by compiling with it). A pinned
+ * step never offers another place: replay puts it where the pin says, whatever place the step records.
+ */
 function otherPlaceClearsV1(steps: readonly RecordedStepV1[], step: RecordedStepV1, constraints: readonly RecordedConstraintV1[]): boolean {
   if (step.kind === 'reframe' || step.kind === 'document') return false;
+  if (pinnedBindingsV1(constraints).has(step.id)) return false;
   return stepBindingChoicesV1(step).slice(1).some((choice) => {
     try {
       return !heldWhyByStepV1(withStepBindingV1(steps, step.id, choice), constraints).has(step.id);
@@ -39,6 +65,20 @@ export function heldBoxStepIdsV1(steps: readonly RecordedStepV1[], constraints: 
     held = heldWhyByStepV1(steps, constraints);
   } catch {
     held = new Map(open.filter((step) => step.kind !== 'document').map((step) => [step.id, 'invalid']));
+  }
+  // Replay binds a pinned box at the pin's place: holds found there are added (never removed, so the check stays at
+  // least as strict as replay's own compile).
+  const pinned = withPinnedPlacesV1(steps, pinnedBindingsV1(constraints));
+  if (pinned) {
+    let atPins: ReadonlyMap<string, string>;
+    try {
+      atPins = heldWhyByStepV1(pinned, constraints);
+    } catch {
+      atPins = new Map();
+    }
+    const merged = new Map(held);
+    for (const [stepId, why] of atPins) if (!merged.has(stepId)) merged.set(stepId, why);
+    held = merged;
   }
   const out = open.filter((step) => held.has(step.id));
   for (const step of out) rememberHeldWhyV1(step, held.get(step.id)!, otherPlaceClearsV1(steps, step, constraints));
