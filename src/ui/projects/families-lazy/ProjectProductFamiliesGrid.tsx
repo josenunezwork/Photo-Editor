@@ -26,6 +26,8 @@ import { ProjectPhotoContextMenu } from '@/ui/projects/ProjectPhotoContextMenu';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
+import { PROJECT_BUSY_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
+import { Tooltip } from '@/ui/primitives';
 import { projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import { customFamilyForPair, groupProductFamilies, type ProductFamilyGroup } from './productFamilies';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
@@ -541,6 +543,10 @@ export function ProjectProductFamiliesGrid({
     return () => onFamilyUndoChange(null);
   }, [activeReceipt, onFamilyUndoChange]);
 
+  // One reason feeds both a refused control's name and its tooltip (see refusedProjectControlCopy).
+  const busyRefusal = working || saving ? PROJECT_BUSY_REFUSAL : null;
+  const makeRefusal = methodsRefusal ?? (working ? PROJECT_BUSY_REFUSAL : null);
+
   const triggerUndo = () => {
     if (working || savingRef.current) return;
     if (onFamilyUndoChange) {
@@ -965,15 +971,18 @@ export function ProjectProductFamiliesGrid({
         >
           <p role={statusNotice.error ? 'alert' : 'status'}>{statusNotice.message}</p>
           {!statusNotice.error && activeReceipt ? (
-            <button
-              className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-              data-product-family-undo="true"
-              disabled={working || saving}
-              onClick={() => void undoLastOverride()}
-              type="button"
-            >
-              {COPY.undo}
-            </button>
+            <Tooltip content={busyRefusal ?? COPY.undo} side="top">
+              <button
+                aria-disabled={busyRefusal !== null || undefined}
+                aria-label={refusedProjectControlName(COPY.undo, busyRefusal)}
+                className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                data-product-family-undo="true"
+                onClick={() => { if (busyRefusal === null) void undoLastOverride(); }}
+                type="button"
+              >
+                {COPY.undo}
+              </button>
+            </Tooltip>
           ) : null}
         </div>
       ) : null}
@@ -1087,44 +1096,52 @@ export function ProjectProductFamiliesGrid({
                     <span className="text-[11px] text-primary">{COPY.dropOnFamilyHint}</span>
                   ) : null}
                   {family.custom && overriddenMembers.length > 0 ? (
-                    <button
-                      aria-label={COPY.groupFamilyAutomaticallyLabel(family.label)}
-                      className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-                      data-product-family-group-auto={family.id}
-                      disabled={working || saving}
-                      onClick={() => void applyOverrides(overriddenMembers.map(member => ({ refId: member.id, productFamily: null })))}
-                      type="button"
-                    >
-                      {COPY.groupAutomatically}
-                    </button>
+                    <Tooltip content={busyRefusal ?? COPY.groupFamilyAutomaticallyLabel(family.label)} side="top">
+                      <button
+                        aria-disabled={busyRefusal !== null || undefined}
+                        aria-label={refusedProjectControlName(COPY.groupFamilyAutomaticallyLabel(family.label), busyRefusal)}
+                        className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                        data-product-family-group-auto={family.id}
+                        onClick={() => {
+                          if (busyRefusal === null) void applyOverrides(overriddenMembers.map(member => ({ refId: member.id, productFamily: null })));
+                        }}
+                        type="button"
+                      >
+                        {COPY.groupAutomatically}
+                      </button>
+                    </Tooltip>
                   ) : null}
                   {canMakeConsistent ? (
                     finding ? (
-                      <button
-                        aria-disabled={working || methodsRefusal !== null || undefined}
-                        aria-label={COPY.makeFamilyConsistentLabel(family.label)}
-                        className="focus-ring inline-flex h-7 items-center rounded border border-action-border bg-action px-2.5 text-[11px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-                        data-product-family-make-consistent={family.id}
-                        onClick={event => {
-                          if (!working && methodsRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
-                        }}
-                        type="button"
-                      >
-                        {COPY.makeConsistent}
-                      </button>
+                      <Tooltip content={makeRefusal ?? COPY.makeFamilyConsistentLabel(family.label)} side="top">
+                        <button
+                          aria-disabled={makeRefusal !== null || undefined}
+                          aria-label={refusedProjectControlName(COPY.makeFamilyConsistentLabel(family.label), makeRefusal)}
+                          className="focus-ring inline-flex h-7 items-center rounded border border-action-border bg-action px-2.5 text-[11px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                          data-product-family-make-consistent={family.id}
+                          onClick={event => {
+                            if (makeRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
+                          }}
+                          type="button"
+                        >
+                          {COPY.makeConsistent}
+                        </button>
+                      </Tooltip>
                     ) : (
-                      <button
-                        aria-disabled={working || methodsRefusal !== null || undefined}
-                        aria-label={COPY.makeFamilyConsistentLabel(family.label)}
-                        className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-                        data-product-family-make-consistent={family.id}
-                        onClick={event => {
-                          if (!working && methodsRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
-                        }}
-                        type="button"
-                      >
-                        {COPY.makeConsistent}
-                      </button>
+                      <Tooltip content={makeRefusal ?? COPY.makeFamilyConsistentLabel(family.label)} side="top">
+                        <button
+                          aria-disabled={makeRefusal !== null || undefined}
+                          aria-label={refusedProjectControlName(COPY.makeFamilyConsistentLabel(family.label), makeRefusal)}
+                          className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                          data-product-family-make-consistent={family.id}
+                          onClick={event => {
+                            if (makeRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
+                          }}
+                          type="button"
+                        >
+                          {COPY.makeConsistent}
+                        </button>
+                      </Tooltip>
                     )
                   ) : null}
                 </div>
