@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "247f36add10a3aab9e153b38d9941479ec4ac636",
-  "editorRevision": "247f36add10a3aab9e153b38d9941479ec4ac636",
+  "qualifiedBase": "2646707339e004b76ba3df5cab412f2266e7ff9f",
+  "editorRevision": "2646707339e004b76ba3df5cab412f2266e7ff9f",
   "files": [
     {
       "path": "index.html",
@@ -6481,8 +6481,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/roleProgram.ts",
-      "sha256": "87d7d3ee4e3865f072d3adc7cc8e7b514035801bd2420b89f0b66bcb16def81c",
-      "bytes": 99161
+      "sha256": "018abee5c0ef36a314766c1d13bc623fe6122951e9f40a4153fb8436f378c71b",
+      "bytes": 102823
     },
     {
       "path": "src/lib/automation/generalImage/roleProgramMemory.ts",
@@ -7866,8 +7866,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedStepContext.ts",
-      "sha256": "23d071d80e1219c1d8e1db820cd015c24c8fb8a87a6e42fcc83dd63fdd5a4201",
-      "bytes": 10693
+      "sha256": "e97696f870123a18ebefe404d21230bc6ed2fa5a1e8a47f12c20302eb77965b1",
+      "bytes": 10943
     },
     {
       "path": "src/lib/automation/recorded/useRecordedReplayDraft.ts",

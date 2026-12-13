@@ -1,14 +1,14 @@
 {
-  "base": "ca9647faa893ef2bcdfd500fe1fa8ccc796143117c02d20abd5885483dde9721",
-  "accepted": "12800b41382d7dc0aeb5546b0d3d8189cb7d85c77924690ff3c8901d3ab0bf19",
+  "base": "12800b41382d7dc0aeb5546b0d3d8189cb7d85c77924690ff3c8901d3ab0bf19",
+  "accepted": "7b7262489364e510782ae6bb2b38a337a3c2f6e04df4c874912c99ea86584c70",
   "declarations": [
     {
-      "lane": "rec-rectaudit",
+      "lane": "rec-holdif",
       "files": [
-        "src/lib/automation/generalImage/methodLocalRunner.ts"
+        "src/lib/automation/generalImage/roleProgram.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds a throw when the role compile reports boxHolds. The runner replaces the template's pre and post with its own part-only layers and sets reframe.subject to { role: 'subject' }, so no fixed place reaches this compile and boxHolds is always empty: no saved Look changes output or holds."
+      "reason": "The new branch acts only on { role: 'subject', selection: 'one' }, which only recorded hold-if constraints write (recordedCompile oneSubjectV1); role-program inference never marks subject single-instance, so no saved Look compiles differently. recordedCompile.holdif.test.ts pins JSON-identical programs, compile results and replay plans vs main for automations without hold-if."
     }
   ],
   "legacyIdentity": []
