@@ -9,7 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { HistoryPanel } from './HistoryPanel';
-import { setHistoryRecordingDocument, tieHistoryRecordingTab, useHistoryRecordingStore } from './HistoryPanelRecording';
+import { setHistoryRecordingDocument, tieHistoryRecordingTab } from './HistoryPanelRecording';
 
 const hostLife = vi.hoisted(() => ({ mounts: 0, unmounts: 0 }));
 vi.mock('./recorded-lazy/RecordedAutomationHost', async () => {
