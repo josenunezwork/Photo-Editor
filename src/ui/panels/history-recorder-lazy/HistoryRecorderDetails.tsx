@@ -3,7 +3,7 @@ import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 
 import { HISTORY_RECORDER_COPY } from './historyRecorderCopy';
 
-/** Display native-minted values verbatim; presentation does not fill absent replay fields. */
+/** Display recorded values as-is; presentation does not fill absent replay fields. */
 export function HistoryRecorderDetails({ steps }: { readonly steps: readonly AutomationRecipeStep[] }) {
   return <ol className="mt-2 space-y-2 text-[11px] text-secondary">
     {steps.map((step, index) => <li className="rounded border border-border p-2" key={index}>
