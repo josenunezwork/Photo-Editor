@@ -79,7 +79,7 @@ describe('PreferencesDialog coarse-pointer targets', () => {
   it('raises the theme toggles to the floor the action buttons already meet', () => {
     renderPreferences();
 
-    for (const mode of ['dark', 'light', 'system']) {
+    for (const mode of ['Dark', 'Light', 'System']) {
       const toggle = screen.getByRole('button', { name: mode });
 
       expect(toggle.className).toContain('[@media(pointer:coarse)]:h-11');

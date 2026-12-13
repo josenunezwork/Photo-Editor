@@ -131,6 +131,7 @@ describe('DesktopAccountsDialog', () => {
     for (const input of document.querySelectorAll('input')) expect(input.value).not.toContain(FAKE_KEY);
     expect(within(row('[data-key-row="openai"]')).getByTitle('Saved · ends in 0000')).toBeTruthy();
     // Forget, then the field is empty again: nothing refills it.
+    fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget }));
     await act(async () => { fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget })); });
     await flush();
     expect(f.store.forget).toHaveBeenCalledWith('openai');
@@ -200,6 +201,7 @@ describe('DesktopAccountsDialog', () => {
     const f = fakeHost();
     f.engine.setup.mockImplementation(async () => ({ ok: true as const, value: { ...SETUP, keyUse: { openai: true, gemini: false } } }));
     await mount(f);
+    fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget }));
     await act(async () => { fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget })); });
     await flush();
     expect(f.actions.configureEngine).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }), { keyUse: { provider: 'openai', allowed: false } });
@@ -232,5 +234,108 @@ describe('DesktopAccountsDialog', () => {
     render(<DesktopAccountsDialog open onOpenChange={vi.fn()} host={host} actions={f.actions} keyStore={f.store} />);
     await flush();
     expect(document.querySelector('[data-desktop-accounts]')).toBeNull();
+  });
+});
+
+describe('DesktopAccountsDialog focus and Forget question', () => {
+  const openai = () => row('[data-key-row="openai"]');
+  const keyField = () => within(openai()).getByLabelText('OpenAI API key') as HTMLInputElement;
+  const button = (name: string) => within(openai()).getByRole('button', { name });
+
+  it('after Save, focus is on Test, not the page', async () => {
+    const f = fakeHost({ saved: [] });
+    await mount(f);
+    fireEvent.change(keyField(), { target: { value: FAKE_KEY } });
+    await act(async () => { fireEvent.click(button(COPY.save)); });
+    await flush();
+    expect(document.activeElement).toBe(button(COPY.test));
+  });
+
+  it('after a Save that fails, focus stays in the row on the key field', async () => {
+    const f = fakeHost({ saved: [] });
+    f.store.set.mockRejectedValueOnce(new Error('x'));
+    await mount(f);
+    fireEvent.change(keyField(), { target: { value: FAKE_KEY } });
+    await act(async () => { fireEvent.click(button(COPY.save)); });
+    await flush();
+    expect(within(openai()).getByText(COPY.saveFailed)).toBeTruthy();
+    expect(document.activeElement).toBe(keyField());
+  });
+
+  it('the first Forget asks and deletes nothing, with focus on Keep', async () => {
+    const f = fakeHost();
+    await mount(f);
+    fireEvent.click(button(COPY.forget));
+    await flush();
+    const question = within(openai()).getByRole('group', { name: COPY.forgetConfirm('OpenAI') });
+    expect(question.textContent).toContain(COPY.forgetConfirm('OpenAI'));
+    expect(f.store.forget).not.toHaveBeenCalled();
+    expect(f.actions.configureEngine).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(within(question).getByRole('button', { name: COPY.keep }));
+    expect(within(question).getByRole('button', { name: COPY.forget }).className).toContain('bg-danger-action');
+  });
+
+  it('Keep leaves the key saved and puts focus back on Forget', async () => {
+    const f = fakeHost();
+    await mount(f);
+    fireEvent.click(button(COPY.forget));
+    fireEvent.click(button(COPY.keep));
+    await flush();
+    expect(f.store.forget).not.toHaveBeenCalled();
+    expect(within(openai()).queryByRole('group')).toBeNull();
+    expect(document.activeElement).toBe(button(COPY.forget));
+  });
+
+  it('Escape on the question answers Keep and leaves the dialog open', async () => {
+    const f = fakeHost();
+    current.host = f.host;
+    const onOpenChange = vi.fn();
+    render(<DesktopAccountsDialog open onOpenChange={onOpenChange} host={f.host} actions={f.actions} keyStore={f.store} />);
+    await flush();
+    fireEvent.click(button(COPY.forget));
+    await flush();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    await flush();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(f.store.forget).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(button(COPY.forget));
+  });
+
+  it('answering Forget deletes the key once and moves focus to the empty key field', async () => {
+    const f = fakeHost();
+    await mount(f);
+    fireEvent.click(button(COPY.forget));
+    await act(async () => { fireEvent.click(button(COPY.forget)); });
+    await flush();
+    expect(f.store.forget).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(keyField());
+  });
+
+  it('a Forget that fails keeps focus on Forget', async () => {
+    const f = fakeHost();
+    f.store.forget.mockResolvedValueOnce(false);
+    await mount(f);
+    fireEvent.click(button(COPY.forget));
+    await act(async () => { fireEvent.click(button(COPY.forget)); });
+    await flush();
+    expect(within(openai()).getByText(COPY.forgetFailed)).toBeTruthy();
+    expect(document.activeElement).toBe(button(COPY.forget));
+  });
+
+  it('Sign in… is busy while pending, so a double click opens Terminal once', async () => {
+    const f = fakeHost();
+    let answer = (_: boolean) => undefined as void;
+    f.actions.signInCli.mockImplementation(() => new Promise<boolean>(resolve => { answer = resolve; }));
+    await mount(f);
+    const signIn = within(row('[data-cli-row="codex"]')).getByRole('button', { name: COPY.signIn });
+    fireEvent.click(signIn);
+    fireEvent.click(signIn);
+    expect(f.actions.signInCli).toHaveBeenCalledTimes(1);
+    expect(signIn.getAttribute('aria-busy')).toBe('true');
+    expect(signIn.getAttribute('aria-disabled')).toBe('true');
+    await act(async () => { answer(true); });
+    await flush();
+    expect(signIn.getAttribute('aria-busy')).toBeNull();
+    expect(within(row('[data-cli-row="codex"]')).getByText(COPY.signInOpened)).toBeTruthy();
   });
 });

@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useId, useRef, useState } from 'react';
 
-import { Check } from 'lucide-react';
+import { Check, KeyRound } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import {
@@ -20,13 +20,10 @@ import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGeneratio
 import { Dialog, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
-import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY } from './preferencesCopy';
+import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFERENCES_COPY as COPY } from './preferencesCopy';
 
 // Desktop only: loads when a person opens it, never in the web build's path.
 const DesktopAccountsDialog = lazy(() => import('./accounts/DesktopAccountsDialog'));
-
-/** Why Reset Workspace is off, shown beside it rather than left to a hover. */
-const PREFERENCES_RESET_WORKSPACE_REASON = 'Already the default layout.';
 
 export function PreferencesDialog({
   accountsRequest = 0,
@@ -71,20 +68,25 @@ export function PreferencesDialog({
   const desktopAccounts = Boolean(host.keys) || Boolean(host.accounts);
   const openRef = useRef(open);
   openRef.current = open;
-  useEffect(() => {
-    if (!accountsRequest || !desktopAccounts) return;
+  // One way into Accounts from anywhere: it replaces Preferences rather than stacking over it, and returns focus to
+  // whatever opened Preferences, as any dialog does.
+  const openAccounts = () => {
     setAccountsOpen(true);
     if (openRef.current) onOpenChange(false);
+  };
+  useEffect(() => {
+    if (!accountsRequest || !desktopAccounts) return;
+    openAccounts();
     onAccountsRequestHandled?.(accountsRequest);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request opens Accounts; new callback identities are not one
   }, [accountsRequest, desktopAccounts]);
 
   return (
     <>
-    <Dialog initialFocusRef={experienceSectionRef} open={open} onOpenChange={onOpenChange} title="Preferences" surfaceWidthClass="w-[min(680px,calc(100vw-32px))]">
+    <Dialog initialFocusRef={experienceSectionRef} open={open} onOpenChange={onOpenChange} title={COPY.title} surfaceWidthClass="w-[min(680px,calc(100vw-32px))]">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <section aria-labelledby="preferences-experience-heading" className="space-y-2 outline-none" ref={experienceSectionRef} tabIndex={-1}>
-          <div className="text-[11px] text-secondary" id="preferences-experience-heading">Workspace experience</div>
+          <div className="text-[11px] text-secondary" id="preferences-experience-heading">{COPY.modeHeading}</div>
           <ToggleGroup
             coarse="floor"
             items={EXPERIENCE_MODE_OPTIONS.map((option) => ({
@@ -93,7 +95,7 @@ export function PreferencesDialog({
               label: option.label,
               value: option.value,
             }))}
-            label="Workspace experience"
+            label={COPY.modeHeading}
             onValueChange={(value) => {
               if (value !== experienceMode) onExperienceModeChange(value as ExperienceMode);
             }}
@@ -105,15 +107,15 @@ export function PreferencesDialog({
           <p className="sr-only" id="preferences-experience-parity">{EXPERIENCE_MODE_PARITY_NOTE}</p>
         </section>
         <section aria-labelledby="preferences-appearance-heading" className="space-y-2">
-          <div className="text-[11px] text-secondary" id="preferences-appearance-heading">Appearance</div>
+          <div className="text-[11px] text-secondary" id="preferences-appearance-heading">{COPY.appearanceHeading}</div>
           <div className="grid grid-cols-[88px_1fr] items-center gap-2 text-[12px] text-secondary">
-            <span id="preferences-theme-label">Theme</span>
+            <span id="preferences-theme-label">{COPY.theme}</span>
             <div aria-labelledby="preferences-theme-label" className="inline-flex overflow-hidden rounded border border-border bg-input" role="group">
               {(['dark', 'light', 'system'] as const).map((mode) => (
                 <button
                   aria-pressed={appearance.theme === mode}
                   className={clsx(
-                    'focus-ring h-7 flex-1 px-3 text-[12px] capitalize transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11',
+                    'focus-ring h-7 flex-1 px-3 text-[12px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11',
                     appearance.theme === mode
                       ? 'bg-active text-primary'
                       : 'text-secondary hover:bg-hover hover:text-primary',
@@ -122,13 +124,13 @@ export function PreferencesDialog({
                   onClick={() => onThemeChange(mode)}
                   type="button"
                 >
-                  {mode}
+                  {COPY.themes[mode]}
                 </button>
               ))}
             </div>
           </div>
           <div className="grid grid-cols-[88px_1fr] items-start gap-2 text-[12px] text-secondary">
-            <span className="pt-1">Accent</span>
+            <span className="pt-1">{COPY.accent}</span>
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               {ACCENT_PRESETS.map((preset) => {
                 const active = appearance.accent.toLowerCase() === preset.value.toLowerCase();
@@ -136,7 +138,7 @@ export function PreferencesDialog({
                 return (
                   <Tooltip content={preset.name} key={preset.id} side="top">
                     <button
-                      aria-label={'Accent ' + preset.name}
+                      aria-label={COPY.accentNamed(preset.name)}
                       aria-pressed={active}
                       className={clsx(
                         'focus-ring grid h-6 w-6 place-items-center rounded-full border transition-transform duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
@@ -153,7 +155,7 @@ export function PreferencesDialog({
               })}
               <label className="ml-1 flex h-6 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded border border-border bg-input px-1.5 [@media(pointer:coarse)]:ml-0 [@media(pointer:coarse)]:min-h-11">
                 <input
-                  aria-label="Custom accent color"
+                  aria-label={COPY.customAccent}
                   className="h-4 w-5 shrink-0 cursor-pointer rounded border border-border bg-transparent p-0 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                   onChange={(event) => onAccentChange(event.currentTarget.value)}
                   type="color"
@@ -165,11 +167,11 @@ export function PreferencesDialog({
           </div>
         </section>
         <section aria-labelledby="preferences-workspace-heading" className="space-y-2 border-t border-border pt-3 sm:col-span-2">
-          <div className="text-[11px] text-secondary" id="preferences-workspace-heading">Workspace</div>
+          <div className="text-[11px] text-secondary" id="preferences-workspace-heading">{COPY.workspaceHeading}</div>
           <PreferenceCheck
             checked={showPixelGrid}
-            description="Visible at 800% zoom and higher."
-            label="Show pixel grid"
+            description={COPY.pixelGridDescription}
+            label={COPY.pixelGrid}
             onChange={onTogglePixelGrid}
           />
           <PreferenceCheck checked={showAskOnPhotoOpen} label={ASK_PHOTO_OPEN_COPY.preference} onChange={() => setShowAskOnPhotoOpen(!showAskOnPhotoOpen)} />
@@ -187,10 +189,10 @@ export function PreferencesDialog({
               onClick={onResetWorkspace}
               type="button"
             >
-              Reset Workspace
+              {COPY.resetWorkspace}
             </button>
             {canResetWorkspace ? null : (
-              <span className="text-[11px] text-muted" id="preferences-reset-workspace-reason">{PREFERENCES_RESET_WORKSPACE_REASON}</span>
+              <span className="text-[11px] text-muted" id="preferences-reset-workspace-reason">{COPY.resetWorkspaceReason}</span>
             )}
           </div>
         </section>
@@ -199,13 +201,13 @@ export function PreferencesDialog({
             <div className="text-[11px] text-secondary" id="preferences-accounts-heading">{ACCOUNTS_PREFERENCE_COPY.heading}</div>
             <div className="flex flex-wrap items-center gap-2">
               <button
-                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
-                onClick={() => setAccountsOpen(true)}
+                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
+                onClick={openAccounts}
                 type="button"
               >
+                <KeyRound aria-hidden="true" focusable="false" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
                 {ACCOUNTS_PREFERENCE_COPY.open}
               </button>
-              <span className="text-[11px] text-muted">{ACCOUNTS_PREFERENCE_COPY.description}</span>
             </div>
           </section>
         ) : null}

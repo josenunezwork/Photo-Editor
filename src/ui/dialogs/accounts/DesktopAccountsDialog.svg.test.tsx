@@ -88,8 +88,11 @@ describe('DesktopAccountsDialog status glyphs', () => {
     expect(icon(row('[data-cli-row="gemini"]'), 'cant-tell')).toBeTruthy();
     expect(icon(row('[data-cli-row="agy"]'), 'missing')).toBeTruthy();
     expect(within(row('[data-cli-row="agy"]')).getByText(COPY.notInstalled)).toBeTruthy();
-    expect(icon(row('[data-engine-native]'), 'chip-off')).toBeTruthy();
-    expect(icon(row('[data-accounts-section="accounts-keys"]'), 'lock')).toBeTruthy();
+    // Each section heading carries its glyph; the native-models row says its state in words only.
+    expect(icon(row('[data-engine-native]'), 'chip-off')).toBeNull();
+    expect(icon(row('#accounts-keys'), 'lock')).toBeTruthy();
+    expect(icon(row('#accounts-clis'), 'terminal')).toBeTruthy();
+    expect(icon(row('#accounts-engine'), 'chip')).toBeTruthy();
     for (const svg of document.querySelectorAll('svg[data-accounts-icon]')) expect(svg.getAttribute('aria-hidden')).toBe('true');
   });
 
