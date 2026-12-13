@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 
+import { countNoun } from '@/lib/shell/copyFormat';
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import {
   RECORDED_REPLAY_DRAFT_COPY,
@@ -11,6 +12,16 @@ import { useRecordedReplayDraft } from './useRecordedReplayDraftState';
 
 
 export { RECORDED_PICTURE_COPY } from './recordedPictureCopy';
+
+export function tryingLabelV1(count: number): string {
+  return 'Trying on ' + countNoun(count, 'photo') + '…';
+}
+
+/** A clear error naming how many picked photos could not be opened. */
+export function unreadableLabelV1(count: number, of: number): string {
+  if (count >= of) return (of === 1 ? 'The photo could not be read.' : 'None of the ' + countNoun(of, 'photo') + ' could be read.') + ' Try JPEG or PNG files.';
+  return 'Skipped ' + countNoun(count, 'photo') + ' that could not be read.';
+}
 
 const THUMB_EDGE = 160;
 const SMALL_BUTTON = 'focus-ring cursor-pointer rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
@@ -57,39 +68,61 @@ function Thumb({ label, pixels }: { label: string; pixels: { width: number; heig
 }
 
 /** "Try on 3 photos": before/after thumbnails and a ✓ or ✗ with its reason per step. Nothing is saved. */
-export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhotoV1 }: {
+/** A photo that has not opened by then counts as unreadable, so Try always finishes. */
+export const RECORDED_TRY_DECODE_TIMEOUT_MS = 20_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(RECORDED_REPLAY_DRAFT_COPY.unreadable)), ms);
+    promise.then(
+      (value) => { window.clearTimeout(timer); resolve(value); },
+      (error: unknown) => { window.clearTimeout(timer); reject(error instanceof Error ? error : new Error(String(error))); },
+    );
+  });
+}
+
+export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhotoV1, decodeTimeoutMs = RECORDED_TRY_DECODE_TIMEOUT_MS }: {
   automation: RecordedAutomationV1;
   decode?: (file: File) => Promise<RecordedReplayDraftInputV1>;
+  decodeTimeoutMs?: number;
 }) {
   const { state, tryOn } = useRecordedReplayDraft(automation);
-  const [unreadable, setUnreadable] = useState(0);
-  useEffect(() => setUnreadable(0), [automation]);
+  const [unreadable, setUnreadable] = useState({ count: 0, of: 0 });
+  // Photos picked and still being opened, so the card shows progress the moment the picker closes.
+  const [opening, setOpening] = useState(0);
+  useEffect(() => setUnreadable({ count: 0, of: 0 }), [automation]);
   const pick = (files: FileList | File[] | null) => {
     const chosen = Array.from(files ?? []).slice(0, RECORDED_REPLAY_DRAFT_MAX_PHOTOS);
     if (chosen.length === 0) return;
-    void Promise.allSettled(chosen.map((file) => decode(file))).then((results) => {
+    setUnreadable({ count: 0, of: 0 });
+    setOpening(chosen.length);
+    void Promise.allSettled(chosen.map((file) => withTimeout(decode(file), decodeTimeoutMs))).then((results) => {
       const inputs = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
-      setUnreadable(results.length - inputs.length);
+      setOpening(0);
+      setUnreadable({ count: results.length - inputs.length, of: results.length });
       if (inputs.length > 0) tryOn(inputs);
     });
   };
+  const busy = opening > 0 || state.status === 'trying';
+  const progress = opening > 0 ? tryingLabelV1(opening) : state.status === 'trying' ? RECORDED_REPLAY_DRAFT_COPY.trying : null;
   return (
     <section aria-label={RECORDED_REPLAY_DRAFT_COPY.title} className="space-y-1 rounded border border-border p-2">
       <h3 className="text-[12px] text-primary">{RECORDED_REPLAY_DRAFT_COPY.title}</h3>
       <p className="text-[11px] text-secondary">{RECORDED_REPLAY_DRAFT_COPY.body}</p>
       <label className={SMALL_BUTTON + ' inline-block'}>
-        {state.status === 'trying' ? RECORDED_REPLAY_DRAFT_COPY.trying : RECORDED_REPLAY_DRAFT_COPY.pick}
+        {busy ? RECORDED_REPLAY_DRAFT_COPY.trying : RECORDED_REPLAY_DRAFT_COPY.pick}
         <input
           accept="image/*"
           aria-label={RECORDED_REPLAY_DRAFT_COPY.pick}
           className="sr-only"
-          disabled={state.status === 'trying' || automation.steps.length === 0}
+          disabled={busy || automation.steps.length === 0}
           multiple
           onChange={(event) => { pick(event.currentTarget.files); event.currentTarget.value = ''; }}
           type="file"
         />
       </label>
-      {unreadable > 0 ? <p className="text-[11px] text-secondary" role="status">{RECORDED_REPLAY_DRAFT_COPY.unreadable}</p> : null}
+      {progress ? <p aria-live="polite" className="text-[11px] text-secondary" role="status">{progress}</p> : null}
+      {unreadable.count > 0 ? <p className="text-[11px] text-danger" role="alert">{unreadableLabelV1(unreadable.count, unreadable.of)}</p> : null}
       {state.status === 'done' ? (
         <ul className="space-y-2">
           {state.photos.map((photo) => (

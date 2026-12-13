@@ -19,6 +19,8 @@ import {
 import { RECORDED_PICTURE_COPY } from './recordedPictureCopy';
 import {
   RECORDED_ASK_MODEL_COPY,
+  askSendMatchesV1,
+  askSentNoteV1,
   RECORDED_ASK_SEND_COPY,
   RECORDED_CHECK_COPY,
   askModelCardTitleV1,
@@ -28,6 +30,11 @@ import {
   recordedCheckViewV1,
   recordedSteerSentTextV1,
   type RecordedCheckSuggestionV1,
+  type RecordedAskSendPhaseV1,
+  type RecordedAskSendSnapshotV1,
+  type RecordedSendLogEntryV1,
+  type RecordedSendLogStatusV1,
+  sendLogStatusOfTurnsV1,
 } from './recordedSheetModel';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
 
@@ -54,8 +61,16 @@ export function recordedTracesOfV1(steps: readonly RecordedStepV1[], contexts: R
  * person ticks "include one marked-up picture" (off by default); then the card shows that exact picture, and the
  * grant is bound to its bytes.
  */
-export function RecordedAskModelCard({ automation: draft, contexts, documentId, onDecided, onSuggested, mode = 'decide', raster = null }: {
+export function RecordedAskModelCard({ automation: draft, contexts, documentId, onDecided, onSuggested, mode = 'decide', raster = null, sent, latest, onSend, onSendingChange }: {
   automation: RecordedAutomationV1;
+  /** The sheet's last real decide/check send (from its send log); undefined when the card stands alone. */
+  sent?: RecordedSendLogEntryV1 | null;
+  /** The sheet's latest logged press of this kind, whatever its outcome; it outlives this card. */
+  latest?: RecordedSendLogEntryV1 | null;
+  /** Told of each press of Send; returns where to report its outcome. */
+  onSend?: (snapshot: RecordedAskSendSnapshotV1) => (status: RecordedSendLogStatusV1) => void;
+  /** Told when a send starts and settles, so the sheet can lock what is shown while it is leaving. */
+  onSendingChange?: (sending: boolean) => void;
   /** 'check': every step with two or more places is asked about; the answer comes back as suggestions only. */
   mode?: 'decide' | 'check';
   /** Check mode: the model's suggestions, which change nothing until the person accepts one. */
@@ -74,6 +89,16 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [packet, setPacket] = useState<RecordedCompilePacketV1 | null | 'refused'>(null);
   const [busy, setBusy] = useState(false);
+  // The latest press of Send and the last send that actually left (at least one turn), so the line beside Send
+  // states only what happened, about that send, not the current recipient, text or picture.
+  const [attempt, setAttempt] = useState<RecordedAskSendSnapshotV1 | null>(null);
+  const [phase, setPhase] = useState<RecordedAskSendPhaseV1>('never');
+  const [ownLastSent, setLastSent] = useState<RecordedAskSendSnapshotV1 | null>(null);
+  // In the sheet, the sheet's send log is the record (it outlives this card); alone, the card keeps its own.
+  const lastSent: RecordedAskSendSnapshotV1 | null = sent !== undefined ? sent : ownLastSent;
+  // A remounted card has no press of its own yet: it reads the sheet's latest logged press instead.
+  const shownPhase: RecordedAskSendPhaseV1 = phase === 'never' && latest ? latest.status : phase;
+  const shownAttempt: RecordedAskSendSnapshotV1 | null = phase === 'never' && latest ? latest : attempt;
   const [message, setMessage] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   const [withPicture, setWithPicture] = useState(false);
@@ -139,12 +164,23 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
     const grant = mintRecordedCompileGrantV1({ runId, documentId, source, imageBytesDigest: image ? image.bytesDigest : null });
     const controller = new AbortController();
     abort.current = controller;
+    const snapshot: RecordedAskSendSnapshotV1 = { sourceId: source.id, recipient: source.label, text: prompt ?? '', pictureDigest: image ? image.bytesDigest : null };
+    let settled = false;
+    const report = onSend?.(snapshot);
     setBusy(true);
+    onSendingChange?.(true);
+    setAttempt(snapshot);
+    setPhase('sending');
     setMessage(null);
     void compileUndecidedStepsWithModelV1({
       automation, packet, grant, source, ai, runId, documentId, signal: controller.signal,
       includeImage: image !== null, image: image ? { jpeg: image.jpeg, pixelDigest: image.pixelDigest } : null,
     }).then((result) => {
+      settled = true;
+      // Sent only if a turn was spent; refused and cached results never left this computer.
+      if (result.turns > 0) setLastSent(snapshot);
+        report?.(sendLogStatusOfTurnsV1(result.turns));
+      setPhase(result.turns > 0 ? 'sent' : 'not-sent');
       if (controller.signal.aborted && result.status !== 'answered') {
         setMessage(askModelResultCopyV1({ status: 'gave-up', turns: result.turns, reason: 'cancelled' }, 0));
         return;
@@ -165,23 +201,25 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
       }
       setMessage(askModelResultCopyV1(result, 0));
     }).finally(() => {
+      if (!settled) { setPhase('unknown'); report?.('unknown'); }
       setBusy(false);
+      onSendingChange?.(false);
       abort.current = null;
-    });
+    }).catch(() => undefined); // The line already says the outcome is not known.
   };
 
   return (
-    <section className="space-y-1 rounded border border-border p-2">
+    <section className="min-w-0 space-y-1 overflow-hidden rounded border border-border p-2">
       <h3 className="text-[12px] text-primary">{mode === 'check' ? RECORDED_CHECK_COPY.title : askModelCardTitleV1(undecided)}</h3>
       <p className="text-[11px] text-secondary">{mode === 'check' ? RECORDED_CHECK_COPY.body : RECORDED_ASK_MODEL_COPY.body}</p>
       {mode === 'check' && undecided === 0 ? <p className="text-[11px] text-secondary">{RECORDED_CHECK_COPY.nothingToCheck}</p> : null}
       {undecided === 0 && mode === 'check' ? null : sources && sources.length === 0 ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.noRecipient}</p> : null}
       {sources && sources.length > 0 && undecided > 0 ? (
         <>
-          <label className="flex items-center gap-2 text-[11px] text-secondary">
-            <span>{RECORDED_ASK_SEND_COPY.recipientLabel}</span>
+          <label className="block min-w-0 space-y-0.5 text-[11px] text-secondary">
+            <span className="block">{RECORDED_ASK_SEND_COPY.recipientLabel}</span>
             <select
-              className="focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-primary"
+              className="focus-ring block w-full min-w-0 max-w-full truncate rounded border border-border bg-input px-2 py-0.5 text-[11px] text-primary"
               disabled={busy}
               onChange={(event) => setSourceId(event.currentTarget.value)}
               value={sourceId ?? ''}
@@ -217,7 +255,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
           </div>
         </>
       ) : null}
-      <p className="text-[11px] text-secondary">{RECORDED_ASK_MODEL_COPY.onDevice}</p>
+      <p className="text-[11px] text-secondary">{askSentNoteV1(shownPhase, shownAttempt, lastSent, lastSent !== null && askSendMatchesV1(lastSent, sourceId, prompt, sentPicture ? sentPicture.bytesDigest : null), shownAttempt !== null && askSendMatchesV1(shownAttempt, sourceId, prompt, sentPicture ? sentPicture.bytesDigest : null))}</p>
       {message ? <p className="text-[11px] text-secondary" role="status">{message}</p> : null}
     </section>
   );

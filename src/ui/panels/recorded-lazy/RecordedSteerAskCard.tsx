@@ -10,7 +10,18 @@ import {
   type RecordedSteerModelChipV1,
 } from '@/lib/automation/recorded/recordedModelCompile';
 
-import { RECORDED_ASK_MODEL_COPY, RECORDED_ASK_SEND_COPY, RECORDED_STEER_ASK_COPY, type RecordedKeptModelRuleV1 } from './recordedSheetModel';
+import {
+  askSendMatchesV1,
+  askSentNoteV1,
+  RECORDED_ASK_SEND_COPY,
+  RECORDED_STEER_ASK_COPY,
+  type RecordedAskSendPhaseV1,
+  type RecordedAskSendSnapshotV1,
+  type RecordedSendLogEntryV1,
+  type RecordedSendLogStatusV1,
+  sendLogStatusOfTurnsV1,
+  type RecordedKeptModelRuleV1,
+} from './recordedSheetModel';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
@@ -30,8 +41,16 @@ export function recordedModelChipLabelV1(chip: RecordedSteerModelChipV1): string
  * no picture, no steps), Send. Each mapping comes back as a suggestion the person keeps or removes; nothing applies
  * without Keep.
  */
-export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }: {
+export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, sent, latest, onSend, onSendingChange }: {
   automation: RecordedAutomationV1;
+  /** The sheet's last real steering send (from its send log); undefined when the card stands alone. */
+  sent?: RecordedSendLogEntryV1 | null;
+  /** The sheet's latest logged press of this kind, whatever its outcome; it outlives this card. */
+  latest?: RecordedSendLogEntryV1 | null;
+  /** Told of each press of Send; returns where to report its outcome. */
+  onSend?: (snapshot: RecordedAskSendSnapshotV1) => (status: RecordedSendLogStatusV1) => void;
+  /** Told when a send starts and settles, so the sheet can lock what is shown while it is leaving. */
+  onSendingChange?: (sending: boolean) => void;
   documentId: string;
   phrases: readonly string[];
   onKeep: (rule: RecordedKeptModelRuleV1) => void;
@@ -39,6 +58,16 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }
   const { sources, ai } = useRecordedAskSourcesV1();
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The latest press of Send and the last send that actually left (at least one turn), so the line beside Send
+  // states only what happened, about that send, not the current recipient, text or picture.
+  const [attempt, setAttempt] = useState<RecordedAskSendSnapshotV1 | null>(null);
+  const [phase, setPhase] = useState<RecordedAskSendPhaseV1>('never');
+  const [ownLastSent, setLastSent] = useState<RecordedAskSendSnapshotV1 | null>(null);
+  // In the sheet, the sheet's send log is the record (it outlives this card); alone, the card keeps its own.
+  const lastSent: RecordedAskSendSnapshotV1 | null = sent !== undefined ? sent : ownLastSent;
+  // A remounted card has no press of its own yet: it reads the sheet's latest logged press instead.
+  const shownPhase: RecordedAskSendPhaseV1 = phase === 'never' && latest ? latest.status : phase;
+  const shownAttempt: RecordedAskSendSnapshotV1 | null = phase === 'never' && latest ? latest : attempt;
   const [message, setMessage] = useState<string | null>(null);
   const [offered, setOffered] = useState<readonly RecordedSteerModelChipV1[]>([]);
   const abort = useRef<AbortController | null>(null);
@@ -54,16 +83,29 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }
     const grant = mintRecordedSteerGrantV1({ runId, documentId, source });
     const controller = new AbortController();
     abort.current = controller;
+    const snapshot: RecordedAskSendSnapshotV1 = { sourceId: source.id, recipient: source.label, text: prompt, pictureDigest: null };
+    let settled = false;
+    const report = onSend?.(snapshot);
     setBusy(true);
+    onSendingChange?.(true);
+    setAttempt(snapshot);
+    setPhase('sending');
     setMessage(null);
     setOffered([]);
     void askModelToUnderstandSteerV1({ automation, phrases, grant, source, ai, runId, documentId, signal: controller.signal })
       .then((result) => {
+        settled = true;
+        // Sent only if a turn was spent; a refused ask never left this computer.
+        if (result.turns > 0) setLastSent(snapshot);
+        report?.(sendLogStatusOfTurnsV1(result.turns));
+        setPhase(result.turns > 0 ? 'sent' : 'not-sent');
         if (result.status !== 'answered') { setMessage(RECORDED_STEER_ASK_COPY.gaveUp); return; }
         setOffered(result.chips);
         if (result.chips.length === 0) setMessage(RECORDED_STEER_ASK_COPY.noMatch);
       })
-      .finally(() => { setBusy(false); abort.current = null; });
+      .finally(() => { if (!settled) { setPhase('unknown'); report?.('unknown'); } setBusy(false); onSendingChange?.(false); abort.current = null; })
+      // The line already says the outcome is not known; nothing else to do with the rejection.
+      .catch(() => undefined);
   };
 
   return (
@@ -119,7 +161,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }
           })}
         </ul>
       ) : null}
-      <p className="text-[11px] text-secondary">{RECORDED_ASK_MODEL_COPY.onDevice}</p>
+      <p className="text-[11px] text-secondary">{askSentNoteV1(shownPhase, shownAttempt, lastSent, lastSent !== null && askSendMatchesV1(lastSent, sourceId, prompt, null), shownAttempt !== null && askSendMatchesV1(shownAttempt, sourceId, prompt, null))}</p>
       {message ? <p className="text-[11px] text-secondary" role="status">{message}</p> : null}
     </section>
   );

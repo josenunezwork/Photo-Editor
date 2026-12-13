@@ -56,12 +56,33 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   'document-changed': 'The recording stopped because another photo was opened.',
   'history-rewound': 'The recording stopped because steps before it were undone.',
   fileSaved: 'Automation file saved',
+  fileCancelled: 'Not saved to a file.',
+  fileDownloaded: 'Download started. Check it arrived; closing still asks until you Save.',
   fileRefused: 'This automation could not be written to a file.',
+  discardQuestion: 'Discard these recorded steps? They have not been saved.',
+  discard: 'Discard',
+  keepEditing: 'Keep Editing',
+  savedWhere: 'Run it from a project’s ⋯ menu › Run Automation….',
+  cancelShort: 'Cancel',
+  stoppedShort: { 'nothing-recorded': 'Nothing recorded', 'document-changed': 'Recording stopped', 'history-rewound': 'Recording stopped' },
+  lockedWhileSending: 'Locked while sending, so what is shown stays what is leaving.',
   pickPlace: 'Pick where this goes on other photos — a part of the photo or the whole photo — to save.',
 } as const);
 
 export function recordingStepsLabelV1(count: number): string {
   return 'Recording ' + count.toString() + (count === 1 ? ' step…' : ' steps…');
+}
+
+/** The visible strip label; the dot and the full label say it is recording. */
+export function recordingStepsShortV1(count: number): string {
+  return count.toString() + (count === 1 ? ' step' : ' steps');
+}
+
+/** Why Save is off, shown beside the buttons. */
+export function recordedSaveBlockedReasonV1(fixedSays: readonly string[]): string | null {
+  if (fixedSays.length === 0) return null;
+  const count = fixedSays.length;
+  return count.toString() + (count === 1 ? ' step needs' : ' steps need') + ' a place — see “' + fixedSays[0]! + '”.';
 }
 
 export function askModelCardTitleV1(count: number): string {
@@ -70,8 +91,97 @@ export function askModelCardTitleV1(count: number): string {
 
 export const RECORDED_ASK_MODEL_COPY = Object.freeze({
   body: 'Some steps could go more than one way. Until they are decided, they repeat exactly as recorded.',
-  onDevice: 'You can save now; nothing leaves this computer.',
+  onDevice: 'Nothing has been sent yet. You can save without sending.',
 } as const);
+
+/** One press of Send, as it actually went out: who it went to, the exact text and the picture's bytes digest, if any. */
+export interface RecordedAskSendSnapshotV1 {
+  readonly sourceId: string;
+  readonly recipient: string;
+  readonly text: string;
+  readonly pictureDigest: string | null;
+}
+
+/** Which ask a send came from: the steering ask, or the decide/check ask (one pipeline, one history). */
+export type RecordedAskSendKindV1 = 'steer' | 'compile';
+
+/** How a logged press of Send ended: in flight, at least one turn left, nothing left (refused or cached), or failed without a result. */
+export type RecordedSendLogStatusV1 = 'sending' | 'sent' | 'not-sent' | 'unknown';
+
+/** One press of Send, logged by the sheet at the press and updated with its outcome, so a card remount never forgets it. */
+export interface RecordedSendLogEntryV1 extends RecordedAskSendSnapshotV1 {
+  readonly id: number;
+  readonly kind: RecordedAskSendKindV1;
+  /** ISO time Send was pressed. */
+  readonly pressedAt: string;
+  readonly status: RecordedSendLogStatusV1;
+}
+
+/** The last press of that kind that actually left (status sent), or null. */
+export function lastSentOfKindV1(log: readonly RecordedSendLogEntryV1[], kind: RecordedAskSendKindV1): RecordedSendLogEntryV1 | null {
+  for (let index = log.length - 1; index >= 0; index -= 1) if (log[index]!.kind === kind && log[index]!.status === 'sent') return log[index]!;
+  return null;
+}
+
+/** The latest press of that kind, whatever its outcome, or null. */
+export function latestSendOfKindV1(log: readonly RecordedSendLogEntryV1[], kind: RecordedAskSendKindV1): RecordedSendLogEntryV1 | null {
+  for (let index = log.length - 1; index >= 0; index -= 1) if (log[index]!.kind === kind) return log[index]!;
+  return null;
+}
+
+/** Status of a settled send: turns spent means sent; none means nothing left this computer. */
+export function sendLogStatusOfTurnsV1(turns: number): RecordedSendLogStatusV1 {
+  return turns > 0 ? 'sent' : 'not-sent';
+}
+
+function timeOf(pressedAt: string | undefined): string {
+  if (!pressedAt) return '';
+  const date = new Date(pressedAt);
+  if (Number.isNaN(date.getTime())) return '';
+  return ' (at ' + date.getHours().toString().padStart(2, '0') + ':' + date.getMinutes().toString().padStart(2, '0') + ')';
+}
+
+/** never: no press yet; sending: in flight; sent: at least one turn left; not-sent: refused or cached (0 turns); unknown: the send failed without a result. */
+export type RecordedAskSendPhaseV1 = 'never' | 'sending' | 'sent' | 'not-sent' | 'unknown';
+
+/** Whether what the card shows now is still what that send carried. */
+export function askSendMatchesV1(sent: RecordedAskSendSnapshotV1, sourceId: string | null, text: string | null, pictureDigest: string | null): boolean {
+  return sent.sourceId === sourceId && sent.text === text && sent.pictureDigest === pictureDigest;
+}
+
+function what(snapshot: RecordedAskSendSnapshotV1): string {
+  return snapshot.pictureDigest ? 'the text and the picture' : 'the text';
+}
+
+function sentLine(sent: RecordedAskSendSnapshotV1 & { readonly pressedAt?: string }, matches: boolean): string {
+  return 'Sent to ' + sent.recipient + '. What went: ' + what(sent) + ' shown when you pressed Send' + timeOf(sent.pressedAt) + '.'
+    + (matches ? ' You can save without sending again.' : ' What is shown now has changed since, so it no longer matches that send.');
+}
+
+/**
+ * The line beside Send. It states only what happened: the latest press (`attempt`) and the last send that
+ * actually left (`lastSent`, at least one turn), never the current selection or the current text.
+ */
+export function askSentNoteV1(
+  phase: RecordedAskSendPhaseV1,
+  attempt: RecordedAskSendSnapshotV1 | null,
+  lastSent: RecordedAskSendSnapshotV1 | null,
+  matches: boolean,
+  /** While sending: whether what the card shows now is still what is leaving. */
+  attemptMatches = true,
+): string {
+  if (phase === 'sending' && attempt) {
+    return 'Sending to ' + attempt.recipient + ' now: ' + what(attempt)
+      + (attemptMatches ? ' shown is leaving this computer.' : ' as it was when you pressed Send is leaving this computer; what is shown now has changed since.');
+  }
+  if (phase === 'unknown' && attempt) {
+    return 'The send to ' + attempt.recipient + ' failed. It is not known whether this reached ' + attempt.recipient + '.';
+  }
+  if (phase === 'not-sent') return 'Nothing was sent this time.' + (lastSent ? ' Earlier: ' + sentLine(lastSent, matches) : ' You can save without sending.');
+  // 'never' with a lastSent: this card was remounted after an earlier real send; the sheet's log remembers it.
+  if ((phase === 'sent' || phase === 'never') && lastSent) return sentLine(lastSent, matches);
+  return RECORDED_ASK_MODEL_COPY.onDevice;
+}
 
 export function startRecordedSessionV1(documentId: string, undoStack: readonly Command[]): RecordedSessionV1 {
   return { documentId, startIndex: undoStack.length, anchor: undoStack[undoStack.length - 1] ?? null };
