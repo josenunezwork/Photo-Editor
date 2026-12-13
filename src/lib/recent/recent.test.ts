@@ -200,7 +200,7 @@ describe('recent file row metadata', () => {
     expect(recentFileKindLabel('export')).toBe('Export');
   });
 
-  it('builds honest pick-again copy for passive browser recent entries', () => {
+  it('builds honest choose-again copy for passive browser recent entries', () => {
     expect(
       recentFilePickAgainMeta({
         id: recentEntryId('portrait.gimpshop', 'project'),
@@ -209,9 +209,9 @@ describe('recent file row metadata', () => {
         timestamp: 30,
       }),
     ).toEqual({
-      ariaLabel: 'Pick project portrait.gimpshop again',
-      label: 'Pick',
-      tooltip: 'Open the file picker to select portrait.gimpshop again',
+      ariaLabel: 'Choose “portrait.gimpshop” again',
+      label: 'Choose…',
+      tooltip: 'Find “portrait.gimpshop” in your files again',
     });
     expect(
       recentFilePickAgainMeta({
@@ -221,7 +221,7 @@ describe('recent file row metadata', () => {
         timestamp: 5,
       }),
     ).toMatchObject({
-      ariaLabel: 'Pick image reference.jpg again',
+      ariaLabel: 'Choose “reference.jpg” again',
     });
   });
 });
@@ -260,7 +260,7 @@ describe('recentFilesEmptyState', () => {
   it('offers opening a file when there are no recent entries', () => {
     expect(recentFilesEmptyState({ hasEntries: false, query: '' })).toEqual({
       actionLabel: null,
-      body: 'Open an image or project and it will appear here for quicker re-picking.',
+      body: 'Open an image or project and it will appear here.',
       kind: 'open-file',
       title: 'No recent files yet',
     });

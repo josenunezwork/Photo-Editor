@@ -93,7 +93,7 @@ export function RecentFilesDialog({
       <div className="space-y-4">
         {fsAccess ? null : (
           <div className="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary">
-            Browsers require you to re-pick local files before an offline web app can read them again.
+            Your browser asks you to choose a file again before the editor can read it.
           </div>
         )}
         {overview ? (
