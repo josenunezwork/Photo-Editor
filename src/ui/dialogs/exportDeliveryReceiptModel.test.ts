@@ -7,6 +7,8 @@ import {
 } from './exportDeliveryReceiptModel';
 import { exportCompletedSuccessfully, exportCompletedFileLine, exportCompletionSummary } from './exportCompletionCopy';
 import type { ExportRunRecord } from './exportWorkspaceModel';
+import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY, exportDeliveryReceiptSummary } from './exportDeliveryReceiptOwnerCopy';
+import { EXPORT_DELIVERY_RECEIPT_COPY, exportReceiptFileSettings } from './export-delivery-review-lazy/exportDeliveryReceiptCopy';
 import { useExportDeliveryReceipt } from './useExportDeliveryReceipt';
 
 function settledRun(): ExportRunRecord {
@@ -152,4 +154,17 @@ describe('export completion presentation', () => {
       expect(exportCompletedSuccessfully(run, kind === 'error' ? 'Export failed.' : null)).toBe(false);
     },
   );
+});
+
+describe('export delivery receipt wording', () => {
+  it('uses plain words, keeps the duplicate-download warning and says Background not Matte', () => {
+    const receipt = projectExportDeliveryReceipt(settledRun());
+    const text = [...Object.values(EXPORT_DELIVERY_RECEIPT_OWNER_COPY), ...Object.values(EXPORT_DELIVERY_RECEIPT_COPY),
+      exportDeliveryReceiptSummary(receipt!.counts), exportReceiptFileSettings(receipt!.details!.files[0]!)].join(" | ");
+    expect(text).not.toMatch(/settled|retain|handoff|native outcome|Matte|Submitted|Historical|plan\b/i);
+    expect(EXPORT_DELIVERY_RECEIPT_OWNER_COPY.title).toBe('Last Export');
+    expect(EXPORT_DELIVERY_RECEIPT_OWNER_COPY.duplicateHint).toMatch(/twice/);
+    expect(EXPORT_DELIVERY_RECEIPT_COPY.requested).toBe('Sent to Downloads');
+    expect(exportReceiptFileSettings(receipt!.details!.files[0]!)).toContain('Background:');
+  });
 });
