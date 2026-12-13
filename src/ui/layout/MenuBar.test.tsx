@@ -1887,7 +1887,7 @@ describe('menu tidy: transform reasons, one theme control, one panel submenu', (
   const transformLabels = ['Reset Layer Transform', 'Flip Layer Horizontal', 'Flip Layer Vertical', 'Rotate Layer 90° CCW', 'Rotate Layer 90° CW'];
 
   it('explains unavailable transform rows without the align verb', () => {
-    const group = transformRows(createGroupLayer({ id: 'transform-group', name: 'Group' }));
+    const group = transformRows(createGroupLayer({ id: 'transform-group', name: 'Group', width: 16, height: 12 }));
     for (const label of transformLabels) {
       expect(group.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason: LAYER_TRANSFORM_COPY.needsLayer });
     }
