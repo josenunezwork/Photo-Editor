@@ -23,7 +23,7 @@ vi.mock('@/lib/automation/recorded/recordedModelCompile', async (original) => ({
   compileUndecidedStepsWithModelV1: () => new Promise((resolve) => { pending.resolve = resolve; }),
 }));
 import { RecordedAskModelCard } from './RecordedAskModelCard';
-import { askRecipientLabelV1, askWaitingCopyV1, RECORDED_CHECK_COPY } from './recordedSheetModel';
+import { askRecipientLabelV1, askWaitingCopyV1, RECORDED_CHECK_COPY, recordedCheckNoChangeCopyV1 } from './recordedSheetModel';
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('askRecipientLabelV1', () => {
@@ -38,8 +38,18 @@ describe('askRecipientLabelV1', () => {
   });
 });
 
-it('check copy: an empty answer says the model agrees', () => {
-  expect(RECORDED_CHECK_COPY.agreed).toBe('The model agrees with every step.');
+it('check copy: no suggestion says no changes, never agreement with every step', () => {
+  expect(RECORDED_CHECK_COPY.agreed).toBe('The model suggested no changes.');
+  expect(recordedCheckNoChangeCopyV1(['a', 'b'], { answers: [{ stepId: 'a', choice: 0 }, { stepId: 'b', choice: 0 }] })).toBe('The model suggested no changes.');
+  expect(recordedCheckNoChangeCopyV1(['a', 'b', 'c'], { answers: [{ stepId: 'a', choice: 0 }] })).toBe('The model answered 1 of 3 steps and suggested no changes to them.');
+  expect(recordedCheckNoChangeCopyV1(['a', 'b'], { answers: [{ stepId: 'a', choice: 0 }, { stepId: 'a', choice: 0 }, { stepId: 'zz', choice: 0 }] })).toBe('The model answered 1 of 2 steps and suggested no changes to them.');
+  expect(recordedCheckNoChangeCopyV1(['a', 'b'], { answers: [] })).toBe('The model answered 0 of 2 steps and suggested no changes to them.');
+});
+
+it('recipient fallback never shows two bracket notes', () => {
+  const label = askRecipientLabelV1({ id: 'x', label: '2025-finetune (Ollama, on this Mac)', billing: 'free' });
+  expect(label.match(/\(/gu)?.length).toBe(1);
+  expect(label).toBe('2025-finetune (stays on this Mac)');
 });
 
 it('waiting copy counts seconds', () => {

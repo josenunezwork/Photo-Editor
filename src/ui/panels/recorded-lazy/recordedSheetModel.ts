@@ -375,7 +375,7 @@ export function askRecipientLabelV1(source: Readonly<{ id: string; label: string
     .replace(/\([^)]*\)/gu, ' ')
     .split(/\s+/u)
     .filter((word) => word && !/^v?\d[\w.-]*$/iu.test(word) && word.toUpperCase() !== 'CLI')
-    .join(' ') || source.label;
+    .join(' ') || source.label.replace(/\([^)]*\)/gu, ' ').replace(/\s+/gu, ' ').trim() || source.id;
   return name + (source.billing === 'free' ? ' (stays on this Mac)' : ' (your sign-in)');
 }
 
@@ -451,7 +451,7 @@ export const RECORDED_CHECK_COPY = Object.freeze({
   suggests: 'The model suggests:',
   use: 'Use this',
   ignore: 'Ignore',
-  agreed: 'The model agrees with every step.',
+  agreed: 'The model suggested no changes.',
 } as const);
 
 /**
@@ -473,6 +473,18 @@ export interface RecordedCheckSuggestionV1 {
 }
 
 /** Only the answers that point somewhere other than the step's current place; nothing is applied here. */
+/** The line for a check with no suggestion: says how many of the asked steps the model answered, never more. */
+export function recordedCheckNoChangeCopyV1(
+  askedStepIds: readonly string[],
+  answer: Readonly<{ answers: readonly Readonly<{ stepId: string }>[] }>,
+): string {
+  const asked = new Set(askedStepIds);
+  const answered = new Set(answer.answers.map((entry) => entry.stepId).filter((id) => asked.has(id))).size;
+  return answered >= asked.size
+    ? RECORDED_CHECK_COPY.agreed
+    : 'The model answered ' + answered + ' of ' + asked.size + ' steps and suggested no changes to them.';
+}
+
 export function recordedCheckSuggestionsV1(
   steps: readonly RecordedStepV1[],
   answer: Readonly<{ answers: readonly Readonly<{ stepId: string; choice: number }>[] }>,

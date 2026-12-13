@@ -22,6 +22,8 @@ import {
   askSentNoteV1,
   RECORDED_ASK_SEND_COPY,
   RECORDED_CHECK_COPY,
+  recordedCheckNoChangeCopyV1,
+  stepBindingChoicesV1,
   askModelCardTitleV1,
   askModelResultCopyV1,
   askRecipientLabelV1,
@@ -198,7 +200,9 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
       if ((result.status === 'answered' || result.status === 'cached') && mode === 'check') {
         // Suggestions only: nothing changes until the person clicks Use this on one.
         const suggestions = recordedCheckSuggestionsV1(draft.steps, result.answer);
-        setMessage(suggestions.length === 0 ? RECORDED_CHECK_COPY.agreed : null);
+        setMessage(suggestions.length === 0
+          ? recordedCheckNoChangeCopyV1(draft.steps.filter((step) => stepBindingChoicesV1(step).length > 1).map((step) => step.id), result.answer)
+          : null);
         onSuggested?.(suggestions);
         return;
       }
