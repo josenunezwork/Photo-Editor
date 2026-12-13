@@ -302,6 +302,12 @@ interface RecoverySavepoint {
   readonly document: Document;
   /** The named selections saved with the document, when the save captured them. */
   readonly savedSelections?: readonly SavedSelection[];
+  /**
+   * False when the destination keeps no named selections (a Library editable
+   * snapshot stores the document and its pixels only). Such a save covers a
+   * checkpoint only while the tab has no named selections to lose.
+   */
+  readonly storesSavedSelections: boolean;
   readonly savedAt: number;
   /** Re-checked at every decision: a Library save can stop counting when its photo changes. */
   readonly stillSaved: () => boolean;
@@ -331,6 +337,8 @@ export function recoverySavepointCovers(
 ): boolean {
   const savepoint = savepointByTab.get(tabId);
   if (!document || savepoint?.document !== document) return false;
+  // The checkpoint is the only copy of named selections the save did not store.
+  if (!savepoint.storesSavedSelections && (!savedSelections || savedSelections.length > 0)) return false;
   if (savepoint.savedSelections && savedSelections && savepoint.savedSelections !== savedSelections) return false;
   return savepointHolds(savepoint);
 }
@@ -343,11 +351,18 @@ export function recoverySavepointCovers(
 export function noteRecoverySavepoint(
   tabId: string,
   document: Document,
-  options: { readonly savedSelections?: readonly SavedSelection[]; readonly stillSaved?: () => boolean; readonly savedAt?: number } = {},
+  options: {
+    readonly savedSelections?: readonly SavedSelection[];
+    readonly storesSavedSelections?: boolean;
+    readonly stillSaved?: () => boolean;
+    readonly savedAt?: number;
+  } = {},
 ): void {
+  const storesSavedSelections = options.storesSavedSelections ?? true;
   savepointByTab.set(tabId, {
     document,
-    savedSelections: options.savedSelections,
+    savedSelections: storesSavedSelections ? options.savedSelections : undefined,
+    storesSavedSelections,
     savedAt: options.savedAt ?? Date.now(),
     stillSaved: options.stillSaved ?? (() => true),
   });

@@ -552,10 +552,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   useEffect(() => useProjectCollectionSaveStore.subscribe(() => {
     const projects = useLibraryStore.getState().projects;
     for (const tab of documentTabsRef.current) {
-      const { document, savedSelections } = liveTabDocument(tab.id);
+      const { document } = liveTabDocument(tab.id);
       if (!document || hasRecoverySavepoint(tab.id, document) || !readProjectCollectionSave(document, projects)) continue;
+      // A Library snapshot stores no named selections: while the tab has any,
+      // the checkpoint stays (and keeps being written) as their only copy.
       noteRecoverySavepoint(tab.id, document, {
-        savedSelections,
+        storesSavedSelections: false,
         stillSaved: () => readProjectCollectionSave(document, useLibraryStore.getState().projects) !== null,
       });
       void cleanupRecoveryCheckpoint(tab.id, null, tabStillShowsItsSave(tab.id));
