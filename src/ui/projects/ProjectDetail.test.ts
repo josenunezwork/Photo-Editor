@@ -191,7 +191,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_HEADER_PRIMARY).toContain('[@media(pointer:coarse)]:min-h-11');
     expect(PROJECT_DETAIL_SOURCE).toMatch(/className=\{bandFillsPrimary \? HEADER_SECONDARY : HEADER_PRIMARY\}\s+data-project-methods-open="true"/u);
     // One filled primary: the band's export owns it, and the header's Export Photos… leaves while the band offers one.
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/hasPhotos && !bandOffersExport \? \(\s+<button\s+className=\{HEADER_SECONDARY\}\s+data-project-export-photos/u);
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/hasPhotos && !bandOffersExport \? \(\s+<Tooltip content=\{exportPhotosRefusal\}[^>]*>\s+<button\s+aria-disabled=\{exportPhotosRefusal !== null \|\| undefined\}\s+aria-label=\{refusedProjectControlName\(PROJECT_DETAIL_COPY\.exportPhotos, exportPhotosRefusal\)\}\s+className=\{HEADER_SECONDARY\}\s+data-project-export-photos/u);
     expect(PROJECT_DETAIL_SOURCE).toContain("key: 'export-photos'");
     expect(PROJECT_DETAIL_SOURCE).toMatch(/aria-disabled=\{methodsRefusal !== null/u);
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/ sm:h-[89]"/u);
