@@ -1,3 +1,4 @@
+import { Image as ImageGlyph, Type as TextGlyph } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -19,7 +20,6 @@ import { RECORDED_PICTURE_COPY } from './recordedPictureCopy';
 import {
   RECORDED_ASK_MODEL_COPY,
   askSendMatchesV1,
-  askSentNoteV1,
   RECORDED_ASK_SEND_COPY,
   RECORDED_CHECK_COPY,
   recordedCheckNoChangeCopyV1,
@@ -38,6 +38,7 @@ import {
   type RecordedSendLogStatusV1,
   sendLogStatusOfTurnsV1,
 } from './recordedSheetModel';
+import { AskRecipientBadgeV1, AskSentNoteV1 } from './RecordedSteerAskCard';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
@@ -230,7 +231,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
       {sources && sources.length > 0 && undecided > 0 ? (
         <>
           <label className="block min-w-0 space-y-0.5 text-[11px] text-secondary">
-            <span className="block">{RECORDED_ASK_SEND_COPY.recipientLabel}</span>
+            <span className="block"><AskRecipientBadgeV1 label={RECORDED_ASK_SEND_COPY.recipientLabel} /></span>
             <select
               className="focus-ring block w-full min-w-0 max-w-full truncate rounded border border-border bg-input px-2 py-0.5 text-[11px] text-primary"
               disabled={busy}
@@ -251,6 +252,10 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
             <div className="space-y-1">
               <label className="flex items-center gap-2 text-[11px] text-secondary">
                 <input checked={withPicture} disabled={busy} onChange={(event) => setWithPicture(event.currentTarget.checked)} type="checkbox" />
+                <span aria-hidden="true" className="inline-flex items-center gap-0.5" data-glyph={withPicture ? 'text-and-picture' : 'text-only'}>
+                  <TextGlyph className="h-3 w-3" />
+                  {withPicture ? <ImageGlyph className="h-3 w-3" /> : null}
+                </span>
                 <span>{RECORDED_PICTURE_COPY.tick}</span>
               </label>
               {withPicture ? <p className="text-[11px] text-secondary">{RECORDED_PICTURE_COPY.detail}</p> : null}
@@ -268,7 +273,13 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
           {busy ? <p className="text-[11px] text-secondary" role="timer">{askWaitingCopyV1(waited)}</p> : null}
         </>
       ) : null}
-      <p className="text-[11px] text-secondary">{askSentNoteV1(shownPhase, shownAttempt, lastSent, lastSent !== null && askSendMatchesV1(lastSent, sourceId, prompt, sentPicture ? sentPicture.bytesDigest : null), shownAttempt !== null && askSendMatchesV1(shownAttempt, sourceId, prompt, sentPicture ? sentPicture.bytesDigest : null))}</p>
+      <AskSentNoteV1
+        attempt={shownAttempt}
+        attemptMatches={shownAttempt !== null && askSendMatchesV1(shownAttempt, sourceId, prompt, sentPicture ? sentPicture.bytesDigest : null)}
+        lastSent={lastSent}
+        matches={lastSent !== null && askSendMatchesV1(lastSent, sourceId, prompt, sentPicture ? sentPicture.bytesDigest : null)}
+        phase={shownPhase}
+      />
       {message ? <p className="text-[11px] text-secondary" role="status">{message}</p> : null}
     </section>
   );
