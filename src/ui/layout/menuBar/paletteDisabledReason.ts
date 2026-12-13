@@ -1,4 +1,3 @@
-import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
 import type { Layer } from '@/model/Layer';
 
@@ -38,8 +37,10 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
 
   const documentReason = 'Open or create a document first';
   const layerReason = 'Select a layer first';
-  const selectionReason = FIRST_RUN_EMPTY_COPY.selectionHint;
-  const currentStateReason = 'Unavailable in the current document state';
+  const nonGroupLayerReason = 'Select a non-group layer first';
+  const selectionReason = 'Make a selection first (M)';
+  // Only the final `return` uses this: every branch above names what is missing.
+  const fallbackReason = 'Not available right now';
 
   if (title.startsWith('Undo') || title === 'Step Backward') {
     return 'Nothing to undo';
@@ -69,7 +70,9 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
     return title.replace(/^Focus /, '') + ' is already focused';
   }
 
-  if (title === 'Cut Pixels') {
+  // "Cut Pixels at 75%" and its siblings share Cut Pixels' predicate, so they
+  // share its reasons.
+  if (title === 'Cut Pixels' || /^Cut Pixels at \d+%$/.test(title)) {
     if (!activeLayer) {
       return 'Select an unlocked raster layer first';
     }
@@ -82,7 +85,15 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
       return 'Unlock the active raster layer first';
     }
 
-    return currentStateReason;
+    return 'Select an unlocked raster layer first';
+  }
+
+  if (title === 'Copy Composite' || /^Copy Composite at \d+%$/.test(title)) {
+    return documentReason;
+  }
+
+  if (title === 'Free Transform') {
+    return layerReason;
   }
 
   if (title === 'Replace Contents') {
@@ -98,7 +109,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
       return 'Unlock the active raster layer before replacing contents';
     }
 
-    return currentStateReason;
+    return 'Select an unlocked raster layer before replacing contents';
   }
 
   if (title === 'Merge Down') {
@@ -130,7 +141,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
       return 'Unlock the active text layer first';
     }
 
-    return currentStateReason;
+    return 'Select an unlocked text layer first';
   }
 
   if (
@@ -152,7 +163,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
       return selectionReason;
     }
 
-    return currentStateReason;
+    return 'Select an editable text layer first';
   }
 
   if (
@@ -176,7 +187,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
       return selectionReason;
     }
 
-    return currentStateReason;
+    return 'Select an unlocked text layer first';
   }
 
   if (
@@ -212,11 +223,11 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
       return selectionReason;
     }
 
-    return currentStateReason;
+    return 'Select an unlocked pixel layer first';
   }
 
   if (title === 'Apply Layer Mask') {
-    return layerMaskApplyDisabledReason(activeLayer) ?? currentStateReason;
+    return layerMaskApplyDisabledReason(activeLayer) ?? 'Select a raster layer with a mask first';
   }
 
   if (title.includes('Layer Mask') || title.includes('Mask from Selection')) {
@@ -236,7 +247,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
       return 'Add a layer mask first';
     }
 
-    return currentStateReason;
+    return 'Select a layer with a mask first';
   }
 
   if (menuLabel === 'Filter' || title.startsWith('Auto ')) {
@@ -245,10 +256,11 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
     }
 
     if (activeLayer.type === 'group') {
-      return 'Select a non-group layer first';
+      return nonGroupLayerReason;
     }
 
-    return currentStateReason;
+    // Effects ignore the lock; only the Auto commands also need raster pixels.
+    return 'Select a raster layer first';
   }
 
   if (title === 'Content-Aware Fill' || title === 'Smooth Fill') {
@@ -293,9 +305,9 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
       return 'Unlock the active raster layer first';
     }
     if (title === 'Match Color to Layer Below' && !hasRasterBelow) {
-      return 'No raster layer below to match colour from';
+      return 'No raster layer below to match color from';
     }
-    return currentStateReason;
+    return 'Select an unlocked raster layer first';
   }
 
   if (selectionRequiredPaletteCommands.has(title)) {
@@ -307,12 +319,26 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
       return documentReason;
     }
 
-    return !activeLayer ? layerReason : currentStateReason;
+    if (!activeLayer) {
+      return layerReason;
+    }
   }
 
   if (menuLabel === 'File' || menuLabel === 'Image' || menuLabel === 'Select' || menuLabel === 'View') {
-    return documentReason;
+    if (!hasDocument) {
+      return documentReason;
+    }
+
+    // With a document open, the Image rows that reach this point are the Tone
+    // and Color effects, which need a non-group layer (`canAddEffect`).
+    if (menuLabel === 'Image' && !activeLayer) {
+      return layerReason;
+    }
+
+    if (menuLabel === 'Image' && activeLayer?.type === 'group') {
+      return nonGroupLayerReason;
+    }
   }
 
-  return currentStateReason;
+  return fallbackReason;
 }
