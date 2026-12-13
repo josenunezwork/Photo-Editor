@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "63e62fe636d5e445eeb13456373483e4918ab9ec",
-  "editorRevision": "63e62fe636d5e445eeb13456373483e4918ab9ec",
+  "qualifiedBase": "dd193c5406dba347d26d35393c09c22ba07bea38",
+  "editorRevision": "dd193c5406dba347d26d35393c09c22ba07bea38",
   "files": [
     {
       "path": "index.html",
@@ -18491,8 +18491,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
-      "sha256": "3a0ff6704bf1fb668b0ccb5ee5293992f6cea33d7fe16e4e6686fda38417921c",
-      "bytes": 35765
+      "sha256": "8a6a3df047bf30727e12b85b8083557f552b59a0ebf11ef6a47c270f78de41e9",
+      "bytes": 37112
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",
@@ -18883,6 +18883,11 @@
       "path": "src/ui/projects/project-methods-lazy/projectMethodsStyles.ts",
       "sha256": "bea9317a8ea40b15dc07055332db7a6fc3734b1bdaae8fcb2950cb18cb9f315c",
       "bytes": 1539
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/projectRecordedExportAll.ts",
+      "sha256": "1b04b42b8ea8282b341f0c93e37dcad67dc004ce334dc5f015d82f7a038a04c9",
+      "bytes": 6566
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectRoleMethodCopy.ts",
