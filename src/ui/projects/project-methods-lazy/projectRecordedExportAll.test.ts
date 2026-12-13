@@ -1,0 +1,192 @@
+import { unzipSync } from 'fflate';
+import { describe, expect, it } from 'vitest';
+
+import type { RecordedProjectRasterV1, RecordedProjectRunRowV1 } from '@/lib/automation/recorded/recordedProjectRun';
+
+import {
+  EXPORT_ALL_COPY,
+  exportAllAvailable,
+  exportAllRecordedReady,
+  type ExportAllDeps,
+  type ExportAllDirectory,
+} from './projectRecordedExportAll';
+
+const ready = (photoId: string): RecordedProjectRunRowV1 => ({ photoId, holds: [], output: { sourceDigest: 's' + photoId, outputDigest: 'o' + photoId } });
+const held: RecordedProjectRunRowV1 = { photoId: 'h', holds: [{ key: 'people' } as never], output: null };
+const raster: RecordedProjectRasterV1 = { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) };
+
+/** Behaves like a File System Access folder: lookups throw NotFoundError, bytes land on close, abort drops the swap file. */
+function folder(seed: Record<string, number[]> = {}, failWriteOn?: string) {
+  const files = new Map<string, Uint8Array>(Object.entries(seed).map(([k, v]) => [k, new Uint8Array(v)]));
+  const open = new Set<string>();
+  const handle = (name: string) => ({
+    kind: 'file',
+    async getFile() { return new Blob([new Uint8Array(files.get(name) ?? [])]); },
+    async createWritable() {
+      const parts: Uint8Array[] = [];
+      open.add(name);
+      return {
+        async write(data: Blob) { if (name === failWriteOn) throw new Error('disk full'); parts.push(new Uint8Array(await data.arrayBuffer())); },
+        async close() { open.delete(name); files.set(name, parts[0] ?? new Uint8Array()); },
+        async abort() { open.delete(name); },
+      };
+    },
+  });
+  const directory = {
+    async getFileHandle(name: string, options?: { create?: boolean }) {
+      if (/[\\/]/.test(name) || name === '.' || name === '..' || new TextEncoder().encode(name).length > 255) throw new TypeError('Name is not allowed.');
+      if (!files.has(name)) {
+        if (!options?.create) throw new DOMException('missing', 'NotFoundError');
+        files.set(name, new Uint8Array());
+      }
+      return handle(name);
+    },
+    async removeEntry(name: string) { files.delete(name); },
+  } as unknown as ExportAllDirectory;
+  return { files, directory, open };
+}
+
+function deps(overrides: Partial<ExportAllDeps> & { reproduced?: string[] } = {}) {
+  const reproduced = overrides.reproduced ?? [];
+  const downloads: { blob: Blob; name: string }[] = [];
+  const progress: [number, number][] = [];
+  const base: ExportAllDeps = {
+    reproduce: async row => { reproduced.push(row.photoId); return raster; },
+    encode: () => new Uint8Array([9, 9]),
+    title: id => ({ a: 'Shoe.jpg', b: 'Shoe.jpg', h: 'Held' } as Record<string, string>)[id] ?? id,
+    download: (blob, name) => downloads.push({ blob, name }),
+    onProgress: (done, total) => progress.push([done, total]),
+    signal: new AbortController().signal,
+  };
+  return { deps: { ...base, ...overrides }, downloads, progress, reproduced };
+}
+
+describe('exportAllRecordedReady', () => {
+  it('writes exactly the ready photos into the chosen folder, never the held one', async () => {
+    const { files, directory } = folder();
+    const { deps: d, reproduced, progress } = deps({ pickDirectory: async () => directory });
+    const result = await exportAllRecordedReady([ready('a'), held, ready('b')], d);
+    expect([...files.keys()]).toEqual(['Shoe-result.png', 'Shoe-result (2).png']);
+    expect(reproduced).toEqual(['a', 'b']);
+    expect(progress.at(-1)).toEqual([2, 2]);
+    expect(result).toMatchObject({ kind: 'folder', written: 2, skipped: [], cancelled: false });
+    expect(EXPORT_ALL_COPY.done(result)).toBe('Exported 2 photos to the folder.');
+  });
+
+  it('downloads one zip with exactly the ready photos when no folder picker exists', async () => {
+    const { deps: d, downloads } = deps();
+    const result = await exportAllRecordedReady([ready('a'), held, ready('b')], d);
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0]!.name).toMatch(/\.zip$/);
+    const entries = unzipSync(new Uint8Array(await downloads[0]!.blob.arrayBuffer()));
+    expect(Object.keys(entries)).toEqual(['Shoe-result.png', 'Shoe-result (2).png']);
+    expect(result).toMatchObject({ kind: 'zip', written: 2, cancelled: false });
+  });
+
+  it('skips a photo whose digests no longer match, with a reason', async () => {
+    const { deps: d, downloads } = deps({ reproduce: async row => row.photoId === 'b' ? null : raster });
+    const result = await exportAllRecordedReady([ready('a'), ready('b')], d);
+    expect(result.written).toBe(1);
+    expect(result.skipped).toEqual([{ photoId: 'b', reason: 'changed' }]);
+    expect(Object.keys(unzipSync(new Uint8Array(await downloads[0]!.blob.arrayBuffer())))).toEqual(['Shoe-result.png']);
+    expect(EXPORT_ALL_COPY.done(result)).toBe('Exported 1 photo as a zip. 1 skipped because it changed since the run.');
+  });
+
+  it('cancel after the first file stops: one file in the folder, and no zip at all', async () => {
+    const controller = new AbortController();
+    const { files, directory } = folder();
+    const first = deps({ pickDirectory: async () => directory, signal: controller.signal,
+      onProgress: done => { if (done === 1) controller.abort(); } });
+    const result = await exportAllRecordedReady([ready('a'), ready('b'), ready('c')], first.deps);
+    expect(files.size).toBe(1);
+    expect(result).toMatchObject({ written: 1, cancelled: true });
+
+    const zipController = new AbortController();
+    const zip = deps({ signal: zipController.signal, onProgress: done => { if (done === 1) zipController.abort(); } });
+    const zipResult = await exportAllRecordedReady([ready('a'), ready('b')], zip.deps);
+    expect(zip.downloads).toHaveLength(0);
+    expect(zipResult.cancelled).toBe(true);
+  });
+
+  it('is unavailable with no ready photos', () => {
+    expect(exportAllAvailable([held])).toBe(false);
+    expect(exportAllAvailable([held, ready('a')])).toBe(true);
+  });
+  it('never overwrites a file already in the picked folder; the new one takes a free name', async () => {
+    const { files, directory } = folder({ 'Shoe-result.png': [7, 7, 7] });
+    const { deps: d } = deps({ pickDirectory: async () => directory });
+    await exportAllRecordedReady([ready('a')], d);
+    expect([...files.get('Shoe-result.png')!]).toEqual([7, 7, 7]);
+    expect([...files.get('Shoe-result (2).png')!]).toEqual([9, 9]);
+  });
+
+  it('a very long title or a C1 control character still exports every photo to the folder', async () => {
+    const { files, directory } = folder();
+    const titles: Record<string, string> = { a: 'p'.repeat(250) + '.jpg', b: 'Bad\u0085Name.jpg', c: '\u6f22'.repeat(100) + '.jpg' };
+    const { deps: d } = deps({ pickDirectory: async () => directory, title: id => titles[id]! });
+    const result = await exportAllRecordedReady([ready('a'), ready('b'), ready('c')], d);
+    expect(result).toMatchObject({ written: 3 });
+    expect(files.size).toBe(3);
+    for (const name of files.keys()) expect(new TextEncoder().encode(name).length).toBeLessThanOrEqual(255);
+  });
+
+  it('a title with a path separator still exports every photo to the folder', async () => {
+    const { files, directory } = folder();
+    const { deps: d } = deps({ pickDirectory: async () => directory, title: id => ({ a: 'First.jpg', b: 'Sets/Red: Shoe.jpg', c: 'Third.jpg' } as Record<string, string>)[id]! });
+    const result = await exportAllRecordedReady([ready('a'), ready('b'), ready('c')], d);
+    expect(result).toMatchObject({ written: 3 });
+    expect(files.size).toBe(3);
+  });
+
+  it('zip entry names never carry a path', async () => {
+    const { deps: d, downloads } = deps({ title: id => ({ a: '../../outside.jpg', b: 'Sets/Red Shoe.jpg' } as Record<string, string>)[id]! });
+    await exportAllRecordedReady([ready('a'), ready('b')], d);
+    const names = Object.keys(unzipSync(new Uint8Array(await downloads[0]!.blob.arrayBuffer())));
+    expect(names).toHaveLength(2);
+    expect(names.filter(name => /[\\/]/.test(name))).toEqual([]);
+  });
+
+  it('a failed write leaves no open half-written file and skips only that photo', async () => {
+    const { directory, open } = folder({}, 'Shoe-result.png');
+    const { deps: d } = deps({ pickDirectory: async () => directory });
+    const result = await exportAllRecordedReady([ready('a')], d);
+    expect(result).toMatchObject({ written: 0, skipped: [{ photoId: 'a', reason: 'write' }] });
+    expect([...open]).toEqual([]);
+  });
+
+  it('one failing write does not stop the other photos and the done line says why', async () => {
+    const { files, directory } = folder({}, 'Two-result.png');
+    const { deps: d } = deps({ pickDirectory: async () => directory, title: id => ({ a: 'One', b: 'Two', c: 'Three' } as Record<string, string>)[id]! });
+    const result = await exportAllRecordedReady([ready('a'), ready('b'), ready('c')], d);
+    expect(result).toMatchObject({ written: 2, skipped: [{ photoId: 'b', reason: 'write' }] });
+    expect([...files.keys()].sort()).toEqual(['One-result.png', 'Three-result.png']);
+    expect(EXPORT_ALL_COPY.done(result)).toBe('Exported 2 photos to the folder. 1 could not be saved.');
+  });
+
+  it('long titles sharing a prefix export twice into one folder without a name over the limit', async () => {
+    const titles: Record<string, string> = { a: 'p'.repeat(250) + '-front.jpg', b: 'p'.repeat(250) + '-back.jpg', c: 'Third.jpg' };
+    const { files, directory } = folder();
+    const { deps: d } = deps({ pickDirectory: async () => directory, title: id => titles[id]! });
+    const rows = [ready('a'), ready('b'), ready('c')];
+    expect(await exportAllRecordedReady(rows, d)).toMatchObject({ written: 3, skipped: [] });
+    expect(await exportAllRecordedReady(rows, d)).toMatchObject({ written: 3, skipped: [] });
+    expect(files.size).toBe(6);
+    expect([...files.keys()].filter(name => new TextEncoder().encode(name).length > 255)).toEqual([]);
+  });
+
+  it('when every photo is skipped no zip is made and the line does not claim one', async () => {
+    const { deps: d, downloads } = deps({ reproduce: async () => null });
+    const result = await exportAllRecordedReady([ready('a'), ready('b')], d);
+    expect(downloads).toHaveLength(0);
+    expect(EXPORT_ALL_COPY.done(result)).toBe('Nothing was exported. 2 skipped because they changed since the run.');
+  });
+
+  it('the zip does not keep the encoded arrays: each is copied into a blob part as it is added', async () => {
+    const encoded: Uint8Array[] = [];
+    const { deps: d, downloads } = deps({ encode: () => { const bytes = new Uint8Array([9, 9]); encoded.push(bytes); return bytes; },
+      onProgress: () => { encoded.at(-1)!.fill(0); } });
+    await exportAllRecordedReady([ready('a'), ready('b')], d);
+    const entries = unzipSync(new Uint8Array(await downloads[0]!.blob.arrayBuffer()));
+    expect(Object.values(entries).map(bytes => [...bytes])).toEqual([[9, 9], [9, 9]]);
+  });
+});

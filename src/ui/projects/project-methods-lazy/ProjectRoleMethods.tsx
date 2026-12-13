@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CircleCheck, CirclePause, Play, Scan, TriangleAlert, User, X, type LucideIcon } from 'lucide-react';
+import { CircleCheck, CirclePause, FolderDown, Play, Scan, TriangleAlert, User, X, type LucideIcon } from 'lucide-react';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { projectRoleReviewQueue, readMethodReviewQueue, type MethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
@@ -41,6 +41,8 @@ interface RowThumbs { readonly before: string | null; readonly after: string | n
 
 const thumb = (raster: Raster | null) => raster && rgbaPreviewDataUrl({ ...raster, rgba: raster.data });
 const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+/** Lives here so the button needs no lazy chunk; the export module owns the rest of its copy. */
+const EXPORT_ALL_READY = 'Export all ready';
 const GLYPH = { width: 14, height: 14, strokeWidth: 2, 'aria-hidden': true, className: 'inline-block shrink-0 align-[-2px]' } as const;
 const PEOPLE_REASONS = new Set(['person-detected', 'people-unchecked']);
 const OUTLINE_REASONS = new Set(['required-role-missing', 'subject-unreliable', 'outside-matte-delta']);
@@ -326,6 +328,23 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       </div>
       {total > RECORDED_PROJECT_RUN_MAX_PHOTOS ? <p className="text-xs text-secondary">{COPY.chooseFewer}</p> : null}
       {recipeRows.length && !busy ? <p className="text-xs font-medium">{COPY.summary(recipeReady.length, recipeHeld.length)}</p> : null}
+      {recipeReady.length && !busy ? <div><button className={BUTTON} type="button"
+        onClick={() => void perform(async signal => {
+          const { EXPORT_ALL_COPY, browserDirectoryPicker, exportAllRecordedReady } = await import('./projectRecordedExportAll');
+          setMessage(EXPORT_ALL_COPY.progress(0, recipeReady.length));
+          try {
+            const result = await exportAllRecordedReady(recipeRows, {
+              reproduce: row => reproduceRecordedProjectOutputV1(automation, row, readRecorded),
+              encode: encodeRgba8Png, title, pickDirectory: browserDirectoryPicker(), download: downloadBlob,
+              onProgress: (done, count) => setMessage(EXPORT_ALL_COPY.progress(done, count)), signal,
+            });
+            setMessage(EXPORT_ALL_COPY.done(result));
+          } catch (error) {
+            // Closing the folder picker is not a failure.
+            if (error instanceof DOMException && error.name === 'AbortError') { setMessage(''); return; }
+            setMessage(EXPORT_ALL_COPY.failed);
+          }
+        }, COPY.exportFailed)}><FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{EXPORT_ALL_READY}</button></div> : null}
       {recipeReady.length ? <details className="text-xs">
         <summary className="focus-ring cursor-pointer"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} />{COPY.ready} ({recipeReady.length})</summary>
         <ul className="grid gap-1">{recipeReady.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
