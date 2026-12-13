@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e9cbb25413aa9f6b22655c8d68bad7a931353f8d",
-  "editorRevision": "e9cbb25413aa9f6b22655c8d68bad7a931353f8d",
+  "qualifiedBase": "d0f45e05d2697084063af4afe170615832f11737",
+  "editorRevision": "d0f45e05d2697084063af4afe170615832f11737",
   "files": [
     {
       "path": "index.html",
@@ -10281,8 +10281,8 @@
     },
     {
       "path": "src/lib/recent/recent.ts",
-      "sha256": "d5f9c92c8f31f0826b345f7a2d8cbd384fff627fc6682d80eefbe3c8c832dd93",
-      "bytes": 8674
+      "sha256": "33cca431a2a4d74017696eab117e689db098b6f30d5baab3e9daa853de1d03f8",
+      "bytes": 8572
     },
     {
       "path": "src/lib/recent/recentColors.ts",
@@ -11071,13 +11071,13 @@
     },
     {
       "path": "src/lib/wholeLayerFilterCopy.ts",
-      "sha256": "7334f169763191d9a19f4375ee30a2678eac03df058f23bd6a1f275c9a67605a",
-      "bytes": 2767
+      "sha256": "1cb5f60629bfbfbfbc903f8c863bcec526d0ba4db283a1d2981a1cbec5e5de43",
+      "bytes": 5751
     },
     {
       "path": "src/lib/wholeLayerFilterParams.ts",
-      "sha256": "8ffa128e4d087c837e5b408348bd90e028ba863647475e89b7652a1ddc80eca4",
-      "bytes": 20129
+      "sha256": "4bd75ec979eb330d5b4febd6addb1bbfd603c8b5eb11a38f86eb5ddce69b8978",
+      "bytes": 19844
     },
     {
       "path": "src/main.tsx",
@@ -15271,8 +15271,8 @@
     },
     {
       "path": "src/ui/dialogs/PhotoActionDialog.tsx",
-      "sha256": "3e7850eb9a711e7cddaf9e73667425537130e886a45ec38d801260c0c47760b0",
-      "bytes": 8381
+      "sha256": "a2be21eb047979226ebfe3d5c5340c51f5e84d8953b4ae21c72edf28196e7aa9",
+      "bytes": 9298
     },
     {
       "path": "src/ui/dialogs/PhotoActionPreviewHost.tsx",
@@ -15291,8 +15291,8 @@
     },
     {
       "path": "src/ui/dialogs/RecentFilesDialog.tsx",
-      "sha256": "d218b0dba7c3c61632a34ed2eba00e1753708648a1c81b895e67b2fcd5901964",
-      "bytes": 15724
+      "sha256": "75074bec28acf8b0b9dddc6c669a3c4ce08f8cafd4449098a4a6a477b1212aed",
+      "bytes": 15709
     },
     {
       "path": "src/ui/dialogs/RenameLayerDialog.copy.ts",
@@ -15646,8 +15646,8 @@
     },
     {
       "path": "src/ui/dialogs/recentFileReopenCopy.ts",
-      "sha256": "97d3d8d18b74f68aa6f527c064c3c440c6589eef4349a0bddf17c1b65ffb7d55",
-      "bytes": 1806
+      "sha256": "c37752f584f0061e63cb6f605fa0385963cd33647fbb4f3f32c5cb590a915fef",
+      "bytes": 1739
     },
     {
       "path": "src/ui/dialogs/saved-selection-management-lazy/SavedSelectionManagementReview.tsx",
