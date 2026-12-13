@@ -77,6 +77,8 @@ import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
 import { EXPORT_PRESET_INVENTORY_COPY } from './exportPresetInventoryCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as RECEIPT_COPY } from './exportDeliveryReceiptOwnerCopy';
 import { EXPORT_SOURCE_REVIEW_COPY } from './exportSourceReviewCopy';
+import { EXPORT_REMAINING_REVISION_COPY, exportRemainingRevisionSummary } from './exportRemainingRevisionCopy';
+import { exportSettingSummary } from './exportWorkspaceCopy';
 import { EXPORT_COMPLETION_COPY, exportCompletedFileLine } from './exportCompletionCopy';
 import { EXPORT_MORE_OPTIONS_LABEL } from './exportMoreOptions';
 import type { ExportSubmission } from './exportWorkspaceModel';
@@ -2551,3 +2553,19 @@ for (const mode of ['pro', 'essentials'] as const) {
     expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0]?.background).toBe('transparent');
   });
 }
+
+describe('export queue copy uses plain words', () => {
+  it('keeps engine words out of the queue, preset and recovery strings', () => {
+    const strings = [
+      ...Object.values(EXPORT_WORKSPACE_COPY),
+      ...Object.values(EXPORT_REMAINING_REVISION_COPY),
+      ...Object.values(EXPORT_SOURCE_REVIEW_COPY),
+      exportRemainingRevisionSummary(2, 1),
+      exportSettingSummary('document', 'png', 'transparent', 0.9),
+    ];
+    for (const text of strings) expect(text).not.toMatch(/\b(retained|native|subset|matte|omitted|omission|continuation|never-requested)\b/i);
+    expect(EXPORT_WORKSPACE_COPY.presetExclusions).toBe('Presets keep formats, sizes, background, quality and file-size limit, not file names or author details.');
+    expect(EXPORT_REMAINING_REVISION_COPY.noEffectiveChange.startsWith('None of the files left to export change with these settings.')).toBe(true);
+    expect(exportSettingSummary('document', 'png', 'transparent', 0.9)).toContain('Background: ');
+  });
+});
