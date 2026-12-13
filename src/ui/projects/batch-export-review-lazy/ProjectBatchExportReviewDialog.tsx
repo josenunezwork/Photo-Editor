@@ -473,7 +473,8 @@ export function ProjectBatchExportReviewDialog({
   const warnUnchanged = (appearance.kept > 0 || noFinishedPhotos) && unchanged > 0
     && usesSavedAppearance;
   const offerKeptOnly = warnUnchanged
-    && (activeScope?.id === 'all' || activeScope?.id === 'shown')
+    && (activeScope?.id === 'all' || activeScope?.id === 'shown'
+      || activeScope?.id === 'except-rejects')
     && keptScope.documents.length > 0 && keptScope.documents.length === count - unchanged;
   const leftOut = useMemo(() => {
     let needsCheck = 0;

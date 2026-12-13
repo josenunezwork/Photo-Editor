@@ -72,3 +72,17 @@ it('leaves a stronger suggestion alone: the changed photos from the delivery bar
   open(changed, [{ id: 'changed', documents: changed }, { id: 'all', documents: culled }]);
   expect(scopeBox().textContent).toContain(COPY.scopeOption(SCOPES.changed, 3));
 });
+
+it('keeps the Export Only the Kept shortcut on the All except rejects default', () => {
+  const [a, b, r] = [photo(0), photo(1), photo(2, 'reject')];
+  const all = [a, b, r];
+  render(
+    <ProjectBatchExportReviewDialog documents={all} scope={SCOPES.all} lookStates={new Map([[a.id, 'kept']])} lookStatus="ready"
+      onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue"
+      scopeOptions={[{ id: 'all', documents: all }, { id: 'edited-kept', documents: [a] }]} />,
+    { wrapper: TooltipPrimitive.Provider },
+  );
+  expect(scopeBox().textContent).toContain(COPY.scopeOption(SCOPES['except-rejects'], 2));
+  expect(screen.getByText(COPY.unchangedPhotos(1))).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.exportOnlyKept(1) })).toBeTruthy();
+});
