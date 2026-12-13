@@ -67,7 +67,7 @@ describe('PreferencesDialog groups', () => {
     const regions = screen.getAllByRole('region');
     expect(regions).toHaveLength(3);
     expect(regions).toEqual([
-      screen.getByRole('region', { name: 'Workspace experience' }),
+      screen.getByRole('region', { name: 'Mode' }),
       screen.getByRole('region', { name: 'Appearance' }),
       screen.getByRole('region', { name: 'Workspace' }),
     ]);
@@ -125,7 +125,7 @@ describe('PreferencesDialog groups', () => {
   it('carries the workspace-experience note inside the region that names it', () => {
     renderPreferences();
 
-    const experience = screen.getByRole('region', { name: 'Workspace experience' });
+    const experience = screen.getByRole('region', { name: 'Mode' });
     expect(within(experience).getByRole('radio', { name: 'Use Essentials workspace' })).toBeTruthy();
     expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' })).toBeTruthy();
     // Read with each card (its accessible description), not printed under both.
@@ -133,7 +133,7 @@ describe('PreferencesDialog groups', () => {
     expect(note.className).toContain('sr-only');
     expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' }).getAttribute('aria-describedby')).toBe(note.id);
     // The region replaces the old inner role="group": one name for one thing.
-    expect(screen.queryByRole('group', { name: 'Workspace experience' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Mode' })).toBeNull();
   });
 
   it('opens straight into the first section, with nothing restating the dialog above it', () => {
@@ -143,7 +143,7 @@ describe('PreferencesDialog groups', () => {
     // first section, so any future restatement of the dialog fails here too.
     renderPreferences();
 
-    const experience = screen.getByRole('region', { name: 'Workspace experience' });
+    const experience = screen.getByRole('region', { name: 'Mode' });
     const body = experience.parentElement;
 
     expect(body).not.toBeNull();
@@ -154,7 +154,7 @@ describe('PreferencesDialog groups', () => {
     renderPreferences();
 
     const appearance = screen.getByRole('region', { name: 'Appearance' });
-    expect(within(appearance).getByRole('button', { name: 'dark' })).toBeTruthy();
+    expect(within(appearance).getByRole('button', { name: 'Dark' })).toBeTruthy();
     expect(within(appearance).getByLabelText('Custom accent color')).toBeTruthy();
     expect(within(appearance).queryByRole('button', { name: 'Reset Workspace' })).toBeNull();
   });
@@ -164,7 +164,7 @@ describe('PreferencesDialog workspace choice', () => {
   it('is a segmented control with the current workspace selected and its description shown', () => {
     const onChange = vi.fn();
     renderPreferences(true, onChange);
-    const experience = screen.getByRole('region', { name: 'Workspace experience' });
+    const experience = screen.getByRole('region', { name: 'Mode' });
     expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' }).getAttribute('aria-checked')).toBe('true');
     expect(within(experience).getByRole('radio', { name: 'Use Essentials workspace' }).getAttribute('aria-checked')).toBe('false');
     expect(within(experience).getByText(experienceModeOption('pro').description)).toBeTruthy();
@@ -179,7 +179,7 @@ describe('PreferencesDialog form pattern (E2-6)', () => {
   it('sets group labels in sentence case at Meta size, not as uppercase 10px labels', () => {
     renderPreferences();
 
-    for (const name of ['Workspace experience', 'Appearance', 'Workspace']) {
+    for (const name of ['Mode', 'Appearance', 'Workspace']) {
       const heading = screen.getByText(name, { selector: 'div' });
       expect(heading.className).not.toMatch(/\buppercase\b/);
       expect(heading.className).not.toMatch(/text-\[10px\]/);
@@ -189,7 +189,7 @@ describe('PreferencesDialog form pattern (E2-6)', () => {
   it('keeps the workspace choice from drawing a focus box through its heading', () => {
     renderPreferences();
 
-    const experience = screen.getByRole('region', { name: 'Workspace experience' });
+    const experience = screen.getByRole('region', { name: 'Mode' });
     expect(experience.className).toMatch(/\boutline-none\b/);
   });
 

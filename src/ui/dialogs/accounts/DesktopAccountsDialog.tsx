@@ -6,13 +6,17 @@
 // key (the shell gives the last four characters). Every call that acts for the person goes through
 // `desktopAccountsActions.ts` with the person's own event.
 
-import { useEffect, useId, useState, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import {
+  useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent,
+  type ReactNode, type RefObject,
+} from 'react';
 import { clsx } from 'clsx';
 import {
-  CircleAlert, CircleCheck, CircleHelp, CircleX, Clock, Cpu, Download, KeyRound, Loader2, Lock, LogIn, WifiOff, type LucideIcon,
+  CircleAlert, CircleCheck, CircleHelp, CircleX, Clock, Cpu, Download, KeyRound, Loader2, Lock, LogIn, SquareTerminal, WifiOff, type LucideIcon,
 } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import {
   DESKTOP_ACCOUNT_CLIS, DESKTOP_KEY_PROVIDERS, type DesktopAccountCli, type DesktopEnginePlanner, type DesktopEngineSetup,
@@ -26,6 +30,10 @@ import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions } from 
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
 
 const BUTTON = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`;
+const DANGER_BUTTON = `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-danger bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-40`;
+// The Forget question's two buttons own the first Escape (Dialog lets a control marked this way keep it), so Escape
+// answers Keep instead of closing the whole dialog.
+const OWNS_ESCAPE = { [DRAFT_ACTIVE_ATTRIBUTE]: 'true' } as const;
 const FIELD = 'focus-ring h-7 min-w-0 flex-1 rounded border border-control bg-input px-2 text-[12px] text-primary placeholder:text-muted';
 // Glyphs sit beside the words, never instead of them: each is hidden from screen readers and the sentence stays visible.
 function Glyph({ icon: Icon, name, className }: Readonly<{ icon: LucideIcon; name: string; className?: string }>) {
@@ -86,7 +94,7 @@ export function DesktopAccountsDialog({
             loaded={state.keys !== null} listed={state.keys?.saved != null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'} engineRunning={engineRunning} actions={actions} store={keyStore}
             onStored={reloadKeys} onSetup={setSetup} />)}
         </Section> : null}
-        {host.accounts !== null ? <Section heading={COPY.clisHeading} id="accounts-clis">
+        {host.accounts !== null ? <Section heading={COPY.clisHeading} id="accounts-clis" glyph={<Glyph icon={SquareTerminal} name="terminal" />}>
           {state.clis === 'unreadable' ? <p role="status">{COPY.clisUnreadable}</p> : null}
           {state.clis !== null && state.clis !== 'unreadable' ? DESKTOP_ACCOUNT_CLIS.map(id => {
             const cli = (state.clis as { clis: readonly DesktopAccountCli[] }).clis.find(entry => entry.id === id);
@@ -108,6 +116,8 @@ function Section({ heading, id, glyph, children }: Readonly<{ heading: string; i
   </section>;
 }
 
+type RowFocus = 'field' | 'test' | 'forget' | 'keep' | 'switch';
+
 function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurable, engineRunning, actions, store, onStored, onSetup }: Readonly<{
   provider: DesktopKeyProvider; saved: boolean; hint: string | null; loaded: boolean; listed: boolean; setup: DesktopEngineSetup | null;
   engineConfigurable: boolean; engineRunning: boolean; actions: DesktopAccountsActions; store: AccountsKeyStore;
@@ -120,12 +130,29 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
   const [note, setNote] = useState<string | null>(null);
   const [tested, setTested] = useState<KeyTestResult | null>(null);
   const [switched, setSwitched] = useState(false);
+  // Forget asks first: the key cannot be got back from the app once it is gone.
+  const [confirming, setConfirming] = useState(false);
+  // Save and Forget swap the row's controls, so the pressed one unmounts; this names where focus goes next.
+  const [focusNext, setFocusNext] = useState<RowFocus | null>(null);
+  const refs: Record<RowFocus, RefObject<HTMLElement | null>> = {
+    field: useRef<HTMLInputElement>(null), test: useRef<HTMLButtonElement>(null), forget: useRef<HTMLButtonElement>(null),
+    keep: useRef<HTMLButtonElement>(null), switch: useRef<HTMLButtonElement>(null),
+  };
+  useEffect(() => {
+    if (focusNext === null || busy !== null) return;
+    // The named control first; if the row turned out differently (a Save whose key list could not be read back),
+    // whichever of the row's controls is there, so focus never falls to the page.
+    const target = [refs[focusNext], refs.test, refs.field].map(ref => ref.current).find(el => el !== null && !(el as HTMLButtonElement).disabled);
+    target?.focus();
+    setFocusNext(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs are stable boxes
+  }, [focusNext, busy, saved]);
   // Set when Forget could not turn the engine switch off. It is not a note: save errors and repeated Saves leave it,
   // and it clears only when the switch is confirmed off (a reply, or a setup read that shows it off).
   const [switchStillOn, setSwitchStillOn] = useState(false);
   useEffect(() => { if (setup !== null && !setup.keyUse[provider]) setSwitchStillOn(false); }, [setup, provider]);
   // A different stored key (saved, forgotten) drops the last test's answer.
-  useEffect(() => { setTested(null); }, [saved, hint]);
+  useEffect(() => { setTested(null); setConfirming(false); }, [saved, hint]);
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -134,17 +161,29 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
     setDraft('');
     if (value.trim() === '') return;
     setBusy('save'); setNote(null);
-    try { await store.set(provider, value.trim()); } catch { setNote(COPY.saveFailed); }
+    let ok = true;
+    try { await store.set(provider, value.trim()); } catch { ok = false; setNote(COPY.saveFailed); }
     await onStored();
+    // Saved: Test, the next thing to do. Failed: the field (Save stays off until something is typed again).
+    setFocusNext(ok ? 'test' : 'field');
     setBusy(null);
   };
   const test = async (event: ReactMouseEvent<HTMLButtonElement>) => {
     setBusy('test'); setNote(null);
     const result = await actions.testProviderKey(event, provider);
     setBusy(null);
+    setFocusNext('test');
     if (result !== REFUSED) setTested(result);
   };
+  const askForget = () => { setConfirming(true); setNote(null); setFocusNext('keep'); };
+  const keep = () => { setConfirming(false); setFocusNext('forget'); };
+  const keepOnEscape = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault(); event.stopPropagation();
+    keep();
+  };
   const forget = async (event: ReactMouseEvent<HTMLButtonElement>) => {
+    setConfirming(false);
     setBusy('forget'); setNote(null);
     // The switch goes off first, whatever the cached value says: a key forgotten with its switch on would start the
     // next key saved with engine spending on. If it cannot be turned off the key is still forgotten, and the person is
@@ -152,7 +191,7 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
     let switchOnAfter = false;
     if (engineConfigurable) {
       const off = await actions.configureEngine(event, { keyUse: { provider, allowed: false } });
-      if (off === REFUSED) { setBusy(null); return; }
+      if (off === REFUSED) { setBusy(null); setFocusNext('forget'); return; }
       if (off === null) switchOnAfter = true; else { setSwitchStillOn(false); onSetup(off); }
     }
     const gone = await store.forget(provider).catch(() => false);
@@ -160,6 +199,8 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
     // The warning is only for a forgotten key; a key still saved shows its own switch, which is still on.
     else if (switchOnAfter) setSwitchStillOn(true);
     await onStored();
+    // Forgotten: the key field, to paste another. Failed: back on Forget.
+    setFocusNext(gone ? 'field' : 'forget');
     setBusy(null);
   };
   const allowed = setup?.keyUse[provider] ?? false;
@@ -167,6 +208,7 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
     setBusy('switch'); setNote(null);
     const next = await actions.configureEngine(event, { keyUse: { provider, allowed: !allowed } });
     setBusy(null);
+    setFocusNext('switch');
     if (next === REFUSED) return;
     if (next === null) { setNote(COPY.keyUseFailed); return; }
     if (!next.keyUse[provider]) setSwitchStillOn(false);
@@ -177,14 +219,19 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
   return <div className={ROW} data-key-row={provider} data-key-saved={saved ? 'true' : 'false'}>
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <span className="w-28 shrink-0 text-primary">{name}</span>
-      {saved ? <>
+      {saved && confirming ? <div role="group" aria-label={COPY.forgetConfirm(name)} className="flex min-w-0 flex-1 items-center gap-2"
+        data-key-forget-confirm onKeyDown={keepOnEscape}>
+        <span className="min-w-0 flex-1">{COPY.forgetConfirm(name)}</span>
+        <button type="button" className={DANGER_BUTTON} {...OWNS_ESCAPE} disabled={busy !== null} onClick={event => void forget(event)}>{COPY.forget}</button>
+        <button ref={refs.keep as RefObject<HTMLButtonElement>} type="button" className={BUTTON} {...OWNS_ESCAPE} disabled={busy !== null} onClick={keep}>{COPY.keep}</button>
+      </div> : saved ? <>
         <Glyph icon={KeyRound} name="key" />
         <ShortStatus full={COPY.saved(hint)} lead={hint ? `${COPY.saved(null)} · ` : ''} shown={hint ? `Ends in ${hint}` : COPY.saved(null)} />
-        <button type="button" className={BUTTON} disabled={busy !== null} onClick={event => void test(event)}>{busy === 'test' ? COPY.testing : COPY.test}</button>
-        <button type="button" className={BUTTON} disabled={busy !== null} onClick={event => void forget(event)}>{COPY.forget}</button>
+        <button ref={refs.test as RefObject<HTMLButtonElement>} type="button" className={BUTTON} disabled={busy !== null} onClick={event => void test(event)}>{busy === 'test' ? COPY.testing : COPY.test}</button>
+        <button ref={refs.forget as RefObject<HTMLButtonElement>} type="button" className={BUTTON} disabled={busy !== null} onClick={askForget}>{COPY.forget}</button>
       </> : <form className="flex min-w-0 flex-1 items-center gap-2" onSubmit={event => void save(event)}>
         <label htmlFor={fieldId} className="sr-only">{COPY.keyField(name)}</label>
-        <input id={fieldId} type="password" className={FIELD} placeholder={COPY.keyPlaceholder} autoComplete="off" spellCheck={false}
+        <input ref={refs.field as RefObject<HTMLInputElement>} id={fieldId} type="password" className={FIELD} placeholder={COPY.keyPlaceholder} autoComplete="off" spellCheck={false}
           disabled={!loaded || busy !== null} value={draft} onChange={event => setDraft(event.currentTarget.value)} />
         <button type="submit" className={BUTTON} disabled={!loaded || busy !== null || draft.trim() === ''}>{busy === 'save' ? COPY.saving : COPY.save}</button>
       </form>}
@@ -192,7 +239,7 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
     {tested !== null ? <p role="status" data-key-test={tested} className="flex items-center gap-1.5">
       <Glyph icon={KEY_TEST_GLYPH[tested][0]} name={KEY_TEST_GLYPH[tested][1]} className={KEY_TEST_GLYPH[tested][2]} />{KEY_TEST_COPY[tested]}</p> : null}
     {saved && setup !== null ? <div className="flex items-start gap-2">
-      <button type="button" role="switch" aria-checked={allowed} aria-label={COPY.keyUse} disabled={busy !== null}
+      <button ref={refs.switch as RefObject<HTMLButtonElement>} type="button" role="switch" aria-checked={allowed} aria-label={COPY.keyUse} disabled={busy !== null}
         className={clsx('focus-ring mt-0.5 h-3.5 w-6 shrink-0 rounded-full border border-border transition-colors duration-150 ease-pro', allowed ? 'bg-[var(--accent)]' : 'bg-input')}
         onClick={event => void toggle(event)}>
         <span aria-hidden="true" className={clsx('block h-2.5 w-2.5 rounded-full bg-white transition-transform duration-150 ease-pro', allowed ? 'translate-x-2.5' : 'translate-x-0')} />
@@ -209,9 +256,17 @@ function CliRow({ cli, checking, actions, onCheck }: Readonly<{
   cli: DesktopAccountCli; checking: boolean; actions: DesktopAccountsActions; onCheck: () => Promise<void>;
 }>) {
   const [note, setNote] = useState<string | null>(null);
+  // Pending until the shell answers, so a double click opens Terminal once. aria-disabled rather than disabled, so
+  // the button keeps focus while it waits.
+  const [signingIn, setSigningIn] = useState(false);
+  const pending = useRef(false);
   const signIn = async (event: ReactMouseEvent<HTMLButtonElement>) => {
-    const opened = await actions.signInCli(event, cli.id);
-    if (opened !== REFUSED) setNote(opened ? COPY.signInOpened : COPY.signInFailed);
+    if (pending.current) return;
+    pending.current = true; setSigningIn(true);
+    try {
+      const opened = await actions.signInCli(event, cli.id);
+      if (opened !== REFUSED) setNote(opened ? COPY.signInOpened : COPY.signInFailed);
+    } finally { pending.current = false; setSigningIn(false); }
   };
   // A changed state (signed in from Terminal) clears the note about Terminal.
   useEffect(() => { setNote(null); }, [cli.signedIn, cli.installed]);
@@ -221,7 +276,8 @@ function CliRow({ cli, checking, actions, onCheck }: Readonly<{
       <span className="w-28 shrink-0 text-primary">{CLI_NAMES[cli.id]}</span>
       <Glyph icon={cliIcon} name={cliIconName} />
       <ShortStatus full={cliStatusLine(cli)} lead={cliShortStatus(cli) === cliStatusLine(cli) ? '' : `${COPY.installed} · `} shown={cliShortStatus(cli)} />
-      {cli.installed && cli.signedIn === 'no' ? <button type="button" className={BUTTON} onClick={event => void signIn(event)}>{COPY.signIn}</button> : null}
+      {cli.installed && cli.signedIn === 'no' ? <button type="button" className={clsx(BUTTON, 'inline-flex items-center gap-1.5 aria-disabled:cursor-wait aria-disabled:opacity-60')} aria-disabled={signingIn || undefined} aria-busy={signingIn || undefined}
+        onClick={event => void signIn(event)}>{signingIn ? <Glyph icon={Loader2} name="signing-in" className="animate-spin text-muted motion-reduce:animate-none" /> : null}{COPY.signIn}</button> : null}
       {cli.installed && cli.signedIn === 'unknown' ? <button type="button" className={BUTTON} disabled={checking} onClick={() => void onCheck()}>
         {checking ? COPY.checking : COPY.checkAgain}</button> : null}
     </div>
@@ -254,7 +310,7 @@ function EngineSection({ setup, actions, onSetup, clis }: Readonly<{
     if (next === null) setNote(COPY.sandboxFailed);
     else onSetup(next);
   };
-  return <Section heading={COPY.engineHeading} id="accounts-engine">
+  return <Section heading={COPY.engineHeading} id="accounts-engine" glyph={<Glyph icon={Cpu} name="chip" />}>
     <div className={ROW}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <label htmlFor={selectId} className="w-28 shrink-0 text-primary">{COPY.plannerLabel}</label>
@@ -276,9 +332,7 @@ function EngineSection({ setup, actions, onSetup, clis }: Readonly<{
         {setup.sandbox === 'stopped' ? <button type="button" className={BUTTON} disabled={starting} onClick={event => void startSandbox(event)}>{COPY.startSandbox}</button> : null}
       </div>
     </div>
-    <div className={ROW} data-engine-native={setup.nativeModels}><p className="flex items-center gap-1.5">
-      <Glyph icon={Cpu} name={setup.nativeModels === 'configured' ? 'chip-on' : 'chip-off'} className={setup.nativeModels === 'configured' ? 'text-primary' : 'text-muted opacity-60'} />
-      {COPY.nativeModels[setup.nativeModels]}</p></div>
+    <div className={ROW} data-engine-native={setup.nativeModels}><p>{COPY.nativeModels[setup.nativeModels]}</p></div>
     {note ? <p role="status">{note}</p> : null}
   </Section>;
 }

@@ -57,7 +57,7 @@ afterEach(() => { cleanup(); });
 async function forgetThenSave(f: ReturnType<typeof fake>) {
   render(<DesktopAccountsDialog open onOpenChange={vi.fn()} host={f.host} actions={f.actions} keyStore={f.store} />);
   await flush();
-  fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget }));
+  (fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget })), fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget })));
   await flush();
   const noteAfterForget = within(row('[data-key-row="openai"]')).queryByRole('status')?.textContent ?? null;
   fireEvent.change(within(row('[data-key-row="openai"]')).getByLabelText('OpenAI API key'), { target: { value: NEW_KEY } });

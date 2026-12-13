@@ -21,6 +21,8 @@ export const ACCOUNTS_COPY = Object.freeze({
   test: 'Test',
   testing: 'Testing…',
   forget: 'Forget',
+  forgetConfirm: (name: string) => `Forget the ${name} key on this Mac?`,
+  keep: 'Keep',
   forgetFailed: 'Couldn’t forget this key. Try again.',
   keyUse: 'The image engine may use this key (it can then spend on image generation)',
   restartToUse: 'Restart the engine to use it.',

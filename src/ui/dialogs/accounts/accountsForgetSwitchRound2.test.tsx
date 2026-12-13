@@ -60,7 +60,7 @@ it('G: closing and reopening the dialog keeps the switch-still-on warning before
   const ui = (open: boolean) => <DesktopAccountsDialog open={open} onOpenChange={vi.fn()} host={f.host} actions={f.actions} keyStore={f.store} />;
   const r = render(ui(true));
   await flush();
-  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget }));
+  (fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })), fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })));
   await flush();
   expect(txt()).toContain(COPY.forgetSwitchKept);
   r.rerender(ui(false)); await flush();
@@ -72,7 +72,7 @@ it('H: when the key could not be forgotten the row does not say it was forgotten
   const f = fake(['openai'], { openai: true, gemini: false }, { configureFails: true, forgetFails: true });
   render(<DesktopAccountsDialog open onOpenChange={vi.fn()} host={f.host} actions={f.actions} keyStore={f.store} />);
   await flush();
-  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget }));
+  (fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })), fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })));
   await flush();
   expect(row(R).getAttribute('data-key-saved')).toBe('true');
   expect(txt()).toContain(COPY.forgetFailed);
