@@ -1,8 +1,0 @@
-{
-  "lane": "revert-264670733",
-  "files": [
-    "src/lib/automation/generalImage/roleProgram.ts"
-  ],
-  "kind": "identity-change",
-  "reason": "Automatic revert of 264670733 (Merge branch cx/rec-holdif) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
-}

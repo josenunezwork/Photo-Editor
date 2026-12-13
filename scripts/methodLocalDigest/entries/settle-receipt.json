@@ -1,14 +1,14 @@
 {
-  "base": "12800b41382d7dc0aeb5546b0d3d8189cb7d85c77924690ff3c8901d3ab0bf19",
-  "accepted": "7b7262489364e510782ae6bb2b38a337a3c2f6e04df4c874912c99ea86584c70",
+  "base": "7b7262489364e510782ae6bb2b38a337a3c2f6e04df4c874912c99ea86584c70",
+  "accepted": "8226d1581e63795a7375f7628a23d0b6213c3e68669be797e05c4766a60f2662",
   "declarations": [
     {
-      "lane": "rec-holdif",
+      "lane": "revert-264670733",
       "files": [
         "src/lib/automation/generalImage/roleProgram.ts"
       ],
-      "kind": "equivalent",
-      "reason": "The new branch acts only on { role: 'subject', selection: 'one' }, which only recorded hold-if constraints write (recordedCompile oneSubjectV1); role-program inference never marks subject single-instance, so no saved Look compiles differently. recordedCompile.holdif.test.ts pins JSON-identical programs, compile results and replay plans vs main for automations without hold-if."
+      "kind": "identity-change",
+      "reason": "Automatic revert of 264670733 (Merge branch cx/rec-holdif) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
     }
   ],
   "legacyIdentity": []
