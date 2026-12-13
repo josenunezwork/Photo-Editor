@@ -7,3 +7,11 @@ export function effectParameterHistoryLabel(node: AdjustmentNode | null, paramet
   const labels = parameterNames.map((name) => definition.params.find((parameter) => parameter.name === name)?.label ?? name);
   return `${definition.label}: ${labels.length ? labels.join(', ') : 'Parameters'}`;
 }
+
+/** History label for an effect strength change: names the effect when every changed node shares one display name. */
+export function effectOpacityHistoryLabel(nodes: readonly (AdjustmentNode | null | undefined)[]): string {
+  const present = nodes.filter((node): node is AdjustmentNode => !!node);
+  const names = new Set(present.map((node) => getOpDefinition(node.type).label));
+  if (names.size === 1) return `Change ${[...names][0]} opacity`;
+  return present.length > 1 ? `Change opacity of ${present.length} effects` : 'Change effect opacity';
+}

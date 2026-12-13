@@ -275,7 +275,7 @@ describe('current applied effect', () => {
     expect(currentAppliedEffect(store())?.originatingCommandLabel).toBe('Apply Two');
     for (const direction of ['less', 'more'] as const) {
       offer = stepAppliedEffect(offer, direction)!;
-      expect(store().history.undoStack.at(-1)?.label).toBe('Change effect opacity');
+      expect(store().history.undoStack.at(-1)?.label).toBe('Change opacity of 2 effects');
       expect(currentAppliedEffect(store())).toBe(offer);
       expect(currentAppliedEffect(store())?.originatingCommandLabel).toBe('Apply Two');
     }
