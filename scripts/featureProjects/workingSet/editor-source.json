@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "069b217be1788b96173e4f3b4e385ad0d1aff0dc",
-  "editorRevision": "069b217be1788b96173e4f3b4e385ad0d1aff0dc",
+  "qualifiedBase": "1b17de5c020f026628b141f4e823b3a383f5bc80",
+  "editorRevision": "1b17de5c020f026628b141f4e823b3a383f5bc80",
   "files": [
     {
       "path": "index.html",
@@ -17891,8 +17891,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportReviewCopy.ts",
-      "sha256": "47636eac0bd5eff6fb63b588f773cf6db520b85e58fb8d9a1b188cebd491985c",
-      "bytes": 17062
+      "sha256": "ca0ea27253fe6cfaf88b08c099de947b2dda55270ff1ea7e26814aace0dd9c51",
+      "bytes": 16982
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/catalogueQuickExport.ts",
@@ -17936,8 +17936,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueCheckCopy.ts",
-      "sha256": "02c67c0fdf68584e58c90717fc4ee982f664907baf4bfaba37b01f45c73c0a2f",
-      "bytes": 2012
+      "sha256": "87eec08224410f37f06fd16df99398ad406e55e448ef25307a47801f73cfe74a",
+      "bytes": 2024
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueFindings.ts",
@@ -18186,8 +18186,8 @@
     },
     {
       "path": "src/ui/projects/image-size-pack-lazy/copy.ts",
-      "sha256": "c1db0fc0af514f679ec708543da436dc49d83ebc3794f6831ff349984b7c1a02",
-      "bytes": 6399
+      "sha256": "000cf502ed23f856d14d49abdb0ca99e0301f7939912c007fa6c3c6ad1201181",
+      "bytes": 6177
     },
     {
       "path": "src/ui/projects/image-size-pack-lazy/model.ts",
@@ -18206,8 +18206,8 @@
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/marketplaceBatchCopy.ts",
-      "sha256": "89e768970adc32aedd9946ba200db893029a4510ba231340c44d0a692fa7b4e6",
-      "bytes": 6878
+      "sha256": "62efb0f51a14933f0dae5959d23601cda9ca7c6c70b5ea445484d69f40504f27",
+      "bytes": 6864
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/marketplaceBatchModel.ts",
@@ -19256,13 +19256,13 @@
     },
     {
       "path": "src/ui/projects/recorded-lazy/ProjectRunAutomationPicker.tsx",
-      "sha256": "49f951bec867507adbb43dfeb24aba0ee3f19df81e0cd157c91c4b3e6644592e",
-      "bytes": 4409
+      "sha256": "c38f1cecef9e5307c80702ff95de61c5127e2a552982297f120a9a4004fea45c",
+      "bytes": 4894
     },
     {
       "path": "src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts",
-      "sha256": "54f52ce6b13d0f245920befb8a183917a831851f9820d62490fd4dabf27d61aa",
-      "bytes": 1082
+      "sha256": "cbdf4a6223f956f44a636c0a9e7ecbf440a8b386da16e41ff505b00fb27ef0b3",
+      "bytes": 1361
     },
     {
       "path": "src/ui/projects/recorded-lazy/projectRunAutomationModel.ts",
