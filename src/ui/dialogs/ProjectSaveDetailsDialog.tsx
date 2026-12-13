@@ -195,7 +195,8 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
           {attempt ? <>
             <p>{COPY.revision(attempt.documentRevision)}</p>
             {attempt.refusal || attempt.outcome?.reason ? <p className="break-words">{attempt.refusal ?? attempt.outcome?.reason}</p> : null}
-            {!attempt.pending ? <p>{COPY.historical}</p> : null}
+            {!attempt.pending && COPY.historical(attempt.documentRevision, liveDocument?.revision) !== null
+              ? <p>{COPY.historical(attempt.documentRevision, liveDocument?.revision)}</p> : null}
           </> : null}
           {shortened ? <p>{COPY.abbreviated}</p> : null}
         </div>

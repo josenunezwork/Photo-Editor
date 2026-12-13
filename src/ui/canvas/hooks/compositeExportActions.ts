@@ -1,4 +1,5 @@
 import type { CompositeExportPorts, CompositeExportActions } from './useCompositeExport';
+import { imageExportedCopy } from './layeredExportCopy';
 
 import { sha256Blob } from '@/lib/automation/core/digest';
 import {
@@ -174,7 +175,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           handoffCompleted = true;
           if (delivery) delivery.current = { status: 'download-requested', fileName: deepFileName, byteSize: deepBlob.size };
           rememberRecentFile(deepFileName, 'export');
-          showToast(`Exported ${deepFileName}`, 'success');
+          showToast(imageExportedCopy(deepFileName), 'success');
           return;
         }
 
@@ -213,8 +214,8 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
         if (typeof URL.createObjectURL === 'function') {
           const previewUrl = URL.createObjectURL(blob);
           window.setTimeout(() => URL.revokeObjectURL(previewUrl), 60_000);
-          showToast(`Exported ${fileName}`, 'success', { label: 'Show', run: () => { window.open(previewUrl, '_blank', 'noopener'); } });
-        } else showToast(`Exported ${fileName}`, 'success');
+          showToast(imageExportedCopy(fileName), 'success', { label: 'Show', run: () => { window.open(previewUrl, '_blank', 'noopener'); } });
+        } else showToast(imageExportedCopy(fileName), 'success');
       } catch (error) {
         const quota = !signal?.aborted && !handoffCompleted && isQuotaExceededError(error);
         const refusal = quota ? new StorageFullError(STORAGE_FULL_OPERATION.exportFile, encodedBytes) : error;

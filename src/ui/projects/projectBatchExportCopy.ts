@@ -1,4 +1,5 @@
 import { countNoun, shortenName } from '@/lib/shell/copyFormat';
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { isExportFinishing, type ExportFinishing, type ExportPace } from './projectBatchExportPace';
 
 const EXPORT_ESTIMATING = 'Working out the time left…';
@@ -11,7 +12,7 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   tooltip: 'Export all documents',
   label: (projectName: string) => 'Export all documents in ' + projectName,
   status: 'Project Export',
-  requestedPhotos: (count: number) => `${countNoun(count, 'photo')} sent to Downloads`,
+  requestedPhotos: (count: number) => `${countNoun(count, 'photo')} ${savesGoStraightToDownloads() ? 'saved' : 'sent'} to Downloads`,
   details: 'Export details',
   departure: {
     title: 'Stop the export and leave?',
