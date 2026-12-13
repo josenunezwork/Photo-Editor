@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { FolderOpen } from 'lucide-react';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
@@ -135,6 +135,8 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
   const [message, setMessage] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const live = useRef(true);
+  const reasonId = useId();
+  const outputReasonId = useId();
   useEffect(() => () => { live.current = false; }, []);
 
   // Results kept from a hot-folder run are written out when the project changes.
@@ -158,6 +160,9 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
   const outputName = hotFolderOutputName(output);
   const lookName = looks?.find(look => look.value === methodId)?.label ?? saved?.methodId ?? '';
   const folderName = grant?.name ?? '';
+  // Why Start Watching cannot go yet. The output reason is the line under its field, so it is not repeated.
+  const blocked = !grant ? COPY.chooseFolderFirst : !methodId ? COPY.chooseLook : !outputName ? COPY.outputInvalid : null;
+  const blockedId = blocked === COPY.outputInvalid ? outputReasonId : reasonId;
 
   const choose = async () => {
     setMessage(null);
@@ -221,17 +226,19 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
           <label className="block space-y-1">
             <span>{COPY.outputFolder}</span>
             <input className="focus-ring h-7 w-full rounded border border-control bg-input px-2 text-primary" value={output}
-              aria-invalid={outputName ? undefined : true} onChange={event => setOutput(event.currentTarget.value)} />
+              aria-invalid={outputName ? undefined : true} aria-describedby={outputName ? undefined : outputReasonId} onChange={event => setOutput(event.currentTarget.value)} />
           </label>
-          {!outputName ? <p className="text-danger">{COPY.outputInvalid}</p>
+          {!outputName ? <p className="text-danger" id={outputReasonId}>{COPY.outputInvalid}</p>
             : grant ? <p>{COPY.outputHint(grant.name, outputName)}</p> : null}
           {message ? <p className="text-danger" role="alert">{message}</p> : null}
           <div className="flex justify-end gap-2">
             {saved ? <button className={DANGER_GHOST} type="button" onClick={() => { void stop(); }}>{COPY.stop}</button> : null}
-            <button className={PRIMARY} type="button" disabled={!grant || !methodId || !outputName} onClick={startFromForm}>
+            <button className={PRIMARY} type="button" aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? blockedId : undefined}
+              onClick={startFromForm}>
               {saved ? COPY.resume : COPY.start}
             </button>
           </div>
+          {blocked && blocked !== COPY.outputInvalid ? <p className="text-right" id={reasonId}>{blocked}</p> : null}
         </>}
       </Popover.Content>
     </Popover.Portal>
