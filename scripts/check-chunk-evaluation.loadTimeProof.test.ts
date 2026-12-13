@@ -75,12 +75,13 @@ describe('--whole-manifest load-time proof for allow-listed cycles', () => {
     expect(checker.loadTimeProofCounters.cycles).toBe(1);
   });
 
-  it('passes a top-level reference to an imported function declaration, and fails a top-level call of it', async () => {
-    // creativeSeriesRenderHost.ts shape: `const defaults = { build: buildCreativeSeriesDocumentV1 }`. ESM links function
-    // declarations before any module runs, so storing one is never a TDZ read; calling it runs its body.
+  it('fails a top-level reference to an imported function declaration as well as a top-level call of it', async () => {
+    // fix-chunkcycle2 round 2: a stored function can still run at load (through a sibling, an IIFE, a called local
+    // function, a computed name, await using), so storing is a load-time read; only LOAD_TIME_REFERENCE_ALLOWANCES pass.
     const b = "import { a } from './a';\nexport const B = 1;\nexport function build(): number { return B; }\nexport function b() { return a(); }\n";
     const stored = await run(fakeBuild({ 'src/a.ts': "import { build } from './b';\nconst defaults = { build };\nconst more = { make: build, list: [build] };\nexport function a() { return defaults.build() + more.list.length; }\n", 'src/b.ts': b }, pair));
-    expect(stored.code).toBe(0);
+    expect(stored.code).toBe(1);
+    expect(stored.out).toMatch(/src\/a\.ts:2 reads build imported from/u);
     const called = await run(fakeBuild({ 'src/a.ts': "import { build } from './b';\nconst value = build();\nexport function a() { return value; }\n", 'src/b.ts': b }, pair));
     expect(called.code).toBe(1);
     expect(called.out).toMatch(/src\/a\.ts:2 reads build imported from/u);

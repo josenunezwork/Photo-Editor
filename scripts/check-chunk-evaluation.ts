@@ -102,6 +102,33 @@ export function wholeManifestImportCyclesWithComponents(manifest: Manifest): { c
   return cycles.sort((a, b) => a.cycle[0]!.localeCompare(b.cycle[0]!));
 }
 
+/** One load-time reference across an allowed cycle that is known not to run at load: the exact slot, with its evidence. */
+export interface LoadTimeReferenceAllowance {
+  readonly file: string;
+  readonly name: string;
+  /** The module-level, unexported `const` whose object literal holds the reference. */
+  readonly container: string;
+  readonly property: string;
+  readonly reason: string;
+}
+
+/**
+ * The only load-time references the proof accepts. Each matches one file, one import, one `const container = { property: name }`
+ * slot and nothing else; any other reference to a cross-chunk import outside a function body is a load-time read.
+ */
+export const LOAD_TIME_REFERENCE_ALLOWANCES: readonly LoadTimeReferenceAllowance[] = [
+  {
+    file: 'src/ui/automation/agentRun/project/creativeSeriesRenderHost.ts',
+    name: 'buildCreativeSeriesDocumentV1',
+    container: 'defaults',
+    property: 'build',
+    // 2026-12-12 (fix-chunkcycle2 round 2): a function declaration is linked before any module runs, and `defaults` is
+    // read only by `{ ...defaults, ...overrides }` inside createCreativeSeriesRenderHostV1, so nothing calls it at load.
+    // Evidence: the full mode (fresh page per import order) green on the desktop build.
+    reason: 'stored function declaration; defaults is spread only inside createCreativeSeriesRenderHostV1',
+  },
+];
+
 /** A chunk's name: its file stem without directory and Rollup's 8-character content hash. */
 export function chunkName(file: string): string {
   const base = file.slice(file.lastIndexOf('/') + 1);
@@ -352,33 +379,19 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     return undefined;
   };
   let crossImports = 0;
-  const exportsFunctionDeclaration = (module: string, name: string): boolean => parse(module)?.statements.some(statement =>
-    ts.isFunctionDeclaration(statement) && statement.body !== undefined && statement.name?.text === name && exported(statement) && !isDefault(statement)) ?? false;
-  /**
-   * Storing a hoisted function is safe only when nothing can run it while the module loads: the reference sits
-   * (through object and array literals only) in the initializer of a module-level `const x`, and `x` is never
-   * read at module level outside function bodies. Anything else (a call, an argument, an alias that is read) may run it.
-   */
-  const isCallee = (node: import('typescript').Identifier, source: import('typescript').SourceFile): boolean => {
-    let child: import('typescript').Node = node;
-    let parent = node.parent;
-    while ((ts.isPropertyAssignment(parent) && parent.initializer === child) || ts.isShorthandPropertyAssignment(parent)
-      || ts.isArrayLiteralExpression(parent) || ts.isObjectLiteralExpression(parent)) { child = parent; parent = parent.parent; }
-    if (!ts.isVariableDeclaration(parent) || parent.initializer !== child || !ts.isIdentifier(parent.name)) return true;
-    const list = parent.parent;
-    if (!ts.isVariableDeclarationList(list) || !(list.flags & ts.NodeFlags.Const) || !ts.isVariableStatement(list.parent) || list.parent.parent !== source) return true;
-    const container = parent.name;
-    let readAtLoad = false;
-    const scan = (current: import('typescript').Node): void => {
-      if (readAtLoad || (ts.isFunctionLike(current) && !ts.isClassStaticBlockDeclaration(current))) return;
-      if (ts.isPropertyDeclaration(current) && !current.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword)) return;
-      if (ts.isIdentifier(current) && current !== container && current.text === container.text
-        && !(ts.isPropertyAccessExpression(current.parent) && current.parent.name === current)
-        && !(ts.isPropertyAssignment(current.parent) && current.parent.name === current)) { readAtLoad = true; return; }
-      ts.forEachChild(current, scan);
-    };
-    scan(source);
-    return readAtLoad;
+  /** The written allowance for this load-time reference, if one names exactly this file, import and `const container = { property: … }` slot. */
+  const allowanceFor = (module: string, node: import('typescript').Identifier): LoadTimeReferenceAllowance | undefined => {
+    const property = node.parent;
+    if (!ts.isPropertyAssignment(property) || property.initializer !== node || !ts.isIdentifier(property.name)) return undefined;
+    const literal = property.parent;
+    const declaration = literal.parent;
+    if (!ts.isObjectLiteralExpression(literal) || !ts.isVariableDeclaration(declaration) || declaration.initializer !== literal || !ts.isIdentifier(declaration.name)) return undefined;
+    const list = declaration.parent;
+    if (!ts.isVariableDeclarationList(list) || !(list.flags & ts.NodeFlags.Const) || !ts.isVariableStatement(list.parent) || exported(list.parent)) return undefined;
+    const file = relative(root, module);
+    const slot = property.name.text;
+    return LOAD_TIME_REFERENCE_ALLOWANCES.find(entry => entry.file === file && entry.name === node.text
+      && entry.container === declaration.name.getText() && entry.property === slot);
   };
   let barrelImports = 0;
   let namespaceMembers = 0;
@@ -387,7 +400,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     if (source === null) { failures.push(`cannot read ${relative(root, module)}`); continue; }
     const imported = new Map<string, string>();
     /** Imported names bound to an exported `function` declaration: linked before any module runs, so never in TDZ. */
-    const hoisted = new Set<string>();
     /** Namespace imports of a same-chunk (or elided) barrel: local name → that barrel's cross-chunk exports. */
     const namespaces = new Map<string, { barrel: string; cross: Map<string, string>; all?: string[] }>();
     for (const statement of source.statements) {
@@ -420,9 +432,6 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (bindings && ts.isNamedImports(bindings)) for (const element of bindings.elements) if (!element.isTypeOnly) names.push(element.name.text);
       crossImports += names.length;
       for (const name of names) imported.set(name, `${relative(root, dependency)} (chunk ${chunkName(other)})`);
-      if (bindings && ts.isNamedImports(bindings)) {
-        for (const element of bindings.elements) if (!element.isTypeOnly && exportsFunctionDeclaration(dependency, (element.propertyName ?? element.name).text)) hoisted.add(element.name.text);
-      }
     }
     const isName = (node: import('typescript').Identifier): boolean => {
       const parent = node.parent;
@@ -463,8 +472,8 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) return;
       if (ts.isPropertyDeclaration(node) && !node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword)) return;
       if (ts.isIdentifier(node) && imported.has(node.text)) {
-        // Passing a hoisted function by reference is safe; calling it runs its body, which may read the other chunk.
-        if (!isName(node) && !(hoisted.has(node.text) && !isCallee(node, source))) failures.push(`${relative(root, module)}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)} reads ${node.text} imported from ${imported.get(node.text)!}`);
+        // Any load-time reference is a read: a stored function can still run at load (round 2 of fix-chunkcycle2).
+        if (!isName(node) && allowanceFor(module, node) === undefined) failures.push(`${relative(root, module)}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)} reads ${node.text} imported from ${imported.get(node.text)!}`);
       } else if (ts.isIdentifier(node) && namespaces.has(node.text) && !isName(node)) {
         const line = String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1);
         const escapes = namespaceReads(node) === undefined;
