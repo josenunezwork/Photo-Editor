@@ -1,0 +1,8 @@
+{
+  "lane": "revert-e259bcb95",
+  "files": [
+    "src/engine/ops/registry.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Automatic revert of e259bcb95 (Merge branch cx/u-effectunits) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+}

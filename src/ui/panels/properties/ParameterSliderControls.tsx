@@ -4,7 +4,7 @@ import { scrubValue, isScrubGesture } from '@/lib/shell/scrub';
 import type { ParamSpec } from '@/engine/ops/registry';
 import { DraftNumberInput, ScrubValue, Slider } from '@/ui/primitives';
 
-import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
+import type { EffectGesture, EffectGestureFactory } from './useEffectDraftGesture';
 import { ADJUSTMENT_CONTROL_COPY as COPY } from './adjustmentControlCopy';
 
 const SLIDER_STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
@@ -200,87 +200,30 @@ export function EffectNumberInput({ createGesture, exact = false, label, max, mi
 }
 
 export function ScalarSliderControl({ createGesture, spec, value, onSet }: ScalarSliderControlProps) {
-  const view = sliderView(spec);
-  const shown = view.toView(value);
-  const shownDefault = typeof spec.defaultValue === 'number' ? view.toView(spec.defaultValue) : undefined;
-  const viewGesture = view.scaled ? mapEffectGesture(createGesture, view.toStored) : createGesture;
-  const setShown = view.scaled ? (next: number) => onSet(view.toStored(next)) : onSet;
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-[11px] text-muted">
-        <EffectParameterLabel createGesture={viewGesture} defaultValue={shownDefault} label={spec.label} value={shown} />
+        <EffectParameterLabel createGesture={createGesture} defaultValue={typeof spec.defaultValue === 'number' ? spec.defaultValue : undefined} label={spec.label} value={value} />
         <ScrubValue
-          createGesture={viewGesture}
+          createGesture={createGesture}
           className="-mr-1"
-          defaultValue={shownDefault}
-          format={view.format}
+          defaultValue={typeof spec.defaultValue === 'number' ? spec.defaultValue : undefined}
+          format={formatNumber}
           label={spec.label}
-          max={view.max}
-          min={view.min}
+          max={spec.max}
+          min={spec.min}
           pointerOnly
-          step={view.step}
-          suffix={view.suffix}
-          value={shown}
+          step={spec.step}
+          suffix={spec.suffix ?? ''}
+          value={value}
         />
       </div>
       <div className="grid grid-cols-[1fr_68px] items-center gap-2">
-        <EffectDraftSlider createGesture={viewGesture} label={spec.label} max={view.max} min={view.min} step={view.step} value={shown} />
-        <EffectNumberInput createGesture={viewGesture} label={spec.label + ' value'} max={view.max} min={view.min} onSet={setShown} step={view.step} value={shown} />
+        <EffectDraftSlider createGesture={createGesture} label={spec.label} max={spec.max} min={spec.min} step={spec.step} value={value} />
+        <EffectNumberInput createGesture={createGesture} label={spec.label + ' value'} max={spec.max} min={spec.min} onSet={onSet} step={spec.step} value={value} />
       </div>
     </div>
   );
-}
-
-/** What a slider shows: its stored range, or the range scaled by the spec's UI-only `display`. */
-export interface SliderView {
-  scaled: boolean;
-  min: number;
-  max: number;
-  step: number;
-  suffix: string;
-  toView: (stored: number) => number;
-  toStored: (shown: number) => number;
-  format: (shown: number) => string;
-}
-
-// toPrecision(12) drops binary noise such as 0.29 * 100 = 28.999999999999996.
-const clean = (value: number) => Number(value.toPrecision(12));
-
-function decimalsOf(step: number): number {
-  const text = clean(step).toString();
-  const dot = text.indexOf('.');
-  return dot < 0 ? 0 : text.length - dot - 1;
-}
-
-/**
- * Without `display` the view is the stored value, unchanged. With it, every readout, slider,
- * number field and gesture works in shown units and `toStored` maps back, so stored params,
- * defaults and engine output stay as they were.
- */
-export function sliderView(spec: Extract<ParamSpec, { kind: 'slider' | 'angle' }>): SliderView {
-  const display = spec.display;
-  if (!display) {
-    const identity = (value: number) => value;
-    return { scaled: false, min: spec.min, max: spec.max, step: spec.step, suffix: spec.suffix ?? '', toView: identity, toStored: identity, format: formatNumber };
-  }
-  const { scale, signed = false, suffix } = display;
-  const step = clean(spec.step * scale);
-  // One digit finer than the step, so a value typed between steps still reads back.
-  const digits = decimalsOf(step) + 1;
-  return {
-    scaled: true,
-    min: clean(spec.min * scale),
-    max: clean(spec.max * scale),
-    step,
-    suffix,
-    toView: (stored) => clean(stored * scale),
-    toStored: (shown) => clean(shown / scale),
-    format: (shown) => {
-      const rounded = Number(shown.toFixed(digits));
-      const text = String(Object.is(rounded, -0) ? 0 : rounded);
-      return signed && rounded > 0 ? '+' + text : text;
-    },
-  };
 }
 
 export function formatNumber(value: number): string {
