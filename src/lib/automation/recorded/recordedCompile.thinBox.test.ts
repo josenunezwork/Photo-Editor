@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
-import { bindRecordedToPhotoV1 as bindNew, compileRecordedV1 as compileNew } from '@/lib/automation/recorded/recordedCompile';
+import { applyConstraintsV1, bindRecordedToPhotoV1 as bindNew, compileRecordedV1 as compileNew } from '@/lib/automation/recorded/recordedCompile';
 import { buildRecordedStepContextV1 } from '@/lib/automation/recorded/recordedStepContext';
 import { heldBoxStepIdsV1 } from '@/ui/panels/recorded-lazy/recordedHeldBox';
 import { recordedSaveBlockedReasonV1 } from '@/ui/panels/recorded-lazy/recordedSheetModel';
@@ -85,9 +85,34 @@ it('a part box after a frame offers another place only when a choice would clear
 it('a part box in protect after a frame names the protected area and only offers Delete', () => {
   const base = brighten('r1') as unknown as { literal: Record<string, unknown> };
   const step = withCandidates({ ...base, literal: { ...base.literal, protect: { box: { x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.5 }, of: { role: 'subject' } } } } as unknown as RecordedStepV1,
-    [{ kind: 'role', where: { role: 'background' } }]);
+    [{ kind: 'role', where: { role: 'backdrop' } }]);
   const steps = [frameStep('f0'), step];
   expect(heldBoxStepIdsV1(steps)).toEqual(['r1']);
   expect(reasonOf(steps)).toMatch(/protects/u);
   expect(reasonOf(steps)).toMatch(/Delete it to save\.$/u);
+});
+
+it('L1 a frame constraint that enlarges the output judges a canvas box on the constrained grid, not the recorded one', () => {
+  const steps = [frameStep('f1'), box('b2', 'canvas', 0.8011, 0.0542, 0.8077, 0.4452)];
+  const plan = applyConstraintsV1(compileNew(automationOf(steps)), [{ kind: 'frame', width: 1000, height: 1000, margin: 0.1 }]);
+  const statuses = PHOTOS.map((photo) => (bindNew(plan, photo).held ? 'held' : 'ready'));
+  expect(statuses.every((x) => x === 'ready')).toBe(true);
+  // A constraint that keeps the frame small still holds it.
+  const small = applyConstraintsV1(compileNew(automationOf(steps)), [{ kind: 'frame', width: 40, height: 40, margin: 0.1 }]);
+  expect(PHOTOS.every((photo) => bindNew(small, photo).held)).toBe(true);
+});
+
+it('a part box in the recorded where is not held when the binding replaces that where', () => {
+  const base = box('b1', 'canvas', 0.2, 0.2, 0.7, 0.7) as unknown as { literal: Record<string, unknown> };
+  const step = { ...base, literal: { ...base.literal, where: { box: { x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.5 }, of: { role: 'subject' } } } } as unknown as RecordedStepV1;
+  const steps = [frameStep('f0'), step];
+  expect(heldBoxStepIdsV1(steps)).toEqual([]);
+  expect(run(steps)).toContain('ready');
+});
+
+it('a thin canvas box with a role choice that clears it offers another place', () => {
+  const steps = [withCandidates(box('b0', 'canvas', 0.5, 0.1, 0.505, 0.9), [{ kind: 'role', where: { role: 'subject' } }])];
+  expect(reasonOf(steps)).toMatch(/Choose another place/u);
+  const invalid = [withCandidates(box('b0', 'canvas', 0.5, 0.1, 0.505, 0.9), [{ kind: 'role', where: { role: 'background' } }])];
+  expect(reasonOf(invalid)).toMatch(/Delete it to save\.$/u);
 });

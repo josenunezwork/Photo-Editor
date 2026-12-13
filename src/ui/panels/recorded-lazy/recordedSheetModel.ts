@@ -79,10 +79,15 @@ export function recordingStepsShortV1(count: number): string {
 }
 
 const heldWhy = new WeakMap<RecordedStepV1, string>();
+const heldPlaceClears = new WeakMap<RecordedStepV1, boolean>();
 
-/** Called by the held-step check (lazy chunk) so the reason below names the cause the compiler found. */
-export function rememberHeldWhyV1(step: RecordedStepV1, why: string): void {
+/**
+ * Called by the held-step check (lazy chunk) so the reason below names the cause the compiler found, and offers another
+ * place only when the check found one of the step's other places that the compiler does not hold.
+ */
+export function rememberHeldWhyV1(step: RecordedStepV1, why: string, placeClears: boolean): void {
   heldWhy.set(step, why);
+  heldPlaceClears.set(step, placeClears);
 }
 
 const HELD_WHY_COPY: Readonly<Record<string, string>> = Object.freeze({
@@ -98,24 +103,12 @@ const HELD_WHY_COPY: Readonly<Record<string, string>> = Object.freeze({
   marked: 'it was recorded in a way that can’t repeat',
 });
 
-/**
- * True when one of the step's other places would clear its hold, judged from the cause alone: a thin canvas box or a
- * box after a straighten clears with a place that is not a box; a part box after a frame also clears with a canvas box.
- * A box in the recorded area or in `protect` stays whatever place is picked.
- */
-function placeClearsHoldV1(step: RecordedStepV1, why: string | undefined): boolean {
-  const others = stepBindingChoicesV1(step).slice(1);
-  if (why === 'thin' || why === 'after-reframe') return others.some((choice) => choice.kind === 'role');
-  if (why === 'after-frame') return others.some((choice) => choice.kind === 'role' || (choice.kind === 'relative-box' && choice.of === 'canvas'));
-  return false;
-}
-
 /** Why Save is off, shown beside the buttons: the first held step and the real cause. */
 export function recordedSaveBlockedReasonV1(held: readonly RecordedStepV1[]): string | null {
   const step = held[0];
   if (!step) return null;
   const cause = HELD_WHY_COPY[heldWhy.get(step) ?? 'invalid'] ?? HELD_WHY_COPY.invalid!;
-  const fix = placeClearsHoldV1(step, heldWhy.get(step)) ? 'Choose another place or delete it to save.' : 'Delete it to save.';
+  const fix = heldPlaceClears.get(step) === true ? 'Choose another place or delete it to save.' : 'Delete it to save.';
   return '“' + step.say + '” can’t repeat yet: ' + cause + '. ' + fix;
 }
 
