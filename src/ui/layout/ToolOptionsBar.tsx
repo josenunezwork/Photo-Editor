@@ -205,7 +205,7 @@ export function ToolOptionsBar() {
     return (
       <section
         aria-disabled="true"
-        aria-label="Tool options unavailable without a document"
+        aria-label={toolOptionsBarCopy.noDocumentRegion}
         className="graphite-top flex h-optionsbar min-w-0 items-center gap-3 overflow-hidden border-b border-strong bg-panel-raised px-3"
         data-document-state="empty"
       >
@@ -647,12 +647,12 @@ export function ToolOptionsBar() {
                 onValueChange={(value) => updateToolOptions({ blurSharpenMode: value as BlurSharpenMode })}
                 value={options.blurSharpenMode}
               />
-              <SliderField ariaLabel="Blur and sharpen rate" defaultValue={50} label="Rate" max={100} min={0} onChange={(blurSharpenRate) => updateToolOptions({ blurSharpenRate })} tooltip="Interpolates the GIMP Convolve brush matrix" value={options.blurSharpenRate} />
+              <SliderField ariaLabel="Blur and sharpen rate" defaultValue={50} label="Rate" max={100} min={0} onChange={(blurSharpenRate) => updateToolOptions({ blurSharpenRate })} tooltip={toolOptionsBarCopy.blurSharpenRateTooltip} value={options.blurSharpenRate} />
             </>
           ) : null}
           {activeTool === 'smudge' ? (
             <>
-              <SliderField ariaLabel="Smudge rate" defaultValue={50} label="Rate" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip="How strongly the persistent pickup buffer carries earlier pixels" value={options.smudgeRate} />
+              <SliderField ariaLabel="Smudge rate" defaultValue={50} label="Rate" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip={toolOptionsBarCopy.smudgeRateTooltip} value={options.smudgeRate} />
               {paintFixedBehavior ? <FixedBehaviorPill behavior={paintFixedBehavior} /> : null}
             </>
           ) : null}
@@ -797,7 +797,7 @@ export function ToolOptionsBar() {
             max={512}
             min={10}
             onChange={(liquifySize) => updateToolOptions({ liquifySize })}
-            tooltip="Diameter of the liquify brush, in pixels."
+            tooltip={toolOptionsBarCopy.liquifySizeTooltip}
             value={options.liquifySize}
           />
           <SliderField
@@ -807,7 +807,7 @@ export function ToolOptionsBar() {
             max={100}
             min={1}
             onChange={(liquifyStrength) => updateToolOptions({ liquifyStrength })}
-            tooltip="How strongly each pass warps the pixels."
+            tooltip={toolOptionsBarCopy.liquifyStrengthTooltip}
             value={options.liquifyStrength}
           />
           {!quickMaskPausesTool ? (
@@ -1101,7 +1101,7 @@ export function ToolOptionsBar() {
               max={VECTOR_SHAPE_MAX_CORNER_RADIUS}
               min={0}
               onChange={(shapeCornerRadius) => updateToolOptions({ shapeCornerRadius })}
-              tooltip="Corner radius in document pixels; clamped to half the drag's short edge."
+              tooltip={toolOptionsBarCopy.shapeCornerRadiusTooltip}
               value={options.shapeCornerRadius}
             />
           ) : null}
@@ -1125,7 +1125,7 @@ export function ToolOptionsBar() {
               max={128}
               min={1}
               onChange={(vectorStrokeWidth) => updateToolOptions({ vectorStrokeWidth })}
-              tooltip="Stroke width in document pixels, centered on the path."
+              tooltip={toolOptionsBarCopy.vectorStrokeWidthTooltip}
               value={options.vectorStrokeWidth}
             />
           ) : null}
@@ -1148,7 +1148,7 @@ export function ToolOptionsBar() {
         <>
           <VectorAnchorGeometryHost editIsActive={actions?.isCanvasEditActive} />
           <ToolGuidePill
-            content="Drag an anchor or its handles on the active shape or path layer. Alt-drag breaks a tangent, Arrows nudge the selected anchor and Shift+Arrows nudge by 10 px. Select a shape or path layer to begin."
+            content={toolOptionsBarCopy.directSelectGuide()}
             text={directSelectToolGuideText(activeLayer, vectorSelection)}
           />
         </>
@@ -1162,7 +1162,7 @@ export function ToolOptionsBar() {
         silently every time a tool is added, which is exactly what `renders no fallback` now pins.
       */}
       {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' && activeTool !== 'directSelect' && activeTool !== 'liquify' ? (
-        <div className="text-[11px] text-secondary">Ready</div>
+        <div className="text-[11px] text-secondary">{toolOptionsBarCopy.ready}</div>
       ) : null}
     </>
   );
@@ -1964,7 +1964,7 @@ function BrushTipPicker({
         <Popover.Portal>
           <Popover.Content align="start" className="z-50 w-[286px] rounded border border-border bg-panel p-2 shadow-xl shadow-black/30" sideOffset={6}>
             <div className="mb-2 flex items-center justify-between px-1">
-              <span className="text-[11px] font-medium text-primary">Brush Tips</span>
+              <span className="text-[11px] font-medium text-primary">{toolOptionsBarCopy.brushTipsHeading}</span>
               <span className="text-[11px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>
             </div>
             <div className="max-h-72 space-y-1 overflow-y-auto">
