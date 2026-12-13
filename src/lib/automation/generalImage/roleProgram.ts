@@ -1055,13 +1055,13 @@ export function countSubjectComponents(values: ArrayLike<number>, width: number,
       }
     }
   }
-  type Blob = { area: number; x0: number; x1: number; edges: number };
+  type Blob = { area: number; x0: number; x1: number; y0: number; y1: number; edges: number };
   const blobs: Blob[] = [];
   const label = new Int32Array(cells);
   const stack: number[] = [];
   for (let start = 0; start < cells; start++) {
     if (!grown[start] || label[start]) continue;
-    const blob: Blob = { area: 0, x0: grid, x1: -1, edges: 0 };
+    const blob: Blob = { area: 0, x0: grid, x1: -1, y0: grid, y1: -1, edges: 0 };
     label[start] = blobs.length + 1;
     stack.push(start);
     while (stack.length > 0) {
@@ -1071,6 +1071,8 @@ export function countSubjectComponents(values: ArrayLike<number>, width: number,
         blob.area += weight[index]!;
         blob.x0 = Math.min(blob.x0, x);
         blob.x1 = Math.max(blob.x1, x);
+        blob.y0 = Math.min(blob.y0, y);
+        blob.y1 = Math.max(blob.y1, y);
         if (x === 0) blob.edges |= 1;
         if (x === grid - 1) blob.edges |= 2;
         if (y === 0) blob.edges |= 4;
@@ -1087,15 +1089,30 @@ export function countSubjectComponents(values: ArrayLike<number>, width: number,
     }
     if (blob.x1 >= 0) blobs.push(blob); // dust-only blobs (area 0) still join by edge and column, as before
   }
-  // Join stacked blobs and blobs cut by the same frame edge (union-find), then apply the size floors.
+  // Join stacked blobs and blobs cut by the same frame edge only when they read as one product's parts (union-find),
+  // then apply the size floors. Parts of one product: a small part (lid, cap, tag, dust) beside a much larger one, legs
+  // of one product cut by a frame edge (each far longer across the edge than along it), or two parts of agreeing width
+  // whose empty band is under a second bridge (the dilation already closed the first). A band within one cell of that
+  // limit stays apart, so a borderline pair is held as two rather than guessed as one.
   const parent = blobs.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+  const bridgeX = 2 * rx, bridgeY = 2 * ry;
+  const agree = (p: number, q: number) => Math.min(p, q) >= 0.5 * Math.max(p, q);
   for (let i = 0; i < blobs.length; i++) {
     for (let j = i + 1; j < blobs.length; j++) {
       const a = blobs[i]!, b = blobs[j]!;
+      const aw = a.x1 - a.x0 + 1, bw = b.x1 - b.x0 + 1, ah = a.y1 - a.y0 + 1, bh = b.y1 - b.y0 + 1;
+      const part = Math.min(a.area, b.area) < 0.5 * Math.max(a.area, b.area);
       const overlap = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1;
-      const narrower = Math.min(a.x1 - a.x0, b.x1 - b.x0) + 1;
-      if ((a.edges & b.edges) !== 0 || overlap >= stackOverlap * narrower) parent[find(i)] = find(j);
+      const gapY = Math.max(b.y0 - a.y1, a.y0 - b.y1) - 1, gapX = Math.max(b.x0 - a.x1, a.x0 - b.x1) - 1;
+      const stacked = overlap >= stackOverlap * Math.min(aw, bw)
+        && (part || (agree(aw, bw) && gapY + 1 < 2 * bridgeY));
+      const shared = a.edges & b.edges;
+      const acrossX = (shared & 12) !== 0, acrossY = (shared & 3) !== 0; // top/bottom: along x; left/right: along y
+      const legs = (acrossX && ah >= 2 * aw && bh >= 2 * bw) || (acrossY && aw >= 2 * ah && bw >= 2 * bh);
+      const edgeCut = shared !== 0 && (part || legs
+        || (acrossX && agree(aw, bw) && gapX + 1 < 2 * bridgeX) || (acrossY && agree(ah, bh) && gapY + 1 < 2 * bridgeY));
+      if (stacked || edgeCut) parent[find(i)] = find(j);
     }
   }
   const areas = new Map<number, number>();

@@ -1,0 +1,1 @@
+{"lane":"rec-twoproducts","files":["src/lib/automation/generalImage/roleProgram.ts"],"kind":"equivalent","reason":"Only countSubjectComponents changed: it feeds subjectProductCountV1, read solely by the 'hold if more than one product' template and recordedCompile hold-if. No pixel output or Look step changes; Looks without hold-if never call it."}

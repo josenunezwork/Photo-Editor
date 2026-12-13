@@ -105,6 +105,8 @@ const SINGLE: Readonly<Record<string, () => Uint8Array>> = {
 const TWO: Readonly<Record<string, () => Uint8Array>> = {
   'two equal products': () => mask(rect(100, 300, 400, 700), rect(600, 300, 900, 700)),
   'large + quarter-size product, gap 120px': () => mask(rect(100, 300, 400, 700), rect(520, 400, 680, 600)),
+  'two boxes stacked, gap 300px': () => mask(rect(350, 50, 650, 350), rect(350, 650, 650, 950)),
+  'two boxes both cut by the bottom edge, gap 200px': () => mask(rect(100, 700, 400, 1000), rect(600, 700, 900, 1000)),
 };
 
 describe('hold if more than one product: one product with an odd shape is never held', () => {
