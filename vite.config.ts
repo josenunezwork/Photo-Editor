@@ -957,6 +957,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'export-comparison', match: 'prefix', path: 'src/ui/dialogs/export-comparison-lazy/' },
   // Export and review share the deferred ledger read. A CSV request never needs the review UI.
   { chunk: 'target-results-snapshot', match: 'exact', path: 'src/lib/automation/project/jobs/targetResultsSnapshot.ts' },
+  // The per-photo result helpers the review UI and the Jobs dialog both read. In the dialog's chunk they made
+  // the review chunk statically pull the dialog and its recorded-automation tail (over the 1,500 kB closure ceiling).
+  { chunk: 'target-results-snapshot', match: 'exact', path: 'src/ui/automation/jobs/automationJobTargetResults.ts' },
+  { chunk: 'target-results-snapshot', match: 'exact', path: 'src/ui/automation/jobs/automationJobTargetResultsCopy.ts' },
   { chunk: 'target-review', match: 'prefix', path: 'src/ui/automation/jobs/target-review-lazy/' },
   { chunk: 'guide-workflow', match: 'prefix', path: 'src/ui/canvas/guide-workflow-lazy/' },
   { chunk: 'layer-clipping', match: 'prefix', path: 'src/ui/panels/layer-clipping-lazy/' },
