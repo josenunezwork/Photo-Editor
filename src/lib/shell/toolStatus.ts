@@ -1014,15 +1014,15 @@ export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavi
 
   if (activeTool === 'eraser') {
     return {
-      label: 'Erases alpha',
-      tooltip: 'Eraser removes layer alpha instead of applying a paint blend mode',
+      label: 'Erases to transparent',
+      tooltip: 'Eraser makes pixels transparent, so it has no blend mode',
     };
   }
 
   if (activeTool === 'smudge') {
     return {
-      label: 'Iterative pickup',
-      tooltip: 'Smudge uses a persistent pickup buffer; opacity and paint flow do not apply',
+      label: 'Drags color',
+      tooltip: 'Smudge drags the color under the brush along the stroke, so opacity and flow do not apply',
     };
   }
 

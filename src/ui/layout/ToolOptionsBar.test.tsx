@@ -198,7 +198,7 @@ const branchExpectations = {
     absent: () => screen.queryByRole('button', { name: brushTipTriggerName() }),
   },
   eraser: {
-    present: () => screen.getByText('Erases alpha'),
+    present: () => screen.getByText('Erases to transparent'),
     absent: () => screen.queryByRole('combobox', { name: 'Tool blend mode' }),
   },
   bucket: {
@@ -1769,4 +1769,47 @@ it('choosing Square by hand and running its command prepare the same frame witho
   } finally {
     canvasActionsMock.startCropPreview = undefined;
   }
+});
+
+describe('options bar copy reads as plain words', () => {
+  const SINGLE_PHRASE_TOOLTIPS = [
+    toolOptionsBarCopy.blurSharpenRateTooltip,
+    toolOptionsBarCopy.smudgeRateTooltip,
+    toolOptionsBarCopy.liquifySizeTooltip,
+    toolOptionsBarCopy.liquifyStrengthTooltip,
+    toolOptionsBarCopy.shapeCornerRadiusTooltip,
+    toolOptionsBarCopy.vectorStrokeWidthTooltip,
+  ];
+
+  it('says what Blur/Sharpen and Smudge Rate do, without engine names', () => {
+    expect(toolOptionsBarCopy.blurSharpenRateTooltip).toBe('How much each stroke blurs or sharpens');
+    expect(toolOptionsBarCopy.smudgeRateTooltip).toBe('How far each stroke drags color');
+    for (const tooltip of SINGLE_PHRASE_TOOLTIPS) {
+      expect(tooltip).not.toMatch(/GIMP|Convolve|matrix|buffer|pickup|clamped|document pixels/i);
+    }
+  });
+
+  it('ends no single-phrase tooltip with a period, in the copy or inline in the bar', () => {
+    for (const tooltip of SINGLE_PHRASE_TOOLTIPS) expect(tooltip.endsWith('.')).toBe(false);
+    const source = readFileSync('src/ui/layout/ToolOptionsBar.tsx', 'utf8');
+    expect(source.match(/tooltip="[^"]*\."/g) ?? []).toEqual([]);
+  });
+
+  it('names the modifier key the keyboard shows: Option on a Mac, Alt elsewhere', () => {
+    expect(toolOptionsBarCopy.altModifier('MacIntel')).toBe('Option');
+    expect(toolOptionsBarCopy.altModifier('Win32')).toBe('Alt');
+    expect(toolOptionsBarCopy.directSelectGuide('MacIntel')).toContain('Option-drag breaks a tangent');
+    expect(toolOptionsBarCopy.directSelectGuide('MacIntel')).not.toContain('Alt');
+    expect(toolOptionsBarCopy.directSelectGuide('Linux x86_64')).toContain('Alt-drag breaks a tangent');
+  });
+
+  it('calls automatic healing Spot Healing everywhere it names it', () => {
+    expect(toolOptionsBarCopy.healAutomaticLabel).toBe('Spot Healing');
+    expect(toolOptionsBarCopy.healRecipeTooltip).toContain('Spot Healing finds');
+    expect(toolOptionsBarCopy.healRecipeTooltip).not.toMatch(/Spot Heal\b/);
+  });
+
+  it('heads the brush-tip popover in sentence case', () => {
+    expect(toolOptionsBarCopy.brushTipsHeading).toBe('Brush tips');
+  });
 });
