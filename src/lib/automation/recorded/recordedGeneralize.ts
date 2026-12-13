@@ -335,12 +335,12 @@ function opWords(op: string): string {
 
 function placeName(binding: RecordedBindingV1): string {
   if (binding.kind === 'role' && !('kind' in binding.where) && 'role' in binding.where && binding.where.role === 'full-frame') return 'the whole photo';
-  return describeRecordedBindingV1(binding).replace(/^On every photo: /, '').replace(/^Same place every time$/, 'the same place every time');
+  return describeRecordedBindingV1(binding).replace(/^On every photo: /, '').replace(/^Same spot on every photo$/, 'the same spot on every photo');
 }
 
 export function sayRoleLayerV1(layer: RoleLayer, binding: RecordedBindingV1): string {
   const what = layer.kind === 'adjust' ? opWords(layer.node.type) : 'Fill';
-  return clip(what + ' on ' + placeName(binding).replace(/^Same place on /, 'part of '));
+  return clip(what + ' on ' + placeName(binding).replace(/^Same spot on /, 'part of '));
 }
 
 export function sayFrameV1(frame: Extract<RoleReframeSpec, { kind: 'frame' }>): string {

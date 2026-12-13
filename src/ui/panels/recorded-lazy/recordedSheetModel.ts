@@ -82,7 +82,7 @@ export function recordingStepsShortV1(count: number): string {
 export function recordedSaveBlockedReasonV1(held: readonly RecordedStepV1[]): string | null {
   const step = held[0];
   if (!step) return null;
-  const place = describeRecordedBindingV1(step.binding).replace(/^Same place on /u, '');
+  const place = describeRecordedBindingV1(step.binding).replace(/^Same spot on /u, '');
   return '“' + step.say + '” can’t repeat yet: a place on ' + place + ' after a frame step. Choose another place or delete it to save.';
 }
 

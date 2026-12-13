@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "03d000118bfb83206bc78e03dc03032cf89c9fd0",
-  "editorRevision": "03d000118bfb83206bc78e03dc03032cf89c9fd0",
+  "qualifiedBase": "fe79d7d44c011052b8f3c376546316d72c3469fe",
+  "editorRevision": "fe79d7d44c011052b8f3c376546316d72c3469fe",
   "files": [
     {
       "path": "index.html",
@@ -7781,8 +7781,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationCopy.ts",
-      "sha256": "190771ec69761b309dbd28cb6e75cd5a08d397553b25a3fb899af652dcd12f21",
-      "bytes": 7615
+      "sha256": "20b5624d233880d073d8a8367e761a18cb311a5c262237b5fcdf4872153c6942",
+      "bytes": 7620
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationFixtures.ts",
@@ -7836,8 +7836,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedGeneralize.ts",
-      "sha256": "e18b8b52d183584ff58f6fe1b8f220df7f33bd07af51cf4111ff753d8f3d6c79",
-      "bytes": 24571
+      "sha256": "225f6b0266692ea3c58b25a9abc8629ad9540e00403de9221db7cafb15057a70",
+      "bytes": 24576
     },
     {
       "path": "src/lib/automation/recorded/recordedModelCompile.ts",
@@ -16316,8 +16316,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "b2fc11bd1d2df13a0032f3a53f63f3466afdaabc10bfe643e536c0e94df5d382",
-      "bytes": 91801
+      "sha256": "7cafc8e9599d854a95c614625fb481e2bcd8ce64aa6110eb8263b82b92d5d660",
+      "bytes": 91819
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",
@@ -17266,8 +17266,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx",
-      "sha256": "275beb5abf48d05d7a4c3d9f6db1b29ce6dbed4d1104ec5f197ef886d5db9b8e",
-      "bytes": 6707
+      "sha256": "4d23a27a0eb3389fc9ec8485bb800f684f6325d9d8818519e12cc24527391639",
+      "bytes": 6765
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationSheet.tsx",
@@ -17301,8 +17301,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedSheetModel.ts",
-      "sha256": "fdf4aaacee57705c37d0dbe7c967a4a75a44b99de23869c07e2f3f00b611be3e",
-      "bytes": 22601
+      "sha256": "238d5536c057abd2d515daae28f69c522cbe6e5464d25ed47b1de84cd7213bf8",
+      "bytes": 22600
     },
     {
       "path": "src/ui/panels/recorded-lazy/useRecordedAskSources.ts",
@@ -19551,8 +19551,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "af9a9fe2c9534a319f765bb2d0da9b262a5d45d95aec40155265518d2cefa893",
-      "bytes": 164000
+      "sha256": "86838270e3ca40ec857b1416518017eff0bb0d553aae890d7b8f0ca58d390571",
+      "bytes": 164264
     }
   ]
 }

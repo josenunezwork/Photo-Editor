@@ -50,7 +50,7 @@ export const RECORDED_STEP_STATUS_COPY: Readonly<Record<RecordedStepStatusV1, st
 /** Short chip names for each kind of placement, used in the chip menu. */
 export const RECORDED_BINDING_KIND_COPY: Readonly<Record<RecordedBindingV1['kind'], string>> = Object.freeze({
   role: 'On every photo: the same part',
-  'relative-box': 'Same place every time',
+  'relative-box': 'Same spot on every photo',
   anchor: 'Same spot every time',
   frame: 'The same size frame around the product',
   literal: 'Exactly as recorded',
@@ -125,7 +125,7 @@ export function describeRecordedBindingV1(binding: RecordedBindingV1): string {
       }
       return 'On every photo: ' + areaName(binding.where);
     case 'relative-box':
-      return binding.of === 'canvas' ? 'Same place every time' : 'Same place on ' + partName(binding.of);
+      return binding.of === 'canvas' ? 'Same spot on every photo' : 'Same spot on ' + partName(binding.of);
     case 'anchor':
       return binding.of === 'canvas'
         ? 'Same spot every time: ' + ANCHOR_COPY[binding.anchor] + ' of the photo'

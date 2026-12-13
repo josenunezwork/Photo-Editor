@@ -102,6 +102,33 @@ export function wholeManifestImportCyclesWithComponents(manifest: Manifest): { c
   return cycles.sort((a, b) => a.cycle[0]!.localeCompare(b.cycle[0]!));
 }
 
+/** One load-time reference across an allowed cycle that is known not to run at load: the exact slot, with its evidence. */
+export interface LoadTimeReferenceAllowance {
+  readonly file: string;
+  readonly name: string;
+  /** The module-level, unexported `const` whose object literal holds the reference. */
+  readonly container: string;
+  readonly property: string;
+  readonly reason: string;
+}
+
+/**
+ * The only load-time references the proof accepts. Each matches one file, one import, one `const container = { property: name }`
+ * slot and nothing else; any other reference to a cross-chunk import outside a function body is a load-time read.
+ */
+export const LOAD_TIME_REFERENCE_ALLOWANCES: readonly LoadTimeReferenceAllowance[] = [
+  {
+    file: 'src/ui/automation/agentRun/project/creativeSeriesRenderHost.ts',
+    name: 'buildCreativeSeriesDocumentV1',
+    container: 'defaults',
+    property: 'build',
+    // 2026-12-12 (fix-chunkcycle2 round 2): a function declaration is linked before any module runs, and `defaults` is
+    // read only by `{ ...defaults, ...overrides }` inside createCreativeSeriesRenderHostV1, so nothing calls it at load.
+    // Evidence: the full mode (fresh page per import order) green on the desktop build.
+    reason: 'stored function declaration; defaults is spread only inside createCreativeSeriesRenderHostV1',
+  },
+];
+
 /** A chunk's name: its file stem without directory and Rollup's 8-character content hash. */
 export function chunkName(file: string): string {
   const base = file.slice(file.lastIndexOf('/') + 1);
@@ -115,6 +142,13 @@ export function chunkName(file: string): string {
  */
 export const EVALUATION_SAFE_IMPORT_CYCLES: readonly (readonly string[])[] = [
   ['agent-ask-draft', 'agent-run'],
+  // Desktop (VITE_AGENTIC_BUILD) build only, 2026-12-12 (fix-chunkcycle2): agent-run's satellites read the
+  // creative-partner contracts (assignmentValidation, providerTypes, replyLine, ...) back from agent-run, and
+  // project-method-engine reads the method protocol cluster (~80 modules) back from agent-image-task. Breaking either
+  // means moving most of the host chunk. Evidence: the load-time proof below (0 load-time reads) and the full mode
+  // green on that desktop build.
+  ['agent-ask-draft', 'agent-project', 'agent-provider', 'agent-run'],
+  ['agent-image-task', 'project-method-engine'],
   ['decodeWorkerClient', 'image-open'],
   ['selectionMask8', 'worker-codec-core'],
 ];
@@ -345,6 +379,37 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
     return undefined;
   };
   let crossImports = 0;
+  /** The written allowance for this load-time reference, if one names exactly this file, import and `const container = { property: … }` slot. */
+  const allowanceFor = (module: string, node: import('typescript').Identifier): LoadTimeReferenceAllowance | undefined => {
+    const property = node.parent;
+    if (!ts.isPropertyAssignment(property) || property.initializer !== node || !ts.isIdentifier(property.name)) return undefined;
+    const literal = property.parent;
+    const declaration = literal.parent;
+    if (!ts.isObjectLiteralExpression(literal) || !ts.isVariableDeclaration(declaration) || declaration.initializer !== literal || !ts.isIdentifier(declaration.name)) return undefined;
+    const list = declaration.parent;
+    // A plain top-level `const` (no `using` / `await using`), not exported.
+    if (!ts.isVariableDeclarationList(list) || (list.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const
+      || !ts.isVariableStatement(list.parent) || !ts.isSourceFile(list.parent.parent) || exported(list.parent)) return undefined;
+    const file = relative(root, module);
+    const slot = property.name.text;
+    const entry = LOAD_TIME_REFERENCE_ALLOWANCES.find(candidate => candidate.file === file && candidate.name === node.text
+      && candidate.container === declaration.name.getText() && candidate.property === slot);
+    if (entry === undefined) return undefined;
+    // The reason holds only if every other use of the container sits in a function declaration's body: none at load, none exported.
+    const containerName = declaration.name;
+    const insideFunctionDeclaration = (use: import('typescript').Node): boolean => {
+      for (let at = use.parent; !ts.isSourceFile(at); at = at.parent) if (ts.isFunctionDeclaration(at) && at.body !== undefined && use.pos >= at.body.pos && use.end <= at.body.end) return true;
+      return false;
+    };
+    let confined = true;
+    const check = (child: import('typescript').Node): void => {
+      if (!confined) return;
+      if (ts.isIdentifier(child) && child !== containerName && child.text === containerName.text && !insideFunctionDeclaration(child)) { confined = false; return; }
+      ts.forEachChild(child, check);
+    };
+    check(declaration.getSourceFile());
+    return confined ? entry : undefined;
+  };
   let barrelImports = 0;
   let namespaceMembers = 0;
   for (const [module, file] of [...chunkOf].sort(([a], [b]) => a.localeCompare(b))) {
@@ -423,7 +488,8 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) return;
       if (ts.isPropertyDeclaration(node) && !node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword)) return;
       if (ts.isIdentifier(node) && imported.has(node.text)) {
-        if (!isName(node)) failures.push(`${relative(root, module)}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)} reads ${node.text} imported from ${imported.get(node.text)!}`);
+        // Any load-time reference is a read: a stored function can still run at load (round 2 of fix-chunkcycle2).
+        if (!isName(node) && allowanceFor(module, node) === undefined) failures.push(`${relative(root, module)}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)} reads ${node.text} imported from ${imported.get(node.text)!}`);
       } else if (ts.isIdentifier(node) && namespaces.has(node.text) && !isName(node)) {
         const line = String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1);
         const escapes = namespaceReads(node) === undefined;
@@ -650,8 +716,9 @@ export async function runChunkEvaluationCli(
     // Each allowed cycle must still prove itself: no load-time read across it (w-chunkevalproof).
     const started = performance.now();
     const manifest = cycles.length > 0 ? JSON.parse(readFileSync(resolve(args.dist, '.vite/manifest.json'), 'utf8')) as Manifest : {};
-    const proofs = await Promise.all(cycles.map(cycle => proveCycleLoadTimeSafe(args.dist, manifest, cycle)));
-    const present = cycles.map(cycle => [...new Set(cycle.map(chunkName))].sort().join(' + '));
+    // Prove every chunk of the component, not only the shortest cycle: a read can sit on any edge (fix-chunkcycle2).
+    const proofs = await Promise.all(cycles.map(async (cycle, i) => ({ ...await proveCycleLoadTimeSafe(args.dist, manifest, components[i]!), cycle })));
+    const present = components.map(component => [...new Set(component.map(chunkName))].sort().join(' + '));
     const absent = allowList.map(entry => [...entry].sort().join(' + ')).filter(entry => !present.includes(entry));
     const lines = proofs.map(proof => proof.failures.length === 0
       ? `allowed (0 load-time reads): ${proof.cycle.join(' → ')} (${String(proof.crossImports)} cross-chunk imports scanned${proof.barrelImports ? `, ${String(proof.barrelImports)} through barrels` : ''})`
