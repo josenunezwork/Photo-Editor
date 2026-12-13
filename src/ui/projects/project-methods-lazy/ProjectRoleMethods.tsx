@@ -201,6 +201,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
     {program ? <>
       <fieldset disabled={busy} className="grid gap-1">
         <legend className="text-xs text-secondary">{COPY.samples}</legend>
+        <p className="text-xs text-secondary">{COPY.samplesPeopleHint}</p>
         <div className="grid max-h-40 grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-x-2 overflow-y-auto">
           {photos.map(photo => <label key={photo.id} className="flex min-h-8 items-center gap-2 text-xs">
             <input type="checkbox" checked={sampleIds.includes(photo.id)} disabled={sampleIds.length >= 3 && !sampleIds.includes(photo.id)}

@@ -31,6 +31,12 @@ describe('ProjectRoleMethods with a saved recorded automation (Run Automation…
     expect(screen.queryByText(COPY.noMatch)).toBeNull();
   });
 
+  it('tells you up front that photos with people are held, so samples are not wasted on them', async () => {
+    localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([saved]));
+    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="My automation" readSource={() => Promise.reject(new Error('unused'))} />);
+    expect(await screen.findByText(COPY.samplesPeopleHint)).toBeTruthy();
+  });
+
   it('still says nothing matches when no saved automation has that name', async () => {
     localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([saved]));
     render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Something else" readSource={() => Promise.reject(new Error('unused'))} />);

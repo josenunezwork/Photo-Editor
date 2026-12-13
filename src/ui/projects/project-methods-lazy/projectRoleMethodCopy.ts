@@ -27,6 +27,7 @@ export const PROJECT_ROLE_METHOD_COPY = {
   noMatch: 'This automation cannot run on this project’s photos on this device.',
   remembered: 'Edits you kept',
   samples: 'Choose up to three sample photos.',
+  samplesPeopleHint: 'Pick product-only photos: a photo with a person in it is held for you to check, not used as a sample.',
   reviewSamples: 'Preview Samples',
   before: 'Before',
   after: 'After',
