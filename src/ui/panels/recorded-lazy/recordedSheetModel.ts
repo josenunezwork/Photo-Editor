@@ -88,19 +88,34 @@ export function rememberHeldWhyV1(step: RecordedStepV1, why: string): void {
 const HELD_WHY_COPY: Readonly<Record<string, string>> = Object.freeze({
   thin: 'its box is too thin to place on a photo',
   'after-frame': 'its place is measured on the photo before the frame step, and the frame moves it',
+  'part-after-frame': 'its place is measured on the photo before the frame step, and the frame moves it',
   'after-reframe': 'a box can’t be placed after the photo is straightened or resized',
+  'part-after-reframe': 'its place is measured on the photo before it is straightened or resized',
+  'protect-box': 'the area it protects is measured on the photo before it is framed, straightened or resized',
   'too-many': 'there are too many steps of this kind to repeat',
   'second-reframe': 'only one framing step can repeat',
   invalid: 'the steps together can’t be repeated',
   marked: 'it was recorded in a way that can’t repeat',
 });
 
+/**
+ * True when one of the step's other places would clear its hold, judged from the cause alone: a thin canvas box or a
+ * box after a straighten clears with a place that is not a box; a part box after a frame also clears with a canvas box.
+ * A box in the recorded area or in `protect` stays whatever place is picked.
+ */
+function placeClearsHoldV1(step: RecordedStepV1, why: string | undefined): boolean {
+  const others = stepBindingChoicesV1(step).slice(1);
+  if (why === 'thin' || why === 'after-reframe') return others.some((choice) => choice.kind === 'role');
+  if (why === 'after-frame') return others.some((choice) => choice.kind === 'role' || (choice.kind === 'relative-box' && choice.of === 'canvas'));
+  return false;
+}
+
 /** Why Save is off, shown beside the buttons: the first held step and the real cause. */
 export function recordedSaveBlockedReasonV1(held: readonly RecordedStepV1[]): string | null {
   const step = held[0];
   if (!step) return null;
   const cause = HELD_WHY_COPY[heldWhy.get(step) ?? 'invalid'] ?? HELD_WHY_COPY.invalid!;
-  const fix = stepBindingChoicesV1(step).length > 1 ? 'Choose another place or delete it to save.' : 'Delete it to save.';
+  const fix = placeClearsHoldV1(step, heldWhy.get(step)) ? 'Choose another place or delete it to save.' : 'Delete it to save.';
   return '“' + step.say + '” can’t repeat yet: ' + cause + '. ' + fix;
 }
 
