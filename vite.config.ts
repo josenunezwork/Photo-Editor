@@ -1157,6 +1157,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectSelection.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx' },
   { chunk: 'local-segmentation', match: 'exact', modes: ['agentic'], path: 'src/ui/canvas/segmentation-lazy/SamSelectionHost.tsx' },
+  // Only SamSelectionHost imports it; unpinned it joined a shared chunk that imports samSelectionProtocol back from here.
+  { chunk: 'local-segmentation', match: 'exact', modes: ['agentic'], path: 'src/ui/canvas/segmentation-lazy/desktopSamSelectionClient.ts' },
   { chunk: 'local-segmentation', match: 'exact', modes: ['agentic'], path: 'src/ui/canvas/segmentation-lazy/samSelectionClient.ts' },
   { chunk: 'local-segmentation', match: 'exact', modes: ['agentic'], path: 'src/ui/canvas/segmentation-lazy/samSelectionCopy.ts' },
   { chunk: 'local-segmentation', match: 'exact', modes: ['agentic'], path: 'src/lib/segmentation/samSelectionProtocol.ts' },

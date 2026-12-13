@@ -39,6 +39,7 @@ describe('desktop package plan', () => {
       'web-typecheck',
       'web-build',
       'web-privacy',
+      'web-chunk-cycles',
       'check-headers',
       'shell-build',
       'electron-builder',
@@ -55,6 +56,9 @@ describe('desktop package plan', () => {
     const privacy = steps.find(step => step.id === 'web-privacy');
     expect(privacy?.args).toEqual(['run', 'agentic:inspect:dist']);
     expect(privacy?.env).toEqual(web?.env);
+    const cycles = steps.find(step => step.id === 'web-chunk-cycles');
+    expect(cycles?.args).toEqual(['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', `${root}/.tmp/desktop-web`]);
+    expect(cycles?.env).toEqual(web?.env);
     expect(steps.find(step => step.id === 'smoke')?.args).toEqual(['--smoke']);
     const builder = steps.find(step => step.id === 'electron-builder');
     expect(builder?.args).not.toContain('--publish');
