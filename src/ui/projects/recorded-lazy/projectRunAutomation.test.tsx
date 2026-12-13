@@ -56,4 +56,26 @@ describe('project Run Automation… routing', () => {
     render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storageWith([{ bad: true }])} />);
     expect(await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.unreadable)).toBeTruthy();
   });
+
+  it('a recipe-batch automation is refused plainly in the picker, never handed to the generic recipe dialog', async () => {
+    const onRoute = vi.fn();
+    const onOpenInEditor = vi.fn();
+    const onClose = vi.fn();
+    render(<ProjectRunAutomationPicker onClose={onClose} onOpenInEditor={onOpenInEditor} onRoute={onRoute} storage={storageWith([sampleRecordedAutomationJson(), roleOnly])} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Bright product with sale text' }));
+    expect(onRoute).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toContain(PROJECT_RUN_AUTOMATION_COPY.recipeBatchRefused);
+    expect(screen.queryByText('Opens Apply Recipe')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_RUN_AUTOMATION_COPY.openInEditor }));
+    expect(onOpenInEditor).toHaveBeenCalledTimes(1);
+    expect(onRoute).not.toHaveBeenCalled();
+  });
+
+  it('the role-method route still opens the methods with the repeat goal', async () => {
+    const onRoute = vi.fn();
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onOpenInEditor={() => undefined} onRoute={onRoute} storage={storageWith([roleOnly])} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Brighten' }));
+    expect(onRoute).toHaveBeenCalledWith({ route: 'role-method', repeatGoal: 'Brighten' });
+    expect(screen.queryByRole('status')).toBeNull();
+  });
 });
