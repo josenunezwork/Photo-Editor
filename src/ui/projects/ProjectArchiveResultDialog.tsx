@@ -6,7 +6,7 @@ import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_C
 import { archiveCountLabel, archiveResultSummary, type ArchiveResultItem } from './projectArchiveResultModel';
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 import type { ProjectArchiveReceipt } from './projectArchiveReceiptModel';
-import { PROJECT_ARCHIVE_RECEIPT_COPY as COPY, projectArchiveByteCount, projectArchiveReceiptSummary, projectArchiveRequestCopy, projectArchiveSourceCounts, projectArchiveExcludedReason } from './projectArchiveReceiptCopy';
+import { PROJECT_ARCHIVE_RECEIPT_COPY as COPY, projectArchiveByteCount, projectArchiveReceiptSummary, projectArchiveRequestCopy, projectArchiveSourceCounts, projectArchiveExcludedReason, projectArchiveCountSummary } from './projectArchiveReceiptCopy';
 
 interface ProjectArchiveResultDialogProps {
   actionLabel: string;
@@ -21,7 +21,7 @@ interface ProjectArchiveResultDialogProps {
   title: string;
 }
 
-/** Accessible, bounded detail surface for an incomplete archive transfer. */
+/** Accessible, bounded detail surface for an incomplete backup. */
 export function ProjectArchiveResultDialog({
   actionLabel,
   excluded = [],
@@ -44,8 +44,8 @@ export function ProjectArchiveResultDialog({
     <Dialog
       description={
         receipt ? isEmpty ? COPY.empty : projectArchiveReceiptSummary(receipt) : isEmpty
-          ? 'No documents could be included in this archive. Re-grant access to the original files, add a saved snapshot, or download the cloud source, then try again.'
-          : `This archive includes ${archiveCountLabel(includedCount, 'document')} and excludes ${archiveCountLabel(excluded.length, 'document')}.`
+          ? COPY.emptyDescription
+          : projectArchiveCountSummary(archiveCountLabel(includedCount, 'photo'), archiveCountLabel(excluded.length, 'photo'))
       }
       descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
       initialFocusRef={cancelRef}
@@ -65,7 +65,7 @@ export function ProjectArchiveResultDialog({
         <p>{COPY.prepared}</p>
       </div> : null}
       {included.length > 0 ? (
-        <section className="mt-3" aria-label="Added documents">
+        <section className="mt-3" aria-label={COPY.addedPhotos}>
           <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Added</p>
           <ul className="max-h-32 space-y-1.5 overflow-y-auto rounded border border-border bg-panel p-2">
             {included.map((item, index) => (
@@ -78,7 +78,7 @@ export function ProjectArchiveResultDialog({
         </section>
       ) : null}
       {shownExcluded.length > 0 ? (
-        <section className="mt-3" aria-label="Excluded documents">
+        <section className="mt-3" aria-label={COPY.skippedPhotos}>
           <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Skipped</p>
           <ul className="max-h-40 space-y-1.5 overflow-y-auto rounded border border-border bg-panel p-2">
           {shownExcluded.map((item, index) => (
