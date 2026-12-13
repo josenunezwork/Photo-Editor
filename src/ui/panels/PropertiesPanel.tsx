@@ -3061,49 +3061,45 @@ interface StyleParamSpec {
   max?: number;
   step?: number;
   options?: Array<{ value: string; label: string }>;
-  /** UI-only: the row shows and accepts `value * scale` (100 turns a stored 0..1 into a percent). */
-  scale?: number;
-  /** UI-only unit after the readout: '%', '°' or ' px'. */
-  suffix?: string;
 }
 
 const STYLE_PARAM_SPECS: Record<LayerStyleType, StyleParamSpec[]> = {
   'drop-shadow': [
     { name: 'color', label: 'Color', kind: 'color' },
-    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01, scale: 100, suffix: '%' },
-    { name: 'distance', label: 'Distance', kind: 'slider', min: 0, max: 100, step: 1, suffix: ' px' },
-    { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1, suffix: '°' },
-    { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1, suffix: ' px' },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
+    { name: 'distance', label: 'Distance', kind: 'slider', min: 0, max: 100, step: 1 },
+    { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1 },
+    { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1 },
   ],
   'inner-shadow': [
     { name: 'color', label: 'Color', kind: 'color' },
-    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01, scale: 100, suffix: '%' },
-    { name: 'distance', label: 'Distance', kind: 'slider', min: 0, max: 100, step: 1, suffix: ' px' },
-    { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1, suffix: '°' },
-    { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1, suffix: ' px' },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
+    { name: 'distance', label: 'Distance', kind: 'slider', min: 0, max: 100, step: 1 },
+    { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1 },
+    { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1 },
   ],
   'outer-glow': [
     { name: 'color', label: 'Color', kind: 'color' },
-    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01, scale: 100, suffix: '%' },
-    { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1, suffix: ' px' },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
+    { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1 },
   ],
   'inner-glow': [
     { name: 'color', label: 'Color', kind: 'color' },
-    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01, scale: 100, suffix: '%' },
-    { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1, suffix: ' px' },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
+    { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1 },
   ],
   'bevel-emboss': [
     { name: 'highlightColor', label: 'Highlight', kind: 'color' },
     { name: 'shadowColor', label: 'Shadow', kind: 'color' },
-    { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1, suffix: '°' },
-    { name: 'size', label: 'Size', kind: 'slider', min: 1, max: 60, step: 1, suffix: ' px' },
+    { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1 },
+    { name: 'size', label: 'Size', kind: 'slider', min: 1, max: 60, step: 1 },
     { name: 'depth', label: 'Depth', kind: 'slider', min: 0, max: 3, step: 0.05 },
-    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01, scale: 100, suffix: '%' },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
   ],
   stroke: [
     { name: 'color', label: 'Color', kind: 'color' },
-    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01, scale: 100, suffix: '%' },
-    { name: 'width', label: 'Width', kind: 'slider', min: 1, max: 50, step: 1, suffix: ' px' },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
+    { name: 'width', label: 'Width', kind: 'slider', min: 1, max: 50, step: 1 },
     {
       name: 'placement',
       label: 'Placement',
@@ -3117,13 +3113,13 @@ const STYLE_PARAM_SPECS: Record<LayerStyleType, StyleParamSpec[]> = {
   ],
   'color-overlay': [
     { name: 'color', label: 'Color', kind: 'color' },
-    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01, scale: 100, suffix: '%' },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
   ],
   'gradient-overlay': [
     { name: 'color1', label: 'Color 1', kind: 'color' },
     { name: 'color2', label: 'Color 2', kind: 'color' },
-    { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1, suffix: '°' },
-    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01, scale: 100, suffix: '%' },
+    { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1 },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
   ],
 };
 
@@ -3140,20 +3136,10 @@ interface LayerStyleSliderControlProps {
 }
 
 /** Themed numeric row for a layer-style param, mirroring the Effect node editor's ScalarSliderControl. */
-function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, value: storedValue, defaultValue: storedDefault, onSet: setStored }: LayerStyleSliderControlProps) {
-  // Every control below works in display units; only the write divides back to the stored value.
-  const scale = spec.scale ?? 1;
-  const toDisplay = (stored: number) => (scale === 1 ? stored : Number((stored * scale).toFixed(6)));
-  const min = toDisplay(spec.min ?? 0);
-  const max = toDisplay(spec.max ?? 100);
-  const step = toDisplay(spec.step ?? 1);
-  const value = toDisplay(storedValue);
-  const defaultValue = storedDefault === undefined ? undefined : toDisplay(storedDefault);
-  const onSet = useCallback((next: number, options?: LayerStyleParamGestureOptions) => {
-    setStored(scale === 1 ? next : next / scale, options);
-  }, [scale, setStored]);
-  const stepDecimals = (String(step).split('.')[1] ?? '').length;
-  const format = spec.suffix ? (next: number) => String(Number(next.toFixed(stepDecimals))) : formatNumber;
+function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, value, defaultValue, onSet }: LayerStyleSliderControlProps) {
+  const min = spec.min ?? 0;
+  const max = spec.max ?? 100;
+  const step = spec.step ?? 1;
   // The document as it was when this gesture began. `runDocumentCommand` retains it as the merged
   // command's undo target, so a whole drag collapses to one history entry that returns to the
   // pre-drag look rather than to the penultimate step. Copied from BlendIfWidget, the shipped
@@ -3200,14 +3186,14 @@ function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, va
           className="-mr-1"
           commit={endGesture}
           defaultValue={defaultValue}
-          format={format}
+          format={formatNumber}
           label={spec.label}
           max={max}
           min={min}
           pointerOnly
           preview={write}
           step={step}
-          suffix={spec.suffix ?? ''}
+          suffix=""
           value={value}
         />
       </div>
