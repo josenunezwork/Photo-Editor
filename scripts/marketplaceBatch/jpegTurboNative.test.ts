@@ -5,7 +5,9 @@
 // WASM path's result. A missing or broken add-on means WASM. The add-on is built by build.sh into a temporary directory
 // that is removed afterwards (never the checkout's .tmp/native/, which would switch that checkout's CLI to native), or
 // taken from GIMPSHOP_JPEG_TURBO_TEST_ADDON when set; without clang plus libjpeg-turbo 3 (CI) the native cases are skipped
-// with a logged reason. Corrupt files: jpegTurboNative.corrupt.test.ts. Synthetic pixels only.
+// with a logged reason. Valid high-contrast content (1 px text and checkerboards, saturated colour edges, full-range noise
+// at q100), whose blocks exceed the SIMD IDCT's safe range, stays native through the C IDCT with WASM-identical bytes.
+// Corrupt files: jpegTurboNative.corrupt.test.ts. Synthetic pixels only.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -18,6 +20,7 @@ import { decodeSource } from './decode';
 import {
   jpegTurboAddonLoadError,
   loadJpegTurboAddon,
+  progressiveSmoothingRefusal,
   setJpegTurboAddonPath,
 } from './jpegTurboNative';
 import { JPEG_WASM_PACKAGE, activeJpegDecoder, decodeJpegRgbaFast, jpegDecodeBackends } from './jpegWasmDecode';
@@ -74,8 +77,52 @@ function cjpeg(args: readonly string[], width: number, height: number, grey = fa
   return new Uint8Array(execFileSync(cjpegPath!, [...args], { input, maxBuffer: 1 << 28 }));
 }
 
+/** High-contrast RGBA: blocks whose coefficients leave the SIMD IDCT's safe range in valid encoder output. */
+function highContrast(kind: string, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(width * height * 4);
+  let seed = 4242;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      let rgb: readonly [number, number, number];
+      if (kind === 'checker 1px') rgb = (x + y) % 2 ? [0, 0, 0] : [255, 255, 255];
+      else if (kind === 'diagonal edge') rgb = x > y ? [0, 0, 0] : [255, 255, 255];
+      else if (kind === 'colour checker 1px') rgb = (x + y) % 2 ? [255, 0, 0] : [0, 0, 255];
+      else if (kind === 'colour checker 2px') rgb = ((x >> 1) + (y >> 1)) % 2 ? [0, 255, 0] : [255, 0, 255];
+      else if (kind === 'noise') rgb = [seed & 255, (seed >> 8) & 255, (seed >> 16) & 255];
+      else {
+        // 'text Npx': strokes N px wide on an 8 px pitch with gaps, black on white, like small print.
+        const n = Number(kind.slice(5, 6));
+        const stroke = (x % 8) < n && ((y >> 2) % 3) !== 2 || ((y % 8) < n && (x % 16) < 11);
+        rgb = stroke ? [0, 0, 0] : [255, 255, 255];
+      }
+      out.set([rgb[0], rgb[1], rgb[2], 255], (y * width + x) * 4);
+    }
+  }
+  return out;
+}
+
+/** The same JPEG with the Al (point transform) of its first AC scan set to 1 and never refined: block smoothing applies. */
+function unrefinedAc(bytes: Uint8Array): Uint8Array {
+  const out = bytes.slice();
+  for (let i = 2; i + 4 < out.length;) {
+    if (out[i] !== 0xff) { i += 1; continue; }
+    const marker = out[i + 1]!, length = (out[i + 2]! << 8) | out[i + 3]!;
+    if (marker === 0xda) {
+      const count = out[i + 4]!, at = i + 5 + 2 * count;
+      if (out[at]! > 0) { out[at + 2] = (out[at + 2]! & 0xf0) | 1; return out; }
+    }
+    i += marker === 0xda ? 2 + length + 1 : 2 + length;
+    if (marker === 0xda) while (i + 1 < out.length && !(out[i] === 0xff && out[i + 1] !== 0 && (out[i + 1]! < 0xd0 || out[i + 1]! > 0xd7))) i += 1;
+  }
+  throw new Error('no AC scan');
+}
+
+const HIGH_CONTRAST_KINDS = ['text 1px', 'text 2px', 'text 3px', 'diagonal edge', 'checker 1px', 'colour checker 1px', 'colour checker 2px', 'noise'] as const;
+
 type Shapes = Record<string, Uint8Array>;
 let shapes = {} as Shapes;
+const highContrastSet = {} as Shapes;
 
 beforeAll(async () => {
   await initEncoder(new WebAssembly.Module(readFileSync(require.resolve(JPEG_WASM_PACKAGE + '/codec/enc/mozjpeg_enc.wasm'))));
@@ -93,7 +140,24 @@ beforeAll(async () => {
     'moz white 4:2:0': await encode(96, 64, { chroma_subsample: 2 }, true),
     'moz odd 4:2:0': await encode(97, 61, { chroma_subsample: 2 }),
   };
+  for (const kind of HIGH_CONTRAST_KINDS) {
+    for (const quality of [75, 90, 100]) {
+      for (const chroma_subsample of [1, 2]) {
+        const image = { width: 64, height: 48, data: new Uint8ClampedArray(highContrast(kind, 64, 48)), colorSpace: 'srgb' } as unknown as ImageData;
+        highContrastSet[kind + ' q' + quality + ' ' + (chroma_subsample === 1 ? '4:4:4' : '4:2:0')] = new Uint8Array(
+          await encodeJpegWasm(image, { quality, auto_subsample: false, progressive: false, chroma_subsample }));
+      }
+    }
+  }
   if (cjpegPath) {
+    for (const kind of HIGH_CONTRAST_KINDS) {
+      const rgba = highContrast(kind, 64, 48), rgb = new Uint8Array(64 * 48 * 3);
+      for (let i = 0; i < 64 * 48; i += 1) rgb.set(rgba.subarray(i * 4, i * 4 + 3), i * 3);
+      const input = Buffer.concat([Buffer.from('P6\n64 48\n255\n'), Buffer.from(rgb)]);
+      for (const args of [['-quality', '100', '-sample', '1x1'], ['-quality', '95', '-progressive']]) {
+        highContrastSet['cjpeg ' + kind + ' ' + args.join(' ')] = new Uint8Array(execFileSync(cjpegPath, args, { input }));
+      }
+    }
     Object.assign(shapes, {
       'cjpeg 4:2:2': cjpeg(['-sample', '2x1'], 97, 61),
       'cjpeg 4:1:1': cjpeg(['-sample', '4x1'], 97, 61),
@@ -167,6 +231,54 @@ describe.skipIf(!NATIVE)('decodeJpegRgbaFast with the libjpeg-turbo add-on built
     console.log('[jpegTurboNative] byte-identical shapes:', names.length);
   });
 
+  it('keeps valid high-contrast JPEGs native: blocks beyond the SIMD range take the C IDCT, bytes equal WASM', () => {
+    const names = Object.keys(highContrastSet);
+    expect(names.length).toBeGreaterThanOrEqual(HIGH_CONTRAST_KINDS.length * 6);
+    let cBlocks = 0, filesWithCBlocks = 0;
+    const notNative: string[] = [];
+    for (const name of names) {
+      const bytes = highContrastSet[name]!;
+      const wasm = decodeWith('wasm', bytes);
+      const native = decodeWith('default', bytes);
+      expect(Buffer.from(native.data).equals(Buffer.from(wasm.data)), name).toBe(true);
+      if (native.backend !== 'native') { notNative.push(name); continue; }
+      const direct = loadJpegTurboAddon()!.decode(bytes) as { cIdctBlocks?: number };
+      cBlocks += direct.cIdctBlocks ?? 0;
+      if ((direct.cIdctBlocks ?? 0) > 0) filesWithCBlocks += 1;
+    }
+    console.log('[jpegTurboNative] high-contrast files native (all byte-identical):', names.length - notNative.length, 'of', names.length,
+      '; files using the C IDCT:', filesWithCBlocks, '; C IDCT blocks:', cBlocks);
+    expect(notNative).toEqual([]);
+    // The C IDCT really ran (these are the files the SIMD-only guard used to refuse).
+    expect(filesWithCBlocks).toBeGreaterThanOrEqual(HIGH_CONTRAST_KINDS.length);
+  });
+
+  it('hands progressive JPEGs with unrefined low coefficients to WASM (block smoothing differs between the libraries)', () => {
+    const files: Array<[string, Uint8Array]> = [['moz progressive, AC left at Al=1', unrefinedAc(shapes['moz progressive 4:2:0']!)]];
+    if (cjpegPath) {
+      const dir = mkdtempSync(join(tmpdir(), 'jpeg-turbo-scans-'));
+      try {
+        const script = join(dir, 'scans.txt');
+        writeFileSync(script, '0,1,2: 0-0, 0, 1;\n0: 1-5, 0, 2;\n2: 1-63, 0, 1;\n1: 1-63, 0, 1;\n0: 6-63, 0, 2;\n0: 1-63, 2, 1;\n0,1,2: 0-0, 1, 0;\n');
+        files.push(['cjpeg scan script stopping at Al=1', cjpeg(['-scans', script], 96, 64)]);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    }
+    let rawDiffers = 0;
+    for (const [name, bytes] of files) {
+      expect(progressiveSmoothingRefusal(bytes), name).toMatch(/unrefined/);
+      expect(() => loadJpegTurboAddon()!.decode(bytes), name).toThrow(/unrefined/);
+      const wasm = decodeWith('wasm', bytes);
+      const native = decodeWith('default', bytes);
+      expect(native.backend, name).toBe('wasm');
+      expect(Buffer.from(native.data).equals(Buffer.from(wasm.data)), name).toBe(true);
+      // Why the refusal exists: the add-on itself, unguarded, decodes these with different pixels.
+      const raw = (require(addonPath) as { decode(b: Uint8Array): { data: Uint8Array } }).decode(bytes);
+      if (!Buffer.from(raw.data).equals(Buffer.from(wasm.data))) rawDiffers += 1;
+    }
+    console.log('[jpegTurboNative] unrefined progressive files refused:', files.length, '; unguarded add-on differs on', rawDiffers);
+    expect(rawDiffers).toBeGreaterThan(0);
+  });
+
   it('throws natively on a truncated file, and decodeJpegRgbaFast / decodeSource give exactly the WASM path result', () => {
     const full = shapes['moz 4:4:4']!;
     for (const cut of [full.subarray(0, Math.floor(full.length * 0.6)), full.subarray(0, full.length - 2), full.subarray(0, 40)]) {
@@ -190,6 +302,15 @@ describe.skipIf(!NATIVE)('decodeJpegRgbaFast with the libjpeg-turbo add-on built
       expect(sourceWith('default', bytes), name).toEqual(sourceWith('wasm', bytes));
       expect(jpegDecodeBackends.nativeFallbacks, name).toBe(fallbacks + 1);
     }
+  });
+});
+
+describe('progressiveSmoothingRefusal', () => {
+  it('passes every complete JPEG (baseline and fully refined progressive) and refuses an unrefined scan', () => {
+    for (const [name, bytes] of Object.entries(shapes)) expect(progressiveSmoothingRefusal(bytes), name).toBeNull();
+    for (const [name, bytes] of Object.entries(highContrastSet)) expect(progressiveSmoothingRefusal(bytes), name).toBeNull();
+    expect(progressiveSmoothingRefusal(unrefinedAc(shapes['moz progressive 4:2:0']!))).toMatch(/unrefined/);
+    expect(progressiveSmoothingRefusal(new Uint8Array([1, 2, 3, 4]))).toBeNull();
   });
 });
 

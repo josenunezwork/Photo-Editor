@@ -9,18 +9,25 @@
 // - any whole byte of entropy data left unread at the end of a scan or restart interval. The WASM decoder (32-bit bit
 //   buffer) reports those as "extraneous bytes before marker" and refuses; this build's 64-bit bit buffer prefetches
 //   them and drops them silently, so they are counted here instead;
-// - any block whose coefficients could leave the range in which the Neon IDCT (int16 dequantisation and workspace,
-//   saturating output) gives the same integers as the C IDCT the WASM runs (32-bit, range-masked output). The bound is
+// - any block too large for either IDCT below to equal the C IDCT the WASM runs (32-bit, range-masked output).
+// Each block takes one of two IDCTs, both giving the WASM decoder's integers:
+// - the Neon IDCT (int16 dequantisation and workspace, saturating output) while
 //   |output - 128| <= (1/8) * sum |coef * q| * w_u * w_v (w_0 = 1, w_k = sqrt(2) cos(pi/16)) <= 384, under the 511 at which
-//   C wraps; the same bound keeps the Neon workspace within 12288 and its pairwise int16 sums within 32767. Encoder output
-//   stays far inside it (a full-contrast edge block is about 2300 of the 3072); corrupt entropy data does not.
+//   C wraps; the same bound keeps the Neon workspace within 12288 and its pairwise int16 sums within 32767. Ordinary
+//   blocks stay inside it (a full-contrast edge block is about 2300 of the 3072);
+// - otherwise libjpeg-turbo's plain C jpeg_idct_islow, the same code as mozjpeg's. It differs from the WASM build only in
+//   JLONG width (64-bit here, 32-bit there), so it agrees while no 32-bit intermediate overflows: a worst-case linear
+//   bound over every intermediate of both passes allows sum |coef * q| up to 14107, and 12288 is used. Valid high-contrast
+//   blocks (1 px text, checkerboards, saturated colour edges) need at most about 8200 (an orthonormal DCT of samples
+//   within +-128 at q = 1); corrupt entropy data goes beyond it and is refused. The sum uses the 16-bit quantval, which
+//   the SIMD build's short multiplier would wrap above 32767: any such nonzero term exceeds 12288 and refuses.
 // Only 8-bit grey, YCbCr and RGB baseline/progressive Huffman JPEGs with 4:4:4, 4:2:2, 4:2:0 or 4:1:1 chroma are decoded;
 // anything else throws so the caller's fallback decides.
 //
 // The two guards reach libjpeg's internal objects through mirrors of the libjpeg-turbo 3.1 private struct prefixes
 // (jpegint.h, jdhuff.h); other versions refuse to compile. Every successful decode proves both hooks ran (else it throws).
 //
-// decode(bytes) returns { width, height, data, guardedBlocks, scans } where data is a Uint8Array owning a fresh, ordinary
+// decode(bytes) returns { width, height, data, guardedBlocks, cIdctBlocks, scans } where data is a Uint8Array owning a fresh, ordinary
 // (detachable) ArrayBuffer that libjpeg writes into directly: no second copy. `abi` lets the loader refuse a stale build.
 #include <node_api.h>
 #include <stdio.h>
@@ -35,11 +42,15 @@
 #error "turbo_decode.c mirrors libjpeg-turbo 3.1 internals; check jpegint.h and jdhuff.h before allowing another version"
 #endif
 
-#define TURBO_DECODE_ABI 2
+#define TURBO_DECODE_ABI 3
 /** 8 * 384: the largest weighted coefficient sum for which Neon and C IDCT outputs are proven equal (see the header). */
 #define IDCT_SAFE_SUM 3072.0f
+/** Largest sum |coef * quantval| sent to the C IDCT: under 14107, where its 32-bit (WASM) intermediates could overflow. */
+#define C_IDCT_SAFE_SUM 12288
 
 typedef void (*idct_fn)(j_decompress_ptr, jpeg_component_info *, JCOEFPTR, JSAMPARRAY, JDIMENSION);
+/** libjpeg-turbo's 8-bit C accurate IDCT (jidctint.c, declared in the private jdct.h; exported by libturbojpeg.a). */
+extern void jpeg_idct_islow(j_decompress_ptr, jpeg_component_info *, JCOEFPTR, JSAMPARRAY, JDIMENSION);
 
 // Prefixes of libjpeg-turbo 3.1 private structs (jpegint.h, jdhuff.h); only these leading fields are touched.
 struct mirror_master { void (*prepare_for_output_pass)(j_decompress_ptr); void (*finish_output_pass)(j_decompress_ptr); boolean is_dummy_pass; boolean lossless; };
@@ -56,7 +67,9 @@ typedef struct {
   void (*finish_input_pass)(j_decompress_ptr);
   idct_fn idct[3];
   float weights[3][DCTSIZE2];
+  int32_t quant[3][DCTSIZE2];
   double guarded_blocks;
+  double c_idct_blocks;
   int scans;
 } decode_ctx;
 
@@ -113,9 +126,17 @@ static void guarded_idct(j_decompress_ptr cinfo, jpeg_component_info *compptr, J
   const float *w = ctx->weights[ci];
   float sum = 0.0f;
   for (int i = 0; i < DCTSIZE2; i++) sum += fabsf((float)coef[i]) * w[i];
-  if (!(sum <= IDCT_SAFE_SUM)) refuse(cinfo, "coefficients outside the range where the SIMD IDCT equals the WASM decoder");
   ctx->guarded_blocks += 1;
-  ctx->idct[ci](cinfo, compptr, coef, out, col);
+  if (sum <= IDCT_SAFE_SUM) {
+    ctx->idct[ci](cinfo, compptr, coef, out, col);
+    return;
+  }
+  const int32_t *q = ctx->quant[ci];
+  int64_t plain = 0;
+  for (int i = 0; i < DCTSIZE2; i++) plain += (int64_t)(coef[i] < 0 ? -(int32_t)coef[i] : (int32_t)coef[i]) * q[i];
+  if (plain > C_IDCT_SAFE_SUM) refuse(cinfo, "coefficients outside the range where the C IDCT equals the WASM decoder");
+  ctx->c_idct_blocks += 1;
+  jpeg_idct_islow(cinfo, compptr, coef, out, col);
 }
 
 /** Wraps the IDCT of every component; needs the quantisation tables, which jpeg_start_decompress has latched. */
@@ -127,8 +148,10 @@ static void install_idct_guard(j_decompress_ptr cinfo, decode_ctx *ctx) {
     if (compptr->component_index != ci || compptr->quant_table == NULL || idct->inverse_DCT[ci] == NULL)
       refuse(cinfo, "IDCT guard could not be installed");
     for (int v = 0; v < DCTSIZE; v++)
-      for (int u = 0; u < DCTSIZE; u++)
+      for (int u = 0; u < DCTSIZE; u++) {
+        ctx->quant[ci][v * DCTSIZE + u] = compptr->quant_table->quantval[v * DCTSIZE + u];
         ctx->weights[ci][v * DCTSIZE + u] = (float)compptr->quant_table->quantval[v * DCTSIZE + u] * (u ? k : 1.0f) * (v ? k : 1.0f);
+      }
     ctx->idct[ci] = idct->inverse_DCT[ci];
     idct->inverse_DCT[ci] = guarded_idct;
   }
@@ -230,17 +253,19 @@ static napi_value Decode(napi_env env, napi_callback_info info) {
   if (ctx.guarded_blocks < 1 || ctx.scans < 1) refuse(&cinfo, "guard did not run");
   jpeg_destroy_decompress(&cinfo);
 
-  napi_value data, result, w, ht, blocks, scans;
+  napi_value data, result, w, ht, blocks, c_blocks, scans;
   if (napi_create_typedarray(env, napi_uint8_array, (size_t)out_len, array_buffer, 0, &data) != napi_ok
       || napi_create_object(env, &result) != napi_ok
       || napi_create_int32(env, (int32_t)width, &w) != napi_ok
       || napi_create_int32(env, (int32_t)height, &ht) != napi_ok
       || napi_create_double(env, ctx.guarded_blocks, &blocks) != napi_ok
+      || napi_create_double(env, ctx.c_idct_blocks, &c_blocks) != napi_ok
       || napi_create_int32(env, ctx.scans, &scans) != napi_ok
       || napi_set_named_property(env, result, "width", w) != napi_ok
       || napi_set_named_property(env, result, "height", ht) != napi_ok
       || napi_set_named_property(env, result, "data", data) != napi_ok
       || napi_set_named_property(env, result, "guardedBlocks", blocks) != napi_ok
+      || napi_set_named_property(env, result, "cIdctBlocks", c_blocks) != napi_ok
       || napi_set_named_property(env, result, "scans", scans) != napi_ok) {
     napi_throw_error(env, NULL, "could not build the result");
     return NULL;
