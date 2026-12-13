@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "41f097631f3212d2eafb65a207808844981dc5f8",
-  "editorRevision": "41f097631f3212d2eafb65a207808844981dc5f8",
+  "qualifiedBase": "1ab3bd67077f950e323c4c0e87c5cc043ad5c7b2",
+  "editorRevision": "1ab3bd67077f950e323c4c0e87c5cc043ad5c7b2",
   "files": [
     {
       "path": "index.html",
@@ -15341,8 +15341,8 @@
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
-      "sha256": "aea50d2090caa39bda1f7851d23762db68c205e756163b31011cd0923b9ad7a9",
-      "bytes": 17707
+      "sha256": "91eef72f78d9fa578d162d241562de4f60b1ff4c49a3d0ab25bcbbc71a8f0888",
+      "bytes": 18621
     },
     {
       "path": "src/ui/dialogs/accounts/accountsCopy.ts",
@@ -16321,8 +16321,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "2cf15e7a221b3a4f1732f789c8e4f26eb12499e59e6b0adc75014d082b75013b",
-      "bytes": 93826
+      "sha256": "8822f3b8bdb1ffc101a06be9835f14fc345b26f8449d3fe1b876153b060eaa35",
+      "bytes": 93819
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",
