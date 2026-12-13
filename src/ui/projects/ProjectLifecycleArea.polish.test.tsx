@@ -1,0 +1,54 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useEditorStore } from '@/state/editorStore';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { LIFECYCLE_SEGMENT_CLASS, ProjectLifecycleList, ProjectLifecycleNavigation, ProjectLifecycleNotice } from './ProjectLifecycleArea';
+import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
+
+afterEach(cleanup);
+
+const photo = (index: number, thumbnail: string | null): LibraryDocumentRef => ({
+  id: `doc-${index.toString()}`, title: `Photo ${index.toString()}`, width: 10, height: 10, layerCount: 1,
+  thumbnail, source: { kind: 'snapshot', tileDocumentId: `tile-${index.toString()}` }, addedAt: index,
+});
+// The row shape main writes today: an archived project whose refs carry inline thumbnails (or none).
+const archived = (id: string, documents: LibraryDocumentRef[]): LibraryProject =>
+  ({ id, name: `Project ${id}`, documents, createdAt: 1, updatedAt: 1, archivedAt: 2 }) as LibraryProject;
+
+it('marks the selected scope with the selected-surface fill, not the control fill it barely differed from', () => {
+  render(<ProjectLifecycleNavigation view="archived" onChange={vi.fn()} />);
+  const selected = screen.getByRole('button', { name: COPY.archived });
+  expect(selected.getAttribute('aria-current')).toBe('page');
+  expect(selected.className).toBe(LIFECYCLE_SEGMENT_CLASS);
+  expect(LIFECYCLE_SEGMENT_CLASS).toContain('aria-[current=page]:bg-accent-surface');
+  expect(LIFECYCLE_SEGMENT_CLASS).toContain('aria-[current=page]:font-semibold');
+  expect(LIFECYCLE_SEGMENT_CLASS).not.toContain('--control-fill');
+  for (const name of [COPY.active, COPY.deleted]) expect(screen.getByRole('button', { name }).getAttribute('aria-current')).toBeNull();
+});
+
+it('shows the newest stored thumbnail on an archived row, and no box when no photo has one', () => {
+  useLibraryStore.setState({ projects: [
+    archived('with', [photo(1, 'data:image/webp;base64,AA=='), photo(2, 'data:image/webp;base64,AQ=='), photo(3, null)]),
+    archived('without', [photo(4, null)]),
+  ] });
+  const { container } = render(<ProjectLifecycleList view="archived" />);
+  const thumbnail = container.querySelector('[data-project-row-thumbnail="with"]');
+  expect(thumbnail?.getAttribute('aria-hidden')).toBe('true');
+  expect(thumbnail?.querySelector('img')?.getAttribute('src')).toBe('data:image/webp;base64,AQ==');
+  expect(container.querySelector('[data-project-row-thumbnail="without"]')).toBeNull();
+  expect(container.querySelector('[data-project-row="without"]')?.textContent).toContain('Project without');
+  // The thumbnail is not a control: Unarchive stays the row's first button.
+  expect(container.querySelector('[data-project-row="with"] button')?.textContent).toBe(COPY.unarchive);
+});
+
+it('keeps the scoped Cmd+Z on the archive Undo bar with thumbnailed rows on screen', async () => {
+  const archive = vi.fn(async () => {});
+  useEditorStore.setState({ hubOpen: true });
+  const row = archived('a', [photo(1, 'data:image/webp;base64,AA==')]);
+  useLibraryStore.setState({ projects: [row], hubProjectId: null, lastArchivedProjectId: 'a', lastDeletedProjectId: null, archiveProject: archive });
+  render(<><ProjectLifecycleNotice /><ProjectLifecycleList view="archived" /></>);
+  fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+  await waitFor(() => expect(archive).toHaveBeenCalledWith('a', false));
+});

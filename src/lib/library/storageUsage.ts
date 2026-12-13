@@ -107,6 +107,8 @@ export const LIBRARY_STORAGE_COPY = Object.freeze({
   dockFragment: ' — named collections of documents, saved in this browser',
   keepLabel: 'Keep on This Device',
   keepDescription: 'Ask this browser not to clear your projects when space runs low',
+  /** The hub's icon control names itself in its tooltip: label, then what it does. */
+  keepTooltip: 'Keep on This Device: ask this browser not to clear your projects when space runs low',
   keepGranted: 'This browser will keep your projects.',
   keepRefused: 'This browser did not grant persistent storage. Your projects are still here, and the browser may still clear them if space runs low.',
 });

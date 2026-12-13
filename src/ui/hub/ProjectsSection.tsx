@@ -5,7 +5,7 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BrandKitsButton } from './BrandKitsButton';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 
-import { Cloud, FolderInput, FolderKanban, FolderPlus, MoreHorizontal } from 'lucide-react';
+import { Cloud, FolderInput, FolderKanban, FolderPlus, HardDrive } from 'lucide-react';
 
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
@@ -29,7 +29,7 @@ import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/
 import { useEditorStore } from '@/state/editorStore';
 import { refreshCachedProjectFromStorage, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dropdown, Select, Tooltip } from '@/ui/primitives';
+import { Select, Tooltip } from '@/ui/primitives';
 import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestPhase, type CardIngestProgress } from '@/ui/projects/ProjectCard';
 import type { ProjectDetailCardIngest } from '@/ui/projects/ProjectDetail';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
@@ -1195,7 +1195,7 @@ export function ProjectsSection() {
   const showProjectActions = !hasNothing && lifecycleView === 'active';
   const pageHeader = (
     <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-2 pt-4" data-projects-header="true">
-      <h2 className="text-[20px] font-semibold leading-7 text-primary">{PROJECTS_SECTION_COPY.title}</h2>
+      <h2 className="shrink-0 whitespace-nowrap text-[20px] font-semibold leading-7 text-primary">{PROJECTS_SECTION_COPY.title}</h2>
       {showProjectActions ? (
         <span className="numeric whitespace-nowrap text-[11px] text-secondary" data-project-count>
           {PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)}
@@ -1233,24 +1233,20 @@ export function ProjectsSection() {
           </button>
           {importFolderButton}
           {/* Offered only when the browser has not granted persistence: on `true` there is nothing
-              to ask for, and on `null` the API is absent so the request would fail silently. It lives
-              in the overflow menu, not as a fourth button beside the primary. */}
+              to ask for, and on `null` the API is absent so the request would fail silently. One
+              direct icon control with its name in the tooltip, not a menu of one item. */}
           {persisted === false ? (
-            <Dropdown
-              align="end"
-              items={[{ label: LIBRARY_STORAGE_COPY.keepLabel, onSelect: keepOnDevice }]}
-              triggerTooltip={LIBRARY_STORAGE_COPY.keepDescription}
-              trigger={
-                <button
-                  aria-label={PROJECTS_SECTION_COPY.moreActions}
-                  className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-                  data-project-more="true"
-                  type="button"
-                >
-                  <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
-                </button>
-              }
-            />
+            <Tooltip content={LIBRARY_STORAGE_COPY.keepTooltip} side="bottom">
+              <button
+                aria-label={LIBRARY_STORAGE_COPY.keepLabel}
+                className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                data-project-keep-on-device="true"
+                onClick={keepOnDevice}
+                type="button"
+              >
+                <HardDrive aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </Tooltip>
           ) : null}
           <BrowserRefreshButton />
           {/* Mounted at rest and empty: it carries the transition, never the
