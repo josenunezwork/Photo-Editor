@@ -85,8 +85,7 @@ export function LayerNamingWorkspace({ review, documentName, phase, message, bin
             <h3 className="text-[12px] font-medium text-primary">{COPY.selection(review.members.length)}</h3>
             <ol className="space-y-3">
               {review.members.map((member, index) => <li className="min-w-0 space-y-2 rounded border border-border bg-input p-3 text-[12px]" key={member.id}>
-                <p className="break-words font-medium text-primary">{member.path}</p>
-                <p className="break-words text-secondary">{COPY.identity(member.id)}</p>
+                <p className="break-words font-medium text-primary" title={COPY.identity(member.id)}>{member.path}</p>
                 <p className="whitespace-pre-wrap break-words text-secondary" id={fieldId + '-original-' + index.toString()}>
                   {COPY.original}: {member.originalName || COPY.emptyOriginal}
                 </p>

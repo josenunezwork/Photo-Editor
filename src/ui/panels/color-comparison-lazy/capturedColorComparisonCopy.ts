@@ -5,7 +5,7 @@ import type { CapturedComparisonColor, ComparisonRole } from './capturedColorCom
 export const CAPTURED_COLOR_COMPARISON_COPY = {
   roles: { text: 'Text Color', background: 'Background Color' },
   latest: 'Last pick',
-  pinned: 'Pinned snapshot',
+  pinned: 'Saved pick',
   emptySlot: 'Choose a captured color for this role.',
   choose: 'Choose Capture…',
   replace: 'Replace Capture…',
@@ -15,7 +15,7 @@ export const CAPTURED_COLOR_COMPARISON_COPY = {
   cancelChooser: 'Dismiss Choices',
   refreshChoices: 'Refresh Choices',
   choicesNote: 'This list does not update by itself. Choose Refresh Choices to load your latest picks.',
-  emptyChoices: 'No captured colors are available. Close, use the Color Picker on the canvas, then reopen to choose its last readout or a pinned snapshot.',
+  emptyChoices: 'No captured colors are available. Close, use the Color Picker on the canvas, then reopen to choose its last pick or a saved pick.',
   frozen: 'Chosen colors stay fixed when you pick again, pin, or edit the image. Use Replace to change one.',
   limitation: 'This compares the two picked colors only, ignoring transparency. It does not measure the image.',
   needPair: 'Choose both captures to preview their contrast and copy a comparison.',

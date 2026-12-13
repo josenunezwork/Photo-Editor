@@ -112,8 +112,55 @@ describe('project save details', () => {
     const status = screen.getByRole('status');
     expect(status.textContent).toContain('your Downloads folder');
     expect(status.textContent).toContain(COPY.browserCaveat);
-    fireEvent.click(screen.getByRole('button', { name: COPY.saveAgain }));
+  });
+  it.each(['on-disk', 'download-requested'] as const)('never gates Save Again after a confirmed %s save', (delivery) => {
+    mocks.attempt.mockReturnValue(attempt(delivery));
+    mocks.save.mockResolvedValue(true);
+    mount();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    const again = screen.getByRole('button', { name: COPY.saveAgain });
+    expect(again.getAttribute('aria-disabled')).toBe('false');
+    expect(again.getAttribute('aria-describedby')).toBeNull();
+    expect(again.getAttribute('title')).toBeNull();
+    fireEvent.click(again);
+    expect(mocks.save).toHaveBeenCalledOnce();
+  });
+  const uncertain: ReadonlyArray<readonly [string, ProjectSaveAttempt]> = [
+    ['no outcome', { ...attempt('on-disk'), nativeResult: null, outcome: null }],
+    ['an unconfirmed download', { ...attempt('download-requested'), outcome: { ...attempt('download-requested').outcome!, delivery: 'download-unconfirmed' } }],
+    ['unfinished editor steps', { ...attempt('on-disk'), outcome: { ...attempt('on-disk').outcome!, editorCompletion: 'needs-review' } }],
+  ];
+  it.each(uncertain)('gates Save Again until the box is ticked after %s, and says why', (_label, uncertainAttempt) => {
+    mocks.attempt.mockReturnValue(uncertainAttempt);
+    mocks.save.mockResolvedValue(true);
+    mount();
+    const again = screen.getByRole('button', { name: COPY.saveAgain });
+    expect(again.getAttribute('aria-disabled')).toBe('true');
+    expect(again.getAttribute('title')).toBe(COPY.saveAgainGated);
+    const box = document.getElementById(again.getAttribute('aria-describedby')!);
+    expect(box?.textContent).toContain(COPY.acknowledge);
+    fireEvent.click(again);
     expect(mocks.save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: COPY.acknowledge }));
+    expect(again.getAttribute('aria-disabled')).toBe('false');
+    expect(again.getAttribute('aria-describedby')).toBeNull();
+    fireEvent.click(again);
+    expect(mocks.save).toHaveBeenCalledOnce();
+  });
+  it('never gates Save Project As, even after an uncertain save', async () => {
+    const previousDocument = useEditorStore.getState().document;
+    useEditorStore.setState({ document: { ...createBlankDocument(12, 12), id: destination.documentId!, name: 'Product' } });
+    mocks.attempt.mockReturnValue(uncertain[0]![1]);
+    try {
+      mount();
+      const saveAs = screen.getByRole('button', { name: COPY.saveAs });
+      expect(saveAs.getAttribute('aria-disabled')).toBe('false');
+      fireEvent.click(saveAs);
+      expect(await screen.findByRole('textbox')).toBeTruthy();
+    } finally {
+      cleanup();
+      useEditorStore.setState({ document: previousDocument });
+    }
   });
   it('explains how to save when there has been no attempt', () => {
     mocks.attempt.mockReturnValue(null);

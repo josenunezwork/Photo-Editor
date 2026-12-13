@@ -6,7 +6,7 @@ import { loadCustomAutomationRecipes } from '@/lib/automation/recipe/recipeStora
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
-import { HISTORY_RECORDER_COPY as COPY, historyRecorderRangeRow, historyRecorderSaved } from '@/ui/panels/history-recorder-lazy/historyRecorderCopy';
+import { HISTORY_RECORDER_COPY as COPY, historyRecorderCounts, historyRecorderRangeRow, historyRecorderSaved } from '@/ui/panels/history-recorder-lazy/historyRecorderCopy';
 
 import { HistoryRecipeRecorderDialog } from './HistoryRecipeRecorderDialog';
 
@@ -155,5 +155,12 @@ describe('HistoryRecipeRecorderDialog', () => {
     expect(screen.getByText(COPY.endpointLost)).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.save }).hasAttribute('disabled')).toBe(true);
     expect(loadCustomAutomationRecipes()).toEqual([]);
+  });
+
+  it('words every message for a person, not a storage spec', () => {
+    const jargon = /localStorage|bytes|admitted|append|emitted|native|frozen|retired|transaction|interval/i;
+    const all = [...Object.values(COPY), historyRecorderCounts(2, 1)];
+    expect(all.filter((text) => jargon.test(text))).toEqual([]);
+    expect(COPY.refused).toBe('Couldn’t save. Nothing was changed. Try again.');
   });
 });

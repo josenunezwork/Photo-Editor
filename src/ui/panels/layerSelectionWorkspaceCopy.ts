@@ -8,7 +8,7 @@ export const LAYER_SELECTION_WORKSPACE_COPY = {
   noFilters: 'Use search, label, type, or state filters before collecting matches. The selection was not changed.',
   noMatches: 'No layers match these filters. The selection was not changed.',
   review: 'Review Selected Layers',
-  list: 'Selected layer members',
+  list: 'Selected layers',
   empty: 'No layers are selected.',
   active: 'Active',
   outside: 'Outside filters',

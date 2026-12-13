@@ -22,10 +22,25 @@ import { MASK_REUSE_COPY } from './mask-reuse-lazy/maskReuseCopy';
 import { EXTRACTED_PALETTE_REVIEW_COPY } from './palette-extraction-lazy/extractedPaletteCopy';
 
 /** Engineering words a shop owner should never read in the editor side panels. */
-const JARGON = /\b(native|retired|retires|explicitly|dispatched|GPU|publication|metadata|ancestry|descendants?|normali[sz]ation|readback|RGBA8|neighborhood|resampled?)\b/i;
+const JARGON = /\b(native|retired|retires|explicitly|dispatched|GPU|publication|metadata|ancestry|ancestors?|descendants?|normali[sz]ation|readback|RGBA8|neighborhood|resampled?|eligible|qualif\w*|members?|candidate|no longer current)\b/i;
 
+/** Sample arguments for copy functions: numbers first, strings if the function needs string methods. */
+const SAMPLE_ARGS: readonly (readonly unknown[])[] = [[2, 3, 4, 5], ['Layer 1', 'Layer 2', 'Layer 3', 'Layer 4']];
+let functionCalls = 0;
+
+/** Every string a copy object can show, including what its copy functions return for sample arguments. */
 function strings(value: unknown): string[] {
   if (typeof value === 'string') return [value];
+  if (typeof value === 'function') {
+    for (const args of SAMPLE_ARGS) {
+      try {
+        const result: unknown = (value as (...args: unknown[]) => unknown)(...args.slice(0, value.length));
+        functionCalls += 1;
+        if (typeof result === 'string') return [result];
+      } catch { /* try the next sample */ }
+    }
+    return [];
+  }
   if (value && typeof value === 'object') return Object.values(value).flatMap(strings);
   return [];
 }
@@ -44,6 +59,13 @@ describe('editor side panel copy', () => {
     const all = strings(copy);
     expect(all.length).toBeGreaterThan(0);
     expect(all.filter(text => JARGON.test(text))).toEqual([]);
+  });
+
+  it('reads copy functions as well as fixed strings', () => {
+    functionCalls = 0;
+    const alignment = strings(LAYER_ALIGNMENT_REVIEW_COPY);
+    expect(functionCalls).toBeGreaterThan(5);
+    expect(alignment).toContain(LAYER_ALIGNMENT_REVIEW_COPY.members(2));
   });
 
   it('counts selected layers without engineering words', () => {

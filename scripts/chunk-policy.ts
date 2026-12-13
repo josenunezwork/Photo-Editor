@@ -690,11 +690,16 @@ export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recorded/useRecordedReplayDraft.ts',
   'src/lib/automation/recorded/recordedDocumentRender.ts',
   'src/lib/automation/recorded/recordedRoleAtlas.ts',
-  'src/ui/projects/recorded-lazy/ProjectRunAutomationPicker.tsx',
+  // ProjectRunAutomationPicker.tsx is pinned to `recorded-leaf` in vite.config.ts: project methods import its
+  // refusal statically, and here it made the methods chunk statically load this whole dialog.
   'src/ui/projects/recorded-lazy/projectRunAutomationModel.ts',
   'src/ui/projects/recorded-lazy/projectRunAutomationRoute.ts',
   'src/lib/automation/recorded/recordedBatch.ts',
   'src/lib/automation/recorded/recordedReplay.ts',
+  // The project batch run (project methods load it through `import()`) calls the try-on renderer above. In
+  // recorded-automation it gave that chunk a static edge back to this dialog: a cycle whose evaluation read
+  // RECORDED_PICTURE_COPY before initialization (check-chunk-evaluation, main df0c82061).
+  'src/lib/automation/recorded/recordedProjectRun.ts',
 ] as const);
 
 /**

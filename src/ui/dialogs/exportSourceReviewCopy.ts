@@ -7,7 +7,7 @@ export const EXPORT_SOURCE_REVIEW_COPY = {
   refresh: 'Use Current Source',
   refreshHint: 'Refresh the source and preview while keeping your export settings',
   stopped: 'The source changed before the next file was captured. Remaining files were not requested.',
-  remaining: 'The previous export belongs to an earlier source review. Review the current source and start a new export.',
+  remaining: 'The previous export was made from an earlier source. Review the current source and start a new export.',
 } as const;
 
 export function exportReviewedSourceLabel(source: ExportSourceSummary): string {

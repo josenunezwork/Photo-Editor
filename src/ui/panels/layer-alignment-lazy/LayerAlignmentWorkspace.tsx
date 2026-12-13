@@ -92,8 +92,7 @@ export function LayerAlignmentWorkspace({ review, documentName, phase, message, 
                 const position = proposal.positions[index];
                 const changed = position && (position.x !== member.current.x || position.y !== member.current.y);
                 return <li className="min-w-0 space-y-2 rounded border border-border bg-input p-3 text-[12px]" key={member.id}>
-                  <p className="break-words font-medium text-primary">{member.path}</p>
-                  <p className="break-words text-secondary">{COPY.identity(member.id)}</p>
+                  <p className="break-words font-medium text-primary" title={COPY.identity(member.id)}>{member.path}</p>
                   <dl className="grid min-w-0 grid-cols-1 gap-1 sm:grid-cols-2">
                     <div><dt className="text-secondary">{COPY.current}</dt><dd className="break-words font-mono tabular-nums text-primary">{COPY.coordinates(member.current)}</dd></div>
                     <div><dt className="text-secondary">{COPY.proposed}</dt><dd className="break-words font-mono tabular-nums text-primary">{position ? COPY.coordinates(position) : COPY.unavailable}</dd></div>
