@@ -174,7 +174,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
     if (!canvasActions || opening) return;
     setOpening(true); setError('');
     try { await openDocumentResult(blob, name, canvasActions); onClose(); }
-    catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : COPY.openFailed); }
+    catch (e) { if (mounted.current) setError(e instanceof Error && e.message === COPY.tabLimit ? COPY.tabLimit : COPY.openFailed); }
     finally { if (mounted.current) setOpening(false); }
   }
   const documentOutputs = result?.report.images.filter(image => image.source.path === documentSourcePath.current).flatMap(image => image.outputs.map(output => ({ output, name: `${image.stem}-${output.profileId}.png`, blob: result.files.get(output.path) }))).filter(entry => entry.blob) ?? [];

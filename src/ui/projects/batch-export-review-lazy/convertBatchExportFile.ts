@@ -161,9 +161,9 @@ export async function exportConfiguredProjectPhotoDetailed(
     if (!await current()) return null;
     const png = PNG_SIGNATURE.every((byte, index) => signature[index] === byte);
     const allowPngCopy = resolveBatchExportLongEdgePx(settings) === null && settings.format === 'png' && !matte && !metadata;
+    // Decoder text (IDAT, WASM traps) is not for the person; it stays on `cause` for logs.
     const decoded = await decodeProjectPhoto(sourceFile, signature, png, allowPngCopy).catch((error: unknown) => {
-      const detail = error instanceof Error ? error.message : '';
-      throw new Error(COPY.couldNotDecode(detail), { cause: error });
+      throw new Error(COPY.couldNotDecode, { cause: error });
     });
     if (!await current()) return null;
     // A copied file carries no text, so a photo with a Description is encoded instead (its size is unchanged).

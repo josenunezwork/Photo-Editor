@@ -191,6 +191,18 @@ it('opens only an explicit result click and closes only after a successful open'
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(open).toHaveBeenLastCalledWith(expect.any(File), 'open');
 });
+it('shows the plain open failure, not the raw error text, when opening a result throws', async () => {
+  const source = createDocument({ name: 'Current', width: 10, height: 10 });
+  vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(openPhotoResult(source));
+  const onClose = vi.fn(), open = vi.fn().mockRejectedValue(new Error('DataError: IDAT stream ended early'));
+  render(<MarketplaceBatchDialog onClose={onClose} sourceDocument={source} canvasActions={{ readExportPreviewPixels: vi.fn(), canAddDocumentTab: true, openFileByMode: open }} />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.openResult }));
+  await screen.findByText(COPY.openFailed);
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/IDAT/)).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+});
 it('keeps the tab-limit reason readable beside a disabled Open Result', async () => {
   const source = createDocument({ name: 'Current', width: 10, height: 10 });
   vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(openPhotoResult(source));
