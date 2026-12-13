@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { recordedFontMissingSentenceV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import { RECORDED_AUTOMATIONS_STORAGE_KEY } from '@/lib/automation/recorded/recordedAutomationStorage';
@@ -12,7 +12,17 @@ import { PROJECT_RUN_AUTOMATION_COPY as RUN_COPY } from '@/ui/projects/recorded-
 import { ProjectRoleMethods } from './ProjectRoleMethods';
 import { PROJECT_ROLE_METHOD_COPY as COPY } from './projectRoleMethodCopy';
 
-afterEach(() => { cleanup(); localStorage.clear(); });
+const crafted = vi.hoisted(() => ({ rows: null as unknown[] | null }));
+vi.mock('@/lib/automation/recorded/recordedProjectRun', async orig => {
+  const real = await orig<Record<string, unknown> & { runRecordedProjectBatchV1: (...args: unknown[]) => Promise<void> }>();
+  return { ...real, runRecordedProjectBatchV1: async (...args: unknown[]) => {
+    if (!crafted.rows) return real.runRecordedProjectBatchV1(...args);
+    const visit = args[3] as (row: unknown, raster: null) => Promise<void> | void;
+    for (const row of crafted.rows) await visit(row, null);
+  } };
+});
+
+afterEach(() => { cleanup(); localStorage.clear(); crafted.rows = null; });
 
 const brighten: RecordedStepV1 = {
   id: 's1', say: 'Brighten the product', from: { historyIndex: 1, producer: 'operator-add-adjustment' }, kind: 'role-layer',
@@ -90,3 +100,28 @@ describe('a missing font on the project run (rec-fontmissing)', () => {
     expect(other.querySelector('[data-glyph]')?.getAttribute('data-glyph')).toBe('outline');
   }, 30_000);
 });
+
+describe('held lines never repeat a sentence (rec-fontmissing fix round 1)', () => {
+  const caption = { id: 't', say: 'Add text under the product', from: { historyIndex: 2, producer: 'operator-add-text' }, kind: 'document',
+    literal: { type: 'add-text-layer', text: { content: 'SALE', fontSize: 12 } },
+    binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 }, status: 'decided' } as RecordedStepV1;
+  async function runWith(fontA: string | undefined, fontB: string | undefined) {
+    const hold = (font: string | undefined) => ({ stepId: 't', reason: 'font-missing', ...(font !== undefined ? { font } : {}) });
+    crafted.rows = [{ photoId: 'a', holds: [hold(fontA)], output: null }, { photoId: 'b', holds: [hold(fontB)], output: null }];
+    localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([{ ...saved, id: 'cap', name: 'Sale caption', steps: [caption] }]));
+    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Sale caption" recipeAutomationId="cap"
+      readSource={() => Promise.reject(new Error('unused'))} onOpenInEditor={() => undefined} />);
+    fireEvent.click(await screen.findByRole('button', { name: RUN_COPY.recipeRun }));
+  }
+  it('groups two font lists that name the same family into one line', async () => {
+    await runWith('Brand, serif', 'Brand');
+    expect(await screen.findByText(RUN_COPY.heldGroup(recordedFontMissingSentenceV1('Brand'), 2), {}, { timeout: 10_000 })).toBeTruthy();
+    expect(screen.getAllByText(/Font "Brand" isn't available on this device/)).toHaveLength(1);
+  });
+  it('groups an empty font with a hold that has none', async () => {
+    await runWith('', undefined);
+    expect(await screen.findByText(RUN_COPY.heldGroup("A font this automation uses isn't installed", 2), {}, { timeout: 10_000 })).toBeTruthy();
+    expect(screen.getAllByText(/A font this automation uses isn't installed/)).toHaveLength(1);
+  });
+});
+

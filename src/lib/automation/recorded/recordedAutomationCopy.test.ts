@@ -81,7 +81,34 @@ describe('font-missing hold copy (rec-fontmissing)', () => {
     expect(recordedFontMissingSentenceV1('  Inter ')).toBe('Font "Inter" isn\'t available on this device');
     expect(recordedFontMissingSentenceV1('"Brush\u0007 Script", cursive')).toBe('Font "Brush Script" isn\'t available on this device');
     const long = recordedFontMissingSentenceV1('x'.repeat(200));
-    expect(long).toContain(`"${'x'.repeat(60)}"`);
+    expect(long).toContain(`"${'x'.repeat(60)}…"`);
     expect(long).not.toContain('x'.repeat(61));
   });
 });
+
+describe('font-missing name is cleaned (rec-fontmissing fix round 1)', () => {
+  const s = recordedFontMissingSentenceV1;
+  const cp = String.fromCodePoint;
+  it('drops bidi controls, isolates, zero-width characters and line separators', () => {
+    const invisible = [0x200b, 0x200e, 0x200f, 0x2028, 0x2029, 0x202a, 0x202e, 0x2066, 0x2069, 0xfeff, 0x061c];
+    const out = s('Evil' + invisible.map(n => cp(n)).join('') + 'gnp.exe');
+    expect(invisible.filter(n => out.includes(cp(n)))).toEqual([]);
+    expect(out).toBe('Font "Evilgnp.exe" isn\'t available on this device');
+  });
+  it('cuts by code point with an ellipsis, never leaving half an emoji', () => {
+    const out = s('x'.repeat(59) + cp(0x1f600) + 'tail');
+    expect(out).toBe(`Font "${'x'.repeat(59)}${cp(0x1f600)}…" isn't available on this device`);
+    expect(out.isWellFormed()).toBe(true);
+  });
+  it('keeps a quoted family whole, commas included', () => {
+    expect(s('"Foo, Bar", serif')).toBe('Font "Foo, Bar" isn\'t available on this device');
+    expect(s("'It\\'s', serif")).toBe('Font "It\'s" isn\'t available on this device');
+  });
+  it('names the family that is actually missing when the caller says which', () => {
+    expect(s('Arial, SomeWebFont, sans-serif', family => family !== 'SomeWebFont')).toBe('Font "SomeWebFont" isn\'t available on this device');
+  });
+  it('never lets the name close the quotation', () => {
+    expect(s('A" is fine. Font "B').split('"').length - 1).toBe(2);
+  });
+});
+

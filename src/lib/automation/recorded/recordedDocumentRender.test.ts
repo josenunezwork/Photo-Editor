@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createTextContent, type TextContent } from '@/model/Layer';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
+import { recordedFontFamiliesV1, recordedQuoteFontFamilyV1 } from './recordedAutomationCopy';
 import {
   RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1,
   recordedRenderHoldKeyV1,
@@ -46,7 +47,7 @@ describe('renderRecordedDocumentStepsV1 (rec-textrun)', () => {
     const painter = boxPainter();
     expect(await renderRecordedDocumentStepsV1(grey(20, 20), recipe([text('ABCDE', 2, 2)]), ['t'], { painter })).toEqual({ status: 'held', stepId: 't', reason: 'text-does-not-fit' });
     const missing = { ...painter, fontReady: () => false };
-    expect(await renderRecordedDocumentStepsV1(grey(20, 20), recipe([text('A', 2, 2)]), ['t'], { painter: missing })).toEqual({ status: 'held', stepId: 't', reason: 'font-missing', font: createTextContent(20, 20).fontFamily.trim() });
+    expect(await renderRecordedDocumentStepsV1(grey(20, 20), recipe([text('A', 2, 2)]), ['t'], { painter: missing })).toEqual({ status: 'held', stepId: 't', reason: 'font-missing', font: recordedQuoteFontFamilyV1(recordedFontFamiliesV1(createTextContent(20, 20).fontFamily)[0]!) });
     expect(await renderRecordedDocumentStepsV1(grey(20, 20), recipe([{ type: 'resize-canvas', width: 10, height: 10 }]), ['r'], { painter })).toEqual({ status: 'held', stepId: 'r', reason: 'needs-the-app' });
     expect(RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1.has('add-text-layer')).toBe(true);
     expect(RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1.has('resize-canvas')).toBe(false);

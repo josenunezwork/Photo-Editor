@@ -65,29 +65,26 @@ function recordedReasonGlyph(reasons: readonly string[], textStep = false): read
 }
 /** Held photos grouped by reason, first-seen order: each sentence is shown once, with the photos it held. */
 function recordedHoldGroups(rows: readonly RecordedProjectRunRowV1[], textStepIds: ReadonlySet<string>) {
-  // A missing font groups per family, so each line names one font.
-  const keyOf = (hold: Readonly<{ reason: RecordedHoldReasonKeyV1; font?: string }>) =>
-    hold.reason === 'font-missing' && hold.font !== undefined ? `font-missing:${hold.font}` : hold.reason;
-  const groups = new Map<string, { reason: RecordedHoldReasonKeyV1; font?: string; photoIds: string[] }>();
+  // Lines are keyed by the sentence shown, so no sentence is ever on two lines (a missing font gets one line per family).
+  const sentenceOf = (hold: Readonly<{ reason: RecordedHoldReasonKeyV1; font?: string }>) =>
+    // The recorded sentence says "open the photo"; here the button beside it says Open in editor.
+    hold.reason === 'needs-the-app' ? RUN_COPY.heldNeedsEditor
+      : hold.reason === 'font-missing' && hold.font !== undefined ? recordedFontMissingSentenceV1(hold.font) : RECORDED_HOLD_REASON_COPY[hold.reason];
+  const groups = new Map<string, { reason: RecordedHoldReasonKeyV1; photoIds: string[] }>();
   const onText = new Set<string>();
   for (const row of rows) {
     const seen = new Set<string>();
     for (const hold of row.holds) {
-      const key = keyOf(hold);
+      const key = sentenceOf(hold);
       if (textStepIds.has(hold.stepId)) onText.add(key);
       if (seen.has(key)) continue;
       seen.add(key);
-      const group = groups.get(key) ?? { reason: hold.reason, ...(hold.font !== undefined ? { font: hold.font } : {}), photoIds: [] };
+      const group = groups.get(key) ?? { reason: hold.reason, photoIds: [] };
       group.photoIds.push(row.photoId);
       groups.set(key, group);
     }
   }
-  return [...groups].map(([key, { reason, font, photoIds }]) => ({
-    key, reason, photoIds, textStep: onText.has(key),
-    // The recorded sentence says "open the photo"; here the button beside it says Open in editor.
-    sentence: reason === 'needs-the-app' ? RUN_COPY.heldNeedsEditor
-      : reason === 'font-missing' && font !== undefined ? recordedFontMissingSentenceV1(font) : RECORDED_HOLD_REASON_COPY[reason],
-  }));
+  return [...groups].map(([sentence, { reason, photoIds }]) => ({ key: sentence, reason, photoIds, textStep: onText.has(sentence), sentence }));
 }
 /** Three sample slots, one filled (24 grid, stroke 2, currentColor). */
 const SamplesGlyph = () => <svg data-glyph="samples" aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"

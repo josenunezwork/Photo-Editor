@@ -46,8 +46,6 @@ export interface RecordedBatchHoldRowV1 {
   /** `'*'` for a whole-photo steering hold. */
   readonly stepId: string;
   readonly reason: RecordedHoldReasonKeyV1;
-  /** Only for 'font-missing': the font family that is not available. */
-  readonly font?: string;
 }
 
 export interface RecordedPerPhotoRecipesV1 {

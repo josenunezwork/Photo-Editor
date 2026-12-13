@@ -87,10 +87,40 @@ export const RECORDED_HOLD_REASON_COPY = Object.freeze({
 
 export type RecordedHoldReasonKeyV1 = keyof typeof RECORDED_HOLD_REASON_COPY;
 
-/** The font-missing hold naming its family: the first family of the list, unquoted, control characters dropped, at most 60 characters. */
-export function recordedFontMissingSentenceV1(font: string): string {
-  // eslint-disable-next-line no-control-regex -- matching control characters is the point: they are dropped from the shown name
-  const family = (font.split(',')[0] ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim().replace(/^["']|["']$/g, '').trim().slice(0, 60);
+/** The families of a CSS font-family list, in order, unquoted: quoted names keep their commas; backslash escapes are honoured. */
+export function recordedFontFamiliesV1(list: string): string[] {
+  const families: string[] = [];
+  let current = '';
+  let quote: string | null = null;
+  let quoted = false;
+  for (let i = 0; i < list.length; i += 1) {
+    const ch = list[i]!;
+    if (ch === '\\' && i + 1 < list.length) { current += list[i + 1]; i += 1; continue; }
+    if (quote) { if (ch === quote) quote = null; else current += ch; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; quoted = true; continue; }
+    if (ch === ',') { families.push(quoted ? current : current.trim()); current = ''; quoted = false; continue; }
+    current += ch;
+  }
+  families.push(quoted ? current : current.trim());
+  return families.map(family => family.trim()).filter(Boolean);
+}
+
+/** One family as a CSS list of one, so a name with commas or quotes survives a round trip through recordedFontFamiliesV1. */
+export function recordedQuoteFontFamilyV1(family: string): string {
+  return `"${family.replace(/[\\"]/g, ch => `\\${ch}`)}"`;
+}
+
+const FONT_NAME_MAX = 60;
+/** Controls, format characters (bidi overrides and isolates, zero-width, BOM), line/paragraph separators and quotes. */
+const FONT_NAME_DROP = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}"“”„‟″‶＂]/gu;
+
+/** The font-missing hold naming its family: the first family of the list not ready (by `isReady`, else the first), unquoted,
+ * invisible and quote characters dropped, at most 60 code points with an ellipsis. */
+export function recordedFontMissingSentenceV1(font: string, isReady: (family: string) => boolean = () => false): string {
+  const families = recordedFontFamiliesV1(font);
+  const raw = families.find(family => !isReady(family)) ?? families[0] ?? '';
+  const points = Array.from(raw.replace(FONT_NAME_DROP, '').replace(/\s+/g, ' ').trim());
+  const family = points.length > FONT_NAME_MAX ? `${points.slice(0, FONT_NAME_MAX).join('')}…` : points.join('');
   return family ? `Font "${family}" isn't available on this device` : RECORDED_HOLD_REASON_COPY['font-missing'];
 }
 
