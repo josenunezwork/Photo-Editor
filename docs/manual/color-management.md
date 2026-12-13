@@ -43,7 +43,7 @@ is one line. In Pro the panel shows every section as before.
 does. Nothing about the open document changes.
 
 To open any of them: **Window ▸ Panels ▸ Color** / **Scopes**, or
-**Window ▸ Focus Panel** for the same panels with focus moved into them. From
+**Window ▸ Go to Panel** for the same panels with focus moved into them. From
 the command palette (`Cmd/Ctrl+K`), search `focus color panel` (aliases include
 `swatches`, `palette`, `colors`) or `focus scopes panel` (aliases include
 `histogram`, `waveform`, `rgb parade`, `vectorscope`).
@@ -545,7 +545,7 @@ text layer leaves it empty.
   detail hidden under tall spikes").
 
 **Levels** additionally offers a channel select (Value, Red, Green, Blue), Input
-and Output black/white pairs, Gamma (0.1–10), and **Clamp input** / **Clamp
+and Output black/white pairs (0–255), Gamma (0.1–10), and **Clip input** / **Clip
 output** checkboxes. **Curves** offers the same four channels, a draggable
 control-point graph (double-click to add a point), a **Reset channel** button,
 and a live point count. Graph guides, the neutral/value curve, and red, green, and blue channel

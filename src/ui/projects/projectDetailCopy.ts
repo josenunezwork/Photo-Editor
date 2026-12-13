@@ -1,9 +1,8 @@
 import type { LibraryDocumentVersion } from '@/lib/library/types';
-import { PROJECT_ARCHIVE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
-const backUpProject = `Back Up Project (${PROJECT_ARCHIVE_EXTENSION})`;
+const backUpProject = 'Back Up Project';
 
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {

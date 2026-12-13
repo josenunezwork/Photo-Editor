@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7020b0d6395e8b82485426b080ddd914aa6db167",
-  "editorRevision": "7020b0d6395e8b82485426b080ddd914aa6db167",
+  "qualifiedBase": "8f0d9d9e03dd561e01f8042cbb39475d3936dc4e",
+  "editorRevision": "8f0d9d9e03dd561e01f8042cbb39475d3936dc4e",
   "files": [
     {
       "path": "index.html",
@@ -16101,8 +16101,8 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "a2fbaaa8638d7b162f3621f48378e186ff33a2a4f8112dbaf88f20de367c4f43",
-      "bytes": 23311
+      "sha256": "b8da54b41bd454867f03baee95be12b7c45c3c2a1e5578611d9dce54176f041e",
+      "bytes": 23307
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
@@ -18116,8 +18116,8 @@
     },
     {
       "path": "src/ui/projects/detailModel.ts",
-      "sha256": "65cd0330cc5600b992ce6fe7d4d007890d4cecf843d2572701abfff7d2d2f437",
-      "bytes": 15102
+      "sha256": "c2f0640dd7c4b45139b9f7595956713b0c7fae7c7f7f1e3f9cb56ce849d964c1",
+      "bytes": 15107
     },
     {
       "path": "src/ui/projects/duplicates-lazy/ProjectDuplicatesDialog.tsx",
@@ -19036,8 +19036,8 @@
     },
     {
       "path": "src/ui/projects/projectDetailCopy.ts",
-      "sha256": "c5b5e08f6912fec5472d336858d898adf6ccf9a46cec107f1791f00d5cbd4740",
-      "bytes": 13967
+      "sha256": "6f1eef2dbc2de359ac54c9464579b82c9db416a8b7d879b612426c5e63462998",
+      "bytes": 13860
     },
     {
       "path": "src/ui/projects/projectDetailEscape.ts",
@@ -19166,8 +19166,8 @@
     },
     {
       "path": "src/ui/projects/projectPhotoQueryCopy.ts",
-      "sha256": "c84f2e0c1b788f610c05b180996284fe551ccf384953b1a2e2b711fc2fd1e9d8",
-      "bytes": 5464
+      "sha256": "3c5a19ec1aadffe3f4be28252c024ff93ed2ec33f129b98b82b85a12e43337c0",
+      "bytes": 5469
     },
     {
       "path": "src/ui/projects/projectPhotoQueryModel.ts",
@@ -19306,8 +19306,8 @@
     },
     {
       "path": "src/ui/projects/refusedProjectControlCopy.ts",
-      "sha256": "a1def671ae32ab7fe84bc67878c5082efd9c7310f7d112aa692967a9e141879d",
-      "bytes": 2287
+      "sha256": "64fe11028c5ca3cae6dd441108d9b2b57eda03688973cdd868dcc0da85d6200f",
+      "bytes": 2269
     },
     {
       "path": "src/ui/projects/rejectRemovalResultModel.ts",

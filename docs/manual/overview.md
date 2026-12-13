@@ -262,7 +262,7 @@ the page, and the panel-dock and Agent-workspace resize handles are real keyboar
 panels, and status bar for a full-bleed canvas. A brief hint shows the way out; press **F** again,
 press **Esc**, or click the exit button in the top-right corner.
 
-**Theme.** **View ▸ Switch to Light Theme** / **Switch to Dark Theme** toggles directly.
+**Theme.** **View ▸ Appearance** offers **System**, **Light** and **Dark** directly.
 **Edit ▸ Preferences… ▸ Appearance** offers **dark**, **light**, and **system**, plus an accent
 color. The choice is saved locally and applied before the app paints, and the solid WebGL canvas
 surround follows it. The accent is for selection, focus, and state; stable blue and red action

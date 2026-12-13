@@ -129,9 +129,8 @@ const FACT_DOT = "before:mr-2 before:text-muted before:content-['·']";
 
 /**
  * Every Pro and Essentials status field renders through here, and every one of
- * them states a full sentence — 'Selection
- * bounds: 10 x 5 px, footprint 25% of canvas at x 2, y 1' — beside an
- * abbreviated readout.
+ * them states a full sentence beside an abbreviated readout (the selection
+ * field's, for one, gives its bounds and its share of the canvas).
  *
  * That sentence must never be an `aria-label` on a bare `<span>`. A span with
  * no role maps to `role=generic`, where ARIA 1.2 PROHIBITS naming: the browser
@@ -153,8 +152,7 @@ const FACT_DOT = "before:mr-2 before:text-muted before:content-['·']";
  * surfaces at `tablet1024touch`. Positioning the
  * host makes it the containing block, so its own clipping applies and the
  * invisible sentence stops widening the page.
- */
-/**
+ *
  * `icon` names what a bare value is ("128 MB" is memory, not file size). It is
  * decoration only: aria-hidden, and the spoken sentence and tooltip are unchanged.
  */
