@@ -8,6 +8,9 @@
 
 import { useEffect, useId, useState, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { clsx } from 'clsx';
+import {
+  CircleAlert, CircleCheck, CircleHelp, CircleX, Clock, Cpu, Download, KeyRound, Loader2, Lock, LogIn, WifiOff, type LucideIcon,
+} from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
@@ -24,6 +27,21 @@ import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, ty
 
 const BUTTON = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`;
 const FIELD = 'focus-ring h-7 min-w-0 flex-1 rounded border border-control bg-input px-2 text-[12px] text-primary placeholder:text-muted';
+// Glyphs sit beside the words, never instead of them: each is hidden from screen readers and the sentence stays visible.
+function Glyph({ icon: Icon, name, className }: Readonly<{ icon: LucideIcon; name: string; className?: string }>) {
+  return <Icon aria-hidden="true" focusable="false" data-accounts-icon={name} size={14} strokeWidth={2}
+    className={clsx('shrink-0', className ?? 'text-muted')} />;
+}
+const KEY_TEST_GLYPH = {
+  ok: [CircleCheck, 'test-ok', 'text-[var(--success,currentColor)]'], rejected: [CircleX, 'test-refused', 'text-[var(--danger,currentColor)]'],
+  'rate-limited': [Clock, 'test-wait', undefined], unreachable: [WifiOff, 'test-offline', undefined],
+  failed: [CircleX, 'test-refused', 'text-[var(--danger,currentColor)]'],
+} as const satisfies Record<KeyTestResult, readonly [LucideIcon, string, string | undefined]>;
+function cliGlyph(cli: DesktopAccountCli): readonly [LucideIcon, string] {
+  if (!cli.installed) return [Download, 'missing'];
+  return cli.signedIn === 'yes' ? [CircleCheck, 'signed-in'] : cli.signedIn === 'no' ? [LogIn, 'sign-in'] : [CircleHelp, 'cant-tell'];
+}
+
 const ROW = 'grid gap-1 border-t border-border py-2 first:border-t-0';
 
 export interface DesktopAccountsDialogProps {
@@ -51,7 +69,7 @@ export function DesktopAccountsDialog({
     <Dialog open={open} onOpenChange={onOpenChange} title={COPY.title} description={COPY.description}
       surfaceWidthClass="w-[min(620px,calc(100vw-32px))]">
       <div className="grid gap-4 pt-2 text-[12px] text-secondary" data-desktop-accounts="true">
-        {host.keys !== null ? <Section heading={COPY.keysHeading} id="accounts-keys">
+        {host.keys !== null ? <Section heading={COPY.keysHeading} id="accounts-keys" glyph={<Glyph icon={Lock} name="lock" />}>
           {state.keys?.saved === null ? <p role="status">{COPY.keysUnreadable}</p> : null}
           {DESKTOP_KEY_PROVIDERS.map(provider => <KeyRow key={provider} provider={provider}
             saved={state.keys?.saved?.has(provider) ?? false} hint={state.keys?.hints[provider] ?? null}
@@ -73,9 +91,9 @@ export function DesktopAccountsDialog({
 
 export default DesktopAccountsDialog;
 
-function Section({ heading, id, children }: Readonly<{ heading: string; id: string; children: ReactNode }>) {
+function Section({ heading, id, glyph, children }: Readonly<{ heading: string; id: string; glyph?: ReactNode; children: ReactNode }>) {
   return <section aria-labelledby={id} className="grid gap-1" data-accounts-section={id}>
-    <h3 id={id} className="text-[11px] font-medium text-primary">{heading}</h3>
+    <h3 id={id} className="flex items-center gap-1.5 text-[11px] font-medium text-primary">{glyph}{heading}</h3>
     <div className="grid">{children}</div>
   </section>;
 }
@@ -150,7 +168,8 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <span className="w-28 shrink-0 text-primary">{name}</span>
       {saved ? <>
-        <span className="min-w-0 flex-1">{COPY.saved(hint)}</span>
+        <Glyph icon={KeyRound} name="key" />
+        <span className="min-w-0 flex-1" title={COPY.saved(hint)}>{COPY.saved(hint)}</span>
         <button type="button" className={BUTTON} disabled={busy !== null} onClick={event => void test(event)}>{busy === 'test' ? COPY.testing : COPY.test}</button>
         <button type="button" className={BUTTON} disabled={busy !== null} onClick={event => void forget(event)}>{COPY.forget}</button>
       </> : <form className="flex min-w-0 flex-1 items-center gap-2" onSubmit={event => void save(event)}>
@@ -160,7 +179,8 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
         <button type="submit" className={BUTTON} disabled={!loaded || busy !== null || draft.trim() === ''}>{busy === 'save' ? COPY.saving : COPY.save}</button>
       </form>}
     </div>
-    {tested !== null ? <p role="status" data-key-test={tested}>{KEY_TEST_COPY[tested]}</p> : null}
+    {tested !== null ? <p role="status" data-key-test={tested} className="flex items-center gap-1.5">
+      <Glyph icon={KEY_TEST_GLYPH[tested][0]} name={KEY_TEST_GLYPH[tested][1]} className={KEY_TEST_GLYPH[tested][2]} />{KEY_TEST_COPY[tested]}</p> : null}
     {saved && setup !== null ? <div className="flex items-start gap-2">
       <button type="button" role="switch" aria-checked={allowed} aria-label={COPY.keyUse} disabled={busy !== null}
         className={clsx('focus-ring mt-0.5 h-3.5 w-6 shrink-0 rounded-full border border-border transition-colors duration-150 ease-pro', allowed ? 'bg-[var(--accent)]' : 'bg-input')}
@@ -185,10 +205,12 @@ function CliRow({ cli, checking, actions, onCheck }: Readonly<{
   };
   // A changed state (signed in from Terminal) clears the note about Terminal.
   useEffect(() => { setNote(null); }, [cli.signedIn, cli.installed]);
+  const [cliIcon, cliIconName] = cliGlyph(cli);
   return <div className={ROW} data-cli-row={cli.id} data-cli-state={cli.installed ? cli.signedIn : 'missing'}>
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <span className="w-28 shrink-0 text-primary">{CLI_NAMES[cli.id]}</span>
-      <span className="min-w-0 flex-1">{cliStatusLine(cli)}</span>
+      <Glyph icon={cliIcon} name={cliIconName} />
+      <span className="min-w-0 flex-1" title={cliStatusLine(cli)}>{cliStatusLine(cli)}</span>
       {cli.installed && cli.signedIn === 'no' ? <button type="button" className={BUTTON} onClick={event => void signIn(event)}>{COPY.signIn}</button> : null}
       {cli.installed && cli.signedIn === 'unknown' ? <button type="button" className={BUTTON} disabled={checking} onClick={() => void onCheck()}>
         {checking ? COPY.checking : COPY.checkAgain}</button> : null}
@@ -234,6 +256,8 @@ function EngineSection({ setup, actions, onSetup, clis }: Readonly<{
     </div>
     <div className={ROW} data-engine-sandbox={setup.sandbox}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {starting ? <Glyph icon={Loader2} name="starting" className="animate-spin text-muted motion-reduce:animate-none" /> : null}
+        {!starting && note === COPY.sandboxFailed ? <Glyph icon={CircleAlert} name="sandbox-failed" /> : null}
         <span className="min-w-0 flex-1">{starting ? COPY.startingSandbox : SANDBOX_COPY[setup.sandbox]}</span>
         {setup.sandbox === 'not-installed' ? <details className="w-full text-muted">
           <summary className="cursor-pointer">{COPY.sandboxHowToSummary}</summary>
@@ -242,7 +266,9 @@ function EngineSection({ setup, actions, onSetup, clis }: Readonly<{
         {setup.sandbox === 'stopped' ? <button type="button" className={BUTTON} disabled={starting} onClick={event => void startSandbox(event)}>{COPY.startSandbox}</button> : null}
       </div>
     </div>
-    <div className={ROW} data-engine-native={setup.nativeModels}><p>{COPY.nativeModels[setup.nativeModels]}</p></div>
+    <div className={ROW} data-engine-native={setup.nativeModels}><p className="flex items-center gap-1.5">
+      <Glyph icon={Cpu} name={setup.nativeModels === 'configured' ? 'chip-on' : 'chip-off'} className={setup.nativeModels === 'configured' ? 'text-primary' : 'text-muted opacity-60'} />
+      {COPY.nativeModels[setup.nativeModels]}</p></div>
     {note ? <p role="status">{note}</p> : null}
   </Section>;
 }
