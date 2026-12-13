@@ -173,7 +173,10 @@ import {
   HISTORY_SNAPSHOT_CHOOSE_STATE_LABEL,
   HISTORY_SNAPSHOT_CHOICE_BOUNDARY,
   historyCurrentStateReadout,
-  historySnapshotReviewedState,
+  HISTORY_FOOTER_REDO_LABEL,
+  HISTORY_FOOTER_UNDO_LABEL,
+  historyFooterRedoTitle,
+  historyFooterUndoTitle,
   historySnapshotLimitLabel,
   historySnapshotMatchCount,
   historySnapshotRetentionCount,
@@ -1395,10 +1398,17 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       </div>
       {hasDocument ? (
         <div aria-label="History statistics" className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-[10px] text-muted" role="group">
-          <span className="whitespace-nowrap">
-            Undo <span className="numeric text-secondary">{stats.undoCount.toString()}</span>
-            <span aria-hidden="true"> · </span>
-            Redo <span className="numeric text-secondary">{stats.redoCount.toString()}</span>
+          {/* Icons name the two counters (the same glyphs as the Undo and Redo buttons), so the line
+              is two numbers and the memory figure, short enough to sit on one row of the dock. */}
+          <span className="inline-flex items-center gap-2 whitespace-nowrap">
+            <span className="inline-flex items-center gap-0.5" title={historyFooterUndoTitle(stats.undoCount)}>
+              <RotateCcw aria-label={HISTORY_FOOTER_UNDO_LABEL} className="h-3 w-3" role="img" />
+              <span className="numeric text-secondary">{stats.undoCount.toString()}</span>
+            </span>
+            <span className="inline-flex items-center gap-0.5" title={historyFooterRedoTitle(stats.redoCount)}>
+              <RotateCw aria-label={HISTORY_FOOTER_REDO_LABEL} className="h-3 w-3" role="img" />
+              <span className="numeric text-secondary">{stats.redoCount.toString()}</span>
+            </span>
           </span>
           <HistoryMemoryStat meta={memoryMeta} />
         </div>
@@ -1737,7 +1747,6 @@ function HistoryBookmarkNameDialog({
                 value={review.value || 'choose-state'}
               />
             </div>
-            {review.value ? <p>{historySnapshotReviewedState(review.index, review.label)}</p> : null}
             <p>{HISTORY_SNAPSHOT_CHOICE_BOUNDARY}</p>
             <p aria-live="polite" role="status">
               {review.phase === 'stale' ? HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE
@@ -1893,16 +1902,14 @@ function HistoryFindToggle({
 }
 
 function HistoryMemoryStat({ meta }: { meta: HistoryMemoryUsageMeta }) {
-  // Not a focus stop and no tooltip: every fact is on the line itself, so nothing waits behind a
-  // hover or a 14 px target. Plain words with spaces, not a gapped row with a bar, so the figure,
-  // the limit and the share fit beside the counters in a 288 px dock. The byte figures never
-  // shrink: they are what explains why history was trimmed. A named group keeps the whole reading
-  // for assistive technology.
+  // Not a focus stop: the figure and the share are on the line itself. The limit is the one fact
+  // a short footer leaves to the native title (the same words as the accessible name), so the line
+  // stays "Memory 366 KB · 0%" beside the counters in a 288 px dock. The byte figure never
+  // shrinks: it is what explains why history was trimmed.
   return (
     <>
-      <span aria-label={meta.ariaLabel} className="shrink-0 whitespace-nowrap px-0.5" role="group">
+      <span aria-label={meta.ariaLabel} className="shrink-0 whitespace-nowrap px-0.5" role="group" title={meta.ariaLabel}>
         Memory <span className="numeric text-secondary">{meta.retainedLabel}</span>
-        {' of '}<span className="numeric text-secondary">{meta.limitLabel}</span>
         {' · '}<span className="numeric text-secondary">{meta.percentLabel}</span>
       </span>
       {meta.releaseWarning ? <p className="basis-full text-secondary">{meta.releaseWarning}</p> : null}

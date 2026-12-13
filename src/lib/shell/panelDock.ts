@@ -572,13 +572,14 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
     const undoLabel = countNoun(input.historyUndoCount, 'undo state');
     const redoLabel = countNoun(input.historyRedoCount, 'redo state');
     const memoryPercentLabel = input.historyMemoryPercentLabel?.trim();
-    const memoryText = memoryPercentLabel ? '; history memory ' + memoryPercentLabel : '';
 
     return {
       ariaLabel: undoLabel + ' and ' + redoLabel + (memoryPercentLabel ? ', history memory ' + memoryPercentLabel : ''),
       label: input.historyUndoCount.toString() + '/' + input.historyRedoCount.toString(),
       tone: input.historyUndoCount + input.historyRedoCount > 0 ? 'active' : 'muted',
-      tooltip: undoLabel + ' and ' + redoLabel + memoryText,
+      // The tab tooltip opens beside the dock tabs, so it stays one short line; the memory share is
+      // in the History footer and the accessible name.
+      tooltip: input.historyUndoCount.toString() + ' undo · ' + input.historyRedoCount.toString() + ' redo',
     };
   }
 

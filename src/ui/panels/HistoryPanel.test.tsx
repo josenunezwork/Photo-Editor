@@ -23,6 +23,9 @@ import {
   HISTORY_FIND_LABEL,
   HISTORY_MORE_ACTIONS_LABEL,
   HISTORY_SEARCH_LABEL,
+  HISTORY_FOOTER_REDO_LABEL,
+  HISTORY_FOOTER_UNDO_LABEL,
+  HISTORY_SNAPSHOT_BOUNDARY,
   HISTORY_SNAPSHOT_CREATE_LABEL,
   HISTORY_SNAPSHOT_EMPTY_BODY,
   HISTORY_SNAPSHOT_EXPLAINER,
@@ -34,6 +37,8 @@ import {
 } from './historyPanelCopy';
 import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
+import { createHistoryBookmark, reconcileHistoryBookmarks, type HistoryBookmark } from '@/lib/history/historyBookmarks';
+import { createHistoryState } from '@/state/history';
 import { HISTORY_MEMORY_RELEASE_WARNING, historyMemoryUsageMeta } from '@/lib/history/historySummary';
 import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
 import { TooltipProvider } from '@/ui/primitives';
@@ -1019,7 +1024,10 @@ describe('HistoryPanel bookmark and action continuity', () => {
 
     await user.click(screen.getByRole('button', { name: HISTORY_SNAPSHOT_REFRESH_LABEL }));
     expect(nameField.value).toBe('Kept name');
-    expect(screen.getByText('Reviewed state: State 2 · First edit')).toBeTruthy();
+    // The chosen step reads once, in the step picker; the dialog no longer repeats it as a sentence.
+    expect((within(screen.getByRole('dialog')).getByLabelText('History state to name') as HTMLSelectElement | HTMLButtonElement).textContent ?? '')
+      .toContain('State 2 · First edit');
+    expect(within(screen.getByRole('dialog')).queryByText(/^Reviewed state/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Create Bookmark' }));
 
     expect(screen.getByRole('button', { name: 'Jump to bookmark: Kept name, State 2 · First edit' })).toBeTruthy();
@@ -1302,15 +1310,19 @@ describe('HistoryPanel accessible names', () => {
     const timeline = screen.getByRole('listbox', { name: 'History timeline' });
 
     expect(group.contains(memory)).toBe(true);
-    expect(group.textContent).toMatch(/Undo\s*1/);
-    expect(group.textContent).toMatch(/Redo\s*0/);
+    // Icons name the counters: the line is the two counts and the memory figure.
+    expect(within(group).getByRole('img', { name: HISTORY_FOOTER_UNDO_LABEL }).closest('[title]')?.textContent).toBe('1');
+    expect(within(group).getByRole('img', { name: HISTORY_FOOTER_REDO_LABEL }).closest('[title]')?.textContent).toBe('0');
+    expect(within(group).getByRole('img', { name: HISTORY_FOOTER_UNDO_LABEL }).closest('[title]')?.getAttribute('title')).toBe('1 step to undo');
+    expect(within(group).getByRole('img', { name: HISTORY_FOOTER_REDO_LABEL }).closest('[title]')?.getAttribute('title')).toBe('0 steps to redo');
+    expect(group.textContent).not.toMatch(/Undo|Redo/);
     expect(timeline.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(memory.className).toContain('whitespace-nowrap');
     expect(memory.className).not.toContain('truncate');
     expect(memory.querySelector('.truncate')).toBeNull();
   });
 
-  it('states every memory fact on the line, with no focus stop and no hover, and the release warning only once it applies', () => {
+  it('states the memory figure and share on the line, with no focus stop, and the release warning only once it applies', () => {
     const document = createBlankDocument(8, 8, 'Memory facts');
     const stroke = (memoryBytes: number) => ({ label: 'Paint stroke', do: () => undefined, undo: () => undefined, memoryBytes });
     act(() => {
@@ -1328,9 +1340,13 @@ describe('HistoryPanel accessible names', () => {
     const group = screen.getByLabelText('History statistics');
     const memory = screen.getByLabelText(/^History memory/);
     const roomy = historyMemoryUsageMeta(useEditorStore.getState().history);
-    // The figure, the limit and the share, as the accessible label states them.
-    for (const fact of [roomy.retainedLabel, roomy.limitLabel, roomy.percentLabel]) expect(memory.textContent).toContain(fact);
+    // The figure and the share are on the line; the limit is left to the native title, which says
+    // the same words as the accessible name.
+    expect(memory.textContent).toBe('Memory ' + roomy.retainedLabel + ' · ' + roomy.percentLabel);
+    expect(memory.textContent).not.toContain(' of ');
     expect(memory.getAttribute('aria-label')).toBe(roomy.ariaLabel);
+    expect(memory.getAttribute('title')).toBe(roomy.ariaLabel);
+    expect(roomy.ariaLabel).toContain(roomy.limitLabel);
     // Nothing in the meter takes focus, and nothing explains it on hover.
     expect(memory.querySelector('[tabindex]')).toBeNull();
     expect(memory.closest('[data-state]')).toBeNull();
@@ -1469,5 +1485,37 @@ describe('the History header names why Record waits and titles its menu like the
     const clear = screen.getByRole('menuitem', { name: /^Clear 1 history state/ });
     expect(within(copy).getByText(HISTORY_COPY_SUMMARY_LABEL).textContent).toBe('Copy Summary');
     expect(within(clear).getByText(HISTORY_CLEAR_LABEL).textContent).toBe('Clear History…');
+  });
+});
+
+describe('History reads short at dock width (P2-14)', () => {
+  it('names the earliest row in two words, and relabels a baseline bookmark saved under the old name without dropping it', () => {
+    expect(HISTORY_BASELINE_LABEL).toBe('Earliest state');
+
+    // A baseline bookmark as main wrote it before this change: same shape, the old label text.
+    const history = createHistoryState(12, 4096);
+    const created = createHistoryBookmark([], history, 'Start point', { id: 'bm-old', now: 1, sessionId: 'session-a' });
+    expect(created.bookmark).not.toBeNull();
+    const oldRow: HistoryBookmark = { ...(created.bookmark as HistoryBookmark), targetLabel: 'Earliest available state' };
+
+    const result = reconcileHistoryBookmarks([oldRow], history, 'session-a');
+    expect(result.prunedCount).toBe(0);
+    expect(result.bookmarks).toHaveLength(1);
+    expect(result.bookmarks[0]).toEqual({ ...oldRow, targetLabel: 'Earliest state' });
+    expect(result.resolved[0]).toMatchObject({ id: 'bm-old', name: 'Start point', entryIndex: -1, targetLabel: 'Earliest state' });
+  });
+
+  it('keeps the create dialog to what the panel does not already say', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Dialog copy'));
+    useEditorStore.getState().commitCompletedResourceCommand('First edit', () => undefined, () => undefined);
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(HISTORY_SNAPSHOT_BOUNDARY)).toBeTruthy();
+    // The panel's explainer is not repeated inside the dialog, and the chosen step is not restated.
+    expect(dialog.textContent).not.toContain(HISTORY_SNAPSHOT_EXPLAINER);
+    expect(dialog.textContent).not.toContain('Reviewed state');
   });
 });

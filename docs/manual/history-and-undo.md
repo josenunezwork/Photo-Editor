@@ -30,7 +30,7 @@ Three consequences follow, and they explain most of the panel's behavior:
 - **Retention is budgeted.** The timeline has a depth limit and a memory limit, and the oldest
   entries are dropped first when either is reached. See [Memory accounting](#memory-accounting).
 
-The timeline always begins with a synthetic first row, **Earliest available state**. It represents
+The timeline always begins with a synthetic first row, **Earliest state**. It represents
 the state before the first retained command, or the current canvas when no commands remain.
 It is row 1; the first retained command is row 2.
 
@@ -105,7 +105,7 @@ is `destructive` and requires confirmation.
 
 The scrolling list at the bottom of the panel is the timeline. Each row shows, left to right:
 
-1. **A state number.** *Earliest available state* is 1; commands count up from 2.
+1. **A state number.** *Earliest state* is 1; commands count up from 2.
 2. **A composite thumbnail** of that state, or a placeholder (see the scrubber section below).
 3. **A kind icon** — brush, fill, layer, mask, adjustment, selection, transform, file, or a generic
    fallback. A command can declare its own icon; otherwise the kind is inferred from the command
@@ -408,7 +408,7 @@ Next undo: <label or None>
 Next redo: <label or None>
 
 Timeline
-State 1. [undo target] Earliest available state (file)
+State 1. [undo target] Earliest state (file)
 State 2. [current] Brush stroke (brush)
 State 3. [redo target] Gaussian Blur (adjustment)
 ```
@@ -418,7 +418,7 @@ are exported with their original retained state numbers. An extra line records t
 `Timeline scope: Filtered timeline
 (4/23 rows)`. The success toast then reads *Copied filtered history summary (4 rows).* Unfiltered,
 it reads *Copied history summary (22 states).* The scope count is timeline rows, so it includes the
-*Earliest available state* row; the unfiltered state count is commands only, so it does not.
+*Earliest state* row; the unfiltered state count is commands only, so it does not.
 
 **Edit ▸ Share Details ▸ Copy History Summary** always exports the full timeline, regardless of
 the panel's filters.
@@ -447,7 +447,7 @@ again the next time it happens.
 
 | Budget | Default | Notes |
 | --- | --- | --- |
-| Maximum history depth | **120 commands** | Plus the *Earliest available state* row, so 121 timeline rows |
+| Maximum history depth | **120 commands** | Plus the *Earliest state* row, so 121 timeline rows |
 | Maximum retained history memory | **512 MiB** | Sum of the `memoryBytes` each retained command declares |
 | Visual thumbnail cache ceiling | **32 MiB**, and never more than the history budget's unused headroom | 6.25% of the undo budget; enough for roughly 250 maximum-size thumbnails |
 
