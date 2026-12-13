@@ -1,4 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import { ASK_STATUS_COPY as STATUS } from '@/ui/automation/agentRun/creative/partner/activity/askStatusCopy';
 
 export const SERIES_COPY = {
   chooseSavedExample: 'Choose the Saved Example', project: 'Project', chooseProject: 'Choose a project', chooseExample: 'Choose a saved photo', openSeriesReview: 'Open Series Review',
@@ -40,11 +41,11 @@ export const SERIES_COPY = {
   draftConsequence: 'Preparing drafts leaves the source photos unchanged. Saving requires a separate review of the exact selected drafts.',
   keepConsequence: 'Save new Library versions for only the selected drafts below. Prior versions remain available.',
   stopConsequence: 'Stopping leaves confirmed saved versions in place. Any current transaction must settle before its result is known.',
-  all: 'All', attention: 'Needs Attention', changed: 'Changed', unchanged: 'Unchanged', excluded: 'Excluded',
-  ready: 'Checked draft; not saved', 'not-started': 'Not started', preparing: 'Preparing draft', unavailable: 'Unavailable',
-  'needs-decision': 'Needs a decision', failed: 'Could not prepare', saved: 'Saved version confirmed',
-  saving: 'Saving this version…', 'save-refused': 'Could not save; no version committed', 'save-not-started': 'Saving not started', unknown: 'Completion unconfirmed', 'put-back': 'Previous version restored',
-  unchangedResult: 'Unchanged recommendation', excludedResult: 'Excluded by you',
+  all: 'All', attention: STATUS.needsYou, changed: 'Changed', unchanged: 'Unchanged', excluded: 'Excluded',
+  ready: STATUS.draftReady, 'not-started': 'Not started', preparing: STATUS.draftOnTheWay, unavailable: 'Unavailable',
+  'needs-decision': STATUS.waitingForChoice, failed: STATUS.couldNotFinish, saved: STATUS.saved,
+  saving: 'Saving this version…', 'save-refused': 'Couldn’t save, so no new version was made', 'save-not-started': 'Saving not started', unknown: STATUS.mayNotHaveFinished, 'put-back': STATUS.putBack,
+  unchangedResult: STATUS.leftAsItWas, excludedResult: 'Left out by you',
   inspect: 'Compare Source and Draft', select: 'Select draft for Keep', group: 'Lighting group',
   move: 'Move to Group', useExample: 'Use as Example', exclude: 'Exclude', include: 'Include',
   preserveMood: 'Preserve this photo’s color mood',
@@ -57,7 +58,7 @@ export const SERIES_COPY = {
   neutralAccept: 'Use This Neutral Area', neutralDetails: 'Area Details', x: 'Left', y: 'Top', width: 'Width', height: 'Height',
   zoomIn: 'Zoom in', zoomOut: 'Zoom out', neutralArea: 'Neutral area rectangle',
   reviewPutBack: 'Review Put Back', putBackReview: 'Review the Previous Version', cancelPutBack: 'Cancel Put Back',
-  'put-back-refused': 'Saved version remains; Put Back was refused', 'putting-back': 'Restoring the previous version…',
+  'put-back-refused': 'Couldn’t put back; the saved version stays', 'putting-back': 'Putting the earlier version back…',
   putBack: 'Put Back the Previous Version', putBackConsequence: 'Restore only the exact reviewed Library head. Later manual work is preserved.',
   reviewSelectionFirst: 'Review the exact selected drafts before Keep.', reviewStale: 'The selected drafts or their sources changed. Review the exact set again.',
   noKeep: 'Choose at least one current checked draft to review.',
@@ -83,6 +84,6 @@ export const seriesComparisonSelectedCopy = (count: number): string => `${countN
 
 export const seriesGroupName = (index: number): string => `Lighting Group ${index + 1}`;
 
-export const seriesUnknownRecordsCopy = (count: number): string => `${count} saved series records could not be interpreted. Their outcomes remain unconfirmed.`;
+export const seriesUnknownRecordsCopy = (count: number): string => `${count} saved series records couldn’t be read, so whether they finished isn’t known.`;
 
 export const seriesPutBackReviewCopy = (name: string, savedAt: number): string => `Restore the previous version of “${name}”, archived on ${new Date(savedAt).toLocaleString()}. The current saved version will remain in version history.`;

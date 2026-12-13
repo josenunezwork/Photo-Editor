@@ -58,7 +58,7 @@ const ASSIGNMENT_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   busy: 'Finish the current request step before preparing this direction.',
   'permission-required': 'This request needs permission before it can use the edit as a direction.',
   'allowance-exhausted': 'This request has no remaining limits for this direction. Your manual edit remains applied.',
-  'provider-unavailable': 'The request’s model provider is unavailable. Your manual edit remains applied.',
+  'provider-unavailable': 'The AI service for this request isn’t available right now. Your manual edit remains applied.',
   'recovery-required': 'This request needs recovery before it can use another edit. Your manual edit remains applied.',
   'publication-refused': 'This request cannot publish this direction. Your manual edit remains applied.',
   'invalid-plan': 'This request couldn’t be turned into a checked edit. Your manual edit remains applied.',
