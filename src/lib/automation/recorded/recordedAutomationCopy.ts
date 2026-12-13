@@ -109,6 +109,7 @@ function areaName(where: RoleMatteExpr): string {
   if ('union' in where) return where.union.map(areaName).join(' and ');
   if ('ring' in where) return 'the edge of ' + areaName(where.ring);
   if ('holesOf' in where) return 'the gaps inside ' + areaName(where.holesOf);
+  if ('box' in where) return where.of ? 'a fixed place on ' + areaName(where.of) : 'a fixed place';
   return 'the chosen area';
 }
 

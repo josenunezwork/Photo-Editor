@@ -155,6 +155,10 @@ function collectRolesFromMatteExpr(expr: RoleMatteExpr, out: Set<RoleName>): voi
     collectRolesFromMatteExpr(expr.holesOf, out);
     return;
   }
+  if ('box' in expr) {
+    if (expr.of) collectRolesFromMatteExpr(expr.of, out);
+    return;
+  }
   collectRolesFromMatteExpr(expr.not, out);
 }
 
@@ -645,6 +649,10 @@ function collectRequiredRolesFromMatteExpr(expr: RoleMatteExpr, out: Set<RoleNam
   }
   if ('holesOf' in expr) {
     collectRequiredRolesFromMatteExpr(expr.holesOf, out);
+    return;
+  }
+  if ('box' in expr) {
+    if (expr.of) collectRequiredRolesFromMatteExpr(expr.of, out);
     return;
   }
   collectRequiredRolesFromMatteExpr(expr.not, out);

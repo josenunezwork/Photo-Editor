@@ -848,6 +848,9 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
       note: `Required role "${missing}" could not be grounded on this photo.`,
     });
   }
+  for (const note of compiled.boxHolds ?? []) {
+    doubts.push({ layerId: 'compile', primitive: 'composition', about: 'where', box: null, from: 'measured', gating: true, note });
+  }
   if (input.strictProjectMethod) {
     // An optional layer whose roles are simply absent is a clean no-op, unless a mark was detected on this photo
     // and still did not bind to the layer that names it.
@@ -980,6 +983,7 @@ function roleWhereNamesMark(where: RoleMatteExpr): boolean {
   if ('minus' in where) return roleWhereNamesMark(where.minus[0]);
   if ('ring' in where) return roleWhereNamesMark(where.ring);
   if ('holesOf' in where) return roleWhereNamesMark(where.holesOf);
+  if ('box' in where) return false;
   return roleWhereNamesMark(where.not);
 }
 

@@ -63,11 +63,11 @@ describe('recordedBatchRouteV1 (decision 10)', () => {
     expect(recordedBatchRouteV1(compileRecordedV1(automationOf([brighten, caption])))).toBe('recipe-batch');
   });
 
-  it('picks recipe-batch for a box-placed role step, which no RoleProgram can carry', () => {
+  it('picks role-method for a box-placed role step, carried as a box leaf', () => {
     const boxed = { ...brighten, binding: { kind: 'relative-box', of: 'canvas', x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.5 } } as RecordedStepV1;
     const plan = compileRecordedV1(automationOf([boxed]));
-    expect(recordedBatchRouteV1(plan)).toBe('recipe-batch');
-    expect(toProjectRoleMethodProgram(plan)).toBeNull();
+    expect(recordedBatchRouteV1(plan)).toBe('role-method');
+    expect(toProjectRoleMethodProgram(plan)?.pre[0]?.where).toEqual({ box: { x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.5 } });
   });
 });
 
