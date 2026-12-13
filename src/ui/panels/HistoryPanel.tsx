@@ -1133,10 +1133,14 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       ) : null}
       {recordedSession ? (
         // Stays mounted while another tab shows: the host owns the capture, first raster and any open sheet.
-        <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" data-history-recording-row="" hidden={recordingElsewhereTab ? true : undefined}>
-          <Suspense fallback={null}>
-            <RecordedAutomationHost onEnd={() => setRecordedSession(null)} session={recordedSession} />
-          </Suspense>
+        // The plain wrapper carries `hidden`: a display utility on the same element would beat preflight's
+        // [hidden] rule. The sheet is a portaled modal Dialog, so this wrapper does not hide it.
+        <div hidden={recordingElsewhereTab ? true : undefined}>
+          <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" data-history-recording-row="">
+            <Suspense fallback={null}>
+              <RecordedAutomationHost onEnd={() => setRecordedSession(null)} session={recordedSession} />
+            </Suspense>
+          </div>
         </div>
       ) : null}
       {historyFindVisible ? (
