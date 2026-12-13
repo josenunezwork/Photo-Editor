@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6e29aa610848d902b9d20c25df2c0aa52c9ceb04",
-  "editorRevision": "6e29aa610848d902b9d20c25df2c0aa52c9ceb04",
+  "qualifiedBase": "fa6e6509463271e84b326e5b2ed378c70d4cc966",
+  "editorRevision": "fa6e6509463271e84b326e5b2ed378c70d4cc966",
   "files": [
     {
       "path": "index.html",
@@ -11796,13 +11796,18 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/activityCopy.ts",
-      "sha256": "50944266daa066b0bf2cf60878c593025f6f062c786c44cbd890a55cff288d42",
-      "bytes": 2839
+      "sha256": "eee3b1afcef353b2bb491827e2672cd0d64e43157e2814419c57775463fcc8a5",
+      "bytes": 2868
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/activityProjection.ts",
       "sha256": "03be4e09bdb542f5be2ff4cfb9f4a2b0cfe31546115f274ade720334291eeb23",
       "bytes": 17235
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/activity/askStatusCopy.ts",
+      "sha256": "4a5693bc797740663218aa243749005d3fae1acff4a978a11732f536f3699ca7",
+      "bytes": 611
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/openQuestionTypes.ts",
@@ -12161,8 +12166,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/context/contextCopy.ts",
-      "sha256": "5550c3cab8ec03e203b2cbe30ed03c763e00e934d8f1c8d5abcd338ab65dd363",
-      "bytes": 16057
+      "sha256": "f0493c536717098f1233abc5ece52104304da8e920830dbe5f55fac2953618b8",
+      "bytes": 15995
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/context/contextPresentationTypes.ts",
@@ -12241,8 +12246,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/demonstration/demonstrationRangeCopy.ts",
-      "sha256": "7f2530cd64b9f5c60c16a03f52e7074b4dd1316970b17674bfe21a2307c89756",
-      "bytes": 1598
+      "sha256": "41435e16e00875131ef63d27a0f4f7ee8fa41ce68189323e24463a7d452d0261",
+      "bytes": 1599
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController.ts",
@@ -12256,8 +12261,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy.ts",
-      "sha256": "f4656a454ea212f9bb999f013d8130824996d55996f14a362033df2bf873e33c",
-      "bytes": 6237
+      "sha256": "9955262de79ddbd53d65d05cf3352c970599edb585e2e33b761fe68f632408ad",
+      "bytes": 6251
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/demonstration/useDemonstrationForeground.ts",
@@ -12481,8 +12486,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/series/seriesCopy.ts",
-      "sha256": "ba4a200ec9fb01e9978b591229281554ccd89698ef6304bc55ca343e297602da",
-      "bytes": 9161
+      "sha256": "7d65bf429ae0c2ce12dda5c3229ab78319221a4b4bf372bb90678eb2d9bc257a",
+      "bytes": 9246
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/series/seriesReviewController.ts",
