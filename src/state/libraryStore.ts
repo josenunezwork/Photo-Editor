@@ -389,6 +389,8 @@ interface LibraryState {
   lastDeletedProjectId: string | null;
   /** The project the last Archive acted on, for its Undo bar; cleared by Unarchive, delete or restore. */
   lastArchivedProjectId: string | null;
+  /** Withdraws the lifecycle Undo offer (archive or delete): the user moved to another surface. */
+  clearLifecycleUndo: () => void;
   setProjectEditingSession: (id: string, session: NonNullable<LibraryProject['editingSession']>) => Promise<void>;
   /** Appends a document ref to a project (bumps `updatedAt`) and persists it; rejects when the project is gone. */
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
@@ -1479,12 +1481,19 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     return result;
   },
 
+  // Moving to another section or into a project withdraws the lifecycle Undo offer, so a
+  // later Cmd+Z there cannot reach back to a project archived or deleted on the list.
   setHubSection: (section) => {
-    set({ hubSection: section, hubAdaptiveLandingPending: false });
+    set(state => ({ hubSection: section, hubAdaptiveLandingPending: false,
+      ...(state.hubSection !== section ? { lastArchivedProjectId: null, lastDeletedProjectId: null } : {}) }));
   },
 
   selectHubProject: (id) => {
-    set({ hubProjectId: id });
+    set(id === null ? { hubProjectId: id } : { hubProjectId: id, lastArchivedProjectId: null, lastDeletedProjectId: null });
+  },
+
+  clearLifecycleUndo: () => {
+    set({ lastArchivedProjectId: null, lastDeletedProjectId: null });
   },
 
   openProjectAutomation: (projectId) => {
