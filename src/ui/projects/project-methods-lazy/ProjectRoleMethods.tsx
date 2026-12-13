@@ -29,6 +29,8 @@ interface Sample {
   readonly photo: ProjectRolePhoto;
 }
 
+interface RowThumbs { readonly before: string | null; readonly after: string | null }
+
 const thumb = (raster: Raster | null) => raster && rgbaPreviewDataUrl({ ...raster, rgba: raster.data });
 const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 interface RoleRuntime {
@@ -72,6 +74,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   const [queue, setQueue] = useState<MethodReviewQueue | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [rowThumbs, setRowThumbs] = useState<ReadonlyMap<string, RowThumbs>>(new Map());
   const activity = useRef<AbortController | null>(null);
   const queueFile = useRef<HTMLInputElement>(null);
   const { id: projectId, createdAt } = project;
@@ -166,6 +169,26 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
     if (saved) chooseMethod(saved); else if (!savedMethods.length) chooseProgram(recorded[0]!.program, null);
   });
 
+  // Small before/after thumbnails for each checked photo, one photo at a time after the check finishes. Only the
+  // bounded preview data URLs are kept; full-size pixels are dropped as soon as each thumbnail is made.
+  const rowsProgram = method?.program ?? null;
+  useEffect(() => {
+    setRowThumbs(new Map());
+    if (!runtime || !rowsProgram || !rows.length) return;
+    const controller = new AbortController();
+    void (async () => {
+      for (const row of rows) {
+        if (controller.signal.aborted) return;
+        const result = await runtime.batch.previewRoleSample(rowsProgram, row.photoId, read).catch(() => null);
+        if (controller.signal.aborted) return;
+        const entry = { before: thumb(result?.before ?? null), after: thumb(result?.sample.raster ?? null) };
+        setRowThumbs(previous => new Map(previous).set(row.photoId, entry));
+      }
+    })();
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `read` is recreated each render; rows change per run.
+  }, [runtime, rowsProgram, rows]);
+
   const training = new Set(method?.proof.samples.map(sample => sample.photoId));
   const targets = photos.filter(photo => !training.has(photo.id) && (!selectedIds.length || selectedIds.includes(photo.id)));
   const ready = rows.filter(row => row.output !== null);
@@ -177,6 +200,16 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   const { listProjectRoleMethods, saveProjectRoleMethod, saveProjectRoleQueue } = runtime.library;
   const { previewRoleSample, reproduceApprovedRoleOutput, runProjectRoleBatch } = runtime.batch;
   const { MAX_ROLE_METHOD_PHOTOS, synthesizeProjectRoleMethod } = runtime.synthesis;
+
+  const rowThumbPair = (photoId: string) => {
+    const name = title(photoId);
+    const pair = rowThumbs.get(photoId);
+    const cell = (src: string | null | undefined, label: string) => src
+      ? <img alt={label} className="h-10 w-10 shrink-0 rounded-sm object-contain" src={src} />
+      : <span role="img" aria-label={label} className="grid h-10 w-10 shrink-0 place-items-center rounded-sm border border-border text-[10px] text-secondary"
+        aria-busy={!pair}>{pair ? COPY.noResult : ''}</span>;
+    return <span className="flex gap-1">{cell(pair?.before, COPY.rowBefore(name))}{cell(pair?.after, COPY.rowAfter(name))}</span>;
+  };
 
   return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
     {!remembered.length && !savedMethods.length && !recorded.length
@@ -280,6 +313,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
       {ready.length ? <details className="text-xs">
         <summary className="focus-ring cursor-pointer">{COPY.ready} ({ready.length})</summary>
         <ul className="grid gap-1">{ready.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
+          {rowThumbPair(row.photoId)}
           <span>{title(row.photoId)}</span>
           <button className={BUTTON} type="button" disabled={busy} onClick={() => void perform(async signal => {
             const raster = await reproduceApprovedRoleOutput(method, row, read);
@@ -321,18 +355,12 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
         }, COPY.exportFailed)}>{COPY.exportReady}</button> : null}
       {held.length ? <div className="grid gap-2">
         <h4 className="text-xs font-medium">{COPY.held}</h4>
-        <ul className="grid max-h-48 gap-1 overflow-y-auto text-xs">{held.map(row => <li key={row.photoId}>
+        <ul className="grid max-h-48 gap-1 overflow-y-auto text-xs">{held.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
+          {rowThumbPair(row.photoId)}
           <strong>{title(row.photoId)}</strong> · {COPY.reasons(row.confidence.reasons)}
           {onOpenInAsk ? <button className={`${BUTTON} ml-2`} type="button" disabled={busy} title={PROJECT_METHODS_COPY.openInAskHelp}
             onClick={() => onOpenInAsk(row.photoId)}>{PROJECT_METHODS_COPY.openInAsk}</button> : null}
         </li>)}</ul>
-        <button className={BUTTON} type="button" disabled={busy || !stored} onClick={() => void perform(async signal => {
-          const next = projectRoleReviewQueue(method.contentDigest, held);
-          if (!next || !stored || !await saveProjectRoleQueue(project, stored.incarnation, method, next, () => !signal.aborted)) throw new Error();
-          signal.throwIfAborted();
-          setQueue(next);
-          setStored(await listProjectRoleMethods(project));
-        }, COPY.queueFailed)}>{COPY.saveQueue}</button>
       </div> : null}
     </> : null}
     <input type="file" ref={queueFile} hidden accept="application/json,.json" onChange={event => {
@@ -349,7 +377,16 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
     }} />
     <details className="text-xs">
       <summary className="focus-ring w-fit cursor-pointer text-secondary">{COPY.more}</summary>
+      <div className="flex flex-wrap gap-2">
+      {method && !program && held.length ? <button className={`${BUTTON} mt-1`} type="button" disabled={busy || !stored} onClick={() => void perform(async signal => {
+          const next = projectRoleReviewQueue(method!.contentDigest, held);
+          if (!next || !stored || !await saveProjectRoleQueue(project, stored.incarnation, method!, next, () => !signal.aborted)) throw new Error();
+          signal.throwIfAborted();
+          setQueue(next);
+          setStored(await listProjectRoleMethods(project));
+        }, COPY.queueFailed)}>{COPY.saveQueue}</button> : null}
       <button className={`${BUTTON} mt-1`} type="button" disabled={busy} onClick={() => queueFile.current?.click()}>{COPY.openQueue}</button>
+      </div>
     </details>
     {queue ? <section aria-label={COPY.queue} className="grid gap-1 rounded border border-border p-2 text-xs">
       <h4 className="font-medium">{COPY.queue} ({queue.requests.length})</h4>
