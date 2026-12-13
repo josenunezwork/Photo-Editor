@@ -128,6 +128,36 @@ export const toolOptionsBarCopy = {
   gradientStopPosition: (ordinal: number) => `Gradient stop ${ordinal} position`,
   gradientStopOpacity: (ordinal: number) => `Gradient stop ${ordinal} opacity`,
   deleteGradientStop: (ordinal: number) => `Delete gradient stop ${ordinal}`,
+  deleteGradientStopTooltip: 'Delete stop',
+  gradientMinimumStops: 'A gradient needs at least 2 stops',
+  resetGradient: 'Reset gradient',
+  gradientColorModes: [
+    { value: 'fg-bg', label: 'Foreground to background' },
+    { value: 'fg-transparent', label: 'Foreground to transparent' },
+    { value: 'custom', label: 'Custom colors' },
+  ],
+  /** Select by (Magic Wand) and Fill by (Bucket): the values are stored tool options, only the labels are copy. */
+  selectCriteria: [
+    { value: 'composite', label: 'Composite' },
+    { value: 'red', label: 'Red' },
+    { value: 'green', label: 'Green' },
+    { value: 'blue', label: 'Blue' },
+    { value: 'alpha', label: 'Transparency' },
+    { value: 'hue', label: 'Hue' },
+    { value: 'saturation', label: 'Saturation' },
+    { value: 'value', label: 'Brightness' },
+  ],
+  blurSharpenModes: [
+    { value: 'blur', label: 'Blur', tooltip: 'Soften detail' },
+    { value: 'sharpen', label: 'Sharpen', tooltip: 'Bring out detail' },
+  ],
+  spongeModes: [
+    { value: 'saturate', label: 'Saturate', tooltip: 'Add color' },
+    { value: 'desaturate', label: 'Desaturate', tooltip: 'Remove color' },
+  ],
+  /** Holds the Hardness slot while an image tip is chosen. */
+  tipEdgePill: { label: 'Edge comes from the tip', tooltip: 'Image tips have their own edge; Hardness applies to the round tip only' },
+  pickerGuide: 'Color Picker: click fills the selected swatch; Alt fills the opposite swatch, using the selected source and sample area.',
 
   /** Why a Clone drag painted nothing: no source point is set yet. */
   cloneSourceRefusal: `Set the clone source first — ${CLONE_SOURCE_ROUTES}.`,

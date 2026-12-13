@@ -1087,7 +1087,7 @@ describe('paint controls', () => {
         eraserTipId: null,
       });
       expect(screen.queryByRole('slider', { name: 'Brush hardness' })).toBeNull();
-      expect(screen.getByText('Tip-defined edge')).not.toBeNull();
+      expect(screen.getByText(toolOptionsBarCopy.tipEdgePill.label)).not.toBeNull();
       expect(screen.getByRole('slider', { name: 'Brush tip angle' })).not.toBeNull();
 
       await user.keyboard('{Escape}');
@@ -1100,7 +1100,7 @@ describe('paint controls', () => {
         eraserTipId: secondTip?.id,
       });
       expect(screen.queryByRole('slider', { name: 'Brush hardness' })).toBeNull();
-      expect(screen.getByText('Tip-defined edge')).not.toBeNull();
+      expect(screen.getByText(toolOptionsBarCopy.tipEdgePill.label)).not.toBeNull();
 
       await user.keyboard('{Escape}');
       await clickEnabled(user, 'Follow');
@@ -1309,6 +1309,31 @@ describe('preset and specialist controls', () => {
     await clickEnabled(user, 'Reset custom gradient');
     expect(useEditorStore.getState().toolOptions.gradientStops).toEqual(baselineToolOptions.gradientStops);
     expect(useEditorStore.getState().toolOptions.gradientColorMode).toBe('custom');
+  });
+
+  it('explains the custom gradient Reset and the two-stop minimum in tooltips, and adds a % to opacity', async () => {
+    const user = userEvent.setup();
+    setOptions({ gradientColorMode: 'custom' });
+    renderReadyBar('gradient');
+    await user.click(screen.getByRole('button', { name: 'Edit custom gradient with 3 color stops' }));
+
+    const reset = screen.getByRole('button', { name: 'Reset custom gradient' });
+    act(() => reset.focus());
+    expect((await screen.findByRole('tooltip')).textContent).toBe(toolOptionsBarCopy.resetGradient);
+    expect(toolOptionsBarCopy.resetGradient).toBe('Reset gradient');
+
+    const opacityField = screen.getByLabelText(toolOptionsBarCopy.gradientStopOpacity(1));
+    expect(opacityField.closest('[data-gradient-stop-opacity]')?.textContent).toContain('%');
+
+    await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.deleteGradientStop(3) }));
+    expect(useEditorStore.getState().toolOptions.gradientStops).toHaveLength(2);
+    const blocked = screen.getByRole('button', { name: toolOptionsBarCopy.deleteGradientStop(1) });
+    expect(blocked.getAttribute('aria-disabled')).toBe('true');
+    act(() => blocked.focus());
+    await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe(toolOptionsBarCopy.gradientMinimumStops));
+    expect(toolOptionsBarCopy.gradientMinimumStops).toBe('A gradient needs at least 2 stops');
+    await user.click(blocked);
+    expect(useEditorStore.getState().toolOptions.gradientStops).toHaveLength(2);
   });
 
   it('keeps gradient stop identities distinct when two additions share a clock tick', async () => {
@@ -1787,6 +1812,37 @@ describe('options bar copy reads as plain words', () => {
     for (const tooltip of SINGLE_PHRASE_TOOLTIPS) {
       expect(tooltip).not.toMatch(/GIMP|Convolve|matrix|buffer|pickup|clamped|document pixels/i);
     }
+  });
+
+  it('names the Blur/Sharpen and Sponge modes in plain words, in the copy and the bar', () => {
+    const modeTooltips = [...toolOptionsBarCopy.blurSharpenModes, ...toolOptionsBarCopy.spongeModes].map((mode) => mode.tooltip);
+    expect(modeTooltips).toEqual(['Soften detail', 'Bring out detail', 'Add color', 'Remove color']);
+    const source = readFileSync('src/ui/layout/ToolOptionsBar.tsx', 'utf8');
+    for (const text of [...modeTooltips, source]) {
+      expect(text).not.toMatch(/GIMP Convolve|Convolve (blur|sharpen) matrix|HSL saturation/);
+    }
+  });
+
+  it('spells out every Select by and Fill by criterion and keeps the stored keys', () => {
+    expect(toolOptionsBarCopy.selectCriteria.map((criterion) => criterion.value))
+      .toEqual(['composite', 'red', 'green', 'blue', 'alpha', 'hue', 'saturation', 'value']);
+    expect(toolOptionsBarCopy.selectCriteria.map((criterion) => criterion.label))
+      .toEqual(['Composite', 'Red', 'Green', 'Blue', 'Transparency', 'Hue', 'Saturation', 'Brightness']);
+    for (const criterion of toolOptionsBarCopy.selectCriteria) expect(criterion.label.length).toBeGreaterThan(1);
+    const source = readFileSync('src/ui/layout/ToolOptionsBar.tsx', 'utf8');
+    expect(source).not.toMatch(/label: '[A-Z]'/);
+  });
+
+  it('names the gradient colors, the tip edge and the picker guide without abbreviations', () => {
+    expect(toolOptionsBarCopy.gradientColorModes.map((mode) => [mode.value, mode.label])).toEqual([
+      ['fg-bg', 'Foreground to background'],
+      ['fg-transparent', 'Foreground to transparent'],
+      ['custom', 'Custom colors'],
+    ]);
+    expect(toolOptionsBarCopy.tipEdgePill).toEqual({ label: 'Edge comes from the tip', tooltip: 'Image tips have their own edge; Hardness applies to the round tip only' });
+    expect(toolOptionsBarCopy.pickerGuide.startsWith('Color Picker:')).toBe(true);
+    const source = readFileSync('src/ui/layout/ToolOptionsBar.tsx', 'utf8');
+    expect(source).not.toMatch(/FG to|Custom ramp|Tip-defined|procedural round tip|picker recipe:/);
   });
 
   it('ends no single-phrase tooltip with a period, in the copy or inline in the bar', () => {

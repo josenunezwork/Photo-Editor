@@ -107,16 +107,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 // ── 1. Option Vocabularies ────────────────────────────────────────────────────
 
-const criteria = [
-  { value: 'composite', label: 'Composite' },
-  { value: 'red', label: 'R' },
-  { value: 'green', label: 'G' },
-  { value: 'blue', label: 'B' },
-  { value: 'alpha', label: 'A' },
-  { value: 'hue', label: 'H' },
-  { value: 'saturation', label: 'S' },
-  { value: 'value', label: 'V' },
-];
+const criteria = toolOptionsBarCopy.selectCriteria.map((criterion) => ({ ...criterion }));
 
 function nextGradientStopId(stops: readonly GradientStop[]): string {
   const prefix = `gradient-stop-${Date.now().toString(36)}`;
@@ -625,10 +616,7 @@ export function ToolOptionsBar() {
           {activeTool === 'sponge' ? (
             <>
               <ToggleGroup
-                items={[
-                  { value: 'saturate', label: 'Saturate', tooltip: 'Increase HSL saturation' },
-                  { value: 'desaturate', label: 'Desaturate', tooltip: 'Decrease HSL saturation' },
-                ]}
+                items={toolOptionsBarCopy.spongeModes.map((mode) => ({ ...mode }))}
                 label="Sponge mode"
                 onValueChange={(value) => updateToolOptions({ spongeMode: value as SpongeMode })}
                 value={options.spongeMode}
@@ -639,10 +627,7 @@ export function ToolOptionsBar() {
           {activeTool === 'blurSharpen' ? (
             <>
               <ToggleGroup
-                items={[
-                  { value: 'blur', label: 'Blur', tooltip: 'Smooth pixels with the GIMP Convolve blur matrix' },
-                  { value: 'sharpen', label: 'Sharpen', tooltip: 'Enhance local contrast with the GIMP Convolve sharpen matrix' },
-                ]}
+                items={toolOptionsBarCopy.blurSharpenModes.map((mode) => ({ ...mode }))}
                 label="Blur or sharpen mode"
                 onValueChange={(value) => updateToolOptions({ blurSharpenMode: value as BlurSharpenMode })}
                 value={options.blurSharpenMode}
@@ -742,7 +727,7 @@ export function ToolOptionsBar() {
           {activeTool === 'pencil' && paintFixedBehavior ? group('paint-hardness',
             <FixedBehaviorPill behavior={paintFixedBehavior} />,
           ) : (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? group('paint-hardness',
-            <FixedBehaviorPill behavior={{ label: 'Tip-defined edge', tooltip: 'Image brush tips define their own edge; hardness applies only to the procedural round tip' }} />,
+            <FixedBehaviorPill behavior={toolOptionsBarCopy.tipEdgePill} />,
           ) : group('paint-hardness',
             <SliderField {...toolSliderMeta('brush-hardness')} value={options.brushHardness} onChange={(brushHardness) => updateToolOptions({ brushHardness })} />,
           )}
@@ -890,11 +875,7 @@ export function ToolOptionsBar() {
               <Select
                 label="Gradient color"
                 onChange={(value) => updateToolOptions({ gradientColorMode: value as GradientColorMode })}
-                options={[
-                  { value: 'fg-bg', label: 'FG to BG' },
-                  { value: 'fg-transparent', label: 'FG to transparent' },
-                  { value: 'custom', label: 'Custom ramp' },
-                ]}
+                options={toolOptionsBarCopy.gradientColorModes.map((mode) => ({ ...mode }))}
                 value={options.gradientColorMode}
               />
             </div>
@@ -1025,7 +1006,7 @@ export function ToolOptionsBar() {
             value={options.pickerSampleSize.toString()}
           />)}
           {group('picker-guide', <ToolGuidePill
-            content="Color picker recipe: click fills the selected swatch; Alt fills the opposite swatch, using the selected source and sample area."
+            content={toolOptionsBarCopy.pickerGuide}
             text={pickerToolGuideText(options)}
           />)}
         </>
@@ -1491,14 +1472,15 @@ function GradientRampEditor({
               <div className="text-[12px] font-semibold text-primary">Custom gradient</div>
               <div className="text-[11px] text-muted">Color, opacity, and exact stop position</div>
             </div>
-            <button
-              aria-label="Reset custom gradient"
-              className="focus-ring rounded p-1 text-muted hover:bg-hover hover:text-primary"
+            <TooltipIconButton
+              label="Reset custom gradient"
               onClick={() => onChange(DEFAULT_GRADIENT_STOPS.map((stop) => ({ ...stop })))}
-              type="button"
+              side="bottom"
+              size="sm"
+              tooltip={toolOptionsBarCopy.resetGradient}
             >
               <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
+            </TooltipIconButton>
           </div>
           <div className="mb-2 h-8 rounded border border-border" style={{ backgroundImage: `linear-gradient(90deg, ${cssGradient})` }} />
           <div className="mb-3 flex flex-wrap gap-1">
@@ -1522,7 +1504,7 @@ function GradientRampEditor({
           </div>
           <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
             {normalized.map((stop, index) => (
-              <div className="grid grid-cols-[16px_34px_1fr_58px_28px] items-center gap-2" key={stop.id}>
+              <div className="grid grid-cols-[16px_34px_1fr_66px_28px] items-center gap-2" key={stop.id}>
                 <GripVertical aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
                 <input
                   aria-label={toolOptionsBarCopy.gradientStopColor(index + 1)}
@@ -1540,20 +1522,26 @@ function GradientRampEditor({
                   type="range"
                   value={Math.round(stop.offset * 100)}
                 />
-                <DraftNumberInput
-                  aria-label={toolOptionsBarCopy.gradientStopOpacity(index + 1)}
-                  className="!h-6 !border-border !px-1 !text-[11px]"
-                  label=""
-                  max={100}
-                  min={0}
-                  onCommit={(opacity) => updateStop(stop.id, { opacity: opacity / 100 })}
-                  value={stop.opacity * 100}
-                />
+                <div className="flex min-w-0 items-center gap-0.5 text-[11px] text-muted" data-gradient-stop-opacity="">
+                  <DraftNumberInput
+                    aria-label={toolOptionsBarCopy.gradientStopOpacity(index + 1)}
+                    className="!h-6 !border-border !px-1 !text-[11px]"
+                    label=""
+                    max={100}
+                    min={0}
+                    onCommit={(opacity) => updateStop(stop.id, { opacity: opacity / 100 })}
+                    value={stop.opacity * 100}
+                  />
+                  <span aria-hidden="true">%</span>
+                </div>
+                {/* aria-disabled, not disabled: a disabled button takes no focus or hover, so it could not say why. */}
+                <Tooltip content={normalized.length <= 2 ? toolOptionsBarCopy.gradientMinimumStops : toolOptionsBarCopy.deleteGradientStopTooltip} side="bottom">
                 <button
+                  aria-disabled={normalized.length <= 2 ? 'true' : undefined}
                   aria-label={toolOptionsBarCopy.deleteGradientStop(index + 1)}
-                  className="focus-ring rounded p-1 text-muted hover:bg-hover hover:text-danger disabled:cursor-not-allowed disabled:opacity-30"
-                  disabled={normalized.length <= 2}
+                  className="focus-ring rounded p-1 text-muted hover:bg-hover hover:text-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-30 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted"
                   onClick={() => {
+                    if (normalized.length <= 2) return;
                     const nextStop = normalized[index + 1] ?? normalized[index - 1];
                     setFocusStopId(nextStop?.id ?? null);
                     onChange(normalized.filter((candidate) => candidate.id !== stop.id));
@@ -1569,6 +1557,7 @@ function GradientRampEditor({
                 >
                   <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
+                </Tooltip>
               </div>
             ))}
           </div>
