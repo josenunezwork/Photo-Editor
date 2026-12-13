@@ -7,7 +7,7 @@
  */
 
 import type { LayerProgram, MatteExpr, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
-import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
+import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1 } from './recordedAutomationCopy';
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
@@ -151,7 +151,8 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   const rendered = await renderRecordedDocumentStepsV1(base, recipe, compiled.documentSteps.map((entry) => entry.stepId),
     { ...(options.textPainter !== undefined ? { painter: options.textPainter } : {}), ...(options.signal ? { signal: options.signal } : {}) });
   if (rendered.status === 'rendered') return { replay, after: rendered.raster, roleTier, documentHolds: [] };
-  return { replay, after: null, roleTier, documentHolds: [{ stepId: rendered.stepId, reason: recordedRenderHoldKeyV1(rendered.reason) }] };
+  const hold = { stepId: rendered.stepId, reason: recordedRenderHoldKeyV1(rendered.reason) };
+  return { replay, after: null, roleTier, documentHolds: [rendered.font !== undefined ? { ...hold, font: rendered.font } : hold] };
 }
 
 /** One photo of the try: per-step ✓/✗ with reasons, and the after picture when it can be drawn. */
@@ -163,9 +164,11 @@ export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV
   for (const entry of replay.binding.preconditions) {
     if (!entry.ok && entry.reason !== null && !failed.has(entry.stepId)) failed.set(entry.stepId, RECORDED_HOLD_REASON_COPY[entry.reason]);
   }
-  // Text the renderer could not fit is a reason on its step; other render holds keep the step's tick (they run in the app).
+  // Text that does not fit or whose font is missing is a reason on its step; other render holds keep the step's tick (they run in the app).
   for (const hold of documentHolds ?? []) {
-    if (hold.reason === 'text-does-not-fit' && !failed.has(hold.stepId)) failed.set(hold.stepId, RECORDED_HOLD_REASON_COPY[hold.reason]);
+    if (failed.has(hold.stepId)) continue;
+    if (hold.reason === 'text-does-not-fit') failed.set(hold.stepId, RECORDED_HOLD_REASON_COPY[hold.reason]);
+    if (hold.reason === 'font-missing') failed.set(hold.stepId, hold.font !== undefined ? recordedFontMissingSentenceV1(hold.font) : RECORDED_HOLD_REASON_COPY[hold.reason]);
   }
   const whole = failed.get('*') ?? null;
   const steps = automation.steps.map((step): RecordedReplayDraftStepV1 => {

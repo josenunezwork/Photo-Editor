@@ -79,12 +79,20 @@ export const RECORDED_HOLD_REASON_COPY = Object.freeze({
   'has-person': 'Has a person',
   'more-than-one-product': 'Has more than one product',
   'needs-the-app': 'This step needs the app; open the photo to finish it',
+  'font-missing': "A font this automation uses isn't installed",
   'cannot-repeat': "This step can't be repeated on other photos",
   unreadable: "Couldn't open this photo",
   'nothing-to-do': 'Nothing in this automation changes this photo',
 } as const);
 
 export type RecordedHoldReasonKeyV1 = keyof typeof RECORDED_HOLD_REASON_COPY;
+
+/** The font-missing hold naming its family: the first family of the list, unquoted, control characters dropped, at most 60 characters. */
+export function recordedFontMissingSentenceV1(font: string): string {
+  // eslint-disable-next-line no-control-regex
+  const family = (font.split(',')[0] ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim().replace(/^["']|["']$/g, '').trim().slice(0, 60);
+  return family ? `Font "${family}" isn't available on this device` : RECORDED_HOLD_REASON_COPY['font-missing'];
+}
 
 /** Messages for Open File, Save and Save to File. */
 export const RECORDED_STORAGE_COPY = Object.freeze({

@@ -6,7 +6,7 @@
  * after picture. Main thread only: text rasterises through the page canvas and FontFaceSet (src/lib/text/text.ts).
  */
 
-import { createTextContent, type TextContent } from '@/model/Layer';
+import { createTextContent, resolveRunStyle, type TextContent } from '@/model/Layer';
 import { normalizeHexColor } from '@/lib/color/color';
 import type { AutomationRecipe, AutomationRecipeStep, AutomationTextLayerStep } from '@/lib/automation/recipe/recipeTypes';
 import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
@@ -16,9 +16,9 @@ export const RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1: ReadonlySet<AutomationR
 
 export type RecordedDocumentRenderReasonV1 = 'text-does-not-fit' | 'font-missing' | 'step-failed' | 'needs-the-app';
 
-/** The hold key a render reason shows as (no new keys: a missing font or a failed step is finished in the app). */
+/** The hold key a render reason shows as: a failed step is finished in the app; a missing font names itself. */
 export function recordedRenderHoldKeyV1(reason: RecordedDocumentRenderReasonV1): RecordedHoldReasonKeyV1 {
-  return reason === 'text-does-not-fit' ? 'text-does-not-fit' : 'needs-the-app';
+  return reason === 'text-does-not-fit' || reason === 'font-missing' ? reason : 'needs-the-app';
 }
 
 export type RecordedRasterV1 = Readonly<{ width: number; height: number; data: Uint8Array }>;
@@ -34,7 +34,7 @@ export interface RecordedTextPainterV1 {
 
 export type RecordedDocumentRenderResultV1 =
   | Readonly<{ status: 'rendered'; raster: RecordedRasterV1 }>
-  | Readonly<{ status: 'held'; stepId: string; reason: RecordedDocumentRenderReasonV1 }>;
+  | Readonly<{ status: 'held'; stepId: string; reason: RecordedDocumentRenderReasonV1; /** Only for 'font-missing': the step's family. */ font?: string }>;
 
 export interface RecordedDocumentRenderOptionsV1 {
   /** Omitted: the page painter; null: none (holds). */
@@ -145,7 +145,7 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
     let layer: Uint8Array;
     let ink: InkBoxV1 | null;
     try {
-      if (!painter.fontReady(text)) return { status: 'held', stepId: idOf(index), reason: 'font-missing' };
+      if (!painter.fontReady(text)) return { status: 'held', stepId: idOf(index), reason: 'font-missing', font: resolveRunStyle(text, undefined).fontFamily.trim() };
       ink = painter.inkBounds(text);
       if (!ink) return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
       if (ink.left < 0 || ink.top < 0 || ink.right > width || ink.bottom > height) {

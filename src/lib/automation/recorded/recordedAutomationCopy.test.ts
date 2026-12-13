@@ -4,6 +4,7 @@ import {
   describeRecordedConstraintV1,
   RECORDED_BINDING_KIND_COPY,
   RECORDED_HOLD_REASON_COPY,
+  recordedFontMissingSentenceV1,
   RECORDED_PART_NAMES,
   RECORDED_STEP_KIND_COPY,
   RECORDED_STEP_STATUS_COPY,
@@ -71,5 +72,16 @@ describe('recorded automation copy', () => {
       ...CONSTRAINTS.map(describeRecordedConstraintV1),
     ];
     expect(strings.filter((value) => JARGON.test(value))).toEqual([]);
+  });
+});
+
+describe('font-missing hold copy (rec-fontmissing)', () => {
+  it('has a static sentence and names the family once, cleaned and capped', () => {
+    expect(RECORDED_HOLD_REASON_COPY['font-missing']).toBe("A font this automation uses isn't installed");
+    expect(recordedFontMissingSentenceV1('  Inter ')).toBe('Font "Inter" isn\'t available on this device');
+    expect(recordedFontMissingSentenceV1('"Brush\u0007 Script", cursive')).toBe('Font "Brush Script" isn\'t available on this device');
+    const long = recordedFontMissingSentenceV1('x'.repeat(200));
+    expect(long).toContain(`"${'x'.repeat(60)}"`);
+    expect(long).not.toContain('x'.repeat(61));
   });
 });
