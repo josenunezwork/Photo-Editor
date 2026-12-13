@@ -8,7 +8,7 @@ import {
   opDefinitionsByCategory,
   opUsesSeed,
 } from './registry';
-import type { OpDefinition } from './registry';
+import type { OpDefinition, SliderParamSpec } from './registry';
 import { getPreset, opPresetButtonMeta, OP_PRESETS } from './presets';
 
 const SEEDED_OPS = new Set(['noise-rgb', 'noise-hsv', 'film-grain', 'clouds', 'glitch', 'spread']);
@@ -216,7 +216,7 @@ describe('OP_PRESETS integrity', () => {
 
 describe('slider display units', () => {
   const sliders = OP_DEFINITIONS.flatMap((definition) => definition.params
-    .filter((spec) => spec.kind === 'slider' || spec.kind === 'angle')
+    .filter((spec): spec is SliderParamSpec => spec.kind === 'slider' || spec.kind === 'angle')
     .map((spec) => ({ op: definition.type, spec })));
   const key = (op: string, name: string) => op + '.' + name;
 
