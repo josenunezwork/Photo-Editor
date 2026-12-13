@@ -18,7 +18,6 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { PropertiesPanel } from './PropertiesPanel';
-import { EFFECT_WORKSPACE_COPY } from './properties/effectWorkspaceCopy';
 import { LOOK_EXCLUSION_COPY, SAVE_LOOK_COPY, lookChosenCount } from './properties/saveLookCopy';
 
 
