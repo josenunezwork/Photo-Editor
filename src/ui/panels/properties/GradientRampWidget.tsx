@@ -1,8 +1,25 @@
+import { Trash2 } from 'lucide-react';
+
 import { normalizeGradientStops } from '@/tools/paint/gradient';
 import type { GradientRamp } from '@/model/AdjustmentNode';
+import { Tooltip } from '@/ui/primitives/Tooltip';
+import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 import { EffectNumberInput } from './ParameterSliderControls';
 import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
-import { gradientStopRemoveLabel } from './gradientRampWidgetCopy';
+import {
+  gradientStopAddLimitReason,
+  gradientStopColumnHeaders,
+  gradientStopRemoveLabel,
+  gradientStopRemoveMinimumReason,
+} from './gradientRampWidgetCopy';
+
+const MAX_GRADIENT_STOPS = 32;
+const ROW_GRID = 'grid grid-cols-[30px_1fr_1fr_28px] items-center gap-2';
+
+/** Stored offset and opacity are 0-1; the fields show 0-100, like the tool's own gradient editor. */
+function toPercent(value: number, digits: number): number {
+  return Number((value * 100).toFixed(digits));
+}
 
 interface GradientRampWidgetProps {
   createGesture: EffectGestureFactory<GradientRamp>;
@@ -32,17 +49,45 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
           backgroundSize: 'auto, 12px 12px, 12px 12px',
         }}
       />
+      <div className={`${ROW_GRID} text-[10px] text-muted`}>
+        <span>{gradientStopColumnHeaders.color}</span>
+        <span>{gradientStopColumnHeaders.position}</span>
+        <span>{gradientStopColumnHeaders.opacity}</span>
+        <span />
+      </div>
       {stops.map((stop, index) => (
-        <div className="grid grid-cols-[30px_1fr_54px_44px] items-center gap-2" key={stop.id}>
+        <div className={ROW_GRID} key={stop.id}>
           <input aria-label={`Gradient stop ${index + 1} color`} className="h-6 w-7 rounded border border-border bg-transparent p-0" onChange={(event) => setStop(stop.id, { color: event.currentTarget.value })} type="color" value={stop.color} />
-          <EffectNumberInput createGesture={mapEffectGesture(createGesture, (offset: number) => ({ stops: normalizeGradientStops(stops.map(entry => entry.id === stop.id ? { ...entry, offset } : entry)) }))}
-            label={`Gradient stop ${index + 1} position`} max={1} min={0} onSet={(offset) => setStop(stop.id, { offset })} step={0.001} value={Number(stop.offset.toFixed(3))} />
-          <EffectNumberInput createGesture={mapEffectGesture(createGesture, (opacity: number) => ({ stops: stops.map(entry => entry.id === stop.id ? { ...entry, opacity } : entry) }))}
-            label={`Gradient stop ${index + 1} opacity`} max={1} min={0} onSet={(opacity) => setStop(stop.id, { opacity })} step={0.01} value={Number(stop.opacity.toFixed(2))} />
-          <button aria-label={gradientStopRemoveLabel(index + 1)} className="focus-ring h-7 rounded border border-border bg-input text-[11px] text-secondary disabled:opacity-50 hover:bg-hover hover:text-primary" disabled={stops.length <= 2} onClick={() => onSet({ stops: stops.filter((entry) => entry.id !== stop.id) })} type="button">Remove</button>
+          <span className="flex min-w-0 items-center gap-1">
+            <EffectNumberInput createGesture={mapEffectGesture(createGesture, (percent: number) => ({ stops: normalizeGradientStops(stops.map(entry => entry.id === stop.id ? { ...entry, offset: percent / 100 } : entry)) }))}
+              label={`Gradient stop ${index + 1} position`} max={100} min={0} onSet={(percent) => setStop(stop.id, { offset: percent / 100 })} step={0.1} value={toPercent(stop.offset, 1)} />
+            <span aria-hidden="true" className="text-[11px] text-muted">%</span>
+          </span>
+          <span className="flex min-w-0 items-center gap-1">
+            <EffectNumberInput createGesture={mapEffectGesture(createGesture, (percent: number) => ({ stops: stops.map(entry => entry.id === stop.id ? { ...entry, opacity: percent / 100 } : entry) }))}
+              label={`Gradient stop ${index + 1} opacity`} max={100} min={0} onSet={(percent) => setStop(stop.id, { opacity: percent / 100 })} step={1} value={toPercent(stop.opacity, 0)} />
+            <span aria-hidden="true" className="text-[11px] text-muted">%</span>
+          </span>
+          <TooltipIconButton
+            disabled={stops.length <= 2}
+            label={gradientStopRemoveLabel(index + 1)}
+            onClick={() => onSet({ stops: stops.filter((entry) => entry.id !== stop.id) })}
+            side="left"
+            size="sm"
+            tooltip={stops.length <= 2 ? gradientStopRemoveMinimumReason : gradientStopRemoveLabel(index + 1)}
+          >
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
         </div>
       ))}
-      <button className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50" disabled={stops.length >= 32} onClick={() => onSet({ stops: normalizeGradientStops([...stops, { id: crypto.randomUUID(), offset: 0.5, color: '#ffffff', opacity: 1 }]) })} type="button">Add Stop</button>
+      {stops.length >= MAX_GRADIENT_STOPS ? (
+        <Tooltip content={gradientStopAddLimitReason} side="top">
+          {/* aria-disabled, not disabled: a disabled button takes no focus, so its reason would be unreachable. */}
+          <button aria-disabled="true" className="focus-ring h-7 cursor-not-allowed rounded border border-border bg-input px-2 text-[11px] text-secondary opacity-50" type="button">Add Stop</button>
+        </Tooltip>
+      ) : (
+        <button className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary" onClick={() => onSet({ stops: normalizeGradientStops([...stops, { id: crypto.randomUUID(), offset: 0.5, color: '#ffffff', opacity: 1 }]) })} type="button">Add Stop</button>
+      )}
     </div>
   );
 }
