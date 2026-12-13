@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EXPORT_WIDTH_SET_COPY, exportWidthSetApplied, exportWidthSetUnattainable } from './exportWidthSetCopy';
-import { EXPORT_WIDTH_SET_OWNER_COPY } from '../exportWidthSetOwnerCopy';
+import { EXPORT_WIDTH_SET_OWNER_COPY } from '@/ui/dialogs/exportWidthSetOwnerCopy';
 
 const JARGON = /native|gesture|commit|retire|receipt|comparison|unattainable|queue|displaced|precision/i;
 
