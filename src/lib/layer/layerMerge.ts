@@ -39,10 +39,18 @@ function lowerLayerForMerge(document: Document, activeLayer: Layer, activeIndex:
 export function layerMergeDownActionMeta(document: Document | null, layer: Layer | null): LayerMergeDownActionMeta {
   const label = 'Merge Down';
 
-  if (!document || !layer) {
+  if (!document) {
     return {
       disabled: true,
-      disabledReason: 'Open a document and select a layer first',
+      disabledReason: 'Open or create a document first',
+      label,
+    };
+  }
+
+  if (!layer) {
+    return {
+      disabled: true,
+      disabledReason: 'Select a layer first',
       label,
     };
   }

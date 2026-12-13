@@ -17,7 +17,17 @@ describe('layerMergeDownActionMeta', () => {
 
     expect(layerMergeDownActionMeta(null, upper)).toEqual({
       disabled: true,
-      disabledReason: 'Open a document and select a layer first',
+      disabledReason: 'Open or create a document first',
+      label: 'Merge Down',
+    });
+    expect(layerMergeDownActionMeta(null, null)).toEqual({
+      disabled: true,
+      disabledReason: 'Open or create a document first',
+      label: 'Merge Down',
+    });
+    expect(layerMergeDownActionMeta(doc, null)).toEqual({
+      disabled: true,
+      disabledReason: 'Select a layer first',
       label: 'Merge Down',
     });
     expect(layerMergeDownActionMeta(doc, makeRasterLayer({ id: 'missing', name: 'Missing' }))).toEqual({
