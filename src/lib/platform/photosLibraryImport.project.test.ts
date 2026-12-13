@@ -16,6 +16,7 @@ import { PROJECT_INGEST_BUSY } from '@/ui/projects/folderScanCopy';
 import { installProjectDetailHarness, ingest, InstallActions, project, renderDetail, versionedDocument } from '@/ui/projects/ProjectDetail.interactions.harness';
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { TooltipProvider } from '@/ui/primitives';
+import { OPEN_MAX_ATTEMPTS, OPEN_RETRY_MS } from './desktopFileOpen';
 import { PHOTOS_IMPORT_MAX } from './photosLibraryImport';
 
 vi.mock('@/ui/projects/SyncControls', () => ({
@@ -265,7 +266,16 @@ describe('Import from Photos on the hub photo entry', () => {
       window.removeEventListener('drop', onDrop);
     }
     const button = document.querySelector('button[data-start-import-photos]') as HTMLButtonElement;
-    personDispatch(button, createEvent.click(button));
+    // The editor never takes it: the picks are kept and re-sent for the Finder path's whole window, then one notice.
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      personDispatch(button, createEvent.click(button));
+      await vi.advanceTimersByTimeAsync(OPEN_RETRY_MS * (OPEN_MAX_ATTEMPTS - 2));
+      expect(showToast).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(OPEN_RETRY_MS * 4);
+    } finally {
+      vi.useRealTimers();
+    }
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(PHOTOS_IMPORT_COPY.editorNotReady, 'info'));
   });
 });
