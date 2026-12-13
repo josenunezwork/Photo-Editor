@@ -63,14 +63,19 @@ export function DocumentTabStrip() {
   const transitionBusy = busy || operationPending;
   const recordingDocumentId = useHistoryRecordingStore((state) => state.documentId);
   const recordingTabId = useHistoryRecordingStore((state) => state.tabId);
-  // Tie the recording to the tab that shows its document when recording begins, so the
-  // pill stays with that tab after another tab is made active.
+  // Tie the recording to the tab that shows its document, so the pill stays with that tab
+  // after another tab is made active. Re-tie whenever the active tab shows the recording
+  // document, so a tie made in a mismatched render is corrected.
   useEffect(() => {
-    if (recordingDocumentId && !recordingTabId && activeTabId && recordingDocumentId === activeDocumentId) {
+    if (recordingDocumentId && activeTabId && recordingDocumentId === activeDocumentId) {
       tieHistoryRecordingTab(recordingDocumentId, activeTabId);
     }
   }, [activeDocumentId, activeTabId, recordingDocumentId, recordingTabId]);
-  const recordingTab = recordingDocumentId && recordingTabId ? tabs.find((tab) => tab.id === recordingTabId) : undefined;
+  // The tied tab is not named while it is seen showing another document.
+  const recordingTab = recordingDocumentId && recordingTabId
+    && !(recordingTabId === activeTabId && activeDocumentId !== recordingDocumentId)
+    ? tabs.find((tab) => tab.id === recordingTabId)
+    : undefined;
 
   activeTabIdRef.current = activeTabId;
   tabsRef.current = tabs;
@@ -356,7 +361,9 @@ export function DocumentTabStrip() {
               </button>
               {recordingTab?.id === tab.id ? (
                 <DocumentRecordingPill
+                  disabled={transitionBusy}
                   onShow={(origin) => {
+                    if (transitionBusy) return;
                     const focusHistory = () => useEditorStore.getState().focusPanel('history');
                     if (!actions || tab.id === activeTabIdRef.current) {
                       focusHistory();
@@ -468,15 +475,16 @@ export function DocumentTabStrip() {
  * While the History panel is recording, a small pill keeps that visible from any panel.
  * It sits on the recording document's tab, names it, and brings that tab and History forward.
  */
-function DocumentRecordingPill({ onShow, tabTitle }: { onShow: (origin: HTMLElement) => void; tabTitle?: string }) {
+function DocumentRecordingPill({ disabled, onShow, tabTitle }: { disabled?: boolean; onShow: (origin: HTMLElement) => void; tabTitle?: string }) {
   const action = tabTitle ? `Recording in ${tabTitle}: show it and History to stop or cancel` : DOCUMENT_TAB_STRIP_COPY.recordingAction;
   return (
     <button
       aria-label={action}
       className="focus-ring mr-0.5 inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-primary hover:bg-hover"
       data-recording-pill={tabTitle ? 'tab' : 'strip'}
+      disabled={disabled}
       onClick={(event) => onShow(event.currentTarget)}
-      tabIndex={tabTitle ? -1 : 0}
+      tabIndex={0}
       title={action}
       type="button"
     >
