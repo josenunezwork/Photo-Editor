@@ -530,14 +530,20 @@ export function ExportDialog({
   const selectedTargetCount = formatPlan.selectedCount;
   const selectedQuickPreset = quickPresets.find((preset) => preset.id === quickPresetId);
   const singleQuickTarget = selectedDownloadTargets.length === 1 ? selectedDownloadTargets[0] : undefined;
-  const quickPresetIsModified = selectedQuickPreset !== undefined && (
-    !singleQuickTarget || singleQuickTarget.format !== selectedQuickPreset.format
-    || singleQuickTarget.background !== selectedQuickPreset.background
-    || (singleQuickTarget.quality !== undefined && singleQuickTarget.quality !== selectedQuickPreset.quality)
-    || metadataPolicy !== selectedQuickPreset.metadataPolicy
-    || exportScope !== (selectedQuickPreset.scope ?? 'document')
-    || !quickExportSizeMatches(selectedQuickPreset.size, singleQuickTarget)
+  const quickPresetDiffers = (preset: QuickExportPreset) => (
+    !singleQuickTarget || singleQuickTarget.format !== preset.format
+    || singleQuickTarget.background !== preset.background
+    || (singleQuickTarget.quality !== undefined && singleQuickTarget.quality !== preset.quality)
+    || metadataPolicy !== preset.metadataPolicy
+    || exportScope !== (preset.scope ?? 'document')
+    || !quickExportSizeMatches(preset.size, singleQuickTarget)
   );
+  // Settings that drift from the chosen preset but equal another one exactly name that preset, not "Modified
+  // settings" (a fresh dialog in the 2026-12-13 real-app pass showed Modified over PNG at full size).
+  const driftedFromQuickPreset = selectedQuickPreset !== undefined && quickPresetDiffers(selectedQuickPreset);
+  const matchingQuickPreset = driftedFromQuickPreset ? quickPresets.find((preset) => !quickPresetDiffers(preset)) : undefined;
+  const shownQuickPreset = matchingQuickPreset ?? selectedQuickPreset;
+  const quickPresetIsModified = driftedFromQuickPreset && matchingQuickPreset === undefined;
   const targetValidationError = effectiveSizeTargets
     .map((target) => exportTargetValidationError(scopedSourceWidth, scopedSourceHeight, target.scale))
     .find((error): error is string => error !== null) ?? null;
@@ -1117,10 +1123,10 @@ export function ExportDialog({
   // ── 5. Queue, Scope, and Preset Controls ────────────────────────────────────
 
   const saveQuickPreset = () => {
-    if (!selectedQuickPreset || exportAbortRef.current || !sourceIsCurrent(review)
+    if (!shownQuickPreset || exportAbortRef.current || !sourceIsCurrent(review)
       || activeDimensions.width === null || activeDimensions.height === null) return;
     const updated: QuickExportPreset = {
-      ...selectedQuickPreset, format: exportFormat, quality: exportQuality, background: backgroundForFormat, metadataPolicy,
+      ...shownQuickPreset, format: exportFormat, quality: exportQuality, background: backgroundForFormat, metadataPolicy,
       size: quickExportSizeForTarget({
         scale: activeTarget.scale,
         squareSize: deepColor ? undefined : squareSize,
@@ -1625,7 +1631,7 @@ export function ExportDialog({
               <label className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-secondary">
                 <span className="shrink-0">{EXPORT_FLOW_COPY.presets}</span>
                 <select aria-label={EXPORT_FLOW_COPY.presets} className="focus-ring h-9 min-w-[10rem] flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary"
-                  disabled={exporting || !sourceCurrent} value={quickPresetIsModified ? 'modified' : quickPresetId} onChange={(event) => {
+                  disabled={exporting || !sourceCurrent} value={quickPresetIsModified ? 'modified' : shownQuickPreset?.id ?? quickPresetId} onChange={(event) => {
                     const id = event.currentTarget.value;
                     const preset = id === 'last-used' ? loadLastExportPreset() : quickPresets.find(value => value.id === id);
                     if (preset) {
@@ -1639,7 +1645,7 @@ export function ExportDialog({
                   {quickPresetIsModified ? <option value="modified" disabled>{EXPORT_FLOW_COPY.modifiedPreset}</option> : null}
                 </select>
                 <button type="button" className="focus-ring min-h-9 shrink-0 rounded border border-border bg-input px-3 text-primary hover:bg-hover"
-                  disabled={exporting || !sourceCurrent || !selectedQuickPreset || activeDimensions.width === null || activeDimensions.height === null}
+                  disabled={exporting || !sourceCurrent || !shownQuickPreset || activeDimensions.width === null || activeDimensions.height === null}
                   onClick={saveQuickPreset}>{EXPORT_FLOW_COPY.savePreset}</button>
               </label>
               {presetSaveNotice ? <p className="text-[11px] text-secondary" role="status">{presetSaveNotice}</p> : null}
@@ -1661,7 +1667,7 @@ export function ExportDialog({
                       </div>
                     ) : (
                       <div className="truncate text-[10px] text-secondary">
-                        {exportScope === 'selection' ? 'Selection' : exportScope === 'active-layer' ? 'Active layer' : 'Document composite'} · {summary.encodingText}
+                        {exportScope === 'selection' ? 'Selection' : exportScope === 'active-layer' ? 'Active layer' : 'Whole image'} · {summary.encodingText}
                       </div>
                     )}
                   </div>
@@ -1769,7 +1775,8 @@ export function ExportDialog({
                       value={exportFileName}
                     />
                   </label>
-                  <div className={clsx('grid gap-2', !simple && !matteHidden && 'grid-cols-2')}>
+                  {/* Format and matte stack: the three matte choices do not fit half of the 330 px column (P1-8). */}
+                  <div className="grid gap-2">
                     <div className="min-w-0">
                       <span className="mb-1 block truncate text-[10px] text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.previewLabel : 'Format'}</span>
                       <Select
@@ -1792,7 +1799,7 @@ export function ExportDialog({
                         value={exportFormat}
                       />
                     </div>
-                    {simple || matteHidden ? null : <div>
+                    {simple || matteHidden ? null : <div className="min-w-0">
                       <span className="mb-1 block text-[10px] text-muted">Output matte</span>
                       <ToggleGroup
                         coarse="floor"
@@ -1877,7 +1884,7 @@ export function ExportDialog({
                       <option value="strip-all">{EXPORT_FLOW_COPY.stripAll}</option>
                     </select>
                   </label>
-                  <p>{EXPORT_FLOW_COPY.privacy}</p>
+                  <p>{simple ? EXPORT_WORKSPACE_COPY.privacySimple : EXPORT_FLOW_COPY.privacy}</p>
                   {simple ? null : <div className="overflow-hidden rounded border border-border bg-panel">
                   <button
                     aria-controls="export-metadata-fields"

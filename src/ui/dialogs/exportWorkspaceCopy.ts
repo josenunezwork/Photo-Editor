@@ -9,7 +9,7 @@ export const EXPORT_WORKSPACE_COPY = {
   sourceOptions: 'Source and Color',
   presetOptions: 'Saved Presets',
   colorBoundary: 'Every format exports RGB tagged or treated as sRGB, with no CMYK separation or output-profile conversion.',
-  queueTitle: 'Responsive size queue',
+  queueTitle: 'Sizes',
   queueLabel: 'Queued export sizes',
   includeAll: 'Include All',
   includeAllHint: 'Include every prepared size in the next export',
@@ -57,7 +57,7 @@ export const EXPORT_WORKSPACE_COPY = {
   settingsTitle: 'Next export settings',
   settingsHint: 'Changes here apply to your next export, not the one running.',
   manifestTitle: 'Export details',
-  manifestHint: 'Each selected file with its reviewed source, settings and outcome.',
+  manifestHint: 'Each file with its photo, settings and what happened.',
   manifestDetails: 'New settings change only the files not yet exported; requested and skipped files keep their earlier settings. Sizes you did not pick are left out, and a source change stops the next file from starting.',
   downloadRequested: 'Download requested',
   encoding: 'Encoding…',
@@ -83,7 +83,8 @@ export const EXPORT_WORKSPACE_COPY = {
   publicationHint: 'A download was requested, but editor notifications could not finish. Review Export details.',
   retainedHint: 'Review the per-file outcomes in Export details before closing.',
   noMetadata: 'No metadata included',
-  planned: 'Planned dimensions',
+  planned: 'Size',
+  privacySimple: 'Location, camera details and timestamps are never copied. Switch to Pro to add an author or copyright.',
   scale: 'Scale %',
   width: 'Width',
   height: 'Height',
@@ -94,8 +95,8 @@ export const exportQueueEditLabel = (index: number, width: number | null, height
 export const exportQueueIncludeLabel = (index: number, width: number | null, height: number | null) =>
   'Include export size ' + (index + 1).toString() + ', ' + (width && height ? dimensionText(width, height) : EXPORT_WORKSPACE_COPY.unavailable);
 export const exportSelectedCount = (selected: number, queued: number) =>
-  countNoun(selected, 'selected file') + ' / ' + countNoun(queued, 'queued file');
-export const exportSelectedActionLabel = (selected: number) => 'Export ' + countNoun(selected, 'Selected File');
+  selected === queued ? countNoun(queued, 'file') : selected.toString() + ' of ' + countNoun(queued, 'file');
+export const exportSelectedActionLabel = (selected: number) => 'Export ' + countNoun(selected, 'File');
 export const exportSelectedFileSummary = (selected: number, queued: number, fileName: string | null) =>
   exportSelectedCount(selected, queued) + (selected === 1 && fileName ? ' · ' + fileName : '');
 // The simple form with one file says only its name and **Export Image**; any other count, or the full form, keeps the counts.
