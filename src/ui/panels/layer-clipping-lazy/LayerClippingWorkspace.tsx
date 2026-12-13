@@ -33,8 +33,8 @@ function Relationship({ value, rows, adjustment }: { readonly value: ClippingRel
   return <div className="min-w-0 space-y-1 break-words text-[12px]">
     <p className="text-primary">{value.clipped ? COPY.base : COPY.independent}</p>
     {base ? <>
-      <p className="text-primary">{base.path}</p>
-      <p className="text-secondary">{COPY.identity(base.id, base.ordinal)}</p>
+      <p className="text-primary" title={COPY.identity(base.id)}>{base.path}</p>
+      <p className="text-secondary">{COPY.position(base.ordinal)}</p>
     </> : null}
     {adjustment ? <p className="text-secondary">{COPY.scope}: {scopeLabel(value.scope)}</p> : null}
   </div>;
@@ -81,7 +81,7 @@ export function LayerClippingWorkspace({ review, documentName, documentNameShort
                 <input checked={row.id === review.targetId} className="mt-0.5 shrink-0" name={groupId + '-target'}
                   form="" onChange={() => onChoose(row.id, null)} type="radio" value={row.id} />
                 <span className="min-w-0 break-words text-primary">{row.path}
-                  <span className="block text-secondary">{COPY.identity(row.id, row.ordinal)}</span>
+                  <span className="block text-secondary" title={COPY.identity(row.id)}>{COPY.position(row.ordinal)}</span>
                   {row.locked ? <span className="block text-secondary">{COPY.locked}</span> : null}
                 </span>
               </label>)}
@@ -103,8 +103,8 @@ export function LayerClippingWorkspace({ review, documentName, documentNameShort
             {review.rows.map((row) => {
               const changed = !relationshipsEqual(row.before, row.after);
               return <article className={'min-w-0 rounded border p-3 ' + (changed ? 'border-accent bg-accent-surface' : 'border-border bg-input')} key={row.id}>
-                <h3 className="break-words text-[12px] font-medium text-primary">{row.path}</h3>
-                <p className="break-words text-[12px] text-secondary">{COPY.identity(row.id, row.ordinal)}</p>
+                <h3 className="break-words text-[12px] font-medium text-primary" title={COPY.identity(row.id)}>{row.path}</h3>
+                <p className="break-words text-[12px] text-secondary">{COPY.position(row.ordinal)}</p>
                 <p className="text-[12px] text-secondary">{changed ? COPY.changed : COPY.unchanged}{!row.selectable ? ' · ' + COPY.dependencyContext : ''}</p>
                 <div className="mt-1 flex flex-wrap gap-x-3 text-[12px] text-secondary">
                   {row.hidden ? <span>{COPY.hidden}</span> : null}

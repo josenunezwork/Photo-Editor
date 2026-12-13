@@ -20,10 +20,13 @@ it('leads with names and keeps identifiers and unchanged relationships behind cl
   const fixture = props();
   render(<LayerGroupingDialog {...fixture} />);
   expect((screen.getByRole('textbox', { name: COPY.name }) as HTMLInputElement).value).toBe(fixture.review.suggestedName);
-  expect(screen.getByText('Retouch', { exact: true }).closest('details')).toBeNull();
+  expect(screen.getAllByText('Retouch', { exact: true })[0]!.closest('details')).toBeNull();
   const details = screen.getByText(COPY.details).closest('details')!;
   expect(details.open).toBe(false);
-  expect(screen.getByText('Retouch · ' + COPY.identity('technical-layer-id')).closest('details')).toBe(details);
+  const identified = screen.getByTitle(COPY.identity('technical-layer-id'));
+  expect(identified.textContent).toBe('Retouch');
+  expect(identified.closest('details')).toBe(details);
+  expect(screen.queryByText(/technical-layer-id/)).toBeNull();
   expect(screen.getByText(COPY.unchanged).closest('details')).toBe(details);
   expect(screen.queryByText(COPY.consequences)).toBeNull();
   expect(fixture.onApply).not.toHaveBeenCalled();
@@ -34,7 +37,7 @@ it('shows meaningful consequences before Details and keeps creation refused when
   const fixture = props();
   render(<LayerGroupingDialog {...fixture} review={{ ...fixture.review, consequences: [{ id: 'adjustment', path: 'Tone', before: 'Backdrop', after: 'Parent group' }] }} />);
   expect(screen.getByText(COPY.consequences).closest('details')).toBeNull();
-  expect(screen.getByText('Tone').closest('details')).toBeNull();
+  expect(screen.getAllByText('Tone')[0]!.closest('details')).toBeNull();
   cleanup();
   render(<LayerGroupingDialog {...fixture} review={{ ...fixture.review, reason: COPY.invalid }} />);
   expect((screen.getByRole('button', { name: COPY.apply }) as HTMLButtonElement).disabled).toBe(true);

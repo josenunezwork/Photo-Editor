@@ -17,7 +17,7 @@ export const MASK_REUSE_COPY = {
   choose: 'Choose one available destination. Choosing a row only changes this draft.',
   activation: 'Add Mask activates this destination and makes it the sole selected layer. It may clear the selected effect and Solo preview.',
   hasMask: 'This layer already has a mask',
-  locked: 'Unlock this layer and its locked ancestor groups first',
+  locked: 'Unlock this layer and any locked group it sits in first',
   sourceUnavailable: 'The source layer already has the reused mask',
   noResults: 'No destination paths match this search.',
   close: 'Close',

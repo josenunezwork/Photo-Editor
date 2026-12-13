@@ -130,8 +130,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
             <h3 className="font-medium text-primary">{COPY.members(review.memberIds.length)}</h3>
             <ol className="space-y-3" start={memberPage * TARGET_PAGE_SIZE + 1}>
               {review.members.slice(memberPage * TARGET_PAGE_SIZE, (memberPage + 1) * TARGET_PAGE_SIZE).map((member, index) => <li className="min-w-0 space-y-2 rounded border border-border bg-input p-3" key={member.id + ':' + index}>
-                <p className="break-words font-medium text-primary">{member.path}</p>
-                <p className="break-words text-secondary">{COPY.identity(member.id)}</p>
+                <p className="break-words font-medium text-primary" title={COPY.identity(member.id)}>{member.path}</p>
                 {member.block ? <p className="rounded border border-warn-border bg-warn-surface p-2 leading-5 text-primary">{member.block}</p> : null}
                 {member.hidden ? <p className="text-secondary">{COPY.hidden}</p> : null}
                 {member.collapsed ? <p className="text-secondary">{COPY.collapsed}</p> : null}
