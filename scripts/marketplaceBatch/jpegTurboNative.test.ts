@@ -122,7 +122,7 @@ const HIGH_CONTRAST_KINDS = ['text 1px', 'text 2px', 'text 3px', 'diagonal edge'
 
 type Shapes = Record<string, Uint8Array>;
 let shapes = {} as Shapes;
-let highContrastSet = {} as Shapes;
+const highContrastSet = {} as Shapes;
 
 beforeAll(async () => {
   await initEncoder(new WebAssembly.Module(readFileSync(require.resolve(JPEG_WASM_PACKAGE + '/codec/enc/mozjpeg_enc.wasm'))));
