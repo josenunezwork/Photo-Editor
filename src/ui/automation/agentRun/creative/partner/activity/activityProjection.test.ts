@@ -100,7 +100,7 @@ describe('Activity evidence projections', () => {
   it('words the default card view for the photo, never the machinery behind it', () => {
     // Internal step and storage names, model and token talk: none of these belong on a card a person reads.
     const internal = /metadata|receipt|journal|snapshot|settled|target|attempt|model|token|preparation|ledger|\bms\b/i;
-    const jobItems = [{ ...item(), libraryVersion: { version: 1, state: 'committed' as const, versionId: 'v', priorTileId: 'before', currentTileId: 'after', alternateVersionId: null, projectUpdatedAt: 1, at: 1 } },
+    const jobItems: AutomationJobItem[] = [{ ...item(), libraryVersion: { version: 1, state: 'committed' as const, versionId: 'v', priorTileId: 'before', currentTileId: 'after', alternateVersionId: null, projectUpdatedAt: 1, at: 1 } },
       { ...item(), ordinal: 1, documentRefId: 'photo-2', status: 'pending' as const }];
     const jobCard = projectJobActivity({ ...job(), batchSummary: { ...job().batchSummary!, total: 2 } }, jobItems, identity);
     const initial = seriesPreparationStateFixtureV1();
