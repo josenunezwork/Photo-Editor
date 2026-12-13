@@ -7,6 +7,7 @@ import { RECORDED_AUTOMATIONS_STORAGE_KEY } from '@/lib/automation/recorded/reco
 import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 
 import { PROJECT_RUN_AUTOMATION_COPY, projectRunAutomationChoicesV1 } from './projectRunAutomationModel';
+import { projectRunAutomationUnreadableRowsCopy } from './projectRunAutomationCopy';
 import { projectRunAutomationRouteV1 } from './projectRunAutomationRoute';
 import { ProjectRunAutomationPicker } from './ProjectRunAutomationPicker';
 
@@ -83,5 +84,31 @@ describe('project Run Automation… routing', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Brighten' }));
     expect(onRoute).toHaveBeenCalledWith({ route: 'role-method', repeatGoal: 'Brighten' });
     expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(/can't be opened in this version/)).toBeNull();
+  });
+
+  it('counts skipped rows in plain words', () => {
+    expect(projectRunAutomationUnreadableRowsCopy(1)).toBe("1 saved automation can't be opened in this version.");
+    expect(projectRunAutomationUnreadableRowsCopy(2)).toBe("2 saved automations can't be opened in this version.");
+  });
+
+  it('shows one quiet line when rows were skipped, next to the readable ones', async () => {
+    const storage = storageWith([{ bad: true }, roleOnly, { id: 'future', schema: 'recorded-automation-v9' }]);
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storage} />);
+    expect(await screen.findByRole('button', { name: 'Brighten' })).toBeTruthy();
+    expect(screen.getByText(projectRunAutomationUnreadableRowsCopy(2))).toBeTruthy();
+    expect(screen.queryByText(PROJECT_RUN_AUTOMATION_COPY.empty)).toBeNull();
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(storage.removeItem).not.toHaveBeenCalled();
+  });
+
+  it('only unreadable rows: says they can\'t be opened, not that nothing is saved', async () => {
+    const storage = storageWith([{ bad: true }]);
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storage} />);
+    expect(await screen.findByText(projectRunAutomationUnreadableRowsCopy(1))).toBeTruthy();
+    expect(screen.queryByText(PROJECT_RUN_AUTOMATION_COPY.empty)).toBeNull();
+    expect(screen.queryByRole('button', { name: PROJECT_RUN_AUTOMATION_COPY.openInEditor })).toBeNull();
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(storage.removeItem).not.toHaveBeenCalled();
   });
 });
