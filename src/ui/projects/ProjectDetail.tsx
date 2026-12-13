@@ -2463,9 +2463,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           setRunAutomationOpen(false);
           void handleOpenDocument(runAutomationEditorPhoto);
         } : undefined}
-        onRoute={({ repeatGoal }) => {
+        onRoute={({ route, repeatGoal, automationId }) => {
           setRunAutomationOpen(false);
-          setMethodsOpen({ reviewJobId: null, repeatGoal });
+          setMethodsOpen({ reviewJobId: null, repeatGoal, ...(route === 'recipe-batch' ? { recipeAutomationId: automationId } : {}) });
         }} /></Suspense> : null}
       {duplicatesOpen && duplicateReview ? <Suspense fallback={null}>
         <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
@@ -2493,7 +2493,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         const back = stripReturn.current ?? takeCatalogueCheckReturn(project.id, methodsOpen.reviewJobId);
         setMethodsOpen(null);
         if (back && active?.id !== back.jobId) { returnedStrip.current = back.jobId; setCheckStrip(back); }
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} reviewPhotoId={methodsOpen.reviewPhotoId} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} recipeAutomationId={methodsOpen.recipeAutomationId} reviewSection={methodsOpen.reviewSection} reviewPhotoId={methodsOpen.reviewPhotoId} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
         onLookSettings={settings => setLookProposalAdopt(current => ({ id: (current?.id ?? 0) + 1, settings }))}
         onLooksChanged={onLooksChanged}
         onReviewJob={(jobId, nextTargets) => setMethodsOpen({

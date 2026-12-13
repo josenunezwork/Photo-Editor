@@ -48,6 +48,8 @@ export type ProjectMethodReviewSection = 'progress' | 'ready' | 'stopped' | 'che
 
 export interface OpenProjectMethodsFlow {
   readonly repeatGoal?: string;
+  /** Run Automation… chose a recipe-batch recorded automation: its id (names are not unique). */
+  readonly recipeAutomationId?: string;
   readonly reviewJobId: string | null;
   readonly reviewSection?: ProjectMethodReviewSection;
   /** With `reviewSection: 'checks'`: Review opens on this photo's card (the one the check strip showed). */
