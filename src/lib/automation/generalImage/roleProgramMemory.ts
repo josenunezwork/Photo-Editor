@@ -1448,7 +1448,9 @@ export function createProgramMemoryStore(
           || compiled.program.post.length > 0;
         const hasAmbiguityOrIncompatible =
           (compiled.ambiguousRoles?.length ?? 0) > 0
-          || (compiled.incompatibleParameters?.length ?? 0) > 0;
+          || (compiled.incompatibleParameters?.length ?? 0) > 0
+          // A fixed place that could not be placed: the layer or its protection was dropped, so never replay it.
+          || (compiled.boxHolds?.length ?? 0) > 0;
         if (!hasCompiledWork || hasAmbiguityOrIncompatible || compiled.missingRequiredRoles.length > 0) {
           if (sameCheckedIntent) {
             scoredNear.push(Object.freeze({ entry, matchKind: 'near', score, matchedRoles, compiled, referenceOnly: true }));

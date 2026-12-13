@@ -1371,25 +1371,37 @@ export function parseDoubt(value: unknown): Doubt | null {
   });
 }
 
-function matteCarriesRect(expr: MatteExpr): boolean {
-  if ('rect' in expr) return true;
-  if ('union' in expr) return expr.union.some(matteCarriesRect);
-  if ('intersect' in expr) return expr.intersect.some(matteCarriesRect);
-  if ('minus' in expr) return expr.minus.some(matteCarriesRect);
-  if ('ring' in expr) return matteCarriesRect(expr.ring);
-  if ('holesOf' in expr) return matteCarriesRect(expr.holesOf);
-  if ('not' in expr) return matteCarriesRect(expr.not);
-  return false;
+function collectRects(expr: MatteExpr, out: NormRect[]): NormRect[] {
+  if ('rect' in expr) out.push(expr.rect);
+  else if ('union' in expr) for (const item of expr.union) collectRects(item, out);
+  else if ('intersect' in expr) for (const item of expr.intersect) collectRects(item, out);
+  else if ('minus' in expr) for (const item of expr.minus) collectRects(item, out);
+  else if ('ring' in expr) collectRects(expr.ring, out);
+  else if ('holesOf' in expr) collectRects(expr.holesOf, out);
+  else if ('not' in expr) collectRects(expr.not, out);
+  return out;
 }
 
 /**
- * True when a layer's `where`/`protect` or the reframe subject holds a `{ rect }` leaf. Model replies never parse with
- * a rect, so a program carrying one was compiled on-device (role method, recorded automation): its host re-parses may
- * pass `allowRect`, and a program without one keeps refusing it.
+ * Every `{ rect }` leaf in a layer's `where`/`protect`. The reframe subject is not read: `parseReframeSpec` never admits
+ * a rect, so a program with one there is refused by every parse and cannot reach a host re-parse.
+ */
+export function layerProgramRectLeaves(program: LayerProgram): readonly NormRect[] {
+  const out: NormRect[] = [];
+  for (const layer of [...program.pre, ...program.post]) {
+    collectRects(layer.where, out);
+    if (layer.protect) collectRects(layer.protect, out);
+  }
+  return out;
+}
+
+/**
+ * True when a layer's `where`/`protect` holds a `{ rect }` leaf. Model replies never parse with a rect, so a program
+ * carrying one was compiled on-device (role method, recorded automation): its host re-parses may pass `allowRect`,
+ * and a program without one keeps refusing it.
  */
 export function layerProgramCarriesRect(program: LayerProgram): boolean {
-  return [...program.pre, ...program.post].some(layer => matteCarriesRect(layer.where) || Boolean(layer.protect && matteCarriesRect(layer.protect)))
-    || Boolean(program.reframe && 'subject' in program.reframe && program.reframe.subject && matteCarriesRect(program.reframe.subject));
+  return layerProgramRectLeaves(program).length > 0;
 }
 
 /** Parses a whole program; pass `{ allowRect: true }` only for a host-compiled program (see `LayerProgramParseOptions`). */

@@ -1365,7 +1365,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             });
             const hasCompiledWork =
               compiled.program.pre.length > 0 || compiled.program.reframe !== null || compiled.program.post.length > 0;
-            if (compiled.missingRequiredRoles.length === 0 && hasCompiledWork) {
+            if (compiled.missingRequiredRoles.length === 0 && !compiled.boxHolds?.length && hasCompiledWork) {
               compiledOpenProgram = compiled.program;
             }
           }
