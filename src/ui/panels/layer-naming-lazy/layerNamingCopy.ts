@@ -2,8 +2,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYER_NAMING_COPY = {
   title: 'Rename Selected Layers',
-  description: 'Review every explicitly selected member from top to bottom. Each name is a draft until Rename Layers.',
-  behavior: 'Selecting a group includes only that group. Explicitly selected children have their own fields. Hidden, collapsed and locked layers can be named here.',
+  description: 'Every selected layer, top to bottom. Nothing changes until you choose Rename Layers.',
+  behavior: 'A selected group renames only the group. Hidden and locked layers can be renamed here.',
   nameHint: 'Leading and trailing spaces are removed from edited names. Duplicate names are allowed. Existing unedited names stay exact.',
   baseName: 'Base name',
   basePlaceholder: 'For example, Cleanup',
@@ -19,10 +19,10 @@ export const LAYER_NAMING_COPY = {
   close: 'Cancel',
   done: 'Close',
   apply: 'Rename Layers',
-  invalid: 'The exact selected members and their ancestry could not be reviewed. Close this review and inspect Layers before trying again.',
+  invalid: 'The selected layers could not be read. Close this and check Layers before trying again.',
   blank: 'Every proposed name must contain text before renaming.',
   blankBase: 'Enter a base name before numbering the drafts.',
-  selection: (count: number) => countNoun(count, 'explicitly selected member'),
+  selection: (count: number) => countNoun(count, 'selected layer'),
   identity: (id: string) => `Layer ID: ${id}`,
   field: (path: string, id: string) => `Proposed name for ${path} (${id})`,
   numbered: (base: string, index: number) => `${base} ${index + 1}`,

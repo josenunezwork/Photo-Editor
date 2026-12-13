@@ -47,3 +47,20 @@ it('offers the mask-copy operation without a drag gesture', () => {
     expect(copy).toHaveBeenCalledExactlyOnceWith(source.id, destination.id);
   } finally { useEditorStore.setState({ copyLayerMask: original }); }
 });
+
+it('draws close and link as icon buttons that keep their names', () => {
+  const document = createBlankDocument(2, 2, 'white');
+  document.layers[0]!.hasMask = true;
+  useEditorStore.getState().setDocument(document);
+  const layer = document.layers[0]!;
+  render(<MaskProperties layer={layer} documentId={document.id} maskActive />);
+  fireEvent.click(screen.getByText(COPY.properties));
+  const close = screen.getByRole('button', { name: COPY.close });
+  expect(close.getAttribute('title')).toBe(COPY.close);
+  expect(close.textContent).toBe('');
+  const name = layer.maskLinked ? COPY.linked : COPY.unlinked;
+  const link = screen.getByRole('button', { name });
+  expect(link.getAttribute('title')).toBe(name);
+  expect(link.textContent).toBe('');
+  expect(link.querySelector('svg')).not.toBeNull();
+});
