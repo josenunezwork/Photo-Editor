@@ -107,6 +107,18 @@ function boxWhere(binding: BoxBinding): RoleMatteExpr {
   return binding.of === 'canvas' ? { box } : { box, of: { role: binding.of.role } };
 }
 
+/** The same expression with every plain subject reference asking for exactly one product. */
+function oneSubjectV1(expr: RoleMatteExpr): RoleMatteExpr {
+  if ('role' in expr) return expr.role === 'subject' && expr.selection === undefined ? { ...expr, selection: 'one' } : expr;
+  if ('union' in expr) return { ...expr, union: expr.union.map(oneSubjectV1) };
+  if ('intersect' in expr) return { ...expr, intersect: expr.intersect.map(oneSubjectV1) };
+  if ('minus' in expr) return { ...expr, minus: [oneSubjectV1(expr.minus[0]), expr.minus[1]] };
+  if ('ring' in expr) return { ...expr, ring: oneSubjectV1(expr.ring) };
+  if ('holesOf' in expr) return { ...expr, holesOf: oneSubjectV1(expr.holesOf) };
+  if ('box' in expr && expr.of) return { ...expr, of: oneSubjectV1(expr.of) as typeof expr.of };
+  return expr;
+}
+
 /** True when a role expression carries a `box` measured on a part (`of`). */
 function hasPartBox(expr: unknown): boolean {
   if (Array.isArray(expr)) return expr.some(hasPartBox);
@@ -228,6 +240,25 @@ export function storedCompiledV1(plan: RecordedCompiledPlanV1): RecordedCompiled
 
 const TONE_TYPES = new Set<string>(['exposure', 'brightness-contrast', 'levels', 'curves', 'shadows-highlights']);
 
+/**
+ * The plan's holds once a frame constraint set the output grid: a post-frame canvas box is judged thin on that grid
+ * (held there, kept when only the recorded grid was too small). Without a resized frame the holds are unchanged.
+ */
+function unrepeatableOnFrameV1(
+  plan: RecordedCompiledPlanV1,
+  boxLayers: readonly RecordedBoxLayerV1[],
+  frame: RoleReframeSpec | null,
+): readonly RecordedUnrepeatableV1[] {
+  if (frame?.kind !== 'frame') return plan.unrepeatable;
+  const postIds = new Set(plan.roleProgram?.post.map((layer) => layer.id) ?? []);
+  const thin = new Set(boxLayers
+    .filter((box) => postIds.has(box.layer.id) && box.binding.of === 'canvas' && boxTooThinV1(box.binding, frame))
+    .map((box) => box.stepId));
+  const kept = plan.unrepeatable.filter((entry) => !(entry.why === 'thin' && boxLayers.some((box) => box.stepId === entry.stepId)));
+  const held = new Set(kept.map((entry) => entry.stepId));
+  return [...kept, ...[...thin].filter((stepId) => !held.has(stepId)).map((stepId) => ({ stepId, reason: 'box-too-thin' as const, why: 'thin' as const }))];
+}
+
 /** Turns typed constraints into holds, policies and binding overrides. Unknown targets are reported, never guessed. */
 export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: readonly RecordedConstraintV1[]): RecordedCompiledPlanV1 {
   const program = plan.roleProgram ? copy(plan.roleProgram) : null;
@@ -240,6 +271,7 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
   const holds: RecordedHoldConstraintV1[] = [...plan.holds];
   const ignored: RecordedConstraintV1[] = [...plan.ignoredConstraints];
   let frameResized = false;
+  const pinHeld: RecordedUnrepeatableV1[] = [];
   const layerIdOf = (stepId: string): string | null => plan.layerSteps.find((entry) => entry.stepId === stepId)?.layerId ?? null;
   const mapLayer = (layerId: string, change: (layer: RoleLayer) => RoleLayer | null): boolean => {
     let hit = false;
@@ -259,6 +291,12 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
     switch (constraint.kind) {
       case 'hold-if':
         holds.push(constraint);
+        // Carried into the program too, so a role method (which never sees `holds`) asks for exactly one product.
+        if (constraint.role === 'subject') {
+          const one = (layer: RoleLayer): RoleLayer => ({ ...layer, where: oneSubjectV1(layer.where) }) as RoleLayer;
+          pre = pre.map(one);
+          post = post.map(one);
+        }
         break;
       case 'policy': {
         const { kind: _kind, ...rules } = constraint;
@@ -307,6 +345,13 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
         }
         const boxIndex = boxLayers.findIndex((entry) => entry.stepId === constraint.stepId);
         if (boxIndex >= 0 && binding.kind === 'relative-box') {
+          // After a frame only a canvas box has a grid to land on (the compiler holds a part box there): a pin that
+          // moves a post-frame box onto a part holds the step instead of running it at the part's old place.
+          const afterFrame = plan.reframeStepId !== null && post.some((layer) => layer.id === boxLayers[boxIndex]!.layer.id);
+          if (afterFrame && binding.of !== 'canvas') {
+            pinHeld.push({ stepId: constraint.stepId, reason: 'cannot-repeat', why: 'after-frame' });
+            break;
+          }
           boxLayers = boxLayers.map((entry, index) => index === boxIndex ? { ...entry, binding: copy(binding) } : entry);
           const layerId = boxLayers[boxIndex]!.layer.id;
           mapLayer(layerId, (layer) => ({ ...layer, where: boxWhere(binding) }) as RoleLayer);
@@ -331,9 +376,7 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
     boxLayers,
     // A box held as thin on the recorded frame's grid only (it stayed in the program) is judged by the binder on the
     // constrained output instead.
-    unrepeatable: frameResized
-      ? plan.unrepeatable.filter((entry) => !(entry.why === 'thin' && plan.boxLayers.some((box) => box.stepId === entry.stepId)))
-      : plan.unrepeatable,
+    unrepeatable: [...unrepeatableOnFrameV1(plan, boxLayers, frameResized ? reframe : null), ...pinHeld],
     holds,
     ignoredConstraints: ignored,
   };

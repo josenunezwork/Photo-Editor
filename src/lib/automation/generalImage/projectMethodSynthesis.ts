@@ -136,7 +136,8 @@ export function projectRoleProgram(value: unknown): RoleProgram | null {
   // A framed method is checked per stage (`pre` on the source grid, `post` on the output grid); without a frame,
   // `post` layers would share the source grid with `pre` and have no stage boundary to check against.
   if (program.post.length && !program.reframe) return null;
-  if (program.policies.toneSync === 'set-median') return null;
+  // A set-median tone sync is carried, not refused: each tone layer keeps its recorded adjustment and matches the set's
+  // median exposure when the run supplies one (a single photo has no set, so it runs as recorded, as on Try on).
   return program;
 }
 
