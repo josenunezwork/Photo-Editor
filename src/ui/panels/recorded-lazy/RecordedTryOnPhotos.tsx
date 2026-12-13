@@ -68,9 +68,23 @@ function Thumb({ label, pixels }: { label: string; pixels: { width: number; heig
 }
 
 /** "Try on 3 photos": before/after thumbnails and a ✓ or ✗ with its reason per step. Nothing is saved. */
-export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhotoV1 }: {
+/** A photo that has not opened by then counts as unreadable, so Try always finishes. */
+export const RECORDED_TRY_DECODE_TIMEOUT_MS = 20_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(RECORDED_REPLAY_DRAFT_COPY.unreadable)), ms);
+    promise.then(
+      (value) => { window.clearTimeout(timer); resolve(value); },
+      (error: unknown) => { window.clearTimeout(timer); reject(error instanceof Error ? error : new Error(String(error))); },
+    );
+  });
+}
+
+export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhotoV1, decodeTimeoutMs = RECORDED_TRY_DECODE_TIMEOUT_MS }: {
   automation: RecordedAutomationV1;
   decode?: (file: File) => Promise<RecordedReplayDraftInputV1>;
+  decodeTimeoutMs?: number;
 }) {
   const { state, tryOn } = useRecordedReplayDraft(automation);
   const [unreadable, setUnreadable] = useState({ count: 0, of: 0 });
@@ -82,7 +96,7 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
     if (chosen.length === 0) return;
     setUnreadable({ count: 0, of: 0 });
     setOpening(chosen.length);
-    void Promise.allSettled(chosen.map((file) => decode(file))).then((results) => {
+    void Promise.allSettled(chosen.map((file) => withTimeout(decode(file), decodeTimeoutMs))).then((results) => {
       const inputs = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
       setOpening(0);
       setUnreadable({ count: results.length - inputs.length, of: results.length });

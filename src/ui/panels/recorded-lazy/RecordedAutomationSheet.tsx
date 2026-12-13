@@ -42,13 +42,34 @@ const RecordedTryOnPhotos = lazy(async () => ({ default: (await import('./Record
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
 const FIELD = 'focus-ring w-full rounded border border-border bg-input px-2 py-1 text-[12px] text-primary';
 
-function saveFile(text: string, fileName: string): void {
+type SaveFilePicker = (options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<{
+  createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }>;
+}>;
+
+/**
+ * Writes the file and resolves 'written' only once it is on disk; 'cancelled' when the person closes the picker.
+ * Without a save picker the browser download gives no word back, so that reports 'unknown' and the draft stays unsaved.
+ */
+async function saveFile(text: string, fileName: string): Promise<'written' | 'cancelled' | 'unknown'> {
+  const picker = (window as unknown as { showSaveFilePicker?: SaveFilePicker }).showSaveFilePicker;
+  if (typeof picker === 'function') {
+    try {
+      const handle = await picker({ suggestedName: fileName, types: [{ description: 'Automation', accept: { 'application/json': ['.json'] } }] });
+      const writable = await handle.createWritable();
+      await writable.write(text);
+      await writable.close();
+      return 'written';
+    } catch {
+      return 'cancelled';
+    }
+  }
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = fileName;
   anchor.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  return 'unknown';
 }
 
 function StepRow({ step, onBinding, onDelete, fixedPlace = false, suggestion = null, onUse, onIgnore }: {
@@ -111,7 +132,9 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const [steerText, setSteerText] = useState('');
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const [name, setName] = useState<string>(RECORDED_SHEET_COPY.defaultName);
-  const [message, setMessage] = useState<string | null>(null);
+  const [plainMessage, setPlainMessage] = useState<string | null>(null);
+  // A "saved" line holds only while the draft is still the one saved; any change after it clears the line.
+  const [savedLine, setSavedLine] = useState<{ text: string; draft: unknown } | null>(null);
   // The draft as last saved (to the app or a file); closing with anything else asks first.
   const [savedDraft, setSavedDraft] = useState<unknown>(null);
   const [confirmingClose, setConfirmingClose] = useState(false);
@@ -129,6 +152,9 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     [identity, name, steerText, steer.constraints, steps],
   );
   const automation = () => draft;
+  const setMessage = (text: string) => { setSavedLine(null); setPlainMessage(text); };
+  const setSavedMessage = (text: string, saved: unknown) => { setPlainMessage(null); setSavedLine({ text, draft: saved }); };
+  const message = savedLine ? (savedLine.draft === draft ? savedLine.text : null) : plainMessage;
 
   const save = () => {
     const current = automation();
@@ -136,7 +162,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     const text = RECORDED_STORAGE_COPY[result.status === 'stale' ? 'uncertain' : result.status];
     if (result.status === 'saved') {
       setSavedDraft(current);
-      setMessage(text + ' ' + RECORDED_SHEET_COPY.savedWhere);
+      setSavedMessage(text + ' ' + RECORDED_SHEET_COPY.savedWhere, current);
     } else {
       setMessage(text);
     }
@@ -148,9 +174,14 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
       setMessage(RECORDED_SHEET_COPY.fileRefused);
       return;
     }
-    saveFile(text, recordedAutomationFileNameV1(current.name));
-    setSavedDraft(current);
-    setMessage(RECORDED_SHEET_COPY.fileSaved);
+    void saveFile(text, recordedAutomationFileNameV1(current.name)).then((outcome) => {
+      if (outcome === 'written') {
+        setSavedDraft(current);
+        setSavedMessage(RECORDED_SHEET_COPY.fileSaved, current);
+      } else {
+        setMessage(outcome === 'cancelled' ? RECORDED_SHEET_COPY.fileCancelled : RECORDED_SHEET_COPY.fileDownloaded);
+      }
+    });
   };
 
   const unsaved = steps.length > 0 && savedDraft !== draft;

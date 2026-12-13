@@ -56,6 +56,8 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   'document-changed': 'The recording stopped because another photo was opened.',
   'history-rewound': 'The recording stopped because steps before it were undone.',
   fileSaved: 'Automation file saved',
+  fileCancelled: 'Not saved to a file.',
+  fileDownloaded: 'Download started. Check it arrived; closing still asks until you Save.',
   fileRefused: 'This automation could not be written to a file.',
   discardQuestion: 'Discard these recorded steps? They have not been saved.',
   discard: 'Discard',
@@ -90,6 +92,15 @@ export const RECORDED_ASK_MODEL_COPY = Object.freeze({
   body: 'Some steps could go more than one way. Until they are decided, they repeat exactly as recorded.',
   onDevice: 'Nothing has been sent yet. You can save without sending.',
 } as const);
+
+/** The line beside Send: true before, during and after a send from this card. */
+export function askSentNoteV1(phase: 'never' | 'sending' | 'sent', recipient: string | null): string {
+  if (phase === 'never') return RECORDED_ASK_MODEL_COPY.onDevice;
+  const to = recipient ? ' to ' + recipient : '';
+  return phase === 'sending'
+    ? 'Sending' + to + ' now: the text above is leaving this computer.'
+    : 'Sent' + to + '. The text above was sent. You can save without sending again.';
+}
 
 export function startRecordedSessionV1(documentId: string, undoStack: readonly Command[]): RecordedSessionV1 {
   return { documentId, startIndex: undoStack.length, anchor: undoStack[undoStack.length - 1] ?? null };

@@ -19,6 +19,7 @@ import {
 import { RECORDED_PICTURE_COPY } from './recordedPictureCopy';
 import {
   RECORDED_ASK_MODEL_COPY,
+  askSentNoteV1,
   RECORDED_ASK_SEND_COPY,
   RECORDED_CHECK_COPY,
   askModelCardTitleV1,
@@ -74,6 +75,8 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [packet, setPacket] = useState<RecordedCompilePacketV1 | null | 'refused'>(null);
   const [busy, setBusy] = useState(false);
+  // Whether anything has left this card, so the line beside Send never claims nothing was sent after a send.
+  const [sentOnce, setSentOnce] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   const [withPicture, setWithPicture] = useState(false);
@@ -140,6 +143,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
     const controller = new AbortController();
     abort.current = controller;
     setBusy(true);
+    setSentOnce(true);
     setMessage(null);
     void compileUndecidedStepsWithModelV1({
       automation, packet, grant, source, ai, runId, documentId, signal: controller.signal,
@@ -217,7 +221,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
           </div>
         </>
       ) : null}
-      <p className="text-[11px] text-secondary">{RECORDED_ASK_MODEL_COPY.onDevice}</p>
+      <p className="text-[11px] text-secondary">{askSentNoteV1(busy ? 'sending' : sentOnce ? 'sent' : 'never', source?.label ?? null)}</p>
       {message ? <p className="text-[11px] text-secondary" role="status">{message}</p> : null}
     </section>
   );

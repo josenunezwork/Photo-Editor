@@ -10,7 +10,7 @@ import {
   type RecordedSteerModelChipV1,
 } from '@/lib/automation/recorded/recordedModelCompile';
 
-import { RECORDED_ASK_MODEL_COPY, RECORDED_ASK_SEND_COPY, RECORDED_STEER_ASK_COPY, type RecordedKeptModelRuleV1 } from './recordedSheetModel';
+import { askSentNoteV1, RECORDED_ASK_SEND_COPY, RECORDED_STEER_ASK_COPY, type RecordedKeptModelRuleV1 } from './recordedSheetModel';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
@@ -39,6 +39,8 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }
   const { sources, ai } = useRecordedAskSourcesV1();
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Whether anything has left this card, so the line beside Send never claims nothing was sent after a send.
+  const [sentOnce, setSentOnce] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [offered, setOffered] = useState<readonly RecordedSteerModelChipV1[]>([]);
   const abort = useRef<AbortController | null>(null);
@@ -55,6 +57,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }
     const controller = new AbortController();
     abort.current = controller;
     setBusy(true);
+    setSentOnce(true);
     setMessage(null);
     setOffered([]);
     void askModelToUnderstandSteerV1({ automation, phrases, grant, source, ai, runId, documentId, signal: controller.signal })
@@ -119,7 +122,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep }
           })}
         </ul>
       ) : null}
-      <p className="text-[11px] text-secondary">{RECORDED_ASK_MODEL_COPY.onDevice}</p>
+      <p className="text-[11px] text-secondary">{askSentNoteV1(busy ? 'sending' : sentOnce ? 'sent' : 'never', source?.label ?? null)}</p>
       {message ? <p className="text-[11px] text-secondary" role="status">{message}</p> : null}
     </section>
   );
