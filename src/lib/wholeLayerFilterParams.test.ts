@@ -20,7 +20,7 @@ import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilte
 import { resolveWholeLayerFilterParams } from '@/ui/canvas/pixelOps/wholeLayerFilterResolvedParams';
 import { EDITOR_COMMAND_PARAMETERS_V1 } from '@/lib/automation/recipe/editorCommands';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
-import { DENOISE_PHOTO_ACTION_COPY, photoActionOptionLabel, photoActionParamLabel } from './wholeLayerFilterCopy';
+import { DENOISE_PHOTO_ACTION_COPY, photoActionOptionLabel, photoActionParamLabel, photoActionParamUnit } from './wholeLayerFilterCopy';
 
 import {
   WHOLE_LAYER_FILTER_COMMAND_IDS,
@@ -144,12 +144,41 @@ describe('photoActionHistoryLabel', () => {
 
   it('keeps integers integral and trims float noise', () => {
     expect(photoActionHistoryLabel('surfaceBlur', 'Surface blur', { radius: 6 }))
-      .toBe('Surface blur (Radius 6)');
+      .toBe('Surface blur (Radius 6 px)');
     expect(photoActionHistoryLabel('crosshatchImage', 'Crosshatch', { lineWidth: 2.5 }))
-      .toBe('Crosshatch (Line width 2.5)');
+      .toBe('Crosshatch (Line width 2.5 px)');
     // A float that would otherwise print 15 digits of binary noise.
     expect(photoActionHistoryLabel('inkSketch', 'Ink sketch', { epsilon: 0.1 + 0.2 }))
-      .toBe('Ink sketch (Threshold 0.3)');
+      .toBe('Ink sketch (Threshold 30%)');
+  });
+
+  it('reads 0-1 parameters as whole percents, matching the dialog', () => {
+    expect(photoActionHistoryLabel('dehazeImage', 'Dehaze', { patchRadius: 7, omega: 0.8, smoothRadius: 12 }))
+      .toBe('Dehaze (Haze removal 80%)');
+    expect(photoActionHistoryLabel('cannyEdges', 'Canny', { highPercentile: 0.9, lowRatio: 0.25 }))
+      .toBe('Canny (Edge threshold 90%, Edge linking 25%)');
+  });
+
+  it('opts units in by name, never by range', () => {
+    // 0.05-0.25 looks like a fraction but is a diffusion step, not a share of anything.
+    expect(photoActionParamUnit('anisotropicSmooth', 'lambda')).toBeNull();
+    // Labelled 'Line width' but it is a ratio between two blurs.
+    expect(photoActionParamUnit('inkSketch', 'k')).toBeNull();
+    expect(photoActionParamUnit('dehazeImage', 'omega')).toBe('percent');
+    expect(photoActionParamUnit('medianDenoise', 'radius')).toBe('px');
+    expect(photoActionParamUnit('notAFilter', 'radius')).toBeNull();
+  });
+
+  it('declares percent only on parameters that live inside 0-1', () => {
+    for (const [method, table] of Object.entries(WHOLE_LAYER_FILTER_PARAMS)) {
+      for (const spec of table.params) {
+        if (photoActionParamUnit(method, spec.name) !== 'percent') continue;
+        expect(spec.kind, `${method}.${spec.name}`).toBe('number');
+        if (spec.kind !== 'number') continue;
+        expect(spec.min, `${method}.${spec.name}`).toBeGreaterThanOrEqual(0);
+        expect(spec.max, `${method}.${spec.name}`).toBeLessThanOrEqual(1);
+      }
+    }
   });
 
   it('reads booleans and enums as prose, not as a serialization', () => {
