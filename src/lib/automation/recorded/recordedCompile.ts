@@ -13,7 +13,13 @@
  * precondition before a draft is made.
  */
 
-import { compileRoleProgramToLayerProgram, parseRoleProgram, type RoleProgramCompileContext } from '@/lib/automation/generalImage/roleProgram';
+import {
+  compileRoleProgramToLayerProgram,
+  parseRoleProgram,
+  RECORDED_HOLD_ONE_TEMPLATE_ID,
+  subjectProductCountV1,
+  type RoleProgramCompileContext,
+} from '@/lib/automation/generalImage/roleProgram';
 import {
   ROLE_PROGRAM_LIMITS,
   ROLE_PROGRAM_SCHEMA,
@@ -368,7 +374,9 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
     }
   }
 
-  const roleProgram = buildProgram(program?.name ?? 'Recorded automation', pre, reframe, post, program?.queries ?? [], policies);
+  const built = buildProgram(program?.name ?? 'Recorded automation', pre, reframe, post, program?.queries ?? [], policies);
+  // A role method never sees `holds`: the program itself says it counts products, whatever its layers name.
+  const roleProgram = built && holds.some((hold) => hold.role === 'subject') ? { ...built, templateId: RECORDED_HOLD_ONE_TEMPLATE_ID } : built;
   return {
     ...plan,
     roleProgram: roleProgram ?? (pre.length || post.length || reframe ? plan.roleProgram : null),
@@ -539,7 +547,8 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
   for (const hold of plan.holds) {
     if (hold.role === 'person') {
       if (context.person) fail('*', 'has-person');
-    } else if (instancesOf(context, 'subject') > 1) {
+    } else if (subjectProductCountV1(photo.atlas) > 1) {
+      // Separate products (not parts): one part can hold two products, and a shadow or cap is not a second one.
       fail('*', 'more-than-one-product');
     }
   }
@@ -551,8 +560,10 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     const result = compileRoleProgramToLayerProgram(plan.roleProgram, compileContext);
     layerProgram = result.program;
     compiledBoxHolds = result.boxHolds ?? [];
-    const missing = new Set<RoleName>(result.missingRequiredRoles);
     const ambiguous = new Set<RoleName>(result.ambiguousRoles ?? []);
+    // The hold-one program marks two products as ambiguous and required: a step reads ambiguous, not missing.
+    const productsHeld = plan.roleProgram.templateId === RECORDED_HOLD_ONE_TEMPLATE_ID && ambiguous.has('subject') && rolePresent(context, 'subject');
+    const missing = new Set<RoleName>(result.missingRequiredRoles.filter((role) => !(productsHeld && role === 'subject')));
     const layers = [...plan.roleProgram.pre, ...plan.roleProgram.post];
     if (plan.holds.some((hold) => hold.role === 'subject') && ambiguous.has('subject') && !preconditions.some((entry) => entry.reason === 'more-than-one-product')) {
       fail('*', 'more-than-one-product');
@@ -562,7 +573,8 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
       if (!layer) continue;
       const { roles, one } = rolesIn(layer.where);
       const isMissing = [...roles].some((role) => missing.has(role) || !rolePresent(context, role));
-      const isAmbiguous = [...roles].some((role) => ambiguous.has(role)) || [...one].some((role) => instancesOf(context, role) > 1);
+      const isAmbiguous = [...roles].some((role) => ambiguous.has(role)) || [...one].some((role) => instancesOf(context, role) > 1)
+        || productsHeld;
       if (isMissing) fail(entry.stepId, 'part-missing');
       else if (isAmbiguous) fail(entry.stepId, 'part-ambiguous');
       else pass(entry.stepId);

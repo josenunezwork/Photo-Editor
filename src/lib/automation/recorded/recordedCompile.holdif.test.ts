@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { compileRoleProgramToLayerProgram } from '@/lib/automation/generalImage/roleProgram';
@@ -9,103 +8,176 @@ import { planRecordedReplayV1 } from './recordedReplay';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
 
-// Probe C of the steer audit, fixed: two products are two subject parts, or one subject part with two blobs.
-type Rect = readonly [number, number, number, number];
-function facts(size: number, parts: Readonly<Record<string, readonly Rect[]>>) {
-  const masks = new Map<string, Uint8Array>();
-  for (const [id, rects] of Object.entries(parts)) {
-    const mask = new Uint8Array(size * size);
-    for (const [x0, y0, x1, y1] of rects) for (let y = y0; y < y1; y++) mask.fill(255, y * size + x0, y * size + x1);
-    masks.set(id, mask);
+// The audit probe of rec-holdif, as asserting tests: 1000 px frames, one subject part per photo.
+const S = 1000;
+type Draw = (m: Uint8Array) => void;
+const rect = (x0: number, y0: number, x1: number, y1: number): Draw => (m) => {
+  for (let y = Math.max(0, y0); y < Math.min(S, y1); y++) m.fill(255, y * S + Math.max(0, x0), y * S + Math.min(S, x1));
+};
+const clear = (x0: number, y0: number, x1: number, y1: number): Draw => (m) => {
+  for (let y = Math.max(0, y0); y < Math.min(S, y1); y++) m.fill(0, y * S + Math.max(0, x0), y * S + Math.min(S, x1));
+};
+const ellipse = (cx: number, cy: number, rx: number, ry: number, inner = 0, gapDeg = 0): Draw => (m) => {
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = (x - cx) / rx, dy = (y - cy) / ry, d = Math.hypot(dx, dy);
+    if (d > 1 || d < inner) continue;
+    if (gapDeg > 0 && Math.abs(Math.atan2(dy, dx)) * 180 / Math.PI < gapDeg / 2) continue;
+    m[y * S + x] = 255;
   }
+};
+const dropout = (keep: number, block: number): Draw => (m) => {
+  let seed = 12345;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let by = 0; by < S; by += block) for (let bx = 0; bx < S; bx += block) if (rnd() > keep) clear(bx, by, bx + block, by + block)(m);
+};
+const mask = (...draws: Draw[]) => { const m = new Uint8Array(S * S); for (const d of draws) d(m); return m; };
+
+function facts(parts: Readonly<Record<string, Uint8Array>>) {
+  const masks = new Map(Object.entries(parts));
   const ids = [...masks.keys()];
   const atlas: PartAtlas = {
-    workingSize: { width: size, height: size }, nativeSize: { width: size, height: size },
+    workingSize: { width: S, height: S }, nativeSize: { width: S, height: S },
     getMask: (ref) => ('part' in ref ? masks.get(ref.part) ?? null : null),
     isReliable: () => true, listPicks: () => ids.map((_, i) => i + 1), listParts: () => ids, getPartMeta: () => null,
   };
-  const document = { width: size, height: size, layers: [{ type: 'raster' as const, visible: true, opacity: 1, blendMode: 'normal', offset: { x: 0, y: 0 }, size: { width: size, height: size } }] };
+  const document = { width: S, height: S, layers: [{ type: 'raster' as const, visible: true, opacity: 1, blendMode: 'normal', offset: { x: 0, y: 0 }, size: { width: S, height: S } }] };
   return { sourceSha256: 'd'.repeat(64), atlas, context: buildRecordedStepContextV1(document, null, atlas) };
 }
-const brighten = {
-  id: 's1', say: 'Brighten the product', from: { historyIndex: 1, producer: 'operator-add-adjustment' }, kind: 'role-layer',
-  literal: { id: 's1', kind: 'adjust', intent: 'Brighten', where: { role: 'subject' }, node: { type: 'brightness-contrast', params: { brightness: 0.4 } } },
-  binding: { kind: 'role', where: { role: 'subject' } }, status: 'decided',
-} as unknown as RecordedStepV1;
-const automationOf = (steps: readonly RecordedStepV1[], constraints: readonly RecordedConstraintV1[] = [], name = 'Steered'): RecordedAutomationV1 =>
+const stepWhere = (where: unknown) => ({
+  id: 's1', say: 'Brighten', from: { historyIndex: 1, producer: 'operator-add-adjustment' }, kind: 'role-layer',
+  literal: { id: 's1', kind: 'adjust', intent: 'Brighten', where, node: { type: 'brightness-contrast', params: { brightness: 0.4 } } },
+  binding: { kind: 'role', where }, status: 'decided',
+}) as unknown as RecordedStepV1;
+const automationOf = (steps: readonly RecordedStepV1[], constraints: readonly RecordedConstraintV1[], name: string): RecordedAutomationV1 =>
   ({ schema: 'recorded-automation-v1', id: 'a-' + name, name, createdAt: '2026-12-12T00:00:00.000Z', steer: null, constraints, steps });
 function storageWith(rows: readonly RecordedAutomationV1[]) {
   const map = new Map([[RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify(rows)]]);
   return { getItem: (key: string) => map.get(key) ?? null, setItem: vi.fn(), removeItem: vi.fn() };
 }
-
 const HOLD = { kind: 'hold-if', role: 'subject', count: 'more-than-one' } as RecordedConstraintV1;
-const held = automationOf([brighten], [HOLD], 'Hold');
-const plain = automationOf([brighten], [], 'Hold');
+const held = automationOf([stepWhere({ role: 'subject' })], [HOLD], 'Hold');
+const plain = automationOf([stepWhere({ role: 'subject' })], [], 'Plain');
 
-const PHOTOS = {
-  twoParts: () => facts(256, { subject: [[8, 8, 72, 72]], product: [[150, 150, 220, 220]] }),
-  twoBlobs: () => facts(256, { subject: [[8, 8, 72, 72], [150, 150, 220, 220]] }),
-  single: () => facts(256, { subject: [[40, 40, 200, 200]] }),
-  withHole: () => facts(256, { subject: [[40, 40, 200, 80], [40, 160, 200, 200], [40, 80, 80, 160], [160, 80, 200, 160]] }),
-  thinGap: () => facts(256, { subject: [[40, 40, 119, 200], [121, 40, 200, 200]] }),
-  specks: () => facts(256, { subject: [[40, 40, 200, 200], [4, 4, 7, 7], [240, 10, 243, 13], [10, 240, 12, 242]] }),
-} as const;
+type Photo = ReturnType<typeof facts>;
+const tryOn = (a: RecordedAutomationV1, p: Photo) => planRecordedReplayV1(compileRecordedForReplayV1(a), p);
+const project = (a: RecordedAutomationV1, p: Photo) =>
+  recordedRoleProgramsNamedV1(a.name, storageWith([a])).map((row) =>
+    compileRoleProgramToLayerProgram(row.program, { sourceSha256: p.sourceSha256, atlas: p.atlas, tier: 'browser-only' }));
+const projectHeld = (a: RecordedAutomationV1, p: Photo) => {
+  const results = project(a, p);
+  expect(results.length).toBeGreaterThan(0);
+  return results.map((r) => (r.ambiguousRoles ?? []).includes('subject') && r.missingRequiredRoles.includes('subject'));
+};
 
-const projectAmbiguous = (automation: RecordedAutomationV1, photo: ReturnType<typeof facts>) =>
-  recordedRoleProgramsNamedV1(automation.name, storageWith([automation])).map((row) =>
-    compileRoleProgramToLayerProgram(row.program, { sourceSha256: photo.sourceSha256, atlas: photo.atlas, tier: 'browser-only' }));
+const body = rect(300, 200, 700, 700);
+// Every shape is one product as a person would count it.
+const SINGLE: Readonly<Record<string, () => Uint8Array>> = {
+  'ring thick': () => mask(ellipse(500, 500, 400, 400, 0.75)),
+  'ring thin 10px': () => mask(ellipse(500, 500, 400, 400, 0.975)),
+  'ring thin 4px (wire hoop)': () => mask(ellipse(500, 500, 400, 400, 0.99)),
+  'ring thin 2px': () => mask(ellipse(500, 500, 400, 400, 0.995)),
+  'C-shape thick': () => mask(ellipse(500, 500, 400, 400, 0.7, 60)),
+  'C-shape thin 10px': () => mask(ellipse(500, 500, 400, 400, 0.975, 60)),
+  'pan + 6px handle': () => mask(ellipse(300, 500, 200, 200), rect(480, 497, 950, 503)),
+  'broom: head + 4px stick': () => mask(rect(350, 800, 650, 950), rect(498, 50, 502, 800)),
+  'dumbbell 4px bar': () => mask(ellipse(200, 500, 150, 150), ellipse(800, 500, 150, 150), rect(340, 498, 660, 502)),
+  'dumbbell 12px bar': () => mask(ellipse(200, 500, 150, 150), ellipse(800, 500, 150, 150), rect(340, 494, 660, 506)),
+  'headphones (6px band + 2 cups)': () => mask(ellipse(500, 500, 350, 350, 0.983), clear(0, 500, S, S), ellipse(160, 560, 80, 110), ellipse(840, 560, 80, 110)),
+  'cup + saucer touching': () => mask(rect(350, 300, 650, 600), rect(250, 600, 750, 640)),
+  'cup + saucer gap 30px': () => mask(rect(350, 300, 650, 570), rect(250, 600, 750, 640)),
+  'cup + saucer gap 50px': () => mask(rect(350, 300, 650, 550), rect(250, 600, 750, 640)),
+  'U-shape, base out of frame': () => mask(rect(200, 400, 350, 1000), rect(650, 400, 800, 1000)),
+  'arch crossing top edge': () => mask(ellipse(500, 0, 400, 500, 0.7), rect(0, 0, 1000, 150)),
+  'ring half off left edge': () => mask(ellipse(0, 500, 400, 400, 0.75)),
+  'glass: 40% pixel dropout': () => mask(rect(400, 100, 600, 900), dropout(0.6, 1)),
+  'glass: 50% dropout in 20px blocks': () => mask(rect(400, 100, 600, 900), dropout(0.5, 20)),
+  'glass: 50% dropout in 60px blocks': () => mask(rect(380, 100, 620, 900), dropout(0.5, 60)),
+  'glass: only cap + label': () => mask(rect(420, 100, 580, 200), rect(400, 500, 600, 750)),
+  'glass: outline only 8px': () => mask(rect(400, 100, 600, 900), clear(408, 108, 592, 892)),
+  'product + shadow (gap 80px)': () => mask(body, ellipse(500, 820, 250, 40)),
+  'product + small shadow (gap 80px)': () => mask(body, ellipse(500, 800, 100, 20)),
+  'product + reflection (gap 10px)': () => mask(body, rect(300, 710, 700, 900)),
+  'product + reflection (gap 40px)': () => mask(body, rect(300, 740, 700, 900)),
+  'product + detached 5% tag (gap 60px)': () => mask(body, rect(760, 200, 860, 300)),
+  'single block': () => mask(body),
+};
+// Two real separate products: each at least a quarter of the larger, the gap wider than the bridge.
+const TWO: Readonly<Record<string, () => Uint8Array>> = {
+  'two equal products': () => mask(rect(100, 300, 400, 700), rect(600, 300, 900, 700)),
+  'large + quarter-size product, gap 120px': () => mask(rect(100, 300, 400, 700), rect(520, 400, 680, 600)),
+};
 
-describe('hold if more than one product', () => {
-  for (const name of ['twoParts', 'twoBlobs'] as const) {
-    it(`holds ${name} on Try-on and on the project role-method`, () => {
-      const photo = PHOTOS[name]();
-      expect(planRecordedReplayV1(compileRecordedForReplayV1(held), photo).status).toBe('held');
-      const compiled = projectAmbiguous(held, photo);
-      expect(compiled.length).toBeGreaterThan(0);
-      for (const result of compiled) expect(result.ambiguousRoles ?? []).toContain('subject');
+describe('hold if more than one product: one product with an odd shape is never held', () => {
+  for (const [name, draw] of Object.entries(SINGLE)) {
+    it(name, () => {
+      const photo = facts({ subject: draw() });
+      expect(tryOn(held, photo).status).not.toBe('held');
+      expect(projectHeld(held, photo)).not.toContain(true);
+    });
+  }
+});
+
+describe('hold if more than one product: two separate products are held', () => {
+  for (const [name, draw] of Object.entries(TWO)) {
+    it(name, () => {
+      const photo = facts({ subject: draw() });
+      const plan = tryOn(held, photo);
+      expect(plan.status).toBe('held');
+      // F4: the step reason reads ambiguous (there are two), never missing.
+      const holds = plan.status === 'held' ? plan.holds : [];
+      expect(holds).toContainEqual({ stepId: '*', reason: 'more-than-one-product' });
+      expect(holds.map((h) => h.reason)).not.toContain('part-missing');
+      expect(holds).toContainEqual({ stepId: 's1', reason: 'part-ambiguous' });
+      expect(projectHeld(held, photo).every(Boolean)).toBe(true);
     });
   }
 
-  for (const name of ['single', 'withHole', 'thinGap', 'specks'] as const) {
-    it(`does not hold one product (${name})`, () => {
-      const photo = PHOTOS[name]();
-      expect(planRecordedReplayV1(compileRecordedForReplayV1(held), photo).status).not.toBe('held');
-      for (const result of projectAmbiguous(held, photo)) expect(result.ambiguousRoles ?? []).not.toContain('subject');
-    });
-  }
-
-  it('the hold is visible in the role-method program and absent without it', () => {
-    const withHold = recordedRoleProgramsNamedV1('Hold', storageWith([held])).map((r) => r.program);
-    const without = recordedRoleProgramsNamedV1('Hold', storageWith([plain])).map((r) => r.program);
-    expect(JSON.stringify(withHold)).not.toBe(JSON.stringify(without));
-  });
-
-  it('automations without hold-if compile and replay as before, even on two products', () => {
-    for (const name of Object.keys(PHOTOS) as (keyof typeof PHOTOS)[]) {
-      const photo = PHOTOS[name]();
-      expect(planRecordedReplayV1(compileRecordedForReplayV1(plain), photo).status).not.toBe('held');
-      for (const result of projectAmbiguous(plain, photo)) expect(result.ambiguousRoles ?? []).not.toContain('subject');
-    }
+  it('two separate subject parts are held too', () => {
+    const photo = facts({ subject: mask(rect(100, 300, 400, 700)), product: mask(rect(600, 300, 900, 700)) });
+    expect(tryOn(held, photo).status).toBe('held');
+    expect(projectHeld(held, photo).every(Boolean)).toBe(true);
   });
 });
 
-// Digest of programs, compile results and replay plans, taken on main before this change. Holds the identity of every
-// case that must not change: automations without hold-if on every photo, and hold-if on every one-product photo.
-const MAIN_DIGEST = 'b7bf0ca83db0f6658fad36fcbab2948ac782ba6137aebb73206281698f10fd43';
-describe('identity with main', () => {
-  it('keeps programs and results byte-identical where nothing should change', () => {
-    const rows: unknown[] = [];
-    for (const name of Object.keys(PHOTOS) as (keyof typeof PHOTOS)[]) {
-      const photo = PHOTOS[name]();
-      const cases = name === 'twoParts' || name === 'twoBlobs' ? [plain] : [plain, held];
-      for (const automation of cases) {
-        rows.push(name, automation.constraints.length, cases.length === 1 ? null : photo.context,
-          recordedRoleProgramsNamedV1(automation.name, storageWith([automation])).map((r) => r.program),
-          projectAmbiguous(automation, photo), planRecordedReplayV1(compileRecordedForReplayV1(automation), photo));
+describe('F5: the project route holds whatever the layers name', () => {
+  const two = mask(rect(100, 300, 400, 700), rect(600, 300, 900, 700));
+  const photo = facts({ subject: two, backdrop: two.map((v) => 255 - v) });
+  const wheres: Readonly<Record<string, unknown>> = {
+    backdrop: { role: 'backdrop' },
+    'not subject': { not: { role: 'subject' } },
+    'full-frame': { role: 'full-frame' },
+    'minus [full-frame, subject]': { minus: [{ role: 'full-frame' }, { role: 'subject' }] },
+    'subject, all': { role: 'subject', selection: 'all' },
+  };
+  for (const [name, where] of Object.entries(wheres)) {
+    it(name, () => {
+      const automation = automationOf([stepWhere(where)], [HOLD], 'W');
+      expect(projectHeld(automation, photo).every(Boolean)).toBe(true);
+      expect(tryOn(automation, photo).status).toBe('held');
+      // The same where on one product runs.
+      const one = facts({ subject: mask(body), backdrop: mask(body).map((v) => 255 - v) });
+      expect(projectHeld(automation, one)).not.toContain(true);
+    });
+  }
+});
+
+describe('without hold-if nothing counts products', () => {
+  it('plain and generalize-written {subject, one} never hold on one part with two blobs', () => {
+    const photo = facts({ subject: TWO['two equal products']!() });
+    const one = automationOf([stepWhere({ role: 'subject', selection: 'one' })], [], 'One');
+    for (const automation of [plain, one]) {
+      expect(tryOn(automation, photo).status).not.toBe('held');
+      for (const result of project(automation, photo)) {
+        expect(result.ambiguousRoles ?? []).not.toContain('subject');
+        expect(result.missingRequiredRoles).not.toContain('subject');
       }
     }
-    const digest = createHash('sha256').update(JSON.stringify(rows)).digest('hex');
-    expect(digest).toBe(MAIN_DIGEST);
+  });
+
+  it('the hold is visible in the role-method program and absent without it', () => {
+    const withHold = recordedRoleProgramsNamedV1('Hold', storageWith([held])).map((r) => r.program);
+    const without = recordedRoleProgramsNamedV1('Plain', storageWith([plain])).map((r) => r.program);
+    expect(withHold.length).toBeGreaterThan(0);
+    expect(JSON.stringify(withHold)).not.toBe(JSON.stringify(without));
   });
 });
