@@ -1924,6 +1924,27 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(screen.queryByText(/✓/)).toBeNull();
   });
 
+  it('lists every adjustment scope by what it changes and says what unlocks the unavailable ones', async () => {
+    const user = userEvent.setup();
+    const adjustment = createAdjustmentLayer({ name: 'Tone', width: 10, height: 10, effects: [] });
+    const plate = createRasterLayer({ id: 'scope-plate', name: 'Plate', width: 10, height: 10 });
+    installDocument(createDocument({ activeLayerId: adjustment.id, id: 'document-scope', layers: [adjustment, plate], name: 'Scope', width: 10, height: 10 }));
+    useEditorStore.getState().setActiveLayer(adjustment.id);
+    renderPanel();
+    revealFindLayers();
+    fireEvent.click(screen.getByText('Layer Tools', { selector: 'summary' }));
+
+    await user.click(screen.getByRole('combobox', { name: 'Adjustment scope for Tone' }));
+    const options = within(await screen.findByRole('listbox')).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Everything below',
+      'This group only: Move the adjustment into a group first',
+      'Clipped layer only: Place the adjustment above a raster layer or group first',
+    ]);
+    expect(options.map((option) => option.getAttribute('aria-disabled') === 'true')).toEqual([false, true, true]);
+    expect(options.some((option) => /Backdrop|base/u.test(option.textContent ?? ''))).toBe(false);
+  });
+
   it('opens a closed destination group when a row is dropped inside it', async () => {
     const { base, group } = installStandardDocument({ collapsed: true });
     renderPanel();
