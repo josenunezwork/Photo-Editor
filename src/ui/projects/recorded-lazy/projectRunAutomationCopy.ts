@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 /** The project menu's "Run Automation…" label; its own module so the menu does not load the automation code. */
 export const PROJECT_RUN_AUTOMATION_MENU_COPY = Object.freeze({
   label: 'Run Automation…',
@@ -13,10 +15,10 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   roleMethod: 'Opens Make These Consistent',
   close: 'Cancel',
   /** The project run of a recorded automation with document steps (ProjectRoleMethods). */
-  recipeScope: (count: number) => `Runs on ${count} photo${count === 1 ? '' : 's'} in this project. Nothing is saved until you export.`,
+  recipeScope: (count: number) => `Runs on ${countNoun(count, 'photo')} in this project. Nothing is saved until you export.`,
   recipeRun: 'Run on Photos',
   recipeCancel: 'Cancel',
-  recipeStopped: (done: number, total: number) => `Stopped after ${done} of ${total} photos.`,
+  recipeStopped: (done: number, total: number) => `Stopped after ${done} of ${countNoun(total, 'photo')}.`,
 });
 
 /** Which batch path a saved automation goes to, and the name role methods match remembered edits by. */
