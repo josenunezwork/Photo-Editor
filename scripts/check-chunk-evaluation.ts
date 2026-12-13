@@ -354,12 +354,31 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
   let crossImports = 0;
   const exportsFunctionDeclaration = (module: string, name: string): boolean => parse(module)?.statements.some(statement =>
     ts.isFunctionDeclaration(statement) && statement.body !== undefined && statement.name?.text === name && exported(statement) && !isDefault(statement)) ?? false;
-  /** Anything but storing the function by reference (`{ build: fn }`, `const f = fn`, `[fn]`) may run it. */
-  const isCallee = (node: import('typescript').Identifier): boolean => {
-    const parent = node.parent;
-    const stored = (ts.isPropertyAssignment(parent) && parent.initializer === node) || ts.isShorthandPropertyAssignment(parent)
-      || (ts.isVariableDeclaration(parent) && parent.initializer === node) || ts.isArrayLiteralExpression(parent);
-    return !stored;
+  /**
+   * Storing a hoisted function is safe only when nothing can run it while the module loads: the reference sits
+   * (through object and array literals only) in the initializer of a module-level `const x`, and `x` is never
+   * read at module level outside function bodies. Anything else (a call, an argument, an alias that is read) may run it.
+   */
+  const isCallee = (node: import('typescript').Identifier, source: import('typescript').SourceFile): boolean => {
+    let child: import('typescript').Node = node;
+    let parent = node.parent;
+    while ((ts.isPropertyAssignment(parent) && parent.initializer === child) || ts.isShorthandPropertyAssignment(parent)
+      || ts.isArrayLiteralExpression(parent) || ts.isObjectLiteralExpression(parent)) { child = parent; parent = parent.parent; }
+    if (!ts.isVariableDeclaration(parent) || parent.initializer !== child || !ts.isIdentifier(parent.name)) return true;
+    const list = parent.parent;
+    if (!ts.isVariableDeclarationList(list) || !(list.flags & ts.NodeFlags.Const) || !ts.isVariableStatement(list.parent) || list.parent.parent !== source) return true;
+    const container = parent.name;
+    let readAtLoad = false;
+    const scan = (current: import('typescript').Node): void => {
+      if (readAtLoad || (ts.isFunctionLike(current) && !ts.isClassStaticBlockDeclaration(current))) return;
+      if (ts.isPropertyDeclaration(current) && !current.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword)) return;
+      if (ts.isIdentifier(current) && current !== container && current.text === container.text
+        && !(ts.isPropertyAccessExpression(current.parent) && current.parent.name === current)
+        && !(ts.isPropertyAssignment(current.parent) && current.parent.name === current)) { readAtLoad = true; return; }
+      ts.forEachChild(current, scan);
+    };
+    scan(source);
+    return readAtLoad;
   };
   let barrelImports = 0;
   let namespaceMembers = 0;
@@ -445,7 +464,7 @@ export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, c
       if (ts.isPropertyDeclaration(node) && !node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword)) return;
       if (ts.isIdentifier(node) && imported.has(node.text)) {
         // Passing a hoisted function by reference is safe; calling it runs its body, which may read the other chunk.
-        if (!isName(node) && !(hoisted.has(node.text) && !isCallee(node))) failures.push(`${relative(root, module)}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)} reads ${node.text} imported from ${imported.get(node.text)!}`);
+        if (!isName(node) && !(hoisted.has(node.text) && !isCallee(node, source))) failures.push(`${relative(root, module)}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)} reads ${node.text} imported from ${imported.get(node.text)!}`);
       } else if (ts.isIdentifier(node) && namespaces.has(node.text) && !isName(node)) {
         const line = String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1);
         const escapes = namespaceReads(node) === undefined;
