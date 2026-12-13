@@ -2,18 +2,18 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import type { DocumentTabTransitionOutcome } from '@/lib/document/documentTabTransitionOutcome';
 
 function closeOutcomeCopy(outcome: DocumentTabTransitionOutcome): string {
-  if (outcome.disposition === 'completed') return 'Confirmed closed';
-  if (outcome.disposition === 'completed-with-cleanup') return 'Confirmed closed; cleanup reported a problem';
-  if (outcome.disposition === 'cancelled') return 'Cancelled; left open';
-  if (outcome.disposition === 'refused') return 'Refused; review again before another attempt';
-  return 'Unconfirmed; further closing suspended';
+  if (outcome.disposition === 'completed') return 'Closed';
+  if (outcome.disposition === 'completed-with-cleanup') return 'Closed, but cleanup failed';
+  if (outcome.disposition === 'cancelled') return 'Kept open';
+  if (outcome.disposition === 'refused') return 'Not closed — review again';
+  return 'Not confirmed';
 }
 
 export const DOCUMENT_CLOSE_REVIEW_COPY = {
   title: 'Review Tabs to Close',
   explanation: 'Choose tabs, review the complete set, then close each separately. Choosing a tab does not close it.',
   consequence: 'Closing releases this tab’s live editing session and Undo history. Undo cannot reopen a closed tab. Save or export anything you need before closing.',
-  saveGuidance: 'The native close dialog decides what is available. Save and Close needs this tab’s exact writable file. An inactive tab may offer Switch to Save. A download alone does not prove that a file was saved.',
+  saveGuidance: 'The Close dialog decides what is available. Save and Close needs this tab’s exact writable file. An inactive tab may offer Switch to Save. A download alone does not prove that a file was saved.',
   search: 'Search tabs to choose',
   placeholder: 'Search full document names',
   clear: 'Clear tab search',
@@ -36,7 +36,7 @@ export const DOCUMENT_CLOSE_REVIEW_COPY = {
   dirty: 'Unsaved changes at review',
   saved: 'No unsaved changes at review',
   inspected: 'Inspected tab',
-  attemptLimit: (count: number) => 'This visit has retained ' + countNoun(count, 'close result') + '. Dismiss these results and open a fresh review to continue.',
+  attemptLimit: (count: number) => 'This visit has kept ' + countNoun(count, 'close result') + '. Dismiss these results and open a fresh review to continue.',
   attempt: (ordinal: number, outcome: DocumentTabTransitionOutcome) => 'Attempt ' + ordinal.toString() + ': ' + closeOutcomeCopy(outcome),
   choose: (ordinal: number, name: string) => 'Choose tab ' + ordinal.toString() + ': “' + name + '”',
   remove: (ordinal: number, name: string) => 'Remove tab ' + ordinal.toString() + ' from the chosen set: “' + name + '”',
@@ -47,19 +47,19 @@ export const DOCUMENT_CLOSE_REVIEW_COPY = {
   hidden: 'Hidden by the current filters',
   ready: 'Not attempted',
   skipped: 'Skipped; left open',
-  pending: 'Waiting for the native close decision and settlement…',
-  stopPending: 'Future close gestures are stopped. The admitted native Close or Save still finishes normally.',
+  pending: 'Waiting for you to choose in the Close dialog…',
+  stopPending: 'Stopped. A close already in progress will still finish.',
   retired: 'The source, method, focus or foreground changed. Earlier results and chosen names remain for inspection. Review the remaining tabs again before closing another.',
-  finished: 'The review has ended. These results are retained facts; they do not authorize another close.',
-  terminal: 'The final document tab was confirmed closed and the native editor returned to Project Hub. These results remain available here.',
-  uncertain: 'The native close was not confirmed. Further close gestures are suspended. Use the editor’s recovery guidance; do not repeat this close from this review.',
+  finished: 'The review has ended. These results are only a record; they do not close anything else.',
+  terminal: 'The final document tab was closed and the editor returned to Project Hub. These results remain available here.',
+  uncertain: 'Not sure the tab closed. Check the tab strip before trying again. Further closing from this review is stopped; do not repeat this close from here.',
   outcome: closeOutcomeCopy,
   reason: (outcome: DocumentTabTransitionOutcome) => outcome.reason?.slice(0, 2048) ?? (
     outcome.code === 'busy' ? 'The editor was busy.' : outcome.code === 'edit' ? 'An edit was active.'
       : outcome.code === 'missing' ? 'The original tab was no longer available.'
         : outcome.code === 'changed' ? 'The original tab or source changed.'
-          : outcome.code === 'save' ? 'The native Save did not confirm closing.'
-            : outcome.code === 'cleanup' ? 'The native close reported incomplete cleanup. This tab must not be closed again.'
-              : outcome.code === 'quarantined' ? 'Native recovery is required before continuing.'
-                : outcome.code === 'failure' ? 'The native operation did not provide a confirmed close.' : ''),
+          : outcome.code === 'save' ? 'Save did not confirm closing.'
+            : outcome.code === 'cleanup' ? 'The close reported incomplete cleanup. This tab must not be closed again.'
+              : outcome.code === 'quarantined' ? 'Recovery is required before continuing.'
+                : outcome.code === 'failure' ? 'The close could not be confirmed.' : ''),
 } as const;
