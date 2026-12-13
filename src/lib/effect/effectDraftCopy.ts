@@ -1,15 +1,19 @@
+import { PANEL_DOCK_PANEL_LABELS } from '@/lib/shell/panelDock';
+
+const PANEL = PANEL_DOCK_PANEL_LABELS.properties;
+
 export const EFFECT_DRAFT_COPY = {
   recoveryTitle: 'Adjustment Recovery',
   activeTitle: 'Adjustment in Progress',
   activeBody: 'Finish to keep this change, or cancel to undo it.',
   conflictTitle: 'Adjustment Needs a Decision',
-  conflictAnnouncement: 'The photo changed while you were adjusting. Use Keep Current State in Properties.',
-  conflictBody: 'The photo changed while you were adjusting. Keep Current State keeps what you see; History can undo earlier steps.',
+  conflictAnnouncement: `The photo changed while you were adjusting. Use Keep Current State in ${PANEL}.`,
+  conflictBody: 'The photo changed while you were adjusting. Keep Current State keeps what you see; History can undo earlier steps; Save Project As keeps a separate copy.',
   finish: 'Finish Adjustment',
   cancel: 'Cancel Adjustment',
   keep: 'Keep Current State',
-  refused: 'Could not finish the adjustment. Use the buttons in Properties.',
-  blocked: 'Finish or cancel the adjustment in Properties first. If it is stuck, choose Keep Current State.',
+  refused: `Could not finish the adjustment. Use the buttons in ${PANEL}.`,
+  blocked: `Finish or cancel the adjustment in ${PANEL} first. If it is stuck, choose Keep Current State.`,
   finished: 'Adjustment added to History.',
   cancelled: 'Adjustment cancelled.',
   kept: 'Current state kept. Review History before undoing earlier changes.',
