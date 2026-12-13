@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "27547d42a6211a9e728fc7a797794e1f14e2adbb",
-  "editorRevision": "27547d42a6211a9e728fc7a797794e1f14e2adbb",
+  "qualifiedBase": "0ea5e5f6eebdd23314e24eae130bb39548e74a75",
+  "editorRevision": "0ea5e5f6eebdd23314e24eae130bb39548e74a75",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "8d42724c2a9671ed6d24ce90e34b135281277c3921c15f64e1a6188a6691bcb4",
-      "bytes": 203399
+      "sha256": "a853181a0c3d0041db660aaefb3e2bb4d5dbdf17578a8ced8a7b21a8078217e4",
+      "bytes": 203918
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "953c758499b5f413bfd9d8eb60ef5dc09eae57ce20b7c5e46a2228c233f9f16a",
-      "bytes": 64130
+      "sha256": "7d68ed329d39f67dbc4f614532542f76d73de4ee0e53390a0b7688c03797eb7a",
+      "bytes": 64470
     },
     {
       "path": "scripts/ci-unit-gate.ts",
@@ -17836,8 +17836,8 @@
     },
     {
       "path": "src/ui/projects/SyncControls.tsx",
-      "sha256": "25060a9cd391a89b6310267d42d28d4598434059e0351838ff5eb896b5ac730e",
-      "bytes": 28637
+      "sha256": "afd9911aa502577d195decf4e637f85e100358f5e967da50384b5b37f574b1ed",
+      "bytes": 28529
     },
     {
       "path": "src/ui/projects/addCurrentDocument.ts",
@@ -19371,8 +19371,8 @@
     },
     {
       "path": "src/ui/projects/syncCopy.ts",
-      "sha256": "a7aa4be088aafdcd3d13c6639c5adbc7c5403168faf9f0fac78116bbaf4fa5bd",
-      "bytes": 1316
+      "sha256": "916a70b60a396f50eaf6e49f23299f2819db50c847d8455d6fa60ab8629a06e4",
+      "bytes": 3240
     },
     {
       "path": "src/ui/projects/syncModel.ts",
@@ -19581,8 +19581,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "4358887a0e9a683f0942d1f93acf5236481b2755eb69f4f1216492847d44ca10",
-      "bytes": 172066
+      "sha256": "e27a03132471d22f6d1084ab773eaa718ce3cea0fb4fc25dd16dc89068a65dd1",
+      "bytes": 172727
     }
   ]
 }
