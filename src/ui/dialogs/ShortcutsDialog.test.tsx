@@ -150,10 +150,40 @@ describe('ShortcutsDialog stays synced with the keymap table', () => {
     const renderedKbds = [...dialog.querySelectorAll('kbd')].map((node) => node.textContent);
     const sectionShortcuts = shortcutSectionsForContext('editor').flatMap((section) => section.rows.map((row) => shortcutGlyphLabel(row.shortcut)));
 
-    expect(renderedKbds.filter(chord => chord !== TRANSFORM_SHORTCUT_HELP.finishDrag.shortcut)).toEqual(sectionShortcuts);
+    expect(renderedKbds).toEqual(sectionShortcuts.filter(chord => chord !== TRANSFORM_SHORTCUT_HELP.finishDrag.shortcut));
 
     for (const shortcut of [...Object.values(SHORTCUTS), ...Object.values(TOOL_SHORTCUTS)]) {
       expect(renderedKbds, shortcut).toContain(shortcutGlyphLabel(shortcut));
     }
+  });
+});
+
+describe('ShortcutsDialog plain wording', () => {
+  it('reads the search count as "N of M"', () => {
+    const dialog = renderShortcuts();
+    const total = shortcutSectionsForContext('editor').flatMap((section) => section.rows).length + 1;
+
+    expect(dialog.textContent).toMatch(/\d+ of \d+/);
+    expect(dialog.textContent).not.toMatch(/\d+\/\d+ /);
+    expect(total).toBeGreaterThan(0);
+  });
+
+  it('shows a gesture such as "Release drag" as plain text, not a key chip', () => {
+    const dialog = renderShortcuts();
+    const gesture = TRANSFORM_SHORTCUT_HELP.finishDrag.shortcut;
+
+    expect([...dialog.querySelectorAll('kbd')].map((node) => node.textContent)).not.toContain(gesture);
+    expect(dialog.textContent).toContain(gesture);
+  });
+
+  it('uses the short empty-state body', async () => {
+    const user = userEvent.setup();
+    const dialog = renderShortcuts();
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' }), 'zzzzqq');
+
+    expect(dialog.textContent).toContain('No shortcuts match “zzzzqq”.');
+    expect(dialog.textContent).not.toContain('Clear search to show');
+    expect(screen.getByRole('button', { name: 'Clear search' })).toBeTruthy();
   });
 });
