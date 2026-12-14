@@ -127,7 +127,7 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
       const opened = await openNextPhoto(project.id, refId).catch(() => false);
       if (opened) return;
       if (owner.current === ticket) setNoticeKey(key => key + 1); // Remount the status line so it is announced again.
-    } finally { running.current = false; if (owner.current === ticket) { setBusy(false); setPressed(null); } }
+    } finally { running.current = false; setBusy(false); setPressed(null); } // A successful open swaps the document and bumps owner; busy must still clear.
   };
   return <section data-ask-project-save="true" className="grid shrink-0 gap-1.5 border-b border-border bg-panel px-3 py-2 text-[11px] text-secondary">
     {dirtyInProject || stale ? <p className="text-primary">{COPY.keptDirty(project.name)}</p> : null}
