@@ -669,6 +669,17 @@ export function askModelResultCopyV1(result: Readonly<{ status: string; turns: n
   }
 }
 
+/**
+ * The line after a decide answer the sheet partly held back: steps it applied are announced as decided, held-back ones
+ * never are; they wait, marked, until the person clicks Use this.
+ */
+export function askModelHeldBackCopyV1(decided: number, heldBack: number): string {
+  const held = (heldBack === 1 ? 'The model’s place for 1 step goes' : 'The model’s places for ' + heldBack.toString() + ' steps go')
+    + ' against your guide. Check below; nothing is used until you click Use this.';
+  if (decided === 0) return held;
+  return 'The model decided ' + countNoun(decided, 'step') + '. Check ' + (decided === 1 ? 'it' : 'them') + ' before you save. ' + held;
+}
+
 export const RECORDED_CHECK_COPY = Object.freeze({
   open: RECORDED_ASK_ONE_OPEN_V1,
   title: 'Check places',
@@ -738,60 +749,77 @@ export function recordedCheckSuggestionsV1(
 
 // --- Guide conflicts -------------------------------------------------------------------------------
 
-type GuidePartV1 = 'product' | 'background';
-const BACKGROUND_WORD = /\b(backgrounds?|backdrops?)\b/iu;
-const NEGATION = /\b(never|not|don['’]?t|do not|avoid|without|except)\b/giu;
-const PART_WORD = /\b(products?|items?|subjects?|objects?|backgrounds?|backdrops?)\b/iu;
-const LEAVE_ALONE = /\bleave\s+(?:the\s+)?(products?|items?|subjects?|objects?|backgrounds?|backdrops?)\s+(?:alone|as it is|as is|untouched|unchanged)\b/iu;
-/** "Only" then at most two words (a verb, "the") and a part; a count or "photos" in between makes it a photo rule. */
-const ONLY_THEN_PART = /\bonly\s+(?:(?!(?:one|a|an|single|photos?|images?|pictures?|shots?|with|if|when)\b)[\p{L}'’-]+\s+){0,2}(products?|items?|subjects?|objects?|backgrounds?|backdrops?)\b/iu;
-const PHOTO_RULE = /\b(photos?|images?|pictures?|shots?|margin|padding|one|single|two|more than|\d+)\b/iu;
-const PRODUCT_ROLES: ReadonlySet<string> = new Set(['subject', 'interior-holes', 'full-frame']);
-const BACKGROUND_ROLES: ReadonlySet<string> = new Set(['backdrop', 'wall', 'floor', 'full-frame']);
+/**
+ * The parts of a photo a guide phrase can name. The guard fails closed: a phrase with a forbidding word anywhere and a
+ * named part holds back any place that takes in, or may take in, a part it protects. Holding back costs one click;
+ * letting a place through that the person ruled out is a consent bug.
+ */
+type GuidePartV1 = 'product' | 'background' | 'person';
+const GUIDE_PARTS: readonly GuidePartV1[] = ['product', 'background', 'person'];
+const PART_WORDS: Readonly<Record<GuidePartV1, RegExp>> = {
+  product: /\b(products?|items?|subjects?|objects?)\b/iu,
+  background: /\b(backgrounds?|backdrops?|walls?|floors?|sky|skies)\b/iu,
+  person: /\b(persons?|people|faces?|hands?|skin)\b/iu,
+};
+/** Any word that forbids or limits: never, not, don't, without, except, avoid, only, leave … alone, keep … untouched. */
+const FORBIDDING = /\b(never|not|no|don['’]?t|do not|without|except|avoid|only|alone|untouched|unchanged|as is|as it is)\b/iu;
+/** The part right after "only" (within four words): that part is allowed, everything else is protected. */
+const ONLY_PART = /\bonly\s+(?:[\p{L}\p{N}'’%-]+\s+){0,4}?(products?|items?|subjects?|objects?|backgrounds?|backdrops?|walls?|floors?|sky|skies|persons?|people|faces?|hands?|skin)\b/giu;
+/** A count of products per photo ("Only products, one per photo") limits photos, not where a step goes. */
+const COUNT_RULE = /\b(one|single|per photo|per image|more than|\d+)\b/iu;
+const PART_ROLES: Readonly<Record<GuidePartV1, ReadonlySet<string>>> = {
+  product: new Set(['subject', 'interior-holes', 'hardware']),
+  background: new Set(['backdrop', 'wall', 'floor']),
+  person: new Set(['person']),
+};
+/** Roles that hold none of a part. */
+const OUTSIDE_ROLES: Readonly<Record<GuidePartV1, ReadonlySet<string>>> = {
+  product: new Set(['backdrop', 'wall', 'floor', 'person']),
+  background: new Set(['subject', 'interior-holes', 'hardware', 'person']),
+  person: new Set(['backdrop', 'wall', 'floor']),
+};
 /** Roles that are the whole of a part, so "everything except" one of them leaves none of that part. */
 const WHOLE_PART_ROLES: Readonly<Record<GuidePartV1, ReadonlySet<string>>> = {
   product: new Set(['subject', 'full-frame']),
   background: new Set(['backdrop', 'full-frame']),
+  person: new Set(['person', 'full-frame']),
 };
 
 function partOfWord(word: string): GuidePartV1 {
-  return BACKGROUND_WORD.test(word) ? 'background' : 'product';
+  return GUIDE_PARTS.find((part) => PART_WORDS[part].test(word)) ?? 'product';
 }
 
 /**
- * What one guide phrase rules out, read clause by clause: "only the backdrop" and "never the product" both rule out the
- * product. A negation rules out only the first part word after it ("the product and not the background" rules out the
- * background). A clause about photos, counts or margins ("Only photos with one product"), or one this device maps to a
- * rule chip, is not a place rule; the phrase's other clauses still are ("Skip photos with people, never the product").
+ * The parts one guide phrase protects, read from the whole phrase (never split, never skipped because this device
+ * understood part of it): with a forbidding word anywhere, every named part is protected except one named right after
+ * "only", and "only <part>" also protects every other part (unless the phrase counts products per photo).
  */
-function guideForbidsV1(phrase: string, understood: (clause: string) => boolean): ReadonlySet<GuidePartV1> {
-  const forbids = new Set<GuidePartV1>();
-  for (const clause of phrase.split(/[,;:]|\bbut\b|\band\b/iu)) {
-    // A clause this device maps to a rule is that rule chip; the other clauses of the phrase still count.
-    if (clause.trim().length === 0 || understood(clause)) continue;
-    const only = ONLY_THEN_PART.exec(clause);
-    if (only) {
-      forbids.add(partOfWord(only[1]!) === 'product' ? 'background' : 'product');
-      continue;
-    }
-    const alone = LEAVE_ALONE.exec(clause);
-    if (alone) forbids.add(partOfWord(alone[1]!));
-    if (PHOTO_RULE.test(clause)) continue;
-    for (const negation of clause.matchAll(NEGATION)) {
-      const after = PART_WORD.exec(clause.slice((negation.index ?? 0) + negation[0].length));
-      if (after) forbids.add(partOfWord(after[1]!));
-    }
-  }
-  return forbids;
+function guideProtectsV1(phrase: string): Readonly<{ protects: ReadonlySet<GuidePartV1>; guards: boolean }> {
+  const protects = new Set<GuidePartV1>();
+  // A forbidding word and a named part: the phrase guards places, and the whole photo is always held back under it.
+  const guards = FORBIDDING.test(phrase) && GUIDE_PARTS.some((part) => PART_WORDS[part].test(phrase));
+  if (!guards) return { protects, guards };
+  const allowed = new Set<GuidePartV1>();
+  for (const match of phrase.matchAll(ONLY_PART)) allowed.add(partOfWord(match[1]!));
+  for (const part of GUIDE_PARTS) if (PART_WORDS[part].test(phrase) && !allowed.has(part)) protects.add(part);
+  if (allowed.size > 0 && !COUNT_RULE.test(phrase)) for (const part of GUIDE_PARTS) if (!allowed.has(part)) protects.add(part);
+  return { protects, guards };
+}
+
+/** The whole photo: the full-frame part, or a canvas box reaching every edge. */
+function isWholePhotoV1(binding: RecordedBindingV1): boolean {
+  if (binding.kind === 'role') return !('kind' in binding.where) && 'role' in binding.where && binding.where.role === 'full-frame';
+  if (binding.kind !== 'relative-box' || binding.of !== 'canvas') return false;
+  const eps = RECORDED_GENERALIZE_THRESHOLDS.insideEpsilon;
+  return binding.x0 <= eps && binding.y0 <= eps && binding.x1 >= 1 - eps && binding.y1 >= 1 - eps;
 }
 
 function whereCoversV1(where: unknown, part: GuidePartV1): boolean | null {
   if (!where || typeof where !== 'object') return null;
   const record = where as Record<string, unknown>;
   if (typeof record.role === 'string') {
-    const roles = part === 'product' ? PRODUCT_ROLES : BACKGROUND_ROLES;
-    if (roles.has(record.role)) return true;
-    return (part === 'product' ? BACKGROUND_ROLES : PRODUCT_ROLES).has(record.role) ? false : null;
+    if (record.role === 'full-frame' || PART_ROLES[part].has(record.role)) return true;
+    return OUTSIDE_ROLES[part].has(record.role) ? false : null;
   }
   if ('not' in record) {
     // Everything except X takes in the part unless X is the whole part (or the whole photo).
@@ -807,9 +835,9 @@ function whereCoversV1(where: unknown, part: GuidePartV1): boolean | null {
   return null;
 }
 
-/** Whether a place takes in that part of the photo: true, false, or null when this device cannot tell. */
+/** Whether a place takes in that part of the photo: true, false, or null when this device cannot tell (may take it in). */
 export function recordedBindingCoversV1(binding: RecordedBindingV1, part: GuidePartV1): boolean | null {
-  if (binding.kind === 'role') return 'kind' in binding.where ? (part === 'product' ? null : false) : whereCoversV1(binding.where, part);
+  if (binding.kind === 'role') return 'kind' in binding.where ? null : whereCoversV1(binding.where, part);
   if (binding.kind === 'relative-box' && binding.of === 'canvas') {
     const eps = RECORDED_GENERALIZE_THRESHOLDS.insideEpsilon;
     return binding.x0 <= eps && binding.y0 <= eps && binding.x1 >= 1 - eps && binding.y1 >= 1 - eps ? true : null;
@@ -823,8 +851,8 @@ export function recordedBindingCoversV1(binding: RecordedBindingV1, part: GuideP
 
 /**
  * The guide words a place goes against, or null: a rule the person kept that pins this step elsewhere, or a phrase they
- * typed that rules out a part the place takes in ("Only brighten the backdrop, never the product" against the whole
- * photo). Read from the person's own text, understood or not, so a Not understood phrase still guards its step.
+ * typed that protects a part the place takes in or may take in ("Only brighten the backdrop, never the product" against
+ * the whole photo). Read from the person's own text, understood or not, whatever the step's kind.
  */
 export function recordedGuideConflictV1(
   step: RecordedStepV1,
@@ -839,12 +867,13 @@ export function recordedGuideConflictV1(
       return describeRecordedSteerChipV1(constraint, steps);
     }
   }
-  if (step.kind !== 'role-layer') return null;
-  const understood = (clause: string) => parseRecordedSteerV1(clause, steps).constraints.some((constraint) => constraint.kind !== 'unmapped');
   for (const phrase of splitRecordedSteerPhrasesV1(steerText)) {
-    for (const part of guideForbidsV1(phrase, understood)) {
-      if (recordedBindingCoversV1(binding, part) === true) return phrase.replace(/[.!?;\s]+$/u, '');
-    }
+    // Fails closed: a place that takes in, or may take in, a protected part is held back.
+    const { protects, guards } = guideProtectsV1(phrase);
+    if (!guards) continue;
+    const words = phrase.replace(/[.!?;\s]+$/u, '');
+    if (isWholePhotoV1(binding)) return words;
+    for (const part of protects) if (recordedBindingCoversV1(binding, part) !== false) return words;
   }
   return null;
 }

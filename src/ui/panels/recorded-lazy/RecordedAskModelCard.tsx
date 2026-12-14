@@ -25,6 +25,7 @@ import {
   recordedCheckNoChangeCopyV1,
   askModelCardTitleV1,
   askModelResultCopyV1,
+  askModelHeldBackCopyV1,
   askSentPartsV1,
   askRecipientLabelV1,
   askWaitingCopyV1,
@@ -82,7 +83,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   contexts: RecordedStepContextsV1;
   documentId: string;
   /** Applies the answer; may return how many steps it actually decided (the sheet holds back places against the guide). */
-  onDecided: (update: (current: readonly RecordedStepV1[]) => RecordedStepV1[]) => number | void;
+  onDecided: (update: (current: readonly RecordedStepV1[]) => RecordedStepV1[]) => Readonly<{ decided: number; heldBack: number }> | void;
   /** The recorded photo as it was before the first step, or null when it could not be read. */
   raster?: RecordedRasterV1 | null;
 }) {
@@ -234,7 +235,10 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
         const next = applyRecordedCompileAnswerV1(automation.steps, result.answer);
         // Applied to the steps as they are when the answer lands, so edits made while waiting survive.
         const applied = onDecided((current) => applyRecordedCompileAnswerV1(current, result.answer));
-        setMessage(askModelResultCopyV1(result, typeof applied === 'number' ? applied : undecided - needsDecisionCountV1(next)));
+        // A held-back place is never announced as decided.
+        setMessage(applied && applied.heldBack > 0
+          ? askModelHeldBackCopyV1(applied.decided, applied.heldBack)
+          : askModelResultCopyV1(result, applied ? applied.decided : undecided - needsDecisionCountV1(next)));
         return;
       }
       setMessage(askModelResultCopyV1(result, 0));

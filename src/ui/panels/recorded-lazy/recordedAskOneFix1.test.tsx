@@ -89,8 +89,10 @@ it('opus 1: any send whose text carried a Not understood phrase counts it as sen
   expect(recordedSentUnmappedPhrasesV1([entry('compile', 'sent', 'PROMPT-1')], ['make it pop a lot']).has('make it pop a lot')).toBe(false);
 });
 
-it('opus 2: a negation rules out only the part word that follows it', () => {
-  expect(recordedGuideConflictV1(brighten(), SUBJECT, 'Brighten the product and not the background', [])).toBeNull();
+// Round 3 (fail closed, orchestrator decision): both named parts are guarded, so the product place is held back too;
+// holding back costs one click.
+it('opus 2 (round 3: fails closed): both named parts are guarded', () => {
+  expect(recordedGuideConflictV1(brighten(), SUBJECT, 'Brighten the product and not the background', [])).not.toBeNull();
   expect(recordedGuideConflictV1(brighten(), BACKDROP, 'Brighten the product and not the background', [])).not.toBeNull();
 });
 
@@ -99,16 +101,21 @@ it('agy 1: product-relative boxes, near-full canvas boxes and partial complement
   expect(recordedGuideConflictV1(step, ON_PRODUCT_BOX, GUIDE, [])).toBe(GUIDE);
   expect(recordedGuideConflictV1(step, SPANS_CANVAS_EPS, GUIDE, [])).toBe(GUIDE);
   expect(recordedGuideConflictV1(step, NOT_HOLES, GUIDE, [])).toBe(GUIDE);
-  expect(recordedGuideConflictV1(step, NOT_SUBJECT, GUIDE, [])).toBeNull();
+  // Round 3: "everything except the product" may take in a person, which "only the backdrop" protects; held back.
+  expect(recordedGuideConflictV1(step, NOT_SUBJECT, GUIDE, [])).not.toBeNull();
   const after = [{ ...step, status: 'decided' as const, binding: structuredClone(ON_PRODUCT_BOX) } as RecordedStepV1];
   expect(recordedDecidedWithinGuideV1([step], after, GUIDE, []).steps[0]!.status).toBe('needs-decision');
 });
 
-it('agy 2: photo-count rules and margin rules are not place rules', () => {
+// Round 3: these phrases name the product with a forbidding word, so the whole photo is held back; a backdrop place
+// (wholly outside the product) still goes through.
+it('agy 2 (round 3: fails closed): count and margin rules hold back the whole photo, never a backdrop place', () => {
   const step = brighten('needs-decision', [WHOLE, BACKDROP]);
   for (const phrase of ['Only photos with one product', 'Only one product', 'Only a single product', 'Leave 8% margin around the product']) {
     expect(recordedGuideConflictV1(step, BACKDROP, phrase, []), phrase).toBeNull();
-    expect(recordedGuideConflictV1(step, WHOLE, phrase, []), phrase).toBeNull();
+    // "Leave 8% margin" has no forbidding word ("leave … alone" would), so it guards nothing.
+    if (phrase.startsWith('Leave')) expect(recordedGuideConflictV1(step, WHOLE, phrase, []), phrase).toBeNull();
+    else expect(recordedGuideConflictV1(step, WHOLE, phrase, []), phrase).not.toBeNull();
   }
   expect(recordedGuideConflictV1(step, SUBJECT, 'Leave the product alone', [])).not.toBeNull();
 });

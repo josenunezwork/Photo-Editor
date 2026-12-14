@@ -271,7 +271,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   // The guide as last rendered, so a model's answer is read against what the person sees.
   const guideRef = useRef<{ text: string; constraints: readonly RecordedConstraintV1[] }>({ text: '', constraints: [] });
   const [suggestions, setSuggestions] = useState<readonly RecordedCheckSuggestionV1[]>([]);
-  const onModelDecided = useCallback((update: (current: readonly RecordedStepV1[]) => RecordedStepV1[]): number => {
+  const onModelDecided = useCallback((update: (current: readonly RecordedStepV1[]) => RecordedStepV1[]): Readonly<{ decided: number; heldBack: number }> => {
     const before = stepsRef.current;
     // A place that goes against the guide is never applied: that step stays to decide, the place comes back marked.
     const { steps: after, withheld } = recordedDecidedWithinGuideV1(before, update(before), guideRef.current.text, guideRef.current.constraints);
@@ -282,8 +282,8 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     // A step now decided drops any mark left from an earlier answer; a withheld place replaces the old one.
     const ids = new Set([...decided, ...withheld.map((entry) => entry.stepId)]);
     if (ids.size > 0) setSuggestions((current) => [...current.filter((entry) => !ids.has(entry.stepId)), ...withheld]);
-    // The card says how many steps the model decided: only those actually applied.
-    return decided.length;
+    // The card says how many steps the model decided (only those applied) and how many wait, held back.
+    return { decided: decided.length, heldBack: withheld.length };
   }, []);
   const [steerText, setSteerText] = useState('');
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
