@@ -36,7 +36,7 @@ export const START_SECTION_COPY = Object.freeze({
   dropProjectNoneRead: (count: number, reasons: readonly string[]) => {
     const why = reasons.length === 0 ? '' : ` (${reasons.slice(0, 2).join('; ')}${reasons.length > 2 ? ', …' : ''})`;
     const lead = count === 1 ? `This file could not be read${why}.` : `None of these ${countNoun(count, 'file')} could be read${why}.`;
-    return `${lead} Your files are unchanged. Try photos in JPEG, PNG, WebP, HEIC or TIFF.`;
+    return [lead, 'Your files are unchanged.', 'Try photos in JPEG, PNG, WebP, HEIC or TIFF.'].join(' ');
   },
   openInTabs: 'Open in tabs instead',
   sampleHeading: 'Or try a sample',
