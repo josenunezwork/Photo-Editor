@@ -314,7 +314,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
 
   return (
     <Dialog description={RECORDED_SHEET_COPY.description} footer={footer} onOpenChange={(open) => { if (!open) requestClose(); }} open title={RECORDED_SHEET_COPY.title}>
-      <div className="space-y-3" data-testid="drive-automation-sheet">
+      <div className="space-y-3">
         {truncated ? <p className="text-[11px] text-secondary" data-truncated="">{RECORDED_SHEET_COPY.truncated}</p> : null}
         {steps.length === 0 ? (
           <div className="flex flex-col items-center gap-1 py-3 text-secondary">

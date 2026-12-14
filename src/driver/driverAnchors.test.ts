@@ -32,17 +32,46 @@ export function selectorNeedles(selector: string): Needle[] {
   return needles;
 }
 
-/** True when one source file writes the attribute and, if there is a value, carries it as a quoted literal. */
-function appearsInSource(needle: Needle): boolean {
-  return SOURCES.some((text) => {
-    if (needle.attribute === 'id') return text.includes(`id="${needle.value!}"`) || text.includes(`id='${needle.value!}'`);
-    if (!text.includes(needle.attribute)) return false;
-    return needle.value === null || text.includes(`"${needle.value}"`) || text.includes(`'${needle.value}'`);
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * True when some file WRITES the attribute (JSX or an object spread), not merely mentions it in a selector
+ * string: the name must not follow `[`, and a value must be written next to it or, for `name={...}`, appear
+ * as a quoted literal in the same file.
+ */
+function appearsIn(needle: Needle, texts: readonly string[]): boolean {
+  const name = escapeRe(needle.attribute);
+  const write = new RegExp(`(?<![\\[\\w-])${name}(?==|[\\s/>])`);
+  const literal = needle.value === null ? null : new RegExp(`(?<![\\[\\w-])${name}=(["'])${escapeRe(needle.value)}\\1`);
+  return texts.some((text) => {
+    if (literal?.test(text)) return true;
+    if (needle.value === null) return write.test(text);
+    return new RegExp(`(?<![\\[\\w-])${name}=\\{`).test(text) && (text.includes(`'${needle.value}'`) || text.includes(`"${needle.value}"`));
   });
+}
+
+function appearsInSource(needle: Needle): boolean {
+  return appearsIn(needle, SOURCES);
 }
 
 const entries = Object.entries(DRIVER_ANCHORS) as Array<[string, DriverAnchorEntry]>;
 const stable = entries.filter(([, entry]) => entry.fragile !== true);
+
+describe('rename guard on synthetic sources', () => {
+  const queryOnly = "const el = document.querySelector('[data-document-state=\"ready\"]'); const s = 'ready';";
+  const written = '<section data-document-state="ready" />';
+  const dynamic = "<i data-x-state={row.state} /> const a = 'changed';";
+  it('does not count a selector string as the attribute being written', () => {
+    expect(appearsIn({ attribute: 'data-document-state', value: 'ready' }, [queryOnly])).toBe(false);
+    expect(appearsIn({ attribute: 'data-project-method-result', value: null }, ["q('[data-project-method-result]')"])).toBe(false);
+  });
+  it('counts a written attribute, literal or dynamic with the value present', () => {
+    expect(appearsIn({ attribute: 'data-document-state', value: 'ready' }, [queryOnly, written])).toBe(true);
+    expect(appearsIn({ attribute: 'data-x-state', value: 'changed' }, [dynamic])).toBe(true);
+    expect(appearsIn({ attribute: 'data-x-state', value: 'other' }, [dynamic])).toBe(false);
+    expect(appearsIn({ attribute: 'data-y', value: null }, ['<b data-y />', '<b data-y="1" />'])).toBe(true);
+  });
+});
 
 describe('driver anchors catalogue', () => {
   it('names every anchor with a selector and a note, and marks few as fragile', () => {
@@ -52,7 +81,7 @@ describe('driver anchors catalogue', () => {
       expect(entry.selector.trim(), id).not.toBe('');
       expect(entry.note.trim(), id).not.toBe('');
     }
-    expect(entries.filter(([, entry]) => entry.fragile === true).length).toBeLessThanOrEqual(3);
+    expect(entries.filter(([, entry]) => entry.fragile === true).length).toBeLessThanOrEqual(5);
   });
 
   it('keeps every non-fragile selector on attributes, never on copy or classes', () => {
@@ -79,6 +108,16 @@ describe('driver anchors catalogue', () => {
     const ids = stable.flatMap(([, entry]) => [...entry.selector.matchAll(/data-testid="([^"]+)"/g)].map((match) => match[1]!));
     expect(ids.every((value) => /^drive-[a-z]+-[a-z-]+$/.test(value))).toBe(true);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('covers the controls the brief names, including hub nav, automation jobs and inspector add', () => {
+    expect(driverAnchorIds()).toEqual(expect.arrayContaining(['hub-nav', 'automation-job', 'inspector-add', 'inspector-search', 'automation-sheet']));
+    expect(DRIVER_ANCHORS['hub-nav'].selector).toBe('[data-hub-nav]');
+  });
+
+  it('keeps the recorded sheet found without editing its file (that file is being redesigned elsewhere)', () => {
+    expect(DRIVER_ANCHORS['automation-sheet'].selector).not.toContain('drive-automation-sheet');
+    expect(SOURCES.some((text) => text.includes('drive-automation-sheet'))).toBe(false);
   });
 
   it('looks up selectors by name and refuses unknown names', () => {

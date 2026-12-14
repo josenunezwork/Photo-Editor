@@ -36,11 +36,13 @@ export const DRIVER_ANCHORS = {
   'layers-panel': { selector: '[data-testid="drive-layers-panel"]', note: 'The Layers panel body.' },
   'layers-add': { selector: '[data-testid="drive-layers-add"]', note: 'The add-layer button in the Layers footer (absent with no photo open).' },
   'history-record': { selector: '[data-testid="drive-history-record"]', note: 'Record in History, before a recording starts.' },
-  'automation-sheet': { selector: '[data-testid="drive-automation-sheet"]', note: 'The body of the recorded-automation sheet, once Stop opens it.' },
+  'automation-sheet': { selector: '[role="dialog"]:has(input[aria-label="Name"])', note: 'The recorded-automation sheet, once Stop opens it; found by its Name field because the sheet file is being redesigned elsewhere.', fragile: true },
   'inspector-effects-header': { selector: '[data-inspector-effects-header]', note: 'The Inspector row above the effects list.' },
+  'inspector-add': { selector: '[data-inspector-effects-header] [aria-haspopup="dialog"]', note: 'The Add button that opens the effects picker; reached by the Radix popover attribute, which src does not write.', fragile: true },
   'inspector-search': { selector: 'input[aria-label="Search filters and adjustments"]', note: 'Inspector search for filters and adjustments.', fragile: true },
 
   // Hub and projects
+  'hub-nav': { selector: '[data-hub-nav]', note: 'A hub rail section button (absent in the compact rail); the first one in the document.' },
   'hub-try-samples': { selector: 'button[aria-label="Try Sample Photos"]', note: 'The hub button that opens the sample project.', fragile: true },
   'project-grid': { selector: '[data-project-grid]', note: 'The grid of project cards on the projects screen.' },
   'project-card': { selector: '[data-project-card-wrap]', note: 'A project card; the first one in the document.' },
@@ -50,6 +52,7 @@ export const DRIVER_ANCHORS = {
   'catalogue-look-proposal': { selector: '[data-catalogue-look-proposal]', note: 'The look proposal; its value says preparing, ready, starting or stuck.' },
 
   // Review
+  'automation-job': { selector: '[data-automation-job]', note: 'A job row in the Automation jobs dialog; the first one in the document.' },
   'review': { selector: '[data-project-method-review]', note: 'The Review screen of a project run.' },
   'review-grid': { selector: '[data-testid="drive-review-grid"]', note: 'The first photo grid in Review (one per section); its tiles are cards.' },
   'review-card': { selector: '[data-project-method-result]', note: 'A result card; the first one in the document.' },
