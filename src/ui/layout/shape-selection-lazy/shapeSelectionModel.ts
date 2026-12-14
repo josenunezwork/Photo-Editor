@@ -56,16 +56,23 @@ function sameFieldsExcept(left: object, right: object, excluded: readonly string
     && (typeof key === 'string' && excluded.includes(key) || Object.is(Reflect.get(left, key), Reflect.get(right, key))));
 }
 
-/** Compare native combine arithmetic without allocating another full-document prediction mask. */
+/**
+ * Compare native combine arithmetic without allocating another full-document prediction mask.
+ * Where the result is the incoming mask (New, or Add/Intersect with no prior selection), the store installs the
+ * freshly rasterized mask itself rather than a copy, so that exact object is accepted; combining results must be new.
+ */
 export function exactShapeSuccessor(before: Document, after: Document, incoming: Selection, mode: SelectionCombineMode): boolean {
   const current = before.selection;
   const next = after.selection;
+  const passThrough = mode === 'replace' || !current && mode !== 'subtract';
+  const installed = passThrough && next === incoming;
   if (after === before || after.revision !== before.revision + 1 || !sameFieldsExcept(before, after, ['revision', 'selection'])
-    || !next || next === current || next === incoming || next.id === current?.id || next.id === incoming.id
+    || !next || next === current || next.id === current?.id
+    || !installed && (next === incoming || next.id === incoming.id || next.data === incoming.data || next.data.buffer === incoming.data.buffer)
     || !sameFieldsExcept(incoming, next, ['id', 'data', 'bounds', 'feather'])
     || next.width !== before.width || next.height !== before.height || next.data.length !== before.width * before.height
-    || next.data === incoming.data || next.data.buffer === incoming.data.buffer || next.data.buffer === current?.data.buffer
-    || next.feather !== (mode === 'replace' || !current && mode !== 'subtract' ? incoming.feather : 0)) return false;
+    || next.data.buffer === current?.data.buffer
+    || next.feather !== (passThrough ? incoming.feather : 0)) return false;
   let minX = before.width;
   let minY = before.height;
   let maxX = -1;
@@ -73,7 +80,7 @@ export function exactShapeSuccessor(before: Document, after: Document, incoming:
   for (let index = 0; index < next.data.length; index += 1) {
     const value = incoming.data[index] ?? 0;
     const old = current?.data[index] ?? 0;
-    const expected = mode === 'replace' || !current && mode !== 'subtract' ? value
+    const expected = passThrough ? value
       : !current ? 0 : Math.fround(clamp01(mode === 'add' ? old + value : mode === 'subtract' ? old - value : Math.min(old, value)));
     if (!Object.is(next.data[index], expected)) return false;
     if (expected > 0) {
