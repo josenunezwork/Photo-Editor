@@ -15,7 +15,8 @@ import { mkdir, open, readFile, readdir, realpath, rename, rmdir, stat, lstat, u
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
 import {
-  createFallbackCataloguePorts, prepareRoleProgramCatalogue, summarizeRoleProgramCatalogue,
+  createFallbackCataloguePorts, InMemoryLayerRenderCache, prepareRoleProgramCatalogue,
+  runRoleProgramPhoto, summarizeRoleProgramCatalogue,
   type CataloguePhotoInput, type RoleProgramCatalogueContext,
 } from '@/lib/automation/generalImage/catalogueLayerRunner';
 import type { Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -31,10 +32,10 @@ import {
 } from '@/lib/automation/recorded/recordedAutomationValidation';
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { compileRecordedForReplayV1 } from '@/lib/automation/recorded/recordedReplayPlan';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { batchInput, batchJson, batchOutputRoot, batchRead, missing, refuseHeldOutPath } from '../catalogue/batchJournal';
 import { hash } from '../catalogue/identity';
-import { roleBatchWorker } from '../catalogue/roleProgramBatch';
 import { inside } from '../catalogue/storage';
 
 export type RecordedRunHoldReason = 'needs-the-app' | 'has-a-person' | 'needs-a-look' | 'could-not-read';
@@ -108,8 +109,11 @@ function matteRefersTo(expr: RoleMatteExpr, role: string): boolean {
 }
 
 function outlierReasonApplies(template: RoleProgram, reason: CatalogueOutlierReason): boolean {
+  // The in-app role-method path has no absolute fill or centering hold; keeping
+  // detectCatalogueOutliers' backdrop-threshold fill/centering checks over-holds
+  // clean framed edits (for example when brightening a pale surround).
+  if (reason === 'fill-outlier' || reason === 'centering-outlier') return false;
   const hasFrame = template.reframe?.kind === 'frame';
-  if (reason === 'fill-outlier' || reason === 'centering-outlier') return hasFrame;
   const layers = [...template.pre, ...template.post];
   if (reason === 'subject-missing' || reason === 'subject-unreliable') {
     return hasFrame
@@ -125,13 +129,16 @@ function outlierReasonApplies(template: RoleProgram, reason: CatalogueOutlierRea
 
 /**
  * Decides whether a photo rendered by the role-program runner must be held after
- * `summarizeRoleProgramCatalogue` / `detectCatalogueOutliers`, scoping framing and
- * backdrop-only outlier rules so unframed full-frame edits are not falsely held.
+ * `summarizeRoleProgramCatalogue` / `detectCatalogueOutliers`, mirroring the
+ * in-app role-method holds (including `no-measured-change`) without over-holding
+ * unframed edits or framed fill/centering variations.
  */
 export function recordedCatalogueHold(
   template: RoleProgram,
   rawVerdict: Verdict,
   finalized: Readonly<{
+    readonly sourceSha256?: string;
+    readonly outputSha256?: string;
     readonly measurement: CataloguePhotoMeasurement;
     readonly verdict: Verdict;
     readonly outlier: CatalogueOutlier | null;
@@ -163,6 +170,16 @@ export function recordedCatalogueHold(
   const expectedH = template.reframe ? (template.reframe.height || m.height) : m.height;
   if (m.outputWidth !== expectedW || m.outputHeight !== expectedH) {
     addNote(`Rendered ${m.outputWidth} × ${m.outputHeight} px instead of ${expectedW} × ${expectedH} px.`);
+  }
+  if (
+    !notes.length
+    && finalized.sourceSha256 !== undefined
+    && finalized.outputSha256 !== undefined
+    && finalized.sourceSha256 === finalized.outputSha256
+    && m.width === m.outputWidth
+    && m.height === m.outputHeight
+  ) {
+    addNote('The automation made no measured change to this photo.');
   }
   return notes.length ? { reason: 'needs-a-look', notes } : null;
 }
@@ -268,23 +285,29 @@ export async function runRecordedAutomation(argv: readonly string[], log: (line:
     } else {
       const template = compiled.roleProgram;
       const holdPerson = compiled.holds.some(constraint => constraint.role === 'person');
+      const ports = createFallbackCataloguePorts('browser-only');
+      const cache = new InMemoryLayerRenderCache(4);
       let decoder: Promise<BrowserColorDecoder> | undefined;
       const readable = sources.filter(source => source.digest);
       const decode = async (source: { path: string; name: string; digest: string | null }): Promise<CataloguePhotoInput> => {
-        const decoded = await decodeSourceSrgb(await batchRead(source.path, MAX_PHOTO_BYTES), () => decoder ??= startBrowserColorDecoder());
+        const bytes = await batchRead(source.path, MAX_PHOTO_BYTES);
+        if (bytes.length > MAX_PHOTO_BYTES) throw new Error('Source exceeds 128 MiB');
+        if (hash(bytes) !== source.digest) throw new Error('Source changed during catalogue processing');
+        const decoded = await decodeSourceSrgb(bytes, () => decoder ??= startBrowserColorDecoder());
         if (!decoded.ok) throw new Error(decoded.reason);
         const { width, height, rgba } = decoded.source;
-        return { photoId: source.name, sourceSha256: source.digest!, source: { width, height, data: rgba } };
+        // Omit sourceSha256 so runRoleProgramPhoto hashes decoded RGBA pixels, matching
+        // renderProjectRolePhoto's no-measured-change comparison against outputSha256.
+        return { photoId: source.name, source: { width, height, data: rgba } };
       };
-      const worker = roleBatchWorker();
-      type RenderedPhoto = Awaited<ReturnType<typeof worker.request>>;
+      type RenderedPhotoEvidence = Omit<Awaited<ReturnType<typeof runRoleProgramPhoto>>, 'raster'>;
       type RenderEntry =
         | { readonly kind: 'failed'; readonly source: { name: string; digest: string | null }; readonly notes: readonly string[] }
         | {
             readonly kind: 'rendered';
             readonly source: { name: string; digest: string };
             readonly output: string;
-            readonly evidence: RenderedPhoto['evidence'];
+            readonly evidence: RenderedPhotoEvidence;
             readonly stagedPath: string | null;
           };
       const stagedPaths = new Set<string>();
@@ -295,25 +318,43 @@ export async function runRecordedAutomation(argv: readonly string[], log: (line:
             if (photo) yield photo;
           }
         };
-        const context: RoleProgramCatalogueContext = await prepareRoleProgramCatalogue({ template }, createFallbackCataloguePorts('browser-only'), readable.length, photos);
+        const context: RoleProgramCatalogueContext = await prepareRoleProgramCatalogue({ template }, ports, readable.length, photos);
         const entries: RenderEntry[] = [];
         for (const [index, source] of sources.entries()) {
           if (!source.digest) {
             entries.push({ kind: 'failed', source, notes: ['The photo could not be read.'] });
             continue;
           }
-          let rendered: RenderedPhoto;
-          try { rendered = await worker.request({ source, template, context }); }
-          catch (error) {
+          let rendered: Awaited<ReturnType<typeof runRoleProgramPhoto>>;
+          try {
+            const photo = await decode(source);
+            // Match the in-app role-method runner (`strictProjectMethod: true`): enables
+            // `workingEdge: 1024` above GENERAL_IMAGE_LIMITS.maxPixels, strict subject/role
+            // binding, and per-stage compound outside-matte checks. `peopleChecked` stays
+            // unset because headless Node has no browser face check, keeping person protection
+            // fail-closed.
+            rendered = await runRoleProgramPhoto({
+              photoId: photo.photoId,
+              source: photo.source,
+              template,
+              ports,
+              cache,
+              setSummary: context.preSetSummary,
+              strictProjectMethod: true,
+            });
+          } catch (error) {
             entries.push({ kind: 'failed', source, notes: [error instanceof Error ? error.message : 'The photo could not be processed.'] });
             continue;
           }
-          const { evidence, png } = rendered;
+          const { raster, ...evidence } = rendered;
           // Stage provisionally clean PNGs on disk so RAM stays O(1) across 300-photo catalogues
           // and no held photo is ever published as `<name>-result.png`.
+          const unchanged = evidence.sourceSha256 === evidence.outputSha256
+            && evidence.measurement.width === evidence.measurement.outputWidth
+            && evidence.measurement.height === evidence.measurement.outputHeight;
           let stagedPath = null as string | null;
-          if (!evidence.measurement.personDetected && evidence.verdict.state === 'clean') {
-            stagedPath = await stageOutput(out, png);
+          if (!evidence.measurement.personDetected && evidence.verdict.state === 'clean' && !unchanged) {
+            stagedPath = await stageOutput(out, encodeRgba8Png(raster));
             stagedPaths.add(stagedPath);
           }
           entries.push({ kind: 'rendered', source: { name: source.name, digest: source.digest }, output: outputs[index]!, evidence, stagedPath });
@@ -345,7 +386,6 @@ export async function runRecordedAutomation(argv: readonly string[], log: (line:
         }
       } finally {
         for (const pending of stagedPaths) await unlink(pending).catch(() => undefined);
-        await worker.close();
         await (await decoder?.catch(() => undefined))?.close();
       }
     }

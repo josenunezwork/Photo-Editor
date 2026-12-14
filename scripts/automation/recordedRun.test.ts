@@ -583,10 +583,16 @@ describe('automation:run', () => {
       cornerMarksDetected: 0,
       ...overrides,
     });
-    const check = (template: RoleProgram, overrides: Partial<CataloguePhotoMeasurement>, holdPerson = false) => {
+    const check = (
+      template: RoleProgram,
+      overrides: Partial<CataloguePhotoMeasurement>,
+      holdPerson = false,
+      outputSha256?: string,
+    ) => {
       const raw = {
         photoId: 'p.png',
         sourceSha256: 'a'.repeat(64),
+        ...(outputSha256 !== undefined ? { outputSha256 } : {}),
         measurement: baseMeasurement(overrides),
         verdict: { state: 'clean' as const, doubts: [] },
         outlier: null,
@@ -606,5 +612,292 @@ describe('automation:run', () => {
     expect(check(fullFrameTemplate, { personDetected: true }, false)?.reason).toBe('needs-a-look');
     // Unframed full-frame edit must not falsely hold for framing/backdrop-only outlier rules.
     expect(check(fullFrameTemplate, { backgroundResidualRms: 60, subjectFound: false, subjectReliable: false, center: [0.25, 0.5] })).toBeNull();
+    // Framing fill/centering outlier rules are not part of the in-app role-method holds (F3).
+    expect(check(framingTemplate, { fill: 0.53, center: [0.35, 0.5] })).toBeNull();
+    // No-measured-change hold matches renderProjectRolePhoto when output pixels and size equal source (F1).
+    expect(check(fullFrameTemplate, {}, false, 'a'.repeat(64))?.notes.join(' ')).toMatch(/no measured change/iu);
+    expect(check(fullFrameTemplate, {}, false, 'b'.repeat(64))).toBeNull();
   });
+
+  it('matches in-app hold/release parity across a mixed framing set (normal, two products, edge, tiny)', async () => {
+    const inDir = join(dir, 'parity-holds-in');
+    const outDir = join(dir, 'parity-holds-out');
+    await mkdir(inDir);
+    const makeCanvas = (w: number, h: number) => ({ width: w, height: h, data: new Uint8Array(w * h * 4).fill(255) });
+    const paintRect = (r: { width: number; data: Uint8Array }, x0: number, y0: number, x1: number, y1: number, shade: number) => {
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) r.data.set([shade, shade + 10, shade + 20, 255], (y * r.width + x) * 4);
+      }
+    };
+    const normal = makeCanvas(96, 96); paintRect(normal, 28, 24, 68, 72, 90);
+    const twoProducts = makeCanvas(120, 96); paintRect(twoProducts, 8, 24, 40, 72, 90); paintRect(twoProducts, 80, 24, 112, 72, 90);
+    const edge = makeCanvas(96, 96); paintRect(edge, 0, 20, 40, 76, 90);
+    const tiny = makeCanvas(96, 96); paintRect(tiny, 46, 46, 50, 50, 90);
+    const photos = { 'normal.png': normal, 'two.png': twoProducts, 'edge.png': edge, 'tiny.png': tiny };
+    for (const [name, raster] of Object.entries(photos)) await writeFile(join(inDir, name), encodeRgba8Png(raster));
+
+    const frameSpec = {
+      kind: 'frame' as const,
+      width: 64,
+      height: 64,
+      square: true,
+      margin: 0.1,
+      marginPixels: null,
+      subject: { role: 'subject' as const },
+      padding: [255, 255, 255] as [number, number, number],
+    };
+    const automation = recordedAutomationFromDraftV1({
+      id: 'recorded-parity-holds',
+      name: 'Framing hold parity',
+      createdAt: '2026-12-13T00:00:00.000Z',
+      steerText: '',
+      constraints: [],
+      steps: [
+        {
+          id: 'exp',
+          say: 'Exposure on the whole photo',
+          from: { historyIndex: 0, producer: 'operator-add-adjustment' },
+          kind: 'role-layer',
+          literal: {
+            id: 'exp',
+            kind: 'adjust',
+            intent: 'Recorded exposure',
+            where: { role: 'full-frame' },
+            node: { type: 'exposure', params: { exposure: 0.25 } },
+          },
+          binding: { kind: 'role', where: { role: 'full-frame' } },
+          status: 'decided',
+        },
+        {
+          id: 'frm',
+          say: 'Square frame around the product',
+          from: { historyIndex: 1, producer: 'operator-resize-canvas' },
+          kind: 'reframe',
+          literal: structuredClone(frameSpec),
+          binding: { kind: 'frame', frame: structuredClone(frameSpec) },
+          status: 'decided',
+        },
+      ],
+    });
+    const autoPath = await write('parity-holds.automation.json', recordedAutomationFileTextV1(automation)!);
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line));
+    const report = JSON.parse(await readFile(join(outDir, 'report.json'), 'utf8')) as RecordedRunReport;
+
+    const program = toProjectRoleMethodProgram(compileRecordedForReplayV1(automation))!;
+    const appReleased: Record<string, boolean> = {};
+    const cliReleased: Record<string, boolean> = {};
+    for (const [name, raster] of Object.entries(photos)) {
+      const appSample = await prepareProjectRoleSample(program, { photoId: name, source: raster, peopleChecked: 'clear' });
+      appReleased[name] = appSample.raster !== null;
+      const row = report.rows.find(r => r.input === name);
+      cliReleased[name] = row?.status === 'released';
+    }
+    expect(code).toBe(2);
+    expect(cliReleased).toEqual(appReleased);
+    expect(cliReleased['normal.png']).toBe(true);
+    expect(cliReleased['two.png']).toBe(false);
+    expect(cliReleased['edge.png']).toBe(false);
+    expect(cliReleased['tiny.png']).toBe(false);
+  }, 120_000);
+
+  it('holds an unchanged photo as needs-a-look matching the in-app no-measured-change hold (Fix 1 / F1)', async () => {
+    const inDir = join(dir, 'fix1-in');
+    const outDir = join(dir, 'fix1-out');
+    await mkdir(inDir);
+    const white = { width: 64, height: 64, data: new Uint8Array(64 * 64 * 4).fill(255) };
+    await writeFile(join(inDir, 'white.png'), encodeRgba8Png(white));
+    const automation = recordedAutomationFromDraftV1({
+      id: 'recorded-fix1',
+      name: 'Exposure on white',
+      createdAt: '2026-12-13T00:00:00.000Z',
+      steerText: '',
+      constraints: [],
+      steps: [{
+        id: 's1',
+        say: 'Exposure on the whole photo',
+        from: { historyIndex: 0, producer: 'operator-add-adjustment' },
+        kind: 'role-layer',
+        literal: {
+          id: 's1',
+          kind: 'adjust',
+          intent: 'Recorded exposure',
+          where: { role: 'full-frame' },
+          node: { type: 'exposure', params: { exposure: 0.2 } },
+        },
+        binding: { kind: 'role', where: { role: 'full-frame' } },
+        status: 'decided',
+      }],
+    });
+    const autoPath = await write('fix1.automation.json', recordedAutomationFileTextV1(automation)!);
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line));
+    const report = JSON.parse(await readFile(join(outDir, 'report.json'), 'utf8')) as RecordedRunReport;
+
+    const program = toProjectRoleMethodProgram(compileRecordedForReplayV1(automation))!;
+    const appSample = await prepareProjectRoleSample(program, { photoId: 'white.png', source: white, peopleChecked: 'clear' });
+    expect(appSample.raster).toBeNull();
+    expect(appSample.confidence.reasons).toContain('no-measured-change');
+
+    expect(code).toBe(2);
+    expect(report.rows[0]?.status).toBe('held');
+    expect(report.rows[0]?.reason).toBe('needs-a-look');
+    expect(report.rows[0]?.notes.join(' ')).toMatch(/no measured change/iu);
+    expect(await readdir(outDir)).toEqual(['report.json']);
+  }, 60_000);
+
+  it('releases clean framing photos above GENERAL_IMAGE_LIMITS.maxPixels with byte parity to the app (Fix 1 / F2)', async () => {
+    const inDir = join(dir, 'fix2-in');
+    const outDir = join(dir, 'fix2-out');
+    await mkdir(inDir);
+    const width = 2100;
+    const height = 2100;
+    const data = new Uint8Array(width * height * 4).fill(255);
+    for (let y = 500; y < 1600; y++) {
+      for (let x = 600; x < 1500; x++) {
+        const p = (y * width + x) * 4;
+        data[p] = 90;
+        data[p + 1] = 100;
+        data[p + 2] = 110;
+        data[p + 3] = 255;
+      }
+    }
+    const big = { width, height, data };
+    await writeFile(join(inDir, 'big.png'), encodeRgba8Png(big));
+    const frameSpec = {
+      kind: 'frame' as const,
+      width: 64,
+      height: 64,
+      square: true,
+      margin: 0.1,
+      marginPixels: null,
+      subject: { role: 'subject' as const },
+      padding: [255, 255, 255] as [number, number, number],
+    };
+    const automation = recordedAutomationFromDraftV1({
+      id: 'recorded-fix2',
+      name: 'Brighten and square big',
+      createdAt: '2026-12-13T00:00:00.000Z',
+      steerText: '',
+      constraints: [],
+      steps: [
+        {
+          id: 'exp',
+          say: 'Exposure on the whole photo',
+          from: { historyIndex: 0, producer: 'operator-add-adjustment' },
+          kind: 'role-layer',
+          literal: {
+            id: 'exp',
+            kind: 'adjust',
+            intent: 'Recorded exposure',
+            where: { role: 'full-frame' },
+            node: { type: 'exposure', params: { exposure: 0.25 } },
+          },
+          binding: { kind: 'role', where: { role: 'full-frame' } },
+          status: 'decided',
+        },
+        {
+          id: 'frm',
+          say: 'Square frame around the product',
+          from: { historyIndex: 1, producer: 'operator-resize-canvas' },
+          kind: 'reframe',
+          literal: structuredClone(frameSpec),
+          binding: { kind: 'frame', frame: structuredClone(frameSpec) },
+          status: 'decided',
+        },
+      ],
+    });
+    const autoPath = await write('fix2.automation.json', recordedAutomationFileTextV1(automation)!);
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line));
+    const report = JSON.parse(await readFile(join(outDir, 'report.json'), 'utf8')) as RecordedRunReport;
+
+    const program = toProjectRoleMethodProgram(compileRecordedForReplayV1(automation))!;
+    const appSample = await prepareProjectRoleSample(program, { photoId: 'big.png', source: big, peopleChecked: 'clear' });
+    expect(appSample.raster).not.toBeNull();
+
+    expect(code).toBe(0);
+    expect(report.rows[0]?.status).toBe('released');
+    const cliBytes = await readFile(join(outDir, 'big-result.png'));
+    const appBytes = Buffer.from(encodeRgba8Png(appSample.raster!));
+    expect(cliBytes.equals(appBytes)).toBe(true);
+  }, 180_000);
+
+  it('does not over-hold framed subject-adjust photos on fill-outlier when the app releases them (Fix 1 / F3)', async () => {
+    const inDir = join(dir, 'fix3-in');
+    const outDir = join(dir, 'fix3-out');
+    await mkdir(inDir);
+    const makeCanvas = () => ({ width: 96, height: 96, data: new Uint8Array(96 * 96 * 4).fill(255) });
+    const paintRect = (r: { width: number; data: Uint8Array }, x0: number, y0: number, x1: number, y1: number, shade: number) => {
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) r.data.set([shade, shade + 10, shade + 20, 255], (y * r.width + x) * 4);
+      }
+    };
+    const normal = makeCanvas();
+    paintRect(normal, 28, 24, 68, 72, 90);
+    const soft = makeCanvas();
+    paintRect(soft, 20, 20, 76, 76, 200);
+    paintRect(soft, 30, 30, 66, 66, 90);
+    await writeFile(join(inDir, 'normal.png'), encodeRgba8Png(normal));
+    await writeFile(join(inDir, 'soft.png'), encodeRgba8Png(soft));
+
+    const frameSpec = {
+      kind: 'frame' as const,
+      width: 64,
+      height: 64,
+      square: true,
+      margin: 0.1,
+      marginPixels: null,
+      subject: { role: 'subject' as const },
+      padding: [255, 255, 255] as [number, number, number],
+    };
+    const automation = recordedAutomationFromDraftV1({
+      id: 'recorded-fix3',
+      name: 'Brighten subject and square',
+      createdAt: '2026-12-13T00:00:00.000Z',
+      steerText: '',
+      constraints: [],
+      steps: [
+        {
+          id: 'exp',
+          say: 'Exposure on the product',
+          from: { historyIndex: 0, producer: 'operator-add-adjustment' },
+          kind: 'role-layer',
+          literal: {
+            id: 'exp',
+            kind: 'adjust',
+            intent: 'Recorded exposure',
+            where: { role: 'subject' },
+            node: { type: 'exposure', params: { exposure: 1.5 } },
+          },
+          binding: { kind: 'role', where: { role: 'subject' } },
+          status: 'decided',
+        },
+        {
+          id: 'frm',
+          say: 'Square frame around the product',
+          from: { historyIndex: 1, producer: 'operator-resize-canvas' },
+          kind: 'reframe',
+          literal: structuredClone(frameSpec),
+          binding: { kind: 'frame', frame: structuredClone(frameSpec) },
+          status: 'decided',
+        },
+      ],
+    });
+    const autoPath = await write('fix3.automation.json', recordedAutomationFileTextV1(automation)!);
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line));
+    const report = JSON.parse(await readFile(join(outDir, 'report.json'), 'utf8')) as RecordedRunReport;
+
+    const program = toProjectRoleMethodProgram(compileRecordedForReplayV1(automation))!;
+    for (const [name, raster] of [['normal.png', normal], ['soft.png', soft]] as const) {
+      const appSample = await prepareProjectRoleSample(program, { photoId: name, source: raster, peopleChecked: 'clear' });
+      expect(appSample.raster).not.toBeNull();
+      const row = report.rows.find(r => r.input === name);
+      expect(row?.status).toBe('released');
+      const cliBytes = await readFile(join(outDir, name.replace(/\.png$/u, '-result.png')));
+      expect(cliBytes.equals(Buffer.from(encodeRgba8Png(appSample.raster!)))).toBe(true);
+    }
+    expect(code).toBe(0);
+  }, 60_000);
 });
