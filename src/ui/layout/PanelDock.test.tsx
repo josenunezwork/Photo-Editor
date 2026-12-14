@@ -160,13 +160,19 @@ describe('Pro dock content reveal', () => {
     expect(screen.getByRole('region', { name: 'Color' })).toBeTruthy();
   });
 
-  function stubDockGeometry() {
+  function stubDockGeometry(groupHeight = 400) {
     // jsdom has no layout: put the scrolling group at 0-400 px and every panel section below it.
     const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 288, width: 288, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this.hasAttribute('data-pro-dock-group')) return rect(0, 400);
+      if (this.hasAttribute('data-pro-dock-group')) return rect(0, groupHeight);
       if (this.tagName === 'SECTION') return rect(620, 240);
       return rect(0, 0);
+    });
+    // The dock fills the window below the menu bar; the lower group is 400 px at 1440 x 900, 300 at 1280 x 720.
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      if (this.getAttribute('data-pro-dock-group') === 'inspector') return groupHeight;
+      if (this.hasAttribute('data-pro-panel-dock')) return groupHeight === 400 ? 820 : 640;
+      return 0;
     });
   }
 
@@ -186,6 +192,29 @@ describe('Pro dock content reveal', () => {
     expect(reveal).toHaveBeenCalledTimes(1);
     expect(reveal.mock.calls[0][1]).toBe(header.closest('section'));
     expect((reveal.mock.calls[0][0] as HTMLElement).getAttribute('data-pro-dock-group')).toBe('inspector');
+  });
+
+  it('keeps the second panel opened from Window > Panels open, at 1440 x 900 and 1280 x 720', () => {
+    for (const groupHeight of [400, 300]) {
+      useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: { ...LOWER_TOOLS_COLLAPSED } });
+      render(<TooltipProvider><PanelDock /></TooltipProvider>);
+      stubDockGeometry(groupHeight);
+      act(() => useEditorStore.getState().togglePanel('channels'));
+      expect(screen.getByRole('button', { name: /^Collapse Channels panel/ })).toBeTruthy();
+      act(() => useEditorStore.getState().togglePanel('scopes'));
+      // Scopes stays open at its usable height; Channels, below it, gave up its room.
+      const scopes = screen.getByRole('button', { name: /^Collapse Scopes panel/ }).closest('section')!;
+      expect(scopes.style.height).toBe('205px');
+      expect(screen.getByRole('button', { name: /^Expand Channels panel/ })).toBeTruthy();
+      expect(useEditorStore.getState().collapsedPanels).toEqual(expect.objectContaining({ scopes: false, channels: true }));
+      // Every open lower panel has a working height, so none falls back to its own size below the fold.
+      const group = document.querySelector('[data-pro-dock-group="inspector"]')!;
+      const open = Array.from(group.querySelectorAll<HTMLElement>(':scope > section'))
+        .filter(section => section.querySelector('button[aria-label^="Collapse"]'));
+      expect(open.length).toBe(2);
+      for (const section of open) expect(section.style.height).toMatch(/^\d+px$/);
+      cleanup();
+    }
   });
 
   it('does not scroll for a panel opened from its own dock header, or several at once', () => {

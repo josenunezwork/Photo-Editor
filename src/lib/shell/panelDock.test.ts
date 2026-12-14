@@ -805,6 +805,38 @@ describe('proPanelDockRoom', () => {
     expect(tiny.fits).toBe(false);
   });
 
+  it('opens a second panel from Window > Panels by collapsing the first, at 1440 x 900 and 1280 x 720', () => {
+    // Channels was open and sized; the person then chose Scopes, which sits above it.
+    const open = ['properties', 'scopes', 'channels'] as const;
+    for (const [groupHeight, stackSlack] of [[400, 0], [300, 160]] as const) {
+      const room = proPanelDockRoom({ groupHeight, stackSlack, panels: lower(open), focus: 'scopes' })!;
+      expect(room.collapse).toEqual(['channels']);
+      expect(room.heights.scopes).toBe(PRO_PANEL_DOCK_USABLE_PX.scopes);
+      expect(room.fits).toBe(true);
+      expect(shown(room, open)).toBe(groupHeight + room.stackGive);
+    }
+    // A 720-px window under a divider the person placed: Scopes still opens at its usable height.
+    const placed = proPanelDockRoom({ groupHeight: 300, stackSlack: 0, panels: lower(open), focus: 'scopes' })!;
+    expect(placed.collapse).toEqual(['channels']);
+    expect(placed.heights.scopes).toBe(PRO_PANEL_DOCK_USABLE_PX.scopes);
+  });
+
+  it('never leaves an open panel other than the Inspector squeezed to the Inspector floor', () => {
+    // Scopes open, then Navigator opened below it: Scopes is collapsed or keeps its usable height.
+    const open = ['properties', 'scopes', 'navigator'] as const;
+    let checked = 0;
+    for (let groupHeight = 250; groupHeight <= 760; groupHeight += 10) {
+      for (const stackSlack of [0, 80, 160]) {
+        const room = proPanelDockRoom({ groupHeight, stackSlack, panels: lower(open), focus: 'navigator' })!;
+        expect(room.heights.navigator).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_USABLE_PX.navigator);
+        if (!room.collapse.includes('scopes')) expect(room.heights.scopes).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_USABLE_PX.scopes);
+        expect(room.heights.properties).toBeGreaterThanOrEqual(101);
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(156);
+  });
+
   it('gives spare height to the Inspector and nothing from the stack when the dock has room', () => {
     const room = proPanelDockRoom({ groupHeight: 700, stackSlack: 160, panels: lower(['properties', 'channels']), focus: 'channels' })!;
     expect(room.stackGive).toBe(0);
