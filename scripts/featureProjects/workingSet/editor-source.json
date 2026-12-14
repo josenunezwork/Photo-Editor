@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e9f20511e17c95a49750c3cca606e21e48b6e3ff",
-  "editorRevision": "e9f20511e17c95a49750c3cca606e21e48b6e3ff",
+  "qualifiedBase": "523f502c7e1d793e7bd5f0ff85afac862277ca43",
+  "editorRevision": "523f502c7e1d793e7bd5f0ff85afac862277ca43",
   "files": [
     {
       "path": "index.html",
@@ -13621,8 +13621,8 @@
     },
     {
       "path": "src/ui/automation/jobs/automationJobsViewModel.ts",
-      "sha256": "4d679b26f00dbcdfa0c44919e83c3048b33c8e60216b6be3f0bad63834b085e1",
-      "bytes": 33685
+      "sha256": "cd8a95216dc89d5bbefd1010632847d6efceb44eefaf39cc3032b9003350a77f",
+      "bytes": 33861
     },
     {
       "path": "src/ui/automation/jobs/interactiveRunCheckpointReview.ts",
@@ -16546,8 +16546,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "9a78e603a01260c42a1b8beedf1cb931efd937ec15a0f58caac2bbe2a0612a05",
-      "bytes": 198241
+      "sha256": "b4cb4c86d6b3102f89199e52011f34e64e8ad29f82dc2a928419bd8c7a660571",
+      "bytes": 199269
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
@@ -18356,13 +18356,13 @@
     },
     {
       "path": "src/ui/projects/image-size-pack-lazy/ImageSizePack.tsx",
-      "sha256": "3f57d9ff3d1f99798d4544184617b4e833ef74998b08452640ceaca3f5d36d46",
-      "bytes": 24842
+      "sha256": "9159a29946eb1776f9ad14e5aa156cd85fb3cfadc9d0b2d717303f1303266927",
+      "bytes": 25276
     },
     {
       "path": "src/ui/projects/image-size-pack-lazy/copy.ts",
-      "sha256": "e49ae51509dff6d4ac003f83e81bae1da45994cd71ef05b5a90748bd7dcc5a0c",
-      "bytes": 6271
+      "sha256": "a3e86803782c1ba72168c43cdffd77010f9dc7e19881530e6234c193f14c93ee",
+      "bytes": 6412
     },
     {
       "path": "src/ui/projects/image-size-pack-lazy/model.ts",
@@ -18491,8 +18491,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodCapabilitySteps.tsx",
-      "sha256": "656e63595ac57026f735feaaf85541eca1bcab8dab8e6fcb471b3f232412eca8",
-      "bytes": 11784
+      "sha256": "aff8e54af42203901328a24cdb8f42280befc229eb5739f847aebfda53ca6a05",
+      "bytes": 11776
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodComparison.tsx",
