@@ -8,5 +8,5 @@ export const PROJECT_DELIVERY_LEDGER_COPY = {
   noneChanged: 'No photos changed since',
   exportChanged: (count: number) => `Export ${count.toString()} Changed…`,
   exportChangedLabel: (count: number) => `Export the ${countNoun(count, 'photo')} changed or added since the last export`,
-  meaning: 'Counted on this device from each photo’s saved version at export time. It does not check the exported files.',
+  meaning: 'Counted from saved versions on this device.',
 } as const;

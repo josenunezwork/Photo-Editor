@@ -195,7 +195,7 @@ import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from '.
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { openProjectPhotoWithGuard } from './openProjectPhotoGuard';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
-import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
+import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, projectLedgerSavedSummary, projectSavedResult, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
   editProjectNotesDraft,
   flushProjectNotesDraft,
@@ -2150,6 +2150,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const exportPending = exportView !== null && (exportView.phase === 'running' || exportView.phase === 'stopping');
   const exportDetailsElsewhere = selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
     && (selection.result.exportDelivery != null || selection.result.outcomes.every(outcome => outcome.status === 'download-requested'));
+  // A finished export or backup says what it saved on the page itself, with Show in Finder on desktop.
+  const savedResults = [
+    exportView?.saved ? { key: 'export', ...projectSavedResult('photos', exportView.saved.count, exportView.saved.fileName) } : null,
+    archive.receipt?.requestStatus === 'requested' && archive.receipt.includedCount > 0
+      ? { key: 'backup', ...projectSavedResult('backup', archive.receipt.includedCount, archive.receipt.filename) } : null,
+  ].filter(result => result !== null);
   // One stage band in place of the stacked strips: import, waiting, last export and the export run.
   // A finished export's receipt joins the status band's Details; removal, progress and mark notices stay on the page.
   const exportResultInBand = selection.result?.operation.kind === 'export' && selection.removal === null
@@ -2179,7 +2185,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     withLook: [...photoLookStates.values()].filter(state => state === 'kept').length,
     delivery: hasPhotos && delivery ? {
       when: formatRecentRelativeTime(delivery.receipt.at),
-      summary: PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
+      summary: projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
       changed: delivery.changed?.length ?? null,
     } : null,
     canChooseLook: methodsRefusal === null,
@@ -2846,7 +2852,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </> : null,
           delivery: delivery ? <div className="space-y-1 text-[11px] text-secondary" data-project-delivery-receipt="true">
             <p className="text-primary">{CATALOGUE_BAND_COPY.lastExport(formatRecentRelativeTime(delivery.receipt.at),
-              PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status))}</p>
+              projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status))}</p>
             {delivery.changed ? <p>{delivery.changed.length > 0 ? PROJECT_DELIVERY_LEDGER_COPY.changedSince(delivery.changed.length)
               : PROJECT_DELIVERY_LEDGER_COPY.noneChanged}</p> : null}
             <p>{PROJECT_DELIVERY_LEDGER_COPY.meaning}</p>
@@ -2864,6 +2870,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onQuickExport: runQuickExport,
           onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
         }} />
+
+      {savedResults.length > 0 ? <section aria-label={PROJECT_DETAIL_COPY.savedRegion} className="mt-1.5 space-y-1 text-[11px]" data-project-saved-result="true">
+        {savedResults.map(result => <div key={result.key} className="flex flex-wrap items-center gap-2">
+          <p className="text-primary" role="status">{result.line}</p>
+          {result.reveal ? <button className="focus-ring inline-flex h-6 items-center rounded border border-border bg-panel px-2 text-secondary hover:bg-hover hover:text-primary"
+            onClick={result.reveal.run} type="button">{result.reveal.label}</button> : null}
+        </div>)}
+      </section> : null}
 
       {lookProposalShown ? <Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
         onAvailability={available => {

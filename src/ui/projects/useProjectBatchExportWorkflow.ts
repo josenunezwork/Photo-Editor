@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { batchExportFirstFailureDetail } from '@/lib/library/batchExportCopy';
 import { runControlledProjectExport, type ControlledProjectExportProgress, type ControlledProjectExportResult, type ProjectExportDeliveryKind, type ProjectExportDeps } from '@/lib/library/batchExport';
+import { batchExportBaseName } from '@/lib/library/batchExportNames';
 import { captureDeliveryHeads, deliveredPhotoIds, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { newProjectExportReceiptId, recordProjectExportReceipt, type ProjectExportActivityOutcome, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -25,7 +26,13 @@ export interface ProjectBatchExportView extends Omit<ControlledProjectExportProg
   delivery?: ProjectExportDeliveryKind;
   /** Photos a minute and time left while running; null until enough photos are done to say. */
   pace?: ExportPace | ExportFinishing | null;
+  /**
+   * Set only when a completed export saved its photos into Downloads (one file each, or one ZIP saved now): the count
+   * and the name of the last file saved, so the page can say so and offer Show in Finder on desktop.
+   */
+  saved?: ProjectExportSaved;
 }
+export interface ProjectExportSaved { count: number; fileName: string }
 export interface ProjectBatchExportOutcome extends ControlledProjectExportResult {
   current: () => boolean;
 }
@@ -179,6 +186,13 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       record(() => { recordProjectExportReceipt(receipt); }, receipt);
     };
     let reportProgress = onProgress;
+    // The last name handed to Downloads, for the saved line's Show in Finder; a folder delivery never sets it.
+    let lastDownloadName = null as string | null;
+    const runDeps: ProjectExportDeps = deps.download
+      ? { ...deps, download: (file: File, fileName: string) => { deps.download?.(file, fileName); lastDownloadName = fileName; } }
+      : deps;
+    // A ZIP saved by this run (not held for a later archive) lands in Downloads under the project's name.
+    if (deps.delivery?.kind === 'zip' && !recordHold) lastDownloadName = `${batchExportBaseName(targetName)}.zip`;
     const attempt: ExportOwner = {
       pending: true, presentation: true, stopped: false, unsubscribe: () => {}, current: () => false,
       view: { projectId: targetId, projectName: targetName, scope, total: captured.length,
@@ -257,7 +271,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     setView(attempt.view);
     attempt.wakeLock.acquire();
     try {
-      const result = await runControlledProjectExport(documents.slice(), deps, {
+      const result = await runControlledProjectExport(documents.slice(), runDeps, {
         current: () => attempt.current() && !attempt.stopped,
         sourceCurrent: ref => !unavailable.has(ref.id),
         pendingSourceCheck: ref => sourceChecks.get(ref.id),
@@ -291,9 +305,12 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       noticeAway({ outcome: result.termination, exported: result.summary.succeeded, toCheck: result.summary.failed.length });
       if (!attempt.current()) return null;
       const failure = result.summary.failed[0];
+      const savedName = result.termination === 'completed' && !result.manifestIssue && result.summary.succeeded > 0
+        ? lastDownloadName : null;
       attempt.view = { ...attempt.view, current: null, processed: result.processed, requested: result.summary.succeeded,
         failed: result.summary.failed.length, unrequested: result.unrequested, phase: result.termination, pace: null,
-        ...(failure ? { firstFailure: failure.reason === COPY.sourceChanged ? COPY.failure(failure.title.slice(0, 256), COPY.sourceChanged) : batchExportFirstFailureDetail(failure.title, failure.reason, failure.storageFull) } : {}) };
+        ...(failure ? { firstFailure: failure.reason === COPY.sourceChanged ? COPY.failure(failure.title.slice(0, 256), COPY.sourceChanged) : batchExportFirstFailureDetail(failure.title, failure.reason, failure.storageFull) } : {}),
+        ...(savedName ? { saved: { count: result.summary.succeeded, fileName: savedName } } : {}) };
       setView(attempt.view);
       return { ...result, current: attempt.current };
     } catch {
