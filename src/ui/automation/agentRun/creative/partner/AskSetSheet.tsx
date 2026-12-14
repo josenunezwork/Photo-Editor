@@ -24,6 +24,21 @@ import { saveAskSetRecipe } from './askSetRecipe';
 /** Shown on a photo with no preview: it is never ticked, counted or run. */
 export const ASK_SET_LEFT_OUT = 'Preview failed, so this photo is left out.';
 
+/**
+ * Closes the preview tabs the sheet itself opened, one at a time (closes refuse while another is in flight).
+ * A tab is skipped when it is gone or its document is no longer the one the sheet opened (kept or edited).
+ */
+export async function closeAskSetPreviewTabs(opened: ReadonlyMap<string, Document>, actions: CanvasActions) {
+  for (const [tabId, document] of opened) {
+    const tabs = useDocumentTabsStore.getState();
+    const tab = tabs.tabs.find(item => item.id === tabId);
+    if (!tab) continue;
+    const current = tabId === tabs.activeTabId ? useEditorStore.getState().document : tab.session?.document;
+    if (current !== document) continue;
+    try { await actions.closeDocumentTab(tabId); } catch { /* A tab that refuses to close stays open for the person. */ }
+  }
+}
+
 export interface AskSetSheetProps {
   readonly look: KeptAskLook;
   readonly actions: CanvasActions;
@@ -58,7 +73,19 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   actionsRef.current = actions;
   const busyRef = useRef(false);
   const knownTargets = useRef<ReadonlySet<string>>(new Set());
-  useEffect(() => () => { run.current?.abort(); }, []);
+  // Preview tabs this sheet opened (tab id -> the document it opened); a tab already open before stays out.
+  const openedBySheet = useRef(new Map<string, Document>());
+  const unmounted = useRef(false);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+      run.current?.abort();
+      const opened = openedBySheet.current;
+      openedBySheet.current = new Map();
+      if (opened.size) void closeAskSetPreviewTabs(opened, actionsRef.current);
+    };
+  }, []);
   useEffect(() => {
     const abort = new AbortController();
     setPreparing(true); setOutcomes(null);
@@ -82,7 +109,12 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           if (abort.signal.aborted) return;
           let target: AskSetTarget;
           try {
+            const tabsBefore = new Set(useDocumentTabsStore.getState().tabs.map(tab => tab.id));
             const item = entry.document ? { ...entry, document: entry.document } : await openAskSetProjectPhoto(projectSnapshot!, entry.id, actionsRef.current);
+            if (!entry.document && !tabsBefore.has(item.id)) {
+              if (unmounted.current) void closeAskSetPreviewTabs(new Map([[item.id, item.document]]), actionsRef.current);
+              else openedBySheet.current.set(item.id, item.document);
+            }
             if (abort.signal.aborted) return;
             const briefRules = mapProjectBriefRules(projectSnapshot?.brief);
             if (briefRules.protectLabelColours || briefRules.protectWhiteBackground) throw new Error(briefRules.protectLabelColours ? ASK_PROJECT_COPY.briefBlocked : ASK_PROJECT_COPY.whiteBlocked);

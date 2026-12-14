@@ -7,6 +7,8 @@ import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelecti
 import { createBlankDocument } from '@/model/Document';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import type { Document } from '@/model/Document';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { TooltipProvider } from '@/ui/primitives';
@@ -19,6 +21,7 @@ vi.mock('./askSetProject', () => ({ openAskSetProjectPhoto: vi.fn() }));
 vi.mock('./askSetLook', async importOriginal => ({ ...await importOriginal<typeof import('./askSetLook')>(), applyAskSet: vi.fn() }));
 const initialLibrary = useLibraryStore.getState();
 const initialEditor = useEditorStore.getState();
+const initialTabs = useDocumentTabsStore.getState();
 const project: LibraryProject = { id: 'spring-project', name: 'Spring', createdAt: 1, updatedAt: 1,
   documents: ['One', 'Two', 'Three'].map(title => ({ id: title, title, addedAt: 1, width: 4000, height: 3000, layerCount: 1,
     thumbnail: null, source: { kind: 'snapshot', tileDocumentId: title } })) };
@@ -37,6 +40,7 @@ afterEach(() => {
   cleanup();
   useLibraryStore.setState(initialLibrary, true);
   useEditorStore.setState(initialEditor, true);
+  useDocumentTabsStore.setState(initialTabs, true);
   rememberProjectPhotoSelection(project.id, []);
 });
 
@@ -103,4 +107,53 @@ it('ticks, counts, runs and measures progress over only the photos with a previe
   expect(vi.mocked(applyAskSet).mock.calls[0]![1].map(target => target.id)).toEqual(['One', 'Two']);
   finish();
   await waitFor(() => expect(screen.getByRole('button', { name: COPY.close })).toBeTruthy());
+});
+
+type TabsState = ReturnType<typeof useDocumentTabsStore.getState>;
+const tabOf = (id: string, doc: Document) => ({ id, title: id, kind: 'document', session: { document: doc } }) as unknown as TabsState['tabs'][number];
+function tabHarness(userTabs: readonly string[]) {
+  const docs = new Map<string, Document>();
+  const user = createBlankDocument(8, 8);
+  useDocumentTabsStore.setState({ tabs: userTabs.map(id => tabOf(id, user)), activeTabId: 'source' });
+  // Opening a photo adds its tab unless that tab is already open (the existing-session path).
+  vi.mocked(openAskSetProjectPhoto).mockImplementation(async (_project, id) => {
+    const state = useDocumentTabsStore.getState();
+    const existing = state.tabs.find(tab => tab.id === id);
+    if (existing) return { id, name: id, document: existing.session!.document, projectRefId: id };
+    const doc = createBlankDocument(8, 8);
+    docs.set(id, doc);
+    useDocumentTabsStore.setState({ tabs: [...state.tabs, tabOf(id, doc)] });
+    return { id, name: id, document: doc, projectRefId: id };
+  });
+  const closeDocumentTab = vi.fn(async (tabId: string) => {
+    useDocumentTabsStore.setState({ tabs: useDocumentTabsStore.getState().tabs.filter(tab => tab.id !== tabId) });
+  });
+  return { docs, closeDocumentTab, tabIds: () => useDocumentTabsStore.getState().tabs.map(tab => tab.id) };
+}
+
+it('closes on dismiss exactly the preview tabs the sheet opened, so the tab count is restored', async () => {
+  const user = userEvent.setup();
+  const harness = tabHarness(['source']);
+  const onClose = vi.fn();
+  const view = render(<TooltipProvider><AskSetSheet look={look} actions={{ ...actions, closeDocumentTab: harness.closeDocumentTab } as unknown as CanvasActions} onClose={onClose} /></TooltipProvider>);
+  await waitFor(() => expect(screen.getByRole('button', { name: COPY.keepCount(2) }).hasAttribute('disabled')).toBe(false));
+  expect(harness.tabIds()).toEqual(['source', 'One', 'Two']);
+  await user.keyboard('{Escape}');
+  expect(onClose).toHaveBeenCalled();
+  view.unmount();
+  await waitFor(() => expect(harness.tabIds()).toEqual(['source']));
+  expect(harness.closeDocumentTab.mock.calls.map(call => call[0])).toEqual(['One', 'Two']);
+});
+
+it('never closes a tab the user had open or a preview whose document changed', async () => {
+  const harness = tabHarness(['source', 'One']);
+  const view = render(<TooltipProvider><AskSetSheet look={look} actions={{ ...actions, closeDocumentTab: harness.closeDocumentTab } as unknown as CanvasActions} onClose={vi.fn()} /></TooltipProvider>);
+  await waitFor(() => expect(screen.getByRole('button', { name: COPY.keepCount(2) }).hasAttribute('disabled')).toBe(false));
+  // 'One' was already open; 'Two' was opened by the sheet and then kept (its document replaced).
+  expect(harness.tabIds()).toEqual(['source', 'One', 'Two']);
+  useDocumentTabsStore.setState({ tabs: useDocumentTabsStore.getState().tabs.map(tab => tab.id === 'Two' ? tabOf('Two', { ...harness.docs.get('Two')! }) : tab) });
+  view.unmount();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(harness.closeDocumentTab).not.toHaveBeenCalled();
+  expect(harness.tabIds()).toEqual(['source', 'One', 'Two']);
 });
