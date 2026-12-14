@@ -22,33 +22,32 @@ Choose **Edit ▸ Preferences…** from Start or the editor. You can also open *
 (**Cmd/Ctrl+K**) and search for **Preferences** under **Edit**. Search also recognizes *settings*,
 *options*, *configuration*, and *config*.
 
-The dialog is titled **Preferences**. Close it with **Done**, the footer's one button, the **✕** in the header
+The dialog is titled **Preferences**. Close it with the **✕** in the header
 (tooltip *Close Preferences (Esc)*), the **Esc** key, or a click outside it. There is no separate
 "apply" step — every control takes effect the moment you use it.
 
-[![Preferences dialog showing mode, theme, accent, and workspace controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
+[![Preferences dialog showing Workspace, Appearance, and Editor controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
 
-<sub>Preferences over the layered sample · current workspace, appearance, and workspace controls · click for full resolution</sub>
+<sub>Preferences over the layered sample · Workspace, Appearance, and Editor controls · click for full resolution</sub>
 
-Preferences opens on Mode, the first of its four sections.
+Preferences opens on Workspace, the first of its three sections (four in the desktop app, which adds Accounts).
 
-### Mode
+### Workspace
 
-Two cards, **Essentials** and **Pro**, each with the description it carries everywhere else in the
-app:
+A segmented control, **Essentials** and **Pro**, showing the active workspace's description below it —
+the same description each workspace carries everywhere else in the app:
 
-| Card | Description |
+| Workspace | Description |
 | --- | --- |
 | **Essentials** | *Focused tools, core panels, and guided workflows.* |
 | **Pro** | *Full tools, precision panels, and automation.* |
 
-The active card is marked with a check. Each card carries, as its accessible description, the note
-that matters most:
+Each option carries, as its accessible description, the note that matters most:
 
 > Both workspaces use the same document, history, shortcuts, and file format. Only direct controls
 > change.
 
-Picking the other card switches immediately and raises a success notification of the form
+Picking the other workspace switches immediately and raises a success notification of the form
 *Pro workspace enabled. Full tools, precision panels, and automation.* The choice is stored on this
 device and applied on the next boot.
 
@@ -76,7 +75,7 @@ white labels, and destructive buttons use a separate red fill, so changing the a
 an action label harder to read. Fields and segmented controls use a stronger boundary than panel
 dividers, making editable controls easier to pick out in either theme.
 
-### Workspace
+### Editor
 
 **Window → Go to Panel** moves keyboard focus to a panel header or Essentials tab while preserving
 the other open panels, Automation, widths and split positions. These same **Go to … Panel** actions
@@ -84,14 +83,14 @@ are available in Search Commands. A hidden destination is revealed; on a narrow 
 opens. Destinations available only in Pro say **in Pro Workspace** before switching workspaces.
 The existing **Focus … Panel** actions continue to isolate one panel when that is useful.
 
-Four checkboxes and a button.
+Up to three checkboxes and a button (rulers and the panel dock live in **View ▸ Show Rulers** /
+**Hide Rulers**, **Cmd+R**, and **View ▸ Show Panels** / **Hide Panels** rather than Preferences):
 
 | Control | What it does | Equivalent elsewhere |
 | --- | --- | --- |
-| **Show rulers** | Rulers along the top and left of the canvas | **View ▸ Show Rulers** / **Hide Rulers**, **Cmd+R** |
 | **Show pixel grid** | Sub-description: *Visible at 800% zoom and higher.* | **View ▸ Show Pixel Grid**, **Cmd+'** |
-| **Show panels** | The right dock | **View ▸ Show Panels** / **Hide Panels** |
 | **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this checkbox leaves the current layout alone | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
+| **Allow paid image generation in Ask** | Shown in builds with AI providers enabled. Sub-description: *Ask shows which service may receive a photo or crop before you send a request.* | Also adjustable in Ask |
 | **Reset Workspace** | Restores the workspace layout defaults | **Window ▸ Reset Workspace** |
 
 **Reset Workspace** is disabled whenever nothing has drifted, and *Already the default layout.*
@@ -118,28 +117,17 @@ closes Preferences and opens the Accounts dialog, the same one **Settings…** o
 test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this Mac?*
 Choose **Forget** to confirm or **Keep** (or press **Esc**) to leave the key as it is.
 
-### Colors
-
-Two colour wells, **Foreground** and **Background**, each printing its current hex value.
-Changing a colour here sets the working colour immediately and saves it for the next time you open the editor.
-**Reset Colors** restores both the working and saved defaults, foreground **#F2F2F4** and background **#17171A**.
-Picking colours outside Preferences, pressing **D** to reset on the canvas, and pressing **X** to swap
-the two are changes to the current session.
-
-Setting a colour here adds it to the Color panel's recent colours, exactly as picking a colour
-anywhere else does. See [Colour, profiles, and scopes](color-management.md) for palettes and the
-picker.
-
 ### What Preferences persists, and what it does not
 
 | Setting | Survives a reload? |
 | --- | --- |
-| Mode (Essentials / Pro) | Yes — saved locally |
+| Workspace (Essentials / Pro) | Yes — saved locally |
 | Theme and accent | Yes — saved locally |
 | Show panels, the collapsed/focused panel set, panel width | Yes — saved locally |
 | The hidden state of the Essentials contextual action bar | Yes — saved locally |
 | Show rulers, show pixel grid | Yes — saved locally; malformed or unavailable storage uses the existing defaults |
-| Foreground and background colour | Yes — changes made in Preferences are saved locally |
+| Show Ask when a photo opens | Yes — saved locally |
+| Allow paid image generation in Ask | Yes — saved locally |
 
 Saved-locally means this browser profile on this device. Nothing here travels in a `.gimpshop`
 project file, and nothing here is uploaded. See
@@ -411,9 +399,6 @@ contains no document pixels or layer contents. Nothing is uploaded automatically
 
 **"Reset Workspace is greyed out."** Nothing has drifted from the defaults, so there is nothing to
 reset; the dialog says *Already the default layout.* beside the button.
-
-**"Preferences says FG Invalid."** The stored colour is not parseable as hex. Pick a colour in either
-well, or press **Reset Colors**, to get back to a valid value.
 
 **"I turned the pixel grid on in Preferences and nothing happened."** The grid only draws at **800%**
 zoom or higher — the checkbox says so: *Visible at 800% zoom and higher.*
