@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "21b7817329b578b633e1d074b12e8f06f05e27db",
-  "editorRevision": "21b7817329b578b633e1d074b12e8f06f05e27db",
+  "qualifiedBase": "f526f7b7a6fe7820229d3b758dc2b688a28b930d",
+  "editorRevision": "f526f7b7a6fe7820229d3b758dc2b688a28b930d",
   "files": [
     {
       "path": "index.html",
@@ -15881,8 +15881,8 @@
     },
     {
       "path": "src/ui/hub/firstRunCopy.ts",
-      "sha256": "58be3ce04cb733100294b670bcbdb1f8758e6ca67d6872578c1f057d3bac1f32",
-      "bytes": 723
+      "sha256": "2a62e4264614f9a2ffb0b867f99d521f74838b0cab918afdd4e51af4ba9be356",
+      "bytes": 776
     },
     {
       "path": "src/ui/hub/hubDropProject.ts",
@@ -16111,8 +16111,8 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "b8da54b41bd454867f03baee95be12b7c45c3c2a1e5578611d9dce54176f041e",
-      "bytes": 23307
+      "sha256": "370a3d97c9c3ec19b5bd9f7ff4b8a51329587c6c543db9918bdc3c2795ce48c0",
+      "bytes": 24839
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
