@@ -7,6 +7,7 @@ import {
   type ComponentProps,
 } from 'react';
 
+import { Select } from '@/ui/primitives/Select';
 import * as Dialog from '@radix-ui/react-dialog';
 import { CheckCircle2, Info, Loader2, Play, Sparkles, X } from 'lucide-react';
 
@@ -540,24 +541,14 @@ export function ProjectAutomationWorkspace({
                   >
                     2. Recipe
                   </h2>
-                  <label
-                    className="mt-3 block text-[12px] text-secondary"
-                    htmlFor="project-automation-recipe"
-                  >
-                    Choose a recipe
-                  </label>
-                  <select
-                    className="focus-ring mt-1 h-11 w-full rounded border border-border bg-input px-3 text-[13px] text-primary outline-none transition-colors focus:border-accent"
-                    id="project-automation-recipe"
-                    onChange={(event) => selectRecipe(event.target.value)}
+                  <div className="mt-3 block text-[12px] text-secondary">Choose a recipe</div>
+                  <Select
+                    className="mt-1 min-h-11 w-full"
+                    label="Choose a recipe"
+                    onChange={(next) => selectRecipe(next)}
+                    options={recipes.map((recipe) => ({ value: recipe.id, label: `${recipe.name} — ${recipe.description}` }))}
                     value={selectedRecipe?.id ?? ''}
-                  >
-                    {recipes.map((recipe) => (
-                      <option key={recipe.id} value={recipe.id}>
-                        {recipe.name} — {recipe.description}
-                      </option>
-                    ))}
-                  </select>
+                  />
                   {selectedRecipe ? (
                     <p className="mt-2 text-[11px] text-muted">
                       {selectedRecipe.tags.join(' · ')}

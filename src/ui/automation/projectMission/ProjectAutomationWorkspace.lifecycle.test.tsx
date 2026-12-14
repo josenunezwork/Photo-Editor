@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -66,12 +67,12 @@ describe('Run Recipe', () => {
     mount(onSubmit);
 
     expect(screen.getByRole('dialog', { name: COPY.title })).toBeTruthy();
-    expect(screen.getByRole('option', { name: /^Social Pack Starter/u })).toBeTruthy();
+    expect(screen.getByRole('combobox').textContent).toMatch(/^Social Pack Starter/u);
     expect(screen.getByText(PROJECT_AUTOMATION_SCOPE_COPY.scope(1, 1))).toBeTruthy();
     expect(screen.queryByText('photo-1', { exact: true })).toBeNull();
     expect(screen.queryByRole('button', { name: /Plan With AI|Treatment|Canary|Full Project Request/u })).toBeNull();
     expect(onSubmit).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: saved.id } });
+    chooseSelectOption(screen.getByRole('combobox'), /^Saved Catalogue/u);
     fireEvent.click(screen.getByRole('button', { name: COPY.queue }));
 
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
