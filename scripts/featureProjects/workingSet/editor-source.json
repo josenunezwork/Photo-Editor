@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3651d061d59376d659c354403654b8051c0b3772",
-  "editorRevision": "3651d061d59376d659c354403654b8051c0b3772",
+  "qualifiedBase": "34d0baab88e4239648b069661b4e6f4a85cdc272",
+  "editorRevision": "34d0baab88e4239648b069661b4e6f4a85cdc272",
   "files": [
     {
       "path": "index.html",
@@ -11831,8 +11831,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskStartingPoints.tsx",
-      "sha256": "5fb34d95e0a327b6244282060bdabdce3f004e2cc4cbf246eabd8f9a0f75c3f8",
-      "bytes": 18500
+      "sha256": "d0d818604158f5df11fa7d16a7f66142e3311dd7332a6a9a676935b19f2a866a",
+      "bytes": 18750
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskStrength.tsx",
@@ -15916,8 +15916,8 @@
     },
     {
       "path": "src/ui/hub/BrandKitsDialog.tsx",
-      "sha256": "15f9664d99d2cf715e35b90ec40b3fd06bb8ca5f6fa6952359954e6036e1aeee",
-      "bytes": 17730
+      "sha256": "487e6e693d2778419c45b2905bd334c477cc2dab6a9affddab8077e082f7fa69",
+      "bytes": 18284
     },
     {
       "path": "src/ui/hub/ContinueStrip.tsx",
@@ -16446,8 +16446,8 @@
     },
     {
       "path": "src/ui/panels/AutomationPanel.tsx",
-      "sha256": "96d64cba6874192cf7726c0dba91cfb8b2f558e47e9cc58fdbadd4c693f96ee1",
-      "bytes": 131078
+      "sha256": "60b61e476a572a1973c2aaae6cad45a3527aa0af72c797270ebe314bd6ebf656",
+      "bytes": 133228
     },
     {
       "path": "src/ui/panels/ChannelsPanel.tsx",
