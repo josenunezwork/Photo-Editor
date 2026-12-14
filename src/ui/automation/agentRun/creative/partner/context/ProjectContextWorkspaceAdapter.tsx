@@ -676,10 +676,11 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       {inspected.payload.kind === 'direction' && <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || formOpen}
         onClick={() => { const dependency = state.dependencies[inspected.id]; if (dependency && inspected.payload.kind === 'direction') replaceRenaming({ dependency, name: inspected.payload.name }); }}>{COPY.renameDirection}</button>}
       {(inspected.payload.kind === 'unresolved-choice' || inspected.payload.kind === 'veto' && inspected.payload.origin === 'written')
-        && <button type="button" className={ASK_CONTROL_CLASS}
-          disabled={!available.enabled || formOpen || editingBrief || instruction !== null || confirmingForget || !savedWordsReviewActive || savedWordsOperationPending
+        && <button type="button" className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+          disabled={!available.enabled || formOpen || instruction !== null || !savedWordsReviewActive || savedWordsOperationPending
             || !(inspected.disposition === 'usable' || inspected.disposition === 'unresolved')}
-          onClick={event => savedWords.begin(event.currentTarget)}>{SAVED_CONTEXT_WORDS_COPY.launch}</button>}
+          aria-disabled={editingBrief || confirmingForget || undefined}
+          onClick={event => { if (!editingBrief && !confirmingForget) savedWords.begin(event.currentTarget); }}>{SAVED_CONTEXT_WORDS_COPY.launch}</button>}
       {renaming && <form className="space-y-2" aria-label={COPY.renameDirection} onSubmit={event => { event.preventDefault();
         if (!state.busy && renaming.name.trim().length > 0 && renaming.name.length <= 80) submitRenaming(renaming); }}>
         <label className="block text-[12px] text-primary">{COPY.directionName}<input className={CONTEXT_FIELD_CLASS} value={renaming.name} readOnly={state.busy}

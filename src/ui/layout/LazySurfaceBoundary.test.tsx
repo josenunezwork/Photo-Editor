@@ -91,7 +91,7 @@ describe('retryable lazy surfaces', () => {
     fireEvent.click(button);
     expect(checkpoint).toHaveBeenCalledTimes(2);
     expect(reload).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: COPY.saving })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: COPY.saving }).getAttribute('aria-disabled')).toBe('true');
     settle({ ok: success, saved: success ? 1 : 0, failed: success ? [] : ['Portrait'] });
     if (success) await waitFor(() => expect(reload).toHaveBeenCalledOnce());
     else {

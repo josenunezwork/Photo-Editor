@@ -490,9 +490,9 @@ export function AgentProjectBriefEditor({
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
-          className="focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          aria-disabled={draftBusy || closePending || undefined}
+          className="focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-project-brief-clear="true"
-          disabled={draftBusy || closePending}
           onClick={() => void clearBrief()}
           type="button"
         >
@@ -587,7 +587,6 @@ export function AgentProjectBriefEditor({
               (!decisionNote.trim() || decisionBusy || closePending ? 'cursor-not-allowed opacity-50' : '')
             }
             data-project-decision-record="true"
-            disabled={closePending}
             onClick={() => void recordDecision()}
             type="button"
           >
@@ -600,8 +599,7 @@ export function AgentProjectBriefEditor({
           <button
             aria-busy={closePending}
             aria-disabled={closePending || draftBusy || decisionBusy || editedDraftUnsaveable}
-            className={close.className ?? 'focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary'}
-            disabled={draftBusy || decisionBusy}
+            className={`${close.className ?? 'focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary'} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
             onClick={() => void closeBrief()}
             type="button"
           >
