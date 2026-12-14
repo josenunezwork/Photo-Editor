@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NotificationAction, NotificationPolicy, ShowNotification } from '@/lib/platform/notifications';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { hasPendingRasterCommit, registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { DOCUMENT_EDIT_UNDO_LABEL, showDocumentEditSuccess } from './documentEditNotifications';
 
 function seed(): Document {
@@ -80,5 +80,20 @@ describe('document edit success toasts offer Undo of the exact command', () => {
     useEditorStore.setState({ hubOpen: true });
     action.run();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+  it('never undoes a later pending stroke in place of the toasted edit', () => {
+    seed();
+    const notify = vi.fn();
+    showDocumentEditSuccess(notify, 'Renamed', rename('First'));
+    const action = lastAction(notify);
+    const toastCommand = useEditorStore.getState().history.undoStack.at(-1)!;
+    const unregister = registerPendingRasterCommit(() => { rename('Stroke'); });
+    action.run();
+    const { history, document } = useEditorStore.getState();
+    expect(history.redoStack.some(command => command.label === 'Rename layer')).toBe(false);
+    expect(history.undoStack.at(-1)).toBe(toastCommand);
+    expect(document!.layers[0].name).toBe('First');
+    expect(hasPendingRasterCommit()).toBe(true);
+    unregister();
   });
 });

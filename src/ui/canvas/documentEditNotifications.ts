@@ -7,16 +7,17 @@ type DocumentEditPredecessor = Pick<EditorState, 'document' | 'history' | 'docum
 
 export const DOCUMENT_EDIT_UNDO_LABEL = 'Undo';
 
-/** One press undoes `command` only while it is still the newest step of that exact document and epoch. */
+/** One press undoes `command` only while it is still the newest step of that exact document and epoch;
+ * a pending stroke or slider draft refuses the press, so it never saves and undoes a later edit instead. */
 export function undoNotificationAction(document: Document, epoch: number, command: Command, label = DOCUMENT_EDIT_UNDO_LABEL): NotificationAction {
   return {
     label,
     run: () => {
       const live = useEditorStore.getState();
       if (live.document === document && live.documentReplacementEpoch === epoch && !live.hubOpen
-        && live.history.undoStack.at(-1) === command && !live.effectDraft && !live.opacityDraft
+        && live.history.undoStack.at(-1) === command
         && !live.automationDocumentIsolationActive && !live.automationIsolationQuarantine
-        && !live.studioPublicationTransitionQuarantine) live.undo();
+        && !live.studioPublicationTransitionQuarantine) live.undoExpectedCommand(command, { refusePendingEdits: true });
     },
   };
 }
