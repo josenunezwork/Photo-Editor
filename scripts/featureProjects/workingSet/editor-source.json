@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "10f24a3fd06fcf8113c4e00646e0d2a7b2953c6e",
-  "editorRevision": "10f24a3fd06fcf8113c4e00646e0d2a7b2953c6e",
+  "qualifiedBase": "6fb8aa512b5bbecb9ddd4b73a34622bde8e0098d",
+  "editorRevision": "6fb8aa512b5bbecb9ddd4b73a34622bde8e0098d",
   "files": [
     {
       "path": "index.html",
@@ -15126,8 +15126,8 @@
     },
     {
       "path": "src/ui/dialogs/AboutDialog.tsx",
-      "sha256": "90dec1373e5a7b77d9af2199fc008770f9d23cd8c65678e27f393aa195704a57",
-      "bytes": 1153
+      "sha256": "171fb121adc4f907d81ea5858cd7f5e08ea3fe25230faa5cdbe6f819e85286a9",
+      "bytes": 2615
     },
     {
       "path": "src/ui/dialogs/ClearHistoryDialog.tsx",
@@ -15311,8 +15311,8 @@
     },
     {
       "path": "src/ui/dialogs/SaveProjectAsDialog.copy.ts",
-      "sha256": "4ee484f5068292aee1d501574c1e7bc1c1c69339c6348f8ed4f548c8e92a1548",
-      "bytes": 2489
+      "sha256": "1de6ef20b97c12f21ba63dfcb1e279065c1e899a11ce1ad55040de99e7fb2f9d",
+      "bytes": 2680
     },
     {
       "path": "src/ui/dialogs/SaveProjectAsDialog.tsx",
@@ -16096,8 +16096,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "580c0ee6006b91f7a3fb59b3ce0214665535c119754584276c45ca1e794ba121",
-      "bytes": 247107
+      "sha256": "46055581d7d5befec88eaf182d3fc955a5b5b401e298eaa723aea08afd3f810a",
+      "bytes": 247097
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
