@@ -115,6 +115,17 @@ async function writeOrVerify(path: string, bytes: Uint8Array) {
   }
 }
 
+const finiteNumber = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
+
+/** Shape check for a summary read back from run.json; the saved receipts must also agree with it. */
+function validToneSet(value: unknown): value is CatalogueSetSummary {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const summary = value as Record<string, unknown>;
+  const exposure = summary.exposureLog2 as Record<string, unknown> | null | undefined;
+  return summary.schema === 'catalogue-set-summary-v1' && typeof summary.templateDigest === 'string' && finiteNumber(summary.count)
+    && typeof exposure === 'object' && exposure !== null && finiteNumber(exposure.median) && finiteNumber(exposure.count);
+}
+
 export async function runProjectRoleMethodFiles(options: {
   readonly method: ProjectRoleMethod;
   readonly input: string;
@@ -148,27 +159,40 @@ export async function runProjectRoleMethodFiles(options: {
   if (options.dryRun) return { count: photos.length, planned: photos.length, written: 0, needsCheck: 0, providerCalls: 0, spendMicros: 0 };
   const runBinding = { schema: 'project-role-run-v1', methodDigest: options.method.contentDigest, input: root, photos };
   const reader = roleMethodFileReader(root);
-  // The set-median summary is computed once over every photo (as the app does) and kept in run.json, so --resume reuses it.
+  // The set-median summary is computed once over every photo (as the app does) and kept in run.json, so --resume
+  // reuses it. run.json then holds `toneSet` (the summary) or `toneSetFailed: true`. A run.json with neither is one
+  // main wrote, where every photo ran alone with no summary: a resume keeps doing exactly that.
   let setSummary = undefined as CatalogueSetSummary | undefined;
   let toneSetFailed = false;
+  const needsToneSet = options.method.program.policies.toneSync === 'set-median' && photos.length >= 3;
+  const invalidRun = () => new Error('Resume requires the original method and ordered photo list.');
   try {
-    let saved = null as Uint8Array | null;
     if (options.resume) {
       if (await roleMethodDevelopmentPath(out) !== out) throw new Error('Output directory must not be a symlink.');
-      saved = await readRegularMethodFile(join(out, 'run.json'), controlLimit);
-      const { toneSet, ...binding } = JSON.parse(new TextDecoder().decode(saved)) as Record<string, unknown>;
-      if (hash(json(binding)) !== hash(json(runBinding))) throw new Error('Resume requires the original method and ordered photo list.');
-      if (toneSet && typeof toneSet === 'object') setSummary = toneSet as CatalogueSetSummary;
-    }
-    if (!setSummary) {
-      setSummary = await projectRoleToneSet(options.method, photos, id => reader.read(id)).catch(() => {
-        toneSetFailed = true;
-        return undefined;
-      });
-    }
-    if (!options.resume) {
+      const saved = await readRegularMethodFile(join(out, 'run.json'), controlLimit);
+      let parsed: unknown;
+      try { parsed = JSON.parse(new TextDecoder().decode(saved)); } catch { throw invalidRun(); }
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw invalidRun();
+      const { toneSet, toneSetFailed: failed, ...binding } = parsed as Record<string, unknown>;
+      if (hash(json(binding)) !== hash(json(runBinding))) throw invalidRun();
+      if (toneSet !== undefined || failed !== undefined) {
+        if (!needsToneSet || (toneSet !== undefined && failed !== undefined)) throw new Error('Saved tone summary does not belong to this run.');
+        if (toneSet !== undefined) {
+          if (!validToneSet(toneSet)) throw new Error('Saved tone summary is invalid.');
+          setSummary = toneSet;
+        } else if (failed === true) toneSetFailed = true;
+        else throw new Error('Saved tone summary is invalid.');
+      }
+    } else {
+      if (needsToneSet) {
+        setSummary = await projectRoleToneSet(options.method, photos, id => reader.read(id)).catch(() => {
+          toneSetFailed = true;
+          return undefined;
+        });
+      }
       await mkdir(out);
-      await writeJson(join(out, 'run.json'), setSummary ? { ...runBinding, toneSet: setSummary } : runBinding);
+      await writeJson(join(out, 'run.json'), setSummary ? { ...runBinding, toneSet: setSummary }
+        : toneSetFailed ? { ...runBinding, toneSetFailed: true } : runBinding);
     }
   } catch (error) {
     await reader.close();
@@ -190,7 +214,9 @@ export async function runProjectRoleMethodFiles(options: {
       if (priorBytes && !options.proofSheet) {
         const saved = JSON.parse(new TextDecoder().decode(priorBytes)) as FileRow;
         if (saved.photoId !== photo || saved.originalSha256 !== originalSha256 || !saved.confidence
-          || (saved.confidence.tier === 'auto-pass') !== Boolean(saved.output && saved.file)) throw new Error('Invalid saved photo receipt.');
+          || (saved.confidence.tier === 'auto-pass') !== Boolean(saved.output && saved.file)
+          || json(saved.setSummary ?? null).toString() !== json(setSummary ?? null).toString()
+          || (toneSetFailed && (saved.output || !saved.confidence.reasons?.includes('tone-set-unavailable')))) throw new Error('Invalid saved photo receipt.');
         if (saved.file && (saved.file.name !== resultName
           || hash(await readRegularMethodFile(join(out, resultName), sourceLimit)) !== saved.file.sha256)) {
           throw new Error('Saved result could not be verified.');
