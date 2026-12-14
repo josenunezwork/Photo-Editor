@@ -369,6 +369,13 @@ const FINISH_HIGH_PERCENTILE = 0.97;
  */
 const PALE_TINT_MEAN_CHROMA = 48;
 /**
+ * A white or cream object under warm light is tinted on its shaded side and washes out to near-white where lit, so
+ * neither half alone is most of it; neutral and pale tinted pixels together are. Such a pale finish takes the neutral
+ * path (its lit half painted too, see `prepareNeutralFinishRecolor`) when its lit tone is at least this sRGB luma; a
+ * dark low-chroma material (brown, olive) keeps the hue path.
+ */
+const PALE_FINISH_MIN_LIT_LUMA = 150;
+/**
  * How far paint lifts a finish toward a lighter named colour, as a share of the OKLab lightness gap: a black finish
  * (lit lightness up to 0.4, sRGB ≈ 70) only this share, a light finish (from 0.7, sRGB ≈ 160) all of it.
  */
@@ -471,8 +478,11 @@ function neutralFinishSwatch(target: Rgb, reference: number): Rgb {
  * (a warm reflection, the floor at its edge). Instead the neutral surface is painted by its luma: the finish's lit
  * tone lands on the named colour (as that finish would show it, see `neutralFinishSwatch`), the shader's two-layer
  * branch keeps the shading and holds the gloss at its own level and the light's colour (`finishLayers`), pale tinted
- * parts take the colour by their own luma and saturated details keep theirs. Returns undefined when the mark is not mostly neutral (the ordinary hue path
- * decides), and null for an unlit black silhouette, which has no shading to carry a colour.
+ * parts take the colour by their own luma and saturated details keep theirs. A pale finish (white or cream under warm
+ * light, `PALE_FINISH_MIN_LIT_LUMA`) is painted the same way, its lit half included, where the hue path would cut the
+ * washed-out half out of the paint along a ragged chroma line. Returns undefined when the mark is neither mostly
+ * neutral nor pale (the ordinary hue path decides), and null for an unlit black silhouette, which has no shading to
+ * carry a colour.
  */
 function prepareNeutralFinishRecolor(
   request: SubjectRecolorRequest,
@@ -480,7 +490,7 @@ function prepareNeutralFinishRecolor(
   subject: Uint8Array,
 ): Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null | undefined {
   let total = 0, neutral = 0;
-  const lumaHistogram = new Float64Array(256);
+  const lumaHistogram = new Float64Array(256), tintLuma = new Float64Array(12 * 256);
   const tintWeight = new Float64Array(12), tintChroma = new Float64Array(12);
   for (let i = 0; i < subject.length; i++) {
     const weight = subject[i]!;
@@ -492,19 +502,13 @@ function prepareNeutralFinishRecolor(
       const bin = Math.round(hueOf(r, g, b, max, chroma) / 30) % 12;
       tintWeight[bin] += weight;
       tintChroma[bin] += weight * chroma;
+      tintLuma[bin * 256 + Math.min(255, Math.round(srgbLuma709(r, g, b)))]! += weight;
       continue;
     }
     neutral += weight;
     lumaHistogram[Math.min(255, Math.round(srgbLuma709(r, g, b)))]! += weight;
   }
-  if (total < 4 * 255 || neutral < total * NEUTRAL_FINISH_MIN_SHARE) return undefined;
-  // The named colour lands on the surface's lit tone (its upper percentile), not its mean: the mean would map half
-  // the surface past the colour's own brightest channel, where it clips flat. Below it, shading and texture keep
-  // their luma ratios; above it, only the brightest glints remain, and those fade back to neutral.
-  const litLuma = histogramPercentile(lumaHistogram, neutral, NEUTRAL_FINISH_LIT_PERCENTILE);
-  if (litLuma < NEUTRAL_FINISH_MIN_LIT_LUMA) return null;
-  const swatch = neutralFinishSwatch(request.destinationRgb, litLuma);
-  const grey = byte(litLuma);
+  if (total < 4 * 255) return undefined;
   // Each tinted hue is one material: pale ones are painted whole (their stronger patches too), saturated ones kept whole.
   // A material spans neighbouring hue bins, so each bin is judged with its neighbours; a sliver never outvotes the part.
   const binCover = Array.from(tintWeight, (weight, bin) => {
@@ -513,6 +517,25 @@ function prepareNeutralFinishRecolor(
     for (const k of [bin + 11, bin, bin + 1]) { near += tintWeight[k % 12]!; nearChroma += tintChroma[k % 12]!; }
     return Math.max(0, Math.min(1, (PALE_TINT_MEAN_CHROMA + 12 - nearChroma / near) / 12));
   });
+  let surface = neutral;
+  if (neutral < total * NEUTRAL_FINISH_MIN_SHARE) {
+    // A pale finish: its pale tinted pixels are the surface too, so its lit tone is read from them as well.
+    for (let bin = 0; bin < 12; bin++) {
+      const cover = binCover[bin]!;
+      if (cover <= 0) continue;
+      surface += tintWeight[bin]! * cover;
+      for (let level = 0; level < 256; level++) lumaHistogram[level]! += tintLuma[bin * 256 + level]! * cover;
+    }
+    if (surface < total * NEUTRAL_FINISH_MIN_SHARE
+      || histogramPercentile(lumaHistogram, surface, NEUTRAL_FINISH_LIT_PERCENTILE) < PALE_FINISH_MIN_LIT_LUMA) return undefined;
+  }
+  // The named colour lands on the surface's lit tone (its upper percentile), not its mean: the mean would map half
+  // the surface past the colour's own brightest channel, where it clips flat. Below it, shading and texture keep
+  // their luma ratios; above it, only the brightest glints remain, and those fade back to neutral.
+  const litLuma = histogramPercentile(lumaHistogram, surface, NEUTRAL_FINISH_LIT_PERCENTILE);
+  if (litLuma < NEUTRAL_FINISH_MIN_LIT_LUMA) return null;
+  const swatch = neutralFinishSwatch(request.destinationRgb, litLuma);
+  const grey = byte(litLuma);
   const paleCover = (hue: number) => {
     const position = hue / 30, low = Math.floor(position) % 12, high = (low + 1) % 12, along = position - Math.floor(position);
     const a = binCover[low]! < 0 ? binCover[high]! : binCover[low]!, b = binCover[high]! < 0 ? a : binCover[high]!;
