@@ -64,9 +64,19 @@ describe('ColorSwatch (app picker, the default)', () => {
     render(<ColorSwatch fill hideLabel label="Rail colour" onChange={() => {}} value="#336699" />);
     const swatch = screen.getByRole('button', { name: 'Rail colour' });
     expect(swatch.className).toContain('h-full');
-    expect(swatch.style.backgroundColor).not.toBe('');
+    expect(swatch.querySelector<HTMLElement>('span > span')!.style.backgroundColor).toBe('rgb(51, 102, 153)');
     fireEvent.click(swatch);
     expect(screen.getByRole('dialog', { name: 'Rail colour picker' })).toBeTruthy();
+  });
+
+  it('fill keeps the checkerboard and opacity layers for an alpha colour', () => {
+    const { container } = render(<ColorSwatch alpha fill hideLabel label="Rail colour" onChange={() => {}} value="#ff000080" />);
+    const trigger = screen.getByRole('button', { name: 'Rail colour' });
+    expect(trigger.querySelector('.checkerboard')).toBeTruthy();
+    const layer = trigger.querySelector<HTMLElement>('.checkerboard > span')!;
+    expect(layer.style.backgroundColor).toBe('rgb(255, 0, 0)');
+    expect(Number(layer.style.opacity)).toBeCloseTo(0.5, 1);
+    expect(container.querySelector('input[type="color"]')).toBeNull();
   });
 
   it('says the current colour to assistive tech', () => {

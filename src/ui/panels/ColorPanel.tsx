@@ -586,28 +586,24 @@ function ColorPanelBody() {
     <div className={essentials ? 'space-y-3 p-3' : 'space-y-1 p-1'}>
       <div className="grid grid-cols-[72px_1fr] gap-3">
         <div className="relative h-16 rounded border border-border bg-input">
-          <Tooltip content={toolbarColorTooltip('background', backgroundColor)} side="bottom">
-            <span
-              className={clsx(
-                'absolute bottom-2 right-2 h-8 w-8 overflow-hidden rounded border',
-                activeColorTarget === 'background' ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-strong',
-              )}
-              onClick={() => selectColorTarget('background')}
-            >
-              <PickerSwatch fill hideLabel label={toolbarColorAriaLabel('background', backgroundColor)} onChange={(color) => { colorEntryController.replaceColor('background', color); }} value={backgroundColor} />
-            </span>
-          </Tooltip>
-          <Tooltip content={toolbarColorTooltip('foreground', foregroundColor)} side="bottom">
-            <span
-              className={clsx(
-                'absolute left-2 top-2 h-10 w-10 overflow-hidden rounded border',
-                activeColorTarget === 'foreground' ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-primary',
-              )}
-              onClick={() => selectColorTarget('foreground')}
-            >
-              <PickerSwatch fill hideLabel label={toolbarColorAriaLabel('foreground', foregroundColor)} onChange={(color) => { colorEntryController.replaceColor('foreground', color); }} value={foregroundColor} />
-            </span>
-          </Tooltip>
+          <RailSwatch
+            active={activeColorTarget === 'background'}
+            color={backgroundColor}
+            frameClass="absolute bottom-2 right-2 h-8 w-8"
+            idleBorder="border-strong"
+            onChange={(color) => { colorEntryController.replaceColor('background', color); }}
+            onSelect={() => selectColorTarget('background')}
+            target="background"
+          />
+          <RailSwatch
+            active={activeColorTarget === 'foreground'}
+            color={foregroundColor}
+            frameClass="absolute left-2 top-2 h-10 w-10"
+            idleBorder="border-primary"
+            onChange={(color) => { colorEntryController.replaceColor('foreground', color); }}
+            onSelect={() => selectColorTarget('foreground')}
+            target="foreground"
+          />
         </div>
         <ColorSpectrumControl
           hsv={hsv}
@@ -802,6 +798,30 @@ function ColorPanelBody() {
 export const ColorPanel = memo(ColorPanelBody);
 
 // ── 3. Saved Picks ────────────────────────────────────────────────────────────
+
+/** A filled colour swatch that opens the picker; its tooltip stays shut while the picker is open. */
+function RailSwatch({ active, color, frameClass, idleBorder, onChange, onSelect, target }: {
+  active: boolean;
+  color: string;
+  frameClass: string;
+  idleBorder: string;
+  onChange: (color: string) => void;
+  onSelect: () => void;
+  target: 'foreground' | 'background';
+}) {
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [tipOpen, setTipOpen] = useState(false);
+  return (
+    <Tooltip content={toolbarColorTooltip(target, color)} onOpenChange={(next) => setTipOpen(!pickerOpen && next)} open={!pickerOpen && tipOpen} side="bottom">
+      <span
+        className={clsx(frameClass, 'overflow-hidden rounded border', active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : idleBorder)}
+        onClick={onSelect}
+      >
+        <PickerSwatch fill hideLabel label={toolbarColorAriaLabel(target, color)} onChange={onChange} onOpenChange={(open) => { setPickerOpen(open); if (open) setTipOpen(false); }} value={color} />
+      </span>
+    </Tooltip>
+  );
+}
 
 function pickerSampleSizeLabel(sampleSize: PickedColorReadout['sampleSize']): string {
   return sampleSize === 1 ? 'Point sample' : gridText(sampleSize) + ' average';

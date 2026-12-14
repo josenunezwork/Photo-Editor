@@ -74,14 +74,13 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
             fill ? 'focus-ring h-full w-full rounded-[inherit]' : 'focus-ring relative h-[22px] w-[22px] shrink-0 rounded-[7px] p-[3px] transition-shadow duration-[var(--motion-fast)]',
             disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer',
             // One ring at a time: accent while the picker is open, hairline (track on hover) otherwise.
-            fill ? (open && 'shadow-[inset_0_0_0_2px_var(--accent)]') : open ? 'shadow-[inset_0_0_0_1.5px_var(--accent)]' : clsx('shadow-[inset_0_0_0_1px_var(--hairline)]', !disabled && 'hover:shadow-[inset_0_0_0_1px_var(--control-track)]'),
+            fill ? ['relative', open && 'after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-[inset_0_0_0_2px_var(--accent)]'] : open ? 'shadow-[inset_0_0_0_1.5px_var(--accent)]' : clsx('shadow-[inset_0_0_0_1px_var(--hairline)]', !disabled && 'hover:shadow-[inset_0_0_0_1px_var(--control-track)]'),
           )}
           data-color-swatch=""
           disabled={disabled && !reason}
-          style={fill ? { backgroundColor: shown.slice(0, 7) } : undefined}
           type="button"
         >
-          {fill ? null : <span aria-hidden="true" className={clsx('block h-full w-full overflow-hidden rounded-[4px]', alpha && 'checkerboard')}><span className="block h-full w-full" style={{ backgroundColor: shown.slice(0, 7), opacity: alpha && shown.length === 9 ? parseInt(shown.slice(7), 16) / 255 : 1 }} /></span>}
+          <span aria-hidden="true" className={clsx('block h-full w-full overflow-hidden', fill ? 'rounded-[inherit]' : 'rounded-[4px]', alpha && 'checkerboard')}><span className="block h-full w-full" style={{ backgroundColor: shown.slice(0, 7), opacity: alpha && shown.length === 9 ? parseInt(shown.slice(7), 16) / 255 : 1 }} /></span>
         </button>
       </Popover.Trigger>
       {labelText}

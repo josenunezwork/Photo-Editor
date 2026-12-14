@@ -263,6 +263,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const swatchTip = () => [...document.querySelectorAll('[data-gimpshop-tooltip]')].find((el) => el.getAttribute('data-state') !== 'closed' && /^Foreground color/.test(el.textContent ?? '')) ?? null;
+
 describe('picker sample copy lifetime', () => {
   it('does not publish a copied result after the displayed sample changes', async () => {
     const pending = deferred<string>();
@@ -282,6 +284,27 @@ describe('picker sample copy lifetime', () => {
 });
 
 describe('ColorPanel color editing', () => {
+  it('keeps the foreground swatch tooltip shut while its picker is open and after it closes', () => {
+    vi.useFakeTimers();
+    try {
+      renderPanel();
+      const swatch = document.querySelector<HTMLElement>('button[data-color-swatch][aria-label^="Foreground color"]')!;
+      fireEvent.click(swatch);
+      fireEvent.pointerMove(swatch, { pointerType: 'mouse' });
+      act(() => { vi.advanceTimersByTime(600); });
+      expect(swatchTip()).toBeNull();
+      fireEvent.click(swatch);
+      // Closing hands focus back to the swatch (a keyboard tooltip is fine); once the pointer and focus leave, nothing is stuck.
+      act(() => { vi.advanceTimersByTime(600); });
+      fireEvent.pointerLeave(swatch, { pointerType: 'mouse' });
+      fireEvent.focusOut(swatch);
+      act(() => { vi.advanceTimersByTime(600); });
+      expect(swatchTip()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('routes native inputs, target buttons, swatches, swap, and reset into the correct store colors', async () => {
     const user = userEvent.setup();
     renderPanel();
