@@ -402,13 +402,15 @@ interface LibraryState {
    * Sets (or, with `null`, clears) a document ref's Lightroom star rating (an
    * integer 1–5), bumps `updatedAt`, and persists. Returns the native result
    * after cache publication; missing refs report no-op and missing projects report missing.
+   * `receipt` is set only when the stored rating really changed; `undoDocumentsMark` restores it.
    */
-  setDocumentRating: (projectId: string, refId: string, rating: number | null) => Promise<ProjectMutationResult>;
+  setDocumentRating: (projectId: string, refId: string, rating: number | null) => Promise<SingleMarkResult>;
   /**
    * Sets (or, with `null`, clears) a document ref's cull flag (`pick`/`reject`),
-   * bumps `updatedAt`, and persists. Returns the native result after cache publication.
+   * bumps `updatedAt`, and persists. Returns the native result after cache publication,
+   * with a `receipt` only when the stored flag really changed; `undoDocumentsMark` restores it.
    */
-  setDocumentFlag: (projectId: string, refId: string, flag: 'pick' | 'reject' | null) => Promise<ProjectMutationResult>;
+  setDocumentFlag: (projectId: string, refId: string, flag: 'pick' | 'reject' | null) => Promise<SingleMarkResult>;
   /** Remembers (or, with `null`, clears) a photo's manual product-family assignment on this device. */
   setDocumentProductFamily: (
     projectId: string,
@@ -694,6 +696,26 @@ function mutateProjectDocument(
       documents: project.documents.map((document) => (document.id === refId ? update(document) ?? document : document)),
     };
   });
+}
+
+/**
+ * A single rating or flag write, plus the Undo receipt when the stored value
+ * really changed. The store always sets `receipt`; it is optional only so test
+ * doubles typed as a bare `ProjectMutationResult` still fit (read `receipt ?? null`).
+ */
+export type SingleMarkResult = ProjectMutationResult & { receipt?: ReviewMarkReceipt | null };
+
+/** The one-photo receipt `undoDocumentsMark` restores; `before` is read from the write's own preimage. */
+function singleMarkReceipt(
+  projectId: string,
+  refId: string,
+  result: ProjectMutationResult,
+  field: ReviewMarkReceipt['field'],
+  before: number | 'pick' | 'reject' | null,
+  after: number | 'pick' | 'reject' | null,
+): ReviewMarkReceipt | null {
+  if (result.status !== 'changed' || before === after) return null;
+  return { projectId, createdAt: result.project.createdAt, field, changes: [{ id: refId, before, after }] };
 }
 
 /** Mirrors the durable result of `mutateProject` into the hydrated cache. */
@@ -1127,25 +1149,29 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   setDocumentRating: async (projectId, refId, rating) => {
+    let before = null as number | null;
     const result = await mutateProjectDocument(projectId, refId, Date.now(), (document) => {
+      before = document.rating ?? null;
       const updated: LibraryDocumentRef = { ...document };
       if (rating === null) delete updated.rating;
       else updated.rating = rating;
       return updated;
     });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
-    return result;
+    return { ...result, receipt: singleMarkReceipt(projectId, refId, result, 'rating', before, rating) };
   },
 
   setDocumentFlag: async (projectId, refId, flag) => {
+    let before = null as 'pick' | 'reject' | null;
     const result = await mutateProjectDocument(projectId, refId, Date.now(), (document) => {
+      before = document.flag ?? null;
       const updated: LibraryDocumentRef = { ...document };
       if (flag === null) delete updated.flag;
       else updated.flag = flag;
       return updated;
     });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
-    return result;
+    return { ...result, receipt: singleMarkReceipt(projectId, refId, result, 'flag', before, flag) };
   },
 
   setDocumentProductFamily: async (projectId, refId, productFamily) =>
