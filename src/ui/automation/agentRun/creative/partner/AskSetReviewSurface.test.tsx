@@ -407,7 +407,7 @@ it.each(['current', 'changed in storage'] as const)('reviews three sources and g
     expect(read).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: LOOK_COPY.action }));
     const accept = await screen.findByRole<HTMLButtonElement>('button', { name: LOOK_COPY.acceptAndSave });
-    await waitFor(() => expect(accept.disabled).toBe(false));
+    await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('false'));
     expect(learn.mock.calls[0]?.[0].documents).toEqual(originals);
     expect(read.mock.calls.map(([, id]) => id)).toEqual(sources.map(source => source.identity));
     expect(await readSavedProjectMethods(project.id)).toEqual({ methods: [] });
