@@ -39,6 +39,7 @@ import { IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitive
 import { LayerName } from '@/ui/primitives/LayerName';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogIconTile, type DialogChoice } from '@/ui/primitives/dialogParts';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 
 import { ExportOptionsDisclosure } from './ExportOptionsDisclosure';
@@ -98,6 +99,13 @@ import type { ExportFlowSettings, ExportMetadataPolicy } from '@/lib/export/expo
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
 // ── 1. Scope and Preset Helpers ─────────────────────────────────────────────
+
+/** The format cards, in the order they show: the web formats first, then print and archive. */
+const EXPORT_FORMAT_CARD_ORDER = ['png', 'jpeg', 'webp', 'avif', 'tiff', 'bmp', 'pdf'] as const satisfies readonly ExportFormat[];
+
+/** dialog-language.md: filled fields, no border, 13 px text. */
+const EXPORT_FIELD_CLASS =
+  'focus-ring h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
 
 function quickPresetWorkspaceScale(preset: QuickExportPreset, width: number, height: number): number {
   const scale = quickExportScale(preset, width, height);
@@ -1499,6 +1507,10 @@ export function ExportDialog({
     ? actualPixelsAsset?.blob === actualPixelsBlob ? actualPixelsAsset.url : null
     : displayedPreview.dataUrl;
   const canScrollPreview = previewAt100 && previewUrl !== null;
+  const formatChoices: DialogChoice<ExportFormat>[] = EXPORT_FORMAT_CARD_ORDER
+    .filter((format) => format !== 'avif' || avifSupported === true || avifSupportPending)
+    .map((format) => ({ value: format, label: EXPORT_IMAGE_COPY.formatNames[format], hint: EXPORT_IMAGE_COPY.formatTraits[format] }));
+
   const previewImage = (
     // A viewport no taller than 760 px (1280 × 720) gives the frame 22vh so the whole preview card, its
     // encoded size included, stays above the footer under the preset row; taller viewports keep 28vh.
@@ -1767,44 +1779,30 @@ export function ExportDialog({
                     }} />
                   <span className="mt-1 block text-[10px]">{EXPORT_FLOW_COPY.squareHint}</span>
                 </label> : null}
-                <section className="space-y-2 rounded border border-border bg-input p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Output</div>
+                <section aria-label={EXPORT_IMAGE_COPY.outputLabel} className="space-y-3" data-export-output="true">
                   <label className="block">
-                    <span className="mb-1 block text-[10px] text-muted">File name</span>
+                    <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'mb-1.5 block')}>{EXPORT_IMAGE_COPY.fileNameLabel}</span>
                     {/* The download name it resolves to is said once, in the footer beside Export. */}
                     <input
                       ref={fileNameInputRef}
-                      className="focus-ring h-8 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary"
+                      className={EXPORT_FIELD_CLASS}
                       onChange={(event) => onFileNameChange(event.currentTarget.value)}
                       value={exportFileName}
                     />
                   </label>
-                  {/* Format and matte stack: the three matte choices do not fit half of the 330 px column (P1-8). */}
-                  <div className="grid gap-2">
-                    <div className="min-w-0">
-                      <span className="mb-1 block truncate text-[10px] text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.previewLabel : 'Format'}</span>
-                      <Select
-                        label="Export format"
-                        onChange={(value) => chooseFormat(
-                          value === 'jpeg' || value === 'webp' || value === 'tiff' || value === 'bmp' || value === 'pdf' || (value === 'avif' && (avifSupported === true || avifSupportPending))
-                            ? value
-                            : 'png',
-                        )}
-                        options={[
-                          { value: 'png', label: 'PNG' },
-                          { value: 'jpeg', label: 'JPEG' },
-                          { value: 'webp', label: 'WebP' },
-                          ...(avifSupported === true || avifSupportPending ? [{ value: 'avif', label: 'AVIF' }] : []),
-                          { value: 'tiff', label: 'TIFF' },
-                          { value: 'bmp', label: 'BMP' },
-                          { value: 'pdf', label: 'PDF' },
-                        ]}
-                        tooltip={avifSupportPending ? EXPORT_AVIF_PENDING_COPY.formatNote : EXPORT_FORMAT_TOOLTIP}
+                  {/* Format cards, then the matte on its own full-width row (P1-8: three matte choices need the width). */}
+                  <div className="grid gap-3">
+                    <div className="min-w-0" data-export-format-cards={exportFormat} title={avifSupportPending ? EXPORT_AVIF_PENDING_COPY.formatNote : EXPORT_FORMAT_TOOLTIP}>
+                      <DialogChoiceCards
+                        choices={formatChoices}
+                        label={EXPORT_IMAGE_COPY.formatLabel}
+                        onChange={(value) => chooseFormat(value)}
                         value={exportFormat}
                       />
+                      {avifSupportPending ? <p className="mt-1.5 text-[11px] leading-4 text-muted" role="status">{EXPORT_AVIF_PENDING_COPY.formatNote}</p> : null}
                     </div>
                     {simple || matteHidden ? null : <div className="min-w-0">
-                      <span className="mb-1 block text-[10px] text-muted">{EXPORT_FLOW_COPY.background}</span>
+                      <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'mb-1.5 block')}>{EXPORT_FLOW_COPY.background}</span>
                       <ToggleGroup
                         coarse="floor"
                         items={[
@@ -1819,8 +1817,8 @@ export function ExportDialog({
                     </div>}
                   </div>
                   {exportFormat === 'tiff' && !simple ? (
-                    <div className="pt-1">
-                      <span className="mb-1 block text-[10px] text-muted">Bit depth</span>
+                    <div>
+                      <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'mb-1.5 block')}>Bit depth</span>
                       <ToggleGroup
                         coarse="floor"
                         items={[
@@ -1841,8 +1839,13 @@ export function ExportDialog({
                     </div>
                   ) : null}
                   {deliveryQualitySupported ? (
-                    <div className="grid grid-cols-[54px_1fr_auto] items-center gap-2 pt-1">
-                      <span className="text-[10px] text-muted">Quality</span>
+                    <div className="grid gap-1.5" data-export-quality="true">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_IMAGE_COPY.qualityLabel}</span>
+                        <span className="numeric text-[13px] font-medium text-primary">
+                          {losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : `${Math.round(exportQuality * 100)}%`}
+                        </span>
+                      </div>
                       <Slider
                         label="Export quality"
                         max={100}
@@ -1851,13 +1854,10 @@ export function ExportDialog({
                         value={Math.round(exportQuality * 100)}
                         valueText={losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : undefined}
                       />
-                      <span className="numeric min-w-9 text-right text-[10px] text-secondary">
-                        {losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : `${Math.round(exportQuality * 100)}%`}
-                      </span>
                     </div>
                   ) : null}
-                  {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[10px] leading-4 text-secondary">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
-                  {offerExactWhite ? <div className="text-[11px] leading-4 text-secondary">
+                  {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[11px] leading-4 text-muted">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
+                  {offerExactWhite ? <div className="rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary">
                     <p>{EXPORT_CODEC_COPY.lossyWhite}</p>
                     <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
                       onClick={(event) => {
@@ -1866,18 +1866,18 @@ export function ExportDialog({
                         onFormatChange('png');
                         onBackgroundChange('white');
                         // The button unmounts with this click; hand focus to the control that shows the result.
-                        requestAnimationFrame(() => section?.querySelector<HTMLElement>('[aria-label="Export format"]')?.focus());
+                        requestAnimationFrame(() => section?.querySelector<HTMLElement>('[data-export-format-cards] [role="radio"][aria-checked="true"]')?.focus());
                       }}>{EXPORT_CODEC_COPY.useWhitePng}</button>
                   </div> : null}
-                  {offerLosslessWebp ? <div className="text-[11px] leading-4 text-secondary">
+                  {offerLosslessWebp ? <div className="rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary">
                     <p>{EXPORT_CODEC_COPY.lossyTones}</p>
                     <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
                       onClick={(event) => {
                         const section = event.currentTarget.closest('section');
                         onQualityChange(1);
-                        // The button unmounts with this click; hand focus to the quality slider, else the format select.
+                        // The button unmounts with this click; hand focus to the quality slider, else the chosen format card.
                         requestAnimationFrame(() => (section?.querySelector<HTMLElement>('[role="slider"][aria-label="Export quality"]')
-                          ?? section?.querySelector<HTMLElement>('[aria-label="Export format"]'))?.focus());
+                          ?? section?.querySelector<HTMLElement>('[data-export-format-cards] [role="radio"][aria-checked="true"]'))?.focus());
                       }}>{EXPORT_CODEC_COPY.useLosslessWebp}</button>
                   </div> : null}
                 </section>
