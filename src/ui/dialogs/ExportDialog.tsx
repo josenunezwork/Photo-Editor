@@ -1628,26 +1628,30 @@ export function ExportDialog({
                 onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
             </div> : null}
             {!successfulCompletion ? <section className="shrink-0 space-y-2 border-b border-border px-4 py-3 [@media(max-height:760px)]:py-2">
-              <label className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-secondary">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-secondary">
                 <span className="shrink-0">{EXPORT_FLOW_COPY.presets}</span>
-                <select aria-label={EXPORT_FLOW_COPY.presets} className="focus-ring h-9 min-w-[10rem] flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary"
-                  disabled={exporting || !sourceCurrent} value={quickPresetIsModified ? 'modified' : shownQuickPreset?.id ?? quickPresetId} onChange={(event) => {
-                    const id = event.currentTarget.value;
+                <Select
+                  className="min-w-[10rem] flex-1"
+                  disabled={exporting || !sourceCurrent}
+                  label={EXPORT_FLOW_COPY.presets}
+                  onChange={(id) => {
                     const preset = id === 'last-used' ? loadLastExportPreset() : quickPresets.find(value => value.id === id);
                     if (preset) {
                       if (preset.format !== exportFormat) rememberFormatDraft();
                       applyQuickPreset({ ...preset, id });
                     }
-                  }}>
-                  <option value="" disabled>{EXPORT_FLOW_COPY.presetPlaceholder}</option>
-                  <option value="last-used" disabled={!loadLastExportPreset()}>{EXPORT_FLOW_COPY.lastUsed}</option>
-                  {quickPresets.map(preset => <option key={preset.id} value={preset.id}>{exportQuickPresetLabel(preset)}</option>)}
-                  {quickPresetIsModified ? <option value="modified" disabled>{EXPORT_FLOW_COPY.modifiedPreset}</option> : null}
-                </select>
+                  }}
+                  options={[
+                    { value: 'last-used', label: EXPORT_FLOW_COPY.lastUsed, disabled: !loadLastExportPreset() },
+                    ...quickPresets.map(preset => ({ value: preset.id, label: exportQuickPresetLabel(preset) })),
+                    ...(quickPresetIsModified ? [{ value: 'modified', label: EXPORT_FLOW_COPY.modifiedPreset, disabled: true }] : []),
+                  ]}
+                  value={quickPresetIsModified ? 'modified' : shownQuickPreset?.id ?? quickPresetId}
+                />
                 {shownQuickPreset && shownQuickPreset.id !== 'last-used' ? <button type="button" className="focus-ring min-h-9 shrink-0 rounded border border-border bg-input px-3 text-primary hover:bg-hover"
                   disabled={exporting || !sourceCurrent || activeDimensions.width === null || activeDimensions.height === null}
                   onClick={saveQuickPreset}>{EXPORT_FLOW_COPY.savePreset}</button> : null}
-              </label>
+              </div>
               {presetSaveNotice ? <p className="text-[11px] text-secondary" role="status">{presetSaveNotice}</p> : null}
             </section> : null}
             <div id="export-completion-details" style={successfulCompletion && !completionDetailsOpen ? { display: 'none' } : undefined}
@@ -1885,15 +1889,20 @@ export function ExportDialog({
                   data-export-metadata="true"
                   data-export-metadata-supported={deliveryMetadataSupported ? 'true' : 'false'}
                 >
-                  <label className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold uppercase tracking-normal text-muted">{EXPORT_FLOW_COPY.metadata}</span>
-                    <select aria-label={EXPORT_FLOW_COPY.metadata} className="focus-ring h-8 rounded border border-border bg-panel px-2 text-primary" value={metadataPolicy} onChange={(event) => setMetadataPolicy(event.currentTarget.value as ExportMetadataPolicy)}>
-                      {/* Keep and Strip location write the same fields; Keep shows only for a saved setting that chose it. */}
-                      {metadataPolicy === 'keep' ? <option value="keep">{EXPORT_FLOW_COPY.keep}</option> : null}
-                      <option value="strip-location">{EXPORT_FLOW_COPY.stripLocation}</option>
-                      <option value="strip-all">{EXPORT_FLOW_COPY.stripAll}</option>
-                    </select>
-                  </label>
+                    <Select
+                      label={EXPORT_FLOW_COPY.metadata}
+                      onChange={(value) => setMetadataPolicy(value as ExportMetadataPolicy)}
+                      options={[
+                        // Keep and Strip location write the same fields; Keep shows only for a saved setting that chose it.
+                        ...(metadataPolicy === 'keep' ? [{ value: 'keep', label: EXPORT_FLOW_COPY.keep }] : []),
+                        { value: 'strip-location', label: EXPORT_FLOW_COPY.stripLocation },
+                        { value: 'strip-all', label: EXPORT_FLOW_COPY.stripAll },
+                      ]}
+                      value={metadataPolicy}
+                    />
+                  </div>
                   <p>{simple ? EXPORT_WORKSPACE_COPY.privacySimple : EXPORT_FLOW_COPY.privacy}</p>
                   {simple ? null : <div className="overflow-hidden rounded border border-border bg-panel">
                   <button

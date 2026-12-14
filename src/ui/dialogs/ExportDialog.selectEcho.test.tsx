@@ -93,6 +93,12 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); localStorage.clear(); });
 
+async function pickPreset(user: ReturnType<typeof userEvent.setup>, option: RegExp) {
+  screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }).focus();
+  await user.keyboard('{ArrowDown}');
+  fireEvent.keyDown(await screen.findByRole('option', { name: option }), { key: 'Enter' });
+}
+
 // Review round 1 (agy-neon) repros: Radix's hidden native <select> echoed onChange('') after a list had opened once.
 describe('ExportDialog with the real Select: code-set values survive the hidden-select echo', () => {
   it('R1: picking a saved delivery preset then modifying a setting keeps the preset selected as (modified) instead of clearing it with an unavailable error', async () => {
@@ -125,7 +131,7 @@ describe('ExportDialog with the real Select: code-set values survive the hidden-
     const user = userEvent.setup({ delay: null });
     render(<Harness initialFormat="png" />);
     await waitFor(() => expect(encodeMocks.isAvifExportSupported).toHaveBeenCalled());
-    await user.selectOptions(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }), 'web');
+    await pickPreset(user, /^Web \(JPEG/u);
     const formatTrigger = screen.getByRole('combobox', { name: 'Export format' });
     expect(formatTrigger.textContent).toBe('JPEG');
     if (openFirst) {
@@ -134,7 +140,7 @@ describe('ExportDialog with the real Select: code-set values survive the hidden-
       await screen.findByRole('option', { name: 'PNG' });
       await user.keyboard('{Escape}');
     }
-    await user.selectOptions(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }), 'last-used');
+    await pickPreset(user, new RegExp(`^${EXPORT_FLOW_COPY.lastUsed}`, 'u'));
     expect(formatTrigger.textContent).toBe('PNG');
     expect(screen.queryByText(EXPORT_WORKSPACE_COPY.unavailableDeliveryPreset)).toBeNull();
   });
