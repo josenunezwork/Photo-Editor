@@ -31,6 +31,7 @@ export function NewGuideDialog({
   const axisLabel = orientation === 'vertical' ? 'X position' : 'Y position';
   const positionInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const clampedByEnterRef = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -89,11 +90,22 @@ export function NewGuideDialog({
           label={axisLabel}
           max={maximum ?? 16384}
           min={0}
-          onClamp={(typed, committed) => setNotice(clampNoticeText(axisLabel, typed, committed, 'px'))}
+          onClamp={(typed, committed) => {
+            // Read by onEnterCommit in the same keystroke, then dropped, so a clamp on blur never holds a later Enter.
+            clampedByEnterRef.current = true;
+            queueMicrotask(() => { clampedByEnterRef.current = false; });
+            setNotice(clampNoticeText(axisLabel, typed, committed, 'px'));
+          }}
           onCommit={(value) => {
             setError(null);
             setNotice(null);
             onPositionChange(value);
+          }}
+          // The first Enter on an out-of-range entry only shows the reason; the next one adds the guide.
+          onEnterCommit={maximum === null ? undefined : (value) => {
+            const held = clampedByEnterRef.current;
+            clampedByEnterRef.current = false;
+            if (!held) submit(value);
           }}
           onInput={() => setError(null)}
           value={position}
