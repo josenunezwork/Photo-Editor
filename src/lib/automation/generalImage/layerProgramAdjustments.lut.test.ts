@@ -556,7 +556,7 @@ describe('applyAdjustmentNodeToRaster per-channel 256-entry LUT path', () => {
       type: 'exposure',
       params: {
         exposure: 0.1,
-        studioLightField: [0, 0, 0, -0.6, -0.6, -0.6, 0.4, 0.4, 0.4],
+        studioLightField: [0.02, 0.03, 0.07, -0.3, -0.3, -0.3, 0.15, 0.15, 0.15],
       },
     });
     // Leftmost and rightmost pixels start identical (120) and must diverge across the spatial light field.
