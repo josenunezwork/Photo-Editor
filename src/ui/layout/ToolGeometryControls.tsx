@@ -1,6 +1,6 @@
 import { useEditorStore } from '@/state/editorStore';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
-import { LayerTransformFields } from './LayerTransformFields';
+import { LayerTransformFields, normalizedDegrees } from './LayerTransformFields';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { geometryControlMeta } from '@/lib/shell/toolStatus';
 import { layerTransformPosition } from '@/lib/layer/layerQuad';
@@ -61,7 +61,7 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
           <span className="text-[11px] text-secondary">{toolGeometryDraftCopy.angle}</span>
           <div className="w-[78px]">
             <NumberInput
-              {...workflow.field('angle', Math.round((layer?.rotation ?? 0) * (180 / Math.PI) * 10) / 10)}
+              {...workflow.field('angle', Math.round(normalizedDegrees((layer?.rotation ?? 0) * (180 / Math.PI)) * 10) / 10)}
               aria-label={angleMeta.ariaLabel}
               disabled={disabled}
               label="°"

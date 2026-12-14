@@ -94,3 +94,37 @@ it('typing 12 into Radial symmetry segments commits 12', async () => {
 
   expect(options().symmetrySegments).toBe(12);
 });
+
+it('Brush spacing keeps the typed draft: 05 commits 5, 0 clamps to 1 only on Enter', async () => {
+  act(() => useEditorStore.getState().updateToolOptions({ brushSpacing: 10 }));
+  renderBar('brush');
+  const user = userEvent.setup();
+  const field = screen.getByRole('spinbutton', { name: 'Brush spacing' }) as HTMLInputElement;
+
+  await user.tripleClick(field);
+  await user.keyboard('0');
+  expect(field.value).toBe('0');
+  expect(options().brushSpacing).toBe(10);
+  await user.keyboard('5');
+  await user.keyboard('{Enter}');
+  expect(options().brushSpacing).toBe(5);
+
+  await user.tripleClick(field);
+  await user.keyboard('0{Enter}');
+  expect(options().brushSpacing).toBe(1);
+  expect(field.value).toBe('1');
+});
+
+it('Brush spacing 999 clamps to the 200 limit on Enter and shows it', async () => {
+  act(() => useEditorStore.getState().updateToolOptions({ brushSpacing: 10 }));
+  renderBar('brush');
+  const user = userEvent.setup();
+  const field = screen.getByRole('spinbutton', { name: 'Brush spacing' }) as HTMLInputElement;
+
+  await user.tripleClick(field);
+  await user.keyboard('999');
+  expect(options().brushSpacing).toBe(10);
+  await user.keyboard('{Enter}');
+  expect(options().brushSpacing).toBe(200);
+  expect(field.value).toBe('200');
+});
