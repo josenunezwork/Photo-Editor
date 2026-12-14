@@ -69,7 +69,7 @@ describe('Project title rename outcome focus', () => {
     const user = userEvent.setup();
     const { title, read } = await reachDifferentName(user);
     try {
-      const use = screen.getByRole('button', { name: PROJECT_RENAME_COPY.useStoredName });
+      const use = screen.getByRole<HTMLButtonElement>('button', { name: PROJECT_RENAME_COPY.useStoredName });
       expect(use.disabled).toBe(false);
       use.focus();
       await user.keyboard('{Enter}');
