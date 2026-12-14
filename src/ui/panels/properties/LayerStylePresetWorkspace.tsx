@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { LayerStyleType } from '@/model/Layer';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -22,12 +22,14 @@ interface WorkspaceProps extends StylePresetWorkspaceActions {
 
 export function StylePresetWorkspace({ review, title, description, showLabel, settings, onNameChange, onSave, onRefresh, onClose, onShow }: WorkspaceProps) {
   const nameRef = useRef<HTMLInputElement>(null);
+  const reasonId = useId();
   const visit = review?.visit ?? null;
   const composition = useRef({ visit, active: false, implicitSubmitBlocked: false });
   if (composition.current.visit !== visit) composition.current = { visit, active: false, implicitSubmitBlocked: false };
   const stored = review?.result?.code === 'stored';
   const writing = review?.phase === 'writing';
   const canSave = Boolean(review && !writing && !stored && !review.stale && review.name.trim());
+  const needsName = Boolean(review && !stored && !review.name.trim());
   return <Dialog open={Boolean(review)} onOpenChange={open => { if (!open && !writing) onClose(); }} title={title}
     initialFocusRef={nameRef} dismissable={!writing} showCloseButton={!writing}>
     {review ? <form className="grid gap-4" aria-busy={writing}
@@ -47,11 +49,12 @@ export function StylePresetWorkspace({ review, title, description, showLabel, se
         {review.result ? review.result.code === 'stored' ? <p data-saved-style-preset-id={review.result.preset.id}>{savedStylePresetText(review.result.preset.label)}</p>
           : <><p>{review.result.code === 'refused' ? STYLE_PRESET_COPY.refused : STYLE_PRESET_COPY.uncertain}</p><p>{STYLE_PRESET_REASON_COPY[review.result.reason]}</p></> : null}
       </div>
+      {needsName ? <p id={reasonId} className="text-[12px] leading-5 text-secondary">{STYLE_PRESET_COPY.nameFirst}</p> : null}
       <div className={`${DIALOG_FOOTER_CLASS} flex-wrap`}>
         <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} disabled={writing} onClick={onClose}>{stored ? STYLE_PRESET_COPY.done : STYLE_PRESET_COPY.cancel}</button>
         <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} disabled={writing || stored} onClick={onRefresh}>{STYLE_PRESET_COPY.refresh}</button>
         <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} disabled={!stored || writing} onClick={onShow}>{showLabel}</button>
-        <button type="submit" className={`${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={!canSave}>
+        <button type="submit" className={`${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={!canSave} aria-describedby={needsName ? reasonId : undefined}>
           {review.result && !stored ? STYLE_PRESET_COPY.retry : STYLE_PRESET_COPY.save}</button>
       </div>
     </form> : null}

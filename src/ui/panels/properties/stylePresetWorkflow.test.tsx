@@ -8,7 +8,7 @@ import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult }
 import { useTextStylePresetWorkflow } from './useTextStylePresetWorkflow';
 import { LayerStylePresetWorkspace } from './LayerStylePresetWorkspace';
 import { TextStylePresetWorkspace } from './TextStylePresetWorkspace';
-import { STYLE_PRESET_COPY, STYLE_PRESET_REASON_COPY, savedStylePresetText } from './stylePresetCopy';
+import { STYLE_PRESET_COPY, STYLE_PRESET_REASON_COPY, savedStylePresetText, stylePresetPosition } from './stylePresetCopy';
 
 type Family = 'fx' | 'type';
 function fixture(family: Family, admission = () => true) {
@@ -254,4 +254,32 @@ it('shows actual captured Type values and excludes the source content', () => {
   expect(screen.queryByText('Private content')).toBeNull();
   expect(document.querySelectorAll('dl dt')).toHaveLength(10);
   expect(screen.getByText(STYLE_PRESET_COPY.typeDescription)).toBeTruthy();
+});
+
+it('shows why Save is unavailable when the name is empty, and Save does nothing', () => {
+  const editor = fixture('fx');
+  act(() => editor.result.current.open());
+  const onSave = vi.fn();
+  const actions = { onSave, onRefresh: vi.fn(), onClose: vi.fn(), onShow: vi.fn(), onNameChange: vi.fn() };
+  const review = editor.result.current.review!;
+  if (!('length' in review.definition)) throw new Error('Expected FX capture');
+  const empty = { ...review, definition: review.definition, candidate: null, result: null, name: '  ' };
+  const view = render(<TooltipProvider><LayerStylePresetWorkspace {...actions} review={empty} paramLabel={(_type, name) => name} /></TooltipProvider>);
+  const submit = screen.getByRole('button', { name: STYLE_PRESET_COPY.save });
+  const reason = screen.getByText('Name the preset to save it.');
+  expect(submit.getAttribute('aria-disabled')).toBe('true');
+  expect(submit.getAttribute('aria-describedby')).toBe(reason.id);
+  fireEvent.submit(submit.closest('form')!); expect(onSave).not.toHaveBeenCalled();
+  view.rerender(<TooltipProvider><LayerStylePresetWorkspace {...actions} review={{ ...empty, name: 'Glow' }} paramLabel={(_type, name) => name} /></TooltipProvider>);
+  expect(screen.queryByText('Name the preset to save it.')).toBeNull();
+  expect(screen.getByRole('button', { name: STYLE_PRESET_COPY.save }).hasAttribute('aria-describedby')).toBe(false);
+});
+
+it('uses plain preset words with no storage mention', () => {
+  expect(STYLE_PRESET_COPY.refresh).toBe('Refresh');
+  expect(STYLE_PRESET_COPY.showFX).toBe('Show in Presets');
+  expect(STYLE_PRESET_COPY.showType).toBe('Show in Presets');
+  expect(STYLE_PRESET_COPY.typeFields.fontFamily).toBe('Font');
+  expect(stylePresetPosition(0)).toBe('Style 1');
+  expect(savedStylePresetText('Glow')).toBe('Saved “Glow”.');
 });

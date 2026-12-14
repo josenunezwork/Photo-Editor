@@ -24,6 +24,7 @@ export function SaveLookWorkspace({ review, onNameChange, onToggle, onSave, onRe
   const stored = review?.result?.code === 'stored';
   const writing = review?.phase === 'writing';
   const selected = review?.rows.filter(row => row.node && review.included.has(row.id)).length ?? 0;
+  const needsName = Boolean(review && !stored && !review.name.trim());
   const canSave = Boolean(review && !writing && !stored && !review.stale && review.name.trim() && selected);
   return <Dialog open={review !== null} onOpenChange={open => { if (!open && !writing) onClose(); }}
     title={SAVE_LOOK_COPY.title} initialFocusRef={nameRef} dismissable={!writing} showCloseButton={!writing}>
@@ -72,11 +73,12 @@ export function SaveLookWorkspace({ review, onNameChange, onToggle, onSave, onRe
           : <><p>{review.result.code === 'refused' ? SAVE_LOOK_COPY.refused : SAVE_LOOK_COPY.uncertain}</p>
             <p>{LOOK_WRITE_REASON_COPY[review.result.reason]}</p></> : null}
       </div>
+      {needsName ? <p id={`${id}-name-reason`} className="text-[12px] leading-5 text-secondary">{SAVE_LOOK_COPY.nameFirst}</p> : null}
       <div className={`${DIALOG_FOOTER_CLASS} flex-wrap`}>
         <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} disabled={writing} onClick={onClose}>{stored ? SAVE_LOOK_COPY.done : SAVE_LOOK_COPY.cancel}</button>
         <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} disabled={!stored || writing} onClick={onShowSavedLook}>{SAVE_LOOK_COPY.show}</button>
         <button type="submit" className={`${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
-          aria-disabled={!canSave}>{review.result && !stored ? SAVE_LOOK_COPY.retry : SAVE_LOOK_COPY.save}</button>
+          aria-disabled={!canSave} aria-describedby={needsName ? `${id}-name-reason` : undefined}>{review.result && !stored ? SAVE_LOOK_COPY.retry : SAVE_LOOK_COPY.save}</button>
       </div>
     </form> : null}
   </Dialog>;

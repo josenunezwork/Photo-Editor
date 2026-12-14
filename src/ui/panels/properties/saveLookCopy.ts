@@ -3,19 +3,19 @@ import type { LookCaptureRow } from '@/lib/effect/lookPresetCapture';
 import type { LookPresetWriteReason } from '@/state/slices/presetSlices';
 
 export const SAVE_LOOK_COPY = {
-  title: 'Save Look', name: 'Name', save: 'Save', retry: 'Retry Save', cancel: 'Cancel', done: 'Done',
-  show: 'Show Saved Look', refresh: 'Refresh Capture', custom: 'Custom Look',
+  title: 'Save Look', name: 'Name', save: 'Save', nameFirst: 'Name the Look to save it.', retry: 'Retry Save', cancel: 'Cancel', done: 'Done',
+  show: 'Show Saved Look', refresh: 'Refresh', custom: 'Custom Look',
   description: 'Choose the effects to save, in their current order. Saving does not change this layer.',
-  stale: 'This layer changed. Refresh Capture to see its current effects.',
+  stale: 'This layer changed. Refresh to see its current effects.',
   admissionRefused: 'Finish or cancel the current adjustment or document task before saving.',
   refreshed: 'Updated to the current effects, with all of them chosen.',
-  uncertainRefresh: 'The earlier save may have gone through. Refresh Capture starts a new save.',
+  uncertainRefresh: 'The earlier save may have gone through. Refresh starts a new save.',
   empty: 'Choose at least one effect to save.',
   refused: 'The Look was not saved. Your choices are kept for Retry Save.',
   uncertain: 'Could not confirm the save. The Look may already be saved; Retry Save will not make a second copy.',
   showUnavailable: 'This Look is no longer in the list.',
   applyUnconfirmed: 'Could not confirm the Look was applied. Check the effect stack before applying it again.',
-  deleteTitle: 'Delete Custom Look', deleteAction: 'Delete Preset',
+  deleteTitle: 'Delete Custom Look', deleteAction: 'Delete Look',
   deleteRefused: 'The Look was not deleted. Try again or cancel.',
   deleteUncertain: 'Could not confirm the Look was deleted. Check the list before trying again.',
 } as const;
@@ -41,11 +41,11 @@ export function lookCaptureState(enabled: boolean, strength: number): string {
   return `${enabled ? 'Enabled' : 'Disabled'} · ${Math.round(strength * 100)}% strength`;
 }
 export function lookChosenCount(count: number): string { return `${countNoun(count, 'effect')} selected`; }
-export function savedLookText(label: string): string { return `Saved “${label}” in this browser’s storage.`; }
+export function savedLookText(label: string): string { return `Saved “${label}”.`; }
 export function lookAppliedText(label: string, count: number): string {
   return `“${label}” applied. ${countNoun(count, 'effect')} added in one Undo step.`;
 }
 export function lookUndoLabel(label: string): string { return `Apply “${label}”`; }
 export function deleteLookText(label: string | undefined): string {
-  return label ? `Delete “${label}” from this browser’s saved Looks?` : 'Delete this Look from this browser’s saved Looks?';
+  return label ? `Delete “${label}”?` : 'Delete this Look?';
 }
