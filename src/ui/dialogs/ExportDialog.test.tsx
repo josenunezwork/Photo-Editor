@@ -1833,13 +1833,14 @@ describe('Export for Web names the reason a queue control is refused', () => {
   it('tells a single-size user why the last size cannot be removed', () => {
     renderExportDialog();
 
-    // Route (a): TooltipIconButton swaps the disabled button for a role=button
-    // span carrying aria-disabled and tabIndex 0, so the tooltip still opens.
+    // Route (a): TooltipIconButton keeps its button focusable and marks it
+    // aria-disabled instead of native disabled, so the tooltip still opens.
     const remove = screen.getByRole('button', { name: /^Remove export size 1/u });
 
     expect(remove.getAttribute('aria-label')).toBe('Remove export size 1. Keep at least one export size');
     expect(remove.getAttribute('aria-disabled')).toBe('true');
-    expect(remove.getAttribute('tabindex')).toBe('0');
+    expect(remove.tagName).toBe('BUTTON');
+    expect((remove as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('tells a user with no preset chosen why Delete is refused', () => {
