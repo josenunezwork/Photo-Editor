@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b18b5b409d0582937f5fc272e9bf09f906fa8e87",
-  "editorRevision": "b18b5b409d0582937f5fc272e9bf09f906fa8e87",
+  "qualifiedBase": "cff42b27c548662376527ad733bf3c089eba6e1c",
+  "editorRevision": "cff42b27c548662376527ad733bf3c089eba6e1c",
   "files": [
     {
       "path": "index.html",
@@ -11906,8 +11906,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar.tsx",
-      "sha256": "fc72c13e71476ed51a6b3ba3826a5a8397a273a3ec14c34bcd06f746cc3672e9",
-      "bytes": 11612
+      "sha256": "5f427b135077b8a51f199120b68426bf82a2a9ebf20178f8db7864c823cac590",
+      "bytes": 12355
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaBrushObject.ts",
@@ -11920,9 +11920,14 @@
       "bytes": 5687
     },
     {
+      "path": "src/ui/automation/agentRun/creative/partner/area/askAreaClickedPart.ts",
+      "sha256": "e03097ab3601ba1eb2d9074712125664a6186b0fc57ab0a5d309c3194fe162c0",
+      "bytes": 8160
+    },
+    {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaCopy.ts",
-      "sha256": "b5bc356202459ea2cdc3b2935fb6381f5ae9ce545187744d3967e79a9100fcd1",
-      "bytes": 2715
+      "sha256": "59f5aa307469a73900432d0bcb3381375fce42dc7d0c6945ba1871cec1e21f4a",
+      "bytes": 2916
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaHideCover.ts",
@@ -11936,8 +11941,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaSegmentation.ts",
-      "sha256": "8e0a9b127f6ab0097e560bba373f5aaa5ada40699426610922ba7b1c2025313e",
-      "bytes": 24219
+      "sha256": "7f92993833ff9363032aa05b365350b0ce7c2bd10bc4641bddb662c7cac56e59",
+      "bytes": 23008
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaSelectorDownload.ts",
