@@ -7,7 +7,13 @@ import { prepareProjectRoleSample, synthesizeProjectRoleMethod } from '@/lib/aut
 import { runProjectRoleBatch, type ProjectRoleBatchRow } from '@/lib/automation/generalImage/projectRoleBatch';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
-import { runProjectRoleMethodFiles } from './projectRoleMethodFiles';
+import { runProjectRoleMethodFiles as runFiles } from './projectRoleMethodFiles';
+
+async function runProjectRoleMethodFiles(options: Parameters<typeof runFiles>[0]) {
+  const result = await runFiles(options);
+  if (!('rows' in result)) throw new Error('Expected a full run.');
+  return result;
+}
 
 vi.mock('./projectRoleMethodFilesPeople', () => ({
   openRoleMethodPeopleCheck: () => ({ check: async () => 'clear', close: async () => undefined }),
