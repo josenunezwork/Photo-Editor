@@ -63,6 +63,9 @@ export function useViewportZoomDraft(options: ZoomDraftOptions) {
   const composingRef = useRef(false);
   const [text, setText] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Read by the store subscriber so a zoom with no notice showing schedules no render.
+  const noticeShownRef = useRef(false);
+  noticeShownRef.current = notice !== null;
   const noticeId = useId();
 
   useLayoutEffect(() => {
@@ -70,10 +73,14 @@ export function useViewportZoomDraft(options: ZoomDraftOptions) {
     const unsubscribe = useEditorStore.subscribe((state, previous) => {
       const draft = draftRef.current;
       if (!draft) {
+        if (!noticeShownRef.current) return;
         // A notice describes only the last typed attempt: once the zoom or the
         // document changes some other way, it no longer applies.
         if (state.viewport.zoom !== previous.viewport.zoom || state.document?.id !== previous.document?.id
-          || state.documentReplacementEpoch !== previous.documentReplacementEpoch) setNotice(null);
+          || state.documentReplacementEpoch !== previous.documentReplacementEpoch) {
+          noticeShownRef.current = false;
+          setNotice(null);
+        }
         return;
       }
       const sameDocument = state.document?.id === draft.documentId
