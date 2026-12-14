@@ -53,7 +53,6 @@ export const PROJECT_RUN_SHORT_COPY = Object.freeze({
   heldTitle: 'Held',
   samples: 'Pick up to 3 samples',
   samplesHint: 'Product only',
-  stopped: (done: number, total: number) => `Stopped · ${done} of ${total}`,
 });
 
 /** The stages of a project run, drawn by the step rail above it. */

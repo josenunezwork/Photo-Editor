@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CircleCheck, CirclePause, Download, FolderDown, GalleryThumbnails, Images, Info, Play, Scan, ScanSearch, SquareArrowOutUpRight, TriangleAlert, Type, User, X, type LucideIcon } from 'lucide-react';
+import { ChevronRight, CircleCheck, CirclePause, Download, FolderDown, GalleryThumbnails, Images, Info, Play, Scan, ScanSearch, SquareArrowOutUpRight, TriangleAlert, Type, User, X, type LucideIcon } from 'lucide-react';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { projectRoleReviewQueue, readMethodReviewQueue, type MethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
@@ -213,6 +213,13 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const [recipeRows, setRecipeRows] = useState<readonly RecordedProjectRunRowV1[]>([]);
   /** A recipe run is in progress (busy also covers an export, which keeps the summary and its button in place). */
   const [running, setRunning] = useState(false);
+  /** How many photos the recipe run in progress covers, fixed at its start (the selection may change mid-run). */
+  const [recipeRunTotal, setRecipeRunTotal] = useState(0);
+  /**
+   * A role-method check is in progress, with the photo count it started on. Separate from `busy`, which also covers
+   * exports and saved lists, so the step rail never says "Running" while an export runs.
+   */
+  const [roleRun, setRoleRun] = useState<number | null>(null);
   /** Ready-row thumbnails made during the recipe run from the pixels it read and drew, keyed by that run's row object. */
   const recipeThumbs = useRef(new WeakMap<RecordedProjectRunRowV1, RowThumbs>());
   const runButton = useRef<HTMLButtonElement>(null);
@@ -435,6 +442,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       const finished = new Set(next.map(row => row.photoId));
       const ids = recipeTargets.map(photo => photo.id).filter(id => !finished.has(id));
       setRecipeRows([...next]);
+      setRecipeRunTotal(next.length + ids.length);
       setRunning(true);
       setMessage(COPY.checking(next.length, total));
       // Rows and the count reach the screen at most every ~150 ms (and at the end), not once per photo.
@@ -473,7 +481,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       setMessage('');
     }, COPY.loadFailed);
     const scope = !total ? RUN_COPY.recipeNoPhotos : selectedIds.length ? RUN_COPY.recipeScopeSelected(total) : RUN_COPY.recipeScope(total);
-    const rail = projectRunRailV1({ checked: recipeRows.length, left: running ? total - recipeRows.length : recipeLeft,
+    const rail = projectRunRailV1({ checked: recipeRows.length, left: running ? Math.max(0, recipeRunTotal - recipeRows.length) : recipeLeft,
       ready: recipeReady.length, held: recipeHeld.length, running });
     return <section className="grid gap-3 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}
       onFocus={event => { lastFocus.current = event.target; }}>
@@ -495,8 +503,10 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         <h4 className="sr-only">{COPY.held}</h4>
         {recipeHoldGroups.map(({ key, reason, photoIds, sentence, textStep }) => {
           const [kind, Icon] = recordedReasonGlyph([reason], textStep);
-          return <details key={key} className="rounded border border-border border-l-2 border-l-warn text-xs">
-            <summary className="focus-ring flex cursor-pointer items-center gap-2 px-2 py-1.5">
+          return <details key={key} className="group rounded border border-border border-l-2 border-l-warn text-xs">
+            <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 px-2 py-1.5">
+              {/* display:flex drops the native disclosure marker, so the chevron says the line opens. */}
+              <ChevronRight {...GLYPH} className={`${GLYPH.className} text-secondary transition-transform group-open:rotate-90`} />
               <span className="flex min-w-0 flex-1 items-center gap-2"><span data-glyph={kind} className="inline-flex text-warn"><Icon {...GLYPH} /></span>{RUN_COPY.heldGroup(sentence, photoIds.length)}</span>
             </summary>
             <ul className="grid max-h-48 gap-1 overflow-y-auto px-2 pb-2 pl-8">{photoIds.map(photoId => <li key={photoId} className="flex items-center gap-2">
@@ -548,8 +558,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       </select>
     </label> : null}
     {program || method ? <div className="mx-auto w-full max-w-xl"><StepRailV1 icons={RUN_RAIL_ICONS} label={PROJECT_RUN_RAIL_COPY.label} stages={projectRunRailV1({
-      samples: program ? 'picking' : 'approved', checked: rows.length, left: rows.length ? Math.max(0, targets.length - rows.length) : 0,
-      ready: ready.length, held: held.length, running: busy && rows.length > 0 })} /></div> : null}
+      samples: program ? 'picking' : 'approved', checked: rows.length,
+      left: roleRun !== null ? Math.max(0, roleRun - rows.length) : rows.length ? Math.max(0, targets.length - rows.length) : 0,
+      ready: ready.length, held: held.length, running: roleRun !== null })} /></div> : null}
     {program ? <>
       <fieldset disabled={busy} className="grid gap-1">
         <legend className="flex items-center gap-2 text-xs text-secondary"><SamplesGlyph /><Short full={COPY.samples}>{SHORT.samples}</Short>
@@ -608,7 +619,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         setStored(current);
         chooseMethod(next);
       }, COPY.savingFailed)}>{COPY.save}</button>
-      {!approved.length ? <p className="sr-only">{COPY.saveHint}</p> : null}
+      {!approved.length ? <p className="text-xs text-secondary">{COPY.saveHint}</p> : null}
     </> : null}
     {method && !program ? <>
       <div className="flex flex-wrap items-center gap-2">
@@ -617,6 +628,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
             setRows([]);
             const next: ProjectRoleBatchRow[] = [];
             const total = targets.length;
+            setRoleRun(total);
             setMessage(COPY.checking(0, total));
             // Rows and the count reach the screen at most every ~150 ms (and at the end), not once per photo.
             const progress = throttledUpdate(() => { setRows([...next]); setMessage(COPY.checking(next.length, total)); });
@@ -631,11 +643,13 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
               // Cancel or a failed photo keeps every photo already checked.
               progress.cancel();
               setRows([...next]);
+              setRoleRun(null);
               setMessage(RUN_COPY.recipeStopped(next.length, total));
               return;
             }
             progress.cancel();
             setRows([...next]);
+            setRoleRun(null);
             setMessage('');
           }, COPY.loadFailed)}>{COPY.run}</button>
         {busy ? <button className={BUTTON} type="button" onClick={() => activity.current?.abort()}>
