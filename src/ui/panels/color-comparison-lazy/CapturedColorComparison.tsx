@@ -28,6 +28,13 @@ import {
 const PRIMARY_UNAVAILABLE_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 const EMPTY_PAIR: CapturedComparisonPair = { text: null, background: null };
 
+/** One caption line: the pick's name when it says more than its kind ("Saved pick 1"), else the kind. */
+function slotCaption(color: CapturedComparisonColor): string {
+  const origin = color.origin === 'pinned' ? COPY.pinned : COPY.latest;
+  if (color.name.startsWith(origin)) return color.name;
+  return color.name === color.hex.toUpperCase() ? origin : `“${color.name}” · ${origin}`;
+}
+
 function CaptureDetails({ color }: { color: CapturedComparisonColor }) {
   return <div className="min-w-0 space-y-1">
     <div className="flex min-w-0 items-start gap-2">
@@ -191,7 +198,7 @@ export function CapturedColorComparison() {
       </button>
       {color ? <div className="w-full min-w-0 space-y-0.5">
         <p className="text-[13px] font-medium tabular-nums text-primary">{color.hex.toUpperCase()}</p>
-        <p className="truncate text-[11px] text-secondary">{color.name === color.hex.toUpperCase() ? '' : `“${color.name}” · `}{color.origin === 'pinned' ? COPY.pinned : COPY.latest}</p>
+        <p className="truncate text-[11px] text-secondary">{slotCaption(color)}</p>
         <div className="pt-1 text-left"><DialogDetails summary={COPY.captureDetails}>
           <p className="break-words text-[11px] leading-5 text-secondary">{comparisonCaptureContext(color)}</p>
           <p className="break-words text-[10px] leading-4 text-muted">{comparisonCaptureIdentity(color)}</p>
@@ -202,7 +209,7 @@ export function CapturedColorComparison() {
 
   const passes = summary ? summary.rating !== 'Low' : false;
 
-  return <div className="mt-1 space-y-4">
+  return <div className="mt-3 space-y-4">
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
       {slot('text')}
       <div aria-label={COPY.contrastStat} className="flex w-24 flex-col items-center gap-1 text-center" role="group">
