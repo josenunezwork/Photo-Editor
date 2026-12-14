@@ -156,6 +156,11 @@ interface LayerConfirmationOwner {
   selectedLayerIds: readonly string[];
 }
 
+// A second press within this window and slop of a press on a layer name is
+// the same double-click (see `namePressRef`); 500 ms is the common OS default.
+const NAME_DOUBLE_PRESS_MS = 500;
+const NAME_DOUBLE_PRESS_SLOP_PX = 4;
+
 interface RenameExitFocusClaim {
   readonly input: HTMLInputElement;
   readonly row: HTMLElement;
@@ -1567,6 +1572,11 @@ export function LayersPanel() {
 
   const focusLayerRow = (layerId: string) => {
     window.requestAnimationFrame(() => {
+      // A double-click's first press schedules this; by the frame, the second
+      // press may have opened the rename field. Taking focus then would close
+      // the rename and send the typed name to tool shortcuts.
+      const focused = globalThis.document.activeElement;
+      if (focused instanceof HTMLInputElement && focused.closest('[data-layer-id]') && layerListRef.current?.contains(focused)) return;
       const row = [...(layerListRef.current?.querySelectorAll<HTMLElement>('[data-layer-id]') ?? [])]
         .find((candidate) => candidate.dataset.layerId === layerId);
       row?.focus();
@@ -1862,6 +1872,47 @@ export function LayersPanel() {
     setRenamingLayerId(null);
     renameValueRef.current = '';
   };
+  // A double-click on a layer name belongs to the name it started on. The first
+  // press selects that layer, and selecting can reflow the dock under a still
+  // pointer (the mask hint above the list, a taller Inspector, the active row
+  // scrolled into view), so the second press may land on another row or on the
+  // footer's Delete button, and the native dblclick never reaches the name.
+  // The name records its press; a second press at the same spot within the
+  // double-click window starts rename on that layer instead and swallows the
+  // rest of the gesture. Rows that do not reflow still get `onDoubleClick`.
+  const namePressRef = useRef<{ at: number; layerId: string; x: number; y: number } | null>(null);
+  const startRenameByIdRef = useRef<(layerId: string) => void>(() => undefined);
+  startRenameByIdRef.current = (layerId: string) => {
+    const layer = findLayerById(useEditorStore.getState().document?.layers, layerId);
+    if (layer) startRename(layer);
+  };
+  useEffect(() => {
+    let swallowUntil = 0;
+    const onPointerDown = (event: PointerEvent) => {
+      const press = namePressRef.current;
+      namePressRef.current = null;
+      if (!press || event.button !== 0 || performance.now() - press.at > NAME_DOUBLE_PRESS_MS
+        || Math.abs((event.clientX || 0) - press.x) > NAME_DOUBLE_PRESS_SLOP_PX
+        || Math.abs((event.clientY || 0) - press.y) > NAME_DOUBLE_PRESS_SLOP_PX) return;
+      event.preventDefault();
+      event.stopPropagation();
+      swallowUntil = performance.now() + NAME_DOUBLE_PRESS_MS;
+      startRenameByIdRef.current(press.layerId);
+    };
+    const swallow = (event: Event) => {
+      if (swallowUntil === 0) return;
+      if (performance.now() > swallowUntil) { swallowUntil = 0; return; }
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type === 'dblclick') swallowUntil = 0;
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    for (const type of ['mousedown', 'mouseup', 'click', 'dblclick'] as const) window.addEventListener(type, swallow, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      for (const type of ['mousedown', 'mouseup', 'click', 'dblclick'] as const) window.removeEventListener(type, swallow, true);
+    };
+  }, []);
   const closeDeleteConfirmation = () => {
     deleteConfirmationOwnerRef.current = null;
     setDeleteLayerId(null);
@@ -2192,6 +2243,11 @@ export function LayersPanel() {
       }
     },
     onRenameStart: (layer: Layer) => startRename(layer),
+    onNamePointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
+      // Shift/Cmd/Ctrl presses extend the selection; they never start a rename.
+      namePressRef.current = event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey ? null
+        : { at: performance.now(), layerId: layer.id, x: event.clientX || 0, y: event.clientY || 0 };
+    },
     onRenameValueChange: (value: string) => { renameValueRef.current = value; },
     onSelect: (layer: Layer, event: MouseEvent<HTMLElement>) => { useMaskViewStore.getState().clear(); selectLayerFromPointer(layer.id, event); },
     onSelectPixels: (layer: Layer) => { useMaskViewStore.getState().clear(); activateLayerForAction(layer.id); },
@@ -3039,6 +3095,7 @@ interface LayerRowHandlers {
   onRenameCommit: (layerId: string) => void;
   onRenameKeyDown: (layer: Layer, event: KeyboardEvent<HTMLInputElement>) => void;
   onRenameStart: (layer: Layer) => void;
+  onNamePointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
   onRenameValueChange: (value: string) => void;
   onSelect: (layer: Layer, event: MouseEvent<HTMLElement>) => void;
   onSelectPixels: (layer: Layer) => void;
@@ -3346,6 +3403,7 @@ const LayerRow = memo(function LayerRow({
                       event.stopPropagation();
                       handlers.onRenameStart(layer);
                     }}
+                    onPointerDown={(event) => handlers.onNamePointerDown(layer, event)}
                     onKeyDown={(event) => {
                       if (event.key === 'F2') {
                         event.preventDefault();
