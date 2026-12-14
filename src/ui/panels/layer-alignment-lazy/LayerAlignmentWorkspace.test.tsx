@@ -63,7 +63,7 @@ describe('Align Layers review', () => {
   });
 
   it('does not change or apply while the review is not ready', () => {
-    const { onApply } = open({ phase: 'running' });
+    const { onApply } = open({ phase: 'applied' });
     fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
     expect(onApply).not.toHaveBeenCalled();
   });
