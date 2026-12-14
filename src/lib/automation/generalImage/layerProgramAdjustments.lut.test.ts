@@ -544,4 +544,25 @@ describe('applyAdjustmentNodeToRaster per-channel 256-entry LUT path', () => {
       }
     }
   });
+
+  it('keeps spatially varying studioLightField exposure off the static LUT path', () => {
+    const source: Raster = {
+      width: 16,
+      height: 8,
+      data: Uint8Array.from({ length: 16 * 8 * 4 }, (_, i) => (i % 4 === 3 ? 255 : 120)),
+    };
+    const roi: PixelRect = { x: 0, y: 0, width: 16, height: 8 };
+    const out = applyAdjustmentNodeToRaster(source, roi, null, {
+      type: 'exposure',
+      params: {
+        exposure: 0.1,
+        studioLightField: [0, 0, 0, -0.6, -0.6, -0.6, 0.4, 0.4, 0.4],
+      },
+    });
+    // Leftmost and rightmost pixels start identical (120) and must diverge across the spatial light field.
+    const leftPixel = out.data[0]!;
+    const rightPixel = out.data[(15) * 4]!;
+    expect(leftPixel).not.toBe(rightPixel);
+    expect(leftPixel).toBeGreaterThan(rightPixel);
+  });
 });
