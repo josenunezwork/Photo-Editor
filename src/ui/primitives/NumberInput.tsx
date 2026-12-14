@@ -43,6 +43,13 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
 const FIELD_CLASS = 'h-7 w-full rounded bg-control-fill px-2 hover:bg-control-fill-hover disabled:hover:bg-control-fill';
 const INLINE_CLASS = 'h-6 w-[7ch] min-w-[3ch] max-w-[9ch] supports-[field-sizing:content]:w-auto [field-sizing:content] rounded bg-transparent px-1 text-secondary hover:bg-control-fill-hover focus:bg-control-fill focus:text-primary disabled:hover:bg-transparent';
 
+// Keys that step a number field; refused on an aria-disabled field so the value cannot move.
+const STEP_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown']);
+
+function swallowEdit(event: { preventDefault: () => void }): void {
+  event.preventDefault();
+}
+
 export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(function NumberInput({
   disabledTooltip,
   inputRef,
@@ -86,45 +93,47 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
     </span>
   ) : null;
 
-  if (disabled && disabledTooltipContent) {
-    const displayValue = numberInputDisplayValue(props.value, props.placeholder);
+  // A field disabled with tooltip content stays the same mounted <input>, marked
+  // aria-disabled and read-only instead of natively disabled, so a focused field that
+  // turns disabled keeps focus and `inputRef` (a dialog's `initialFocusRef`) stays
+  // attached. Edits are swallowed here; Tab still reaches the caller. A field disabled
+  // without tooltip content keeps native `disabled`.
+  const ariaDisabled = disabled && Boolean(disabledTooltipContent);
+  const { disabled: nativeDisabled, onBeforeInput, onChange, onKeyDown, onWheel, readOnly, ...inputProps } = props;
+  const displayValue = ariaDisabled ? numberInputDisplayValue(props.value, props.placeholder) : '';
 
-    return (
-      <Tooltip content={disabledTooltipContent} side={tooltipSide}>
-        <label
-          aria-disabled="true"
-          aria-label={numberInputDisabledLabel(label, props['aria-label'], displayValue)}
-          aria-valuetext={displayValue || undefined}
-          className="focus-ring flex min-w-0 items-center gap-2 text-[11px] text-secondary"
-          ref={ref}
-          role="spinbutton"
-          tabIndex={0}
-        >
-          {labelSpan}
-          {/*
-            The refusal pattern swaps the disabled control for a focusable span carrying the same
-            class. `h-7 w-full` are inert on an inline box, so the stand-in collapsed to
-            shrink-wrapped text where the live field is a 28px box: it has to declare its own box.
-            The utilities go here rather than into `inputClassName`, which the live <input> at the
-            bottom of this file shares — `display: flex` on an <input> is not a no-op in Chromium.
-          */}
-          <span className={clsx(inputClassName, 'flex items-center justify-end')}>{displayValue}</span>
-        </label>
-      </Tooltip>
-    );
-  }
+  const input = (
+    <input
+      className={inputClassName}
+      ref={setFieldRef}
+      type="number"
+      {...inputProps}
+      aria-disabled={ariaDisabled ? 'true' : props['aria-disabled']}
+      aria-label={ariaDisabled ? numberInputDisabledLabel(label, props['aria-label'], displayValue) : props['aria-label']}
+      aria-valuetext={ariaDisabled ? displayValue || undefined : props['aria-valuetext']}
+      disabled={ariaDisabled ? undefined : nativeDisabled}
+      onBeforeInput={ariaDisabled ? swallowEdit : onBeforeInput}
+      onChange={ariaDisabled ? undefined : onChange}
+      onKeyDown={ariaDisabled ? (event) => {
+        if (event.key === 'Tab') onKeyDown?.(event);
+        else if (STEP_KEYS.has(event.key)) event.preventDefault();
+      } : onKeyDown}
+      onWheel={ariaDisabled ? undefined : onWheel}
+      readOnly={ariaDisabled || readOnly}
+    />
+  );
+  // The tooltip is anchored on the <input>, the element that takes focus, so the focused
+  // field is the one described by it. The wrapper stays whenever either tooltip exists,
+  // so turning disabled never re-parents (and so remounts) the field; a state with no
+  // tooltip text keeps it shut.
+  const fieldTooltip = disabled ? disabledTooltipContent : tooltip;
 
-  const control = (
+  return (
     <label className="flex min-w-0 items-center gap-2 text-[11px] text-secondary" ref={ref}>
       {labelSpan}
-      <input
-        className={inputClassName}
-        ref={setFieldRef}
-        type="number"
-        {...props}
-      />
+      {tooltip || disabledTooltip ? (
+        <Tooltip content={fieldTooltip} open={fieldTooltip ? undefined : false} side={tooltipSide}>{input}</Tooltip>
+      ) : input}
     </label>
   );
-
-  return tooltip ? <Tooltip content={tooltip} side={tooltipSide}>{control}</Tooltip> : control;
 });
