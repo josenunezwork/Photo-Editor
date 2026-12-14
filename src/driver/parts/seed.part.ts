@@ -78,8 +78,10 @@ export function dropAsProject(
       if (outcome instanceof Error) reject(outcome);
       else resolve(outcome);
     };
+    // Only the project this drop made: new, and named for this folder (or its " (n)" variant).
     const check = () => {
-      const created = useLibraryStore.getState().projects.find((project) => !before.has(project.id) && project.deletedAt === undefined);
+      const created = useLibraryStore.getState().projects.find((project) => !before.has(project.id)
+        && project.deletedAt === undefined && isDropNameFor(project.name, folderName));
       if (created) finish({ projectId: created.id });
     };
     const unsubscribe = useLibraryStore.subscribe(check);
@@ -100,6 +102,20 @@ export function dropAsProject(
   });
 }
 
+function isDropNameFor(name: string, folderName: string): boolean {
+  if (name === folderName) return true;
+  if (!name.startsWith(`${folderName} (`)) return false;
+  return /^\(\d+\)$/.test(name.slice(folderName.length + 1));
+}
+
+// One driver seed at a time: an overlapping seed waits, so each sees only its own drop's project.
+let seedChain: Promise<unknown> = Promise.resolve();
+function serialized<T>(run: () => Promise<T>): Promise<T> {
+  const next = seedChain.then(run, run);
+  seedChain = next.catch(() => undefined);
+  return next;
+}
+
 async function labelProject(projectId: string, name: string, colorLabel: ColorLabelId | undefined): Promise<void> {
   const library = useLibraryStore.getState();
   const project = library.projects.find((candidate) => candidate.id === projectId);
@@ -109,22 +125,23 @@ async function labelProject(projectId: string, name: string, colorLabel: ColorLa
 }
 
 export function createSeed(win: Window): DriverSeed {
-  const sampleProject = async (): Promise<{ projectId: string }> => {
+  const sampleProject = (): Promise<{ projectId: string }> => serialized(async () => {
     // The "Sample products" button: draw the photos, show Projects, queue them as one folder.
     const files = await createSampleProductFiles();
     return dropAsProject(win, files, SAMPLE_PRODUCT_FOLDER_NAME, () => {
       void requireCanvasActions().openFileList(files, {});
     });
-  };
+  });
   return {
     sampleProject,
     project: async ({ name, files, colorLabel }) => {
       const projectName = checkName(name, 'the project').trim();
-      const made = files === 'sample'
-        ? await dropAsProject(win, await createSampleProductFiles(), projectName, () => undefined)
-        : await dropAsProject(win, driverFilesToFiles(files), projectName, () => undefined);
-      await labelProject(made.projectId, projectName, colorLabel);
-      return made;
+      const built = files === 'sample' ? null : driverFilesToFiles(files);
+      return serialized(async () => {
+        const made = await dropAsProject(win, built ?? await createSampleProductFiles(), projectName, () => undefined);
+        await labelProject(made.projectId, projectName, colorLabel);
+        return made;
+      });
     },
     openImage: async (file, o) => {
       const [built] = driverFilesToFiles([file]);

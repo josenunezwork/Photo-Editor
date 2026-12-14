@@ -157,6 +157,33 @@ describe('seed.project', () => {
   });
 });
 
+describe('seed.project overlap', () => {
+  it('two overlapping seeds each get the project their own drop created', async () => {
+    // The drop queue saves requests in order, each a moment after it is taken.
+    h.requestDropProject.mockImplementation((request: { folderName: string }) => {
+      setTimeout(() => h.addProject({ id: `p-${request.folderName}`, name: request.folderName }), 10);
+    });
+    const seed = createSeed(window);
+    const [a, b] = await Promise.all([
+      seed.project({ name: 'A', files: [png('a.png')], colorLabel: 'red' }),
+      seed.project({ name: 'B', files: [png('b.png')], colorLabel: 'blue' }),
+    ]);
+    expect(a).toEqual({ projectId: 'p-A' });
+    expect(b).toEqual({ projectId: 'p-B' });
+    expect(h.library.renameProject).not.toHaveBeenCalled();
+    expect(h.library.setProjectColor.mock.calls).toEqual([['p-A', 'red'], ['p-B', 'blue']]);
+  });
+
+  it('ignores a project that someone else created meanwhile', async () => {
+    h.requestDropProject.mockImplementation((request: { folderName: string }) => {
+      queueMicrotask(() => h.addProject({ id: 'p-other', name: 'Holiday' }));
+      setTimeout(() => h.addProject({ id: 'p-mine', name: `${request.folderName} (2)` }), 10);
+    });
+    expect(await createSeed(window).project({ name: 'Shots', files: [png('a.png')] })).toEqual({ projectId: 'p-mine' });
+    expect(h.library.renameProject).toHaveBeenCalledWith('p-mine', 'Shots');
+  });
+});
+
 describe('seed.sampleProject', () => {
   it('queues the drawn sample products as the "Sample products" folder, as the hub button does', async () => {
     dropCreates('Sample products', 'p-sample');
