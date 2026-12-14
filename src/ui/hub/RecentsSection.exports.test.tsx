@@ -73,5 +73,6 @@ it('shows exports above the empty state and above existing file recents, and upd
   const exportsHeading = screen.getByText(EXPORT_COPY.heading);
   const filesHeading = screen.getByText(RECENTS_SECTION_COPY.activityHeading);
   expect(exportsHeading.compareDocumentPosition(filesHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByRole('button', { name: RECENTS_SECTION_COPY.pickAgainLabel('Shop.jpg') })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Choose Shop.jpg again' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Pick / })).toBeNull();
 });
