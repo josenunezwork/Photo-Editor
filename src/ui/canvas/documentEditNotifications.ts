@@ -1,7 +1,25 @@
-import { undoableNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
+import { undoableNotificationPolicy, type NotificationAction, type ShowNotification } from '@/lib/platform/notifications';
+import type { Document } from '@/model/Document';
+import type { Command } from '@/state/history';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type DocumentCommitWitness, type EditorState } from '@/state/editorStore';
 
 type DocumentEditPredecessor = Pick<EditorState, 'document' | 'history' | 'documentReplacementEpoch'>;
+
+export const DOCUMENT_EDIT_UNDO_LABEL = 'Undo';
+
+/** One press undoes `command` only while it is still the newest step of that exact document and epoch. */
+export function undoNotificationAction(document: Document, epoch: number, command: Command, label = DOCUMENT_EDIT_UNDO_LABEL): NotificationAction {
+  return {
+    label,
+    run: () => {
+      const live = useEditorStore.getState();
+      if (live.document === document && live.documentReplacementEpoch === epoch && !live.hubOpen
+        && live.history.undoStack.at(-1) === command && !live.effectDraft && !live.opacityDraft
+        && !live.automationDocumentIsolationActive && !live.automationIsolationQuarantine
+        && !live.studioPublicationTransitionQuarantine) live.undo();
+    },
+  };
+}
 
 /** Bind live feedback to the exact History entry without retaining its pixel resources. */
 export function showDocumentEditSuccess(
@@ -13,7 +31,13 @@ export function showDocumentEditSuccess(
 
   if ('documentId' in edit) {
     const command = commandPublishedForWitness(edit);
-    if (command) notify(message, 'success', undefined, undefined, undoableNotificationPolicy(edit.documentId, command));
+    if (!command) return;
+    const { document, documentReplacementEpoch, history } = useEditorStore.getState();
+    const action = document && document.id === edit.documentId && commandPublishedForDocument(document) === command
+      && history.undoStack.at(-1) === command
+      ? undoNotificationAction(document, documentReplacementEpoch, command)
+      : undefined;
+    notify(message, 'success', action, undefined, undoableNotificationPolicy(edit.documentId, command));
     return;
   }
 
@@ -21,5 +45,6 @@ export function showDocumentEditSuccess(
   if (!document || document.id !== edit.document?.id || documentReplacementEpoch !== edit.documentReplacementEpoch) return;
   const command = commandPublishedForDocument(document);
   if (!command || history.undoStack.at(-1) !== command || edit.history.undoStack.includes(command) || edit.history.redoStack.includes(command)) return;
-  notify(message, 'success', undefined, undefined, undoableNotificationPolicy(document.id, command));
+  notify(message, 'success', undoNotificationAction(document, documentReplacementEpoch, command), undefined,
+    undoableNotificationPolicy(document.id, command));
 }

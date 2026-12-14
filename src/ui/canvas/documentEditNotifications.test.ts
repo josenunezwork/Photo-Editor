@@ -1,0 +1,84 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { NotificationAction, NotificationPolicy, ShowNotification } from '@/lib/platform/notifications';
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { DOCUMENT_EDIT_UNDO_LABEL, showDocumentEditSuccess } from './documentEditNotifications';
+
+function seed(): Document {
+  const layer = createRasterLayer({ name: 'Product', width: 8, height: 8 });
+  const document = createDocument({ name: 'Scene', width: 8, height: 8, layers: [layer], activeLayerId: layer.id });
+  useEditorStore.getState().setDocument(document);
+  return useEditorStore.getState().document!;
+}
+
+function rename(name: string) {
+  const state = useEditorStore.getState();
+  const before = state.document!;
+  return state.commitDocumentChange('Rename layer', before, { ...before, layers: before.layers.map(layer => ({ ...layer, name })) });
+}
+
+function lastAction(notify: ReturnType<typeof vi.fn>): NotificationAction {
+  expect(notify).toHaveBeenCalledTimes(1);
+  const [, tone, action, , policy] = notify.mock.lastCall! as Parameters<ShowNotification>;
+  expect(tone).toBe('success');
+  expect((policy as NotificationPolicy).undoCommand?.deref()).toBe(useEditorStore.getState().history.undoStack.at(-1));
+  expect(action?.label).toBe(DOCUMENT_EDIT_UNDO_LABEL);
+  return action!;
+}
+
+beforeEach(() => { useEditorStore.setState({ hubOpen: false }); });
+afterEach(() => { useEditorStore.getState().setDocument(null); });
+
+describe('document edit success toasts offer Undo of the exact command', () => {
+  it('witness branch: Undo removes exactly the published command', () => {
+    seed();
+    const witness = rename('First');
+    expect(witness).not.toBeNull();
+    const notify = vi.fn();
+    showDocumentEditSuccess(notify, 'Renamed', witness);
+    const action = lastAction(notify);
+    const command = useEditorStore.getState().history.undoStack.at(-1);
+    action.run();
+    const { history, document } = useEditorStore.getState();
+    expect(history.undoStack).toHaveLength(0);
+    expect(history.redoStack.at(-1)).toBe(command);
+    expect(document!.layers[0].name).toBe('Product');
+  });
+
+  it('predecessor branch: Undo removes exactly the published command', () => {
+    seed();
+    const before = useEditorStore.getState();
+    rename('First');
+    const notify = vi.fn();
+    showDocumentEditSuccess(notify, 'Renamed', before);
+    lastAction(notify).run();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().document!.layers[0].name).toBe('Product');
+  });
+
+  it('does nothing once another edit landed on top', () => {
+    seed();
+    const notify = vi.fn();
+    showDocumentEditSuccess(notify, 'Renamed', rename('First'));
+    const stale = lastAction(notify);
+    rename('Second');
+    stale.run();
+    const { history, document } = useEditorStore.getState();
+    expect(history.undoStack).toHaveLength(2);
+    expect(history.redoStack).toHaveLength(0);
+    expect(document!.layers[0].name).toBe('Second');
+  });
+
+  it('does nothing while the project hub is open', () => {
+    seed();
+    const notify = vi.fn();
+    showDocumentEditSuccess(notify, 'Renamed', rename('First'));
+    const action = lastAction(notify);
+    useEditorStore.setState({ hubOpen: true });
+    action.run();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+});
