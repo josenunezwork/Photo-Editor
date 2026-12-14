@@ -38,9 +38,16 @@ const BAR_CHROME_PX = 28;
 /** About ten characters of the draft's name; with less room the name takes its own row. */
 const BAR_NAME_FLOOR_PX = 72;
 
-/** One row leaves the name too little room: `controls` is the right-hand group, `beside` what shares the name's row. */
-export function askDraftBarNameSqueezed(bar: number, controls: number, beside: number): boolean {
-  return bar > 0 && controls > 0 && bar - controls - BAR_CHROME_PX - beside < BAR_NAME_FLOOR_PX;
+/** A short reply (about thirty characters) is never clipped: past this much room the name needs no row of its own. */
+const BAR_NAME_SHORT_REPLY_PX = 240;
+
+/**
+ * One row leaves the name too little room: `controls` is the right-hand group, `beside` what shares the name's row.
+ * `nameWidth` is the reply's own one-line width; a short reply must fit whole, a long one needs only the floor.
+ */
+export function askDraftBarNameSqueezed(bar: number, controls: number, beside: number, nameWidth = 0): boolean {
+  const needed = Math.min(BAR_NAME_SHORT_REPLY_PX, Math.max(BAR_NAME_FLOOR_PX, nameWidth));
+  return bar > 0 && controls > 0 && bar - controls - BAR_CHROME_PX - beside < needed;
 }
 
 /** The bar's ghost actions and its one filled control: 28 px, 8 px radius; 44 px on a coarse pointer. */
@@ -323,14 +330,14 @@ export function AskDraftBar({ name, graph = null, keep, keepLabel, onDiscard, di
       if (settling.current) return;
       let beside = 0;
       for (const child of Array.from(visible.parentElement?.children ?? [])) if (child !== visible) beside += (child as HTMLElement).offsetWidth + 8;
-      setNameSqueezed(askDraftBarNameSqueezed(section.getBoundingClientRect().width, controls.offsetWidth, beside));
+      setNameSqueezed(askDraftBarNameSqueezed(section.getBoundingClientRect().width, controls.offsetWidth, beside, fullNameRef.current?.scrollWidth ?? 0));
     };
     measure();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     observer?.observe(section);
     observer?.observe(controls);
     return () => observer?.disconnect();
-  }, [section, controls, keepLabel, spotlight, widthLayout.slider, widthLayout.percent]);
+  }, [section, controls, keepLabel, spotlight, displayName, widthLayout.slider, widthLayout.percent]);
   // The bar rises 8 px into its seat as the draft arrives; reduced motion shows it in place.
   useLayoutEffect(() => {
     if (!section || typeof section.animate !== 'function' || askReducedMotion()) return undefined;

@@ -521,10 +521,10 @@ describe('creativeAssignmentHistoryLabelV1 and multi-operation kept summary', ()
 });
 
 
-it('labels subject confirmation as needs a check when automatic subject targeting cannot qualify the matte', () => {
+it('says a short click-to-keep line when automatic subject targeting cannot qualify the matte', () => {
   const reply = describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording: 'make the background white' }]);
   expect(reply).toEqual({ kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject });
-  expect(reply.text).toMatch(/needs a check/i);
+  expect(reply.text).toBe('Click the subject to keep · Esc cancels');
 });
 
 it('asks for a click on the subject a correction names, never how to protect it', () => {
