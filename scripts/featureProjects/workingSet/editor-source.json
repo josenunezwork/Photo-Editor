@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3264d14c5e252a2c841b17ad9d9d1a4c5680717a",
-  "editorRevision": "3264d14c5e252a2c841b17ad9d9d1a4c5680717a",
+  "qualifiedBase": "2867e0228d495885ee661d4e0ea2955b2e3e2c47",
+  "editorRevision": "2867e0228d495885ee661d4e0ea2955b2e3e2c47",
   "files": [
     {
       "path": "index.html",
@@ -14866,8 +14866,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/SamSelectionHost.tsx",
-      "sha256": "7f82d6223d8d0c129a51beb000b16819c3b93357e72d7825b42d06ec18c70aa5",
-      "bytes": 17814
+      "sha256": "e8bc8db56c3eb9d06f49d724d074b0f27b785ce3801e811c947471a3174f99e3",
+      "bytes": 18106
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/__fixtures__/generated-products/w03-sneaker.jpg",
@@ -15011,8 +15011,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/samSelectionCopy.ts",
-      "sha256": "1c94dcc67302cb13cf16648f40a4a9afff013ded00f50e39f6bc71b56b97eba5",
-      "bytes": 2878
+      "sha256": "94ea071ee107b7f56cb8ce71923ff725dc5f8f160436eaafe71cf8699db18019",
+      "bytes": 2913
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/subjectCutout.worker.ts",
@@ -16016,8 +16016,8 @@
     },
     {
       "path": "src/ui/layout/CropSessionOptions.tsx",
-      "sha256": "8d04399788ab64e880e22938ab88b56edfe5a102ffa30e5d142754a6112f9708",
-      "bytes": 1914
+      "sha256": "d218c4120ebcea0762e34d9a989079c5fe6b5287b48b45b323e1af53adf5572f",
+      "bytes": 5166
     },
     {
       "path": "src/ui/layout/DockPanelBoundary.tsx",
@@ -16163,6 +16163,11 @@
       "path": "src/ui/layout/commandPaletteNavigation.ts",
       "sha256": "7da69323a886dcd8ddfac3d173fbb760126e93a925d48f956f0c8ede6f6d9989",
       "bytes": 2289
+    },
+    {
+      "path": "src/ui/layout/cropSessionOptionsCopy.ts",
+      "sha256": "39b2a7d291ca384d0f0f15e015f9b22dea50a0ac1b5e9f9733ac0b9e210968b0",
+      "bytes": 532
     },
     {
       "path": "src/ui/layout/dockPanelBoundaryCopy.ts",
@@ -16411,8 +16416,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "700ec1fc4b875ed6791f9fa2cdb9cd5618e278e9a952cbd0f45490ce5abfca6b",
-      "bytes": 174502
+      "sha256": "0cda7469aec425712e6b786061d4848de1b891f9107430c6dbd052e232eff64e",
+      "bytes": 175799
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -18891,8 +18896,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsCopy.ts",
-      "sha256": "351f71745a0360d4975f467a55ccdd36ccdcc4d2e599827fe7b23fdc07d9a208",
-      "bytes": 68374
+      "sha256": "f6d6d40cc5eef7d7bad07bad0f13d5b011c94d6a22512947e70bd2333bcb7e2c",
+      "bytes": 68709
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsRunScopeCopy.ts",
