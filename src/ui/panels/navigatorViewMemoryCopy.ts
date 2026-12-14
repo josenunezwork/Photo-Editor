@@ -12,6 +12,7 @@ export const navigatorViewMemoryCopy = {
   replaceTooltip: 'Remember the current view instead',
   returnTooltip: 'Return to the remembered zoom and document point',
   forgetTooltip: 'Forget the remembered view',
+  forgetNoMemory: 'Nothing remembered to forget.',
   unavailableTooltip: 'Wait for the canvas to load, then remember a view',
   noMemoryTooltip: 'Remember a view to return to it',
   canvasUnavailableTooltip: 'Wait for the canvas to load, then return',

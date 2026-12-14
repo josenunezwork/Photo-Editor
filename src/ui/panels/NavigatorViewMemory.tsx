@@ -12,6 +12,7 @@ export function NavigatorViewMemory() {
   const titleId = useId();
   const destinationId = useId();
   const noticeId = useId();
+  const forgetReasonId = useId();
   const destination = workflow.memory
     ? navigatorRememberedDestination(workflow.memory)
     : navigatorViewMemoryCopy.empty;
@@ -36,10 +37,11 @@ export function NavigatorViewMemory() {
             className={buttonClassName} onClick={workflow.returnToView} type="button">{navigatorViewMemoryCopy.return}</button>
         </Tooltip>
       </div>
-      <Tooltip content={navigatorViewMemoryCopy.forgetTooltip} side="top">
-        <button aria-disabled={workflow.memory === null} className={buttonClassName}
-          onClick={workflow.forget} type="button">{navigatorViewMemoryCopy.forget}</button>
+      <Tooltip content={workflow.memory ? navigatorViewMemoryCopy.forgetTooltip : navigatorViewMemoryCopy.forgetNoMemory} side="top">
+        <button aria-describedby={workflow.memory ? undefined : forgetReasonId} aria-disabled={workflow.memory === null}
+          className={buttonClassName} onClick={workflow.forget} type="button">{navigatorViewMemoryCopy.forget}</button>
       </Tooltip>
+      {workflow.memory ? null : <span className="sr-only" id={forgetReasonId}>{navigatorViewMemoryCopy.forgetNoMemory}</span>}
       <p className="text-[10px] leading-relaxed text-muted">{navigatorViewMemoryCopy.temporary}</p>
       <p aria-atomic="true" aria-live="polite" className="min-h-[2.5em] text-[11px] text-secondary" id={noticeId} role="status">
         <span key={workflow.noticeVersion ? 'a' : 'b'}>{workflow.notice}</span>

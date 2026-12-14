@@ -55,30 +55,22 @@ function NavigatorActionButton({
   tooltip: string;
 }) {
   const reasonId = useId();
-  const className = 'focus-ring inline-flex h-7 min-w-0 items-center justify-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary';
+  const className = 'focus-ring inline-flex h-7 min-w-0 items-center justify-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-input aria-disabled:hover:text-secondary';
 
-  if (disabled) {
-    return (
-      <Tooltip content={reason} side="top">
-        <span
-          aria-describedby={reasonId}
-          aria-disabled="true"
-          aria-label={label}
-          className={className + ' cursor-not-allowed opacity-40 hover:bg-input hover:text-secondary'}
-          role="button"
-          tabIndex={0}
-        >
-          {children}
-          <span className="sr-only" id={reasonId}>{reason}</span>
-        </span>
-      </Tooltip>
-    );
-  }
-
+  // One <button> in both states: swapping elements when availability flips (Cmd+D clears the
+  // selection, the active layer becomes a group) would drop keyboard focus to the page body.
   return (
-    <Tooltip content={tooltip} side="top">
-      <button aria-label={label} className={className} onClick={onClick} type="button">
+    <Tooltip content={disabled ? reason : tooltip} side="top">
+      <button
+        aria-describedby={disabled ? reasonId : undefined}
+        aria-disabled={disabled ? 'true' : undefined}
+        aria-label={label}
+        className={className}
+        onClick={() => { if (!disabled) onClick(); }}
+        type="button"
+      >
         {children}
+        {disabled ? <span className="sr-only" id={reasonId}>{reason}</span> : null}
       </button>
     </Tooltip>
   );

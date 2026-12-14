@@ -495,6 +495,43 @@ describe('NavigatorPanel', () => {
       setup({ size: { h: 0, w: 0 } }, true);
       expect(reasonOf('Fit view to layer')).toBe('This layer is empty.');
     });
+
+    it('keeps focus on Fit view to selection when the selection clears, and ignores clicks while unavailable', async () => {
+      setup({}, true);
+      const button = screen.getByRole('button', { name: 'Fit view to selection' });
+      expect(button.getAttribute('aria-disabled')).toBeNull();
+      act(() => button.focus());
+      expect(document.activeElement).toBe(button);
+      const state = useEditorStore.getState();
+      act(() => useEditorStore.setState({ document: { ...state.document, selection: null } as never }));
+      expect(document.activeElement).toBe(button);
+      expect(button.isConnected).toBe(true);
+      expect(reasonOf('Fit view to selection')).toBe('Make a selection first.');
+      fireEvent.click(button);
+      expect(useEditorStore.getState().viewport).toEqual({ panX: 0, panY: 0, zoom: 1 });
+    });
+
+    it('keeps focus on Fit view to layer when the active layer becomes a group', () => {
+      setup({}, true);
+      const button = screen.getByRole('button', { name: 'Fit view to layer' });
+      act(() => button.focus());
+      const state = useEditorStore.getState();
+      const doc = state.document as NonNullable<typeof state.document>;
+      act(() => useEditorStore.setState({ document: { ...doc, layers: [{ ...doc.layers[0], type: 'group' }] } as never }));
+      expect(document.activeElement).toBe(button);
+      expect(reasonOf('Fit view to layer')).toBe('Groups have no bounds of their own; pick a layer inside it.');
+    });
+  });
+
+  it('says why Forget View is unavailable when nothing is remembered', () => {
+    const base = createBlankDocument(1600, 1000, 'Forget reason');
+    useEditorStore.setState({ document: base as never, resourceBridge: null });
+    render(<NavigatorPanel />);
+    const forget = screen.getByRole('button', { name: 'Forget View' });
+    expect(forget.getAttribute('aria-disabled')).toBe('true');
+    const id = forget.getAttribute('aria-describedby');
+    expect(id).toBeTruthy();
+    expect(document.getElementById(id as string)?.textContent).toBe('Nothing remembered to forget.');
   });
 
   it('has no copy-summary or step-zoom buttons, keeping the slider, Fit and 100%', () => {
