@@ -1,14 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { installPlatformHost, webPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+
 import {
   browserStoragePersisted,
   estimateBrowserStorage,
+  LIBRARY_STORAGE_COPY,
   requestBrowserStoragePersistence,
   storageMeterMeta,
 } from './storageUsage';
 
+const desktopHost = Object.freeze({
+  ...webPlatformHost,
+  memory: Object.freeze({ limits: () => Promise.resolve({ totalBytes: 1, jsHeapBytes: 1 }) }),
+}) as unknown as PlatformHost;
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  installPlatformHost(webPlatformHost);
 });
 
 describe('estimateBrowserStorage', () => {
@@ -129,5 +138,76 @@ describe('storageMeterMeta', () => {
 
   it('clamps an over-quota usage to 100 percent', () => {
     expect(storageMeterMeta(2000, 1000).percent).toBe(100);
+  });
+});
+
+describe('LIBRARY_STORAGE_COPY and storageMeterMeta across platforms', () => {
+  it('keeps browser wording on the web', () => {
+    installPlatformHost(webPlatformHost);
+    expect(LIBRARY_STORAGE_COPY.keepTooltip).toBe(
+      'Keep on This Device: ask this browser not to clear your projects when space runs low',
+    );
+    expect(LIBRARY_STORAGE_COPY.keepDescription).toBe(
+      'Ask this browser not to clear your projects when space runs low',
+    );
+    expect(LIBRARY_STORAGE_COPY.bestEffort).toContain('saved in this browser on this device');
+    expect(LIBRARY_STORAGE_COPY.persisted).toContain('This browser has agreed to keep that storage');
+    expect(LIBRARY_STORAGE_COPY.dockFragment).toBe(
+      ' — named collections of documents, saved in this browser',
+    );
+    expect(LIBRARY_STORAGE_COPY.keepGranted).toBe('This browser will keep your projects.');
+    expect(LIBRARY_STORAGE_COPY.keepRefused).toContain('This browser did not grant persistent storage.');
+    expect(storageMeterMeta(500, 1000).ariaLabel).toBe(
+      'GIMPshop browser storage, 500 B of 1000 B (50%)',
+    );
+  });
+
+  it('says projects are stored on this Mac on desktop, with no browser words', () => {
+    installPlatformHost(desktopHost);
+    expect(LIBRARY_STORAGE_COPY.keepTooltip).toBe(
+      'Keep on This Device: projects are stored on this Mac',
+    );
+    expect(LIBRARY_STORAGE_COPY.keepDescription).toBe('Projects are stored on this Mac');
+    expect(LIBRARY_STORAGE_COPY.bestEffort).toBe(
+      'Projects are named collections of your documents, stored on this Mac.',
+    );
+    expect(LIBRARY_STORAGE_COPY.persisted).toBe(
+      'Projects are named collections of your documents, stored on this Mac.',
+    );
+    expect(LIBRARY_STORAGE_COPY.dockFragment).toBe(
+      ' — named collections of documents, stored on this Mac',
+    );
+    expect(LIBRARY_STORAGE_COPY.keepGranted).toBe('Your projects are stored on this Mac.');
+    expect(LIBRARY_STORAGE_COPY.keepRefused).toBe(
+      'Could not update storage persistence. Your projects are still stored on this Mac.',
+    );
+    const meter = storageMeterMeta(500, 1000);
+    expect(meter.ariaLabel).toBe('Saved on this Mac, 500 B of 1000 B (50%)');
+
+    const allDesktopCopy = [
+      LIBRARY_STORAGE_COPY.bestEffort,
+      LIBRARY_STORAGE_COPY.persisted,
+      LIBRARY_STORAGE_COPY.dockFragment,
+      LIBRARY_STORAGE_COPY.keepLabel,
+      LIBRARY_STORAGE_COPY.keepDescription,
+      LIBRARY_STORAGE_COPY.keepTooltip,
+      LIBRARY_STORAGE_COPY.keepGranted,
+      LIBRARY_STORAGE_COPY.keepRefused,
+      meter.ariaLabel,
+    ];
+    for (const line of allDesktopCopy) {
+      expect(line, line).not.toMatch(/browser/iu);
+    }
+  });
+
+  it('reads the host per use so switching back to web restores web copy', () => {
+    installPlatformHost(desktopHost);
+    expect(LIBRARY_STORAGE_COPY.keepTooltip).toBe(
+      'Keep on This Device: projects are stored on this Mac',
+    );
+    installPlatformHost(webPlatformHost);
+    expect(LIBRARY_STORAGE_COPY.keepTooltip).toBe(
+      'Keep on This Device: ask this browser not to clear your projects when space runs low',
+    );
   });
 });

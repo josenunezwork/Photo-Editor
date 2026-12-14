@@ -175,7 +175,7 @@ export function SaveProjectAsDialog({
           {outcome ? (
             <div className="space-y-2 rounded border border-border bg-input px-3 py-2 text-[12px] text-primary">
               <p className="break-words">{SAVE_PROJECT_AS_DIALOG_COPY.delivery(outcome)}</p>
-              {outcome.delivery !== 'on-disk' ? <p>{SAVE_PROJECT_AS_DIALOG_COPY.browserCaveat}</p> : null}
+              {outcome.delivery !== 'on-disk' ? <p>{SAVE_PROJECT_AS_DIALOG_COPY.caveatFor(outcome.delivery)}</p> : null}
               {outcome.editorCompletion === 'needs-review' ? <p>{SAVE_PROJECT_AS_DIALOG_COPY.needsReview}</p> : null}
               {outcome.reason ? <p>{outcome.reason}</p> : null}
               <p className="text-secondary">{projectCopy ? SAVE_PROJECT_AS_DIALOG_COPY.newProjectCopyVisit : SAVE_PROJECT_AS_DIALOG_COPY.newVisit}</p>
