@@ -1,0 +1,25 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "editor-layers",
+  "description": "A sample photo in the Pro workspace with a text layer added through the real Text tool; Layers and Inspector visible.",
+  "steps": [
+    { "step": "seed", "seed": "openImage", "file": "samples/scene.png" },
+    { "step": "goto", "screen": "editor", "workspace": "pro", "ask": "closed" },
+    { "step": "wait", "anchor": "layers-panel" },
+    { "step": "idle", "timeoutMs": 60000 },
+    { "step": "record", "action": "start" },
+    { "step": "mark", "label": "text-tool" },
+    { "step": "click", "role": "button", "name": "Text tool", "exact": false },
+    { "step": "click", "photo": [0.3, 0.25] },
+    { "step": "type", "text": "Summer sale", "perCharMs": 70 },
+    { "step": "click", "role": "button", "name": "Commit" },
+    { "step": "idle", "timeoutMs": 60000 },
+    { "step": "mark", "label": "committed" },
+    { "step": "record", "action": "stop" },
+    { "step": "hover", "anchor": "layers-panel" },
+    { "step": "clearToasts" },
+    { "step": "still" },
+    { "step": "shot", "name": "editor-layers" },
+    { "step": "shot", "name": "layers-panel", "anchor": "layers-panel" }
+  ]
+}
