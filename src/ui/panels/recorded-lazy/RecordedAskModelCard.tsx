@@ -109,7 +109,9 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   const shownAttempt: RecordedAskSendSnapshotV1 | null = phase === 'never' && latest ? latest : attempt;
   const [message, setMessage] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
-  const [withPicture, setWithPicture] = useState(false);
+  const [pictureTicked, setWithPicture] = useState(false);
+  // The tick counts only while there is a photo to draw; without one the card is text only (and says so).
+  const withPicture = pictureTicked && raster !== null;
   // The drawn picture with the steps, contexts and photo it was drawn from: it counts only while those are still
   // what the card shows, so after a step edit the old picture (and its legend) can never be packed or sent.
   const [drawn, setDrawn] = useState<Readonly<{ inputs: readonly unknown[]; image: RecordedAnnotatedImageV1 | 'none' }> | null>(null);

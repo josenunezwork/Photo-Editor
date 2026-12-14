@@ -173,6 +173,25 @@ describe('finding 5: a packet must still describe the steps before any reuse or 
     expect(sent).toHaveLength(0);
   });
 
+  it('review 1: a step description, recorded values or place edited after packing: refused, nothing sent', async () => {
+    const base = automation();
+    const packed = await packRecordedCompileRequestV1(base.steps, new Map());
+    if (!packed.ok) throw new Error('pack failed');
+    const step0 = base.steps[0]!;
+    const edits: Array<Partial<RecordedStepV1>> = [
+      { say: step0.say + ' (edited)' },
+      { literal: { ...(step0.literal as object), extra: 1 } as unknown as RecordedStepV1['literal'] },
+      { from: { ...step0.from, historyIndex: step0.from.historyIndex + 7 } },
+    ];
+    for (const edit of edits) {
+      const edited = { ...base, steps: base.steps.map((step, index) => (index === 0 ? { ...step, ...edit } as RecordedStepV1 : step)) };
+      const { ai, sent } = recordingAi();
+      const result = await compileUndecidedStepsWithModelV1({ automation: edited, packet: packed.packet, grant: grant(), source, ai, runId: 'r1', documentId: 'd1', includeImage: false });
+      expect(result).toEqual({ status: 'refused', turns: 0, reason: 'stale-packet' });
+      expect(sent).toHaveLength(0);
+    }
+  });
+
   it('a stored answer under the same cache key for other step ids: refused before the cache is read', async () => {
     const base = automation();
     const stepsA = base.steps.map((step, index) => (index === 0 ? { ...step, id: 'step-a' } : step));
@@ -224,6 +243,25 @@ describe('finding 6: the card states what is sent, and the shown text is what is
     await screen.findByRole('img', { name: RECORDED_PICTURE_COPY.thumbnail });
     expect(container.textContent).toContain(RECORDED_ASK_SEND_COPY.whatIsSentWithPicture);
     expect(container.textContent).not.toContain('No photo is sent.');
+  });
+
+  it('review 1: the photo goes away while the picture is ticked: text only is said and Send works', async () => {
+    const { ai, sent } = recordingAi();
+    state.ai = ai;
+    const auto = automation();
+    const { rerender, container } = render(<RecordedAskModelCard automation={auto} contexts={new Map()} documentId="d1" onDecided={() => undefined} raster={RASTER} />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: RECORDED_PICTURE_COPY.tick }));
+    await screen.findByRole('img', { name: RECORDED_PICTURE_COPY.thumbnail });
+    rerender(<RecordedAskModelCard automation={auto} contexts={new Map()} documentId="d1" onDecided={() => undefined} raster={null} />);
+    expect(screen.queryByRole('checkbox', { name: RECORDED_PICTURE_COPY.tick })).toBeNull();
+    const send = await readySend();
+    expect(container.textContent).toContain(RECORDED_ASK_SEND_COPY.whatIsSent);
+    expect(container.textContent).not.toContain(RECORDED_ASK_SEND_COPY.whatIsSentPictureWaiting);
+    const shown = shownText(container);
+    fireEvent.click(send);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.prompt).toBe(shown);
+    expect(sent[0]!.images).toHaveLength(0);
   });
 
   for (const withPicture of [false, true]) {

@@ -335,12 +335,13 @@ function exactStableText(value: unknown): string {
 }
 
 /**
- * sha256 of what a model's answer for one step depends on: its id, status, binding and the candidates in order. The
- * packer stores it per step and the compile recomputes it, so a step edited, re-decided or with its candidates
- * reordered after packing makes the packet stale (a choice index would otherwise land on the wrong candidate).
+ * sha256 of the whole step (every field: id, kind, status, description, recorded values, where it came from, binding
+ * and the candidates in order). The packer stores it per step and the compile recomputes it, so any edit to a step
+ * after packing makes the packet stale (the body would describe another step, or a choice index would land on the
+ * wrong candidate).
  */
 export function recordedCompileStepDigestV1(step: RecordedStepV1): Promise<string> {
-  return sha256Text(exactStableText({ id: step.id, status: step.status, binding: step.binding, candidates: step.candidates ?? [] }));
+  return sha256Text(exactStableText(step));
 }
 
 /**
