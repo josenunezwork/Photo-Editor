@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a7e1da9ba52501784b71c1222f1c493e6362b2ed",
-  "editorRevision": "a7e1da9ba52501784b71c1222f1c493e6362b2ed",
+  "qualifiedBase": "ec440af4ca81b71d6ff1b79dc6f8aee0871a255d",
+  "editorRevision": "ec440af4ca81b71d6ff1b79dc6f8aee0871a255d",
   "files": [
     {
       "path": "index.html",
@@ -17876,8 +17876,8 @@
     },
     {
       "path": "src/ui/projects/SyncControls.tsx",
-      "sha256": "afd9911aa502577d195decf4e637f85e100358f5e967da50384b5b37f574b1ed",
-      "bytes": 28529
+      "sha256": "902a04279dd46a6a77bd2e997086f8a0fbdf29db7fc0de472aa5e1c3d194a81a",
+      "bytes": 29165
     },
     {
       "path": "src/ui/projects/addCurrentDocument.ts",
