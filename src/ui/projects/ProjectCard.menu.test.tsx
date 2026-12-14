@@ -50,29 +50,7 @@ describe('card Rename Project…', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  it.each([['empty', ''], ['blank', '   '], ['unchanged', 'Spring']])('refuses an %s name quietly', async (_n, text) => {
-    card();
-    const user = userEvent.setup();
-    await openRename(user);
-    const field = await nameField();
-    await user.clear(field);
-    if (text) await user.type(field, text);
-    await user.keyboard('{Enter}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(rename).not.toHaveBeenCalled();
-    expect(mocks.showToast).not.toHaveBeenCalled();
-  });
-
-  it('toasts when the save fails', async () => {
-    rename.mockRejectedValue(new Error('disk'));
-    card();
-    const user = userEvent.setup();
-    await openRename(user);
-    const field = await nameField();
-    await user.clear(field);
-    await user.type(field, 'Summer{Enter}');
-    await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith(PROJECT_CARD_COPY.renameFailed('Spring'), 'error'));
-  });
+  // Refusals and failures: ProjectCard.rename.test.tsx.
 });
 
 describe('right-click on a card', () => {

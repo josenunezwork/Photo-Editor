@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+/** The card's Rename Project… dialog keeps the typed name on failure and says why Rename is unavailable. */
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ showToast: vi.fn() }));
+
+vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/canvas/CanvasActionsContext')>()),
+  useCanvasActions: () => ({ showToast: mocks.showToast }),
+}));
+vi.mock('./SyncControls', () => ({ ProjectCardSyncBadge: () => null }));
+
+import type { LibraryProject } from '@/lib/library/types';
+import { useLibraryStore } from '@/state/libraryStore';
+import { CARD_RENAME_COPY, ProjectCard } from './ProjectCard';
+import { PROJECT_CARD_COPY } from './projectCardCopy';
+import { PROJECT_RENAME_COPY } from './projectRenameCopy';
+
+const original = useLibraryStore.getState();
+const project: LibraryProject = { id: 'a', name: 'Spring', createdAt: 10, updatedAt: 10, documents: [] };
+const rename = vi.fn<(id: string, name: string) => Promise<unknown>>();
+
+beforeEach(() => {
+  rename.mockReset();
+  mocks.showToast.mockReset();
+  useLibraryStore.setState({ projects: [project], renameProject: rename } as never);
+});
+afterEach(() => { cleanup(); useLibraryStore.setState(original); });
+
+/** Reads the card's project from the store, as the Hub grid does. */
+function LiveCard() {
+  const live = useLibraryStore((state) => state.projects.find((candidate) => candidate.id === 'a'));
+  return live ? <ProjectCard onDuplicate={() => false} onOpen={vi.fn()} project={live} /> : null;
+}
+
+const nameField = () => screen.findByRole('textbox') as Promise<HTMLInputElement>;
+const renameButton = () => screen.getByRole('button', { name: PROJECT_RENAME_COPY.rename });
+async function openRename(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Project actions for Spring' }));
+  await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction }));
+}
+
+describe('card Rename Project… failures', () => {
+  it('keeps the dialog open with the typed name and a visible reason when the save rejects', async () => {
+    rename.mockRejectedValue(new Error('disk'));
+    render(<LiveCard />);
+    const user = userEvent.setup();
+    await openRename(user);
+    const field = await nameField();
+    await user.clear(field);
+    await user.type(field, 'Summer{Enter}');
+    await waitFor(() => expect(rename).toHaveBeenCalledWith('a', 'Summer'));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(PROJECT_CARD_COPY.renameFailed('Spring'));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect((await nameField()).value).toBe('Summer');
+    expect(renameButton().getAttribute('aria-disabled')).not.toBe('true');
+    expect(mocks.showToast).not.toHaveBeenCalled();
+  });
+
+  it('keeps the typed name when the project is missing', async () => {
+    rename.mockResolvedValue({ status: 'missing' });
+    render(<LiveCard />);
+    const user = userEvent.setup();
+    await openRename(user);
+    const field = await nameField();
+    await user.clear(field);
+    await user.type(field, 'Summer{Enter}');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(PROJECT_RENAME_COPY.missing);
+    expect((await nameField()).value).toBe('Summer');
+  });
+
+  it('sends one rename while a save is in flight', async () => {
+    let settle = (_value: unknown) => {};
+    rename.mockImplementation(() => new Promise((resolve) => { settle = resolve; }));
+    render(<LiveCard />);
+    const user = userEvent.setup();
+    await openRename(user);
+    const field = await nameField();
+    await user.clear(field);
+    await user.type(field, 'Summer{Enter}');
+    await user.keyboard('{Enter}');
+    const busy = screen.getByRole('button', { name: PROJECT_RENAME_COPY.pending });
+    await user.click(busy);
+    expect(rename).toHaveBeenCalledTimes(1);
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+    expect(busy.getAttribute('aria-disabled')).toBe('true');
+    settle({ status: 'updated', project: { ...project, name: 'Summer' } });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('card Rename Project… refusals', () => {
+  it.each([
+    ['empty', '', CARD_RENAME_COPY.blankRefusal],
+    ['blank', '   ', CARD_RENAME_COPY.blankRefusal],
+    ['unchanged', 'Spring', CARD_RENAME_COPY.unchangedRefusal],
+  ])('disables Rename with a reason for an %s name', async (_label, text, reason) => {
+    render(<LiveCard />);
+    const user = userEvent.setup();
+    await openRename(user);
+    const field = await nameField();
+    await user.clear(field);
+    if (text) await user.type(field, text);
+    const button = renameButton();
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    const describedBy = button.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy as string)?.textContent).toBe(reason);
+    expect(screen.getByText(reason)).toBeTruthy();
+    await user.keyboard('{Enter}');
+    await user.click(button);
+    expect(rename).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
+describe('card Rename Project… success', () => {
+  it('closes and the card shows the new name', async () => {
+    rename.mockImplementation(async (id, name) => {
+      const renamed = { ...project, id, name };
+      useLibraryStore.setState({ projects: [renamed] } as never);
+      return { status: 'updated', project: renamed };
+    });
+    render(<LiveCard />);
+    const user = userEvent.setup();
+    await openRename(user);
+    const field = await nameField();
+    await user.clear(field);
+    await user.type(field, '  Summer  {Enter}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(rename).toHaveBeenCalledWith('a', 'Summer');
+    expect(screen.getByRole('button', { name: 'Project actions for Summer' })).toBeTruthy();
+  });
+
+  it('returns focus to the card menu button on Cancel', async () => {
+    render(<LiveCard />);
+    const user = userEvent.setup();
+    await openRename(user);
+    await nameField();
+    await user.click(screen.getByRole('button', { name: PROJECT_RENAME_COPY.cancel }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Project actions for Spring' })));
+  });
+});
