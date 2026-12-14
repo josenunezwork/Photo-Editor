@@ -133,6 +133,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
   const addedPointerPoint = useRef<string | null>(null);
   const path = curvePath(curves[channel]);
   const graphStroke = graphColorForChannel(channel);
+  const atPointLimit = points.length >= 64;
   const addKeyboardPoint = () => editing.addPoint((currentPoints) => {
     let gapStart = currentPoints[0]!;
     let gapEnd = currentPoints[1]!;
@@ -178,7 +179,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           options={[{ value: 'choose', label: CURVE_EDIT_COPY.presetPlaceholder, disabled: true }, ...CURVE_PRESETS.map(({ value, label }) => ({ value, label }))]}
           onChange={value => {
             const preset = CURVE_PRESETS.find(entry => entry.value === value);
-            if (preset) editing.updatePoints(() => preset.points, null, preset.value === 'reset');
+            if (preset) editing.updatePoints(() => preset.points, null);
           }} />
       </div>
       <div className="relative">
@@ -268,14 +269,19 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         layer={input.layer} sample={input.sample} linear={input.layer.effects.find(node => node.id === nodeId)?.params.space === 'linear'}
         onClose={() => { setPicking(false); pickerButton.current?.focus(); }} /> : null}
       <div className="flex items-center gap-1">
-        <button
-          className={CURVE_GHOST_BUTTON_CLASS + ' disabled:cursor-not-allowed disabled:opacity-40'}
-          disabled={points.length >= 64}
-          onClick={addKeyboardPoint}
-          type="button"
-        >
-          {CURVE_EDIT_COPY.add}
-        </button>
+        {atPointLimit ? (
+          <Tooltip content={CURVE_EDIT_COPY.addLimit} side="top">
+            {/* aria-disabled, not disabled: a disabled button takes no focus, so its reason would be unreachable. */}
+            <button aria-disabled="true" aria-label={`${CURVE_EDIT_COPY.add} · ${CURVE_EDIT_COPY.addLimit}`}
+              className={CURVE_GHOST_BUTTON_CLASS + ' cursor-not-allowed opacity-40'} data-curve-add-point="true" type="button">
+              {CURVE_EDIT_COPY.add}
+            </button>
+          </Tooltip>
+        ) : (
+          <button className={CURVE_GHOST_BUTTON_CLASS} data-curve-add-point="true" onClick={addKeyboardPoint} type="button">
+            {CURVE_EDIT_COPY.add}
+          </button>
+        )}
         <button
           className={CURVE_GHOST_BUTTON_CLASS}
           onClick={() => editing.updatePoints(identityPoints, null)}

@@ -11,7 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
 import { useEffectDraftGesture, type EffectGestureFactory } from './useEffectDraftGesture';
-import { curvePointCount, LEVELS_INLINE_COPY, CURVE_EDIT_COPY, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
+import { curvePointCount, LEVELS_INLINE_COPY, CURVE_EDIT_COPY, CURVE_PRESETS, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
 
 beforeEach(() => {
   Object.defineProperties(HTMLElement.prototype, {
@@ -460,6 +460,56 @@ describe('Tone widget plain copy', () => {
     expect(LEVELS_INLINE_COPY.compositeSource).toBe('Whole picture after adjustments');
     expect(LEVELS_INLINE_COPY.edit).not.toContain('…');
     expect(CURVE_EDIT_COPY.help).not.toContain('1/255');
+    expect(HISTOGRAM_SOURCE_LABEL).toBe('This layer after adjustments');
+  });
+});
+
+describe('Curve presets and the point limit', () => {
+  function curvesFixture(pointCount = 2) {
+    useEditorStore.getState().newDocument(40, 30, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('curves');
+    const layerId = useEditorStore.getState().activeLayerId!;
+    const nodeId = useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!.effects[0]!.id;
+    const currentCurves = () => useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!
+      .effects.find(node => node.id === nodeId)!.params.curves as ReturnType<typeof defaultCurveMap>;
+    if (pointCount > 2) {
+      const value = Array.from({ length: pointCount }, (_, index) => ({ x: index / (pointCount - 1), y: index / (pointCount - 1) }));
+      useEditorStore.getState().setEffectParam(layerId, nodeId, 'curves', { ...currentCurves(), value });
+    }
+    useEditorStore.getState().clearHistory();
+    function Control() {
+      useEditorStore(state => state.document);
+      const gestures = useEffectDraftGesture(layerId, nodeId);
+      return <CurvesWidget createGesture={gestures.parameter('curves')} curves={currentCurves()} histogram={null} />;
+    }
+    render(<TooltipProvider><Control /></TooltipProvider>);
+    return { currentCurves };
+  }
+
+  it('offers only directional presets, with no Reset entry beside the Reset channel button', async () => {
+    curvesFixture();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.presets }));
+    const names = screen.getAllByRole('option').map(option => option.textContent);
+    expect(names).not.toContain('Reset');
+    expect(names).toEqual([CURVE_EDIT_COPY.presetPlaceholder, 'More contrast', 'Lighten midtones', 'Darken midtones', 'Faded blacks']);
+    expect(CURVE_PRESETS.map(preset => preset.value)).toEqual(['contrast', 'lighten', 'darken', 'fade']);
+  });
+
+  it('keeps Add point focusable at 64 points, names the limit and adds nothing', async () => {
+    const { currentCurves } = curvesFixture(64);
+    expect(currentCurves().value).toHaveLength(64);
+    const add = screen.getByRole('button', { name: new RegExp(`^${CURVE_EDIT_COPY.add}`) });
+    expect(add.hasAttribute('disabled')).toBe(false);
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    expect(add.getAttribute('aria-label')).toContain(CURVE_EDIT_COPY.addLimit);
+    add.focus();
+    expect(document.activeElement).toBe(add);
+    const user = userEvent.setup();
+    await user.keyboard('{Enter}');
+    await user.click(add);
+    expect(currentCurves().value).toHaveLength(64);
+    expect(historySize()).toBe(0);
   });
 });
 

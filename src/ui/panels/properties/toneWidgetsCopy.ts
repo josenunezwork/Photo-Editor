@@ -14,7 +14,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
  */
 
 /** Replaces the duplicated title: the same row height, a fact instead of a repetition. */
-export const HISTOGRAM_SOURCE_LABEL = 'This layer after effects';
+export const HISTOGRAM_SOURCE_LABEL = 'This layer after adjustments';
 
 /** Sentence case, no trailing period — a single-sentence tooltip, per the copy conventions. */
 export const HISTOGRAM_SOURCE_TOOLTIP = 'Read from this layer with its adjustments, not the whole picture';
@@ -30,6 +30,8 @@ export const CURVE_EDIT_COPY = {
   channel: 'Curve channel',
   rgb: 'RGB',
   add: 'Add point',
+  /** Why Add point is unavailable: the curve holds at most 64 points. */
+  addLimit: 'Point limit reached · delete an interior point to add another',
   resetChannel: 'Reset channel',
   presets: 'Curve preset',
   /** Half the panel width beside Channel: one word fits where "Choose a preset…" was cut. */
@@ -58,12 +60,15 @@ export function curvePointLabel(index: number, input: string, output: string): s
   return `Curve point ${index + 1}, input ${input}, output ${output}`;
 }
 
+/**
+ * Each label says which way the curve moves. There is no Reset preset: "Reset channel" sits two rows
+ * below and the toolbar resets the whole adjustment. The `value` keys are stable identifiers.
+ */
 export const CURVE_PRESETS = [
-  { value: 'contrast', label: 'Contrast', points: [{ x: 0, y: 0 }, { x: 0.25, y: 0.18 }, { x: 0.75, y: 0.82 }, { x: 1, y: 1 }] },
-  { value: 'lighten', label: 'Lighten', points: [{ x: 0, y: 0 }, { x: 0.5, y: 0.65 }, { x: 1, y: 1 }] },
-  { value: 'darken', label: 'Darken', points: [{ x: 0, y: 0 }, { x: 0.5, y: 0.35 }, { x: 1, y: 1 }] },
-  { value: 'fade', label: 'Fade', points: [{ x: 0, y: 0.12 }, { x: 0.5, y: 0.53 }, { x: 1, y: 0.94 }] },
-  { value: 'reset', label: 'Reset', points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] },
+  { value: 'contrast', label: 'More contrast', points: [{ x: 0, y: 0 }, { x: 0.25, y: 0.18 }, { x: 0.75, y: 0.82 }, { x: 1, y: 1 }] },
+  { value: 'lighten', label: 'Lighten midtones', points: [{ x: 0, y: 0 }, { x: 0.5, y: 0.65 }, { x: 1, y: 1 }] },
+  { value: 'darken', label: 'Darken midtones', points: [{ x: 0, y: 0 }, { x: 0.5, y: 0.35 }, { x: 1, y: 1 }] },
+  { value: 'fade', label: 'Faded blacks', points: [{ x: 0, y: 0.12 }, { x: 0.5, y: 0.53 }, { x: 1, y: 0.94 }] },
 ];
 export const LEVELS_INLINE_COPY = {
   edit: 'Edit Levels Numbers',
