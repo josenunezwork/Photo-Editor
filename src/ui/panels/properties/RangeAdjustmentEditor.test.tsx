@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getOpDefinition } from '@/engine/ops/registry';
+import { getOpDefinition, HUE_RANGE_LABELS } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { TooltipProvider } from '@/ui/primitives';
 import { ADJUSTMENT_DISCLOSURE_COPY } from './AdjustmentDisclosure';
@@ -53,7 +53,7 @@ describe('RangeAdjustmentEditor', () => {
     expect(screen.getAllByText(ADJUSTMENT_DISCLOSURE_COPY.range)).toHaveLength(1);
     const shared = screen.getByRole('group', { name: COPY.effectWide });
     expect(within(shared).queryByText(COPY.effectWide)).toBeNull();
-    expect(screen.getByRole('group', { name: 'Master' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: HUE_RANGE_LABELS[0] })).toBeTruthy();
     expect(screen.getAllByText(COPY.colorRange).length).toBeGreaterThan(0);
   });
 });
