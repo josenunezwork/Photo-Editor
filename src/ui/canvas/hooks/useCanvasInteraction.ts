@@ -3554,7 +3554,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return false;
     }
     const coverage = new Float32Array(targetRect.w * targetRect.h);
-    const hard = Math.max(toolOptions.healAutomatic ? 0.8 : 0, Math.min(0.95, toolOptions.brushHardness / 100));
+    const hard = Math.max(toolOptions.healAutomatic ? 0.8 : 0, Math.min(0.95, toolOptions.healHardness / 100));
     for (let y = 0; y < targetRect.h; y += 1) for (let x = 0; x < targetRect.w; x += 1) {
       const dx = targetRect.x + x + 0.5 - targetCenter.x;
       const dy = targetRect.y + y + 0.5 - targetCenter.y;

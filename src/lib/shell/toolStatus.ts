@@ -31,7 +31,7 @@ import { dimensionText, gridText, shortenName } from './copyFormat';
 
 type PaintToolOptions = Pick<
   ToolOptionsState,
-  'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'healAutomatic' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
+  'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'healAutomatic' | 'healHardness' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
 > & Partial<Pick<
   ToolOptionsState,
   'blurSharpenMode' | 'blurSharpenRate' | 'brushTipAngle' | 'brushTipFollowDirection' | 'brushTipId' | 'dodgeBurnExposure' | 'dodgeBurnMode' | 'dodgeBurnRange' | 'eraserTipAngle' | 'eraserTipFollowDirection' | 'eraserTipId' | 'smudgeRate' | 'spongeMode' | 'spongeRate'
@@ -873,7 +873,7 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
     return null;
   }
 
-  const hardness = activeTool === 'pencil' ? 100 : Math.round(options.brushHardness);
+  const hardness = activeTool === 'pencil' ? 100 : Math.round(activeTool === 'heal' ? options.healHardness : options.brushHardness);
   // Heal repairs at most `HEAL_MAX_DIAMETER`, so the chip states the footprint
   // the click reaches rather than the number the Size slider is parked on.
   const statedSize = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
@@ -1036,7 +1036,7 @@ export function healToolGuideText(options: PaintToolOptions): string {
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',
     roundedInteger(healEffectiveDiameter(options.brushSize, options.healAutomatic === true)) + ' px',
-    'Hardness ' + roundedPercent(options.brushHardness),
+    'Hardness ' + roundedPercent(options.healHardness),
     'Opacity ' + roundedPercent(options.brushOpacity),
   ].join(' · ');
 }
