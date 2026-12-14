@@ -27,7 +27,7 @@ function initialQueueCapacity(width: number, height: number, maxSize: number): n
   return cap;
 }
 
-function growRingQueue(queue: Uint32Array, head: number, cap: number): Uint32Array {
+function growRingQueue(queue: Uint32Array, head: number, cap: number): Uint32Array<ArrayBuffer> {
   const next = new Uint32Array(cap * 2);
   const start = head & (cap - 1);
   const firstLen = cap - start;

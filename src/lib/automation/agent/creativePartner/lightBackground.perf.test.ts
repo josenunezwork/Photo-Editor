@@ -421,14 +421,18 @@ function trackAllocations<T>(frameSize: number, fn: () => T): {
       return Reflect.construct(OrigMap, args, OrigMap) as Map<unknown, unknown>;
     },
   });
-  Array.prototype.push = function (...args: unknown[]) {
-    arrayPushCalls++;
-    return origPush.apply(this, args);
-  };
-  Array.prototype.filter = function <S>(...args: Parameters<typeof origFilter>) {
-    arrayFilterCalls++;
-    return origFilter.apply(this, args) as S[];
-  };
+  Array.prototype.push = new Proxy(origPush, {
+    apply(target, thisArg, argArray) {
+      arrayPushCalls++;
+      return Reflect.apply(target, thisArg, argArray);
+    },
+  });
+  Array.prototype.filter = new Proxy(origFilter, {
+    apply(target, thisArg, argArray) {
+      arrayFilterCalls++;
+      return Reflect.apply(target, thisArg, argArray);
+    },
+  });
 
   try {
     const result = fn();
