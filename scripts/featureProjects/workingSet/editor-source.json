@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "89ab4b2a01cf6cbc27c496211ec5279beb5d244d",
-  "editorRevision": "89ab4b2a01cf6cbc27c496211ec5279beb5d244d",
+  "qualifiedBase": "f1c19366367291fa8aa73cf02cad54e275ee1b66",
+  "editorRevision": "f1c19366367291fa8aa73cf02cad54e275ee1b66",
   "files": [
     {
       "path": "index.html",
@@ -17556,8 +17556,8 @@
     },
     {
       "path": "src/ui/primitives/ConfirmDialog.tsx",
-      "sha256": "eed0c3ec55bdd9665d18eba050bc087bc2b2540ae9946e0c187a7d4c7e0a0f6c",
-      "bytes": 4240
+      "sha256": "8d1a7a087e1dc46178a73b2d2186629280acdb6d95b852ca2a82ab1b282b8aec",
+      "bytes": 4560
     },
     {
       "path": "src/ui/primitives/Dialog.tsx",
