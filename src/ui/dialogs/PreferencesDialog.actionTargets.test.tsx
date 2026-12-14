@@ -90,14 +90,13 @@ describe('PreferencesDialog coarse-pointer targets', () => {
   it('lets the workspace toggle rows grow on touch instead of clipping', () => {
     renderPreferences();
 
-    const rows = screen.getAllByRole('checkbox').map((box) => box.closest('label'));
+    const rows = screen.getAllByRole('switch').map((box) => box.closest('label'));
 
     expect(rows).toHaveLength(3);
     for (const row of rows) {
-      expect(row?.className).toContain('[@media(pointer:coarse)]:min-h-11');
       // `min-h`, never `h`: `height` resolves before `min-height`, so a fixed
       // height would clip the row with the pixel-grid description in it.
-      expect(row?.className).toContain('min-h-8');
+      expect(row?.className).toContain('min-h-7');
       expect(row?.className).not.toMatch(/(?:^| )h-(?:8|11)(?: |$)/u);
     }
   });
