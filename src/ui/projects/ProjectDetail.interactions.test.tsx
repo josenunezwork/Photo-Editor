@@ -174,7 +174,7 @@ describe('Project Detail footer', () => {
     expect(await footer.findByText(FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel))).toBeTruthy();
     expect(footer.getByText(FOOTER_COPY.browserStorage)).toBeTruthy();
     expect(FOOTER_COPY.browserStorage).toBe('All GIMPshop projects');
-    expect(FOOTER_COPY.size('1.0 MB')).toBe('This project: 1.0 MB');
+    expect(FOOTER_COPY.size('1.0 MB')).toBe('1.0 MB');
     expect(FOOTER_COPY.storageUsage('170 MB', '801 GB')).toBe('170 MB of 801 GB');
     expect(footer.getByText(FOOTER_COPY.projectStorageDetail)).toBeTruthy();
     expect(footer.queryByRole('group', { name: meter.ariaLabel })).toBeNull();
@@ -191,7 +191,7 @@ describe('Project Detail footer', () => {
 
   it.each([
     { usageBytes: 800, quotaBytes: 1000, persisted: true },
-    { usageBytes: 100, quotaBytes: 1000, persisted: false },
+    { usageBytes: 800, quotaBytes: 1000, persisted: false },
   ])('surfaces storage when usage is $usageBytes of $quotaBytes and persistence is $persisted', async ({ usageBytes, quotaBytes, persisted }) => {
     vi.mocked(estimateBrowserStorage).mockResolvedValueOnce({ usageBytes, quotaBytes });
     vi.mocked(browserStoragePersisted).mockResolvedValueOnce(persisted);
@@ -199,7 +199,26 @@ describe('Project Detail footer', () => {
     const footer = within(screen.getByRole('region', { name: FOOTER_COPY.region }));
     expect(await footer.findByRole('group', { name: storageMeterMeta(usageBytes, quotaBytes).ariaLabel })).toBeTruthy();
     expect(footer.getByRole('button', { name: FOOTER_COPY.details }).getAttribute('aria-expanded')).toBe('false');
-    expect(Boolean(footer.queryByText(FOOTER_COPY.storageEviction))).toBe(!persisted);
+    await waitFor(() => expect(Boolean(footer.queryByText(FOOTER_COPY.storageEviction))).toBe(!persisted));
+  });
+
+  it('keeps storage and the eviction warning inside Details below 80% use, even when the browser did not grant persistence', async () => {
+    const user = userEvent.setup();
+    vi.mocked(estimateBrowserStorage).mockResolvedValueOnce({ usageBytes: 100, quotaBytes: 1000 });
+    vi.mocked(browserStoragePersisted).mockResolvedValueOnce(false);
+    renderDetail(project());
+    const footer = within(screen.getByRole('region', { name: FOOTER_COPY.region }));
+    const meter = storageMeterMeta(100, 1000);
+    const details = footer.getByRole('button', { name: FOOTER_COPY.details });
+    if (details.getAttribute('aria-expanded') === 'true') await user.click(details);
+    // Give both storage reads time to land, then check nothing shows outside Details.
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(footer.queryByRole('group', { name: meter.ariaLabel })).toBeNull();
+    expect(footer.queryByText(FOOTER_COPY.storageEviction)).toBeNull();
+    await user.click(details);
+    expect(await footer.findByText(FOOTER_COPY.storageEviction)).toBeTruthy();
+    expect(footer.getByText(FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel))).toBeTruthy();
+    expect(footer.queryByRole('group', { name: meter.ariaLabel })).toBeNull();
   });
 
   it('says saved on this Mac and hides the eviction notice in the desktop app', async () => {
@@ -216,9 +235,11 @@ describe('Project Detail footer', () => {
     }
   });
 
-  it('shows the eviction notice when a storage estimate is unavailable', async () => {
+  it('keeps the eviction notice inside Details when a storage estimate is unavailable', async () => {
     vi.mocked(browserStoragePersisted).mockResolvedValueOnce(false);
     renderDetail(project());
+    const details = within(screen.getByRole('region', { name: FOOTER_COPY.region })).getByRole('button', { name: FOOTER_COPY.details });
+    if (details.getAttribute('aria-expanded') !== 'true') await userEvent.setup().click(details);
     expect(await screen.findByText(FOOTER_COPY.storageEviction)).toBeTruthy();
     expect(screen.queryByText(FOOTER_COPY.browserStorage)).toBeNull();
   });

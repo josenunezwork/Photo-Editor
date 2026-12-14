@@ -8,7 +8,6 @@ import type { ProjectProductListSavedNoticeProps } from '@/ui/projects/organizat
 
 export const PROJECT_PRODUCT_LIST_MENU_COPY = Object.freeze({
   label: 'Match to a Product List…',
-  detail: 'Match photos to SKUs and titles from a shop CSV on this device',
   needsPhotos: 'Add photos before matching a product list',
 });
 

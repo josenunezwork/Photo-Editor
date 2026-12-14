@@ -23,7 +23,7 @@ export const CATALOGUE_BAND_COPY = {
   /** The no-look line points at the header button by name; the band holds no button of its own for it. */
   noLookNext: 'Next: open Looks… to give these photos one look.',
   /** The suggested look sits under the band; the band names it instead of pointing at the header. */
-  proposalShowing: 'A suggested look is below. Nothing changes until you use it.',
+  proposalShowing: 'Suggested look below. Nothing changes until you use it.',
   showProposal: 'Suggest a Look',
   noLookDetail: 'Try it on a few first; nothing changes until you keep it.',
   settled: (count: number) => `${countNoun(count, 'photo')} finished, not exported yet`,

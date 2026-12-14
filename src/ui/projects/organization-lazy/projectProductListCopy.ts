@@ -7,7 +7,6 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_PRODUCT_LIST_COPY = Object.freeze({
   menuLabel: 'Match to a Product List…',
-  menuDetail: 'Match photos to SKUs and titles from a shop CSV on this device',
   needsPhotos: 'Add photos before matching a product list',
   title: 'Match to a Product List',
   description:

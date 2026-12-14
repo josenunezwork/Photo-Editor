@@ -217,6 +217,7 @@ import {
   shouldShowNotesCounter,
   shouldShowSourceBadge,
   showProjectStorageMeter,
+  projectStorageEvictionPlacement,
 } from './detailModel';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { ProjectImportResultPublisher } from './useProjectImportResults';
@@ -2073,7 +2074,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // The desktop app is a host offering any desktop section (the capability test the save words use), never a host identity.
   const isDesktopHost = savesGoStraightToDownloads();
   const storageLabel = isDesktopHost ? PROJECT_FOOTER_COPY.desktopStorage : PROJECT_FOOTER_COPY.browserStorage;
-  const showStorageMeter = showProjectStorageMeter(storage, storagePersisted);
+  const showStorageMeter = showProjectStorageMeter(storage);
+  const evictionPlacement = projectStorageEvictionPlacement(storage, storagePersisted, isDesktopHost);
   const projectDetailsId = `project-footer-details-${project.id}`;
   const notesLength = notesDraft.length;
   const BriefChevron = briefOpen ? ChevronDown : ChevronRight;
@@ -2283,7 +2285,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       key: 'match-product-list',
       label: PROJECT_PRODUCT_LIST_MENU_COPY.label,
       ariaLabel: refusedProjectControlName('Match to a Product List', productListRefusal),
-      detail: productListRefusal ?? PROJECT_PRODUCT_LIST_MENU_COPY.detail,
+      detail: productListRefusal ?? undefined,
       refused: productListRefusal !== null,
       dataAttribute: 'data-project-match-product-list',
       onSelect: () => productList.begin(archiveExportTriggerRef.current),
@@ -2301,7 +2303,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     {
       key: 'run-recipe', label: PROJECT_DETAIL_COPY.runRecipe, dataAttribute: 'data-project-automation-open',
       ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.runRecipe, recipeRefusal),
-      detail: recipeRefusal ?? PROJECT_DETAIL_COPY.runRecipeDetail,
+      detail: recipeRefusal ?? undefined,
       refused: recipeRefusal !== null,
       onSelect: () => {
         if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
@@ -2312,7 +2314,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     {
       key: 'run-automation', label: PROJECT_RUN_AUTOMATION_MENU_COPY.label, dataAttribute: 'data-project-run-automation',
       ariaLabel: refusedProjectControlName(PROJECT_RUN_AUTOMATION_MENU_COPY.label, recipeRefusal),
-      detail: recipeRefusal ?? PROJECT_RUN_AUTOMATION_MENU_COPY.detail,
+      detail: recipeRefusal ?? undefined,
       refused: recipeRefusal !== null,
       onSelect: () => {
         if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
@@ -3543,6 +3545,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               ) : null}
             </dl>
             {footerSummary.size ? <p className="mt-2 text-[11px] text-secondary">{PROJECT_FOOTER_COPY.projectStorageDetail}</p> : null}
+            {evictionPlacement === 'details' ? <p className="mt-1 text-[11px] text-secondary">{PROJECT_FOOTER_COPY.storageEviction}</p> : null}
             </>
           ) : null}
         </div>
@@ -3570,7 +3573,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             </span>
           </div>
         ) : null}
-        {storagePersisted === false && !isDesktopHost ? (
+        {evictionPlacement === 'footer' ? (
           <p className="mt-2 text-[11px] text-secondary">{PROJECT_FOOTER_COPY.storageEviction}</p>
         ) : null}
       </section>
