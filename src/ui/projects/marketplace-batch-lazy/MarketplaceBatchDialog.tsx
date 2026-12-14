@@ -236,7 +236,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
           <div className="flex flex-wrap items-center gap-3"><Scissors aria-hidden="true" className="h-4 w-4 shrink-0 text-warn" /><p className="mr-auto">{COPY.cutoutNeeded(cutoutItems.length)}</p>
           <button className={secondary} disabled={locked} onClick={() => void cutOut()}>{cutoutFailed ? COPY.cutoutRetry : COPY.cutout}</button></div>
           <DialogDetails summary={COPY.howItWorks}><p className="text-[11px] text-muted">{COPY.cutoutDetails}</p></DialogDetails>
-          {cutoutFailed && error && <p role="alert" className="text-danger">{error}</p>}
+          {cutoutFailed && error && <p role="alert" className="rounded bg-danger-surface px-3 py-2 text-primary">{error}</p>}
         </div>}
       </section>
       <fieldset disabled={locked} aria-describedby={unverified.length ? 'marketplace-source-status' : undefined} className="space-y-2"><legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.profiles}</legend>
@@ -250,7 +250,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.values(SHADOW_PRESETS).map(preset => { const on = shadow === preset.id; const off = preset.id !== 'none'; return <label className={card(on, off)} key={preset.id}><input className="sr-only" type="radio" name="shadow" checked={on} disabled={off} aria-describedby={off ? 'marketplace-shadow-reason' : undefined} onChange={() => setShadow(preset.id)} />
           <ShadowSample id={preset.id} /><span className="text-[13px] font-medium leading-tight">{SHADOW_LABELS[preset.id]}</span>{on && <CheckBadge />}</label>; })}</div>
         <p className="text-[11px] text-muted" id="marketplace-shadow-reason">{COPY.shadowRefusal}</p></fieldset>
-      {invalid && <p className="text-[12px] text-secondary">{invalid}</p>}{error && !cutoutFailed && <p role="alert" className="text-danger">{error}</p>}
+      {invalid && <p className="text-[12px] text-secondary">{invalid}</p>}{error && !cutoutFailed && <p role="alert" className="rounded bg-danger-surface px-3 py-2 text-primary">{error}</p>}
       <DialogDetails summary={COPY.howItWorks}><div className="space-y-1 text-[11px] text-muted"><p>{COPY.worker}</p>{supportsDirectoryPicker() && <p>{COPY.folderBound(DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES)}</p>}</div></DialogDetails>
       {result && <section className="space-y-2"><h3 ref={results} tabIndex={-1} className={'focus-ring ' + DIALOG_SECTION_LABEL_CLASS}>{COPY.results}</h3>
         {Object.entries(result.report.set).map(([id, set]) => <p key={id}>{id}: {COPY.set(set.outliers.length, set.presetHashIdentical, set.layoutHashIdentical)}</p>)}
