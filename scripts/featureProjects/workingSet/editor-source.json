@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "86c29682ff921a60a89d64912003dc5ae4f550c1",
-  "editorRevision": "86c29682ff921a60a89d64912003dc5ae4f550c1",
+  "qualifiedBase": "f09632baac14acdc851936e64a33bf7eb6d5e3b7",
+  "editorRevision": "f09632baac14acdc851936e64a33bf7eb6d5e3b7",
   "files": [
     {
       "path": "index.html",
@@ -16046,8 +16046,8 @@
     },
     {
       "path": "src/ui/layout/DocumentTabStrip.tsx",
-      "sha256": "189885a7c943a79a89aa878d0678ab23470152afb0f353c7b06c55ba6eb166a8",
-      "bytes": 26727
+      "sha256": "412c510df97b5c193d68299559bfac60e52d07a1d080736088680f1272812573",
+      "bytes": 27552
     },
     {
       "path": "src/ui/layout/EditorChrome.tsx",
@@ -16101,8 +16101,8 @@
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
-      "sha256": "a5c005342892fb92c081d41fa3eebeb3bcb58698c14d16c10dd606bed4f4e82c",
-      "bytes": 44212
+      "sha256": "a71a4d796397999b0f33d3d9373105312d885b46fe9fc1da9250e7fbd0582144",
+      "bytes": 44403
     },
     {
       "path": "src/ui/layout/ShapeSelectionHost.tsx",
@@ -16181,8 +16181,8 @@
     },
     {
       "path": "src/ui/layout/documentTabStripCopy.ts",
-      "sha256": "4669e3856fdbf9d23bfbd8b2a209919616ebd2c00a91fb4862f164e951d2b4c1",
-      "bytes": 1040
+      "sha256": "bdac35cd157c29d5f32b01e91810f47770e24d432b34cb62b1a22e4ceb1c756a",
+      "bytes": 1522
     },
     {
       "path": "src/ui/layout/lazySurfaceCopy.ts",
