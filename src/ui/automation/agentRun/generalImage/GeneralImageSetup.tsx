@@ -1,13 +1,14 @@
 import { ENGINE_CONNECTION_COPY, REPLAY_ENGINE_WORKER_ID } from './generalImageConnectionCopy';
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { DESKTOP_ENGINE_COPY, desktopEngineStart, useDesktopEngine, type DesktopEngineView } from './desktopEngineStart';
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { GeneralImagePaceControl } from './GeneralImagePaceControl';
 import { GeneralImageReconnect, useGeneralImageReconnect } from './GeneralImageReconnect';
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
 import { GENERAL_IMAGE_COPY as SHARED_COPY } from './generalImageCopy';
-import { GENERAL_IMAGE_SETUP_COPY as COPY, generalImageAssetSummary, generalImageModelMoney, generalImageRoutingSummary, generalImageServiceName, generalImageWorkerSummary } from './generalImageSetupCopy';
+import { GENERAL_IMAGE_SETUP_COPY as COPY, generalImageAssetSummary, generalImageEngineSetupCopy, generalImageModelMoney, generalImageRoutingSummary, generalImageServiceName, generalImageWorkerSummary } from './generalImageSetupCopy';
 import type { SetupProps } from './generalImageWorkspaceTypes';
 
 export function GeneralImageSetup(props: Readonly<SetupProps>) {
@@ -33,26 +34,61 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
   useEffect(() => {
     if (requestOpen && focusRequest.current) { focusRequest.current = false; goalRef.current?.focus(); }
   }, [requestOpen, goalRef]);
-  const [addressOpen, setAddressOpen] = useState(props.addressOpen ?? false);
+  const desktopEngine = useDesktopEngine();
+  const engineSetup = generalImageEngineSetupCopy();
+  const appEngine = engineSetup.mode === 'app';
+  const [addressOpen, setAddressOpen] = useState(appEngine ? false : (props.addressOpen ?? false));
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const { reconnect, reconnecting } = useGeneralImageReconnect();
   const [reconnectAddress, setReconnectAddress] = useState<string | null>(null);
+  const [startAddress, setStartAddress] = useState<string | null>(null);
   const connectStatus = useRef<HTMLParagraphElement>(null);
   const focusConnection = useRef(false);
   const localReady = props.worker?.runtime === 'ready' && props.worker.providerReady;
   const showReconnect = reconnecting || connection.needsReconnect === true || (reconnectAddress !== null && (props.pairing || !props.worker));
   const pairAfterAddressChange = useRef(false);
+  const pairAfterStart = useRef(false);
+  const mounted = useRef(true);
   const { onPair, pairing, pairingAddress } = props;
+  const latestPairing = useRef({ worker: props.worker, pairingAddress, pairing, reconnecting, onPair, onPairingAddressChange: props.onPairingAddressChange });
+  latestPairing.current = { worker: props.worker, pairingAddress, pairing, reconnecting, onPair, onPairingAddressChange: props.onPairingAddressChange };
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   useEffect(() => {
     if (!pairAfterAddressChange.current || reconnectAddress !== pairingAddress || reconnecting || pairing) return;
     pairAfterAddressChange.current = false;
     onPair();
   }, [onPair, pairing, pairingAddress, reconnectAddress, reconnecting]);
   useEffect(() => {
+    if (!pairAfterStart.current || startAddress !== pairingAddress || reconnecting || pairing) return;
+    pairAfterStart.current = false;
+    setStartAddress(null);
+    onPair();
+  }, [onPair, pairing, pairingAddress, reconnecting, startAddress]);
+  useEffect(() => {
     if (showReconnect || !focusConnection.current) return;
     focusConnection.current = false;
     if (document.activeElement === document.body) connectStatus.current?.focus({ preventScroll: true });
   }, [showReconnect]);
+  function startDesktopEngine(event: ReactMouseEvent<HTMLButtonElement>) {
+    focusConnection.current = true;
+    void desktopEngineStart.start(event, () => {
+      void generalImageConnection.discover();
+      if (!mounted.current) return;
+      const address = generalImageSessionAddress();
+      if (!address) return;
+      const current = latestPairing.current;
+      if (!current.worker && address === current.pairingAddress) {
+        if (!current.reconnecting && !current.pairing) current.onPair();
+        return;
+      }
+      pairAfterStart.current = true;
+      setStartAddress(address);
+      current.onPairingAddressChange(address);
+    });
+  }
   function reconnectEngine() {
     focusConnection.current = true;
     if (props.worker) props.onPairingAddressChange('');
@@ -83,12 +119,17 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
         <p ref={connectStatus} tabIndex={-1} role="status" data-general-image-engine-status={engineState} className="flex items-start gap-2 text-[12px] leading-5 text-primary">
           <span aria-hidden="true" className={`mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full ${connected ? 'bg-success' : props.pairing ? 'bg-accent' : 'bg-muted'}`} />
           {engineState === 'replay' ? <span>{ENGINE_CONNECTION_COPY.replay}</span> : engineState === 'connected' ? <span>{COPY.workerReady}</span> : engineState === 'connecting' ? <span>{COPY.engineConnecting}</span> : engineState === 'model-missing' ? <span>{ENGINE_CONNECTION_COPY.modelMissing} {ENGINE_CONNECTION_COPY.providerSetup}</span> : engineState === 'unavailable' ? <span>{COPY.workerUnavailable}</span>
-            : <span><span>{COPY.engineNotRunning}</span> <span className="text-secondary">{COPY.engineStart.before}<code className="whitespace-nowrap rounded bg-panel-raised px-1 font-mono text-[11px] text-primary">{COPY.engineStart.command}</code>{COPY.engineStart.after}</span></span>}
+            : engineSetup.mode === 'app'
+              ? desktopEngine !== null ? <span>{desktopSetupStatusLine(desktopEngine, engineSetup.status)}</span> : <span><span>{engineSetup.status}</span> <span className="text-secondary">{engineSetup.fallback}</span></span>
+              : <span><span>{engineSetup.status}</span> <span className="text-secondary">{engineSetup.before}<code className="whitespace-nowrap rounded bg-panel-raised px-1 font-mono text-[11px] text-primary">{engineSetup.command}</code>{engineSetup.after}</span></span>}
         </p>}
+        {!showReconnect && engineState === 'not-running' && desktopEngine !== null
+          ? <DesktopSetupEngineControls view={desktopEngine} disabled={props.locked || props.pairing || reconnecting} onStart={startDesktopEngine} />
+          : null}
         {/* ADR 0097: the engine's own link is the way in; pasting its address is the fallback, one step away. */}
         <details data-general-image-address="true" open={addressOpen} onToggle={event => setAddressOpen(event.currentTarget.open)}>
-          <summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center text-[12px] text-secondary">{COPY.enterAddress}</summary>
-          <section aria-label={COPY.pairing} className="flex flex-wrap items-end gap-2"><label className="grid min-w-0 flex-1 gap-1 text-[12px] text-primary" htmlFor={`${id}-pairing`}>{COPY.pairingAddress}<input id={`${id}-pairing`} aria-label={COPY.pairingAddress} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="password" autoComplete="off" value={props.pairingAddress} onChange={event => { setReconnectAddress(null); props.onPairingAddressChange(event.target.value); }} disabled={props.locked || reconnecting} /><span className="text-[11px] leading-4 text-secondary">{COPY.pairingMeaning}</span></label><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={props.locked || props.pairing || reconnecting} onClick={props.onPair}>{props.pairing ? COPY.checkingWorker : COPY.checkWorker}</button></section>
+          <summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center text-[12px] text-secondary">{engineSetup.addressDisclosure}</summary>
+          <section aria-label={COPY.pairing} className="flex flex-wrap items-end gap-2"><label className="grid min-w-0 flex-1 gap-1 text-[12px] text-primary" htmlFor={`${id}-pairing`}>{COPY.pairingAddress}<input id={`${id}-pairing`} aria-label={COPY.pairingAddress} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="password" autoComplete="off" value={props.pairingAddress} onChange={event => { setReconnectAddress(null); setStartAddress(null); pairAfterStart.current = false; props.onPairingAddressChange(event.target.value); }} disabled={props.locked || reconnecting} /><span className="text-[11px] leading-4 text-secondary">{COPY.pairingMeaning}</span></label><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={props.locked || props.pairing || reconnecting} onClick={props.onPair}>{props.pairing ? COPY.checkingWorker : COPY.checkWorker}</button></section>
         </details>
       </section>
       <section aria-label={COPY.stepRequest} data-general-image-step="request" className="grid gap-2 border-b border-border pb-3">
@@ -157,8 +198,39 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
       {props.assets.filter(asset => asset.role !== 'source').map(asset => <div key={asset.id} className="flex items-center gap-2 border-t border-border py-2"><GeneralImagePreviewImage pixels={asset} assetId={asset.id} role="reference" /><p className="min-w-0 flex-1 break-words text-[12px] text-primary">{generalImageAssetSummary(asset.name, asset.width, asset.height, asset.role)}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={props.locked} onClick={() => props.onRemoveAsset(asset.id)}>{COPY.remove}</button></div>)}
     </section>
     <div className="grid gap-3 border-b border-border pb-3"><label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-goal`}>{COPY.goal}<textarea ref={props.goalInputRef} id={`${id}-goal`} aria-label={COPY.goal} className="focus-ring min-h-20 rounded border border-control bg-input p-2 text-[12px] text-primary" value={props.goal} maxLength={4000} onChange={event => props.onGoalChange(event.target.value)} disabled={props.locked} /></label>{!props.goal.trim() && regionCapabilities.length > 0 ? <RegionStarters disabled={props.locked} onChoose={props.onGoalChange} supportsText={regionCapabilities.some(capability => capability.scoreModes.some(mode => mode.promptKind === 'text'))} /> : null}<GeneralImagePaceControl id={`${id}-pace`} pace={props.pace} disabled={props.locked} onPaceChange={props.onPaceChange} /></div>
-    <div className="grid gap-3"><section className="grid gap-2 border-b border-border pb-3"><p className="text-[12px] font-medium text-primary">{COPY.pairing}</p><div className="flex flex-wrap items-end gap-2"><label className="grid min-w-0 flex-1 gap-1 text-[12px] text-primary" htmlFor={`${id}-pairing`}>{COPY.pairingAddress}<input id={`${id}-pairing`} aria-label={COPY.pairingAddress} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="password" autoComplete="off" value={props.pairingAddress} onChange={event => props.onPairingAddressChange(event.target.value)} disabled={props.locked} /><span className="text-[11px] leading-4 text-secondary">{COPY.pairingMeaning}</span></label><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={props.locked || props.pairing} onClick={props.onPair}>{props.pairing ? COPY.checkingWorker : COPY.checkWorker}</button></div></section><section className="grid content-start gap-2"><div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><p className="text-[12px] font-medium text-primary">{COPY.sharing}</p><p className="break-words text-[11px] leading-4 text-secondary">{generalImageWorkerSummary(props.worker)}</p></div>{props.assets.length ? null : <p className="text-[12px] leading-4 text-primary">{COPY.noSharing}</p>}<p className="text-[12px] leading-4 text-primary">{COPY.modelSharing}</p>{generalImageRoutingSummary(props.worker) ? <p className="break-words text-[11px] leading-4 text-secondary">{generalImageRoutingSummary(props.worker)}</p> : null}<div className="grid gap-1"><label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-model-cost`}>{COPY.maximumModelCost}<input id={`${id}-model-cost`} aria-describedby={`${id}-model-cost-disclosure`} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="number" min="0" max="100" step="0.01" value={props.maxModelCostMicros / 1_000_000} disabled={props.locked} onChange={event => props.onMaxModelCostMicrosChange(Math.min(100_000_000, Math.max(0, Math.round((Number(event.target.value) || 0) * 1_000_000))))} /></label><span id={`${id}-model-cost-disclosure`} className="text-[11px] leading-4 text-secondary">{COPY.modelCostMeaning}</span></div><CheckRow checked={props.sharePreviews} disabled={props.locked} label={COPY.previews} meaning={COPY.previewsMeaning} onChange={props.onSharePreviewsChange} /><CheckRow checked={props.allowImageServices} disabled={props.locked} label={serviceName ? COPY.imageServiceConsent : COPY.imageServices} meaning={COPY.imageServicesMeaning} onChange={props.onAllowImageServicesChange} />{props.allowImageServices ? <ImageLimitField id={id} {...props} /> : null}</section></div>
+    <div className="grid gap-3">{appEngine ? <details data-general-image-address="true" className="border-b border-border pb-3"><summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center text-[12px] text-secondary">{engineSetup.addressDisclosure}</summary><section className="grid gap-2 pt-2"><p className="text-[12px] font-medium text-primary">{COPY.pairing}</p><div className="flex flex-wrap items-end gap-2"><label className="grid min-w-0 flex-1 gap-1 text-[12px] text-primary" htmlFor={`${id}-pairing`}>{COPY.pairingAddress}<input id={`${id}-pairing`} aria-label={COPY.pairingAddress} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="password" autoComplete="off" value={props.pairingAddress} onChange={event => props.onPairingAddressChange(event.target.value)} disabled={props.locked} /><span className="text-[11px] leading-4 text-secondary">{COPY.pairingMeaning}</span></label><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={props.locked || props.pairing} onClick={props.onPair}>{props.pairing ? COPY.checkingWorker : COPY.checkWorker}</button></div></section></details> : <section className="grid gap-2 border-b border-border pb-3"><p className="text-[12px] font-medium text-primary">{COPY.pairing}</p><div className="flex flex-wrap items-end gap-2"><label className="grid min-w-0 flex-1 gap-1 text-[12px] text-primary" htmlFor={`${id}-pairing`}>{COPY.pairingAddress}<input id={`${id}-pairing`} aria-label={COPY.pairingAddress} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="password" autoComplete="off" value={props.pairingAddress} onChange={event => props.onPairingAddressChange(event.target.value)} disabled={props.locked} /><span className="text-[11px] leading-4 text-secondary">{COPY.pairingMeaning}</span></label><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={props.locked || props.pairing} onClick={props.onPair}>{props.pairing ? COPY.checkingWorker : COPY.checkWorker}</button></div></section>}<section className="grid content-start gap-2"><div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><p className="text-[12px] font-medium text-primary">{COPY.sharing}</p><p className="break-words text-[11px] leading-4 text-secondary">{generalImageWorkerSummary(props.worker)}</p></div>{props.assets.length ? null : <p className="text-[12px] leading-4 text-primary">{COPY.noSharing}</p>}<p className="text-[12px] leading-4 text-primary">{COPY.modelSharing}</p>{generalImageRoutingSummary(props.worker) ? <p className="break-words text-[11px] leading-4 text-secondary">{generalImageRoutingSummary(props.worker)}</p> : null}<div className="grid gap-1"><label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-model-cost`}>{COPY.maximumModelCost}<input id={`${id}-model-cost`} aria-describedby={`${id}-model-cost-disclosure`} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="number" min="0" max="100" step="0.01" value={props.maxModelCostMicros / 1_000_000} disabled={props.locked} onChange={event => props.onMaxModelCostMicrosChange(Math.min(100_000_000, Math.max(0, Math.round((Number(event.target.value) || 0) * 1_000_000))))} /></label><span id={`${id}-model-cost-disclosure`} className="text-[11px] leading-4 text-secondary">{COPY.modelCostMeaning}</span></div><CheckRow checked={props.sharePreviews} disabled={props.locked} label={COPY.previews} meaning={COPY.previewsMeaning} onChange={props.onSharePreviewsChange} /><CheckRow checked={props.allowImageServices} disabled={props.locked} label={serviceName ? COPY.imageServiceConsent : COPY.imageServices} meaning={COPY.imageServicesMeaning} onChange={props.onAllowImageServicesChange} />{props.allowImageServices ? <ImageLimitField id={id} {...props} /> : null}</section></div>
   </section>;
+}
+
+function desktopSetupStatusLine(view: DesktopEngineView, notRunning: string): string {
+  if (view.stopping) return DESKTOP_ENGINE_COPY.stopping;
+  if (view.pending && view.state !== 'draining') return DESKTOP_ENGINE_COPY.starting;
+  if (view.state === 'starting') return DESKTOP_ENGINE_COPY.starting;
+  if (view.state === 'draining') return DESKTOP_ENGINE_COPY.draining;
+  if (view.state === 'running' && !view.pairingFailed) return DESKTOP_ENGINE_COPY.running;
+  return notRunning;
+}
+
+function DesktopSetupEngineControls({ view, disabled, onStart }: Readonly<{
+  view: DesktopEngineView;
+  disabled: boolean;
+  onStart: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+}>) {
+  const state = view.pending && view.state !== 'draining' ? 'starting' : view.state;
+  if (view.stopping || state === 'starting' || state === 'draining') return null;
+  // The status line above already states stopping/starting/draining/running or not-running; only extra reasons render here.
+  const line = view.pairingFailed ? DESKTOP_ENGINE_COPY.pairingFailed
+    : state === null || state === 'stopped' || state === 'running' ? null
+      : state === 'not-configured' && view.setup?.runtime === 'repo' ? DESKTOP_ENGINE_COPY.devNotConfigured
+        : DESKTOP_ENGINE_COPY[state];
+  const label = view.pairingFailed || state === 'failed' || state === 'port-busy' ? DESKTOP_ENGINE_COPY.tryAgain
+    : state === 'running' ? DESKTOP_ENGINE_COPY.connect
+      : DESKTOP_ENGINE_COPY.start;
+  return <div className="grid gap-1 text-[11px] leading-4 text-secondary" data-desktop-engine={state ?? 'unknown'}>
+    {line ? <p>{line}</p> : null}
+    {state === 'not-configured' && !view.pairingFailed && view.setup?.runtime === 'repo' ? <p>{DESKTOP_ENGINE_COPY.notConfiguredWhere}</p> : null}
+    <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={disabled} onClick={onStart}>{label}</button>
+  </div>;
 }
 
 function RegionStarters({ disabled, onChoose, supportsText }: Readonly<{ disabled: boolean; onChoose: (value: string) => void; supportsText: boolean }>) {
