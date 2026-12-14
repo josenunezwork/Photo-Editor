@@ -86,11 +86,13 @@ const ROW = 'focus-ring group flex w-full items-center gap-2 rounded border bord
  * review (ProjectRoleMethods). One the runner would hold on every photo (text or layer steps, unrepeatable steps,
  * nothing to do) is refused here with its reason and Open in editor, before any photo is read.
  */
-export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, storage }: {
+export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, preselectedId = null, storage }: {
   onClose: () => void;
   /** Offered beside a refusal; absent when there is no photo to open. */
   onOpenInEditor?: () => void;
   onRoute: (route: ProjectRunAutomationRouteV1) => void;
+  /** "Run on this project": this automation's row is marked chosen and holds focus. Choosing it still takes a click, so a refusal shows as usual. */
+  preselectedId?: string | null;
   storage?: RecordedAutomationStorageLike | null;
 }) {
   // The reader and the compiler load only once the picker is open.
@@ -129,7 +131,8 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, s
         <ul className="space-y-1">
           {rows.map(({ automation, route }) => (
             <li key={automation.id}>
-              <button className={ROW} type="button" onClick={() => {
+              <button aria-current={automation.id === preselectedId ? 'true' : undefined} autoFocus={automation.id === preselectedId}
+                className={ROW + (automation.id === preselectedId ? ' border-accent' : '')} data-preselected={automation.id === preselectedId ? '' : undefined} type="button" onClick={() => {
                 const blocker = loaded!.blockerOf(automation);
                 if (blocker) setRefused({ blocker, name: automation.name });
                 else onRoute(route);
