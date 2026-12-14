@@ -202,4 +202,31 @@ describe('Vector colour pick history', () => {
     expect(shape().fill.color).toBe('#ff0000');
     expect(labels().length).toBe(before);
   });
+  it('a stroke tick during an unended fill pick keeps the stroke edit through the next fill tick and undo', () => {
+    renderShapeInspector();
+    const before = labels().length;
+    const fill = input(COPY.fillColor);
+    pickTicks(fill, ['#110000', '#220000']);
+    // A sibling field succeeds mid-pick; the fill field stays mounted and its pick is still open.
+    pickTicks(input(COPY.strokeColor), ['#000099']);
+    expect(shape().stroke.color).toBe('#000099');
+    expect(input(COPY.fillColor)).toBe(fill);
+    expect(labels().length).toBe(before + 2);
+
+    // The next fill tick must start a new entry instead of replacing a stale row.
+    pickTicks(fill, ['#330000']);
+    expect(shape().fill.color).toBe('#330000');
+    expect(shape().stroke.color).toBe('#000099');
+    expect(labels().length).toBe(before + 3);
+
+    act(() => useEditorStore.getState().undo());
+    expect(shape().fill.color).toBe('#220000');
+    expect(shape().stroke.color).toBe('#000099');
+    act(() => useEditorStore.getState().undo());
+    expect(shape().stroke.color).toBe('#00ff00');
+    expect(shape().fill.color).toBe('#220000');
+    act(() => useEditorStore.getState().undo());
+    expect(shape().fill.color).toBe('#ff0000');
+    expect(labels().length).toBe(before);
+  });
 });
