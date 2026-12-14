@@ -1,5 +1,7 @@
 import { useId, useRef, useState } from 'react';
 
+import { Slider } from '@/ui/primitives/Slider';
+
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
@@ -354,16 +356,10 @@ export function AgentDiffViewer({
           )}
           <label className="mt-2 flex min-h-11 items-center gap-3 text-[12px] text-secondary">
             <span className="whitespace-nowrap">After opacity</span>
-            <input
-              aria-label="After opacity"
-              className="focus-ring min-h-11 w-full accent-accent"
-              max="100"
-              min="0"
-              onChange={(event) => setOnionOpacityPercent(clampPercent(Number(event.target.value)))}
-              step="1"
-              type="range"
-              value={onionOpacityPercent}
-            />
+            <div className="min-w-0 flex-1">
+              <Slider label="After opacity" min={0} max={100} step={1} value={onionOpacityPercent}
+                onChange={value => setOnionOpacityPercent(clampPercent(value))} />
+            </div>
             <span className="numeric w-10 text-right">{onionOpacityPercent}%</span>
           </label>
         </>

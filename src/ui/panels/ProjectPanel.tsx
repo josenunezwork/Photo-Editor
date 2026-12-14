@@ -602,9 +602,9 @@ export function ProjectPanel() {
                       <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Remove from project'} side="left">
                         <button
                           aria-label={refusedProjectControlName('Remove ' + ref.title + ' from ' + project.name, working ? PROJECT_BUSY_REFUSAL : null)}
-                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                           data-project-document-remove={ref.id}
-                          disabled={working}
+                          aria-disabled={working || undefined}
                           onClick={() => { if (!documentWorkBusy()) setRemoveTarget({ project, ref }); }}
                           type="button"
                         >

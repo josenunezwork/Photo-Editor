@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Slider } from '@/ui/primitives/Slider';
 import { generalImageMoney } from './generalImageMoney';
 import { generalImageModelMoney } from './generalImageSetupCopy';
 import type { GeneralImageFollowupState, GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
@@ -49,10 +50,10 @@ export function GeneralImageFollowups({
         <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 ${state.selected === index ? 'border-action-border bg-accent-surface' : ''}`} aria-pressed={state.selected === index} disabled={state.busy} onClick={() => session.select(index)}>{index === 0 ? COPY.original : COPY.step(index)}</button>
       </span>)}
     </div>}
-    {strengthAvailable ? <label className="grid gap-1 text-[12px] text-primary">{COPY.strength}
-      <input type="range" min={0} max={100} step={1} value={strengthDraft.value ?? Math.round(state.strength * 100)} disabled={(state.busy && strengthDraft.value === null) || state.selected === 0}
-        onChange={event => strengthDraft.change(Number(event.target.value))} onPointerUp={strengthDraft.release} onPointerCancel={strengthDraft.release} onKeyUp={strengthDraft.release} onBlur={strengthDraft.release} />
-    </label> : null}
+    {strengthAvailable ? <div className="grid gap-1 text-[12px] text-primary">{COPY.strength}
+      <Slider label={COPY.strength} min={0} max={100} step={1} value={strengthDraft.value ?? Math.round(state.strength * 100)} disabled={(state.busy && strengthDraft.value === null) || state.selected === 0}
+        onChange={strengthDraft.change} onCommit={strengthDraft.release} />
+    </div> : null}
     {routeOffered ? <>
       <GeneralImagePaidHoldDisclosure entry="followup-chips" summary={paidHoldSummary ? ENGINE_COPY.possibleFollowupHold(paidHoldSummary) : null} />
       <div className="grid grid-cols-2 gap-1">

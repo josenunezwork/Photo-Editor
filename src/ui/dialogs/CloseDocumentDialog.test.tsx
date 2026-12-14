@@ -49,10 +49,14 @@ describe('CloseDocumentDialog', () => {
 
     expect(footer?.className).toContain('flex-wrap');
     expect(actions.map((action) => action.textContent)).toEqual(['Close Without Saving', 'Cancel', 'Save and Close']);
-    // Save is the primary; the destructive close keeps a danger outline, not a fill.
+    // Save is the primary; the destructive close is a quiet danger link on the far left, not a fill.
     expect(actions[2].className).toContain('bg-action');
-    expect(actions[0].className).toContain('border-danger');
+    expect(actions[0].className).toContain('text-danger');
+    expect(actions[0].className).toContain('mr-auto');
     expect(actions[0].className).not.toContain('bg-danger-action');
+    expect(actions[0].className).not.toContain('border');
+    // Cancel stays quiet: no border, no fill at rest.
+    expect(actions[1].className).not.toContain('border');
     // 44px below `md` and the shipped 32px above it, matching every other dialog
     // footer. Asserted on both halves: 'min-h-8' alone is a substring of
     // 'md:min-h-8', so it would pass whether or not the phone target exists.
@@ -89,6 +93,24 @@ describe('CloseDocumentDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(resolve).toHaveBeenCalledWith('cancel');
     expect(resolve).not.toHaveBeenCalledWith('discard');
+  });
+
+  it('shows a warn header naming the document and a header × that cancels, never discards', async () => {
+    const user = userEvent.setup();
+    const resolve = vi.fn();
+    render(<CloseDocumentDialog request={{ canSave: true, resolve, title: 'Beach' }} />);
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.querySelector('[data-dialog-icon-tile="warn"]')).not.toBeNull();
+    expect(dialog.querySelector('[data-close-document-thumb]')).not.toBeNull();
+    expect(screen.getByText('Beach')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Close Close Document dialog' }));
+    expect(resolve).toHaveBeenCalledExactlyOnceWith('cancel');
+  });
+
+  it('shows the document thumbnail when the request carries one', () => {
+    render(<CloseDocumentDialog request={{ canSave: true, resolve: vi.fn(), thumbnail: 'data:image/png;base64,AA==', title: 'Beach' }} />);
+    expect(screen.getByRole('alertdialog').querySelector('[data-close-document-thumb] img')?.getAttribute('src')).toBe('data:image/png;base64,AA==');
   });
 
   it('does not offer a copy when the request has no matching document', () => {

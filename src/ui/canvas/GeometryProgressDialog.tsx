@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { busyWorkAnnouncement, cancelBusyWorkLabel } from './busyOverlayCopy';
 import { contentAwareScaleCancelButtonText } from './contentAwareScaleCopy';
@@ -9,14 +9,36 @@ export interface GeometryProgressWork {
   readonly cancel: (() => void) | null;
 }
 
+function focusIsAdrift(active: Element | null): boolean {
+  return active === null || active === globalThis.document.body || !active.isConnected;
+}
+
 /** Strict isolation makes the editor inert; its cancellation surface must be a sibling of that boundary. */
 export function GeometryProgressDialog({ work }: { readonly work: GeometryProgressWork }) {
   const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => { cancel.current?.focus(); }, []);
+  const surface = useRef<HTMLDivElement>(null);
+  const hasCancel = work.cancel !== null;
+  // Cancel unmounts when work republishes as "Restoring…"; keep focus in the dialog, never steal it from elsewhere.
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    const active = globalThis.document.activeElement;
+    const adrift = focusIsAdrift(active) || (active !== null && surface.current?.contains(active) === true);
+    const first = !mounted.current; mounted.current = true;
+    if (!first && !adrift) return;
+    (cancel.current ?? surface.current)?.focus();
+  }, [hasCancel]);
+  // The editor behind was inert while this was open; hand focus back to the canvas once it is live again.
+  useEffect(() => () => {
+    globalThis.requestAnimationFrame(() => {
+      if (!focusIsAdrift(globalThis.document.activeElement)) return;
+      const workspace = globalThis.document.getElementById('canvas-workspace');
+      if (workspace && !workspace.closest('[inert]')) workspace.focus();
+    });
+  }, []);
   return createPortal(
     <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center" data-geometry-progress="true">
-      <div aria-label={geometryEditProgressTitle} aria-modal="true" role="dialog"
-        className="pointer-events-auto flex items-center gap-3 rounded-lg border border-border bg-panel px-4 py-3 text-[12px] font-medium text-primary shadow-xl shadow-black/40"
+      <div ref={surface} tabIndex={-1} aria-label={geometryEditProgressTitle} aria-modal="true" role="dialog"
+        className="pointer-events-auto flex outline-none items-center gap-3 rounded-lg border border-border bg-panel px-4 py-3 text-[12px] font-medium text-primary shadow-xl shadow-black/40"
         onPointerDown={event => event.stopPropagation()}
         onKeyDown={event => {
           event.stopPropagation();

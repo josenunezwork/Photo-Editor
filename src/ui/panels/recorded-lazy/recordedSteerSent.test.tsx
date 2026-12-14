@@ -43,7 +43,8 @@ it('sends only the understood steering phrase; the shown text is exactly what is
   fireEvent.click(screen.getByRole('button', { name: RECORDED_CHECK_COPY.open }));
   const send = await screen.findByRole('button', { name: 'Send' });
   await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
-  const shown = document.querySelector('pre')?.textContent ?? '';
+  // rec-askone: the one "Ask a model" also opens the guide card; read the places card's own text.
+  const shown = screen.getByRole('heading', { name: RECORDED_CHECK_COPY.title }).closest('section')?.querySelector('pre')?.textContent ?? '';
   fireEvent.click(send);
   await waitFor(() => expect(sent).toHaveLength(1));
   const packet = sent[0]!.packet;

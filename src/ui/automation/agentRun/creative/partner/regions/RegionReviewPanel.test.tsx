@@ -53,8 +53,8 @@ describe('detached area decision', () => {
     const drawn = f.controller.getPreviewMask();
     fireEvent.click(screen.getByRole('button', { name: COPY.refine }));
     fireEvent.click(screen.getByRole('button', { name: COPY.subtract }));
-    fireEvent.change(screen.getByRole('slider', { name: COPY.brushSize }), { target: { value: '1' } });
-    fireEvent.change(screen.getByRole('slider', { name: COPY.edgeSoftness }), { target: { value: '0' } });
+    fireEvent.keyDown(screen.getByRole('slider', { name: COPY.brushSize }), { key: 'Home' });
+    fireEvent.keyDown(screen.getByRole('slider', { name: COPY.edgeSoftness }), { key: 'Home' });
     expect(f.controller.getView().refinement?.settings).toEqual({ mode: 'subtract', size: 1, softness: 0 });
     act(() => { f.controller.beginStroke(-1, { x: 0.5, y: 0.5, pressure: 1 }, 'keyboard'); f.controller.endStroke(-1); });
     expect(f.controller.getPreviewMask()).not.toEqual(drawn);

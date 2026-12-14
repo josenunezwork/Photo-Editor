@@ -145,7 +145,7 @@ describe('AskSetReviewSurface', () => {
     expect(workspace.querySelector('[data-ask-set-review="true"]')).not.toBeNull();
     expect(screen.getByText('3 photos · Catalogue')).toBeTruthy();
     const fidelity = screen.getByRole('combobox', { name: ASK_SET_COPY.fidelity });
-    expect((fidelity as HTMLSelectElement).value).toBe('editable');
+    expect(fidelity.textContent).toContain(ASK_SET_COPY.editable);
     expect(document.getElementById(fidelity.getAttribute('aria-describedby')!)?.textContent).toBe(ASK_SET_COPY.renderedMeaning);
 
     // Only tiles #1 and #3 are checked; tile #2 has low-confidence matte ("Needs a check") and is excluded from Keep All.

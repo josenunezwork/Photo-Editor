@@ -1,7 +1,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const EFFECT_WORKSPACE_COPY = {
-  /** The Inspector's adjustment section header: a title, a Meta count, then Solo and Add. */
+  /** The Inspector's adjustment section header: a title, a count chip, then Solo and Add. */
   sectionTitle: 'Adjustments',
   sectionEmpty: 'None yet',
   /** The one Meta line above the empty stack's quick adds. */
@@ -15,7 +15,7 @@ export const EFFECT_WORKSPACE_COPY = {
   searchLabel: 'Search adjustments on this layer',
   searchPlaceholder: 'Search adjustments…',
   clearSearch: 'Clear adjustment search',
-  orderHelp: 'The first adjustment runs first. Each adjustment processes the result above it.',
+  orderHelp: 'Runs top to bottom.',
   reorderHelp: 'Clear search to reorder',
   atTop: 'This adjustment is already at the top',
   atBottom: 'This adjustment is already at the bottom',
@@ -46,12 +46,19 @@ export const EFFECT_WORKSPACE_COPY = {
   enabled: 'Enabled',
   disabled: 'Disabled',
   solo: 'Solo preview',
+  /** Shown while Solo is on; the button's own name and tooltip say the rest. */
+  soloHelp: 'Solo: preview this adjustment alone · Esc to undo',
   noMatches: 'No adjustments on this layer match this search.',
 } as const;
 
-/** "None yet", "1 adjustment", "2 adjustments": the Meta beside the section title. */
+/** "None yet", or the bare count for the chip beside the section title. */
 export function effectSectionSummary(count: number): string {
-  return count === 0 ? EFFECT_WORKSPACE_COPY.sectionEmpty : countNoun(count, 'adjustment');
+  return count === 0 ? EFFECT_WORKSPACE_COPY.sectionEmpty : count.toString();
+}
+
+/** The chip's spoken form: "1 adjustment", "2 adjustments". */
+export function effectSectionCountLabel(count: number): string {
+  return countNoun(count, 'adjustment');
 }
 
 export function effectWorkspaceActionLabel(action: 'select' | 'duplicate' | 'delete' | 'up' | 'down' | 'reset' | 'strength', label: string): string {
@@ -73,12 +80,19 @@ export function selectedEffectToggleOutcomeLabel(label: string, enabled: boolean
   return (enabled ? 'Disable' : 'Enable') + ' “' + label + '” adjustment';
 }
 
+/** "1 of 4 shown": visible only while a search filters the stack. */
 export function effectStackCountText(matching: number, total: number): string {
-  return countNoun(matching, 'adjustment') + ' shown of ' + countNoun(total, 'adjustment');
+  return matching.toString() + ' of ' + total.toString() + ' shown';
 }
 
+/** The full position, for accessible names and tooltips where the name is not beside it. */
 export function effectStackPositionText(position: number, total: number): string {
   return 'Adjustment ' + position.toString() + ' of ' + total.toString();
+}
+
+/** "1 of 4": the visible position beside the adjustment's name. */
+export function effectStackShortPositionText(position: number, total: number): string {
+  return position.toString() + ' of ' + total.toString();
 }
 
 export function effectDragDestinationText(label: string, position: number, total: number): string {

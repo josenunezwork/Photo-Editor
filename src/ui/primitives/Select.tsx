@@ -60,6 +60,8 @@ interface SelectProps {
    * would have to guess which element they got.
    */
   triggerRef?: Ref<HTMLButtonElement>;
+  /** The id of a line that explains this control; it joins the trigger's `aria-describedby`. */
+  describedBy?: string;
 }
 
 export function Select({
@@ -77,6 +79,7 @@ export function Select({
   preview,
   tooltip,
   triggerRef,
+  describedBy,
   tooltipSide = 'bottom',
 }: SelectProps) {
   const previewEnabled = preview !== undefined;
@@ -233,8 +236,9 @@ export function Select({
 
   const hasGroups = groups.length > 0;
   const triggerClassName = clsx(
-    'control-field focus-ring flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-control bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input data-[placeholder]:text-muted',
-    disabled && 'cursor-not-allowed opacity-40 hover:bg-input',
+    // dialog-language.md "Controls": a filled field with no border; hover lifts the fill, focus draws the accent ring.
+    'control-field focus-ring flex h-7 min-w-0 items-center justify-between gap-2 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover data-[state=open]:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-control-fill data-[placeholder]:text-muted',
+    disabled && 'cursor-not-allowed opacity-40 hover:bg-control-fill',
     className,
   );
   const disabledTooltipContent = disabledTooltip ?? tooltip;
@@ -258,7 +262,7 @@ export function Select({
   const trigger = (
     <SelectPrimitive.Trigger
       ref={triggerRef}
-      aria-describedby={previewEnabled ? previewDescriptionId : undefined}
+      aria-describedby={[describedBy, previewEnabled ? previewDescriptionId : undefined].filter(Boolean).join(' ') || undefined}
       aria-disabled={disabled ? 'true' : undefined}
       aria-label={triggerLabel}
       className={triggerClassName}

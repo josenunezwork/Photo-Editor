@@ -1,4 +1,6 @@
 import { CollectionEditionPanel } from './CollectionEditionPanel';
+import { Select } from '@/ui/primitives/Select';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { useCollectionRevision } from './useCollectionRevision';
 import { COLLECTION_EDITION_COPY as EDITION_COPY } from './collectionEditionCopy';
 import type { GeneralImageCollectionRevisionHandoffCallback } from '@/ui/automation/agentRun/generalImage/generalImageCollectionHandoff';
@@ -76,6 +78,7 @@ interface Props {
 }
 
 /** One collection retains browser-only sources and explicit delivery authority through separate checked ports. */
+const NONE = '__none__';
 export function CollectionTask({ initialGoal, initialStatus, initialProjectId, projects, pairingAddress, onClose, inactive = false, methodLibraryRefreshToken = 0, actions, onDevelopMethod, onEditIndividually, onReviseVersion, collectionHistoryRefreshToken = 0 }: Readonly<Props>) {
   const fileMeaningId = useId();
   const inactiveRef = useRef(inactive); inactiveRef.current = inactive;
@@ -562,8 +565,12 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
       {notice ? <p role="status" className="text-secondary">{notice}</p> : null}
       {error ? <p role="alert" className="rounded border border-warn-border bg-warn-surface p-2">{error}</p> : null}
       {!snapshot ? <>
-        <label className="grid gap-1">{COPY.project}<select className="focus-ring min-h-11 rounded border border-control bg-input px-2" value={projectId} disabled={locked} onChange={event => { if (!inactiveRef.current) { individual.invalidate(); learning.invalidate(); setProjectId(event.target.value); } }}><option value="">{COPY.noProject}</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-        <label className="grid gap-1">{COPY.method}<select className="focus-ring min-h-11 rounded border border-control bg-input px-2" value={methodKey} disabled={locked} onChange={event => { if (inactiveRef.current) return; setValues({}); const selected = methods.find(item => `${item.methodId}:${item.contentDigest}` === event.target.value); if (!selected || !isCollectionReferenceMethod(selected)) releaseReference(); setSampleTrial(false); setNumericRepair(false); setMethodKey(event.target.value); }}><option value="">{COPY.noMethod}</option>{compatibleMethods.map(item => <option key={`${item.methodId}:${item.contentDigest}`} disabled={!isCollectionMethodEligible(item, status)} value={`${item.methodId}:${item.contentDigest}`}>{item.definition.name} · {item.version}</option>)}</select></label>
+        <div className="grid gap-1">{COPY.project}<Select label={COPY.project} className="min-h-11" value={projectId || NONE} disabled={locked}
+          options={[{ value: NONE, label: COPY.noProject }, ...projects.map(project => ({ value: project.id, label: project.name }))]}
+          onChange={next => { if (!inactiveRef.current) { individual.invalidate(); learning.invalidate(); setProjectId(next === NONE ? '' : next); } }} /></div>
+        <div className="grid gap-1">{COPY.method}<Select label={COPY.method} className="min-h-11" value={methodKey || NONE} disabled={locked}
+          options={[{ value: NONE, label: COPY.noMethod }, ...compatibleMethods.map(item => ({ value: `${item.methodId}:${item.contentDigest}`, label: `${item.definition.name} · ${item.version}`, disabled: !isCollectionMethodEligible(item, status) }))]}
+          onChange={next => { if (inactiveRef.current) return; const key = next === NONE ? '' : next; setValues({}); const selected = methods.find(item => `${item.methodId}:${item.contentDigest}` === key); if (!selected || !isCollectionReferenceMethod(selected)) releaseReference(); setSampleTrial(false); setNumericRepair(false); setMethodKey(key); }} /></div>
         {projectId && compatibleMethods.length === 0 ? <p className="text-secondary">{COPY.noMethods}</p> : compatibleMethods.length > 0 && !compatibleMethods.some(item => isCollectionMethodEligible(item, status)) ? <p className="text-secondary">{COPY.methodWorkerUnavailable}</p> : null}
         {method ? <CollectionMethodSettings method={method} values={values} disabled={locked} onChange={(name, value) => { if (!inactiveRef.current) setValues(previous => ({ ...previous, [name]: value })); }} /> : null}
         <label className="grid gap-1">{COPY.files}<input aria-label={COPY.files} aria-describedby={fileMeaningId} type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={locked || !projectId} onChange={event => void chooseFiles(event)} /><span id={fileMeaningId} className="text-secondary">{COPY.fileMeaning}</span></label>
@@ -572,8 +579,8 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
         <CollectionReferenceSetup method={method} status={status} preview={referencePreview} disabled={locked} sourceReady={learning.lifecycle.current !== null && census.length > 0 && census.length === intakeProgress.total} onFile={event => void chooseReference(event)} onRemove={() => { if (!inactiveRef.current) releaseReference(); }} />
         <label className="grid gap-1">{COPY.goal}<textarea className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={goal} disabled={locked || subset.current !== null} maxLength={300} onChange={event => { if (!inactiveRef.current && !subset.current) { learning.invalidate(); setGoal(event.target.value); } }} /></label>
         <label className="grid gap-1">{COPY.criteria}<textarea className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={criteria} disabled={locked} onChange={event => { if (!inactiveRef.current) { learning.invalidate(); setCriteria(event.target.value); } }} /><span className="text-secondary">{COPY.criteriaMeaning}</span></label>
-        <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={sharePreviews} disabled={locked} onChange={event => { if (!inactiveRef.current) setSharePreviews(event.target.checked); }} />{COPY.visualSharing}</label>
-        {imageMethod ? <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={shareImages} disabled={locked} onChange={event => { if (!inactiveRef.current) setShareImages(event.target.checked); }} />{COPY.imageSharing}</label> : null}
+        <Checkbox rowClassName="min-h-11" checked={sharePreviews} disabled={locked} onChange={event => { if (!inactiveRef.current) setSharePreviews(event.target.checked); }} label={COPY.visualSharing} />
+        {imageMethod ? <Checkbox rowClassName="min-h-11" checked={shareImages} disabled={locked} onChange={event => { if (!inactiveRef.current) setShareImages(event.target.checked); }} label={COPY.imageSharing} /> : null}
         <CollectionSampleOption status={status} method={method} census={census} budgets={budgets} value={sampleTrial} disabled={locked} onChange={value => { if (!inactiveRef.current) setSampleTrial(value); }} />
         <CollectionNumericRepairOption method={method} status={status} value={numericRepair} disabled={locked} onChange={value => { if (!inactiveRef.current) setNumericRepair(value); }} />
         {method && status && census.some(entry => entry.status !== 'failed') && !modelHoldsSupported ? <p className="text-secondary">{SAMPLE_COPY.holdUnsupported}</p> : null}

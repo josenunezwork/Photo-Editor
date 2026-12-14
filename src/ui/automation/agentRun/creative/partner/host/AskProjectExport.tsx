@@ -13,6 +13,7 @@ import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/c
 import { resultDragProps } from '@/lib/platform/desktopDragOut';
 import { ASK_PROJECT_COPY as COPY } from './askProjectCopy';
 import { askProjectExportFile } from './askProjectExportFile';
+import { RadioGroup } from '@/ui/primitives/RadioGroup';
 
 export interface AskProjectExportPlan {
   readonly id: number;
@@ -73,9 +74,8 @@ export function AskProjectExport({ plan, actions, active, onReply }: Readonly<{
   }, [running]);
   return <section aria-label={COPY.exportTitle} data-ask-project-export="true" ref={section} className="grid gap-2 rounded border border-border bg-panel p-3 text-[12px]">
     <p>{COPY.plan(plan.photos.length, plan.request.preset)}</p>
-    {hasBoth && !workflow.view ? <fieldset className="grid gap-1"><legend>{COPY.choice}</legend>
-      {(['edited', 'originals'] as const).map(value => <label key={value} className="flex min-h-8 items-center gap-2"><input type="radio" name={`ask-export-${plan.id}`} checked={choice === value} onChange={() => setChoice(value)} />{COPY[value]}</label>)}
-    </fieldset> : null}
+    {hasBoth && !workflow.view ? <RadioGroup label={COPY.choice} name={`ask-export-${plan.id}`} rowClassName="min-h-8" value={choice ?? ''}
+      options={(['edited', 'originals'] as const).map(value => ({ value, label: COPY[value] }))} onValueChange={value => setChoice(value as 'edited' | 'originals')} /> : null}
     {!workflow.view || failed || !running && !done ? <button type="button" className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={!plan.photos.length || hasBoth && !choice} onClick={() => { focusStop.current = true; void run(); }}>{workflow.view && !running ? COPY.exportAgain : COPY.export}</button> : null}
     {!done ? <ProjectBatchExportStatus compact view={workflow.view} onStop={workflow.stop} /> : <p role="status" className="font-medium">{COPY.exported(workflow.view?.requested ?? 0)}</p>}
     {failed ? <p role="alert">{COPY.exportFailed}</p> : null}

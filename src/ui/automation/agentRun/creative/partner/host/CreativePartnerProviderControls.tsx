@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { Select } from '@/ui/primitives/Select';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativePartnerProviderControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { AgentBrowserProviderSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
@@ -6,7 +7,7 @@ import { readStoredProviderListing, setProviderKey, forgetProviderKey } from '@/
 import { AgentBrowserProviderControl } from '@/ui/automation/agentRun/provider/AgentBrowserProviderControl';
 import type { ProviderKeyListingStatus } from '@/ui/automation/agentRun/provider/providerKeyControlCopy';
 import { CreativePartnerSharingReview } from '@/ui/automation/agentRun/creative/partner/CreativePartnerSharingReview';
-import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 
@@ -131,10 +132,10 @@ export function CreativePartnerProviderControls({ controls, assignment, sourceLa
       ]} />
     </div>
     {view.available ? <>
-      <label className="grid gap-1 text-[12px] text-secondary">{COPY.provider}<select className={ASK_CONTROL_CLASS} disabled={disabled} value={view.provider}
-        onChange={event => { if (event.target.value === 'openai' || event.target.value === 'gemini') controls.setProvider(event.target.value); }}>
-        <option value="openai">OpenAI</option><option value="gemini">Google Gemini</option>
-      </select></label>
+      <div className="grid gap-1 text-[12px] text-secondary">{COPY.provider}
+        <Select className="[@media(pointer:coarse)]:min-h-11" label={COPY.provider} disabled={disabled} value={view.provider} options={[{ value: 'openai', label: 'OpenAI' }, { value: 'gemini', label: 'Google Gemini' }]}
+          onChange={value => { if (value === 'openai' || value === 'gemini') controls.setProvider(value); }} />
+      </div>
       <p className="text-[12px] text-secondary">{COPY.providerModel(view.provider === 'openai' ? 'OpenAI' : 'Google Gemini', view.model)}</p>
       <p className="text-[12px] text-secondary">{COPY.modelReviewFirst}</p>
       <AgentBrowserProviderControl armed={false} disabled={disabled} effectiveSource={null} maxTurns={0} onArmedChange={() => undefined}

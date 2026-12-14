@@ -478,3 +478,20 @@ it('shows the needs-check reason and withholds a recovered matte from the local 
   expect(screen.getAllByText(COPY.cutoutNeedsCheck).length).toBeGreaterThanOrEqual(2);
   expect(screen.getByRole('button', { name: COPY.run(1) }).hasAttribute('disabled')).toBe(true);
 });
+it('adds dropped PNG and JPEG photos through the same intake as the picker and ignores other files', async () => {
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  const zone = document.querySelector('[data-marketplace-drop-zone]')!;
+  const files = [new File(['x'], 'dropped.png', { type: 'image/png' }), new File(['x'], 'notes.txt', { type: 'text/plain' })];
+  fireEvent.drop(zone, { dataTransfer: { files, types: ['Files'] } });
+  await screen.findByText('dropped.png');
+  await waitFor(() => expect(screen.queryByText(COPY.classifying)).toBeNull());
+  expect(screen.queryByText('notes.txt')).toBeNull();
+  expect(prepareMarketplaceInput).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: COPY.run(1) })).toBeTruthy();
+});
+it('keeps the moved explanations in the dialog and the caveat visible', () => {
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  expect(screen.getByText(COPY.worker).closest('details')).toBeTruthy();
+  expect(screen.getByText(COPY.sourceStatus(null)).closest('details')).toBeNull();
+  expect(screen.getByText(COPY.shadowRefusal).closest('details')).toBeNull();
+});

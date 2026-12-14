@@ -277,9 +277,11 @@ describe('TextLayerDialog', () => {
     fireEvent.change(tracking!, { target: { value: '3.5' } });
     fireEvent.blur(tracking!);
 
-    const color = document.querySelector<HTMLInputElement>('input[type="color"]');
-    expect(color).not.toBeNull();
-    fireEvent.change(color!, { target: { value: '#12ab34' } });
+    // The colour swatch opens the in-app picker; type the hex there.
+    fireEvent.click(screen.getByRole('button', { name: 'Color' }));
+    const colorHex = screen.getByRole('textbox', { name: 'Hex' });
+    fireEvent.change(colorHex, { target: { value: '#12ab34' } });
+    fireEvent.keyDown(colorHex, { key: 'Enter' });
 
     expect(props.onNameChange).toHaveBeenCalledWith('Hero');
     expect(props.onContentChange).toHaveBeenCalledWith('Launch today');

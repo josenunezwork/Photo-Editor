@@ -158,9 +158,12 @@ export function AskCropDraftOverlay({
       angle,
       true,
     );
-    setDragPos({ x: clamped.x, y: clamped.y });
     if (clamped.x !== committedRect.x || clamped.y !== committedRect.y) {
-      onReposition?.({ x: clamped.x, y: clamped.y });
+      // A refused move leaves the draft where it was, so the frame returns to the committed rectangle.
+      const accepted = onReposition?.({ x: clamped.x, y: clamped.y }) !== false;
+      setDragPos(accepted ? { x: clamped.x, y: clamped.y } : null);
+    } else {
+      setDragPos({ x: clamped.x, y: clamped.y });
     }
   };
 
@@ -182,8 +185,7 @@ export function AskCropDraftOverlay({
       true,
     );
     if (clamped.x !== rect.x || clamped.y !== rect.y) {
-      setDragPos({ x: clamped.x, y: clamped.y });
-      onReposition?.({ x: clamped.x, y: clamped.y });
+      if (onReposition?.({ x: clamped.x, y: clamped.y }) !== false) setDragPos({ x: clamped.x, y: clamped.y });
     }
   };
 

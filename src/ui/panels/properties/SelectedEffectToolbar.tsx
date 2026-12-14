@@ -4,7 +4,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, Copy, Ellipsis, RotateCcw, Trash2 } from
 import { getOpDefinition } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
-import { EFFECT_WORKSPACE_COPY, effectStackPositionText, effectWorkspaceActionLabel } from './effectWorkspaceCopy';
+import { EFFECT_WORKSPACE_COPY, effectStackPositionText, effectStackShortPositionText, effectWorkspaceActionLabel } from './effectWorkspaceCopy';
 
 interface SelectedEffectToolbarProps {
   readonly management?: ReactNode;
@@ -27,9 +27,11 @@ interface SelectedEffectToolbarProps {
 }
 
 export function SelectedEffectToolbar({ management, stateToggle, node, index, total, filtering, hidden, known, onAction, onBack, onReveal, undoLabel, message }: SelectedEffectToolbarProps) {
-  if (!node && !message && !undoLabel) return null;
   const definition = known && node ? getOpDefinition(node.type) : null;
   const label = definition?.label ?? node?.type ?? '';
+  // An undo offer that only repeats the selected adjustment's name says nothing the title does not.
+  const status = message || (undoLabel && !(node && undoLabel === label) ? undoLabel : '');
+  if (!node && !status) return null;
   // A 3D LUT's full reset also clears its file reference, so it stays behind the menu with its warning.
   const lut = node?.type === '3d-lut';
   return (
@@ -37,8 +39,11 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
       {node ? <>
       <div className="flex min-w-0 items-start justify-between gap-1">
         <div className="min-w-0 flex-1">
-          <div className="break-words text-[12px] font-semibold text-primary">{label}</div>
-          <div className="text-[11px] text-secondary">{effectStackPositionText(index + 1, total)}</div>
+          {/* The name once, with its place in the stack beside it; screen readers hear the full position. */}
+          <div className="break-words text-[12px] font-semibold text-primary">
+            {label}<span aria-hidden="true" className="numeric text-[11px] font-normal text-secondary">{' · ' + effectStackShortPositionText(index + 1, total)}</span>
+            <span className="sr-only">{effectStackPositionText(index + 1, total)}</span>
+          </div>
         </div>
         <details className="shrink-0" data-effect-management="true" key={node.id}
           onKeyDown={(event) => {
@@ -90,8 +95,8 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
       {!known ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.unavailableHelp}</p>
         : !node.enabled && node.disabledReason !== 'missing-lut-asset' ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.disabledHelp}</p> : null}
       </> : null}
-      {message || undoLabel ? <div className="flex min-h-7 items-start gap-2 [@media(pointer:coarse)]:min-h-11">
-        <p aria-live="polite" className="min-w-0 flex-1 line-clamp-2 break-words py-1 text-[11px] leading-4 text-secondary" role="status">{message || undoLabel}</p>
+      {status ? <div className="flex min-h-7 items-start gap-2 [@media(pointer:coarse)]:min-h-11">
+        <p aria-live="polite" className="min-w-0 flex-1 line-clamp-2 break-words py-1 text-[11px] leading-4 text-secondary" role="status">{status}</p>
       </div> : null}
     </div>
   );

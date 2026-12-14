@@ -1,4 +1,5 @@
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ChevronRight, ShieldCheck } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -23,7 +24,6 @@ const QUIET_CONTROL_CLASS = `${ASK_CONTROL_CLASS} ask-focus-ring rounded-[8px]`;
 /** One segment of the Point/Brush control: 28 px tall on a fine pointer, 44 px under a coarse one. */
 const SEGMENT_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-7 min-w-12 items-center justify-center px-3 text-[12px] leading-4 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 /** Ticks draw in Ask's fill hue with Ask's focus outline, never the system blue. */
-const TICK_CLASS = 'min-h-4 min-w-4 shrink-0 accent-[var(--ask-action)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ask-hover)]';
 /** "logo" or "logos" as its own word or file-name part (my_logo.png, logo-v2), never inside another word (catalogo). */
 const LOGO_WORD = /(?:^|[^a-z])logos?(?![a-z])/iu;
 /** The Send button while the engine connects or the send is starting: flat and plainly disabled, not a dimmed orange. */
@@ -498,18 +498,16 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
               {service ? (
                 serviceSupportsReferences ? (
                   <div className="grid min-w-0 grid-cols-1 gap-0.5">
-                    <label className="flex min-h-7 min-w-0 items-center gap-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11">
-                      <input
-                        data-general-image-send-reference-toggle={ref.id}
-                        aria-label={COPY.sendReferenceToService(serviceLabel, referenceNoun)}
-                        className={TICK_CLASS}
-                        type="checkbox"
-                        checked={Boolean(allowImageServices && ref.sendToImageService)}
-                        disabled={sending || !allowImageServices}
-                        onChange={event => onToggleReferenceImageService?.(ref.id, event.target.checked)}
-                      />
-                      <span className="min-w-0 break-words">{COPY.sendReferenceToService(serviceLabel, referenceNoun)}</span>
-                    </label>
+                    <Checkbox
+                      data-general-image-send-reference-toggle={ref.id}
+                      aria-label={COPY.sendReferenceToService(serviceLabel, referenceNoun)}
+                      rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11 min-w-0"
+                      className="min-w-0"
+                      label={<span className="break-words">{COPY.sendReferenceToService(serviceLabel, referenceNoun)}</span>}
+                      checked={Boolean(allowImageServices && ref.sendToImageService)}
+                      disabled={sending || !allowImageServices}
+                      onChange={event => onToggleReferenceImageService?.(ref.id, event.target.checked)}
+                    />
                     {!allowImageServices ? <p className="pl-6 text-[11px] leading-4 text-secondary">{COPY.turnOnImageServiceForReference}</p>
                       : !ref.sendToImageService ? <p data-general-image-send-reference-unticked-note={ref.id} className="pl-6 text-[11px] leading-4 text-ask">{COPY.referenceNotSent(serviceLabel, referenceNoun)}</p>
                         : null}
@@ -521,17 +519,14 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
             </div>
           ))}
           {canRememberReferencesForProject && onRememberReferencesForProjectChange ? (
-            <label className="flex min-h-7 items-center gap-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11">
-              <input
-                data-general-image-send-remember-references="true"
-                className={TICK_CLASS}
-                type="checkbox"
-                checked={rememberReferencesForProject}
-                disabled={sending}
-                onChange={event => onRememberReferencesForProjectChange(event.target.checked)}
-              />
-              <span>{COPY.useForThisProject}</span>
-            </label>
+            <Checkbox
+              data-general-image-send-remember-references="true"
+              rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11"
+              label={COPY.useForThisProject}
+              checked={rememberReferencesForProject}
+              disabled={sending}
+              onChange={event => onRememberReferencesForProjectChange(event.target.checked)}
+            />
           ) : null}
         </div> : null}
       </div> : null;
@@ -568,17 +563,14 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         <p data-general-image-request="ask" className="min-w-0 flex-1 break-words text-[13px] leading-5 text-primary">{SETUP_COPY.requestQuote(goal)}</p>
       </div>
       {service ? <div data-general-image-send-card-image-service="true" className="grid min-w-0 grid-cols-1 gap-1.5 py-2.5">
-        <label className="flex min-h-7 items-center gap-2 text-[12px] font-medium text-primary [@media(pointer:coarse)]:min-h-11">
-          <input
-            aria-label={SETUP_COPY.imageServiceConsent}
-            className={TICK_CLASS}
-            type="checkbox"
-            checked={allowImageServices}
-            disabled={sending}
-            onChange={event => onAllowImageServicesChange?.(event.target.checked)}
-          />
-          <span className="min-w-0 break-words">{SETUP_COPY.imageServiceConsent}</span>
-        </label>
+        <Checkbox
+          aria-label={SETUP_COPY.imageServiceConsent}
+          rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11 font-medium"
+          label={<span className="min-w-0 break-words">{SETUP_COPY.imageServiceConsent}</span>}
+          checked={allowImageServices}
+          disabled={sending}
+          onChange={event => onAllowImageServicesChange?.(event.target.checked)}
+        />
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 pl-6">
           <GeneralImagePaidHoldDisclosure entry="send-card" summary={sendCardPaidDisclosure} className="min-w-0 flex-1 text-[11px] leading-4 text-secondary" />
           {allowImageServices ? <label className="flex shrink-0 items-center gap-1.5 text-[11px] text-secondary" htmlFor={`${id}-image-cost`}>

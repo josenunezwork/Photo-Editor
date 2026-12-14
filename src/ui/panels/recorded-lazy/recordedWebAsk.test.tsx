@@ -81,7 +81,7 @@ it('steer: sends only the not understood phrases on Send, and the mapped rule ap
   fireEvent.click(await screen.findByRole('button', { name: RECORDED_STEER_ASK_COPY.open }));
   expect(screen.getAllByText(/Leave small pictures at their size/u).length).toBeGreaterThan(0);
   expect(sent.steer).toHaveLength(0);
-  const send = await screen.findByRole('button', { name: 'Send' });
+  const send = await screen.findByRole('button', { name: RECORDED_STEER_ASK_COPY.sendLabel });
   await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(send);
   await waitFor(() => expect(sent.steer).toHaveLength(1));
@@ -98,7 +98,7 @@ it('steer: Remove drops the suggestion and nothing is applied', async () => {
   render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={steps()} onClose={() => undefined} raster={null} />);
   fireEvent.change(screen.getByPlaceholderText(RECORDED_SHEET_COPY.guidePlaceholder), { target: { value: 'Leave small pictures at their size' } });
   fireEvent.click(await screen.findByRole('button', { name: RECORDED_STEER_ASK_COPY.open }));
-  const send = await screen.findByRole('button', { name: 'Send' });
+  const send = await screen.findByRole('button', { name: RECORDED_STEER_ASK_COPY.sendLabel });
   await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(send);
   fireEvent.click(within(await screen.findByRole('list', { name: RECORDED_STEER_ASK_COPY.suggested })).getByRole('button', { name: /^Remove/u }));

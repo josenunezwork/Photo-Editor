@@ -43,21 +43,23 @@ function automation(undecided = 1) {
   return { ...parsed.automation, steps: parsed.automation.steps.map((step, index) => (index < undecided ? { ...step, status: 'needs-decision' as const } : step)) };
 }
 const body = () => document.body.textContent ?? '';
-async function clickSend(n = 1) {
-  const send = await screen.findByRole('button', { name: 'Send' });
+// rec-askone: one "Ask a model" opens the guide card beside the places card; the guide card's Send has its own name.
+const STEER_SEND = RECORDED_STEER_ASK_COPY.sendLabel;
+async function clickSend(n = 1, name = 'Send') {
+  const send = await screen.findByRole('button', { name });
   await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(send);
   await waitFor(() => expect(state.calls).toBe(n));
-  await screen.findByRole('button', { name: 'Send' });
+  await screen.findByRole('button', { name });
 }
 const contexts = new Map();
 
 
 function steps(undecided: number) { return automation(undecided).steps; }
-async function pressHeld() {
+async function pressHeld(name = 'Send') {
   let release = () => undefined as void;
   state.hold = new Promise<void>((resolve) => { release = resolve; });
-  const send = await screen.findByRole('button', { name: 'Send' });
+  const send = await screen.findByRole('button', { name });
   await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
   const before = state.calls;
   fireEvent.click(send);
@@ -71,10 +73,10 @@ it('C1 confirm F2: steer remount remembers the send', async () => {
   const guide = screen.getByPlaceholderText(RECORDED_SHEET_COPY.guidePlaceholder);
   fireEvent.change(guide, { target: { value: 'Make it pop a lot' } });
   fireEvent.click(await screen.findByRole('button', { name: RECORDED_STEER_ASK_COPY.open }));
-  await clickSend();
+  await clickSend(1, STEER_SEND);
   fireEvent.change(guide, { target: { value: '' } });
   fireEvent.change(guide, { target: { value: 'Make it pop a lot' } });
-  await screen.findByRole('button', { name: 'Send' });
+  await screen.findByRole('button', { name: STEER_SEND });
   await waitFor(() => expect(body()).toMatch(/Sent to CLI-A\. What went: the text shown when you pressed Send \(at \d\d:\d\d\)\. You can save without sending again\./u));
   fireEvent.change(guide, { target: { value: 'Something else entirely' } });
   await waitFor(() => expect(body()).toMatch(/no longer matches that send/u));
@@ -103,12 +105,12 @@ it('C3 refused send in the sheet is not logged: remount says nothing sent', asyn
   const guide = screen.getByPlaceholderText(RECORDED_SHEET_COPY.guidePlaceholder);
   fireEvent.change(guide, { target: { value: 'Make it pop a lot' } });
   fireEvent.click(await screen.findByRole('button', { name: RECORDED_STEER_ASK_COPY.open }));
-  await clickSend();
+  await clickSend(1, STEER_SEND);
   expect(body()).toMatch(/Nothing was sent this time\./u);
   expect(body()).not.toMatch(/Sent to/u);
   fireEvent.change(guide, { target: { value: '' } });
   fireEvent.change(guide, { target: { value: 'Make it pop a lot' } });
-  await screen.findByRole('button', { name: 'Send' });
+  await screen.findByRole('button', { name: STEER_SEND });
   expect(body()).not.toMatch(/Sent to/u);
 });
 
@@ -129,12 +131,13 @@ it('X1 a send whose outcome is unknown must not be forgotten on remount ("Nothin
   const guide = screen.getByPlaceholderText(RECORDED_SHEET_COPY.guidePlaceholder);
   fireEvent.change(guide, { target: { value: 'Make it pop a lot' } });
   fireEvent.click(await screen.findByRole('button', { name: RECORDED_STEER_ASK_COPY.open }));
-  await clickSend();
+  await clickSend(1, STEER_SEND);
   await waitFor(() => expect(body()).toMatch(/not known whether/u));
   fireEvent.change(guide, { target: { value: '' } });
   fireEvent.change(guide, { target: { value: 'Make it pop a lot' } });
-  await screen.findByRole('button', { name: 'Send' });
-  expect(body()).not.toMatch(/Nothing has been sent yet/u);
+  await screen.findByRole('button', { name: STEER_SEND });
+  // rec-askone: the places card opened beside it truly has sent nothing; the guide card must not say so.
+  expect(screen.getByRole('heading', { name: RECORDED_STEER_ASK_COPY.title }).closest('section')?.textContent ?? '').not.toMatch(/Nothing has been sent yet/u);
 });
 
 it('X2 the time in the Sent line is the time Send was pressed, not when the answer came back', async () => {
@@ -159,9 +162,9 @@ it('X3 steer card cannot be unmounted mid-flight by Keep', async () => {
   const guide = screen.getByPlaceholderText(RECORDED_SHEET_COPY.guidePlaceholder) as HTMLTextAreaElement;
   fireEvent.change(guide, { target: { value: 'Make it pop a lot' } });
   fireEvent.click(await screen.findByRole('button', { name: RECORDED_STEER_ASK_COPY.open }));
-  await clickSend();
+  await clickSend(1, STEER_SEND);
   state.result = { status: 'answered', turns: 1, chips: [] };
-  const release = await pressHeld();
+  const release = await pressHeld(STEER_SEND);
   await waitFor(() => expect(guide.disabled).toBe(true));
   // The offered Keep buttons are cleared when a new send starts, so Keep cannot unmount this card mid-flight.
   expect(screen.queryByRole('button', { name: /^Keep/u })).toBeNull();

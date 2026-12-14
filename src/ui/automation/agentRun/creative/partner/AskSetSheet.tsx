@@ -13,6 +13,8 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { Select } from '@/ui/primitives/Select';
+import { Switch } from '@/ui/primitives/Switch';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { HistoryState } from '@/state/history';
 import { commandPublishedForDocument, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
@@ -311,9 +313,11 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
       <p role="status" className="mr-auto text-[12px] text-secondary">{running ? COPY.progress(processing?.index ?? 0, previewCount, processing?.name)
         : outcomes ? scope === 'tabs' ? COPY.summary(applied, skipped.length) : COPY.savedSummary(saved, applied, skipped.length) : !ready ? COPY.preparing : COPY.reviewCount(previewCount, targets.length)}</p>
+      {/* One footer slot without keys: Keep N, Stop and Done reuse one button element, so focus stays put as it swaps. */}
       {running ? <button className={ASK_CONTROL_CLASS} onClick={() => run.current?.abort()}>{COPY.stop}</button>
         : outcomes ? <button className={ASK_CONTROL_CLASS} onClick={onClose}>{COPY.close}</button>
-        : <button className={ASK_PRIMARY_CLASS} disabled={!ready || adding || !previewCount} onClick={() => { void apply(); }}>{COPY.keepCount(previewCount)}</button>}
+        : <button className={`${ASK_PRIMARY_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-ask-action`} disabled={!ready || !previewCount} aria-disabled={adding || undefined}
+          onClick={() => { if (!adding) void apply(); }}>{COPY.keepCount(previewCount)}</button>}
     </>}>
     <div className="grid gap-4" data-ask-set-sheet="true">
       <p className="text-[13px] text-primary">{COPY.lookLabel}: {look.name}</p>
@@ -326,23 +330,20 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           openProjectsForStorage();
         }}>{OPEN_PROJECTS_FOR_STORAGE}</button>
       </div> : null}
-      <label className="grid gap-1 text-[13px]">{COPY.targets}
-        <select aria-label={COPY.targets} className={ASK_CONTROL_CLASS} value={scope} disabled={running || adding || preparing || !!outcomes} onChange={event => setScope(event.target.value as typeof scope)}>
-          <option value="tabs">{COPY.tabs}</option><option value="project" disabled={!project}>{COPY.project}</option>
-          <option value="selection" disabled={!project || !projectPhotoSelection(project.id).length}>{COPY.selection}</option>
-        </select>
-      </label>
+      <div className="grid gap-1 text-[13px]">{COPY.targets}
+        <Select className="[@media(pointer:coarse)]:min-h-11" label={COPY.targets} value={scope} disabled={running || adding || preparing || !!outcomes} onChange={value => setScope(value as typeof scope)}
+          options={[{ value: 'tabs', label: COPY.tabs }, { value: 'project', label: COPY.project, disabled: !project },
+            { value: 'selection', label: COPY.selection, disabled: !project || !projectPhotoSelection(project.id).length }]} />
+      </div>
       {scope !== 'tabs' ? <>
         <p className="text-[12px] text-secondary">{COPY.projectMeaning}</p>
-        <label className="grid gap-1 text-[12px]">{COPY.fidelity}<select aria-label={COPY.fidelity} className={ASK_CONTROL_CLASS} value={fidelity} disabled={running || !!outcomes} onChange={event => setFidelity(event.target.value as SnapshotFidelity)}>
-          <option value="editable">{COPY.editable}</option><option value="flattened">{COPY.rendered}</option>
-        </select></label>
+        <div className="grid gap-1 text-[12px]">{COPY.fidelity}
+          <Select className="[@media(pointer:coarse)]:min-h-11" label={COPY.fidelity} value={fidelity} disabled={running || !!outcomes} onChange={value => setFidelity(value as SnapshotFidelity)}
+            options={[{ value: 'editable', label: COPY.editable }, { value: 'flattened', label: COPY.rendered }]} />
+        </div>
         {fidelity === 'flattened' ? <p className="text-[12px] text-secondary">{COPY.renderedMeaning}</p> : null}
       </> : null}
-      <label className="flex items-center gap-2 text-[13px]">
-        <input type="checkbox" role="switch" checked={mode === 'match'} disabled={running || adding || preparing || !!outcomes} onChange={event => setMode(event.target.checked ? 'match' : 'same')} />
-        {COPY.match}
-      </label>
+      <Switch label={COPY.match} checked={mode === 'match'} disabled={running || adding || preparing || !!outcomes} onChange={event => setMode(event.target.checked ? 'match' : 'same')} rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" />
       <p className="text-[12px] text-secondary">{mode === 'same' ? `${COPY.same}: ${COPY.sameMeaning}` : COPY.matchMeaning}</p>
       <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
         {targets.map((target, index) => <label key={target.id} className="grid min-w-0 gap-1 text-[12px]">
@@ -359,13 +360,14 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       </div>
       {!targets.length ? <p className="text-[12px] text-secondary">{COPY.empty}</p> : null}
       <input hidden ref={picker} type="file" accept="image/*" multiple onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; void add(files); }} />
-      <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={running || adding || preparing || !!outcomes} onClick={() => picker.current?.click()}>{COPY.add}</button>
+      <button type="button" className={`${ASK_CONTROL_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} disabled={!!outcomes} aria-disabled={running || adding || preparing || undefined}
+        onClick={() => { if (!running && !adding && !preparing) picker.current?.click(); }}>{COPY.add}</button>
       {fileFailures.map((name, index) => <p key={`${name}-${index}`} className="text-[12px] text-secondary">{name}: {COPY.capacity}</p>)}
       {!running && failures.length > 0 ? <ul className="text-[12px] text-secondary">{failures.map(item => <li key={item.id}>{item.name}: {item.reason}</li>)}</ul> : null}
       <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
         <label className="grid gap-1 text-[12px]">{COPY.recipeName}<input value={recipeName} maxLength={120} className="rounded border border-border bg-input px-2 py-1" onChange={event => { setRecipeName(event.target.value); setRecipeMessage(null); setSavedRecipeId(null); }} /></label>
-        <button type="button" disabled={running || adding || !recipeName.trim() || recipeMessage === COPY.recipeSaved} className={ASK_CONTROL_CLASS}
-          onClick={() => { try { const recipe = saveAskSetRecipe(look, recipeName); setSavedRecipeId(recipe?.id ?? null); setRecipeMessage(recipe ? COPY.recipeSaved : COPY.recipeFailed); } catch { setRecipeMessage(COPY.recipeFailed); } }}>{COPY.recipe}</button>
+        <button type="button" disabled={!recipeName.trim()} aria-disabled={running || adding || recipeMessage === COPY.recipeSaved || undefined} className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+          onClick={() => { if (running || adding || recipeMessage === COPY.recipeSaved) return; try { const recipe = saveAskSetRecipe(look, recipeName); setSavedRecipeId(recipe?.id ?? null); setRecipeMessage(recipe ? COPY.recipeSaved : COPY.recipeFailed); } catch { setRecipeMessage(COPY.recipeFailed); } }}>{COPY.recipe}</button>
       </div>
       <p className="text-[12px] text-secondary">{COPY.recipeMeaning}</p>
       {savedRecipeId ? <label className="grid gap-1 text-[12px]">{COPY.recipeId}<input readOnly value={savedRecipeId} onFocus={event => event.currentTarget.select()} className="w-full rounded border border-border bg-input px-2 py-1" /></label> : null}

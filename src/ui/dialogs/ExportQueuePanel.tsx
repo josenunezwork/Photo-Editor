@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
@@ -7,10 +7,11 @@ import {
   exportScaleFromHeight, exportScaleFromWidth, exportScaleLabel, exportTargetDimensions,
   MAX_EXPORT_QUEUE_ITEMS, nextFreeExportScale, suggestedExportSuffix,
 } from '@/lib/export/workspace';
-import { DraftNumberInput, NumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { Checkbox, DraftNumberInput, NumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import type { ExportQueueAction, ExportQueueDraft, ExportQueueRow } from './exportWorkspaceModel';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { ExportOptionsDisclosure } from './ExportOptionsDisclosure';
+import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportQueueEditLabel, exportQueueIncludeLabel, exportQueueRemoveLabel, exportQueueSuffixLabel, exportUnavailableDimensionLabel } from './exportWorkspaceCopy';
 
 const FOCUS_SURFACE_SELECTOR = '[data-gimpshop-focus-layer="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -95,6 +96,8 @@ interface ExportQueuePanelProps {
 export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit, scaleInputRef, documentId, open, widthSetLauncher, simple = false, showDimensions = true }: ExportQueuePanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const removalFocusRef = useRef<RemovalFocusIntent | null>(null);
+  // Why a typed size was moved into range; the next size commit clears it.
+  const [sizeNotice, setSizeNotice] = useState<string | null>(null);
   const activeTarget = deepColor ? rows[0] : queue.items.find((item) => item.id === queue.activeId);
   const dimensions = exportTargetDimensions(source.width, source.height, activeTarget?.scale ?? 1);
   const dimensionsAvailable = dimensions.width !== null && dimensions.height !== null;
@@ -129,10 +132,10 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
           <span className="numeric text-[10px] text-secondary">{deepColor ? 1 : queue.items.length}/{MAX_EXPORT_QUEUE_ITEMS}</span>
           <Tooltip content={addRefusal ?? COPY.addSizeHint} side="left">
             <button
+              aria-disabled={addRefusal ? 'true' : undefined}
               aria-label={addRefusal ? COPY.addSize + '. ' + addRefusal : undefined}
-              className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
-              disabled={Boolean(addRefusal)}
-              onClick={() => onEdit({ type: 'add', scale: nextFreeExportScale(queue.items) })}
+              className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-9"
+              onClick={() => { if (!addRefusal) onEdit({ type: 'add', scale: nextFreeExportScale(queue.items) }); }}
               type="button"
             ><Plus aria-hidden="true" className="h-3 w-3" />{COPY.addSize}</button>
           </Tooltip>
@@ -157,7 +160,9 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef} label={EXPORT_FLOW_COPY.longEdge}
               max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={Math.max(dimensions.width!, dimensions.height!)}
+              onClamp={(typed, committed) => setSizeNotice(clampNoticeText(EXPORT_FLOW_COPY.longEdge, typed, committed, 'px'))}
               onCommit={(value) => {
+                setSizeNotice(null);
                 if (!deepColor && source.width && source.height) {
                   onEdit({ type: 'scale', scale: value / Math.max(source.width, source.height), repeatLongEdge: Math.round(value) });
                 }
@@ -173,18 +178,21 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative}
               label={COPY.scale} max={800} min={1} step={0.01}
-              onCommit={(value) => { if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
+              onClamp={(typed, committed) => setSizeNotice(clampNoticeText(COPY.scale, typed, committed, '%'))}
+              onCommit={(value) => { setSizeNotice(null); if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
               value={Math.round((activeTarget?.scale ?? 1) * 10_000) / 100}
             />
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative} label={COPY.width}
               max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={dimensions.width!}
-              onCommit={(value) => { if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleFromWidth(source.width, value) }); }}
+              onClamp={(typed, committed) => setSizeNotice(clampNoticeText(COPY.width, typed, committed, 'px'))}
+              onCommit={(value) => { setSizeNotice(null); if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleFromWidth(source.width, value) }); }}
             />
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative} label={COPY.height}
               max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={dimensions.height!}
-              onCommit={(value) => { if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleFromHeight(source.height, value) }); }}
+              onClamp={(typed, committed) => setSizeNotice(clampNoticeText(COPY.height, typed, committed, 'px'))}
+              onCommit={(value) => { setSizeNotice(null); if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleFromHeight(source.height, value) }); }}
             />
           </div>
         </ExportOptionsDisclosure> : <>
@@ -192,7 +200,8 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
           <DraftNumberInput
             disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef}
             label={COPY.scale} max={800} min={1} step={0.01}
-            onCommit={(value) => { if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
+            onClamp={(typed, committed) => setSizeNotice(clampNoticeText(COPY.scale, typed, committed, '%'))}
+              onCommit={(value) => { setSizeNotice(null); if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
             value={Math.round((activeTarget?.scale ?? 1) * 10_000) / 100}
           />
           <NumberInput aria-label={exportUnavailableDimensionLabel(COPY.width, source.unavailableReason)} disabled disabledTooltip={source.unavailableReason} label={COPY.width} value={COPY.unavailable} />
@@ -200,16 +209,18 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
         </>}
         </div>
       </div> : null}
+      {showDimensions ? <ClampNotice text={sizeNotice} /> : null}
       {showDimensions ? <p className="text-[10px] leading-4 text-secondary">{EXPORT_FLOW_COPY.resampler}</p> : null}
       {showDimensions && !dimensionsAvailable ? <p className="text-[10px] leading-4 text-secondary" id="export-dimensions-unavailable">{source.unavailableReason}</p> : null}
       {simple ? null : <><p className="text-[10px] leading-4 text-muted">{deepColor ? COPY.deepQueue : COPY.linkedDimensions}</p>
       <div className="flex flex-wrap gap-1">
         {[0.5, 1, 2, 3].map((scale) => {
-          // A disabled button opens no tooltip, so its reason rides the title and the description.
+          // The reason rides the title and the description. aria-disabled, not disabled: the press
+          // that adds this scale refuses the button while it has focus, and focus must stay on it.
           const refusal = addRefusal ?? (queue.items.some((item) => Math.abs(item.scale - scale) < 0.0001) ? COPY.duplicateScale : undefined);
-          return <button aria-description={refusal} className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
-            disabled={Boolean(refusal)} key={scale} title={refusal}
-            onClick={() => onEdit({ type: 'add', scale })} type="button">
+          return <button aria-description={refusal} aria-disabled={refusal ? 'true' : undefined} className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-9"
+            key={scale} title={refusal}
+            onClick={() => { if (!refusal) onEdit({ type: 'add', scale }); }} type="button">
             <Plus aria-hidden="true" className="h-3 w-3" />{exportScaleLabel(scale)}
           </button>;
         })}
@@ -220,12 +231,11 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
           return (
             <div className={clsx('rounded border px-1.5 py-1', row.error ? 'border-danger bg-danger-surface' : row.id === queue.activeId || deepColor ? 'border-accent-muted bg-active' : 'border-border bg-panel')} key={row.id} role="listitem">
               <div className="grid grid-cols-[28px_minmax(0,1fr)_82px_28px] items-center gap-1 [@media(pointer:coarse)]:grid-cols-[36px_minmax(0,1fr)_82px_28px]">
-                <label className="flex min-h-7 cursor-pointer items-center justify-center rounded hover:bg-hover [@media(pointer:coarse)]:min-h-9">
-                  <input aria-describedby={descriptionId} aria-label={exportActionLabel(exportQueueIncludeLabel(index, row.width, row.height), deepColor ? COPY.deepNative : null)}
-                    checked={row.included} className="focus-ring h-4 w-4 accent-action disabled:cursor-not-allowed disabled:opacity-40"
-                    disabled={deepColor} onChange={(event) => { if (!deepColor) onEdit({ type: 'include', id: row.id, included: event.currentTarget.checked }); }}
-                    title={deepColor ? COPY.deepNative : undefined} type="checkbox" />
-                </label>
+                <span className="flex min-h-7 items-center justify-center [@media(pointer:coarse)]:min-h-9" title={deepColor ? COPY.deepNative : undefined}>
+                  <Checkbox aria-describedby={descriptionId} aria-label={exportActionLabel(exportQueueIncludeLabel(index, row.width, row.height), deepColor ? COPY.deepNative : null)}
+                    checked={row.included} disabled={deepColor} label={null}
+                    onChange={(event) => { if (!deepColor) onEdit({ type: 'include', id: row.id, included: event.currentTarget.checked }); }} />
+                </span>
                 <button aria-describedby={descriptionId} aria-label={exportQueueEditLabel(index, row.width, row.height)} aria-pressed={deepColor || row.id === queue.activeId}
                   className="focus-ring min-h-7 min-w-0 rounded px-1 py-0.5 text-left [@media(pointer:coarse)]:min-h-9" data-export-edit-id={row.id}
                   onClick={() => { if (!deepColor) onEdit({ type: 'select', id: row.id }); }} type="button">

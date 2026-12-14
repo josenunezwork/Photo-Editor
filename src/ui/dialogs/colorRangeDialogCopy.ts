@@ -24,4 +24,5 @@ export const COLOR_RANGE_COPY = {
   edgeHardAria: 'Hard color range edge',
   action: 'Select Colors',
   noDocumentReason: 'Open a photo first',
+  selecting: 'Selecting colors…',
 } as const;

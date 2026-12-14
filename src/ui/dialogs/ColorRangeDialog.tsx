@@ -1,4 +1,4 @@
-import { useRef, type Ref } from 'react';
+import { useRef, useState, type Ref } from 'react';
 
 import { Dialog, DialogButtons, DraftNumberInput, Select, Slider, ToggleGroup } from '@/ui/primitives';
 import {
@@ -10,6 +10,7 @@ import type { SelectCriterion } from '@/model/ToolValueTypes';
 import type { SelectionBounds, SelectionCombineMode } from '@/model/Selection';
 
 import { COLOR_RANGE_COPY as COPY } from './colorRangeDialogCopy';
+import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 
 const ROW_CLASS = 'grid grid-cols-[88px_1fr] items-center gap-2';
 const ROW_LABEL_CLASS = 'text-[11px] text-muted';
@@ -35,15 +36,29 @@ function SliderFieldRow({
   unit?: string;
   value: number;
 }) {
+  // Why a typed number was moved into range; cleared by the next commit.
+  const [notice, setNotice] = useState<string | null>(null);
   return (
-    <div className={ROW_CLASS}>
-      <span className={ROW_LABEL_CLASS}>{label}</span>
-      <div className="grid grid-cols-[1fr_68px_16px] items-center gap-2">
-        <Slider label={label} max={max} min={0} onChange={onChange} step={1} value={value} />
-        <DraftNumberInput aria-label={label} inputRef={inputRef} label="" max={max} min={0} onCommit={onChange} value={value} />
-        <span className="text-[11px] text-secondary">{unit ?? ''}</span>
+    <>
+      <div className={ROW_CLASS}>
+        <span className={ROW_LABEL_CLASS}>{label}</span>
+        <div className="grid grid-cols-[1fr_68px_16px] items-center gap-2">
+          <Slider label={label} max={max} min={0} onChange={onChange} step={1} value={value} />
+          <DraftNumberInput
+            aria-label={label}
+            inputRef={inputRef}
+            label=""
+            max={max}
+            min={0}
+            onClamp={(typed, committed) => setNotice(clampNoticeText(label, typed, committed, unit))}
+            onCommit={(next) => { setNotice(null); onChange(next); }}
+            value={value}
+          />
+          <span className="text-[11px] text-secondary">{unit ?? ''}</span>
+        </div>
       </div>
-    </div>
+      <ClampNotice text={notice} />
+    </>
   );
 }
 
@@ -59,6 +74,7 @@ export function ColorRangeDialog({
   open,
   settings,
   submitError = null,
+  submitting = false,
 }: {
   documentHeight: number | null;
   documentWidth: number | null;
@@ -69,6 +85,8 @@ export function ColorRangeDialog({
   previewBounds: SelectionBounds | null;
   settings: ColorRangeSettings;
   submitError?: string | null;
+  /** A submit is computing; the action refuses presses until it settles. */
+  submitting?: boolean;
 }) {
   const thresholdInputRef = useRef<HTMLInputElement>(null);
   const noDocument = documentWidth === null;
@@ -86,7 +104,7 @@ export function ColorRangeDialog({
         onSubmit={(event) => {
           event.preventDefault();
           // The action stays focusable while unavailable, so refuse here too.
-          if (!noDocument) onSubmit();
+          if (!noDocument && !submitting) onSubmit();
         }}
       >
         <div className={ROW_CLASS}>
@@ -160,14 +178,18 @@ export function ColorRangeDialog({
             {submitError}
           </div>
         ) : null}
-        {noDocument ? (
+        {submitting ? (
+          <p className="text-right text-[11px] text-muted" role="status">
+            {COPY.selecting}
+          </p>
+        ) : noDocument ? (
           // DialogButtons owns the footer, so the reason sits directly above the
           // disabled action, aligned with it, rather than leaving it unexplained.
           <p className="text-right text-[11px] text-muted" data-color-range-disabled-reason="">
             {COPY.noDocumentReason}
           </p>
         ) : null}
-        <DialogButtons actionLabel={COPY.action} disabled={noDocument} disabledReason={COPY.noDocumentReason} onCancel={() => onOpenChange(false)} />
+        <DialogButtons actionLabel={COPY.action} disabled={noDocument || submitting} disabledReason={submitting ? COPY.selecting : COPY.noDocumentReason} onCancel={() => onOpenChange(false)} />
       </form>
     </Dialog>
   );

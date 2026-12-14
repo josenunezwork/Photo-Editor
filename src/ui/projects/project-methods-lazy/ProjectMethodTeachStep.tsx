@@ -988,18 +988,18 @@ function ProjectMethodTeachStepBody({
           <div className="flex flex-wrap items-center gap-2">
             <button
               aria-describedby={latestLook ? 'project-method-teach-save-effect' : undefined}
-              className={PRIMARY}
+              aria-disabled={saving || undefined}
+              className={`${PRIMARY} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
               data-project-method-teach-step-save="true"
-              disabled={saving}
-              onClick={() => void handleSaveProven()}
+              onClick={() => { if (!saving) void handleSaveProven(); }}
               type="button"
             >
               {COPY.teachStepSaveToLook}
             </button>
             <button
-              className={BUTTON}
-              disabled={saving}
-              onClick={() => { setOutcome(null); onCancel(); }}
+              aria-disabled={saving || undefined}
+              className={`${BUTTON} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+              onClick={() => { if (saving) return; setOutcome(null); onCancel(); }}
               type="button"
             >
               {COPY.discard}

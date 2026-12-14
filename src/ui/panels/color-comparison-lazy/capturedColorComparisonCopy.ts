@@ -37,6 +37,11 @@ export const CAPTURED_COLOR_COMPARISON_COPY = {
     `Use ${role === 'text' ? 'text capture' : 'background capture'} “${color.name}” ${color.hex.toUpperCase()} as ${target}`,
   chosen: (role: ComparisonRole, color: CapturedComparisonColor) => `Captured “${color.name}” ${color.hex.toUpperCase()} for ${role === 'text' ? 'text' : 'background'}.`,
   reused: (hex: string, target: 'foreground' | 'background') => `The working ${target} is ${hex.toUpperCase()}; the color is first in Recent.`,
+  pick: 'Pick',
+  contrastStat: 'Contrast',
+  about: 'About this comparison',
+  captureDetails: 'Where it was picked',
+  slotMenuLabel: (role: ComparisonRole) => `More for ${role === 'text' ? 'text color' : 'background color'}`,
   contrast: (summary: ColorContrastSummary) => `Contrast ${summary.ratioText} · ${summary.rating} · ${summary.rating === 'AAA'
     ? 'passes WCAG AAA for normal text' : summary.rating === 'AA' ? 'passes WCAG AA for normal text' : 'below WCAG AA for normal text'}`,
 } as const;

@@ -19,7 +19,7 @@ export function ProjectVersionSaveNotice({ view, resultRef, onRetry, onDismiss, 
       <p className="text-[11px] leading-4 text-secondary">{COPY.viewNotice}</p>
       <div className="flex flex-wrap gap-2">
         {view.phase === 'blocked' && onRetry ? (
-          <button className={SECONDARY} onClick={() => onRetry(view)} type="button">{COPY.retry}</button>
+          <button className={SECONDARY} onClick={() => { resultRef.current?.focus({ preventScroll: true }); onRetry(view); }} type="button">{COPY.retry}</button>
         ) : null}
         <button className={SECONDARY} onClick={() => onViewVersions(view)} type="button">{COPY.view}</button>
         <button className={SECONDARY} onClick={event => onDismiss(view, event.currentTarget)} type="button">{COPY.dismiss}</button>

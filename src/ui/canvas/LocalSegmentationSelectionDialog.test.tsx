@@ -10,6 +10,7 @@ import {
 } from '@/lib/automation/spatial/localSegmentation';
 import { TooltipProvider } from '@/ui/primitives';
 import {
+  LOCAL_SEGMENTATION_SUBTITLE,
   LocalSegmentationSelectionDialog,
   localSegmentationPreviewPixel,
   localSegmentationSelectionCoverage,
@@ -110,27 +111,40 @@ describe('LocalSegmentationSelectionDialog copy and controls', () => {
       </TooltipProvider>,
     );
 
-    expect(screen.getByText(/Strictness 55% · higher selects less/)).toBeTruthy();
+    // Where it runs stays visible and describes the dialog; the full sentence stays in Details.
+    const dialog = screen.getByRole('dialog');
+    expect(LOCAL_SEGMENTATION_SUBTITLE).toBe('On this device · makes a selection only');
+    expect(screen.getByText(LOCAL_SEGMENTATION_SUBTITLE).id).toBe(dialog.getAttribute('aria-describedby'));
+    expect(screen.getByText(/Nothing leaves this device\. This only makes a selection\. It doesn't change any pixels\./)).toBeTruthy();
+    expect(screen.getByText('Higher selects less')).toBeTruthy();
     expect(screen.queryByText(/0\.55/)).toBeNull();
-    expect(screen.getByText(/This only makes a selection\. It doesn't change any pixels\./)).toBeTruthy();
     expect(screen.queryByText(/local candidate/i)).toBeNull();
+    // One primary: it finds first; Use Selection appears only once there is a preview.
     expect(screen.getByRole('button', { name: 'Find Subject' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Use Selection' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Remove Background…' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Use Selection' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove Background…' }).getAttribute('aria-disabled')).toBe('true');
 
-    const slider = screen.getByRole('slider') as HTMLInputElement;
-    expect(slider.value).toBe('0.55');
-    fireEvent.change(slider, { target: { value: '0.7' } });
-    expect(screen.getByText(/Strictness 70% · higher selects less/)).toBeTruthy();
-    expect(slider.value).toBe('0.7');
+    // Strictness is the shared Slider: same 0.35–0.8 range, shown as a percentage.
+    const slider = screen.getByRole('slider', { name: 'Selection strictness' });
+    expect(slider.getAttribute('aria-valuenow')).toBe('0.55');
+    expect(slider.getAttribute('aria-valuetext')).toBe('55%');
+    expect(screen.getByText('55%')).toBeTruthy();
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    expect(slider.getAttribute('aria-valuenow')).toBe('0.6');
+    expect(screen.getByText('60%')).toBeTruthy();
 
-    const targetSelect = screen.getByRole('combobox', { name: 'What to select' });
-    fireEvent.change(targetSelect, { target: { value: 'background' } });
+    // What to select is a radiogroup of cards; the primary follows the choice.
+    const cards = screen.getByRole('radiogroup', { name: 'What to select' });
+    expect(cards).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /^Subject/ }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByRole('radio', { name: /^Background/ }));
     expect(screen.getByRole('button', { name: 'Find Background' })).toBeTruthy();
-    fireEvent.change(targetSelect, { target: { value: 'sky-estimate' } });
+    expect(screen.queryByRole('button', { name: 'Remove Background…' })).toBeNull();
+    expect(screen.queryByText(/experimental estimate/)).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /^Sky/ }));
     expect(screen.getByRole('button', { name: 'Find Sky' })).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Before you use Sky' }).textContent).toContain('Sky is an experimental estimate along the top edge. Check its boundary carefully.');
   });
-
   it('names the busy-state button Stop, keeps threshold 0-1, and switches to Find Again after a result', async () => {
     const user = userEvent.setup();
     let capturedSignal = null as AbortSignal | null;
@@ -179,7 +193,10 @@ describe('LocalSegmentationSelectionDialog copy and controls', () => {
 
     await user.click(screen.getByRole('button', { name: 'Find Subject' }));
     await screen.findByRole('button', { name: 'Find Again' });
-    expect(screen.getByRole('button', { name: 'Use Selection' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Remove Background…' })).toBeTruthy();
+    // The primary turned into Use Selection and holds focus; Remove Background is live for a Subject.
+    const use = screen.getByRole('button', { name: 'Use Selection' });
+    await waitFor(() => expect(document.activeElement).toBe(use));
+    expect(screen.queryByRole('button', { name: 'Find Subject' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove Background…' }).getAttribute('aria-disabled')).toBeNull();
   });
 });

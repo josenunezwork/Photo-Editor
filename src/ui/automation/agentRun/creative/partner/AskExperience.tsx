@@ -935,7 +935,7 @@ export function AskExperience(props: AskExperienceProps) {
     }, () => publishFailure(ASK_COPY.extendUnavailable)).finally(() => setExtending(false));
   };
   const extensionAction = extensionPlan?.alternatives[0] ? <button key="extend-canvas" type="button" data-ask-extend-canvas="true"
-    className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={extending} onClick={() => extendCanvas(extensionPlan)}>{extensionPlan.alternatives[0].label}</button> : null;
+    className={`${ASK_PRIMARY_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-ask-action`} aria-disabled={extending || undefined} onClick={() => extendCanvas(extensionPlan)}>{extensionPlan.alternatives[0].label}</button> : null;
   const replyAction = setReviewOpen ? null : retouchReply ? keptAction
     : substituteEngine ? <>{panelKeep}{substituteEngine}</> : extensionAction ? extensionAction : enginePrompt.kind === 'full'
     ? <>{keptAction}<button key="engine-connect-button" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button></>
@@ -1129,6 +1129,27 @@ export function AskExperience(props: AskExperienceProps) {
     : failureOutcome === ASK_REFUSAL_COPY.unsupported && hasOpenPhoto
     ? askRankedStarters({ area: areaStarters, measuredEnhance: photo?.measuredEnhance, ranked: starterThumbnails?.ranked, looks: starterThumbnails?.looks })
       .leadingTiles.filter(starter => normalizeStarterWords(starter.text) !== normalizeStarterWords(latestWords)).slice(0, ASK_REFUSAL_STARTER_COUNT) : [];
+  // A request that failed or was stopped says what to do next; these chips are that step. Try Again sends the same words
+  // through the box's own path (sendWords), once per request; Edit Words puts them back in an empty box to reword.
+  const retriedFor = useRef<string | null>(null);
+  const retryRefused = (failureOutcome === ASK_REFUSAL_COPY['internal-failure'] || failureOutcome === ASK_REFUSAL_COPY['provider-unavailable']
+    || failureOutcome === ASK_REFUSAL_COPY.cancelled || stoppedOutcome !== null) && latestWords.trim().length > 0
+    // Words the box would route elsewhere (Keep, a project request or review) are not resent from here.
+    && !isAskKeepConfirmation(latestWords) && props.projectRequest?.matches(latestWords) !== true
+    && !(props.canReviewProject && parsePhotoTriageRequest(latestWords) !== null);
+  const retryWaiting = !wordsSendable || retriedFor.current === replyRequestKey;
+  const outcomeRetry = retryRefused ? <div className="flex flex-wrap gap-2"><button type="button" className={`${ASK_CHIP_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+    data-ask-outcome-retry="true" aria-disabled={retryWaiting || undefined} onClick={() => {
+      if (!wordsSendable || retriedFor.current === replyRequestKey) return;
+      retriedFor.current = replyRequestKey;
+      cancelAskAreaPendingRequest();
+      sendWords(latestWords);
+    }}>{ASK_COPY.tryAgain}</button></div>
+    : failureOutcome === ASK_REFUSAL_COPY['invalid-plan'] && latestWords.trim().length > 0 ? <div className="flex flex-wrap gap-2"><button type="button" className={`${ASK_CHIP_CLASS} w-fit`}
+      data-ask-outcome-edit="true" onClick={() => {
+        if (draft.text.trim().length === 0) writeStarter(latestWords);
+        else inputRef.current?.focus({ preventScroll: true });
+      }}>{ASK_COPY.editWords}</button></div> : null;
   const armedPendingKey = useRef<string | null>(null);
   useEffect(() => {
     if (
@@ -1361,7 +1382,7 @@ export function AskExperience(props: AskExperienceProps) {
           working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: workingLine === null ? null : acknowledged ? <button type="button" className={ASK_CONTROL_CLASS} onClick={acknowledged.onStop}>{ASK_COPY.stop}</button>
             : stopRunning ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null }}
           outcome={outcomeLine === null ? null : { line: outcomeLine, action: threadRefusalChips(failureOutcome === ASK_REFUSAL_COPY.unsupported) ?? (refusalStarters.length > 0 ? <div role="group" aria-label={ASK_COPY.starters} data-ask-refusal-starters="true" className="flex flex-wrap gap-2">
-            {refusalStarters.map(starterButton)}</div> : null) }}
+            {refusalStarters.map(starterButton)}</div> : outcomeRetry) }}
           showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <>{followUps}{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
             if (canDraftInRegion && latestWords.trim().length > 0) {
               beginAskAreaPendingRequest({

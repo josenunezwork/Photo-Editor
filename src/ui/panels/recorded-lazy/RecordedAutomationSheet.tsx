@@ -1,14 +1,15 @@
-import { Ban, Check, CircleDot, CircleHelp, Crop, Focus, Images, ListX, Lock, MapPin, Pencil, Save, ScanSearch, Signpost, Sparkles, Trash2, Undo2, X, type LucideIcon } from 'lucide-react';
-import { lazy, Suspense, useCallback, useId, useMemo, useRef, useState } from 'react';
+import { Ban, Check, CircleDot, CircleHelp, Crop, Focus, Images, ListX, Lock, MapPin, Pencil, Save, ScanSearch, Signpost, Sparkles, Trash2, TriangleAlert, Undo2, X, type LucideIcon } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import {
   RECORDED_STEP_STATUS_COPY,
   RECORDED_STORAGE_COPY,
 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import { saveRecordedAutomation } from '@/lib/automation/recorded/recordedAutomationStorage';
-import { RECORDED_AUTOMATION_LIMITS, type RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
+import { RECORDED_AUTOMATION_LIMITS, type RecordedConstraintV1, type RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { recordedAutomationFileTextV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
+import { OPEN_SETTINGS_EVENT } from '@/ui/dialogs/accounts/settingsEntry';
 import { Dialog } from '@/ui/primitives';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -17,7 +18,7 @@ import { StepRailV1 } from '@/ui/projects/recorded-lazy/ProjectRunAutomationPick
 import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotatedImage';
 
 import { RecordedAskModelCard } from './RecordedAskModelCard';
-import { RecordedSteerAskCard } from './RecordedSteerAskCard';
+import { RecordedAskSetUpContextV1, RecordedSteerAskCard } from './RecordedSteerAskCard';
 import { heldBoxStepIdsV1, ignoredSteerRulesV1 } from './recordedHeldBox';
 
 import {
@@ -25,7 +26,6 @@ import {
   RECORDED_RAIL_COPY,
   RECORDED_SHEET_COPY,
   RECORDED_SHEET_SHORT_COPY,
-  RECORDED_STEER_ASK_COPY,
   lastSentOfKindV1,
   withKeptModelRulesV1,
   type RecordedAskSendKindV1,
@@ -55,7 +55,22 @@ import {
   withStepBindingV1,
   withoutStepV1,
   type RecordedCheckSuggestionV1,
+  RECORDED_ASK_ONE_OPEN_V1,
+  recordedDecidedWithinGuideV1,
+  recordedGuideConflictV1,
+  recordedSentUnmappedPhrasesV1,
+  recordedUnmappedChipV1,
+  recordedCheckViewV1,
 } from './recordedSheetModel';
+import { RECORDED_STEER_ASK_COPY } from './recordedSheetModel';
+
+const RECORDED_STEER_SEND_LABEL = RECORDED_STEER_ASK_COPY.sendLabel;
+
+/**
+ * The scrim behind the sheet: light, so the edited photo stays readable behind it (a whitened backdrop under the
+ * default dark scrim read as a broken edit). Focus trapping and Escape are the Dialog's own and do not change.
+ */
+export const RECORDED_SHEET_OVERLAY_CLASS_V1 = '!bg-black/15';
 
 // The try loads the compiler and pixel code only when the sheet shows it.
 const RecordedTryOnPhotos = lazy(async () => ({ default: (await import('./RecordedTryOnPhotos')).RecordedTryOnPhotos }));
@@ -123,8 +138,10 @@ function UnrecordedRow({ entry }: { entry: RecordedUnrecordedV1 }) {
   );
 }
 
-function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore, locked = false, modelDecided = false, held = false }: {
+function StepRow({ step, onBinding, onDelete, suggestion = null, conflict = null, onUse, onIgnore, locked = false, modelDecided = false, held = false }: {
   step: RecordedStepV1;
+  /** The guide words the suggestion goes against; it is then marked and never the default. */
+  conflict?: string | null;
   /** The engine would not repeat this step as it stands; Save stays off and the footer says why. */
   held?: boolean;
   /** A model's answer chose this step's place and the person has not touched the step since. */
@@ -191,11 +208,24 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore
       )}
       <button aria-label={RECORDED_SHEET_COPY.deleteStep + ': ' + step.say} className={GHOST_ICON + ' col-start-2 row-start-1'} disabled={locked} onClick={onDelete} title={locked ? RECORDED_SHEET_COPY.lockedWhileSending : RECORDED_SHEET_COPY.deleteStep + ': ' + step.say} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
       {suggestion ? (
-        <div className="col-span-2 flex flex-wrap items-center gap-1.5 rounded bg-accent-surface px-1.5 py-1 text-[11px] text-secondary">
+        <div className={'col-span-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded px-1.5 py-1 text-[11px] text-secondary ' + (conflict ? 'bg-warn-surface' : 'bg-accent-surface')} data-suggestion={conflict ? 'against-guide' : 'offered'}>
           <Sparkles aria-hidden="true" className="h-3 w-3 shrink-0 text-accent" />
-          <span className="min-w-0 flex-1">{RECORDED_CHECK_COPY.suggests + ' ' + placeChoiceLabelV1(suggestion.binding)}</span>
+          <span className="min-w-0 flex-1" title={RECORDED_CHECK_COPY.suggests + ' ' + placeChoiceLabelV1(suggestion.binding)}>
+            <span aria-hidden="true">{RECORDED_CHECK_COPY.suggestsShort + ' ' + placeChoiceShortV1(suggestion.binding)}</span>
+            <span className="sr-only">{RECORDED_CHECK_COPY.suggests + ' ' + placeChoiceLabelV1(suggestion.binding)}</span>
+            {suggestion.say ? <span className="text-muted" data-suggestion-say="">{' · “' + suggestion.say + '”'}</span> : null}
+          </span>
+          {/* Ignore comes first when the place goes against the guide, so the safe answer is the first one reached. */}
+          {conflict ? <button aria-label={RECORDED_CHECK_COPY.ignore + ': ' + step.say} className={SMALL_BUTTON} onClick={onIgnore} type="button">{RECORDED_CHECK_COPY.ignore}</button> : null}
           <button aria-label={RECORDED_CHECK_COPY.use + ': ' + step.say} className={SMALL_BUTTON} disabled={locked} onClick={onUse} type="button">{RECORDED_CHECK_COPY.use}</button>
-          <button aria-label={RECORDED_CHECK_COPY.ignore + ': ' + step.say} className={SMALL_BUTTON} onClick={onIgnore} type="button">{RECORDED_CHECK_COPY.ignore}</button>
+          {conflict ? null : <button aria-label={RECORDED_CHECK_COPY.ignore + ': ' + step.say} className={SMALL_BUTTON} onClick={onIgnore} type="button">{RECORDED_CHECK_COPY.ignore}</button>}
+          {conflict ? (
+            <p className="flex w-full items-center gap-1 text-warn" data-against-guide="" title={'“' + conflict + '”'}>
+              <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0" />
+              <span>{RECORDED_CHECK_COPY.againstGuide}</span>
+              <span className="sr-only">{': “' + conflict + '”'}</span>
+            </p>
+          ) : null}
         </div>
       ) : null}
     </li>
@@ -237,13 +267,22 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     next.delete(stepId);
     return next;
   });
-  const onModelDecided = useCallback((update: (current: readonly RecordedStepV1[]) => RecordedStepV1[]) => {
+  // The guide as last rendered, so a model's answer is read against what the person sees.
+  const guideRef = useRef<{ text: string; constraints: readonly RecordedConstraintV1[] }>({ text: '', constraints: [] });
+  const [suggestions, setSuggestions] = useState<readonly RecordedCheckSuggestionV1[]>([]);
+  const onModelDecided = useCallback((update: (current: readonly RecordedStepV1[]) => RecordedStepV1[]): Readonly<{ decided: number; heldBack: number }> => {
     const before = stepsRef.current;
-    const after = update(before);
+    // A place that goes against the guide is never applied: that step stays to decide, the place comes back marked.
+    const { steps: after, withheld } = recordedDecidedWithinGuideV1(before, update(before), guideRef.current.text, guideRef.current.constraints);
     stepsRef.current = after;
     setSteps(after);
     const decided = modelDecidedStepIdsV1(before, after);
     if (decided.length > 0) setModelDecided((current) => new Set([...current, ...decided]));
+    // A step now decided drops any mark left from an earlier answer; a withheld place replaces the old one.
+    const ids = new Set([...decided, ...withheld.map((entry) => entry.stepId)]);
+    if (ids.size > 0) setSuggestions((current) => [...current.filter((entry) => !ids.has(entry.stepId)), ...withheld]);
+    // The card says how many steps the model decided (only those applied) and how many wait, held back.
+    return { decided: decided.length, heldBack: withheld.length };
   }, []);
   const [steerText, setSteerText] = useState('');
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
@@ -254,12 +293,39 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   // The draft as last saved (to the app or a file); closing with anything else asks first.
   const [savedDraft, setSavedDraft] = useState<unknown>(null);
   const [confirmingClose, setConfirmingClose] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [suggestions, setSuggestions] = useState<readonly RecordedCheckSuggestionV1[]>([]);
+  // The one "Ask a model" action: opens the guide card (for Not understood phrases) and the places card together.
+  const [askOpen, setAskOpen] = useState(false);
+  // Remounts the ask cards so they list the models again (after "Set up a model…" and a trip to Accounts).
+  const [probe, setProbe] = useState(0);
+  // idle → armed (Set up a model…, Settings… or Cmd+,) → away (focus went outside the sheet, e.g. into Accounts) →
+  // focus back in the sheet lists the models again. Focus moving inside the sheet while armed changes nothing.
+  const setUp = useRef<'idle' | 'armed' | 'away'>('idle');
+  const sheetRoot = useRef<HTMLDivElement | null>(null);
+  const onSetUp = useCallback(() => { setUp.current = 'armed'; }, []);
+  useEffect(() => {
+    const arm = () => { if (setUp.current === 'idle') setUp.current = 'armed'; };
+    const key = (event: KeyboardEvent) => { if (event.key === ',' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) arm(); };
+    const focusIn = (event: FocusEvent) => {
+      const root = sheetRoot.current;
+      if (setUp.current === 'armed' && root && event.target instanceof Node && !root.contains(event.target)) setUp.current = 'away';
+    };
+    window.addEventListener(OPEN_SETTINGS_EVENT, arm);
+    window.addEventListener('keydown', key);
+    document.addEventListener('focusin', focusIn);
+    return () => {
+      window.removeEventListener(OPEN_SETTINGS_EVENT, arm);
+      window.removeEventListener('keydown', key);
+      document.removeEventListener('focusin', focusIn);
+    };
+  }, []);
+  const reprobeAfterSetUp = () => {
+    if (setUp.current !== 'away') return;
+    setUp.current = 'idle';
+    setProbe((value) => value + 1);
+  };
   const dropSuggestion = (stepId: string) => setSuggestions((current) => current.filter((entry) => entry.stepId !== stepId));
   const [identity] = useState(() => ({ id: recordedAutomationIdV1(Date.now(), Math.random()), createdAt: new Date().toISOString() }));
   const [keptRules, setKeptRules] = useState<readonly RecordedKeptModelRuleV1[]>([]);
-  const [askingSteer, setAskingSteer] = useState(false);
   // Every press of Send, logged at the press and updated with its outcome, so a card that unmounts and comes back still says what happened.
   const [sendLog, setSendLog] = useState<readonly RecordedSendLogEntryV1[]>([]);
   const nextSendId = useRef(0);
@@ -273,11 +339,21 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   }, []);
   const onSendingChange = useCallback((on: boolean) => setSendingCount((count) => Math.max(0, count + (on ? 1 : -1))), []);
   const steer = useMemo(() => withKeptModelRulesV1(recordedSteerViewV1(steerText, steps, removed), keptRules), [steerText, steps, removed, keptRules]);
+  // The guard reads the guide exactly as the person sees it: removing a rule chip never drops the other words' guard
+  // (fails closed; holding back costs one click).
+  const guideText = steerText;
+  guideRef.current = { text: guideText, constraints: steer.constraints };
+  const sentPhrases = useMemo(() => recordedSentUnmappedPhrasesV1(sendLog, steer.unmapped), [sendLog, steer.unmapped]);
   const undecided = needsDecisionCountV1(steps);
   const latestCompile = latestSendOfKindV1(sendLog, 'compile');
-  // One ask card: shown while a step needs deciding, once check is opened, or once a decide/check send was pressed, and
-  // kept mounted across decide → check so its result line and Sent note stay.
-  const asking = steps.length > 0 && (undecided > 0 || checking || latestCompile !== null);
+  const latestSteer = latestSendOfKindV1(sendLog, 'steer');
+  // The places card: shown while a step needs deciding, once "Ask a model" is pressed, or once a decide/check send was
+  // pressed, and kept mounted across decide → check so its result line and Sent note stay.
+  const asking = steps.length > 0 && (undecided > 0 || askOpen || latestCompile !== null);
+  // The guide card: once "Ask a model" is pressed (or a steering send was), while any phrase is Not understood.
+  const askingSteer = steer.unmapped.length > 0 && (askOpen || latestSteer !== null);
+  // One button opens whatever ask is not open yet; it goes once everything it would open is shown.
+  const canOpenAsk = !askOpen && ((steps.length > 0 && !asking) || (steer.unmapped.length > 0 && !askingSteer));
   const held = useMemo(() => new Set(heldBoxStepIdsV1(steps, steer.constraints)), [steps, steer.constraints]);
   const ignoredRules = useMemo(() => ignoredSteerRulesV1(steps, steer.constraints), [steps, steer.constraints]);
   const idle = useMemo(() => recordedIgnoredChipKeysV1(steer.chips, ignoredRules), [steer.chips, ignoredRules]);
@@ -359,6 +435,14 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     saved: savedDraft === draft,
   });
   const sectionIds = { record: useId(), guide: useId(), check: useId(), try: useId(), save: useId() } as const;
+  // The cards remounted under the button that had focus: put focus back on the ask section, never on the page.
+  useEffect(() => {
+    if (probe === 0) return;
+    const root = sheetRoot.current;
+    const active = document.activeElement;
+    if (root && active && root.contains(active)) return;
+    document.getElementById(sectionIds.check)?.querySelector<HTMLElement>('select, button:not([disabled]), h3')?.focus({ preventScroll: true });
+  }, [probe, sectionIds.check]);
   const goTo = (key: RecordedRailKeyV1) => {
     const section = document.getElementById(sectionIds[key]);
     if (!section) return;
@@ -374,10 +458,13 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
       footer={footer}
       onOpenChange={(open) => { if (!open) requestClose(); }}
       open
+      overlayClassName={RECORDED_SHEET_OVERLAY_CLASS_V1}
       surfaceWidthClass="w-[min(520px,calc(100vw-24px))]"
       title={RECORDED_SHEET_COPY.title}
     >
-      <div className="space-y-4">
+      <RecordedAskSetUpContextV1.Provider value={onSetUp}>
+      {/* Focus coming back into the sheet after "Set up a model…" means Accounts closed: list the models again. */}
+      <div className="space-y-4" onFocusCapture={reprobeAfterSetUp} ref={sheetRoot}>
         <div className="space-y-3">
           <label className="flex items-center gap-1.5 rounded border border-transparent px-1 hover:border-border focus-within:border-border" id={sectionIds.save}>
             <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
@@ -408,6 +495,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
                     onBinding={(index) => {
                       const choice = stepBindingChoicesV1(step)[index];
                       touch(step.id);
+                      dropSuggestion(step.id);
                       if (choice) setSteps((current) => withStepBindingV1(current, step.id, choice));
                     }}
                     onDelete={() => { touch(step.id); dropSuggestion(step.id); setSteps((current) => withoutStepV1(current, step.id)); }}
@@ -416,11 +504,18 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
                       const chosen = suggestions.find((entry) => entry.stepId === step.id);
                       touch(step.id);
                       dropSuggestion(step.id);
-                      if (chosen) setSteps((current) => withStepBindingV1(current, step.id, chosen.binding));
+                      // A withheld decide answer goes in as the model made it (a found object's noun included).
+                      const made = chosen?.step;
+                      if (made) setSteps((current) => current.map((entry) => (entry.id === step.id ? made : entry)));
+                      else if (chosen) setSteps((current) => withStepBindingV1(current, step.id, chosen.binding));
                     }}
                     locked={sending}
                     step={step}
                     suggestion={suggestions.find((entry) => entry.stepId === step.id) ?? null}
+                    conflict={(() => {
+                      const offered = suggestions.find((entry) => entry.stepId === step.id);
+                      return offered ? recordedGuideConflictV1(step, offered.binding, guideText, steer.constraints, steps) : null;
+                    })()}
                   />
                 );
               })}
@@ -442,7 +537,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
             />
             {sending ? <span className="flex items-center gap-1 text-[11px] text-secondary" title={RECORDED_SHEET_COPY.lockedWhileSending}><Lock aria-hidden="true" className="h-3 w-3" /><span aria-hidden="true">{RECORDED_SHEET_SHORT_COPY.locked}</span><span className="sr-only">{RECORDED_SHEET_COPY.lockedWhileSending}</span></span> : null}
           </label>
-          {ruleCount > 0 || (steer.unmapped.length > 0 && !askingSteer) ? (
+          {ruleCount > 0 ? (
             <ul aria-label={RECORDED_SHEET_COPY.guideLabel} className="flex flex-wrap items-center gap-1">
               {steer.chips.map((chip) => (
                 <li
@@ -491,23 +586,16 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
                 </li>
               ))}
               {steer.unmapped.map((text, index) => (
-                <li className={CHIP + ' border-dashed border-warn text-secondary'} key={'unmapped-' + index.toString()}>
-                  {'“' + text + '” · ' + RECORDED_SHEET_COPY.notUnderstood}
+                <li className={CHIP + ' border-dashed border-warn text-secondary'} data-unmapped={sentPhrases.has(text) ? 'sent' : 'not-sent'} key={'unmapped-' + index.toString()}>
+                  {recordedUnmappedChipV1(text, sentPhrases)}
                 </li>
               ))}
-              {steer.unmapped.length > 0 && !askingSteer ? (
-                <li>
-                  <button className={QUIET_ACTION} onClick={() => setAskingSteer(true)} title={RECORDED_STEER_ASK_COPY.open} type="button">
-                    <AskMark size={14} />
-                    <span aria-hidden="true">{RECORDED_SHEET_SHORT_COPY.askModel}</span>
-                    <span className="sr-only">{RECORDED_STEER_ASK_COPY.open}</span>
-                  </button>
-                </li>
-              ) : null}
             </ul>
           ) : null}
-          {steer.unmapped.length > 0 && askingSteer ? (
+          {askingSteer ? (
             <RecordedSteerAskCard
+              key={'steer-' + probe.toString()}
+              sendLabel={asking && needsDecisionCountV1(recordedCheckViewV1(steps)) > 0 ? RECORDED_STEER_SEND_LABEL : undefined}
               automation={draft}
               documentId={documentId}
               onKeep={(rule) => setKeptRules((current) => [...current.filter((entry) => entry.phrase !== rule.phrase), rule])}
@@ -519,18 +607,20 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
             />
           ) : null}
         </section>
-        {steps.length > 0 ? (
+        {steps.length > 0 || canOpenAsk ? (
           <section className="space-y-1.5" id={sectionIds.check}>
-            {!asking ? (
+            {canOpenAsk ? (
               <div className="flex items-center">
-                <button className={QUIET_ACTION} onClick={() => setChecking(true)} title={RECORDED_CHECK_COPY.open} type="button">
+                <button className={QUIET_ACTION} data-ask-one="" onClick={() => setAskOpen(true)} title={RECORDED_ASK_ONE_OPEN_V1} type="button">
                   <AskMark size={14} />
-                  <span aria-hidden="true">{RECORDED_SHEET_SHORT_COPY.checkWithModel}</span>
-                  <span className="sr-only">{RECORDED_CHECK_COPY.open}</span>
+                  <span aria-hidden="true">{RECORDED_SHEET_SHORT_COPY.askModel}</span>
+                  <span className="sr-only">{RECORDED_ASK_ONE_OPEN_V1}</span>
                 </button>
               </div>
-            ) : (
+            ) : null}
+            {asking ? (
               <RecordedAskModelCard
+                key={'ask-' + probe.toString()}
                 automation={draft}
                 contexts={contexts}
                 documentId={documentId}
@@ -543,11 +633,12 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
                 raster={raster}
                 sent={lastSentOfKindV1(sendLog, 'compile')}
               />
-            )}
+            ) : null}
           </section>
         ) : null}
         {steps.length > 0 ? <section id={sectionIds.try}><Suspense fallback={null}><RecordedTryOnPhotos automation={draft} /></Suspense></section> : null}
       </div>
+      </RecordedAskSetUpContextV1.Provider>
     </Dialog>
   );
 }

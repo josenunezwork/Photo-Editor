@@ -1,5 +1,6 @@
 import { generalImageSpendCopy } from './generalImageSetupCopy';
 // @vitest-environment jsdom
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { GENERAL_IMAGE_CANDIDATE_COPY } from './generalImageCandidateCopy';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
@@ -417,7 +418,7 @@ describe('GeneralImageTaskPanel', () => {
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
-    fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    chooseSelectOption(await screen.findByRole('combobox', { name: METHODS_COPY.chooseProject }), 'Campaign');
     expect((screen.getByLabelText(METHODS_COPY.automatic) as HTMLInputElement).checked).toBe(true);
     expect(screen.getAllByText(METHODS_COPY.projectDisclosure).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
@@ -447,7 +448,7 @@ describe('GeneralImageTaskPanel', () => {
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
-    fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    chooseSelectOption(await screen.findByRole('combobox', { name: METHODS_COPY.chooseProject }), 'Campaign');
     fireEvent.click(screen.getByLabelText(METHODS_COPY.manual));
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.load }));
     fireEvent.click(await screen.findByLabelText(METHODS_COPY.select(version.definition.name)));
@@ -473,7 +474,7 @@ describe('GeneralImageTaskPanel', () => {
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
-    fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    chooseSelectOption(await screen.findByRole('combobox', { name: METHODS_COPY.chooseProject }), 'Campaign');
     fireEvent.click(screen.getByLabelText(METHODS_COPY.manual));
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.load }));
     const selected = await screen.findByLabelText(METHODS_COPY.select(version.definition.name)) as HTMLInputElement;
@@ -487,7 +488,20 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
     expect(selected.disabled).toBe(true);
     expect(unselected.disabled).toBe(true);
-    expect(screen.getByRole('button', { name: METHODS_COPY.remove(version.definition.name) }).hasAttribute('disabled')).toBe(true);
+    // Remove stays focusable while Start validates (aria-disabled), but must not change the frozen selection.
+    const removeSelected = screen.getByRole('button', { name: METHODS_COPY.remove(version.definition.name) });
+    expect(removeSelected.getAttribute('aria-disabled')).toBe('true');
+    methodStore.deleteProjectMethod.mockClear();
+    removeSelected.focus();
+    expect(document.activeElement).toBe(removeSelected);
+    fireEvent.click(removeSelected);
+    fireEvent.keyDown(removeSelected, { key: 'Enter' });
+    fireEvent.keyDown(removeSelected, { key: ' ' });
+    fireEvent.keyUp(removeSelected, { key: ' ' });
+    fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.remove(other.definition.name) }));
+    await act(async () => { await Promise.resolve(); });
+    expect(methodStore.deleteProjectMethod).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(METHODS_COPY.select(version.definition.name))).toBe(selected);
     selected.click();
     unselected.click();
     expect(selected.checked).toBe(true);
@@ -505,7 +519,7 @@ describe('GeneralImageTaskPanel', () => {
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
-    fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    chooseSelectOption(await screen.findByRole('combobox', { name: METHODS_COPY.chooseProject }), 'Campaign');
     fireEvent.click(screen.getByLabelText(METHODS_COPY.manual));
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.load }));
     fireEvent.click(await screen.findByLabelText(METHODS_COPY.select(version.definition.name)));

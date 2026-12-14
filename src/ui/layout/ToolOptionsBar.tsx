@@ -1,7 +1,7 @@
 import { resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, Brush as AskBrushIcon, ChevronDown, Copy, GripVertical, Image, Italic, MousePointerClick, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
@@ -83,7 +83,8 @@ import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
-import { ConfirmDialog, DraftNumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ColorSwatch, ConfirmDialog, DraftNumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { toolIcons } from './Toolbar';
@@ -1405,6 +1406,8 @@ function GradientRampEditor({
   const normalized = normalizeGradientStops(stops);
   const stopButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const [focusStopId, setFocusStopId] = useState<string | null>(null);
+  // Why a typed stop opacity became 0 or 100, under that stop's row until its next commit.
+  const [opacityNotice, setOpacityNotice] = useState(null as { id: string; text: string } | null);
 
   useEffect(() => {
     if (!focusStopId) {
@@ -1505,22 +1508,20 @@ function GradientRampEditor({
           </div>
           <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
             {normalized.map((stop, index) => (
-              <div className="grid grid-cols-[16px_34px_1fr_66px_28px] items-center gap-2" key={stop.id}>
+              <Fragment key={stop.id}>
+              <div className="grid grid-cols-[16px_34px_1fr_66px_28px] items-center gap-2">
                 <GripVertical aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
-                <input
-                  aria-label={toolOptionsBarCopy.gradientStopColor(index + 1)}
-                  className="h-6 w-8 cursor-pointer rounded border border-border bg-transparent p-0"
-                  onChange={(event) => updateStop(stop.id, { color: event.currentTarget.value })}
-                  type="color"
+                <ColorSwatch
+                  hideLabel
+                  label={toolOptionsBarCopy.gradientStopColor(index + 1)}
+                  onChange={(color) => updateStop(stop.id, { color })}
                   value={stop.color}
                 />
-                <input
-                  aria-label={toolOptionsBarCopy.gradientStopPosition(index + 1)}
-                  className="accent-accent"
+                <Slider
+                  label={toolOptionsBarCopy.gradientStopPosition(index + 1)}
                   max={100}
                   min={0}
-                  onChange={(event) => updateStop(stop.id, { offset: Number(event.currentTarget.value) / 100 })}
-                  type="range"
+                  onChange={(value) => updateStop(stop.id, { offset: value / 100 })}
                   value={Math.round(stop.offset * 100)}
                 />
                 <div className="flex min-w-0 items-center gap-0.5 text-[11px] text-muted" data-gradient-stop-opacity="">
@@ -1530,7 +1531,8 @@ function GradientRampEditor({
                     label=""
                     max={100}
                     min={0}
-                    onCommit={(opacity) => updateStop(stop.id, { opacity: opacity / 100 })}
+                    onClamp={(typed, committed) => setOpacityNotice({ id: stop.id, text: clampNoticeText(toolOptionsBarCopy.gradientStopOpacity(index + 1), typed, committed, '%') })}
+                    onCommit={(opacity) => { setOpacityNotice(null); updateStop(stop.id, { opacity: opacity / 100 }); }}
                     value={stop.opacity * 100}
                   />
                   <span aria-hidden="true">%</span>
@@ -1560,6 +1562,8 @@ function GradientRampEditor({
                 </button>
                 </Tooltip>
               </div>
+              <ClampNotice text={opacityNotice?.id === stop.id ? opacityNotice.text : null} />
+              </Fragment>
             ))}
           </div>
           <button
@@ -2345,12 +2349,10 @@ function SliderField({
 
 /**
  * Why a typed number became a different one: "Spacing set to the 200 % maximum."
- * Same wording as the size dialogs' `clampNoticeText`; kept local so the bar
- * does not import the lazily loaded dialog chunk for one sentence.
+ * The shared leaf primitive's sentence, so the bar never loads a dialog chunk for it.
  */
 function compactClampNotice(field: string, typed: number, committed: number, unit?: string): string {
-  const bound = committed.toLocaleString('en-US') + (unit ? ' ' + unit : '');
-  return field + ' set to the ' + bound + (typed > committed ? ' maximum.' : ' minimum.');
+  return clampNoticeText(field, typed, committed, unit);
 }
 
 function CompactNumber({

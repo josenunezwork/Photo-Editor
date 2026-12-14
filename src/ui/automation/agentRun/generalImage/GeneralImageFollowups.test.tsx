@@ -187,55 +187,59 @@ function Live({ fake }: Readonly<{ fake: ReturnType<typeof steering> }>) {
   return <GeneralImageFollowups session={fake.session} />;
 }
 
-function drag(slider: HTMLElement, values: number[]) { for (const value of values) fireEvent.change(slider, { target: { value: String(value) } }); }
+/**
+ * The kit slider is a keyboard thumb, not a native range, so a test steps it with PageDown (ten points a press).
+ * Key-up commits, as a pointer release does; the draft logic holds a release while the session is busy.
+ */
+function step(slider: HTMLElement, times: number, release = true) {
+  for (let index = 0; index < times; index += 1) fireEvent.keyDown(slider, { key: 'PageDown' });
+  if (release) fireEvent.keyUp(slider, { key: 'ArrowLeft' });
+}
+const sliderValue = (slider: HTMLElement) => slider.getAttribute('aria-valuenow');
+const sliderIsOff = (slider: HTMLElement) => slider.hasAttribute('data-disabled') || slider.getAttribute('aria-disabled') === 'true';
 
-it('sends only the Strength value released at, once, and shows the draft while dragging', async () => {
+it('sends the Strength value released at, once, and shows the draft while the call is out', async () => {
   const fake = steering();
   render(<Live fake={fake} />);
-  const slider = screen.getByRole('slider') as HTMLInputElement;
-  drag(slider, [99, 70, 40]);
+  const slider = screen.getByRole('slider');
   expect(fake.strength).not.toHaveBeenCalled();
-  expect(slider.value).toBe('40');
-  fireEvent.pointerUp(slider);
-  fireEvent.blur(slider);
-  expect(fake.strength).toHaveBeenCalledExactlyOnceWith(0.4);
-  fake.setBusy(true);
-  expect(slider.disabled).toBe(false);
-  expect(slider.value).toBe('40');
+  step(slider, 1);
+  expect(fake.strength).toHaveBeenCalledExactlyOnceWith(0.9);
+  expect(sliderIsOff(slider)).toBe(false);
+  expect(sliderValue(slider)).toBe('90');
   await fake.resolve();
-  expect(fake.strength).toHaveBeenCalledExactlyOnceWith(0.4);
-  expect(slider.value).toBe('100');
+  expect(fake.strength).toHaveBeenCalledExactlyOnceWith(0.9);
+  expect(sliderValue(slider)).toBe('100');
 });
 
 it('keeps the slider live through a busy session mid-drag and sends the value released at once it is free', async () => {
   const fake = steering();
   render(<Live fake={fake} />);
-  const slider = screen.getByRole('slider') as HTMLInputElement;
-  drag(slider, [99]);
+  const slider = screen.getByRole('slider');
+  step(slider, 1, false);
   fake.setBusy(true);
-  expect(slider.disabled).toBe(false);
-  drag(slider, [70, 40]);
+  expect(sliderIsOff(slider)).toBe(false);
+  step(slider, 2, false);
+  expect(fake.strength).not.toHaveBeenCalled();
+  expect(sliderValue(slider)).toBe('70');
   fireEvent.keyUp(slider, { key: 'ArrowLeft' });
   expect(fake.strength).not.toHaveBeenCalled();
-  expect(slider.value).toBe('40');
   fake.setBusy(false);
-  expect(fake.strength).toHaveBeenCalledExactlyOnceWith(0.4);
+  expect(fake.strength).toHaveBeenCalledExactlyOnceWith(0.7);
 });
 
 it('holds a second drag released during the first call and sends only its latest value after', async () => {
   const fake = steering();
   render(<Live fake={fake} />);
-  const slider = screen.getByRole('slider') as HTMLInputElement;
-  drag(slider, [80]);
-  fireEvent.pointerUp(slider);
-  fake.setBusy(true);
-  drag(slider, [99, 70, 40]);
-  fireEvent.pointerUp(slider);
-  expect(fake.strength.mock.calls).toEqual([[0.8]]);
+  const slider = screen.getByRole('slider');
+  step(slider, 1);
+  expect(fake.strength.mock.calls).toEqual([[0.9]]);
+  step(slider, 3);
+  expect(fake.strength.mock.calls).toEqual([[0.9]]);
   await fake.resolve();
-  expect(fake.strength.mock.calls).toEqual([[0.8], [0.4]]);
-  expect(slider.value).toBe('40');
+  expect(fake.strength.mock.calls).toEqual([[0.9], [0.6]]);
+  expect(sliderValue(slider)).toBe('60');
   await fake.resolve();
-  expect(fake.strength.mock.calls).toEqual([[0.8], [0.4]]);
-  expect(slider.value).toBe('100');
+  expect(fake.strength.mock.calls).toEqual([[0.9], [0.6]]);
+  expect(sliderValue(slider)).toBe('100');
 });

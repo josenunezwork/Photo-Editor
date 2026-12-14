@@ -45,7 +45,7 @@ describe('PreferencesDialog groups', () => {
   it('toggles automatic Ask without opening the current workspace', () => {
     useAgentWorkspaceStore.setState({ open: false, showAskOnPhotoOpen: true });
     renderPreferences();
-    const checkbox = screen.getByRole('checkbox', { name: ASK_PHOTO_OPEN_COPY.preference });
+    const checkbox = screen.getByRole('switch', { name: ASK_PHOTO_OPEN_COPY.preference });
     expect((checkbox as HTMLInputElement).checked).toBe(true);
     fireEvent.click(checkbox);
     expect(useAgentWorkspaceStore.getState().showAskOnPhotoOpen).toBe(false);
@@ -79,14 +79,14 @@ describe('PreferencesDialog groups', () => {
     expect(screen.queryByRole('region', { name: 'Mode' })).toBeNull();
     const workspace = screen.getByRole('region', { name: 'Editor' });
     expect(within(workspace).getByRole('button', { name: 'Reset Workspace' })).toBeTruthy();
-    expect(within(workspace).getAllByRole('checkbox').map((box) => box.getAttribute('aria-label'))).toEqual([
+    expect(within(workspace).getAllByRole('switch').map((box) => box.closest('label')?.textContent)).toEqual([
       'Show pixel grid',
       ASK_PHOTO_OPEN_COPY.preference,
       PAID_IMAGE_GENERATION_PREFERENCE_COPY.label,
     ]);
-    expect(within(workspace).getByRole('checkbox', { name: PAID_IMAGE_GENERATION_PREFERENCE_COPY.label })).toHaveProperty('checked', true);
-    expect(screen.queryByRole('checkbox', { name: 'Show rulers' })).toBeNull();
-    expect(screen.queryByRole('checkbox', { name: 'Show panels' })).toBeNull();
+    expect(within(workspace).getByRole('switch', { name: PAID_IMAGE_GENERATION_PREFERENCE_COPY.label })).toHaveProperty('checked', true);
+    expect(screen.queryByRole('switch', { name: 'Show rulers' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Show panels' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Colors' })).toBeNull();
     expect(screen.queryByText('Changes here are saved locally.')).toBeNull();
     expect(screen.queryByText('Foreground')).toBeNull();
@@ -198,11 +198,12 @@ describe('PreferencesDialog form pattern (E2-6)', () => {
     expect(experience.className).toMatch(/\boutline-none\b/);
   });
 
-  it('draws the workspace checkboxes as plain rows with the box at the left', () => {
+  it('draws the workspace toggles as switch rows with the switch at the left', () => {
     renderPreferences();
 
-    const grid = screen.getByRole('checkbox', { name: 'Show pixel grid' }).closest('label');
+    const grid = screen.getByRole('switch', { name: 'Show pixel grid' }).closest('label');
     expect(grid?.firstElementChild?.getAttribute('type')).toBe('checkbox');
+    expect(grid?.firstElementChild?.getAttribute('role')).toBe('switch');
     expect(grid?.className).not.toMatch(/\bbg-input\b/);
   });
 });

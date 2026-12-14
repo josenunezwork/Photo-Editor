@@ -2,17 +2,22 @@ import { useDialogFocusRestore } from './useDialogFocusRestore';
 import { memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { X } from 'lucide-react';
+import { X, type LucideIcon } from 'lucide-react';
 
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 
 import {
   DIALOG_BODY_CLASS,
   DIALOG_HEADER_CLASS,
+  DIALOG_HEADER_RICH_CLASS,
   DIALOG_PINNED_FOOTER_CLASS,
+  DIALOG_RICH_TITLE_CLASS,
+  DIALOG_SCROLL_HINT_STYLE,
+  DIALOG_SUBTITLE_CLASS,
   DIALOG_TITLE_CLASS,
   dialogSurfaceClass,
 } from './dialogLayout';
+import { DialogIconTile, type DialogTone } from './dialogParts';
 import { escapeBelongsToActiveDraft } from './draftInput';
 import { IconButton } from './IconButton';
 import { Tooltip } from './Tooltip';
@@ -49,6 +54,12 @@ interface DialogProps {
   title: string;
   /** A control placed before the title in the title bar, such as a step's Back, so it costs no body row. */
   titleLeading?: ReactNode;
+  /** One line under the title: what, on what ("scene · 1600 × 1067"). Describes the dialog when there is no `description`. */
+  subtitle?: string;
+  /** Header tile glyph. With it the title grows to 15 px semibold; without it the header is the plain title row. */
+  icon?: LucideIcon;
+  /** The tile's intent; defaults to `tool`. */
+  tone?: DialogTone;
 }
 
 /** Shared guard for every close gesture Radix exposes on a dialog surface. */
@@ -106,12 +117,19 @@ function DialogSurface({
   role = 'dialog',
   scrollHint = false,
   showCloseButton = true,
+  subtitle,
   surfaceClassName,
   surfaceStyle,
   surfaceWidthClass,
   title,
   titleLeading,
+  icon,
+  tone = 'tool',
 }: DialogProps) {
+  const subtitleText = subtitle?.trim() || null;
+  // The subtitle describes the dialog only when nothing else does.
+  const subtitleDescribes = Boolean(subtitleText) && !description;
+  const richHeader = Boolean(icon) || Boolean(subtitleText);
   const closeMeta = dialogCloseMeta(title);
   const restoreAfterExit = useDialogFocusRestore(open, returnFocusFallback, returnFocusTarget);
   const closeFocusSurface = useRef<HTMLDivElement | null>(null);
@@ -130,7 +148,7 @@ function DialogSurface({
           }
         />
         <DialogPrimitive.Content
-          {...(description ? {} : { 'aria-describedby': undefined })}
+          {...(description || subtitleDescribes ? {} : { 'aria-describedby': undefined })}
           className={
             dialogSurfaceClass({
               className: surfaceClassName,
@@ -189,11 +207,27 @@ function DialogSurface({
           role={role}
           style={surfaceStyle}
         >
-          <div className={DIALOG_HEADER_CLASS}>
+          <div className={richHeader ? DIALOG_HEADER_RICH_CLASS : DIALOG_HEADER_CLASS}>
             {titleLeading ? <div className="mr-2 flex shrink-0 items-center">{titleLeading}</div> : null}
-            <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>
-              {title}
-            </DialogPrimitive.Title>
+            {richHeader ? (
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                {icon ? <DialogIconTile icon={icon} tone={tone} /> : null}
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <DialogPrimitive.Title className={icon ? DIALOG_RICH_TITLE_CLASS : DIALOG_TITLE_CLASS}>
+                    {title}
+                  </DialogPrimitive.Title>
+                  {subtitleText && subtitleDescribes ? (
+                    <DialogPrimitive.Description className={DIALOG_SUBTITLE_CLASS}>{subtitleText}</DialogPrimitive.Description>
+                  ) : subtitleText ? (
+                    <p className={DIALOG_SUBTITLE_CLASS}>{subtitleText}</p>
+                  ) : null}
+                </div>
+              </div>
+            ) : (
+              <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>
+                {title}
+              </DialogPrimitive.Title>
+            )}
             {showCloseButton ? (
               <Tooltip
                 content={closeMeta.tooltip}
@@ -214,6 +248,7 @@ function DialogSurface({
           <div
             className={scrollHint ? `${DIALOG_BODY_CLASS} dialog-scroll-hint` : DIALOG_BODY_CLASS}
             data-dialog-scroll-hint={scrollHint ? 'true' : undefined}
+            style={scrollHint ? DIALOG_SCROLL_HINT_STYLE : undefined}
           >
             {description ? (
               <DialogPrimitive.Description

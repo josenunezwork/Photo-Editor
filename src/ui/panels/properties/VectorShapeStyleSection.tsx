@@ -18,6 +18,7 @@ import {
 } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
 import { DraftNumberInput, Select, Tooltip } from '@/ui/primitives';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
 import { useVectorStyleTarget, type VectorStyleGesture } from './useVectorStyleTarget';
 import { VECTOR_STYLE_COPY as COPY, vectorAppearancePosition, vectorStyleToggleLabel, vectorStyleToggleTooltip, vectorStyleColorLabel } from './vectorSectionCopy';
@@ -28,6 +29,9 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   const headingRef = useRef<HTMLParagraphElement>(null);
   const ordinalRef = useRef<HTMLInputElement>(null);
   const [focusRequest, setFocusRequest] = useState(0);
+  // Why a typed shape number, stroke width or dash became its min or max: shown under that
+  // field until its next commit.
+  const [clampNotice, setClampNotice] = useState(null as { field: 'ordinal' | 'width' | 'dash'; visit: number; text: string } | null);
   const focusedRequestRef = useRef(0);
   useLayoutEffect(() => {
     if (focusedRequestRef.current === focusRequest) return;
@@ -44,6 +48,12 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   const gradientStart = gradient?.stops[0]?.color ?? shape?.fill.color ?? '#3b82f6';
   const gradientEnd = gradient?.stops[gradient.stops.length - 1]?.color ?? '#000000';
   const count = content.shapes.length;
+  // The shape chooser starts a new visit on the very commit it explains, so only the style
+  // fields are tied to the visit their figure was typed in.
+  const noticeFor = (field: 'ordinal' | 'width' | 'dash') =>
+    (clampNotice?.field === field && (field === 'ordinal' || clampNotice.visit === target.visit) ? clampNotice.text : null);
+  const clampHandler = (field: 'ordinal' | 'width' | 'dash', label: string) => (typed: number, committed: number) =>
+    setClampNotice({ field, visit: target.visit, text: clampNoticeText(label, typed, committed) });
   const buttonClass = 'focus-ring flex min-h-8 min-w-0 items-center justify-center gap-1 rounded border border-control bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 
   return (
@@ -72,7 +82,8 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 <DraftNumberInput key={'ordinal-' + target.chooserVisit} inputRef={ordinalRef} label={COPY.ordinal}
                   disabled={target.ordinal === null} disabledTooltip={COPY.chooseTooltip}
                   max={count} min={1} step={1} value={target.ordinal === null ? 1 : target.ordinal + 1}
-                  onCommit={value => target.choose(Math.round(value) - 1)} />
+                  onClamp={clampHandler('ordinal', COPY.ordinal)}
+                  onCommit={value => { setClampNotice(null); target.choose(Math.round(value) - 1); }} />
               </div>
               <button aria-label={COPY.next} className={buttonClass}
                 aria-disabled={target.ordinal === count - 1 || count === 0}
@@ -81,6 +92,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
             </div>
+            <ClampNotice text={noticeFor('ordinal')} />
             <p className="text-[11px] leading-4 text-muted">{COPY.scope}</p>
           </>
         ) : null}
@@ -256,14 +268,16 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
               label={COPY.strokeWidth}
               max={512}
               min={0}
-              onCommit={(width) => apply(
+              onClamp={clampHandler('width', COPY.strokeWidth)}
+              onCommit={(width) => { setClampNotice(null); apply(
                 (target) => { target.stroke.width = Math.max(0, width); },
                 COPY.editStrokeWidth,
-              )}
+              ); }}
               step={1}
               value={shape?.stroke.width ?? 0}
             />
           </div>
+          <ClampNotice text={noticeFor('width')} />
 
           <div className="grid grid-cols-3 gap-2">
             <Select
@@ -305,7 +319,8 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
               label={COPY.strokeDash}
               max={512}
               min={0}
-              onCommit={(length) => apply(
+              onClamp={clampHandler('dash', COPY.strokeDash)}
+              onCommit={(length) => { setClampNotice(null); apply(
                 (target) => {
                   const dash = vectorStrokeDashFor(Math.max(0, length));
 
@@ -316,11 +331,12 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   }
                 },
                 COPY.editStrokeDash,
-              )}
+              ); }}
               step={1}
               value={vectorStrokeDashLength(shape?.stroke ?? {})}
             />
           </div>
+          <ClampNotice text={noticeFor('dash')} />
 
           <p className="text-[11px] leading-4 text-muted">{COPY.dashScope}</p>
       </StyleDraftRegion> : null}

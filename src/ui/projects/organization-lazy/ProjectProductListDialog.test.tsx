@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
+import userEvent from '@testing-library/user-event';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -160,8 +161,16 @@ describe('ProjectProductListDialog', () => {
     expect(beforeConfirm?.documents.every((doc) => doc.product === undefined)).toBe(true);
 
     // Pick the sloping-hood SKU for the ambiguous photo.
-    const select = screen.getByLabelText(COPY.pickLabel('20-S-61362GY-A_f3')) as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: 's-61362gy-a::sloping-locker-gray' } });
+    // The shared Select is a Radix listbox: open it and choose the sloping-hood option.
+    Element.prototype.scrollIntoView = () => undefined;
+    Element.prototype.hasPointerCapture = () => false;
+    Element.prototype.releasePointerCapture = () => undefined;
+    const pickCombobox = screen.getByRole('combobox', { name: COPY.pickLabel('20-S-61362GY-A_f3') });
+    // A 44px touch target on coarse pointers, and the product-list pick hook, both survive the Select swap.
+    expect(pickCombobox.className).toContain('[@media(pointer:coarse)]:min-h-11');
+    expect(pickCombobox.closest('[data-product-list-pick]')).not.toBeNull();
+    await userEvent.click(pickCombobox);
+    await userEvent.click(await screen.findByRole('option', { name: /sloping/i }));
 
     const confirmButton = screen.getByRole('button', { name: COPY.confirmSave(3) });
     fireEvent.click(confirmButton);

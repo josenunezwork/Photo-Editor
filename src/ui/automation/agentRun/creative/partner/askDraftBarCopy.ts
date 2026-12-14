@@ -6,6 +6,8 @@ export const ASK_DRAFT_BAR_COPY = Object.freeze({
   draft: 'Draft',
   /** Beside the name while a Keep settles; short so the name keeps its room (the panel says it in full). */
   keeping: 'Keeping…',
+  /** A Keep the host refused; read beside the name on the bar and in the panel's Keep row, for that draft only. */
+  keepFailed: 'Not kept. Try Keep again.',
   /** A Keep's History step, named as the bar named its draft. */
   historyLabel: (name: string) => `Ask: ${name}`,
   /** The draft named by what is on the photo now: "Warmer +33%". */

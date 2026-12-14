@@ -1,7 +1,8 @@
 import { forwardRef, useImperativeHandle, useRef, useState, type MutableRefObject } from 'react';
 
 import type { RectShape } from '@/model/Selection';
-import { Tooltip } from '@/ui/primitives';
+import { Checkbox, Slider, Tooltip } from '@/ui/primitives';
+import { clampNoticeText } from '@/ui/primitives/clampNotice';
 import { CropGeometryInput } from '@/ui/canvas/geometry/rectTransform';
 import { cropActionStripCopy } from './cropActionStripCopy';
 
@@ -52,6 +53,8 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const geometryScrollRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; scrollLeft: number } | null>(null);
   const [finishFields, setFinishFields] = useState(false);
+  // Why a typed number became a different one; the next change replaces it.
+  const [clampNote, setClampNote] = useState('');
   const [analysing, setAnalysing] = useState(false);
   const [autoMessage, setAutoMessage] = useState('');
   // The Auto line describes one proposal for one crop: anything that replaces
@@ -64,7 +67,10 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const [wasIdle, setWasIdle] = useState(idle);
   if (idle !== wasIdle) {
     setWasIdle(idle);
-    if (idle) clearAutoMessage();
+    if (idle) {
+      clearAutoMessage();
+      setClampNote('');
+    }
   }
 
   const applyPreview = (returnFocus: boolean) => {
@@ -100,7 +106,12 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
     },
   }));
 
+  const noteClamp = (field: string, typed: number, kept: number) => {
+    setClampNote(clampNoticeText(field, typed, kept, cropActionStripCopy.unit));
+  };
+
   const status = idle ? cropActionStripCopy.idle : finishFields ? cropActionStripCopy.finishFields
+    : clampNote ? clampNote
     : straightenDisabled ? cropActionStripCopy.unsupported
       : drawing ? cropActionStripCopy.drawing : analysing ? cropActionStripCopy.analysing
         : autoMessage || cropActionStripCopy.liveHint;
@@ -111,7 +122,10 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       className="flex w-full min-w-0 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-panel px-2 pt-1"
       data-crop-preview={idle ? undefined : 'true'}
       data-crop-strip-idle={idle ? 'true' : undefined}
-      onChangeCapture={() => setFinishFields(false)}
+      onChangeCapture={() => {
+        setFinishFields(false);
+        setClampNote('');
+      }}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
       onPointerUp={(event) => event.stopPropagation()}
@@ -126,7 +140,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         }
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
           || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        if (event.key !== 'Escape' && (event.key !== 'Enter' || !(target instanceof HTMLInputElement) || (target.type !== 'number' && target.type !== 'range'))) return;
+        if (event.key !== 'Escape' && (event.key !== 'Enter' || !((target instanceof HTMLInputElement && target.type === 'number') || target.getAttribute('role') === 'slider'))) return;
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat) return;
@@ -164,6 +178,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               accessibleLabel={cropActionStripCopy.x}
               label="X"
               max={Math.max(0, documentSize.width - rect.w)}
+              onClamp={(typed, kept) => noteClamp(cropActionStripCopy.xField, typed, kept)}
               onValue={(x) => onRectChange({ ...rect, x })}
               value={Math.round(rect.x)}
             />
@@ -171,6 +186,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               accessibleLabel={cropActionStripCopy.y}
               label="Y"
               max={Math.max(0, documentSize.height - rect.h)}
+              onClamp={(typed, kept) => noteClamp(cropActionStripCopy.yField, typed, kept)}
               onValue={(y) => onRectChange({ ...rect, y })}
               value={Math.round(rect.y)}
             />
@@ -178,6 +194,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               accessibleLabel={cropActionStripCopy.width}
               label="W"
               max={documentSize.width}
+              onClamp={(typed, kept) => noteClamp(cropActionStripCopy.widthField, typed, kept)}
               onValue={(w) => onRectChange({ ...rect, w }, 'width')}
               value={Math.round(rect.w)}
             />
@@ -185,6 +202,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               accessibleLabel={cropActionStripCopy.height}
               label="H"
               max={documentSize.height}
+              onClamp={(typed, kept) => noteClamp(cropActionStripCopy.heightField, typed, kept)}
               onValue={(h) => onRectChange({ ...rect, h }, 'height')}
               value={Math.round(rect.h)}
             />
@@ -215,11 +233,13 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         </div>
       </div>
       {onAngleChange ? <div className={'flex min-w-0 flex-[1_1_420px] flex-wrap items-center gap-2 text-[11px]' + (idle ? ' opacity-50' : '')} {...(idle ? INERT : null)}>
-        <label className="flex min-w-40 flex-1 items-center gap-2">
-          {cropActionStripCopy.straighten}
-          <input aria-label={cropActionStripCopy.straighten} className="min-w-12 flex-1 accent-accent" disabled={straightenDisabled} max="45" min="-45" onChange={event => { clearAutoMessage(); onAngleChange(Number(event.target.value) * Math.PI / 180); }} step="0.1" type="range" value={angle * 180 / Math.PI} />
+        <div className="flex min-w-40 flex-1 items-center gap-2">
+          <span>{cropActionStripCopy.straighten}</span>
+          <div className="min-w-12 flex-1">
+            <Slider disabled={straightenDisabled} label={cropActionStripCopy.straighten} max={45} min={-45} onChange={value => { clearAutoMessage(); onAngleChange(value * Math.PI / 180); }} origin={0} step={0.1} value={angle * 180 / Math.PI} valueText={`${(angle * 180 / Math.PI).toFixed(1)}°`} />
+          </div>
           <output className="w-12 shrink-0 text-right tabular-nums">{(angle * 180 / Math.PI).toFixed(1)}°</output>
-        </label>
+        </div>
         <Tooltip content={cropActionStripCopy.autoHint} side="top">
           {/* aria-disabled, not disabled: a disabled button never opens its tooltip. */}
           <button aria-disabled={analysing || straightenDisabled || undefined} className="focus-ring rounded border border-border px-2 py-1 aria-disabled:opacity-40" onClick={() => {
@@ -231,7 +251,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           }} type="button">{cropActionStripCopy.auto}</button>
         </Tooltip>
         <button aria-pressed={drawing} className="focus-ring rounded border border-border px-2 py-1 disabled:opacity-40" disabled={straightenDisabled} onClick={() => { clearAutoMessage(); onDrawHorizon?.(); }} type="button">{cropActionStripCopy.draw}</button>
-        <label className="flex items-center gap-1"><input checked={constrain} onChange={event => onConstrainChange?.(event.target.checked)} type="checkbox" />{cropActionStripCopy.constrain}</label>
+        <Checkbox checked={constrain} label={cropActionStripCopy.constrain} onChange={event => onConstrainChange?.(event.target.checked)} rowClassName="min-h-6" />
       </div> : null}
       {/* Reserve prompt space so entering and finishing horizon mode leaves the photo under the pointer. */}
       <p className="min-h-4 w-full text-[11px] leading-4 text-secondary" role="status">{status}</p>
