@@ -60,7 +60,15 @@ export function ColorRangeDialogHost() {
     session: number;
   } | null>(null);
   const submitAbortRef = useRef<AbortController | null>(null);
+  // Mirrors submitAbortRef for rendering: Select Colors is refused while a submit computes.
+  const [submitting, setSubmitting] = useState(false);
   const hostActiveRef = useRef(false);
+
+  const abortSubmit = useCallback(() => {
+    submitAbortRef.current?.abort();
+    submitAbortRef.current = null;
+    setSubmitting(false);
+  }, []);
 
   const cancelPendingPreview = useCallback(() => {
     if (previewTimerRef.current !== null) {
@@ -92,27 +100,24 @@ export function ColorRangeDialogHost() {
     pixelsRef.current = null;
     latestPreviewRef.current = null;
     cancelPendingPreview();
-    submitAbortRef.current?.abort();
-    submitAbortRef.current = null;
-  }, [cancelPendingPreview, open, session]);
+    abortSubmit();
+  }, [abortSubmit, cancelPendingPreview, open, session]);
 
   const handleOpenChange = useCallback((nextOpen: boolean) => {
     if (!nextOpen) {
       cancelPendingPreview();
       latestPreviewRef.current = null;
-      submitAbortRef.current?.abort();
-      submitAbortRef.current = null;
+      abortSubmit();
       setSubmitError(null);
     }
     setOpen(nextOpen);
-  }, [cancelPendingPreview, setOpen]);
+  }, [abortSubmit, cancelPendingPreview, setOpen]);
 
   const handleSettingsChange = useCallback((patch: Partial<ColorRangeSettings>) => {
-    submitAbortRef.current?.abort();
-    submitAbortRef.current = null;
+    abortSubmit();
     setSubmitError(null);
     updateSettings(patch);
-  }, [updateSettings]);
+  }, [abortSubmit, updateSettings]);
 
   // Presentation-only canvas preview. document.selection and History move
   // exactly once, when the operator submits.
@@ -223,6 +228,10 @@ export function ColorRangeDialogHost() {
   }, [closeDialog, settings.mode]);
 
   const submit = useCallback(() => {
+    // A second press or Enter while computing would throw the work away and start over.
+    if (submitAbortRef.current !== null) {
+      return;
+    }
     setSubmitError(null);
     cancelPendingPreview();
 
@@ -259,9 +268,9 @@ export function ColorRangeDialogHost() {
       return;
     }
 
-    submitAbortRef.current?.abort();
     const controller = new AbortController();
     submitAbortRef.current = controller;
+    setSubmitting(true);
 
     const fail = (message: string) => {
       setSubmitError({ message, session });
@@ -273,6 +282,7 @@ export function ColorRangeDialogHost() {
         return;
       }
       submitAbortRef.current = null;
+      setSubmitting(false);
       if (!selection) {
         fail(COLOR_RANGE_SAMPLE_ERROR);
         return;
@@ -289,6 +299,7 @@ export function ColorRangeDialogHost() {
         return;
       }
       submitAbortRef.current = null;
+      setSubmitting(false);
       fail(COLOR_RANGE_COMPUTE_ERROR);
     });
   }, [actions, computeAsync, cancelPendingPreview, closeDialog, commitResolvedSelection, computeSelection, session, settings]);
@@ -303,6 +314,7 @@ export function ColorRangeDialogHost() {
       open={open}
       previewBounds={previewBounds}
       settings={settings}
+      submitting={open && submitting}
       submitError={open && submitError?.session === session ? submitError.message : null}
     />
   );
