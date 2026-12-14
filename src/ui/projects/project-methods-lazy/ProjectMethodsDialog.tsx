@@ -1272,7 +1272,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       {roleReturnView ? <button className={GHOST} type="button" onClick={() => setView(roleReturnView)}>
         <ChevronLeft aria-hidden="true" className="h-4 w-4" />{COPY.back}</button> : null}
       <ProjectRoleMethods key={`${project.id}:${project.createdAt}:${repeatGoal ?? ''}:${recipeAutomationId ?? ''}`} project={project}
-        selectedIds={repeatGoal ? [] : selectedIds} repeatGoal={repeatGoal} recipeAutomationId={recipeAutomationId} readSource={readSource}
+        selectedIds={repeatGoal && !recipeAutomationId ? [] : selectedIds} repeatGoal={repeatGoal} recipeAutomationId={recipeAutomationId} readSource={readSource}
         onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} />
     </div>
   </Dialog>;
