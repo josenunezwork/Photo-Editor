@@ -280,10 +280,11 @@ it('review 5: a timeout that is not a usable number never ends a healthy turn at
     return okResponse('{}');
   };
   const web = recordedWebAiV1({ fetcher: slowOk as unknown as typeof fetch });
-  const settling = settlingDesktopCliAiV1({
+  const healthy: Pick<PlatformAiSection, 'run' | 'cancel'> = {
     run: async () => { await new Promise((resolve) => setTimeout(resolve, 15)); return { ok: true as const, value: { text: '{}' } }; },
     cancel: async () => ({ ok: true as const, value: null }),
-  });
+  };
+  const settling = settlingDesktopCliAiV1(healthy);
   for (const [index, timeoutMs] of [Number.NaN, Number.POSITIVE_INFINITY, 1e12].entries()) {
     expect(await web.run({ runId: String(index).repeat(32), id: RECORDED_WEB_SOURCE_PREFIX_V1 + 'openai', prompt: 'p', timeoutMs }))
       .toEqual({ ok: true, value: { text: '{}' } });

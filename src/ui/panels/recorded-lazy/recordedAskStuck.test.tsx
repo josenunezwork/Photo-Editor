@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
 import { parseStoredRecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
+import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import type { RecordedAskAiV1 } from '@/lib/automation/recorded/recordedModelCompile';
 import { RECORDED_ASK_SEND_COPY } from '@/ui/panels/recorded-lazy/recordedSheetModel';
 
@@ -288,7 +289,7 @@ it('review 4: an answer that re-packs the steps while Stop waiting has focus nev
     steps: [{ ...first, status: 'needs-decision' as const }, { ...first, id: 'brighten-2', say: 'Brighten again', status: 'needs-decision' as const }],
   };
   function Harness() {
-    const [current, setCurrent] = useState(two);
+    const [current, setCurrent] = useState<RecordedAutomationV1>(two);
     return <RecordedAskModelCard automation={current} contexts={new Map()} documentId="d1" onDecided={(update) => setCurrent((value) => ({ ...value, steps: update(value.steps) }))} />;
   }
   render(<Harness />);
