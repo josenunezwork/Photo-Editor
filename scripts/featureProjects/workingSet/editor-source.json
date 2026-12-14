@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "300259d4dff1bff47ece97af5cfd09e666ea15ce",
-  "editorRevision": "300259d4dff1bff47ece97af5cfd09e666ea15ce",
+  "qualifiedBase": "835349c5186df5f53c692f8b08ddab5c042fbb3f",
+  "editorRevision": "835349c5186df5f53c692f8b08ddab5c042fbb3f",
   "files": [
     {
       "path": "index.html",
@@ -18906,8 +18906,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectRoleMethodCopy.ts",
-      "sha256": "2d885d1701f21aff52399c0294f032ea3652c46191e4c0a86adab8676c29754b",
-      "bytes": 4204
+      "sha256": "d39563cfd561236c9b61a566d58407588ebb44bba01a5926733da35b450f2878",
+      "bytes": 4724
     },
     {
       "path": "src/ui/projects/project-methods-lazy/recordedMethodMatch.ts",
