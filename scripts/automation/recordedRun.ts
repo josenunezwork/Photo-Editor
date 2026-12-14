@@ -10,24 +10,32 @@
  * Exit codes: 0 every photo released, 2 at least one photo held, 1 the file,
  * folders or flags are not usable. No provider is imported or called.
  */
-import { mkdir, readFile, readdir, rmdir, stat, lstat } from 'node:fs/promises';
-import { dirname, extname, join, sep } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { mkdir, open, readFile, readdir, realpath, rename, rmdir, stat, lstat, unlink } from 'node:fs/promises';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
 import {
-  createFallbackCataloguePorts, prepareRoleProgramCatalogue, type CataloguePhotoInput,
-  type RoleProgramCatalogueContext,
+  createFallbackCataloguePorts, prepareRoleProgramCatalogue, summarizeRoleProgramCatalogue,
+  type CataloguePhotoInput, type RoleProgramCatalogueContext,
 } from '@/lib/automation/generalImage/catalogueLayerRunner';
+import type { Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
+import { RECORDED_HOLD_ONE_TEMPLATE_ID } from '@/lib/automation/generalImage/roleProgram';
+import type {
+  CatalogueOutlier, CatalogueOutlierReason, CataloguePhotoMeasurement, RoleMatteExpr, RoleProgram,
+} from '@/lib/automation/generalImage/roleProgramTypes';
 import {
   RECORDED_AUTOMATION_LIMITS,
 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import {
-  importRecordedAutomationFileV1, parseStoredRecordedAutomationV1,
+  importRecordedAutomationFileV1,
 } from '@/lib/automation/recorded/recordedAutomationValidation';
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
+import { compileRecordedForReplayV1 } from '@/lib/automation/recorded/recordedReplayPlan';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
-import { batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath } from '../catalogue/batchJournal';
+import { batchInput, batchJson, batchOutputRoot, batchRead, missing, refuseHeldOutPath } from '../catalogue/batchJournal';
 import { hash } from '../catalogue/identity';
 import { roleBatchWorker } from '../catalogue/roleProgramBatch';
+import { inside } from '../catalogue/storage';
 
 export type RecordedRunHoldReason = 'needs-the-app' | 'has-a-person' | 'needs-a-look' | 'could-not-read';
 
@@ -79,14 +87,109 @@ async function readAutomation(path: string): Promise<RecordedAutomationV1> {
   if (!info?.isFile()) throw new Usage('The automation file was not found.');
   if (info.size > RECORDED_AUTOMATION_LIMITS.maxJsonBytes * 2) throw new Usage('The automation file is too large.');
   const text = await readFile(checked, 'utf8');
-  // File rules first: duplicate keys, size, and steps a file may not carry.
+  // File rules only: duplicate keys, size, and steps a file may not carry.
+  // Any stored `compiled` field is stripped by import and rebuilt on-device.
+  if (!hasNoDuplicateJsonKeys(text, 64)) throw new Usage('This automation file cannot be used: repeated keys.');
   const imported = importRecordedAutomationFileV1(text);
   if (imported.status === 'refused') throw new Usage('This automation file cannot be used: ' + imported.errors.join(' '));
-  if (!hasNoDuplicateJsonKeys(text, 64)) throw new Usage('This automation file cannot be used: repeated keys.');
-  // The app's prepared run plan is dropped on import, so read it from the validated stored shape.
-  const stored = parseStoredRecordedAutomationV1(JSON.parse(text));
-  if (!stored.ok) throw new Usage('This automation file cannot be used: ' + stored.errors.join(' '));
-  return stored.automation;
+  return imported.automation;
+}
+
+function matteRefersTo(expr: RoleMatteExpr, role: string): boolean {
+  if ('role' in expr) return expr.role === role;
+  if ('part' in expr) return expr.part === role;
+  if ('union' in expr) return expr.union.some(item => matteRefersTo(item, role));
+  if ('intersect' in expr) return expr.intersect.some(item => matteRefersTo(item, role));
+  if ('minus' in expr) return expr.minus.some(item => matteRefersTo(item, role));
+  if ('ring' in expr) return matteRefersTo(expr.ring, role);
+  if ('holesOf' in expr) return matteRefersTo(expr.holesOf, role);
+  if ('box' in expr) return expr.of !== undefined && matteRefersTo(expr.of, role);
+  return matteRefersTo(expr.not, role);
+}
+
+function outlierReasonApplies(template: RoleProgram, reason: CatalogueOutlierReason): boolean {
+  const hasFrame = template.reframe?.kind === 'frame';
+  if (reason === 'fill-outlier' || reason === 'centering-outlier') return hasFrame;
+  const layers = [...template.pre, ...template.post];
+  if (reason === 'subject-missing' || reason === 'subject-unreliable') {
+    return hasFrame
+      || template.templateId === RECORDED_HOLD_ONE_TEMPLATE_ID
+      || layers.some(layer => matteRefersTo(layer.where, 'subject') || (layer.protect !== undefined && matteRefersTo(layer.protect, 'subject')));
+  }
+  if (reason === 'background-residual-outlier' || reason === 'white-balance-outlier') {
+    return (template.reframe?.kind === 'frame' && Array.isArray(template.reframe.padding))
+      || layers.some(layer => layer.kind === 'patch' && 'fill' in layer.source && matteRefersTo(layer.where, 'backdrop'));
+  }
+  return true;
+}
+
+/**
+ * Decides whether a photo rendered by the role-program runner must be held after
+ * `summarizeRoleProgramCatalogue` / `detectCatalogueOutliers`, scoping framing and
+ * backdrop-only outlier rules so unframed full-frame edits are not falsely held.
+ */
+export function recordedCatalogueHold(
+  template: RoleProgram,
+  rawVerdict: Verdict,
+  finalized: Readonly<{
+    readonly measurement: CataloguePhotoMeasurement;
+    readonly verdict: Verdict;
+    readonly outlier: CatalogueOutlier | null;
+  }>,
+  holdPerson: boolean,
+): { readonly reason: RecordedRunHoldReason; readonly notes: readonly string[] } | null {
+  const m = finalized.measurement;
+  if (holdPerson && m.personDetected) {
+    return { reason: 'has-a-person', notes: ['A person was found in this photo.'] };
+  }
+  const notes: string[] = [];
+  const addNote = (note: string) => { if (note && !notes.includes(note)) notes.push(note); };
+  if (rawVerdict.state !== 'clean') {
+    for (const doubt of rawVerdict.doubts) addNote(doubt.note);
+    if (!notes.length) addNote('This photo needs a look before release.');
+  }
+  const outlier = finalized.outlier;
+  if (outlier) {
+    // detectCatalogueOutliers pushes one extra doubt per non-gating-doubt reason in order.
+    const extraDoubts = outlier.doubts.slice(rawVerdict.doubts.length);
+    let extraIndex = 0;
+    for (const reason of outlier.reasons) {
+      const doubt = reason === 'gating-doubt' ? undefined : extraDoubts[extraIndex++];
+      if (!outlierReasonApplies(template, reason)) continue;
+      addNote(doubt?.note ?? (reason === 'gating-doubt' ? outlier.note : reason));
+    }
+  }
+  const expectedW = template.reframe ? (template.reframe.width || m.width) : m.width;
+  const expectedH = template.reframe ? (template.reframe.height || m.height) : m.height;
+  if (m.outputWidth !== expectedW || m.outputHeight !== expectedH) {
+    addNote(`Rendered ${m.outputWidth} × ${m.outputHeight} px instead of ${expectedW} × ${expectedH} px.`);
+  }
+  return notes.length ? { reason: 'needs-a-look', notes } : null;
+}
+
+async function stageOutput(out: string, bytes: Uint8Array): Promise<string> {
+  const staging = join(out, '.batch-pending');
+  await mkdir(staging, { recursive: true });
+  const pending = join(staging, randomUUID());
+  const handle = await open(pending, 'wx');
+  try {
+    await handle.writeFile(bytes);
+    await handle.sync();
+  } catch (error) {
+    await handle.close().catch(() => undefined);
+    await unlink(pending).catch(() => undefined);
+    throw error;
+  }
+  await handle.close();
+  return pending;
+}
+
+async function publishStaged(out: string, name: string, pending: string): Promise<void> {
+  const target = resolve(out, refuseHeldOutPath(name));
+  if (!inside(out, target) || target === out) throw new Error('Unsafe batch output path: ' + name);
+  if (name.includes('/')) await mkdir(join(out, dirname(name).split('/').join(sep)), { recursive: true });
+  if (await realpath(dirname(target)) !== dirname(target)) throw new Error('Unsafe batch output path: ' + name);
+  await rename(pending, target);
 }
 
 async function listPhotos(root: string, recursive: boolean): Promise<string[]> {
@@ -138,17 +241,19 @@ export async function runRecordedAutomation(argv: readonly string[], log: (line:
     if (!(await stat(root).catch(() => null))?.isDirectory()) throw new Usage('The photo folder was not found.');
     const notReady = automation.steps.filter(step => step.status !== 'decided');
     if (notReady.length) throw new Usage('This automation has ' + notReady.length.toString() + ' step(s) that cannot repeat or still need a decision. Open it in the app first.');
-    const compiled = automation.compiled;
-    if (!compiled) throw new Usage('This automation has not been prepared yet. Open it in the app and save it again.');
+    const compiled = compileRecordedForReplayV1(automation);
+    if (compiled.unrepeatable.length) {
+      throw new Usage('This automation has ' + compiled.unrepeatable.length.toString() + ' step(s) that cannot repeat as recorded. Open it in the app first.');
+    }
     const needsApp = compiled.documentSteps.length > 0 || automation.steps.some(step => step.kind === 'document');
     if (!compiled.roleProgram && !needsApp) throw new Usage('This automation has nothing to repeat.');
     const names = await listPhotos(root, flags.recursive);
     if (!names.length) throw new Usage('No photos (PNG, JPEG or WebP) were found in the input folder.');
     const outputs = names.map(name => name.replace(/\.[^./]+$/u, '') + '-result.png');
     if (new Set(outputs.map(name => name.toLowerCase())).size !== names.length) throw new Usage('Two photos would write the same output name. Rename one of them.');
-    await requireEmptyOutput(flags.out);
-    await mkdir(flags.out, { recursive: true });
     const out = await batchOutputRoot(flags.out, root);
+    await requireEmptyOutput(out);
+    await mkdir(out, { recursive: true });
 
     const sources = [] as { name: string; path: string; digest: string | null }[];
     for (const name of names) {
@@ -162,7 +267,7 @@ export async function runRecordedAutomation(argv: readonly string[], log: (line:
       for (const source of sources) rows.push(heldRow(source.name, source.digest, 'needs-the-app', ['This automation adds or changes text or layers, which only the app can do yet.']));
     } else {
       const template = compiled.roleProgram;
-      const holdPerson = automation.constraints.some(constraint => constraint.kind === 'hold-if' && constraint.role === 'person');
+      const holdPerson = compiled.holds.some(constraint => constraint.role === 'person');
       let decoder: Promise<BrowserColorDecoder> | undefined;
       const readable = sources.filter(source => source.digest);
       const decode = async (source: { path: string; name: string; digest: string | null }): Promise<CataloguePhotoInput> => {
@@ -172,6 +277,17 @@ export async function runRecordedAutomation(argv: readonly string[], log: (line:
         return { photoId: source.name, sourceSha256: source.digest!, source: { width, height, data: rgba } };
       };
       const worker = roleBatchWorker();
+      type RenderedPhoto = Awaited<ReturnType<typeof worker.request>>;
+      type RenderEntry =
+        | { readonly kind: 'failed'; readonly source: { name: string; digest: string | null }; readonly notes: readonly string[] }
+        | {
+            readonly kind: 'rendered';
+            readonly source: { name: string; digest: string };
+            readonly output: string;
+            readonly evidence: RenderedPhoto['evidence'];
+            readonly stagedPath: string | null;
+          };
+      const stagedPaths = new Set<string>();
       try {
         const photos = async function* () {
           for (const source of readable) {
@@ -180,27 +296,55 @@ export async function runRecordedAutomation(argv: readonly string[], log: (line:
           }
         };
         const context: RoleProgramCatalogueContext = await prepareRoleProgramCatalogue({ template }, createFallbackCataloguePorts('browser-only'), readable.length, photos);
+        const entries: RenderEntry[] = [];
         for (const [index, source] of sources.entries()) {
-          if (!source.digest) { rows.push(heldRow(source.name, null, 'could-not-read', ['The photo could not be read.'])); continue; }
-          let rendered: Awaited<ReturnType<typeof worker.request>>;
+          if (!source.digest) {
+            entries.push({ kind: 'failed', source, notes: ['The photo could not be read.'] });
+            continue;
+          }
+          let rendered: RenderedPhoto;
           try { rendered = await worker.request({ source, template, context }); }
           catch (error) {
-            rows.push(heldRow(source.name, source.digest, 'could-not-read', [error instanceof Error ? error.message : 'The photo could not be processed.']));
+            entries.push({ kind: 'failed', source, notes: [error instanceof Error ? error.message : 'The photo could not be processed.'] });
             continue;
           }
           const { evidence, png } = rendered;
-          if (holdPerson && evidence.measurement.personDetected) {
-            rows.push(heldRow(source.name, source.digest, 'has-a-person', ['A person was found in this photo.']));
-          } else if (evidence.verdict.state !== 'clean') {
-            rows.push(heldRow(source.name, source.digest, 'needs-a-look', evidence.verdict.doubts.map(doubt => doubt.note)));
+          // Stage provisionally clean PNGs on disk so RAM stays O(1) across 300-photo catalogues
+          // and no held photo is ever published as `<name>-result.png`.
+          let stagedPath = null as string | null;
+          if (!evidence.measurement.personDetected && evidence.verdict.state === 'clean') {
+            stagedPath = await stageOutput(out, png);
+            stagedPaths.add(stagedPath);
+          }
+          entries.push({ kind: 'rendered', source: { name: source.name, digest: source.digest }, output: outputs[index]!, evidence, stagedPath });
+        }
+
+        const evidences = entries.flatMap(entry => entry.kind === 'rendered' ? [entry.evidence] : []);
+        const summarized = evidences.length ? summarizeRoleProgramCatalogue({ template }, context, evidences) : null;
+        const finalizedById = new Map(summarized?.photos.map(item => [item.photoId, item]) ?? []);
+
+        for (const entry of entries) {
+          if (entry.kind === 'failed') {
+            rows.push(heldRow(entry.source.name, entry.source.digest, 'could-not-read', entry.notes));
+            continue;
+          }
+          const finalized = finalizedById.get(entry.source.name) ?? entry.evidence;
+          const hold = recordedCatalogueHold(template, entry.evidence.verdict, finalized, holdPerson);
+          if (hold) {
+            if (entry.stagedPath) {
+              await unlink(entry.stagedPath).catch(error => { if (!missing(error)) throw error; });
+              stagedPaths.delete(entry.stagedPath);
+            }
+            rows.push(heldRow(entry.source.name, entry.source.digest, hold.reason, hold.notes));
           } else {
-            const output = outputs[index]!;
-            if (output.includes('/')) await mkdir(join(out, dirname(output).split('/').join(sep)), { recursive: true });
-            await batchWrite(out, output, png);
-            rows.push({ input: source.name, sha256: source.digest, status: 'released', output, reason: null, notes: [] });
+            if (!entry.stagedPath) throw new Error('Missing staged output for released photo: ' + entry.source.name);
+            await publishStaged(out, entry.output, entry.stagedPath);
+            stagedPaths.delete(entry.stagedPath);
+            rows.push({ input: entry.source.name, sha256: entry.source.digest, status: 'released', output: entry.output, reason: null, notes: [] });
           }
         }
       } finally {
+        for (const pending of stagedPaths) await unlink(pending).catch(() => undefined);
         await worker.close();
         await (await decoder?.catch(() => undefined))?.close();
       }

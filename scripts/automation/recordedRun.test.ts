@@ -1,10 +1,21 @@
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { summarizeRoleProgramCatalogue } from '@/lib/automation/generalImage/catalogueLayerRunner';
 import { buildCatalogueFramingRoleProgram } from '@/lib/automation/generalImage/roleProgram';
+import type { CataloguePhotoMeasurement, RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
+import { prepareProjectRoleSample, synthesizeProjectRoleMethod } from '@/lib/automation/generalImage/projectMethodSynthesis';
+import { runProjectRoleBatch } from '@/lib/automation/generalImage/projectRoleBatch';
+import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
+import { recordedAutomationFileTextV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
+import { toProjectRoleMethodProgram } from '@/lib/automation/recorded/recordedBatch';
+import { compileRecordedV1, storedCompiledV1 } from '@/lib/automation/recorded/recordedCompile';
+import { compileRecordedForReplayV1 } from '@/lib/automation/recorded/recordedReplayPlan';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { recordedRunReport, runRecordedAutomation } from './recordedRun';
+import { recordedAutomationFromDraftV1 } from '@/ui/panels/recorded-lazy/recordedSheetModel';
+import { decodeSource } from '../marketplaceBatch/decode';
+import { recordedCatalogueHold, recordedRunReport, runRecordedAutomation, type RecordedRunReport } from './recordedRun';
 
 let dir = '';
 const lines: string[] = [];
@@ -130,5 +141,470 @@ describe('automation:run', () => {
     const imports = [...source.matchAll(/from '([^']+)'/gu)].map(match => match[1]!);
     expect(imports.filter(path => /provider|openai|anthropic|gemini|fetch|http/iu.test(path))).toEqual([]);
     expect(source).not.toMatch(/\bfetch\(|node:https?|node:net/u);
+  });
+
+  it('runs an app-saved .automation.json without compiled (F1a)', async () => {
+    const inDir = join(dir, 'f1a-in');
+    const outDir = join(dir, 'f1a-out');
+    await mkdir(inDir);
+    await writeFile(join(inDir, 'item.png'), photo(96, 96, 90));
+    const exposureStep: RecordedStepV1 = {
+      id: 's1',
+      say: 'Exposure on the whole photo',
+      from: { historyIndex: 0, producer: 'operator-add-adjustment' },
+      kind: 'role-layer',
+      literal: {
+        id: 's1',
+        kind: 'adjust',
+        intent: 'Recorded exposure',
+        where: { role: 'full-frame' },
+        node: { type: 'exposure', params: { exposure: 0.3 } },
+      },
+      binding: { kind: 'role', where: { role: 'full-frame' } },
+      status: 'decided',
+    };
+    const draft = recordedAutomationFromDraftV1({
+      id: 'recorded-f1a',
+      name: 'Brighten product',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      steerText: '',
+      constraints: [],
+      steps: [exposureStep],
+    });
+    const text = recordedAutomationFileTextV1(draft);
+    expect(text).not.toBeNull();
+    const autoPath = await write('f1a.automation.json', text!);
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line));
+    expect({ code, logs }).toEqual({ code: 0, logs: ['Released 1 of 1 photos.'] });
+    expect((await readdir(outDir)).sort()).toEqual(['item-result.png', 'report.json']);
+  });
+
+  it('compiles from steps and constraints instead of trusting stale compiled.roleProgram (F1b)', async () => {
+    const inDir = join(dir, 'f1b-in');
+    const outDir = join(dir, 'f1b-out');
+    await mkdir(inDir);
+    await writeFile(join(inDir, 'item.png'), photo(128, 128, 90));
+    const exposureStep: RecordedStepV1 = {
+      id: 's1',
+      say: 'Exposure on the whole photo',
+      from: { historyIndex: 0, producer: 'operator-add-adjustment' },
+      kind: 'role-layer',
+      literal: {
+        id: 's1',
+        kind: 'adjust',
+        intent: 'Recorded exposure',
+        where: { role: 'full-frame' },
+        node: { type: 'exposure', params: { exposure: 0.3 } },
+      },
+      binding: { kind: 'role', where: { role: 'full-frame' } },
+      status: 'decided',
+    };
+    const base: RecordedAutomationV1 = {
+      schema: 'recorded-automation-v1',
+      id: 'recorded-f1b',
+      name: 'Frame to 64',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      steer: { text: 'square, 64 px, 10% margin', history: [] },
+      constraints: [{ kind: 'frame', width: 64, height: 64, margin: 0.1 }],
+      steps: [exposureStep],
+    };
+    // Stale compiled built without applying constraints (no frame).
+    const stale: RecordedAutomationV1 = { ...base, compiled: storedCompiledV1(compileRecordedV1(base)) };
+    const autoPath = await write('f1b.automation.json', recordedAutomationFileTextV1(stale)!);
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line));
+    expect(code).toBe(0);
+    const decoded = decodeSource(await readFile(join(outDir, 'item-result.png')));
+    expect(decoded.ok).toBe(true);
+    if (decoded.ok) expect([decoded.source.width, decoded.source.height]).toEqual([64, 64]);
+  });
+
+  it('refuses automations whose compiled plan has unrepeatable steps without creating --out', async () => {
+    const outDir = join(dir, 'unrep-out');
+    const stepA: RecordedStepV1 = {
+      id: 'r1',
+      say: 'First frame',
+      from: { historyIndex: 0, producer: 'operator-resize-canvas' },
+      kind: 'reframe',
+      literal: { kind: 'frame', width: 64, height: 64, square: true, margin: 0.1, marginPixels: null, padding: [255, 255, 255] },
+      binding: { kind: 'frame', frame: { kind: 'frame', width: 64, height: 64, square: true, margin: 0.1, marginPixels: null, padding: [255, 255, 255] } },
+      status: 'decided',
+    };
+    const stepB: RecordedStepV1 = { ...structuredClone(stepA), id: 'r2', say: 'Second frame', from: { historyIndex: 1, producer: 'operator-resize-canvas' } };
+    const draft = recordedAutomationFromDraftV1({
+      id: 'recorded-unrep',
+      name: 'Two frames',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      steerText: '',
+      constraints: [],
+      steps: [stepA, stepB],
+    });
+    const text = recordedAutomationFileTextV1(draft);
+    expect(text).not.toBeNull();
+    const autoPath = await write('unrep.automation.json', text!);
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', join(dir, 'photos'), '--out', outDir], line => logs.push(line));
+    expect(code).toBe(1);
+    expect(logs.join(' ')).toMatch(/cannot repeat/iu);
+    expect(await access(outDir).then(() => true, () => false)).toBe(false);
+  });
+
+  it('holds over-enlarged photos as needs-a-look and writes no result PNG (F4)', async () => {
+    const inDir = join(dir, 'f4-in');
+    const outDir = join(dir, 'f4-out');
+    await mkdir(inDir);
+    await writeFile(join(inDir, 'tiny.png'), photo(64, 64, 80));
+    const frameSpec = {
+      kind: 'frame' as const,
+      width: 256,
+      height: 256,
+      square: true,
+      margin: 0.08,
+      marginPixels: null,
+      subject: { role: 'subject' as const },
+      padding: [255, 255, 255] as [number, number, number],
+      maxEnlargement: 1,
+      whenTooSmall: 'needs-check' as const,
+    };
+    const base: RecordedAutomationV1 = {
+      schema: 'recorded-automation-v1',
+      id: 'recorded-f4',
+      name: 'Frame 256 never enlarge',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      steer: { text: 'never make photos bigger', history: [] },
+      constraints: [{ kind: 'policy', maxEnlargement: 1, whenTooSmall: 'needs-check' }],
+      steps: [{
+        id: 's1',
+        say: 'Frame the product at 256 × 256 with an 8% margin',
+        from: { historyIndex: 0, producer: 'operator-resize-canvas' },
+        kind: 'reframe',
+        literal: structuredClone(frameSpec),
+        binding: { kind: 'frame', frame: structuredClone(frameSpec) },
+        status: 'decided',
+      }],
+    };
+    const autoPath = await write('f4.automation.json', recordedAutomationFileTextV1(base)!);
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line));
+    const report = JSON.parse(await readFile(join(outDir, 'report.json'), 'utf8')) as RecordedRunReport;
+    expect({ code, status: report.rows[0]?.status, reason: report.rows[0]?.reason }).toEqual({
+      code: 2,
+      status: 'held',
+      reason: 'needs-a-look',
+    });
+    expect(report.rows[0]?.notes.join(' ')).toMatch(/enlargement/iu);
+    expect(await readdir(outDir)).toEqual(['report.json']);
+  });
+
+  it('refuses --out overlapping --in before creating any folder (F10a)', async () => {
+    const inDir = join(dir, 'f10a-in');
+    const nestedOut = join(inDir, 'nested-out');
+    await mkdir(inDir);
+    await writeFile(join(inDir, 'a.png'), photo(64, 64, 90));
+    const autoPath = await write('f10a.automation.json', recordedAutomationFileTextV1(recordedAutomationFromDraftV1({
+      id: 'recorded-f10a',
+      name: 'Simple exposure',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      steerText: '',
+      constraints: [],
+      steps: [{
+        id: 's1',
+        say: 'Exposure on the whole photo',
+        from: { historyIndex: 0, producer: 'operator-add-adjustment' },
+        kind: 'role-layer',
+        literal: {
+          id: 's1',
+          kind: 'adjust',
+          intent: 'Recorded exposure',
+          where: { role: 'full-frame' },
+          node: { type: 'exposure', params: { exposure: 0.2 } },
+        },
+        binding: { kind: 'role', where: { role: 'full-frame' } },
+        status: 'decided',
+      }],
+    }))!);
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', nestedOut], line => logs.push(line));
+    expect(code).toBe(1);
+    expect(await access(nestedOut).then(() => true, () => false)).toBe(false);
+
+    const sameCode = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', inDir], line => logs.push(line));
+    expect(sameCode).toBe(1);
+
+    const linkOut = join(dir, 'f10a-link');
+    await symlink(inDir, linkOut);
+    const linkCode = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', join(linkOut, 'via-link')], line => logs.push(line));
+    expect(linkCode).toBe(1);
+    expect(await access(join(inDir, 'via-link')).then(() => true, () => false)).toBe(false);
+  });
+
+  it('produces PNG bytes byte-identical to the in-app role-method runner on the same synthetic photos', async () => {
+    const inDir = join(dir, 'parity-in');
+    const outDir = join(dir, 'parity-out');
+    await mkdir(inDir);
+    const specs = [
+      { id: 'p1.png', width: 80, height: 96, shade: 95 },
+      { id: 'p2.png', width: 96, height: 80, shade: 100 },
+      { id: 'p3.png', width: 100, height: 100, shade: 90 },
+    ];
+    const rasters = new Map<string, { width: number; height: number; data: Uint8Array }>();
+    for (const spec of specs) {
+      const bytes = photo(spec.width, spec.height, spec.shade);
+      await writeFile(join(inDir, spec.id), bytes);
+      const decoded = decodeSource(bytes);
+      expect(decoded.ok).toBe(true);
+      if (decoded.ok) rasters.set(spec.id, { width: decoded.source.width, height: decoded.source.height, data: decoded.source.rgba });
+    }
+    const automation = recordedAutomationFromDraftV1({
+      id: 'recorded-parity',
+      name: 'Brighten and square',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      steerText: '',
+      constraints: [],
+      steps: [
+        {
+          id: 'exp',
+          say: 'Exposure on the whole photo',
+          from: { historyIndex: 0, producer: 'operator-add-adjustment' },
+          kind: 'role-layer',
+          literal: {
+            id: 'exp',
+            kind: 'adjust',
+            intent: 'Recorded exposure',
+            where: { role: 'full-frame' },
+            node: { type: 'exposure', params: { exposure: 0.25 } },
+          },
+          binding: { kind: 'role', where: { role: 'full-frame' } },
+          status: 'decided',
+        },
+        {
+          id: 'frm',
+          say: 'Square frame around the product',
+          from: { historyIndex: 1, producer: 'operator-resize-canvas' },
+          kind: 'reframe',
+          literal: { kind: 'frame', width: 64, height: 64, square: true, margin: 0.1, marginPixels: null, subject: { role: 'subject' }, padding: [255, 255, 255] },
+          binding: { kind: 'frame', frame: { kind: 'frame', width: 64, height: 64, square: true, margin: 0.1, marginPixels: null, subject: { role: 'subject' }, padding: [255, 255, 255] } },
+          status: 'decided',
+        },
+      ],
+    });
+    const autoPath = await write('parity.automation.json', recordedAutomationFileTextV1(automation)!);
+    const logs: string[] = [];
+    expect(await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line))).toBe(0);
+
+    // In-app role-method runner on the exact same compiled program and synthetic photos.
+    const program = toProjectRoleMethodProgram(compileRecordedForReplayV1(automation));
+    expect(program).not.toBeNull();
+    const first = specs[0]!;
+    const sample = await prepareProjectRoleSample(program!, { photoId: first.id, source: rasters.get(first.id)!, peopleChecked: 'clear' });
+    expect(sample.raster).not.toBeNull();
+    const method = await synthesizeProjectRoleMethod(program!, [sample]);
+    expect(method).not.toBeNull();
+    const appPngs = new Map<string, Uint8Array>();
+    await runProjectRoleBatch(
+      method!,
+      specs.map(s => s.id),
+      async photoId => ({ source: rasters.get(photoId)!, peopleChecked: 'clear' }),
+      (row, raster) => {
+        expect(row.confidence.tier).toBe('auto-pass');
+        expect(raster).not.toBeNull();
+        appPngs.set(row.photoId, encodeRgba8Png(raster!));
+      },
+    );
+
+    for (const spec of specs) {
+      const cliBytes = await readFile(join(outDir, spec.id.replace(/\.png$/u, '-result.png')));
+      const appBytes = Buffer.from(appPngs.get(spec.id)!);
+      expect(cliBytes.equals(appBytes)).toBe(true);
+    }
+  }, 120_000);
+
+  it('releases a full-frame exposure automation on a non-white off-center photo without false framing holds', async () => {
+    const inDir = join(dir, 'gray-in');
+    const outDir = join(dir, 'gray-out');
+    await mkdir(inDir);
+    const width = 96, height = 96;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const p = (y * width + x) * 4;
+        const offCenter = x >= 10 && x < 42 && y >= 24 && y < 72;
+        data[p] = offCenter ? 80 : 165;
+        data[p + 1] = offCenter ? 60 : 165;
+        data[p + 2] = offCenter ? 50 : 165;
+        data[p + 3] = 255;
+      }
+    }
+    await writeFile(join(inDir, 'offcenter.png'), encodeRgba8Png({ width, height, data }));
+    const autoPath = await write('gray.automation.json', recordedAutomationFileTextV1(recordedAutomationFromDraftV1({
+      id: 'recorded-gray',
+      name: 'Brighten whole photo',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      steerText: '',
+      constraints: [],
+      steps: [{
+        id: 's1',
+        say: 'Exposure on the whole photo',
+        from: { historyIndex: 0, producer: 'operator-add-adjustment' },
+        kind: 'role-layer',
+        literal: {
+          id: 's1',
+          kind: 'adjust',
+          intent: 'Recorded exposure',
+          where: { role: 'full-frame' },
+          node: { type: 'exposure', params: { exposure: 0.2 } },
+        },
+        binding: { kind: 'role', where: { role: 'full-frame' } },
+        status: 'decided',
+      }],
+    }))!);
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line));
+    expect({ code, logs }).toEqual({ code: 0, logs: ['Released 1 of 1 photos.'] });
+  });
+
+  it('refuses to overwrite an output folder left with partial staging after an interrupted run', async () => {
+    const partialOut = join(dir, 'interrupted-out');
+    await mkdir(join(partialOut, '.batch-pending'), { recursive: true });
+    await writeFile(join(partialOut, '.batch-pending', 'staged.tmp'), 'partial');
+    const file = await write('interrupted.json', automationJson(false));
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', file, '--in', join(dir, 'photos'), '--out', partialOut], line => logs.push(line));
+    expect(code).toBe(1);
+    expect(logs.join(' ')).toMatch(/not empty/iu);
+    expect(await readFile(join(partialOut, '.batch-pending', 'staged.tmp'), 'utf8')).toBe('partial');
+  });
+
+  it('holds app-saved document-step automations (without compiled) as needs-the-app', async () => {
+    const outDir = join(dir, 'doc-app-out');
+    const draft = recordedAutomationFromDraftV1({
+      id: 'recorded-doc-app',
+      name: 'Add sale badge',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      steerText: '',
+      constraints: [],
+      steps: [{
+        id: 't1',
+        say: 'Put "SALE" on the photo',
+        from: { historyIndex: 0, producer: 'operator-add-text' },
+        kind: 'document',
+        literal: { type: 'add-text-layer', text: { content: 'SALE', align: 'center', fontSize: 32 } },
+        binding: { kind: 'literal' },
+        status: 'decided',
+      }],
+    });
+    const text = recordedAutomationFileTextV1(draft);
+    expect(text).not.toBeNull();
+    const autoPath = await write('doc-app.automation.json', text!);
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', join(dir, 'photos'), '--out', outDir], line => logs.push(line));
+    expect(code).toBe(2);
+    expect(await readdir(outDir)).toEqual(['report.json']);
+    const report = JSON.parse(await readFile(join(outDir, 'report.json'), 'utf8')) as RecordedRunReport;
+    expect(report.heldByReason).toEqual({ 'needs-the-app': 3 });
+  });
+
+  it('holds a framing automation photo when no foreground subject can be isolated', async () => {
+    const inDir = join(dir, 'nosubj-in');
+    const outDir = join(dir, 'nosubj-out');
+    await mkdir(inDir);
+    // Uniform white raster: no foreground subject exists.
+    const blank = new Uint8Array(64 * 64 * 4).fill(255);
+    await writeFile(join(inDir, 'blank.png'), encodeRgba8Png({ width: 64, height: 64, data: blank }));
+    const autoPath = await write('nosubj.automation.json', recordedAutomationFileTextV1(recordedAutomationFromDraftV1({
+      id: 'recorded-nosubj',
+      name: 'Square frame',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      steerText: '',
+      constraints: [],
+      steps: [{
+        id: 'f1',
+        say: 'Square frame around the product',
+        from: { historyIndex: 0, producer: 'operator-resize-canvas' },
+        kind: 'reframe',
+        literal: { kind: 'frame', width: 64, height: 64, square: true, margin: 0.1, marginPixels: null, subject: { role: 'subject' }, padding: [255, 255, 255] },
+        binding: { kind: 'frame', frame: { kind: 'frame', width: 64, height: 64, square: true, margin: 0.1, marginPixels: null, subject: { role: 'subject' }, padding: [255, 255, 255] } },
+        status: 'decided',
+      }],
+    }))!);
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line));
+    expect(code).toBe(2);
+    expect(await readdir(outDir)).toEqual(['report.json']);
+    const report = JSON.parse(await readFile(join(outDir, 'report.json'), 'utf8')) as RecordedRunReport;
+    expect(report.rows[0]?.status).toBe('held');
+    expect(report.rows[0]?.reason).toBe('needs-a-look');
+  });
+
+  it('evaluates catalogue holds for enlargement, outside-matte delta, subject-unreliable, and output-size mismatch', () => {
+    const framingTemplate = buildCatalogueFramingRoleProgram({
+      name: 'Frame check', width: 128, height: 128, margin: 0.1, background: [255, 255, 255], removeCornerMarks: false, shadow: 'keep',
+    });
+    const fullFrameTemplate: RoleProgram = {
+      schema: 'role-program-v1',
+      templateId: 'recorded-automation',
+      name: 'Full frame exposure',
+      description: 'Recorded on this device.',
+      execution: 'device-local',
+      parameters: [],
+      pre: [{
+        id: 'exp',
+        kind: 'adjust',
+        intent: 'Exposure',
+        where: { role: 'full-frame' },
+        node: { type: 'exposure', params: { exposure: 0.2 } },
+      }],
+      reframe: null,
+      post: [],
+      policies: { personProtection: 'fail-closed', browserFallback: 'degrade' },
+    };
+    const baseMeasurement = (overrides: Partial<CataloguePhotoMeasurement> = {}): CataloguePhotoMeasurement => ({
+      photoId: 'p.png',
+      sourceSha256: 'a'.repeat(64),
+      width: 128,
+      height: 128,
+      outputWidth: 128,
+      outputHeight: 128,
+      subjectFound: true,
+      subjectReliable: true,
+      touchesBorder: false,
+      personDetected: false,
+      fill: 0.8,
+      center: [0.5, 0.5],
+      margins: [0.1, 0.1, 0.1, 0.1],
+      backgroundRgb: [255, 255, 255],
+      backgroundResidualRms: 0,
+      exposureLog2: -1,
+      whiteBalanceLog2: [0, 0],
+      enlargementScale: 1,
+      outsideMatteMaxDelta: 0,
+      cornerMarkResidual: 0,
+      cornerMarksDetected: 0,
+      ...overrides,
+    });
+    const check = (template: RoleProgram, overrides: Partial<CataloguePhotoMeasurement>, holdPerson = false) => {
+      const raw = {
+        photoId: 'p.png',
+        sourceSha256: 'a'.repeat(64),
+        measurement: baseMeasurement(overrides),
+        verdict: { state: 'clean' as const, doubts: [] },
+        outlier: null,
+      };
+      const summarized = summarizeRoleProgramCatalogue({ template }, { templateDigest: '0'.repeat(64), markSet: null }, [raw]);
+      return recordedCatalogueHold(template, raw.verdict, summarized.photos[0]!, holdPerson);
+    };
+
+    expect(check(framingTemplate, {})).toBeNull();
+    expect(check(framingTemplate, { enlargementScale: 5.2 })?.notes.join(' ')).toMatch(/enlargement/iu);
+    expect(check(framingTemplate, { outsideMatteMaxDelta: 12 })?.notes.join(' ')).toMatch(/outside the resolved matte/iu);
+    expect(check(framingTemplate, { subjectReliable: false })?.notes.join(' ')).toMatch(/confidence/iu);
+    expect(check(framingTemplate, { outputWidth: 64, outputHeight: 64 })?.notes.join(' ')).toMatch(/64 × 64/u);
+    expect(check(fullFrameTemplate, { outputWidth: 64, outputHeight: 64 })?.notes.join(' ')).toMatch(/64 × 64/u);
+    expect(check(fullFrameTemplate, { outsideMatteMaxDelta: 8 })?.reason).toBe('needs-a-look');
+    expect(check(fullFrameTemplate, { personDetected: true }, true)?.reason).toBe('has-a-person');
+    expect(check(fullFrameTemplate, { personDetected: true }, false)?.reason).toBe('needs-a-look');
+    // Unframed full-frame edit must not falsely hold for framing/backdrop-only outlier rules.
+    expect(check(fullFrameTemplate, { backgroundResidualRms: 60, subjectFound: false, subjectReliable: false, center: [0.25, 0.5] })).toBeNull();
   });
 });
