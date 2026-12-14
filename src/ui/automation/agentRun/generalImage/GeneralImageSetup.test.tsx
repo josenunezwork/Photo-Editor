@@ -4,8 +4,11 @@ import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { DesktopEngineSetup, DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
+import { installPlatformHost, webPlatformHost, type PlatformEngineSection } from '@/lib/platform/host/platformHost';
 import type { SetupProps } from './generalImageWorkspaceTypes';
 import { GeneralImageSetup } from './GeneralImageSetup';
+import { DESKTOP_ENGINE_COPY } from './desktopEngineStart';
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as COPY, generalImageRoutingSummary, generalImageWorkerSummary } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_COPY as SHARED_COPY } from './generalImageCopy';
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
@@ -19,6 +22,7 @@ const source: GeneralImageAsset = { id: 'source', name: 'Original photo', role: 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  installPlatformHost(webPlatformHost);
   generalImageSessionSetup.clear();
   generalImageConnection.paired(worker);
 });
@@ -282,4 +286,131 @@ it.each(['edit', 'summary'] as const)('keeps the request accessible name indepen
   if (mode === 'summary') fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
   const box = screen.getByRole('textbox', { name: COPY.goal });
   expect(box.getAttribute('aria-label')).toBe(COPY.goal);
+});
+
+const DESKTOP_SETUP: DesktopEngineSetup = {
+  runtime: 'bundled', sandbox: 'ready', nativeModels: 'not-configured',
+  planner: { chosen: 'claude-cli', choices: ['claude-cli'] }, keyUse: { openai: false, gemini: false },
+};
+
+function fakeDesktopEngine(status: DesktopEngineState, start: DesktopEngineState = 'starting', setup: DesktopEngineSetup = DESKTOP_SETUP) {
+  let emit = null as ((value: { state: DesktopEngineState }) => void) | null;
+  const token = 'c'.repeat(64);
+  const engine = {
+    status: vi.fn(async () => ({ ok: true as const, value: { state: status } })),
+    start: vi.fn(async () => ({ ok: true as const, value: { state: start } })),
+    stop: vi.fn(async () => ({ ok: true as const, value: { state: 'stopped' as const } })),
+    pairing: vi.fn(async () => ({ ok: true as const, value: { token } })),
+    onChanged: vi.fn((listener: (value: { state: DesktopEngineState }) => void) => { emit = listener; return () => { emit = null; }; }),
+    setup: vi.fn(async () => ({ ok: true as const, value: setup })),
+    configure: vi.fn(async () => ({ ok: true as const, value: setup })),
+    startSandbox: vi.fn(async () => ({ ok: true as const, value: setup })),
+  } satisfies PlatformEngineSection;
+  return {
+    token,
+    engine,
+    emit: (state: DesktopEngineState) => act(async () => { emit?.({ state }); await new Promise(resolve => setTimeout(resolve, 0)); }),
+  };
+}
+
+describe('GeneralImageSetup on desktop', () => {
+  it('hides npm/Terminal text, shows Start Engine, and tucks Engine address behind a closed Advanced disclosure even when addressOpen is requested', async () => {
+    const fake = fakeDesktopEngine('stopped');
+    installPlatformHost({ ...webPlatformHost, engine: fake.engine });
+    const discover = vi.spyOn(generalImageConnection, 'discover').mockResolvedValue();
+    const input = props();
+    const rendered = render(<GeneralImageSetup {...input} addressOpen />);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+
+    const connect = rendered.container.querySelector<HTMLElement>('[data-general-image-step="connect"]')!;
+    expect(connect.textContent).toContain('The image engine isn’t running.');
+    expect(connect.textContent).not.toMatch(/\bnpm\b|Terminal/i);
+    expect(fake.engine.start).not.toHaveBeenCalled();
+    expect(fake.engine.stop).not.toHaveBeenCalled();
+
+    const address = connect.querySelector<HTMLDetailsElement>('details[data-general-image-address="true"]')!;
+    expect(address.open).toBe(false);
+    expect(address.querySelector('summary')?.textContent).toBe('Advanced');
+    expect(address.contains(screen.getByLabelText(COPY.pairingAddress))).toBe(true);
+
+    const startButton = screen.getByRole('button', { name: DESKTOP_ENGINE_COPY.start });
+    await act(async () => { fireEvent.click(startButton); });
+    expect(fake.engine.start).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(DESKTOP_ENGINE_COPY.starting)).toBeTruthy();
+    expect(rendered.container.querySelector('[data-general-image-reconnect]')).toBeNull();
+
+    await fake.emit('running');
+    expect(fake.engine.pairing).toHaveBeenCalledTimes(1);
+    expect(discover).toHaveBeenCalled();
+    const expectedAddress = generalImageSessionAddress()!;
+    expect(expectedAddress).toContain(fake.token);
+    expect(input.onPairingAddressChange).toHaveBeenCalledWith(expectedAddress);
+    expect(input.onPair).not.toHaveBeenCalled();
+
+    rendered.rerender(<GeneralImageSetup {...input} addressOpen pairingAddress={expectedAddress} />);
+    expect(input.onPair).toHaveBeenCalledTimes(1);
+    expect(rendered.container.querySelector('[data-general-image-reconnect]')).toBeNull();
+  });
+
+  it('shows the desktop missing-engine message and Start Engine without npm when engine is not-configured', async () => {
+    const fake = fakeDesktopEngine('not-configured');
+    installPlatformHost({ ...webPlatformHost, engine: fake.engine });
+    const rendered = render(<GeneralImageSetup {...props()} />);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+
+    const connect = rendered.container.querySelector<HTMLElement>('[data-general-image-step="connect"]')!;
+    expect(connect.textContent).toContain('The image engine isn’t running.');
+    expect(connect.textContent).toContain(DESKTOP_ENGINE_COPY['not-configured']);
+    expect(screen.getByRole('button', { name: DESKTOP_ENGINE_COPY.start })).toBeTruthy();
+    expect(connect.textContent).not.toMatch(/\bnpm\b|Terminal/i);
+  });
+
+  it('falls back to Restart GIMPshop to start it on a desktop host without an engine supervisor', () => {
+    installPlatformHost({ ...webPlatformHost, files: { dragOut: vi.fn(), takeOpened: vi.fn(), reveal: vi.fn(), onOpened: vi.fn(() => () => undefined) } });
+    const rendered = render(<GeneralImageSetup {...props()} addressOpen />);
+    const connect = rendered.container.querySelector<HTMLElement>('[data-general-image-step="connect"]')!;
+    expect(connect.textContent).toContain('The image engine isn’t running.');
+    expect(connect.textContent).toContain('Restart GIMPshop to start it.');
+    expect(connect.textContent).not.toMatch(/\bnpm\b|Terminal/i);
+    expect(screen.queryByRole('button', { name: DESKTOP_ENGINE_COPY.start })).toBeNull();
+    const address = connect.querySelector<HTMLDetailsElement>('details[data-general-image-address="true"]')!;
+    expect(address.open).toBe(false);
+    expect(address.querySelector('summary')?.textContent).toBe('Advanced');
+  });
+
+  it('hides npm and Terminal in the reconnect state on desktop', () => {
+    const fake = fakeDesktopEngine('stopped');
+    installPlatformHost({ ...webPlatformHost, engine: fake.engine });
+    generalImageConnection.paired(serviceWorker);
+    generalImageConnection.transportFailed();
+    const rendered = render(<GeneralImageSetup {...props()} />);
+    const reconnect = rendered.container.querySelector<HTMLElement>('[data-general-image-reconnect]')!;
+    expect(reconnect.textContent).toContain('Restart GIMPshop to start it.');
+    expect(reconnect.textContent).not.toMatch(/\bnpm\b|Terminal/i);
+    expect(screen.getByRole('button', { name: COPY.engineReconnect })).toBeTruthy();
+  });
+
+  it('tucks Engine address behind a closed Advanced disclosure in expanded summary mode on desktop', () => {
+    const fake = fakeDesktopEngine('stopped');
+    installPlatformHost({ ...webPlatformHost, engine: fake.engine });
+    const rendered = render(<GeneralImageSetup {...props()} worker={worker} mode="summary" locked />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+    const address = rendered.container.querySelector<HTMLDetailsElement>('details[data-general-image-address="true"]')!;
+    expect(address.open).toBe(false);
+    expect(address.querySelector('summary')?.textContent).toBe('Advanced');
+    expect(address.contains(screen.getByLabelText(COPY.pairingAddress))).toBe(true);
+  });
+
+  it('says the engine is running and offers Connect (not not-running) when the desktop engine is already running unpaired', async () => {
+    const fake = fakeDesktopEngine('running');
+    installPlatformHost({ ...webPlatformHost, engine: fake.engine });
+    const rendered = render(<GeneralImageSetup {...props()} />);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    const connect = rendered.container.querySelector<HTMLElement>('[data-general-image-step="connect"]')!;
+    expect(connect.textContent).toContain(DESKTOP_ENGINE_COPY.running);
+    expect(connect.textContent).not.toContain('The image engine isn’t running.');
+    expect(connect.textContent).not.toMatch(/\bnpm\b|Terminal/i);
+    const controls = connect.querySelector<HTMLElement>('[data-desktop-engine="running"]')!;
+    expect(within(controls).getByRole('button', { name: DESKTOP_ENGINE_COPY.connect })).toBeTruthy();
+  });
 });
