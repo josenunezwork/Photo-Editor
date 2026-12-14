@@ -20,8 +20,11 @@ import { claimProjectVersionWorkLease, getProjectVersionWorkLease, releaseProjec
   subscribeProjectVersionWorkLease } from './projectVersionWorkLease';
 import { SECONDARY } from './projectButtonStyles';
 
-/** Thrown by `reloadLatest` when the person dismissed the permission prompt or the read was called off: not a failure. */
-export class ReloadCancelled extends Error {}
+/**
+ * Thrown by `reloadLatest` when the person dismissed the permission prompt or the read was called off: not a
+ * failure. It keeps the general message so callers that only read `message` see what they saw before.
+ */
+export class ReloadCancelled extends Error { constructor() { super(COPY.reloadFailed); } }
 
 /** The sentence for a Reload Latest rejection, or null when the person called it off. */
 export function reloadFailureMessage(error: unknown): string | null {
