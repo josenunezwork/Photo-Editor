@@ -62,7 +62,7 @@ import {
   toolbarSwapColorsAriaLabel,
   toolbarSwapColorsTooltip,
 } from '@/lib/shell/toolbarColors';
-import { ConfirmDialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ColorSwatch as PickerSwatch, ConfirmDialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { clamp01, hsvToRgb, normalizeHexColor, rgbaToHex, type HsvColor } from '@/lib/color/color';
 import { countNoun, gridText } from '@/lib/shell/copyFormat';
 import { PaletteReviewDialog } from '@/ui/panels/color/PaletteReviewDialog';
@@ -587,42 +587,26 @@ function ColorPanelBody() {
       <div className="grid grid-cols-[72px_1fr] gap-3">
         <div className="relative h-16 rounded border border-border bg-input">
           <Tooltip content={toolbarColorTooltip('background', backgroundColor)} side="bottom">
-            <label
-              aria-label={toolbarColorAriaLabel('background', backgroundColor)}
+            <span
               className={clsx(
-                'focus-ring-within absolute bottom-2 right-2 h-8 w-8 overflow-hidden rounded border',
+                'absolute bottom-2 right-2 grid h-8 w-8 place-items-center rounded border',
                 activeColorTarget === 'background' ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-strong',
               )}
               onClick={() => selectColorTarget('background')}
-              style={{ backgroundColor }}
             >
-              <input
-                aria-label={toolbarColorAriaLabel('background', backgroundColor)}
-                className="h-full w-full cursor-pointer opacity-0"
-                onChange={(event) => { colorEntryController.replaceColor('background', event.currentTarget.value); }}
-                type="color"
-                value={backgroundColor}
-              />
-            </label>
+              <PickerSwatch hideLabel label={toolbarColorAriaLabel('background', backgroundColor)} onChange={(color) => { colorEntryController.replaceColor('background', color); }} value={backgroundColor} />
+            </span>
           </Tooltip>
           <Tooltip content={toolbarColorTooltip('foreground', foregroundColor)} side="bottom">
-            <label
-              aria-label={toolbarColorAriaLabel('foreground', foregroundColor)}
+            <span
               className={clsx(
-                'focus-ring-within absolute left-2 top-2 h-10 w-10 overflow-hidden rounded border',
+                'absolute left-2 top-2 grid h-10 w-10 place-items-center rounded border',
                 activeColorTarget === 'foreground' ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-primary',
               )}
               onClick={() => selectColorTarget('foreground')}
-              style={{ backgroundColor: foregroundColor }}
             >
-              <input
-                aria-label={toolbarColorAriaLabel('foreground', foregroundColor)}
-                className="h-full w-full cursor-pointer opacity-0"
-                onChange={(event) => { colorEntryController.replaceColor('foreground', event.currentTarget.value); }}
-                type="color"
-                value={foregroundColor}
-              />
-            </label>
+              <PickerSwatch hideLabel label={toolbarColorAriaLabel('foreground', foregroundColor)} onChange={(color) => { colorEntryController.replaceColor('foreground', color); }} value={foregroundColor} />
+            </span>
           </Tooltip>
         </div>
         <ColorSpectrumControl

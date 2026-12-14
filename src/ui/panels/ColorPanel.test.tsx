@@ -285,22 +285,27 @@ describe('ColorPanel color editing', () => {
   it('routes native inputs, target buttons, swatches, swap, and reset into the correct store colors', async () => {
     const user = userEvent.setup();
     renderPanel();
-    const foregroundInput = document.querySelector<HTMLInputElement>('input[type="color"][aria-label^="Foreground color"]');
-    const backgroundInput = document.querySelector<HTMLInputElement>('input[type="color"][aria-label^="Background color"]');
+    expect(document.querySelector('input[type="color"]')).toBeNull();
+    const backgroundSwatch = document.querySelector<HTMLElement>('button[data-color-swatch][aria-label^="Background color"]')!;
+    const foregroundSwatch = document.querySelector<HTMLElement>('button[data-color-swatch][aria-label^="Foreground color"]')!;
+    // Opens the in-app picker, types a hex and closes it again.
+    const pickHex = (swatch: HTMLElement, value: string) => {
+      const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+      fireEvent.change(hex, { target: { value } });
+      fireEvent.keyDown(hex, { key: 'Enter' });
+      fireEvent.click(swatch);
+    };
 
-    expect(foregroundInput).not.toBeNull();
-    expect(backgroundInput).not.toBeNull();
-
-    fireEvent.click(backgroundInput as HTMLInputElement);
+    fireEvent.click(backgroundSwatch);
     expect(screen.getByRole('button', { name: /^Select background color target/ }).getAttribute('aria-pressed')).toBe('true');
-    fireEvent.change(backgroundInput as HTMLInputElement, { target: { value: '#123456' } });
+    pickHex(backgroundSwatch, '#123456');
     expect(useEditorStore.getState().backgroundColor).toBe('#123456');
 
     await user.click(screen.getByRole('button', { name: 'Use palette color #EF4444 for background' }));
     expect(useEditorStore.getState().backgroundColor).toBe('#ef4444');
 
-    fireEvent.click(foregroundInput as HTMLInputElement);
-    fireEvent.change(foregroundInput as HTMLInputElement, { target: { value: '#fedcba' } });
+    fireEvent.click(foregroundSwatch);
+    pickHex(foregroundSwatch, '#fedcba');
     expect(useEditorStore.getState().foregroundColor).toBe('#fedcba');
 
     await user.click(screen.getByRole('button', { name: /^Select background color target/ }));
