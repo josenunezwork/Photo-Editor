@@ -153,3 +153,23 @@ describe('cropOrientationLabel', () => {
     expect(cropOrientationLabel(session, preset)).toBe(label);
   });
 });
+
+describe('Custom toggle', () => {
+  it('does not bring back a stale out-of-range alert when Custom is turned off and on', async () => {
+    const user = userEvent.setup();
+    useCropSession.setState({ custom: true });
+    render(<CropSessionOptions restart={vi.fn()} />);
+    const width = screen.getByRole('spinbutton', { name: COPY.customWidth });
+    await user.click(width);
+    fireEvent.change(width, { target: { value: '0' } });
+    fireEvent.blur(width);
+    expect(screen.getByRole('alert')).toBeTruthy();
+
+    const toggle = screen.getByRole('button', { name: COPY.custom });
+    await user.click(toggle);
+    await user.click(toggle);
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('spinbutton', { name: COPY.customWidth }).hasAttribute('aria-invalid')).toBe(false);
+  });
+});
