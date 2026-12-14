@@ -2,7 +2,7 @@ import type { ToolId } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, TOOL_LABELS, TOOL_SHORTCUTS, shortcutAccessibleLabel } from '@/lib/shell/keymap';
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from './healReadout';
-import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
+import { altKeyName, currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
 type ToolHintLayerType = 'adjustment' | 'group' | 'raster';
 
@@ -73,13 +73,7 @@ export interface ToolHintStatusMeta {
   tooltip: string;
 }
 
-/**
- * The modifier key's name as the keyboard prints it: Option on a Mac, Alt
- * elsewhere. "Alt-click" names a key a Mac keyboard does not label.
- */
-export function altKeyName(platform = currentPlatformLabel()): string {
-  return shortcutPlatform(platform) === 'mac' ? 'Option' : 'Alt';
-}
+export { altKeyName };
 
 /**
  * The two routes to a clone or healing source, sized for the status line and

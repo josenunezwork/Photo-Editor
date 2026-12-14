@@ -36,6 +36,16 @@ export function shortcutPlatform(platform = currentPlatformLabel()): ShortcutPla
   return /mac|iphone|ipad|ipod/i.test(platform) ? 'mac' : 'other';
 }
 
+/**
+ * The modifier key's name as the keyboard prints it: Option on a Mac, Alt
+ * elsewhere. "Alt-click" names a key a Mac keyboard does not label. Lives here,
+ * beside the platform test, so editor-core copy (layer rows) can spell it
+ * without importing the tool-hint chunk.
+ */
+export function altKeyName(platform = currentPlatformLabel()): string {
+  return shortcutPlatform(platform) === 'mac' ? 'Option' : 'Alt';
+}
+
 export function shortcutDisplayLabel(shortcut: string, platform = currentPlatformLabel()): string {
   const primaryModifier = shortcutPlatform(platform) === 'mac' ? 'Cmd' : 'Ctrl';
   return shortcut.replace(/\bCmd\b/g, primaryModifier);
