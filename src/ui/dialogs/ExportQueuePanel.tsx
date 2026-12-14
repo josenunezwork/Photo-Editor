@@ -7,7 +7,7 @@ import {
   exportScaleFromHeight, exportScaleFromWidth, exportScaleLabel, exportTargetDimensions,
   MAX_EXPORT_QUEUE_ITEMS, nextFreeExportScale, suggestedExportSuffix,
 } from '@/lib/export/workspace';
-import { DraftNumberInput, NumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { Checkbox, DraftNumberInput, NumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import type { ExportQueueAction, ExportQueueDraft, ExportQueueRow } from './exportWorkspaceModel';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { ExportOptionsDisclosure } from './ExportOptionsDisclosure';
@@ -230,12 +230,11 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
           return (
             <div className={clsx('rounded border px-1.5 py-1', row.error ? 'border-danger bg-danger-surface' : row.id === queue.activeId || deepColor ? 'border-accent-muted bg-active' : 'border-border bg-panel')} key={row.id} role="listitem">
               <div className="grid grid-cols-[28px_minmax(0,1fr)_82px_28px] items-center gap-1 [@media(pointer:coarse)]:grid-cols-[36px_minmax(0,1fr)_82px_28px]">
-                <label className="flex min-h-7 cursor-pointer items-center justify-center rounded hover:bg-hover [@media(pointer:coarse)]:min-h-9">
-                  <input aria-describedby={descriptionId} aria-label={exportActionLabel(exportQueueIncludeLabel(index, row.width, row.height), deepColor ? COPY.deepNative : null)}
-                    checked={row.included} className="focus-ring h-4 w-4 accent-action disabled:cursor-not-allowed disabled:opacity-40"
-                    disabled={deepColor} onChange={(event) => { if (!deepColor) onEdit({ type: 'include', id: row.id, included: event.currentTarget.checked }); }}
-                    title={deepColor ? COPY.deepNative : undefined} type="checkbox" />
-                </label>
+                <span className="flex min-h-7 items-center justify-center [@media(pointer:coarse)]:min-h-9" title={deepColor ? COPY.deepNative : undefined}>
+                  <Checkbox aria-describedby={descriptionId} aria-label={exportActionLabel(exportQueueIncludeLabel(index, row.width, row.height), deepColor ? COPY.deepNative : null)}
+                    checked={row.included} disabled={deepColor} label={null}
+                    onChange={(event) => { if (!deepColor) onEdit({ type: 'include', id: row.id, included: event.currentTarget.checked }); }} />
+                </span>
                 <button aria-describedby={descriptionId} aria-label={exportQueueEditLabel(index, row.width, row.height)} aria-pressed={deepColor || row.id === queue.activeId}
                   className="focus-ring min-h-7 min-w-0 rounded px-1 py-0.5 text-left [@media(pointer:coarse)]:min-h-9" data-export-edit-id={row.id}
                   onClick={() => { if (!deepColor) onEdit({ type: 'select', id: row.id }); }} type="button">

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Check, KeyRound } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -17,7 +17,7 @@ import {
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
-import { Dialog, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { ColorSwatch, Dialog, Switch, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFERENCES_COPY as COPY } from './preferencesCopy';
@@ -185,16 +185,10 @@ export function PreferencesDialog({
                   </Tooltip>
                 );
               })}
-              <label className="ml-1 flex h-6 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded border border-border bg-input px-1.5 [@media(pointer:coarse)]:ml-0 [@media(pointer:coarse)]:min-h-11">
-                <input
-                  aria-label={COPY.customAccent}
-                  className="h-4 w-5 shrink-0 cursor-pointer rounded border border-border bg-transparent p-0 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-                  onChange={(event) => onAccentChange(event.currentTarget.value)}
-                  type="color"
-                  value={appearance.accent}
-                />
+              <span className="ml-1 inline-flex min-w-0 max-w-full items-center gap-1.5 [@media(pointer:coarse)]:ml-0">
+                <ColorSwatch hideLabel label={COPY.customAccent} onChange={onAccentChange} value={appearance.accent} />
                 <span className="min-w-0 truncate font-mono text-[11px] text-muted">{appearance.accent}</span>
-              </label>
+              </span>
             </div>
           </div>
         </section>
@@ -266,14 +260,5 @@ function PreferenceCheck({
   label: string;
   onChange: () => void;
 }) {
-  const descriptionId = useId();
-  return (
-    <label className="flex min-h-8 cursor-pointer items-start gap-2 py-1 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11">
-      <input aria-label={label} aria-describedby={description ? descriptionId : undefined} checked={checked} className="focus-ring mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--accent)]" onChange={onChange} type="checkbox" />
-      <span className="min-w-0">
-        <span className="block leading-4">{label}</span>
-        {description ? <span id={descriptionId} className="block text-[11px] leading-4 text-muted">{description}</span> : null}
-      </span>
-    </label>
-  );
+  return <div><Switch checked={checked} description={description} label={label} onChange={onChange} /></div>;
 }

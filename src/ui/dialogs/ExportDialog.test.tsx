@@ -334,7 +334,10 @@ async function selectValue(
   label: string,
   value: string,
 ) {
-  await user.selectOptions(screen.getByRole('combobox', { name: label }), value);
+  const control = screen.getByRole('combobox', { name: label });
+  // The shared Select renders a trigger button plus Radix's hidden native select; a native control is its own target.
+  const native = control instanceof HTMLSelectElement ? control : control.parentElement?.querySelector('select');
+  await user.selectOptions(native!, value);
 }
 
 async function clickWhenEnabled(user: ReturnType<typeof userEvent.setup>, element: HTMLElement) {
@@ -547,8 +550,7 @@ describe('ExportDialog', () => {
     expect(cancel.closest('footer')!.className).toContain('bg-panel ');
     expect(cancel.closest('footer')!.className).not.toContain('bg-panel-raised');
     const preset = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets });
-    expect([...preset.querySelectorAll('option')].map(option => option.textContent)).not.toContain(EXPORT_FLOW_COPY.presets);
-    expect(preset.querySelector('option[value=""]')!.textContent).toBe(EXPORT_FLOW_COPY.presetPlaceholder);
+    expect(preset.textContent).not.toContain(EXPORT_FLOW_COPY.presets);
   });
 
   it('opens with a fresh queue and no preset selected while retaining an explicitly saved preset', async () => {
@@ -872,7 +874,7 @@ describe('ExportDialog', () => {
 
   it('keeps the preset row wrappable and the size fields on one label column for narrow windows', () => {
     renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
-    const presetRow = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }).closest('label')!;
+    const presetRow = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }).closest('div.flex-wrap')!;
     expect(presetRow.className).toContain('flex-wrap');
     // Long edge is the visible size field, with a read-only W × H read-out beside it.
     const edge = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge });

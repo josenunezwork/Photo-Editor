@@ -1,3 +1,4 @@
+import { Checkbox } from '@/ui/primitives';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { ExportFormat } from '@/lib/export/encode';
 import { EXPORT_COMPANION_FORMATS, type ExportCompanionFormat, type ExportFileDescriptor } from './exportFormatSetModel';
@@ -22,14 +23,11 @@ export function ExportFormatSetPanel({ primary, formats, files, dimensionsAvaila
     <p className="sr-only" id="export-format-set-details">{COPY.details}</p>
     <div className="flex flex-wrap items-center gap-2" title={COPY.details}>
       <span className="rounded border border-accent-muted bg-accent-surface px-2 py-1 text-[11px] text-primary">{exportPrimaryFormatLabel(primary)}</span>
-      {EXPORT_COMPANION_FORMATS.filter((format) => format !== primary).map((format) => <label key={format}
-        className="flex min-h-9 items-center gap-2 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover">
-        <input type="checkbox" checked={formats.includes(format)} disabled={disabled} aria-describedby="export-format-set-details"
-          aria-label={exportCompanionFormatLabel(format) + (disabled ? '. ' + COPY.pending : '')}
-          className="focus-ring h-4 w-4 accent-action disabled:cursor-not-allowed disabled:opacity-40"
-          onChange={(event) => onChange(format, event.currentTarget.checked)} />
-        {exportDeliveryFormatLabel(format)}
-      </label>)}
+      {EXPORT_COMPANION_FORMATS.filter((format) => format !== primary).map((format) => <Checkbox key={format}
+        checked={formats.includes(format)} disabled={disabled} aria-describedby="export-format-set-details"
+        aria-label={exportCompanionFormatLabel(format) + (disabled ? '. ' + COPY.pending : '')}
+        label={exportDeliveryFormatLabel(format)}
+        onChange={(event) => onChange(format, event.currentTarget.checked)} />)}
     </div>
     <h4 className="text-[11px] font-semibold text-primary">{COPY.plan}</h4>
     {error ? <p className="rounded border border-danger bg-danger-surface px-2 py-1 text-[10px] leading-4 text-primary" role="alert">{error}</p> : null}

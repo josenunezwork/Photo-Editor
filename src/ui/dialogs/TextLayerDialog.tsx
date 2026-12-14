@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic } from 'lucide-react';
 
-import { DialogButtons, Dialog, DraftNumberInput, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { ColorSwatch, DialogButtons, Dialog, DraftNumberInput, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { buildFontCatalog, primaryFontFamily } from '@/lib/shell/fontCatalog';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
 import type { TextContent } from '@/model/Layer';
@@ -221,15 +221,10 @@ export function TextLayerDialog({
         </div>
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
           <span className="text-[11px] text-muted">Color</span>
-          <label className="flex h-8 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary">
-            <input
-              className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0"
-              onChange={(event) => onColorChange(event.currentTarget.value)}
-              type="color"
-              value={color}
-            />
+          <span className="inline-flex h-8 items-center gap-2 text-[12px] text-secondary">
+            <ColorSwatch hideLabel label="Color" onChange={onColorChange} value={color} />
             <span className="font-mono text-[11px] uppercase">{color}</span>
-          </label>
+          </span>
         </div>
         {clampNotice ? (
           <p aria-atomic="true" aria-live="polite" className="numeric text-[11px] leading-4 text-secondary" role="status">
