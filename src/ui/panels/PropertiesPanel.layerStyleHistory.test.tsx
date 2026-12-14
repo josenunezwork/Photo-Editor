@@ -20,7 +20,11 @@ import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
   persistInspectorDisclosurePrefs,
 } from '@/lib/shell/panelDock';
-import { useEditorStore } from '@/state/editorStore';
+import {
+  documentMatchesHistoryCheckpoint,
+  registerPendingRasterCommit,
+  useEditorStore,
+} from '@/state/editorStore';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { TooltipProvider } from '@/ui/primitives';
@@ -322,6 +326,92 @@ describe('Inspector layer-style colour gesture vs interleaved history', () => {
     act(() => useEditorStore.getState().undo());
     expect(opacity()).toBe(0.5);
     expect(shadowColor()).toBe('#330000');
+  });
+});
+
+/**
+ * A raster commit still pending (async PBO readback) when a colour tick lands is flushed onto
+ * History inside the tick's command. The tick's undo must stop at the post-flush document, never
+ * at the pre-flush one, or a single Undo silently deletes the flushed stroke (agy-neon round 2).
+ */
+describe('Inspector layer-style colour gesture vs pending raster commits', () => {
+  function activeLayerName(): string {
+    const s = useEditorStore.getState();
+    return s.document!.layers.find((l) => l.id === s.document!.activeLayerId)!.name;
+  }
+
+  it('undo of the first tick keeps a raster commit flushed by that tick', () => {
+    renderInspectorWithDropShadow();
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+    let flushedDoc = null as ReturnType<typeof useEditorStore.getState>['document'];
+    const unregister = registerPendingRasterCommit(() => {
+      useEditorStore.getState().setLayerName(layerId, 'Stroke');
+      flushedDoc = useEditorStore.getState().document;
+    });
+    try {
+      pickTicks(colorInput(), ['#110000']);
+    } finally {
+      unregister();
+    }
+
+    expect(flushedDoc).not.toBeNull();
+    expect(activeLayerName()).toBe('Stroke');
+    expect(shadowColor()).toBe('#110000');
+    expect(styleHistoryLabels()).toEqual(['Rename layer', 'Drop Shadow Color']);
+
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#000000');
+    expect(activeLayerName()).toBe('Stroke');
+    expect(useEditorStore.getState().document).toBe(flushedDoc);
+  });
+
+  it('undo of the first tick keeps a flushed brush-stroke checkpoint', () => {
+    renderInspectorWithDropShadow();
+    let postStrokeDoc = null as ReturnType<typeof useEditorStore.getState>['document'];
+    const unregister = registerPendingRasterCommit(() => {
+      useEditorStore.getState().commitCompletedResourceCommand('Brush stroke', () => {}, () => {});
+      postStrokeDoc = useEditorStore.getState().document;
+    });
+    try {
+      pickTicks(colorInput(), ['#110000']);
+    } finally {
+      unregister();
+    }
+
+    expect(postStrokeDoc).not.toBeNull();
+    expect(styleHistoryLabels()).toEqual(['Brush stroke', 'Drop Shadow Color']);
+
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#000000');
+    expect(documentMatchesHistoryCheckpoint(useEditorStore.getState().document, postStrokeDoc)).toBe(true);
+    expect(useEditorStore.getState().document).toBe(postStrokeDoc);
+  });
+
+  it('a raster commit queued mid-gesture ends the gesture: one undo reverts only the second tick', () => {
+    renderInspectorWithDropShadow();
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+    const input = colorInput();
+    pickTicks(input, ['#110000']);
+    expect(shadowColor()).toBe('#110000');
+
+    let flushedDoc = null as ReturnType<typeof useEditorStore.getState>['document'];
+    const unregister = registerPendingRasterCommit(() => {
+      useEditorStore.getState().setLayerName(layerId, 'Stroke');
+      flushedDoc = useEditorStore.getState().document;
+    });
+    try {
+      pickTicks(input, ['#220000']);
+    } finally {
+      unregister();
+    }
+
+    expect(flushedDoc).not.toBeNull();
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color', 'Rename layer', 'Drop Shadow Color']);
+
+    act(() => useEditorStore.getState().undo());
+    expect(activeLayerName()).toBe('Stroke');
+    expect(shadowColor()).toBe('#110000');
+    expect(useEditorStore.getState().document).toBe(flushedDoc);
   });
 });
 
