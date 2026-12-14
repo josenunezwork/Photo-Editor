@@ -85,4 +85,18 @@ describe('Align Layers consumed visit', () => {
       expect([canvasCard().getAttribute('aria-checked'), selectionCard().getAttribute('aria-checked')], `phase=${phase}`).toEqual(['false', 'true']);
     }
   });
+
+  it('disables the Reference radios for keyboard and assistive tech once the visit is consumed', () => {
+    const baseProps: LayerAlignmentWorkspaceProps = { bindContent: () => {}, documentName: 'scene', message: '', onApply: vi.fn(), onClose: () => {},
+      onPresent: () => true, phase: 'ready', review: review({ bounds: { canvas: { x: 0, y: 0, w: 100, h: 80 }, selection: { x: 10, y: 10, w: 50, h: 40 } } }) };
+    const { rerender } = render(<LayerAlignmentWorkspace {...baseProps} />);
+    const refGroup = () => screen.getByRole('radiogroup', { name: COPY.reference });
+    const canvasCard = () => within(refGroup()).getByRole('radio', { name: new RegExp(COPY.targets.canvas) });
+    const selectionCard = () => within(refGroup()).getByRole('radio', { name: new RegExp(COPY.targets.selection) });
+    fireEvent.click(selectionCard());
+    rerender(<LayerAlignmentWorkspace {...baseProps} phase="retired" />);
+    const disabled = (el: HTMLElement) => el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true' || Boolean(el.closest('[inert]'));
+    expect([disabled(canvasCard()), disabled(selectionCard())]).toEqual([true, true]);
+    expect(selectionCard().getAttribute('aria-checked')).toBe('true');
+  });
 });

@@ -106,10 +106,10 @@ export function LayerAlignmentWorkspace({ review, documentName, phase, message, 
               label={COPY.members(review.members.length)} max={STRIP_MAX} total={review.members.length} />
           </section>
           <div className="space-y-2">
-            {/* Choices stay enabled so the chosen one remains checked after the visit is consumed; dispatch is guarded by enabled. */}
-            <div className={enabled ? undefined : 'pointer-events-none opacity-60'}>
+            {/* Choices stay unlocked so the chosen one remains checked after the visit is consumed; the fieldset disables them for keyboard and assistive tech. */}
+            <fieldset className={enabled ? 'min-w-0' : 'min-w-0 pointer-events-none opacity-60'} disabled={!enabled}>
               <DialogChoiceCards choices={choices} label={COPY.reference} onChange={(value) => { if (enabled && !composingRef.current) setTarget(value); }} value={target} />
-            </div>
+            </fieldset>
             <p className="text-[12px] text-secondary" id={fieldId + '-selection'}>{bounds ? COPY.bounds(bounds.x, bounds.y, bounds.w, bounds.h)
               : target === 'selection' ? COPY.selectionUnavailable : COPY.canvasUnavailable}</p>
           </div>
