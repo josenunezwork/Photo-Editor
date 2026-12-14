@@ -564,11 +564,10 @@ function bindDocumentStep(
     const scaled = keepFont ? recorded : boundFontSizeV1(recorded, longest, binding, reference);
     const fontSize = Math.min(RECORDED_MAX_TEXT_PX, scaled);
     // A capped font is narrower than the anchor's box: it is aligned by its own width.
-    const anchored = binding.kind === 'anchor' && fontSize < scaled && reference.width > 0
-      ? { ...binding, size: (longest * fontSize * GLYPH_WIDTH) / reference.width }
-      : binding;
-    const placed = anchored.kind === 'anchor'
-      ? placeAnchoredV1(anchored, reference)
+    const placed = binding.kind === 'anchor'
+      ? placeAnchoredV1(fontSize < scaled && reference.width > 0
+        ? { ...binding, size: (longest * fontSize * GLYPH_WIDTH) / reference.width }
+        : binding, reference)
       : (() => { const box = boxOn(binding, reference); return { x: box.x, y: box.y, width: box.width }; })();
     const box = { x: placed.x, y: placed.y, width: longest * fontSize * GLYPH_WIDTH, height: fontSize * 1.25 * lines.length };
     if (fontSize < RECORDED_MIN_TEXT_PX || !insideCanvas(box, size)) {
