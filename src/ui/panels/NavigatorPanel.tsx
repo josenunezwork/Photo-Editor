@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useId, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 import { Layers3, Maximize2, Scan } from 'lucide-react';
 
@@ -44,20 +44,24 @@ function NavigatorActionButton({
   disabled,
   label,
   onClick,
+  reason,
   tooltip,
 }: {
   children: ReactNode;
   disabled: boolean;
   label: string;
   onClick: () => void;
+  reason: string;
   tooltip: string;
 }) {
+  const reasonId = useId();
   const className = 'focus-ring inline-flex h-7 min-w-0 items-center justify-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary';
 
   if (disabled) {
     return (
-      <Tooltip content={tooltip} side="top">
+      <Tooltip content={reason} side="top">
         <span
+          aria-describedby={reasonId}
           aria-disabled="true"
           aria-label={label}
           className={className + ' cursor-not-allowed opacity-40 hover:bg-input hover:text-secondary'}
@@ -65,6 +69,7 @@ function NavigatorActionButton({
           tabIndex={0}
         >
           {children}
+          <span className="sr-only" id={reasonId}>{reason}</span>
         </span>
       </Tooltip>
     );
@@ -111,24 +116,23 @@ export function NavigatorPanel() {
   };
   const canFitSelection = hasDocument && selectionBounds !== null;
   const canFitLayer = hasDocument && activeLayer !== null && activeLayer.type !== 'group' && activeLayer.size.w > 0 && activeLayer.size.h > 0;
-  const fitSelectionMeta = canFitSelection
-    ? {
-      label: 'Fit Navigator view to selection',
-      tooltip: 'Fit the canvas view to the active selection',
-    }
-    : {
-      label: 'Make a selection to fit Navigator view to selection',
-      tooltip: hasDocument ? 'Make a selection before fitting the Navigator view to it.' : 'Open or create a document before fitting the Navigator view to a selection.',
-    };
-  const fitLayerMeta = canFitLayer
-    ? {
-      label: 'Fit Navigator view to active layer',
-      tooltip: 'Fit the canvas view to the active layer bounds',
-    }
-    : {
-      label: 'Select a non-group layer to fit Navigator view to layer',
-      tooltip: hasDocument ? 'Select a raster, text, or adjustment layer before fitting the Navigator view to it.' : 'Open or create a document before fitting the Navigator view to a layer.',
-    };
+  const fitSelectionMeta = {
+    label: 'Fit view to selection',
+    reason: hasDocument ? 'Make a selection first.' : 'Open or create a document first.',
+    tooltip: 'Zoom to fit the selection',
+  };
+  const fitLayerReason = !hasDocument
+    ? 'Open or create a document first.'
+    : activeLayer === null
+      ? 'There is no layer to fit.'
+      : activeLayer.type === 'group'
+        ? 'Groups have no bounds of their own; pick a layer inside it.'
+        : 'This layer is empty.';
+  const fitLayerMeta = {
+    label: 'Fit view to layer',
+    reason: fitLayerReason,
+    tooltip: 'Zoom to fit the active layer',
+  };
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -418,6 +422,7 @@ export function NavigatorPanel() {
               disabled={!canFitSelection}
               label={fitSelectionMeta.label}
               onClick={fitSelection}
+              reason={fitSelectionMeta.reason}
               tooltip={fitSelectionMeta.tooltip}
             >
               <Scan aria-hidden="true" className="h-3.5 w-3.5" />
@@ -427,6 +432,7 @@ export function NavigatorPanel() {
               disabled={!canFitLayer}
               label={fitLayerMeta.label}
               onClick={fitActiveLayer}
+              reason={fitLayerMeta.reason}
               tooltip={fitLayerMeta.tooltip}
             >
               <Layers3 aria-hidden="true" className="h-3.5 w-3.5" />
