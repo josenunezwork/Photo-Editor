@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sessionCropRect, useCropSession } from '@/tools/cropSession';
 import { cropActionStripCopy as COPY } from '@/ui/canvas/overlay/cropActionStripCopy';
 
-import { CropSessionOptions } from './CropSessionOptions';
+import { CropSessionOptions, cropOrientationLabel } from './CropSessionOptions';
+import { cropSessionOptionsCopy as WORDS } from './cropSessionOptionsCopy';
 
 const initialSession = useCropSession.getState();
 const canvas = { width: 1000, height: 1000 };
@@ -39,8 +40,6 @@ describe.each([
     { name: 'equivalent text', values: [`${initial}.0`] },
     { name: 'an edit reverted to the initial value', values: [`${changed}`, `${initial}`] },
     { name: 'a blank field after typing a different value', values: [`${changed}`, ''] },
-    { name: 'a value below the minimum', values: ['0'] },
-    { name: 'a value above the maximum', values: ['10001'] },
   ])('keeps the refined frame and tab order after $name', async ({ values }) => {
     const user = userEvent.setup();
     const { field, nextControl, blur, restart, currentFrame } = renderOptions();
@@ -73,5 +72,84 @@ describe.each([
     expect(restart).toHaveBeenCalledTimes(1);
     const { w, h } = currentFrame();
     expect(w / h).toBeCloseTo(flipped ? changed / 3 : changed / 2);
+  });
+
+  it.each(['0', '10001', '-3'])('keeps %s with a visible reason and does not commit on blur or Enter', async (value) => {
+    const user = userEvent.setup();
+    const { field, restart, currentFrame } = renderOptions();
+
+    await user.click(field);
+    fireEvent.change(field, { target: { value } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(screen.getByRole('alert').textContent).toBe(WORDS.outOfRange);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    await user.tab();
+
+    expect(field.value).toBe(value);
+    expect(screen.getByRole('alert').textContent).toBe(WORDS.outOfRange);
+    expect(restart).not.toHaveBeenCalled();
+    expect(currentFrame()).toBe(refined);
+    expect(useCropSession.getState()[key]).toBe(initial);
+
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(field.valueAsNumber).toBe(initial);
+  });
+
+  it('commits once on Enter without the key reaching a parent listener', async () => {
+    const user = userEvent.setup();
+    const { field, restart, currentFrame } = renderOptions();
+    const windowKeys = vi.fn();
+    window.addEventListener('keydown', windowKeys);
+    try {
+      await user.click(field);
+      await user.clear(field);
+      await user.type(field, `${changed}{Enter}`);
+
+      expect(useCropSession.getState()[key]).toBe(changed);
+      expect(restart).toHaveBeenCalledTimes(1);
+      const { w, h } = currentFrame();
+      expect(w / h).toBeCloseTo(flipped ? changed / 3 : changed / 2);
+      await user.tab();
+      expect(restart).toHaveBeenCalledTimes(1);
+      expect(windowKeys.mock.calls.filter(([event]) => (event as KeyboardEvent).key === 'Enter')).toHaveLength(0);
+    } finally {
+      window.removeEventListener('keydown', windowKeys);
+    }
+  });
+
+  it('restores the field on Escape without committing or bubbling', async () => {
+    const user = userEvent.setup();
+    const { field, restart } = renderOptions();
+    const windowKeys = vi.fn();
+    window.addEventListener('keydown', windowKeys);
+    try {
+      await user.click(field);
+      await user.clear(field);
+      await user.type(field, `${changed}{Escape}`);
+      expect(field.valueAsNumber).toBe(initial);
+      await user.tab();
+      expect(restart).not.toHaveBeenCalled();
+      expect(useCropSession.getState()[key]).toBe(initial);
+      expect(windowKeys.mock.calls.filter(([event]) => (event as KeyboardEvent).key === 'Escape')).toHaveLength(0);
+    } finally {
+      window.removeEventListener('keydown', windowKeys);
+    }
+  });
+});
+
+describe('cropOrientationLabel', () => {
+  const custom = { custom: true, width: 4, height: 3, flipped: false };
+  it.each([
+    [custom, 'free', 'Now 4 : 3 landscape'],
+    [{ ...custom, flipped: true }, 'free', 'Now 3 : 4 portrait'],
+    [{ ...custom, width: 2, height: 2 }, 'free', 'Now 2 : 2 square'],
+    [{ ...custom, width: 1.333333 }, 'free', 'Now 1.33 : 3 portrait'],
+    [{ ...custom, custom: false }, '16:9', 'Now 16 : 9 landscape'],
+    [{ ...custom, custom: false, flipped: true }, '16:9', 'Now 9 : 16 portrait'],
+    [{ ...custom, custom: false }, 'free', WORDS.freeRatio],
+    [{ ...custom, custom: false, flipped: true }, 'original', WORDS.originalRatioTurned],
+  ] as const)('%o with %s reads %s', (session, preset, label) => {
+    expect(cropOrientationLabel(session, preset)).toBe(label);
   });
 });
