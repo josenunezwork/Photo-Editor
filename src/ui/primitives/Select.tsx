@@ -174,9 +174,15 @@ export function Select({
   // Inside a form Radix also renders a hidden native <select> whose options come from the mounted items. Until the
   // list first opens it has none, so a value set by code (a preset) makes it echo a change event carrying some other
   // value, which reverted Export Image's Format and read as "Modified settings". With no items mounted no person can
-  // pick anything, so any change reported then is that echo.
+  // pick anything, so any change reported then is that echo. The echo also fires after the list has opened, when code
+  // selects an option added in the same render or a value the list does not offer; it then carries ''. Radix items
+  // cannot have an empty value, so an empty change is always that echo unless a caller really offers ''.
   const showItemsRef = useRef(showItems);
   showItemsRef.current = showItems;
+  const offersEmptyRef = useRef(false);
+  offersEmptyRef.current =
+    options.some((option) => option.value === '') ||
+    groups.some((group) => group.options.some((option) => option.value === ''));
 
   const handleOpenChange = useCallback(
     (open: boolean) => {
@@ -194,6 +200,7 @@ export function Select({
   const handleValueChange = useCallback(
     (nextValue: string) => {
       if (!showItemsRef.current) return;
+      if (nextValue === '' && !offersEmptyRef.current) return;
       clearPreview();
       onChange?.(nextValue);
     },
