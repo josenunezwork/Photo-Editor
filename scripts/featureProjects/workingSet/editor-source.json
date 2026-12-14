@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "eb0259b9a8a9fe21a68713e58415a920fa7c4459",
-  "editorRevision": "eb0259b9a8a9fe21a68713e58415a920fa7c4459",
+  "qualifiedBase": "3d31291af80c0c9af026a8fcc879499876b0d4da",
+  "editorRevision": "3d31291af80c0c9af026a8fcc879499876b0d4da",
   "files": [
     {
       "path": "index.html",
@@ -17616,8 +17616,8 @@
     },
     {
       "path": "src/ui/primitives/Select.tsx",
-      "sha256": "6ab76e5be3994542b8c6f552f3d19ea3ae72ca6f2e6e3879671030eb22b23798",
-      "bytes": 15361
+      "sha256": "8d26c4b910cf25394eec3a5769c4fda8bfa15f7aeb990e6a679559cf32a5e33e",
+      "bytes": 16085
     },
     {
       "path": "src/ui/primitives/Separator.tsx",
@@ -17641,8 +17641,8 @@
     },
     {
       "path": "src/ui/primitives/TooltipIconButton.tsx",
-      "sha256": "7537f56716e2413854aa4759250b154f20705ea8b6ba010687830a59ecdbe207",
-      "bytes": 1462
+      "sha256": "d27721ec81df573aec75bf081c03b0210201a1875ea74c9accaf485785b11450",
+      "bytes": 1674
     },
     {
       "path": "src/ui/primitives/confirmDialogCopy.ts",
