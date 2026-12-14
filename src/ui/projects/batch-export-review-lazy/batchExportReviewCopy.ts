@@ -274,7 +274,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   whereDownloadsRefused: (limit: number) => `Downloads (only for ${countNoun(limit, 'photo')} or fewer)`,
   whereDownloadsResumeRefused: 'Downloads (not for finishing an export)',
   whereFolderRefused: 'Folder… (this browser can’t save to a folder)',
-  zip: (count: number) => `Download ${countNoun(count, 'Photo', 'Photos')}`,
+  zip: (count: number) => `Download ${countNoun(count, 'Photo', 'Photos')} as ZIP`,
   folderError: 'Could not open that folder for writing. Try another folder or download a ZIP.',
   keptScopeChanged: 'The kept photos changed while choosing a folder. Review the photos before exporting.',
   resumeFolderHelp: 'Choose the same folder to finish the export. Files already saved stay there.',

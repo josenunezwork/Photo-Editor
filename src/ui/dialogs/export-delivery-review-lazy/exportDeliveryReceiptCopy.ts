@@ -26,7 +26,7 @@ export const EXPORT_DELIVERY_RECEIPT_COPY = {
   description: 'Description',
   metadata: 'Metadata',
   noMetadata: 'No metadata included',
-  noLimit: 'Per-file byte limit: Unlimited',
+  noLimit: 'No file-size limit',
   finished: 'Finished',
   stopped: 'Stopped between files',
   failed: 'Ended with an error',
@@ -47,6 +47,6 @@ export const exportReceiptFileSettings = (file: ExportDeliveryReceiptFile) =>
     + ' · Background: ' + file.background + (file.quality === undefined ? '' : ' · Quality: ' + Math.round(file.quality * 100).toString() + '%')
     + ' · Scale: ' + (file.scale * 100).toString() + '%' + (file.suffix ? ' · Suffix: “' + file.suffix + '”' : '');
 export const exportReceiptByteLimit = (maximum: number | undefined) => maximum === undefined
-  ? EXPORT_DELIVERY_RECEIPT_COPY.noLimit : 'Per-file byte limit: ' + countNoun(maximum, 'byte');
+  ? EXPORT_DELIVERY_RECEIPT_COPY.noLimit : 'Files up to ' + countNoun(maximum, 'byte');
 export const exportReceiptFileCount = (total: number, queued: number) =>
   countNoun(total, 'file') + ' chosen · ' + countNoun(queued, 'file') + ' prepared. Files you didn’t choose aren’t included.';
