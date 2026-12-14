@@ -166,7 +166,7 @@ describe('dialog name inputs', () => {
     }
   });
 
-  it('labels and focuses the text-layer name input and names its numeric controls', async () => {
+  it('labels the text-layer name input, opens in the Text box, and names its numeric controls', async () => {
     renderDialog(
       <TextLayerDialog
         align="left"
@@ -195,7 +195,9 @@ describe('dialog name inputs', () => {
       />,
     );
 
-    await expectNamedInputToReceiveFocus('Name');
+    // Focus opens in the Text box (typing there used to rename the layer); Name stays labelled.
+    await expectNamedInputToReceiveFocus('Text');
+    expect(screen.getByRole('textbox', { name: 'Name' })).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel })).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.lineHeightInputLabel })).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel })).toBeTruthy();
