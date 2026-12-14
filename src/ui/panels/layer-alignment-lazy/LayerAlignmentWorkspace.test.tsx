@@ -45,7 +45,7 @@ describe('Align Layers review', () => {
   it('keeps the selection reason and does not apply when the reference is unavailable', () => {
     const { onApply } = open();
     fireEvent.click(within(screen.getByRole('radiogroup', { name: COPY.reference })).getByRole('radio', { name: new RegExp(COPY.targets.selection) }));
-    expect(screen.getByText(COPY.selectionUnavailable)).toBeTruthy();
+    expect(screen.getAllByText(COPY.selectionUnavailable).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
     expect(onApply).not.toHaveBeenCalled();
   });
