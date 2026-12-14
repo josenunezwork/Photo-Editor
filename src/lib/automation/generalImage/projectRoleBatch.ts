@@ -46,18 +46,28 @@ export function projectRoleToneSet(method: ProjectRoleMethod, photoIds: readonly
   return summarizeRoleProgramToneSet(method.program, createFallbackCataloguePorts('browser-only'), photoIds.length, photos);
 }
 
+async function renderApprovedWithSource(method: ProjectRoleMethod, photoId: string,
+  read: ProjectRolePhotoReader, setSummary?: CatalogueSetSummary): Promise<{ source: Raster | null; result: ProjectRolePhoto }> {
+  const input = await read(photoId).catch(() => null);
+  if (!input) return { source: null, result: holdProjectRolePhoto(photoId, ['source-unavailable']) };
+  const result = await runProjectRoleMethodPhoto(method, { photoId, ...input, ...(setSummary ? { setSummary } : {}) })
+    .catch(() => holdProjectRolePhoto(photoId, ['render-unavailable']));
+  return { source: input.source, result };
+}
+
 /** `setSummary` is the run's summary (the row's), so a review matches the batch that produced the row. */
 export async function renderApprovedRolePhoto(method: ProjectRoleMethod, photoId: string,
   read: ProjectRolePhotoReader, setSummary?: CatalogueSetSummary): Promise<ProjectRolePhoto> {
-  const input = await read(photoId).catch(() => null);
-  if (!input) return holdProjectRolePhoto(photoId, ['source-unavailable']);
-  return runProjectRoleMethodPhoto(method, { photoId, ...input, ...(setSummary ? { setSummary } : {}) })
-    .catch(() => holdProjectRolePhoto(photoId, ['render-unavailable']));
+  return (await renderApprovedWithSource(method, photoId, read, setSummary)).result;
 }
 
-/** Delivers at most one raster at a time; the held disposition carries reasons but no writable result. */
+/**
+ * Delivers one row at a time with its output raster and the source it was rendered from (so a review can make its
+ * thumbnails without rendering again); both are dropped after `visit`. The held disposition carries reasons but no
+ * writable result.
+ */
 export async function runProjectRoleBatch(method: ProjectRoleMethod, photoIds: readonly string[], read: ProjectRolePhotoReader,
-  visit: (row: ProjectRoleBatchRow, raster: Raster | null) => Promise<void> | void,
+  visit: (row: ProjectRoleBatchRow, raster: Raster | null, source: Raster | null) => Promise<void> | void,
   signal?: AbortSignal): Promise<void> {
   if (photoIds.length > MAX_ROLE_METHOD_PHOTOS || new Set(photoIds).size !== photoIds.length) {
     throw new Error('A method batch requires up to 300 distinct photos.');
@@ -72,12 +82,13 @@ export async function runProjectRoleBatch(method: ProjectRoleMethod, photoIds: r
   });
   for (const photoId of photoIds) {
     signal?.throwIfAborted();
-    const result = toneSetFailed ? holdProjectRolePhoto(photoId, ['tone-set-unavailable'])
-      : await renderApprovedRolePhoto(method, photoId, read, setSummary);
+    const { source, result } = toneSetFailed
+      ? { source: null, result: holdProjectRolePhoto(photoId, ['tone-set-unavailable']) }
+      : await renderApprovedWithSource(method, photoId, read, setSummary);
     signal?.throwIfAborted();
     await visit({ photoId, confidence: result.confidence,
       output: result.raster ? { sourceDigest: result.sourceDigest, outputDigest: result.outputDigest } : null,
-      ...(setSummary ? { setSummary } : {}) }, result.raster);
+      ...(setSummary ? { setSummary } : {}) }, result.raster, source);
   }
 }
 
