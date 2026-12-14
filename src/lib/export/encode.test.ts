@@ -717,9 +717,9 @@ describe('encodePixelsToBlob square export and codec truth', () => {
   });
 
   it('keeps white opaque square bars for a flattening format', async () => {
-    const { default: decodeJpeg } = await import('jpeg-js/lib/decoder.js');
+    const { decode: decodeJpeg } = await import('jpeg-js');
     const blob = await encodePixelsToBlob(opaqueFourByTwo(), { format: 'jpeg', squareSize: 4, quality: 1, omitColorProfile: true });
-    const decoded = decodeJpeg(new Uint8Array(await blob.arrayBuffer()), { useTArray: true });
+    const decoded = decodeJpeg(new Uint8Array(await blob.arrayBuffer()), { useTArray: true, formatAsRGBA: true });
     expect([decoded.width, decoded.height]).toEqual([4, 4]);
     expect(decoded.data[3]).toBe(255);
     expect(decoded.data[0]).toBeGreaterThan(240);
