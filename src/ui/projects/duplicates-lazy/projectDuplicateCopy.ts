@@ -3,6 +3,8 @@ import { formatBytes } from '@/lib/document/documentStats';
 
 export const PROJECT_DUPLICATE_COPY = {
   title: 'Find Duplicates',
+  subtitle: (project: string, count: number) => `${project} · ${countNoun(count, 'photo')}`,
+  cancel: 'Cancel',
   checking: (done: number, total: number) => `Checking photos… ${done} of ${total}`,
   empty: 'No duplicates found.',
   failed: 'Couldn’t check this project.',

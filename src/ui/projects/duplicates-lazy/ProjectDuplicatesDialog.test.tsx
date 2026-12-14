@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives';
-import { ProjectDuplicatesDialog } from './ProjectDuplicatesDialog';
+import { DUPLICATES_NARROW_WIDTH_CLASS, DUPLICATES_WIDE_WIDTH_CLASS, ProjectDuplicatesDialog } from './ProjectDuplicatesDialog';
 import type { DuplicatePhoto } from './duplicateGroups';
 import { PROJECT_DUPLICATE_COPY as COPY } from './projectDuplicateCopy';
 import { scanProjectDuplicates } from './projectDuplicateScan';
@@ -135,4 +135,23 @@ it('sets nothing when closing the dialog aborts a check that then fails', async 
   expect(screen.queryByRole('alert')).toBeNull();
   expect(errors).not.toHaveBeenCalled();
   expect(scanProjectDuplicates).toHaveBeenCalledTimes(1);
+});
+
+it('sizes to its content: narrow for the one-line states, wide only when photo rows show', async () => {
+  const keeper = photo('keeper'), copy = photo('copy');
+  const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [keeper.ref, copy.ref] };
+  vi.mocked(scanProjectDuplicates).mockResolvedValueOnce({ groups: [], unavailable: 0 });
+  const { unmount } = render(<TooltipProvider><ProjectDuplicatesDialog project={project} busy={false} onClose={vi.fn()} onRemove={vi.fn()} /></TooltipProvider>);
+  const empty = await screen.findByRole('dialog', { name: COPY.title });
+  expect(within(empty).getByText(COPY.subtitle('Catalogue', 2))).toBeTruthy();
+  expect((await within(empty).findByRole('status')).textContent).toBe(COPY.empty);
+  expect(empty.className).toContain(DUPLICATES_NARROW_WIDTH_CLASS);
+  expect(empty.className).not.toContain('1040px');
+  unmount();
+  vi.mocked(scanProjectDuplicates).mockResolvedValueOnce({ groups: [[keeper, copy]], unavailable: 0 });
+  render(<TooltipProvider><ProjectDuplicatesDialog project={project} busy={false} onClose={vi.fn()} onRemove={vi.fn()} /></TooltipProvider>);
+  const filled = await screen.findByRole('dialog', { name: COPY.title });
+  await within(filled).findByRole('region');
+  expect(filled.className).toContain(DUPLICATES_WIDE_WIDTH_CLASS);
+  expect(within(filled).getAllByRole('button').filter(button => button.className.includes('bg-danger-action'))).toHaveLength(1);
 });

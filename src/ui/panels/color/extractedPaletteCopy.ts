@@ -1,6 +1,7 @@
 export const EXTRACTED_PALETTE_WORKFLOW_COPY = {
   title: 'Extract Image Palette',
-  description: 'Pick colors from the image, choose which to keep, and check the Saved palette before adding them.',
+  description: 'Pick colors from the open image',
+  subtitle: (documentName: string) => `From “${documentName}”`,
   launch: 'Extract palette from image',
   tooltip: 'Extract image colors to review before adding them to Saved',
   loading: 'Loading palette review… Cancel leaves the Saved palette unchanged.',
