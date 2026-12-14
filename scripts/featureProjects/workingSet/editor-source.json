@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9ae36c3258ec04af0d0ac1de2889e8cda956ce19",
-  "editorRevision": "9ae36c3258ec04af0d0ac1de2889e8cda956ce19",
+  "qualifiedBase": "2df26c93a2d8399a341dd0cc1dcc476ae601eba0",
+  "editorRevision": "2df26c93a2d8399a341dd0cc1dcc476ae601eba0",
   "files": [
     {
       "path": "index.html",
@@ -13751,8 +13751,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "d85186729dfd138236b3edb4408917080a0ad7eb03eb458c7c46a50f9017cfbb",
-      "bytes": 567356
+      "sha256": "787ec9549b4c7da7f9a5b06052c919787117c07ff11338219ff538a5a4158dc3",
+      "bytes": 567197
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -14521,8 +14521,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/NotificationCenter.tsx",
-      "sha256": "6800190c1facd45f93b97e0b47c8d4ade83e18f38c777639fd34e4432f282e7c",
-      "bytes": 16020
+      "sha256": "e7a0d5044be44742d508e461fe99e15d4b5b3b8f4a6cf13a48c0e0ea2a8290d1",
+      "bytes": 19439
     },
     {
       "path": "src/ui/canvas/overlay/PerfHud.tsx",
