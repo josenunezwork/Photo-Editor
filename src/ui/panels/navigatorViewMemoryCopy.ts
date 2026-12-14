@@ -7,7 +7,7 @@ export const navigatorViewMemoryCopy = {
   return: 'Return to View',
   forget: 'Forget View',
   empty: 'Remember this view, explore, then return.',
-  temporary: 'Kept until you leave Navigator. It saves the place, not the pixels.',
+  temporary: 'Forgotten when you leave Navigator.',
   rememberTooltip: 'Remember the current zoom and canvas centre',
   replaceTooltip: 'Remember the current view instead',
   returnTooltip: 'Return to the remembered zoom and document point',

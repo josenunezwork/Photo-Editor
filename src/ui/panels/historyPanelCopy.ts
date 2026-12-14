@@ -3,7 +3,7 @@
 import { historyStateLabel } from '@/lib/history/historySummary';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-export const HISTORY_BOOKMARKS_HEADING = 'History bookmarks';
+export const HISTORY_BOOKMARKS_HEADING = 'Bookmarks';
 
 export const HISTORY_SEARCH_RESULT_HINT = '↓ Focus a result';
 export const HISTORY_SEARCH_LABEL = 'Search history';
@@ -38,7 +38,7 @@ export function historySnapshotMatchCount(matching: number, total: number): stri
 }
 
 export function historySnapshotRetentionCount(saved: number, limit: number): string {
-  return countNoun(saved, 'bookmark') + ' · Limit: ' + countNoun(limit, 'bookmark');
+  return saved.toString() + ' of ' + countNoun(limit, 'bookmark');
 }
 
 export const HISTORY_CURRENT_STATE_HIDDEN_NOTICE =
