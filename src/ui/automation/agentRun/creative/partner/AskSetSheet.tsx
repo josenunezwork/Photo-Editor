@@ -14,6 +14,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import type { HistoryState } from '@/state/history';
 import { commandPublishedForDocument, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
@@ -24,18 +25,77 @@ import { saveAskSetRecipe } from './askSetRecipe';
 /** Shown on a photo with no preview: it is never ticked, counted or run. */
 export const ASK_SET_LEFT_OUT = 'Preview failed, so this photo is left out.';
 
+/** What a preview tab held when the sheet opened it: closing is allowed only while it still holds exactly this. */
+export interface AskSetOpenedTab {
+  readonly document: Document;
+  readonly history: HistoryState | undefined;
+}
+
+/** How long an unmounted sheet keeps retrying closes another tab operation refused as busy. */
+export const ASK_SET_CLOSE_RETRY_WINDOW_MS = 10_000;
+const ASK_SET_CLOSE_RETRY_PAUSE_MS = 100;
+
+/** The document and History a tab holds now (the live editor for the active tab), or null when it is gone. */
+export function askSetTabSession(tabId: string): AskSetOpenedTab | null {
+  const tabs = useDocumentTabsStore.getState();
+  const tab = tabs.tabs.find(item => item.id === tabId);
+  if (!tab) return null;
+  if (tabId === tabs.activeTabId) {
+    const editor = useEditorStore.getState();
+    return editor.document ? { document: editor.document, history: editor.history } : null;
+  }
+  return tab.session?.document ? { document: tab.session.document, history: tab.session.history } : null;
+}
+
+function sameStack(a: readonly unknown[], b: readonly unknown[]) {
+  return a.length === b.length && a.every((entry, index) => entry === b[index]);
+}
+
+/** True while the tab holds the opened document and no undo or redo entry was made after opening. */
+function stillAsOpened(tabId: string, opened: AskSetOpenedTab) {
+  const current = askSetTabSession(tabId);
+  if (!current || current.document !== opened.document) return false;
+  if (current.history === opened.history) return true;
+  if (!current.history || !opened.history) return false;
+  return sameStack(current.history.undoStack, opened.history.undoStack) && sameStack(current.history.redoStack, opened.history.redoStack);
+}
+
+/** Resolves once no tab operation is published as busy, then after a short pause, or at the deadline. */
+function waitForTabsToSettle(deadline: number) {
+  return new Promise<void>(resolve => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let unsubscribe = () => {};
+    const pause = () => {
+      unsubscribe();
+      clearTimeout(timer);
+      timer = setTimeout(resolve, Math.max(0, Math.min(ASK_SET_CLOSE_RETRY_PAUSE_MS, deadline - Date.now())));
+    };
+    if (!useDocumentTabsStore.getState().busy) { pause(); return; }
+    unsubscribe = useDocumentTabsStore.subscribe(state => { if (!state.busy) pause(); });
+    timer = setTimeout(() => { unsubscribe(); resolve(); }, Math.max(0, deadline - Date.now()));
+  });
+}
+
 /**
  * Closes the preview tabs the sheet itself opened, one at a time (closes refuse while another is in flight).
- * A tab is skipped when it is gone or its document is no longer the one the sheet opened (kept or edited).
+ * A tab is skipped when it is gone or no longer holds exactly what the sheet opened (kept, edited, or edited and
+ * undone). A close refused as busy is retried once the other tab operation settles, for a bounded time; the
+ * check above runs again before every attempt.
  */
-export async function closeAskSetPreviewTabs(opened: ReadonlyMap<string, Document>, actions: CanvasActions) {
-  for (const [tabId, document] of opened) {
-    const tabs = useDocumentTabsStore.getState();
-    const tab = tabs.tabs.find(item => item.id === tabId);
-    if (!tab) continue;
-    const current = tabId === tabs.activeTabId ? useEditorStore.getState().document : tab.session?.document;
-    if (current !== document) continue;
-    try { await actions.closeDocumentTab(tabId); } catch { /* A tab that refuses to close stays open for the person. */ }
+export async function closeAskSetPreviewTabs(opened: ReadonlyMap<string, AskSetOpenedTab>, actions: CanvasActions) {
+  const deadline = Date.now() + ASK_SET_CLOSE_RETRY_WINDOW_MS;
+  for (const [tabId, openedTab] of opened) {
+    for (;;) {
+      if (!stillAsOpened(tabId, openedTab)) break;
+      let busy = false as boolean;
+      try {
+        await actions.closeDocumentTab(tabId, observation => {
+          if (observation.phase === 'settled') busy = observation.outcome.disposition === 'refused' && observation.outcome.code === 'busy';
+        });
+      } catch { break; /* A tab that refuses to close stays open for the person. */ }
+      if (!busy || Date.now() >= deadline) break;
+      await waitForTabsToSettle(deadline);
+    }
   }
 }
 
@@ -73,8 +133,8 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   actionsRef.current = actions;
   const busyRef = useRef(false);
   const knownTargets = useRef<ReadonlySet<string>>(new Set());
-  // Preview tabs this sheet opened (tab id -> the document it opened); a tab already open before stays out.
-  const openedBySheet = useRef(new Map<string, Document>());
+  // Preview tabs this sheet opened (tab id -> the document and History it opened with); a tab already open before stays out.
+  const openedBySheet = useRef(new Map<string, AskSetOpenedTab>());
   const unmounted = useRef(false);
   useEffect(() => {
     unmounted.current = false;
@@ -112,8 +172,9 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
             const tabsBefore = new Set(useDocumentTabsStore.getState().tabs.map(tab => tab.id));
             const item = entry.document ? { ...entry, document: entry.document } : await openAskSetProjectPhoto(projectSnapshot!, entry.id, actionsRef.current);
             if (!entry.document && !tabsBefore.has(item.id)) {
-              if (unmounted.current) void closeAskSetPreviewTabs(new Map([[item.id, item.document]]), actionsRef.current);
-              else openedBySheet.current.set(item.id, item.document);
+              const openedTab: AskSetOpenedTab = { document: item.document, history: askSetTabSession(item.id)?.history };
+              if (unmounted.current) void closeAskSetPreviewTabs(new Map([[item.id, openedTab]]), actionsRef.current);
+              else openedBySheet.current.set(item.id, openedTab);
             }
             if (abort.signal.aborted) return;
             const briefRules = mapProjectBriefRules(projectSnapshot?.brief);
