@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "225d5d22e0025afa9485397f00bd9b2fe3d56c66",
-  "editorRevision": "225d5d22e0025afa9485397f00bd9b2fe3d56c66",
+  "qualifiedBase": "381aa72c71da466e8131279793cef18f755fbddb",
+  "editorRevision": "381aa72c71da466e8131279793cef18f755fbddb",
   "files": [
     {
       "path": "index.html",
@@ -9876,8 +9876,8 @@
     },
     {
       "path": "src/lib/pixelOps/canny.ts",
-      "sha256": "6e667784552a6f86b92a518017bd39c5caad7e8b5df23c7f04c7d1e6f12762fc",
-      "bytes": 8013
+      "sha256": "e1b19a99ccd818010ef0d410e8f760cd3c79ae696c703cd7573496c4be7815ee",
+      "bytes": 11796
     },
     {
       "path": "src/lib/pixelOps/clahe.ts",
@@ -14421,8 +14421,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "9b3781af4422ae17710df1fd9758dc8d7170bdcfc5d85efc5fa112226a35a83f",
-      "bytes": 340001
+      "sha256": "955dac4bdd926efe34bb67549dd72b05a521cd7c75d24b9772a76a76185ea217",
+      "bytes": 342149
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
