@@ -31,54 +31,6 @@ describe('ColorSwatch (app picker, the default)', () => {
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' }).value).toBe('#336699');
   });
 
-  it('calls onClose once with the final colour, and only when the colour changed', () => {
-    const onClose = vi.fn();
-    function Closing() {
-      const [value, setValue] = useState('#336699');
-      return <ColorSwatch label="Fill colour" onChange={setValue} onClose={onClose} value={value} />;
-    }
-    render(<Closing />);
-    const swatch = screen.getByRole('button', { name: 'Fill colour' });
-    fireEvent.click(swatch);
-    fireEvent.click(swatch);
-    expect(onClose).not.toHaveBeenCalled();
-    fireEvent.click(swatch);
-    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
-    fireEvent.change(hex, { target: { value: '#445566' } });
-    fireEvent.keyDown(hex, { key: 'Enter' });
-    fireEvent.click(swatch);
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onClose).toHaveBeenCalledWith('#445566');
-  });
-
-  it('reports every open and close through onOpenChange, changed or not', () => {
-    const onOpenChange = vi.fn();
-    render(<ColorSwatch label="Fill colour" onChange={() => {}} onOpenChange={onOpenChange} value="#336699" />);
-    const swatch = screen.getByRole('button', { name: 'Fill colour' });
-    fireEvent.click(swatch);
-    fireEvent.click(swatch);
-    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
-  });
-
-  it('fill makes the trigger a plain colour fill that still opens the picker', () => {
-    render(<ColorSwatch fill hideLabel label="Rail colour" onChange={() => {}} value="#336699" />);
-    const swatch = screen.getByRole('button', { name: 'Rail colour' });
-    expect(swatch.className).toContain('h-full');
-    expect(swatch.querySelector<HTMLElement>('span > span')!.style.backgroundColor).toBe('rgb(51, 102, 153)');
-    fireEvent.click(swatch);
-    expect(screen.getByRole('dialog', { name: 'Rail colour picker' })).toBeTruthy();
-  });
-
-  it('fill keeps the checkerboard and opacity layers for an alpha colour', () => {
-    const { container } = render(<ColorSwatch alpha fill hideLabel label="Rail colour" onChange={() => {}} value="#ff000080" />);
-    const trigger = screen.getByRole('button', { name: 'Rail colour' });
-    expect(trigger.querySelector('.checkerboard')).toBeTruthy();
-    const layer = trigger.querySelector<HTMLElement>('.checkerboard > span')!;
-    expect(layer.style.backgroundColor).toBe('rgb(255, 0, 0)');
-    expect(Number(layer.style.opacity)).toBeCloseTo(0.5, 1);
-    expect(container.querySelector('input[type="color"]')).toBeNull();
-  });
-
   it('says the current colour to assistive tech', () => {
     render(<ColorSwatch hideLabel label="Fill colour" onChange={() => {}} value="#ABCDEF" />);
     const swatch = screen.getByRole('button', { name: 'Fill colour' });

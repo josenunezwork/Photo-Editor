@@ -133,18 +133,6 @@ function setScrollMetrics(
   }
 }
 
-const swatchButton = (target: string) => screen.getByRole('button', { name: new RegExp(`^${target}`) });
-
-/** Drives the in-app picker: open the swatch, type a hex, Enter, close. */
-function typeSwatchHex(target: string, value: string) {
-  const swatch = swatchButton(target);
-  fireEvent.click(swatch);
-  const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
-  fireEvent.change(hex, { target: { value } });
-  fireEvent.keyDown(hex, { key: 'Enter' });
-  fireEvent.click(swatch);
-}
-
 describe('Toolbar', () => {
   it('renders the full canonical tool list and makes every tool inert without a document', async () => {
     const user = userEvent.setup();
@@ -569,10 +557,14 @@ describe('Toolbar', () => {
 
   it('edits, swaps, and resets foreground and background colors even in the empty workspace', async () => {
     const user = userEvent.setup();
-    render(<Toolbar />);
+    const { container } = render(<Toolbar />);
+    const foreground = container.querySelector<HTMLInputElement>('input[aria-label^="Foreground color"]');
+    const background = container.querySelector<HTMLInputElement>('input[aria-label^="Background color"]');
+    expect(foreground).not.toBeNull();
+    expect(background).not.toBeNull();
 
-    typeSwatchHex('Foreground color', '#123456');
-    typeSwatchHex('Background color', '#abcdef');
+    fireEvent.change(foreground as HTMLInputElement, { target: { value: '#123456' } });
+    fireEvent.change(background as HTMLInputElement, { target: { value: '#abcdef' } });
     expect(useEditorStore.getState().foregroundColor).toBe('#123456');
     expect(useEditorStore.getState().backgroundColor).toBe('#abcdef');
 
@@ -585,34 +577,37 @@ describe('Toolbar', () => {
     expect(useEditorStore.getState().backgroundColor).toBe(DEFAULT_BACKGROUND_COLOR);
   });
 
-  it('previews picker ticks without flooding Recent, then publishes the final colour once on close', () => {
-    render(<Toolbar />);
-    const swatch = swatchButton('Foreground color');
+  it('previews swatch drag ticks without flooding Recent, then publishes the final colour once', () => {
+    const { container } = render(<Toolbar />);
+    const foreground = container.querySelector<HTMLInputElement>('input[aria-label^="Foreground color"]') as HTMLInputElement;
     const before = useEditorStore.getState().recentColors.length;
-    fireEvent.click(swatch);
-    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
-    for (const value of ['#111111', '#222222', '#333333']) {
-      fireEvent.change(hex, { target: { value } });
-      fireEvent.keyDown(hex, { key: 'Enter' });
-      expect(useEditorStore.getState().foregroundColor).toBe(value);
+    for (const hex of ['#111111', '#222222', '#333333']) {
+      fireEvent.input(foreground, { target: { value: hex } });
+      expect(useEditorStore.getState().foregroundColor).toBe(hex);
     }
     expect(useEditorStore.getState().recentColors.length).toBe(before);
-    fireEvent.click(swatch);
+    fireEvent(foreground, new Event('change', { bubbles: true }));
     const recent = useEditorStore.getState().recentColors;
     expect(recent.length).toBe(before + 1);
     expect(recent[0]).toBe('#333333');
   });
 
-  it('opens the in-app picker from both swatches and leaves no native colour input', () => {
+  // `.focus-ring` matches `:focus-visible` on the focused element, and the
+  // focusable element here is the `opacity-0` <input type="color"> inside the
+  // label -- a <label> is never focusable, so tabbing into either swatch painted
+  // nothing at all. `.focus-ring-within` is the shipped token for exactly this
+  // shape, with a forced-colors fallback of its own.
+  it('paints focus and hover on the colour swatch frames the eye can actually see', () => {
     const { container } = render(<Toolbar />);
-    expect(container.querySelector('input[type="color"]')).toBeNull();
+
     for (const target of ['Foreground color', 'Background color']) {
-      const swatch = swatchButton(target);
-      expect(swatch.getAttribute('aria-expanded'), target).toBe('false');
-      fireEvent.click(swatch);
-      expect(swatch.getAttribute('aria-expanded'), target).toBe('true');
-      expect(screen.getByRole('dialog', { name: new RegExp(`^${target}`) }), target).toBeTruthy();
-      fireEvent.click(swatch);
+      const input = container.querySelector<HTMLInputElement>(`input[aria-label^="${target}"]`);
+      const frame = input?.closest('label');
+
+      expect(frame, target).not.toBeNull();
+      expect(frame?.className, target).toContain('focus-ring-within');
+      expect(frame?.className, target).not.toMatch(/(?:^|\s)focus-ring(?:\s|$)/);
+      expect(frame?.className, target).toContain('hover:border-accent-hover');
     }
   });
 
