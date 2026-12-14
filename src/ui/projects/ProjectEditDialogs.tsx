@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import type { LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { Select } from '@/ui/primitives';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -42,11 +41,12 @@ export function ProjectEditSaveDialog({ project, refId, actions, onClose }: { pr
     finally { setBusy(false); }
   };
   return <Dialog open title={COPY.saveTitle} description={COPY.saveMeaning} dismissable={!busy} onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <div className="grid gap-2 text-[13px]">
-      <Select label={COPY.saveTitle} value={fidelity} disabled={busy} onChange={value => setFidelity(value as SnapshotFidelity)}
-        options={[{ value: 'editable', label: COPY.editable }, { value: 'flattened', label: COPY.rendered }]} />
+    <label className="grid gap-2 text-[13px]">
+      <select aria-label={COPY.saveTitle} value={fidelity} disabled={busy} onChange={event => setFidelity(event.target.value as SnapshotFidelity)} className={SECONDARY}>
+        <option value="editable">{COPY.editable}</option><option value="flattened">{COPY.rendered}</option>
+      </select>
       {fidelity === 'flattened' ? COPY.renderedMeaning : COPY.saveMeaning}
-    </div>
+    </label>
     {stale && photo ? <div className="mt-3"><ProjectPhotoConflictNotice actions={actions} project={freshProject}
       photo={photo} document={currentSession?.document ?? null} tabId={currentSession?.tabId ?? null} busy={busy}
       forced={stale} onSaveAsNew={head => { void save(head); }} onReloaded={onClose} /></div> : null}
