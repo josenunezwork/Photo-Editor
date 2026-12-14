@@ -12,6 +12,8 @@ import {
   type ProjectExportWriter,
 } from './batchExport';
 import { batchExportFirstFailureDetail } from './batchExportCopy';
+import { planConfiguredBatchExportNames } from './batchExportNamePlanner';
+import { DEFAULT_BATCH_EXPORT_SETTINGS } from './batchExportSettings';
 import type { LibraryDocumentRef } from './types';
 
 /** An export nobody stops or edits underneath: every handoff stays current. */
@@ -61,6 +63,14 @@ describe('batchExportBaseName', () => {
     expect(batchExportBaseName('PRN.v1.jpg')).toBe('_PRN.v1');
     expect(batchExportBaseName('COM0.jpg')).toBe('_COM0');
   });
+
+  it('keeps an all-digit dotted suffix as part of the title (a version, not an extension)', () => {
+    expect(batchExportBaseName('Look 1.5')).toBe('Look 1.5');
+    expect(batchExportBaseName('Spring 2.0')).toBe('Spring 2.0');
+    expect(batchExportBaseName('Shot 2.1.jpg')).toBe('Shot 2.1');
+    expect(batchExportBaseName('clip.mp4')).toBe('clip');
+    expect(batchExportBaseName('CON.1')).toBe('_CON.1');
+  });
 });
 
 describe('planUniqueExportNames', () => {
@@ -91,6 +101,28 @@ describe('planUniqueExportNames', () => {
       '.pdf',
     );
     expect(plan.map((entry) => entry.fileName)).toEqual(['poster.pdf', 'POSTER (2).pdf']);
+  });
+
+  it('keeps numbered versions apart instead of collapsing them into a collision', () => {
+    const plan = planUniqueExportNames([{ id: 'a', title: 'Shot 2.1' }, { id: 'b', title: 'Shot 2.2' }], '.jpg');
+    expect(plan.map((entry) => entry.fileName)).toEqual(['Shot 2.1.jpg', 'Shot 2.2.jpg']);
+  });
+
+  it('a resumed export keeps the names it saved before numbered titles kept their version', () => {
+    // A plan saved by the old rule, which stripped `.1` / `.2` and de-collided the result.
+    const subjects = [{ id: 'a', title: 'Shot 2.1' }, { id: 'b', title: 'Shot 2.2' }];
+    const previous = {
+      settings: DEFAULT_BATCH_EXPORT_SETTINGS,
+      names: [
+        { id: 'a', title: 'Shot 2.1', fileName: 'Shot 2.png' },
+        { id: 'b', title: 'Shot 2.2', fileName: 'Shot 2 (2).png' },
+      ],
+    };
+    expect(planConfiguredBatchExportNames(subjects, 'Spring 2.0', DEFAULT_BATCH_EXPORT_SETTINGS, previous)
+      .map((entry) => entry.fileName)).toEqual(['Shot 2.png', 'Shot 2 (2).png']);
+    // Without the saved plan the same settings plan the new names, so the reuse above is what kept them.
+    expect(planConfiguredBatchExportNames(subjects, 'Spring 2.0', DEFAULT_BATCH_EXPORT_SETTINGS)
+      .map((entry) => entry.fileName)).not.toEqual(['Shot 2.png', 'Shot 2 (2).png']);
   });
 
   it('keeps a multi-part extension whole', () => {
