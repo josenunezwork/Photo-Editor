@@ -77,12 +77,13 @@ describe('Inspector layer-style units', () => {
 
   it('stores a typed 50 as 0.5 in one history entry', () => {
     renderDropShadow();
+    const before = styleParams().opacity;
     const input = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Drop Shadow Opacity' });
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: '50' } });
     fireEvent.blur(input);
     expect(styleParams().opacity).toBe(0.5);
-    expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Change layer style']);
+    expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Drop Shadow Opacity']);
     expect(input.value).toBe('50');
 
     fireEvent.focus(input);
@@ -90,6 +91,26 @@ describe('Inspector layer-style units', () => {
     fireEvent.blur(input);
     expect(styleParams().opacity).toBe(0.57);
     expect(input.value).toBe('57');
+
+    // One Undo per typed edit returns the previous stored 0..1 value, not a percent.
+    act(() => useEditorStore.getState().undo());
+    expect(styleParams().opacity).toBe(0.5);
+    expect(input.value).toBe('50');
+    act(() => useEditorStore.getState().undo());
+    expect(styleParams().opacity).toBe(before);
+  });
+
+  it('stores a typed angle in degrees unchanged and one Undo restores it', () => {
+    renderDropShadow();
+    const before = styleParams().angle;
+    const input = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Drop Shadow Angle' });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '-45' } });
+    fireEvent.blur(input);
+    expect(styleParams().angle).toBe(-45);
+    expect(readout('Angle').textContent).toBe('-45°');
+    act(() => useEditorStore.getState().undo());
+    expect(styleParams().angle).toBe(before);
   });
 
   it('shows degrees on Angle and pixels on Distance and Size, raw values unchanged', () => {
