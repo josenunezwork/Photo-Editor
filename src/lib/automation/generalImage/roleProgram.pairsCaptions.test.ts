@@ -154,6 +154,23 @@ describe('countSubjectProducts: captions, edge-cut legs and mirrored pairs', () 
       .toEqual({ count: 1, ambiguous: false });
   });
 
+  it('keeps short wide products in top or bottom margin bands when they are not centered full-span banners (review finding 1)', () => {
+    // reviewOpusAttack A: tall bottle + off-center short wide product (pen/sunglasses) in bottom band
+    expect(countSubjectProducts(mask(1000, 1000, [[600, 100, 800, 600], [50, 800, 450, 900]]), 1000, 1000))
+      .toEqual({ count: 2, ambiguous: false });
+    // reviewOpusAttack A2: jar + off-center short wide product (strap) in top band
+    expect(countSubjectProducts(mask(1000, 1000, [[550, 450, 850, 900], [50, 80, 450, 180]]), 1000, 1000))
+      .toEqual({ count: 2, ambiguous: false });
+    // Centered but narrow short wide product (50% frame width sunglasses/pen) below a product stays held (never dropped to 1)
+    expect(countSubjectProducts(mask(1000, 1000, [[300, 150, 700, 600], [250, 820, 750, 910]]), 1000, 1000))
+      .toEqual({ count: 2, ambiguous: true });
+    expect(countSubjectProducts(mask(1000, 1000, [[300, 80, 700, 430], [250, 820, 750, 910]]), 1000, 1000))
+      .toEqual({ count: 2, ambiguous: false });
+    // Wide but off-center strap/ruler tucked to one side (68% width, center 0.36) stays two
+    expect(countSubjectProducts(mask(1000, 1000, [[600, 100, 850, 600], [20, 820, 700, 900]]), 1000, 1000))
+      .toEqual({ count: 2, ambiguous: false });
+  });
+
   it('joins slender agreeing-width legs cut by the same frame edge on any edge, but keeps thicker/unequal ones apart', () => {
     // Stool legs cut by bottom edge (gap 400 = 4.25 bridges)
     expect(countSubjectProducts(mask(1000, 1000, [[200, 500, 300, 1000], [700, 500, 800, 1000]]), 1000, 1000))
@@ -170,6 +187,20 @@ describe('countSubjectProducts: captions, edge-cut legs and mirrored pairs', () 
     // Slender legs too far apart (gap 600 > 5 bridges) stay separate
     expect(countSubjectProducts(mask(1000, 1000, [[50, 500, 150, 1000], [750, 500, 850, 1000]]), 1000, 1000).count)
       .toBe(2);
+  });
+
+  it('keeps visibly different slim edge-cut products separate at 3.5-5 bridges (review finding 2)', () => {
+    // reviewOpusAttack B: two visibly different slim products cut by bottom edge (50x600 + 90x900, ~4.5 bridges) stay 2, not ambiguous
+    expect(countSubjectProducts(mask(1000, 1000, [[300, 400, 350, 1000], [755, 100, 845, 1000]]), 1000, 1000))
+      .toEqual({ count: 2, ambiguous: false });
+    // Slim edge-cut products with same width but visibly different length (600 vs 900) stay 2 (ambiguous at 3.6 bridges, sure 2 at 4.4 bridges)
+    expect(countSubjectProducts(mask(1000, 1000, [[300, 400, 380, 1000], [720, 100, 800, 1000]]), 1000, 1000))
+      .toEqual({ count: 2, ambiguous: true });
+    expect(countSubjectProducts(mask(1000, 1000, [[300, 400, 380, 1000], [790, 100, 870, 1000]]), 1000, 1000))
+      .toEqual({ count: 2, ambiguous: false });
+    // Slim edge-cut products with same length but visibly different width (50 vs 90) stay 2, not ambiguous
+    expect(countSubjectProducts(mask(1000, 1000, [[300, 400, 350, 1000], [755, 400, 845, 1000]]), 1000, 1000))
+      .toEqual({ count: 2, ambiguous: false });
   });
 
   it('marks freestanding mirrored pairs ambiguous while keeping clearly different, diagonal, stacked or 3-product scenes sure', () => {

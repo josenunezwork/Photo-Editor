@@ -1097,14 +1097,17 @@ export function countSubjectProducts(values: ArrayLike<number>, width: number, h
     }
     if (blob.x1 >= 0) blobs.push(blob); // dust-only blobs (area 0) still join by edge and column, as before
   }
-  // Drop short wide caption/price banners in a separate top or bottom band before joining, like dust: they must not
-  // count as a second product, inflate the total-area floor, or transitively bridge two products in union-find.
-  // Requires a non-caption substantial blob so a lone wide product (e.g. a ruler near an edge) is never dropped.
+  // Drop centered, near-full-width caption/price banners in a separate top or bottom band before joining, like dust:
+  // they must not count as a second product, inflate the total-area floor, or transitively bridge two products in
+  // union-find. Requiring >= 65% frame span, horizontal centering (within 10% of frame center), and horizontal overlap
+  // with a substantial non-caption blob prevents dropping a real short wide product (pen, sunglasses, strap) in a
+  // margin band or a lone wide product (e.g. a ruler near an edge).
   const isCaptionCandidate = (b: Blob) => {
     if (b.area === 0) return false;
     const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
     const inMarginBand = (b.y1 + 1) / grid <= 0.22 || b.y0 / grid >= 0.78;
-    return inMarginBand && bh / grid <= 0.135 && bw * width >= 2.5 * bh * height;
+    const wideBanner = bw / grid >= 0.65 && Math.abs((b.x0 + b.x1 + 1) / (2 * grid) - 0.5) <= 0.1;
+    return inMarginBand && wideBanner && bh / grid <= 0.135 && bw * width >= 2.5 * bh * height;
   };
   const nonCaptionAll = blobs.filter((b) => b.area > 0 && !isCaptionCandidate(b));
   const maxNonCaption = nonCaptionAll.reduce((m, b) => Math.max(m, b.area), 0);
@@ -1113,7 +1116,11 @@ export function countSubjectProducts(values: ArrayLike<number>, width: number, h
   const nonCaption = nonCaptionAll.filter((b) => b.area >= minLargestShare * maxNonCaption);
   const activeBlobs = nonCaption.length > 0
     ? blobs.filter((b) => {
-      if (!isCaptionCandidate(b) || !nonCaption.every((o) => b.y1 < o.y0 || b.y0 > o.y1)) return true;
+      if (
+        !isCaptionCandidate(b)
+        || !nonCaption.every((o) => b.y1 < o.y0 || b.y0 > o.y1)
+        || !nonCaption.some((o) => Math.min(b.x1, o.x1) >= Math.max(b.x0, o.x0))
+      ) return true;
       total -= b.area;
       return false;
     })
@@ -1123,7 +1130,8 @@ export function countSubjectProducts(values: ArrayLike<number>, width: number, h
   // - sure: they read as one product's parts. A small part (cap, lid, tag, dust) within two bridges, or within three
   //   and a half when it sits above the larger part and is at least 0.7 of its width (a cap or lid on top); legs of one
   //   product cut by a frame edge (each far longer across the edge than along it) within three and a half bridges, or
-  //   within five when both are slender (>= 4.2x in real pixels) and agree in width and length (e.g. stool legs); or
+  //   within five when both are slender (>= 4.2x in real pixels) and closely match in width, length (>= 0.85x) and
+  //   area (>= 0.8x, e.g. matching stool legs); or
   //   two parts of agreeing width within two bridges (the dilation already closed the first). The 3.5 limits cover the
   //   pinned cap + label and U-shape singles (gap 300 of 1000) without merging thicker bottles (aspect <= 4) at gap
   //   350-400. A band within one cell of a limit stays apart.
@@ -1136,6 +1144,7 @@ export function countSubjectProducts(values: ArrayLike<number>, width: number, h
   // products. Between: ambiguous, held for review rather than guessed either way.
   const bridgeX = 2 * rx, bridgeY = 2 * ry;
   const agree = (p: number, q: number) => Math.min(p, q) >= 0.5 * Math.max(p, q);
+  const tightAgree = (p: number, q: number) => Math.min(p, q) >= 0.85 * Math.max(p, q);
   const componentsJoinedBy = (maybe: boolean): Blob[] => {
     const parent = activeBlobs.map((_, i) => i);
     const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
@@ -1157,7 +1166,8 @@ export function countSubjectProducts(values: ArrayLike<number>, width: number, h
         const legsOfPx = (k: number) =>
           (acrossX && ah * height >= k * aw * width && bh * height >= k * bw * width)
           || (acrossY && aw * width >= k * ah * height && bw * width >= k * bh * height);
-        const slenderLegs = legsOfPx(4.2) && agree(aw, bw) && agree(ah, bh);
+        const slenderLegs = legsOfPx(4.2) && tightAgree(aw, bw) && tightAgree(ah, bh)
+          && Math.min(a.area, b.area) >= 0.8 * Math.max(a.area, b.area);
         let joined: boolean;
         if (!maybe) {
           const capOnTop = smallOnTop && Math.min(aw, bw) >= 0.7 * Math.max(aw, bw);
