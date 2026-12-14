@@ -171,6 +171,12 @@ export function Select({
   // option's label itself.
   const [itemsMounted, setItemsMounted] = useState(open === true);
   const showItems = itemsMounted || open === true;
+  // Inside a form Radix also renders a hidden native <select> whose options come from the mounted items. Until the
+  // list first opens it has none, so a value set by code (a preset) makes it echo a change event carrying some other
+  // value, which reverted Export Image's Format and read as "Modified settings". With no items mounted no person can
+  // pick anything, so any change reported then is that echo.
+  const showItemsRef = useRef(showItems);
+  showItemsRef.current = showItems;
 
   const handleOpenChange = useCallback(
     (open: boolean) => {
@@ -187,6 +193,7 @@ export function Select({
 
   const handleValueChange = useCallback(
     (nextValue: string) => {
+      if (!showItemsRef.current) return;
       clearPreview();
       onChange?.(nextValue);
     },
@@ -298,9 +305,7 @@ export function Select({
         disabled={disabled}
         open={open}
         onOpenChange={handleOpenChange}
-        onValueChange={
-          disabled ? undefined : previewEnabled ? handleValueChange : onChange
-        }
+        onValueChange={disabled ? undefined : handleValueChange}
         value={value}
       >
         {tooltip ? (

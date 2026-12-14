@@ -4,11 +4,11 @@ import type { ExportFileDescriptor } from './exportFormatSetModel';
 import { exportSettingSummary } from './exportWorkspaceCopy';
 
 export const EXPORT_FORMAT_SET_COPY = {
-  title: 'Delivery formats',
+  title: 'Also save as',
   plan: 'Planned Files',
   hint: 'The main format is always exported; each extra format you tick is added for every size.',
   // One sentence stays beside the checkboxes; the rest is the group's description and tooltip.
-  details: 'The preview and file size show the main format only. Extra formats are cleared when you reopen or change the main format; a saved preset brings them back.',
+  details: 'The preview and file size show the main format only. Extra formats reset when you reopen.',
   tooMany: 'Select sizes and formats that produce at most ' + countNoun(8, 'file') + ' before exporting. No files are dropped automatically.',
   noneSelected: 'Select at least one queued size before exporting.',
   collision: 'Every file in the full size and format plan must resolve to a unique file name.',

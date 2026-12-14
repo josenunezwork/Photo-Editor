@@ -524,7 +524,7 @@ describe('ExportDialog', () => {
     await user.keyboard('{Enter}');
     await selectValue(user, EXPORT_FLOW_COPY.metadata, 'strip-all');
     await selectValue(user, 'Export format', 'png');
-    await selectValue(user, EXPORT_FLOW_COPY.metadata, 'keep');
+    await selectValue(user, EXPORT_FLOW_COPY.metadata, 'strip-location');
     await selectValue(user, 'Export format', 'jpeg');
     expect(width()).toHaveProperty('value', '700');
     expect(metadata()).toHaveProperty('value', 'strip-all');

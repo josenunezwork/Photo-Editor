@@ -22,7 +22,7 @@ export const EXPORT_FLOW_COPY = {
   keep: 'Keep',
   stripLocation: 'Strip location',
   stripAll: 'Strip all',
-  privacy: 'Source location, camera details and timestamps are never copied. Only the authorship fields below can be kept.',
+  privacy: 'Location and camera details are always removed. Only the author and copyright below can be kept.',
   resampler: 'Resize keeps the proportions and uses high-quality smoothing.',
   longEdge: 'Long edge',
   outputSize: 'Output size',
@@ -31,6 +31,7 @@ export const EXPORT_FLOW_COPY = {
   matteWhite: 'White',
   matteBlack: 'Black',
   fill: 'Fill',
+  background: 'Background',
   authorship: 'Author and copyright',
 };
 
