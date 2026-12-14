@@ -257,7 +257,7 @@ export function ScalarSliderControl({ createGesture, spec, value, onSet }: Scala
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
         <EffectParameterLabel createGesture={createGesture} defaultValue={defaultValue} label={spec.label} value={value} />
-        <span className="-mr-1 flex min-w-0 items-center gap-1">
+        <span className="flex min-w-0 items-center gap-0.5">
           <EffectNumberInput createGesture={createGesture} inline label={spec.label + ' value'} max={spec.max} min={spec.min}
             onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, suffix))}
             onSet={(next) => { setClampNotice(null); onSet(next); }} step={spec.step} value={value} />
