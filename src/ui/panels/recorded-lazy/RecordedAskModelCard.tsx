@@ -42,6 +42,7 @@ import {
 } from './recordedSheetModel';
 import { ASK_SEND_BUTTON_CLASS_V1, AskCardHeaderV1, AskWhatIsSentV1, NoRecipientV1, AskRecipientBadgeV1, AskSentNoteV1, useSettlingAskAiV1, useStopWaitingFocusV1 } from './RecordedSteerAskCard';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
 
@@ -281,14 +282,21 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
           <AskWhatIsSentV1 parts={askSentPartsV1(sentPicture ? 'compile-picture' : withPicture && picture === null ? 'compile-picture-waiting' : 'compile')} sentence={whatIsSent} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {raster ? (
-              <label className="flex items-center gap-1.5 text-[11px] text-secondary" title={RECORDED_PICTURE_COPY.detail}>
-                <input checked={withPicture} disabled={busy} onChange={(event) => setWithPicture(event.currentTarget.checked)} type="checkbox" />
-                <span aria-hidden="true" className="inline-flex items-center gap-0.5" data-glyph={withPicture ? 'text-and-picture' : 'text-only'}>
-                  <TextGlyph className="h-3 w-3" />
-                  {withPicture ? <ImageGlyph className="h-3 w-3" /> : null}
-                </span>
-                <span>{RECORDED_PICTURE_COPY.tick}</span>
-              </label>
+              <Checkbox
+                checked={withPicture}
+                disabled={busy}
+                label={(
+                  <span className="inline-flex items-center gap-1.5 text-[11px] text-secondary" title={RECORDED_PICTURE_COPY.detail}>
+                    <span aria-hidden="true" className="inline-flex items-center gap-0.5" data-glyph={withPicture ? 'text-and-picture' : 'text-only'}>
+                      <TextGlyph className="h-3 w-3" />
+                      {withPicture ? <ImageGlyph className="h-3 w-3" /> : null}
+                    </span>
+                    <span>{RECORDED_PICTURE_COPY.tick}</span>
+                  </span>
+                )}
+                onChange={(event) => setWithPicture(event.currentTarget.checked)}
+                rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11"
+              />
             ) : null}
             {prompt ? (
               <details className="text-[11px] text-secondary">

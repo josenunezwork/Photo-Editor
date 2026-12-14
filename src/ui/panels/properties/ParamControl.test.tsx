@@ -339,7 +339,13 @@ describe('gradient numeric scrubbing', () => {
 });
 
 describe('effect colour picker history', () => {
-  const pick = (input: HTMLElement, colors: string[]) => { for (const color of colors) fireEvent.input(input, { target: { value: color } }); };
+  // The in-app picker: each hex entry stands in for one drag tick; clicking the open swatch closes the picker (the settle).
+  const pick = (swatch: HTMLElement, colors: string[]) => {
+    if (swatch.getAttribute('aria-expanded') !== 'true') fireEvent.click(swatch);
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+    for (const color of colors) { fireEvent.change(hex, { target: { value: color } }); fireEvent.keyDown(hex, { key: 'Enter' }); }
+  };
+  const closePicker = (swatch: HTMLElement) => { if (swatch.getAttribute('aria-expanded') === 'true') fireEvent.click(swatch); };
   it('records three picker ticks and the settling change as one entry with the final colour', () => {
     const control = fixture('photo-filter');
     const before = control.value();
@@ -347,7 +353,7 @@ describe('effect colour picker history', () => {
     pick(input, ['#110000', '#220000', '#330000']);
     expect(control.value()).toBe('#330000'); expect(historySize()).toBe(0);
     expect(control.begin).toHaveBeenCalledOnce();
-    fireEvent.change(input, { target: { value: '#330000' } });
+    closePicker(input);
     expect(historySize()).toBe(1); expect(control.commit).toHaveBeenCalledOnce();
     expect(useEditorStore.getState().effectDraft).toBeNull();
     act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(before);
@@ -357,18 +363,18 @@ describe('effect colour picker history', () => {
     const control = fixture('photo-filter');
     const before = control.value();
     const input = screen.getByLabelText(control.spec.label);
-    pick(input, ['#110000', '#220000']); fireEvent.change(input, { target: { value: '#220000' } });
-    pick(input, ['#002200', '#004400']); fireEvent.change(input, { target: { value: '#004400' } });
+    pick(input, ['#110000', '#220000']); closePicker(input);
+    pick(input, ['#002200', '#004400']); closePicker(input);
     expect(historySize()).toBe(2); expect(control.begin).toHaveBeenCalledTimes(2);
     act(() => useEditorStore.getState().undo()); expect(control.value()).toBe('#220000');
     act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(before);
   });
-  it('settles on blur, and a change without ticks still makes one entry', () => {
+  it('settles when the picker closes, and a single pick still makes one entry', () => {
     const control = fixture('photo-filter');
     const input = screen.getByLabelText(control.spec.label);
-    pick(input, ['#123456', '#234567']); fireEvent.blur(input);
+    pick(input, ['#123456', '#234567']); closePicker(input);
     expect(historySize()).toBe(1); expect(control.value()).toBe('#234567');
-    fireEvent.change(input, { target: { value: '#abcdef' } });
+    pick(input, ['#abcdef']); closePicker(input);
     expect(historySize()).toBe(2); expect(control.value()).toBe('#abcdef');
     expect(useEditorStore.getState().effectDraft).toBeNull();
   });
@@ -383,7 +389,7 @@ describe('effect colour picker history', () => {
     const input = screen.getByLabelText('Color');
     pick(input, ['#110000', '#220000', '#330000']);
     expect(setParam).not.toHaveBeenCalled();
-    fireEvent.change(input, { target: { value: '#330000' } });
+    closePicker(input);
     expect(setParam).toHaveBeenCalledTimes(1); expect(setParam).toHaveBeenCalledWith('color', '#330000');
   });
   it('gives a gradient stop colour pick one entry and restores the ramp with Undo', () => {
@@ -392,7 +398,7 @@ describe('effect colour picker history', () => {
     const input = screen.getByLabelText('Gradient stop 1 color');
     pick(input, ['#110000', '#220000', '#330000']);
     expect(historySize()).toBe(0); expect(control.begin).toHaveBeenCalledOnce();
-    fireEvent.change(input, { target: { value: '#330000' } });
+    closePicker(input);
     expect(historySize()).toBe(1);
     const after = control.value() as { stops: { color: string }[] };
     expect(after.stops.some(stop => stop.color === '#330000')).toBe(true);

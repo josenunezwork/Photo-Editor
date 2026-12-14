@@ -111,6 +111,12 @@ function Request({
     onTry={() => { onTry(); onTryWith?.(settings); }} onUseOnDevice={vi.fn()} localOnly={localOnly} />;
 }
 
+/** The shared Slider is a Radix thumb: step it with the arrow keys from its current value to the target. */
+function keySliderTo(thumb: HTMLElement, target: number, step: number) {
+  const steps = Math.round((target - Number(thumb.getAttribute('aria-valuenow'))) / step);
+  for (let index = 0; index < Math.abs(steps); index += 1) fireEvent.keyDown(thumb, { key: steps > 0 ? 'ArrowRight' : 'ArrowLeft' });
+}
+
 it('keeps the next size option distinct from the automatic photo size', async () => {
   const photoSize = { width: 1000, height: 1000 };
   render(<Request photoSize={photoSize} initialSettings={{ size: photoSize }} />);
@@ -240,8 +246,8 @@ it('shows the logo question when a mark was found and builds exact recipe fields
   expect(view.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
 
   await chooseOption(COPY.logoCornerLabel, COPY.logoCorners['top-left']);
-  fireEvent.change(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) }), { target: { value: '28' } });
-  fireEvent.change(group.getByRole('slider', { name: new RegExp(COPY.logoInsetLabel) }), { target: { value: '3.5' } });
+  keySliderTo(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) }), 28, 1);
+  keySliderTo(group.getByRole('slider', { name: new RegExp(COPY.logoInsetLabel) }), 3.5, 0.5);
 
   expect(latest.logos).toMatchObject({
     policy: 'replace',
@@ -252,7 +258,7 @@ it('shows the logo question when a mark was found and builds exact recipe fields
 
   await chooseOption(COPY.logoCornerLabel, COPY.logoMatchOriginal);
   expect(latest.logos).toMatchObject({ policy: 'replace', mark: { placement: 'surface-quad' } });
-  expect(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) })).toHaveProperty('disabled', true);
+  expect(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) }).getAttribute('data-disabled')).not.toBeNull();
   expect(view.getByText(COPY.logoSummaryMatched, { exact: false })).toBeTruthy();
 
 
@@ -300,7 +306,9 @@ it('shows too-small handling only when smaller photos exist and adjusts maxEnlar
   expect(adjustToggle.getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(adjustToggle);
   expect(adjustToggle.getAttribute('aria-expanded')).toBe('true');
-  fireEvent.change(noSmall.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) }), { target: { value: '1.4' } });
+  // The shared Slider is a Radix thumb: three 0.05 keyboard steps take 1.25 to 1.4.
+  const enlargement = noSmall.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) });
+  for (let step = 0; step < 3; step += 1) fireEvent.keyDown(enlargement, { key: 'ArrowRight' });
   expect(latest.maxEnlargement).toBe(1.4);
   expect(noSmall.getByText(COPY.enlargementSummary('1.4×'))).toBeTruthy();
 
@@ -536,9 +544,9 @@ it('offers the next distinct square preset, distinguishes exact vs majority vs f
   expect(options[1]).toBe(COPY.squareSize(1200));
   fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('option')).toBeNull());
-  for (const input of view.container.querySelectorAll('input[type="radio"], input[type="range"], input[type="checkbox"]')) {
-    expect(input.className).toContain('accent-accent');
-  }
+  // The choice controls come from the shared kit now; the control baseline in index.css draws the native inputs.
+  // Only the margin range is still native (it needs a ref and aria-describedby the shared Slider does not take).
+  expect(view.container.querySelectorAll('input[type="range"]')).toHaveLength(1);
 
   view.rerender(
     <ProjectMethodRequest

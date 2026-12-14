@@ -55,7 +55,7 @@ import {
   toolbarSwapColorsTooltip,
   type ToolbarColorTarget,
 } from '@/lib/shell/toolbarColors';
-import { Dropdown, IconButton, Tooltip } from '@/ui/primitives';
+import { ColorSwatch, Dropdown, IconButton, Tooltip } from '@/ui/primitives';
 import { ACTIVE_MARK_CLASS_NAME } from '@/ui/primitives/IconButton';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 
@@ -824,34 +824,15 @@ const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
   onCommit: (color: string) => void;
   target: ToolbarColorTarget;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const commitRef = useRef(onCommit);
-  commitRef.current = onCommit;
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) return undefined;
-    const commit = () => commitRef.current(input.value);
-    input.addEventListener('change', commit);
-    return () => input.removeEventListener('change', commit);
-  }, []);
   const label = toolbarColorAriaLabel(target, color);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [tipOpen, setTipOpen] = useState(false);
 
   return (
-    <Tooltip content={toolbarColorTooltip(target, color)} side="right">
-      <label
-        aria-label={label}
-        className={className}
-        style={{ backgroundColor: color }}
-      >
-        <input
-          aria-label={label}
-          className="h-full w-full cursor-pointer opacity-0"
-          onChange={(event) => onChange(event.currentTarget.value)}
-          ref={inputRef}
-          type="color"
-          value={color}
-        />
-      </label>
+    <Tooltip content={toolbarColorTooltip(target, color)} onOpenChange={(next) => setTipOpen(!pickerOpen && next)} open={!pickerOpen && tipOpen} side="right">
+      <span className={className}>
+        <ColorSwatch fill hideLabel label={label} onChange={onChange} onClose={onCommit} onOpenChange={(open) => { setPickerOpen(open); if (open) setTipOpen(false); }} value={color} />
+      </span>
     </Tooltip>
   );
 });

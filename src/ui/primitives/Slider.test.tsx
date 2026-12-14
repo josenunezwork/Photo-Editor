@@ -78,8 +78,8 @@ describe('Slider', () => {
 
     enabled.unmount();
 
-    // The refusal stand-in is a span wearing the same geometry, so it has to grow with it or the
-    // control changes size when it becomes unavailable.
+    // Refused, the control is the same Radix tree (so focus survives the flip), so it keeps the same
+    // geometry and only gains the refused look.
     const { container } = render(
       <TooltipProvider>
         <Slider
@@ -91,16 +91,19 @@ describe('Slider', () => {
         />
       </TooltipProvider>,
     );
-    const standIn = container.querySelector('[role="slider"]');
-    const standInThumb = standIn?.querySelector('[aria-hidden="true"]');
+    const refusedRoot = container.firstElementChild;
+    const refusedThumb = screen.getByRole('slider');
+    const refusedDot = refusedThumb.querySelector('span');
 
-    const standInDot = standInThumb?.querySelector('span');
-
-    expect(standIn?.className).toContain('[@media(pointer:coarse)]:h-10');
-    expect(standInDot?.className).toContain('[@media(pointer:coarse)]:h-6');
-    expect(standInDot?.className).toContain('[@media(pointer:coarse)]:w-6');
-    expect(standInThumb?.className).toContain('h-6');
-    expect(standInDot?.className).toContain('h-3.5');
+    expect(refusedThumb.getAttribute('aria-disabled')).toBe('true');
+    expect(refusedRoot?.className).toContain('[@media(pointer:coarse)]:h-10');
+    expect(refusedRoot?.classList.contains('cursor-not-allowed')).toBe(true);
+    expect(refusedRoot?.classList.contains('cursor-ew-resize')).toBe(false);
+    expect(refusedRoot?.classList.contains('opacity-40')).toBe(true);
+    expect(refusedDot?.className).toContain('[@media(pointer:coarse)]:h-6');
+    expect(refusedDot?.className).toContain('[@media(pointer:coarse)]:w-6');
+    expect(refusedThumb.className).toContain('h-6');
+    expect(refusedDot?.className).toContain('h-3.5');
   });
 
   it('draws a centre-zero fill and tick, and keyboard steps from the origin are not snapped back', () => {

@@ -957,7 +957,7 @@ it('opens the keyboard sheet from the header button and from ?, and Escape retur
   expect(button.closest('[data-project-method-review-header]')).toBeTruthy();
   fireEvent.click(button);
   const sheet = await screen.findByRole('dialog', { name: KEYS_COPY.sheetLabel });
-  expect(within(sheet).getByText('J / K')).toBeTruthy();
+  expect(within(sheet).getAllByText('J / K').length).toBe(2);
   expect(within(sheet).getByText('Space')).toBeTruthy();
   fireEvent.keyDown(sheet, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog', { name: KEYS_COPY.sheetLabel })).toBeNull());

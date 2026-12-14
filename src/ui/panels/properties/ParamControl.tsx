@@ -14,7 +14,7 @@ import {
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
-import { ScrubValue, Select } from '@/ui/primitives';
+import { Checkbox, ScrubValue, Select } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { CurvesWidget, LevelsWidget } from './ToneWidgets';
 import { EffectColorInput, GradientRampWidget } from './GradientRampWidget';
@@ -72,15 +72,13 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
 
   if (spec.kind === 'checkbox') {
     return (
-      <label className="flex h-8 items-center justify-between rounded border border-border bg-inset px-2 text-[12px] text-secondary">
-        <span>{spec.label}</span>
-        <input
-          checked={typeof value === 'boolean' ? value : Boolean(spec.defaultValue)}
-          className="h-4 w-4 accent-[var(--accent)]"
-          onChange={(event) => setParam(spec.name, event.currentTarget.checked)}
-          type="checkbox"
-        />
-      </label>
+      <Checkbox
+        checked={typeof value === 'boolean' ? value : Boolean(spec.defaultValue)}
+        className="rounded border border-border bg-inset px-2"
+        label={spec.label}
+        onChange={(event) => setParam(spec.name, event.currentTarget.checked)}
+        rowClassName="min-h-8 [@media(pointer:coarse)]:min-h-11"
+      />
     );
   }
 
@@ -90,16 +88,15 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
       <div className="grid grid-cols-[78px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">{spec.label}</span>
         <div className="min-w-0 space-y-1">
-          <label className="flex h-8 cursor-pointer items-center gap-2 rounded border border-border bg-inset px-2">
+          <div className="flex h-8 items-center gap-2 rounded border border-border bg-inset px-2">
             <EffectColorInput
-              className="h-5 w-7 cursor-pointer rounded border border-border bg-transparent p-0"
               createGesture={createGesture(spec.name)}
               label={spec.label}
               onSet={(next) => setParam(spec.name, next)}
               value={hex}
             />
             <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
-          </label>
+          </div>
           {openColorReview ? <button aria-label={EFFECT_COLOR_REVIEW_COPY.launchLabel(spec.label)}
             className="focus-ring min-h-9 w-full rounded border border-control bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
             onPointerDown={(event) => { if (isComposing?.()) { event.preventDefault(); event.stopPropagation(); } }}

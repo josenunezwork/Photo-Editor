@@ -8,7 +8,7 @@ import type { Layer } from '@/model/Layer';
 import { NumberInput } from '@/ui/primitives/NumberInput';
 
 import { toolGeometryDraftCopy } from './toolGeometryDraftCopy';
-import { useToolGeometryDraft } from './useToolGeometryDraft';
+import { shownGeometry, useToolGeometryDraft } from './useToolGeometryDraft';
 
 /** Numeric geometry shares one draft owner; native placement remains the only mutation path. */
 export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'move' | 'transform' }) {
@@ -35,7 +35,7 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
         <span className="text-[11px] text-secondary">{toolGeometryDraftCopy.position}</span>
         <div className="w-[72px]">
           <NumberInput
-            {...workflow.field('x', position?.x ?? 0)}
+            {...workflow.field('x', shownGeometry(position?.x ?? 0))}
             aria-label={xMeta.ariaLabel}
             disabled={disabled}
             label="X"
@@ -46,7 +46,7 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
         </div>
         <div className="w-[72px]">
           <NumberInput
-            {...workflow.field('y', position?.y ?? 0)}
+            {...workflow.field('y', shownGeometry(position?.y ?? 0))}
             aria-label={yMeta.ariaLabel}
             disabled={disabled}
             label="Y"
@@ -61,7 +61,7 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
           <span className="text-[11px] text-secondary">{toolGeometryDraftCopy.angle}</span>
           <div className="w-[78px]">
             <NumberInput
-              {...workflow.field('angle', Math.round(normalizedDegrees((layer?.rotation ?? 0) * (180 / Math.PI)) * 10) / 10)}
+              {...workflow.field('angle', shownGeometry(normalizedDegrees((layer?.rotation ?? 0) * (180 / Math.PI))))}
               aria-label={angleMeta.ariaLabel}
               disabled={disabled}
               label="°"

@@ -145,3 +145,15 @@ it('keeps the selection-changed message for a real selection change', async () =
   expect(output().getAttribute('data-phase')).toBe('retired');
   expect(output().textContent).toBe(LAYER_GROUPING_WORKFLOW_COPY.retired);
 });
+it('uses the dialog header tile and subtitle, one filled primary, and keeps Details closed', () => {
+  const fixture = props();
+  render(<LayerGroupingDialog {...fixture} />);
+  const dialog = screen.getByRole('dialog', { name: COPY.title });
+  expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
+  expect(document.getElementById(dialog.getAttribute('aria-describedby')!)!.textContent).toBe(COPY.subtitle(1));
+  expect(screen.queryByText('Name the group and check the layers to include.')).toBeNull();
+  const filled = screen.getAllByRole('button').filter((button) => button.className.includes('bg-action'));
+  expect(filled).toEqual([screen.getByRole('button', { name: COPY.apply })]);
+  expect(screen.getByRole('button', { name: COPY.refresh }).className).not.toContain('border');
+  expect((screen.getByText(COPY.details).closest('details') as HTMLDetailsElement).open).toBe(false);
+});

@@ -16,6 +16,7 @@ import { applyEffectSettingsReuse, type EffectSettingsReuseApply } from './effec
 import { boundedReuseName, captureReuseValues, REUSE_PAGE_SIZE, reuseArrayLabels, reuseSourceCurrent, reuseSourcePage, reuseValueEqual,
   type ReuseRequest, type ReuseSource, type ReuseValue, type ReuseValues } from './effectSettingsReuseModel';
 import { REUSE_REVIEW_COPY as COPY, reuseValueText } from './effectSettingsReuseCopy';
+import { ChoiceControl } from '@/ui/primitives/Checkbox';
 
 export interface EffectSettingsReuseProps {
   readonly owner: EffectSettingsReuseOwner;
@@ -181,12 +182,10 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
             </label>
             {page.rows.length ? <fieldset className="space-y-2" disabled={!enabled}>
               <legend className="mb-2 text-[12px] font-medium text-primary">{COPY.sources}</legend>
-              {page.rows.map((source) => <label className="flex min-h-9 items-center gap-2 rounded border border-border p-2 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-                key={JSON.stringify([source.layerId, source.nodeId])}>
-                <input checked={draft.source?.nodeId === source.nodeId && draft.source.layerId === source.layerId}
-                  className="focus-ring h-4 w-4 accent-accent" name={owner.token + '-sources'} onChange={() => choose(source)} type="radio" />
-                <span className="min-w-0 [overflow-wrap:anywhere]">{COPY.source(definition.label, source.name, source.position, source.layerPosition)}</span>
-              </label>)}
+              {page.rows.map((source) => <ChoiceControl checked={draft.source?.nodeId === source.nodeId && draft.source.layerId === source.layerId}
+                className="flex rounded border border-border px-2 hover:bg-hover" key={JSON.stringify([source.layerId, source.nodeId])}
+                label={<span className="min-w-0 [overflow-wrap:anywhere]">{COPY.source(definition.label, source.name, source.position, source.layerPosition)}</span>}
+                name={owner.token + '-sources'} onChange={() => choose(source)} rowClassName="min-h-9 w-full py-1 [@media(pointer:coarse)]:min-h-11" type="radio" />)}
             </fieldset> : <p className="text-[12px] leading-5 text-secondary">{draft.original ? COPY.empty : COPY.unsupported}</p>}
             <div className="flex flex-wrap items-center gap-2">
               <button className={BUTTON} disabled={!enabled || draft.page === 0} onClick={() => {
@@ -209,15 +208,13 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
               const changed = !reuseValueEqual(original, source);
               const labels = Array.isArray(original) ? reuseArrayLabels(owner.type, original.length) : null;
               return <div className="space-y-2 rounded border border-border p-3" key={spec.name}>
-                <label className="flex min-h-9 items-center gap-2 text-[12px] text-primary">
-                  <input checked={selected} className="focus-ring h-4 w-4 accent-accent" disabled={!enabled || !changed}
-                    onChange={(event) => {
-                      if (!canChange()) return;
-                      const checked = event.currentTarget.checked;
-                      setDraft((previous) => ({ ...previous, fields: checked ? [...previous.fields, spec.name] : previous.fields.filter((field) => field !== spec.name) }));
-                    }} type="checkbox" />{COPY.reuse(effectParamDisplayLabel(owner.type, spec))}
-                  <span className="text-[11px] text-secondary">{selected ? COPY.appliedField : COPY.kept}</span>
-                </label>
+                <ChoiceControl checked={selected} disabled={!enabled || !changed}
+                  label={<>{COPY.reuse(effectParamDisplayLabel(owner.type, spec))} <span className="text-[11px] text-secondary">{selected ? COPY.appliedField : COPY.kept}</span></>}
+                  onChange={(event) => {
+                    if (!canChange()) return;
+                    const checked = event.currentTarget.checked;
+                    setDraft((previous) => ({ ...previous, fields: checked ? [...previous.fields, spec.name] : previous.fields.filter((field) => field !== spec.name) }));
+                  }} rowClassName="min-h-9 [@media(pointer:coarse)]:min-h-11" type="checkbox" />
                 <dl className="grid gap-2 text-[12px] sm:grid-cols-3">
                   {[{ label: COPY.current, value: original }, { label: COPY.from, value: source }, { label: COPY.result, value: result }].map((entry) => <div className="min-w-0" key={entry.label}>
                     <dt className="text-secondary">{entry.label}</dt><dd className="text-primary"><Value value={entry.value} /></dd>

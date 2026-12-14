@@ -5070,6 +5070,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
   }, [activeTool, document?.id, setInteraction]);
 
+  // A Text tool placement drag is dropped the same way, so its release cannot
+  // open a text box under another tool or document.
+  useEffect(() => {
+    if (activeTool === 'text' && document) {
+      return;
+    }
+
+    setInteraction((current) => (current?.type === 'text-placement' ? null : current));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
+  }, [activeTool, document?.id, setInteraction]);
+
   // Direct Selection lifecycle. Switching tools or documents abandons an
   // unfinished drag and clears the anchor selection (the pen-draft precedent).
   useEffect(() => {
@@ -7824,6 +7835,25 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
       }
 
+      // The polygon draft pops its last point the same way, and abandons at
+      // the last one. The click ref follows the new array so a double-click
+      // on the new last point still finishes the trace.
+      if ((event.key === 'Backspace' || event.key === 'Delete')
+        && liveInteraction?.type === 'lasso' && liveInteraction.mode === 'polygon') {
+        const points = liveInteraction.points.slice(0, -1);
+        const priorClick = lassoTraceClickRef.current;
+        if (points.length === 0) {
+          finishLassoTrace();
+        } else {
+          const next = { ...liveInteraction, points };
+          interactionRef.current = next;
+          setInteraction(next);
+          if (priorClick) lassoTraceClickRef.current = { ...priorClick, vertices: points };
+        }
+        event.preventDefault();
+        return;
+      }
+
       // Pen keys mirror the magnetic lasso: Escape abandons, Enter commits what is
       // there, Backspace pops the last anchor (and abandons at the last one).
       if (interaction?.type === 'pen') {
@@ -7860,7 +7890,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      if (event.key === 'Escape' && interaction?.type === 'shape') {
+      if (event.key === 'Escape' && (interaction?.type === 'shape' || interaction?.type === 'text-placement')) {
+        const placementContainer = containerRef.current;
+        if (placementContainer?.hasPointerCapture(interaction.pointerId)) placementContainer.releasePointerCapture(interaction.pointerId);
         setInteraction(null);
         event.preventDefault();
         return;
@@ -7997,6 +8029,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction) {
+        // A layer or selection drag lives outside `interaction`; filling under
+        // it would commit the live drag preview as the fill's before-document.
+        if (moveRef.current || selectionMoveRef.current) {
+          event.preventDefault();
+          return;
+        }
         flushPendingRasterCommit();
         const currentDocument = useEditorStore.getState().document;
         const command = event.metaKey || event.ctrlKey;
@@ -8093,6 +8131,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (activeTool === 'move' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+        // Mid-drag, a nudge would commit the live preview and strand the
+        // drag's own commit on release.
+        if (moveRef.current || selectionMoveRef.current) {
+          event.preventDefault();
+          return;
+        }
         const currentDocument = useEditorStore.getState().document;
         const layer = activeLayerOf(currentDocument);
 

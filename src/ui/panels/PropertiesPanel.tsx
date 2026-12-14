@@ -150,7 +150,7 @@ import { untouchedTopEffectId } from '@/lib/effect/untouchedEffect';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
-import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ColorSwatch as PickerSwatch, ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { FontBrowser } from './FontBrowser';
 import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl } from './properties/ParamControl';
@@ -2675,10 +2675,10 @@ function TextEditorSection({
       </div>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Color</span>
-        <label className="flex h-7 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2">
-          <input className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0" onChange={(event) => update({ color: event.currentTarget.value })} type="color" value={text.color} />
+        <div className="flex h-7 items-center gap-2 rounded border border-border bg-input px-2">
+          <PickerSwatch hideLabel label="Text color" onChange={(color) => update({ color })} value={text.color} />
           <span className="font-mono text-[11px] uppercase text-secondary">{text.color}</span>
-        </label>
+        </div>
       </div>
       <div className="flex gap-1">
         <TextStyleToggleButton
@@ -3267,15 +3267,14 @@ interface LayerStyleColorControlProps {
 }
 
 /**
- * Colour swatch for a layer-style param. The native picker fires `input` on every tick of a
- * drag, so each pick is one gesture like the sliders above: the first tick opens it with the
- * pre-pick document, and the picker's closing `change` or a blur ends it. A tick only joins the
+ * Colour swatch for a layer-style param. The in-app picker reports every tick of a drag, so
+ * each pick is one gesture like the sliders above: the first tick opens it with the
+ * pre-pick document, and closing the picker ends it. A tick only joins the
  * open gesture while its entry is still the top of History and the document is the one it last
  * wrote; any other edit, undo, clear or reload in between starts a new gesture from the current
  * document, so a stale pre-pick document can never become an undo target.
  */
 function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, value, onSet }: LayerStyleColorControlProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
   // Ownership witness, like the effect draft's (state/effectDraft.ts): the exact document, History
   // and replacement epoch this gesture last wrote. Any foreign change to them ends the gesture.
   const gesture = useRef<{
@@ -3328,34 +3327,11 @@ function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, va
     openGesture.owned = { document: after.document, history: after.history, replacementEpoch: after.documentReplacementEpoch };
   }, [admitEdit, endGesture, gestureInstanceId, onSet, param, styleId]);
 
-  // React reports the native `change` only when it carries a value the last `input` did not;
-  // that case is finished in onChange below. A `change` repeating the last tick ends the pick here.
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) return undefined;
-    const onNativeChange = () => {
-      if (input.value === lastWritten.current) endGesture();
-    };
-    input.addEventListener('change', onNativeChange);
-    return () => input.removeEventListener('change', onNativeChange);
-  }, [endGesture]);
-
   return (
-    <label className="flex h-7 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2">
-      <input
-        aria-label={accessibleLabel}
-        className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0"
-        onBlur={endGesture}
-        onChange={(event) => {
-          write(event.currentTarget.value);
-          if (event.nativeEvent.type === 'change') endGesture();
-        }}
-        ref={inputRef}
-        type="color"
-        value={value}
-      />
+    <div className="flex h-7 items-center gap-2 rounded border border-border bg-input px-2">
+      <PickerSwatch hideLabel label={accessibleLabel} onChange={write} onOpenChange={(open) => { if (!open) endGesture(); }} value={value} />
       <span className="font-mono text-[11px] uppercase text-secondary">{value}</span>
-    </label>
+    </div>
   );
 }
 

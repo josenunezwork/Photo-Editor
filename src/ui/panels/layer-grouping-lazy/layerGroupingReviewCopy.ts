@@ -2,7 +2,6 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYER_GROUPING_REVIEW_COPY = {
   title: 'Group Selection',
-  description: 'Name the group and check the layers to include.',
   behavior: 'The new group does not change how its layers look. Hidden and collapsed layers stay as they are, and no group is opened.',
   name: 'Group name',
   nameHint: 'Spaces at the start and end of the name are removed.',
@@ -28,6 +27,7 @@ export const LAYER_GROUPING_REVIEW_COPY = {
   locked: 'Locked here or inside a locked group',
   before: 'Before',
   after: 'After',
+  subtitle: (count: number) => `${countNoun(count, 'selected layer')} into one new group`,
   includes: (count: number) => `${countNoun(count, 'layer')} inside`,
   image: (name: string) => `Image: ${name}`,
   position: (position: number, count: number) => `${position} of ${countNoun(count, 'layer')} at this level, counting from the top`,

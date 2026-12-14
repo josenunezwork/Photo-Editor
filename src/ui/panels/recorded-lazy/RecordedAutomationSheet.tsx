@@ -15,10 +15,6 @@ import { Dialog } from '@/ui/primitives';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { StepRailV1 } from '@/ui/projects/recorded-lazy/ProjectRunAutomationPicker';
-import { openProjectHub } from '@/lib/shell/projectHub';
-import { useLibraryStore } from '@/state/libraryStore';
-import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
-import { requestProjectRunAutomation } from '@/ui/projects/projectMethodsRequest';
 
 import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotatedImage';
 
@@ -406,15 +402,26 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const unsaved = steps.length > 0 && savedDraft !== draft;
   // "Run on this project": only for a recording that started from a project photo, and only once this very draft is saved
   // in the app (a file save leaves nothing in the picker's list).
-  const linkedProjectId = useLibraryStore((state) => {
-    const link = getProjectDocumentLink(documentId);
-    return link && state.projects.some((entry) => entry.id === link.projectId && entry.deletedAt === undefined) ? link.projectId : null;
-  });
+  // The project modules load only once the draft is saved, so they stay off the sheet's own load path.
+  const [linkedProjectId, setLinkedProjectId] = useState<string | null>(null);
+  const appSaved = appSavedDraft !== null && appSavedDraft === draft;
+  useEffect(() => {
+    if (!appSaved) return;
+    let live = true;
+    void Promise.all([import('@/ui/projects/projectDocumentLinkage'), import('@/state/libraryStore')]).then(([linkage, library]) => {
+      const link = linkage.getProjectDocumentLink(documentId);
+      const found = link && library.useLibraryStore.getState().projects.some((entry) => entry.id === link.projectId && entry.deletedAt === undefined);
+      if (live) setLinkedProjectId(found && link ? link.projectId : null);
+    }).catch(() => { if (live) setLinkedProjectId(null); });
+    return () => { live = false; };
+  }, [appSaved, documentId]);
   const runFromSave = () => {
-    if (linkedProjectId === null || appSavedDraft !== draft) return;
+    if (linkedProjectId === null || !appSaved) return;
     const automationId = (draft as { id: string }).id;
     onClose();
-    openProjectHub({ section: 'projects', projectId: linkedProjectId, onApplied: () => requestProjectRunAutomation(linkedProjectId, automationId) });
+    void Promise.all([import('@/lib/shell/projectHub'), import('@/ui/projects/projectMethodsRequest')]).then(([hub, request]) => {
+      hub.openProjectHub({ section: 'projects', projectId: linkedProjectId, onApplied: () => request.requestProjectRunAutomation(linkedProjectId, automationId) });
+    });
   };
   const requestClose = () => {
     if (unsaved) setConfirmingClose(true);
@@ -439,7 +446,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
         </div>
       ) : null}
       {!blockedReason && message ? <p className="mr-auto self-center text-[11px] text-secondary" role="status">{message}</p> : null}
-      {linkedProjectId !== null && appSavedDraft === draft ? (
+      {linkedProjectId !== null && appSaved ? (
         <button className={DIALOG_CANCEL_BUTTON_CLASS + ' whitespace-nowrap'} data-recorded-run-on-project="" onClick={runFromSave} title={RECORDED_RUN_FROM_SAVE_COPY.hint} type="button">{RECORDED_RUN_FROM_SAVE_COPY.action}</button>
       ) : null}
       <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={requestClose} type="button">{RECORDED_SHEET_COPY.close}</button>

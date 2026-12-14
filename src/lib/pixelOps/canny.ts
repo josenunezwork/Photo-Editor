@@ -14,6 +14,13 @@
  *      contours.
  *
  * Output is white edges on black. Pure, deterministic, no GPU. Alpha preserved.
+ *
+ * Alpha-0 pixels are hidden: their RGB bytes (an erased area's old texture, a
+ * cut-out's leftover background) never reach the result. Before the blur each
+ * alpha-0 pixel gets a luma filled in from the opaque pixels around it, so a
+ * silhouette draws no outline and old texture draws no edges; alpha-0 pixels are
+ * then left out of the threshold percentile and of hysteresis (they render black).
+ * Partially transparent pixels (alpha 1..254) are treated as visible.
  */
 
 import { REC709, type RgbaImage } from './rgbaImage';
@@ -75,8 +82,94 @@ function blur(src: Float32Array, w: number, h: number, sigma: number): Float32Ar
 }
 
 /**
+ * Give every alpha-0 pixel a luma that depends only on visible pixels: fill ring
+ * by ring outward from the visible pixels, each hidden pixel taking the mean of
+ * its already-filled 8-neighbours from earlier rings. Luma is continuous across
+ * the boundary, so the fill itself adds no edge. With no visible pixel the whole
+ * plane is 0. Mutates `lum` in place.
+ */
+function fillHiddenLuma(lum: Float32Array, hidden: Uint8Array, w: number, h: number): void {
+  const n = w * h;
+  // pending[p]: 0 = visible or already filled, 1 = still hidden, 2 = queued for the next ring.
+  const pending = new Uint8Array(hidden);
+  let frontier: number[] = [];
+  for (let p = 0; p < n; p += 1) {
+    if (!pending[p]) continue;
+    lum[p] = 0;
+    if (hasFilledNeighbour(pending, p, w, h)) frontier.push(p);
+  }
+  while (frontier.length > 0) {
+    // Compute the whole ring from the previous state first, then commit it, so
+    // the result does not depend on scan order.
+    const values = new Float32Array(frontier.length);
+    for (let k = 0; k < frontier.length; k += 1) {
+      const p = frontier[k];
+      const x = p % w;
+      const y = (p - x) / w;
+      let sum = 0;
+      let count = 0;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= h) continue;
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx;
+          if (nx < 0 || nx >= w) continue;
+          const q = ny * w + nx;
+          if (!pending[q]) {
+            sum += lum[q];
+            count += 1;
+          }
+        }
+      }
+      values[k] = sum / count;
+    }
+    for (let k = 0; k < frontier.length; k += 1) {
+      lum[frontier[k]] = values[k];
+      pending[frontier[k]] = 0;
+    }
+    const next: number[] = [];
+    for (const p of frontier) {
+      const x = p % w;
+      const y = (p - x) / w;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= h) continue;
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx;
+          if (nx < 0 || nx >= w) continue;
+          const q = ny * w + nx;
+          if (pending[q] === 1) {
+            pending[q] = 2; // queued for the next ring
+            next.push(q);
+          }
+        }
+      }
+    }
+    for (const q of next) pending[q] = 1;
+    frontier = next;
+  }
+}
+
+function hasFilledNeighbour(pending: Uint8Array, p: number, w: number, h: number): boolean {
+  const x = p % w;
+  const y = (p - x) / w;
+  for (let dy = -1; dy <= 1; dy += 1) {
+    const ny = y + dy;
+    if (ny < 0 || ny >= h) continue;
+    for (let dx = -1; dx <= 1; dx += 1) {
+      const nx = x + dx;
+      if (nx < 0 || nx >= w) continue;
+      if (!pending[ny * w + nx]) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Detect edges with the Canny algorithm. Returns a new image (white edges on
- * black); the input is not mutated and alpha is preserved.
+ * black); the input is not mutated and alpha is preserved. Alpha-0 pixels are
+ * hidden: their RGB never affects the result and they render black (see the
+ * module comment). A layer with no alpha-0 pixel takes the plain path unchanged.
  */
 export function canny(img: RgbaImage, options: CannyOptions = {}): RgbaImage {
   const { width, height, data } = img;
@@ -94,6 +187,14 @@ export function canny(img: RgbaImage, options: CannyOptions = {}): RgbaImage {
     const i = p * 4;
     lum[p] = data[i] * REC709[0] + data[i + 1] * REC709[1] + data[i + 2] * REC709[2];
   }
+  let hidden = null as Uint8Array | null;
+  for (let p = 0; p < n; p += 1) {
+    if (data[p * 4 + 3] === 0) {
+      hidden ??= new Uint8Array(n);
+      hidden[p] = 1;
+    }
+  }
+  if (hidden) fillHiddenLuma(lum, hidden, width, height);
   const sm = blur(lum, width, height, sigma);
 
   // Sobel gradients → magnitude + quantised direction sector.
@@ -152,6 +253,10 @@ export function canny(img: RgbaImage, options: CannyOptions = {}): RgbaImage {
       }
       if (m >= m1 && m >= m2) nms[p] = m;
     }
+  }
+  // Hidden pixels take no part in the thresholds or in hysteresis.
+  if (hidden) {
+    for (let p = 0; p < n; p += 1) if (hidden[p]) nms[p] = 0;
   }
 
   // Thresholds from the distribution of non-zero post-NMS magnitudes.

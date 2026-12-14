@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { clsx } from 'clsx';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
@@ -17,7 +17,7 @@ import {
   type VectorStrokeCap, type VectorStrokeJoin,
 } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
-import { DraftNumberInput, Select, Tooltip } from '@/ui/primitives';
+import { ColorSwatch, DraftNumberInput, Select, Tooltip } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
 import { useVectorStyleTarget, type VectorStyleGesture } from './useVectorStyleTarget';
@@ -399,9 +399,8 @@ function VectorStyleToggle({
 }
 
 /**
- * The native picker fires `input` on every tick of a drag, so each pick is one gesture: the
- * first tick opens it with the pre-pick document, and the picker's closing `change` or a blur
- * ends it. A tick joins the open gesture only while its row is still the top of History and
+ * The in-app picker reports every tick of a drag, so each pick is one gesture: the
+ * first tick opens it with the pre-pick document, and closing the picker ends it. A tick joins the open gesture only while its row is still the top of History and
  * the document is the one it last wrote; any other edit, undo, clear or reload in between
  * starts a new gesture from the current document, so a stale pre-pick document can never
  * become an undo target.
@@ -417,7 +416,6 @@ function VectorColorField({
   label: string;
   onChange: (color: string, gesture: VectorStyleGesture) => void;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
   const gesture = useRef<(VectorStyleGesture & { lastDocument: Document | null }) | null>(null);
   const lastWritten = useRef<string | null>(null);
   // A remount must not reuse the previous mount's first key.
@@ -445,43 +443,17 @@ function VectorColorField({
     open.lastDocument = useEditorStore.getState().document;
   };
 
-  // React reports the native `change` only when it carries a value the last `input` did not;
-  // that case ends in onChange below. A `change` repeating the last tick ends the pick here.
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) return undefined;
-    const onNativeChange = () => {
-      if (input.value === lastWritten.current) endGesture();
-    };
-    input.addEventListener('change', onNativeChange);
-    return () => input.removeEventListener('change', onNativeChange);
-  }, [endGesture]);
-
   return (
     <Tooltip content={vectorStyleColorLabel(label, color)} side="bottom">
-      <label
-        aria-label={vectorStyleColorLabel(label, color)}
+      <div
         className={clsx(
           'flex h-7 items-center gap-2 rounded border border-border bg-panel px-2 text-[11px] text-secondary',
           disabled && 'cursor-not-allowed opacity-40',
         )}
       >
-        <span aria-hidden="true" className="h-4 w-4 shrink-0 rounded-sm border border-strong" style={{ backgroundColor: color }} />
+        <ColorSwatch disabled={disabled} hideLabel label={label} onChange={write} onOpenChange={(open) => { if (!open) endGesture(); }} value={color} />
         <span className="numeric truncate">{color.toUpperCase()}</span>
-        <input
-          aria-label={label}
-          className="h-full w-0 min-w-0 flex-1 cursor-pointer opacity-0"
-          disabled={disabled}
-          onBlur={endGesture}
-          onChange={(event) => {
-            write(event.currentTarget.value);
-            if (event.nativeEvent.type === 'change') endGesture();
-          }}
-          ref={inputRef}
-          type="color"
-          value={color}
-        />
-      </label>
+      </div>
     </Tooltip>
   );
 }

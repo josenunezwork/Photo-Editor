@@ -7,8 +7,9 @@ import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeSt
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
+import { SquareDashed } from 'lucide-react';
 import { Dialog } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ManagementClaim, ManagementState } from './saved-selection-management-lazy/savedSelectionManagementModel';
 import type { SavedSelectionManagementReviewProps } from './saved-selection-management-lazy/SavedSelectionManagementReview';
 
@@ -133,7 +134,7 @@ export function SavedSelectionManagementHost({ fallback }: { fallback: ReactNode
   };
   if (!session) return request?.mode === 'manage' ? null : fallback;
   const Body = session.body;
-  return <Dialog open title={COPY.title} description={COPY.description} initialFocusRef={doneRef}
+  return <Dialog open title={COPY.title} subtitle={COPY.subtitle} icon={SquareDashed} initialFocusRef={doneRef}
     onOpenChange={(open) => { if (!open) close(); }}>
     <div className="space-y-4" ref={surfaceRef} data-saved-selection-management="true">
       {Body && session.phase === 'ready' ? <Body request={lifetimeRef.current.session?.request ?? session.request}
@@ -146,7 +147,7 @@ export function SavedSelectionManagementHost({ fallback }: { fallback: ReactNode
         : <p className="text-[12px] leading-5 text-secondary" role="status" aria-atomic="true">
           {session.phase === 'retired' ? COPY.loadingRetired : session.phase === 'failed' ? COPY.failed : COPY.loading}
         </p>}
-      <div className="flex justify-end">
+      <div className={DIALOG_FOOTER_CLASS}>
         <button className={DIALOG_CANCEL_BUTTON_CLASS} type="button" onClick={close} ref={doneRef} data-management-done>
           {session.phase === 'ready' ? COPY.done : COPY.close}
         </button>

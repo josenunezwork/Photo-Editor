@@ -8,7 +8,7 @@
  * as the undo target) and ends it on the closing `change` or blur. It also ends early when
  * anything else has touched History, so a stale pre-pick document never becomes an undo target.
  */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
@@ -95,17 +95,24 @@ function labels(): string[] {
   return useEditorStore.getState().history.undoStack.map((entry) => entry.label);
 }
 
-function input(label: string): HTMLInputElement {
-  return screen.getByLabelText<HTMLInputElement>(label, { selector: 'input' });
+function input(label: string): HTMLElement {
+  return screen.getByRole('button', { name: label });
 }
 
-/** The native picker fires `input` on every tick of a drag; React maps each to onChange. */
-function pickTicks(element: HTMLInputElement, values: readonly string[]): void {
-  for (const value of values) act(() => { fireEvent.input(element, { target: { value } }); });
+/** The in-app picker reports every tick of a drag; the hex field stands in for the drag. Opens the picker if needed. */
+function pickTicks(element: HTMLElement, values: readonly string[]): void {
+  if (element.getAttribute('aria-expanded') !== 'true') act(() => { fireEvent.click(element); });
+  const picker = screen.getByRole('dialog', { name: `${element.getAttribute('aria-label')} picker` });
+  const hex = within(picker).getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+  for (const value of values) {
+    act(() => { fireEvent.change(hex, { target: { value } }); });
+    act(() => { fireEvent.keyDown(hex, { key: 'Enter' }); });
+  }
 }
 
-function closePick(element: HTMLInputElement): void {
-  act(() => { element.dispatchEvent(new Event('change', { bubbles: true })); });
+/** Closing the picker is what ends a pick (the old native `change` or blur). */
+function closePick(element: HTMLElement): void {
+  if (element.getAttribute('aria-expanded') === 'true') act(() => { fireEvent.click(element); });
 }
 
 describe('Vector colour pick history', () => {
@@ -132,7 +139,7 @@ describe('Vector colour pick history', () => {
     pickTicks(stroke, ['#000011', '#000022']);
     closePick(stroke);
     pickTicks(stroke, ['#000033', '#000044']);
-    act(() => { fireEvent.blur(stroke); });
+    closePick(stroke);
     expect(labels().length).toBe(before + 2);
     act(() => useEditorStore.getState().undo());
     expect(shape().stroke.color).toBe('#000022');
@@ -165,7 +172,7 @@ describe('Vector colour pick history', () => {
     const afterInterleaved = labels().length;
     expect(afterInterleaved).toBe(before + 2);
     // The interleaved edit retires the appearance target and unmounts the picker with its gesture.
-    expect(screen.queryByLabelText(COPY.fillColor, { selector: 'input' })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.fillColor })).toBeNull();
     expect(screen.getByText(COPY.stale)).toBeTruthy();
 
     // A fresh pick after re-choosing starts from the current document, not the old pre-pick one.
@@ -190,7 +197,7 @@ describe('Vector colour pick history', () => {
     pickTicks(input(COPY.fillColor), ['#110000']);
     act(() => useEditorStore.getState().undo());
     expect(shape().fill.color).toBe('#ff0000');
-    expect(screen.queryByLabelText(COPY.fillColor, { selector: 'input' })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.fillColor })).toBeNull();
     expect(labels().length).toBe(before);
 
     act(() => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFirst })); });

@@ -149,13 +149,23 @@ function shadowColor(): string {
   return typeof value === 'string' ? value : '';
 }
 
-function colorInput(): HTMLInputElement {
-  return screen.getByLabelText<HTMLInputElement>('Drop Shadow Color');
+function colorInput(): HTMLElement {
+  return screen.getByRole('button', { name: 'Drop Shadow Color' });
 }
 
-/** The native picker fires `input` on every tick of a drag; React maps each to onChange. */
-function pickTicks(input: HTMLInputElement, values: readonly string[]): void {
-  for (const value of values) fireEvent.input(input, { target: { value } });
+/** The in-app picker reports every tick of a drag; the hex field stands in for the drag. Opens the picker if needed. */
+function pickTicks(swatch: HTMLElement, values: readonly string[]): void {
+  if (swatch.getAttribute('aria-expanded') !== 'true') fireEvent.click(swatch);
+  const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+  for (const value of values) {
+    fireEvent.change(hex, { target: { value } });
+    fireEvent.keyDown(hex, { key: 'Enter' });
+  }
+}
+
+/** Closing the picker is what ends a pick (the old native `change` or blur). */
+function closePicker(swatch: HTMLElement): void {
+  if (swatch.getAttribute('aria-expanded') === 'true') fireEvent.click(swatch);
 }
 
 describe('Inspector layer-style colour history', () => {
@@ -165,8 +175,7 @@ describe('Inspector layer-style colour history', () => {
 
     const input = colorInput();
     pickTicks(input, ['#110000', '#220000', '#330000']);
-    // The picker's closing `change` repeats the last value.
-    fireEvent.change(input, { target: { value: '#330000' } });
+    closePicker(input);
 
     expect(shadowColor()).toBe('#330000');
     expect(styleHistoryLabels()).toEqual(['Drop Shadow Color']);
@@ -174,11 +183,11 @@ describe('Inspector layer-style colour history', () => {
     expect(shadowColor()).toBe('#000000');
   });
 
-  it('starts a new entry after blur', () => {
+  it('starts a new entry after the picker closes and reopens', () => {
     renderInspectorWithDropShadow();
     const input = colorInput();
     pickTicks(input, ['#110000', '#220000']);
-    fireEvent.blur(input);
+    closePicker(input);
     pickTicks(colorInput(), ['#003300']);
 
     expect(styleHistoryLabels()).toEqual(['Drop Shadow Color', 'Drop Shadow Color']);
@@ -188,11 +197,11 @@ describe('Inspector layer-style colour history', () => {
     expect(shadowColor()).toBe('#000000');
   });
 
-  it('starts a new entry after the picker commits with change', () => {
+  it('starts a new entry after the picker closes', () => {
     renderInspectorWithDropShadow();
     const input = colorInput();
     pickTicks(input, ['#110000', '#220000']);
-    fireEvent.change(input, { target: { value: '#220000' } });
+    closePicker(input);
     pickTicks(colorInput(), ['#000044']);
 
     expect(styleHistoryLabels()).toEqual(['Drop Shadow Color', 'Drop Shadow Color']);
@@ -200,11 +209,12 @@ describe('Inspector layer-style colour history', () => {
     expect(shadowColor()).toBe('#220000');
   });
 
-  it('a change carrying a new value finishes the same entry, then closes it', () => {
+  it('a last tick before closing joins the same entry, then closing ends it', () => {
     renderInspectorWithDropShadow();
     const input = colorInput();
     pickTicks(input, ['#110000']);
-    fireEvent.change(input, { target: { value: '#550000' } });
+    pickTicks(input, ['#550000']);
+    closePicker(input);
     expect(shadowColor()).toBe('#550000');
     expect(styleHistoryLabels()).toEqual(['Drop Shadow Color']);
 
@@ -302,7 +312,7 @@ describe('Inspector layer-style colour gesture vs interleaved history', () => {
     pickTicks(input, ['#110000']);
     act(() => useEditorStore.getState().undo());
     act(() => useEditorStore.getState().setLayerStyleParam(styleId(), 'distance', 24));
-    act(() => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    closePicker(input);
     pickTicks(input, ['#220000']);
     act(() => useEditorStore.getState().undo());
     expect(distance()).toBe(24);

@@ -29,7 +29,7 @@ function renderReview(rows: RecoveryReviewRow[], overrides: Partial<Parameters<t
   };
   render(<TooltipProvider><RecoveryReviewDialog inventory="read" notice={copy.inventoryRead} open phase="ready" rows={rows} {...handlers} {...overrides} /></TooltipProvider>);
   const dialog = screen.getByRole('dialog', { name: copy.label });
-  const footerButtons = () => within(dialog).getAllByRole('button').filter((button) => button.closest('.sticky'));
+  const footerButtons = () => within(dialog).getAllByRole('button').filter((button) => button.closest('.border-t'));
   return { dialog, handlers, footerButtons };
 }
 
@@ -89,7 +89,7 @@ describe('RecoveryReviewDialog', () => {
     expect(handlers.onClose).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps every caveat in a closed About recovery disclosure and the success notice out of view', () => {
+  it('keeps every caveat in a closed How it works disclosure and the success notice out of view', () => {
     const { dialog } = renderReview([row('only')]);
     const about = dialog.querySelector('details');
     expect(about?.open).toBe(false);
@@ -97,6 +97,14 @@ describe('RecoveryReviewDialog', () => {
     for (const fact of [...copy.aboutFacts, recoveryDismissalNote]) expect(about?.textContent).toContain(fact);
     expect(within(dialog).getByRole('status').textContent).toBe('');
     expect(dialog.textContent).not.toContain(copy.inventoryRead);
+  });
+
+  it('leads with an icon tile, a short subtitle and one card per checkpoint, with the intro behind How it works', () => {
+    const { dialog } = renderReview([row('a'), row('b')]);
+    expect(dialog.querySelector('[data-dialog-icon-tile]')).toBeTruthy();
+    expect(within(dialog).getByText(copy.subtitle)).toBeTruthy();
+    expect(dialog.querySelector('details:not([open])')?.textContent).toContain(copy.intro);
+    expect(within(dialog).getByRole('list', { name: copy.identities }).querySelectorAll('li')).toHaveLength(2);
   });
 
   it('keeps a failed read in view with Retry Reading beside the list heading', () => {

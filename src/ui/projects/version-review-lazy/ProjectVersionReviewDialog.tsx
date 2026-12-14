@@ -1,7 +1,8 @@
-import { useId, useLayoutEffect, type CSSProperties, type RefObject } from 'react';
+import { useLayoutEffect, type CSSProperties, type RefObject } from 'react';
 import { Columns2, Minus, Plus, SplitSquareHorizontal } from 'lucide-react';
 
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { Select } from '@/ui/primitives/Select';
 
 import { useVersionReviewPreviews } from './useVersionReviewPreviews';
 import { useVersionReviewViewport, type DetailPatchRect } from './useVersionReviewViewport';
@@ -137,7 +138,6 @@ function PaneHeader({
 
 /** The resident shell owns modal/focus lifetime; this first-use body owns local read/display only. */
 export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
-  const chooserId = useId();
   const previews = useVersionReviewPreviews(props);
   const viewport = useVersionReviewViewport({
     headTileId: props.target.head.tileDocumentId,
@@ -168,21 +168,19 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
     >
       <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-panel-raised p-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <label className="shrink-0 text-[11px] font-medium text-secondary" htmlFor={chooserId}>
+          <span className="shrink-0 text-[11px] font-medium text-secondary">
             {COPY.choose}
-          </label>
-          <select
-            className="focus-ring min-h-8 min-w-[200px] flex-1 rounded border border-control bg-input px-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11"
-            id={chooserId}
-            onChange={(event) => previews.choose(event.currentTarget.value)}
+          </span>
+          <Select
+            className="min-w-[200px] flex-1 [@media(pointer:coarse)]:min-h-11"
+            label={COPY.choose}
+            onChange={(value) => previews.choose(value)}
+            options={props.target.versions.map((version) => ({
+              value: version.id,
+              label: isOriginalVersionSource(version) ? COPY.original : version.description + ' · ' + COPY.fidelity(version.fidelity),
+            }))}
             value={previews.chosen.id}
-          >
-            {props.target.versions.map((version) => (
-              <option key={version.id} value={version.id}>
-                {isOriginalVersionSource(version) ? COPY.original : version.description + ' · ' + COPY.fidelity(version.fidelity)}
-              </option>
-            ))}
-          </select>
+          />
         </div>
 
         <div
