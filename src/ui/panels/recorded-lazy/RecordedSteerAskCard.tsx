@@ -35,10 +35,6 @@ const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0
 export const ASK_SEND_BUTTON_CLASS_V1 = 'focus-ring inline-flex shrink-0 items-center gap-1 rounded bg-ask-action px-2.5 py-1 text-[11px] font-medium text-on-ask-action hover:bg-ask-action-hover disabled:opacity-50';
 
 /**
- * An Ask card's header: the Ask mark, the title, and a "?" that shows or hides the card's explanation. The explanation
- * stays in the page (hidden until asked for), so a screen reader can reach it from the button it belongs to.
- */
-/**
  * What a Send carries, as one compact line ("Sends: step names · choices · guide text · no photo"). The full sentence
  * stays in the page for screen readers and as the tooltip, so nothing about what leaves is lost.
  */
@@ -63,6 +59,10 @@ export function NoRecipientV1() {
   );
 }
 
+/**
+ * An Ask card's header: the Ask mark, the title, and a "?" that shows or hides the card's explanation. The explanation
+ * stays in the page (hidden until asked for), so a screen reader can reach it from the button it belongs to.
+ */
 export function AskCardHeaderV1({ title, headingRef, children }: {
   title: string;
   headingRef: Ref<HTMLHeadingElement>;
