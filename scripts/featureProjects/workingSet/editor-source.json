@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0249d4be66a2f6ff01aad0358541044a7d0d810d",
-  "editorRevision": "0249d4be66a2f6ff01aad0358541044a7d0d810d",
+  "qualifiedBase": "4817a52d3d12054285e0dcc6e535aa47daca7c13",
+  "editorRevision": "4817a52d3d12054285e0dcc6e535aa47daca7c13",
   "files": [
     {
       "path": "index.html",
@@ -16886,8 +16886,8 @@
     },
     {
       "path": "src/ui/panels/layer-photographic-merge-lazy/LayerPhotographicMergeWorkspace.tsx",
-      "sha256": "77d863f71739c9bfe9a24a5c6e200e6d41975e490ee1b28af9c67cae8a34f09b",
-      "bytes": 11268
+      "sha256": "0b780f4b01c5ec6415b5e2f52b37965913ddd91263192d266da612a3d4459f6e",
+      "bytes": 11706
     },
     {
       "path": "src/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewCopy.ts",
@@ -16901,8 +16901,8 @@
     },
     {
       "path": "src/ui/panels/layer-style-selection-lazy/LayerStyleSelectionWorkspace.tsx",
-      "sha256": "7f67775055706b32ddbb8fe837cf74b2162dcbc56c285fa09c3e21dee0c1c534",
-      "bytes": 17533
+      "sha256": "a32c312fd78a85973681bd5e29d9414dba69f16db11620051d842a55b8d29054",
+      "bytes": 17977
     },
     {
       "path": "src/ui/panels/layer-style-selection-lazy/layerStyleSelectionReviewCopy.ts",
@@ -17141,8 +17141,8 @@
     },
     {
       "path": "src/ui/panels/properties/SelectedEffectToolbar.tsx",
-      "sha256": "4dff39c177ced3289af33a2352e39be7276678c0ad51968c6cbb90164dc4d593",
-      "bytes": 8537
+      "sha256": "0a1396347c3d647786db857404eb1f445ca0aa1e210208e709fc407e7e5886cb",
+      "bytes": 8670
     },
     {
       "path": "src/ui/panels/properties/TextMetricField.tsx",
