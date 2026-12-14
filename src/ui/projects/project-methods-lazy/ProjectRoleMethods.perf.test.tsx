@@ -158,7 +158,6 @@ describe('recorded run commits', () => {
     );
 
     let commitCount = 0;
-    let totalActualMs = 0;
     let runCommits = 0;
     let runActualMs = 0;
     let countingRun = false;
@@ -168,7 +167,6 @@ describe('recorded run commits', () => {
         id="ProjectRoleMethods"
         onRender={(_id, _phase, actualDuration) => {
           commitCount += 1;
-          totalActualMs += actualDuration;
           if (countingRun) {
             runCommits += 1;
             runActualMs += actualDuration;
