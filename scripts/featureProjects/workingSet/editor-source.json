@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "66788ea9730cbb9c0da399c04f1b3973dbb77ca0",
-  "editorRevision": "66788ea9730cbb9c0da399c04f1b3973dbb77ca0",
+  "qualifiedBase": "e786559a63ec514963a849470590944d418c70e4",
+  "editorRevision": "e786559a63ec514963a849470590944d418c70e4",
   "files": [
     {
       "path": "index.html",
@@ -4101,8 +4101,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/replyLine.ts",
-      "sha256": "3a02edb06121683b3ef8fa0c01e50790284680917e81917dbeab5122a75d1a3f",
-      "bytes": 76164
+      "sha256": "94b14af2cd57764fdd857634ab7fc07ed94c718655aea708192adbd3c0188f6b",
+      "bytes": 76102
     },
     {
       "path": "src/lib/automation/agent/creativePartner/resources/captureCache.ts",
@@ -11666,8 +11666,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
-      "sha256": "f7392592e849916b5b40538d7e5efa08096cf59fb374bd39d2ea7434cc063e17",
-      "bytes": 30150
+      "sha256": "ab64867f3bd5bec3aa244c58c76437a366c969e6e67ebb1e36e639a78064d868",
+      "bytes": 30292
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskCropDraftOverlay.tsx",
@@ -11691,8 +11691,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "f21afb5243518e46a9f0364d23d55cc6acb0d1d1e83c1d1195dbc3a0ce853800",
-      "bytes": 134716
+      "sha256": "4d4ca7be473a732db589da5ba5206e509c9df2a797fdfeb1292223e188a4c332",
+      "bytes": 134899
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskGlareOffer.tsx",
@@ -11711,8 +11711,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskPhotoDraft.tsx",
-      "sha256": "ad9057173706f53ad8fe36f1d185bdeff7363c0e60e705b0b26fbde15b3953da",
-      "bytes": 29705
+      "sha256": "a7ec7c5e17fa361b29e813db1fe389dd7ab7e9895ccbeddfcd000a3ec4ec3438",
+      "bytes": 30127
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskProjectEarlierLine.tsx",
@@ -11836,8 +11836,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar.tsx",
-      "sha256": "f192ee7971f1c3bd74f792fa11b34f6252a31a9325c7da566bda9f155bef30d9",
-      "bytes": 11127
+      "sha256": "3a57b5d488c8c5c9677d60f235a68e5120c82422b6a7347fd80771dbaac036b9",
+      "bytes": 10826
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaBrushObject.ts",
@@ -11851,8 +11851,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaCopy.ts",
-      "sha256": "243a79bde13aba7eee4c0a7e34a99e68340a33951e97fc8e78b5dfccb2b92570",
-      "bytes": 3078
+      "sha256": "5dc064f75006769cd1bbb8f11454d21270365942989abb8cc1ea080d559ab730",
+      "bytes": 2348
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaHideCover.ts",
@@ -11901,8 +11901,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "dcfa2120199d9b25691495224e0e8ef4e0d9d3eafb7f25a651fcdf698849390f",
-      "bytes": 41492
+      "sha256": "1d8ff267c168a0d8adedd36f357681895f7b473435beaa9b7eec245e93ba516a",
+      "bytes": 41561
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCropDraftCopy.ts",
@@ -12106,8 +12106,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askStartingPointsCopy.ts",
-      "sha256": "c5a8754d49d37b778887b9600d6c5ed1877e88bf7891d27a175687f0337bae27",
-      "bytes": 4688
+      "sha256": "5d49ef657f01ca033c145acddeec2158107b49fb91e02e6a5eeed53fdd0843f9",
+      "bytes": 4627
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSubmitLabel.ts",
@@ -12366,8 +12366,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy.ts",
-      "sha256": "b4813a3965f8e43ceeffd89e1a066d398c3bbce6d7b852ba205200ea1aa1edde",
-      "bytes": 3950
+      "sha256": "23d86735802c2b655063914780e259ed989aec5916261adb5f7dd16505372fbf",
+      "bytes": 3953
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/useAskCommandCatalog.ts",
