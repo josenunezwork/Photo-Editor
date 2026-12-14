@@ -529,7 +529,7 @@ describe('activeLayerStatusCopyText', () => {
       name: 'Headline',
       offset: { x: 12.4, y: 55.6 },
       opacity: 0.42,
-      rotation: 7.2,
+      rotation: (7.2 * Math.PI) / 180,
       visible: false,
       width: 800,
     });
@@ -578,6 +578,13 @@ describe('smart object layer naming', () => {
   it('spends the row line on the Smart Object token rather than a default blend mode', () => {
     expect(layerRowMetaText(smartObjectLayer(), undefined, { omitDefaults: true })).toBe('Smart Object');
     expect(layerRowMetaText(createRasterLayer({ height: 10, name: 'Pixels', width: 10 }), undefined, { omitDefaults: true })).toBe('Normal');
+  });
+
+  it('copies a turned layer rotation in degrees, not radians', () => {
+    const layer = createRasterLayer({ height: 10, name: 'Turned', rotation: Math.PI / 4, width: 10 });
+    expect(activeLayerStatusCopyText(layer)).toContain('Rotation: 45°');
+    expect(activeLayerStatusCopyText({ ...layer, rotation: Math.PI / 2 })).toContain('Rotation: 90°');
+    expect(activeLayerStatusCopyText({ ...layer, rotation: -0.0001 })).toContain('Rotation: 0°');
   });
 
   it('names the kind in the copyable active-layer status', () => {
