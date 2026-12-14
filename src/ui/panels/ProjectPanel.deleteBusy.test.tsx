@@ -130,7 +130,6 @@ vi.mock('@/ui/projects/projectDocumentLinkage', async importOriginal => ({
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { claimProjectVersionWorkLease, releaseProjectVersionWorkLease } from '@/ui/projects/projectVersionWorkLease';
-import { createBlankDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
