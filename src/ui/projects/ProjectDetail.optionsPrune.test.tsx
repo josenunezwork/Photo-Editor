@@ -95,7 +95,7 @@ describe('Project header menus: one place to add photos', () => {
       'data-project-match-product-list', 'data-project-find-duplicates', 'data-project-automation-open', 'data-project-run-automation',
       'data-project-recipe-history', 'data-project-archive', 'data-project-ingest-add-files',
       'data-project-ingest-add-folder-unavailable', 'data-project-export-archive',
-      'name:Rename Project', 'name:Color Label', 'data-project-detail-delete',
+      'name:Rename Project…', 'name:Color Label', 'data-project-detail-delete',
     ]);
     // The empty project's Options item uses the same name as the header button: one action, one name.
     await user.click(screen.getByRole('button', { name: 'Project options' }));

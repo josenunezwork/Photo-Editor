@@ -13,6 +13,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { ProjectDetail } from './ProjectDetail';
 import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
+import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 import { PROJECT_ARCHIVE_RECEIPT_COPY } from './projectArchiveReceiptCopy';
 
 vi.mock('./SyncControls', () => ({
@@ -94,13 +95,13 @@ describe('Project Detail saved recovery', () => {
   it('requires confirmation before deleting the saved project and navigates back only after deletion', async () => {
     const user = userEvent.setup();
     const onBack = mount();
-    await chooseProjectOption(user, 'Delete project');
+    await chooseProjectOption(user, PROJECT_LIFECYCLE_COPY.deleteProject);
     let dialog = screen.getByRole('alertdialog', { name: 'Delete Project' });
     expect(dialog.textContent).toContain('Portrait project');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(await loadProjectStrict(project.id)).toEqual(project);
     expect(onBack).not.toHaveBeenCalled();
-    await chooseProjectOption(user, 'Delete project');
+    await chooseProjectOption(user, PROJECT_LIFECYCLE_COPY.deleteProject);
     dialog = screen.getByRole('alertdialog', { name: 'Delete Project' });
     await user.click(within(dialog).getByRole('button', { name: 'Delete Project' }));
     await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1));
