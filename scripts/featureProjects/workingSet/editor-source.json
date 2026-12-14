@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7aca3cb8e4d78c2e70269d45c598ee4a9dccee67",
-  "editorRevision": "7aca3cb8e4d78c2e70269d45c598ee4a9dccee67",
+  "qualifiedBase": "295b5899697570079896ba599ca32559991182d5",
+  "editorRevision": "295b5899697570079896ba599ca32559991182d5",
   "files": [
     {
       "path": "index.html",
@@ -10796,8 +10796,8 @@
     },
     {
       "path": "src/lib/shell/fontCatalog.ts",
-      "sha256": "febec2d2ab23360331e624838bdba46cd97fb5c2f72e42239699fde394d9838a",
-      "bytes": 16611
+      "sha256": "f89f5a990f6ec93da17a8e849d0a783daa8ad311577570e23c8b89c5c8335fe6",
+      "bytes": 16571
     },
     {
       "path": "src/lib/shell/groupCollapse.ts",
@@ -16446,8 +16446,8 @@
     },
     {
       "path": "src/ui/panels/FontBrowser.tsx",
-      "sha256": "01c174241817f104b01f0f317fad84614a6f9b0fb87cf2b5964a5715a1ebd8d9",
-      "bytes": 14736
+      "sha256": "a07795cbce2b7a8ba5cd170f9361fec7187eec0f1e0eb81e44cbf2f6f48a68ef",
+      "bytes": 14810
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
