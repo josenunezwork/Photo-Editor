@@ -2199,6 +2199,25 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
     && lookProposalAvailable !== false && !checkStrip && !working;
+  // The floating selection bar would sit on the look's controls, so while it shows the look stays mounted but hidden
+  // behind one line; Show Look reveals it for the rest of this selection.
+  const [lookRevealedForSelection, setLookRevealedForSelection] = useState(false);
+  useEffect(() => { if (!selectionBarVisible) setLookRevealedForSelection(false); }, [selectionBarVisible]);
+  const lookHiddenForSelection = lookProposalShown && selectionBarVisible && !lookRevealedForSelection;
+  const lookProposalRegionRef = useRef<HTMLDivElement | null>(null);
+  const showLookRef = useRef<HTMLButtonElement | null>(null);
+  const focusLookOnReveal = useRef(false);
+  useLayoutEffect(() => {
+    const region = lookProposalRegionRef.current;
+    if (!region) return;
+    if (lookHiddenForSelection) {
+      if (region.contains(document.activeElement)) showLookRef.current?.focus({ preventScroll: true });
+    } else if (focusLookOnReveal.current) {
+      focusLookOnReveal.current = false;
+      region.querySelector<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')
+        ?.focus({ preventScroll: true });
+    }
+  }, [lookHiddenForSelection]);
   const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy);
   // The band's Export is one click with the remembered settings; Change… opens the dialog the band opened before.
   const quickExportKind = stageModel.stage !== 'export-problem'
@@ -2881,7 +2900,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         </div>)}
       </section> : null}
 
-      {lookProposalShown ? <Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
+      {/* Only once the look is known to be there, so an unavailable look never flashes the line. */}
+      {lookHiddenForSelection && lookProposalAvailable === true ? <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-secondary" data-project-look-hidden="true">
+        <p>{PROJECT_DETAIL_COPY.lookHiddenWhileSelecting}</p>
+        <button className="focus-ring inline-flex h-6 items-center rounded border border-border bg-panel px-2 text-secondary hover:bg-hover hover:text-primary"
+          onClick={() => { focusLookOnReveal.current = true; setLookRevealedForSelection(true); }} ref={showLookRef} type="button">{PROJECT_DETAIL_COPY.showLook}</button>
+      </div> : null}
+      {lookProposalShown ? <div hidden={lookHiddenForSelection} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
         onAvailability={available => {
           setLookProposalFound({ projectId: project.id, available });
           // The suggestion replaces the first-run nudge; asked for from the band where none applies, the dialog opens.
@@ -2891,7 +2916,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         }}
         onStarted={focusCatalogueBand}
         onChange={lookProposal => { rememberDialogOpener(methodsTriggerRef.current); setMethodsOpen({ reviewJobId: null, lookProposal }); }}
-        onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }} /></Suspense> : null}
+        onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }} /></Suspense></div> : null}
 
       {/* Photos needing a check, one at a time, under the band that named them. Review stays one button away. */}
       {checkStrip && !methodsOpen ? <Suspense fallback={null}><CatalogueCheckStrip key={checkStrip.jobId} project={project} jobId={checkStrip.jobId}

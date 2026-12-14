@@ -16,6 +16,9 @@ export const PROJECT_DETAIL_COPY = {
   opened: (time: string) => `Opened ${sentenceFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',
   addCurrentLabel: (title: string): string => `Add “${title}”`,
+  /** While photos are selected the floating selection bar would cover the suggested look, so it waits behind one line. */
+  lookHiddenWhileSelecting: 'Suggested look is hidden while photos are selected.',
+  showLook: 'Show Look',
   /** An empty project's page: the empty box is the drop target, so it says so first. */
   emptyDropTitle: 'Drop photos or a folder here',
   emptyDropBody: 'You can also use Add Photos… above. Your original files stay where they are.',
