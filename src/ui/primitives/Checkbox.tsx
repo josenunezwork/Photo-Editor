@@ -18,6 +18,8 @@ export interface ChoiceControlProps extends Omit<InputHTMLAttributes<HTMLInputEl
   inputRef?: Ref<HTMLInputElement>;
   /** Extra classes for the outer wrapper. */
   className?: string;
+  /** Size classes for the row (the hit target). Defaults to 28 px on every pointer. */
+  rowClassName?: string;
 }
 
 /**
@@ -35,6 +37,7 @@ export function ChoiceControl({
   onChange,
   onClick,
   role,
+  rowClassName = 'min-h-7',
   type,
   ...props
 }: ChoiceControlProps & { type: 'checkbox' | 'radio' }) {
@@ -44,7 +47,7 @@ export function ChoiceControl({
   const describedBy = clsx(props['aria-describedby'], description ? descriptionId : null, reason ? reasonId : null) || undefined;
   const row = (
     <label
-      className={clsx('inline-flex min-h-7 items-center gap-2 text-[12px] text-primary', disabled ? 'cursor-not-allowed' : 'cursor-pointer')}
+      className={clsx('inline-flex items-center gap-2 text-[12px] text-primary', disabled ? 'cursor-not-allowed' : 'cursor-pointer', rowClassName)}
       data-disabled={disabled ? '' : undefined}
     >
       <input

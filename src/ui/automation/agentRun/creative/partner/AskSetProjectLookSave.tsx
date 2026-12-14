@@ -5,6 +5,7 @@ import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMe
 import { readProjectIncarnationV1 } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { ProjectMethodComparison, prepareMethodComparison } from '@/ui/projects/project-methods-lazy/ProjectMethodComparison';
 import { learnProjectBrandMarks } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
@@ -175,11 +176,8 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {candidates.map(({ photo }) => {
             const on = picked.includes(photo.id);
-            return <label key={photo.id} className="flex items-center gap-1.5">
-              <input type="checkbox" checked={on} disabled={!on && picked.length >= 5}
-                onChange={() => setPicked(current => toggleAskSetLookSample(current, photo.id))} />
-              {photo.title}
-            </label>;
+            return <Checkbox key={photo.id} label={photo.title} checked={on} disabled={!on && picked.length >= 5}
+              onChange={() => setPicked(current => toggleAskSetLookSample(current, photo.id))} />;
           })}
         </div>
         {picked.length >= 5 ? <p className="text-secondary">{COPY.pickFull}</p> : null}
