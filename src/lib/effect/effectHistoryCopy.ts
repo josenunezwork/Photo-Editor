@@ -1,12 +1,30 @@
 import { getOpDefinition, hasOp } from '@/engine/ops/registry';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { effectParamDisplayLabel } from './effectParamLabels';
 
 export function effectParameterHistoryLabel(node: AdjustmentNode | null, parameterNames: readonly string[]): string {
   if (!node || !hasOp(node.type)) return 'Change effect parameter';
   const definition = getOpDefinition(node.type);
-  const labels = parameterNames.map((name) => definition.params.find((parameter) => parameter.name === name)?.label ?? name);
-  return `${definition.label}: ${labels.length ? labels.join(', ') : 'Parameters'}`;
+  const labels = parameterNames.map((name) => {
+    const spec = definition.params.find((parameter) => parameter.name === name);
+    return spec ? effectParamDisplayLabel(node.type, spec) : name;
+  });
+  return `${definition.label}: ${labels.length ? linkedAxisLabel(labels) ?? labels.join(', ') : 'Parameters'}`;
+}
+
+/**
+ * A "Horizontal radius" + "Vertical radius" change made together (the on-photo pill steps both)
+ * reads as one "Radius", the word the pill itself shows.
+ */
+function linkedAxisLabel(labels: readonly string[]): string | null {
+  if (labels.length !== 2) return null;
+  const horizontal = labels.find((label) => label.startsWith('Horizontal '));
+  const vertical = labels.find((label) => label.startsWith('Vertical '));
+  if (!horizontal || !vertical) return null;
+  const noun = horizontal.slice('Horizontal '.length);
+  if (noun !== vertical.slice('Vertical '.length) || !noun) return null;
+  return noun.charAt(0).toUpperCase() + noun.slice(1);
 }
 
 /** History label for an effect strength change: names the effect when every changed node shares one display name. */

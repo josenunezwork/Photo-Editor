@@ -336,3 +336,19 @@ describe('gradient numeric scrubbing', () => {
     expect(control.value()).toEqual(before);
   });
 });
+
+describe('blur axis wording', () => {
+  it('shows the Gaussian Blur axes as horizontal and vertical radius while the registry keeps its goal words', () => {
+    const store = useEditorStore.getState();
+    store.newDocument(40, 30, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('gaussian-blur');
+    const layer = useEditorStore.getState().document!.layers.find(entry => entry.id === useEditorStore.getState().document!.activeLayerId)!;
+    const node = layer.effects[0]!;
+    const [x, y] = getOpDefinition('gaussian-blur').params;
+    render(<TooltipProvider>{[x!, y!].map(spec => <ParamControl createGesture={() => () => null} histogram={null} key={spec.name}
+      node={node} setParam={() => {}} spec={spec} />)}</TooltipProvider>);
+    expect(screen.getByRole('slider', { name: 'Horizontal radius' })).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Vertical radius' })).toBeTruthy();
+    expect(x!.label).toBe('Size X');
+  });
+});

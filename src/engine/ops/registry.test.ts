@@ -84,6 +84,19 @@ describe('OP_DEFINITIONS integrity', () => {
   });
 });
 
+describe('blur axis labels', () => {
+  // Registry labels are Ask goal words (see registry.policy.test.ts). The Inspector and History
+  // say "Horizontal/Vertical radius" through effectParamLabels instead. Param names are persisted.
+  it.each([
+    ['gaussian-blur', 'stdDevX', 'Size X', 'stdDevY', 'Size Y'],
+    ['box-blur', 'radiusX', 'Radius X', 'radiusY', 'Radius Y'],
+  ] as const)('%s keeps its goal-word labels', (type, x, xLabel, y, yLabel) => {
+    const params = getOpDefinition(type).params;
+    expect(params.find((p) => p.name === x)?.label).toBe(xLabel);
+    expect(params.find((p) => p.name === y)?.label).toBe(yLabel);
+  });
+});
+
 describe('opDefinitionsByCategory', () => {
   it('includes EVERY op (no op dropped by the hardcoded category order)', () => {
     // Regression guard: adding a new OpCategory without listing it in opDefinitionsByCategory()

@@ -23,6 +23,7 @@ import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGes
 import type { OpenEffectColorReview } from './EffectColorReviewLauncher';
 import { EFFECT_COLOR_REVIEW_COPY } from './effectColorReviewCopy';
 import { BALANCE_RANGE_LABELS } from './rangeAdjustmentCopy';
+import { effectParamDisplaySpec } from '@/lib/effect/effectParamLabels';
 
 const BALANCE_TRACKS: Readonly<Record<string, string>> = {
   cyanRed: 'linear-gradient(to right, #00dce5, #777777 50%, #f04444)',
@@ -55,7 +56,8 @@ function sameParamControlProps(previous: ParamControlProps, next: ParamControlPr
 
 export const ParamControl = memo(ParamControlView, sameParamControlProps);
 
-function ParamControlView({ createGesture, histogram, node, setParam, spec, openColorReview, isComposing }: ParamControlProps) {
+function ParamControlView({ createGesture, histogram, node, setParam, spec: registrySpec, openColorReview, isComposing }: ParamControlProps) {
+  const spec = effectParamDisplaySpec(node.type, registrySpec);
   const value = node.params[spec.name];
 
   if (spec.kind === 'choice') {

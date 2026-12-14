@@ -172,8 +172,8 @@ instead of guessing a replacement; import the LUT again to create a new reversib
 
 | Operation | What it does | Parameters |
 | --- | --- | --- |
-| Gaussian Blur | Soften detail with a smooth Gaussian radius on X and Y axes. | Size X (1.5), Size Y (1.5), each 0…300 |
-| Box Blur | Apply a fast rectangular blur with independent horizontal and vertical radius. | Radius X (4), Radius Y (4), each 0…50 |
+| Gaussian Blur | Soften detail with a smooth Gaussian radius on X and Y axes. | Horizontal radius (1.5), Vertical radius (1.5), each 0…300 |
+| Box Blur | Apply a fast rectangular blur with independent horizontal and vertical radius. | Horizontal radius (4), Vertical radius (4), each 0…50 |
 | Motion Blur | Smear detail along an angle to suggest camera movement or speed. | Distance (20 px), Angle (0°) |
 | Radial Blur | Blur around a center point with spin or zoom for rotation or dolly motion. | Mode (Spin / Zoom), Amount (20), Center X (0.5), Center Y (0.5) |
 | Tilt-Shift | Blur outside a focus band for miniature and depth-of-field looks. | Blur (14), Focus center (0.5), Focus width (0.22), Orientation (Horizontal / Vertical) |
