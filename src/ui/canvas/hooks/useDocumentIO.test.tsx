@@ -356,7 +356,7 @@ describe('useDocumentIO', () => {
     expect(openImage).toHaveBeenCalledTimes(2);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(
-      '2 files were not opened: notes.txt (not a photo), damaged.png (empty or damaged). Your open work is unchanged.',
+      '2 files were not opened: notes.txt (file type not supported), damaged.png (empty or damaged). Your open work is unchanged.',
       'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY,
     );
     expect(OPEN_BATCH_NOTICE_POLICY.subject.kind).toBe('application');

@@ -103,7 +103,7 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, recentAccessFallbackMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, recentAccessFallbackMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
@@ -211,17 +211,20 @@ function isStalledDecode(error: unknown): error is Error & { readonly fileName: 
   return error instanceof Error && error.name === 'ImageDecodeStalledError' && typeof (error as { fileName?: unknown }).fileName === 'string';
 }
 
-function openFailureReason(error: unknown): OpenFailureReason {
+function openFailureReason(error: unknown, fileName: string): OpenFailureReason {
   if (error instanceof UnsupportedOpenFile) return 'unsupported';
   if (isStalledDecode(error)) return 'stalled';
-  return error instanceof TextureLimitError ? 'too-large' : 'damaged';
+  if (error instanceof TextureLimitError) return 'too-large';
+  const decodeReason = openDecodeReason(error, fileName);
+  return decodeReason === 'raw' ? 'raw' : decodeReason === 'tiff-layout' ? 'unsupported' : 'damaged';
 }
 
-function fileOpenFailure(error: unknown, fallback: string): string {
+function fileOpenFailure(error: unknown, fallback: string, fileName?: string): string {
   if (isStalledDecode(error)) return IO_COPY.openStalled(error.fileName);
   if (error instanceof PhotoshopSupportUnavailableError) return photoshopSupportCopy.unavailable;
   if (error instanceof TextureLimitError || error instanceof FileOpenRefusal) return error.message;
-  return fallback;
+  const decodeReason = openDecodeReason(error, fileName);
+  return decodeReason ? openDecodeFailureMessage(decodeReason, fileName) : fallback;
 }
 
 interface OpenProjectRuntimeOptions {
@@ -1794,7 +1797,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         options.onFailure(error);
       } else if (!storageFailure) {
         const failureAction = options.failureAction?.(error);
-        const message = fileOpenFailure(error, IO_COPY.openTab);
+        const message = fileOpenFailure(error, IO_COPY.openTab, options.origin?.kind === 'opened-file' ? options.origin.name : undefined);
         if (failureAction) showToast(message, 'error', failureAction);
         else showToast(message, 'error');
       }
@@ -3719,7 +3722,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         return createOpenFileResult(false);
       } catch (error) {
         if (options.onOpenFailure) options.onOpenFailure(error);
-        else showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name)), 'error');
+        else showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name), file.name), 'error');
         return createOpenFileResult(false);
       } finally {
         // The capture callback, not the presence of a File System Access
@@ -3769,7 +3772,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     for (const { file, handle } of openable) {
       const batchOptions: BatchOpenFileOptions = {
         ...options,
-        onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error) }); },
+        onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
         onOpenedSmallerCopy: (name) => { smallerCopies.push(name); },
       };
       if (isProjectArchiveFileCandidate(file)) {
