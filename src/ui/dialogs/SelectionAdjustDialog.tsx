@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { DialogButtons, Dialog, DraftNumberInput } from '@/ui/primitives';
 import { selectionAdjustSummary, type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
@@ -14,10 +14,10 @@ const selectionAdjustLabels: Record<SelectionAdjustKind, string> = {
 
 /** Why Apply is off at radius 0: the guide already reads "Unchanged" (or "Empty selection" for Border). */
 export const SELECTION_ADJUST_ZERO_RADIUS_REASON = 'Enter a radius above 0 px.';
-/** Why compact Save is off before the selection has been reviewed. */
-export const SELECTION_ADJUST_SAVE_REVIEW_REASON = 'Review the current selection before saving it.';
-/** Why compact Save is off when there is no selection. */
-export const SELECTION_ADJUST_SAVE_EMPTY_REASON = 'No selection to save. Make or restore one first.';
+/** Why compact Save is off before the selection has been reviewed (shared with the full panel). */
+export const SELECTION_ADJUST_SAVE_REVIEW_REASON = COPY.saveReview;
+/** Why compact Save is off when there is no selection (shared with the full panel). */
+export const SELECTION_ADJUST_SAVE_EMPTY_REASON = COPY.saveEmpty;
 
 /**
  * Same rounding as `selectionAdjustSummary` (its `roundedRadius` is private to
@@ -54,6 +54,7 @@ export function SelectionAdjustDialog({
   };
 }) {
   const radiusInputRef = useRef<HTMLInputElement>(null);
+  const [clampNotice, setClampNotice] = useState<string | null>(null);
   const applyReasonId = useId();
   const saveReasonId = useId();
   const applyReason = appliedRadius(radius) === 0 ? SELECTION_ADJUST_ZERO_RADIUS_REASON : null;
@@ -98,9 +99,12 @@ export function SelectionAdjustDialog({
           label={COPY.radius}
           max={1024}
           min={0}
-          onCommit={onRadiusChange}
+          onClamp={(typed, committed) => setClampNotice(COPY.radiusClamped(typed, committed))}
+          onCommit={(next) => { setClampNotice(null); onRadiusChange(next); }}
           value={radius}
         />}
+        {/* Why "5000" became 1024: shown before the next Enter applies it. */}
+        {!refinement && clampNotice ? <p role="status" aria-atomic="true" className="numeric text-[11px] leading-4 text-secondary">{clampNotice}</p> : null}
         <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
           <div className="text-muted">{COPY.guide}</div>
           <div className="numeric break-words text-primary">{refinement?.hasSelection && !selectionBounds ? COPY.empty : summary}</div>
@@ -117,8 +121,10 @@ export function SelectionAdjustDialog({
                   onSubmit();
                 }}>{COPY.apply}</button>
               : <button className="focus-ring min-h-8 rounded border border-border px-3 hover:bg-hover" type="button" onClick={refinement.onReview}>{COPY.review}</button>}
-            <button className="focus-ring min-h-8 rounded border border-border px-3 hover:bg-hover disabled:opacity-50" type="button" disabled={saveReason !== null}
-              aria-describedby={saveReason ? saveReasonId : undefined} title={saveReason ?? undefined} onClick={refinement.onSave}>{COPY.save}</button>
+            {/* aria-disabled: a failed save un-reviews the selection while Save has focus. */}
+            <button className="focus-ring min-h-8 rounded border border-border px-3 hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50" type="button"
+              aria-disabled={saveReason ? 'true' : undefined} aria-describedby={saveReason ? saveReasonId : undefined} title={saveReason ?? undefined}
+              onClick={() => { if (!saveReason) refinement.onSave(); }}>{COPY.save}</button>
           </div>
           {refinement.ready && applyReason ? <p id={applyReasonId} className="text-[11px] text-secondary">{applyReason}</p> : null}
           {saveReason ? <p id={saveReasonId} className="text-[11px] text-secondary">{saveReason}</p> : null}

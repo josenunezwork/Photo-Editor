@@ -108,20 +108,20 @@ describe('compact Save reason', () => {
   it('before review, Save is off and says to review first', () => {
     renderDialog('grow', 2, { compact: { ready: false } });
     const save = saveButton();
-    expect(save.disabled).toBe(true);
+    expect(save.getAttribute('aria-disabled')).toBe('true');
     expect(save.getAttribute('aria-describedby')).toBe(screen.getByText(SELECTION_ADJUST_SAVE_REVIEW_REASON).id);
   });
 
   it('with no selection bounds, Save is off and says there is nothing to save', () => {
     renderDialog('grow', 2, { compact: { ready: true, bounds: null } });
-    expect(saveButton().disabled).toBe(true);
+    expect(saveButton().getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByText(SELECTION_ADJUST_SAVE_EMPTY_REASON)).toBeTruthy();
   });
 
   it('when reviewed with a selection, Save is on with no reason', () => {
     const { onSave } = renderDialog('grow', 2, { compact: { ready: true } });
     const save = saveButton();
-    expect(save.disabled).toBe(false);
+    expect(save.getAttribute('aria-disabled')).toBeNull();
     expect(save.getAttribute('aria-describedby')).toBeNull();
     expect(screen.queryByText(SELECTION_ADJUST_SAVE_REVIEW_REASON)).toBeNull();
     fireEvent.click(save);

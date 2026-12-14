@@ -11,12 +11,19 @@ export interface SelectionRefinementPanelProps {
   workflow: SelectionRefinementWorkflow;
   view: SelectionRefinementView;
 }
-const button = 'focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const button = 'focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 export function SelectionRefinementPanel({ workflow, view }: SelectionRefinementPanelProps) {
   const radiusInputRef = useRef<HTMLInputElement>(null);
   const reasonId = useId();
+  const previewStatusId = useId();
+  const saveReasonId = useId();
   const blocked = view.applied ? null : refinementApplyBlockedReason(view.kind, view.radii[view.kind]);
+  // aria-disabled, not disabled: a pressed Preview Again turns itself off (busy) and must keep focus.
+  const applyReasonId = view.applied ? null
+    : blocked !== null ? reasonId
+      : view.previewBusy || !view.preview ? previewStatusId : null;
+  const saveReason = !view.bounds ? COPY.saveEmpty : !view.ready ? COPY.saveReview : null;
   return (
     <div>
       <SelectionRefinementPreview workflow={workflow} view={view} />
@@ -39,19 +46,23 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
           {(Object.keys(COPY.views) as RefinementViewMode[]).map((mode) => <option key={mode} value={mode}>{COPY.views[mode]}</option>)}
         </select>
       </label>
-      <p className="mt-2 text-secondary">{view.previewBusy ? COPY.previewBusy : view.preview ? (view.applied ? COPY.appliedPreview : COPY.preview) : COPY.previewFailed}</p>
+      <p id={previewStatusId} className="mt-2 text-secondary">{view.previewBusy ? COPY.previewBusy : view.preview ? (view.applied ? COPY.appliedPreview : COPY.preview) : COPY.previewFailed}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        {view.ready ? <button type="button" className={button} disabled={!view.applied && (view.previewBusy || !view.preview || blocked !== null)}
-          aria-describedby={blocked ? reasonId : undefined} onClick={() => {
+        {view.ready ? <button type="button" className={button} aria-disabled={applyReasonId ? 'true' : undefined}
+          aria-describedby={applyReasonId ?? undefined} onClick={() => {
+          if (applyReasonId) return;
           radiusInputRef.current?.blur();
           if (view.applied) workflow.change(view.token, view.kind);
           else workflow.apply(view.token, view.decision);
         }}>{view.applied ? COPY.previewAgain : COPY.apply}</button>
           : <button type="button" className={button} onClick={() => workflow.review(view.token)}>{COPY.review}</button>}
-        <button type="button" className={button} disabled={!view.ready || !view.bounds}
-          onClick={() => workflow.save(view.token, view.decision)}>{COPY.save}</button>
+        <button type="button" className={button} aria-disabled={saveReason ? 'true' : undefined}
+          aria-describedby={saveReason ? saveReasonId : undefined} onClick={() => {
+            if (!saveReason) workflow.save(view.token, view.decision);
+          }}>{COPY.save}</button>
       </div>
       {view.ready && blocked && <p id={reasonId} className="mt-2 text-secondary">{blocked}</p>}
+      {saveReason && <p id={saveReasonId} className="mt-2 text-secondary">{saveReason}</p>}
       <p role="status" aria-live="polite" aria-atomic="true" className="mt-3 text-secondary">{view.message}</p>
       <p className="mt-2 text-[11px] text-secondary">{COPY.viewHint}</p>
       <p className="mt-3 text-[11px] leading-5 text-secondary">{COPY.retained}</p>

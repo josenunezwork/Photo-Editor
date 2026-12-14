@@ -29,6 +29,9 @@ export const SELECTION_REFINEMENT_COPY = {
   views: { ants: 'Marching Ants', overlay: 'Overlay', black: 'On Black', white: 'On White', mask: 'Black and White' },
   current: 'Reviewed selection',
   radius: 'Radius (px)',
+  /** Same wording as the size dialogs' clamp notice: "Radius set to the 1,024 px maximum." */
+  radiusClamped: (typed: number, committed: number) =>
+    `Radius set to the ${committed.toLocaleString('en-US')} px ${typed > committed ? 'maximum' : 'minimum'}.`,
   zeroRadius: 'Enter a radius above 0 px.',
   edgeMenu: 'Refine Edge…',
   markArea: 'Mark Area',
@@ -38,6 +41,8 @@ export const SELECTION_REFINEMENT_COPY = {
   apply: 'Apply to Selection',
   previewAgain: 'Preview Again',
   save: 'Save Selection…',
+  saveReview: 'Review the current selection before saving it.',
+  saveEmpty: 'No selection to save. Make or restore one first.',
   done: 'Done',
   retained: 'Each change can be undone.',
   operations: { feather: 'Feather', grow: 'Grow', shrink: 'Shrink', border: 'Border', smooth: 'Smooth', edge: 'Refine Edge' },
