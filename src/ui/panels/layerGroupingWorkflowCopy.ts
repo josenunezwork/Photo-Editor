@@ -3,7 +3,7 @@ export const LAYER_GROUPING_WORKFLOW_COPY = {
   tooltip: 'Create an empty group or review grouping the selection',
   empty: 'New Empty Group',
   selection: 'Group Selection…',
-  filters: 'Clear Filters to Organize',
+  filters: 'Clear filters to organize',
   noLayer: 'Select a layer to group',
   loading: 'Loading the grouping review…',
   loadFailed: 'The grouping review could not load. Close it and try again when connected.',

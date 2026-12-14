@@ -1,11 +1,11 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 
 import type { Document } from '@/model/Document';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { useEditorStore } from '@/state/editorStore';
-import { Tooltip } from '@/ui/primitives';
+import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import {
   LAYER_SELECTION_WORKSPACE_COPY as COPY,
   layerSelectionCoveredBy,
@@ -31,7 +31,7 @@ interface Props {
   readonly filterKey: string;
   readonly setLayerSelection: (ids: readonly string[], activeId?: string) => void;
   readonly clearFilters: () => void;
-  /** Select/Add Matches follow the panel's find tools; the review row needs a selection of more than one layer. */
+  /** Select/Add matches follow the panel's find tools; the review row needs a selection of more than one layer. */
   readonly showMatches: boolean;
   /**
    * Collapsing an open review of a single-layer selection removes the review control itself; the panel then moves
@@ -224,22 +224,26 @@ export function LayerSelectionWorkspace({
           {!projection.scopeResolved ? <p className="mx-2 mt-1 rounded border border-warn-border bg-warn-surface p-1.5 text-[11px] text-primary">{COPY.unresolvedScope}</p> : null}
           <ul aria-label={COPY.list} className="max-h-40 overflow-y-auto overscroll-contain p-2">
             {projection.members.map((member) => (
-              <li className="mb-1 rounded border border-border bg-panel px-2 py-1.5 last:mb-0" data-selection-member-id={member.id} key={member.id}>
-                <div className="break-words text-[12px] font-medium text-primary">{member.name}</div>
-                <div className="break-words text-[11px] leading-4 text-secondary">{member.path}</div>
-                <div className="flex flex-wrap gap-x-2 text-[11px] text-secondary">
-                  {member.active ? <span>{COPY.active}</span> : null}
-                  {member.outsideFilters ? <span>{COPY.outside}</span> : null}
-                  {member.group ? <span>{COPY.group}</span> : null}
+              <li className="mb-1 flex items-start gap-1 rounded border border-border bg-panel py-1.5 pl-2 pr-1 last:mb-0" data-selection-member-id={member.id} key={member.id}>
+                <div className="min-w-0 flex-1">
+                  <div className="break-words text-[12px] font-medium text-primary">{member.name}</div>
+                  <div className="break-words text-[11px] leading-4 text-secondary">{member.path}</div>
+                  <div className="flex flex-wrap gap-x-2 text-[11px] text-secondary">
+                    {member.active ? <span>{COPY.active}</span> : null}
+                    {member.outsideFilters ? <span>{COPY.outside}</span> : null}
+                    {member.group ? <span>{COPY.group}</span> : null}
+                  </div>
+                  {projection.scopeResolved && member.group ? <p className="text-[11px] leading-4 text-secondary">{layerSelectionGroupScope(member.descendantCount)}</p> : null}
+                  {member.coveredBy ? <p className="break-words text-[11px] leading-4 text-secondary">{layerSelectionCoveredBy(member.coveredBy)}</p> : null}
                 </div>
-                {projection.scopeResolved && member.group ? <p className="text-[11px] leading-4 text-secondary">{layerSelectionGroupScope(member.descendantCount)}</p> : null}
-                {member.coveredBy ? <p className="break-words text-[11px] leading-4 text-secondary">{layerSelectionCoveredBy(member.coveredBy)}</p> : null}
-                <button aria-disabled={projection.members.length <= 1}
-                  aria-label={layerSelectionRemoveLabel(member.name, member.path)} className={buttonClass + ' mt-1'}
-                  data-selection-remove-id={member.id} onClick={(event) => runSelection({ kind: 'remove', layerId: member.id }, event.currentTarget)}
-                  title={projection.members.length <= 1 ? COPY.lastMember : undefined} type="button">
-                  {COPY.remove}
-                </button>
+                {/* Not `disabled`: the last member's Remove stays a focusable button, so its tooltip reaches the keyboard. */}
+                <TooltipIconButton aria-disabled={projection.members.length <= 1}
+                  className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100"
+                  data-selection-remove-id={member.id} label={layerSelectionRemoveLabel(member.name, member.path)}
+                  onClick={(event) => runSelection({ kind: 'remove', layerId: member.id }, event.currentTarget)} side="left" size="sm"
+                  tooltip={projection.members.length <= 1 ? COPY.lastMember : COPY.remove}>
+                  <X aria-hidden="true" className="h-3.5 w-3.5" />
+                </TooltipIconButton>
               </li>
             ))}
           </ul>
@@ -251,7 +255,6 @@ export function LayerSelectionWorkspace({
           <Tooltip content={COPY.organizeScope}>
             <button className={buttonClass} onClick={organize} type="button">{COPY.organize}</button>
           </Tooltip>
-          {expanded ? <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.organizeScope}</p> : null}
         </div>
       ) : null}
       <div aria-atomic="true" aria-live="polite" className={outcomeCurrent ? 'border-t border-border px-2 py-1.5 text-[11px] leading-4 text-secondary' : 'sr-only'} data-selection-outcome="true">

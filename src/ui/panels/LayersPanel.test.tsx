@@ -2230,17 +2230,17 @@ describe('LayersPanel calm by default (UX10)', () => {
     expect(screen.getByRole('button', { name: SELECTION_COPY.select })).toBeTruthy();
   });
 
-  it('shows Review Selected Layers only for a selection of more than one layer', () => {
+  it('shows Review selected layers only for a selection of more than one layer', () => {
     const stack = stackOf(3);
     installDocument(stack);
     renderPanel();
     revealFindLayers();
 
-    expect(screen.queryByRole('button', { name: /^Review Selected Layers/u })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Review selected layers/u })).toBeNull();
     act(() => useEditorStore.getState().setLayerSelection([stack.layers[0]!.id, stack.layers[1]!.id], stack.layers[1]!.id));
-    expect(screen.getByRole('button', { name: 'Review Selected Layers · 2 layers' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Review selected layers · 2 layers' })).toBeTruthy();
     act(() => useEditorStore.getState().setLayerSelection([stack.layers[1]!.id], stack.layers[1]!.id));
-    expect(screen.queryByRole('button', { name: /^Review Selected Layers/u })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Review selected layers/u })).toBeNull();
   });
 
   it('moves focus to Find Layers when collapsing a single-layer review removes the review control', async () => {
@@ -2251,12 +2251,12 @@ describe('LayersPanel calm by default (UX10)', () => {
     revealFindLayers();
 
     act(() => useEditorStore.getState().setLayerSelection([stack.layers[0]!.id, stack.layers[1]!.id], stack.layers[1]!.id));
-    await user.click(screen.getByRole('button', { name: 'Review Selected Layers · 2 layers' }));
+    await user.click(screen.getByRole('button', { name: 'Review selected layers · 2 layers' }));
     act(() => useEditorStore.getState().setLayerSelection([stack.layers[1]!.id], stack.layers[1]!.id));
     // An open review stays until collapsed; collapsing it now removes the control under focus.
-    const review = screen.getByRole('button', { name: 'Review Selected Layers · 1 layer' });
+    const review = screen.getByRole('button', { name: 'Review selected layers · 1 layer' });
     await user.click(review);
-    expect(screen.queryByRole('button', { name: /^Review Selected Layers/u })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Review selected layers/u })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel })));
   });
 
