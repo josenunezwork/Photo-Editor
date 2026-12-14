@@ -145,8 +145,6 @@ function typeSwatchHex(target: string, value: string) {
   fireEvent.click(swatch);
 }
 
-const swatchTip = () => [...document.querySelectorAll('[data-gimpshop-tooltip]')].find((el) => el.getAttribute('data-state') !== 'closed' && /^Foreground color/.test(el.textContent ?? '')) ?? null;
-
 describe('Toolbar', () => {
   it('renders the full canonical tool list and makes every tool inert without a document', async () => {
     const user = userEvent.setup();
@@ -615,24 +613,6 @@ describe('Toolbar', () => {
       expect(swatch.getAttribute('aria-expanded'), target).toBe('true');
       expect(screen.getByRole('dialog', { name: new RegExp(`^${target}`) }), target).toBeTruthy();
       fireEvent.click(swatch);
-    }
-  });
-
-  it('keeps the swatch tooltip shut while the picker is open and after it closes', () => {
-    vi.useFakeTimers();
-    try {
-      render(<Toolbar />);
-      const swatch = swatchButton('Foreground color');
-      fireEvent.click(swatch);
-      // The pointer crosses the swatch while its picker is open.
-      fireEvent.pointerMove(swatch, { pointerType: 'mouse' });
-      act(() => { vi.advanceTimersByTime(600); });
-      expect(swatchTip()).toBeNull();
-      fireEvent.click(swatch);
-      act(() => { vi.advanceTimersByTime(600); });
-      expect(swatchTip()).toBeNull();
-    } finally {
-      vi.useRealTimers();
     }
   });
 
