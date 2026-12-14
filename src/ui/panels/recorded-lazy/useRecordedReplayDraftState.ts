@@ -5,6 +5,7 @@ import {
   RECORDED_REPLAY_DRAFT_MAX_PHOTOS,
   recordedReplayDraftPhotoV1,
   type RecordedPeopleCheckerV1,
+  type RecordedPeopleCheckV1,
   type RecordedReplayDraftInputV1,
   type RecordedReplayDraftPhotoV1,
 } from '@/lib/automation/recorded/useRecordedReplayDraft';
@@ -13,6 +14,7 @@ import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/loc
 let peopleRuntime = null as LocalSegmentationRuntime | null;
 let peopleModules = null as Promise<[typeof import('@/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer'),
   typeof import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime')]> | null;
+let peopleQueue = Promise.resolve() as Promise<void>;
 /** A people check that has not answered by then counts as one that could not run: Try on never waits forever. */
 export const RECORDED_TRY_PEOPLE_CHECK_MS = 30_000;
 
@@ -31,16 +33,22 @@ const checkPeople: RecordedPeopleCheckerV1 = async (pixels) => {
     peopleModules = null;
     throw error;
   });
-  peopleRuntime ??= new Runtime();
+  const runtime = peopleRuntime ??= new Runtime();
   const rgba = new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength);
-  let timer = undefined as ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('people check timed out')), RECORDED_TRY_PEOPLE_CHECK_MS); });
-  try {
-    const found = await Promise.race([detectProjectPhotoPeople({ width: pixels.width, height: pixels.height, rgba }, localProjectPhotoPeopleModel(peopleRuntime)), late]);
-    return found === 'detected' ? 'detected' : 'none';
-  } finally {
-    clearTimeout(timer);
-  }
+  // The shared runtime takes one run plus one queued and refuses a third as busy, which would hold a clear photo as
+  // "Couldn't check". Checks run one at a time here (across tries too); the time bound starts when this one runs.
+  const run = peopleQueue.then(async (): Promise<RecordedPeopleCheckV1> => {
+    let timer = undefined as ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('people check timed out')), RECORDED_TRY_PEOPLE_CHECK_MS); });
+    try {
+      const found = await Promise.race([detectProjectPhotoPeople({ width: pixels.width, height: pixels.height, rgba }, localProjectPhotoPeopleModel(runtime)), late]);
+      return found === 'detected' ? 'detected' : 'none';
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+  peopleQueue = run.then(() => undefined, () => undefined);
+  return run;
 };
 
 export type RecordedReplayDraftStateV1 =
