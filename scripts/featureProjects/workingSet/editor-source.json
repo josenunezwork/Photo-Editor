@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7de13b2d684f53131c15914ee18c74feb2d0672d",
-  "editorRevision": "7de13b2d684f53131c15914ee18c74feb2d0672d",
+  "qualifiedBase": "fda9d4fad16d001bb982673884756f4c22e487fd",
+  "editorRevision": "fda9d4fad16d001bb982673884756f4c22e487fd",
   "files": [
     {
       "path": "index.html",
@@ -17796,8 +17796,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "a49eaed2c1622d2139a6bfa66ff8fcbd5f6cb370b0f73c3dd97aa7bddb4afdd5",
-      "bytes": 234111
+      "sha256": "a850ed9d2dcb8a07b3a48d8ad4dc22679d6f7fbbafebc9a08a71509cc31fe5d8",
+      "bytes": 234417
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -17911,8 +17911,8 @@
     },
     {
       "path": "src/ui/projects/ProjectRenameDialog.tsx",
-      "sha256": "8c07f8e78d86953e07996471cc54f2d6edf90f104691c87a6bb9fc6b5a691ae3",
-      "bytes": 6262
+      "sha256": "1f1723368f3cb7207f15e229dd4f3cd646a2f95005023c064829464a9a7f6521",
+      "bytes": 7345
     },
     {
       "path": "src/ui/projects/ProjectSnapshotFallbackDialog.tsx",
