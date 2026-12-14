@@ -134,12 +134,14 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    setMessage(null);
     void import('@/ui/projects/project-methods-lazy/projectMethodFlow')
       .then(({ readSavedProjectMethods }) => readSavedProjectMethods(project.id))
       .then((list) => {
         if (cancelled) return;
         if (!list) { setMessage(COPY.looksUnavailable); setLooks([]); return; }
         const options = list.methods.filter(method => method.versions.length > 0).map(method => ({ value: method.methodId, label: method.name }));
+        setMessage(null);
         setLooks(options);
         setMethodId(current => (options.some(option => option.value === current) ? current : options[0]?.value ?? ''));
       }, () => { if (!cancelled) { setMessage(COPY.looksUnavailable); setLooks([]); } });
