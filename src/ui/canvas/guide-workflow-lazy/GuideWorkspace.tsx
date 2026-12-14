@@ -34,8 +34,9 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
   const deleteRef = useRef<HTMLButtonElement>(null);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const addGuideRef = useRef<HTMLButtonElement>(null);
+  const locateRef = useRef<HTMLButtonElement>(null);
   const [newOrientation, setNewOrientation] = useState<GuideOrientation>('horizontal');
-  const previousFocusStateRef = useRef({ deleteReview: false, selected: false });
+  const previousFocusStateRef = useRef({ deleteReview: false, selected: false, showGuides: props.visit.showGuides });
   const composingRef = useRef(false);
   const descriptionId = useId();
   const fieldId = useId();
@@ -44,6 +45,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
   const dirty = selected !== null && draft.coordinate !== selected.position.toString();
   const firstPage = inventory.page === 0;
   const lastPage = inventory.page + 1 >= inventory.pages;
+  const showGuides = props.visit.showGuides;
   useLayoutEffect(() => {
     if (!focusFieldOnSelectRef.current) return;
     focusFieldOnSelectRef.current = false;
@@ -51,7 +53,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
   }, [selected]);
   useLayoutEffect(() => {
     const previous = previousFocusStateRef.current;
-    previousFocusStateRef.current = { deleteReview: draft.deleteReview, selected: selected !== null };
+    previousFocusStateRef.current = { deleteReview: draft.deleteReview, selected: selected !== null, showGuides };
     // Disabling or unmounting the focused control drops focus to the page; only then put it back somewhere useful.
     const active = document.activeElement;
     const lost = !active || active === document.body || active === surfaceRef.current || !active.isConnected || Boolean(editorRef.current?.contains(active));
@@ -60,7 +62,13 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
     else if (previous.selected && !selected && draft.outcome === COPY.deleted) {
       (listRef.current?.querySelector<HTMLButtonElement>('button[data-guide-id]:not(:disabled)') ?? addGuideRef.current)?.focus();
     } else if (previous.deleteReview && !draft.deleteReview && selected) deleteRef.current?.focus();
-  }, [draft.deleteReview, draft.outcome, selected]);
+    else if (!previous.showGuides && showGuides) {
+      // Show Guides unmounts itself; Locate just became usable, else the first guide row, else the dialog.
+      const row = listRef.current?.querySelector<HTMLButtonElement>('button[data-guide-id]:not(:disabled)');
+      const target = locateRef.current && !locateRef.current.disabled ? locateRef.current : row ?? surfaceRef.current;
+      target?.focus({ preventScroll: true });
+    }
+  }, [draft.deleteReview, draft.outcome, selected, showGuides]);
   const addGuide = (orientation: GuideOrientation) => {
     focusFieldOnSelectRef.current = true;
     workflow.add(orientation);
@@ -154,7 +162,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
               <button className={BUTTON} disabled={!editable || !workflow.coordinateValid || draft.deleteReview}
                 onClick={() => { if (!composingRef.current) workflow.move(); }} type="button">{COPY.move}</button>
               <button ref={deleteRef} className={BUTTON} disabled={!editable || draft.deleteReview} onClick={workflow.prepareDelete} type="button">{COPY.delete}</button>
-              <button className={BUTTON} disabled={!editable || !props.visit.showGuides || draft.deleteReview} onClick={workflow.locate} type="button">{COPY.locate}</button>
+              <button ref={locateRef} className={BUTTON} disabled={!editable || !props.visit.showGuides || draft.deleteReview} onClick={workflow.locate} type="button">{COPY.locate}</button>
             </div>
             {draft.deleteReview ? <div className="space-y-2 rounded border border-danger bg-danger-surface p-2">
               <p className="break-all text-[12px] text-primary">{guideDeleteText(selected)}</p>
