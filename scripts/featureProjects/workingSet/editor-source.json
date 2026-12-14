@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8a89cd30a2ccdf58e06c438d02a79e46610cf724",
-  "editorRevision": "8a89cd30a2ccdf58e06c438d02a79e46610cf724",
+  "qualifiedBase": "d0f37f6cd753364eed76ecfbd2a93137e6726677",
+  "editorRevision": "d0f37f6cd753364eed76ecfbd2a93137e6726677",
   "files": [
     {
       "path": "index.html",
@@ -10881,8 +10881,8 @@
     },
     {
       "path": "src/lib/shell/panelDock.ts",
-      "sha256": "e3eab77a67cb217aa2ea91bb31f8e591d5cc2c89e317fa079a770d7ce52c64e4",
-      "bytes": 31248
+      "sha256": "0f25d8cc0c805c3fdbd65e3b4b9bddb38b7939b29b8fd0176fa66db737d12fff",
+      "bytes": 31480
     },
     {
       "path": "src/lib/shell/penDraft.ts",
@@ -16196,8 +16196,8 @@
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
-      "sha256": "c7e1a1de4ffd4526fecaf3b8da0ea2925e46386505b3fb0792dff00b9e384ef8",
-      "bytes": 50792
+      "sha256": "ffcd20c6341f5c9114f7a48f66b0ebf70d992f2bd6671af37253eda8bf35c165",
+      "bytes": 52145
     },
     {
       "path": "src/ui/layout/ShapeSelectionHost.tsx",
@@ -16356,8 +16356,8 @@
     },
     {
       "path": "src/ui/layout/toolGeometryDraftCopy.ts",
-      "sha256": "a07b40d46bf4b386895fa9ac7c3075a41d2001f80c144878be6f0c92d32e3457",
-      "bytes": 649
+      "sha256": "4423066c82fb61437574c07db08915816abaf5b6733c7f4beed982d249d9857b",
+      "bytes": 742
     },
     {
       "path": "src/ui/layout/toolOptionsBarCopy.ts",
@@ -16406,8 +16406,8 @@
     },
     {
       "path": "src/ui/layout/useToolGeometryDraft.ts",
-      "sha256": "f566d1078a56baeee3ef3c970b924fd8801a2cbbac7e7423c8ed2445c0175be7",
-      "bytes": 21558
+      "sha256": "d68ed6d97451d058cd89206ee4a9fc0d7b70986322e5237252e1b1409bd108cb",
+      "bytes": 22592
     },
     {
       "path": "src/ui/layout/useVectorAnchorGeometryWorkflow.ts",
@@ -17556,13 +17556,13 @@
     },
     {
       "path": "src/ui/primitives/ConfirmDialog.tsx",
-      "sha256": "8d1a7a087e1dc46178a73b2d2186629280acdb6d95b852ca2a82ab1b282b8aec",
-      "bytes": 4560
+      "sha256": "034f9278cd368d55d406cc9f76dcc23eb36bc28d6f258797c6748dcbd661b9eb",
+      "bytes": 4784
     },
     {
       "path": "src/ui/primitives/Dialog.tsx",
-      "sha256": "55c26372026c324668774abbba03187201824f0c72446cf0988394fba60a78d2",
-      "bytes": 9283
+      "sha256": "db9b97f37ef45cc829c0d4559125ba9bb83df1fe58723fd31fc973aa31818856",
+      "bytes": 9469
     },
     {
       "path": "src/ui/primitives/DraftNumberInput.tsx",
