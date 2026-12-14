@@ -257,6 +257,9 @@ export function PanelDock({
   // The lower-group panel just opened, and the room `proPanelDockRoom` made for it.
   const [roomFocus, setRoomFocus] = useState<ProPanelDockLowerPanelId | null>(null);
   const [room, setRoom] = useState<ProPanelDockRoom | null>(null);
+  // `roomFocus` as of this commit: the reveal names the opened panel in a layout effect that runs
+  // just before the room's, which reads this ref, because the state only updates on the next render.
+  const roomFocusRef = useRef<ProPanelDockLowerPanelId | null>(null);
   const roomRevealRef = useRef(false);
   // An unsaved split gives the selected adjustment's primary control a continuous viewport;
   // `proPanelDockStackHeight` decides how many layer rows stay beside it.
@@ -329,7 +332,9 @@ export function PanelDock({
   // that one panel into view once it has rendered. A click on the header is already in view.
   const revealPreviousCollapsedRef = useRef(collapsedPanels);
   const headerTogglePanelRef = useRef<PanelDockPanelId | null>(null);
-  useEffect(() => {
+  // A layout effect declared before the room's, so the room sizes the panel opened in this commit
+  // rather than the one opened before it (which collapsed the new panel to make room for the old).
+  useLayoutEffect(() => {
     const previous = revealPreviousCollapsedRef.current;
     revealPreviousCollapsedRef.current = collapsedPanels;
     const fromHeader = headerTogglePanelRef.current;
@@ -338,8 +343,14 @@ export function PanelDock({
     if (panel && isProPanelDockLowerPanelId(panel)) {
       // The room effect sizes this panel first, then scrolls it into view on the new heights.
       roomRevealRef.current = panel !== fromHeader && !useEditorStore.getState().panelDockFocusRequest;
+      roomFocusRef.current = panel;
       setRoomFocus(panel);
       return;
+    }
+    // Several panels opened at once (Show all panels, a reset): no single panel to make room for.
+    if (!panel && PRO_PANEL_DOCK_LOWER_PANEL_IDS.some(id => id !== 'automation' && previous[id] && !collapsedPanels[id])) {
+      roomFocusRef.current = null;
+      setRoomFocus(null);
     }
     // A pending focus request scrolls to its own target; let it.
     if (!panel || panel === fromHeader || useEditorStore.getState().panelDockFocusRequest) return;
@@ -356,13 +367,20 @@ export function PanelDock({
   }, [collapsedPanels, experienceMode]);
   const roomFocusOpen = roomFocus !== null && experienceMode !== 'essentials' && !collapsedPanels[roomFocus as PanelDockPanelId];
   useEffect(() => {
-    if (roomFocus && !roomFocusOpen) setRoomFocus(null);
+    if (!roomFocus || roomFocusOpen) return;
+    if (roomFocusRef.current === roomFocus) roomFocusRef.current = null;
+    setRoomFocus(null);
   }, [roomFocus, roomFocusOpen]);
   // A panel opened into a full lower group gets its usable height: from the panel (or the Layers
   // stack) with the most slack, else by collapsing the lowest other open panel to its header.
+  const roomPreviousCollapsedRef = useRef(collapsedPanels);
   useLayoutEffect(() => {
     const dock = proDockRef.current;
-    if (!dock || !roomFocusOpen) { setRoom(null); return; }
+    const focus = roomFocusRef.current;
+    const opened = roomPreviousCollapsedRef.current;
+    roomPreviousCollapsedRef.current = collapsedPanels;
+    const focusOpen = focus !== null && experienceMode !== 'essentials' && !collapsedPanels[focus as PanelDockPanelId];
+    if (!dock || !focusOpen) { setRoom(null); return; }
     const measure = () => {
       const group = dock.querySelector<HTMLElement>('[data-pro-dock-group="inspector"]');
       if (!group) return;
@@ -381,8 +399,10 @@ export function PanelDock({
         // Only content that has rendered says how much the panel needs.
         return { id, open, natural: content > 0 ? PRO_PANEL_DOCK_PANEL_HEADER_PX + content : undefined };
       });
-      const next = proPanelDockRoom({ groupHeight, stackSlack: stackRow === null ? 0 : stackRow - stackMinimum, panels, focus: roomFocus });
+      const next = proPanelDockRoom({ groupHeight, stackSlack: stackRow === null ? 0 : stackRow - stackMinimum, panels, focus });
       for (const id of next?.collapse ?? []) {
+        // Never close a panel the person opened in this very commit.
+        if (id !== 'automation' && opened[id] && !collapsedPanels[id]) continue;
         if (id === 'automation') { setAutomationCollapsed(true); persistAutomationPanelCollapsed(true); } else if (!useEditorStore.getState().collapsedPanels[id]) togglePanel(id);
       }
       setRoom(previous => previous && next && JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
@@ -391,7 +411,7 @@ export function PanelDock({
     const observer = new ResizeObserver(measure);
     observer.observe(dock);
     return () => observer.disconnect();
-  }, [roomFocus, roomFocusOpen, collapsedPanels, automationCollapsed, customProSplit, defaultStackHeight, stackMinimum, togglePanel]);
+  }, [roomFocus, experienceMode, collapsedPanels, automationCollapsed, customProSplit, defaultStackHeight, stackMinimum, togglePanel]);
   useLayoutEffect(() => {
     if (!room || !roomFocus) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-group="inspector"]');

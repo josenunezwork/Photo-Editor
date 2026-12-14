@@ -710,9 +710,10 @@ export interface ProPanelDockRoom {
 
 /**
  * Room for the panel just opened in the Pro dock's lower group. The opened panel gets its usable
- * height; the room comes from whichever other panel (or the Layers stack) holds the most above its
- * floor, then by collapsing the lowest other open panel to its header. The opened panel and the
- * Inspector are never collapsed, and the opened panel is never the one squeezed. Collapsed headers
+ * height; the room comes from the Inspector (down to its floor) or the Layers stack, whichever
+ * holds more, then by collapsing the lowest other open panel to its header. Other open panels are
+ * never squeezed below their usable height. The opened panel and the Inspector are never
+ * collapsed. Collapsed headers
  * below the last open panel may scroll out of view. Spare height goes to the Inspector, as before.
  * Returns null without a focus, so a dock where nothing was just opened keeps its current layout.
  */
@@ -732,7 +733,9 @@ export function proPanelDockRoom(input: ProPanelDockRoomInput): ProPanelDockRoom
       : Number.POSITIVE_INFINITY;
     const want = Math.min(PRO_PANEL_DOCK_USABLE_PX[panel.id], natural);
     wants[panel.id] = want;
-    floors[panel.id] = panel.id === focus ? want : Math.min(want, PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX);
+    // Only the Inspector gives height down to a floor; any other open panel keeps its usable
+    // height or is collapsed to its header, never left squeezed below what it can show.
+    floors[panel.id] = panel.id === 'properties' && panel.id !== focus ? Math.min(want, PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX) : want;
   }
   const open = new Set(input.panels.filter(panel => panel.open).map(panel => panel.id));
   const collapse: ProPanelDockLowerPanelId[] = [];
