@@ -2904,8 +2904,8 @@ export function AutomationJobsDialog({
                     ? exactRequestRetryDescriptionId
                     : undefined
                 }
-                className="focus-ring mt-3 inline-flex h-11 items-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary transition-colors hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
-                aria-disabled={healthRefreshPending || undefined}
+                className="focus-ring mt-3 inline-flex h-11 items-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary transition-colors hover:bg-hover"
+                disabled={healthRefreshPending}
                 onClick={(event) => void refreshHealth(event.currentTarget)}
                 type="button"
               >
