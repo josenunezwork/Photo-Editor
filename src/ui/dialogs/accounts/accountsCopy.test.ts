@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { ACCOUNTS_COPY } from './accountsCopy';
+
+describe('ACCOUNTS_COPY', () => {
+  it('tells the person to close and reopen the window after installing Colima', () => {
+    expect(ACCOUNTS_COPY.sandboxHowTo).toBe(
+      'The helper app is Colima. In Terminal, run: brew install colima docker. Then close and reopen this window.',
+    );
+    expect(ACCOUNTS_COPY.sandboxHowTo).not.toContain('reopen Accounts');
+    expect(ACCOUNTS_COPY.sandboxHowTo).not.toContain('Check again');
+  });
+
+  it('uses the Unicode ellipsis consistently: omitted on inline disclosure, kept on further-input and progress labels', () => {
+    expect(ACCOUNTS_COPY.sandboxHowToSummary).toBe('How to install');
+    expect(ACCOUNTS_COPY.signIn).toBe('Sign in…');
+    expect(ACCOUNTS_COPY.plannerNone).toBe('Choose…');
+    expect(ACCOUNTS_COPY.saving).toBe('Saving…');
+    expect(ACCOUNTS_COPY.testing).toBe('Testing…');
+    expect(ACCOUNTS_COPY.checking).toBe('Checking…');
+    expect(ACCOUNTS_COPY.startingSandbox).toBe('Starting the cut-out helper…');
+
+    expect(ACCOUNTS_COPY.save).not.toContain('…');
+    expect(ACCOUNTS_COPY.test).not.toContain('…');
+    expect(ACCOUNTS_COPY.forget).not.toContain('…');
+    expect(ACCOUNTS_COPY.keep).not.toContain('…');
+    expect(ACCOUNTS_COPY.checkAgain).not.toContain('…');
+    expect(ACCOUNTS_COPY.startSandbox).not.toContain('…');
+
+    for (const value of Object.values(ACCOUNTS_COPY)) {
+      if (typeof value === 'string') {
+        expect(value).not.toContain('...');
+      }
+    }
+  });
+});

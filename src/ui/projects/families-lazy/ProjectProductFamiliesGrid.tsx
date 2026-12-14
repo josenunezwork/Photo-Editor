@@ -1188,7 +1188,11 @@ export function ProjectProductFamiliesGrid({
                 <span className="numeric text-[11px] text-secondary">{countNoun(projection.loose.length, 'photo')}</span>
               </div>
               <p className="text-[11px] text-secondary">
-                {dropTargetId === 'loose' ? COPY.dropOnLooseHint : COPY.looseHint}
+                {dropTargetId === 'loose'
+                  ? COPY.dropOnLooseHint
+                  : projection.families.length === 0
+                    ? COPY.looseEmptyHint
+                    : COPY.looseHint}
               </p>
             </div>
             {projection.loose.length > 0 ? (
