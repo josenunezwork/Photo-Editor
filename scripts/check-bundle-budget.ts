@@ -678,7 +678,6 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'automation-jobs-dialog-',
   'clear-history-',
   'project-photo-conflict-',
-  'menu-rare-',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -806,8 +805,6 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'project-method-lazy/',
   'canvas-extension-lazy/',
   'agent-provider-lazy/',
-  // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback, which no offline path needs.
-  'menu-rare-lazy/',
   // Everything Vite's SEPARATE worker build emits, reserved 2026-09-11 ahead
   // of the CPU-kernel Worker migration. Unlike every root above it, this one
   // is not reached by an `await import()` at all: a worker entry is fetched by
@@ -946,7 +943,6 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'project-method-lazy',
   'canvas-extension-lazy',
   'agent-provider-lazy',
-  'menu-rare-lazy',
   // Vite's separate worker build (see PRECACHE_ON_DEMAND_PATH_SEGMENTS above).
   // Reserved empty: no worker ships yet. Charged here rather than to the Agent
   // family because the only planned worker is the whole-layer CPU kernel

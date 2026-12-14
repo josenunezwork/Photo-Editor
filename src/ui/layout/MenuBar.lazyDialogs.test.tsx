@@ -94,22 +94,6 @@ vi.mock('@/ui/dialogs/TextLayerDialog', () => ({
   TextLayerDialog: () => <div data-testid="menu-dialog-group-sentinel" />,
 }));
 
-// u-raredialogs: About, Preferences and the handoff fallback load from their own first-use chunk, not the group.
-// Each factory counts its module's evaluation, so a test can see whether opening a group dialog fetched them.
-const rareDialogLoads = vi.hoisted(() => ({ about: 0, preferences: 0, handoff: 0 }));
-vi.mock('@/ui/dialogs/AboutDialog', async (importOriginal) => {
-  rareDialogLoads.about += 1;
-  return importOriginal();
-});
-vi.mock('@/ui/dialogs/PreferencesDialog', async (importOriginal) => {
-  rareDialogLoads.preferences += 1;
-  return importOriginal();
-});
-vi.mock('@/ui/dialogs/EditorHandoffFallbackDialog', async (importOriginal) => {
-  rareDialogLoads.handoff += 1;
-  return importOriginal();
-});
-
 import { MenuBar } from './MenuBar';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { createBlankDocument } from '@/model/Document';
@@ -138,29 +122,6 @@ function renderEditorMenuBar() {
 }
 
 describe('MenuBar lazy dialog group', () => {
-  it('opens a group dialog without loading the rare dialogs, then loads About and Preferences on their first open', async () => {
-    // First in the file: module evaluation is cached per file, so a later About/Preferences open would hide a load.
-    const user = renderEditorMenuBar();
-
-    await user.click(screen.getByRole('button', { name: 'New Layer…' }));
-    await screen.findByRole('dialog', { name: 'New Layer' });
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    // The group chunk is in (sentinel), and none of the moved dialogs was fetched to show it.
-    expect(screen.getByTestId('menu-dialog-group-sentinel')).toBeTruthy();
-    expect(rareDialogLoads).toEqual({ about: 0, preferences: 0, handoff: 0 });
-
-    await user.click(screen.getByRole('button', { name: 'About GIMPshop Web' }));
-    expect(await screen.findByRole('dialog', { name: 'About GIMPshop Web' })).toBeTruthy();
-    expect(rareDialogLoads.about).toBe(1);
-    await user.click(screen.getByRole('button', { name: dialogCloseMeta('About GIMPshop Web').ariaLabel }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-
-    await user.click(screen.getByRole('button', { name: 'Preferences…' }));
-    expect(await screen.findByRole('dialog', { name: 'Preferences' })).toBeTruthy();
-    expect(rareDialogLoads.preferences).toBe(1);
-  });
-
   it('retains the attempted Save As name after refusal and closes after a successful retry', async () => {
     const saveProject = vi.fn<(fileName?: string, onRefusal?: (reason: string) => void) => Promise<boolean>>()
       .mockResolvedValueOnce(false)
@@ -341,13 +302,6 @@ describe('MenuBar lazy dialog group', () => {
     } finally {
       trigger.remove();
     }
-  });
-
-  it('mounts the rare dialogs on a cold first open without mounting the dialog group', async () => {
-    const user = renderEditorMenuBar();
-    await user.click(screen.getByRole('button', { name: 'About GIMPshop Web' }));
-    expect(await screen.findByRole('dialog', { name: 'About GIMPshop Web' })).toBeTruthy();
-    expect(screen.queryByTestId('menu-dialog-group-sentinel')).toBeNull();
   });
 
   it('mounts the group when the store-driven saved-selection flag opens', async () => {

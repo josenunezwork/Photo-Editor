@@ -253,13 +253,11 @@ const PhotoActionPreviewHost = retryableSurface(async () => ({ default: (await i
 const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files');
 const ColorRangeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ColorRangeDialogHost')).ColorRangeDialogHost }), 'Color Range');
 const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }), 'Saved Selection');
-// First-use (`menu-rare-lazy/`, not precached, not idle-warmed): no offline path needs these three, so they load
-// on their own first open, under their own Suspense and mount latch, never with the group above.
-const EditorHandoffFallbackDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/EditorHandoffFallbackDialog')).EditorHandoffFallbackDialog }), 'Editor Handoff Fallback');
+const EditorHandoffFallbackDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).EditorHandoffFallbackDialog }), 'Editor Handoff Fallback');
 const SaveProjectAsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SaveProjectAsDialog }), 'Save Project As');
-const PreferencesDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PreferencesDialog')).PreferencesDialog }), 'Preferences');
+const PreferencesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).PreferencesDialog }), 'Preferences');
 const ShortcutsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }), 'Shortcuts');
-const AboutDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/AboutDialog')).AboutDialog }), 'About');
+const AboutDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).AboutDialog }), 'About');
 const LayerUngroupDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }), 'Layer Ungroup');
 // First-use (`mask-reuse-lazy/`), not part of the idle-warmed dialog group.
 const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayerMaskReviewDialogHost')).LayerMaskReviewDialogHost }), 'Layer Mask Review');
@@ -863,7 +861,6 @@ export function MenuBar() {
   const [exportDialogMounted, setExportDialogMounted] = useState(false);
   // Same latch for the `menuBarDialogs` group.
   const [menuDialogsMounted, setMenuDialogsMounted] = useState(false);
-  const [rareDialogsMounted, setRareDialogsMounted] = useState(false);
   const [colorRangeDialogMounted, setColorRangeDialogMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
@@ -889,7 +886,7 @@ export function MenuBar() {
   const [recentDialogOpen, setRecentDialogOpen] = useState(false);
   const [preferencesDialogOpen, setPreferencesDialogOpen] = useState(false);
   // Each Settings… (Cmd+,) bumps the request so Accounts opens again even when nothing else changed. A pending
-  // request (> 0) mounts the first-use rare dialogs; PreferencesDialog hands it back once Accounts is open, so a stale
+  // request (> 0) mounts the lazy dialog group; PreferencesDialog hands it back once Accounts is open, so a stale
   // request can never reopen Accounts over a later Edit › Preferences….
   const [accountsRequest, setAccountsRequest] = useState(0);
   const settingsSeq = useRef(0);
@@ -1010,13 +1007,9 @@ export function MenuBar() {
     || renameLayerDialogOpen || textLayerDialogOpen
     || canvasDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
     || colorRangeDialogOpen || recentDialogOpen || photoAction !== null
-    || savedSelectionDialogMode !== null || saveAsDialogOpen
-    || shortcutsDialogOpen || layerUngroupReviewOpen;
+    || savedSelectionDialogMode !== null || handoffFallbackText !== null || saveAsDialogOpen
+    || preferencesDialogOpen || accountsRequest > 0 || shortcutsDialogOpen || aboutDialogOpen || layerUngroupReviewOpen;
   const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
-  // The first-use dialogs outside the group (About, Preferences, the handoff fallback) have their own latch, so
-  // opening one never loads the group and opening the group never fetches them.
-  const rareDialogOpenRequested = handoffFallbackText !== null || preferencesDialogOpen || accountsRequest > 0 || aboutDialogOpen;
-  const rareDialogsVisible = rareDialogsMounted || rareDialogOpenRequested;
 
   useEffect(() => {
     if (colorRangeDialogOpen) setColorRangeDialogMounted(true);
@@ -1027,10 +1020,6 @@ export function MenuBar() {
       setMenuDialogsMounted(true);
     }
   }, [menuDialogOpenRequested]);
-
-  useEffect(() => {
-    if (rareDialogOpenRequested) setRareDialogsMounted(true);
-  }, [rareDialogOpenRequested]);
 
   // Warm the dialog chunk once per MenuBar lifetime; the callbacks and the
   // mount gate never wait on this — it only fills the HTTP/SW cache.
@@ -4691,6 +4680,18 @@ export function MenuBar() {
             }}
             open={recentDialogOpen}
           />
+          <EditorHandoffFallbackDialog
+            onDownload={() => saveEditorHandoffText(handoffFallbackText ?? '')}
+            onCopyAgain={() => copyEditorHandoffText(handoffFallbackText ?? '')}
+            onOpenChange={(open) => {
+              if (!open) {
+                handoffCopyGenerationRef.current += 1;
+                setHandoffFallbackText(null);
+              }
+            }}
+            open={handoffFallbackText !== null}
+            text={handoffFallbackText ?? ''}
+          />
           <SaveProjectAsDialog
             key={saveAsVisit}
             fileName={saveAsName}
@@ -4707,23 +4708,6 @@ export function MenuBar() {
             projectCopy={projectLinked || !!detachedProjectName}
             copyReason={detachedProjectName ? PROJECT_LINKED_COPY.photoRemoved(detachedProjectName) : undefined}
           />
-          <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />
-        </Suspense>
-      ) : null}
-      {rareDialogsVisible ? (
-        <Suspense fallback={null}>
-          <EditorHandoffFallbackDialog
-            onDownload={() => saveEditorHandoffText(handoffFallbackText ?? '')}
-            onCopyAgain={() => copyEditorHandoffText(handoffFallbackText ?? '')}
-            onOpenChange={(open) => {
-              if (!open) {
-                handoffCopyGenerationRef.current += 1;
-                setHandoffFallbackText(null);
-              }
-            }}
-            open={handoffFallbackText !== null}
-            text={handoffFallbackText ?? ''}
-          />
           <PreferencesDialog
             accountsRequest={accountsRequest}
             onAccountsRequestHandled={handleAccountsRequest}
@@ -4739,6 +4723,7 @@ export function MenuBar() {
             open={preferencesDialogOpen}
             showPixelGrid={showPixelGrid}
           />
+          <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />
           <AboutDialog open={aboutDialogOpen} onOpenChange={setAboutDialogOpen} />
         </Suspense>
       ) : null}
