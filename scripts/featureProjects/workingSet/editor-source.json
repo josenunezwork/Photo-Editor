@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d29ee2888c0df7378acb59a5365931251c7ec905",
-  "editorRevision": "d29ee2888c0df7378acb59a5365931251c7ec905",
+  "qualifiedBase": "a9645297a70edcb5b2d034febeeb1444fc819d4d",
+  "editorRevision": "a9645297a70edcb5b2d034febeeb1444fc819d4d",
   "files": [
     {
       "path": "index.html",
@@ -15156,8 +15156,8 @@
     },
     {
       "path": "src/ui/dialogs/CloseDocumentDialog.copy.ts",
-      "sha256": "536788a648368ed81dcad75e9cbd0dbd9b3254c5c42879526fa1741146d55e92",
-      "bytes": 1440
+      "sha256": "f84977af00918a37426edd7965702c3547f1e07238edab101676090bb106ae2c",
+      "bytes": 1429
     },
     {
       "path": "src/ui/dialogs/CloseDocumentDialog.tsx",
@@ -17941,8 +17941,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportReviewCopy.ts",
-      "sha256": "692779c9e6cc5bcd9828e018d93041f5aa144c6e031e9bea3e0909e72f9869ba",
-      "bytes": 17642
+      "sha256": "e271f2543242c65bf426f7338a31f05f5f16f9f827f698b04b435d2e34f2021e",
+      "bytes": 17635
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/catalogueQuickExport.ts",
@@ -18776,8 +18776,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodReviewCopy.ts",
-      "sha256": "e594828543987b06a2a5705c578c14ea6769b990d5894eb183c9c472e92c78eb",
-      "bytes": 7754
+      "sha256": "4942a1ab9ad01c637a64b926d19a2ac65b4355f837ce9140c7fd6d4be258cf2d",
+      "bytes": 7711
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodReviewKeysCopy.ts",
@@ -18961,8 +18961,8 @@
     },
     {
       "path": "src/ui/projects/projectArchiveReceiptCopy.ts",
-      "sha256": "0049c14dbb728aeb8cce5cc8643684b82bf7c0e50d9170414c53d2b8d9f89abf",
-      "bytes": 5258
+      "sha256": "4de1f8ca103c81beec9b25e0977cfeede7dbc93f68a263163aa04b668c613e24",
+      "bytes": 5211
     },
     {
       "path": "src/ui/projects/projectArchiveReceiptModel.ts",
