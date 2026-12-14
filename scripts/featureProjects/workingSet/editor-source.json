@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d6a7c9ecd50d20524530aa5df0c522874a00a892",
-  "editorRevision": "d6a7c9ecd50d20524530aa5df0c522874a00a892",
+  "qualifiedBase": "95a6de209406115af43d390c05f0fd1575a8dcc9",
+  "editorRevision": "95a6de209406115af43d390c05f0fd1575a8dcc9",
   "files": [
     {
       "path": "index.html",
@@ -10956,8 +10956,8 @@
     },
     {
       "path": "src/lib/shell/shortcutLabels.ts",
-      "sha256": "00f9a84f25d6243a57f419d80afcb5e5fa5f52756b3965aaf0de13d63737f4a5",
-      "bytes": 7713
+      "sha256": "08abb84eaea6e9547a934f4dbeadeec44ee749fab9ce71ae03ef921abd68c673",
+      "bytes": 8891
     },
     {
       "path": "src/lib/shell/statusBar.ts",
@@ -15391,8 +15391,8 @@
     },
     {
       "path": "src/ui/dialogs/PreferencesDialog.tsx",
-      "sha256": "e58e537ddab3dc23cac0ae0a229d33883955ba92271407dcac5ada308d8a2687",
-      "bytes": 13945
+      "sha256": "2600578925ba6b24b37ffb60945c39d4cb8b87e10ca53bb384d85f25fd795d12",
+      "bytes": 14060
     },
     {
       "path": "src/ui/dialogs/ProjectSaveDetailsDialog.tsx",
@@ -15451,8 +15451,8 @@
     },
     {
       "path": "src/ui/dialogs/ShortcutsDialog.tsx",
-      "sha256": "fb55d3be632f63749506357120b932f30487532f9237940620c424fd127f6491",
-      "bytes": 6347
+      "sha256": "2765b222d12c3d17f9a882e459ef86a847f3d2c200ef1ec85317d753bf94655d",
+      "bytes": 6851
     },
     {
       "path": "src/ui/dialogs/SizeOnlyDialog.tsx",
@@ -16536,8 +16536,8 @@
     },
     {
       "path": "src/ui/panels/ProjectPanel.tsx",
-      "sha256": "3024c72c0e37e8cbc9cd77d6afbc462425a0d4c765af9bd162b5245b3f0d0de8",
-      "bytes": 36235
+      "sha256": "604972549d08f5917a1353f5c56dd525fd039bb6fcd84c998bb7fe75955884ec",
+      "bytes": 36776
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
