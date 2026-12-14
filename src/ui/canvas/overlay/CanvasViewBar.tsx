@@ -9,7 +9,7 @@ import {
   canvasHudZoomActionTooltip,
   canvasHudZoomInputMeta,
 } from '@/lib/shell/canvasHud';
-import { SHORTCUTS } from '@/lib/shell/keymap';
+import { ariaKeyShortcut, SHORTCUTS } from '@/lib/shell/keymap';
 import { formatZoomPercent, viewportActualSizeButtonLabel, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { useEditorStore } from '@/state/editorStore';
@@ -101,8 +101,9 @@ const ViewBarButton = memo(function ViewBarButton({
 });
 
 /** Actual size: the literal `100%` (see the note at its seat in the bar). */
-const ViewBarActualSizeButton = memo(function ViewBarActualSizeButton({ disabled, label, onClick, tooltip }: {
+const ViewBarActualSizeButton = memo(function ViewBarActualSizeButton({ disabled, keyShortcut, label, onClick, tooltip }: {
   disabled: boolean;
+  keyShortcut?: string;
   label: string;
   onClick: () => void;
   tooltip: ReactNode;
@@ -113,6 +114,7 @@ const ViewBarActualSizeButton = memo(function ViewBarActualSizeButton({ disabled
     <Tooltip content={tooltip} side="bottom">
       <button
         aria-disabled={disabled || undefined}
+        aria-keyshortcuts={keyShortcut}
         aria-label={label}
         className={clsx(
           'focus-ring numeric h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-secondary [@media(pointer:coarse)]:h-11',
@@ -128,6 +130,12 @@ const ViewBarActualSizeButton = memo(function ViewBarActualSizeButton({ disabled
 });
 
 const COARSE_BUTTON_CLASS = '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+
+/** Plain-word copy for the hold-to-peek state, built from the published shortcut constant. */
+const CANVAS_VIEW_BAR_COPY = {
+  peekBeforeEffectsLabel: `Show effects again (release ${SHORTCUTS.peekBeforeEffects})`,
+  peekBeforeEffectsTooltip: `Showing the photo without effects. Release ${SHORTCUTS.peekBeforeEffects} to see them again.`,
+} as const;
 
 export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBarProps) {
   const barRef = usePublishedViewBarWidth();
@@ -224,7 +232,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
       onWheel={(event) => event.stopPropagation()}
       style={VIEW_BAR_BOTTOM_INSET_STYLE}
     >
-      <ViewBarButton className={'ml-auto ' + COARSE_BUTTON_CLASS} disabled={!hasDocument} icon={ZoomOut} label={zoomOutMeta.label} onClick={buttons.zoomOut} tooltip={zoomOutMeta.tooltip} />
+      <ViewBarButton className={'ml-auto ' + COARSE_BUTTON_CLASS} disabled={!hasDocument} icon={ZoomOut} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomOut) : undefined} label={zoomOutMeta.label} onClick={buttons.zoomOut} tooltip={zoomOutMeta.tooltip} />
       <Tooltip content={zoomInputMeta.tooltip} side="bottom">
         <div
           aria-disabled={!hasDocument || undefined}
@@ -256,9 +264,9 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
           </span>
         </div>
       </Tooltip>
-      <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument} icon={ZoomIn} label={zoomInMeta.label} onClick={buttons.zoomIn} tooltip={zoomInMeta.tooltip} />
+      <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument} icon={ZoomIn} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomIn) : undefined} label={zoomInMeta.label} onClick={buttons.zoomIn} tooltip={zoomInMeta.tooltip} />
       <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
-      <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument} icon={Maximize2} label={fitMeta.label} onClick={fitToWindow} tooltip={fitMeta.tooltip} />
+      <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument} icon={Maximize2} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.fit) : undefined} label={fitMeta.label} onClick={fitToWindow} tooltip={fitMeta.tooltip} />
       {/*
         Actual size wears the Navigator's treatment — the literal `100%` — and
         not an icon. `Scan` already means "fit the selection in view" both in
@@ -267,19 +275,17 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
         meanings inside one viewport. The percentage is the only label in this
         bar a user does not have to guess.
       */}
-      <ViewBarActualSizeButton disabled={!hasDocument} label={actualSizeMeta.label} onClick={buttons.actualSize} tooltip={actualSizeMeta.tooltip} />
+      <ViewBarActualSizeButton disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.actualSize) : undefined} label={actualSizeMeta.label} onClick={buttons.actualSize} tooltip={actualSizeMeta.tooltip} />
       <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
       <ViewBarButton
         active={comparisonActive}
         className={clsx(COARSE_BUTTON_CLASS, comparisonActive && PRESSED_VIEW_TOGGLE_CLASS)}
         disabled={comparisonDisabled}
         icon={Columns2}
-        keyShortcut={compareEffectsPeek ? undefined : SHORTCUTS.compareEffects}
-        label={compareEffectsPeek ? 'Release Before-effects peek' : comparisonHudLabel}
+        keyShortcut={hasDocument && !compareEffectsPeek ? ariaKeyShortcut(SHORTCUTS.compareEffects) : undefined}
+        label={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY.peekBeforeEffectsLabel : comparisonHudLabel}
         onClick={buttons.compare}
-        tooltip={compareEffectsPeek
-          ? 'Showing Before effects. Release \\ to return to After.'
-          : comparisonHudTooltip}
+        tooltip={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY.peekBeforeEffectsTooltip : comparisonHudTooltip}
       />
       <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />
       {zoomDraft.notice ? <p className="max-w-[220px] shrink-0 truncate text-[11px] text-secondary" id={zoomDraft.noticeId} role="status" title={zoomDraft.notice}>{zoomDraft.notice}</p> : null}
