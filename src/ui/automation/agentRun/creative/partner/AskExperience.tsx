@@ -995,9 +995,14 @@ export function AskExperience(props: AskExperienceProps) {
     inputRef.current?.focus({ preventScroll: true });
   };
   const focusAnswer = () => inputRef.current?.focus({ preventScroll: true });
-  const answerButtons = question ? <div className="flex flex-wrap gap-2" data-ask-clarification-actions="true">
+  // Words in the box dim the answers; say so, but only when that alone is the cause.
+  const answersWaitId = `${id}-answers-wait`;
+  const answersWaitForWords = draft.text.trim().length > 0 && draft.text !== affectedWords;
+  const answersWaitShown = answersWaitForWords && !composing && (unboundAdmission || wordsSendable);
+  const answerButtons = question ? <><div className="flex flex-wrap gap-2" data-ask-clarification-actions="true">
     {options?.answers.map(answer => <button key={answer.label} type="button" className={ASK_CHIP_CLASS}
-      disabled={composing || !unboundAdmission && !wordsSendable || draft.text.trim().length > 0 && draft.text !== affectedWords}
+      disabled={composing || !unboundAdmission && !wordsSendable || answersWaitForWords}
+      aria-describedby={answersWaitShown ? answersWaitId : undefined}
       onClick={() => {
         cancelAskAreaPendingRequest();
         if (unboundAdmission) {
@@ -1015,7 +1020,9 @@ export function AskExperience(props: AskExperienceProps) {
         else setSetAsideQuestion(questionKey);
         focusAnswer();
       }}>{explicitQuestion ? ASK_COPY.discardQuestionedDraft : ASK_COPY.setRequestAside}</button> : null}
-  </div> : null;
+  </div>
+  {answersWaitShown && options?.answers.length ? <p id={answersWaitId} data-ask-answers-wait="true" className="px-1 text-xs text-muted">{ASK_COPY.answersWaitForWords}</p> : null}
+  </> : null;
   const draftCrop = draftOnPhoto && view.currentDraft && !orderedCreativeAssignmentFrameV1(view.currentDraft.graph)
     ? findWholePhotoCropV1(view.currentDraft.graph) : null;
   const draftStraightenOp = view.currentDraft?.graph.operations.find(op => op.kind === 'straighten' && op.scope.kind === 'whole-photo');
