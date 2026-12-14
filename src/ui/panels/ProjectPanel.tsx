@@ -206,6 +206,13 @@ export function ProjectPanel() {
     if (!deleteTarget) {
       return;
     }
+    // Re-checked here: the dialog may have opened before an export, open or
+    // version save started, and deleting would pull the project out from under it.
+    if (documentWorkBusy()) {
+      actions?.showToast(PROJECT_BUSY_REFUSAL, 'error');
+      setDeleteTarget(null);
+      return;
+    }
     await deleteProject(deleteTarget.id);
     setDeleteTarget(null);
   };
@@ -525,12 +532,13 @@ export function ProjectPanel() {
                     <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
                 </Tooltip>
-                <Tooltip content={'Delete ' + project.name} side="left">
+                <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Delete ' + project.name} side="left">
                   <button
-                    aria-label={'Delete project ' + project.name}
-                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger"
+                    aria-label={refusedProjectControlName('Delete project ' + project.name, working ? PROJECT_BUSY_REFUSAL : null)}
+                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:border-transparent aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary"
                     data-project-delete={project.id}
-                    onClick={() => setDeleteTarget(project)}
+                    aria-disabled={working || undefined}
+                    onClick={() => { if (!documentWorkBusy()) setDeleteTarget(project); }}
                     type="button"
                   >
                     <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
