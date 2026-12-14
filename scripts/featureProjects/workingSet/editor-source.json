@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f526f7b7a6fe7820229d3b758dc2b688a28b930d",
-  "editorRevision": "f526f7b7a6fe7820229d3b758dc2b688a28b930d",
+  "qualifiedBase": "76265f0ac7c2eda104e0526cd0bbb4c3fdf08043",
+  "editorRevision": "76265f0ac7c2eda104e0526cd0bbb4c3fdf08043",
   "files": [
     {
       "path": "index.html",
@@ -10686,8 +10686,8 @@
     },
     {
       "path": "src/lib/shell/emptyCanvas.ts",
-      "sha256": "150926af0c2759a5b7aa2792e6fe5bd32e077b99ddd46f9b7c5e4822255a35c2",
-      "bytes": 4784
+      "sha256": "3967d00baadb2da3783ebbe051bf1ca52dc4c1a3f5cf2f06fefa83ad62d0ba1a",
+      "bytes": 5985
     },
     {
       "path": "src/lib/shell/engineOffer.ts",
@@ -16406,8 +16406,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "c99073afb782ba8ace9a704feee1fbc8f4d9d2212f2e3e8b76b18e89428a6bd0",
-      "bytes": 174202
+      "sha256": "700ec1fc4b875ed6791f9fa2cdb9cd5618e278e9a952cbd0f45490ce5abfca6b",
+      "bytes": 174502
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
