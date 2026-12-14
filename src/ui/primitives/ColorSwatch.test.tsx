@@ -60,6 +60,15 @@ describe('ColorSwatch (app picker, the default)', () => {
     expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
   });
 
+  it('fill makes the trigger a plain colour fill that still opens the picker', () => {
+    render(<ColorSwatch fill hideLabel label="Rail colour" onChange={() => {}} value="#336699" />);
+    const swatch = screen.getByRole('button', { name: 'Rail colour' });
+    expect(swatch.className).toContain('h-full');
+    expect(swatch.style.backgroundColor).not.toBe('');
+    fireEvent.click(swatch);
+    expect(screen.getByRole('dialog', { name: 'Rail colour picker' })).toBeTruthy();
+  });
+
   it('says the current colour to assistive tech', () => {
     render(<ColorSwatch hideLabel label="Fill colour" onChange={() => {}} value="#ABCDEF" />);
     const swatch = screen.getByRole('button', { name: 'Fill colour' });

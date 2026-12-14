@@ -692,14 +692,14 @@ export function Toolbar() {
       <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-55')} ref={footRef}>
         <div className="relative h-10 w-10">
           <ToolbarColorSwatch
-            className="absolute bottom-0 right-0 grid h-6 w-6 place-items-center"
+            className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             color={backgroundColor}
             onChange={previewBackground}
             onCommit={publishRecentColor}
             target="background"
           />
           <ToolbarColorSwatch
-            className="absolute left-0 top-0 grid h-7 w-7 place-items-center"
+            className="focus-ring-within absolute left-0 top-0 h-7 w-7 overflow-hidden rounded border border-primary shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             color={foregroundColor}
             onChange={previewForeground}
             onCommit={publishRecentColor}
@@ -825,11 +825,12 @@ const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
   target: ToolbarColorTarget;
 }) {
   const label = toolbarColorAriaLabel(target, color);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   return (
-    <Tooltip content={toolbarColorTooltip(target, color)} side="right">
+    <Tooltip content={toolbarColorTooltip(target, color)} open={pickerOpen ? false : undefined} side="right">
       <span className={className}>
-        <ColorSwatch hideLabel label={label} onChange={onChange} onClose={onCommit} value={color} />
+        <ColorSwatch fill hideLabel label={label} onChange={onChange} onClose={onCommit} onOpenChange={setPickerOpen} value={color} />
       </span>
     </Tooltip>
   );

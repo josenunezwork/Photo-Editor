@@ -589,23 +589,23 @@ function ColorPanelBody() {
           <Tooltip content={toolbarColorTooltip('background', backgroundColor)} side="bottom">
             <span
               className={clsx(
-                'absolute bottom-2 right-2 grid h-8 w-8 place-items-center rounded border',
+                'absolute bottom-2 right-2 h-8 w-8 overflow-hidden rounded border',
                 activeColorTarget === 'background' ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-strong',
               )}
               onClick={() => selectColorTarget('background')}
             >
-              <PickerSwatch hideLabel label={toolbarColorAriaLabel('background', backgroundColor)} onChange={(color) => { colorEntryController.replaceColor('background', color); }} value={backgroundColor} />
+              <PickerSwatch fill hideLabel label={toolbarColorAriaLabel('background', backgroundColor)} onChange={(color) => { colorEntryController.replaceColor('background', color); }} value={backgroundColor} />
             </span>
           </Tooltip>
           <Tooltip content={toolbarColorTooltip('foreground', foregroundColor)} side="bottom">
             <span
               className={clsx(
-                'absolute left-2 top-2 grid h-10 w-10 place-items-center rounded border',
+                'absolute left-2 top-2 h-10 w-10 overflow-hidden rounded border',
                 activeColorTarget === 'foreground' ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-primary',
               )}
               onClick={() => selectColorTarget('foreground')}
             >
-              <PickerSwatch hideLabel label={toolbarColorAriaLabel('foreground', foregroundColor)} onChange={(color) => { colorEntryController.replaceColor('foreground', color); }} value={foregroundColor} />
+              <PickerSwatch fill hideLabel label={toolbarColorAriaLabel('foreground', foregroundColor)} onChange={(color) => { colorEntryController.replaceColor('foreground', color); }} value={foregroundColor} />
             </span>
           </Tooltip>
         </div>
