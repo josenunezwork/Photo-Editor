@@ -1,0 +1,9 @@
+{
+  "lane": "rec-perfrole2",
+  "files": [
+    "src/lib/automation/generalImage/catalogueLayerRunner.ts",
+    "src/lib/automation/generalImage/pixelStringCache.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Re-lands rec-perfrole (reverted as revert-21a583a00). catalogueLayerRunner.ts: photos over 4.19 MP (GENERAL_IMAGE_LIMITS.maxPixels) now get workingEdge 1024 in non-strict runRoleProgramPhoto and the tone-set summary as well, so they receive a grounded subject mask instead of an empty atlas or whole-frame tone exposure; tone pre-pass reads are deduped and the pixel-string cache is released after a run. Outputs, digests and holds for photos at or under 4.19 MP are byte-identical (projectRoleBatch.perf.test.ts). Adds pixelStringCache.ts to the covered list because pixels.ts and pixelDigest.ts trust its memoised canonical-length, SHA-256 and preview facts, which decide pixel validity, recorded digests and holds. The digest moves once."
+}

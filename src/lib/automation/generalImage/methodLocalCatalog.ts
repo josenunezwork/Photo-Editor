@@ -76,6 +76,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/dimensions.ts',
   'src/lib/automation/generalImage/pixelDigest.ts',
   'src/lib/automation/generalImage/pixels.ts',
+  'src/lib/automation/generalImage/pixelStringCache.ts', // memoised validity, digest and preview read by pixels.ts and pixelDigest.ts
   'src/lib/automation/core/canonicalJson.ts',
   'src/lib/automation/core/digest.ts',
   'src/lib/automation/core/exactData.ts',
