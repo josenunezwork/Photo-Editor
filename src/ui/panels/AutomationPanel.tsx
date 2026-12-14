@@ -313,7 +313,15 @@ export function AutomationPanel() {
   const { submitProjectBatch, submitProjectMethod } = useAutomationJobCoordinator();
   const document = useEditorStore((state) => state.document);
   const [selectedRecipeId, setSelectedRecipeId] = useState(BUILT_IN_AUTOMATION_RECIPES[0]?.id ?? '');
-  const [running, setRunning] = useState(false);
+  const [running, setRunningState] = useState(false);
+  // Synchronous busy latch. A double-click or a second Enter lands before React
+  // re-renders, so guards read this ref, not the `running` state; `setRunning`
+  // keeps both in step and `running` only drives aria-disabled and labels.
+  const runningRef = useRef(false);
+  const setRunning = useCallback((next: boolean) => {
+    runningRef.current = next;
+    setRunningState(next);
+  }, []);
   const [runningAiMockEdit, setRunningAiMockEdit] = useState(false);
   const [runningAiSmoke, setRunningAiSmoke] = useState(false);
   const experienceMode = useEditorStore((state) => state.experienceMode);
@@ -752,7 +760,7 @@ export function AutomationPanel() {
   };
 
   const runRecipe = async () => {
-    if (!selectedRecipe || running) {
+    if (!selectedRecipe || runningRef.current) {
       return;
     }
 
@@ -788,7 +796,7 @@ export function AutomationPanel() {
     }
   };
   const runBatch = async () => {
-    if (!selectedRecipe || running) {
+    if (!selectedRecipe || runningRef.current) {
       return;
     }
 
@@ -829,7 +837,7 @@ export function AutomationPanel() {
   };
 
   const runProjectBatch = async () => {
-    if (!selectedRecipe || running) {
+    if (!selectedRecipe || runningRef.current) {
       return;
     }
 
@@ -871,7 +879,7 @@ export function AutomationPanel() {
   };
 
   const runVariants = async () => {
-    if (!selectedRecipe || running) {
+    if (!selectedRecipe || runningRef.current) {
       return;
     }
 
@@ -916,7 +924,7 @@ export function AutomationPanel() {
   };
 
   const runAiMockEdit = async () => {
-    if (running) {
+    if (runningRef.current) {
       return;
     }
 
@@ -990,13 +998,14 @@ export function AutomationPanel() {
   };
 
   const runAiMockSmoke = async () => {
-    if (running) {
+    if (runningRef.current) {
       return;
     }
 
-    const { openAiAutomationSmokeInstruction } = await loadOpenAiAutomationSmoke();
-    const instruction = openAiAutomationSmokeInstruction('denoise');
     setRunning(true);
+    // Latched before the lazy chunk load so a second press during it is refused.
+    const smokeChunk = await loadOpenAiAutomationSmoke().catch((error: unknown) => { setRunning(false); throw error; });
+    const instruction = smokeChunk.openAiAutomationSmokeInstruction('denoise');
     setRunningAiSmoke(true);
     setAiMockVerification('running');
     setAiHarnessErrors([]);
@@ -1046,16 +1055,16 @@ export function AutomationPanel() {
   };
 
   const runAiMockSourceImageSmoke = async () => {
-    if (running) {
+    if (runningRef.current) {
       return;
     }
 
-    const { openAiAutomationMockSourceImagePayload, openAiAutomationSmokeInstruction } =
-      await loadOpenAiAutomationSmoke();
-    const instruction = openAiAutomationSmokeInstruction('denoise');
-    const sourceImage = openAiAutomationMockSourceImagePayload();
-
     setRunning(true);
+    // Latched before the lazy chunk load so a second press during it is refused.
+    const smokeChunk = await loadOpenAiAutomationSmoke().catch((error: unknown) => { setRunning(false); throw error; });
+    const instruction = smokeChunk.openAiAutomationSmokeInstruction('denoise');
+    const sourceImage = smokeChunk.openAiAutomationMockSourceImagePayload();
+
     setRunningAiSmoke(true);
     setAiMockVerification('running');
     setAiHarnessErrors([]);
@@ -1141,11 +1150,24 @@ export function AutomationPanel() {
     actions?.showToast('Downloaded AI Edit report.', 'success');
   };
 
+  // One latch for every Agent Command: several branches (editor commands,
+  // Library project commands, blank documents) await without their own busy
+  // state, so a double-click would run them twice. Every return in the body is
+  // released by this single `finally`.
   const runAgentCommand = async () => {
-    if (running) {
+    if (runningRef.current) {
       return;
     }
 
+    setRunning(true);
+    try {
+      await runAgentCommandLatched();
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const runAgentCommandLatched = async () => {
     const parsed = parseAutomationCommandJson(agentCommandText);
 
     setAgentCommandResult('');
@@ -1833,7 +1855,7 @@ export function AutomationPanel() {
     return result;
   };
   const runTaskPack = async (pack: AutomationDesignerLoopTaskPack) => {
-    if (running) {
+    if (runningRef.current) {
       return;
     }
 
@@ -2197,11 +2219,11 @@ export function AutomationPanel() {
             </div>
           ) : null}
           <button
-            className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
             aria-disabled={!automationExecution.available || !hasDocument || running}
-            disabled={!automationExecution.available || !hasDocument || running}
-            onClick={() => void runVariants()}
+            disabled={!automationExecution.available || !hasDocument}
+            onClick={() => { if (!runningRef.current) void runVariants(); }}
             type="button"
           >
             <Play aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2213,11 +2235,11 @@ export function AutomationPanel() {
 
       <div>
         <button
-          className="focus-ring inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
+          className="focus-ring inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
           aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
           aria-disabled={!automationExecution.available || !hasDocument || running}
-          disabled={!automationExecution.available || !hasDocument || running}
-          onClick={() => void runRecipe()}
+          disabled={!automationExecution.available || !hasDocument}
+          onClick={() => { if (!runningRef.current) void runRecipe(); }}
           type="button"
         >
           <Play aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2301,12 +2323,12 @@ export function AutomationPanel() {
               Project runs continue locally in Jobs. Snapshot documents run as flattened PNGs; file-handle documents re-open losslessly.
             </div>
             <button
-              className="focus-ring inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+              className="focus-ring inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
               data-automation-batch-run-project="ready"
               aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
               aria-disabled={!automationExecution.available || batchProjectDocumentCount === 0 || running}
-              disabled={!automationExecution.available || batchProjectDocumentCount === 0 || running}
-              onClick={() => void runProjectBatch()}
+              disabled={!automationExecution.available || batchProjectDocumentCount === 0}
+              onClick={() => { if (!runningRef.current) void runProjectBatch(); }}
               type="button"
             >
               <Play aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2324,12 +2346,12 @@ export function AutomationPanel() {
               <span className="truncate">Choose</span>
             </button>
             <button
-              className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+              className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
               data-automation-batch-run-picked="ready"
               aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
               aria-disabled={!automationExecution.available || batchFiles.length === 0 || running}
-              disabled={!automationExecution.available || batchFiles.length === 0 || running}
-              onClick={() => void runBatch()}
+              disabled={!automationExecution.available || batchFiles.length === 0}
+              onClick={() => { if (!runningRef.current) void runBatch(); }}
               type="button"
             >
               <Play aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2509,9 +2531,9 @@ export function AutomationPanel() {
               </div>
               <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                 <button
-                  className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
-                  disabled={running}
-                  onClick={() => void runTaskPack(pack)}
+                  className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                  aria-disabled={running}
+                  onClick={() => { if (!runningRef.current) void runTaskPack(pack); }}
                   type="button"
                 >
                   <Play aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2641,10 +2663,10 @@ export function AutomationPanel() {
           </div>
           <button
             aria-label="Choose OpenAI source image"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             data-automation-openai-source-file-button="ready"
-            disabled={running}
-            onClick={() => aiSourceInputRef.current?.click()}
+            aria-disabled={running}
+            onClick={() => { if (!runningRef.current) aiSourceInputRef.current?.click(); }}
             type="button"
           >
             <Upload aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
@@ -2652,10 +2674,11 @@ export function AutomationPanel() {
           </button>
           <button
             aria-label="Clear OpenAI source image"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             data-automation-openai-source-file-clear="ready"
-            disabled={running || !aiSourceImageFile}
-            onClick={() => setAiSourceImageFile(null)}
+            aria-disabled={running}
+            disabled={!aiSourceImageFile}
+            onClick={() => { if (!runningRef.current) setAiSourceImageFile(null); }}
             type="button"
           >
             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2687,12 +2710,13 @@ export function AutomationPanel() {
         <div className="mt-1.5 grid grid-cols-3 gap-1.5">
           <button
             aria-label="Run OpenAI mock edit"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             data-automation-openai-mock-edit="ready"
             data-automation-openai-mock-edit-state={runningAiMockEdit ? 'running' : 'idle'}
-            disabled={running || aiInstructionText.trim().length === 0}
+            aria-disabled={running}
+            disabled={aiInstructionText.trim().length === 0}
             onClick={() => {
-              void runAiMockEdit();
+              if (!runningRef.current) void runAiMockEdit();
             }}
             type="button"
           >
@@ -2701,12 +2725,12 @@ export function AutomationPanel() {
           </button>
           <button
             aria-label="Run OpenAI mock smoke"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             data-automation-openai-mock-smoke="ready"
             data-automation-openai-mock-smoke-state={runningAiSmoke ? 'running' : 'idle'}
-            disabled={running}
+            aria-disabled={running}
             onClick={() => {
-              void runAiMockSmoke();
+              if (!runningRef.current) void runAiMockSmoke();
             }}
             type="button"
           >
@@ -2715,12 +2739,12 @@ export function AutomationPanel() {
           </button>
           <button
             aria-label="Run OpenAI mock source image smoke"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             data-automation-openai-mock-source-smoke="ready"
             data-automation-openai-mock-source-smoke-state={runningAiSmoke ? 'running' : 'idle'}
-            disabled={running}
+            aria-disabled={running}
             onClick={() => {
-              void runAiMockSourceImageSmoke();
+              if (!runningRef.current) void runAiMockSourceImageSmoke();
             }}
             type="button"
           >
@@ -2867,9 +2891,9 @@ export function AutomationPanel() {
           </div>
         ) : null}
         <button
-          className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
-          disabled={running}
-          onClick={() => void runAgentCommandGesture()}
+          className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+          aria-disabled={running}
+          onClick={() => { if (!runningRef.current) void runAgentCommandGesture(); }}
           type="button"
         >
           <Play aria-hidden="true" className="h-3.5 w-3.5" />
