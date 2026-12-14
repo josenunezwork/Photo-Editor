@@ -6,7 +6,6 @@ import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAut
 import {
   askModelToUnderstandSteerV1,
   mintRecordedSteerGrantV1,
-  recordedCompileRecipientCopyV1,
   recordedSteerAskPhrasesV1,
   recordedSteerAskPromptV1,
   type RecordedAskAiV1,
@@ -14,8 +13,10 @@ import {
 } from '@/lib/automation/recorded/recordedModelCompile';
 
 import {
+  askRecipientLabelV1,
   askSendMatchesV1,
   askSentNoteV1,
+  askSentPartsV1,
   RECORDED_ASK_SEND_COPY,
   RECORDED_SHEET_SHORT_COPY,
   RECORDED_STEER_ASK_COPY,
@@ -37,6 +38,31 @@ export const ASK_SEND_BUTTON_CLASS_V1 = 'focus-ring inline-flex shrink-0 items-c
  * An Ask card's header: the Ask mark, the title, and a "?" that shows or hides the card's explanation. The explanation
  * stays in the page (hidden until asked for), so a screen reader can reach it from the button it belongs to.
  */
+/**
+ * What a Send carries, as one compact line ("Sends: step names · choices · guide text · no photo"). The full sentence
+ * stays in the page for screen readers and as the tooltip, so nothing about what leaves is lost.
+ */
+export function AskWhatIsSentV1({ sentence, parts }: { sentence: string; parts: readonly string[] }) {
+  return (
+    <p className="flex items-start gap-1 text-[11px] leading-4 text-secondary" data-what-is-sent="" title={sentence}>
+      <ShieldCheck aria-hidden="true" className="mt-px h-3 w-3 shrink-0" />
+      <span aria-hidden="true">{RECORDED_SHEET_SHORT_COPY.sends + ' ' + parts.join(' · ')}</span>
+      <span className="sr-only">{sentence}</span>
+    </p>
+  );
+}
+
+/** No model to send to: a short line on screen, the full reason for screen readers and as the tooltip. */
+export function NoRecipientV1() {
+  return (
+    <p className="flex items-center gap-1 text-[11px] text-secondary" title={RECORDED_ASK_SEND_COPY.noRecipient}>
+      <Bot aria-hidden="true" className="h-3 w-3 shrink-0" />
+      <span aria-hidden="true">{RECORDED_SHEET_SHORT_COPY.noRecipient}</span>
+      <span className="sr-only">{RECORDED_ASK_SEND_COPY.noRecipient}</span>
+    </p>
+  );
+}
+
 export function AskCardHeaderV1({ title, headingRef, children }: {
   title: string;
   headingRef: Ref<HTMLHeadingElement>;
@@ -106,8 +132,10 @@ export function AskSentNoteV1({ phase, attempt, lastSent, matches, attemptMatche
 }) {
   const glyph = askNoteGlyphV1(phase, attempt, lastSent, matches);
   const Icon = NOTE_GLYPHS[glyph];
+  // Before any press of Send there is nothing to report: the sentence stays for screen readers, off screen.
+  const quiet = phase === 'never' && lastSent === null;
   return (
-    <p className="flex items-start gap-1 text-[11px] text-secondary" data-glyph={glyph} role="status">
+    <p className={quiet ? 'sr-only' : 'flex items-start gap-1 text-[11px] text-secondary'} data-glyph={glyph} data-quiet={quiet ? '' : undefined} role="status">
       <Icon aria-hidden="true" className={'mt-px h-3 w-3 shrink-0' + (glyph === 'sending' ? ' motion-safe:animate-pulse' : glyph === 'stale' ? ' text-warn' : '')} />
       <span>{askSentNoteV1(phase, attempt, lastSent, matches, attemptMatches)}</span>
     </p>
@@ -298,7 +326,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
   return (
     <section className="min-w-0 space-y-2 overflow-hidden rounded border border-border bg-panel-raised p-2.5">
       <AskCardHeaderV1 headingRef={focus.headingRef} title={RECORDED_STEER_ASK_COPY.title} />
-      {sources && sources.length === 0 ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.noRecipient}</p> : null}
+      {sources && sources.length === 0 ? <NoRecipientV1 /> : null}
       {sources && sources.length > 0 ? (
         <>
           <div className="flex min-w-0 items-center gap-1.5">
@@ -310,7 +338,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
                 onChange={(event) => setSourceId(event.currentTarget.value)}
                 value={sourceId ?? ''}
               >
-                {sources.map((entry) => <option key={entry.id} value={entry.id}>{recordedCompileRecipientCopyV1(entry)}</option>)}
+                {sources.map((entry) => <option key={entry.id} value={entry.id}>{askRecipientLabelV1(entry)}</option>)}
               </select>
             </label>
             {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
@@ -319,7 +347,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
               {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
             </button>
           </div>
-          <p className="flex items-start gap-1 text-[11px] leading-4 text-secondary" data-what-is-sent=""><ShieldCheck aria-hidden="true" className="mt-px h-3 w-3 shrink-0" /><span>{RECORDED_STEER_ASK_COPY.whatIsSent}</span></p>
+          <AskWhatIsSentV1 parts={askSentPartsV1('steer')} sentence={RECORDED_STEER_ASK_COPY.whatIsSent} />
           {prompt ? (
             <details className="text-[11px] text-secondary">
               <summary className="cursor-pointer hover:text-primary">{RECORDED_ASK_SEND_COPY.showText}</summary>

@@ -43,8 +43,10 @@ import {
   recordedIgnoredChipKeysV1,
   recordedIgnoredKeptRulesV1,
   placeChoiceLabelV1,
+  placeChoiceShortV1,
   recordedSteerViewV1,
   recordedSaveBlockedReasonV1,
+  recordedSaveBlockedShortV1,
   recordedSheetRailV1,
   type RecordedRailKeyV1,
   type RecordedRailStateV1,
@@ -169,7 +171,7 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore
             value="0"
           >
             {choices.map((binding, index) => (
-              <option key={index} value={index}>{placeChoiceLabelV1(binding)}</option>
+              <option key={index} title={placeChoiceShortV1(binding) === placeChoiceLabelV1(binding) ? undefined : placeChoiceLabelV1(binding)} value={index}>{placeChoiceShortV1(binding)}</option>
             ))}
           </select>
           {modelDecided ? (
@@ -239,7 +241,7 @@ export function RecordedStepRailV1({ rail, onGo }: { rail: readonly RecordedRail
                   <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-warn" />
                 ) : null}
               </span>
-              <span aria-hidden="true" className={'text-[10px] leading-3 ' + (stage.state === 'blocked' || stage.state === 'optional' ? 'text-muted' : 'text-primary')}>{stage.label}</span>
+              <span aria-hidden="true" className={'text-[10px] leading-3 ' + (stage.state === 'blocked' ? 'text-muted' : stage.state === 'optional' ? 'text-secondary' : 'text-primary')}>{stage.label}</span>
             </button>
           </li>
         );
@@ -371,7 +373,13 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     </>
   ) : (
     <>
-      {blockedReason ? <p className="mr-auto self-center text-[11px] text-secondary" data-testid="recorded-save-reason">{blockedReason}</p> : null}
+      {blockedReason ? (
+        <div className="mr-auto flex min-w-0 items-center gap-1 self-center text-[11px] text-secondary">
+          <Ban aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" />
+          <p aria-hidden="true" title={blockedReason}>{recordedSaveBlockedShortV1(steps.filter((step) => held.has(step.id)))}</p>
+          <p className="sr-only" data-testid="recorded-save-reason">{blockedReason}</p>
+        </div>
+      ) : null}
       {!blockedReason && message ? <p className="mr-auto self-center text-[11px] text-secondary" role="status">{message}</p> : null}
       <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={requestClose} type="button">{RECORDED_SHEET_COPY.close}</button>
       <button className={DIALOG_CANCEL_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={saveToFile} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
@@ -416,7 +424,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
           </label>
           <RecordedStepRailV1 onGo={goTo} rail={rail} />
         </div>
-        {truncated ? <p className="text-[11px] text-secondary" data-truncated="">{RECORDED_SHEET_COPY.truncated}</p> : null}
+        {truncated ? <p className="flex items-center gap-1 text-[11px] text-secondary" data-truncated="" title={RECORDED_SHEET_COPY.truncated}><ListX aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /><span aria-hidden="true">{RECORDED_SHEET_SHORT_COPY.truncated}</span><span className="sr-only">{RECORDED_SHEET_COPY.truncated}</span></p> : null}
         <section aria-label={RECORDED_SHEET_SHORT_COPY.steps} className="space-y-1" id={sectionIds.record}>
           <h3 className={SECTION_LABEL}>{RECORDED_SHEET_SHORT_COPY.steps + (steps.length > 0 ? ' · ' + steps.length.toString() : '')}</h3>
           {steps.length === 0 ? (
@@ -458,10 +466,11 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
           ) : null}
         </section>
         <section className="space-y-1.5" id={sectionIds.guide}>
-          <label className="block space-y-1">
-            <span className={SECTION_LABEL + ' block'}>{RECORDED_SHEET_COPY.guideLabel}</span>
+          <label className="relative block space-y-1">
+            <span className="sr-only">{RECORDED_SHEET_COPY.guideLabel}</span>
+            <Signpost aria-hidden="true" className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-muted" />
             <textarea
-              className={FIELD + ' resize-none disabled:opacity-50'}
+              className={FIELD + ' resize-none pl-7 disabled:opacity-50'}
               disabled={sending}
               maxLength={RECORDED_AUTOMATION_LIMITS.maxSteerChars}
               onChange={(event) => setSteerText(event.currentTarget.value)}
@@ -469,7 +478,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
               rows={steerText.length > 60 ? 2 : 1}
               value={steerText}
             />
-            {sending ? <span className="flex items-center gap-1 text-[11px] text-secondary"><Lock aria-hidden="true" className="h-3 w-3" />{RECORDED_SHEET_COPY.lockedWhileSending}</span> : null}
+            {sending ? <span className="flex items-center gap-1 text-[11px] text-secondary" title={RECORDED_SHEET_COPY.lockedWhileSending}><Lock aria-hidden="true" className="h-3 w-3" /><span aria-hidden="true">{RECORDED_SHEET_SHORT_COPY.locked}</span><span className="sr-only">{RECORDED_SHEET_COPY.lockedWhileSending}</span></span> : null}
           </label>
           {ruleCount > 0 || (steer.unmapped.length > 0 && !askingSteer) ? (
             <ul aria-label={RECORDED_SHEET_COPY.guideLabel} className="flex flex-wrap items-center gap-1">
@@ -551,8 +560,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
         {steps.length > 0 ? (
           <section className="space-y-1.5" id={sectionIds.check}>
             {!asking ? (
-              <div className="flex items-center justify-between gap-2">
-                <span className={SECTION_LABEL}>{RECORDED_RAIL_COPY.check}</span>
+              <div className="flex items-center">
                 <button className={QUIET_ACTION} onClick={() => setChecking(true)} title={RECORDED_CHECK_COPY.open} type="button">
                   <AskMark size={14} />
                   <span aria-hidden="true">{RECORDED_SHEET_SHORT_COPY.checkWithModel}</span>

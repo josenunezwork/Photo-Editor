@@ -44,7 +44,7 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   description: 'These steps will be repeated on other photos. Check where each one goes.',
   deleteStep: 'Delete step',
   guideLabel: 'Guide it',
-  guidePlaceholder: 'Keep or skip… e.g. skip photos with people',
+  guidePlaceholder: 'e.g. skip photos with people',
   removeRule: 'Remove',
   notUnderstood: 'Not understood — ignored',
   nothingToApply: 'nothing to apply this to',
@@ -85,6 +85,10 @@ export const RECORDED_SHEET_SHORT_COPY = Object.freeze({
   checkWithModel: 'Check with a model',
   askModel: 'Ask a model',
   whatThisDoes: 'What this does',
+  sends: 'Sends:',
+  locked: 'Locked while sending',
+  truncated: 'First ' + RECORDED_AUTOMATION_LIMITS.maxSteps.toString() + ' steps kept',
+  noRecipient: 'No model set up',
   goTo: 'Go to',
 } as const);
 
@@ -131,8 +135,15 @@ export function recordedSaveBlockedReasonV1(held: readonly RecordedStepV1[]): st
   return '“' + step.say + '” can’t repeat yet: ' + cause + '. ' + fix;
 }
 
+/** The same refusal in a few words for the footer; the full cause stays beside it for screen readers and as its tooltip. */
+export function recordedSaveBlockedShortV1(held: readonly RecordedStepV1[]): string | null {
+  const step = held[0];
+  if (!step) return null;
+  return '“' + step.say + '” can’t repeat yet. ' + (heldPlaceClears.get(step) === true ? 'Pick another place or delete it.' : 'Delete it to save.');
+}
+
 export function askModelCardTitleV1(count: number): string {
-  return 'Ask a model to decide ' + count.toString() + (count === 1 ? ' step' : ' steps');
+  return 'Decide ' + count.toString() + (count === 1 ? ' step' : ' steps');
 }
 
 export const RECORDED_ASK_MODEL_COPY = Object.freeze({
@@ -332,6 +343,35 @@ export function placeChoiceLabelV1(binding: RecordedBindingV1): string {
   return binding.kind === 'relative-box' && binding.of === 'canvas' ? RECORDED_SHEET_COPY.sameSpot : describeRecordedBindingV1(binding);
 }
 
+/**
+ * The place menu's own words, shortened: the step title already says what the step does, so the menu says only
+ * where ("On every photo: the product" reads "Every photo · product"). Anything it does not recognise stays whole.
+ */
+export function placeChoiceShortV1(binding: RecordedBindingV1): string {
+  const full = placeChoiceLabelV1(binding);
+  const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  const bare = (text: string) => text.replace(/^the /u, '');
+  let match: RegExpMatchArray | null;
+  if (full === RECORDED_SHEET_COPY.sameSpot) return 'Same spot';
+  if (full === 'Exactly as recorded') return 'As recorded';
+  if (full === 'The same size frame around the product') return 'Same frame · product';
+  if ((match = /^On every photo: (.+)$/u.exec(full))) return 'Every photo · ' + bare(match[1]!);
+  if ((match = /^Same spot every time: (.+) of the photo$/u.exec(full))) return 'Same spot · ' + match[1]!;
+  if ((match = /^Same spot on (.+)$/u.exec(full))) return 'Same spot · ' + bare(match[1]!);
+  if ((match = /^Kept at the (.+) of (.+)$/u.exec(full))) return cap(match[1]!) + ' · ' + bare(match[2]!);
+  return full;
+}
+
+/** "What is sent", as a few words each, for the compact line beside Send; the full sentence stays for screen readers and the tooltip. */
+export function askSentPartsV1(kind: 'compile' | 'compile-picture' | 'compile-picture-waiting' | 'steer'): readonly string[] {
+  switch (kind) {
+    case 'steer': return ['phrases not understood', 'rule list', 'no photo or steps'];
+    case 'compile-picture': return ['step names', 'choices', 'guide text', 'marked-up picture'];
+    case 'compile-picture-waiting': return ['step names', 'choices', 'guide text', 'marked-up picture (drawing…)'];
+    default: return ['step names', 'choices', 'guide text', 'no photo'];
+  }
+}
+
 export function needsDecisionCountV1(steps: readonly RecordedStepV1[]): number {
   return steps.filter((step) => step.status === 'needs-decision').length;
 }
@@ -513,7 +553,7 @@ export const RECORDED_ASK_SEND_COPY = Object.freeze({
   whatIsSentWithPicture: 'What is sent: the step names, their choices in plain words, your guide text and the marked-up picture shown below.',
   /** Ticked, still drawing: Send is off until the picture is shown. */
   whatIsSentPictureWaiting: 'What is sent: the step names, their choices in plain words, your guide text and the marked-up picture, once it is shown below.',
-  showText: 'Show the exact text',
+  showText: 'Exact text',
   send: 'Send',
   sending: 'Waiting for the model…',
   cancel: 'Stop waiting',
@@ -540,7 +580,7 @@ export function askWaitingCopyV1(seconds: number): string {
 /** "Ask a model to understand these": the not understood phrases only, never a picture or the steps. */
 export const RECORDED_STEER_ASK_COPY = Object.freeze({
   open: 'Ask a model to understand these',
-  title: 'Ask a model what these mean',
+  title: 'What do these mean?',
   whatIsSent: 'What is sent: only the phrases marked Not understood and the list of rules this app knows. No photo and no steps are sent.',
   keep: 'Keep',
   discard: 'Remove',
@@ -619,7 +659,7 @@ export function askModelResultCopyV1(result: Readonly<{ status: string; turns: n
 
 export const RECORDED_CHECK_COPY = Object.freeze({
   open: 'Ask a model to check these steps',
-  title: 'Ask a model to check these steps',
+  title: 'Check places',
   body: 'The model looks at where each step goes and may suggest another place. Nothing changes unless you click Use this.',
   nothingToCheck: 'Each step has only one place it can go, so there is nothing for a model to check.',
   suggests: 'The model suggests:',

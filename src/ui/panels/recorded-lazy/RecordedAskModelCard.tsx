@@ -1,4 +1,4 @@
-import { Image as ImageGlyph, Send, ShieldCheck, Type as TextGlyph } from 'lucide-react';
+import { Image as ImageGlyph, Send, Type as TextGlyph } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -25,6 +25,7 @@ import {
   recordedCheckNoChangeCopyV1,
   askModelCardTitleV1,
   askModelResultCopyV1,
+  askSentPartsV1,
   askRecipientLabelV1,
   askWaitingCopyV1,
   needsDecisionCountV1,
@@ -38,7 +39,7 @@ import {
   type RecordedSendLogStatusV1,
   sendLogStatusOfTurnsV1,
 } from './recordedSheetModel';
-import { ASK_SEND_BUTTON_CLASS_V1, AskCardHeaderV1, AskRecipientBadgeV1, AskSentNoteV1, useSettlingAskAiV1, useStopWaitingFocusV1 } from './RecordedSteerAskCard';
+import { ASK_SEND_BUTTON_CLASS_V1, AskCardHeaderV1, AskWhatIsSentV1, NoRecipientV1, AskRecipientBadgeV1, AskSentNoteV1, useSettlingAskAiV1, useStopWaitingFocusV1 } from './RecordedSteerAskCard';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
@@ -251,7 +252,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
     <section className="min-w-0 space-y-2 overflow-hidden rounded border border-border bg-panel-raised p-2.5">
       <AskCardHeaderV1 headingRef={focus.headingRef} title={title}>{mode === 'check' ? RECORDED_CHECK_COPY.body : RECORDED_ASK_MODEL_COPY.body}</AskCardHeaderV1>
       {mode === 'check' && undecided === 0 ? <p className="text-[11px] text-secondary">{RECORDED_CHECK_COPY.nothingToCheck}</p> : null}
-      {undecided === 0 && mode === 'check' ? null : sources && sources.length === 0 ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.noRecipient}</p> : null}
+      {undecided === 0 && mode === 'check' ? null : sources && sources.length === 0 ? <NoRecipientV1 /> : null}
       {sources && sources.length > 0 && undecided > 0 ? (
         <>
           <div className="flex min-w-0 items-center gap-1.5">
@@ -269,11 +270,10 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
             {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
             <button className={ASK_SEND_BUTTON_CLASS_V1} disabled={busy || !source || !prompt || (withPicture && picture === null)} onClick={send} ref={focus.sendRef} type="button">
               <Send aria-hidden="true" className={'h-3 w-3' + (busy ? ' motion-safe:animate-pulse' : '')} />
-              {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
+              {busy ? askWaitingCopyV1(waited) : RECORDED_ASK_SEND_COPY.send}
             </button>
           </div>
-          {busy ? <p className="text-[11px] text-secondary" role="timer">{askWaitingCopyV1(waited)}</p> : null}
-          <p className="flex items-start gap-1 text-[11px] leading-4 text-secondary"><ShieldCheck aria-hidden="true" className="mt-px h-3 w-3 shrink-0" /><span>{whatIsSent}</span></p>
+          <AskWhatIsSentV1 parts={askSentPartsV1(sentPicture ? 'compile-picture' : withPicture && picture === null ? 'compile-picture-waiting' : 'compile')} sentence={whatIsSent} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {raster ? (
               <label className="flex items-center gap-1.5 text-[11px] text-secondary" title={RECORDED_PICTURE_COPY.detail}>
@@ -294,7 +294,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
           </div>
           {raster && withPicture ? (
             <div className="space-y-1">
-              <p className="text-[11px] text-secondary">{RECORDED_PICTURE_COPY.detail}</p>
+              <p className="sr-only">{RECORDED_PICTURE_COPY.detail}</p>
               {pictureUrl ? <img alt={RECORDED_PICTURE_COPY.thumbnail} className="max-h-40 rounded border border-border" src={pictureUrl} /> : null}
               {picture === 'none' ? <p className="text-[11px] text-secondary">{RECORDED_PICTURE_COPY.none}</p> : null}
             </div>
