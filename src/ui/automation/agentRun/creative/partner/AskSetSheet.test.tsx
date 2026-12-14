@@ -12,7 +12,7 @@ import type { Document } from '@/model/Document';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { TooltipProvider } from '@/ui/primitives';
-import { chooseSelectOption } from '../../chooseSelectOption';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { AskSetSheet, ASK_SET_LEFT_OUT } from './AskSetSheet';
 import { openAskSetProjectPhoto } from './askSetProject';
 import { ASK_SET_COPY as COPY } from './askSetCopy';

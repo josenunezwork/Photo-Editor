@@ -7,7 +7,7 @@ import { readStoredProviderListing, setProviderKey, forgetProviderKey } from '@/
 import { AgentBrowserProviderControl } from '@/ui/automation/agentRun/provider/AgentBrowserProviderControl';
 import type { ProviderKeyListingStatus } from '@/ui/automation/agentRun/provider/providerKeyControlCopy';
 import { CreativePartnerSharingReview } from '@/ui/automation/agentRun/creative/partner/CreativePartnerSharingReview';
-import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 
