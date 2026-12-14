@@ -94,7 +94,22 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
 
     expect(screen.queryByRole('button', { name: /local fonts|Retry/ })).toBeNull();
     expect(globalThis.document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search font families' }));
-    expect(screen.getByText(/2 local families ready/)).toBeTruthy();
+    expect(screen.getByText(/^2 installed font families ready$/)).toBeTruthy();
+  });
+
+  it('captions built-in rows plainly and says so when no installed fonts were shared', async () => {
+    const pending = deferred();
+    discoverLocalFonts.mockReturnValue(pending.promise);
+    openAndPressLoad();
+
+    await act(async () => {
+      pending.resolve({ status: 'loaded', faces: [], message: 'Loaded 0 local font families.' });
+      await pending.promise;
+    });
+
+    expect(screen.getByText('No installed fonts were shared. Built-in fonts are still available.')).toBeTruthy();
+    expect(screen.queryByText(/permission stays|CSS fallback/)).toBeNull();
+    expect(screen.getAllByText('Built in').length).toBeGreaterThan(0);
   });
 
   it('does not move focus if the user moved elsewhere before the request settled', async () => {
