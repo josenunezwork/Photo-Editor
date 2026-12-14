@@ -605,7 +605,7 @@
     {
       "file": "src/lib/image/decode.worker.ts",
       "row": "9be5cf2875ad03250968955c0dab2b27602ddaa7c4142177b72c8e6b4862484a",
-      "accepted": "9be5cf2875ad03250968955c0dab2b27602ddaa7c4142177b72c8e6b4862484a"
+      "accepted": "faeb00f1f6498d94f37b9424518f58f884f9e81bd9974a62d853c2e888de0253"
     },
     {
       "file": "src/lib/image/decodeImageSurface.ts",
@@ -615,7 +615,7 @@
     {
       "file": "src/lib/image/decodeWorkerClient.ts",
       "row": "d671b96cdbe5f859f2027ad07218bcddc525d4e1c704d0a69f3964459303caa4",
-      "accepted": "d671b96cdbe5f859f2027ad07218bcddc525d4e1c704d0a69f3964459303caa4"
+      "accepted": "049c7209a6bfc63dde55c0147fb33a873e2973af63bc13c692f1b271e0e0073c"
     },
     {
       "file": "src/lib/image/documentColorSettings.ts",
