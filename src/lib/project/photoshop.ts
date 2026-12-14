@@ -2814,8 +2814,9 @@ function finiteDpi(value: number): number {
   return Number.isFinite(value) && value > 0 ? clampNumber(value, 1, 12000) : 72;
 }
 
-function resolutionToPpi(value: number, unit: 'PPI' | 'PPCM'): number {
-  return unit === 'PPCM' ? value * 2.54 : value;
+// Adobe ResolutionInfo (0x03ED) stores hRes/vRes in pixels per inch; the unit field is only a display preference.
+function resolutionToPpi(value: number, _unit: 'PPI' | 'PPCM'): number {
+  return value;
 }
 
 function positiveLimit(value: number | undefined, fallback: number, label: string): number {

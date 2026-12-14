@@ -7,7 +7,7 @@ import {
 import { useCanvasPointer } from '@/state/canvasPointerStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
+import { documentMemoryStatusMeta, formatDpi, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
 import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
@@ -261,7 +261,7 @@ function documentSizeStatusMeta(width: number, height: number): StatusBarMeta {
 }
 
 function documentResolutionStatusMeta(dpi: number): StatusBarMeta {
-  const label = dpi.toString() + ' dpi';
+  const label = formatDpi(dpi) + ' dpi';
   return {
     ariaLabel: 'Print resolution: ' + label,
     label,
