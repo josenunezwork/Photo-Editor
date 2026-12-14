@@ -58,11 +58,13 @@ const CORNER_WORDS: readonly (readonly [RegExp, AutomationCanvasAnchor])[] = [
   [/\b(?:top|upper)[ -](?:left)\b/, 'top-left'],
 ];
 
-/** The one placed (anchored or boxed) document step, if there is exactly one. */
-function onlyPlacedDocumentStep(steps: readonly RecordedStepV1[]): RecordedStepV1 | null {
-  const placed = steps.filter((step) => step.kind === 'document' && step.status !== 'cannot-repeat'
-    && (step.binding.kind === 'anchor' || step.binding.kind === 'relative-box'));
-  return placed.length === 1 ? placed[0]! : null;
+/**
+ * The one step that is plausibly the logo: a text step (the only kind of mark a recording places), when there is
+ * exactly one. A canvas resize, a fill or any other document step is never pinned to a corner (rec-steerpin F5).
+ */
+function onlyLogoTextStep(steps: readonly RecordedStepV1[]): RecordedStepV1 | null {
+  const texts = steps.filter((step) => step.kind === 'document' && step.status !== 'cannot-repeat' && step.literal.type === 'add-text-layer');
+  return texts.length === 1 ? texts[0]! : null;
 }
 
 /** "always keep the logo at the bottom right" */
@@ -70,8 +72,9 @@ export const matchKeepLogoV1: Matcher = (phrase, steps) => {
   if (!/\b(?:keep|leave|preserve)\b/.test(phrase) || !/\b(?:logos?|brand marks?|watermarks?)\b/.test(phrase)) return null;
   const out: RecordedConstraintV1[] = [{ kind: 'policy', logos: 'keep' }];
   const corner = CORNER_WORDS.find(([pattern]) => pattern.test(phrase))?.[1];
-  const placed = corner ? onlyPlacedDocumentStep(steps) : null;
+  const placed = corner ? onlyLogoTextStep(steps) : null;
   if (corner && placed) {
+    // A placement guess only: a pinned text keeps its recorded font and is aligned by its own width when bound.
     const size = placed.binding.kind === 'anchor' ? placed.binding.size : 0.2;
     const offsetX = corner.endsWith('right') ? -0.04 : 0.04;
     const offsetY = corner.startsWith('bottom') ? -0.04 - 0.1 : 0.04;
@@ -118,6 +121,9 @@ export const matchTextUnderProductV1: Matcher = (phrase, steps) => {
   const texts = steps.filter((step) => step.kind === 'document' && step.status !== 'cannot-repeat' && step.literal.type === 'add-text-layer');
   if (texts.length === 0) return null;
   return texts.map((step): RecordedConstraintV1 => {
+    // The recorded size is a fraction of the canvas or of another part, not of the product: it is kept only as a
+    // placement guess (the stored shape needs one). The binder keeps a pinned text's recorded font and aligns it by its
+    // own width, so the label keeps its visual size under any product (rec-steerpin).
     const size = step.binding.kind === 'anchor' ? step.binding.size : 0.5;
     return { kind: 'pin', stepId: step.id, binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size } };
   });

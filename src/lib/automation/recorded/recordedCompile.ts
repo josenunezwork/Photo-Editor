@@ -43,6 +43,7 @@ import type {
   RecordedConstraintV1,
   RecordedDocumentStepV1,
   RecordedReferenceV1,
+  RecordedRoleNameV1,
 } from './recordedAutomationTypes';
 import { placeAnchoredV1, recordedAnchorSizeV1, recordedResizeOffsetV1, referenceBoxV1, type RecordedPixelBoxV1 } from './recordedGeneralize';
 import type { RecordedStepContextV1 } from './recordedStepContext';
@@ -361,6 +362,12 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
         const binding = constraint.binding;
         const docIndex = documentSteps.findIndex((entry) => entry.stepId === constraint.stepId);
         if (docIndex >= 0) {
+          // A canvas resize binds by its box only: an anchor pin ("keep the logo at the bottom right") has nothing to
+          // move there, and would leave the resize at its literal size. Refused and reported.
+          if (documentSteps[docIndex]!.step.type === 'resize-canvas' && binding.kind === 'anchor') {
+            ignored.push(constraint);
+            break;
+          }
           documentSteps = documentSteps.map((entry, index) => index === docIndex ? { ...entry, binding: copy(binding) } : entry);
           if (documentSteps[docIndex]!.step.type === 'add-text-layer' && !pinnedText.includes(constraint.stepId)) pinnedText.push(constraint.stepId);
           break;
@@ -422,6 +429,11 @@ export interface RecordedPreconditionV1 {
   readonly stepId: string;
   readonly ok: boolean;
   readonly reason: RecordedHoldReasonKeyV1 | null;
+  /**
+   * On a failed 'part-missing': the part that was not found, so the sentence names it (`recordedHoldSentenceV1`).
+   * Absent: the product (the stored sentence), or not known.
+   */
+  readonly part?: RecordedRoleNameV1;
 }
 
 export interface RecordedBoxPlacementV1 {
@@ -517,20 +529,47 @@ const GLYPH_WIDTH = 0.6;
 
 /**
  * The canvas document steps run on: the photo after the role tier (the frame's output when it frames), then after
- * each bound resize-canvas. `photo` is where the source photo's top-left sits on it, so a part's box follows the
- * photo; null after a frame, where the part boxes keep the source photo's coordinates.
+ * each bound resize-canvas. `photo` is where the source photo lands on it (its top-left and scale), so a part's box
+ * follows the photo: after a frame it is measured on the frame's output, like a canvas box (rec-steerpin). Null when
+ * the frame's placement of the photo is not known here: a part reference then holds instead of binding at the
+ * part's old place.
  */
 interface RecordedDocumentCanvasV1 {
   readonly width: number;
   readonly height: number;
-  readonly photo: Readonly<{ x: number; y: number }> | null;
+  readonly photo: Readonly<{ x: number; y: number; scale: number }> | null;
 }
 
 function documentReferenceV1(of: RecordedReferenceV1, context: RecordedStepContextV1, canvas: RecordedDocumentCanvasV1): RecordedPixelBoxV1 | null {
   if (of === 'canvas') return { x: 0, y: 0, width: canvas.width, height: canvas.height };
   const box = referenceBoxV1(of, context);
-  if (!box || !canvas.photo) return box;
-  return { ...box, x: box.x + canvas.photo.x, y: box.y + canvas.photo.y };
+  if (!box || !canvas.photo) return null;
+  const { x, y, scale } = canvas.photo;
+  return { x: x + box.x * scale, y: y + box.y * scale, width: box.width * scale, height: box.height * scale };
+}
+
+/**
+ * Where a frame puts the source photo on its output, as the layer runner frames (`planLayerSubjectFrame`): the
+ * subject's box scaled to fit inside the margin (a fraction of the short edge, or pixels; 7.5% when unset; at most 49%)
+ * and centred, a scale within 1e-4 of 1 snapped to 1 with a whole-pixel shift. Null when the subject is not one part
+ * that this photo has, so a part placement holds rather than guess.
+ */
+function framedPhotoV1(frame: FrameSpec, context: RecordedStepContextV1): RecordedDocumentCanvasV1['photo'] {
+  const roles = frame.subject ? [...rolesIn(frame.subject).roles] : [];
+  const subject = frame.subject === undefined
+    ? { x: 0, y: 0, width: context.size.width, height: context.size.height }
+    : roles.length === 1 && roles[0] !== 'capability-mask' && 'role' in frame.subject ? referenceBoxV1({ role: roles[0]! as RecordedRoleNameV1 }, context) : null;
+  if (!subject || !(subject.width > 0) || !(subject.height > 0)) return null;
+  const shortEdge = Math.min(frame.width, frame.height);
+  const margin = frame.marginPixels !== null && !(frame.marginPixels === 0 && frame.margin !== null) ? frame.marginPixels
+    : frame.margin !== null ? frame.margin * shortEdge : 0.075 * shortEdge;
+  const inset = Math.min(margin, 0.49 * shortEdge);
+  let scale = Math.min(Math.max(1, frame.width - 2 * inset) / subject.width, Math.max(1, frame.height - 2 * inset) / subject.height);
+  if (Math.abs(scale - 1) < 1e-4) scale = 1;
+  let x = frame.width / 2 - (subject.x + subject.width / 2) * scale;
+  let y = frame.height / 2 - (subject.y + subject.height / 2) * scale;
+  if (scale === 1) { x = Math.round(x); y = Math.round(y); }
+  return { x, y, scale };
 }
 
 /**
@@ -550,22 +589,24 @@ function bindDocumentStep(
   context: RecordedStepContextV1,
   canvas: RecordedDocumentCanvasV1,
   keepFont: boolean,
-): Readonly<{ step: AutomationRecipeStep } | { reason: RecordedHoldReasonKeyV1 }> {
+): Readonly<{ step: AutomationRecipeStep } | { reason: RecordedHoldReasonKeyV1; part?: RecordedRoleNameV1 }> {
   const step = copy(entry.step);
   const binding = entry.binding;
   const size = { width: canvas.width, height: canvas.height };
   if (binding.kind === 'literal' || binding.kind === 'frame' || binding.kind === 'role') return { step };
   const reference = documentReferenceV1(binding.of, context, canvas);
-  if (!reference) return { reason: 'part-missing' };
+  if (!reference) return binding.of === 'canvas' ? { reason: 'part-missing' } : { reason: 'part-missing', part: binding.of.role };
   if (step.type === 'add-text-layer') {
     const lines = step.text.content.split('\n');
     const longest = Math.max(1, ...lines.map((line) => line.length));
     const recorded = step.text.fontSize ?? 24;
     const scaled = keepFont ? recorded : boundFontSizeV1(recorded, longest, binding, reference);
     const fontSize = Math.min(RECORDED_MAX_TEXT_PX, scaled);
-    // A capped font is narrower than the anchor's box: it is aligned by its own width.
+    // A capped font is narrower than the anchor's box: it is aligned by its own width. So is a pinned text, which keeps
+    // its recorded font: the pin's `size` may be a fraction of another reference (a canvas fraction under the product,
+    // a product fraction in a corner), so it would misplace the label (rec-steerpin).
     const placed = binding.kind === 'anchor'
-      ? placeAnchoredV1(fontSize < scaled && reference.width > 0
+      ? placeAnchoredV1((fontSize < scaled || keepFont) && reference.width > 0
         ? { ...binding, size: (longest * fontSize * GLYPH_WIDTH) / reference.width }
         : binding, reference)
       : (() => { const box = boxOn(binding, reference); return { x: box.x, y: box.y, width: box.width }; })();
@@ -590,7 +631,7 @@ function bindDocumentStep(
 function documentCanvasAfterV1(canvas: RecordedDocumentCanvasV1, step: AutomationRecipeStep): RecordedDocumentCanvasV1 {
   if (step.type !== 'resize-canvas') return canvas;
   const offset = recordedResizeOffsetV1(step, canvas);
-  return { width: step.width, height: step.height, photo: canvas.photo ? { x: canvas.photo.x + offset.x, y: canvas.photo.y + offset.y } : null };
+  return { width: step.width, height: step.height, photo: canvas.photo ? { ...canvas.photo, x: canvas.photo.x + offset.x, y: canvas.photo.y + offset.y } : null };
 }
 
 function frameEnlarges(frame: FrameSpec, context: RecordedStepContextV1): boolean {
@@ -607,7 +648,10 @@ function frameEnlarges(frame: FrameSpec, context: RecordedStepContextV1): boolea
 export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: RecordedPhotoFactsV1): RecordedPhotoBindingV1 {
   const preconditions: RecordedPreconditionV1[] = [];
   const pass = (stepId: string) => preconditions.push({ stepId, ok: true, reason: null });
-  const fail = (stepId: string, reason: RecordedHoldReasonKeyV1) => preconditions.push({ stepId, ok: false, reason });
+  const fail = (stepId: string, reason: RecordedHoldReasonKeyV1, part?: RecordedRoleNameV1 | null) =>
+    preconditions.push(part && part !== 'subject' ? { stepId, ok: false, reason, part } : { stepId, ok: false, reason });
+  const named = (roles: Iterable<RoleName>): RecordedRoleNameV1 | null =>
+    [...roles].find((role): role is RecordedRoleNameV1 => role !== 'capability-mask' && role !== 'full-frame') ?? null;
   const { context } = photo;
 
   for (const hold of plan.holds) {
@@ -641,17 +685,19 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
       const layer = layers.find((candidate) => candidate.id === entry.layerId);
       if (!layer) continue;
       const { roles, one } = rolesIn(layer.where);
-      const isMissing = [...roles].some((role) => missing.has(role) || !rolePresent(context, role));
+      const missingRoles = [...roles].filter((role) => missing.has(role) || !rolePresent(context, role));
+      const isMissing = missingRoles.length > 0;
       const isAmbiguous = [...roles].some((role) => ambiguous.has(role)) || [...one].some((role) => instancesOf(context, role) > 1)
         || productsHeld;
-      if (isMissing) fail(entry.stepId, 'part-missing');
+      if (isMissing) fail(entry.stepId, 'part-missing', named(missingRoles));
       else if (isAmbiguous) fail(entry.stepId, 'part-ambiguous');
       else pass(entry.stepId);
     }
     if (plan.reframeStepId && plan.roleProgram.reframe) {
       const reframe = plan.roleProgram.reframe;
       const subjectRoles = reframe.kind === 'frame' && reframe.subject ? rolesIn(reframe.subject).roles : new Set<RoleName>();
-      if ([...subjectRoles].some((role) => missing.has(role) || !rolePresent(context, role))) fail(plan.reframeStepId, 'part-missing');
+      const missingSubject = [...subjectRoles].filter((role) => missing.has(role) || !rolePresent(context, role));
+      if (missingSubject.length > 0) fail(plan.reframeStepId, 'part-missing', named(missingSubject));
       else if (reframe.kind === 'frame' && frameEnlarges(reframe, context)) fail(plan.reframeStepId, 'frame-enlarges');
       else pass(plan.reframeStepId);
     }
@@ -666,7 +712,7 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     const of = entry.binding.of;
     const reference = referenceBoxV1(of, context);
     if (!reference || (of !== 'canvas' && !rolePresent(context, of.role))) {
-      fail(entry.stepId, 'part-missing');
+      fail(entry.stepId, 'part-missing', of === 'canvas' ? null : of.role);
       continue;
     }
     // A box of a role with more than one instance lands on whichever part binds first: hold, like a role step.
@@ -718,13 +764,13 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
   // output after a frame, the new size after a resize-canvas), not on the source photo's size.
   const frame = layerProgram?.reframe && plan.roleProgram?.reframe?.kind === 'frame' ? plan.roleProgram.reframe : null;
   let canvas: RecordedDocumentCanvasV1 = frame
-    ? { width: frame.width, height: frame.height, photo: null }
-    : { width: context.size.width, height: context.size.height, photo: { x: 0, y: 0 } };
+    ? { width: frame.width, height: frame.height, photo: framedPhotoV1(frame, context) }
+    : { width: context.size.width, height: context.size.height, photo: { x: 0, y: 0, scale: 1 } };
   const bound: AutomationRecipeStep[] = [];
   for (const entry of plan.documentSteps) {
     const result = bindDocumentStep(entry, context, canvas, plan.pinnedTextStepIds?.includes(entry.stepId) === true);
     if ('reason' in result) {
-      fail(entry.stepId, result.reason);
+      fail(entry.stepId, result.reason, 'part' in result ? result.part : null);
       continue;
     }
     bound.push(result.step);
