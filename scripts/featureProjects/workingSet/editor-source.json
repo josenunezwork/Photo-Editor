@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "91169b4cf27f23fed82040e5f4ab0d94e8c1ad6f",
-  "editorRevision": "91169b4cf27f23fed82040e5f4ab0d94e8c1ad6f",
+  "qualifiedBase": "4c4acefdc68bd8814e8f83dfd1c2f44b69eeb42d",
+  "editorRevision": "4c4acefdc68bd8814e8f83dfd1c2f44b69eeb42d",
   "files": [
     {
       "path": "index.html",
@@ -16141,8 +16141,8 @@
     },
     {
       "path": "src/ui/layout/DocumentNavigatorHost.tsx",
-      "sha256": "0dd2de65beb0cbc6fa965796c4547a58655b0f876bd1588b6bd357349e363c55",
-      "bytes": 1847
+      "sha256": "2e2a80e72d114ed76d23d2630434137f31881e515812c14c1403f398b6da81fb",
+      "bytes": 2412
     },
     {
       "path": "src/ui/layout/DocumentNavigatorLoadBoundary.tsx",
@@ -16456,8 +16456,8 @@
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
-      "sha256": "5a082b62f2fe06b0762a6fff6651baa00bc24ff0c7e1756988457b46291f16b0",
-      "bytes": 91581
+      "sha256": "36f99411e331589dae84205938b42e7ecaf9570d55236823ed0c2387c32e9a43",
+      "bytes": 91712
     },
     {
       "path": "src/ui/panels/FontBrowser.tsx",
@@ -16676,8 +16676,8 @@
     },
     {
       "path": "src/ui/panels/color/paletteReviewController.ts",
-      "sha256": "daeb452fc1a1fd3810b9369ef3123d51ae98c8b857e6a4760fd085c212f86820",
-      "bytes": 6580
+      "sha256": "a1101736d4eda60af9fcb99ef8c613f9f9f513a99a79b38c71d268775b642595",
+      "bytes": 7295
     },
     {
       "path": "src/ui/panels/color/paletteReviewCopy.ts",
@@ -19716,8 +19716,8 @@
     },
     {
       "path": "src/ui/projects/version-review-lazy/useVersionReviewViewport.ts",
-      "sha256": "75d648535b1f2bf52dc5b255482ed2bc2c87d62455d1836239ac09f1a7efcef1",
-      "bytes": 18441
+      "sha256": "d6154195e9997fbe33d9155ea9890b27b7846ffc53f3052ae40e56aa649c7c70",
+      "bytes": 18693
     },
     {
       "path": "src/ui/projects/version-review-lazy/versionReviewCopy.ts",
