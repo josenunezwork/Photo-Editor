@@ -16,7 +16,7 @@ import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { ScrubValue, Select } from '@/ui/primitives';
 import { CurvesWidget, LevelsWidget } from './ToneWidgets';
-import { GradientRampWidget } from './GradientRampWidget';
+import { EffectColorInput, GradientRampWidget } from './GradientRampWidget';
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
 
 import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
@@ -90,11 +90,11 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
         <span className="text-[11px] text-muted">{spec.label}</span>
         <div className="min-w-0 space-y-1">
           <label className="flex h-8 cursor-pointer items-center gap-2 rounded border border-border bg-inset px-2">
-            <input
-              aria-label={spec.label}
+            <EffectColorInput
               className="h-5 w-7 cursor-pointer rounded border border-border bg-transparent p-0"
-              onChange={(event) => setParam(spec.name, event.currentTarget.value)}
-              type="color"
+              createGesture={createGesture(spec.name)}
+              label={spec.label}
+              onSet={(next) => setParam(spec.name, next)}
               value={hex}
             />
             <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>

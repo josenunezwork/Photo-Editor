@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); useEditorStore.getState().setDocument(null); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-function fixture(type: 'exposure' | 'color-balance' | 'gradient-map' = 'exposure') {
+function fixture(type: 'exposure' | 'color-balance' | 'gradient-map' | 'photo-filter' = 'exposure') {
   const store = useEditorStore.getState();
   store.newDocument(40, 30, 'transparent');
   useEditorStore.getState().addEffectToActiveLayer(type);
@@ -334,6 +334,68 @@ describe('gradient numeric scrubbing', () => {
     expect(historySize()).toBe(1);
     act(() => useEditorStore.getState().undo());
     expect(control.value()).toEqual(before);
+  });
+});
+
+describe('effect colour picker history', () => {
+  const pick = (input: HTMLElement, colors: string[]) => { for (const color of colors) fireEvent.input(input, { target: { value: color } }); };
+  it('records three picker ticks and the settling change as one entry with the final colour', () => {
+    const control = fixture('photo-filter');
+    const before = control.value();
+    const input = screen.getByLabelText(control.spec.label);
+    pick(input, ['#110000', '#220000', '#330000']);
+    expect(control.value()).toBe('#330000'); expect(historySize()).toBe(0);
+    expect(control.begin).toHaveBeenCalledOnce();
+    fireEvent.change(input, { target: { value: '#330000' } });
+    expect(historySize()).toBe(1); expect(control.commit).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+    act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(before);
+    act(() => useEditorStore.getState().redo()); expect(control.value()).toBe('#330000');
+  });
+  it('makes a second entry for a second pick', () => {
+    const control = fixture('photo-filter');
+    const before = control.value();
+    const input = screen.getByLabelText(control.spec.label);
+    pick(input, ['#110000', '#220000']); fireEvent.change(input, { target: { value: '#220000' } });
+    pick(input, ['#002200', '#004400']); fireEvent.change(input, { target: { value: '#004400' } });
+    expect(historySize()).toBe(2); expect(control.begin).toHaveBeenCalledTimes(2);
+    act(() => useEditorStore.getState().undo()); expect(control.value()).toBe('#220000');
+    act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(before);
+  });
+  it('settles on blur, and a change without ticks still makes one entry', () => {
+    const control = fixture('photo-filter');
+    const input = screen.getByLabelText(control.spec.label);
+    pick(input, ['#123456', '#234567']); fireEvent.blur(input);
+    expect(historySize()).toBe(1); expect(control.value()).toBe('#234567');
+    fireEvent.change(input, { target: { value: '#abcdef' } });
+    expect(historySize()).toBe(2); expect(control.value()).toBe('#abcdef');
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+  });
+  it('falls back to one direct write on change when no gesture can start', () => {
+    const store = useEditorStore.getState();
+    store.newDocument(40, 30, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('photo-filter');
+    const node = useEditorStore.getState().document!.layers.find(entry => entry.id === useEditorStore.getState().document!.activeLayerId)!.effects[0]!;
+    const setParam = vi.fn();
+    render(<TooltipProvider><ParamControl createGesture={() => () => null} histogram={null} node={node}
+      setParam={setParam} spec={getOpDefinition('photo-filter').params[0]!} /></TooltipProvider>);
+    const input = screen.getByLabelText('Color');
+    pick(input, ['#110000', '#220000', '#330000']);
+    expect(setParam).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '#330000' } });
+    expect(setParam).toHaveBeenCalledTimes(1); expect(setParam).toHaveBeenCalledWith('color', '#330000');
+  });
+  it('gives a gradient stop colour pick one entry and restores the ramp with Undo', () => {
+    const control = fixture('gradient-map');
+    const before = control.value();
+    const input = screen.getByLabelText('Gradient stop 1 color');
+    pick(input, ['#110000', '#220000', '#330000']);
+    expect(historySize()).toBe(0); expect(control.begin).toHaveBeenCalledOnce();
+    fireEvent.change(input, { target: { value: '#330000' } });
+    expect(historySize()).toBe(1);
+    const after = control.value() as { stops: { color: string }[] };
+    expect(after.stops.some(stop => stop.color === '#330000')).toBe(true);
+    act(() => useEditorStore.getState().undo()); expect(control.value()).toEqual(before);
   });
 });
 
