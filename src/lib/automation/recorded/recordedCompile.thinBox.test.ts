@@ -116,3 +116,18 @@ it('a thin canvas box with a role choice that clears it offers another place', (
   const invalid = [withCandidates(box('b0', 'canvas', 0.5, 0.1, 0.505, 0.9), [{ kind: 'role', where: { role: 'background' } }])];
   expect(reasonOf(invalid)).toMatch(/Delete it to save\.$/u);
 });
+
+// rec-thinbox: a part box is judged on the grids it is written on (as the role method does), not on the 64 px floor.
+it('B1 a 7 px seam on a part of a 1000 px photo is placed, not held as too thin', () => {
+  const photo = facts(1000, [[250, 250, 750, 750]]);
+  const plan = compileNew(automationOf([box('seam', { role: 'subject' }, 0.52, 0.1, 0.534, 0.9)]));
+  const result = bindNew(plan, photo);
+  expect(result.preconditions.filter((p) => !p.ok).map((p) => p.reason)).toEqual([]);
+  expect(result.held).toBe(false);
+});
+
+it('B2 a part box under one pixel on its own grid says too thin, not missing product', () => {
+  const photo = facts(600, [[150, 150, 450, 450]]);
+  const plan = compileNew(automationOf([box('seam', { role: 'subject' }, 0.5, 0.1, 0.5002, 0.9)]));
+  expect(bindNew(plan, photo).preconditions.filter((p) => !p.ok).map((p) => p.reason)).toEqual(['box-too-thin']);
+});
