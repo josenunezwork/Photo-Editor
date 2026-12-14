@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "24f00114e4ec36a210539970188a157983548c75",
-  "editorRevision": "24f00114e4ec36a210539970188a157983548c75",
+  "qualifiedBase": "2cd98225ba16003264e0bce6d014bd52e7029740",
+  "editorRevision": "2cd98225ba16003264e0bce6d014bd52e7029740",
   "files": [
     {
       "path": "index.html",
@@ -11676,8 +11676,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/AgentProjectBriefEditor.tsx",
-      "sha256": "69666e063a5e268bbc9cd391280be64038244343ef87321719a903cc621942f1",
-      "bytes": 23653
+      "sha256": "469a1267fde865907233d6f4db58a99688dccc08f1b1a3076972fb6471ede9b4",
+      "bytes": 23707
     },
     {
       "path": "src/ui/automation/agentRun/agentProposalHumanization.ts",
@@ -11756,8 +11756,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "e69645a3ea246c59291cf1214344c71b62adb39cbfbf067dd7ee783353aab550",
-      "bytes": 132906
+      "sha256": "4dfe4111bf7d192eb41e36d66d4d0130590dbf8ffc1d49e6206f9da1c42ef20d",
+      "bytes": 133016
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskGlareOffer.tsx",
@@ -11801,8 +11801,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetProjectLookSave.tsx",
-      "sha256": "32bfef8c3f039abf1decf7085ea7949120e1198aef5999f53865c4d23359ddc5",
-      "bytes": 13089
+      "sha256": "3009b33ce82b593535f107dc6d596a068328f45726ae8d4615d9ef997c3ffd1e",
+      "bytes": 13170
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx",
@@ -11816,8 +11816,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx",
-      "sha256": "987428ddd7495bc654b827bc2d34cbf9d0d9124145b231bf1841911a8d79722e",
-      "bytes": 24673
+      "sha256": "196e2ee38cf9d60c9a498255c42093a44430b419359a71a6d5fb2f1836e06d74",
+      "bytes": 25237
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx",
@@ -12216,8 +12216,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.tsx",
-      "sha256": "0cf6c8d50427284f784568eeba5a662b8626ee426b48fcc2ceafb690a2dc2038",
-      "bytes": 57154
+      "sha256": "99d11393dc570fbc144e1f8f51616298d0f7a43180d7c3191b5213fd7c328183",
+      "bytes": 57298
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/context/ProjectInstructionDiffPanel.tsx",
@@ -16186,8 +16186,8 @@
     },
     {
       "path": "src/ui/layout/LazySurfaceBoundary.tsx",
-      "sha256": "e00b895481ea26dcf962d8c1eaf50d1777fdc530a88aed63f3e03da55d4e7b52",
-      "bytes": 9066
+      "sha256": "745e6c3561c6d9369cd70af43d34349000ddd1346b265a073f888a3663fc4b8b",
+      "bytes": 9349
     },
     {
       "path": "src/ui/layout/LocalAgentRunShortcut.tsx",
