@@ -674,7 +674,7 @@ export function askModelResultCopyV1(result: Readonly<{ status: string; turns: n
  * never are; they wait, marked, until the person clicks Use this.
  */
 export function askModelHeldBackCopyV1(decided: number, heldBack: number): string {
-  const held = (heldBack === 1 ? 'The model’s place for 1 step goes' : 'The model’s places for ' + heldBack.toString() + ' steps go')
+  const held = (heldBack === 1 ? 'The model’s place for ' : 'The model’s places for ') + countNoun(heldBack, 'step') + (heldBack === 1 ? ' goes' : ' go')
     + ' against your guide. Check below; nothing is used until you click Use this.';
   if (decided === 0) return held;
   return 'The model decided ' + countNoun(decided, 'step') + '. Check ' + (decided === 1 ? 'it' : 'them') + ' before you save. ' + held;
