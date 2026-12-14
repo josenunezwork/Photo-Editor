@@ -191,6 +191,8 @@ export interface StoredTiledSession extends SessionRecoveryMeta {
   layerResources: RecoveryLayerTileReferences[];
   /** Absent on older checkpoints; present payloads must restore as a complete set. */
   savedSelections?: readonly RecoverySavedSelectionDescriptor[];
+  /** The project photo this tab was opened from; absent on older checkpoints and unlinked tabs. Re-checked on restore. */
+  projectLink?: RecoveryProjectLink;
   selectionResource: RecoveryTileReference | null;
   tabId: string;
   tileDocumentId: string;
@@ -198,6 +200,26 @@ export interface StoredTiledSession extends SessionRecoveryMeta {
 }
 
 export type StoredSession = LegacyStoredSession | StoredTiledSession;
+
+/** Plain, structured-clonable copy of a project photo link (mirrors `ProjectDocumentLink`). */
+export interface RecoveryProjectLink {
+  projectId: string;
+  refId: string;
+  projectName?: string;
+  revisionAtOpen?: number;
+  tileDocumentIdAtOpen?: string;
+  head?: { tileDocumentId: string | null; revisionAtAdd: number | null };
+  projectCreatedAt?: number;
+}
+
+function sameRecoveryProjectLink(a: RecoveryProjectLink | undefined, b: RecoveryProjectLink | undefined): boolean {
+  if (!a || !b) return a === b;
+  return a.projectId === b.projectId && a.refId === b.refId && a.projectName === b.projectName
+    && a.revisionAtOpen === b.revisionAtOpen && a.tileDocumentIdAtOpen === b.tileDocumentIdAtOpen
+    && a.projectCreatedAt === b.projectCreatedAt
+    && (!a.head || !b.head ? a.head === b.head
+      : a.head.tileDocumentId === b.head.tileDocumentId && a.head.revisionAtAdd === b.head.revisionAtAdd);
+}
 
 export interface RecoveryCheckpointWitness {
   readonly tabId: string;
@@ -233,6 +255,8 @@ export interface SaveTiledRecoverySessionOptions {
   readMaskPixelRevision?: (layer: Layer) => string | null;
   /** True when readback buffers are freshly allocated per call and may be transferred zero-copy to the compression worker. */
   transferReadbackBuffers?: boolean;
+  /** Stored with the checkpoint so a restore can reconnect the tab to its project photo. */
+  projectLink?: RecoveryProjectLink;
   tabId: string;
   viewport: Viewport;
 }
@@ -657,6 +681,7 @@ async function runTiledRecoverySave({
   readLayerPixelRevision,
   readMaskPixelRevision,
   transferReadbackBuffers = false,
+  projectLink,
   tabId,
   viewport,
 }: SaveTiledRecoverySessionOptions): Promise<TiledRecoverySaveResult> {
@@ -698,6 +723,8 @@ async function runTiledRecoverySave({
         previousSession
         && previousCapture?.document === document
         && previousCapture.savedSelections.deref() === savedSelections
+        // A link added, moved to a new head or forgotten without a document change still needs writing.
+        && sameRecoveryProjectLink(previousSession.projectLink, projectLink)
       ) {
         return {
           estimatedBytes: previousRecord?.estimatedBytes ?? 0,
@@ -741,6 +768,7 @@ async function runTiledRecoverySave({
         document: documentMetadata,
         layerResources: placeholderLayerResources,
         savedSelections: capturedSavedSelections,
+        ...(projectLink ? { projectLink } : {}),
         selectionResource: placeholderSelectionResource,
         tabId,
         tileDocumentId,

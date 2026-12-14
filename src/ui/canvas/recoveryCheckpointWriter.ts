@@ -3,6 +3,8 @@ import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpoint
 import { clearRecoverySession, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions } from '@/lib/platform/sessionRecovery';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
+import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
+import { recoveryProjectLinkCopy } from './recoveryProjectLink';
 
 type Pixels = Pick<
   SaveTiledRecoverySessionOptions,
@@ -13,7 +15,7 @@ type Pixels = Pick<
 };
 type ReadSession = (id: string) => DocumentTabSession['session'];
 
-/** A tab is protected only while its document and saved selections still match the stored write. */
+/** A tab is protected only while its document, saved selections and project link still match the stored write. */
 async function writeTab(tab: DocumentTabSession, readSession: ReadSession, pixels: Pixels) {
   const session = tab.session;
   // Project Keep can expose a tentative document while its Library write is pending.
@@ -25,15 +27,19 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, pixel
   const document = session.document;
   const selections = () => useEditorStore.getState().savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS;
   const savedSelections = selections();
+  // Every link change replaces the entry, so identity tells whether the stored copy is still the live link.
+  const link = getProjectDocumentLink(document.id);
   const current = () => {
     const latest = readSession(tab.id);
     return !useEditorStore.getState().automationDocumentIsolationActive
-      && latest?.dirty === true && latest.document === document && selections() === savedSelections;
+      && latest?.dirty === true && latest.document === document && selections() === savedSelections
+      && getProjectDocumentLink(document.id) === link;
   };
   try {
     await pixels.prepareDocument?.(document);
     const result = await saveTiledRecoverySession({
-      document, savedSelections, isCurrent: current, tabId: tab.id, viewport: session.viewport, ...pixels,
+      document, savedSelections, isCurrent: current, tabId: tab.id, viewport: session.viewport,
+      projectLink: recoveryProjectLinkCopy(link), ...pixels,
     });
     if (result.status === 'superseded' && !readSession(tab.id)?.dirty) void clearRecoverySession(tab.id);
     return { tab, saved: result.status === 'saved' || result.status === 'unchanged', current };
