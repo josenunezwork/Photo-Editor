@@ -115,7 +115,7 @@ describe('estimateDocumentMemoryBytes', () => {
       name: 'Masked group',
       width: 1000,
       height: 1000,
-      layers: [makeGroupLayer({ name: 'G', hasMask: true }), makeAdjustmentLayer({ name: 'A', hasMask: true })],
+      layers: [makeGroupLayer({ name: 'G', hasMask: true }), { ...makeAdjustmentLayer({ name: 'A' }), hasMask: true }],
     });
     expect(estimateDocumentMemoryBytes(doc)).toBe(estimateDocumentRetainedBytes(doc));
     expect(estimateDocumentMemoryBytes(doc)).toBeGreaterThan(0);
