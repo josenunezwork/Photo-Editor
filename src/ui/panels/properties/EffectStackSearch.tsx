@@ -15,6 +15,8 @@ interface EffectStackSearchProps {
 }
 
 export function EffectStackSearch({ activeAnnouncement, inputRef, matching, onChange, onKeyDown, total, value }: EffectStackSearchProps) {
+  // The count only means something while a search filters the stack; idle, it stays the search box's description.
+  const filtering = value.trim() !== '';
   return (
     <div className="space-y-1 border-b border-border px-3 py-2">
       <label className="focus-ring-within flex h-7 items-center gap-2 rounded border border-control bg-input px-2 text-secondary [@media(pointer:coarse)]:h-11">
@@ -38,7 +40,7 @@ export function EffectStackSearch({ activeAnnouncement, inputRef, matching, onCh
           type="button"
         ><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
       </label>
-      <p className="text-[10px] leading-4 text-secondary" id="inspector-effect-stack-results">{effectStackCountText(matching, total)}</p>
+      <p className={filtering ? 'text-[10px] leading-4 text-secondary' : 'sr-only'} id="inspector-effect-stack-results">{effectStackCountText(matching, total)}</p>
       <p aria-live="polite" className="sr-only" role="status">{activeAnnouncement}</p>
       <p className="text-[10px] leading-4 text-muted">{EFFECT_WORKSPACE_COPY.orderHelp}</p>
     </div>

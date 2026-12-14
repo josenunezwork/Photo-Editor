@@ -1,4 +1,4 @@
-import { memo, type CSSProperties } from 'react';
+import { memo, useState, type CSSProperties } from 'react';
 import './colorBalanceTrack.css';
 import {
   HUE_RANGE_LABELS,
@@ -15,6 +15,7 @@ import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNod
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { ScrubValue, Select } from '@/ui/primitives';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { CurvesWidget, LevelsWidget } from './ToneWidgets';
 import { EffectColorInput, GradientRampWidget } from './GradientRampWidget';
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
@@ -201,7 +202,10 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, displaySc
   const step = displayScale?.step ?? spec.step;
   const suffix = displayScale?.suffix ?? '';
   const format = displayScale ? formatScaledEntry : formatNumber;
+  // Why a typed figure became the range's min or max, until the next typed commit.
+  const [clampNotice, setClampNotice] = useState(null as string | null);
   const update = (next: number) => {
+    setClampNotice(null);
     const copy = [...value];
     copy[index] = clampFinite(stored(next), spec.min, spec.max);
     onSet(copy);
@@ -241,8 +245,10 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, displaySc
           {track ? <span aria-hidden="true" data-balance-neutral="" className="pointer-events-none absolute left-1/2 top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-primary" /> : null}
         </div>
         <EffectNumberInput createGesture={entryGesture} label={spec.label + ' ' + label + ' value'}
-          max={max} min={min} onSet={update} step={step} value={entry} />
+          max={max} min={min} onSet={update} step={step} value={entry}
+          onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label + ' ' + label, typed, committed, suffix))} />
       </div>
+      <ClampNotice text={clampNotice} />
     </div>
   );
 }
