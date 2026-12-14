@@ -216,9 +216,9 @@ export function PreferencesDialog({
           <div className="flex flex-wrap items-center gap-2">
             <button
               aria-describedby={canResetWorkspace ? undefined : 'preferences-reset-workspace-reason'}
-              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
-              disabled={!canResetWorkspace}
-              onClick={onResetWorkspace}
+              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-input aria-disabled:hover:text-secondary`}
+              aria-disabled={!canResetWorkspace}
+              onClick={() => { if (canResetWorkspace) onResetWorkspace(); }}
               type="button"
             >
               {COPY.resetWorkspace}
