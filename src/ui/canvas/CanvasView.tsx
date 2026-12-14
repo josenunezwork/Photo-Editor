@@ -236,7 +236,6 @@ import {
   notificationWasUndone,
   retireNotificationCondition,
   appendNotificationHistory,
-  notificationAutoDismissDelay,
   snapshotNotificationDetails,
   type EditorNotification,
   type NotificationDetail,
@@ -4914,13 +4913,7 @@ export function CanvasView() {
       setToasts((current) => appendActiveNotification(current, notification));
     }
     setNotificationHistory((current) => appendNotificationHistory(current, notification));
-    const delay = notificationAutoDismissDelay(notification.ending);
-
-    if (delay !== null) {
-      window.setTimeout(() => {
-        setToasts((current) => current.filter((toast) => toast.id !== id));
-      }, delay);
-    }
+    // Timed toasts expire inside NotificationCenter, which pauses them under the pointer or focus.
   }, [document?.id]);
   contextRestoreNoticeRef.current = (message) => showToast(message, 'info');
   useEffect(() => {
