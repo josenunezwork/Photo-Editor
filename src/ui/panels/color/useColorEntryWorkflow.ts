@@ -4,7 +4,7 @@ import { MAX_RECENT_COLORS } from '@/lib/recent/recentColors';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
 import { maskPaintActive, paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
 import { COLOR_ENTRY_COPY as COPY } from './colorEntryCopy';
-import { COLOR_ENTRY_TEXT_LIMIT, colorEntryCandidate, colorEntryValue, effectiveColorEntryHsv, parseColorEntry,
+import { COLOR_ENTRY_TEXT_LIMIT, colorEntryCandidate, colorEntryClampNotice, colorEntryValue, effectiveColorEntryHsv, parseColorEntry,
   type ColorEntryChannel, type ColorEntryHints, type ColorEntryTarget } from './colorEntryModel';
 
 type Editor = ReturnType<typeof useEditorStore.getState>;
@@ -202,8 +202,9 @@ export function useColorEntryWorkflow(intent: MutableRefObject<number>, selected
         if (blur) cancel(input); else expose(owner, COPY.invalid);
         return false;
       }
-      // Consume before Recent dispatch, so Enter's ensuing blur has no second settlement.
-      clearNumeric();
+      // Consume before Recent dispatch, so Enter's ensuing blur has no second settlement. A number
+      // outside the channel's range was pulled into it; say so until the next edit begins.
+      clearNumeric(colorEntryClampNotice(owner.text, owner.channel));
       if (!dispatch(owner.target, owner.expectedHex, 'recent') && live.mounted) {
         updateHints({ ...live.hints, [owner.target]: null });
         setSnapshot({ draft: null, message: COPY.unconfirmed });
@@ -278,10 +279,12 @@ export function useColorEntryWorkflow(intent: MutableRefObject<number>, selected
         live.cleanup = watchDrawer(input);
         return entry;
       },
-      changeSpectrum(entry: ColorSpectrumEntry, hsv: HsvColor) {
-        if (live.spectrum !== entry) return;
+      /** False when the entry was already retired, so a keyboard run can begin a fresh one. */
+      changeSpectrum(entry: ColorSpectrumEntry, hsv: HsvColor): boolean {
+        if (live.spectrum !== entry) return false;
         intent.current++;
         if (preview(entry, rgbaToHex(hsvToRgb(hsv.h, hsv.s, hsv.v)), hsv)) entry.previewed = true;
+        return true;
       },
       commitSpectrum(entry: ColorSpectrumEntry) {
         if (live.spectrum !== entry) return;

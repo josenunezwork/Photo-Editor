@@ -1102,6 +1102,9 @@ function PinnedColorReadoutRow({
 
 // ── 4. RGB and HSV Input Controls ─────────────────────────────────────────────
 
+const SPECTRUM_NAVIGATION_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
+const SPECTRUM_KEY_RUN_IDLE_MS = 700;
+
 function ColorSpectrumControl({
   hsv,
   onBegin,
@@ -1113,11 +1116,49 @@ function ColorSpectrumControl({
   hsv: HsvColor;
   onBegin: (target: ColorTarget, input: HTMLButtonElement) => ColorSpectrumEntry | null;
   onCancel: (entry: ColorSpectrumEntry) => void;
-  onChange: (entry: ColorSpectrumEntry, next: HsvColor) => void;
+  onChange: (entry: ColorSpectrumEntry, next: HsvColor) => boolean;
   onCommit: (entry: ColorSpectrumEntry) => void;
   target: ColorTarget;
 }) {
   const drag = useRef<{ current: HsvColor; pointerId: number; entry: ColorSpectrumEntry } | null>(null);
+  // Arrow keys preview on every press and publish one Recent colour per run, like a pointer drag:
+  // the run ends on blur, before a pointer starts, or once the keys have been idle for a moment.
+  const keyRun = useRef<{ entry: ColorSpectrumEntry; idle: number | null } | null>(null);
+  const stopKeyRunTimer = () => {
+    const run = keyRun.current;
+    if (run?.idle != null) { window.clearTimeout(run.idle); run.idle = null; }
+  };
+  const finishKeyRun = () => {
+    const run = keyRun.current;
+    if (!run) return;
+    stopKeyRunTimer();
+    keyRun.current = null;
+    onCommit(run.entry);
+  };
+  const finishKeyRunRef = useRef(finishKeyRun);
+  finishKeyRunRef.current = finishKeyRun;
+  useEffect(() => () => {
+    const run = keyRun.current;
+    if (run?.idle != null) window.clearTimeout(run.idle);
+    keyRun.current = null;
+  }, []);
+  const stepWithKeyboard = (input: HTMLButtonElement, next: HsvColor) => {
+    if (keyRun.current && keyRun.current.entry.target !== target) finishKeyRun();
+    stopKeyRunTimer();
+    const run = keyRun.current;
+    if (run && onChange(run.entry, next)) return;
+    keyRun.current = null;
+    const entry = onBegin(target, input);
+    if (!entry) return;
+    keyRun.current = { entry, idle: null };
+    onChange(entry, next);
+  };
+  const scheduleKeyRunEnd = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const run = keyRun.current;
+    if (!run || !SPECTRUM_NAVIGATION_KEYS.has(event.key)) return;
+    stopKeyRunTimer();
+    run.idle = window.setTimeout(() => finishKeyRunRef.current(), SPECTRUM_KEY_RUN_IDLE_MS);
+  };
   const hueColor = rgbaToHex(hsvToRgb(hsv.h, 1, 1));
   const activeColor = rgbaToHex(hsvToRgb(hsv.h, hsv.s, hsv.v));
   const saturationValuePoint = saturationValueToUnit(hsv.s, hsv.v);
@@ -1153,6 +1194,7 @@ function ColorSpectrumControl({
     if (!event.isPrimary || event.button !== 0) return;
     event.preventDefault();
     if (drag.current) return;
+    finishKeyRun();
     const entry = onBegin(target, event.currentTarget);
     if (!entry) return;
     drag.current = { current: { ...entry.startHsv }, pointerId: event.pointerId, entry };
@@ -1165,6 +1207,7 @@ function ColorSpectrumControl({
     if (!event.isPrimary || event.button !== 0) return;
     event.preventDefault();
     if (drag.current) return;
+    finishKeyRun();
     const entry = onBegin(target, event.currentTarget);
     if (!entry) return;
     drag.current = { current: { ...entry.startHsv }, pointerId: event.pointerId, entry };
@@ -1232,11 +1275,7 @@ function ColorSpectrumControl({
     }
 
     event.preventDefault();
-    const next = { ...hsv, s: clamp01(nextSaturation), v: clamp01(nextValue) };
-    const entry = onBegin(target, event.currentTarget);
-    if (!entry) return;
-    onChange(entry, next);
-    onCommit(entry);
+    stepWithKeyboard(event.currentTarget, { ...hsv, s: clamp01(nextSaturation), v: clamp01(nextValue) });
   };
 
   const adjustHueWithKeyboard = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -1261,11 +1300,7 @@ function ColorSpectrumControl({
     }
 
     event.preventDefault();
-    const next = { ...hsv, h: hueFromUnit(hueToUnit(nextHue)) };
-    const entry = onBegin(target, event.currentTarget);
-    if (!entry) return;
-    onChange(entry, next);
-    onCommit(entry);
+    stepWithKeyboard(event.currentTarget, { ...hsv, h: hueFromUnit(hueToUnit(nextHue)) });
   };
 
   return (
@@ -1275,6 +1310,8 @@ function ColorSpectrumControl({
           aria-label={saturationValueMeta.ariaLabel}
           className="focus-ring relative h-[clamp(24px,calc(17.78vh-104px),56px)] w-full cursor-crosshair overflow-hidden rounded border border-strong touch-none"
           onKeyDown={adjustSaturationValueWithKeyboard}
+          onKeyUp={scheduleKeyRunEnd}
+          onBlur={finishKeyRun}
           onPointerDown={beginSaturationValueDrag}
           onPointerMove={updateCapturedSaturationValueDrag}
           onPointerCancel={cancelDrag}
@@ -1315,6 +1352,8 @@ function ColorSpectrumControl({
           // push the panel's lower controls toward the fold.
           className="focus-ring relative mt-2 flex h-6 w-full cursor-ew-resize items-center touch-none"
           onKeyDown={adjustHueWithKeyboard}
+          onKeyUp={scheduleKeyRunEnd}
+          onBlur={finishKeyRun}
           onPointerDown={beginHueDrag}
           onPointerMove={updateCapturedHueDrag}
           onPointerCancel={cancelDrag}
@@ -1666,6 +1705,20 @@ function SavedColorGrid({
     target?.focus();
   }, [colors]);
 
+  // The empty state's Save unmounts with the click that fills the palette; hand focus to the
+  // colour it just saved (or Undo) so a keyboard user is not dropped on the page body.
+  const swatchRefs = useRef(new Map<string, HTMLButtonElement>());
+  const pendingAddFocus = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    const source = pendingAddFocus.current;
+    pendingAddFocus.current = null;
+    if (!source || colors.length === 0) return;
+    const activeElement = source.ownerDocument.activeElement;
+    if (activeElement !== source && activeElement !== source.ownerDocument.body) return;
+    const saved = colors.includes(activeColor) ? activeColor : colors[0];
+    (swatchRefs.current.get(saved) ?? undoButtonRef.current)?.focus();
+  }, [activeColor, colors]);
+
   const activeSaved = colors.includes(activeColor);
   const canClear = colors.length > 0;
   const canCopy = colors.length > 0;
@@ -1760,6 +1813,10 @@ function SavedColorGrid({
                     color={color}
                     label={swatchMeta.label}
                     onSelect={() => onSelect(color)}
+                    ref={(node) => {
+                      if (node) swatchRefs.current.set(color, node);
+                      else swatchRefs.current.delete(color);
+                    }}
                   />
                 </Tooltip>
                 {/*
@@ -1827,7 +1884,10 @@ function SavedColorGrid({
           <div className="mt-3 flex flex-wrap justify-center gap-1.5">
             <button
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={onAdd}
+              onClick={(event) => {
+                pendingAddFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget ? event.currentTarget : null;
+                onAdd();
+              }}
               type="button"
             >
               <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm border border-border" style={{ backgroundColor: emptyState.previewColor }} />
