@@ -11,6 +11,9 @@ export interface ViewportZoomInputMeta {
 // and lose its anchor.
 export const VIEWPORT_ZOOM_MIN = 0.02;
 export const VIEWPORT_ZOOM_MAX = 64;
+/** The same range as whole percents, for copy that names the limits. */
+export const ZOOM_PERCENT_MIN = Math.round(VIEWPORT_ZOOM_MIN * 100);
+export const ZOOM_PERCENT_MAX = Math.round(VIEWPORT_ZOOM_MAX * 100);
 const ZOOM_STEP_FACTOR = 1.2;
 const ZOOM_ACTIONS: Record<ViewportZoomAction, { label: string; disabledVerb: string }> = {
   'actual-size': {
@@ -49,7 +52,8 @@ export function formatZoomPercent(zoom: number): string {
   return clampZoomPercent(Number.isFinite(zoom) ? zoom * 100 : 100).toString();
 }
 
-export function parseZoomPercentInput(input: string): number | null {
+/** The typed percent before clamping, so a caller can say when the range cut it. */
+export function parseZoomPercentRaw(input: string): number | null {
   const normalized = input.trim().replace(/%$/, '').trim();
 
   if (!normalized) {
@@ -58,11 +62,18 @@ export function parseZoomPercentInput(input: string): number | null {
 
   const percent = Number(normalized);
 
-  if (!Number.isFinite(percent)) {
-    return null;
-  }
+  return Number.isFinite(percent) ? percent : null;
+}
 
-  return clampZoomPercent(percent);
+export function parseZoomPercentInput(input: string): number | null {
+  const percent = parseZoomPercentRaw(input);
+
+  return percent === null ? null : clampZoomPercent(percent);
+}
+
+/** True when a finite percent lies outside the camera's zoom range (rounding is not clamping). */
+export function isZoomPercentOutOfRange(percent: number): boolean {
+  return Number.isFinite(percent) && clampViewportZoom(percent / 100) !== percent / 100;
 }
 
 export function nextZoomPercent(currentZoom: number, direction: ZoomStepDirection): number {
