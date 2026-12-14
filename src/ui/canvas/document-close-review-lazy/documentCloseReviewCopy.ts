@@ -13,7 +13,7 @@ export const DOCUMENT_CLOSE_REVIEW_COPY = {
   title: 'Review Tabs to Close',
   explanation: 'Choose tabs, review the complete set, then close each separately. Choosing a tab does not close it.',
   consequence: 'Closing releases this tab’s live editing session and Undo history. Undo cannot reopen a closed tab. Save or export anything you need before closing.',
-  saveGuidance: 'The Close dialog decides what is available. Save and Close needs this tab’s exact writable file. An inactive tab may offer Switch to Save. A download alone does not prove that a file was saved.',
+  saveGuidance: 'Save and Close works on a tab in the background too: it switches to that tab, saves its file, then closes it. A download alone does not prove a file was saved.',
   search: 'Search tabs to choose',
   placeholder: 'Search full document names',
   clear: 'Clear tab search',

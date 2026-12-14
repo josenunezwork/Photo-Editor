@@ -192,3 +192,26 @@ describe('Close dialog focus', () => {
     expect(document.activeElement).toBe(outside);
   });
 });
+
+describe('Document close review copy', () => {
+  it('explains Save and Close for background tabs without promising the removed Switch to Save button', () => {
+    expect(COPY.saveGuidance).not.toMatch(/Switch to Save/iu);
+    expect(COPY.saveGuidance).toContain('Save and Close');
+
+    const canvas = document.createElement('section');
+    document.body.append(canvas);
+    const method: CloseDocumentTab = vi.fn(() => Promise.resolve());
+    const editor = useEditorStore.getState();
+    const visit: OpenDocumentCloseVisit = {
+      token: 'copy-review', active: true, opener: null,
+      canvas: new WeakRef(canvas), document: new WeakRef(editor.document!), history: new WeakRef(editor.history),
+      epoch: editor.documentReplacementEpoch, tabId: 'first', hubOpen: false, method: new WeakRef(method),
+    };
+    render(<OpenDocumentCloseReview visit={visit} currentMethod={() => method} editIsActive={() => false}
+      nativeCloseDialogOpen={() => false} adopt={() => true} dismiss={() => undefined} />);
+
+    const dialogText = screen.getByRole('dialog', { name: COPY.title }).textContent ?? '';
+    expect(dialogText).toContain(COPY.saveGuidance);
+    expect(dialogText).not.toMatch(/Switch to Save/iu);
+  });
+});
