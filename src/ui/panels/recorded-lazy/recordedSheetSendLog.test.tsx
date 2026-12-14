@@ -89,9 +89,10 @@ it('C2 decide sent to CLI-B, check card remounts: names B, never "Nothing has be
   await clickSend();
   expect(body()).toMatch(/Sent to CLI-B\./u);
   fireEvent.change(screen.getByRole('combobox', { name: 'Where: Brighten the product' }), { target: { value: '1' } });
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Send' })).toBeNull());
+  // rec-sheetflow F7: the same card stays mounted and switches to check.
+  await screen.findByRole('heading', { name: RECORDED_CHECK_COPY.title });
+  expect(screen.queryByRole('button', { name: RECORDED_CHECK_COPY.open })).toBeNull();
   expect(body()).not.toMatch(/Nothing has been sent yet/u);
-  fireEvent.click(screen.getByRole('button', { name: RECORDED_CHECK_COPY.open }));
   await waitFor(() => expect(body()).toMatch(/Sent to CLI-B\./u));
   expect(body()).not.toMatch(/Nothing has been sent yet|Sent to CLI-A/u);
 });

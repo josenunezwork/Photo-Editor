@@ -1,4 +1,4 @@
-import { Ban, CircleHelp, Crop, Focus, ListX, Lock, MapPin, ScanSearch, Trash2, type LucideIcon } from 'lucide-react';
+import { Ban, CircleHelp, Crop, Focus, ListX, Lock, MapPin, ScanSearch, Sparkles, Trash2, type LucideIcon } from 'lucide-react';
 import { lazy, Suspense, useCallback, useId, useMemo, useRef, useState } from 'react';
 
 import {
@@ -30,7 +30,10 @@ import {
   type RecordedSendLogStatusV1,
   latestSendOfKindV1,
   type RecordedKeptModelRuleV1,
+  modelDecidedStepIdsV1,
   needsDecisionCountV1,
+  recordedSheetRowsV1,
+  type RecordedUnrecordedV1,
   recordedAutomationFileNameV1,
   recordedAutomationFromDraftV1,
   recordedAutomationIdV1,
@@ -92,8 +95,21 @@ function placeGlyphV1(binding: RecordedStepV1['binding']): readonly [PlaceGlyphV
   }
 }
 
-function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore, locked = false }: {
+/** A change that kept nothing to repeat: greyed, with a ban glyph; the reason is the tooltip and screen-reader text. */
+function UnrecordedRow({ entry }: { entry: RecordedUnrecordedV1 }) {
+  return (
+    <li className="flex items-start gap-1 rounded border border-dashed border-border p-2 text-[12px] text-secondary opacity-70" data-unrecorded="" title={RECORDED_SHEET_COPY.notRecordedWhy}>
+      <Ban aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0" />
+      <span>{entry.label + ' · ' + RECORDED_SHEET_COPY.notRecorded}</span>
+      <span className="sr-only">{RECORDED_SHEET_COPY.notRecordedWhy}</span>
+    </li>
+  );
+}
+
+function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore, locked = false, modelDecided = false }: {
   step: RecordedStepV1;
+  /** A model's answer chose this step's place and the person has not touched the step since. */
+  modelDecided?: boolean;
   /** A send is in flight: the step cannot change while its text is leaving. */
   locked?: boolean;
   /** The step is still at a fixed place, which blocks Save until a part or the whole photo is picked. */
@@ -124,6 +140,12 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore
             const [glyph, Icon] = placeGlyphV1(first);
             return <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" data-place-glyph={glyph} />;
           })()}
+          {modelDecided ? (
+            <span className="inline-flex shrink-0 items-center text-secondary" data-model-decided="" title={RECORDED_SHEET_COPY.modelDecided}>
+              <Sparkles aria-hidden="true" className="h-3 w-3" />
+              <span className="sr-only">{RECORDED_SHEET_COPY.modelDecided}</span>
+            </span>
+          ) : null}
           <select
             aria-describedby={step.status === 'needs-decision' ? statusId : undefined}
             aria-label={'Where: ' + step.say}
@@ -158,15 +180,38 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore
 }
 
 /** The Automation sheet: plain steps, where each goes, Guide it, Save. Nothing leaves the device unless the person clicks Send on the ask card. */
-export function RecordedAutomationSheet({ contexts, documentId, initialSteps, onClose, raster = null }: {
+export function RecordedAutomationSheet({ contexts, documentId, initialSteps, onClose, raster = null, unrecorded = [], truncated = false }: {
   contexts: RecordedStepContextsV1;
   documentId: string;
   initialSteps: readonly RecordedStepV1[];
+  /** Changes in the recording that kept nothing to repeat; listed greyed so none vanish unsaid. */
+  unrecorded?: readonly RecordedUnrecordedV1[];
+  /** The recording held more steps than an automation may carry; the rest were left out. */
+  truncated?: boolean;
   onClose: () => void;
   /** The recorded photo before its first step, for the optional marked-up picture. */
   raster?: RecordedRasterV1 | null;
 }) {
   const [steps, setSteps] = useState(initialSteps);
+  // The steps as last rendered, so a model's answer can say which steps it decided.
+  const stepsRef = useRef(steps);
+  stepsRef.current = steps;
+  // Steps a model decided that the person has not touched since; each shows a small glyph.
+  const [modelDecided, setModelDecided] = useState<ReadonlySet<string>>(() => new Set());
+  const touch = (stepId: string) => setModelDecided((current) => {
+    if (!current.has(stepId)) return current;
+    const next = new Set(current);
+    next.delete(stepId);
+    return next;
+  });
+  const onModelDecided = useCallback((update: (current: readonly RecordedStepV1[]) => RecordedStepV1[]) => {
+    const before = stepsRef.current;
+    const after = update(before);
+    stepsRef.current = after;
+    setSteps(after);
+    const decided = modelDecidedStepIdsV1(before, after);
+    if (decided.length > 0) setModelDecided((current) => new Set([...current, ...decided]));
+  }, []);
   const [steerText, setSteerText] = useState('');
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const [name, setName] = useState<string>(RECORDED_SHEET_COPY.defaultName);
@@ -196,6 +241,10 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const onSendingChange = useCallback((on: boolean) => setSendingCount((count) => Math.max(0, count + (on ? 1 : -1))), []);
   const steer = useMemo(() => withKeptModelRulesV1(recordedSteerViewV1(steerText, steps, removed), keptRules), [steerText, steps, removed, keptRules]);
   const undecided = needsDecisionCountV1(steps);
+  const latestCompile = latestSendOfKindV1(sendLog, 'compile');
+  // One ask card: shown while a step needs deciding, once check is opened, or once a decide/check send was pressed, and
+  // kept mounted across decide → check so its result line and Sent note stay.
+  const asking = steps.length > 0 && (undecided > 0 || checking || latestCompile !== null);
   const held = useMemo(() => new Set(heldBoxStepIdsV1(steps, steer.constraints)), [steps, steer.constraints]);
   const draft = useMemo(
     () => recordedAutomationFromDraftV1({ ...identity, name, steerText, constraints: steer.constraints, steps }),
@@ -261,34 +310,43 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   return (
     <Dialog description={RECORDED_SHEET_COPY.description} footer={footer} onOpenChange={(open) => { if (!open) requestClose(); }} open title={RECORDED_SHEET_COPY.title}>
       <div className="space-y-3">
+        {truncated ? <p className="text-[11px] text-secondary" data-truncated="">{RECORDED_SHEET_COPY.truncated}</p> : null}
         {steps.length === 0 ? (
           <div className="flex flex-col items-center gap-1 py-3 text-secondary">
             <ListX aria-hidden="true" className="h-6 w-6" data-empty-steps="" />
-            <p className="text-[12px]">{RECORDED_SHEET_COPY.noSteps}</p>
+            <p className="text-[12px]">{initialSteps.length === 0 ? RECORDED_SHEET_COPY.noneRepeatable : RECORDED_SHEET_COPY.noSteps}</p>
           </div>
-        ) : (
+        ) : null}
+        {steps.length > 0 || unrecorded.length > 0 ? (
           <ol className="space-y-2">
-            {steps.map((step) => (
-              <StepRow
-                key={step.id}
-                onBinding={(index) => {
-                  const choice = stepBindingChoicesV1(step)[index];
-                  if (choice) setSteps((current) => withStepBindingV1(current, step.id, choice));
-                }}
-                onDelete={() => { dropSuggestion(step.id); setSteps((current) => withoutStepV1(current, step.id)); }}
-                onIgnore={() => dropSuggestion(step.id)}
-                onUse={() => {
-                  const chosen = suggestions.find((entry) => entry.stepId === step.id);
-                  dropSuggestion(step.id);
-                  if (chosen) setSteps((current) => withStepBindingV1(current, step.id, chosen.binding));
-                }}
-                locked={sending}
-                step={step}
-                suggestion={suggestions.find((entry) => entry.stepId === step.id) ?? null}
-              />
-            ))}
+            {recordedSheetRowsV1(steps, unrecorded).map((row) => {
+              if (row.kind === 'unrecorded') return <UnrecordedRow entry={row.entry} key={'unrecorded-' + row.entry.historyIndex.toString()} />;
+              const step = row.step;
+              return (
+                <StepRow
+                  key={step.id}
+                  modelDecided={modelDecided.has(step.id)}
+                  onBinding={(index) => {
+                    const choice = stepBindingChoicesV1(step)[index];
+                    touch(step.id);
+                    if (choice) setSteps((current) => withStepBindingV1(current, step.id, choice));
+                  }}
+                  onDelete={() => { touch(step.id); dropSuggestion(step.id); setSteps((current) => withoutStepV1(current, step.id)); }}
+                  onIgnore={() => dropSuggestion(step.id)}
+                  onUse={() => {
+                    const chosen = suggestions.find((entry) => entry.stepId === step.id);
+                    touch(step.id);
+                    dropSuggestion(step.id);
+                    if (chosen) setSteps((current) => withStepBindingV1(current, step.id, chosen.binding));
+                  }}
+                  locked={sending}
+                  step={step}
+                  suggestion={suggestions.find((entry) => entry.stepId === step.id) ?? null}
+                />
+              );
+            })}
           </ol>
-        )}
+        ) : null}
         <label className="block space-y-1">
           <span className="text-[12px] text-primary">{RECORDED_SHEET_COPY.guideLabel}</span>
           <textarea
@@ -350,22 +408,19 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
             sent={lastSentOfKindV1(sendLog, 'steer')}
           />
         ) : null}
-        {undecided > 0 ? (
-          <RecordedAskModelCard automation={draft} contexts={contexts} documentId={documentId} onDecided={setSteps} onSendingChange={onSendingChange} latest={latestSendOfKindV1(sendLog, 'compile')} onSend={logSend('compile')} raster={raster} sent={lastSentOfKindV1(sendLog, 'compile')} />
-        ) : null}
-        {undecided === 0 && steps.length > 0 && !checking ? (
+        {steps.length > 0 && !asking ? (
           <button className="focus-ring text-[11px] text-secondary underline hover:text-primary" onClick={() => setChecking(true)} type="button">{RECORDED_CHECK_COPY.open}</button>
         ) : null}
-        {undecided === 0 && steps.length > 0 && checking ? (
+        {asking ? (
           <RecordedAskModelCard
             automation={draft}
             contexts={contexts}
             documentId={documentId}
-            mode="check"
-            onDecided={setSteps}
+            mode={undecided > 0 ? 'decide' : 'check'}
+            onDecided={onModelDecided}
             onSendingChange={onSendingChange}
             onSend={logSend('compile')}
-            latest={latestSendOfKindV1(sendLog, 'compile')}
+            latest={latestCompile}
             onSuggested={setSuggestions}
             raster={raster}
             sent={lastSentOfKindV1(sendLog, 'compile')}

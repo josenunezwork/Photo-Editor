@@ -4,8 +4,7 @@ import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotat
 import { currentHistoryIndex } from '@/state/history';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
-import { recordedFromHistoryV1 } from '@/lib/automation/recorded/recordedFromHistory';
-import type { RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
+import { recordedFromHistoryV1, type RecordedFromHistoryResultV1 } from '@/lib/automation/recorded/recordedFromHistory';
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -50,7 +49,9 @@ const BUTTON_CLASS = 'focus-ring shrink-0 whitespace-nowrap rounded border borde
 export default function RecordedAutomationHost({ session, onEnd }: RecordedAutomationHostProps) {
   const documentId = useEditorStore((state) => state.document?.id ?? null);
   const undoStack = useEditorStore((state) => state.history.undoStack);
-  const [steps, setSteps] = useState<readonly RecordedStepV1[] | null>(null);
+  // The whole result: the steps, and the changes that could not be recorded (and whether the list was cut), so none vanish unsaid.
+  const [recorded, setRecorded] = useState<RecordedFromHistoryResultV1 | null>(null);
+  const steps = recorded?.steps ?? null;
   const [contexts, setContexts] = useState<RecordedStepContextsV1>(() => new Map());
   const [refusal, setRefusal] = useState<RecordedStopRefusalV1 | null>(null);
   const [capture] = useState(() => startRecordedContextCaptureV1(session.documentId));
@@ -89,7 +90,19 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
     );
   }), [capture]);
 
-  if (steps) return <RecordedAutomationSheet contexts={contexts} documentId={session.documentId} initialSteps={steps} onClose={onEnd} raster={raster} />;
+  if (recorded) {
+    return (
+      <RecordedAutomationSheet
+        contexts={contexts}
+        documentId={session.documentId}
+        initialSteps={recorded.steps}
+        onClose={onEnd}
+        raster={raster}
+        truncated={recorded.truncated}
+        unrecorded={recorded.unrecorded}
+      />
+    );
+  }
 
   const status = recordedSessionStatusV1(session, documentId, undoStack);
   const reason = refusal ?? (status.ok ? null : status.reason);
@@ -115,7 +128,7 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
     const captured = recordedContextsOfV1(capture);
     setContexts(captured);
     setRaster(firstRaster.current);
-    setSteps(recordedFromHistoryV1(live.history.undoStack, result.range, captured).steps);
+    setRecorded(recordedFromHistoryV1(live.history.undoStack, result.range, captured));
   };
 
   return (
