@@ -1292,6 +1292,36 @@ function linkPublishedDocumentPair(predecessor: Document, published: Document): 
 // merge into that entry, so they inherit this target rather than the caller's retained document.
 const gestureUndoDocuments = new WeakMap<Command, Document>();
 
+/**
+ * Decides the undo target of a keyed (gesture) document command. A gesture's `undoDocument` is the
+ * document from before its run began, so it is a valid target only while the run's own entry tops
+ * History. `coalesceKey`/`supplied` are the incoming command's; `topCoalesceKey`/`recorded` describe
+ * the top History entry and the undo target recorded for it (if any); `flushChanged` says a pending
+ * raster commit settled just before this command and moved the document.
+ *
+ * - Merging into a recorded same-key entry always keeps that entry's target, whatever was supplied.
+ * - An unrecorded same-key entry is never merged into with a stale target (one that is not the
+ *   current document) or after a settlement: restoring the stale document would wipe that entry's
+ *   edit while its row stays. The command becomes its own entry, undoing to the current document.
+ * - With nothing to merge into, a stale target is dropped (the entry undoes to the document it was
+ *   applied to) and the key is kept so the run's later steps merge into this entry.
+ */
+export function decideGestureUndoTarget<D>(input: {
+  coalesceKey: string | undefined;
+  topCoalesceKey: string | undefined;
+  recorded: D | undefined;
+  flushChanged: boolean;
+  supplied: D | undefined;
+  current: D | null;
+}): { undoDocument: D | undefined; coalesce: boolean } {
+  const { coalesceKey, topCoalesceKey, recorded, flushChanged, supplied, current } = input;
+  const merging = coalesceKey !== undefined && topCoalesceKey === coalesceKey;
+  const stale = supplied !== undefined && supplied !== current;
+  if (merging && recorded !== undefined) return { undoDocument: recorded, coalesce: true };
+  if (merging && (stale || flushChanged)) return { undoDocument: undefined, coalesce: false };
+  return { undoDocument: stale ? undefined : supplied, coalesce: true };
+}
+
 let pendingRasterCommitFlush: (() => void) | null = null;
 let flushingPendingRasterCommit = false;
 let isHistoryTransactionBusy: () => boolean = () => false;
@@ -2166,28 +2196,26 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     throw new Error('Vector pixels could not be installed atomically.');
   };
 
-  /**
-   * A gesture's `undoDocument` is the document from before its run began, so it is a valid undo
-   * target only while the run's own entry tops History. Call after settling any pending raster
-   * commit. Merging into a recorded entry keeps that entry's undo target. With no entry to merge
-   * into, the retained document is stale: a settled raster commit or another command has pushed
-   * its own row since, and restoring it would wipe that edit while its row stays. The entry then
-   * undoes to the document it was applied to. `flushChanged` also stops a merge into an unrecorded
-   * same-key entry once a settlement has moved the document.
-   */
+  // Applies decideGestureUndoTarget to a command's options. Call after settling any pending raster
+  // commit. Returns `options` itself when nothing changes, so a second resolve is a no-op.
   const resolveGestureUndoOptions = <T extends Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>>(
     options: T | undefined,
     flushChanged: boolean,
   ): T | undefined => {
-    const supplied = options?.undoDocument;
-    if (!options || !supplied || supplied === get().document) return options;
+    if (!options) return options;
     const top = get().history.undoStack.at(-1);
-    const coalescing = options.coalesceKey !== undefined && top?.coalesceKey === options.coalesceKey;
-    const recorded = coalescing && top ? gestureUndoDocuments.get(top) : undefined;
-    if (recorded) return recorded === supplied ? options : { ...options, undoDocument: recorded };
-    if (coalescing && !flushChanged) return options;
-    const { undoDocument: _stale, ...rest } = options;
-    return (coalescing ? { ...rest, coalesceKey: undefined } : rest) as T;
+    const decision = decideGestureUndoTarget({
+      coalesceKey: options.coalesceKey,
+      topCoalesceKey: top?.coalesceKey,
+      recorded: top ? gestureUndoDocuments.get(top) : undefined,
+      flushChanged,
+      supplied: options.undoDocument,
+      current: get().document,
+    });
+    if (decision.undoDocument === options.undoDocument && decision.coalesce) return options;
+    const { undoDocument: _supplied, ...rest } = options;
+    const next = { ...rest, ...(decision.undoDocument ? { undoDocument: decision.undoDocument } : {}) };
+    return (decision.coalesce ? next : { ...next, coalesceKey: undefined }) as T;
   };
 
   const commandWithFreshCanvasLifecycle = (

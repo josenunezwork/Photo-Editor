@@ -4,13 +4,13 @@
 // pre-gesture `undoDocument` is then older than that row: honouring it would make Undo of the
 // gesture silently wipe the settled edit while its row stays. The store must only honour a
 // retained undo target while the gesture's own entry tops History.
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, updateLayer } from '@/model/Document';
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
 import { moveVectorAnchor } from '@/lib/vector/vectorPathEdit';
 import { DEFAULT_BLEND_IF, type BlendIf } from '@/model/Layer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { registerPendingRasterCommit, useEditorStore } from './editorStore';
+import { decideGestureUndoTarget, registerPendingRasterCommit, useEditorStore } from './editorStore';
 
 const state = () => useEditorStore.getState();
 const activeLayer = () => state().document!.layers.find((layer) => layer.id === state().document!.activeLayerId)!;
@@ -159,5 +159,97 @@ describe('vector nudge run across a settled raster commit', () => {
     state().undo();
     expect(activeLayer().name).toBe('Stroke');
     expect(anchor().x).toBe(11);
+  });
+});
+
+describe('decideGestureUndoTarget truth table', () => {
+  const CURRENT = 'current', RECORDED = 'recorded', STALE = 'stale';
+  const decide = (input: {
+    top: 'same-key' | 'other-key' | 'none'; recorded?: string; flushChanged?: boolean; supplied?: string;
+  }) => decideGestureUndoTarget<string>({
+    coalesceKey: 'k',
+    topCoalesceKey: input.top === 'same-key' ? 'k' : input.top === 'other-key' ? 'other' : undefined,
+    recorded: input.recorded,
+    flushChanged: input.flushChanged ?? false,
+    supplied: input.supplied,
+    current: CURRENT,
+  });
+
+  it.each([
+    // Recorded same-key entry: its target always wins, whatever is supplied, flush or not.
+    [{ top: 'same-key', recorded: RECORDED, supplied: STALE }, { undoDocument: RECORDED, coalesce: true }],
+    [{ top: 'same-key', recorded: RECORDED, supplied: CURRENT }, { undoDocument: RECORDED, coalesce: true }],
+    [{ top: 'same-key', recorded: RECORDED }, { undoDocument: RECORDED, coalesce: true }],
+    [{ top: 'same-key', recorded: RECORDED, supplied: RECORDED }, { undoDocument: RECORDED, coalesce: true }],
+    [{ top: 'same-key', recorded: RECORDED, supplied: STALE, flushChanged: true }, { undoDocument: RECORDED, coalesce: true }],
+    // Unrecorded same-key entry: a stale target or a settlement means a separate entry, no target.
+    [{ top: 'same-key', supplied: STALE }, { undoDocument: undefined, coalesce: false }],
+    [{ top: 'same-key', supplied: STALE, flushChanged: true }, { undoDocument: undefined, coalesce: false }],
+    [{ top: 'same-key', supplied: CURRENT, flushChanged: true }, { undoDocument: undefined, coalesce: false }],
+    [{ top: 'same-key', flushChanged: true }, { undoDocument: undefined, coalesce: false }],
+    [{ top: 'same-key', supplied: CURRENT }, { undoDocument: CURRENT, coalesce: true }],
+    [{ top: 'same-key' }, { undoDocument: undefined, coalesce: true }],
+    // Nothing to merge into: a stale target is dropped, the key is kept for the run's later steps.
+    [{ top: 'other-key', recorded: RECORDED, supplied: STALE }, { undoDocument: undefined, coalesce: true }],
+    [{ top: 'none', supplied: STALE }, { undoDocument: undefined, coalesce: true }],
+    [{ top: 'none', supplied: STALE, flushChanged: true }, { undoDocument: undefined, coalesce: true }],
+    [{ top: 'other-key', supplied: CURRENT }, { undoDocument: CURRENT, coalesce: true }],
+    [{ top: 'none' }, { undoDocument: undefined, coalesce: true }],
+  ] as const)('%o -> %o', (input, expected) => {
+    expect(decide(input)).toEqual(expected);
+  });
+
+  it('a command without a key never merges into a recorded entry', () => {
+    expect(decideGestureUndoTarget<string>({
+      coalesceKey: undefined, topCoalesceKey: undefined, recorded: RECORDED, flushChanged: false, supplied: STALE, current: CURRENT,
+    })).toEqual({ undoDocument: undefined, coalesce: true });
+  });
+});
+
+// Review round 1 reproductions: a merge into a recorded same-key entry keeps that entry's undo
+// target whatever the caller supplies, and a stale target is never honoured against an unrecorded
+// same-key entry.
+describe('merging into a recorded same-key entry keeps its undo target', () => {
+  it('a later step passing the current document as undoDocument (a remounted widget) still undoes to the pre-gesture document', () => {
+    const layerId = activeLayer().id;
+    const d0 = state().document!;
+    const key = `blend-if:${layerId}:thisLayer:1`;
+    state().setLayerBlendIf(layerId, blendIf(10), { coalesceKey: key, undoDocument: d0 });
+    state().setLayerBlendIf(layerId, blendIf(20), { coalesceKey: key, undoDocument: state().document! });
+
+    expect(state().history.undoStack).toHaveLength(1);
+    state().undo();
+    expect(state().document).toBe(d0);
+  });
+
+  it('a later step omitting undoDocument still undoes to the pre-gesture document', () => {
+    state().addLayerStyle('drop-shadow');
+    const styleId = activeLayer().styles[0]!.id;
+    const d0 = state().document!;
+    state().setLayerStyleParam(styleId, 'distance', 10, { coalesceKey: 'style:k', undoDocument: d0 });
+    state().setLayerStyleParam(styleId, 'distance', 20, { coalesceKey: 'style:k' });
+
+    state().undo();
+    expect(state().document).toBe(d0);
+  });
+});
+
+describe('a stale undo document against an unrecorded same-key entry', () => {
+  it('does not wipe an interleaved edit whose row stays in History', () => {
+    state().addLayerStyle('drop-shadow');
+    const layerId = activeLayer().id;
+    const styleId = activeLayer().styles[0]!.id;
+    const dBefore = state().document!;
+
+    state().setLayerName(layerId, 'Important');
+    const dAfterName = state().document!;
+    const dAfterMove = updateLayer(dAfterName, layerId, (layer) => ({ ...layer, offsetX: 5 }));
+    state().commitDocumentChange('Nudge layer', dAfterName, dAfterMove, { coalesceKey: 'shared:1' });
+
+    state().setLayerStyleParam(styleId, 'distance', 25, { coalesceKey: 'shared:1', undoDocument: dBefore });
+
+    state().undo();
+    expect(labels()).toContain('Rename layer');
+    expect(activeLayer().name).toBe('Important');
   });
 });
