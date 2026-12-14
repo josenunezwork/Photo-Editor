@@ -7,6 +7,7 @@
  */
 
 import type { LayerProgram, MatteExpr, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/generalImageLimits';
 import { subjectProductsV1 } from '@/lib/automation/generalImage/roleProgram';
 import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1, recordedHoldSentenceV1, recordedTextHoldSentenceV1 } from './recordedAutomationCopy';
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
@@ -19,6 +20,17 @@ import { buildRecordedStepContextV1 } from './recordedStepContext';
 import type { RecordedCompiledPlanV1 } from './recordedCompile';
 
 export const RECORDED_REPLAY_DRAFT_MAX_PHOTOS = 3;
+
+/**
+ * The size of the frame Try on judges on: the run's own analysis frame. The run judges the photo itself, and the
+ * catalogue analyses a photo over `maxPixels` at a 1024 px long edge, so Try on keeps the photo's own size up to
+ * `maxPixels` and goes to a 1024 px long edge above it.
+ */
+export function recordedJudgeFrameSizeV1(width: number, height: number): Readonly<{ width: number; height: number }> {
+  if (width * height <= GENERAL_IMAGE_LIMITS.maxPixels) return { width, height };
+  const scale = 1024 / Math.max(width, height);
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
 
 export const RECORDED_REPLAY_DRAFT_COPY = Object.freeze({
   title: 'Try on 3 photos',
@@ -53,11 +65,13 @@ export interface RecordedReplayDraftInputV1 {
   readonly name: string;
   /** The photo, already decoded and downscaled to a thumbnail. */
   readonly pixels: RecordedRoleSampleV1;
-  /**
-   * The photo at the project run's working size (long edge up to 768), for the checks that must agree with the run:
-   * the people check and the product-outline admission. Omitted: `pixels` is used.
-   */
+  /** The photo at the people check's working size (long edge up to 768). Omitted: `pixels` is used. */
   readonly working?: RecordedRoleSampleV1;
+  /**
+   * The photo as the project run analyses it (`recordedJudgeFrameSizeV1`): the product is found, counted, admitted
+   * and bound on it, so Try on and the run judge the same pixels. Omitted: `working`, then `pixels`.
+   */
+  readonly judge?: RecordedRoleSampleV1;
   /** The photo's own size before downscaling; omitted: `pixels` is the photo at its size. */
   readonly photoSize?: Readonly<{ width: number; height: number }>;
   /** The people check, when the caller already ran it; otherwise `checkPeople` runs it (only when needed). */
@@ -146,7 +160,7 @@ export interface RecordedReplayDraftOptionsV1 {
   readonly photoSize?: Readonly<{ width: number; height: number }>;
   /**
    * The frame the parts are found, counted, bound and admitted on (`recordedAdmitSubjectV1`), when `pixels` is a
-   * thumbnail: Try on's working-size copy. Omitted: `pixels`, as the project run judges its own photo.
+   * thumbnail: Try on's analysis frame (`judge`). Omitted: `pixels`, as the project run judges its own photo.
    */
   readonly judgeOn?: RecordedRoleSampleV1;
 }
@@ -175,7 +189,7 @@ export interface RecordedTryOnRenderV1 {
 export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pixels: RecordedRoleSampleV1,
   options: RecordedReplayDraftOptionsV1 = {}): Promise<RecordedTryOnRenderV1> {
   const compiled = compileRecordedForReplayV1(automation);
-  // One judge (rec-onejudge): the parts are found, counted and bound on the judged frame (Try on's working copy, the
+  // One judge (rec-onejudge): the parts are found, counted and bound on the judged frame (Try on's analysis frame, the
   // runner's photo), as the role method reads the photo; a thumbnail blurs thin parts away. Only the after picture
   // reads the thumbnail's own masks.
   const judgeOn = options.judgeOn ?? pixels;
@@ -227,7 +241,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
 /** One photo of the try: per-step ✓/✗ with reasons, and the after picture when it can be drawn. */
 export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV1, input: RecordedReplayDraftInputV1,
   options: RecordedReplayDraftOptionsV1 = {}, checkPeople?: RecordedPeopleCheckerV1): Promise<RecordedReplayDraftPhotoV1> {
-  const { pixels, photoSize, working } = input;
+  const { pixels, photoSize, working, judge } = input;
   // The same people answer the project run uses (rec-people), so Try on and the run agree: on the working-size copy
   // when there is one, as the run checks its working frame, not on the thumbnail.
   let peopleChecked = input.peopleChecked ?? options.peopleChecked;
@@ -237,7 +251,7 @@ export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV
   }
   const { replay, after, documentHolds } = await recordedTryOnRenderV1(automation, pixels,
     { ...options, ...(peopleChecked !== undefined ? { peopleChecked } : {}), ...(photoSize ? { photoSize } : {}),
-      ...(working ? { judgeOn: working } : {}) });
+      ...(judge ?? working ? { judgeOn: judge ?? working } : {}) });
   const failed = new Map<string, string>();
   // Where each document step is placed once steering pins apply, read only when a text is held.
   let placed = null as ReturnType<typeof compileRecordedForReplayV1>['documentSteps'] | null;

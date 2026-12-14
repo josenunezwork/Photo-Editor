@@ -11,7 +11,7 @@ import { runRecordedProjectBatchV1, type RecordedProjectRasterV1, type RecordedP
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import * as roleAtlas from './recordedRoleAtlas';
 import type { RecordedRoleSampleV1 } from './recordedRoleAtlas';
-import { recordedReplayDraftPhotoV1 } from './useRecordedReplayDraft';
+import { recordedJudgeFrameSizeV1, recordedReplayDraftPhotoV1 } from './useRecordedReplayDraft';
 
 type Px = readonly [number, number, number];
 const BACKDROP: Px = [244, 244, 244];
@@ -309,4 +309,28 @@ describe('one judge: review round 3', () => {
       }
     });
   }
+});
+
+// Review round 4 (Opus N7): Try on judges on the run's own analysis frame, not a fixed 768 px copy.
+describe('one judge: review round 4', () => {
+  it('N7: a thin wire-frame product admitted on the photo is admitted by Try on too', async () => {
+    const W = 1000;
+    const full = paint(W, W, (x, y) => (x >= 300 && x < 700 && y >= 300 && y < 700 && ((x - 300) % 40 === 0 || (y - 300) % 40 === 0) ? [170, 170, 170] : BACKDROP));
+    const auto = automation([brighten]);
+    const program = toProjectRoleMethodProgram(compileRecordedForReplayV1(auto))!;
+    const role = await prepareProjectRoleSample(program, { photoId: 'p', source: raster(full), peopleChecked: 'clear' });
+    const tried = await recordedReplayDraftPhotoV1(auto, { photoId: 'p', name: 'p', pixels: shrink(full, 160), working: shrink(full, 768),
+      judge: full, photoSize: { width: W, height: W } });
+    const runner = await runOne(auto, full);
+    expect({ role: role.raster ? 'applies' : 'held', tryOn: tried.steps[0]!.ok ? 'applies' : 'held', runner: runner.row.holds.length === 0 ? 'applies' : 'held' })
+      .toEqual({ role: 'applies', tryOn: 'applies', runner: 'applies' });
+  });
+});
+
+describe('recordedJudgeFrameSizeV1: the run\'s own analysis frame', () => {
+  it('keeps the photo\'s size up to the pixel limit and goes to a 1024 px long edge above it', () => {
+    expect(recordedJudgeFrameSizeV1(1000, 1000)).toEqual({ width: 1000, height: 1000 });
+    expect(recordedJudgeFrameSizeV1(2048, 2048)).toEqual({ width: 2048, height: 2048 });
+    expect(recordedJudgeFrameSizeV1(4000, 3000)).toEqual({ width: 1024, height: 768 });
+  });
 });
