@@ -11,7 +11,8 @@ const DISPLAY_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>>
 };
 
 export function effectParamDisplayLabel(opType: string, spec: Pick<ParamSpec, 'name' | 'label'>): string {
-  return DISPLAY_LABELS[opType]?.[spec.name] ?? spec.label;
+  const labels = Object.hasOwn(DISPLAY_LABELS, opType) ? DISPLAY_LABELS[opType] : undefined;
+  return labels && Object.hasOwn(labels, spec.name) ? labels[spec.name]! : spec.label;
 }
 
 const displaySpecs = new WeakMap<ParamSpec, ParamSpec>();

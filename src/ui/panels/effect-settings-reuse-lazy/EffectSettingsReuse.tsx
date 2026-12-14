@@ -3,6 +3,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 
 import { getOpDefinition } from '@/engine/ops/registry';
+import { effectParamDisplayLabel } from '@/lib/effect/effectParamLabels';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
 import type { EffectSettingsReuseOwner, EffectSettingsReuseResult } from '@/ui/panels/properties/effectSettingsReuseOwner';
@@ -214,7 +215,7 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
                       if (!canChange()) return;
                       const checked = event.currentTarget.checked;
                       setDraft((previous) => ({ ...previous, fields: checked ? [...previous.fields, spec.name] : previous.fields.filter((field) => field !== spec.name) }));
-                    }} type="checkbox" />{COPY.reuse(spec.label)}
+                    }} type="checkbox" />{COPY.reuse(effectParamDisplayLabel(owner.type, spec))}
                   <span className="text-[11px] text-secondary">{selected ? COPY.appliedField : COPY.kept}</span>
                 </label>
                 <dl className="grid gap-2 text-[12px] sm:grid-cols-3">
@@ -225,7 +226,7 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
                 {Array.isArray(original) && Array.isArray(source) && Array.isArray(result) ? <details className="text-[12px] text-secondary">
                   <summary className="focus-ring min-h-9 cursor-pointer rounded py-2 hover:bg-hover">{COPY.array}</summary>
                   <div className="overflow-x-auto"><table className="w-full text-left text-[11px]">
-                    <thead><tr><th scope="col">{spec.label}</th><th scope="col">{COPY.current}</th><th scope="col">{COPY.from}</th><th scope="col">{COPY.result}</th></tr></thead>
+                    <thead><tr><th scope="col">{effectParamDisplayLabel(owner.type, spec)}</th><th scope="col">{COPY.current}</th><th scope="col">{COPY.from}</th><th scope="col">{COPY.result}</th></tr></thead>
                     <tbody>{original.map((value, index) => <tr key={index}><th className="py-1 pr-2 font-normal" scope="row">{labels?.[index] ?? String(index + 1)}</th>
                       <td className="pr-2 text-primary"><Value value={value} /></td><td className="pr-2 text-primary"><Value value={source[index]} /></td><td className="text-primary"><Value value={result[index]} /></td>
                     </tr>)}</tbody>
