@@ -448,6 +448,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   });
   const [activeOpType, setActiveOpType] = useState<OpDefinition['type'] | null>(null);
   const opSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const lookPresetSearchInputRef = useRef<HTMLInputElement | null>(null);
   const activeOpButtonRef = useRef<HTMLButtonElement | null>(null);
   const [deletePresetId, setDeletePresetId] = useState<string | null>(null);
   const filteredCategories = useMemo(() => filterOpCategories(categories, opSearch), [categories, opSearch]);
@@ -1139,7 +1140,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                       <button
                         aria-label="Clear filter search"
                         className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                        onClick={() => setOpSearch('')}
+                        onClick={() => clearSearchInto(opSearchInputRef, () => setOpSearch(''))}
                         type="button"
                       >
                         <X aria-hidden="true" className="h-3 w-3" />
@@ -1158,7 +1159,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                         <div className="mx-auto mt-1 max-w-[210px] text-[11px] leading-4 text-muted">{opEmptyState.body}</div>
                         <button
                           className="focus-ring mt-3 h-7 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                          onClick={() => setOpSearch('')}
+                          onClick={() => clearSearchInto(opSearchInputRef, () => setOpSearch(''))}
                           type="button"
                         >
                           {opEmptyState.actionLabel}
@@ -1428,6 +1429,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 (totalLookPresetCount === 1 ? 'preset' : 'presets') +
                 ' visible'
               }
+              inputRef={lookPresetSearchInputRef}
               label="Search look presets"
               onChange={setLookPresetSearch}
               onClear={() => setLookPresetSearch('')}
@@ -1448,7 +1450,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 <span className="min-w-0 flex-1 truncate">{lookPresetEmptyState.body}</span>
                 <button
                   className="focus-ring h-5 rounded px-1.5 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                  onClick={() => setLookPresetSearch('')}
+                  onClick={() => clearSearchInto(lookPresetSearchInputRef, () => setLookPresetSearch(''))}
                   type="button"
                 >
                   {lookPresetEmptyState.actionLabel}
@@ -2170,6 +2172,7 @@ function TextEditorSection({
   const SelectedTextFormatEditor = selectedTextFormatting.review?.Editor;
   const [handoffFormat, setHandoffFormat] = useState<TextLayerClipboardFormat>('html-css');
   const [textStyleSearch, setTextStyleSearch] = useState('');
+  const textStyleSearchInputRef = useRef<HTMLInputElement | null>(null);
   const textSectionRef = useRef<HTMLDivElement>(null);
   const admitTextPreset = () => {
     if (contentComposingRef.current || contentBlurPendingRef.current || contentDraftRef.current?.retainAfterRefusal
@@ -2735,6 +2738,7 @@ function TextEditorSection({
               (totalTextStylePresetCount === 1 ? 'Style' : 'Styles') +
               ' visible'
             }
+            inputRef={textStyleSearchInputRef}
             label="Search Type Styles"
             onChange={setTextStyleSearch}
             onClear={() => setTextStyleSearch('')}
@@ -2749,7 +2753,7 @@ function TextEditorSection({
               <span className="min-w-0 flex-1 truncate">{textStylePresetEmptyState.body}</span>
               <button
                 className="focus-ring h-5 rounded px-1.5 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                onClick={() => setTextStyleSearch('')}
+                onClick={() => clearSearchInto(textStyleSearchInputRef, () => setTextStyleSearch(''))}
                 type="button"
               >
                 {textStylePresetEmptyState.actionLabel}
@@ -2919,6 +2923,12 @@ function TextQuickAction({
       <span className="min-w-0">{label}</span>
     </TooltipButton>
   );
+}
+
+/** A clear button that unmounts with its own click seats focus in its search field first, as SearchInput does for its ×. */
+function clearSearchInto(ref: { current: HTMLInputElement | null }, clear: () => void): void {
+  try { ref.current?.focus({ preventScroll: true }); } catch { /* Clearing still runs if focus is refused. */ }
+  clear();
 }
 
 function lookPresetAuditionTooltip(preset: OpPreset): string {
@@ -3382,6 +3392,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
   };
   const [activeStyleType, setActiveStyleType] = useState<LayerStyleType | null>(null);
   const styleSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const stylePresetSearchInputRef = useRef<HTMLInputElement | null>(null);
   const activeStyleButtonRef = useRef<HTMLButtonElement | null>(null);
   const styles = layer.styles ?? [];
   const styleCount = styles.length;
@@ -3528,7 +3539,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                     <button
                       aria-label="Clear layer style search"
                       className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                      onClick={() => setStyleSearch('')}
+                      onClick={() => clearSearchInto(styleSearchInputRef, () => setStyleSearch(''))}
                       type="button"
                     >
                       <X aria-hidden="true" className="h-3 w-3" />
@@ -3547,7 +3558,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                       <div className="mx-auto mt-1 max-w-[210px] text-[11px] leading-4 text-muted">{styleEmptyState.body}</div>
                       <button
                         className="focus-ring mt-3 h-7 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                        onClick={() => setStyleSearch('')}
+                        onClick={() => clearSearchInto(styleSearchInputRef, () => setStyleSearch(''))}
                         type="button"
                       >
                         {styleEmptyState.actionLabel}
@@ -3600,6 +3611,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
           (totalLayerStylePresetCount === 1 ? 'preset' : 'presets') +
           ' visible'
         }
+        inputRef={stylePresetSearchInputRef}
         label="Search layer style presets"
         onChange={setStylePresetSearch}
         onClear={() => setStylePresetSearch('')}
@@ -3614,7 +3626,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
             <span className="min-w-0 flex-1 truncate">{layerStylePresetEmptyState.body}</span>
             <button
               className="focus-ring h-5 rounded px-1.5 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={() => setStylePresetSearch('')}
+              onClick={() => clearSearchInto(stylePresetSearchInputRef, () => setStylePresetSearch(''))}
               type="button"
             >
               {layerStylePresetEmptyState.actionLabel}
