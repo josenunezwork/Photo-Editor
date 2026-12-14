@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "dcebdc635bb9be98fff8cf8893e342a485c2a288",
-  "editorRevision": "dcebdc635bb9be98fff8cf8893e342a485c2a288",
+  "qualifiedBase": "86c29682ff921a60a89d64912003dc5ae4f550c1",
+  "editorRevision": "86c29682ff921a60a89d64912003dc5ae4f550c1",
   "files": [
     {
       "path": "index.html",
@@ -7806,8 +7806,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedBatch.ts",
-      "sha256": "d1c0b89a0e7025d0f285579f7cc8c9b1707b1cf0f20af31657926c372ebe5859",
-      "bytes": 5439
+      "sha256": "4001728bae86b8655b17f445f888390a881bbdd536f13847dc4390d49ee4276e",
+      "bytes": 5599
     },
     {
       "path": "src/lib/automation/recorded/recordedCompile.ts",
@@ -16126,8 +16126,8 @@
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
-      "sha256": "4e2d4d53b920a399ea25f0ad4997367f0b1bf465190ec65cb380ff4b569c28a9",
-      "bytes": 32759
+      "sha256": "03232c9abe2f9fd2ea9bfd680feab69a50ce6aeeda680aa8b5e8bfaabbe66dd6",
+      "bytes": 32883
     },
     {
       "path": "src/ui/layout/VectorAnchorGeometryHost.tsx",
@@ -16271,8 +16271,8 @@
     },
     {
       "path": "src/ui/layout/toolbarCopy.ts",
-      "sha256": "43ed3d0cfe7448392d48f216ca0ce2b77abbeca309c3a16730e86bb6dbea7862",
-      "bytes": 1270
+      "sha256": "6630f16c7396ecde1f70ae8c0890725c8ce04cf6b36c83e0e64c146bf93046d0",
+      "bytes": 1617
     },
     {
       "path": "src/ui/layout/useAskStageFit.ts",
@@ -19311,8 +19311,8 @@
     },
     {
       "path": "src/ui/projects/recorded-lazy/projectRunAutomationRoute.ts",
-      "sha256": "0d67a6307f3ebf60ca8f0e1e4b7d12a07c30e913b302219bd8d0b86c9a5d7976",
-      "bytes": 2724
+      "sha256": "e73b3b533e7026115484f4db94ec13a8bbb3c5e6b525ea536502a78bb444b901",
+      "bytes": 4639
     },
     {
       "path": "src/ui/projects/refusedProjectControlCopy.ts",
