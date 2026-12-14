@@ -98,6 +98,13 @@ interface DecodeExchange {
   dispose(): void;
 }
 
+/** The worker's error as the page sees it: its message, plus the name and string code it had in the worker. */
+function relayedDecodeError(result: { error?: unknown; name?: unknown; code?: unknown }): Error {
+  const error = new Error(String(result.error));
+  if (typeof result.name === 'string' && result.name !== 'ImageDecodeStalledError') error.name = result.name;
+  return typeof result.code === 'string' ? Object.assign(error, { code: result.code }) : error;
+}
+
 function createDecodeExchange(): DecodeExchange {
   let worker: Worker | undefined;
   const dispose = () => {
@@ -125,7 +132,7 @@ function createDecodeExchange(): DecodeExchange {
           active.onmessage = (event: MessageEvent<object>) => {
             arm();
             const result = event.data;
-            if ('error' in result) { reject(new Error(String(result.error))); return; }
+            if ('error' in result) { reject(relayedDecodeError(result)); return; }
             const reply = read(result);
             if (reply === undefined) reject(new Error('The image decoder returned no pixels.'));
             else resolve(reply);
