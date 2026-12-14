@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { Bell, CheckCircle2, CircleAlert, Download, Info, Trash2, X } from 'lucide-react';
 
@@ -182,6 +182,22 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
     }
   }, [active, stackShown]);
   useToastAutoDismiss(active, pointerInStack || focusInStack, onDismiss);
+  // The last control focused inside the stack. A toast removed under focus (dismissed,
+  // its action run, re-keyed by a merged repeat or pushed out of the slice) drops focus
+  // on body, so after that commit focus goes to the first remaining toast's action or
+  // Dismiss button, else the canvas, as dialogs restore focus. Focus that went anywhere
+  // else, including wherever an action's own run() put it, is left alone.
+  const lastStackFocus = useRef<HTMLElement | null>(null);
+  const shownKey = live.shown.map((notification) => notification.id).join(',');
+  useLayoutEffect(() => {
+    const last = lastStackFocus.current;
+    if (!last || last.isConnected) return;
+    lastStackFocus.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    // The first button in the stack is the first toast's action, or its Dismiss button.
+    const nextToast = stackRef.current?.querySelector<HTMLElement>('button:not(:disabled)');
+    (nextToast ?? document.getElementById('canvas-workspace'))?.focus();
+  }, [shownKey]);
   const closePanel = useCallback((restoreFocus = true) => {
     setOpen(false);
     if (restoreFocus) {
@@ -245,9 +261,17 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
             className="contents"
             data-canvas-toast-stack="true"
             onBlur={(event) => {
-              if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setFocusInStack(false);
+              if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+                // React ignores the blur a browser may fire while it removes a node during
+                // commit, so only a real departure clears the record.
+                lastStackFocus.current = null;
+                setFocusInStack(false);
+              }
             }}
-            onFocus={() => setFocusInStack(true)}
+            onFocus={(event) => {
+              if (event.target instanceof HTMLElement) lastStackFocus.current = event.target;
+              setFocusInStack(true);
+            }}
             onPointerEnter={() => setPointerInStack(true)}
             onPointerLeave={() => setPointerInStack(false)}
             ref={stackRef}
