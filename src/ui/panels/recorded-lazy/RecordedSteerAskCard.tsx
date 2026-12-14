@@ -1,5 +1,5 @@
-import { Bot, CheckCheck, CircleHelp, Laptop, Send, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bot, CheckCheck, CircleHelp, Laptop, Send, ShieldCheck, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import { describeRecordedConstraintV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
@@ -17,6 +17,7 @@ import {
   askSendMatchesV1,
   askSentNoteV1,
   RECORDED_ASK_SEND_COPY,
+  RECORDED_SHEET_SHORT_COPY,
   RECORDED_STEER_ASK_COPY,
   type RecordedAskSendPhaseV1,
   type RecordedAskSendSnapshotV1,
@@ -26,8 +27,43 @@ import {
   type RecordedKeptModelRuleV1,
 } from './recordedSheetModel';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
+import { AskMark } from '@/ui/primitives/AskMark';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
+/** Send is an Ask card's one action: filled in the Ask hue, with its glyph. */
+export const ASK_SEND_BUTTON_CLASS_V1 = 'focus-ring inline-flex shrink-0 items-center gap-1 rounded bg-ask-action px-2.5 py-1 text-[11px] font-medium text-on-ask-action hover:bg-ask-action-hover disabled:opacity-50';
+
+/**
+ * An Ask card's header: the Ask mark, the title, and a "?" that shows or hides the card's explanation. The explanation
+ * stays in the page (hidden until asked for), so a screen reader can reach it from the button it belongs to.
+ */
+export function AskCardHeaderV1({ title, headingRef, children }: {
+  title: string;
+  headingRef: Ref<HTMLHeadingElement>;
+  /** The explanation shown under the header once "?" is pressed; none, no "?". */
+  children?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  return (
+    <>
+      <div className="flex items-center gap-1.5">
+        <AskMark size={14} />
+        <h3 className="min-w-0 flex-1 text-[12px] font-medium text-primary" ref={headingRef} tabIndex={-1}>{title}</h3>
+        {children ? <button
+          aria-controls={bodyId}
+          aria-expanded={open}
+          aria-label={RECORDED_SHEET_SHORT_COPY.whatThisDoes}
+          className={'focus-ring grid h-5 w-5 shrink-0 place-items-center rounded-full hover:text-primary ' + (open ? 'text-primary' : 'text-muted')}
+          onClick={() => setOpen((value) => !value)}
+          title={RECORDED_SHEET_SHORT_COPY.whatThisDoes}
+          type="button"
+        ><CircleHelp aria-hidden="true" className="h-3.5 w-3.5" /></button> : null}
+      </div>
+      {children ? <div className="text-[11px] leading-4 text-secondary" hidden={!open} id={bodyId}>{children}</div> : null}
+    </>
+  );
+}
 
 function mintRunId(): string {
   const bytes = new Uint8Array(16);
@@ -162,11 +198,11 @@ export function useStopWaitingFocusV1(busy: boolean) {
 }
 
 /** A small glyph before the recipient label; the label words stay. */
-export function AskRecipientBadgeV1({ label }: { label: string }) {
+export function AskRecipientBadgeV1({ label, quiet = false }: { label: string; /** Glyph only on screen; the label stays for screen readers. */ quiet?: boolean }) {
   return (
-    <span className="inline-flex items-center gap-1" data-glyph="recipient">
+    <span className="inline-flex shrink-0 items-center gap-1" data-glyph="recipient" title={quiet ? label : undefined}>
       <Bot aria-hidden="true" className="h-3 w-3 shrink-0" />
-      <span>{label}</span>
+      <span className={quiet ? 'sr-only' : undefined}>{label}</span>
     </span>
   );
 }
@@ -260,35 +296,36 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
   };
 
   return (
-    <section className="space-y-1 rounded border border-border p-2">
-      <h3 className="text-[12px] text-primary" ref={focus.headingRef} tabIndex={-1}>{RECORDED_STEER_ASK_COPY.title}</h3>
+    <section className="min-w-0 space-y-2 overflow-hidden rounded border border-border bg-panel-raised p-2.5">
+      <AskCardHeaderV1 headingRef={focus.headingRef} title={RECORDED_STEER_ASK_COPY.title} />
       {sources && sources.length === 0 ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.noRecipient}</p> : null}
       {sources && sources.length > 0 ? (
         <>
-          <label className="flex items-center gap-2 text-[11px] text-secondary">
-            <AskRecipientBadgeV1 label={RECORDED_ASK_SEND_COPY.recipientLabel} />
-            <select
-              className="focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-primary"
-              disabled={busy}
-              onChange={(event) => setSourceId(event.currentTarget.value)}
-              value={sourceId ?? ''}
-            >
-              {sources.map((entry) => <option key={entry.id} value={entry.id}>{recordedCompileRecipientCopyV1(entry)}</option>)}
-            </select>
-          </label>
-          <p className="text-[11px] text-secondary">{RECORDED_STEER_ASK_COPY.whatIsSent}</p>
-          {prompt ? (
-            <details className="text-[11px] text-secondary">
-              <summary className="cursor-pointer">{RECORDED_ASK_SEND_COPY.showText}</summary>
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-1 text-[10px]">{prompt}</pre>
-            </details>
-          ) : null}
-          <div className="flex items-center gap-2">
-            <button className={SMALL_BUTTON} disabled={busy || !source || !prompt} onClick={send} ref={focus.sendRef} type="button">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <label className="flex min-w-0 flex-1 items-center gap-1 rounded border border-border bg-input pl-1.5 text-[11px] text-secondary">
+              <AskRecipientBadgeV1 label={RECORDED_ASK_SEND_COPY.recipientLabel} quiet />
+              <select
+                className="focus-ring block w-full min-w-0 max-w-full truncate bg-transparent px-1 py-1 text-[11px] text-primary outline-none"
+                disabled={busy}
+                onChange={(event) => setSourceId(event.currentTarget.value)}
+                value={sourceId ?? ''}
+              >
+                {sources.map((entry) => <option key={entry.id} value={entry.id}>{recordedCompileRecipientCopyV1(entry)}</option>)}
+              </select>
+            </label>
+            {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
+            <button className={ASK_SEND_BUTTON_CLASS_V1} disabled={busy || !source || !prompt} onClick={send} ref={focus.sendRef} type="button">
+              <Send aria-hidden="true" className={'h-3 w-3' + (busy ? ' motion-safe:animate-pulse' : '')} />
               {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
             </button>
-            {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
           </div>
+          <p className="flex items-start gap-1 text-[11px] leading-4 text-secondary" data-what-is-sent=""><ShieldCheck aria-hidden="true" className="mt-px h-3 w-3 shrink-0" /><span>{RECORDED_STEER_ASK_COPY.whatIsSent}</span></p>
+          {prompt ? (
+            <details className="text-[11px] text-secondary">
+              <summary className="cursor-pointer hover:text-primary">{RECORDED_ASK_SEND_COPY.showText}</summary>
+              <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-1 text-[10px]">{prompt}</pre>
+            </details>
+          ) : null}
         </>
       ) : null}
       {offered.length > 0 ? (
@@ -297,8 +334,8 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
             const label = recordedModelChipLabelV1(chip);
             const drop = () => setOffered((current) => current.filter((entry) => entry !== chip));
             return (
-              <li className="flex flex-wrap items-center gap-1 text-[11px] text-secondary" key={chip.phraseIndex}>
-                <span>{'“' + chip.phrase + '” → ' + label}</span>
+              <li className="flex flex-wrap items-center gap-1.5 rounded bg-accent-surface px-1.5 py-1 text-[11px] text-secondary" key={chip.phraseIndex}>
+                <span className="min-w-0 flex-1">{'“' + chip.phrase + '” → ' + label}</span>
                 <button
                   aria-label={RECORDED_STEER_ASK_COPY.keep + ': ' + label}
                   className={SMALL_BUTTON}

@@ -93,7 +93,7 @@ it('F3: unrecorded rows sit in History order among the steps; a cut recording sa
   render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={steps} onClose={() => undefined} raster={null} truncated unrecorded={[{ historyIndex: 2, label: 'Flip Horizontal' }]} />);
   expect(screen.getByText(RECORDED_SHEET_COPY.truncated).textContent).toBe('Only the first 40 steps were kept. The rest were left out.');
   expect(screen.getByText('Flip Horizontal · not recorded')).toBeTruthy();
-  expect(document.querySelectorAll('ol > li')).toHaveLength(3);
+  expect(document.querySelectorAll('ol:not([data-rail]) > li')).toHaveLength(3);
 });
 
 // ── F6: the title follows the place ────────────────────────────────────────────────

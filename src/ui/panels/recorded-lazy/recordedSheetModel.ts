@@ -44,7 +44,7 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   description: 'These steps will be repeated on other photos. Check where each one goes.',
   deleteStep: 'Delete step',
   guideLabel: 'Guide it',
-  guidePlaceholder: "Tell it what to keep or skip, e.g. 'skip photos with people'",
+  guidePlaceholder: 'Keep or skip… e.g. skip photos with people',
   removeRule: 'Remove',
   notUnderstood: 'Not understood — ignored',
   nothingToApply: 'nothing to apply this to',
@@ -76,6 +76,16 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   stoppedShort: { 'nothing-recorded': 'Nothing recorded', 'document-changed': 'Recording stopped', 'history-rewound': 'Recording stopped' },
   lockedWhileSending: 'Locked while sending, so what is shown stays what is leaving.',
   sameSpot: 'Same spot on every photo',
+  heldRow: 'Can’t repeat yet. The reason is beside Save.',
+} as const);
+
+/** Short visible labels; the full sentence each stands for stays as the control's accessible name or sr-only text. */
+export const RECORDED_SHEET_SHORT_COPY = Object.freeze({
+  steps: 'Steps',
+  checkWithModel: 'Check with a model',
+  askModel: 'Ask a model',
+  whatThisDoes: 'What this does',
+  goTo: 'Go to',
 } as const);
 
 export function recordingStepsLabelV1(count: number): string {
@@ -661,4 +671,76 @@ export function recordedCheckSuggestionsV1(
     const binding = stepBindingChoicesV1(step)[entry.choice];
     return binding ? [{ stepId: step.id, binding }] : [];
   });
+}
+
+/** The five stages the sheet walks through, in order; the rail at the top of the sheet draws one dot each. */
+export type RecordedRailKeyV1 = 'record' | 'guide' | 'check' | 'try' | 'save';
+
+/** done: finished; needs: waiting on the person (optional, but worth a look); ready: the next thing to do; optional: may be skipped; blocked: cannot happen yet. */
+export type RecordedRailStateV1 = 'done' | 'needs' | 'ready' | 'optional' | 'blocked';
+
+export interface RecordedRailStepV1 {
+  readonly key: RecordedRailKeyV1;
+  readonly label: string;
+  readonly state: RecordedRailStateV1;
+  /** A few words with the numbers behind the state, for the tooltip and screen readers. */
+  readonly detail: string;
+}
+
+export const RECORDED_RAIL_COPY = Object.freeze({
+  label: 'Progress',
+  record: 'Record',
+  guide: 'Guide',
+  check: 'Check',
+  try: 'Try on',
+  save: 'Save',
+  optional: 'Optional',
+  ready: 'Ready to save',
+  saved: 'Saved',
+  sent: 'Checked by a model',
+  noSteps: 'No steps',
+  held: 'A step can’t repeat yet',
+} as const);
+
+/**
+ * The rail's state for each stage, read only from what the sheet already knows: the steps, how many still need a
+ * place, how many are held, the rules kept from Guide it, the phrases not understood, whether a decide/check send
+ * actually left, and whether the draft shown is the one saved.
+ */
+export function recordedSheetRailV1(input: Readonly<{
+  steps: number;
+  undecided: number;
+  held: number;
+  rules: number;
+  notUnderstood: number;
+  checkSent: boolean;
+  saved: boolean;
+}>): readonly RecordedRailStepV1[] {
+  const none = input.steps === 0;
+  const guide: RecordedRailStepV1 = input.notUnderstood > 0
+    ? { key: 'guide', label: RECORDED_RAIL_COPY.guide, state: 'needs', detail: countNoun(input.notUnderstood, 'phrase') + ' not understood' }
+    : input.rules > 0
+      ? { key: 'guide', label: RECORDED_RAIL_COPY.guide, state: 'done', detail: countNoun(input.rules, 'rule') }
+      : { key: 'guide', label: RECORDED_RAIL_COPY.guide, state: none ? 'blocked' : 'optional', detail: RECORDED_RAIL_COPY.optional };
+  const check: RecordedRailStepV1 = none
+    ? { key: 'check', label: RECORDED_RAIL_COPY.check, state: 'blocked', detail: RECORDED_RAIL_COPY.noSteps }
+    : input.undecided > 0
+      ? { key: 'check', label: RECORDED_RAIL_COPY.check, state: 'needs', detail: countNoun(input.undecided, 'step') + ' to decide' }
+      : input.checkSent
+        ? { key: 'check', label: RECORDED_RAIL_COPY.check, state: 'done', detail: RECORDED_RAIL_COPY.sent }
+        : { key: 'check', label: RECORDED_RAIL_COPY.check, state: 'optional', detail: RECORDED_RAIL_COPY.optional };
+  const save: RecordedRailStepV1 = input.saved && !none
+    ? { key: 'save', label: RECORDED_RAIL_COPY.save, state: 'done', detail: RECORDED_RAIL_COPY.saved }
+    : none
+      ? { key: 'save', label: RECORDED_RAIL_COPY.save, state: 'blocked', detail: RECORDED_RAIL_COPY.noSteps }
+      : input.held > 0
+        ? { key: 'save', label: RECORDED_RAIL_COPY.save, state: 'blocked', detail: RECORDED_RAIL_COPY.held }
+        : { key: 'save', label: RECORDED_RAIL_COPY.save, state: 'ready', detail: RECORDED_RAIL_COPY.ready };
+  return [
+    { key: 'record', label: RECORDED_RAIL_COPY.record, state: none ? 'blocked' : 'done', detail: none ? RECORDED_RAIL_COPY.noSteps : countNoun(input.steps, 'step') },
+    guide,
+    check,
+    { key: 'try', label: RECORDED_RAIL_COPY.try, state: none ? 'blocked' : 'optional', detail: none ? RECORDED_RAIL_COPY.noSteps : RECORDED_RAIL_COPY.optional },
+    save,
+  ];
 }
