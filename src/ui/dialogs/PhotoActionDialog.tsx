@@ -1,4 +1,4 @@
-import { useMemo, useRef, type ReactNode, type RefObject } from 'react';
+import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { RotateCcw } from 'lucide-react';
 
@@ -17,6 +17,8 @@ import {
   photoActionHistoryLabel,
 } from '@/lib/wholeLayerFilterParams';
 import { Dialog, DialogButtons, DraftNumberInput, Select, Slider, ToggleGroup, TooltipIconButton } from '@/ui/primitives';
+
+import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 
 /**
  * The one dialog for every parameterised photo action (IMP32).
@@ -81,6 +83,8 @@ function ParamControl({
   readonly spec: EditorCommandParamSpec;
   readonly value: boolean | number | string | undefined;
 }) {
+  // Why a typed number was moved into range; cleared by the next commit.
+  const [notice, setNotice] = useState<string | null>(null);
   if (spec.kind === 'number') {
     const current = typeof value === 'number' ? value : spec.min;
     const unit = photoActionParamUnit(method, spec.name);
@@ -88,6 +92,7 @@ function ParamControl({
     // A percent field shows and takes whole percents; the stored value stays the 0-1 fraction.
     const percent = unit === 'percent';
     return (
+      <div className="space-y-1">
       <div className={NUMBER_ROW_CLASS}>
         <span className={LABEL_CLASS}>{label}</span>
         <Slider
@@ -105,7 +110,8 @@ function ParamControl({
           max={percent ? Math.round(spec.max * 100) : spec.max}
           min={percent ? Math.round(spec.min * 100) : spec.min}
           // The field clamps to min/max; an integer parameter also never takes a typed fraction.
-          onCommit={(next) => onChange(spec.name, photoActionStoredNumber(unit, next, spec.integer))}
+          onClamp={(typed, committed) => setNotice(clampNoticeText(label, typed, committed, suffix || undefined))}
+          onCommit={(next) => { setNotice(null); onChange(spec.name, photoActionStoredNumber(unit, next, spec.integer)); }}
           step={percent ? 1 : sliderStep(spec)}
           value={photoActionDisplayNumber(unit, current, spec.integer)}
         />
@@ -116,6 +122,8 @@ function ParamControl({
         ) : (
           <span aria-hidden="true" />
         )}
+      </div>
+      <ClampNotice text={notice} />
       </div>
     );
   }

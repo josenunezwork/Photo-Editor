@@ -1,4 +1,4 @@
-import { useRef, type Ref } from 'react';
+import { useRef, useState, type Ref } from 'react';
 
 import { Dialog, DialogButtons, DraftNumberInput, Select, Slider, ToggleGroup } from '@/ui/primitives';
 import {
@@ -10,6 +10,7 @@ import type { SelectCriterion } from '@/model/ToolValueTypes';
 import type { SelectionBounds, SelectionCombineMode } from '@/model/Selection';
 
 import { COLOR_RANGE_COPY as COPY } from './colorRangeDialogCopy';
+import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 
 const ROW_CLASS = 'grid grid-cols-[88px_1fr] items-center gap-2';
 const ROW_LABEL_CLASS = 'text-[11px] text-muted';
@@ -35,15 +36,29 @@ function SliderFieldRow({
   unit?: string;
   value: number;
 }) {
+  // Why a typed number was moved into range; cleared by the next commit.
+  const [notice, setNotice] = useState<string | null>(null);
   return (
-    <div className={ROW_CLASS}>
-      <span className={ROW_LABEL_CLASS}>{label}</span>
-      <div className="grid grid-cols-[1fr_68px_16px] items-center gap-2">
-        <Slider label={label} max={max} min={0} onChange={onChange} step={1} value={value} />
-        <DraftNumberInput aria-label={label} inputRef={inputRef} label="" max={max} min={0} onCommit={onChange} value={value} />
-        <span className="text-[11px] text-secondary">{unit ?? ''}</span>
+    <>
+      <div className={ROW_CLASS}>
+        <span className={ROW_LABEL_CLASS}>{label}</span>
+        <div className="grid grid-cols-[1fr_68px_16px] items-center gap-2">
+          <Slider label={label} max={max} min={0} onChange={onChange} step={1} value={value} />
+          <DraftNumberInput
+            aria-label={label}
+            inputRef={inputRef}
+            label=""
+            max={max}
+            min={0}
+            onClamp={(typed, committed) => setNotice(clampNoticeText(label, typed, committed, unit))}
+            onCommit={(next) => { setNotice(null); onChange(next); }}
+            value={value}
+          />
+          <span className="text-[11px] text-secondary">{unit ?? ''}</span>
+        </div>
       </div>
-    </div>
+      <ClampNotice text={notice} />
+    </>
   );
 }
 

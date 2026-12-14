@@ -3,6 +3,7 @@ import { shortenName } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, DialogButtons, DraftNumberInput } from '@/ui/primitives';
 import { MASK_COMMAND_COPY as COPY } from './maskCommandCopy';
+import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 import { closeMaskCommand, type MaskCommandRequest } from './maskCommandStore';
 
 const FEATHER_MAX = 1000;
@@ -15,6 +16,7 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
   const density = request.kind === 'density';
   const max = density ? DENSITY_MAX : FEATHER_MAX;
   const [value, setValue] = useState(density ? Math.round((layer.maskProperties?.density ?? 1) * 1000) / 10 : layer.maskProperties?.feather ?? 0);
+  const [notice, setNotice] = useState<string | null>(null);
   const [target, setTarget] = useState(destinations[0]?.id ?? '');
   const fieldRef = useRef<HTMLInputElement>(null);
   const selectRef = useRef<HTMLSelectElement>(null);
@@ -44,7 +46,10 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
             {ordinal}. {shortenName(candidate.name)}
           </option>;
         })}
-      </select></label> : <DraftNumberInput inputRef={fieldRef} label={label} min={0} max={max} step={1} value={value} onCommit={setValue} />}
+      </select></label> : <DraftNumberInput inputRef={fieldRef} label={label} min={0} max={max} step={1} value={value}
+        onClamp={(typed, committed) => setNotice(clampNoticeText(label.split(' (')[0]!, typed, committed, density ? '%' : 'px'))}
+        onCommit={next => { setNotice(null); setValue(next); }} />}
+      {request.kind === 'copyTo' ? null : <ClampNotice text={notice} />}
       {reason !== null ? <p role="status" className="text-[12px] text-secondary">{reason}</p> : null}
       <DialogButtons actionLabel={action} disabled={reason !== null} disabledReason={reason ?? undefined} onCancel={closeMaskCommand} />
     </form>
