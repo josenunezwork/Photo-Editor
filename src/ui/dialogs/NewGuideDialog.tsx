@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { DialogButtons, Dialog, DraftNumberInput, Select } from '@/ui/primitives';
 import type { GuideOrientation } from '@/model/Guide';
 
+import { NEW_GUIDE_DIALOG_COPY } from './newGuideDialogCopy';
+
 export function NewGuideDialog({
   documentHeight,
   documentWidth,
@@ -52,6 +54,7 @@ export function NewGuideDialog({
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
+          if (maximum === null) return;
           submit(position);
         }}
       >
@@ -102,7 +105,7 @@ export function NewGuideDialog({
             {error}
           </div>
         ) : null}
-        <DialogButtons actionLabel="Add Guide" disabled={maximum === null} onCancel={() => handleOpenChange(false)} />
+        <DialogButtons actionLabel="Add Guide" disabled={maximum === null} disabledReason={NEW_GUIDE_DIALOG_COPY.noDocumentReason} onCancel={() => handleOpenChange(false)} />
       </form>
     </Dialog>
   );
