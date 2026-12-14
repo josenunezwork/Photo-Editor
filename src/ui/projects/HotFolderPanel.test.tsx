@@ -5,7 +5,10 @@ import type { LibraryProject } from '@/lib/library/types';
 import { HOT_FOLDER_COPY as COPY } from './hotFolderCopy';
 import { HotFolderPanel } from './HotFolderPanel';
 
-const fake = vi.hoisted(() => ({ pick: vi.fn() }));
+const fake = vi.hoisted(() => ({
+  pick: vi.fn(),
+  read: vi.fn(async () => ({ methods: [{ methodId: 'look-1', name: 'Clean White', versions: [{}] }] })) as unknown as ReturnType<typeof vi.fn>,
+}));
 vi.mock('@/lib/platform/host/platformHost', () => ({
   getPlatformHost: () => ({ folders: { pick: fake.pick } }),
 }));
@@ -19,7 +22,7 @@ vi.mock('@/lib/automation/project/hotFolder/hotFolder', async (importOriginal) =
   switchOnHotFolder: vi.fn(),
 }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
-  readSavedProjectMethods: async () => ({ methods: [{ methodId: 'look-1', name: 'Clean White', versions: [{}] }] }),
+  readSavedProjectMethods: () => fake.read(),
 }));
 
 const project = { id: 'p1', name: 'Project', documents: [] } as unknown as LibraryProject;
@@ -52,6 +55,17 @@ describe('HotFolderPanel', () => {
     fireEvent.change(field, { target: { value: 'a/b' } });
     expect(field.getAttribute('aria-invalid')).toBe('true');
     expect(describedText(field)).toBe(COPY.outputInvalid);
+  });
+
+  it('drops the old Saved Looks alert when the panel is reopened and the read works', async () => {
+    fake.read.mockRejectedValueOnce(new Error('read failed'));
+    await openPanel();
+    expect(screen.getByText(COPY.looksUnavailable)).toBeTruthy();
+    await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launch })); });
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByText(COPY.looksUnavailable)).toBeNull();
+    expect(screen.getByText('Clean White')).toBeTruthy();
   });
 
   it('says the watched folder in the damaged-record pause', () => {
