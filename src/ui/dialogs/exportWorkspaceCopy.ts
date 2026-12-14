@@ -47,7 +47,7 @@ export const EXPORT_WORKSPACE_COPY = {
   nameRequired: 'Enter a preset name before saving.',
   capacity: 'All ' + countNoun(12, 'preset slot') + ' are in use. Delete a saved preset or use an existing name to review a replacement.',
   presetExclusions: 'Presets keep formats, sizes, background, quality and file-size limit, not file names or author details.',
-  savedDelivery: 'Saved delivery settings',
+  savedDelivery: 'What this preset exports',
   replacementDelivery: 'Replacement delivery settings',
   deliveryIncluded: 'Included',
   deliveryExcluded: 'Not included',
@@ -131,19 +131,19 @@ export const exportSettingSummary = (scope: string, format: ExportFormat, backgr
 export const exportPresetDeliveryFormatSummary = (preset: ExportWorkspacePreset) => {
   const delivery = exportPresetDelivery(preset);
   const formats = [preset.format, ...delivery.companions].map((format) => format === 'webp' ? 'WebP' : format.toUpperCase());
-  return 'Delivery formats: ' + formats.join(', ') + ' · Background: ' + delivery.authoredBackground;
+  return formats.join(' + ') + ' · ' + delivery.authoredBackground + ' background';
 };
 export const exportPresetDeliveryCountSummary = (preset: ExportWorkspacePreset) => {
   const delivery = exportPresetDelivery(preset);
   const included = delivery.included.filter(Boolean).length;
-  return countNoun(included, 'selected size') + ' / ' + countNoun(preset.sizes.length, 'saved size')
-    + ' · ' + countNoun(included * (delivery.companions.length + 1), 'selected file');
+  return included.toString() + ' of ' + countNoun(preset.sizes.length, 'size')
+    + ' · ' + countNoun(included * (delivery.companions.length + 1), 'file');
 };
 export const exportPresetDeliveryLimitSummary = (preset: ExportWorkspacePreset) => {
   const maxBytes = exportPresetDelivery(preset).maxBytes;
-  return maxBytes === null ? 'Per-file byte limit: Unlimited' : 'Per-file byte limit: ' + countNoun(maxBytes, 'byte');
+  return maxBytes === null ? 'No file-size limit' : 'Files up to ' + countNoun(maxBytes, 'byte');
 };
-export const exportSuffixSummary = (scale: string, suffix: string) => scale + ' · ' + (suffix ? 'Suffix: “' + suffix + '”' : 'Automatic suffix');
+export const exportSuffixSummary = (scale: string, suffix: string) => scale + ' · ' + (suffix ? 'Suffix: “' + suffix + '”' : 'automatic file name ending');
 
 export const exportUnavailableDimensionLabel = (label: string, reason: string) => label + '. ' + reason;
 
