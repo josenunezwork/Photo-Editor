@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ced88670dba5a3f62cfdcceef6472c9cd3a2ec1f",
-  "editorRevision": "ced88670dba5a3f62cfdcceef6472c9cd3a2ec1f",
+  "qualifiedBase": "2fcee113900f66e5bb0a8df4af29aebac0716d39",
+  "editorRevision": "2fcee113900f66e5bb0a8df4af29aebac0716d39",
   "files": [
     {
       "path": "index.html",
@@ -8446,8 +8446,8 @@
     },
     {
       "path": "src/lib/color/colorContrast.ts",
-      "sha256": "0704db24bdfe7017de8e6b1e3fd6e07bea2e94dac955952b574e52731073afe9",
-      "bytes": 7307
+      "sha256": "ea14e4ab3c21054d94b4602030da2e8d2d250e5c23ecd499ab5b3d52657d79ed",
+      "bytes": 7455
     },
     {
       "path": "src/lib/color/colorHarmony.ts",
@@ -8501,8 +8501,8 @@
     },
     {
       "path": "src/lib/command/commandPaletteCore.ts",
-      "sha256": "7b2e13f00a6e85f4901001ca710cc369fffab35e5b89921ff6740587979492da",
-      "bytes": 7384
+      "sha256": "fac893e0607473f23b87ee847e96867839cbf7f7727750bd10bb0818475ae95f",
+      "bytes": 7405
     },
     {
       "path": "src/lib/command/commandPaletteRequestProbe.ts",
@@ -8571,8 +8571,8 @@
     },
     {
       "path": "src/lib/document/documentStats.ts",
-      "sha256": "9393d5915a30bd01c9d3f11f045c847c7209fea3a2a1c87670af509f80245ac4",
-      "bytes": 9860
+      "sha256": "0fd4bb73152f1628f42bb746bc1284fbd642f63c8714d73d1635210048d2bfa5",
+      "bytes": 8994
     },
     {
       "path": "src/lib/document/documentTabLabels.ts",
@@ -9941,8 +9941,8 @@
     },
     {
       "path": "src/lib/pixelOps/lowPoly.ts",
-      "sha256": "60b3a3f97155c53ca2b15606625be177356d3d0267849adfb58063ab846b63b7",
-      "bytes": 11399
+      "sha256": "d4be4c38452fa8a25a7954cf6c83635815c535a737250b68c4b5560f3f156946",
+      "bytes": 12770
     },
     {
       "path": "src/lib/pixelOps/lut3d.ts",
@@ -10271,8 +10271,8 @@
     },
     {
       "path": "src/lib/project/photoshop.ts",
-      "sha256": "e59f18dd4446493035d68c83d51ced3b0639a7c1f3714a2d0f5d58ec5ca1716c",
-      "bytes": 115308
+      "sha256": "f4a34a5ac390cf4c077ba028fa10ef1565bb286dbd635310103a2fc093c2e67f",
+      "bytes": 116302
     },
     {
       "path": "src/lib/project/photoshopAdjustmentImport.ts",
@@ -13846,8 +13846,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "11cb890f984f6ffb5e29e07ffcce50898275ba8de1b691a5cd778b62f4bbc560",
-      "bytes": 569108
+      "sha256": "23d011949c13206b9d2f27a07d3d37fd0b2b7960451212438188f7a67f9969d4",
+      "bytes": 569550
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -14961,8 +14961,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx",
-      "sha256": "e7b393e2ded97fe116628ba16b6cfe7eb0827e5201672fb10330e951fcaa7d17",
-      "bytes": 19474
+      "sha256": "13bccb755ab44c65b0f20135fb684427380af0e89f1cf8c6c41026623bc02bf2",
+      "bytes": 19723
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx",
@@ -15021,8 +15021,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/circleItCandidateModel.ts",
-      "sha256": "1aea86232745ec029159cfe4c180935377dd805472a448b7e94f8b8a9b1d3af1",
-      "bytes": 7559
+      "sha256": "3bf8dce96dd0132eadbc6cc2979028a946175cf7072a84d11159140c7e680932",
+      "bytes": 8547
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/circleItCopy.ts",
@@ -16826,8 +16826,8 @@
     },
     {
       "path": "src/ui/panels/layer-alignment-lazy/LayerAlignmentWorkspace.tsx",
-      "sha256": "ac1ddef504178a984cead54dfd162e6ed4a07611fcc48df2dd74d5a394ab12f5",
-      "bytes": 12183
+      "sha256": "e9989978a3b885f04f15f591dc9f9142c73510b3064466d54ba66500bcdc87c5",
+      "bytes": 12621
     },
     {
       "path": "src/ui/panels/layer-alignment-lazy/layerAlignmentReviewCopy.ts",
