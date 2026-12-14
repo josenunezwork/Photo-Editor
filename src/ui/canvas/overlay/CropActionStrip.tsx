@@ -90,7 +90,8 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
 
   const status = idle ? cropActionStripCopy.idle : finishFields ? cropActionStripCopy.finishFields
     : straightenDisabled ? cropActionStripCopy.unsupported
-      : drawing ? cropActionStripCopy.drawing : autoMessage;
+      : drawing ? cropActionStripCopy.drawing : analysing ? cropActionStripCopy.analysing
+        : autoMessage || cropActionStripCopy.liveHint;
 
   return (
     <div
@@ -175,6 +176,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               onValue={(h) => onRectChange({ ...rect, h }, 'height')}
               value={Math.round(rect.h)}
             />
+            <span aria-hidden="true" className="text-[10px] text-muted">{cropActionStripCopy.unit}</span>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -206,10 +208,14 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           <input aria-label={cropActionStripCopy.straighten} className="min-w-12 flex-1 accent-accent" disabled={straightenDisabled} max="45" min="-45" onChange={event => onAngleChange(Number(event.target.value) * Math.PI / 180)} step="0.1" type="range" value={angle * 180 / Math.PI} />
           <output className="w-12 shrink-0 text-right tabular-nums">{(angle * 180 / Math.PI).toFixed(1)}°</output>
         </label>
-        <button className="focus-ring rounded border border-border px-2 py-1 disabled:opacity-40" disabled={analysing || straightenDisabled} onClick={() => {
-          setAnalysing(true);
-          void onAuto?.().then(result => { if (result !== null) setAutoMessage(result ? cropActionStripCopy.autoProposed : cropActionStripCopy.autoNone); }).catch(() => setAutoMessage(cropActionStripCopy.autoFailed)).finally(() => setAnalysing(false));
-        }} title={cropActionStripCopy.autoHint} type="button">{cropActionStripCopy.auto}{analysing ? '…' : ''}</button>
+        <Tooltip content={cropActionStripCopy.autoHint} side="top">
+          {/* aria-disabled, not disabled: a disabled button never opens its tooltip. */}
+          <button aria-disabled={analysing || straightenDisabled || undefined} className="focus-ring rounded border border-border px-2 py-1 aria-disabled:opacity-40" onClick={() => {
+            if (!onAuto || analysing || straightenDisabled) return;
+            setAnalysing(true);
+            void onAuto().then(result => { if (result !== null) setAutoMessage(result ? cropActionStripCopy.autoProposed : cropActionStripCopy.autoNone); }).catch(() => setAutoMessage(cropActionStripCopy.autoFailed)).finally(() => setAnalysing(false));
+          }} type="button">{cropActionStripCopy.auto}</button>
+        </Tooltip>
         <button aria-pressed={drawing} className="focus-ring rounded border border-border px-2 py-1 disabled:opacity-40" disabled={straightenDisabled} onClick={onDrawHorizon} type="button">{cropActionStripCopy.draw}</button>
         <label className="flex items-center gap-1"><input checked={constrain} onChange={event => onConstrainChange?.(event.target.checked)} type="checkbox" />{cropActionStripCopy.constrain}</label>
       </div> : null}
