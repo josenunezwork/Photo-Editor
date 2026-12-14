@@ -11,7 +11,7 @@
 
 import { analyseLightBackground, lightBackgroundSubjectMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import type { PartAtlas, PartRef, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
-import { SUBJECT_COMPONENT_LIMITS } from '@/lib/automation/generalImage/roleProgram';
+import { countSubjectProducts, SUBJECT_COMPONENT_LIMITS } from '@/lib/automation/generalImage/roleProgram';
 
 export interface RecordedRoleMaskV1 {
   /** A part id `partToSymbolicRole` understands: 'subject', 'backdrop', 'whole-photo', … */
@@ -174,13 +174,16 @@ export function recordedRoleAtlasFromPixelsV1(sample: RecordedRoleSampleV1): Par
 /**
  * The role method's subject admission on one photo (read-only from `buildCataloguePartAtlas`, strict as a project
  * run): the Tier-0 product must be reliable and our product mask must overlap it by the supplied-matte floor. True
- * when there is no product to judge; false when the test cannot run (fail closed: the photo holds, never guesses).
- * `sample` is the frame the judgement is made on (Try on's working-size copy, the runner's photo).
+ * when there is no product to judge, and when the mask may hold more than one product: there the role method words
+ * the hold as more than one product, not a missing outline, and the count rules already hold or mark the photo.
+ * False when the test cannot run (fail closed: the photo holds, never guesses). `sample` is the frame the judgement
+ * is made on (Try on's working-size copy, the runner's photo).
  */
 export async function recordedAdmitSubjectV1(sample: RecordedRoleSampleV1, sourceSha256: string): Promise<boolean> {
   const notBackdrop = notBackdropMask(sample);
   if (!notBackdrop) return true;
   const subject = recordedDominantSubjectV1(notBackdrop, sample.width, sample.height);
+  if (countSubjectProducts(subject, sample.width, sample.height).count > 1) return true;
   try {
     // Loaded on use: Try on's chunk does not carry the catalogue runner until a photo is tried.
     const [{ buildCataloguePartAtlas }, { GENERAL_IMAGE_LIMITS }] = await Promise.all([

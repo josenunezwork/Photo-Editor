@@ -103,12 +103,14 @@ const auditScenes = {
 };
 
 describe('audit repro f4-pairs-captions (captions, edge-cut legs, mirrored pairs)', () => {
-  it('captionBanner and stoolLegsCutByFrame are not held on Try-on (thumbnail and full size)', async () => {
+  it('captionBanner and stoolLegsCutByFrame are not held as more than one product on Try-on (thumbnail and full size)', async () => {
     for (const name of ['captionBanner', 'stoolLegsCutByFrame'] as const) {
       const full = auditScenes[name]().sample();
       for (const pixels of [thumb(full), full]) {
         const draft = await recordedReplayDraftPhotoV1(auto, { photoId: name, name, pixels });
-        expect(draft.steps[0]!.reason, `${name} (${pixels.width}px)`).toBeNull();
+        // One judge (rec-onejudge): the role method holds these synthetic shapes for an untrusted product outline, so
+        // Try on does too; never as a count of products.
+        expect(draft.steps[0]!.reason, `${name} (${pixels.width}px)`).toBe(RECORDED_HOLD_REASON_COPY['part-missing']);
         expect(replayHoldKeys(pixels), `${name} (${pixels.width}px)`).toEqual([]);
       }
     }
