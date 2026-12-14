@@ -38,7 +38,7 @@ import {
   type RecordedSendLogStatusV1,
   sendLogStatusOfTurnsV1,
 } from './recordedSheetModel';
-import { AskRecipientBadgeV1, AskSentNoteV1 } from './RecordedSteerAskCard';
+import { AskRecipientBadgeV1, AskSentNoteV1, useSettlingAskAiV1, useStopWaitingFocusV1 } from './RecordedSteerAskCard';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
@@ -84,7 +84,8 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   /** The recorded photo as it was before the first step, or null when it could not be read. */
   raster?: RecordedRasterV1 | null;
 }) {
-  const { sources, ai } = useRecordedAskSourcesV1();
+  const { sources, ai: sourceAi } = useRecordedAskSourcesV1();
+  const ai = useSettlingAskAiV1(sourceAi);
   const automation = useMemo(
     () => (mode === 'check' ? { ...draft, steps: recordedCheckViewV1(draft.steps) } : draft),
     [mode, draft],
@@ -92,6 +93,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [packet, setPacket] = useState<RecordedCompilePacketV1 | null | 'refused'>(null);
   const [busy, setBusy] = useState(false);
+  const focus = useStopWaitingFocusV1(busy);
   const [waited, setWaited] = useState(0);
   // The latest press of Send and the last send that actually left (at least one turn), so the line beside Send
   // states only what happened, about that send, not the current recipient, text or picture.
@@ -147,9 +149,11 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
     let live = true;
     setPacket(null);
     const image = sentPicture ? { digest: sentPicture.pixelDigest, bytesDigest: sentPicture.bytesDigest, legend: sentPicture.legendText } : null;
-    void packRecordedCompileRequestV1(automation.steps, contexts, { steer: steerText, image }).then((result) => {
-      if (live) setPacket(result.ok ? result.packet : 'refused');
-    });
+    // A packing failure (e.g. no hashing on this page) says so, rather than leaving Send off with no reason.
+    void packRecordedCompileRequestV1(automation.steps, contexts, { steer: steerText, image }).then(
+      (result) => { if (live) setPacket(result.ok ? result.packet : 'refused'); },
+      () => { if (live) setPacket('refused'); },
+    );
     return () => { live = false; };
   }, [automation.steps, steerText, contexts, sentPicture]);
 
@@ -167,7 +171,8 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   const prompt = packet && packet !== 'refused' ? recordedCompilePromptV1(packet) : null;
 
   const send = () => {
-    if (!source || !packet || packet === 'refused' || busy) return;
+    // Checked synchronously: a second click before the first one's render must not start a second turn.
+    if (!source || !packet || packet === 'refused' || busy || abort.current !== null) return;
     const runId = mintRunId();
     // Minted synchronously inside the click; null outside a live click, and then the compile refuses.
     const image = sentPicture;
@@ -216,15 +221,16 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
       setMessage(askModelResultCopyV1(result, 0));
     }).finally(() => {
       if (!settled) { setPhase('unknown'); report?.('unknown'); }
+      if (abort.current !== controller) return;
+      abort.current = null;
       setBusy(false);
       onSendingChange?.(false);
-      abort.current = null;
     }).catch(() => undefined); // The line already says the outcome is not known.
   };
 
   return (
     <section className="min-w-0 space-y-1 overflow-hidden rounded border border-border p-2">
-      <h3 className="text-[12px] text-primary">{mode === 'check' ? RECORDED_CHECK_COPY.title : askModelCardTitleV1(undecided)}</h3>
+      <h3 className="text-[12px] text-primary" ref={focus.headingRef} tabIndex={-1}>{mode === 'check' ? RECORDED_CHECK_COPY.title : askModelCardTitleV1(undecided)}</h3>
       <p className="text-[11px] text-secondary">{mode === 'check' ? RECORDED_CHECK_COPY.body : RECORDED_ASK_MODEL_COPY.body}</p>
       {mode === 'check' && undecided === 0 ? <p className="text-[11px] text-secondary">{RECORDED_CHECK_COPY.nothingToCheck}</p> : null}
       {undecided === 0 && mode === 'check' ? null : sources && sources.length === 0 ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.noRecipient}</p> : null}
@@ -265,10 +271,10 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
           ) : null}
           {packet === 'refused' ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.packRefused}</p> : null}
           <div className="flex items-center gap-2">
-            <button className={SMALL_BUTTON} disabled={busy || !source || !prompt || (withPicture && picture === null)} onClick={send} type="button">
+            <button className={SMALL_BUTTON} disabled={busy || !source || !prompt || (withPicture && picture === null)} onClick={send} ref={focus.sendRef} type="button">
               {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
             </button>
-            {busy ? <button className={SMALL_BUTTON} onClick={() => abort.current?.abort()} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
+            {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
           </div>
           {busy ? <p className="text-[11px] text-secondary" role="timer">{askWaitingCopyV1(waited)}</p> : null}
         </>
