@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, type RefObject } from 'react';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
@@ -7,11 +7,32 @@ import type { ProjectRenameWorkflow } from './useProjectRenameWorkflow';
 import { SECONDARY } from './projectButtonStyles';
 
 
-export function ProjectRenameOutcome({ workflow, id }: { workflow: ProjectRenameWorkflow; id: string }) {
+/**
+ * Rename recovery buttons unmount when they act. When focus was inside `from`, hand it to `target` on the next
+ * frame, unless the user has already put it somewhere else.
+ */
+export function handRenameFocus(from: Element | null, target: RefObject<HTMLElement | null> | undefined): void {
+  if (!target || !from || !from.contains(document.activeElement)) return;
+  window.requestAnimationFrame(() => {
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    target.current?.focus({ preventScroll: true });
+  });
+}
+
+export function ProjectRenameOutcome({ workflow, id, returnFocusRef }: {
+  workflow: ProjectRenameWorkflow; id: string; returnFocusRef?: RefObject<HTMLElement | null>;
+}) {
+  const container = useRef<HTMLDivElement>(null);
   const shown = workflow.view;
   if (!shown || shown.phase === 'draft') return null;
   const uncertain = shown.phase !== 'pending' && shown.phase !== 'saved' && shown.phase !== 'checking';
-  return <div aria-busy={workflow.busy} className="space-y-2" data-project-rename-outcome={shown.phase} id={id}>
+  const run = (action: () => void) => () => {
+    if (workflow.busy) return;
+    handRenameFocus(container.current, returnFocusRef);
+    action();
+  };
+  return <div aria-busy={workflow.busy} className="space-y-2" data-project-rename-outcome={shown.phase} id={id} ref={container}>
     <div aria-atomic="true" aria-live="polite" className={uncertain
       ? 'rounded border border-warn-border bg-warn-surface p-3 text-[12px] leading-5 text-primary'
       : 'text-[12px] leading-5 text-secondary'} role="status">
@@ -31,10 +52,12 @@ export function ProjectRenameOutcome({ workflow, id }: { workflow: ProjectRename
       <button aria-busy={workflow.busy || undefined} aria-disabled={workflow.busy || undefined}
         className={SECONDARY + ' aria-disabled:cursor-wait aria-disabled:opacity-60'}
         onClick={workflow.checkStoredName} type="button">{COPY.checkStoredName}</button>
-      {shown.phase === 'different' ? <button className={SECONDARY} disabled={workflow.busy}
-        onClick={workflow.renameAgain} type="button">{COPY.renameAgain}</button> : null}
-      {shown.phase === 'matched' || shown.phase === 'different' ? <button className={SECONDARY} disabled={workflow.busy}
-        onClick={workflow.useStoredName} type="button">{COPY.useStoredName}</button> : null}
+      {shown.phase === 'different' ? <button aria-disabled={workflow.busy || undefined}
+        className={SECONDARY + ' aria-disabled:cursor-wait aria-disabled:opacity-60'}
+        onClick={run(workflow.renameAgain)} type="button">{COPY.renameAgain}</button> : null}
+      {shown.phase === 'matched' || shown.phase === 'different' ? <button aria-disabled={workflow.busy || undefined}
+        className={SECONDARY + ' aria-disabled:cursor-wait aria-disabled:opacity-60'}
+        onClick={run(workflow.useStoredName)} type="button">{COPY.useStoredName}</button> : null}
     </div> : null}
   </div>;
 }
@@ -79,7 +102,7 @@ export function ProjectRenameDialog({ workflow }: { workflow: ProjectRenameWorkf
           }}
           readOnly={workflow.readOnly} value={shown.name} />
       </div>
-      <ProjectRenameOutcome id="project-panel-rename-outcome" workflow={workflow} />
+      <ProjectRenameOutcome id="project-panel-rename-outcome" returnFocusRef={input} workflow={workflow} />
       <div className={DIALOG_FOOTER_CLASS}>
         <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={workflow.close} type="button">{editable ? COPY.cancel : COPY.close}</button>
         {editable ? <button className={DIALOG_SUBMIT_BUTTON_CLASS}
