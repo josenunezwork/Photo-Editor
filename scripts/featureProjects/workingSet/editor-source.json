@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "526ba1555f4e13b64b77eb384a380e9ccc7e2eec",
-  "editorRevision": "526ba1555f4e13b64b77eb384a380e9ccc7e2eec",
+  "qualifiedBase": "4727885111e081a01a2e0aedf726b545dcf9823b",
+  "editorRevision": "4727885111e081a01a2e0aedf726b545dcf9823b",
   "files": [
     {
       "path": "index.html",
@@ -16786,8 +16786,8 @@
     },
     {
       "path": "src/ui/panels/historyPanelCopy.ts",
-      "sha256": "1f4f5184f8418b92c980da721adc86c1112ddb2f634bdc082b14a147089eee85",
-      "bytes": 14044
+      "sha256": "35c3a77f5a6abf96921d62582e7b614b19ebf79c183c09b4a724ed37f832fa2e",
+      "bytes": 14017
     },
     {
       "path": "src/ui/panels/historyRecipeWorkflowCopy.ts",
@@ -17006,8 +17006,8 @@
     },
     {
       "path": "src/ui/panels/navigatorViewMemoryCopy.ts",
-      "sha256": "3dd6509cdbc05b2df704ab78249178dd3e36b7a94ddc55caa57dd0c7edac3aa9",
-      "bytes": 2165
+      "sha256": "143dba8e7319820df75ec18b27df1d8e6711156dbbe082d98db011428793dd08",
+      "bytes": 2133
     },
     {
       "path": "src/ui/panels/navigatorViewMemoryModel.ts",
