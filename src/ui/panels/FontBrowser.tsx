@@ -178,6 +178,22 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
       return;
     }
 
+    if (event.key === 'Enter') {
+      // Enter picks the first visible match, the row ArrowDown would focus.
+      // stopPropagation keeps the key from the text-format form around us.
+      const firstEntry = groups[0]?.entries[0];
+
+      if (query.trim() === '' || !firstEntry) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      onChange(firstEntry.value);
+      handleOpenChange(false);
+      return;
+    }
+
     const optionId = event.key === 'ArrowDown'
       ? optionIds[0]
       : event.key === 'ArrowUp'
@@ -282,7 +298,11 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
                 <div className="mt-1 text-[10px] leading-4 text-muted">Try a family, style, or group such as serif or local.</div>
                 <button
                   className="focus-ring mt-3 h-7 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                  onClick={() => setQuery('')}
+                  onClick={() => {
+                    // This button unmounts once the list refills; keep focus in the popover.
+                    searchInputRef.current?.focus({ preventScroll: true });
+                    setQuery('');
+                  }}
                   type="button"
                 >
                   Clear search
