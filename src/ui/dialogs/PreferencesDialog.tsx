@@ -260,5 +260,5 @@ function PreferenceCheck({
   label: string;
   onChange: () => void;
 }) {
-  return <Switch checked={checked} description={description} label={label} onChange={onChange} />;
+  return <div><Switch checked={checked} description={description} label={label} onChange={onChange} /></div>;
 }
