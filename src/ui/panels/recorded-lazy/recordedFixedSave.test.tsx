@@ -37,7 +37,9 @@ it('canvas box: Save is on, the place reads plainly, the saved edit is listed an
   expect(fileButton().disabled).toBe(false);
   expect(screen.queryByTestId('recorded-save-reason')).toBeNull();
   const select = screen.getByRole('combobox', { name: 'Where: ' + brighten.say }) as HTMLSelectElement;
-  expect(select.options[0]!.text).toBe('Same spot on every photo');
+  // rec-sheetdesign: the menu says only where; the full wording is the option's tooltip.
+  expect(select.options[0]!.text).toBe('Same spot');
+  expect(select.options[0]!.title).toBe('Same spot on every photo');
 
   fireEvent.click(saveButton());
   await waitFor(() => expect(document.body.textContent).toMatch(/Automation saved/u));

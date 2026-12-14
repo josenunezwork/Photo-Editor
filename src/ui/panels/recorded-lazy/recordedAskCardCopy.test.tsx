@@ -57,14 +57,16 @@ it('waiting copy counts seconds', () => {
   expect(askWaitingCopyV1(12)).toBe('Waiting for the model… 12 s');
 });
 
-it('card: stacked full-width select, no retry line, elapsed seconds while waiting', async () => {
+it('card: full-width select with Send beside it, no retry line, elapsed seconds while waiting', async () => {
   const parsed = parseStoredRecordedAutomationV1(sampleRecordedAutomationJson());
   if (!parsed.ok) throw new Error('fixture');
   const steps = parsed.automation.steps.map((step, index) => (index < 2 ? { ...step, status: 'needs-decision' as const } : step));
   render(<RecordedAskModelCard automation={{ ...parsed.automation, steps }} contexts={new Map()} documentId="d1" onDecided={() => undefined} />);
   const select = await screen.findByRole('combobox');
   expect(select.className).toMatch(/\bw-full\b/u);
-  expect(select.closest('label')?.className ?? '').not.toMatch(/\bflex\b/u);
+  // rec-sheetdesign: the recipient and Send share one row; the select fills what Send leaves.
+  expect(select.closest('label')?.className ?? '').toMatch(/\bflex-1\b/u);
+  expect(select.closest('label')?.parentElement?.querySelector('button')?.textContent).toBe('Send');
   expect(screen.getByRole('option', { name: 'Claude Code (your sign-in)' })).toBeTruthy();
   expect(screen.getByRole('option', { name: 'Ollama (stays on this Mac)' })).toBeTruthy();
   expect(screen.queryByText(/Up to 2 replies/u)).toBeNull();

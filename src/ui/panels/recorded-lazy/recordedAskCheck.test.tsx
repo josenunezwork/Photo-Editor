@@ -22,7 +22,7 @@ vi.mock('@/lib/automation/recorded/recordedModelCompile', async (original) => ({
 
 import { packRecordedCompileRequestV1 } from '@/lib/automation/recorded/recordedContextPacket';
 import { parseRecordedCompileAnswerV1 } from '@/lib/automation/recorded/recordedModelCompile';
-import { placeChoiceLabelV1 as describeRecordedBindingV1 } from './recordedSheetModel';
+import { placeChoiceLabelV1 as describeRecordedBindingV1, placeChoiceShortV1 } from './recordedSheetModel';
 
 import { RecordedAutomationSheet } from './RecordedAutomationSheet';
 import { RECORDED_CHECK_COPY, recordedCheckSuggestionsV1, recordedCheckViewV1, stepBindingChoicesV1, withStepBindingV1 } from './recordedSheetModel';
@@ -91,13 +91,13 @@ it('suggestions change nothing until Use this is clicked', async () => {
   expect(calls.compile[0]!.automation.steps.find((step) => step.id === target.id)?.status).toBe('needs-decision');
   const use = await screen.findByRole('button', { name: RECORDED_CHECK_COPY.use + ': ' + target.say });
   const select = screen.getByRole('combobox', { name: 'Where: ' + target.say }) as HTMLSelectElement;
-  expect(select.options[0]!.text).toBe(describeRecordedBindingV1(target.binding));
+  expect(select.options[0]!.text).toBe(placeChoiceShortV1(target.binding));
   expect(screen.getByText(new RegExp(describeRecordedBindingV1(suggested).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u'), { selector: 'span' })).toBeTruthy();
   fireEvent.click(use);
   // rec-sheetflow F6: a role-layer step's title follows its new place.
   const moved = withStepBindingV1(all, target.id, suggested).find((step) => step.id === target.id)!;
   await waitFor(() => expect((screen.getByRole('combobox', { name: 'Where: ' + moved.say }) as HTMLSelectElement).options[0]!.text)
-    .toBe(describeRecordedBindingV1(suggested)));
+    .toBe(placeChoiceShortV1(suggested)));
   expect(screen.queryByRole('button', { name: RECORDED_CHECK_COPY.use + ': ' + moved.say })).toBeNull();
 });
 
@@ -112,5 +112,5 @@ it('Ignore drops the suggestion and leaves the step as it was', async () => {
   fireEvent.click(send);
   fireEvent.click(await screen.findByRole('button', { name: RECORDED_CHECK_COPY.ignore + ': ' + target.say }));
   expect(screen.queryByRole('button', { name: RECORDED_CHECK_COPY.use + ': ' + target.say })).toBeNull();
-  expect((screen.getByRole('combobox', { name: 'Where: ' + target.say }) as HTMLSelectElement).options[0]!.text).toBe(describeRecordedBindingV1(target.binding));
+  expect((screen.getByRole('combobox', { name: 'Where: ' + target.say }) as HTMLSelectElement).options[0]!.text).toBe(placeChoiceShortV1(target.binding));
 });

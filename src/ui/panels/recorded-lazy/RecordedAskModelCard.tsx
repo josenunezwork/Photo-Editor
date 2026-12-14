@@ -1,4 +1,4 @@
-import { Image as ImageGlyph, Type as TextGlyph } from 'lucide-react';
+import { Image as ImageGlyph, Send, Type as TextGlyph } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -25,6 +25,7 @@ import {
   recordedCheckNoChangeCopyV1,
   askModelCardTitleV1,
   askModelResultCopyV1,
+  askSentPartsV1,
   askRecipientLabelV1,
   askWaitingCopyV1,
   needsDecisionCountV1,
@@ -38,7 +39,7 @@ import {
   type RecordedSendLogStatusV1,
   sendLogStatusOfTurnsV1,
 } from './recordedSheetModel';
-import { AskRecipientBadgeV1, AskSentNoteV1, useSettlingAskAiV1, useStopWaitingFocusV1 } from './RecordedSteerAskCard';
+import { ASK_SEND_BUTTON_CLASS_V1, AskCardHeaderV1, AskWhatIsSentV1, NoRecipientV1, AskRecipientBadgeV1, AskSentNoteV1, useSettlingAskAiV1, useStopWaitingFocusV1 } from './RecordedSteerAskCard';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
@@ -245,35 +246,37 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
     }).catch(() => undefined); // The line already says the outcome is not known.
   };
 
+  const title = mode === 'check' ? RECORDED_CHECK_COPY.title : askModelCardTitleV1(undecided);
+  const whatIsSent = sentPicture ? RECORDED_ASK_SEND_COPY.whatIsSentWithPicture : withPicture && picture === null ? RECORDED_ASK_SEND_COPY.whatIsSentPictureWaiting : RECORDED_ASK_SEND_COPY.whatIsSent;
   return (
-    <section className="min-w-0 space-y-1 overflow-hidden rounded border border-border p-2">
-      <h3 className="text-[12px] text-primary" ref={focus.headingRef} tabIndex={-1}>{mode === 'check' ? RECORDED_CHECK_COPY.title : askModelCardTitleV1(undecided)}</h3>
-      <p className="text-[11px] text-secondary">{mode === 'check' ? RECORDED_CHECK_COPY.body : RECORDED_ASK_MODEL_COPY.body}</p>
+    <section className="min-w-0 space-y-2 overflow-hidden rounded border border-border bg-panel-raised p-2.5">
+      <AskCardHeaderV1 headingRef={focus.headingRef} title={title}>{mode === 'check' ? RECORDED_CHECK_COPY.body : RECORDED_ASK_MODEL_COPY.body}</AskCardHeaderV1>
       {mode === 'check' && undecided === 0 ? <p className="text-[11px] text-secondary">{RECORDED_CHECK_COPY.nothingToCheck}</p> : null}
-      {undecided === 0 && mode === 'check' ? null : sources && sources.length === 0 ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.noRecipient}</p> : null}
+      {undecided === 0 && mode === 'check' ? null : sources && sources.length === 0 ? <NoRecipientV1 /> : null}
       {sources && sources.length > 0 && undecided > 0 ? (
         <>
-          <label className="block min-w-0 space-y-0.5 text-[11px] text-secondary">
-            <span className="block"><AskRecipientBadgeV1 label={RECORDED_ASK_SEND_COPY.recipientLabel} /></span>
-            <select
-              className="focus-ring block w-full min-w-0 max-w-full truncate rounded border border-border bg-input px-2 py-0.5 text-[11px] text-primary"
-              disabled={busy}
-              onChange={(event) => setSourceId(event.currentTarget.value)}
-              value={sourceId ?? ''}
-            >
-              {sources.map((entry) => <option key={entry.id} value={entry.id}>{askRecipientLabelV1(entry)}</option>)}
-            </select>
-          </label>
-          <p className="text-[11px] text-secondary">{sentPicture ? RECORDED_ASK_SEND_COPY.whatIsSentWithPicture : withPicture && picture === null ? RECORDED_ASK_SEND_COPY.whatIsSentPictureWaiting : RECORDED_ASK_SEND_COPY.whatIsSent}</p>
-          {prompt ? (
-            <details className="text-[11px] text-secondary">
-              <summary className="cursor-pointer">{RECORDED_ASK_SEND_COPY.showText}</summary>
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-1 text-[10px]">{prompt}</pre>
-            </details>
-          ) : null}
-          {raster ? (
-            <div className="space-y-1">
-              <label className="flex items-center gap-2 text-[11px] text-secondary">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <label className="flex min-w-0 flex-1 items-center gap-1 rounded border border-border bg-input pl-1.5 text-[11px] text-secondary">
+              <AskRecipientBadgeV1 label={RECORDED_ASK_SEND_COPY.recipientLabel} quiet />
+              <select
+                className="focus-ring block w-full min-w-0 max-w-full truncate bg-transparent px-1 py-1 text-[11px] text-primary outline-none"
+                disabled={busy}
+                onChange={(event) => setSourceId(event.currentTarget.value)}
+                value={sourceId ?? ''}
+              >
+                {sources.map((entry) => <option key={entry.id} value={entry.id}>{askRecipientLabelV1(entry)}</option>)}
+              </select>
+            </label>
+            {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
+            <button className={ASK_SEND_BUTTON_CLASS_V1} disabled={busy || !source || !prompt || (withPicture && picture === null)} onClick={send} ref={focus.sendRef} type="button">
+              <Send aria-hidden="true" className={'h-3 w-3' + (busy ? ' motion-safe:animate-pulse' : '')} />
+              {busy ? askWaitingCopyV1(waited) : RECORDED_ASK_SEND_COPY.send}
+            </button>
+          </div>
+          <AskWhatIsSentV1 parts={askSentPartsV1(sentPicture ? 'compile-picture' : withPicture && picture === null ? 'compile-picture-waiting' : 'compile')} sentence={whatIsSent} />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {raster ? (
+              <label className="flex items-center gap-1.5 text-[11px] text-secondary" title={RECORDED_PICTURE_COPY.detail}>
                 <input checked={withPicture} disabled={busy} onChange={(event) => setWithPicture(event.currentTarget.checked)} type="checkbox" />
                 <span aria-hidden="true" className="inline-flex items-center gap-0.5" data-glyph={withPicture ? 'text-and-picture' : 'text-only'}>
                   <TextGlyph className="h-3 w-3" />
@@ -281,19 +284,22 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
                 </span>
                 <span>{RECORDED_PICTURE_COPY.tick}</span>
               </label>
-              {withPicture ? <p className="text-[11px] text-secondary">{RECORDED_PICTURE_COPY.detail}</p> : null}
-              {withPicture && pictureUrl ? <img alt={RECORDED_PICTURE_COPY.thumbnail} className="max-h-40 rounded border border-border" src={pictureUrl} /> : null}
-              {withPicture && picture === 'none' ? <p className="text-[11px] text-secondary">{RECORDED_PICTURE_COPY.none}</p> : null}
+            ) : null}
+            {prompt ? (
+              <details className="text-[11px] text-secondary">
+                <summary className="cursor-pointer hover:text-primary">{RECORDED_ASK_SEND_COPY.showText}</summary>
+                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-1 text-[10px]">{prompt}</pre>
+              </details>
+            ) : null}
+          </div>
+          {raster && withPicture ? (
+            <div className="space-y-1">
+              <p className="sr-only">{RECORDED_PICTURE_COPY.detail}</p>
+              {pictureUrl ? <img alt={RECORDED_PICTURE_COPY.thumbnail} className="max-h-40 rounded border border-border" src={pictureUrl} /> : null}
+              {picture === 'none' ? <p className="text-[11px] text-secondary">{RECORDED_PICTURE_COPY.none}</p> : null}
             </div>
           ) : null}
           {packet === 'refused' ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.packRefused}</p> : null}
-          <div className="flex items-center gap-2">
-            <button className={SMALL_BUTTON} disabled={busy || !source || !prompt || (withPicture && picture === null)} onClick={send} ref={focus.sendRef} type="button">
-              {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
-            </button>
-            {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
-          </div>
-          {busy ? <p className="text-[11px] text-secondary" role="timer">{askWaitingCopyV1(waited)}</p> : null}
         </>
       ) : null}
       <AskSentNoteV1

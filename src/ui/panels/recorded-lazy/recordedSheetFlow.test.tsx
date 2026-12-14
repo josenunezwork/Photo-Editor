@@ -93,7 +93,7 @@ it('F3: unrecorded rows sit in History order among the steps; a cut recording sa
   render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={steps} onClose={() => undefined} raster={null} truncated unrecorded={[{ historyIndex: 2, label: 'Flip Horizontal' }]} />);
   expect(screen.getByText(RECORDED_SHEET_COPY.truncated).textContent).toBe('Only the first 40 steps were kept. The rest were left out.');
   expect(screen.getByText('Flip Horizontal · not recorded')).toBeTruthy();
-  expect(document.querySelectorAll('ol > li')).toHaveLength(3);
+  expect(document.querySelectorAll('ol:not([data-rail]) > li')).toHaveLength(3);
 });
 
 // ── F6: the title follows the place ────────────────────────────────────────────────
@@ -129,7 +129,7 @@ it('F6: a model-supplied title holds while the place stays; other kinds of step 
 
 async function sendDecide(): Promise<void> {
   render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={[toDecide()]} onClose={() => undefined} raster={null} />);
-  expect(screen.getByText('Ask a model to decide 1 step')).toBeTruthy();
+  expect(screen.getByText('Decide 1 step')).toBeTruthy();
   const send = await screen.findByRole('button', { name: 'Send' });
   await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(send);
@@ -142,7 +142,7 @@ it('F7: when the model decides the last open step, the card stays (now a check),
   await waitFor(() => expect(document.body.textContent).toMatch(/The model decided 1 step\. Check it before you save\./u));
   expect(document.body.textContent).toMatch(/Sent to CLI\./u);
   expect(screen.getByRole('heading', { name: RECORDED_CHECK_COPY.title })).toBeTruthy();
-  expect(screen.queryByText('Ask a model to decide 1 step')).toBeNull();
+  expect(screen.queryByText('Decide 1 step')).toBeNull();
   // One card, no second link to open another.
   expect(screen.queryByRole('button', { name: RECORDED_CHECK_COPY.open })).toBeNull();
   expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(1);
@@ -167,7 +167,7 @@ it('F7: steps decided by hand (nothing sent) still show the check link, not an u
   render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={[toDecide()]} onClose={() => undefined} raster={null} />);
   const select = document.querySelector('select[aria-label^="Where: "]') as HTMLSelectElement;
   fireEvent.change(select, { target: { value: '1' } });
-  expect(screen.queryByText('Ask a model to decide 1 step')).toBeNull();
+  expect(screen.queryByText('Decide 1 step')).toBeNull();
   expect(screen.getByRole('button', { name: RECORDED_CHECK_COPY.open })).toBeTruthy();
   expect(screen.queryByRole('heading', { name: RECORDED_CHECK_COPY.title })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
