@@ -33,10 +33,12 @@ export function LayerTransformNumberInput({ value, onCommit, onFocus, onRefuseMi
       event.currentTarget.blur();
     } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
-      const current = draft === null ? value : Number(draft);
+      // Step from the figure the field shows, so 133.3 goes to 134.3 and never 134.33333333333334.
+      const current = draft === null ? shown : Number(draft);
       if (!Number.isFinite(current)) return;
-      const next = current + (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1);
-      setDraft(String(props.min === undefined ? next : Math.max(Number(props.min), next)));
+      const next = Math.round((current + (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1)) * 10) / 10;
+      // Round the floor up, so an arrow never lands on a figure below `min` that Enter would refuse.
+      setDraft(String(props.min === undefined ? next : Math.max(Math.ceil(Number(props.min) * 10) / 10, next)));
     }
   };
   return (
