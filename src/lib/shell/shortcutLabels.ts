@@ -168,3 +168,24 @@ export function shortcutGlyphLabel(shortcut: string, platform = currentPlatformL
     return mac ? ordered.map((mod) => MAC_GLYPHS[mod]).join('') + key : [...ordered, key].join('+');
   }).join(' / ');
 }
+
+const GESTURE_WORD = /^(click|drag|double-click)\b/i;
+
+/**
+ * A mouse-gesture row spelled for the viewer. On a Mac a modifier run followed by a gesture word becomes glyphs in
+ * Apple's order plus a hyphen and the gesture ("Alt+click mask" -> "⌥-click mask", "Cmd+Shift+click" -> "⇧⌘-click"),
+ * matching the "Option-click" the tool hints use. Elsewhere, and for anything that is not modifiers then a gesture,
+ * the text is returned unchanged. Render-only.
+ */
+export function shortcutGestureLabel(shortcut: string, platform = currentPlatformLabel()): string {
+  if (shortcutPlatform(platform) !== 'mac') return shortcut;
+  return shortcut.split(' / ').map((chord) => {
+    const parts = chord.split('+');
+    const gesture = parts[parts.length - 1] ?? '';
+    const mods = parts.slice(0, -1);
+    if (mods.length === 0 || !GESTURE_WORD.test(gesture) || !mods.every((mod) => mod in MAC_GLYPHS)) return chord;
+    const ordered = [...new Set(mods.map((mod) => (mod === 'Option' ? 'Alt' : mod)))]
+      .sort((a, b) => MAC_GLYPH_ORDER.indexOf(a) - MAC_GLYPH_ORDER.indexOf(b));
+    return `${ordered.map((mod) => MAC_GLYPHS[mod]).join('')}-${gesture}`;
+  }).join(' / ');
+}
