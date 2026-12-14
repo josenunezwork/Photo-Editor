@@ -23,7 +23,7 @@ import {
 } from '@/lib/vector/vectorPathEdit';
 import type { Document } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { TextActionButton } from './inspectorPrimitives';
 import { VectorShapeStyleSection } from './VectorShapeStyleSection';
 import { VECTOR_ANCHOR_NAVIGATION_HELP, VECTOR_STYLE_COPY, vectorAnchorRowLabel, vectorAnchorSelectLabel } from './vectorSectionCopy';
@@ -82,11 +82,9 @@ export function VectorSection({ layer }: { layer: Layer }) {
       return;
     }
 
-    const next = nudgeVectorAnchorInDocument(content, layer, selection, { x: dx, y: dy });
-
-    if (!next || next === content) {
-      return;
-    }
+    // Settle any pending raster commit first, so the snapshot below (and the run's undo target)
+    // includes it; flushing inside updateVectorContent would let Undo silently revert it.
+    flushPendingRasterCommit();
 
     // Continue the run only while History's top still carries its key, the layer and anchor are
     // unchanged, and the document is the one the run last wrote; otherwise its pre-run document
@@ -94,6 +92,14 @@ export function VectorSection({ layer }: { layer: Layer }) {
     const state = useEditorStore.getState();
     const document = state.document;
     if (!document) return;
+    const liveLayer = document.layers.find((candidate) => candidate.id === layer.id);
+    const liveContent = liveLayer?.vector;
+    if (!liveLayer || !liveContent) return;
+    const next = nudgeVectorAnchorInDocument(liveContent, liveLayer, selection, { x: dx, y: dy });
+
+    if (!next || next === liveContent) {
+      return;
+    }
     const topKey = state.history.undoStack[state.history.undoStack.length - 1]?.coalesceKey ?? null;
     let run = nudgeRun.current;
     if (

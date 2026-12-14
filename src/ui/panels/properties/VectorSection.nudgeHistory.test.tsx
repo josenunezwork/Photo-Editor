@@ -9,7 +9,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
-import { useEditorStore } from '@/state/editorStore';
+import { registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
 import { TooltipProvider } from '@/ui/primitives';
@@ -149,5 +149,45 @@ describe('Anchor nudge button history', () => {
     expect(labels().length).toBe(before + 1);
     act(() => useEditorStore.getState().undo());
     expect(anchor(0)).toEqual(original);
+  });
+  // A pending raster commit settled by a click must be part of the run's undo target, not
+  // silently reverted by it while its own History row stays on the stack.
+  it('a pending raster commit settled by the first click survives Undo', () => {
+    const layerId = renderShapeWithAnchor();
+    const original = anchor(0);
+    const unregister = registerPendingRasterCommit(() => {
+      useEditorStore.getState().setLayerOpacity(layerId, 0.25);
+    });
+    try {
+      click('right');
+    } finally {
+      unregister();
+    }
+    expect(anchor(0)).toEqual({ x: original.x + 1, y: original.y });
+
+    act(() => useEditorStore.getState().undo());
+    expect(anchor(0)).toEqual(original);
+    const s = useEditorStore.getState();
+    expect(s.document!.layers.find((l) => l.id === layerId)!.opacity).toBe(0.25);
+  });
+
+  it('a pending raster commit settled mid-run survives Undo and keeps the first click', () => {
+    const layerId = renderShapeWithAnchor();
+    const original = anchor(0);
+    click('right');
+    const unregister = registerPendingRasterCommit(() => {
+      useEditorStore.getState().setLayerOpacity(layerId, 0.25);
+    });
+    try {
+      click('right');
+    } finally {
+      unregister();
+    }
+    expect(anchor(0)).toEqual({ x: original.x + 2, y: original.y });
+
+    act(() => useEditorStore.getState().undo());
+    expect(anchor(0)).toEqual({ x: original.x + 1, y: original.y });
+    const s = useEditorStore.getState();
+    expect(s.document!.layers.find((l) => l.id === layerId)!.opacity).toBe(0.25);
   });
 });
