@@ -20,7 +20,7 @@ export const RAMP_EDITOR_COPY = {
   invalid: 'Enter positions and opacity from 0 to 1, and a six-digit hex color beginning with #.',
   addHelp: 'Add Stop copies the selected stop’s color and opacity at the entered position. Stops at the same position keep their order.',
   limits: 'Keep at least two stops and at most thirty-two.',
-  unavailable: 'This ramp was applied or the effect changed. Cancel, then open it again from Properties.',
+  unavailable: 'This ramp was applied or the effect changed. Reopen to edit.',
 } as const;
 
 export function rampStopLabel(index: number): string { return `Stop ${index + 1}`; }

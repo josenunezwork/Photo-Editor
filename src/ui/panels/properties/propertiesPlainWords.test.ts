@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { EFFECT_COLOR_EDITOR_COPY } from '@/ui/panels/effect-color-review-lazy/effectColorReviewCopy';
+import { RAMP_EDITOR_COPY } from '@/ui/panels/gradient-ramp-lazy/gradientRampReviewCopy';
 import { BLEND_IF_REVIEW_COPY } from './blendIfReviewCopy';
 import { CHANNEL_MIXER_EDITOR_COPY, CHANNEL_MIXER_REVIEW_COPY } from './channelMixerReviewCopy';
 import { EFFECT_COLOR_REVIEW_COPY } from './effectColorReviewCopy';
@@ -43,5 +45,29 @@ describe('Properties panel copy', () => {
   it('words generated outcomes plainly', () => {
     const generated = [lookAppliedText('Warm', 3), ...OUTCOMES.map(selectedTextFormatOutcome)];
     expect(generated.filter(text => JARGON.test(text))).toEqual([]);
+  });
+
+  it('states what changed and one reopen action without naming Properties', () => {
+    const messages = [
+      EFFECT_COLOR_EDITOR_COPY.unavailable,
+      EFFECT_COLOR_REVIEW_COPY.retired,
+      CHANNEL_MIXER_REVIEW_COPY.retired,
+      BLEND_IF_REVIEW_COPY.retired,
+      EFFECT_SETTINGS_REUSE_COPY.retired,
+      GRADIENT_RAMP_REVIEW_COPY.retired,
+      RAMP_EDITOR_COPY.unavailable,
+    ];
+    for (const message of messages) {
+      expect(message.length).toBeLessThanOrEqual(60);
+      expect(message).not.toMatch(/from Properties/i);
+      expect(message).not.toMatch(/\b(close|cancel)\b.*\bopen\b/i);
+    }
+    expect(EFFECT_COLOR_EDITOR_COPY.unavailable).toBe('The effect changed. Reopen to keep editing.');
+    expect(EFFECT_COLOR_REVIEW_COPY.retired).toBe('The effect changed. Reopen to keep editing.');
+    expect(CHANNEL_MIXER_REVIEW_COPY.retired).toBe('The effect changed. Reopen to keep editing.');
+    expect(EFFECT_SETTINGS_REUSE_COPY.retired).toBe('The effect changed. Reopen to keep editing.');
+    expect(GRADIENT_RAMP_REVIEW_COPY.retired).toBe('The effect changed. Reopen to keep editing.');
+    expect(BLEND_IF_REVIEW_COPY.retired).toBe('The layer changed. Reopen to keep editing.');
+    expect(RAMP_EDITOR_COPY.unavailable).toBe('This ramp was applied or the effect changed. Reopen to edit.');
   });
 });
