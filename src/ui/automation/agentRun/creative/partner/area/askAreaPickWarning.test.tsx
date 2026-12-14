@@ -55,12 +55,6 @@ function photo(w: number, h: number, paint: (x: number, y: number) => [number, n
   return rgba;
 }
 
-function diskMask(w: number, h: number, cx: number, cy: number, r: number): Uint8Array {
-  const mask = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) mask[y * w + x] = 255;
-  return mask;
-}
-
 beforeEach(() => {
   feather.calls.length = 0;
   resetAskAreaState();
