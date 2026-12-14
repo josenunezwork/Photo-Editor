@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "563bf1d605f20780f584e5227e522f99ecc9125e",
-  "editorRevision": "563bf1d605f20780f584e5227e522f99ecc9125e",
+  "qualifiedBase": "1fe9bcc0966bb66cc2e24b5b6578f82975a40e5e",
+  "editorRevision": "1fe9bcc0966bb66cc2e24b5b6578f82975a40e5e",
   "files": [
     {
       "path": "index.html",
@@ -15366,8 +15366,8 @@
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.tsx",
-      "sha256": "a8807cd0da929d665d10902981d72f2797e69640c96afe6d652165f33626d5de",
-      "bytes": 9519
+      "sha256": "324e58ef1526f02ba9f28e24990e9406a0c589ceb2b511b83a7420b8785756e6",
+      "bytes": 9404
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
@@ -16126,8 +16126,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "57c9c6db0cbd7d9c6bce1a69f1c6abded073ec14c4e6d1247b395e8bf4eb6e3d",
-      "bytes": 110861
+      "sha256": "0dbfe300a59e7d987ea3adfa95ba2ef49744bd953500bd9d5a1b5f2d84111e05",
+      "bytes": 110928
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
