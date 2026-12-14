@@ -51,8 +51,8 @@ export function ProjectEditSaveDialog({ project, refId, actions, onClose }: { pr
       photo={photo} document={currentSession?.document ?? null} tabId={currentSession?.tabId ?? null} busy={busy}
       forced={stale} onSaveAsNew={head => { void save(head); }} onReloaded={onClose} /></div> : null}
     {message && !isProjectPhotoConflictMessage(message) ? <p role="status" className="mt-3 text-[12px]">{message}</p> : null}
-    <div className="mt-4 flex gap-2"><button type="button" className={SECONDARY} disabled={stale || busy || (message === COPY.saved || message === COPY.alreadySaved)} onClick={() => { void save(); }}>{COPY.save}</button>
-      <button type="button" className={SECONDARY} disabled={busy} onClick={onClose}>{COPY.close}</button></div>
+    <div className="mt-4 flex gap-2"><button type="button" className={SECONDARY} aria-disabled={(busy && !stale) || undefined} disabled={stale || (message === COPY.saved || message === COPY.alreadySaved)} onClick={() => { if (!busy) void save(); }}>{COPY.save}</button>
+      <button type="button" className={SECONDARY} aria-disabled={busy || undefined} onClick={() => { if (!busy) onClose(); }}>{COPY.close}</button></div>
   </Dialog>;
 }
 

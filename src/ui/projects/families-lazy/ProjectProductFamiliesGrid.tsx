@@ -771,13 +771,15 @@ export function ProjectProductFamiliesGrid({
         </div>
         <ProjectGridTileFooter photo={photo} hideVersion={lookState === 'kept'} showProductSlot={reserveProductSlot} lookState={lookState} tabIndex={accessoryTabIndex}
           onRename={working ? undefined : () => onRenamePhoto(photo)}>
-          <DropdownMenu.Root modal={false} open={menuPhotoId === photo.id} onOpenChange={open => setMenuPhotoId(open ? photo.id : null)}>
+          {/* While a correction saves, the trigger keeps focus and refuses to open; a closed menu cannot save twice. */}
+          <DropdownMenu.Root modal={false} open={menuPhotoId === photo.id} onOpenChange={open => setMenuPhotoId(open && !saving ? photo.id : null)}>
             <DropdownMenu.Trigger asChild>
               <button
+                aria-disabled={(saving && !working) || undefined}
                 aria-label={PROJECT_GRID_COPY.details(photo.title)}
-                className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-40"
+                className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                 data-product-family-menu={photo.id}
-                disabled={working || saving}
+                disabled={working}
                 tabIndex={accessoryTabIndex}
                 type="button"
               >
