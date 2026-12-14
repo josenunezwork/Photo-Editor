@@ -88,6 +88,16 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
     patch(setup === null || seq !== setupSeq.current ? { keys } : { keys, setup });
   }, [host, store, patch]);
 
+  // Check again on the helper row: only the engine setup is read again, under the same guard. False when the read failed;
+  // a reply dropped because a planner switch happened meanwhile still counts as read.
+  const reloadSetup = useCallback(async (): Promise<boolean> => {
+    const seq = setupSeq.current;
+    const setup = await readSetup(host);
+    if (setup === null) return false;
+    if (seq === setupSeq.current) patch({ setup });
+    return true;
+  }, [host, patch]);
+
   const checkClis = useCallback(async (fresh: boolean) => {
     const accounts = host.accounts;
     if (accounts === null) return;
@@ -135,6 +145,7 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
   return {
     state,
     reloadKeys,
+    reloadSetup,
     checkClis: () => checkClis(true),
     setSetup: (setup: DesktopEngineSetup) => { setupSeq.current += 1; patch({ setup }); },
   };

@@ -85,7 +85,7 @@ export function DesktopAccountsDialog({
   // Read once per mount: the host is installed before the app mounts and never changes after.
   const [host] = useState(() => hostProp);
   const [actions] = useState(() => actionsProp ?? desktopAccountsActionsFor(host));
-  const { state, reloadKeys, checkClis, setSetup } = useDesktopAccounts(host, keyStore, open);
+  const { state, reloadKeys, reloadSetup, checkClis, setSetup } = useDesktopAccounts(host, keyStore, open);
   const engineRunning = state.engineRunning;
   // The last Test answer per key in this dialog, so a planner whose key the provider refused is flagged.
   const [keyTests, setKeyTests] = useState<Partial<Record<DesktopKeyProvider, KeyTestResult>>>({});
@@ -135,7 +135,7 @@ export function DesktopAccountsDialog({
             return cli ? <CliRow key={id} cli={cli} checking={state.checkingClis} actions={actions} onCheck={checkClis} /> : null;
           }) : null}
         </Section> : null}
-        {setup !== null ? <EngineSection setup={setup} actions={actions} onSetup={setSetup} clis={clis ?? undefined}
+        {setup !== null ? <EngineSection setup={setup} actions={actions} onSetup={setSetup} onRecheck={reloadSetup} clis={clis ?? undefined}
           confirmed={readiness?.kind === 'ready'} /> : null}
       </div>
     </Dialog>
@@ -324,13 +324,22 @@ function CliRow({ cli, checking, actions, onCheck }: Readonly<{
   </div>;
 }
 
-function EngineSection({ setup, actions, onSetup, clis, confirmed }: Readonly<{
+function EngineSection({ setup, actions, onSetup, onRecheck, clis, confirmed }: Readonly<{
   clis?: readonly DesktopAccountCli[]; confirmed: boolean;
   setup: DesktopEngineSetup; actions: DesktopAccountsActions; onSetup: (setup: DesktopEngineSetup) => void;
+  onRecheck: () => Promise<boolean>;
 }>) {
   const selectId = useId();
   const [note, setNote] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [rechecking, setRechecking] = useState(false);
+  const recheck = async () => {
+    if (rechecking) return;
+    setRechecking(true); setNote(null);
+    try {
+      if (!(await onRecheck())) setNote(COPY.sandboxCheckFailed);
+    } finally { setRechecking(false); }
+  };
   const pick = async (event: ChangeEvent<HTMLSelectElement>) => {
     const planner = event.currentTarget.value as DesktopEnginePlanner;
     setNote(null);
@@ -367,11 +376,14 @@ function EngineSection({ setup, actions, onSetup, clis, confirmed }: Readonly<{
           <summary className="cursor-pointer">{COPY.sandboxHowToSummary}</summary>
           <p>{COPY.sandboxHowTo}</p>
         </details> : null}
+        {setup.sandbox === 'not-installed' ? <button type="button" className={BUTTON} disabled={rechecking} aria-busy={rechecking || undefined}
+          onClick={() => void recheck()}>{rechecking ? COPY.checking : COPY.checkAgain}</button> : null}
         {setup.sandbox === 'stopped' ? <button type="button" className={BUTTON} disabled={starting} onClick={event => void startSandbox(event)}>{COPY.startSandbox}</button> : null}
       </div>
+      {note === COPY.sandboxCheckFailed ? <p role="status">{note}</p> : null}
     </div>
     {COPY.nativeModels[setup.nativeModels] !== null ? <div className={ROW} data-engine-native={setup.nativeModels}><p>{COPY.nativeModels[setup.nativeModels]}</p></div> : null}
-    {note ? <p role="status">{note}</p> : null}
+    {note && note !== COPY.sandboxCheckFailed ? <p role="status">{note}</p> : null}
   </Section>;
 }
 
