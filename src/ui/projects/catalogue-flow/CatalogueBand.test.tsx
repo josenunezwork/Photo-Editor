@@ -18,6 +18,7 @@ const live: ProjectWaiting = { label: 'Preparing 3 of 11…', destination: { kin
 const checks: ProjectWaiting = { label: '3 need a check', destination: { kind: 'review', jobId: 'run', section: 'checks' } };
 const fresh: ProjectWaiting = { label: '3 photos waiting to try “White”',
   destination: { kind: 'new-photos', methodId: 'look', photoIds: ['a', 'b', 'c'], signature: 's', arrivals: false } };
+const BUSY = 'Unavailable while another action finishes';
 const current = { when: 'Just now', summary: 'ZIP requested · 8 photos', changed: 0 };
 
 function handlers(): { [K in keyof CatalogueBandHandlers]: ReturnType<typeof vi.fn> } {
@@ -93,11 +94,18 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
   });
 
   it('blocks export actions while the page is busy, but never Stop', () => {
-    const { rerender } = render(<CatalogueBand model={catalogueStage({ ...base, withLook: 3 })} details={{}} primaryDisabled handlers={handlers()} />);
-    expect(screen.getByRole('button', { name: COPY.exportPhotos }).hasAttribute('disabled')).toBe(true);
+    const { rerender } = render(<CatalogueBand model={catalogueStage({ ...base, withLook: 3 })} details={{}} primaryDisabledReason={BUSY} handlers={handlers()} />);
+    expect(screen.getByRole('button', { name: `${COPY.exportPhotos} — ${BUSY}` }).hasAttribute('disabled')).toBe(true);
     rerender(<CatalogueBand model={catalogueStage({ ...base, exportRun: { pending: true, stopping: false, label: 'x', problem: false } })}
-      details={{}} primaryDisabled handlers={handlers()} />);
+      details={{}} primaryDisabledReason={BUSY} handlers={handlers()} />);
     expect(screen.getByRole('button', { name: COPY.stopExport }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('names the reason on the held export button and leaves a live one plain', () => {
+    const view = render(<CatalogueBand model={catalogueStage({ ...base, withLook: 3 })} details={{}} handlers={handlers()} />);
+    expect(screen.getByRole('button', { name: COPY.exportPhotos })).toBeTruthy();
+    view.rerender(<CatalogueBand model={catalogueStage({ ...base, withLook: 3 })} details={{}} primaryDisabledReason={BUSY} handlers={handlers()} />);
+    expect(screen.getByRole('button', { name: `${COPY.exportPhotos} — ${BUSY}` }).hasAttribute('disabled')).toBe(true);
   });
 
   it('keeps import refusals and the export receipt in Details', async () => {
@@ -176,7 +184,7 @@ describe('CatalogueBand: Keep All Ready and checks on the page', () => {
     const view = render(<CatalogueBand model={catalogueStage({ ...base, waiting: readyRun, canKeepReady: true, keeping: { done: 2, total: 8, stopping: false } })} details={{}} handlers={spy} />);
     fireEvent.click(screen.getByRole('button', { name: COPY.stopKeep }));
     expect(spy.onStopKeep).toHaveBeenCalledTimes(1);
-    view.rerender(<CatalogueBand model={catalogueStage({ ...base, waiting: readyRun, canKeepReady: true })} details={{}} handlers={spy} primaryDisabled />);
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.keepAllReady(8) }).disabled).toBe(true);
+    view.rerender(<CatalogueBand model={catalogueStage({ ...base, waiting: readyRun, canKeepReady: true })} details={{}} handlers={spy} primaryDisabledReason={BUSY} />);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: `${COPY.keepAllReady(8)} — ${BUSY}` }).disabled).toBe(true);
   });
 });
