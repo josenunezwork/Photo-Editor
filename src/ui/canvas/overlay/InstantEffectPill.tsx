@@ -34,7 +34,7 @@ function startsCanvasGesture(target: EventTarget | null): boolean {
 const keepFocus = (event: MouseEvent) => event.preventDefault();
 
 /** E2-1: the action seat's 28 px ghost buttons, the same as the suggestion strip it replaces. */
-const BUTTON_CLASS = 'focus-ring inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11';
+const BUTTON_CLASS = 'focus-ring inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:pointer-events-none disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary [@media(pointer:coarse)]:h-11';
 
 /**
  * History owns the offer; navigation keeps it available while editing gestures retire it.
@@ -43,13 +43,15 @@ const BUTTON_CLASS = 'focus-ring inline-flex h-7 items-center gap-1.5 whitespace
 export const InstantEffectPill = memo(function InstantEffectPill() {
   const [offer, setOffer] = useState<AppliedEffectOfferV1 | null>(null);
   const [portal, setPortal] = useState<HTMLElement | null>(null);
+  // Said in the polite status when Less or More was refused while the change is still current.
+  const [refusal, setRefusal] = useState('');
   // A primitive keeps the selector stable between renders; an empty value retires a stale offer.
   const valueText = useEditorStore((state) => (offer ? appliedEffectStatus(offer, state)?.valueText ?? '' : ''));
   const status = offer ? appliedEffectStatus(offer, useEditorStore.getState()) : null;
 
   useEffect(() => {
     setPortal(globalThis.document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID));
-    return subscribeAppliedEffects((next) => setOffer(proposalShowing() ? null : next));
+    return subscribeAppliedEffects((next) => { setRefusal(''); setOffer(proposalShowing() ? null : next); });
   }, []);
 
   useEffect(() => {
@@ -79,7 +81,21 @@ export const InstantEffectPill = memo(function InstantEffectPill() {
 
   if (!portal) return null;
 
-  const step = (direction: AppliedEffectStepDirection) => { if (offer) setOffer(stepAppliedEffect(offer, direction)); };
+  // Less and More stay focusable at a limit (aria-disabled), so a keyboard press there is a no-op here.
+  const step = (direction: AppliedEffectStepDirection) => {
+    if (!offer || !status || !(direction === 'less' ? status.canLess : status.canMore)) return;
+    const next = stepAppliedEffect(offer, direction);
+    if (next) {
+      setRefusal('');
+      setOffer(next);
+    } else if (appliedEffectStatus(offer, useEditorStore.getState())) {
+      // Refused, but the change is still the newest: keep Undo on screen and say why nothing moved.
+      setRefusal(INSTANT_EFFECT_PILL_COPY.stepRefused(offer.label, direction));
+    } else {
+      setRefusal('');
+      setOffer(null);
+    }
+  };
   const openInInspector = () => {
     if (!offer) return;
     const state = useEditorStore.getState();
@@ -91,7 +107,7 @@ export const InstantEffectPill = memo(function InstantEffectPill() {
   return createPortal(
     <>
       <span aria-live="polite" aria-atomic="true" role="status" className="sr-only">
-        {offer && status && valueText ? INSTANT_EFFECT_PILL_COPY.announcement(offer.label) : ''}
+        {offer && status && valueText ? refusal || INSTANT_EFFECT_PILL_COPY.announcement(offer.label) : ''}
       </span>
       {offer && status && valueText ? <div className={INSTANT_EFFECT_PILL_SEAT_CLASS} data-instant-effect-pill-seat="true">
         <section
@@ -115,7 +131,7 @@ export const InstantEffectPill = memo(function InstantEffectPill() {
             aria-label={'Less ' + offer.label}
             className={BUTTON_CLASS}
             data-instant-effect-pill-action="less"
-            disabled={!status.canLess}
+            aria-disabled={!status.canLess}
             onClick={() => step('less')}
             type="button"
           >
@@ -125,7 +141,7 @@ export const InstantEffectPill = memo(function InstantEffectPill() {
             aria-label={'More ' + offer.label}
             className={BUTTON_CLASS}
             data-instant-effect-pill-action="more"
-            disabled={!status.canMore}
+            aria-disabled={!status.canMore}
             onClick={() => step('more')}
             type="button"
           >
