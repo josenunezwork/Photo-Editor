@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  HUE_RANGE_LABELS,
   OP_DEFINITIONS,
+  SELECTIVE_COLOR_RANGES,
   createAdjustmentNode,
   effectsHash,
   getOpDefinition,
@@ -47,6 +49,38 @@ describe('OP_DEFINITIONS integrity', () => {
         }
       }
     }
+  });
+
+  it('uses plain-language Tone math labels for Levels and Curves space param', () => {
+    for (const type of ['levels', 'curves'] as const) {
+      const space = getOpDefinition(type).params.find((p) => p.name === 'space');
+      expect(space, `${type} missing space param`).toBeDefined();
+      expect(space?.kind).toBe('choice');
+      if (space?.kind === 'choice') {
+        expect(space.label).not.toBe('TRC');
+        expect(space.label).toBe('Tone math');
+        expect(space.defaultValue).toBe('perceptual');
+        expect(space.options).toEqual([
+          { value: 'perceptual', label: 'Perceptual' },
+          { value: 'linear', label: 'Linear light' },
+        ]);
+      }
+    }
+  });
+
+  it('uses plain-language plural Hue-Saturation range labels in fixed shader order', () => {
+    expect(HUE_RANGE_LABELS).toHaveLength(7);
+    expect(HUE_RANGE_LABELS[0]).toBe('All colors');
+    expect(HUE_RANGE_LABELS).toEqual([
+      'All colors',
+      'Reds',
+      'Yellows',
+      'Greens',
+      'Cyans',
+      'Blues',
+      'Magentas',
+    ]);
+    expect(HUE_RANGE_LABELS.slice(1)).toEqual(SELECTIVE_COLOR_RANGES.slice(0, 6));
   });
 });
 
