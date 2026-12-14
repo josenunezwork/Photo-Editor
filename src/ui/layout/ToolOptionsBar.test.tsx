@@ -918,13 +918,16 @@ describe('selection and fill controls', () => {
     expect(height.value).toBe('200');
 
     fireEvent.change(width, { target: { value: '0' } });
+    fireEvent.blur(width);
     expect(useEditorStore.getState().toolOptions.marqueeFixedWidth).toBe(1);
     expect(width.value).toBe('1');
     fireEvent.change(height, { target: { value: '20000' } });
+    fireEvent.blur(height);
     expect(useEditorStore.getState().toolOptions.marqueeFixedHeight).toBe(16384);
     expect(height.value).toBe('16384');
 
     fireEvent.change(width, { target: { value: '' } });
+    fireEvent.blur(width);
     expect(useEditorStore.getState().toolOptions.marqueeFixedWidth).toBe(1);
 
     setOptions({ marqueeFixedWidth: 640, selectionMode: 'add' });
@@ -952,6 +955,7 @@ describe('selection and fill controls', () => {
 
     const threshold = screen.getByRole('spinbutton', { name: 'Magic wand threshold' }) as HTMLInputElement;
     fireEvent.change(threshold, { target: { value: '999' } });
+    fireEvent.blur(threshold);
     expect(useEditorStore.getState().toolOptions.wandThreshold).toBe(255);
     expect(threshold.value).toBe('255');
 
@@ -970,6 +974,7 @@ describe('selection and fill controls', () => {
 
     const threshold = screen.getByRole('spinbutton', { name: 'Bucket fill threshold' }) as HTMLInputElement;
     fireEvent.change(threshold, { target: { value: '-5' } });
+    fireEvent.blur(threshold);
     expect(useEditorStore.getState().toolOptions.bucketThreshold).toBe(0);
 
     const bucketOpacity = screen.getByRole('slider', { name: 'Fill opacity' });
@@ -1520,7 +1525,9 @@ describe('preset and specialist controls', () => {
     const lineHeight = screen.getByRole('spinbutton', { name: 'Text line height' }) as HTMLInputElement;
     const tracking = screen.getByRole('spinbutton', { name: 'Text tracking' }) as HTMLInputElement;
     fireEvent.change(lineHeight, { target: { value: '0.1' } });
+    fireEvent.blur(lineHeight);
     fireEvent.change(tracking, { target: { value: '81' } });
+    fireEvent.blur(tracking);
     expect(useEditorStore.getState().toolOptions).toMatchObject({ textLineHeight: 0.5, textLetterSpacing: 80 });
     expect(lineHeight.value).toBe('0.5');
     expect(tracking.value).toBe('80');
