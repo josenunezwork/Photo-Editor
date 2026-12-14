@@ -612,12 +612,12 @@ describe('LayersPanel document and row presentation', () => {
     renderPanel();
 
     await openContextMenu('Background Plate');
-    await user.click(screen.getByRole('menuitem', { name: 'Show only this layer' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Show Only This Layer' }));
     expect(announced()).toBe('Background Plate shown alone.');
     expect(useEditorStore.getState().document?.layers.filter((layer) => layer.visible)).toHaveLength(1);
 
     await openContextMenu('Background Plate');
-    await user.click(screen.getByRole('menuitem', { name: 'Show all layers' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Show All Layers' }));
     expect(announced()).toBe('All layers shown.');
     expect(useEditorStore.getState().document?.layers.every((layer) => layer.visible)).toBe(true);
   });
@@ -1350,7 +1350,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     const before = useEditorStore.getState();
     await openContextMenu(neighbor.name);
     await openContextSubmenu('Text');
-    await user.click(screen.getByRole('menuitem', { name: 'Rasterize text' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rasterize Text' }));
 
     expect(hasInlineTextDraft.mock.calls).toEqual([[before.document?.id], [before.document?.id]]);
     expect(useEditorStore.getState().document).toBe(before.document);
@@ -1726,7 +1726,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Masks');
-    await user.click(screen.getByRole('menuitem', { name: 'Delete mask' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete Mask' }));
 
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(copyMask).toHaveBeenCalledWith(hero.id, expect.stringMatching(/^delete-mask-backup-/));
@@ -1766,7 +1766,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Masks');
-    await user.click(screen.getByRole('menuitem', { name: 'Delete mask' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete Mask' }));
     const dialog = await screen.findByRole('dialog', { name: MASK_COPY.deleteTitle });
     expect(copyMask).not.toHaveBeenCalled();
     expect(deleteMask).not.toHaveBeenCalled();
@@ -1787,9 +1787,9 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await openContextSubmenu('Masks');
 
     expect(screen.getByRole('menuitem', { name: 'Reveal Selection, unavailable: Make a selection first' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Disable mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Apply mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Delete mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Disable Mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Apply Mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Delete Mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getAllByText('Make a selection first')).toHaveLength(3);
     expect(screen.getAllByText('Add a layer mask first')).toHaveLength(15);
   });
@@ -1800,9 +1800,9 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Masks');
 
-    const apply = screen.getByRole('menuitem', { name: 'Apply mask, unavailable: ' + LAYER_MASK_APPLY_LOCKED_REASON });
+    const apply = screen.getByRole('menuitem', { name: 'Apply Mask, unavailable: ' + LAYER_MASK_APPLY_LOCKED_REASON });
     expect(apply.getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Delete mask' }).getAttribute('aria-disabled')).not.toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Delete Mask' }).getAttribute('aria-disabled')).not.toBe('true');
   });
 
   it('keeps path-to-selection available while a locked vector layer explains why rasterize is blocked', async () => {
@@ -1816,7 +1816,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await openContextMenu('Logo Path');
     await openContextSubmenu('Vector');
 
-    expect(screen.getByRole('menuitem', { name: 'Rasterize vector layer, unavailable: Unlock the active vector layer first' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Rasterize Vector Layer, unavailable: Unlock the active vector layer first' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByText('Unlock the active vector layer first')).toBeTruthy();
 
     cleanup();
@@ -1824,7 +1824,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     renderPanel();
     await openContextMenu('Logo Path');
     await openContextSubmenu('Selection');
-    expect(screen.getByRole('menuitem', { name: 'Vector path to selection' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Vector Path to Selection' }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('reorders rows through the component drag payload and clears its drop indicator', async () => {

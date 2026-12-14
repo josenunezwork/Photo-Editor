@@ -97,9 +97,42 @@ describe('MenuBar workspace jargon', () => {
       const { labels, commands } = renderMenus(mode);
       cleanup();
       expect(labels.filter((label) => ALGORITHM_IN_PARENS.test(label)), mode).toEqual([]);
-      expect(labels, mode).toEqual(expect.arrayContaining(['Adaptive Equalize…', 'Denoise…', 'Retinex…', 'Ink Sketch…', 'Painterly…', 'CRT Scanlines']));
+      expect(labels, mode).toEqual(expect.arrayContaining(['Adaptive Equalize…', 'Denoise…', 'Even Out Lighting…', 'Ink Sketch…', 'Painterly…', 'CRT Scanlines']));
       // The registered ids keep their old titles' spelling.
       expect(commands, mode).toEqual(expect.arrayContaining(['editor.image.adaptive-equalize-clahe', 'editor.image.denoise-non-local-means', 'editor.image.retinex-msrcr', 'editor.image.ink-sketch-xdog', 'editor.image.painterly-anisotropic-kuwahara', 'editor.filter.scanlines-crt']));
+    }
+  });
+
+  it('names layer rotation by direction and drops internal pack names and the long Pro panel rows, keeping every title', () => {
+    for (const mode of ['essentials', 'pro'] as const) {
+      const { labels } = renderMenus(mode);
+      const titles = registered.map((command) => command.title);
+      cleanup();
+      expect(labels.filter((label) => /\bLayer 90° C?CW\b|Handoff Pack|Recipe Pack|\bLLM\b|Panel in Pro Workspace|Anisotropic|Voronoi|Total Variation|Retinex/u.test(label)), mode).toEqual([]);
+      expect(labels, mode).toEqual(expect.arrayContaining([
+        'Rotate Layer 90° Left', 'Rotate Layer 90° Right',
+        'Copy Full Editor Report', 'Copy Recipes', 'Copy AI Prompt', 'Download Recipes',
+        'Edge-Preserving Smooth…', 'Flatten Noise…', 'Stipple…', 'Even Out Lighting…',
+      ]));
+      if (mode === 'essentials') expect(labels).toEqual(expect.arrayContaining(['Open Scopes in Pro', 'Open Automation in Pro', 'Go to Scopes in Pro']));
+      // Registered titles are what saved recipes, Ask and the automation catalog read; they keep the old words.
+      expect(titles, mode).toEqual(expect.arrayContaining([
+        'Rotate Layer 90° CCW', 'Rotate Layer 90° CW',
+        'Copy Editor Handoff Pack', 'Copy Automation Recipe Pack', 'Copy LLM Automation Prompt', 'Download Automation Recipe Pack',
+        'Edge-Preserving Smooth (Anisotropic)', 'Total Variation Denoise', 'Stipple (Weighted Voronoi)', 'Retinex (MSRCR)',
+      ]));
+      if (mode === 'essentials') expect(titles).toContain('Open Scopes Panel in Pro Workspace');
+    }
+  });
+
+  it('gives a plain-label row the disabled reason of its registered title, like its siblings', () => {
+    const { rows } = renderMenus('pro');
+    const reason = (label: string) => rows.find((row) => row.label === label)?.disabledReason;
+    // The document has no layers, so every whole-layer filter is off for the same reason.
+    const sibling = reason('Dehaze…');
+    expect(sibling).toBeTruthy();
+    for (const label of ['Even Out Lighting…', 'Edge-Preserving Smooth…', 'Flatten Noise…', 'Stipple…', 'Painterly…', 'Ink Sketch…', 'Adaptive Equalize…']) {
+      expect(reason(label), label).toBe(sibling);
     }
   });
 });
