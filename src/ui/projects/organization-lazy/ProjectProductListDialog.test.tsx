@@ -214,4 +214,61 @@ describe('ProjectProductListDialog', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe(productListParseErrorMessage('not-product-list'));
   });
+  describe('when saving changes nothing', () => {
+    const CSV = [
+      'Handle,Title,Variant SKU,Image Src,Image Position',
+      'custom-pedestal,Deluxe Mailbox Post,MB-POST-09,https://shop.example/files/09-deluxe-post-custom-shot.jpg?v=2,2',
+    ].join('\n');
+
+    async function openWithMatch() {
+      const onSaved = vi.fn();
+      const onClose = vi.fn();
+      const project = useLibraryStore.getState().projects[0]!;
+      render(
+        <TooltipPrimitive.Provider>
+          <ProjectProductListDialog
+            busy={false}
+            onClose={onClose}
+            onSaved={onSaved}
+            open={true}
+            project={project}
+            reserveWork={() => ({ current: () => true, finish: () => undefined })}
+          />
+        </TooltipPrimitive.Provider>,
+      );
+      const input = document.querySelector<HTMLInputElement>('[data-product-list-file-input="true"]')!;
+      fireEvent.change(input, { target: { files: [new File([CSV], 'products.csv', { type: 'text/csv' })] } });
+      await waitFor(() => expect(screen.getByText(COPY.matchedHeading(1))).toBeTruthy());
+      return { onSaved, onClose };
+    }
+
+    it('keeps the dialog open and says the photos already have these details', async () => {
+      const project = useLibraryStore.getState().projects[0]!;
+      await saveProject({
+        ...project,
+        documents: project.documents.map((doc) =>
+          doc.id === 'doc-img'
+            ? { ...doc, product: { sku: 'MB-POST-09', handle: 'custom-pedestal', title: 'Deluxe Mailbox Post', imagePosition: 2 } }
+            : doc,
+        ),
+      });
+      const { onSaved, onClose } = await openWithMatch();
+      fireEvent.click(screen.getByRole('button', { name: COPY.confirmSave(1) }));
+      await waitFor(() => expect(screen.getByText(COPY.alreadySaved)).toBeTruthy());
+      expect(screen.queryByText(COPY.saveConflict)).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(onSaved).not.toHaveBeenCalled();
+    });
+
+    it('keeps the dialog open and shows the conflict when the project was replaced', async () => {
+      const { onSaved, onClose } = await openWithMatch();
+      const project = useLibraryStore.getState().projects[0]!;
+      await saveProject({ ...project, createdAt: 2_000 });
+      fireEvent.click(screen.getByRole('button', { name: COPY.confirmSave(1) }));
+      await waitFor(() => expect(screen.getByText(COPY.saveConflict)).toBeTruthy());
+      expect(screen.queryByText(COPY.alreadySaved)).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(onSaved).not.toHaveBeenCalled();
+    });
+  });
 });
