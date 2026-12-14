@@ -52,7 +52,10 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
   return (
     <ToggleGroupPrimitive.Root
       aria-label={label}
-      className="control-track inline-flex overflow-hidden rounded border border-control bg-input"
+      // One segmented look everywhere (dialog-language.md "Controls"): a filled track with a 2px inset, and the selected
+      // segment raised onto the dialog surface with a 1px shadow. `control-segmented` (not `control-track`) keeps the
+      // older dark-theme segment overrides in index.css off it.
+      className="control-segmented inline-flex gap-0.5 rounded bg-control-fill p-0.5"
       // Radix's roving focus would make the root itself a tab stop again, so it is off while removed.
       rovingFocus={!removed}
       onValueChange={(next) => {
@@ -66,9 +69,9 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
       {items.map((item) => {
         const itemLabel = toggleGroupItemAriaLabel(item);
         const itemClassName = clsx(
-          'focus-ring control-segment inline-flex h-7 min-w-7 items-center justify-center gap-1 border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary data-[state=on]:bg-active data-[state=on]:text-primary',
+          'focus-ring control-segment inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] text-secondary transition-[color,background-color,box-shadow] duration-150 ease-pro hover:text-primary data-[state=on]:bg-elevated data-[state=on]:text-primary data-[state=on]:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]',
           coarse === 'floor' && TOGGLE_GROUP_COARSE_FLOOR_CLASS,
-          item.disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary',
+          item.disabled && 'cursor-not-allowed opacity-40 hover:text-secondary',
         );
         const content = (
           <>

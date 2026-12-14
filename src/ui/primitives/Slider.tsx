@@ -46,7 +46,7 @@ const THUMB_BOX_CLASS = 'grid h-6 w-6 place-items-center rounded-full';
 // The dot is white on both themes with the thumb shadow (dialog-language.md "Controls"); a fine pointer hovering the
 // band grows it to 16px inside a 6px accent-veil halo. The hover is fine-pointer only so a sticky touch hover cannot
 // shrink the 24px coarse dot.
-const THUMB_DOT_CLASS = 'pointer-events-none block h-3.5 w-3.5 rounded-full bg-white shadow-thumb transition-[width,height,box-shadow] duration-150 ease-pro [--slider-dot-shift:10px] [@media(pointer:fine)]:group-hover:h-4 [@media(pointer:fine)]:group-hover:w-4 [@media(pointer:fine)]:group-hover:shadow-[0_0_0_6px_var(--accent-veil),var(--thumb-shadow)] [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6 [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
+const THUMB_DOT_CLASS = 'pointer-events-none block h-3.5 w-3.5 rounded-full bg-white [box-shadow:var(--thumb-shadow)] transition-[width,height,box-shadow] duration-150 ease-pro [--slider-dot-shift:10px] [@media(pointer:fine)]:group-hover:h-4 [@media(pointer:fine)]:group-hover:w-4 [@media(pointer:fine)]:group-hover:[box-shadow:0_0_0_6px_var(--accent-veil),var(--thumb-shadow)] [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6 [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
 // 4px track, no border, the new translucent track token; the fill is the accent.
 const TRACK_CLASS = 'relative h-1 grow overflow-hidden rounded-full bg-control-track';
 const FILL_CLASS = 'absolute h-full rounded-full bg-accent';

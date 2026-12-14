@@ -40,8 +40,8 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
 
 // dialog-language.md "Controls": filled (`control-fill`), no border, 8px radius, right-aligned figures; hover lifts the
 // fill, focus draws the accent ring and keeps the fill.
-const FIELD_CLASS = 'h-7 w-full rounded-md bg-control-fill px-2 hover:bg-control-fill-hover disabled:hover:bg-control-fill';
-const INLINE_CLASS = 'h-6 w-[7ch] rounded-md bg-transparent px-1 text-secondary hover:bg-control-fill-hover focus:bg-control-fill focus:text-primary disabled:hover:bg-transparent';
+const FIELD_CLASS = 'h-7 w-full rounded bg-control-fill px-2 hover:bg-control-fill-hover disabled:hover:bg-control-fill';
+const INLINE_CLASS = 'h-6 w-[7ch] rounded bg-transparent px-1 text-secondary hover:bg-control-fill-hover focus:bg-control-fill focus:text-primary disabled:hover:bg-transparent';
 
 export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(function NumberInput({
   disabledTooltip,
