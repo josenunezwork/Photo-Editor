@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react';
 
-import { parseZoomPercentInput } from '@/lib/shell/viewportZoom';
+import { isZoomPercentOutOfRange, parseZoomPercentInput, parseZoomPercentRaw } from '@/lib/shell/viewportZoom';
 import type { ViewportZoomNavigationResult } from '@/lib/shell/viewportZoomNavigation';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
@@ -38,6 +38,11 @@ function ownsDocument(draft: ZoomDraft): boolean {
     && state.documentReplacementEpoch === draft.replacementEpoch;
 }
 
+/** The typed number before the parser's clamp; only used to say that a clamp happened. */
+function rawDraftPercent(draft: ZoomDraft): number | null {
+  return draft.parser === 'whole-percent' ? parseZoomPercentRaw(draft.text) : parseDraft(draft);
+}
+
 function parseDraft(draft: ZoomDraft): number | null {
   if (draft.parser === 'whole-percent') {
     return parseZoomPercentInput(draft.text);
@@ -58,13 +63,26 @@ export function useViewportZoomDraft(options: ZoomDraftOptions) {
   const composingRef = useRef(false);
   const [text, setText] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Read by the store subscriber so a zoom with no notice showing schedules no render.
+  const noticeShownRef = useRef(false);
+  noticeShownRef.current = notice !== null;
   const noticeId = useId();
 
   useLayoutEffect(() => {
     mountedRef.current = true;
-    const unsubscribe = useEditorStore.subscribe((state) => {
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
       const draft = draftRef.current;
-      if (!draft) return;
+      if (!draft) {
+        if (!noticeShownRef.current) return;
+        // A notice describes only the last typed attempt: once the zoom or the
+        // document changes some other way, it no longer applies.
+        if (state.viewport.zoom !== previous.viewport.zoom || state.document?.id !== previous.document?.id
+          || state.documentReplacementEpoch !== previous.documentReplacementEpoch) {
+          noticeShownRef.current = false;
+          setNotice(null);
+        }
+        return;
+      }
       const sameDocument = state.document?.id === draft.documentId
         && state.documentReplacementEpoch === draft.replacementEpoch;
       if (draft.phase === 'settling') {
@@ -116,6 +134,7 @@ export function useViewportZoomDraft(options: ZoomDraftOptions) {
       return;
     }
 
+    const rawPercent = rawDraftPercent(draft);
     const nextZoom = Math.min(64, Math.max(0.02, nextPercent / 100));
     let result: ViewportZoomNavigationResult | null = null;
     draft.phase = 'settling';
@@ -139,7 +158,10 @@ export function useViewportZoomDraft(options: ZoomDraftOptions) {
     if (draftRef.current === draft) draftRef.current = null;
     if (!mountedRef.current) return;
     setText(null);
-    setNotice(confirmed ? null : viewportZoomDraftCopy.refused);
+    const clamped = rawPercent !== null && isZoomPercentOutOfRange(rawPercent);
+    setNotice(confirmed
+      ? (clamped ? viewportZoomDraftCopy.clamped(Math.round(nextZoom * 100)) : null)
+      : viewportZoomDraftCopy.refused);
     if (confirmed) optionsRef.current.onConfirmed?.(nextZoom);
   };
 
