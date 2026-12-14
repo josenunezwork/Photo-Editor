@@ -161,6 +161,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     startupNotice: null as StartupNotice | null,
     // Follows the Library for the newer-than-saved line while this visit's startup notice shows.
     newerWatch: null as { visit: object; stop: () => void } | null,
+    // Starts that watch for this visit's notice; a declined direct restore re-arms it with the same fences.
+    followNewer: null as { visit: object; start: () => void } | null,
     noticeRestore: () => {},
     restoreSessions,
     announce,
@@ -168,6 +170,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
   controllerRef.current.restoreSessions = restoreSessions;
   controllerRef.current.announce = announce;
   // The one way the Library watch ends: replaced, notice cleared or changed visit, close(), any restore, unmount.
+  // Only a direct restore that keeps the copy (and the notice) restarts it.
   const stopNewerWatch = useCallback(() => {
     controllerRef.current.newerWatch?.stop();
     controllerRef.current.newerWatch = null;
@@ -198,6 +201,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       controller.deletion = null;
       controller.inventory = 'unread';
       controller.startupNotice = null;
+      controller.followNewer = null;
       stopNewerWatch();
       controller.offered = [];
       controller.selected.clear();
@@ -303,7 +307,9 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         presentStartup({ kind: 'read', visit: request, single: missing.length > 0 ? null : single, message: message(), missing });
         // The Hub keeps the notice up while the person edits the Library: deleting or re-saving the
         // project photo updates the line without a reload.
-        if (controllerRef.current.startupNotice?.visit === request) {
+        const follow = () => {
+          if (controllerRef.current.lifetime !== lifetime || controllerRef.current.request !== request
+            || controllerRef.current.startupNotice?.visit !== request) return;
           stopNewerWatch();
           const watch = { visit: request, stop: () => {} };
           // Every write and notice update checks this watch, request and notice are all still current.
@@ -315,7 +321,9 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
             if (!noticeIsCurrent() || notice?.kind !== 'read') return;
             setStartupNotice({ ...notice, message: message() });
           }, noticeIsCurrent);
-        }
+        };
+        controllerRef.current.followNewer = { visit: request, start: follow };
+        follow();
         return;
       }
       setState({
@@ -515,6 +523,9 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       const rows = rowsFor(retained, controllerRef.current.selected);
       setState((current) => current.visit === request ? { ...current, open: quiet ? current.open : true, phase: 'ready', inventory: 'read', rows, notice, visit: request,
         restoreBatch: current.restoreBatch?.identity === operation ? { ...current.restoreBatch, settled: true } : current.restoreBatch } : current);
+      // A declined or failed direct restore keeps the copy and the notice: the line follows the Library again.
+      const follow = controllerRef.current.followNewer;
+      if (quiet && retained.length > 0 && follow?.visit === request) follow.start();
     };
     try {
       const result = await controllerRef.current.restoreSessions(sessions, {

@@ -130,4 +130,21 @@ describe('recovery review: newer-than-saved line and the Library', () => {
     await settle();
     expect(recoveryCopyNewerThanSave(restored)).toBe(true);
   });
+
+  it('a declined direct restore keeps the notice following the Library', async () => {
+    const session = await linkedCopy('tab-declined-watch');
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [session] });
+    useLibraryStore.setState({ hydrated: true, projects: [project()], hydrateLibrary: vi.fn(async () => true) });
+    const restoreSessions = vi.fn(async () => ({ retained: [session], unattempted: [], notice: 'not confirmed' }));
+    const { result } = renderHook(() => useRecoveryReview(restoreSessions));
+    await waitFor(() => expect(result.current.startupNotice?.message).toContain(NEWER));
+    act(() => { result.current.startupNotice?.onRestore(); });
+    await waitFor(() => expect(result.current.phase).toBe('ready'));
+    expect(restoreSessions).toHaveBeenCalledTimes(1);
+    expect(result.current.startupNotice?.message).toContain(NEWER);
+    act(() => { useLibraryStore.setState({ projects: [] }); });
+    await settle();
+    expect(result.current.startupNotice?.message).not.toContain(NEWER);
+    expect(result.current.startupNotice?.message).toContain('Honey jar');
+  });
 });
