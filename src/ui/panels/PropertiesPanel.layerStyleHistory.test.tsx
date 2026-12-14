@@ -140,6 +140,95 @@ afterEach(() => {
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
 });
 
+function shadowColor(): string {
+  const value = styleParams().color;
+  return typeof value === 'string' ? value : '';
+}
+
+function colorInput(): HTMLInputElement {
+  return screen.getByLabelText<HTMLInputElement>('Drop Shadow Color');
+}
+
+/** The native picker fires `input` on every tick of a drag; React maps each to onChange. */
+function pickTicks(input: HTMLInputElement, values: readonly string[]): void {
+  for (const value of values) fireEvent.input(input, { target: { value } });
+}
+
+describe('Inspector layer-style colour history', () => {
+  it('collapses one colour picker drag into a single undoable entry', () => {
+    renderInspectorWithDropShadow();
+    expect(shadowColor()).toBe('#000000');
+
+    const input = colorInput();
+    pickTicks(input, ['#110000', '#220000', '#330000']);
+    // The picker's closing `change` repeats the last value.
+    fireEvent.change(input, { target: { value: '#330000' } });
+
+    expect(shadowColor()).toBe('#330000');
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color']);
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#000000');
+  });
+
+  it('starts a new entry after blur', () => {
+    renderInspectorWithDropShadow();
+    const input = colorInput();
+    pickTicks(input, ['#110000', '#220000']);
+    fireEvent.blur(input);
+    pickTicks(colorInput(), ['#003300']);
+
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color', 'Drop Shadow Color']);
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#220000');
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#000000');
+  });
+
+  it('starts a new entry after the picker commits with change', () => {
+    renderInspectorWithDropShadow();
+    const input = colorInput();
+    pickTicks(input, ['#110000', '#220000']);
+    fireEvent.change(input, { target: { value: '#220000' } });
+    pickTicks(colorInput(), ['#000044']);
+
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color', 'Drop Shadow Color']);
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#220000');
+  });
+
+  it('a change carrying a new value finishes the same entry, then closes it', () => {
+    renderInspectorWithDropShadow();
+    const input = colorInput();
+    pickTicks(input, ['#110000']);
+    fireEvent.change(input, { target: { value: '#550000' } });
+    expect(shadowColor()).toBe('#550000');
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color']);
+
+    pickTicks(colorInput(), ['#000066']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color', 'Drop Shadow Color']);
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#550000');
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#000000');
+  });
+
+  it('refuses colour ticks while a canvas text draft is open', () => {
+    const hasInlineTextDraft = vi.fn(() => true);
+    const showToast = vi.fn();
+    renderInspectorWithDropShadow({ hasInlineTextDraft, showToast });
+    const before = useEditorStore.getState();
+    pickTicks(colorInput(), ['#110000', '#220000']);
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+
+    hasInlineTextDraft.mockReturnValue(false);
+    pickTicks(colorInput(), ['#330000', '#440000']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color']);
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document).toBe(before.document);
+  });
+});
+
 describe('Inspector layer-style slider history', () => {
   it('guards the Add picker and parameter gestures while a canvas text draft is open', () => {
     const hasInlineTextDraft = vi.fn(() => true);
