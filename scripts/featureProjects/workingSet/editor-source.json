@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "07d1dbe5c9b5ca1d18706d4328ac504a5306a41b",
-  "editorRevision": "07d1dbe5c9b5ca1d18706d4328ac504a5306a41b",
+  "qualifiedBase": "621b723d131b5cc1cf70873c83b1b60c73393af4",
+  "editorRevision": "621b723d131b5cc1cf70873c83b1b60c73393af4",
   "files": [
     {
       "path": "index.html",
@@ -10881,8 +10881,8 @@
     },
     {
       "path": "src/lib/shell/shortcutHelp.ts",
-      "sha256": "0de4785c3ee0ac117af59b0031cb9328d8cd412b8c94d2e571b0f8977e69e842",
-      "bytes": 20159
+      "sha256": "ac5da811495a34f2f13691d02c0a862dcf95d86e61eb89b93fa5a1284fc6bba9",
+      "bytes": 20094
     },
     {
       "path": "src/lib/shell/shortcutLabels.ts",
@@ -15356,8 +15356,8 @@
     },
     {
       "path": "src/ui/dialogs/ShortcutsDialog.tsx",
-      "sha256": "c7dbe3e3697e00d8aa9d39662faca05cda890edd36d59cc8572cdeaa86de0531",
-      "bytes": 6033
+      "sha256": "fb55d3be632f63749506357120b932f30487532f9237940620c424fd127f6491",
+      "bytes": 6347
     },
     {
       "path": "src/ui/dialogs/SizeOnlyDialog.tsx",
@@ -16351,8 +16351,8 @@
     },
     {
       "path": "src/ui/panels/ChannelsPanel.tsx",
-      "sha256": "696c01452d89355c826acfe04cb48fd93975c013351a41bdbac72f47ae58df06",
-      "bytes": 6564
+      "sha256": "b972efc8fc532c3dcad1e8b3c980d1ab80a9432ac107912eddeca50086c09476",
+      "bytes": 6413
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
@@ -16431,8 +16431,8 @@
     },
     {
       "path": "src/ui/panels/NavigatorPanel.tsx",
-      "sha256": "4c0ade84549d8b57a37fce914eb48d9eb93a844290c3f76e3226b20a5aa2a6ff",
-      "bytes": 19323
+      "sha256": "61c498c5479ddaec6081a3d76aa7f44740f5225b6ce414e720d308faee1a79b8",
+      "bytes": 19337
     },
     {
       "path": "src/ui/panels/NavigatorViewMemory.tsx",
@@ -16451,8 +16451,8 @@
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
-      "sha256": "c160dd6fcf2efdf928cfbc059f5aab3ca15ec17683c0bf30b887f2a1ffe93cac",
-      "bytes": 8393
+      "sha256": "970e4ab23a45d2c84e5f2f356095d94f3828206c23234f46f55cb4dfe204996e",
+      "bytes": 8922
     },
     {
       "path": "src/ui/panels/automationPanelCopy.ts",
@@ -16491,8 +16491,8 @@
     },
     {
       "path": "src/ui/panels/channelRestrictionCopy.ts",
-      "sha256": "48382ed674fb460526bdeccdf68c61d95182c0d484182c9a985da9abbd1ebeb9",
-      "bytes": 2333
+      "sha256": "b1440d7eb5c78e25e469fdf8883f20673a06ca659d595db20ecbf05932e69307",
+      "bytes": 1221
     },
     {
       "path": "src/ui/panels/channelsPanelCopy.ts",
