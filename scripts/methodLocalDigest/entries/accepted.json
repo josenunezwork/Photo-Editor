@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 58,
+  "epoch": 59,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -284,8 +284,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-      "row": "60fa41c3201f6fcb4d4b6db76f8fc0e478c93733970777a949f6119dc8aa91cb",
-      "accepted": "60fa41c3201f6fcb4d4b6db76f8fc0e478c93733970777a949f6119dc8aa91cb"
+      "row": "1300eaa4e924701746824c5205641f2404b44bf2c0bfac06d5d261b50a0cd1f7",
+      "accepted": "1300eaa4e924701746824c5205641f2404b44bf2c0bfac06d5d261b50a0cd1f7"
     },
     {
       "file": "src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts",
@@ -311,6 +311,11 @@
       "file": "src/lib/automation/generalImage/pixels.ts",
       "row": "2ce7c0bc9c8fb4fdb356035ed173e1f4b8b017989fac0de0f5ad06f7b2096fbd",
       "accepted": "2ce7c0bc9c8fb4fdb356035ed173e1f4b8b017989fac0de0f5ad06f7b2096fbd"
+    },
+    {
+      "file": "src/lib/automation/generalImage/pixelStringCache.ts",
+      "row": "20b18e8df083180ca8df45ce0224bd7f9f793b65f61696b7a5aa78c97d24c08f",
+      "accepted": "20b18e8df083180ca8df45ce0224bd7f9f793b65f61696b7a5aa78c97d24c08f"
     },
     {
       "file": "src/lib/automation/core/canonicalJson.ts",
