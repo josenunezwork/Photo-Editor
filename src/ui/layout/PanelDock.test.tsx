@@ -160,6 +160,45 @@ describe('Pro dock content reveal', () => {
     expect(screen.getByRole('region', { name: 'Color' })).toBeTruthy();
   });
 
+  function stubDockGeometry() {
+    // jsdom has no layout: put the scrolling group at 0-400 px and every panel section below it.
+    const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 288, width: 288, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute('data-pro-dock-group')) return rect(0, 400);
+      if (this.tagName === 'SECTION') return rect(620, 240);
+      return rect(0, 0);
+    });
+  }
+
+  const LOWER_TOOLS_COLLAPSED = {
+    layers: false, properties: false, history: true, color: true,
+    scopes: true, navigator: true, channels: true, project: true,
+  };
+
+  it('scrolls a panel opened from the Window menu into view', () => {
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: { ...LOWER_TOOLS_COLLAPSED } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    stubDockGeometry();
+    const reveal = vi.spyOn(dockReveal, 'revealProPanelDockTarget');
+    // Window ▸ Panels ▸ Channels on a collapsed panel calls the store's toggle (MenuBar openProPanel).
+    act(() => useEditorStore.getState().togglePanel('channels'));
+    const header = screen.getByRole('button', { name: /^Collapse Channels panel/ });
+    expect(reveal).toHaveBeenCalledTimes(1);
+    expect(reveal.mock.calls[0][1]).toBe(header.closest('section'));
+    expect((reveal.mock.calls[0][0] as HTMLElement).getAttribute('data-pro-dock-group')).toBe('inspector');
+  });
+
+  it('does not scroll for a panel opened from its own dock header, or several at once', () => {
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: { ...LOWER_TOOLS_COLLAPSED } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    stubDockGeometry();
+    const reveal = vi.spyOn(dockReveal, 'revealProPanelDockTarget');
+    fireEvent.click(screen.getByRole('button', { name: /^Expand Navigator panel/ }));
+    expect(screen.getByRole('button', { name: /^Collapse Navigator panel/ })).toBeTruthy();
+    act(() => useEditorStore.getState().setAllPanelsCollapsed(false));
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
   it('reveals the default effect editor but respects an explicitly saved split', () => {
     const reveal = vi.spyOn(dockReveal, 'revealProPanelDockTarget');
     dockFixture.effect = true;
