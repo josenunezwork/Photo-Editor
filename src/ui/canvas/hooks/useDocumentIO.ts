@@ -74,7 +74,7 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
-import { projectSaveDownloadedCopy, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
+import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
   createEmptyDocumentTab,
@@ -4152,10 +4152,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const capacity = await assessProjectSnapshotCapacity(capturedDocument, fidelity);
     if (capacity.decision !== 'save-requested') {
       if (capacity.decision === 'offer-flattened') {
-        throw new ProjectSnapshotCapacityError('This editable snapshot is too large for this device. Choose Save Flattened Snapshot to continue.');
+        throw new ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.offerFlattened);
       }
       if (capacity.decision === 'storage-unavailable') {
-        throw new ProjectSnapshotCapacityError('Library snapshot storage is unavailable in this browser.');
+        throw new ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.storageUnavailable());
       }
       throw new ProjectSnapshotCapacityError(capacity.blockedMessage ?? 'This snapshot exceeds this device’s available Library storage budget.');
     }

@@ -41,3 +41,14 @@ export function revealSavedFileAction(
     run: () => { void reveal({ name: fileName }).catch(() => undefined); },
   };
 }
+
+/** Capacity refusals from the Library snapshot gate; the button name matches the dialog's confirm label. */
+export const SNAPSHOT_CAPACITY_COPY = {
+  offerFlattened: 'This editable snapshot is too large for this device. Choose Save Flattened to continue.',
+  /** Read per use: the desktop app has no browser to blame. */
+  storageUnavailable(host: PlatformHost = getPlatformHost()): string {
+    return savesGoStraightToDownloads(host)
+      ? 'Library snapshot storage is unavailable right now. Restart the app and try again.'
+      : 'Library snapshot storage is unavailable in this browser.';
+  },
+};
