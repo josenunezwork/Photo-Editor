@@ -45,7 +45,7 @@ export function ProjectArchiveResultDialog({
       description={
         receipt ? isEmpty ? COPY.empty : projectArchiveReceiptSummary(receipt) : isEmpty
           ? COPY.emptyDescription
-          : projectArchiveCountSummary(archiveCountLabel(includedCount, 'photo'), archiveCountLabel(excluded.length, 'photo'))
+          : projectArchiveCountSummary(archiveCountLabel(includedCount, 'photo'), archiveCountLabel(excluded.length, 'photo'), excluded.length)
       }
       descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
       initialFocusRef={cancelRef}

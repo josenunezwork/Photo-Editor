@@ -21,6 +21,9 @@ it('uses plain backup words for the empty and counted summaries', () => {
   rerender(<ProjectArchiveResultDialog actionLabel="Continue" excluded={[{ title: 'Photo', reason: 'x' }]} includedCount={2} onAction={vi.fn()} onOpenChange={vi.fn()} open title="Backup" />);
   expect(screen.getByText('This backup includes 2 photos and skips 1 photo.')).toBeTruthy();
   expect(screen.getByRole('region', { name: PROJECT_ARCHIVE_RECEIPT_COPY.skippedPhotos })).toBeTruthy();
+  rerender(<ProjectArchiveResultDialog actionLabel="Continue" excluded={[]} includedCount={6} onAction={vi.fn()} onOpenChange={vi.fn()} open title="Backup" />);
+  expect(screen.getByText('This backup includes all 6 photos.')).toBeTruthy();
+  expect(screen.queryByText(/skips/)).toBeNull();
   expect(Object.values(PROJECT_ARCHIVE_RECEIPT_COPY).join(' ')).not.toMatch(/archive|document|Request Download|pixels/i);
 });
 

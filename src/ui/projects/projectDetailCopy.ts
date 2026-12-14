@@ -149,7 +149,7 @@ export const PROJECT_FOOTER_COPY = {
   region: 'On this device',
   details: 'Details',
   count: projectItemCount,
-  size: (bytes: string) => `${bytes} of project storage`,
+  size: (bytes: string) => `This project: ${bytes}`,
   projectStorageDetail: 'Project storage includes saved copies and project details. Linked originals stay in their folders.',
   edited: (time: string) => `edited ${sentenceFragment(time)}`,
   layers: 'Layers',
@@ -157,9 +157,9 @@ export const PROJECT_FOOTER_COPY = {
   created: 'Created',
   lastOpened: 'Last opened',
   timesOpened: 'Times opened',
-  browserStorage: 'GIMPshop browser storage',
-  desktopStorage: 'Saved on this Mac',
-  storageUsage: (used: string, quota: string) => `${used} / ${quota}`,
+  browserStorage: 'All GIMPshop projects',
+  desktopStorage: 'All projects on this Mac',
+  storageUsage: (used: string, quota: string) => `${used} of ${quota}`,
   storageEviction: 'Your browser may clear saved projects when space runs low.',
 } as const;
 

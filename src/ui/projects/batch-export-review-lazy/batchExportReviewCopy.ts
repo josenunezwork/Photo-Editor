@@ -89,8 +89,9 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     : `${countNoun(kept, 'photo')} with a kept look · ${countNoun(needsCheck, 'photo')} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
   moreOptionsSummary: (conflict: string | null, list: boolean, audit: boolean) => {
     const on = [list ? 'list (CSV)' : '', audit ? 'audit (CSV)' : ''].filter(Boolean).join(' and ');
-    const extra = on ? on.charAt(0).toUpperCase() + on.slice(1) : 'Nothing extra';
-    return conflict ? `${conflict} · ${extra}` : extra;
+    const extra = on ? on.charAt(0).toUpperCase() + on.slice(1) : '';
+    const clash = conflict ? `If a name is taken: ${conflict.charAt(0).toLowerCase() + conflict.slice(1)}` : '';
+    return [clash, extra].filter(Boolean).join(' · ') || 'Nothing extra';
   },
   keptLeftOut: (kept: number, needsCheck: number, held: number, fixed = 0) => {
     const others = [
@@ -154,7 +155,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   fileSize: {
     label: 'Keep each file under (KB)',
     placeholder: 'No limit',
-    help: 'Lowers quality first, then size, keeping the shorter side at 1000 px or more. A photo that still does not fit is saved at its smallest and named when the export ends.',
+    help: 'Lowers quality, then size (never below 1000 px on the short side). Photos that still don’t fit are listed when the export ends.',
     pngNote: 'PNG is lossless, so its file size cannot be limited. Choose JPEG or WebP to set a limit.',
     invalid: 'Enter a whole number of KB from 1 to 100,000, or leave it empty for no limit.',
     /** The end-of-export line naming photos that could not meet the limit. */

@@ -55,7 +55,7 @@ export function projectArchiveRequestCopy(status: ProjectArchiveRequestStatus): 
 }
 
 export function projectArchiveReceiptSummary(receipt: ProjectArchiveReceipt): string {
-  return `This backup includes ${countNoun(receipt.includedCount, 'photo')} and skips ${countNoun(receipt.excludedCount, 'photo')}.`;
+  return projectArchiveCountSummary(countNoun(receipt.includedCount, 'photo'), countNoun(receipt.excludedCount, 'photo'), receipt.excludedCount);
 }
 
 export function projectArchiveSourceCounts(receipt: ProjectArchiveReceipt): string {
@@ -80,6 +80,8 @@ export function projectArchiveExcludedReason(reason: string): string {
   }
 }
 
-export function projectArchiveCountSummary(included: string, excluded: string): string {
+/** With nothing skipped the backup says "all N photos"; "skips 0 photos" read as a warning about nothing. */
+export function projectArchiveCountSummary(included: string, excluded: string, excludedCount = -1): string {
+  if (excludedCount === 0) return included === '1 photo' ? 'This backup includes 1 photo.' : `This backup includes all ${included}.`;
   return `This backup includes ${included} and skips ${excluded}.`;
 }
