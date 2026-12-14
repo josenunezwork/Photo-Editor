@@ -192,16 +192,60 @@ describe('TextLayerDialog', () => {
     expect(screen.getByTestId('content').textContent).toBe('Hello');
   });
 
-  it('allows Add with the Text box left empty, so the layer can take the default words', async () => {
+  it('refuses Add while the Text box is empty, with the reason on show', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
-    renderDialog(createProps({ content: '', defaultContent: 'New text', name: 'Text', onSubmit }));
+    const view = renderDialog(createProps({ content: '', defaultContent: 'New text', name: 'Text', onSubmit }));
 
-    const create = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
-    expect(create.disabled).toBe(false);
-    expect(screen.queryByText(TEXT_LAYER_DIALOG_COPY.missingReason(true, false)!)).toBeNull();
+    let create = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
+    expectFocusableRefusal(create, 'Enter some text to create the layer.');
+    expect(visibleReason('Enter some text to create the layer.')).toBeTruthy();
     await user.click(create);
-    expect(onSubmit).toHaveBeenCalledTimes(1);
+    fireEvent.submit(create.closest('form')!);
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    view.rerender(
+      <TooltipProvider>
+        <TextLayerDialog {...createProps({ content: '   ', defaultContent: 'New text', name: 'Text', onSubmit })} />
+      </TooltipProvider>,
+    );
+    create = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
+    expectFocusableRefusal(create, 'Enter some text to create the layer.');
+    fireEvent.submit(create.closest('form')!);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('opens with focus in the Text box, so typing writes the words and leaves the name alone', async () => {
+    const user = userEvent.setup();
+    const submitted: Array<{ content: string; name: string }> = [];
+
+    function Harness() {
+      const [content, setContent] = useState('');
+      const [name, setName] = useState('Text');
+
+      return (
+        <TooltipProvider>
+          <TextLayerDialog
+            {...createProps({
+              content,
+              defaultContent: 'New text',
+              name,
+              onContentChange: setContent,
+              onNameChange: setName,
+              onSubmit: () => submitted.push({ content, name }),
+            })}
+          />
+        </TooltipProvider>
+      );
+    }
+
+    render(<Harness />);
+    const textBox = screen.getByRole('textbox', { name: 'Text' });
+    await waitFor(() => expect(document.activeElement).toBe(textBox));
+
+    await user.keyboard('Hello');
+    await user.click(screen.getByRole('button', { name: 'Add Text Layer' }));
+    expect(submitted).toEqual([{ content: 'Hello', name: 'Text' }]);
   });
 
   it('wires every text field, style choice, alignment, and numeric value to its callback', async () => {
@@ -277,8 +321,7 @@ describe('TextLayerDialog', () => {
         <TextLayerDialog {...createProps({ content: ' ', name: '  ' })} />
       </TooltipProvider>,
     );
-    // An empty Text box no longer blocks Add, so only the name is asked for.
-    expect(visibleReason('Enter a name to create the layer.')).toBeTruthy();
+    expect(visibleReason('Enter a name and some text to create the layer.')).toBeTruthy();
   });
 
   it('labels the spacing row in plain words that match its accessible name', () => {

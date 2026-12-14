@@ -38,7 +38,7 @@ export function TextLayerDialog({
   bold: boolean;
   color: string;
   content: string;
-  /** Shown as a placeholder and used when the Text box is left empty. */
+  /** Shown as a placeholder; never used as the layer's text. */
   defaultContent?: string;
   fontFamily: string;
   fontSize: number;
@@ -60,9 +60,13 @@ export function TextLayerDialog({
   onSubmit: () => void;
   open: boolean;
 }) {
-  const nameInputRef = useRef<HTMLInputElement>(null);
-  // An empty Text box is allowed: the layer gets defaultContent, which the box shows as its placeholder.
-  const canCreate = name.trim().length > 0;
+  // Focus opens in the Text box: the words are what a new text layer is for, and
+  // typing into Name (with "Text" selected) used to rename the layer instead.
+  const textBoxRef = useRef<HTMLTextAreaElement>(null);
+  const hasName = name.trim().length > 0;
+  // An empty Text box refuses Add: the placeholder is a hint, never the layer's words.
+  const hasText = content.trim().length > 0;
+  const canCreate = hasName && hasText;
   const boldMeta = textStyleToggleMeta('bold', bold);
   const italicMeta = textStyleToggleMeta('italic', italic);
   const fontOptions = useMemo(() => {
@@ -74,10 +78,10 @@ export function TextLayerDialog({
 
     return options;
   }, [fontFamily]);
-  const missingReason = TEXT_LAYER_DIALOG_COPY.missingReason(name.trim().length > 0, true);
+  const missingReason = TEXT_LAYER_DIALOG_COPY.missingReason(hasName, hasText);
 
   return (
-    <Dialog initialFocusRef={nameInputRef} open={open} onOpenChange={onOpenChange} title="Add Text Layer">
+    <Dialog initialFocusRef={textBoxRef} open={open} onOpenChange={onOpenChange} title="Add Text Layer">
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -94,7 +98,6 @@ export function TextLayerDialog({
             className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
             id="text-layer-name"
             onChange={(event) => onNameChange(event.currentTarget.value)}
-            ref={nameInputRef}
             value={name}
           />
         </div>
@@ -104,6 +107,7 @@ export function TextLayerDialog({
             className="focus-ring h-20 resize-none rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary"
             onChange={(event) => onContentChange(event.currentTarget.value)}
             placeholder={defaultContent}
+            ref={textBoxRef}
             value={content}
           />
         </label>
