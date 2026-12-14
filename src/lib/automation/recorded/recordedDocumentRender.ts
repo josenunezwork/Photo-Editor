@@ -100,9 +100,8 @@ function textContentOf(step: AutomationTextLayerStep, width: number, height: num
   return { ...text, x: Math.max(0, Math.min(width - 1, Math.round(step.position.x))), y: Math.max(0, Math.min(height - 1, Math.round(step.position.y))) };
 }
 
-/** The text layer made on the photo, drawn on a `width` × `height` copy of it. */
-function scaledTextContentOf(step: AutomationTextLayerStep, photo: Readonly<{ width: number; height: number }>, width: number, height: number): TextContent {
-  const text = textContentOf(step, photo.width, photo.height);
+/** A text layer made on the photo, drawn on a `width` × `height` copy of it. */
+function scaledTextContentOf(text: TextContent, photo: Readonly<{ width: number; height: number }>, width: number, height: number): TextContent {
   if (photo.width === width && photo.height === height) return text;
   const sx = width / photo.width, sy = height / photo.height;
   return {
@@ -160,17 +159,24 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
   for (const [index, step] of recipe.steps.entries()) {
     signal?.throwIfAborted();
     if (step.type !== 'add-text-layer') return { status: 'held', stepId: idOf(index), reason: 'needs-the-app' };
-    const text = options.photoSize ? scaledTextContentOf(step.text, options.photoSize, width, height) : textContentOf(step.text, width, height);
+    // With a photo size, the layer is made, checked for its font and measured for fit on the photo, exactly as the
+    // run on the full photo does; only the drawing is scaled to the copy.
+    const photo = options.photoSize ?? { width, height };
+    const text = textContentOf(step.text, photo.width, photo.height);
+    const drawn = options.photoSize ? scaledTextContentOf(text, photo, width, height) : text;
     let layer: Uint8Array;
     let ink: InkBoxV1 | null;
     try {
       if (!painter.fontReady(text)) return { status: 'held', stepId: idOf(index), reason: 'font-missing', font: missingFamily(painter, text) };
-      ink = painter.inkBounds(text);
-      if (!ink) return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
-      if (ink.left < 0 || ink.top < 0 || ink.right > width || ink.bottom > height) {
+      const photoInk = painter.inkBounds(text);
+      if (!photoInk) return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
+      if (photoInk.left < 0 || photoInk.top < 0 || photoInk.right > photo.width || photoInk.bottom > photo.height) {
         return { status: 'held', stepId: idOf(index), reason: 'text-does-not-fit' };
       }
-      layer = painter.paint(text, width, height);
+      const sx = width / photo.width, sy = height / photo.height;
+      ink = drawn === text ? photoInk
+        : { left: photoInk.left * sx, top: photoInk.top * sy, right: photoInk.right * sx, bottom: photoInk.bottom * sy };
+      layer = painter.paint(drawn, width, height);
     } catch {
       return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
     }

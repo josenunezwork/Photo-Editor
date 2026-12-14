@@ -7,10 +7,11 @@ import { describe, expect, it } from 'vitest';
 import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
 import { parseStoredRecordedAutomationV1 } from './recordedAutomationValidation';
-import { bindRecordedToPhotoV1, compileRecordedV1, RECORDED_MIN_TEXT_PX } from './recordedCompile';
+import { applyConstraintsV1, bindRecordedToPhotoV1, compileRecordedV1, RECORDED_MIN_TEXT_PX } from './recordedCompile';
 import { renderRecordedDocumentStepsV1, type RecordedTextPainterV1 } from './recordedDocumentRender';
 import { generalizeRecordedV1, placeAnchoredV1 } from './recordedGeneralize';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
+import { parseRecordedSteerV1 } from './recordedSteer';
 import { recordedRoleAtlasFromMasksV1 } from './recordedRoleAtlas';
 import type { RecordedStepContextV1 } from './recordedStepContext';
 import { recordedReplayDraftPhotoV1 } from './useRecordedReplayDraft';
@@ -231,5 +232,76 @@ describe('document steps bind on the running canvas (audit F4)', () => {
     expect(binding.layerProgram?.reframe).toMatchObject({ kind: 'frame', width: 2000, height: 2000 });
     // 0.3 of the 2000 px output, not of the 1000 px source; its top at 0.8 of the output's height.
     expect(textsOf(binding)[0]!.text).toEqual({ content: 'SALE', fontSize: 250, position: { x: 700, y: 1600 } });
+  });
+});
+
+describe('review round 1', () => {
+  it('F1: every recording keeps its font to the byte on its own size (same width product as the generalizer)', () => {
+    const changed: string[] = [];
+    for (const width of [640, 800, 1000, 1200, 1600, 2000, 3000, 4000]) {
+      for (const content of ['m', 'NEW', 'SALE', 'New in', 'Summer sale', 'Free delivery']) {
+        for (let fontSize = 10; fontSize <= 120; fontSize += 1) {
+          const context = ctx(width, width);
+          const recorded = textStep('t1', { kind: 'literal' }, fontSize, { x: Math.round(width * 0.05), y: Math.round(width * 0.6) }, content);
+          const steps = generalizeRecordedV1([recorded], new Map([[1, context]]));
+          if (steps[0]!.binding.kind !== 'anchor') continue;
+          const bound = textsOf(bindOn(automationOf(steps), context))[0]?.text;
+          if (bound && bound.fontSize !== fontSize) changed.push(`${String(width)} ${content} ${String(fontSize)} -> ${String(bound.fontSize)}`);
+        }
+      }
+    }
+    expect(changed).toEqual([]);
+  });
+
+  it('F2: with the photo size, the renderer judges fit on the photo, not on the rounded thumbnail', async () => {
+    // Ink is the text's box plus a fringe (the page painter measures a 1 px one).
+    const painterWith = (fringe: number): RecordedTextPainterV1 => ({
+      fontReady: () => true,
+      inkBounds: (text) => ({ left: text.x - fringe, top: text.y - fringe, right: text.x + text.content.length * text.fontSize * 0.6 + fringe, bottom: text.y + text.fontSize + fringe }),
+      paint: (text, width, height) => {
+        const out = new Uint8Array(width * height * 4);
+        out.set([0, 0, 0, 255], (Math.min(height - 1, Math.round(text.y)) * width + Math.min(width - 1, Math.round(text.x))) * 4);
+        return out;
+      },
+    });
+    const recipeAt = (x: number, y: number, fontSize: number) => ({ id: 'r', name: 'r', description: 'r', loop: 'product-cleanup' as const, tags: [],
+      steps: [{ type: 'add-text-layer' as const, text: { content: 'SALE', fontSize, position: { x, y } } }] });
+    const judge = async (recipe: ReturnType<typeof recipeAt>, photo: number, painter: RecordedTextPainterV1) => {
+      const full = await renderRecordedDocumentStepsV1(plainPixels(photo, photo), recipe, ['t1'], { painter });
+      const thumb = await renderRecordedDocumentStepsV1(plainPixels(160, 160), recipe, ['t1'], { painter, photoSize: { width: photo, height: photo } });
+      return [full.status, thumb.status];
+    };
+    // Fits on the 4000 px photo; on the thumbnail its place rounds to 0 and the fringe falls off the edge.
+    expect(await judge(recipeAt(12, 12, 100), 4000, painterWith(1))).toEqual(['rendered', 'rendered']);
+    // 397 px wide at x = 1204 overflows the 1600 px photo by 1 px; on the thumbnail x rounds down to 120 and fits.
+    expect(await judge(recipeAt(1204, 800, 397 / 2.4), 1600, painterWith(0))).toEqual(['held', 'held']);
+  });
+
+  it('F3: a font capped at the editor maximum is placed by its capped width', () => {
+    const centred = textStep('t1', { kind: 'anchor', of: 'canvas', anchor: 'bottom', offsetX: 0, offsetY: -0.2, size: 0.3 }, 48);
+    const text = textsOf(bindOn(automationOf([centred]), ctx(8000, 8000)))[0]!.text;
+    expect(text.fontSize).toBe(400);
+    // 4 × 400 × 0.6 = 960 px wide, centred on 4000.
+    expect(text.position).toEqual({ x: 3520, y: 6400 });
+  });
+
+  it('F4: a stored automation steered to a corner (main wrote it) keeps its recorded font and binds', () => {
+    const subject: Roles = [{ role: 'subject', instances: 1, bbox: { x0: 0.35, y0: 0.25, x1: 0.65, y1: 0.65 }, area: 0.12, confidence: 1 }];
+    const context = ctx(1000, 1000, subject);
+    const steps = generalizeRecordedV1([textStep('t1', { kind: 'literal' }, 48, { x: 442, y: 680 })], new Map([[1, context]]));
+    expect(steps[0]!.binding).toMatchObject({ kind: 'anchor', of: { role: 'subject' }, size: 0.384 });
+    const steer = 'always keep the logo at the bottom right';
+    const constraints = parseRecordedSteerV1(steer, steps).constraints;
+    expect(constraints).toContainEqual({ kind: 'pin', stepId: 't1', binding: { kind: 'anchor', of: 'canvas', anchor: 'bottom-right', offsetX: -0.04, offsetY: -0.14, size: 0.384 } });
+    const stored = JSON.parse(JSON.stringify({ ...automationOf(steps), steer: { text: steer, history: [] }, constraints }));
+    const parsed = parseStoredRecordedAutomationV1(stored);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const atlas = recordedRoleAtlasFromMasksV1(1000, 1000, [{ id: 'whole-photo', alpha: new Uint8Array(1_000_000).fill(255), reliable: true }]);
+    const binding = bindRecordedToPhotoV1(compileRecordedForReplayV1(parsed.automation), { sourceSha256: 'a'.repeat(64), atlas, context });
+    expect(binding.held).toBe(false);
+    expect(textsOf(binding)[0]!.text.fontSize).toBe(48);
+    // The pinned plan says which text steps a steering pin placed; the bare compile has none.
+    expect(applyConstraintsV1(compileRecordedV1(parsed.automation), constraints).pinnedTextStepIds).toEqual(['t1']);
   });
 });

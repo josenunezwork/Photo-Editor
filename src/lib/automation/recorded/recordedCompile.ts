@@ -70,6 +70,12 @@ export interface RecordedCompiledPlanV1 extends RecordedCompiledV1 {
   readonly holds: readonly RecordedHoldConstraintV1[];
   /** Constraints that had nothing to act on (an unmapped phrase, a colour pin on an adjustment). */
   readonly ignoredConstraints: readonly RecordedConstraintV1[];
+  /**
+   * Text steps a steering pin placed (rec-textplace). A pin's `size` is a placement guess (`recordedSteer` reuses the
+   * recorded fraction on another reference, or a default), not the recorded text width, so these keep their recorded
+   * font size, as before text scaled with its anchor. Absent: none.
+   */
+  readonly pinnedTextStepIds?: readonly string[];
 }
 
 /** Why a step is held on every photo, so the sheet can name the real cause. */
@@ -286,6 +292,7 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
   const ignored: RecordedConstraintV1[] = [...plan.ignoredConstraints];
   let frameResized = false;
   const pinHeld: RecordedUnrepeatableV1[] = [];
+  const pinnedText: string[] = [...(plan.pinnedTextStepIds ?? [])];
   const layerIdOf = (stepId: string): string | null => plan.layerSteps.find((entry) => entry.stepId === stepId)?.layerId ?? null;
   const mapLayer = (layerId: string, change: (layer: RoleLayer) => RoleLayer | null): boolean => {
     let hit = false;
@@ -355,6 +362,7 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
         const docIndex = documentSteps.findIndex((entry) => entry.stepId === constraint.stepId);
         if (docIndex >= 0) {
           documentSteps = documentSteps.map((entry, index) => index === docIndex ? { ...entry, binding: copy(binding) } : entry);
+          if (documentSteps[docIndex]!.step.type === 'add-text-layer' && !pinnedText.includes(constraint.stepId)) pinnedText.push(constraint.stepId);
           break;
         }
         const boxIndex = boxLayers.findIndex((entry) => entry.stepId === constraint.stepId);
@@ -395,6 +403,7 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
     unrepeatable: [...unrepeatableOnFrameV1(plan, boxLayers, frameResized ? reframe : null), ...pinHeld],
     holds,
     ignoredConstraints: ignored,
+    ...(pinnedText.length > 0 ? { pinnedTextStepIds: pinnedText } : {}),
   };
 }
 
@@ -531,15 +540,16 @@ function documentReferenceV1(of: RecordedReferenceV1, context: RecordedStepConte
  */
 function boundFontSizeV1(recorded: number, longest: number, binding: RecordedBindingV1, reference: RecordedPixelBoxV1): number {
   if (binding.kind !== 'anchor' || !(reference.width > 0)) return recorded;
-  const perFontPx = longest * GLYPH_WIDTH;
-  if (recordedAnchorSizeV1(recorded * perFontPx, reference.width) === binding.size) return recorded;
-  return Math.round(((binding.size * reference.width) / perFontPx) * 100) / 100;
+  // The same product, in the same order, as `estimateTextBoxV1`, so the stored `size` is matched to the bit.
+  if (recordedAnchorSizeV1(longest * recorded * GLYPH_WIDTH, reference.width) === binding.size) return recorded;
+  return Math.round(((binding.size * reference.width) / (longest * GLYPH_WIDTH)) * 100) / 100;
 }
 
 function bindDocumentStep(
   entry: RecordedDocumentStepV1,
   context: RecordedStepContextV1,
   canvas: RecordedDocumentCanvasV1,
+  keepFont: boolean,
 ): Readonly<{ step: AutomationRecipeStep } | { reason: RecordedHoldReasonKeyV1 }> {
   const step = copy(entry.step);
   const binding = entry.binding;
@@ -551,9 +561,14 @@ function bindDocumentStep(
     const lines = step.text.content.split('\n');
     const longest = Math.max(1, ...lines.map((line) => line.length));
     const recorded = step.text.fontSize ?? 24;
-    const fontSize = Math.min(RECORDED_MAX_TEXT_PX, boundFontSizeV1(recorded, longest, binding, reference));
-    const placed = binding.kind === 'anchor'
-      ? placeAnchoredV1(binding, reference)
+    const scaled = keepFont ? recorded : boundFontSizeV1(recorded, longest, binding, reference);
+    const fontSize = Math.min(RECORDED_MAX_TEXT_PX, scaled);
+    // A capped font is narrower than the anchor's box: it is aligned by its own width.
+    const anchored = binding.kind === 'anchor' && fontSize < scaled && reference.width > 0
+      ? { ...binding, size: (longest * fontSize * GLYPH_WIDTH) / reference.width }
+      : binding;
+    const placed = anchored.kind === 'anchor'
+      ? placeAnchoredV1(anchored, reference)
       : (() => { const box = boxOn(binding, reference); return { x: box.x, y: box.y, width: box.width }; })();
     const box = { x: placed.x, y: placed.y, width: longest * fontSize * GLYPH_WIDTH, height: fontSize * 1.25 * lines.length };
     if (fontSize < RECORDED_MIN_TEXT_PX || !insideCanvas(box, size)) {
@@ -708,7 +723,7 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     : { width: context.size.width, height: context.size.height, photo: { x: 0, y: 0 } };
   const bound: AutomationRecipeStep[] = [];
   for (const entry of plan.documentSteps) {
-    const result = bindDocumentStep(entry, context, canvas);
+    const result = bindDocumentStep(entry, context, canvas, plan.pinnedTextStepIds?.includes(entry.stepId) === true);
     if ('reason' in result) {
       fail(entry.stepId, result.reason);
       continue;
