@@ -3,9 +3,11 @@ import { ChevronLeft, ChevronRight, FilePlus2, Files, X } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
+import { formatBytes } from '@/lib/document/documentStats';
 import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
@@ -381,7 +383,7 @@ export function DocumentTabStrip() {
                 }}
                 role="tab"
                 tabIndex={active ? 0 : -1}
-                title={[label, DOCUMENT_TAB_STRIP_COPY.origin(tab.origin), tab.memoryBytes > 0 ? `${(tab.memoryBytes / (1024 * 1024)).toFixed(1)} MB live session` : ''].filter(Boolean).join(' · ')}
+                title={[label, DOCUMENT_TAB_STRIP_COPY.origin(tab.origin), tab.memoryBytes > 0 ? `${formatBytes(tab.memoryBytes)} live session` : ''].filter(Boolean).join(' · ')}
                 type="button"
               >
                 <span aria-hidden="true" className="grid h-5 w-6 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
@@ -409,7 +411,10 @@ export function DocumentTabStrip() {
                     }
                     void runStripOperation(async () => {
                       await recovery.run('switch', tab.id, (observer) => actions.switchDocumentTab(tab.id, observer));
-                      focusHistory();
+                      // A refused switch resolves too (toast and recovery banner); History must not
+                      // collapse the panel being edited and open on the other document. The store,
+                      // not the render-time ref, says where the switch landed.
+                      if (useDocumentTabsStore.getState().activeTabId === tab.id) focusHistory();
                     }, origin);
                   }}
                   tabTitle={tab.title}
