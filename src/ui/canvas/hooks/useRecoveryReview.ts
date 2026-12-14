@@ -4,7 +4,6 @@ import {
   isTiledRecoverySession,
   readRecoveryInventory,
   MAX_RECOVERY_SESSION_RECORDS,
-  recoveryCheckpointNewerThanSave,
   recoveryCheckpointWitnessFromOffer,
   recoveryAgeLabel,
   recoverySummary,
@@ -12,6 +11,7 @@ import {
   type StoredSession,
 } from '@/lib/platform/sessionRecovery';
 import { forgetRecoveryDeparture, readRecoveryDeparture } from '@/lib/platform/recoveryDeparture';
+import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave, watchRecoveryCopiesNewerThanSave } from '@/ui/canvas/recoverySessionNewer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { RECOVERY_REVIEW_COPY as copy, RECOVERY_REVIEW_FAILURE, RECOVERY_REVIEW_NONE_AVAILABLE, RECOVERY_SELECTED_DELETE_COPY, RECOVERY_RESTORE_BATCH_COPY, RECOVERY_STARTUP_NOTICE_COPY as noticeCopy, recoveryRestoreBatchSummary } from '@/ui/canvas/recoverySessionCopy';
@@ -136,7 +136,7 @@ function rowsFor(
       age: recoveryAgeLabel(session.savedAt, now),
       mayMissLatestEdits: expectedCheckpoints !== undefined
         && (checkpoint.checkpointId === null || !expectedCheckpoints.includes(checkpoint.checkpointId)),
-      newerThanSave: recoveryCheckpointNewerThanSave(session),
+      newerThanSave: recoveryCopyNewerThanSave(session),
       selected: selected.has(key),
       refreshIdentity: modernIdentity !== null && identityCounts.get(modernIdentity) === 1 ? modernIdentity : null,
     };
@@ -159,16 +159,27 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     deletion: null as SelectedRecoveryDeletionReview | null,
     inventory: 'unread' as RecoveryReviewInventory,
     startupNotice: null as StartupNotice | null,
+    // Follows the Library for the newer-than-saved line while this visit's startup notice shows.
+    newerWatch: null as { visit: object; stop: () => void } | null,
+    // Starts that watch for this visit's notice; a declined direct restore re-arms it with the same fences.
+    followNewer: null as { visit: object; start: () => void } | null,
     noticeRestore: () => {},
     restoreSessions,
     announce,
   });
   controllerRef.current.restoreSessions = restoreSessions;
   controllerRef.current.announce = announce;
+  // The one way the Library watch ends: replaced, notice cleared or changed visit, close(), any restore, unmount.
+  // Only a direct restore that keeps the copy (and the notice) restarts it.
+  const stopNewerWatch = useCallback(() => {
+    controllerRef.current.newerWatch?.stop();
+    controllerRef.current.newerWatch = null;
+  }, []);
   const setStartupNotice = useCallback((notice: StartupNotice | null) => {
+    if (notice?.visit !== controllerRef.current.newerWatch?.visit) stopNewerWatch();
     controllerRef.current.startupNotice = notice;
     setStartupNoticeState(notice);
-  }, []);
+  }, [stopNewerWatch]);
   // Startup never opens the review: it tells. With the editor on screen (no Hub), the existing
   // toast carries the same line and action into the notification history.
   const presentStartup = useCallback((notice: StartupNotice) => {
@@ -190,11 +201,13 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       controller.deletion = null;
       controller.inventory = 'unread';
       controller.startupNotice = null;
+      controller.followNewer = null;
+      stopNewerWatch();
       controller.offered = [];
       controller.selected.clear();
       controller.handled.clear();
     };
-  }, []);
+  }, [stopNewerWatch]);
 
   const observeHandled = useCallback((session: StoredSession) => {
     if (!controllerRef.current.lifetime) return;
@@ -233,6 +246,11 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       let result: RecoveryInventoryReadResult;
       try {
         result = await readRecoveryInventory();
+        // The newer-than-saved line follows each project photo as the Library holds it now. Only a
+        // live request reads (and may hydrate) the Library.
+        const isCurrent = () => controllerRef.current.lifetime === lifetime && controllerRef.current.request === request;
+        if (!isCurrent()) return;
+        if (result.status === 'read') await resolveRecoveryCopiesNewerThanSave(result.sessions, undefined, isCurrent);
       } catch {
         result = { status: 'unconfirmed' };
       }
@@ -280,13 +298,32 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         // Offers are held for a direct restore; the review itself stays closed until asked for.
         setState({ open: false, phase: 'ready', inventory: 'read', notice: copy.inventoryRead, rows, visit: request });
         const single = eligible.length === 1 ? { name: eligible[0]!.name } : null;
-        const message = [
-          single ? noticeCopy.single(single.name, rows[0]!.age, recoveryCheckpointNewerThanSave(eligible[0]!)) : eligible.length > 0 ? noticeCopy.waiting(eligible.length) : '',
-          !single && eligible.some(recoveryCheckpointNewerThanSave) ? noticeCopy.newerCopies : '',
+        const message = () => [
+          single ? noticeCopy.single(single.name, rows[0]!.age, recoveryCopyNewerThanSave(eligible[0]!)) : eligible.length > 0 ? noticeCopy.waiting(eligible.length) : '',
+          !single && eligible.some(recoveryCopyNewerThanSave) ? noticeCopy.newerCopies : '',
           rows.some((row) => row.mayMissLatestEdits) ? (single ? noticeCopy.olderCopy : noticeCopy.olderCopies) : '',
           missing.length > 0 ? noticeCopy.missing(missing.length) : '',
         ].filter(Boolean).join(' ');
-        presentStartup({ kind: 'read', visit: request, single: missing.length > 0 ? null : single, message, missing });
+        presentStartup({ kind: 'read', visit: request, single: missing.length > 0 ? null : single, message: message(), missing });
+        // The Hub keeps the notice up while the person edits the Library: deleting or re-saving the
+        // project photo updates the line without a reload.
+        const follow = () => {
+          if (controllerRef.current.lifetime !== lifetime || controllerRef.current.request !== request
+            || controllerRef.current.startupNotice?.visit !== request) return;
+          stopNewerWatch();
+          const watch = { visit: request, stop: () => {} };
+          // Every write and notice update checks this watch, request and notice are all still current.
+          const noticeIsCurrent = () => controllerRef.current.lifetime === lifetime && controllerRef.current.request === request
+            && controllerRef.current.startupNotice?.visit === request && controllerRef.current.newerWatch === watch;
+          controllerRef.current.newerWatch = watch;
+          watch.stop = watchRecoveryCopiesNewerThanSave(eligible, () => {
+            const notice = controllerRef.current.startupNotice;
+            if (!noticeIsCurrent() || notice?.kind !== 'read') return;
+            setStartupNotice({ ...notice, message: message() });
+          }, noticeIsCurrent);
+        };
+        controllerRef.current.followNewer = { visit: request, start: follow };
+        follow();
         return;
       }
       setState({
@@ -314,7 +351,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     } finally {
       if (controllerRef.current.operation === request) controllerRef.current.operation = null;
     }
-  }, [presentStartup, setStartupNotice]);
+  }, [presentStartup, setStartupNotice, stopNewerWatch]);
 
   // With or without a document open, the startup read only ever tells; it never opens the review.
   useEffect(() => {
@@ -322,6 +359,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
   }, [review]);
 
   const close = useCallback(() => {
+    stopNewerWatch();
     // Inventory reads may settle after Close; native mutations keep their operation fence.
     if (controllerRef.current.operation === controllerRef.current.request) controllerRef.current.operation = null;
     controllerRef.current.request = null;
@@ -330,7 +368,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     controllerRef.current.deletion = null;
     controllerRef.current.inventory = 'unread';
     setState(CLOSED_REVIEW);
-  }, []);
+  }, [stopNewerWatch]);
 
   const select = useCallback((keys: readonly string[], visit: object | null) => {
     if (controllerRef.current.operation || controllerRef.current.deletion || controllerRef.current.inventory !== 'read' || !controllerRef.current.lifetime || !visit || controllerRef.current.request !== visit) return;
@@ -419,6 +457,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     const request = controllerRef.current.request;
     const operation = {};
     controllerRef.current.operation = operation;
+    // A restore consumes the offered copies (the notice's direct restore included): the line stops following the Library.
+    stopNewerWatch();
     const reviewOrder = controllerRef.current.offered.map(checkpointKey);
     const sessions = controllerRef.current.offered.filter((session) => eligible(session)
       && (kind !== 'restore-selected' || controllerRef.current.selected.has(checkpointKey(session))));
@@ -483,6 +523,9 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       const rows = rowsFor(retained, controllerRef.current.selected);
       setState((current) => current.visit === request ? { ...current, open: quiet ? current.open : true, phase: 'ready', inventory: 'read', rows, notice, visit: request,
         restoreBatch: current.restoreBatch?.identity === operation ? { ...current.restoreBatch, settled: true } : current.restoreBatch } : current);
+      // A declined or failed direct restore keeps the copy and the notice: the line follows the Library again.
+      const follow = controllerRef.current.followNewer;
+      if (quiet && retained.length > 0 && follow?.visit === request) follow.start();
     };
     try {
       const result = await controllerRef.current.restoreSessions(sessions, {
@@ -504,7 +547,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       if (controllerRef.current.operation === operation) controllerRef.current.operation = null;
       if (controllerRef.current.restoreBatch === batch) controllerRef.current.restoreBatch = null;
     }
-  }, [eligible]);
+  }, [eligible, stopNewerWatch]);
 
   // Restore from the notice: exactly one offered checkpoint restores directly through the review's
   // own restore (same confirmations, toast and cleanup); otherwise the review opens.

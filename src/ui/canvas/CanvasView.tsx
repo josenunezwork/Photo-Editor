@@ -127,6 +127,7 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 import { prepareRecoveryProjectLink } from './recoveryProjectLink';
+import { installRecoveredDocument } from './recoverySessionView';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
   AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
@@ -5766,9 +5767,8 @@ export function CanvasView() {
           runtimeProject.document.height,
           runtimeProject.document.selection?.data ?? null,
         );
-        setLoadedDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections });
-        linkRestoredDocument(runtimeProject.document.id);
-        setViewport(session.viewport);
+        installRecoveredDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections },
+          { install: setLoadedDocument, link: linkRestoredDocument });
         compositor.invalidate();
       } catch (error) {
         for (const resourceId of createdResourceIds) {
@@ -5780,7 +5780,7 @@ export function CanvasView() {
     } finally {
       snapshot.release();
     }
-  }, [setLoadedDocument, setViewport]);
+  }, [setLoadedDocument]);
 
   const restoreSessions = useCallback(async (sessions: StoredSession[], controls: RecoveryRestoreBatchControls): Promise<RecoveryRestoreReviewResult> => {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
