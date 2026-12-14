@@ -345,9 +345,21 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   useLibraryStore(state => state.hubProjectId);
   const project = currentAskProject();
   const projectKey = project ? askProjectConversationKey(project.id, project.createdAt) : null;
-  const projectConversation = useAskProjectConversation(projectKey);
+  const conversation = useAskProjectConversation(projectKey);
   const [storageFlag, setStorageFlag] = useState<AskProjectStorageFlag>(ASK_PROJECT_STORAGE_CLEAR);
   const storageFailed = askProjectStorageFailed(storageFlag, projectKey);
+  // Every project-thread write, here and in the workspace below, records its save result for its own project.
+  const conversationUpdate = conversation.update;
+  const updateProjectThread = useCallback((next: Parameters<typeof conversationUpdate>[0]) => {
+    const saved = conversationUpdate(next);
+    setStorageFlag(flag => recordAskProjectStorage(flag, projectKey, saved));
+    return saved;
+  }, [conversationUpdate, projectKey]);
+  const projectConversation: ReturnType<typeof useAskProjectConversation> = { messages: conversation.messages, update: updateProjectThread, clear: () => {
+    const cleared = conversation.clear();
+    setStorageFlag(flag => recordAskProjectStorage(flag, projectKey, cleared));
+    return cleared;
+  } };
   const [exportPlan, setExportPlan] = useState<AskProjectExportPlan | null>(null);
   const planId = useRef(0);
   const requestProjectExport = (text: string): AskMessage | null => {
@@ -357,7 +369,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     const photos = askProjectExportPhotos(request, current.documents, projectPhotoSelection(current.id));
     const reply = photos.length ? ASK_PROJECT_COPY.plan(photos.length, request.preset) : ASK_PROJECT_COPY.empty;
     const message: AskMessage = { id: `ask-project-${Date.now()}-${++planId.current}`, role: 'user', text, reply, replyDrafted: false, photoIds: photos.map(ref => ref.id) };
-    setStorageFlag(recordAskProjectStorage(projectKey, projectConversation.update(messages => [...messages, message])));
+    projectConversation.update(messages => [...messages, message]);
     setExportPlan(photos.length ? { id: planId.current, project: current, request, photos } : null);
     return message;
   };
@@ -366,7 +378,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   const rules = mapProjectBriefRules(project?.brief);
   const projectControls = project && (projectThreadVisible || project.brief) ? <div className="mb-3 grid gap-2" data-ask-project={project.id}>
     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-secondary">{projectThreadVisible ? <span>{storageFailed ? ASK_PROJECT_COPY.storageFailed : ASK_PROJECT_COPY.local}</span> : null}
-      {projectThreadVisible ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { setStorageFlag(recordAskProjectStorage(projectKey, projectConversation.clear())); setExportPlan(null); }}>{ASK_PROJECT_COPY.startFresh}</button> : null}</div>
+      {projectThreadVisible ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { projectConversation.clear(); setExportPlan(null); }}>{ASK_PROJECT_COPY.startFresh}</button> : null}</div>
     {project.brief ? <div className="grid gap-1 text-[11px] text-secondary" data-ask-project-brief="true"><span className="w-fit rounded-full border border-border px-2 py-1">{ASK_PROJECT_COPY.following}</span>
       {rules.protectLabelColours ? <p>{ASK_PROJECT_COPY.labels}</p> : null}
       {rules.protectWhiteBackground ? <p>{ASK_PROJECT_COPY.white}</p> : null}
@@ -413,7 +425,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   const inlineSetReviewOpen = inlineSetReview && askSet.view.open && !enginePanelOpen;
   return <div className="flex h-full min-h-0 flex-col" onKeyDown={stepAskSetTiles}>
     {exportPlan && project && exportPlan.project.id === project.id && actions ? <div className="max-h-[45%] shrink-0 overflow-y-auto p-2"><Suspense fallback={null}><AskProjectExport key={exportPlan.id} plan={exportPlan} actions={actions} active={activeProjectExport(props)} onReply={(text, ids) => {
-      setStorageFlag(recordAskProjectStorage(projectKey, projectConversation.update(messages => [...messages, { id: `ask-export-result-${Date.now()}`, role: 'assistant', text, photoIds: ids }])));
+      projectConversation.update(messages => [...messages, { id: `ask-export-result-${Date.now()}`, role: 'assistant', text, photoIds: ids }]);
     }} /></Suspense></div> : null}
     {/* Linking an open photo to a project changes its context, not the lifetime of its Ask session or review. */}
     <div className={inlineSetReviewOpen ? 'min-h-0 h-[42%] shrink-0 overflow-hidden' : 'min-h-0 flex-1'}><AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId ? `photo:${documentId}` : `project:${projectKey ?? ''}`} {...props} projectWorkspace={projectWorkspace} documentWorkspace={binding} askSetLook={askSetLook} askSet={askSet} setReplyBridgeRef={setReplyBridgeRef} openSetEngineRef={openSetEngineRef} onEnginePanelOpenChange={setEnginePanelOpen} />}</AskDocumentWorkspace></div>

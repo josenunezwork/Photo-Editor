@@ -1,14 +1,18 @@
 /**
- * Whether the last project-thread write failed, remembered for the project it was written to. Every write records its
- * result, so a later save clears the warning and another project never shows it.
+ * The project threads whose last write failed, keyed by conversation key. Every write records its result for its own
+ * project, so a later save clears that project's warning and another project's save never clears it.
  */
-export interface AskProjectStorageFlag { readonly key: string | null; readonly failed: boolean }
+export type AskProjectStorageFlag = ReadonlySet<string>;
 
-export const ASK_PROJECT_STORAGE_CLEAR: AskProjectStorageFlag = { key: null, failed: false };
+export const ASK_PROJECT_STORAGE_CLEAR: AskProjectStorageFlag = new Set<string>();
 
-export function recordAskProjectStorage(key: string | null, ok: boolean): AskProjectStorageFlag {
-  return { key, failed: key !== null && !ok };
+/** Returns the same flag when nothing changes, so a React state update with it is a no-op. */
+export function recordAskProjectStorage(flag: AskProjectStorageFlag, key: string | null, ok: boolean): AskProjectStorageFlag {
+  if (key === null || flag.has(key) === !ok) return flag;
+  const next = new Set(flag);
+  if (ok) next.delete(key); else next.add(key);
+  return next;
 }
 export function askProjectStorageFailed(flag: AskProjectStorageFlag, key: string | null): boolean {
-  return flag.failed && flag.key === key;
+  return key !== null && flag.has(key);
 }
