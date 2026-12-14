@@ -40,6 +40,12 @@ export interface RecordedDocumentRenderOptionsV1 {
   /** Omitted: the page painter; null: none (holds). */
   readonly painter?: RecordedTextPainterV1 | null;
   readonly signal?: AbortSignal;
+  /**
+   * The photo the recipe was bound on, when `source` is a smaller copy of it (Try on's thumbnail): each text layer
+   * is made at the photo's size, with the editor's clamps, then drawn scaled down to the copy. Omitted: `source` is
+   * the photo itself.
+   */
+  readonly photoSize?: Readonly<{ width: number; height: number }>;
 }
 
 /** The page painter (text.ts), or null where there is no DOM canvas. */
@@ -94,6 +100,19 @@ function textContentOf(step: AutomationTextLayerStep, width: number, height: num
   return { ...text, x: Math.max(0, Math.min(width - 1, Math.round(step.position.x))), y: Math.max(0, Math.min(height - 1, Math.round(step.position.y))) };
 }
 
+/** The text layer made on the photo, drawn on a `width` × `height` copy of it. */
+function scaledTextContentOf(step: AutomationTextLayerStep, photo: Readonly<{ width: number; height: number }>, width: number, height: number): TextContent {
+  const text = textContentOf(step, photo.width, photo.height);
+  if (photo.width === width && photo.height === height) return text;
+  const sx = width / photo.width, sy = height / photo.height;
+  return {
+    ...text,
+    fontSize: text.fontSize * sx,
+    x: Math.max(0, Math.min(width - 1, Math.round(text.x * sx))),
+    y: Math.max(0, Math.min(height - 1, Math.round(text.y * sy))),
+  };
+}
+
 /** Normal blend, opacity 1, straight alpha: the layer flattened onto the document in place. */
 function flattenOnto(target: Uint8Array, layer: Uint8Array): void {
   for (let i = 0; i < target.length; i += 4) {
@@ -141,7 +160,7 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
   for (const [index, step] of recipe.steps.entries()) {
     signal?.throwIfAborted();
     if (step.type !== 'add-text-layer') return { status: 'held', stepId: idOf(index), reason: 'needs-the-app' };
-    const text = textContentOf(step.text, width, height);
+    const text = options.photoSize ? scaledTextContentOf(step.text, options.photoSize, width, height) : textContentOf(step.text, width, height);
     let layer: Uint8Array;
     let ink: InkBoxV1 | null;
     try {
