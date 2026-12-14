@@ -45,7 +45,7 @@ const project = {
   documents: ['a', 'b', 'c'].map(id => ({ id, title: `${id}.png`, source: { kind: 'file' } })),
 } as unknown as LibraryProject;
 
-const url = (value: number) => rgbaPreviewDataUrl({ ...raster(value), rgba: raster(value).data });
+const url = (value: number) => rgbaPreviewDataUrl({ ...raster(value), rgba: new Uint8Array(raster(value).data) });
 
 describe('Run Automation review thumbnails from the run', () => {
   it('previews only held rows; ready rows show the run pixels as the same thumbnails', async () => {
