@@ -14,27 +14,10 @@ import {
 } from './projectMethodSynthesis';
 import type { CatalogueSetSummary, LayerProgramCataloguePorts, RoleProgram } from './roleProgramTypes';
 
-/**
- * Byte cap for retaining read inputs across the set-median tone pre-pass and Pass 2 of one `runProjectRoleBatch`
- * run. Covers small batches (e.g. 3–4 × 4 MP photos) so each photo is read and atlased once while strictly bounding
- * memory on 300-photo batches; each entry is dropped as Pass 2 consumes it and cleared in `finally`.
- */
-export const MAX_ROLE_BATCH_PREPASS_SOURCE_BYTES = 64 * 1024 * 1024;
-const MAX_ROLE_BATCH_PREPASS_ATLAS_BYTES = 64 * 1024 * 1024;
-
 export type ProjectRolePhotoReader = (photoId: string) => Promise<{
   readonly source: Raster;
   readonly peopleChecked?: 'clear' | 'detected';
 }>;
-type ProjectRoleReadResult = Awaited<ReturnType<ProjectRolePhotoReader>>;
-
-interface TonePrepassBuffer {
-  readonly ports: LayerProgramCataloguePorts;
-  readonly inputs: Map<string, ProjectRoleReadResult>;
-  readonly failedReads: Set<string>;
-  readonly maxSourceBytes: number;
-  usedSourceBytes: number;
-}
 
 export interface ProjectRoleBatchRow {
   readonly photoId: string;
@@ -59,36 +42,20 @@ function runToneSetPrepass(
   photoIds: readonly string[],
   read: ProjectRolePhotoReader,
   signal?: AbortSignal,
-  buffer?: TonePrepassBuffer,
+  sharedPorts?: LayerProgramCataloguePorts,
 ): Promise<CatalogueSetSummary | undefined> {
   if (method.program.policies.toneSync !== 'set-median' || photoIds.length < 3) return Promise.resolve(undefined);
-  const ports = buffer?.ports ?? createFallbackCataloguePorts('browser-only');
+  const ports = sharedPorts ?? createFallbackCataloguePorts('browser-only');
   async function* photos(): AsyncIterable<CataloguePhotoInput> {
     for (const photoId of photoIds) {
       signal?.throwIfAborted();
       const input = await read(photoId).catch(() => null);
       signal?.throwIfAborted();
-      if (!input) {
-        buffer?.failedReads.add(photoId);
-        continue;
-      }
-      if (buffer) {
-        const bytes = input.source.data.byteLength;
-        if (buffer.usedSourceBytes + bytes <= buffer.maxSourceBytes) {
-          buffer.inputs.set(photoId, input);
-          buffer.usedSourceBytes += bytes;
-        }
-      }
-      yield { ...input, photoId };
+      if (input) yield { ...input, photoId };
     }
   }
-  const cacheOptions: SummarizeRoleProgramToneSetOptions | undefined = buffer
-    ? {
-        cacheOnPorts: true,
-        strictProjectMethod: true,
-        maxAtlasBytes: MAX_ROLE_BATCH_PREPASS_ATLAS_BYTES,
-        shouldCacheAtlas: photoId => buffer.inputs.has(photoId),
-      }
+  const cacheOptions: SummarizeRoleProgramToneSetOptions | undefined = sharedPorts
+    ? { cacheOnPorts: true }
     : undefined;
   return summarizeRoleProgramToneSet(method.program, ports, photoIds.length, photos, undefined, cacheOptions);
 }
@@ -132,56 +99,27 @@ export async function runProjectRoleBatch(method: ProjectRoleMethod, photoIds: r
   }
   signal?.throwIfAborted();
   const ports = createFallbackCataloguePorts('browser-only');
-  const prepass: TonePrepassBuffer = {
-    ports,
-    inputs: new Map(),
-    failedReads: new Set(),
-    maxSourceBytes: MAX_ROLE_BATCH_PREPASS_SOURCE_BYTES,
-    usedSourceBytes: 0,
-  };
   try {
     // One pre-pass per run. If it fails, brightness cannot be matched: every row is held rather than passed as recorded.
     let toneSetFailed = false;
-    const setSummary = await runToneSetPrepass(method, photoIds, read, signal, prepass).catch(() => {
+    const setSummary = await runToneSetPrepass(method, photoIds, read, signal, ports).catch(() => {
       signal?.throwIfAborted();
       toneSetFailed = true;
       return undefined;
     });
-    if (toneSetFailed) {
-      prepass.inputs.clear();
-      prepass.usedSourceBytes = 0;
-      clearCatalogueTonePrepassCache(ports);
-    }
+    if (toneSetFailed) clearCatalogueTonePrepassCache(ports);
     for (const photoId of photoIds) {
       signal?.throwIfAborted();
-      let source: Raster | null;
-      let result: ProjectRolePhoto;
-      if (toneSetFailed) {
-        source = null;
-        result = holdProjectRolePhoto(photoId, ['tone-set-unavailable']);
-      } else {
-        const cachedInput = prepass.inputs.get(photoId);
-        if (cachedInput !== undefined) {
-          prepass.inputs.delete(photoId);
-          prepass.usedSourceBytes = Math.max(0, prepass.usedSourceBytes - cachedInput.source.data.byteLength);
-        }
-        const readForPhoto = cachedInput !== undefined
-          ? () => Promise.resolve(cachedInput)
-          : prepass.failedReads.has(photoId)
-            ? () => Promise.reject(new Error('source-unavailable'))
-            : read;
-        ({ source, result } = await renderApprovedWithSource(method, photoId, readForPhoto, setSummary, ports));
-        dropCatalogueTonePrepassEntry(ports, photoId);
-      }
+      const { source, result } = toneSetFailed
+        ? { source: null, result: holdProjectRolePhoto(photoId, ['tone-set-unavailable']) }
+        : await renderApprovedWithSource(method, photoId, read, setSummary, ports);
+      dropCatalogueTonePrepassEntry(ports, photoId);
       signal?.throwIfAborted();
       await visit({ photoId, confidence: result.confidence,
         output: result.raster ? { sourceDigest: result.sourceDigest, outputDigest: result.outputDigest } : null,
         ...(setSummary ? { setSummary } : {}) }, result.raster, source);
     }
   } finally {
-    prepass.inputs.clear();
-    prepass.failedReads.clear();
-    prepass.usedSourceBytes = 0;
     clearCatalogueTonePrepassCache(ports);
     releaseGeneralImagePixelStringCache();
   }

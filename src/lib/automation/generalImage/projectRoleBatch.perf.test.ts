@@ -8,6 +8,7 @@ import {
   runRoleProgramPhoto,
   summarizeRoleProgramToneSet,
 } from './catalogueLayerRunner';
+import * as setSummaryMod from './catalogueSetSummary';
 import type { Raster } from './layerProgramTypes';
 import {
   generalImagePixelStringCacheBytes,
@@ -15,6 +16,7 @@ import {
 } from './pixelStringCache';
 import {
   prepareProjectRoleSample,
+  runProjectRoleMethodPhoto,
   synthesizeProjectRoleMethod,
 } from './projectMethodSynthesis';
 import {
@@ -22,6 +24,7 @@ import {
   type ProjectRoleBatchRow,
   type ProjectRolePhotoReader,
 } from './projectRoleBatch';
+import { buildCatalogueFramingRoleProgram } from './roleProgram';
 import { ROLE_PROGRAM_SCHEMA, type RoleProgram } from './roleProgramTypes';
 
 function syntheticProduct(width: number, height: number, productLuma: number): Raster {
@@ -90,8 +93,8 @@ const simpleProgram: RoleProgram = {
   policies: { personProtection: 'fail-closed', browserFallback: 'degrade' },
 };
 
-describe('rec-perfrole: tone-sync single read/atlas, >4.19 MP workingEdge, and pixelStringCache release', () => {
-  it('F3: reads each photo once, avoids repeated atlas builds, releases pixelStringCache, and matches baseline outputs <= 4.19 MP', async () => {
+describe('rec-perfrole: tiny-metadata tone pre-pass, >4.19 MP workingEdge, and pixelStringCache release', () => {
+  it('F3: preserves <= 4.19 MP byte-identity, caches only tiny metadata (0 rasters), and releases pixelStringCache', async () => {
     const smallSample = syntheticProduct(256, 256, 80);
     const sample = await prepareProjectRoleSample(toneProgram, {
       photoId: 'sample-0',
@@ -117,15 +120,22 @@ describe('rec-perfrole: tone-sync single read/atlas, >4.19 MP workingEdge, and p
       return { source: photos.get(photoId)!, peopleChecked: 'clear' };
     };
 
+    const exposureSpy = vi.spyOn(setSummaryMod, 'measureSourceExposureLog2');
+    let exposureCalls = 0;
     const rows: ProjectRoleBatchRow[] = [];
     const rasters: (Raster | null)[] = [];
     const sources: (Raster | null)[] = [];
     const t0 = performance.now();
-    await runProjectRoleBatch(method!, ['p1', 'p2', 'p3'], read, (row, raster, source) => {
-      rows.push(row);
-      rasters.push(raster);
-      sources.push(source);
-    });
+    try {
+      await runProjectRoleBatch(method!, ['p1', 'p2', 'p3'], read, (row, raster, source) => {
+        rows.push(row);
+        rasters.push(raster);
+        sources.push(source);
+      });
+      exposureCalls = exposureSpy.mock.calls.length;
+    } finally {
+      exposureSpy.mockRestore();
+    }
     const elapsedMs = performance.now() - t0;
     const retainedCacheBytes = generalImagePixelStringCacheBytes();
 
@@ -150,10 +160,12 @@ describe('rec-perfrole: tone-sync single read/atlas, >4.19 MP workingEdge, and p
     releaseGeneralImagePixelStringCache();
 
     console.log(
-      `[rec-perfrole F3] N=3 (2000x2000) set-median: elapsed=${elapsedMs.toFixed(1)}ms (${(elapsedMs / 3).toFixed(1)}ms/photo), readCalls=${readCalls}, retainedCacheBytes=${retainedCacheBytes}`,
+      `[rec-perfrole F3] N=3 (2000x2000) set-median: elapsed=${elapsedMs.toFixed(1)}ms (${(elapsedMs / 3).toFixed(1)}ms/photo), readCalls=${readCalls}, exposureCalls=${exposureCalls}, retainedCacheBytes=${retainedCacheBytes}`,
     );
 
-    expect(readCalls).toBe(3);
+    // Zero rasters held across passes (reads = 2N); tiny metadata avoids redundant Pass-2 source exposure scans (3 vs 6).
+    expect(readCalls).toBe(6);
+    expect(exposureCalls).toBe(3);
     expect(retainedCacheBytes).toBe(0);
   });
 
@@ -245,7 +257,7 @@ describe('rec-perfrole: tone-sync single read/atlas, >4.19 MP workingEdge, and p
     expect(generalImagePixelStringCacheBytes()).toBe(0);
   });
 
-  it('bounds pre-pass atlas work to one buildCataloguePartAtlas per photo on set-median batches', async () => {
+  it('Pass 1 never runs strictSubject or replacementAsset atlas binding during tone pre-pass', async () => {
     const smallPhotos = [
       syntheticProduct(256, 256, 70),
       syntheticProduct(256, 256, 100),
@@ -258,31 +270,32 @@ describe('rec-perfrole: tone-sync single read/atlas, >4.19 MP workingEdge, and p
     });
     const method = (await synthesizeProjectRoleMethod(toneProgram, [sample]))!;
 
-    let atlasCalls = 0;
+    const seenOptions: Array<{ strictSubject?: boolean; hasReplacementAsset: boolean }> = [];
     const origCreatePorts = runner.createFallbackCataloguePorts;
     const portsSpy = vi.spyOn(runner, 'createFallbackCataloguePorts').mockImplementation((...args) => {
       const base = origCreatePorts(...args);
       return {
         ...base,
         async buildAtlas(...atlasArgs) {
-          atlasCalls += 1;
+          seenOptions.push({
+            strictSubject: atlasArgs[2]?.strictSubject,
+            hasReplacementAsset: atlasArgs[2]?.replacementAsset !== undefined,
+          });
           return base.buildAtlas(...atlasArgs);
         },
       };
     });
     try {
-      let readCalls = 0;
       await runProjectRoleBatch(
         method,
         ['p0', 'p1', 'p2'],
-        async (id) => {
-          readCalls += 1;
-          return { source: smallPhotos[Number(id.slice(1))]!, peopleChecked: 'clear' };
-        },
+        async (id) => ({ source: smallPhotos[Number(id.slice(1))]!, peopleChecked: 'clear' }),
         () => {},
       );
-      expect(readCalls).toBe(3);
-      expect(atlasCalls).toBe(3);
+      expect(seenOptions).toHaveLength(6);
+      // First 3 calls are Pass 1 (non-strict, no replacementAsset); next 3 are Pass 2 (strict).
+      expect(seenOptions.slice(0, 3).every(o => !o.strictSubject && !o.hasReplacementAsset)).toBe(true);
+      expect(seenOptions.slice(3).every(o => o.strictSubject === true)).toBe(true);
     } finally {
       portsSpy.mockRestore();
       releaseGeneralImagePixelStringCache();
@@ -307,55 +320,6 @@ describe('rec-perfrole: tone-sync single read/atlas, >4.19 MP workingEdge, and p
       ports,
     });
     expect(seenEdges).toEqual([undefined]);
-    releaseGeneralImagePixelStringCache();
-  });
-
-  it('enforces the 64 MiB source byte cap on larger batches while keeping outputs byte-identical', async () => {
-    const smallSample = syntheticProduct(256, 256, 80);
-    const sample = await prepareProjectRoleSample(toneProgram, {
-      photoId: 'sample-cap',
-      source: smallSample,
-      peopleChecked: 'clear',
-    });
-    const method = (await synthesizeProjectRoleMethod(toneProgram, [sample]))!;
-
-    // 5 photos x 2000x2000 RGBA (16,000,000 B each = 80,000,000 B > 64 MiB = 67,108,864 B):
-    // First 4 (64,000,000 B <= 64 MiB) stay cached; the 5th is dropped after Pass 1 and re-read in Pass 2.
-    const ids = ['c1', 'c2', 'c3', 'c4', 'c5'];
-    const lumas = [70, 85, 100, 115, 130];
-    const photos = new Map<string, Raster>(ids.map((id, idx) => [id, syntheticProduct(2000, 2000, lumas[idx]!)]));
-    const perPhotoReads = new Map<string, number>();
-    let totalReads = 0;
-    const read: ProjectRolePhotoReader = async (photoId) => {
-      totalReads += 1;
-      perPhotoReads.set(photoId, (perPhotoReads.get(photoId) ?? 0) + 1);
-      return { source: photos.get(photoId)!, peopleChecked: 'clear' };
-    };
-
-    const rows: ProjectRoleBatchRow[] = [];
-    const rasters: (Raster | null)[] = [];
-    await runProjectRoleBatch(method, ids, read, (row, raster) => {
-      rows.push(row);
-      rasters.push(raster);
-    });
-
-    expect(totalReads).toBe(6);
-    expect(perPhotoReads.get('c1')).toBe(1);
-    expect(perPhotoReads.get('c4')).toBe(1);
-    expect(perPhotoReads.get('c5')).toBe(2);
-    expect(generalImagePixelStringCacheBytes()).toBe(0);
-
-    // The 5th (re-read) photo still matches a direct strict render with the run's setSummary.
-    const direct5 = await runRoleProgramPhoto({
-      photoId: 'c5',
-      source: photos.get('c5')!,
-      template: toneProgram,
-      strictProjectMethod: true,
-      peopleChecked: 'clear',
-      setSummary: rows[4]!.setSummary,
-    });
-    expect(rasters[4]).not.toBeNull();
-    expect(await sha256Bytes(rasters[4]!.data)).toBe(direct5.outputSha256);
     releaseGeneralImagePixelStringCache();
   });
 
@@ -384,21 +348,14 @@ describe('rec-perfrole: tone-sync single read/atlas, >4.19 MP workingEdge, and p
     expect(generalImagePixelStringCacheBytes()).toBe(0);
   });
 
-  it('never reuses a tone pre-pass entry if the Raster object identity differs', async () => {
-    const basePorts = createFallbackCataloguePorts('browser-only');
-    let buildCalls = 0;
-    const ports = {
-      ...basePorts,
-      buildAtlas(...args: Parameters<typeof basePorts.buildAtlas>) {
-        buildCalls += 1;
-        return basePorts.buildAtlas(...args);
-      },
-    };
+  it('reuses tiny tone metadata only when sourceSha256 matches (single-use) and recomputes if bytes differ', async () => {
+    const ports = createFallbackCataloguePorts('browser-only');
     const r1 = syntheticProduct(256, 256, 70);
     const r2 = syntheticProduct(256, 256, 100);
     const r3 = syntheticProduct(256, 256, 130);
-    const r1Clone: Raster = { width: r1.width, height: r1.height, data: r1.data.slice() };
-    await summarizeRoleProgramToneSet(
+    const r1Different = syntheticProduct(256, 256, 160);
+    const r2FreshCopy: Raster = { width: r2.width, height: r2.height, data: r2.data.slice() };
+    const summary = await summarizeRoleProgramToneSet(
       toneProgram,
       ports,
       3,
@@ -408,43 +365,172 @@ describe('rec-perfrole: tone-sync single read/atlas, >4.19 MP workingEdge, and p
         { photoId: 'p3', source: r3 },
       ],
       undefined,
-      { cacheOnPorts: true, strictProjectMethod: true },
+      { cacheOnPorts: true },
     );
-    expect(buildCalls).toBe(3);
 
-    // Passing a cloned (distinct reference) Raster for p1 must NOT hit the pre-pass cache.
-    await runRoleProgramPhoto({
-      photoId: 'p1',
-      source: r1Clone,
-      template: toneProgram,
-      strictProjectMethod: true,
-      peopleChecked: 'clear',
-      ports,
-    });
-    expect(buildCalls).toBe(4);
+    const exposureSpy = vi.spyOn(setSummaryMod, 'measureSourceExposureLog2');
+    try {
+      // Different bytes for p1 (different sourceSha256): MUST NOT reuse p1's Pass-1 exposure.
+      const res1 = await runRoleProgramPhoto({
+        photoId: 'p1',
+        source: r1Different,
+        template: toneProgram,
+        strictProjectMethod: true,
+        peopleChecked: 'clear',
+        setSummary: summary,
+        ports,
+      });
+      const direct1 = await runRoleProgramPhoto({
+        photoId: 'p1',
+        source: r1Different,
+        template: toneProgram,
+        strictProjectMethod: true,
+        peopleChecked: 'clear',
+        setSummary: summary,
+      });
+      expect(res1.outputSha256).toBe(direct1.outputSha256);
 
-    // Passing the exact Raster reference for p2 hits the pre-pass cache once (buildCalls stays 4).
-    await runRoleProgramPhoto({
-      photoId: 'p2',
-      source: r2,
-      template: toneProgram,
-      strictProjectMethod: true,
-      peopleChecked: 'clear',
-      ports,
-    });
-    expect(buildCalls).toBe(4);
+      // Fresh copy of p2 with identical bytes (same sourceSha256): hits tiny metadata once (skips source exposure scan).
+      exposureSpy.mockClear();
+      await runRoleProgramPhoto({
+        photoId: 'p2',
+        source: r2FreshCopy,
+        template: toneProgram,
+        strictProjectMethod: true,
+        peopleChecked: 'clear',
+        setSummary: summary,
+        ports,
+      });
+      const callsOnHit = exposureSpy.mock.calls.length;
 
-    // A second call for p2 must rebuild because entries are single-use.
-    await runRoleProgramPhoto({
-      photoId: 'p2',
-      source: r2,
-      template: toneProgram,
-      strictProjectMethod: true,
-      peopleChecked: 'clear',
-      ports,
-    });
-    expect(buildCalls).toBe(5);
-    runner.clearCatalogueTonePrepassCache(ports);
-    releaseGeneralImagePixelStringCache();
+      // Second call for p2: entry was consumed (single-use), so source exposure is measured again (+1 call).
+      exposureSpy.mockClear();
+      await runRoleProgramPhoto({
+        photoId: 'p2',
+        source: r2FreshCopy,
+        template: toneProgram,
+        strictProjectMethod: true,
+        peopleChecked: 'clear',
+        setSummary: summary,
+        ports,
+      });
+      const callsOnMiss = exposureSpy.mock.calls.length;
+      expect(callsOnHit).toBe(0);
+      expect(callsOnMiss).toBe(1);
+    } finally {
+      exposureSpy.mockRestore();
+      runner.clearCatalogueTonePrepassCache(ports);
+      releaseGeneralImagePixelStringCache();
+    }
   });
+});
+
+function reviewPhoto(width: number, height: number, luma = 80): Raster {
+  const data = new Uint8Array(width * height * 4).fill(250);
+  for (let y = Math.round(height * 0.2); y < Math.round(height * 0.8); y++) {
+    for (let x = Math.round(width * 0.25); x < Math.round(width * 0.7); x++) {
+      data.set([luma, luma + 24, luma + 60, 255], (y * width + x) * 4);
+    }
+  }
+  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  return { width, height, data };
+}
+
+describe('Fix round 1: review findings 1, 2, 3', () => {
+  it('Finding 1 (Test A): <=4.19 MP photo framed onto a >4.19 MP canvas with post layers matches main output', async () => {
+    const framing = buildCatalogueFramingRoleProgram({
+      name: 'Big square',
+      width: 2200,
+      height: 2200,
+      margin: 0.08,
+      removeCornerMarks: false,
+    });
+    const postTone = {
+      id: 'tone',
+      kind: 'adjust',
+      intent: 'Darken.',
+      where: { role: 'subject' },
+      node: { type: 'exposure', params: { exposure: -0.25, blackLevel: 0 } },
+    } as const;
+    const template: RoleProgram = { ...framing, pre: [], post: [postTone] };
+    const source = reviewPhoto(1600, 1400); // 2.24 MP <= 4.19 MP
+    const result = await runRoleProgramPhoto({
+      photoId: 'a',
+      source,
+      template,
+      strictProjectMethod: true,
+      personMask: null,
+    });
+    releaseGeneralImagePixelStringCache();
+    expect(result.measurement.outputWidth).toBe(2200);
+    expect(result.measurement.outputHeight).toBe(2200);
+    expect(result.verdict.state).toBe('clean');
+    expect(result.measurement.outsideMatteMaxDelta).toBe(0);
+    // Exact main (7ba887634d48) outputSha256 for this <=4.19 MP source framed to 2200x2200 with post exposure.
+    expect(result.outputSha256).toBe('4d02a63b47bfdc372c1d9747b7dd4e7cbc560f5e2098b5277e1d213d7516c1fb');
+  }, 240_000);
+
+  it('Finding 2 (Test B): transient Pass-1 read failure is re-read and rendered in Pass 2 like main', async () => {
+    const sample = await prepareProjectRoleSample(toneProgram, {
+      photoId: 's',
+      source: reviewPhoto(256, 256),
+      peopleChecked: 'clear',
+    });
+    const method = (await synthesizeProjectRoleMethod(toneProgram, [sample]))!;
+    const photos = new Map<string, Raster>([
+      ['p1', reviewPhoto(300, 300, 70)],
+      ['p2', reviewPhoto(300, 300, 100)],
+      ['p3', reviewPhoto(300, 300, 130)],
+      ['p4', reviewPhoto(300, 300, 90)],
+    ]);
+    let failedOnce = false;
+    const read: ProjectRolePhotoReader = async (id) => {
+      if (id === 'p2' && !failedOnce) {
+        failedOnce = true;
+        throw new Error('busy');
+      }
+      return { source: photos.get(id)!, peopleChecked: 'clear' };
+    };
+    const rows: ProjectRoleBatchRow[] = [];
+    await runProjectRoleBatch(method, ['p1', 'p2', 'p3', 'p4'], read, (row) => {
+      rows.push(row);
+    });
+    const p2 = rows.find(r => r.photoId === 'p2')!;
+    expect(p2.confidence.tier).toBe('auto-pass');
+    expect(p2.confidence.reasons).toEqual([]);
+    expect(p2.output).not.toBeNull();
+    const direct = await runProjectRoleMethodPhoto(method, {
+      photoId: 'p2',
+      source: photos.get('p2')!,
+      peopleChecked: 'clear',
+      setSummary: p2.setSummary,
+    });
+    expect(direct.raster).not.toBeNull();
+    expect(p2.output!.outputDigest).toBe(direct.raster ? direct.outputDigest : '');
+    releaseGeneralImagePixelStringCache();
+  }, 120_000);
+
+  it('Finding 3 (Test C): tone pre-pass retains zero source rasters and zero full-res atlases across passes', async () => {
+    const sample = await prepareProjectRoleSample(toneProgram, {
+      photoId: 's',
+      source: reviewPhoto(256, 256),
+      peopleChecked: 'clear',
+    });
+    const method = (await synthesizeProjectRoleMethod(toneProgram, [sample]))!;
+    const ids = Array.from({ length: 20 }, (_, i) => `q${i}`);
+    const photos = new Map(ids.map((id, i) => [id, reviewPhoto(1024, 1024, 60 + i * 3)]));
+    let reads = 0;
+    const read: ProjectRolePhotoReader = async (id) => {
+      reads += 1;
+      const src = photos.get(id)!;
+      return { source: { width: src.width, height: src.height, data: src.data.slice() }, peopleChecked: 'clear' };
+    };
+    await runProjectRoleBatch(method, ids, read, () => {});
+    const reusedFromPass1 = 2 * ids.length - reads;
+    console.log(
+      `[rec-perfrole Fix1 C] N=${ids.length} x 4 MiB: reads=${reads}, rastersHeldAcrossPasses=${reusedFromPass1}`,
+    );
+    expect(reusedFromPass1).toBe(0);
+    expect(generalImagePixelStringCacheBytes()).toBe(0);
+  }, 240_000);
 });
