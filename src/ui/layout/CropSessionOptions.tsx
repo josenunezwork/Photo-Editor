@@ -89,7 +89,7 @@ export function CropSessionOptions({ restart }: { restart: () => void }) {
   const button = GHOST_OPTION_BUTTON_CLASS;
   const showReason = session.custom && (invalid.width || invalid.height);
   return <div className="flex shrink-0 items-center gap-2">
-    <button aria-pressed={session.custom} className={button} onClick={() => update({ custom: !session.custom })} type="button">{COPY.custom}</button>
+    <button aria-pressed={session.custom} className={button} onClick={() => { setInvalid({ width: false, height: false }); update({ custom: !session.custom }); }} type="button">{COPY.custom}</button>
     {session.custom ? <>
       <CustomAspectInput
         errorId={errorId}
