@@ -285,7 +285,8 @@ describe('MenuBar menu tree', () => {
     for (const menu of menus.values()) visit(menu.items);
     expect(previewed.sort()).toEqual([
       'Auto Levels', 'Auto Color', 'Auto Contrast', 'Auto White Balance',
-      ...OP_DEFINITIONS.filter(op => op.type !== '3d-lut').map(op => op.label),
+      // MenuBar shows 'Scanlines (CRT)' as 'CRT Scanlines' (no parenthesised acronyms in menu labels).
+      ...OP_DEFINITIONS.filter(op => op.type !== '3d-lut').map(op => (op.label === 'Scanlines (CRT)' ? 'CRT Scanlines' : op.label)),
     ].sort());
   });
 
