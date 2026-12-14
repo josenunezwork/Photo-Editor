@@ -48,6 +48,9 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
   readonly onSaved: (name: string) => void;
 }) {
   const nameId = useId();
+  const nameRequiredId = useId();
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const [attempt, setAttempt] = useState(0);
   const [name, setName] = useState(offer.settings.name.slice(0, 80));
   const [prepared, setPrepared] = useState<PreparedLook | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -100,7 +103,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
       if (!abort.signal.aborted) setMessage(error instanceof Error && error.message === COPY.changed ? COPY.changed : COPY.readFailed);
     });
     return () => abort.abort();
-  }, [isCurrent, offer.settings, pickKey, project, samples]);
+  }, [attempt, isCurrent, offer.settings, pickKey, project, samples]);
 
   const save = async () => {
     const signal = lifetime.current?.signal;
@@ -110,6 +113,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
     if (!canSave || !prepared || !name.trim() || savingRef.current) return;
     if (!authorized(project)) { setMessage(COPY.changed); return; }
     savingRef.current = true;
+    let closed = false;
     setSaving(true);
     setMessage(null);
     try {
@@ -127,6 +131,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
         savedAt: Date.now(),
       });
       if (saved.status === 'saved' || saved.status === 'existing') {
+        closed = true;
         if (!signal?.aborted) onSaved(proof.context.version.definition.name);
       } else if (!signal?.aborted) {
         setMessage(saved.status === 'stale' || saved.status === 'project-missing' ? COPY.changed
@@ -136,16 +141,25 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
       if (!signal?.aborted) setMessage(COPY.failed);
     } finally {
       savingRef.current = false;
-      if (!signal?.aborted) setSaving(false);
+      if (!signal?.aborted) {
+        setSaving(false);
+        // The save ended with a message rather than closing: put focus back on Save if it fell to the page.
+        const active = globalThis.document?.activeElement;
+        if (!closed && (!active || active === globalThis.document.body)) saveButtonRef.current?.focus();
+      }
     }
   };
 
   const close = () => { if (!savingRef.current) onClose(); };
+  const nameBlank = !name.trim();
+  const saveOff = !canSave || nameBlank || saving;
+  const retryPrepare = () => { setAttempt(current => current + 1); saveButtonRef.current?.focus(); };
   return <Dialog open title={COPY.title} description={COPY.review(offer.settings.size, samples.length)} dismissable={!saving}
     showCloseButton={!saving} surfaceWidthClass="w-[min(920px,calc(100vw-32px))]" onOpenChange={open => { if (!open) close(); }}
     footer={<>
       <button type="button" className={ASK_CONTROL_CLASS} disabled={saving} onClick={close}>{COPY.cancel}</button>
-      <button type="button" className={ASK_PRIMARY_CLASS} disabled={!canSave || !name.trim() || saving} onClick={() => void save()}>
+      <button ref={saveButtonRef} type="button" className={`${ASK_PRIMARY_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-ask-action`} aria-disabled={saveOff}
+        aria-describedby={nameBlank && !saving ? nameRequiredId : undefined} onClick={() => void save()}>
         {saving ? COPY.saving : COPY.acceptAndSave}
       </button>
     </>}>
@@ -155,6 +169,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
         <input id={nameId} className="focus-ring rounded border border-border bg-input px-2 py-1.5" maxLength={80}
           value={name} onChange={event => setName(event.currentTarget.value)} disabled={saving} />
       </label>
+      {nameBlank && !saving ? <p id={nameRequiredId} className="text-[12px] text-secondary">{COPY.nameRequired}</p> : null}
       {candidates.length > ASK_SET_LOOK_MIN_SAMPLES ? <fieldset className="grid gap-1 text-[12px]" disabled={saving}>
         <legend className="mb-1">{COPY.pickLegend} <span className="text-secondary">{COPY.pickCount(picked.length)}</span></legend>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -170,7 +185,10 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
         {picked.length >= 5 ? <p className="text-secondary">{COPY.pickFull}</p> : null}
         {picked.length < ASK_SET_LOOK_MIN_SAMPLES ? <p role="status">{COPY.pickTooFew}</p> : null}
       </fieldset> : null}
-      {message ? <p role="status" className="text-[12px]">{message}</p> : null}
+      {message ? <div className="flex flex-wrap items-center gap-2">
+        <p role="status" className="text-[12px]">{message}</p>
+        {message === COPY.readFailed ? <button type="button" className={ASK_CONTROL_CLASS} onClick={retryPrepare}>{COPY.retryPrepare}</button> : null}
+      </div> : null}
       {prepared?.pickKey === pickKey ? <>
         {!canSave ? <p role="status" className="text-[12px]">{COPY.checksFailed}</p> : null}
         <ul className="grid gap-2 md:grid-cols-3">

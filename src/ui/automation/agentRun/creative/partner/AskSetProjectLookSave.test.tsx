@@ -54,7 +54,7 @@ it('tries the default three, then reruns on the photos the person swapped in', a
     settings: { name: 'Look', request: 'r', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 32, height: 32 } },
   }} /></TooltipProvider>);
   const accept = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave });
-  await waitFor(() => expect(accept.disabled).toBe(false));
+  await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('false'));
   expect(tried).toEqual([['a', 'b', 'c']]);
 
   fireEvent.change(screen.getByRole('combobox', { name: COPY.swapWith('b') }), { target: { value: 'e' } });
@@ -68,7 +68,7 @@ it('tries the default three, then reruns on the photos the person swapped in', a
   fireEvent.click(screen.getByRole('checkbox', { name: 'a' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'c' }));
   expect(await screen.findByText(COPY.pickTooFew)).toBeTruthy();
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave }).getAttribute('aria-disabled')).toBe('true');
 });
 
 it('drops an old read error when a swapped sample reruns, and shows preparing until the trials land', async () => {
@@ -90,7 +90,7 @@ it('drops an old read error when a swapped sample reruns, and shows preparing un
   expect(screen.queryByText(COPY.readFailed)).toBeNull();
   expect(screen.getByText(COPY.preparing)).toBeTruthy();
   release();
-  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave }).disabled).toBe(false));
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave }).getAttribute('aria-disabled')).toBe('false'));
   expect(screen.queryByText(COPY.readFailed)).toBeNull();
   expect(screen.queryByText(COPY.preparing)).toBeNull();
 });
