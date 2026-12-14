@@ -468,15 +468,25 @@ describe('ProjectPanel', () => {
       fidelity: 'editable',
       projectId: 'project-1',
     }));
-    expect((add as HTMLButtonElement).disabled).toBe(true);
+    expect((add as HTMLButtonElement).disabled).toBe(false);
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    expect(window.document.activeElement).toBe(add);
+    expect(add.getAttribute('aria-label')).toContain(PROJECT_BUSY_REFUSAL);
+    await user.click(add);
+    expect(mocks.addCurrentDocument).toHaveBeenCalledTimes(1);
     const refusedOpen = screen.getByRole('button', { name: 'Open Hero retouch.psd — ' + PROJECT_BUSY_REFUSAL });
     expect(refusedOpen.getAttribute('aria-disabled')).toBe('true');
     await user.click(refusedOpen);
     expect(actions.openLibrarySnapshotInTab).not.toHaveBeenCalled();
-    expect((screen.getByRole('button', { name: 'Export all documents in Campaign — ' + PROJECT_BUSY_REFUSAL }) as HTMLButtonElement).disabled).toBe(true);
+    const refusedExport = screen.getByRole('button', { name: 'Export all documents in Campaign — ' + PROJECT_BUSY_REFUSAL }) as HTMLButtonElement;
+    expect(refusedExport.disabled).toBe(false);
+    expect(refusedExport.getAttribute('aria-disabled')).toBe('true');
+    await user.click(refusedExport);
+    expect(mocks.downloadBlob).not.toHaveBeenCalled();
+    expect(window.document.activeElement).toBe(refusedExport);
 
     act(() => resolveAdd?.(snapshotRef({ id: 'new-ref', title: 'Current edit' })));
-    await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(add.getAttribute('aria-disabled')).toBeNull());
     expect(actions.showToast).toHaveBeenCalledWith('Added “Current edit” to Campaign.', 'success');
   });
 
