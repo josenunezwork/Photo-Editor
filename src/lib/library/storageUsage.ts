@@ -12,6 +12,16 @@
  */
 
 import { formatBytes } from '@/lib/document/documentStats';
+import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+
+/**
+ * True in the desktop app, where projects live in the app's local storage on this Mac rather than
+ * in a web browser origin that may evict them. Tests the capability (a host offering any desktop
+ * section), matching `savesGoStraightToDownloads`.
+ */
+function storesProjectsInDesktopApp(host: PlatformHost = getPlatformHost()): boolean {
+  return Object.entries(host).some(([section, value]) => section !== 'window' && value !== null);
+}
 
 /** A feature-detected browser storage snapshot, or `null` when unsupported. */
 export interface BrowserStorageEstimate {
@@ -94,23 +104,51 @@ export async function requestBrowserStoragePersistence(): Promise<boolean> {
 
 /**
  * What the product may truthfully say about Library storage. "Durable" was a
- * guarantee the app never requested (H8-3); these two sentences are the two
- * states {@link browserStoragePersisted} can actually report. The honest register
- * is "your browser can clear this", never "your work is at risk".
+ * guarantee the app never requested (H8-3); on the web these sentences reflect
+ * the two states {@link browserStoragePersisted} can actually report, and the
+ * honest register is "your browser can clear this", never "your work is at
+ * risk". In the desktop app, projects are stored on this Mac, so every getter
+ * checks the installed platform host per read.
  */
 export const LIBRARY_STORAGE_COPY = Object.freeze({
-  bestEffort:
-    'Projects are named collections of your documents, saved in this browser on this device. Your browser can clear that storage if space runs low, so keep a file copy of anything you cannot lose.',
-  persisted:
-    'Projects are named collections of your documents, saved in this browser on this device. This browser has agreed to keep that storage, so it will not be cleared to make space.',
+  get bestEffort(): string {
+    return storesProjectsInDesktopApp()
+      ? 'Projects are named collections of your documents, stored on this Mac.'
+      : 'Projects are named collections of your documents, saved in this browser on this device. Your browser can clear that storage if space runs low, so keep a file copy of anything you cannot lose.';
+  },
+  get persisted(): string {
+    return storesProjectsInDesktopApp()
+      ? 'Projects are named collections of your documents, stored on this Mac.'
+      : 'Projects are named collections of your documents, saved in this browser on this device. This browser has agreed to keep that storage, so it will not be cleared to make space.';
+  },
   /** Dock-tooltip fragment: appended after "N saved projects". No terminal period. */
-  dockFragment: ' — named collections of documents, saved in this browser',
+  get dockFragment(): string {
+    return storesProjectsInDesktopApp()
+      ? ' — named collections of documents, stored on this Mac'
+      : ' — named collections of documents, saved in this browser';
+  },
   keepLabel: 'Keep on This Device',
-  keepDescription: 'Ask this browser not to clear your projects when space runs low',
+  get keepDescription(): string {
+    return storesProjectsInDesktopApp()
+      ? 'Projects are stored on this Mac'
+      : 'Ask this browser not to clear your projects when space runs low';
+  },
   /** The hub's icon control names itself in its tooltip: label, then what it does. */
-  keepTooltip: 'Keep on This Device: ask this browser not to clear your projects when space runs low',
-  keepGranted: 'This browser will keep your projects.',
-  keepRefused: 'This browser did not grant persistent storage. Your projects are still here, and the browser may still clear them if space runs low.',
+  get keepTooltip(): string {
+    return storesProjectsInDesktopApp()
+      ? 'Keep on This Device: projects are stored on this Mac'
+      : 'Keep on This Device: ask this browser not to clear your projects when space runs low';
+  },
+  get keepGranted(): string {
+    return storesProjectsInDesktopApp()
+      ? 'Your projects are stored on this Mac.'
+      : 'This browser will keep your projects.';
+  },
+  get keepRefused(): string {
+    return storesProjectsInDesktopApp()
+      ? 'Could not update storage persistence. Your projects are still stored on this Mac.'
+      : 'This browser did not grant persistent storage. Your projects are still here, and the browser may still clear them if space runs low.';
+  },
 });
 
 /** Display metadata for the device-storage meter, mirroring `HistoryMemoryUsageMeta`. */
@@ -135,12 +173,14 @@ export function storageMeterMeta(usageBytes: number, quotaBytes: number): Storag
   const usageLabel = formatBytes(usage);
   const quotaLabel = formatBytes(quota);
 
+  const storageLabel = storesProjectsInDesktopApp() ? 'Saved on this Mac' : 'GIMPshop browser storage';
+
   return {
     percent,
     percentLabel,
     usageLabel,
     quotaLabel,
-    ariaLabel: `GIMPshop browser storage, ${usageLabel} of ${quotaLabel} (${percentLabel})`,
+    ariaLabel: `${storageLabel}, ${usageLabel} of ${quotaLabel} (${percentLabel})`,
   };
 }
 

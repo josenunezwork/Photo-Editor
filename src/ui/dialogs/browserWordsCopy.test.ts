@@ -55,7 +55,7 @@ describe('close, save-as and export words', () => {
     const words = allWords();
     expect(words).toEqual([
       'Copy saved to Downloads. Check that it arrived before closing.',
-      'Check that the file arrived in your Downloads folder. The editor cannot confirm its arrival.',
+      'Saved to Downloads.',
       'Saved “a.gimpshop” to Downloads.',
       'Saving “a.gimpshop” to Downloads could not be confirmed. It may already be in your Downloads folder.',
       'Check your Downloads folder before choosing a retry. This file may already have been saved; retrying can save a duplicate.',

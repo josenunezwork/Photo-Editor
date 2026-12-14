@@ -1,6 +1,7 @@
 import { formatBytes } from '@/lib/document/documentStats';
 import type { ProjectSaveAttempt, ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import type { ProjectSaveOutcome } from '@/lib/project/projectSaveOutcome';
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 export const PROJECT_SAVE_DETAILS_COPY = {
   title: 'Project Save Details',
@@ -26,12 +27,25 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   missingReceipt: 'The app couldn’t confirm this save finished. A failed write may still have changed the opened file. Check the file before saving again.',
   completeWithoutReceipt: 'Save finished, but the app couldn’t confirm the file was written. Check the file before saving again.',
   needsReview: 'The editor could not finish every save step. Review its state before saving again or closing the document.',
-  browserCaveat: 'Check that the file arrived in your Downloads folder. The editor cannot confirm its arrival.',
-  repeatDownload: 'Another Save may request another copy. Check your Downloads folder before continuing.',
+  /** Read per use: the desktop app writes the file itself, a browser owns its downloads. */
+  get browserCaveat(): string {
+    return savesGoStraightToDownloads()
+      ? 'Saved to Downloads.'
+      : 'Check that the file arrived in your Downloads folder. The editor cannot confirm its arrival.';
+  },
+  get repeatDownload(): string {
+    return savesGoStraightToDownloads()
+      ? 'Another Save may save another copy. Check your Downloads folder before continuing.'
+      : 'Another Save may request another copy. Check your Downloads folder before continuing.';
+  },
   repeatDisk: 'Another Save may update the opened file again. Check the file before continuing.',
   acknowledge: 'I checked the file or my Downloads folder',
   saveAgainGated: 'Tick the box above first',
-  copyRecovery: 'Save Project As downloads a copy and may switch Save to browser downloads, ending updates to the opened file even if the editor cannot finish every step.',
+  get copyRecovery(): string {
+    return savesGoStraightToDownloads()
+      ? 'Save Project As saves a copy to Downloads and may switch Save to your Downloads folder, ending updates to the opened file even if the editor cannot finish every step.'
+      : 'Save Project As downloads a copy and may switch Save to browser downloads, ending updates to the opened file even if the editor cannot finish every step.';
+  },
   save: 'Save Current Document',
   saveAgain: 'Save Again',
   saving: 'Saving…',
@@ -71,13 +85,19 @@ export const PROJECT_SAVE_DETAILS_COPY = {
     : destination.kind === 'download'
       ? 'Save targets your Downloads folder.'
       : destination.kind === 'correspondence-review'
-        ? 'This file can’t be saved in place any more. Use Save Project As to download a copy.'
+        ? (savesGoStraightToDownloads()
+          ? 'This file can’t be saved in place any more. Use Save Project As to save a copy.'
+          : 'This file can’t be saved in place any more. Use Save Project As to download a copy.')
         : 'Open or create a document to save a project',
   delivery: (outcome: Readonly<ProjectSaveOutcome>): string => outcome.delivery === 'on-disk'
     ? `Saved “${outcome.fileName}” on disk.`
     : outcome.delivery === 'download-requested'
-      ? `Sent “${outcome.fileName}” to your Downloads folder.`
-      : `The download for “${outcome.fileName}” could not be confirmed. It may already have reached your Downloads folder.`,
+      ? (savesGoStraightToDownloads()
+        ? `Saved “${outcome.fileName}” to Downloads.`
+        : `Sent “${outcome.fileName}” to your Downloads folder.`)
+      : savesGoStraightToDownloads()
+        ? `Saving “${outcome.fileName}” to Downloads could not be confirmed. It may already be in your Downloads folder.`
+        : `The download for “${outcome.fileName}” could not be confirmed. It may already have reached your Downloads folder.`,
   result: (attempt: Readonly<ProjectSaveAttempt>): string => attempt.pending
     ? 'Saving is still in progress.'
     : attempt.rejected ? 'Save ended with an error.'

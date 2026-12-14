@@ -30,21 +30,25 @@ describe('SaveProjectAsDialog button words', () => {
 });
 
 function renderDialog({
+  copyReason,
   fileName = 'Untitled',
   isCurrentVisit = () => true,
   onFileNameChange = vi.fn(),
   onOpenChange = vi.fn(),
   onSubmit = vi.fn(async () => true),
+  projectCopy,
 }: Partial<Parameters<typeof SaveProjectAsDialog>[0]> = {}) {
   render(
     <TooltipProvider>
       <SaveProjectAsDialog
+        copyReason={copyReason}
         fileName={fileName}
         isCurrentVisit={isCurrentVisit}
         onFileNameChange={onFileNameChange}
         onOpenChange={onOpenChange}
         onSubmit={onSubmit}
         open
+        projectCopy={projectCopy}
       />
     </TooltipProvider>,
   );
@@ -285,5 +289,109 @@ describe('Save Project As receipt ownership', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
     fireEvent.submit(screen.getByRole('textbox', { name: SAVE_PROJECT_AS_DIALOG_COPY.fileName }).closest('form')!);
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SaveProjectAsDialog platform words', () => {
+  const desktopHost = {
+    ...webPlatformHost,
+    files: { reveal: async () => undefined },
+  } as unknown as Parameters<typeof installPlatformHost>[0];
+
+  it('keeps browser download wording on the web', async () => {
+    const user = userEvent.setup();
+    installPlatformHost(webPlatformHost);
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote).toBe(
+      'Download an editable .gimpshop file. The photo in your project keeps its current version.',
+    );
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote).toBe(
+      'Download the open photo as an editable .gimpshop file.',
+    );
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.newProjectCopyVisit).toBe(
+      'Choose Save a Copy as File again to request another download.',
+    );
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.browserCaveat).toBe(
+      'Check that the file arrived in your browser downloads. The browser owns the copy, and the editor cannot confirm its arrival.',
+    );
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.newVisit).toBe(
+      'To request another copy, open Save Project As again.',
+    );
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.copyNote).toBe(
+      'This downloads a copy, and Save stops updating any file on this device that this document was opened from.',
+    );
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.savingStatus).toBe(
+      'Preparing project copy for download…',
+    );
+
+    const receipt: ProjectSaveOutcome = {
+      fileName: 'hero.gimpshop',
+      delivery: 'download-requested',
+      editorCompletion: 'complete',
+    };
+    const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
+      onOutcome(receipt);
+      return true;
+    });
+    renderDialog({ fileName: 'hero.gimpshop', onSubmit, projectCopy: true });
+    expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Save Copy as Download' }));
+    expect(await screen.findByText(SAVE_PROJECT_AS_DIALOG_COPY.browserCaveat)).toBeTruthy();
+    expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.newProjectCopyVisit)).toBeTruthy();
+  });
+
+  it('uses desktop save wording with no arrival-confirmation or download-request prose', async () => {
+    const user = userEvent.setup();
+    installPlatformHost(desktopHost);
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote).toBe(
+      'Save an editable copy as a .gimpshop file. The photo in your project keeps its current version.',
+    );
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote).toBe(
+      'Save the open photo as an editable .gimpshop file.',
+    );
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.newProjectCopyVisit).toBe(
+      'Choose Save a Copy as File again to save another copy.',
+    );
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.browserCaveat).toBe('Saved to Downloads.');
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.newVisit).toBe(
+      'To save another copy, open Save Project As again.',
+    );
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.copyNote).toBe(
+      'This saves a copy to Downloads, and Save stops updating any file on this device that this document was opened from.',
+    );
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.savingStatus).toBe('Preparing project copy…');
+
+    const desktopStrings = [
+      SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote,
+      SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote,
+      SAVE_PROJECT_AS_DIALOG_COPY.newProjectCopyVisit,
+      SAVE_PROJECT_AS_DIALOG_COPY.browserCaveat,
+      SAVE_PROJECT_AS_DIALOG_COPY.newVisit,
+      SAVE_PROJECT_AS_DIALOG_COPY.copyNote,
+      SAVE_PROJECT_AS_DIALOG_COPY.savingStatus,
+    ];
+    for (const line of desktopStrings) {
+      expect(line, line).not.toMatch(/browser|confirm its arrival|request another download/iu);
+    }
+
+    const receipt: ProjectSaveOutcome = {
+      fileName: 'hero.gimpshop',
+      delivery: 'download-requested',
+      editorCompletion: 'complete',
+    };
+    const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
+      onOutcome(receipt);
+      return true;
+    });
+    renderDialog({ fileName: 'hero.gimpshop', onSubmit, projectCopy: true });
+    expect(
+      screen.getByText('Save an editable copy as a .gimpshop file. The photo in your project keeps its current version.'),
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Save Copy' }));
+    expect(await screen.findByText('Saved to Downloads.')).toBeTruthy();
+    expect(screen.getByText('Choose Save a Copy as File again to save another copy.')).toBeTruthy();
+    expect(screen.queryByText(/cannot confirm its arrival/iu)).toBeNull();
+    expect(screen.queryByText(/request another download/iu)).toBeNull();
   });
 });
