@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "381aa72c71da466e8131279793cef18f755fbddb",
-  "editorRevision": "381aa72c71da466e8131279793cef18f755fbddb",
+  "qualifiedBase": "3a308b2a21a2d22c623e9d8299af7e2a96ff1f20",
+  "editorRevision": "3a308b2a21a2d22c623e9d8299af7e2a96ff1f20",
   "files": [
     {
       "path": "index.html",
@@ -7841,8 +7841,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationCopy.ts",
-      "sha256": "62c9fe939e58e8df766a0dfebadf4eadead55293115e4d5a273c4653cc80070d",
-      "bytes": 13190
+      "sha256": "9c54eebf20994668a9c02852529bf63f24d621e9eb68d1e6ecbc01a6f7c8eac7",
+      "bytes": 12773
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationFixtures.ts",
@@ -17426,8 +17426,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationSheet.tsx",
-      "sha256": "adad36319b4faa2efd6f3a85d719f9b9eac0dd2f1a7caecf529a5491ddf9115e",
-      "bytes": 40227
+      "sha256": "584fbe57936aa7857344116813e3d2a79b99d67bf628fc804bd98c73d20c3a3d",
+      "bytes": 38570
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedSteerAskCard.tsx",
@@ -17841,8 +17841,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "7342bcd3e03cbd437394b363dd9279092eb3d0c21bfa9e6a5e9d70382f2e97ec",
-      "bytes": 235150
+      "sha256": "a850ed9d2dcb8a07b3a48d8ad4dc22679d6f7fbbafebc9a08a71509cc31fe5d8",
+      "bytes": 234417
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -19301,8 +19301,8 @@
     },
     {
       "path": "src/ui/projects/projectMethodsRequest.ts",
-      "sha256": "2164221dd1b75d65e7b2f7fa63ff4a11c5687cd887300ed6e5a9617a3a2ece30",
-      "bytes": 6658
+      "sha256": "aaed7276ad460642d8ea9995044d14f561eecf7cacfd65db85ca51c7b1da5e7c",
+      "bytes": 5748
     },
     {
       "path": "src/ui/projects/projectNotesDraftSession.ts",
@@ -19446,8 +19446,8 @@
     },
     {
       "path": "src/ui/projects/recorded-lazy/ProjectRunAutomationPicker.tsx",
-      "sha256": "64868e7906037a7e6b4b8542f849c9c3b3a4d6cb1b192f29711bcf9b46cc9461",
-      "bytes": 9428
+      "sha256": "653d586cdd2797cc7013e2d92d5fa60fe37bbc28fe99f40fcae2ecd4a2abfa4a",
+      "bytes": 8967
     },
     {
       "path": "src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts",
