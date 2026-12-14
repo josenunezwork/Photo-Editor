@@ -133,3 +133,44 @@ describe('SAM selection footer', () => {
     expect(primary().textContent).toBe(copy.use);
   });
 });
+
+describe('SAM selection coordinate fields take percentages of the photo', () => {
+  async function openCoordinates() {
+    renderHost(); const user = await connect(); await screen.findByRole('img', { name: copy.source }); await user.click(screen.getByText(copy.coordinates)); return user;
+  }
+  async function generateRequest(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: copy.generate })); await waitFor(() => expect(segment).toHaveBeenCalledOnce());
+    return segment.mock.calls[0]![0];
+  }
+  it('sends 50 % across and 25 % down as the point [0.5, 0.25]', async () => {
+    const user = await openCoordinates();
+    fireEvent.change(screen.getByLabelText(copy.pointX), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText(copy.pointY), { target: { value: '25' } });
+    await user.click(screen.getByRole('button', { name: copy.addPoint }));
+    expect((await generateRequest(user)).prompts.foreground).toEqual([[0.5, 0.25]]);
+  });
+  it('refuses 150 % with the percentage message', async () => {
+    const user = await openCoordinates();
+    fireEvent.change(screen.getByLabelText(copy.pointX), { target: { value: '150' } });
+    await user.click(screen.getByRole('button', { name: copy.addPoint }));
+    expect(screen.getByRole('status').textContent).toBe('Enter a percentage from 0 to 100.');
+  });
+  it('labels the fields in percent, not 0–1, and starts the box at 20 and 80', async () => {
+    const user = await openCoordinates();
+    const labels = () => [...document.querySelectorAll('label')].map(label => label.textContent ?? '');
+    expect(labels().filter(text => text.includes('%'))).toEqual(['Point across (%)', 'Point down (%)']);
+    await user.click(screen.getByRole('button', { name: copy.box }));
+    expect([copy.boxFields[0], copy.boxFields[1], copy.boxFields[2], copy.boxFields[3]].map(label => (screen.getByLabelText(label) as HTMLInputElement).value)).toEqual(['20', '20', '80', '80']);
+    expect(labels().some(text => text.includes('0–1'))).toBe(false);
+    await user.click(screen.getByRole('button', { name: copy.setBox }));
+    expect((await generateRequest(user)).prompts.box).toEqual([[0.2, 0.2], [0.8, 0.8]]);
+  });
+  it('fills the box fields in percent after a drawn box', async () => {
+    const user = await openCoordinates();
+    await user.click(screen.getByRole('button', { name: copy.box }));
+    const canvas = screen.getByRole('img', { name: copy.source });
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 200, height: 100, right: 200, bottom: 100, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.click(canvas, { clientX: 50, clientY: 10 }); fireEvent.click(canvas, { clientX: 150, clientY: 90 });
+    expect(copy.boxFields.map(label => (screen.getByLabelText(label) as HTMLInputElement).value)).toEqual(['25', '10', '75', '90']);
+  });
+});
