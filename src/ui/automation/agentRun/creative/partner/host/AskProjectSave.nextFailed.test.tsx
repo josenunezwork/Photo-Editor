@@ -66,7 +66,7 @@ it('keeps the line when the retry also fails', async () => {
   fireEvent.click(screen.getByRole('button', { name: COPY.openNext }));
   await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
   expect(screen.getByText(failedLine)).toBeTruthy();
-  expect((screen.getByRole('button', { name: COPY.openNext }) as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.getByRole('button', { name: COPY.openNext }).getAttribute('aria-disabled')).toBeNull();
   expect(mocks.save).toHaveBeenCalledOnce();
 });
 
@@ -116,9 +116,9 @@ it('disables Open Next Photo while its own attempt runs, so one click opens once
   open.mockImplementation(() => new Promise(resolve => { finish = () => resolve({ opened: false }); }));
   const retry = screen.getByRole('button', { name: COPY.openNext }) as HTMLButtonElement;
   fireEvent.click(retry);
-  await waitFor(() => expect(retry.disabled).toBe(true));
+  await waitFor(() => expect(retry.getAttribute('aria-disabled')).toBe('true'));
   fireEvent.click(retry);
   expect(open).toHaveBeenCalledTimes(2);
   await act(async () => finish());
-  await waitFor(() => expect(retry.disabled).toBe(false));
+  await waitFor(() => expect(retry.getAttribute('aria-disabled')).toBeNull());
 });
