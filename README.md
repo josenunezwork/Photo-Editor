@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](./LICENSE)
 
 <a href="./docs/readme/readme-editor-layers.jpg">
-  <img src="./docs/readme/readme-editor-layers.jpg" alt="The editor with a Cosy Season headline, a subhead and a candle photo as three layers, and a Color Temperature adjustment open in the Inspector" width="1100" />
+  <img src="./docs/readme/readme-editor-layers.jpg" alt="The editor with a candle photo, a Cosy Season headline and a subhead as text layers, the layers panel, and Color Temperature open in the Inspector" width="1100" />
 </a>
 
 </div>
@@ -17,10 +17,10 @@
 ### See it in ninety seconds
 
 <a href="./docs/readme/showcase.mp4">
-  <img src="./docs/readme/showcase-teaser.gif" alt="Showcase teaser: Ask puts a backpack on a white background with a before and after wipe, then Make These Consistent applies one look to six photos" width="800" />
+  <img src="./docs/readme/showcase-teaser.gif" alt="Showcase teaser: Ask puts a backpack on a white background with a Before and After wipe and Keep; then six supplier photos get one look and are kept in the project" width="800" />
 </a>
 
-**[Watch the full showcase video (1:29, MP4)](./docs/readme/showcase.mp4)**: Ask cuts out a backpack on the device,
+**[Watch the full showcase video (1:30, MP4)](./docs/readme/showcase.mp4)**: Ask cuts out a backpack on the device,
 Make These Consistent suggests a white look for eight product photos and runs it on all of them, a live Exposure slider in the layered editor, and a recorded automation that is saved, run on a project, checked and exported. It is a
 real, unstaged recording: every result is the app's own output from that take. Long waits are shortened and labelled on screen. Every
 photo was generated for the video with paid image generation, so no real products or brands appear.
@@ -51,9 +51,9 @@ offline.
 - **History**: undo and redo with retained GPU snapshots, named history snapshots, and crash
   recovery for open tabs.
 
-<img src="./docs/readme/clip-recolour.gif" alt="A desk lamp photo with Ask open: one Point click on the lampshade outlines the whole lamp, arm and base included, “make it green” is typed, and the whole lamp turns green, with a Before and After divider sweeping across it. Then one brush stroke along a white sneaker outlines the whole shoe, “make this black” is typed, and the shoe turns black with its mesh and laces still visible" width="800" />
+<img src="./docs/readme/clip-recolour.gif" alt="Two recolours in Ask: one Point click outlines a desk lamp's shade and “make it green” turns it green; then a Brush stroke over a white sneaker and “make this black” turns it black, each shown as a draft with Before, Discard and Keep" width="800" />
 
-*Point at an object and say the colour: one click selects all of it, base included, and [Ask](./docs/manual/ask.md) recolours it on the device. White objects go dark and keep their texture.*
+*Point or Brush marks the part, one sentence changes its colour, on this device ([Ask](./docs/manual/ask.md)).*
 
 The feature counts below come from the runtime registries:
 
@@ -66,7 +66,7 @@ The feature counts below come from the runtime registries:
 | **62** non-destructive operations across 8 categories | **61** GIMP/GEGL blend modes (40 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | **24** live-preview look presets |
 
-<img src="./docs/readme/clip-live-slider.gif" alt="The pointer drags the Exposure slider in the Inspector, and the candle photo brightens and darkens live" width="720" />
+<img src="./docs/readme/clip-live-slider.gif" alt="A candle jar on pink faux fur in the editor: the Exposure slider in the Inspector is dragged up and down and the photo brightens and darkens as the pointer moves" width="720" />
 
 *Exposure is one node in the layer's effect stack: drag it and the photo follows.*
 
@@ -148,7 +148,7 @@ Originals are never changed. See [Prepare a catalogue](./docs/manual/catalogue.m
 
 ### Recorded automations: record an edit once, repeat it
 
-<img src="./docs/readme/record-automation.gif" alt="Record a brightened background and Stop, guide it with “skip photos with people”, let Claude Haiku decide the step applies to the background of every photo, try it on three photos (the one with a person is held), save, then Run Automation on a project with three approved samples: 3 photos ready, 4 held for review, and the ready ones exported" width="800" />
+<img src="./docs/readme/record-automation.gif" alt="Recording an automation: select a product photo's background and brighten it, stop, guide it with “skip photos with people”, Claude Haiku decides the step applies to the background on every photo, try it on three photos (a photo with a person is held), save, run it on the project with three approved samples, then 3 photos are ready and 4 held for review, and the ready copies are exported" width="800" />
 
 *Record an edit once, steer it in plain words, try it on three photos, then run it on a project: products come back ready and photos of people are held for review.*
 
@@ -188,9 +188,9 @@ npm run engine          # start the engine on this machine
 npm run dev:engine      # start the editor build that can connect to it
 ```
 
-<img src="./docs/readme/clip-remove.gif" alt="A mug on a wooden table with a spoon beside it: the spoon is brushed over, “remove this” is typed and Send with photo is clicked; the spoon is gone, 0 pixels changed outside the marked area, and the engine's check flags a faint leftover shadow" width="800" />
+<img src="./docs/readme/clip-remove.gif" alt="A mug on a wooden table: one Point click outlines only the spoon, “remove the spoon” is typed, the photo is sent on the Send card, and the draft shows the spoon gone with a note that the engine flagged a leftover shadow to check" width="800" />
 
-*Brush over the spoon, type “remove this” and send it with the photo: the engine plans the edit (here with Claude Sonnet 5.5 through the Claude CLI), one paid image call (Nano Banana 3) fills the gap, and 0 pixels change outside it. The engine's check flagged a faint leftover shadow, so it asks you to fix it or keep it (the wait is cut).*
+*One Point click on the spoon, type “remove the spoon” and send it with the photo: the engine plans the edit (here with Claude Sonnet 5.5 through the Claude CLI), one paid image call (Nano Banana 3) fills the gap, and 0 pixels change outside it. The engine flagged a leftover shadow, so it asks you to check it before Keep (the wait is cut).*
 
 <img src="./docs/readme/clip-graphic.gif" alt="An amber candle jar on pink faux fur: the jar is outlined with one Point click, “print this logo on the front of the jar” is typed, a logo file is attached and ticked on the Send card, and the result shows the logo, a ring with a leaf beside the word HANDMADE, printed on the jar, with Graphic size and placement sliders to fine-tune it" width="800" />
 
