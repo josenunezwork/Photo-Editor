@@ -591,8 +591,8 @@ describe('RulerOverlay', () => {
       <RulerOverlay
         canvasHeight={200}
         canvasWidth={300}
-        horizontalTicks={[{ label: '0', major: true, position: 10 }]}
-        verticalTicks={[{ label: '0', major: true, position: 40 }]}
+        horizontalTicks={[{ label: '0', major: true, position: 10, value: 0 }]}
+        verticalTicks={[{ label: '0', major: true, position: 40, value: 0 }]}
       />,
     );
     expect(inks).toContain('#eeeeee');
