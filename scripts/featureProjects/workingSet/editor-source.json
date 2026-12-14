@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b78d8c3ea7e1f263e94df46736c826e3fd6e4593",
-  "editorRevision": "b78d8c3ea7e1f263e94df46736c826e3fd6e4593",
+  "qualifiedBase": "3e5b0545f31efffd585044cd479bd9497eec1c33",
+  "editorRevision": "3e5b0545f31efffd585044cd479bd9497eec1c33",
   "files": [
     {
       "path": "index.html",
@@ -17711,8 +17711,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "761801049ed65dd0596959410b2d9cf26ad23f130268132d8e72bf6b42e4844a",
-      "bytes": 231088
+      "sha256": "f8bc574fe98a084525abee8000ba094bc7889c728a561f5ce73c30a2de977a4e",
+      "bytes": 231929
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -18011,8 +18011,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueBand.tsx",
-      "sha256": "7dff7f60490902049892a1d6e8cc473310a887edb75bf6b2f386aa74546c423c",
-      "bytes": 13838
+      "sha256": "6449fea29dbd2032140b2e55ca850ba7880d7059b27bd7cd0b479485e36d7071",
+      "bytes": 14791
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueCheckStrip.tsx",
