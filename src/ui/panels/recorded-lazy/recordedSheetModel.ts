@@ -56,7 +56,7 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   noneRepeatable: 'None of these changes can be repeated yet.',
   notRecorded: 'not recorded',
   notRecordedWhy: 'This kind of change can’t be repeated on other photos yet, so it was left out.',
-  truncated: 'Only the first ' + RECORDED_AUTOMATION_LIMITS.maxSteps.toString() + ' steps were kept. The rest were left out.',
+  truncated: 'Only the first ' + countNoun(RECORDED_AUTOMATION_LIMITS.maxSteps, 'step') + ' were kept. The rest were left out.',
   modelDecided: 'A model chose this place. Check it before you save.',
   'nothing-recorded': 'Nothing was recorded. Make a change to the photo, then press Stop.',
   'document-changed': 'The recording stopped because another photo was opened.',

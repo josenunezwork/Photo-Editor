@@ -145,7 +145,7 @@ it('F7: when the model decides the last open step, the card stays (now a check),
   expect(screen.queryByText('Ask a model to decide 1 step')).toBeNull();
   // One card, no second link to open another.
   expect(screen.queryByRole('button', { name: RECORDED_CHECK_COPY.open })).toBeNull();
-  expect(document.querySelectorAll('section')).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(1);
 });
 
 it('F7: a model-decided row carries a small glyph until the person changes its place', async () => {
@@ -169,7 +169,8 @@ it('F7: steps decided by hand (nothing sent) still show the check link, not an u
   fireEvent.change(select, { target: { value: '1' } });
   expect(screen.queryByText('Ask a model to decide 1 step')).toBeNull();
   expect(screen.getByRole('button', { name: RECORDED_CHECK_COPY.open })).toBeTruthy();
-  expect(document.querySelector('section')).toBeNull();
+  expect(screen.queryByRole('heading', { name: RECORDED_CHECK_COPY.title })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
   expect(document.querySelector('[data-model-decided]')).toBeNull();
 });
 
