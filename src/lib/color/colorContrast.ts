@@ -81,11 +81,12 @@ export function colorContrastRating(ratio: number): ColorContrastRating {
 }
 
 export function formatContrastRatio(ratio: number): string {
+  // Floor, never round: a readout must not show a threshold (4.5, 7) the rating has not reached.
   if (ratio >= 10) {
-    return ratio.toFixed(0) + ':1';
+    return Math.floor(ratio + 1e-9).toFixed(0) + ':1';
   }
 
-  return ratio.toFixed(1) + ':1';
+  return (Math.floor(ratio * 10 + 1e-9) / 10).toFixed(1) + ':1';
 }
 
 export function colorContrastSummary(foregroundHex: string, backgroundHex: string): ColorContrastSummary {
