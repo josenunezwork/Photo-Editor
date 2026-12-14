@@ -1,6 +1,8 @@
+import type { ProjectExportReceipt, ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentVersion } from '@/lib/library/types';
+import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
-import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
+import { revealSavedFileAction, savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 const backUpProject = 'Back Up Project';
 
@@ -34,6 +36,8 @@ export const PROJECT_DETAIL_COPY = {
   addFolderUnavailable: 'Folder import needs a Chromium browser',
   addPhotosTooltip: (projectName: string): string => `Add photos from your device to “${projectName}”`,
   exportPhotos: 'Export Photos…',
+  /** The region holding the saved line after an export or backup. */
+  savedRegion: 'Saved files',
   backupProject: backUpProject + '…',
   backupProjectBusy: 'Backing Up…',
   backupProjectName: backUpProject,
@@ -104,6 +108,37 @@ export const PROJECT_DETAIL_COPY = {
   restoreVersionViewBusy: 'Finish the current document work before viewing Versions.',
   restoreVersionViewNotice: 'View the available versions before making another change.',
 } as const;
+
+/** The page's line after Export Photos or Back Up Project saves into Downloads, with Show in Finder on desktop. */
+export interface ProjectSavedResult {
+  readonly line: string;
+  readonly reveal?: { readonly label: string; readonly run: () => void };
+}
+
+/**
+ * What a finished export or backup says on the project page. `fileName` is the last file it saved: the desktop app
+ * reveals it in Finder through the same path Save Project File uses; the web has no reveal, so only the line shows.
+ */
+export function projectSavedResult(kind: 'photos' | 'backup', count: number, fileName: string, host?: PlatformHost): ProjectSavedResult {
+  const photos = countNoun(count, 'photo');
+  if (!savesGoStraightToDownloads(host)) {
+    return { line: kind === 'photos' ? `Sent ${photos} to your browser downloads` : `Sent a backup of ${photos} to your browser downloads` };
+  }
+  const reveal = revealSavedFileAction(fileName, host);
+  return { line: kind === 'photos' ? `Saved ${photos} to Downloads` : `Saved a backup of ${photos} to Downloads`, ...(reveal ? { reveal } : {}) };
+}
+
+/**
+ * The last-export line's result on desktop, where a download is saved straight into Downloads: it says what happened
+ * ("Saved ZIP · 4 photos"), not that a download was requested. Null on the web, for folder exports and for endings
+ * other than complete or partial, which keep the shared export wording.
+ */
+export function projectLedgerSavedSummary(receipt: ProjectExportReceipt, status: ProjectExportReceiptStatus, host?: PlatformHost): string | null {
+  if (receipt.delivery === 'folder' || (status !== 'complete' && status !== 'partial') || !savesGoStraightToDownloads(host)) return null;
+  const lead = receipt.delivery === 'zip' ? 'Saved ZIP' : 'Saved to Downloads';
+  const photos = status === 'complete' ? countNoun(receipt.total, 'photo') : `${receipt.requested.toString()} of ${countNoun(receipt.total, 'photo')}`;
+  return `${lead} · ${photos}`;
+}
 
 /** A project with nothing in it says so; "0 documents" read as an error on an empty card. */
 export function projectItemCount(count: number, allPhotos: boolean): string {
