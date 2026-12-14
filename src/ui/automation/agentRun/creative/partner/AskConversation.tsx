@@ -12,6 +12,7 @@ import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle
 import { askOperationChangesNothing } from './useAskKeep';
 import { AskProjectEarlierLine } from './AskProjectEarlierLine';
 import { useAskProjectEarlierChoices } from './useAskProjectEarlierChoices';
+import { ASK_WORKING_CLOCK_AFTER_MS, askWorkingElapsed } from './askWorkingCopy';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { EnergyMark, playEnergyDrain } from '@/ui/primitives/energyEdge';
@@ -141,12 +142,32 @@ export interface AskConversationProps {
 
 const ASK_WORKING_ENERGY = energyView('working');
 
-/** Ask's line while a request runs: the stage, a mark that moves (still under reduced motion), and Stop beside it. */
+/**
+ * Seconds since the working line mounted, or null for the first `ASK_WORKING_CLOCK_AFTER_MS`. The line stays mounted
+ * across stage changes, so the count is the whole request's. Elapsed time is read from the clock on each tick, so a
+ * throttled timer never makes it drift.
+ */
+function useAskWorkingClock(): number | null {
+  const start = useRef(performance.now());
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setElapsed(performance.now() - start.current), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return elapsed >= ASK_WORKING_CLOCK_AFTER_MS ? Math.floor(elapsed / 1000) : null;
+}
+
+/**
+ * Ask's line while a request runs: the stage, a mark that moves (still under reduced motion), and Stop beside it. A long
+ * request also says, quietly, how long it has run; the clock is hidden from screen readers so they are not told each second.
+ */
 export function AskWorking({ line, action }: Readonly<{ line: string; action: ReactNode }>) {
+  const seconds = useAskWorkingClock();
   return <div data-ask-working="true" data-ask-thread-row="working" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1 animate-slide-up-fade">
     <p className="flex min-w-0 items-center gap-1.5 break-words text-[13px] leading-5 text-primary">
       <span data-ask-working-mark="true" className="inline-flex shrink-0"><EnergyMark view={ASK_WORKING_ENERGY} /></span>
       <span>{line}</span>
+      {seconds === null ? null : <span data-ask-working-clock="true" aria-hidden="true" className="numeric shrink-0 text-secondary">{askWorkingElapsed(seconds)}</span>}
     </p>
     {action}
   </div>;
