@@ -94,10 +94,12 @@ describe('GradientRampWidget', () => {
 
   it('writes a stop colour once when the pick settles, not per picker tick', () => {
     const onSet = renderWidget(ramp(2));
-    const color = screen.getByLabelText('Gradient stop 1 color');
-    for (const value of ['#110000', '#220000', '#330000']) fireEvent.input(color, { target: { value } });
+    const color = screen.getByRole('button', { name: 'Gradient stop 1 color' });
+    fireEvent.click(color);
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+    for (const value of ['#110000', '#220000', '#330000']) { fireEvent.change(hex, { target: { value } }); fireEvent.keyDown(hex, { key: 'Enter' }); }
     expect(onSet).not.toHaveBeenCalled();
-    fireEvent.change(color, { target: { value: '#330000' } });
+    fireEvent.click(color);
     expect(onSet).toHaveBeenCalledTimes(1);
     expect(onSet.mock.calls[0]![0].stops.find((stop) => stop.id === 'stop-0')?.color).toBe('#330000');
   });
