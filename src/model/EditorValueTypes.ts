@@ -137,6 +137,8 @@ export interface ToolOptionsState {
   wandPreview: boolean;
   brushSize: number;
   brushHardness: number;
+  /** Heal keeps its own hardness so moving one slider never changes the other tool. */
+  healHardness: number;
   brushOpacity: number;
   brushFlow: number;
   brushPressure?: BrushPressureMode;

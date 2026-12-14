@@ -67,10 +67,11 @@ import { pickerLastPickMeta } from './pickerLastPickMeta';
 
 const paintOptions: Pick<
   ToolOptionsState,
-  'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
+  'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'cloneAligned' | 'cloneSampleMerged' | 'healHardness' | 'paintBlendMode'
 > = {
   brushFlow: 35,
   brushHardness: 80,
+  healHardness: 80,
   brushOpacity: 100,
   brushSize: 48,
   brushSpacing: 10,
@@ -766,6 +767,15 @@ describe('paintToolFixedBehavior copy', () => {
 });
 
 describe('healToolGuideText', () => {
+  // Heal has its own hardness; the Brush value must not leak into the Heal pill or chip.
+  it('states the Heal hardness, not the Brush hardness', () => {
+    const split = { ...paintOptions, brushHardness: 30, healHardness: 60 };
+    expect(healToolGuideText(split)).toContain('Hardness 60%');
+    expect(healToolGuideText(split)).not.toContain('Hardness 30%');
+    expect(paintToolStatusText('heal', split)).toContain('Hardness 60%');
+    expect(paintToolStatusText('brush', split)).toContain('Hardness 30%');
+  });
+
   // The pill was a copy of clone's. Aligned/Fixed is a toggle the Heal bar never
   // renders and the heal path never reads; Flow and Spc are two controls the
   // Heal bar deliberately hides. All three described a stroke heal has no code

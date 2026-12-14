@@ -6,6 +6,7 @@ import {
   adjacentLayerId,
   applyOpacityKey,
   ariaKeyShortcut,
+  brushHardnessKeyPatch,
   brushKeyAdjustment,
   brushSizeStep,
   clampBrushSize,
@@ -952,6 +953,28 @@ describe('brushKeyAdjustment', () => {
     expect(SHORTCUTS.brushSizeUp).toBe(']');
     expect(SHORTCUTS.brushHardnessDown).toBe('Shift+[');
     expect(SHORTCUTS.brushHardnessUp).toBe('Shift+]');
+  });
+});
+
+// Heal keeps its own hardness, so Shift+[ / Shift+] must move only the active tool's value.
+describe('brushHardnessKeyPatch', () => {
+  it('changes only the Heal hardness while Heal is active', () => {
+    const patch = brushHardnessKeyPatch('heal', { brushHardness: 80, healAutomatic: false, healHardness: 50 }, 1);
+    expect(patch).toEqual({ healHardness: 55 });
+    expect(patch).not.toHaveProperty('brushHardness');
+  });
+
+  it('steps from the Heal value the slider shows and stays inside the Heal range', () => {
+    expect(brushHardnessKeyPatch('heal', { brushHardness: 80, healAutomatic: true, healHardness: 10 }, 1)).toEqual({ healHardness: 85 });
+    expect(brushHardnessKeyPatch('heal', { brushHardness: 80, healAutomatic: true, healHardness: 80 }, -1)).toEqual({ healHardness: 80 });
+    expect(brushHardnessKeyPatch('heal', { brushHardness: 80, healAutomatic: false, healHardness: 95 }, 1)).toEqual({ healHardness: 95 });
+  });
+
+  it('changes only the Brush hardness for every other tool', () => {
+    for (const tool of ['brush', 'eraser', 'smudge', 'clone'] as const) {
+      expect(brushHardnessKeyPatch(tool, { brushHardness: 80, healAutomatic: true, healHardness: 20 }, -1), tool).toEqual({ brushHardness: 75 });
+    }
+    expect(brushHardnessKeyPatch('brush', { brushHardness: 98, healAutomatic: true, healHardness: 20 }, 1)).toEqual({ brushHardness: 100 });
   });
 });
 
