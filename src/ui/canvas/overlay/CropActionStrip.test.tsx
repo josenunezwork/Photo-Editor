@@ -262,7 +262,7 @@ describe('CropActionStrip Auto result clears when it no longer describes the cro
     const { onAngleChange } = seat(vi.fn(async () => { throw new Error('analysis failed'); }));
     await pressAuto();
     expect(statusText()).toBe(cropActionStripCopy.autoFailed);
-    fireEvent.change(screen.getByRole('slider', { name: cropActionStripCopy.straighten }), { target: { value: '2.5' } });
+    fireEvent.keyDown(screen.getByRole('slider', { name: cropActionStripCopy.straighten }), { key: 'ArrowRight' });
     expect(onAngleChange).toHaveBeenCalledOnce();
     expect(statusText()).toBe(cropActionStripCopy.liveHint);
   });
