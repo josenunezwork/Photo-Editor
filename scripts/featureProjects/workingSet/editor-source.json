@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9bdc5fc876683a13f9e6bc6449148d062df5d9fd",
-  "editorRevision": "9bdc5fc876683a13f9e6bc6449148d062df5d9fd",
+  "qualifiedBase": "ab03b0a14ddc47fc5515f37d10b567a8d5de5259",
+  "editorRevision": "ab03b0a14ddc47fc5515f37d10b567a8d5de5259",
   "files": [
     {
       "path": "index.html",
@@ -16131,8 +16131,8 @@
     },
     {
       "path": "src/ui/layout/DocumentNavigatorBody.tsx",
-      "sha256": "4a91d16c12c4910c23a13bf66853e871f8f5864a8bcf945bf82bc8ad491f70c1",
-      "bytes": 12374
+      "sha256": "62b1804d68bfe97b82da276dc03fe5cad8d4a166edee84e8c9847b4158d23fd1",
+      "bytes": 13003
     },
     {
       "path": "src/ui/layout/DocumentNavigatorHost.tsx",
@@ -16276,8 +16276,8 @@
     },
     {
       "path": "src/ui/layout/documentNavigatorCopy.ts",
-      "sha256": "c3ba4bd9712feb532b6ae536d9ffe62a46fea99ad5627eaf38b61fc53c0aa23b",
-      "bytes": 2322
+      "sha256": "e860882d322ff8b609946973aed7e675604fa272eea880488c7bbdba10981eb4",
+      "bytes": 2511
     },
     {
       "path": "src/ui/layout/documentNavigatorNavigation.ts",
@@ -16526,13 +16526,13 @@
     },
     {
       "path": "src/ui/panels/NavigatorPanel.tsx",
-      "sha256": "61c498c5479ddaec6081a3d76aa7f44740f5225b6ce414e720d308faee1a79b8",
-      "bytes": 19337
+      "sha256": "e405f8fdaecd7e76ef7aea8a17717c069c1606ad0c63c2b9e42a2b42e34bb40c",
+      "bytes": 19452
     },
     {
       "path": "src/ui/panels/NavigatorViewMemory.tsx",
-      "sha256": "666e78b98f952216ecd5315f246d414da79324e8c77b8b04d18ae74e2ae3980c",
-      "bytes": 3048
+      "sha256": "59c43651da546ab89ebda437b7a3580f4c7f6cf3d1cfc3b935da2dda5e60be7b",
+      "bytes": 3332
     },
     {
       "path": "src/ui/panels/ProjectPanel.tsx",
@@ -17016,8 +17016,8 @@
     },
     {
       "path": "src/ui/panels/navigatorViewMemoryCopy.ts",
-      "sha256": "143dba8e7319820df75ec18b27df1d8e6711156dbbe082d98db011428793dd08",
-      "bytes": 2133
+      "sha256": "75c813c08c4d3708c497c09fdb5ac434ff977016f92b4134da1c04d09bf3ed77",
+      "bytes": 2184
     },
     {
       "path": "src/ui/panels/navigatorViewMemoryModel.ts",
