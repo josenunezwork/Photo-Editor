@@ -6,7 +6,7 @@ import type { HistogramData } from '@/model/Histogram';
 import { Select } from '@/ui/primitives';
 
 import { AdjustmentDisclosure, ADJUSTMENT_DISCLOSURE_COPY } from './AdjustmentDisclosure';
-import { ArraySliderEntryControl, ParamControl } from './ParamControl';
+import { ArraySliderEntryControl, ParamControl, type ArrayEntryDisplayScale } from './ParamControl';
 import { BALANCE_RANGE_LABELS, RANGE_ADJUSTMENT_COPY as COPY } from './rangeAdjustmentCopy';
 import type { EffectGestureFactory } from './useEffectDraftGesture';
 
@@ -33,6 +33,13 @@ const CONFIGURATIONS = {
     selectorLabel: COPY.colorRange, scope: COPY.methodScope, sharedName: 'mode', sharedKind: 'choice',
   },
 } satisfies Record<string, RangeConfiguration>;
+
+/** Hue/Saturation stores -1..1; people read degrees (1 = 180°) and percentages. */
+const HUE_SATURATION_DISPLAY: Readonly<Record<string, ArrayEntryDisplayScale>> = {
+  hue: { scale: 180, suffix: '°', step: 1 },
+  saturation: { scale: 100, suffix: '%', step: 1 },
+  lightness: { scale: 100, suffix: '%', step: 1 },
+};
 
 interface RangeParameter {
   spec: SliderParamSpec;
@@ -127,6 +134,7 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
         createGesture={createGesture(spec.name)}
         displayLabel={node.type === 'hue-saturation' && (spec.name === 'hue' || spec.name === 'saturation' || spec.name === 'lightness')
           ? COPY[spec.name] : spec.label}
+        displayScale={node.type === 'hue-saturation' ? HUE_SATURATION_DISPLAY[spec.name] : undefined}
         index={rangeIndex} key={spec.name + ':' + rangeIndex} label={rangeLabel}
         onSet={next => setParam(spec.name, next)} scrubLabel={spec.label + ' ' + rangeLabel} spec={spec} value={value} />)}
     </div>

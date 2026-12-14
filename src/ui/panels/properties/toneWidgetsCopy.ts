@@ -37,6 +37,8 @@ export const CURVE_EDIT_COPY = {
   /** Half the panel width beside Channel: one word fits where "Choose a preset…" was cut. */
   presetPlaceholder: 'Preset',
   picker: 'Adjust on photo',
+  /** Why Adjust on photo is unavailable: text, shape and fill layers have no tones to pick, and a loading layer none yet. */
+  pickerUnavailable: 'Works on image and adjustment layers once they have loaded',
   pickerHelp: 'Click a tone on the photo, then drag up to lighten or down to darken. Escape cancels. Use the curve points and Input and Output fields for keyboard editing.',
   inputHistogram: 'Tones entering this curve',
   input: 'Input',

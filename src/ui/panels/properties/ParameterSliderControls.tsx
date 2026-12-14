@@ -17,10 +17,12 @@ interface EffectDraftSliderProps {
   min: number;
   step: number;
   value: number;
+  /** Spoken value with its unit; omitted, the slider announces the bare number. */
+  valueText?: string;
 }
 
 /** Start before the first changed value; finish once per drag or held keyboard gesture. */
-export function EffectDraftSlider({ createGesture, constrain, label, max, min, step, value }: EffectDraftSliderProps) {
+export function EffectDraftSlider({ createGesture, constrain, label, max, min, step, value, valueText }: EffectDraftSliderProps) {
   const gesture = useRef<{ handle: EffectGesture<number> | null; keys: Set<string>; pointer: number | null; attempted: boolean; refused: boolean }>({ handle: null, keys: new Set(), pointer: null, attempted: false, refused: false });
   // Unmounting mid-gesture (F hides the panel while an arrow key is held) cancels only this
   // slider's own token; a committed or refused gesture already dropped its handle.
@@ -88,7 +90,7 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
     onPointerCancelCapture={(event) => { if (gesture.current.pointer === event.pointerId) endGesture(); }}
     onLostPointerCapture={(event) => { if (gesture.current.pointer === event.pointerId) endGesture(); }}
   >
-    <Slider deferKeyboardCommit label={label} max={max} min={min} step={step} value={value}
+    <Slider deferKeyboardCommit label={label} max={max} min={min} step={step} value={value} valueText={valueText}
       onChange={next => {
         const constrained = constrain?.(next) ?? next;
         if (constrained === value) return;

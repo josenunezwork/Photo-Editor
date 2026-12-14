@@ -57,3 +57,48 @@ describe('RangeAdjustmentEditor', () => {
     expect(screen.getAllByText(COPY.colorRange).length).toBeGreaterThan(0);
   });
 });
+
+describe('Hue/Saturation readouts', () => {
+  function renderHue(edit: (params: Record<string, unknown>) => void) {
+    const node = hueSaturationNode(edit);
+    const setParam = vi.fn();
+    render(<TooltipProvider><RangeAdjustmentEditor admit={() => true} createGesture={() => () => null} histogram={null}
+      isComposing={() => false} layout={layoutFor(node)} node={node} setParam={setParam} /></TooltipProvider>);
+    return setParam;
+  }
+  const readout = (label: string) => document.querySelector(`[data-scrub-readout="${label}"]`)!;
+
+  it('shows hue in degrees and stores the typed value back in the op range', () => {
+    const setParam = renderHue(params => { (params.hue as number[])[0] = 0.25; });
+    const label = HUE_RANGE_LABELS[0]!;
+    expect(readout('Hue ranges ' + label).textContent).toBe('45°');
+    expect(screen.getByRole('slider', { name: 'Hue ranges ' + label }).getAttribute('aria-valuetext')).toBe('45°');
+    const field = screen.getByRole('spinbutton', { name: 'Hue ranges ' + label + ' value' }) as HTMLInputElement;
+    expect(field.value).toBe('45');
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: '90' } });
+    fireEvent.blur(field);
+    expect(setParam).toHaveBeenCalledTimes(1);
+    expect(setParam.mock.calls[0]![0]).toBe('hue');
+    expect((setParam.mock.calls[0]![1] as number[])[0]).toBe(0.5);
+    expect((setParam.mock.calls[0]![1] as number[]).slice(1)).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  it('shows saturation and lightness as percentages', () => {
+    renderHue(params => { (params.saturation as number[])[0] = 0.5; (params.lightness as number[])[0] = -0.29; });
+    const label = HUE_RANGE_LABELS[0]!;
+    expect(readout('Saturation ranges ' + label).textContent).toBe('50%');
+    expect(readout('Lightness ranges ' + label).textContent).toBe('-29%');
+    expect((screen.getByRole('spinbutton', { name: 'Saturation ranges ' + label + ' value' }) as HTMLInputElement).value).toBe('50');
+  });
+
+  it('keeps Color Balance on its raw scale', () => {
+    const params: Record<string, unknown> = {};
+    for (const spec of getOpDefinition('color-balance').params) params[spec.name] = Array.isArray(spec.defaultValue) ? [...spec.defaultValue] : spec.defaultValue;
+    (params.cyanRed as number[])[0] = 0.25;
+    const node = { id: 'node-2', type: 'color-balance', enabled: true, params } as unknown as AdjustmentNode;
+    render(<TooltipProvider><RangeAdjustmentEditor admit={() => true} createGesture={() => () => null} histogram={null}
+      isComposing={() => false} layout={layoutFor(node)} node={node} setParam={() => {}} /></TooltipProvider>);
+    expect(document.querySelector('[data-scrub-readout^="Cyan"]')?.textContent).toBe('0.25');
+  });
+});

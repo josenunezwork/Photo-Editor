@@ -85,6 +85,8 @@ function fixture(withInput = false) {
   return { ...view, curves, original, begin, graph, history, add, capture, workspace };
 }
 
+const picker = () => document.querySelector<HTMLButtonElement>('[data-curve-picker-toggle]')!;
+
 describe('photographic curve gestures', () => {
   it('clicks to add and previews a continuous new-point drag without history until release', () => {
     const h = fixture();
@@ -211,7 +213,7 @@ describe('photographic curve gestures', () => {
   });
   it('picks a photo tone and drags its output in one draft with no tool bubble-through', async () => {
     const h = fixture(true);
-    await waitFor(() => expect(screen.getByRole('button', { name: CURVE_EDIT_COPY.picker }).hasAttribute('disabled')).toBe(false));
+    await waitFor(() => expect(picker().getAttribute('aria-disabled')).toBe('false'));
     const beforeCalls = h.capture.mock.calls.length;
     const toolPointer = vi.fn();
     document.body.addEventListener('pointerdown', toolPointer);
@@ -231,8 +233,8 @@ describe('photographic curve gestures', () => {
   });
   it('cancels an on-photo draft with Escape and returns focus to the picker button', async () => {
     const h = fixture(true);
-    const button = screen.getByRole('button', { name: CURVE_EDIT_COPY.picker });
-    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+    const button = picker();
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('false'));
     fireEvent.click(button);
     const overlay = screen.getByRole('group', { name: CURVE_EDIT_COPY.picker });
     fireEvent.pointerDown(overlay, { pointerId: 7, button: 0, clientX: 20, clientY: 15 });
@@ -240,6 +242,22 @@ describe('photographic curve gestures', () => {
     fireEvent.keyDown(overlay, { key: 'Escape' });
     expect(h.curves()).toEqual(h.original); expect(h.history()).toBe(0);
     expect(document.activeElement).toBe(button);
+  });
+  it('keeps an unavailable picker focusable and says why, without starting a pick', async () => {
+    const h = fixture(true);
+    h.capture.mockReturnValue(null as never);
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(() => resolve(null))); });
+    const button = picker();
+    expect(h.capture).toHaveBeenCalled();
+    expect(button.hasAttribute('disabled')).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.getAttribute('aria-label')).toBe(`${CURVE_EDIT_COPY.picker} · ${CURVE_EDIT_COPY.pickerUnavailable}`);
+    expect(screen.getByRole('button', { name: `${CURVE_EDIT_COPY.picker} · ${CURVE_EDIT_COPY.pickerUnavailable}` })).toBe(button);
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByRole('group', { name: CURVE_EDIT_COPY.picker })).toBeNull();
   });
   it('resets only the active channel', () => {
     const h = fixture(); h.add();
@@ -268,10 +286,10 @@ describe('flat curve layout (E2-2)', () => {
     const help = screen.getByRole('button', { name: CURVE_EDIT_COPY.helpLabel });
     expect(help.getAttribute('aria-describedby')).toBe(description.id);
     // The picker is a ghost toggle on the graph's corner, not a full-width slab.
-    const picker = screen.getByRole('button', { name: CURVE_EDIT_COPY.picker });
-    expect(picker.parentElement).toBe(h.graph.parentElement);
-    expect(picker.getAttribute('aria-pressed')).toBe('false');
-    expect(picker.className).not.toContain('w-full');
+    const toggle = picker();
+    expect(toggle.parentElement).toBe(h.graph.parentElement);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(toggle.className).not.toContain('w-full');
   });
 });
 
