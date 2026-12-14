@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d6e37ca226bf71d130297a5301588f5df11ecf5d",
-  "editorRevision": "d6e37ca226bf71d130297a5301588f5df11ecf5d",
+  "qualifiedBase": "c29cdf8b6414794344de4f824ff35c2e47c5da77",
+  "editorRevision": "c29cdf8b6414794344de4f824ff35c2e47c5da77",
   "files": [
     {
       "path": "index.html",
@@ -3000,6 +3000,11 @@
       "bytes": 1522
     },
     {
+      "path": "src/driver/parts/canvas.part.ts",
+      "sha256": "52af6ff9b9475e4d290a1b605645799d5501678218e41c5d6c8369136e65e54f",
+      "bytes": 2536
+    },
+    {
       "path": "src/driver/parts/draws.ts",
       "sha256": "a9f0f2217a422938506fc1dd2a9be6ed3621dc075e03a8543a54a4fb6e8967bd",
       "bytes": 3755
@@ -3018,6 +3023,21 @@
       "path": "src/driver/parts/models.ts",
       "sha256": "0934e609b305f3587309a50aac9e69a786e5f059bb1aa6d3dc46f72f98208ed7",
       "bytes": 2136
+    },
+    {
+      "path": "src/driver/parts/navigate.part.ts",
+      "sha256": "39a5b5f883ee434cf885ae115cab01a5d162b99cce76f10fdd29e1df84701761",
+      "bytes": 8439
+    },
+    {
+      "path": "src/driver/parts/seed.part.ts",
+      "sha256": "61ff80f47eca3dd759e0b601b4e697713e72d085e51df04c36106d4742070479",
+      "bytes": 7722
+    },
+    {
+      "path": "src/driver/parts/still.part.ts",
+      "sha256": "3c5d9601906f01b09d2c1e858ca6ae514b164d12002a6daae518d452f6e7db2e",
+      "bytes": 2228
     },
     {
       "path": "src/engine/Compositor.lazyBackupTiles.ts",
@@ -13801,8 +13821,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasActionsContext.tsx",
-      "sha256": "de65666f4bae32eb329665e4a45dc4036e0bb4aa76e3ed1b02a9f5670a1b2603",
-      "bytes": 41501
+      "sha256": "9250fdcda05b963e07958578e3f30e23dd7ef93d1ec2d66d9ff0e5602855d8ab",
+      "bytes": 42055
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
