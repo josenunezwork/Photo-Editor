@@ -305,12 +305,18 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const exportReady = <Row extends { readonly photoId: string; readonly output: unknown }>(runRows: readonly Row[],
     reproduce: (row: Row) => Promise<Raster | null>, folderName?: string) => perform(async signal => {
     const { EXPORT_ALL_COPY, browserDirectoryPicker, exportAllRecordedReady } = await import('./projectRecordedExportAll');
+    signal.throwIfAborted();
     const picker = browserDirectoryPicker();
     setMessage(EXPORT_ALL_COPY.progress(0, runRows.filter(row => row.output !== null).length));
     try {
       const result = await exportAllRecordedReady(runRows, {
         reproduce, encode: encodeRgba8Png, title, download: downloadBlob,
-        pickDirectory: picker && (folderName ? async () => (await picker()).getDirectoryHandle(folderName, { create: true }) : picker),
+        // Cancel (or closing the panel) while the picker is open must not leave an empty folder behind.
+        pickDirectory: picker && (async () => {
+          const parent = await picker();
+          signal.throwIfAborted();
+          return folderName ? parent.getDirectoryHandle(folderName, { create: true }) : parent;
+        }),
         onProgress: (done, count) => setMessage(EXPORT_ALL_COPY.progress(done, count)), signal,
       });
       setMessage(EXPORT_ALL_COPY.done(result));

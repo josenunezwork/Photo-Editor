@@ -113,6 +113,24 @@ describe('Export Ready Photos… on the role route', () => {
     expect([...inner.files.get('Hat-result.png')!]).toEqual([...encodeRgba8Png(raster('c'.charCodeAt(0)))]);
   });
 
+  it('Cancel while the folder picker is open makes no folder and writes nothing', async () => {
+    const inner = folder();
+    const folders: string[] = [];
+    let pick = (_parent: unknown) => {};
+    (window as { showDirectoryPicker?: unknown }).showDirectoryPicker = () => new Promise(resolve => { pick = resolve; });
+    await run(3);
+    fireEvent.click(screen.getByRole('button', { name: COPY.exportReady }));
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    fireEvent.click(cancel);
+    pick({ getDirectoryHandle: async (name: string, options?: { create?: boolean }) => { folders.push(`${name}:${options?.create}`); return inner; } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull());
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(folders).toEqual([]);
+    expect(state.reproduced).toEqual([]);
+    expect(inner.files.size).toBe(0);
+  });
+
   it('is offered for one ready photo without a folder picker, and Export Copy uses the same file name', async () => {
     state.ids = ['a'];
     await run(1);
