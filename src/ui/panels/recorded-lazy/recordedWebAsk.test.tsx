@@ -38,6 +38,18 @@ vi.mock('@/lib/automation/recorded/recordedModelCompile', async (original) => ({
 }));
 
 import { RecordedAutomationSheet } from './RecordedAutomationSheet';
+
+/** The card passes the web adapter on (raced, rec-askstuck): its run and cancel reach the stored-key adapter. */
+async function expectSendsThroughWebAi(ai: unknown) {
+  const adapter = ai as { run: (request: unknown) => Promise<unknown>; cancel: (request: unknown) => Promise<unknown> };
+  webAi.run.mockResolvedValueOnce({ ok: true, value: { text: '{}' } });
+  webAi.cancel.mockResolvedValueOnce({ ok: true, value: null });
+  const request = { runId: 'r'.repeat(32), id: WEB.id, prompt: 'p', timeoutMs: 1000 };
+  expect(await adapter.run(request)).toEqual({ ok: true, value: { text: '{}' } });
+  expect(webAi.run).toHaveBeenLastCalledWith(request);
+  await adapter.cancel({ runId: request.runId });
+  expect(webAi.cancel).toHaveBeenLastCalledWith({ runId: request.runId });
+}
 import { RECORDED_CHECK_COPY, RECORDED_SHEET_COPY, RECORDED_STEER_ASK_COPY } from './recordedSheetModel';
 
 function steps(): readonly RecordedStepV1[] {
@@ -58,7 +70,7 @@ it('web: the check card offers the stored-key provider and sends through it only
   fireEvent.click(send);
   await waitFor(() => expect(sent.compile).toHaveLength(1));
   expect(sent.compile[0]!.source).toEqual(WEB);
-  expect(sent.compile[0]!.ai).toBe(webAi);
+  await expectSendsThroughWebAi(sent.compile[0]!.ai);
 });
 
 it('steer: sends only the not understood phrases on Send, and the mapped rule applies only on Keep', async () => {
@@ -74,7 +86,7 @@ it('steer: sends only the not understood phrases on Send, and the mapped rule ap
   fireEvent.click(send);
   await waitFor(() => expect(sent.steer).toHaveLength(1));
   expect(sent.steer[0]!.phrases).toEqual(['Leave small pictures at their size']);
-  expect(sent.steer[0]!.ai).toBe(webAi);
+  await expectSendsThroughWebAi(sent.steer[0]!.ai);
   const keep = within(await screen.findByRole('list', { name: RECORDED_STEER_ASK_COPY.suggested })).getByRole('button', { name: /^Keep/u });
   // Not applied yet: the phrase is still marked not understood.
   expect(screen.getByText(/Leave small pictures at their size.*Not understood/u)).toBeTruthy();
