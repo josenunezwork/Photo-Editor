@@ -1301,7 +1301,7 @@ describe('ExportDialog', () => {
     await user.click(screen.getByRole('radio', { name: '16-bit' }));
 
     expect(screen.getByRole('spinbutton', { name: /^Scale %:/u }).getAttribute('aria-disabled')).toBe('true');
-    expect((screen.getByRole('button', { name: '50%' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '50%' }) as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByText(EXPORT_WORKSPACE_COPY.deepQueue)).toBeTruthy();
 
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
@@ -1384,10 +1384,10 @@ describe('ExportDialog', () => {
 
     expect(queueCount()).toBe('4');
     for (const quickScale of ['50%', '100%', '200%', '300%']) {
-      expect((screen.getByRole('button', { name: quickScale }) as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByRole('button', { name: quickScale }) as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true');
     }
 
-    expect(addSize().disabled).toBe(false);
+    expect(addSize().getAttribute('aria-disabled')).toBeNull();
     await user.click(addSize());
     expect(queueCount()).toBe('5');
     expect(screen.getByRole('button', { name: exportQueueEditLabel(4, 300, 200) }).getAttribute('aria-pressed')).toBe('true');
@@ -1397,7 +1397,7 @@ describe('ExportDialog', () => {
     }
 
     expect(queueCount()).toBe('8');
-    expect(addSize().disabled).toBe(true);
+    expect(addSize().getAttribute('aria-disabled')).toBe('true');
     expect(addSize().getAttribute('aria-label')).toBe('Add size. The export queue is full');
   });
 
@@ -2559,7 +2559,7 @@ describe('Export for Web gives every refused control a reason a person can read'
     renderExportDialog();
 
     const queued = screen.getByRole('button', { name: '100%' }) as HTMLButtonElement;
-    expect(queued.disabled).toBe(true);
+    expect(queued.getAttribute('aria-disabled')).toBe('true');
     expect(queued.title).toBe(EXPORT_WORKSPACE_COPY.duplicateScale);
     expect(queued.getAttribute('aria-description')).toBe(EXPORT_WORKSPACE_COPY.duplicateScale);
     expect((screen.getByRole('button', { name: '50%' }) as HTMLButtonElement).title).toBe('');
