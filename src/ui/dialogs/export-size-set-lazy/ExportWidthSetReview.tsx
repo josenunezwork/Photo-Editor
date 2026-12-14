@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { exportScaleLabel } from '@/lib/export/workspace';
@@ -40,6 +40,14 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
   const pending = review?.phase === 'pending';
   const textIsDraft = text !== (plan?.text ?? '');
 
+  // Retiring disables the control under the caret; note now, before that commit, whether focus was in the review.
+  const retire = useCallback((retiredPlan: ExportWidthSetPlan | null, message: string) => {
+    guardRef.current.retired = true;
+    guardRef.current.focusInside ||= Boolean(containerRef.current?.contains(document.activeElement));
+    setReview({ phase: 'retired', plan: retiredPlan });
+    setNotice(message);
+  }, []);
+
   useLayoutEffect(() => {
     if (review?.phase === 'pending') {
       if (context.queue === review.replacement && context.isLive()
@@ -47,34 +55,30 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
         setReview({ ...review, phase: 'applied' });
         setNotice(exportWidthSetApplied(review.plan.rows.length));
       } else {
-        guardRef.current.retired = true;
-        setReview({ phase: 'retired', plan: review.plan });
-        setNotice(context.queue === expected.queue ? COPY.refused : COPY.unconfirmed);
+        retire(review.plan, context.queue === expected.queue ? COPY.refused : COPY.unconfirmed);
       }
       return;
     }
     if (review?.phase === 'applied' || guardRef.current.retired) return;
-    if (!sameExportWidthSetContext(expected, context) || !context.isLive()) {
-      guardRef.current.retired = true;
-      setReview({ phase: 'retired', plan: review?.plan ?? null });
-      setNotice(COPY.stale);
-    }
-  }, [context, expected, review]);
+    if (!sameExportWidthSetContext(expected, context) || !context.isLive()) retire(review?.plan ?? null, COPY.stale);
+  }, [context, expected, retire, review]);
 
-  // Once the list is replaced the proposal is history: hide it and hand focus to Back to Sizes.
+  // Once the review applies or retires, hand focus to Back to Sizes if it was in the review and would
+  // otherwise fall to the page; focus the person moved elsewhere stays where it is.
+  const phase = review?.phase;
   useEffect(() => {
-    if (!applied || !guardRef.current.focusInside) return;
+    if ((phase !== 'applied' && phase !== 'retired') || !guardRef.current.focusInside) return;
     const active = document.activeElement;
-    if (!active || active === document.body || containerRef.current?.contains(active)) returnRef.current?.focus();
-  }, [applied]);
+    const inside = Boolean(active && containerRef.current?.contains(active));
+    if (!active || active === document.body || active === document.documentElement
+      || (inside && (phase === 'applied' || active.matches(':disabled')))) returnRef.current?.focus();
+  }, [phase]);
 
   const reviewWidths = () => {
     if (guardRef.current.composing || guardRef.current.retired || guardRef.current.applying) return;
     const current = getCurrent();
     if (!current || !current.isLive() || !sameExportWidthSetContext(expected, current)) {
-      guardRef.current.retired = true;
-      setReview({ phase: 'retired', plan });
-      setNotice(COPY.stale);
+      retire(plan, COPY.stale);
       return;
     }
     const next = reviewExportWidthSet(text, current);
@@ -91,9 +95,7 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
     const replacement = onApply(reviewed.context, reviewed.rows,
       (current, targets) => exportWidthSetPlanIsCurrent(reviewed, current, targets));
     if (!replacement) {
-      guardRef.current.retired = true;
-      setReview({ phase: 'retired', plan: reviewed });
-      setNotice(COPY.refused);
+      retire(reviewed, COPY.refused);
       return;
     }
     setReview({ phase: 'pending', plan: reviewed, replacement });
