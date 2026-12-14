@@ -1171,6 +1171,36 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/project/context/shadowNoteScore.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'project-methods', match: 'exact', path })),
   // (batch-export-review and selection-refinement take theirs beside their own pins, in the reviewed-workflow inventory.)
+  // u-precachetrim: install precache was 2511.89 kB against the 2500 kB ceiling. Each group below was precached although
+  // no offline path needs it: reached only through one `import()` whose caller already tolerates a failed load, or
+  // (the last one) through a first-use chunk alone.
+  // The jobs database's best-effort memory/mask cleanup: `garbageCollect()` imports it with `.catch(() => undefined)`,
+  // so an offline install skips that sweep until it is next online; jobs and their own stores are collected as before.
+  ...([
+    'src/lib/automation/procedure/agentProcedureV2.ts',
+    'src/lib/automation/procedure/agentProcedureV3.ts',
+    'src/lib/automation/project/memory/types.ts',
+    'src/lib/automation/project/memory/ranking.ts',
+    'src/lib/automation/project/memory/database.ts',
+    'src/lib/automation/project/memory/maintenance.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'automation-memory-maintenance', match: 'exact', path })),
+  // The Agent JSON protocol and capability catalog: precached only because the cleanup above imported it; its other
+  // importers are Agent chunks that all load the leaf `agent-review` chunk already, so it joins that leaf.
+  ...([
+    'src/lib/automation/agent/layer/agentLayerStack.ts',
+    'src/lib/automation/agent/layer/agentLayerMask.ts',
+    'src/lib/automation/agent/selection/agentSelection.ts',
+    'src/lib/automation/agent/capability/agentCapabilityCatalog.ts',
+    'src/lib/automation/agent/agentProtocolJson.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-review', match: 'exact', path })),
+  // Project management for `window.gimpshopAutomation` and the Pro panel: both reach it through `import()`, the bridge
+  // per call (a failed load rejects that one call). Its copy gets a leaf of its own because the Look dialog reads it too.
+  { chunk: 'automation-project-management', match: 'exact', path: 'src/ui/automation/shared/automationProjectManagement.ts' },
+  { chunk: 'automation-project-management', match: 'exact', path: 'src/ui/automation/shared/automationProjectExportNames.ts' },
+  { chunk: 'automation-project-management', match: 'exact', path: 'src/ui/automation/shared/automationProjectOriginal.ts' },
+  { chunk: 'automation-project-management-copy', match: 'exact', path: 'src/ui/automation/shared/automationProjectManagementCopy.ts' },
+  // A precache orphan whose only importer is the provenance inspector.
+  { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/pixelProvenanceCopy.ts' },
   { chunk: 'creative-studio-root', match: 'exact', path: 'src/ui/creativeStudio/creativeStudioCopy.ts' },
   // Ask's project photo review measures, ranks and flags at first use; the installed grid keeps only its results view.
   { chunk: 'project-photo-review', match: 'exact', path: 'src/ui/projects/projectTriageReview.ts' },
@@ -1836,6 +1866,10 @@ export function emittedChunkFileName(chunkName: string): string {
   if (exportComparisonRoot) return `${exportComparisonRoot}/[name]-[hash].js`;
   if (chunkName === 'target-results-snapshot') return 'target-review-lazy/[name]-[hash].js';
   if (chunkName === 'job-history-checkpoint') return 'job-history-lazy/[name]-[hash].js';
+  // u-precachetrim: the jobs database's memory cleanup and the automation bridge's project management, both import()-only.
+  if (chunkName === 'automation-memory-maintenance' || chunkName === 'automation-project-management' || chunkName === 'automation-project-management-copy') {
+    return 'project-automation-lazy/[name]-[hash].js';
+  }
   const targetReviewRoot = targetReviewOnDemandChunkRoot(chunkName);
   if (targetReviewRoot) return `${targetReviewRoot}/[name]-[hash].js`;
   const guideWorkflowRoot = guideWorkflowOnDemandChunkRoot(chunkName);
