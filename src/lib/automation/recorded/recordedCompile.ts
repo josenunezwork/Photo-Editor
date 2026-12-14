@@ -728,6 +728,17 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     const where = compiledLayers.find((layer) => layer.id === entry.layer.id)?.where;
     const rect = where && 'rect' in where ? where.rect : null;
     if (boxHeld || !rect) {
+      // The engine drops a place too small to cover a pixel; say that, not a missing part.
+      const placed = boxOn(entry.binding, reference);
+      const norm = {
+        left: Math.round((placed.x / context.size.width) * 10_000), top: Math.round((placed.y / context.size.height) * 10_000),
+        right: Math.round(((placed.x + placed.width) / context.size.width) * 10_000), bottom: Math.round(((placed.y + placed.height) / context.size.height) * 10_000),
+      };
+      const thinOnGrid = [context.size, photo.atlas.workingSize, photo.atlas.nativeSize].some((grid) => rectPixelArea(norm, grid) === 0);
+      if (thinOnGrid && of !== 'canvas') {
+        fail(entry.stepId, 'box-too-thin');
+        continue;
+      }
       fail(entry.stepId, of === 'canvas' ? 'box-outside' : 'part-missing', of === 'canvas' ? null : of.role);
       continue;
     }
@@ -741,9 +752,9 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     }
     const grids = outputSize ? [outputSize] : [context.size, photo.atlas.workingSize, photo.atlas.nativeSize];
     const box = rectToPixelBox(rect, outputSize ?? context.size);
-    // The same thin box gets the same answer on a Try-on thumbnail and the full photo: below one pixel on the
-    // smallest grid a draft uses, it holds on every photo, as well as on any grid where it rounds to nothing.
-    if (rectPixelArea(rect, RECORDED_MIN_BOX_GRID) === 0 || grids.some((grid) => rectPixelArea(rect, grid) === 0)) {
+    // A canvas box under one pixel on the smallest draft grid holds on every photo (save time reads the same rule);
+    // a part box is judged only on the grids it is written on, as the role method does.
+    if ((of === 'canvas' && rectPixelArea(rect, RECORDED_MIN_BOX_GRID) === 0) || grids.some((grid) => rectPixelArea(rect, grid) === 0)) {
       fail(entry.stepId, 'box-too-thin');
       continue;
     }
