@@ -173,9 +173,16 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
       if (photoInk.left < 0 || photoInk.top < 0 || photoInk.right > photo.width || photoInk.bottom > photo.height) {
         return { status: 'held', stepId: idOf(index), reason: 'text-does-not-fit' };
       }
+      // On the copy, the painted-something check covers the drawn layer's own ink (its place is rounded there) and the
+      // photo's ink scaled down, one pixel wider: it only guards against a layer that painted nothing at all.
       const sx = width / photo.width, sy = height / photo.height;
-      ink = drawn === text ? photoInk
-        : { left: photoInk.left * sx, top: photoInk.top * sy, right: photoInk.right * sx, bottom: photoInk.bottom * sy };
+      const drawnInk = drawn === text ? null : painter.inkBounds(drawn);
+      ink = drawn === text ? photoInk : {
+        left: Math.min(photoInk.left * sx, drawnInk?.left ?? Infinity) - 1,
+        top: Math.min(photoInk.top * sy, drawnInk?.top ?? Infinity) - 1,
+        right: Math.max(photoInk.right * sx, drawnInk?.right ?? -Infinity) + 1,
+        bottom: Math.max(photoInk.bottom * sy, drawnInk?.bottom ?? -Infinity) + 1,
+      };
       layer = painter.paint(drawn, width, height);
     } catch {
       return { status: 'held', stepId: idOf(index), reason: 'step-failed' };

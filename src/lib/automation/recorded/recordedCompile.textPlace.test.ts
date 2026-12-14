@@ -305,3 +305,24 @@ describe('review round 1', () => {
     expect(applyConstraintsV1(compileRecordedV1(parsed.automation), constraints).pinnedTextStepIds).toEqual(['t1']);
   });
 });
+
+describe('review round 2', () => {
+  it('R2-1: a small text on a large photo is drawn on the thumbnail, not held as painting nothing', async () => {
+    // Paints one pixel at the drawn text's rounded place; ink is its box on whatever size it is measured.
+    const painter: RecordedTextPainterV1 = {
+      fontReady: () => true,
+      inkBounds: (text) => ({ left: text.x, top: text.y, right: text.x + text.content.length * text.fontSize * 0.6, bottom: text.y + text.fontSize }),
+      paint: (text, width, height) => {
+        const out = new Uint8Array(width * height * 4);
+        out.set([0, 0, 0, 255], (Math.min(height - 1, Math.round(text.y)) * width + Math.min(width - 1, Math.round(text.x))) * 4);
+        return out;
+      },
+    };
+    const recipe = { id: 'r', name: 'r', description: 'r', loop: 'product-cleanup' as const, tags: [],
+      steps: [{ type: 'add-text-layer' as const, text: { content: 'SALE', fontSize: 16, position: { x: 2980, y: 2000 } } }] };
+    const thumb = { width: 160, height: 107, data: plainPixels(160, 107).data };
+    const full = await renderRecordedDocumentStepsV1(plainPixels(6000, 4000), recipe, ['t1'], { painter });
+    const small = await renderRecordedDocumentStepsV1(thumb, recipe, ['t1'], { painter, photoSize: { width: 6000, height: 4000 } });
+    expect([full.status, small.status]).toEqual(['rendered', 'rendered']);
+  });
+});
