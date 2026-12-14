@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -65,6 +66,28 @@ describe('ColorSwatch (app picker, the default)', () => {
     await act(() => new Promise((resolve) => { setTimeout(resolve, 0); }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(swatch);
+  });
+
+  it('Esc inside a dialog closes only the picker, not the dialog', async () => {
+    const onDialogOpenChange = vi.fn();
+    render(
+      <DialogPrimitive.Root onOpenChange={onDialogOpenChange} open>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Content aria-describedby={undefined}>
+            <DialogPrimitive.Title>Text</DialogPrimitive.Title>
+            <Controlled />
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Shadow colour' }));
+    const hue = screen.getByRole('slider', { name: 'Hue' });
+    hue.focus();
+    fireEvent.keyDown(hue, { key: 'Escape' });
+    await act(async () => {});
+    expect(screen.queryByRole('dialog', { name: 'Shadow colour picker' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Text' })).toBeTruthy();
+    expect(onDialogOpenChange).not.toHaveBeenCalled();
   });
 
   it('remembers a changed colour in memory only, and offers it next time', async () => {
