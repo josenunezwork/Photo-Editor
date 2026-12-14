@@ -1,5 +1,5 @@
 import { CircleHelp, Pipette, RotateCcw } from 'lucide-react';
-import { useId, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 import { CHANNEL_LABELS } from '@/engine/ops/registry';
 import { bakeCurve, evaluateNormalizedCurve } from '@/engine/ops/curveMath';
@@ -88,8 +88,9 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
         const resetLabel = label === 'Input' ? LEVELS_INLINE_COPY.resetInput : LEVELS_INLINE_COPY.resetOutput;
         const atDefault = current[low] === 0 && current[high] === 1;
         return <Tooltip content={resetLabel} key={label}>
-          <button aria-label={resetLabel} disabled={atDefault} type="button"
-            className="focus-ring inline-flex h-6 items-center gap-1 rounded px-1.5 transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent [@media(pointer:coarse)]:h-11"
+          {/* aria-disabled, not disabled: the press that resets the pair would otherwise disable the focused button and drop focus to the page. */}
+          <button aria-disabled={atDefault} aria-label={resetLabel} type="button"
+            className="focus-ring inline-flex h-6 items-center gap-1 rounded px-1.5 transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary [@media(pointer:coarse)]:h-11"
             data-levels-reset={label.toLowerCase()}
             onClick={() => {
               if (atDefault) return;
@@ -134,6 +135,22 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
   const path = curvePath(curves[channel]);
   const graphStroke = graphColorForChannel(channel);
   const atPointLimit = points.length >= 64;
+  // Deleting a point unmounts whatever held focus (the point itself, or the point editor row with its Delete
+  // button). Once the new points render, focus moves to the deleted point's neighbour, or the graph if it is gone.
+  const focusAfterDelete = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const target = focusAfterDelete.current;
+    if (target === null) return;
+    focusAfterDelete.current = null;
+    const svg = svgRef.current;
+    (svg?.querySelector<SVGCircleElement>(`[data-curve-point-id="${target}"]`) ?? svg)?.focus();
+  }, [points]);
+  const deleteWithFocus = (id: string | null) => {
+    const index = points.findIndex(point => point.id === id);
+    const neighbour = points[index + 1] ?? points[index - 1];
+    if (index <= 0 || index >= points.length - 1 || !neighbour) return;
+    if (editing.deletePoint(id)) focusAfterDelete.current = neighbour.id ?? '';
+  };
   const addKeyboardPoint = () => editing.addPoint((currentPoints) => {
     let gapStart = currentPoints[0]!;
     let gapEnd = currentPoints[1]!;
@@ -209,6 +226,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         aria-label={CURVE_EDIT_COPY.editor}
         aria-describedby={feedbackId}
         role="group"
+        tabIndex={-1}
         viewBox="0 0 256 178"
       >
         <g aria-label={CURVE_EDIT_COPY.inputHistogram}><HistogramSvg channel={channel} histogram={nodeId ? input.histogram : channel === 'alpha' ? null : histogram} height={178} /></g>
@@ -236,14 +254,21 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
               event.currentTarget.setPointerCapture?.(event.pointerId);
               event.stopPropagation();
             }}
-            onKeyDown={(event) => editing.pointKeyDown(event, pointId)}
+            onKeyDown={(event) => {
+              if ((event.key === 'Delete' || event.key === 'Backspace') && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                event.preventDefault();
+                deleteWithFocus(pointId);
+                return;
+              }
+              editing.pointKeyDown(event, pointId);
+            }}
             onKeyUp={editing.pointKeyUp}
             onBlur={() => editing.finishPoint(pointId)}
             onClick={() => editing.selectPoint(pointId)}
             onFocus={() => editing.selectPoint(pointId)}
             onDoubleClick={(event) => {
               event.stopPropagation();
-              editing.deletePoint(pointId);
+              deleteWithFocus(pointId);
             }}
             aria-label={curvePointLabel(index, formatToneLevel(point.x), formatToneLevel(point.y))}
             aria-description={CURVE_EDIT_COPY.pointHelp}
@@ -269,19 +294,15 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         layer={input.layer} sample={input.sample} linear={input.layer.effects.find(node => node.id === nodeId)?.params.space === 'linear'}
         onClose={() => { setPicking(false); pickerButton.current?.focus(); }} /> : null}
       <div className="flex items-center gap-1">
-        {atPointLimit ? (
-          <Tooltip content={CURVE_EDIT_COPY.addLimit} side="top">
-            {/* aria-disabled, not disabled: a disabled button takes no focus, so its reason would be unreachable. */}
-            <button aria-disabled="true" aria-label={`${CURVE_EDIT_COPY.add} · ${CURVE_EDIT_COPY.addLimit}`}
-              className={CURVE_GHOST_BUTTON_CLASS + ' cursor-not-allowed opacity-40'} data-curve-add-point="true" type="button">
-              {CURVE_EDIT_COPY.add}
-            </button>
-          </Tooltip>
-        ) : (
-          <button className={CURVE_GHOST_BUTTON_CLASS} data-curve-add-point="true" onClick={addKeyboardPoint} type="button">
+        {/* One button in both states, so the press that reaches the limit keeps focus. aria-disabled, not disabled:
+            a disabled button takes no focus, so its reason would be unreachable. The limit tooltip opens only at the limit. */}
+        <Tooltip content={CURVE_EDIT_COPY.addLimit} open={atPointLimit ? undefined : false} side="top">
+          <button aria-disabled={atPointLimit} aria-label={atPointLimit ? `${CURVE_EDIT_COPY.add} · ${CURVE_EDIT_COPY.addLimit}` : undefined}
+            className={CURVE_GHOST_BUTTON_CLASS + (atPointLimit ? ' cursor-not-allowed opacity-40' : '')} data-curve-add-point="true"
+            onClick={() => { if (!atPointLimit) addKeyboardPoint(); }} type="button">
             {CURVE_EDIT_COPY.add}
           </button>
-        )}
+        </Tooltip>
         <button
           className={CURVE_GHOST_BUTTON_CLASS}
           onClick={() => editing.updatePoints(identityPoints, null)}
@@ -332,7 +353,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
             className="focus-ring inline-flex h-7 items-center justify-center rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             disabled={selectedIndex === 0 || selectedIndex === points.length - 1}
             label={selectedIndex === 0 || selectedIndex === points.length - 1 ? CURVE_ENDPOINT_DELETE_LABEL : CURVE_POINT_DELETE_LABEL}
-            onClick={() => editing.deletePoint(selectedPoint.id ?? null)}
+            onClick={() => deleteWithFocus(selectedPoint.id ?? null)}
             tooltip={selectedIndex === 0 || selectedIndex === points.length - 1 ? CURVE_ENDPOINT_DELETE_TOOLTIP : CURVE_POINT_DELETE_TOOLTIP}
           >
             Delete
