@@ -7,10 +7,12 @@ import { createId } from '@/model/Layer';
 import { createLutAsset, type LutAsset } from '@/model/LutAsset';
 import { MATCH_COLOR_COPY as COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import type { MatchColorReference, MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
-import { Dialog } from '@/ui/primitives';
+import { Dialog, Select, Slider } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 const KEEP_REASON_ID = 'match-color-keep-reason';
+/** Radix items cannot carry an empty value, so the unchosen state is a disabled sentinel option. */
+const CHOOSE_VALUE = '__choose__';
 
 interface Props {
   review: MatchColorReview;
@@ -26,7 +28,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
   const [loaded, setLoaded] = useState<{ reference: MatchColorReference; asset: LutAsset } | null>(null);
   const [shown, setShown] = useState<{ asset: LutAsset; strength: number } | null>(null);
   const [feedback, setFeedback] = useState('');
-  const referenceInput = useRef<HTMLSelectElement>(null);
+  const referenceInput = useRef<HTMLButtonElement>(null);
   const [ownerToken] = useState(() => createId('match-color-review'));
   const selected = review.references.find(reference => reference.key === sourceKey);
   const asset = selected && selected === loaded?.reference ? loaded.asset : null;
@@ -120,46 +122,43 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
       }
     >
       <div className="space-y-4 text-[12px] text-primary">
-        <label className="flex flex-col gap-1.5">
-          {COPY.reference}
-          <select
-            ref={referenceInput}
-            className="focus-ring min-h-9 min-w-0 rounded border border-control bg-input px-2 text-primary"
-            value={sourceKey}
-            onChange={event => {
-              setSourceKey(event.currentTarget.value);
+        <div className="flex flex-col gap-1.5">
+          <span>{COPY.reference}</span>
+          <Select
+            className="w-full"
+            groups={(['tab', 'layer'] as const)
+              .map(kind => ({
+                label: kind === 'tab' ? COPY.tabs : COPY.layers,
+                options: review.references.filter(reference => reference.kind === kind).map(option => ({ value: option.key, label: option.name })),
+              }))
+              .filter(group => group.options.length > 0)}
+            label={COPY.reference}
+            onChange={value => {
+              setSourceKey(value);
               setShown(null);
               setFeedback('');
             }}
-          >
-            <option value="" disabled>{COPY.choose}</option>
-            {(['tab', 'layer'] as const).map(kind => {
-              const options = review.references.filter(reference => reference.kind === kind);
-              return options.length > 0 && (
-                <optgroup key={kind} label={kind === 'tab' ? COPY.tabs : COPY.layers}>
-                  {options.map(option => <option key={option.key} value={option.key}>{option.name}</option>)}
-                </optgroup>
-              );
-            })}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="flex justify-between">{COPY.strength}<span aria-hidden="true">{strength}%</span></span>
-          <input
-            aria-valuetext={`${strength}%`}
-            className="focus-ring"
-            type="range"
-            min={0}
-            max={100}
-            value={strength}
-            disabled={!asset}
-            onChange={event => {
-              setStrength(event.currentTarget.valueAsNumber);
-              setShown(null);
-              setFeedback('');
-            }}
+            options={[{ value: CHOOSE_VALUE, label: COPY.choose, disabled: true }]}
+            triggerRef={referenceInput}
+            value={sourceKey || CHOOSE_VALUE}
           />
-        </label>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <span className="flex justify-between">{COPY.strength}<span aria-hidden="true">{strength}%</span></span>
+          <Slider
+            disabled={!asset}
+            label={COPY.strength}
+            max={100}
+            min={0}
+            onChange={value => {
+              setStrength(value);
+              setShown(null);
+              setFeedback('');
+            }}
+            value={strength}
+            valueText={`${strength}%`}
+          />
+        </div>
         {statusText && <p id={feedback ? undefined : KEEP_REASON_ID} role="status" className="text-secondary">{statusText}</p>}
       </div>
     </Dialog>
