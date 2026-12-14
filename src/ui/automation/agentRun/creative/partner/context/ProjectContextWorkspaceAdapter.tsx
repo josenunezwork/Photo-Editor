@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentActionAvailabilityV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AgentProjectBriefEditor } from '@/ui/automation/agentRun/AgentProjectBriefEditor';
@@ -655,13 +656,13 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
                     <ul className="list-disc space-y-1 pl-4">{state.inventory.brief[field].map((line, index) =>
                       <li key={index} className="whitespace-pre-wrap break-words">{line}</li>)}</ul></div>)}
             </>}
-            <label className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2 text-[12px] text-primary"><input type="checkbox"
+            <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" label={selection.active ? CONTEXT_SELECTION_COPY.proposedBrief : COPY.includeBrief}
               disabled={selection.active ? !selection.editable : !available.enabled}
               checked={selection.active ? selection.basis?.briefSelected === true : state.includeBrief && state.includedManifest !== null}
               onChange={event => {
                 if (selection.active) selection.setBrief(event.target.checked);
                 else void controller.setBriefIncluded(event.target.checked);
-              }} />{selection.active ? CONTEXT_SELECTION_COPY.proposedBrief : COPY.includeBrief}</label>
+              }} />
           </>}
       </section>} />
     {inspected && <section aria-label={COPY.inspect} className="space-y-2 rounded border border-border p-3">

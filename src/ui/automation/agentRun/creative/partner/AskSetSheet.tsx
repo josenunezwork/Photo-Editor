@@ -13,6 +13,8 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { Select } from '@/ui/primitives/Select';
+import { Switch } from '@/ui/primitives/Switch';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { HistoryState } from '@/state/history';
 import { commandPublishedForDocument, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
@@ -328,23 +330,20 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           openProjectsForStorage();
         }}>{OPEN_PROJECTS_FOR_STORAGE}</button>
       </div> : null}
-      <label className="grid gap-1 text-[13px]">{COPY.targets}
-        <select aria-label={COPY.targets} className={ASK_CONTROL_CLASS} value={scope} disabled={running || adding || preparing || !!outcomes} onChange={event => setScope(event.target.value as typeof scope)}>
-          <option value="tabs">{COPY.tabs}</option><option value="project" disabled={!project}>{COPY.project}</option>
-          <option value="selection" disabled={!project || !projectPhotoSelection(project.id).length}>{COPY.selection}</option>
-        </select>
-      </label>
+      <div className="grid gap-1 text-[13px]">{COPY.targets}
+        <Select className="[@media(pointer:coarse)]:min-h-11" label={COPY.targets} value={scope} disabled={running || adding || preparing || !!outcomes} onChange={value => setScope(value as typeof scope)}
+          options={[{ value: 'tabs', label: COPY.tabs }, { value: 'project', label: COPY.project, disabled: !project },
+            { value: 'selection', label: COPY.selection, disabled: !project || !projectPhotoSelection(project.id).length }]} />
+      </div>
       {scope !== 'tabs' ? <>
         <p className="text-[12px] text-secondary">{COPY.projectMeaning}</p>
-        <label className="grid gap-1 text-[12px]">{COPY.fidelity}<select aria-label={COPY.fidelity} className={ASK_CONTROL_CLASS} value={fidelity} disabled={running || !!outcomes} onChange={event => setFidelity(event.target.value as SnapshotFidelity)}>
-          <option value="editable">{COPY.editable}</option><option value="flattened">{COPY.rendered}</option>
-        </select></label>
+        <div className="grid gap-1 text-[12px]">{COPY.fidelity}
+          <Select className="[@media(pointer:coarse)]:min-h-11" label={COPY.fidelity} value={fidelity} disabled={running || !!outcomes} onChange={value => setFidelity(value as SnapshotFidelity)}
+            options={[{ value: 'editable', label: COPY.editable }, { value: 'flattened', label: COPY.rendered }]} />
+        </div>
         {fidelity === 'flattened' ? <p className="text-[12px] text-secondary">{COPY.renderedMeaning}</p> : null}
       </> : null}
-      <label className="flex items-center gap-2 text-[13px]">
-        <input type="checkbox" role="switch" checked={mode === 'match'} disabled={running || adding || preparing || !!outcomes} onChange={event => setMode(event.target.checked ? 'match' : 'same')} />
-        {COPY.match}
-      </label>
+      <Switch label={COPY.match} checked={mode === 'match'} disabled={running || adding || preparing || !!outcomes} onChange={event => setMode(event.target.checked ? 'match' : 'same')} rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" />
       <p className="text-[12px] text-secondary">{mode === 'same' ? `${COPY.same}: ${COPY.sameMeaning}` : COPY.matchMeaning}</p>
       <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
         {targets.map((target, index) => <label key={target.id} className="grid min-w-0 gap-1 text-[12px]">

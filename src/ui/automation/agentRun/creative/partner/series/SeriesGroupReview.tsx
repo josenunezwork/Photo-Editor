@@ -1,4 +1,6 @@
 import type { SeriesTargetColorIntentV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { Checkbox } from '@/ui/primitives/Checkbox';
+import { Select } from '@/ui/primitives/Select';
 import { useId, useRef, useState } from 'react';
 import type { CreativeSeriesGroupV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { SERIES_COPY as COPY, seriesTargetLabel } from './seriesCopy';
@@ -7,6 +9,7 @@ import type { SeriesTargetView } from './seriesView';
 const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 min-w-0 rounded border border-control bg-panel px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 type NeutralIntent = Extract<SeriesTargetColorIntentV1, { kind: 'neutral-patch' }>;
 type Rect = NeutralIntent['rect'];
+const NO_GROUP = '__no-group__';
 export interface SeriesNeutralAreaProps {
   readonly patch: NeutralIntent;
   readonly sourceUrl: string | null;
@@ -106,8 +109,7 @@ export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
       </label>)}</div>
     </details>
     {!enough ? <p className="text-[12px] text-secondary">{COPY.neutralInsufficient}</p> : null}
-    <label className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2 text-[12px] text-primary"><input type="checkbox" checked={props.confirmed} disabled={!editable}
-      className="focus-ring h-4 w-4" onChange={event => props.onConfirm(event.target.checked)} />{COPY.neutralConfirm}</label>
+    <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" label={COPY.neutralConfirm} checked={props.confirmed} disabled={!editable} onChange={event => props.onConfirm(event.target.checked)} />
     {props.onCancel ? <button type="button" className={CONTROL} onClick={props.onCancel}>{COPY.closeSourcePreview}</button> : null}
     <button type="button" className={CONTROL} disabled={!editable || !validRect || !props.confirmed || !enough}
       onClick={() => { if (editable && validRect && props.confirmed && enough) props.onAccept(); }}>{COPY.neutralAccept}</button>
@@ -137,19 +139,20 @@ export function SeriesGroupReview(props: SeriesGroupReviewProps) {
     {props.groups.map(group => <fieldset key={group.id} className="grid min-w-0 gap-2 rounded border border-border p-3" disabled={props.disabled}>
       <legend className="break-words px-1 font-medium">{props.groupNames[group.id] ?? group.id}</legend>
       <p className="break-words text-secondary">{COPY.example}: {props.targets.find(target => target.documentRefId === group.anchorRefId)?.name ?? group.anchorRefId}</p>
-      <label className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2"><input type="checkbox" className="focus-ring h-4 w-4"
-        checked={props.confirmedGroupIds.includes(group.id)} onChange={event => props.onConfirmGroup(group.id, event.target.checked)} />{COPY.groupConfirm}</label>
+      <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" label={COPY.groupConfirm}
+        checked={props.confirmedGroupIds.includes(group.id)} onChange={event => props.onConfirmGroup(group.id, event.target.checked)} />
     </fieldset>)}
     {props.targets.map(target => <fieldset key={target.documentRefId} disabled={props.disabled} className="grid min-w-0 gap-2 rounded border border-border p-3">
       <legend className="break-words px-1 font-medium">{target.name}</legend>
       {target.changeSummary ? <p className="text-secondary">{target.changeSummary}</p> : null}
-      <label className="grid gap-1">{COPY.move}<select value={target.groupId ?? ''} className={CONTROL}
-        aria-label={seriesTargetLabel(COPY.move, target.name)} onChange={event => props.onMove(target.documentRefId, event.target.value)}>
-        {!target.groupId ? <option value="" disabled>{COPY.group}</option> : null}
-        {props.groups.map(group => <option key={group.id} value={group.id}>{props.groupNames[group.id] ?? group.id}</option>)}
-      </select></label>
-      <label className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2"><input type="checkbox" className="focus-ring h-4 w-4" checked={target.preserveColorMood} disabled={props.canPreserveMood === false}
-        onChange={event => props.onPreserveMood(target.documentRefId, event.target.checked)} />{COPY.preserveMood}</label>
+      <div className="grid gap-1">{COPY.move}
+        <Select className="[@media(pointer:coarse)]:min-h-11" label={seriesTargetLabel(COPY.move, target.name)} value={target.groupId ?? NO_GROUP}
+          onChange={value => { if (value !== NO_GROUP) props.onMove(target.documentRefId, value); }}
+          options={[...(!target.groupId ? [{ value: NO_GROUP, label: COPY.group, disabled: true }] : []),
+            ...props.groups.map(group => ({ value: group.id, label: props.groupNames[group.id] ?? group.id }))]} />
+      </div>
+      <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" label={COPY.preserveMood} checked={target.preserveColorMood} disabled={props.canPreserveMood === false}
+        onChange={event => props.onPreserveMood(target.documentRefId, event.target.checked)} />
       <div className="flex flex-wrap gap-2">
         <button type="button" className={CONTROL} disabled={!target.groupId || target.status === 'unavailable'}
           onClick={() => { if (target.groupId) props.onUseExample(target.documentRefId, target.groupId); }}>{COPY.useExample}</button>

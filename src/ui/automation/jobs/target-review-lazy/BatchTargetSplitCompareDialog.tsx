@@ -5,6 +5,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from 'react';
+import { Slider } from '@/ui/primitives/Slider';
 import {
   AlertCircle,
   AlertTriangle,
@@ -504,16 +505,16 @@ export function BatchTargetSplitCompareDialog({
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-2">
                   <div className="flex min-w-[200px] flex-1 items-center gap-3">
                     <span className="text-[11px] font-medium text-secondary">{COPY.before}</span>
-                    <input
-                      aria-label={COPY.splitSliderLabel}
-                      aria-valuetext={COPY.splitValueText(viewport.splitPercent)}
-                      className="focus-ring h-7 flex-1 accent-accent"
-                      max={100}
-                      min={0}
-                      onChange={(event) => viewport.setSplitPercent(clampPercent(Number(event.currentTarget.value)))}
-                      type="range"
-                      value={Math.round(viewport.splitPercent)}
-                    />
+                    <div className="min-w-0 flex-1">
+                      <Slider
+                        label={COPY.splitSliderLabel}
+                        max={100}
+                        min={0}
+                        onChange={(next) => viewport.setSplitPercent(clampPercent(next))}
+                        value={Math.round(viewport.splitPercent)}
+                        valueText={COPY.splitValueText(viewport.splitPercent)}
+                      />
+                    </div>
                     <span className="text-[11px] font-medium text-secondary">{COPY.after}</span>
                   </div>
                   {pannable ? (

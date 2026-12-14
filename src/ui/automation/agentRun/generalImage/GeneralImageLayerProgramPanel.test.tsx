@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
@@ -130,12 +131,12 @@ describe('GeneralImageLayerProgramPanel', () => {
 
     expect(screen.getByText(COPY.steerHeading)).toBeTruthy();
     const marginSlider = screen.getByRole('slider', { name: 'Margin' });
-    fireEvent.change(marginSlider, { target: { value: '0.12' } });
-    expect(onSteer).toHaveBeenCalledWith({ kind: 'reframe-margin', margin: 0.12 });
+    fireEvent.keyDown(marginSlider, { key: 'End' });
+    expect(onSteer).toHaveBeenCalledWith({ kind: 'reframe-margin', margin: Number(marginSlider.getAttribute('aria-valuemax')) });
 
     const strengthSlider = screen.getByRole('slider', { name: 'Strength' });
-    fireEvent.change(strengthSlider, { target: { value: '0.5' } });
-    expect(onSteer).toHaveBeenCalledWith({ kind: 'adjust-opacity', layerId: 'l-exp', opacity: 0.5 });
+    fireEvent.keyDown(strengthSlider, { key: 'Home' });
+    expect(onSteer).toHaveBeenCalledWith({ kind: 'adjust-opacity', layerId: 'l-exp', opacity: 0 });
   });
 
   it('steers a placed graphic one request at a time, landing on the newest value, and says when it cannot fit', async () => {
@@ -153,20 +154,21 @@ describe('GeneralImageLayerProgramPanel', () => {
       onSteer={onSteer} assetPlacements={{ 'l-logo': { left: 2000, top: 3000, right: 4000, bottom: 4000 } }} />);
 
     // The box-less mark shows where its draft placed it; the corner inset has no controls.
-    const size = screen.getByRole('slider', { name: COPY.steerAssetSize }) as HTMLInputElement;
-    const across = screen.getByRole('slider', { name: COPY.steerAssetAcross }) as HTMLInputElement;
-    expect(size.value).toBe('0.2');
-    expect(across.value).toBe('0.3');
+    const size = screen.getByRole('slider', { name: COPY.steerAssetSize });
+    const across = () => screen.getByRole('slider', { name: COPY.steerAssetAcross });
+    const nudge = (times: number) => { for (let index = 0; index < times; index += 1) fireEvent.keyDown(across(), { key: 'ArrowRight' }); };
+    expect(size.getAttribute('aria-valuenow')).toBe('0.2');
+    expect(across().getAttribute('aria-valuenow')).toBe('0.3');
     expect(screen.getByRole('slider', { name: COPY.steerAssetDown })).toBeTruthy();
     expect(container.querySelectorAll('[data-general-image-steer-slider^="l-corner"]')).toHaveLength(0);
     expect(container.querySelectorAll('[data-general-image-steer-asset-finish]')).toHaveLength(1);
 
-    fireEvent.change(across, { target: { value: '0.4' } });
-    fireEvent.change(across, { target: { value: '0.45' } });
-    fireEvent.change(across, { target: { value: '0.5' } });
+    nudge(1);
     expect(onSteer).toHaveBeenCalledTimes(1);
-    expect(onSteer).toHaveBeenLastCalledWith({ kind: 'asset-offset-x', layerId: 'l-logo', centerX: 0.4 });
-    expect(across.value).toBe('0.5');
+    expect(onSteer).toHaveBeenLastCalledWith({ kind: 'asset-offset-x', layerId: 'l-logo', centerX: 0.305 });
+    nudge(39);
+    expect(onSteer).toHaveBeenCalledTimes(1);
+    expect(across().getAttribute('aria-valuenow')).toBe('0.5');
     await act(async () => { resolvers[0]!(true); });
     expect(onSteer).toHaveBeenCalledTimes(2);
     expect(onSteer).toHaveBeenLastCalledWith({ kind: 'asset-offset-x', layerId: 'l-logo', centerX: 0.5 });
@@ -175,9 +177,9 @@ describe('GeneralImageLayerProgramPanel', () => {
     await act(async () => { resolvers[1]!(false); });
     expect(screen.getByRole('status').textContent).toBe(COPY.steerAssetRefused);
     // The refused value snaps back to the kept placement.
-    expect(across.value).toBe('0.3');
+    expect(across().getAttribute('aria-valuenow')).toBe('0.3');
 
-    fireEvent.change(screen.getByRole('combobox', { name: COPY.steerAssetFinish }), { target: { value: 'decal' } });
+    chooseSelectOption(screen.getByRole('combobox', { name: COPY.steerAssetFinish }), COPY.steerAssetFinishDecal);
     expect(onSteer).toHaveBeenLastCalledWith({ kind: 'asset-finish', layerId: 'l-logo', finish: 'decal' });
     expect(screen.queryByText(COPY.steerAssetRefused)).toBeNull();
   });

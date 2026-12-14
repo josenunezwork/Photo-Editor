@@ -12,6 +12,7 @@ import type { Document } from '@/model/Document';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { TooltipProvider } from '@/ui/primitives';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { AskSetSheet, ASK_SET_LEFT_OUT } from './AskSetSheet';
 import { openAskSetProjectPhoto } from './askSetProject';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
@@ -50,7 +51,7 @@ it('previews the selected grid photos by default, counts only checked previews, 
   render(<TooltipProvider><AskSetSheet look={look} actions={actions} onClose={vi.fn()} /></TooltipProvider>);
   const keep = await screen.findByRole('button', { name: COPY.keepCount(2) });
   await waitFor(() => expect(keep.hasAttribute('disabled')).toBe(false));
-  expect((screen.getByRole('combobox', { name: COPY.targets }) as HTMLSelectElement).value).toBe('selection');
+  expect(screen.getByRole('combobox', { name: COPY.targets }).textContent).toContain(COPY.selection);
   expect(vi.mocked(openAskSetProjectPhoto).mock.calls.map(call => call[1])).toEqual(['One', 'Two']);
   expect(screen.getAllByRole('presentation')).toHaveLength(2);
   expect(screen.getByText(COPY.reviewCount(2, 2))).toBeTruthy();
@@ -58,7 +59,7 @@ it('previews the selected grid photos by default, counts only checked previews, 
   expect(useEditorStore.getState().history).toBe(before.history);
   await user.click(screen.getByRole('checkbox', { name: 'Two' }));
   expect(screen.getByRole('button', { name: COPY.keepCount(1) })).toBeTruthy();
-  await user.selectOptions(screen.getByRole('combobox', { name: COPY.targets }), 'project');
+  chooseSelectOption(screen.getByRole('combobox', { name: COPY.targets }), COPY.project);
   await waitFor(() => expect(screen.getByText(COPY.reviewCount(2, 3))).toBeTruthy());
   expect(screen.getAllByRole('presentation')).toHaveLength(3);
   expect(useEditorStore.getState().document).toBe(before.document);

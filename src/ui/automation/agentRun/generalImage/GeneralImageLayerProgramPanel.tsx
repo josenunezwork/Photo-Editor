@@ -1,4 +1,7 @@
 import { useRef, useState } from 'react';
+import { Checkbox } from '@/ui/primitives/Checkbox';
+import { Select } from '@/ui/primitives/Select';
+import { Slider } from '@/ui/primitives/Slider';
 import { AlertCircle, AlertTriangle, CheckCircle2, Clock3, MapPin } from 'lucide-react';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
@@ -306,83 +309,79 @@ export function GeneralImageLayerProgramPanel({
                     : control.kind;
               if (control.kind === 'asset-finish') {
                 return (
-                  <label key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
+                  <div key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
                     <span>{control.label}</span>
-                    <select
-                      aria-label={control.label}
-                      data-general-image-steer-asset-finish={control.layerId}
-                      value={control.value}
-                      disabled={steeringDisabled}
-                      className="focus-ring rounded border border-border bg-panel px-1.5 py-0.5 text-[11px] text-primary"
-                      onChange={event => sendAssetSteer(key, {
-                        kind: 'asset-finish', layerId: control.layerId, finish: event.target.value === 'decal' ? 'decal' : 'print',
-                      })}
-                    >
-                      {control.options.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                    </select>
-                  </label>
+                    <div data-general-image-steer-asset-finish={control.layerId}>
+                      <Select
+                        label={control.label}
+                        value={control.value}
+                        disabled={steeringDisabled}
+                        options={[...control.options]}
+                        onChange={next => sendAssetSteer(key, {
+                          kind: 'asset-finish', layerId: control.layerId, finish: next === 'decal' ? 'decal' : 'print',
+                        })}
+                      />
+                    </div>
+                  </div>
                 );
               }
               if (control.kind === 'asset-scale' || control.kind === 'asset-offset-x' || control.kind === 'asset-offset-y') {
                 const shown = assetDragValues[key] ?? control.value;
                 return (
-                  <label key={key} className="grid gap-0.5 text-[12px] text-primary">
+                  <div key={key} className="grid gap-0.5 text-[12px] text-primary">
                     <div className="flex items-center justify-between gap-2">
                       <span>{control.label}</span>
                       <span className="numeric text-[11px] text-secondary">{formatSteerValue({ ...control, value: shown })}</span>
                     </div>
-                    <input
-                      type="range"
-                      data-general-image-steer-slider={key}
-                      aria-label={control.label}
-                      min={control.min}
-                      max={control.max}
-                      step={control.step}
-                      value={shown}
-                      disabled={steeringDisabled}
-                      className="w-full accent-[var(--ask)]"
-                      onChange={event => {
-                        const nextVal = Number(event.target.value);
-                        if (!Number.isFinite(nextVal)) return;
-                        const edit: AssetSteerEdit = control.kind === 'asset-scale'
-                          ? { kind: 'asset-scale', layerId: control.layerId, width: nextVal }
-                          : control.kind === 'asset-offset-x'
-                            ? { kind: 'asset-offset-x', layerId: control.layerId, centerX: nextVal }
-                            : { kind: 'asset-offset-y', layerId: control.layerId, centerY: nextVal };
-                        sendAssetSteer(key, edit, nextVal);
-                      }}
-                    />
-                  </label>
+                    <div data-general-image-steer-slider={key}>
+                      <Slider
+                        label={control.label}
+                        min={control.min}
+                        max={control.max}
+                        step={control.step}
+                        value={shown}
+                        disabled={steeringDisabled}
+                        onChange={next => {
+                          const nextVal = next;
+                          if (!Number.isFinite(nextVal)) return;
+                          const edit: AssetSteerEdit = control.kind === 'asset-scale'
+                            ? { kind: 'asset-scale', layerId: control.layerId, width: nextVal }
+                            : control.kind === 'asset-offset-x'
+                              ? { kind: 'asset-offset-x', layerId: control.layerId, centerX: nextVal }
+                              : { kind: 'asset-offset-y', layerId: control.layerId, centerY: nextVal };
+                          sendAssetSteer(key, edit, nextVal);
+                        }}
+                      />
+                    </div>
+                  </div>
                 );
               }
               if (control.kind === 'adjust-param' && control.paramKind === 'checkbox' && typeof control.value === 'boolean') {
                 return (
-                  <label key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
+                  <div key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
                     <span>{control.label}</span>
-                    <input
-                      type="checkbox"
+                    <Checkbox
+                      label={<span className="sr-only">{control.label}</span>}
                       aria-label={control.label}
                       checked={control.value}
                       disabled={steeringDisabled}
                       onChange={event => onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: event.target.checked })}
                     />
-                  </label>
+                  </div>
                 );
               }
               if (control.kind === 'adjust-param' && control.paramKind === 'choice' && control.options && typeof control.value === 'string') {
                 return (
-                  <label key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
+                  <div key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
                     <span>{control.label}</span>
-                    <select
-                      aria-label={control.label}
+                    <Select
+                      label={control.label}
                       value={control.value}
                       disabled={steeringDisabled}
-                      className="focus-ring rounded border border-border bg-panel px-1.5 py-0.5 text-[11px] text-primary"
-                      onChange={event => onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: event.target.value })}
-                    >
-                      {control.options.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                    </select>
-                  </label>
+                      options={[...control.options]}
+                      onChange={next => onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: next })}
+                    />
+                  </div>
                 );
               }
               if (
@@ -396,36 +395,35 @@ export function GeneralImageLayerProgramPanel({
                 const step = control.step ?? 0.01;
                 const numericValue = control.value as number;
                 return (
-                  <label key={key} className="grid gap-0.5 text-[12px] text-primary">
+                  <div key={key} className="grid gap-0.5 text-[12px] text-primary">
                     <div className="flex items-center justify-between gap-2">
                       <span>{control.label}</span>
                       <span className="numeric text-[11px] text-secondary">{formatSteerValue(control)}</span>
                     </div>
-                    <input
-                      type="range"
-                      data-general-image-steer-slider={key}
-                      aria-label={control.label}
-                      min={min}
-                      max={max}
-                      step={step}
-                      value={numericValue}
-                      disabled={steeringDisabled}
-                      className="w-full accent-[var(--ask)]"
-                      onChange={event => {
-                        const nextVal = Number(event.target.value);
-                        if (!Number.isFinite(nextVal)) return;
-                        if (control.kind === 'reframe-margin') {
-                          onSteer({ kind: 'reframe-margin', margin: nextVal });
-                        } else if (control.kind === 'reframe-rotation') {
-                          onSteer({ kind: 'reframe-rotation', rotationDegrees: nextVal });
-                        } else if (control.kind === 'adjust-opacity') {
-                          onSteer({ kind: 'adjust-opacity', layerId: control.layerId, opacity: nextVal });
-                        } else {
-                          onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: nextVal });
-                        }
-                      }}
-                    />
-                  </label>
+                    <div data-general-image-steer-slider={key}>
+                      <Slider
+                        label={control.label}
+                        min={min}
+                        max={max}
+                        step={step}
+                        value={numericValue}
+                        disabled={steeringDisabled}
+                        onChange={next => {
+                          const nextVal = next;
+                          if (!Number.isFinite(nextVal)) return;
+                          if (control.kind === 'reframe-margin') {
+                            onSteer({ kind: 'reframe-margin', margin: nextVal });
+                          } else if (control.kind === 'reframe-rotation') {
+                            onSteer({ kind: 'reframe-rotation', rotationDegrees: nextVal });
+                          } else if (control.kind === 'adjust-opacity') {
+                            onSteer({ kind: 'adjust-opacity', layerId: control.layerId, opacity: nextVal });
+                          } else {
+                            onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: nextVal });
+                          }
+                        }}
+                      />
+                    </div>
+                  </div>
                 );
               }
               return null;

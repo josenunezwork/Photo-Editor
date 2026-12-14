@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { seriesPreparationStateFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -77,8 +78,16 @@ describe('Series controlled review', () => {
     render(<SeriesGroupReview groups={[{ id: 'group-a', anchorRefId: 'example', targetRefIds: ['target-1'] }, { id: 'group-b', anchorRefId: 'example-2', targetRefIds: ['target-2'] }]}
       groupNames={{ 'group-a': 'Window light', 'group-b': 'Evening light' }} targets={projectSeriesTargets(input.state, input.targets, [])}
       confirmedGroupIds={[]} disabled={false} onMove={onMove} onUseExample={vi.fn()} onExclude={onExclude} onPreserveMood={vi.fn()} onConfirmGroup={vi.fn()} onChooseNeutral={vi.fn()} />);
-    fireEvent.change(screen.getByRole('combobox', { name: seriesTargetLabel(COPY.move, 'Portrait 1') }), { target: { value: 'group-b' } });
+    chooseSelectOption(screen.getByRole('combobox', { name: seriesTargetLabel(COPY.move, 'Portrait 1') }), 'Evening light');
     expect(onMove).toHaveBeenCalledExactlyOnceWith('target-1', 'group-b'); expect(onExclude).not.toHaveBeenCalled();
+  });
+
+  it('keeps the 44 px coarse-pointer target on the group move select', () => {
+    const input = props();
+    render(<SeriesGroupReview groups={[{ id: 'group-a', anchorRefId: 'example', targetRefIds: ['target-1'] }]}
+      groupNames={{ 'group-a': 'Window light' }} targets={projectSeriesTargets(input.state, input.targets, [])}
+      confirmedGroupIds={[]} disabled={false} onMove={vi.fn()} onUseExample={vi.fn()} onExclude={vi.fn()} onPreserveMood={vi.fn()} onConfirmGroup={vi.fn()} onChooseNeutral={vi.fn()} />);
+    expect(screen.getByRole('combobox', { name: seriesTargetLabel(COPY.move, 'Portrait 1') }).className).toContain('[@media(pointer:coarse)]:min-h-11');
   });
 
   it('requires explicit neutral intent and adequate samples; keyboard moves/resizes the exact source rectangle', () => {

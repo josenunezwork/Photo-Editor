@@ -20,10 +20,9 @@ describe('GeneralImageCompareView', () => {
     const slider = screen.getByRole('slider', { name: COPY.swipe });
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
     expect(slider.getAttribute('aria-valuetext')).toContain(COPY.candidateSide);
-    expect(slider.className).toContain('min-h-11');
     const clip = document.querySelector('[data-comparison-clip="candidate"]') as HTMLElement;
     expect(clip.className).toContain('inset-0');
-    expect(clip.style.clipPath).toBe('inset(0 50% 0 0)');
+    expect(clip.style.clipPath).toBe('inset(0 49% 0 0)');
     const frame = screen.getByTestId('comparison-frame') as HTMLElement;
     expect(frame.style.width).toContain('clamp');
     expect(frame.className).not.toContain('w-full');

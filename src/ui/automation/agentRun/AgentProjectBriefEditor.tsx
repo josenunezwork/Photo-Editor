@@ -1,4 +1,5 @@
 import { PROJECT_BRIEF_EDITOR_COPY } from './projectBriefEditorCopy';
+import { Select } from '@/ui/primitives/Select';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -547,19 +548,17 @@ export function AgentProjectBriefEditor({
         <div className="mt-3 grid gap-2 sm:grid-cols-[8rem_minmax(0,1fr)_auto] sm:items-end">
           <label className="text-[11px] text-secondary">
             <span className="font-medium text-primary">Outcome</span>
-            <select
-              aria-label="Project decision verdict"
-              className="focus-ring mt-1 h-11 w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
+            <Select
+              className="mt-1 min-h-11 w-full"
+              label="Project decision verdict"
               disabled={decisionBusy || closePending}
-              onChange={(event) => {
+              onChange={(next) => {
                 if (!closeRequest.current)
-                  setDecisionVerdict(event.currentTarget.value as LibraryProjectDecisionV1['verdict']);
+                  setDecisionVerdict(next as LibraryProjectDecisionV1['verdict']);
               }}
+              options={[{ value: 'kept', label: 'Kept' }, { value: 'undone', label: 'Undone' }]}
               value={decisionVerdict}
-            >
-              <option value="kept">Kept</option>
-              <option value="undone">Undone</option>
-            </select>
+            />
           </label>
           <label className="text-[11px] text-secondary">
             <span className="flex items-center justify-between gap-2">
