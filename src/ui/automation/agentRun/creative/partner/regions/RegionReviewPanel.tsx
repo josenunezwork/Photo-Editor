@@ -1,4 +1,5 @@
 import { useId, useRef, useState, useSyncExternalStore } from 'react';
+import { RadioGroup } from '@/ui/primitives/RadioGroup';
 import type { CreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import { REGION_REVIEW_COPY as COPY, regionSupportCopy } from './regionCopy';
@@ -40,10 +41,9 @@ export function RegionReviewPanel({ controller, onAccepted, onCancel, onMark, on
     {view.matchStatus === 'unavailable' ? <p className="text-[12px] text-secondary">{COPY.matchUnavailable}</p> : null}
     {view.matchStatus === 'no-match' ? <p className="text-[12px] text-secondary">{COPY.noMatch}</p> : null}
     {view.candidates.length > 0 && editable ? <fieldset className="grid gap-1">
-      <legend className="text-[12px] text-secondary">{COPY.candidateGroup}</legend>
-      {(['ring', ...view.candidates.map(candidate => candidate.kind)] as const).map(kind => <label key={kind} className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2 text-[12px] text-primary">
-        <input type="radio" name={`${id}-candidate`} checked={view.chosenCandidate === kind} onChange={() => controller.chooseCandidate(kind)} />{COPY[kind]}
-      </label>)}
+      <RadioGroup label={COPY.candidateGroup} name={`${id}-candidate`} value={view.chosenCandidate}
+        options={(['ring', ...view.candidates.map(candidate => candidate.kind)] as const).map(kind => ({ value: kind, label: COPY[kind] }))}
+        onValueChange={kind => controller.chooseCandidate(kind as typeof view.chosenCandidate)} />
       {view.candidates.some(candidate => candidate.kind === 'skin') ? <p className="text-[12px] text-secondary">{COPY.skinExplanation}</p> : null}
       {view.candidates.some(candidate => candidate.kind === 'sky-estimate') ? <p className="text-[12px] text-secondary">{COPY.skyExplanation}</p> : null}
     </fieldset> : null}

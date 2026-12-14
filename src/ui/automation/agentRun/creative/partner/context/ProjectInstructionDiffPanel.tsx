@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { RadioGroup } from '@/ui/primitives/RadioGroup';
 import type { LibraryProjectBriefV1 } from '@/lib/library/types';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CONTEXT_COPY as COPY } from './contextCopy';
@@ -39,14 +40,9 @@ export function ProjectInstructionDiffPanel({ text, list, brief, pending, status
   return <section aria-label={COPY.instructionTitle} className="space-y-2 rounded border border-border p-3" data-testid="project-instruction-diff">
     <p className="text-[13px] font-medium text-primary">{COPY.instructionTitle}</p>
     <p className="text-[12px] text-secondary">{COPY.instructionMeaning}</p>
-    <fieldset className="space-y-1">
-      <legend className="text-[12px] text-primary">{COPY.instructionList}</legend>
-      {(['keep', 'avoid'] as const).map(option => <label key={option} className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2 text-[12px] text-primary">
-        <input type="radio" name="project-instruction-list" value={option} checked={list === option} disabled={pending}
-          onChange={() => onListChange(option)} />
-        {option === 'keep' ? COPY.instructionKeep : COPY.instructionAvoid}
-      </label>)}
-    </fieldset>
+    <RadioGroup label={COPY.instructionList} name="project-instruction-list" disabled={pending} value={list}
+      options={[{ value: 'keep', label: COPY.instructionKeep }, { value: 'avoid', label: COPY.instructionAvoid }]}
+      onValueChange={value => onListChange(value as ProjectInstructionListV1)} />
     <div className="space-y-1">
       <p className="text-[12px] text-secondary">{COPY.instructionBefore}</p>
       <ul aria-label={COPY.instructionBefore} className="space-y-1">

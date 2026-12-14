@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { RadioGroup } from '@/ui/primitives/RadioGroup';
 import type { ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentActionAvailabilityV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -43,12 +44,9 @@ export function SavePreferencePanel({ payload, scope = 'assignment', onScopeChan
     <label htmlFor={`${id}-text`} className="block space-y-1 text-[12px] text-primary"><span>{COPY.writtenIntention}</span>
       <textarea id={`${id}-text`} className={CONTEXT_FIELD_CLASS} value={payload.text} readOnly={pending}
         onChange={event => { if (!pending) onWrittenTextChange(event.target.value); }} /></label>
-    <fieldset disabled={pending} className="text-[12px] text-primary"><legend>{COPY.scope}</legend>
-      <label className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2"><input type="radio" name={`${id}-scope`} checked={scope === 'assignment'}
-        onChange={() => { if (!pending) onScopeChange('assignment'); }} />{COPY.thisEdit}</label>
-      <label className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2"><input type="radio" name={`${id}-scope`} checked={scope === 'project'}
-        onChange={() => { if (!pending) onScopeChange('project'); }} />{COPY.thisProject}</label>
-    </fieldset>
+    <RadioGroup label={COPY.scope} name={`${id}-scope`} disabled={pending} value={scope}
+      options={[{ value: 'assignment', label: COPY.thisEdit }, { value: 'project', label: COPY.thisProject }]}
+      onValueChange={value => { if (!pending) onScopeChange(value as 'assignment' | 'project'); }} />
     <p className="text-[12px] text-secondary">{scope === 'project' ? COPY.projectMeaning : COPY.editMeaning}</p>
     {!valid && <p className="text-[12px] text-secondary">{COPY.invalidChoice}</p>}
     {!activeAvailability.enabled && <p className="text-[12px] text-secondary">{ASK_REFUSAL_COPY[activeAvailability.reason]}</p>}
