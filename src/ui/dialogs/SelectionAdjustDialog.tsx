@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useId, useRef } from 'react';
 
 import { DialogButtons, Dialog, DraftNumberInput } from '@/ui/primitives';
 import { selectionAdjustSummary, type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
@@ -11,6 +11,21 @@ const selectionAdjustLabels: Record<SelectionAdjustKind, string> = {
   shrink: 'Shrink Selection',
   border: 'Border Selection',
 };
+
+/** Why Apply is off at radius 0: the guide already reads "Unchanged" (or "Empty selection" for Border). */
+export const SELECTION_ADJUST_ZERO_RADIUS_REASON = 'Enter a radius above 0 px.';
+/** Why compact Save is off before the selection has been reviewed. */
+export const SELECTION_ADJUST_SAVE_REVIEW_REASON = 'Review the current selection before saving it.';
+/** Why compact Save is off when there is no selection. */
+export const SELECTION_ADJUST_SAVE_EMPTY_REASON = 'No selection to save. Make or restore one first.';
+
+/**
+ * Same rounding as `selectionAdjustSummary` (its `roundedRadius` is private to
+ * `selectionAdjust.ts`), so Apply turns off exactly when the guide reads "Unchanged".
+ */
+function appliedRadius(radius: number): number {
+  return Math.max(0, Math.round(Number.isFinite(radius) ? radius : 0));
+}
 
 export function SelectionAdjustDialog({
   documentHeight,
@@ -39,6 +54,12 @@ export function SelectionAdjustDialog({
   };
 }) {
   const radiusInputRef = useRef<HTMLInputElement>(null);
+  const applyReasonId = useId();
+  const saveReasonId = useId();
+  const applyReason = appliedRadius(radius) === 0 ? SELECTION_ADJUST_ZERO_RADIUS_REASON : null;
+  const saveReason = !refinement ? null
+    : !selectionBounds ? SELECTION_ADJUST_SAVE_EMPTY_REASON
+      : !refinement.ready ? SELECTION_ADJUST_SAVE_REVIEW_REASON : null;
   const title = selectionAdjustLabels[kind];
   const summary = selectionAdjustSummary({
     documentHeight,
@@ -57,7 +78,7 @@ export function SelectionAdjustDialog({
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!refinement) onSubmit();
+          if (!refinement && !applyReason) onSubmit();
         }}
       >
         {refinement ? <>
@@ -88,15 +109,30 @@ export function SelectionAdjustDialog({
           <p role="status" aria-live="polite" aria-atomic="true" className="text-[12px] text-secondary">{refinement.message}</p>
           <div className="flex flex-wrap gap-2">
             {refinement.ready
-              ? <button className="focus-ring min-h-8 rounded border border-border px-3 hover:bg-hover" type="button" onClick={() => {
-                radiusInputRef.current?.blur();
-                onSubmit();
-              }}>{COPY.apply}</button>
+              ? <button className="focus-ring min-h-8 rounded border border-border px-3 hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50" type="button"
+                aria-disabled={applyReason ? 'true' : undefined} aria-describedby={applyReason ? applyReasonId : undefined} title={applyReason ?? undefined}
+                onClick={() => {
+                  if (applyReason) return;
+                  radiusInputRef.current?.blur();
+                  onSubmit();
+                }}>{COPY.apply}</button>
               : <button className="focus-ring min-h-8 rounded border border-border px-3 hover:bg-hover" type="button" onClick={refinement.onReview}>{COPY.review}</button>}
-            <button className="focus-ring min-h-8 rounded border border-border px-3 hover:bg-hover disabled:opacity-50" type="button" disabled={!refinement.ready || !selectionBounds} onClick={refinement.onSave}>{COPY.save}</button>
+            <button className="focus-ring min-h-8 rounded border border-border px-3 hover:bg-hover disabled:opacity-50" type="button" disabled={saveReason !== null}
+              aria-describedby={saveReason ? saveReasonId : undefined} title={saveReason ?? undefined} onClick={refinement.onSave}>{COPY.save}</button>
           </div>
+          {refinement.ready && applyReason ? <p id={applyReasonId} className="text-[11px] text-secondary">{applyReason}</p> : null}
+          {saveReason ? <p id={saveReasonId} className="text-[11px] text-secondary">{saveReason}</p> : null}
           <p className="text-[11px] text-secondary">{COPY.retained}</p>
-        </> : <DialogButtons actionLabel="Apply to Selection" onCancel={() => onOpenChange(false)} />}
+        </> : <>
+          {/* Why Apply is off, readable without hovering; nothing while it is on. */}
+          {applyReason ? <p className="text-[11px] text-secondary">{applyReason}</p> : null}
+          <DialogButtons
+            actionLabel="Apply to Selection"
+            disabled={applyReason !== null}
+            disabledReason={applyReason ?? undefined}
+            onCancel={() => onOpenChange(false)}
+          />
+        </>}
       </form>
   );
   if (refinement) return open ? content : null;
