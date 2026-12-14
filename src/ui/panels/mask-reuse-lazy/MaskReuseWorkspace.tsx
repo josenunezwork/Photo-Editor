@@ -5,6 +5,7 @@ import { Dialog, SearchInput } from '@/ui/primitives';
 import type { MaskReuseReview } from '@/ui/panels/useMaskReuseWorkflow';
 import { MASK_REUSE_COPY as COPY } from './maskReuseCopy';
 import { maskReuseDestinations } from './maskReuseModel';
+import { ChoiceControl } from '@/ui/primitives/Checkbox';
 
 export interface MaskReuseWorkspaceProps {
   review: MaskReuseReview;
@@ -66,13 +67,11 @@ export function MaskReuseWorkspace({ review, onClose, onMakeSelection, onAddMask
               <p className="mb-2 text-[12px] text-secondary">{COPY.choose}</p>
               <div className="max-h-60 space-y-1 overflow-y-auto rounded border border-border bg-input p-1">
                 {visible.map((row) => (
-                  <label className={'focus-ring-within flex min-h-9 items-start gap-2 rounded border p-2 text-[12px] [@media(pointer:coarse)]:min-h-11 '
-                    + (destinationId === row.id ? 'border-accent bg-accent-surface' : 'border-transparent')
-                    + (row.reason ? ' cursor-not-allowed text-muted' : ' cursor-pointer text-primary hover:bg-hover')} key={row.id}>
-                    <input aria-describedby={row.reason ? radioName + '-' + row.id : undefined} aria-label={row.path} checked={destinationId === row.id} className="mt-0.5 shrink-0"
-                      disabled={Boolean(row.reason)} name={radioName} onChange={() => setDestinationId(row.id)} type="radio" value={row.id} />
-                    <span className="min-w-0 break-words">{row.path}{row.reason ? <span className="mt-1 block text-secondary" id={radioName + '-' + row.id}>{row.reason}</span> : null}</span>
-                  </label>
+                  <ChoiceControl aria-describedby={row.reason ? radioName + '-' + row.id : undefined} aria-label={row.path} checked={destinationId === row.id}
+                    className={'focus-ring-within flex rounded border px-2 ' + (destinationId === row.id ? 'border-accent bg-accent-surface' : 'border-transparent')
+                      + (row.reason ? ' text-muted' : ' text-primary hover:bg-hover')} disabled={Boolean(row.reason)} key={row.id}
+                    label={<span className="block min-w-0 break-words">{row.path}{row.reason ? <span className="mt-1 block text-secondary" id={radioName + '-' + row.id}>{row.reason}</span> : null}</span>}
+                    name={radioName} onChange={() => setDestinationId(row.id)} rowClassName="min-h-9 w-full py-1 [@media(pointer:coarse)]:min-h-11" type="radio" value={row.id} />
                 ))}
                 {visible.length === 0 ? <p className="p-2 text-[12px] text-secondary" role="status">{COPY.noResults}</p> : null}
               </div>

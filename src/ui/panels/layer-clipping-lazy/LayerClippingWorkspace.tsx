@@ -5,6 +5,7 @@ import { DIALOG_BODY_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfa
 import type { ClippingPhase } from '@/ui/panels/useLayerClippingWorkflow';
 import { LAYER_CLIPPING_REVIEW_COPY as COPY } from './layerClippingReviewCopy';
 import { relationshipsEqual, type ClippingChoice, type ClippingRelationship, type ClippingReview, type ClippingRow } from './layerClippingReviewModel';
+import { ChoiceControl } from '@/ui/primitives/Checkbox';
 
 export { buildClippingReview, clippingReviewsEqual, clippingSuccessorMatches } from './layerClippingReviewModel';
 
@@ -76,26 +77,22 @@ export function LayerClippingWorkspace({ review, documentName, documentNameShort
           <fieldset className="min-w-0 space-y-2" disabled={!enabled}>
             <legend className="text-[12px] font-medium text-primary">{COPY.choose}</legend>
             <div className="max-h-44 space-y-1 overflow-y-auto rounded border border-border bg-input p-1">
-              {review.rows.filter((row) => row.selectable).map((row) => <label className={'focus-ring-within flex min-h-9 items-start gap-2 rounded border p-2 text-[12px] [@media(pointer:coarse)]:min-h-11 '
-                + (row.id === review.targetId ? 'border-accent bg-accent-surface' : 'border-transparent hover:bg-hover')} key={row.id}>
-                <input checked={row.id === review.targetId} className="mt-0.5 shrink-0" name={groupId + '-target'}
-                  form="" onChange={() => onChoose(row.id, null)} type="radio" value={row.id} />
-                <span className="min-w-0 break-words text-primary">{row.path}
+              {review.rows.filter((row) => row.selectable).map((row) => <ChoiceControl checked={row.id === review.targetId}
+                className={'focus-ring-within flex rounded border px-2 ' + (row.id === review.targetId ? 'border-accent bg-accent-surface' : 'border-transparent hover:bg-hover')} form="" key={row.id}
+                label={<span className="block min-w-0 break-words text-primary">{row.path}
                   <span className="block text-secondary" title={COPY.identity(row.id)}>{COPY.position(row.ordinal)}</span>
                   {row.locked ? <span className="block text-secondary">{COPY.locked}</span> : null}
-                </span>
-              </label>)}
+                </span>}
+                name={groupId + '-target'} onChange={() => onChoose(row.id, null)} rowClassName="min-h-9 w-full py-1 [@media(pointer:coarse)]:min-h-11" type="radio" value={row.id} />)}
             </div>
           </fieldset>
           {target ? <fieldset className="min-w-0 space-y-2" disabled={!enabled || target.locked}>
             <legend className="text-[12px] font-medium text-primary">{COPY.choice}</legend>
             <p className="break-words text-[12px] text-secondary">{COPY.target}: {target.path}</p>
             <div className="flex flex-wrap gap-2">
-              {choices.map((choice) => <label className={'focus-ring-within flex min-h-9 items-center gap-2 rounded border px-3 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11 '
-                + (choice.value === review.choice ? 'border-accent bg-accent-surface' : 'border-control bg-input hover:bg-hover')} key={choice.value}>
-                <input checked={review.choice === choice.value} form="" name={groupId + '-choice'}
-                  onChange={() => onChoose(review.targetId, choice.value)} type="radio" value={choice.value} />{choice.label}
-              </label>)}
+              {choices.map((choice) => <ChoiceControl checked={review.choice === choice.value}
+                className={'focus-ring-within rounded border px-3 ' + (choice.value === review.choice ? 'border-accent bg-accent-surface' : 'border-control bg-input hover:bg-hover')} form="" key={choice.value}
+                label={choice.label} name={groupId + '-choice'} onChange={() => onChoose(review.targetId, choice.value)} rowClassName="min-h-9 [@media(pointer:coarse)]:min-h-11" type="radio" value={choice.value} />)}
             </div>
           </fieldset> : null}
           <p className="text-[12px] text-secondary">{COPY.neighborhood(review.rows.length)} · {COPY.affected(review.changedCount)}</p>

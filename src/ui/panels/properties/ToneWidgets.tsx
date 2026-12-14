@@ -12,7 +12,7 @@ import type {
 } from '@/model/AdjustmentNode';
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
-import { Select, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { Checkbox, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { EffectDraftSlider, EffectNumberInput } from './ParameterSliderControls';
 import { TooltipButton } from './inspectorPrimitives';
 import {
@@ -104,11 +104,9 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
     </div>
     <AdjustmentDisclosure id="levels-clipping" title={ADJUSTMENT_DISCLOSURE_COPY.clamps}>
       <div className="grid grid-cols-2 gap-2">
-        {(['clampInput', 'clampOutput'] as const).map(name => <label className="flex items-center gap-2 text-[11px] text-secondary" key={name}>
-          <input checked={current[name]} className="h-4 w-4 accent-[var(--accent)]" type="checkbox"
-            onChange={event => onSet({ ...levels, [channel]: { ...current, [name]: event.currentTarget.checked } })} />
-          {LEVELS_INLINE_COPY[name]}
-        </label>)}
+        {(['clampInput', 'clampOutput'] as const).map(name => <Checkbox checked={current[name]} key={name} label={LEVELS_INLINE_COPY[name]}
+          onChange={event => onSet({ ...levels, [channel]: { ...current, [name]: event.currentTarget.checked } })}
+          rowClassName="min-h-8 [@media(pointer:coarse)]:min-h-11" />)}
       </div>
     </AdjustmentDisclosure>
   </div>;

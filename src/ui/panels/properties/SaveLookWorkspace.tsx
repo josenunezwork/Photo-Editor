@@ -1,5 +1,6 @@
 import { useId, useRef } from 'react';
 import { getOpDefinition, hasOp } from '@/engine/ops/registry';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { SaveLookReview } from './useSaveLookWorkflow';
@@ -52,15 +53,13 @@ export function SaveLookWorkspace({ review, onNameChange, onToggle, onSave, onRe
       </div>
       <ol className="grid max-h-64 gap-2 overflow-y-auto overscroll-contain" aria-describedby={`${id}-capture-state`}>
         {review.rows.map(row => <li key={row.id} className="rounded border border-border bg-input p-3">
-          <label className="flex items-start gap-3 text-[12px] text-primary">
-            <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-accent" checked={review.included.has(row.id)}
-              disabled={!row.node || Boolean(review.candidate) || writing} onChange={() => onToggle(row.id)} />
-            <span className="min-w-0 break-words"><span className="block text-[11px] text-secondary">{lookCapturePosition(row.index)}</span>
+          <Checkbox checked={review.included.has(row.id)} className="w-full" disabled={!row.node || Boolean(review.candidate) || writing}
+            label={<span className="block min-w-0 break-words"><span className="block text-[11px] text-secondary">{lookCapturePosition(row.index)}</span>
               {hasOp(row.type) ? getOpDefinition(row.type).label : row.type}
               <span className="block text-[11px] text-secondary">{lookCaptureState(row.enabled, row.strength)}</span>
               {row.exclusion ? <span className="block text-[11px] text-secondary">{LOOK_EXCLUSION_COPY[row.exclusion]}</span> : null}
-            </span>
-          </label>
+            </span>}
+            onChange={() => onToggle(row.id)} rowClassName="min-h-7 items-start [@media(pointer:coarse)]:min-h-11" />
         </li>)}
       </ol>
       <div id={`${id}-capture-state`} role="status" aria-live="polite" aria-atomic="true" className="text-[12px] leading-5 text-secondary">
