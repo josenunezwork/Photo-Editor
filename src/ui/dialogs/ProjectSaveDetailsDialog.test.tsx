@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import { saveProject } from '@/lib/library/libraryDb';
@@ -18,7 +18,13 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => ({
   readProjectSaveDestination: mocks.destination, readProjectSaveAttempt: mocks.attempt, saveProject: mocks.save,
   saveCurrentDocument: mocks.saveCurrent,
 }) }));
-vi.mock('@/ui/primitives', () => ({ Dialog: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div> }));
+vi.mock('@/ui/primitives', () => ({ Dialog: ({ children, onOpenChange, subtitle, title, tone }: {
+  children: React.ReactNode; onOpenChange: (open: boolean) => void; subtitle?: string; title: string; tone?: string;
+}) => <div data-tone={tone} role="dialog">
+  {subtitle ? <p>{subtitle}</p> : null}
+  <button aria-label={`Close ${title} dialog`} onClick={() => onOpenChange(false)} type="button" />
+  {children}
+</div> }));
 const destination: ProjectSaveDestination = { tabId: 'tab', documentId: 'doc', documentEpoch: 1,
   kind: 'download', fileName: 'Product.gimpshop', openedFileName: null };
 const savedAt = Date.UTC(2026, 10, 16, 15, 30);
@@ -27,7 +33,7 @@ function attempt(delivery: 'on-disk' | 'download-requested', folderName?: string
   return { destination, documentRevision: 42, pending: false, nativeResult: true, rejected: false, refusal: null,
     outcome: { fileName: 'Product.gimpshop', delivery, editorCompletion: 'complete', byteSize, savedAt, ...(folderName ? { folderName } : {}) } };
 }
-function mount() { return render(<ProjectSaveDetailsDialog visit={destination} onClose={vi.fn()}
+function mount(onClose = vi.fn()) { return render(<ProjectSaveDetailsDialog visit={destination} onClose={onClose}
   savepointLabel="Saved revision" savedProjectName="Product.gimpshop" />); }
 beforeEach(() => { vi.clearAllMocks(); mocks.destination.mockReturnValue(destination); mocks.attempt.mockReturnValue(attempt('on-disk', 'Catalogue')); });
 afterEach(cleanup);
@@ -93,7 +99,8 @@ describe('project save details', () => {
   it('leads with filename, where it went, when, and size; omits next-step when complete on disk and hides diagnostics behind Details', () => {
     mount();
     const status = screen.getByRole('status');
-    expect(status.firstElementChild?.textContent).toBe(destination.fileName);
+    const rows = status.querySelectorAll('li');
+    expect(rows[0]?.textContent).toBe(`${destination.fileName!}14 MB`);
     expect(status.textContent).toContain(COPY.where(attempt('on-disk', 'Catalogue').outcome, destination));
     expect(status.textContent).toContain(COPY.when(savedAt));
     expect(status.textContent).toContain('14 MB');
@@ -167,5 +174,22 @@ describe('project save details', () => {
     mount();
     expect(screen.getByText(COPY.noAttempt)).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.save })).toBeTruthy();
+  });
+  it('has one filled primary, Save Project As as a footer link, no footer Close, and a header × that closes', () => {
+    mocks.attempt.mockReturnValue(null);
+    const onClose = vi.fn();
+    const view = mount(onClose);
+    expect(screen.getByRole('dialog').getAttribute('data-tone')).toBe('tool');
+    expect(screen.getByText(COPY.subtitle(destination.fileName!, 'unsaved'))).toBeTruthy();
+    const footerButtons = [...screen.getByRole('button', { name: COPY.save }).parentElement!.querySelectorAll('button')];
+    expect(footerButtons.map((button) => button.textContent)).toEqual([COPY.saveAs, COPY.save]);
+    expect(footerButtons.filter((button) => button.className.includes('bg-action'))).toHaveLength(1);
+    expect(footerButtons[0]!.className).toContain('mr-auto');
+    expect(footerButtons[0]!.className).not.toContain('border');
+    expect(screen.queryByRole('button', { name: COPY.close })).toBeNull();
+    expect(within(screen.getByRole('list', { name: COPY.statusLabel })).getByText('Saved revision')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: `Close ${COPY.title} dialog` }));
+    expect(onClose).toHaveBeenCalledOnce();
+    view.unmount();
   });
 });

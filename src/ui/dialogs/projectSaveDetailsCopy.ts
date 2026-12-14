@@ -22,7 +22,11 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   /** Only once the document moved on from the saved edit; right after a save the file matches. */
   historical: (savedRevision: number, currentRevision: number | null | undefined): string | null =>
     currentRevision === savedRevision ? null : 'This describes an earlier save. Edits made since then are not in that file.',
-  noAttempt: 'This document has not been saved yet. Choose Save Current Document to save it.',
+  noAttempt: 'This document has not been saved yet.',
+  /** Header line under the title: the file and where its save stands. */
+  subtitle: (fileName: string, state: 'unsaved' | 'saving' | 'review' | 'saved'): string =>
+    `${fileName} · ${state === 'unsaved' ? 'not saved yet' : state === 'saving' ? 'saving' : state === 'review' ? 'check the file' : 'saved'}`,
+  statusLabel: 'Save status',
   pending: 'Saving is still in progress. Closing these details does not cancel it.',
   missingReceipt: 'The app couldn’t confirm this save finished. A failed write may still have changed the opened file. Check the file before saving again.',
   completeWithoutReceipt: 'Save finished, but the app couldn’t confirm the file was written. Check the file before saving again.',
@@ -50,7 +54,7 @@ export const PROJECT_SAVE_DETAILS_COPY = {
       ? 'Save Project As saves a copy to Downloads and may switch Save to your Downloads folder, ending updates to the opened file even if the editor cannot finish every step.'
       : 'Save Project As downloads a copy and may switch Save to browser downloads, ending updates to the opened file even if the editor cannot finish every step.';
   },
-  save: 'Save Current Document',
+  save: 'Save',
   saveAgain: 'Save Again',
   saving: 'Saving…',
   saveAs: 'Save Project As…',
