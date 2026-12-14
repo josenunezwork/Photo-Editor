@@ -158,7 +158,7 @@ describe('Toolbar', () => {
     render(<Toolbar />);
 
     // One sentence for the status hint, every tool's name and the More menu.
-    expect(TOOLBAR_COPY.noDocument).toBe(toolHintText('brush', { hasDocument: false }));
+    expect(TOOLBAR_COPY.noDocument).toBe(toolHintText('brush', { activeLayer: null, editingMask: false, hasDocument: false, hasSelection: false }));
     const brush = screen.getByRole('button', { name: /^Brush tool, shortcut B\./ });
     expect(brush.getAttribute('aria-label')?.endsWith('. ' + TOOLBAR_COPY.noDocument)).toBe(true);
   });
