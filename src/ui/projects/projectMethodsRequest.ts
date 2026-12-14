@@ -122,24 +122,3 @@ export function subscribeProjectMethodReview(listener: () => void): () => void {
   reviewListeners.add(listener);
   return () => { reviewListeners.delete(listener); };
 }
-
-let pendingRunAutomation: { projectId: string; automationId: string } | null = null;
-const runAutomationListeners = new Set<() => void>();
-
-/** "Run on this project" after a recording is saved: the project page opens Run Automation with this automation chosen. */
-export function requestProjectRunAutomation(projectId: string, automationId: string): void {
-  pendingRunAutomation = { projectId, automationId };
-  for (const listener of runAutomationListeners) listener();
-}
-
-export function takeProjectRunAutomation(projectId: string): string | null {
-  if (pendingRunAutomation?.projectId !== projectId) return null;
-  const { automationId } = pendingRunAutomation;
-  pendingRunAutomation = null;
-  return automationId;
-}
-
-export function subscribeProjectRunAutomation(listener: () => void): () => void {
-  runAutomationListeners.add(listener);
-  return () => { runAutomationListeners.delete(listener); };
-}

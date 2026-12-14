@@ -20,7 +20,7 @@ import { PROJECT_METHOD_EXPORTED_FIX_KINDS, reviewedExportKeepsRequest } from '@
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
-import { subscribeProjectMethodReview, subscribeProjectRunAutomation, takeProjectMethodReview, takeProjectRunAutomation } from './projectMethodsRequest';
+import { subscribeProjectMethodReview, takeProjectMethodReview } from './projectMethodsRequest';
 import { PROJECT_RUN_AUTOMATION_MENU_COPY } from './recorded-lazy/projectRunAutomationCopy';
 import { openProjectMethodsFlow, PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodFocusReturn, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -556,16 +556,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     openRequestedReview();
     return subscribeProjectMethodReview(openRequestedReview);
   }, [project.id, setMethodsOpen]);
-  useEffect(() => {
-    const openRequestedRun = () => {
-      const automationId = takeProjectRunAutomation(project.id);
-      if (automationId === null) return;
-      setRunAutomationPreselect(automationId);
-      setRunAutomationOpen(true);
-    };
-    openRequestedRun();
-    return subscribeProjectRunAutomation(openRequestedRun);
-  }, [project.id]);
   const exportChoice = useProjectExportChoice(project.id);
   const editSession = (ref: LibraryDocumentRef) => projectEditorSession(project.id, ref.id, editorTabs, editorActiveTabId, activeDocument);
   const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => projectDocumentHasEdits(ref, editSession(ref)));
@@ -590,8 +580,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [duplicateReview, setDuplicateReview] = useState<LibraryProject | null>(null);
   const [runAutomationOpen, setRunAutomationOpen] = useState(false);
-  // Set by "Run on this project" after a recording is saved: the picker opens with this automation chosen.
-  const [runAutomationPreselect, setRunAutomationPreselect] = useState<string | null>(null);
   const duplicatesOpen = duplicateReview?.id === project.id;
   const [contextOpenFor, setContextOpenFor] = useState<string | null>(null);
   const [savedContextFor, setSavedContextFor] = useState<string | null>(null);
@@ -2528,14 +2516,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }}
       onDrop={handleIngestDrop}
     >
-      {runAutomationOpen ? <Suspense fallback={null}><ProjectRunAutomationPicker onClose={() => { setRunAutomationOpen(false); setRunAutomationPreselect(null); }} preselectedId={runAutomationPreselect}
+      {runAutomationOpen ? <Suspense fallback={null}><ProjectRunAutomationPicker onClose={() => setRunAutomationOpen(false)}
         onOpenInEditor={runAutomationEditorPhoto ? () => {
           setRunAutomationOpen(false);
           void handleOpenDocument(runAutomationEditorPhoto);
         } : undefined}
         onRoute={({ route, repeatGoal, automationId }) => {
           setRunAutomationOpen(false);
-          setRunAutomationPreselect(null);
           setMethodsOpen({ reviewJobId: null, repeatGoal, ...(route === 'recipe-batch' ? { recipeAutomationId: automationId } : {}) });
         }} /></Suspense> : null}
       {duplicatesOpen && duplicateReview ? <Suspense fallback={null}>
