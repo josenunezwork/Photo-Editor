@@ -4,7 +4,6 @@ import { X } from 'lucide-react';
 
 import type { GradientRamp } from '@/model/AdjustmentNode';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
-import { ColorSwatch } from '@/ui/primitives/ColorSwatch';
 import { DIALOG_BODY_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
@@ -176,12 +175,13 @@ export function GradientRampReview({ owner, original, available, message, onClos
                 <RampField disabled={!enabled} label={COPY.position} name="offset" onCommit={(text) => commitField('offset', text)} valid={(text) => rampNumber(text) !== null} value={String(selected.offset)} />
                 <RampField disabled={!enabled} label={COPY.opacity} name="opacity" onCommit={(text) => commitField('opacity', text)} valid={(text) => rampNumber(text) !== null} value={String(selected.opacity)} />
                 <RampField disabled={!enabled} label={COPY.hex} name="color" onCommit={(text) => commitField('color', text)} valid={(text) => /^#[0-9a-f]{6}$/i.test(text)} value={selected.color} />
-                <ColorSwatch disabled={!enabled} label={COPY.color} onChange={(color) => {
-                  if (!enabled || formRef.current?.querySelector('[data-ramp-composing="true"]')) return;
-                  const input = formRef.current?.elements.namedItem('color');
-                  if (input instanceof HTMLInputElement) { input.value = color; input.dispatchEvent(new Event('input', { bubbles: true })); }
-                  commitField('color', color);
-                }} value={selected.color} />
+                <label className="space-y-1 text-[12px] text-secondary">{COPY.color}<input aria-label={COPY.color} className="block h-8 w-full rounded border border-control bg-input" disabled={!enabled}
+                  onChange={(event) => {
+                    if (!enabled || formRef.current?.querySelector('[data-ramp-composing="true"]')) return;
+                    const input = formRef.current?.elements.namedItem('color');
+                    if (input instanceof HTMLInputElement) { input.value = event.currentTarget.value; input.dispatchEvent(new Event('input', { bubbles: true })); }
+                    commitField('color', event.currentTarget.value);
+                  }} type="color" value={selected.color} /></label>
               </div>
               <RampField disabled={!enabled} label={COPY.addPosition} name="addPosition" onCommit={setAddPosition} valid={(text) => rampNumber(text) !== null} value={addPosition} />
               <p className="text-[12px] text-secondary">{COPY.addHelp}</p>
