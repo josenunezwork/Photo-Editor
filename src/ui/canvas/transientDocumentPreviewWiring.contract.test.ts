@@ -483,7 +483,7 @@ describe('the Circle Region tool option', () => {
       'the candidate review is mounted once, with one accept callback',
     ).toHaveLength(1);
     expect(
-      source.match(/state\.setSelectionDirect\(selection, label\)/gu),
+      source.match(/state\.applySelection\(selection, mode, label\)/gu),
       'exactly one Circle It publish',
     ).toHaveLength(1);
   });
