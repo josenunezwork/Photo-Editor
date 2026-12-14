@@ -25,6 +25,8 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   } satisfies Record<ProjectRunAutomationBlockerV1, string>),
   /** The project run of a recorded automation (ProjectRoleMethods). */
   recipeScope: (count: number) => `Runs on ${countNoun(count, 'photo')} in this project. Nothing is saved until you export.`,
+  /** The same, when photos were selected in the project before Run Automation…. */
+  recipeScopeSelected: (count: number) => `Runs on ${countNoun(count, 'selected photo')}. Nothing is saved until you export.`,
   recipeNoPhotos: 'This project has no photos to run on.',
   /** One line per hold reason; the photos it held are listed under it. */
   heldGroup: (sentence: string, count: number) => `${sentence} · ${countNoun(count, 'photo')}`,
@@ -32,6 +34,10 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   heldNeedsEditor: 'This step needs the editor',
   recipeRun: 'Run on Photos',
   recipeCancel: 'Cancel',
+  /** After a stop: runs only the photos that have no result yet; the finished ones stay. */
+  recipeContinue: (left: number) => `Continue (${left} left)`,
+  /** Under More after a stop: clears the results and runs every photo again. */
+  recipeStartOver: 'Start over',
   recipeStopped: (done: number, total: number) => `Stopped after ${done} of ${countNoun(total, 'photo')}.`,
 });
 
