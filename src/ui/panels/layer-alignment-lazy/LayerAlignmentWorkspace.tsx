@@ -101,7 +101,7 @@ export function LayerAlignmentWorkspace({ review, documentName, phase, message, 
           <section aria-labelledby={fieldId + '-members'} className="space-y-2">
             <h3 className={DIALOG_SECTION_LABEL_CLASS + ' break-words normal-case tracking-normal'} id={fieldId + '-members'}>{COPY.strip(review.members.length, documentName)}</h3>
             {review.members.slice(0, STRIP_MAX).every((member) => thumbnails[member.id]?.layer)
-              ? <DialogPreviewStrip images={review.members.slice(0, STRIP_MAX).map((member) => ({ src: thumbnails[member.id]!.layer, alt: member.path }))}
+              ? <DialogPreviewStrip images={review.members.slice(0, STRIP_MAX).map((member) => ({ src: thumbnails[member.id]?.layer ?? '', alt: member.path }))}
                 label={COPY.members(review.members.length)} max={STRIP_MAX} total={review.members.length} />
               : <ul aria-label={COPY.members(review.members.length)} className="flex flex-wrap items-center gap-1.5" data-align-member-chips="">
                 {review.members.slice(0, STRIP_MAX).map((member) => <li className="max-w-full truncate rounded-full bg-control-fill px-2.5 py-1 text-[12px] text-secondary" key={member.id} title={member.path}>{member.path}</li>)}
