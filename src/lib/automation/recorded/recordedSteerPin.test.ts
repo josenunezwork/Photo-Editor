@@ -220,8 +220,9 @@ describe('review round 1 (agy-neon)', () => {
     const doc = { width: 100, height: 100, layers: [{ type: 'raster', visible: true, opacity: 1, blendMode: 'normal', offset: { x: 0, y: 0 }, size: { width: 100, height: 100 } }] };
     const binding = bindOn(compileRecordedV1(automationOf([step])), buildRecordedStepContextV1(doc as never, null, atlas), atlas);
     const pre = binding.preconditions.find((entry) => entry.stepId === 'b1')!;
-    expect(pre).toMatchObject({ ok: false, reason: 'part-missing' });
-    expect(recordedHoldSentenceV1({ reason: pre.reason!, ...(pre.part ? { part: pre.part } : {}) })).toBe("Couldn't find the background");
+    // rec-thinbox: the box (0.1 px wide on this 100 px photo) is too thin to cover a pixel, so it reads too thin, and still names the part.
+    expect(pre).toMatchObject({ ok: false, reason: 'box-too-thin', part: 'backdrop' });
+    expect(recordedHoldSentenceV1({ reason: pre.reason!, ...(pre.part ? { part: pre.part } : {}) })).toBe('The box on the background is too thin to change anything on this photo');
   });
 
   it('4: text inside the bottom of the product does not say "under the product"', () => {
