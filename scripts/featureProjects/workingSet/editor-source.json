@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a50f8598a0b37e4575f95701ecc73fa83fe427be",
-  "editorRevision": "a50f8598a0b37e4575f95701ecc73fa83fe427be",
+  "qualifiedBase": "f2deb8c330b183269f3e4e118daee0213fef6bbb",
+  "editorRevision": "f2deb8c330b183269f3e4e118daee0213fef6bbb",
   "files": [
     {
       "path": "index.html",
@@ -10881,8 +10881,8 @@
     },
     {
       "path": "src/lib/shell/panelDock.ts",
-      "sha256": "9f81bc09301d3c4deebae3d5a2d5cf56e4ff0b4b15251d102bbd876eb632a403",
-      "bytes": 25426
+      "sha256": "e3eab77a67cb217aa2ea91bb31f8e591d5cc2c89e317fa079a770d7ce52c64e4",
+      "bytes": 31248
     },
     {
       "path": "src/lib/shell/penDraft.ts",
@@ -16191,8 +16191,8 @@
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
-      "sha256": "0ea56ee39c0c036d5aaee1f840fd7187b7e31eafc83a2a896f2485859e3f833b",
-      "bytes": 46086
+      "sha256": "c7e1a1de4ffd4526fecaf3b8da0ea2925e46386505b3fb0792dff00b9e384ef8",
+      "bytes": 50792
     },
     {
       "path": "src/ui/layout/ShapeSelectionHost.tsx",
@@ -18601,8 +18601,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
-      "sha256": "5c67c1062a674b71573f4cb5b223217b2e908c279b4857be0fb0b02848c4c696",
-      "bytes": 49500
+      "sha256": "c1bf98b5a187e2cacfc08a11a1bd9b5a03d6c8c0fe9b472e5ea3098715b84391",
+      "bytes": 50338
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",
@@ -19001,8 +19001,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectRoleMethodCopy.ts",
-      "sha256": "250d2fffeb3c9c670a705087b43ad7bf73029332c03f1c4430846eef237d4135",
-      "bytes": 4846
+      "sha256": "a4c0d8153ee99765f75cb0e18399dcd8260fae28cf73445a022b2dd92a557343",
+      "bytes": 5020
     },
     {
       "path": "src/ui/projects/project-methods-lazy/recordedMethodMatch.ts",
