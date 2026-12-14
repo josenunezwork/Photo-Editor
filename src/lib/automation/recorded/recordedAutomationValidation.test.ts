@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { LayerProgram, LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import { sampleRecordedAutomationJson } from './recordedAutomationFixtures';
 import {
   readRecordedAutomationInventory,
