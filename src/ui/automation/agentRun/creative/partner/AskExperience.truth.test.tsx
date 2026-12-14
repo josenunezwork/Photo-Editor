@@ -159,8 +159,8 @@ it.each([
     render(<AskExperience {...input(failure)} editorCommands={tools} getEditorCommands={() => tools}
       messages={[{ id: 'area', role: 'user', text, replyDrafted: false }]} />);
     expect(document.querySelector('[data-ask-reply]')?.textContent)
-      .toBe(`${ASK_COPY.markedAreaRemovalDeclined} ${ASK_COPY.retouchTools(target, false)}`);
-    expect(ASK_COPY.markedAreaRemovalDeclined).toMatch(/the photo is unchanged/u);
+      .toBe(`${ASK_COPY.markedAreaRemovalDeclined} ${ASK_COPY.areaRetouchTools(false)}`);
+    expect(ASK_COPY.markedAreaRemovalDeclined).toMatch(/nothing changed/u);
     expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
   } finally {
     resetAskAreaState();

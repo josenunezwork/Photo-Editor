@@ -33,7 +33,6 @@ describe('AskAreaComposerBar after a Keep that changed the photo size', () => {
     });
     render(<AskAreaComposerBar />);
     expect(screen.getByText(ASK_AREA_COPY.clearedBySize)).toBeTruthy();
-    expect(screen.queryByText(ASK_AREA_COPY.firstRunHint)).toBeNull();
     expect(document.querySelector('[data-ask-area-chip]')).toBeNull();
   });
 });

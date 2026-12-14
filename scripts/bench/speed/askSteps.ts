@@ -144,7 +144,7 @@ export async function runAskPass(browser: Browser, options: AskRunOptions): Prom
     await page.getByRole('button', { name: 'Close photo-ask', exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
     // Keep the pointer off the starting-point tiles: a hovered tile previews its look on the canvas.
     await page.mouse.move(2, BENCH_VIEWPORT.height - 2);
-    const composer = page.getByPlaceholder('What would you like to change?');
+    const composer = page.getByPlaceholder('Describe a change…');
     await composer.waitFor({ timeout: STEP_TIMEOUT_MS });
     // The box can remount while the photo settles; type again until the words stay.
     for (let attempt = 0; attempt < 10 && (await composer.inputValue().catch(() => '')) !== ASK_REQUEST; attempt += 1) {

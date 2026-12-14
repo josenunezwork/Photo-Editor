@@ -92,8 +92,8 @@ export const ASK_COPY = Object.freeze({
   optionGroups: { request: 'This request', reuse: 'Reuse', engine: 'How Ask runs' },
   dropPhoto: 'Open or drop a photo. Ask previews a draft; Keep applies it.',
   starters: 'Starting points', moreMoods: 'More Starting Points',
-  firstScreen: 'Say what you’d like, or start here; nothing changes until you choose Keep.',
-  areaStarters: 'Say what you’d like for your selected area, or start here; nothing changes until you choose Keep.',
+  firstScreen: 'Describe a change, or pick one below. Nothing changes until you Keep.',
+  areaStarters: 'What should change here? Nothing changes until you Keep.',
   subjectBackground: 'Subject and background', withEngine: 'With the image engine',
   followUpHint: 'Try: more · less · undo that · with grain',
   quickEditsCan: 'Try a starting point, or describe another change.',
@@ -113,8 +113,11 @@ export const ASK_COPY = Object.freeze({
   retouchTools: (target: string, engine: boolean) => engine
     ? `To remove the ${target}, use Healing Brush or Clone, or try the optional image engine.`
     : `To remove the ${target}, use Healing Brush or Clone.`,
+  areaRetouchTools: (engine: boolean) => engine
+    ? 'Try Healing Brush or Clone, or the optional image engine.'
+    : 'Try Healing Brush or Clone.',
   markRemovalDeclined: (target: string) => `I couldn’t isolate the ${target} on a plain background.`,
-  markedAreaRemovalDeclined: 'I couldn’t separate this mark from what’s around it, so the photo is unchanged.',
+  markedAreaRemovalDeclined: 'Couldn’t separate this area from what’s around it, so nothing changed.',
   markRemovalScope: (target: string) => `I can remove ${withArticle(target)} on this device when it’s separate from the subject on a plain background.`,
   markRemovalUnavailable: (target: string) => `I can’t prepare a removal for the ${target} in this photo on this device.`,
   matchNoPeers: (project: string | null) => project
@@ -126,7 +129,7 @@ export const ASK_COPY = Object.freeze({
   matchLimited: (peers: string) => `I couldn’t make a safe adjustment to match ${peers}. This photo stayed as it was.`,
   matchDraft: (axes: readonly string[], peers: string) =>
     `Adjusted ${axes.length > 2 ? `${axes.slice(0, -1).join(', ')} and ${axes.at(-1)}` : axes.join(' and ')} to match ${peers}.`,
-  initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
+  initialLabel: 'Describe a change…', correctionLabel: 'What would you change next?',
   submit: 'Show Me', submitEngine: 'Send to Engine', steer: 'Change Direction', answer: 'Reply',
   writeReply: 'Write a Reply',
   answersWaitForWords: 'Send or clear your words to use these answers.',
@@ -252,7 +255,7 @@ export function askReviewRequestReplacementLabel(ordinal: number): string {
 
 export const ASK_MODE_COPY: Readonly<Record<CreativeAssignmentInvolvementV1, Readonly<{ label: string; description: string }>>> = {
   guide: { label: 'Guide Me', description: 'Help me make the important decisions.' },
-  collaborate: { label: 'Work With Me', description: 'Make progress and bring me the choices that matter.' },
+  collaborate: { label: 'Work With Me', description: 'Do the work and ask me at key choices.' },
   'finish-draft': { label: 'Finish for Me', description: 'Prepare your best editable result for me to keep.' },
 };
 

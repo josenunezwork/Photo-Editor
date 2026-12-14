@@ -66,7 +66,7 @@ function Canvas({ overrides }: { overrides: PortOverrides }) {
 function openEditor(overrides: PortOverrides = {}) {
   render(
     <>
-      <textarea aria-label="What would you like to change?" defaultValue="" />
+      <textarea aria-label="Describe a change…" defaultValue="" />
       <input aria-label="Canvas zoom percentage" defaultValue="100" type="text" />
       <Canvas overrides={overrides} />
     </>,
@@ -81,7 +81,7 @@ function openEditor(overrides: PortOverrides = {}) {
   canvas.hasPointerCapture = () => true;
   canvas.releasePointerCapture = vi.fn();
   const focus = vi.spyOn(canvas, 'focus');
-  const prompt = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'What would you like to change?' });
+  const prompt = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Describe a change…' });
   const zoomField = screen.getByRole<HTMLInputElement>('textbox', { name: 'Canvas zoom percentage' });
   return { canvas, focus, prompt, zoomField };
 }
@@ -390,7 +390,7 @@ describe('the straight-line paint press', () => {
       }).gesture;
       return <section aria-label="Canvas" ref={containerRef} tabIndex={-1} />;
     }
-    render(<><textarea aria-label="What would you like to change?" /><Probe /></>);
+    render(<><textarea aria-label="Describe a change…" /><Probe /></>);
     const canvas = screen.getByRole('region', { name: 'Canvas' });
     const focus = vi.spyOn(canvas, 'focus');
     act(() => screen.getByRole('textbox').focus());

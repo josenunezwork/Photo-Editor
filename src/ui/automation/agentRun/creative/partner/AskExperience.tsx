@@ -744,6 +744,7 @@ export function AskExperience(props: AskExperienceProps) {
   // was not applied; a refusal or failure with no hint, or one the engine offer answers instead, is wrapped.
   const unservedReason = subjectBackgroundFailure ?? (enginePrompt.kind === 'full' ? enginePrompt.message
     : view.reply?.kind === 'hint' ? null : sayFailure(currentFailure, false)); // wrapped without chips, so it offers no engine
+  const areaRemovalDeclined = view.refusal === 'mark-removal-not-isolated' && activeAskArea.hasArea;
   const markRemovalReply = markRemovalRequest && retouchTarget
     ? view.refusal === 'mark-removal-not-isolated'
       ? (activeAskArea.hasArea ? ASK_COPY.markedAreaRemovalDeclined : ASK_COPY.markRemovalDeclined(retouchTarget.target))
@@ -788,7 +789,7 @@ export function AskExperience(props: AskExperienceProps) {
       // While this removal is held (or about to be: its decline hands off on its own and the engine is paused), the paused
       // line is the only engine copy: no "or try the optional image engine". The transcript keeps a request's first
       // settled reply, which comes before the host holds the hand-off. A removal that never hands off keeps its clause.
-      hasRetouchTools ? ASK_COPY.retouchTools(retouchTarget.target,
+      hasRetouchTools ? (areaRemovalDeclined ? ASK_COPY.areaRetouchTools : (engine: boolean) => ASK_COPY.retouchTools(retouchTarget.target, engine))(
         canOfferEngine && !engineHeld && !(props.engineAutoOpenPaused === true && declinedRemoval && onReviewDeclinedRemoval !== undefined) && (enginePrompt.kind !== 'none' || engineReplyShown || props.engineSetupOpen === true || onCheckEngine !== undefined)) : null].filter(Boolean).join(' ')
     : null;
   const unservedReply = replySettled && !currentRequestDrafted && askCanReviewKeep(view)
