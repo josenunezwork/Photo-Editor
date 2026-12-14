@@ -541,14 +541,14 @@ export function commandPaletteEmptyState(
   if (mode === 'essentials') {
     return {
       actionLabel: 'Clear search',
-      body: 'No actions match “' + trimmed + '”. Try “remove object”, “brighten photo”, or “export for web”.',
+      body: 'No commands match “' + trimmed + '”. Try “remove object”, “brighten photo”, or “export for web”.',
       title: 'No matching commands',
     };
   }
 
   return {
     actionLabel: 'Clear search',
-    body: 'No commands match “' + trimmed + '”. Clear the search to browse every action.',
+    body: 'No commands match “' + trimmed + '”. Clear the search to browse all commands.',
     title: 'No matching commands',
   };
 }

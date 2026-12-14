@@ -117,9 +117,10 @@ describe('CommandPalette quick-action availability', () => {
     for (const chip of [favorite, recent]) {
       expect(chip.getAttribute('aria-disabled')).toBe('true');
       expect((chip as HTMLButtonElement).disabled).toBe(false);
-      expect(chip.getAttribute('title')).toBe('Select an unlocked raster layer first');
-      chip.focus();
+      expect(chip.getAttribute('title')).toBeNull();
+      act(() => chip.focus());
       expect(document.activeElement).toBe(chip);
+      expect(screen.getByRole('tooltip').textContent).toBe('Select an unlocked raster layer first');
       await user.click(chip);
       await user.keyboard('{Enter}');
       await user.keyboard(' ');
@@ -223,8 +224,8 @@ describe('CommandPalette Essentials contextual home', () => {
     renderEssentialsHome([runnable], [{ command: runnable, rationale: 'Pick up where you left off.' }]);
 
     expect(screen.getByRole('dialog').querySelector('[data-command-center-home]')).not.toBeNull();
-    expect(screen.getByLabelText('Command palette favorite commands')).toBeTruthy();
-    expect(screen.getByLabelText('Command palette recent commands')).toBeTruthy();
+    expect(screen.getByLabelText('Favorite commands')).toBeTruthy();
+    expect(screen.getByLabelText('Recent commands')).toBeTruthy();
   });
 
   it('keeps both strips off the document-less starter home', () => {
@@ -247,8 +248,8 @@ describe('CommandPalette Essentials contextual home', () => {
       </TooltipProvider>,
     );
 
-    expect(screen.queryByLabelText('Command palette favorite commands')).toBeNull();
-    expect(screen.queryByLabelText('Command palette recent commands')).toBeNull();
+    expect(screen.queryByLabelText('Favorite commands')).toBeNull();
+    expect(screen.queryByLabelText('Recent commands')).toBeNull();
   });
 });
 
@@ -498,8 +499,8 @@ describe('CommandPalette accessible names', () => {
     renderPalette([runnable]);
 
     for (const name of [
-      'Command palette favorite commands',
-      'Command palette recent commands',
+      'Favorite commands',
+      'Recent commands',
       'Command result favorite controls',
     ]) {
       expect(screen.getByLabelText(name).getAttribute('role')).toBe('group');
