@@ -1,0 +1,6 @@
+{
+  "lane": "u-fx-numbertext",
+  "files": ["src/lib/shell/copyFormat.ts"],
+  "kind": "equivalent",
+  "reason": "Adds three new exported number formatters to copyFormat.ts; no existing function changed and no saved-Look code calls them."
+}
