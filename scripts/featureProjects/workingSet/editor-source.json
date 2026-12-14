@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fc21eb2bc89214b0ff862bfcbd29f7ba7392250c",
-  "editorRevision": "fc21eb2bc89214b0ff862bfcbd29f7ba7392250c",
+  "qualifiedBase": "0c5e60c552fc6b018c9ce7db735498db329ddef1",
+  "editorRevision": "0c5e60c552fc6b018c9ce7db735498db329ddef1",
   "files": [
     {
       "path": "index.html",
@@ -9576,8 +9576,8 @@
     },
     {
       "path": "src/lib/library/storageUsage.ts",
-      "sha256": "eb7109a9e01cd2e62c099be298d86c4c357f1e33c02878c24d28c6832d5f4f79",
-      "bytes": 5892
+      "sha256": "d53848871aa7fef323cbe93ee89d88a0bd36edfb66603eedf0d1df07f99f40b0",
+      "bytes": 7594
     },
     {
       "path": "src/lib/library/syncArchive.ts",
@@ -15296,8 +15296,8 @@
     },
     {
       "path": "src/ui/dialogs/ProjectSaveDetailsDialog.tsx",
-      "sha256": "79b68aea3821b59483dbf49286d9160b0413cd6eaa4379be95d6763d60e91186",
-      "bytes": 14872
+      "sha256": "c339ac1998858272b9e4c1cc829f55339103ad5497d5641033a76d2b094fcda7",
+      "bytes": 14894
     },
     {
       "path": "src/ui/dialogs/RecentFilesDialog.tsx",
@@ -15316,13 +15316,13 @@
     },
     {
       "path": "src/ui/dialogs/SaveProjectAsDialog.copy.ts",
-      "sha256": "1de6ef20b97c12f21ba63dfcb1e279065c1e899a11ce1ad55040de99e7fb2f9d",
-      "bytes": 2680
+      "sha256": "4b940e3f3059c30b9c1b43f0cd3d6f01e51019fe1334b7a9b81f057c7faf2c09",
+      "bytes": 3882
     },
     {
       "path": "src/ui/dialogs/SaveProjectAsDialog.tsx",
-      "sha256": "b16c7742bdb31d99b031250c155080a7c6c731f8774fceff80592671a54cbf26",
-      "bytes": 8932
+      "sha256": "125302b6eda5bf3ed7264122874a97e187c69fef4c84d5e8adbfe5189138e831",
+      "bytes": 8946
     },
     {
       "path": "src/ui/dialogs/SavedSelectionDialog.tsx",
@@ -15641,8 +15641,8 @@
     },
     {
       "path": "src/ui/dialogs/projectSaveDetailsCopy.ts",
-      "sha256": "7acc1bbe02521d71e3e09acbbece99824ea74bed5187c06081b5018d65873ca3",
-      "bytes": 5392
+      "sha256": "8ddaf07da442806d74d99a2cebafaf0d549e050e1ff32e8da012010b48fe37f2",
+      "bytes": 6822
     },
     {
       "path": "src/ui/dialogs/quickExport.ts",
