@@ -64,7 +64,8 @@ export function ProjectVersionRestoreDialog({ target, restore, close, viewVersio
 
   return <Dialog description={COPY.restoreVersionBody(target.description, target.ref.title)}
     descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
-    dismissable={false} initialFocusRef={cancel} onOpenChange={() => {}} open role="alertdialog" showCloseButton={false} title={COPY.restoreVersionTitle}>
+    dismissable={false} escapeDismissable={!pending} initialFocusRef={cancel}
+    onOpenChange={open => { if (!open && !pending) close(target, document.activeElement); }} open role="alertdialog" showCloseButton={false} title={COPY.restoreVersionTitle}>
     <div aria-busy={pending} className="mt-3 space-y-2 text-[12px] leading-5 text-secondary">
       <p aria-live="polite" aria-atomic="true">{pending ? COPY.restoreVersionWorking : null}</p>
       {!review && !pending ? <div className="rounded border border-danger bg-danger-surface p-2 text-primary" role="alert">
