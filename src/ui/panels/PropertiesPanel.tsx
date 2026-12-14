@@ -3144,7 +3144,13 @@ function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, va
   // command's undo target, so a whole drag collapses to one history entry that returns to the
   // pre-drag look rather than to the penultimate step. Copied from BlendIfWidget, the shipped
   // answer for exactly this shape.
-  const gesture = useRef<{ key: string; undoDocument: Document; lastDocument: Document | null } | null>(null);
+  // Ownership witness, like the effect draft's (state/effectDraft.ts): the exact document, History
+  // and replacement epoch this gesture last wrote. Any foreign change to them ends the gesture.
+  const gesture = useRef<{
+    key: string;
+    undoDocument: Document;
+    owned: { document: Document | null; history: object; replacementEpoch: number } | null;
+  } | null>(null);
   // Owner changes remount this control, so its first drag must not reuse the previous mount's :1 key.
   const [gestureInstanceId] = useState(() => createId('style-gesture'));
   const gestureId = useRef(0);
@@ -3263,7 +3269,9 @@ function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, va
     const document = state.document;
     const topKey = state.history.undoStack[state.history.undoStack.length - 1]?.coalesceKey ?? null;
 
-    if (gesture.current && (gesture.current.key !== topKey || gesture.current.lastDocument !== document)) {
+    const owned = gesture.current?.owned;
+    if (gesture.current && (!owned || gesture.current.key !== topKey || owned.document !== document
+      || owned.history !== state.history || owned.replacementEpoch !== state.documentReplacementEpoch)) {
       endGesture();
     }
 
@@ -3276,14 +3284,15 @@ function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, va
       gesture.current = {
         key: layerStyleParamCoalesceKey(styleId, param, gestureId.current) + ':' + gestureInstanceId,
         undoDocument: document,
-        lastDocument: null,
+        owned: null,
       };
     }
 
     const openGesture = gesture.current;
     lastWritten.current = next;
     onSet(next, { coalesceKey: openGesture.key, undoDocument: openGesture.undoDocument });
-    openGesture.lastDocument = useEditorStore.getState().document;
+    const after = useEditorStore.getState();
+    openGesture.owned = { document: after.document, history: after.history, replacementEpoch: after.documentReplacementEpoch };
   }, [admitEdit, endGesture, gestureInstanceId, onSet, param, styleId]);
 
   // React reports the native `change` only when it carries a value the last `input` did not;
