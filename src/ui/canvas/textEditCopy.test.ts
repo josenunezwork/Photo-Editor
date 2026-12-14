@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   inlineTextBoxCopy,
   inlineTextEditorKeyHint,
+  inlineTextEditorKeyHintFor,
   lockedTextDraftRetainedMessage,
   lockedTextLayerEditRefusalMessage,
   textCommitRefusalMessage,
@@ -16,16 +17,14 @@ import {
 } from './textEditCopy';
 
 describe('inline text editor key hint', () => {
-  it('names a chord every keyboard can emit, not only a Mac one', () => {
-    expect(inlineTextEditorKeyHint).toBe('Esc discards · ⌘/Ctrl+Enter keeps the text');
-    // The handler is `Enter && (metaKey || ctrlKey)`, so Ctrl has always worked
-    // and the strip never said so.
-    expect(inlineTextEditorKeyHint).toContain('Ctrl');
-    expect(inlineTextEditorKeyHint).not.toBe('Esc cancels · ⌘Enter commits');
+  it('spells the chord for the platform: glyphs on a Mac, Ctrl+Enter elsewhere', () => {
+    expect(inlineTextEditorKeyHintFor('MacIntel')).toBe('Esc cancels · ⌘↵ keeps');
+    expect(inlineTextEditorKeyHintFor('Win32')).toBe('Esc cancels · Ctrl+Enter keeps');
+    expect(inlineTextEditorKeyHintFor('Linux x86_64')).toContain('Ctrl+Enter');
   });
 
-  it('spells the cross-platform chord explicitly', () => {
-    expect(inlineTextEditorKeyHint).toContain('⌘/Ctrl');
+  it('is short: no sentence about "the text"', () => {
+    expect(inlineTextEditorKeyHintFor('MacIntel')).not.toMatch(/discards|the text/);
   });
 
   it('is what the editor strip actually renders, not a second copy of the sentence', () => {
@@ -34,7 +33,7 @@ describe('inline text editor key hint', () => {
     const canvasView = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
 
     expect(canvasView).toContain('{inlineTextEditorKeyHint}');
-    expect(canvasView).not.toContain('Esc cancels · ⌘Enter commits');
+    expect(canvasView).not.toContain('keeps the text');
   });
 });
 

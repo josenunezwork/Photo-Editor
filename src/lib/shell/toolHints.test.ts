@@ -94,18 +94,22 @@ describe('toolHintText', () => {
   });
 
   it('guides effect brushes to raster-layer pixels', () => {
-    expect(toolHintText('dodgeBurn', rasterContext)).toBe('Drag over layer pixels to apply the effect; [/] changes brush size.');
+    expect(toolHintText('dodgeBurn', rasterContext)).toBe('Drag to apply the effect; [/] changes brush size.');
     expect(toolHintText('smudge', { ...rasterContext, editingMask: true })).toBe('Select unlocked raster-layer pixels to use this brush.');
   });
 
+  it('keeps the text tool hint to one clause', () => {
+    expect(toolHintText('text', rasterContext)).toBe('Click to place text');
+  });
+
   it('summarizes move and transform gestures for editable raster layers', () => {
-    expect(toolHintText('move', rasterContext)).toBe('Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.');
+    expect(toolHintText('move', rasterContext)).toBe('Drag, or nudge with arrows (Shift: 10 px)');
     expect(toolHintText('transform', rasterContext)).toBe(transformToolHint('scale'));
   });
 
   it('adds a clear-selection hint when a selection exists', () => {
     expect(toolHintText('marquee', { ...rasterContext, hasSelection: true })).toBe(
-      'Drag to select; New, Add, Subtract and Intersect are in the options bar. Cmd+D deselects.',
+      'Drag to select; modes are in the options bar. Cmd+D deselects.',
     );
   });
 
@@ -293,9 +297,9 @@ describe('toolTooltipMeta', () => {
 describe('toolHintStatusMeta', () => {
   it('packages the active tool hint for truncated status-bar display', () => {
     expect(toolHintStatusMeta('marquee', { ...rasterContext, hasSelection: true })).toEqual({
-      ariaLabel: 'Tool hint: Drag to select; New, Add, Subtract and Intersect are in the options bar. Cmd+D deselects.',
-      label: 'Drag to select; New, Add, Subtract and Intersect are in the options bar. Cmd+D deselects.',
-      tooltip: 'Drag to select; New, Add, Subtract and Intersect are in the options bar. Cmd+D deselects.',
+      ariaLabel: 'Tool hint: Drag to select; modes are in the options bar. Cmd+D deselects.',
+      label: 'Drag to select; modes are in the options bar. Cmd+D deselects.',
+      tooltip: 'Drag to select; modes are in the options bar. Cmd+D deselects.',
     });
   });
 });
@@ -305,11 +309,11 @@ it('describes the explicit distort mode', () => {
 });
 
 describe('toolHintText while Ask marks the photo', () => {
-  const POINT_HINT = 'Click an object or the background to mark it for Ask · Esc to cancel';
-  const BRUSH_HINT = 'Drag to mark an area for Ask · Esc when done';
-  const BRUSH_REFINE_HINT_MAC = 'Drag to add to the area for Ask · hold ⌥ and drag to take away · Esc when done';
-  const DOWNLOAD_HINT = 'Getting the object finder ready for Ask (one time)…';
-  const FINDING_HINT = 'Finding the object you clicked for Ask…';
+  const POINT_HINT = 'Click the subject · Esc cancels';
+  const BRUSH_HINT = 'Drag to mark an area · Esc to finish';
+  const BRUSH_REFINE_HINT_MAC = 'Drag to add · ⌥-drag to remove · Esc to finish';
+  const DOWNLOAD_HINT = 'Preparing Point (once)…';
+  const FINDING_HINT = 'Finding the object…';
   // The contexts that send other tools down their own branches; an armed Ask
   // mode outranks every one of them, because the canvas gives Ask the gesture.
   const contexts: Array<[string, ToolHintContext]> = [
@@ -341,8 +345,8 @@ describe('toolHintText while Ask marks the photo', () => {
   it('offers the take-away drag only once an area is marked, spelled per platform', () => {
     expect(askAreaHintText('brush', { hasMark: false }, 'MacIntel')).toBe(BRUSH_HINT);
     expect(askAreaHintText('brush', { hasMark: true }, 'MacIntel')).toBe(BRUSH_REFINE_HINT_MAC);
-    expect(askAreaHintText('brush', { hasMark: true }, 'Win32')).toBe('Drag to add to the area for Ask · hold Alt and drag to take away · Esc when done');
-    expect(askAreaHintText('brush', { hasMark: true }, 'Linux x86_64')).toContain('hold Alt and drag');
+    expect(askAreaHintText('brush', { hasMark: true }, 'Win32')).toBe('Drag to add · Alt-drag to remove · Esc to finish');
+    expect(askAreaHintText('brush', { hasMark: true }, 'Linux x86_64')).toContain('Alt-drag to remove');
     expect(askAreaHintText('point', { hasMark: true }, 'MacIntel')).toBe(POINT_HINT);
     expect(toolHintText('move', { ...rasterContext, askAreaToolMode: 'brush', askAreaHasMark: true })).toBe(askAreaHintText('brush', { hasMark: true }));
   });

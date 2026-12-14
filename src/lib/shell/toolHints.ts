@@ -152,19 +152,19 @@ export function askAreaHintText(
 ): string {
   if (state.finder === 'downloading') {
     // No Esc words: Esc ends the mode but not the download, which Ask's own Cancel stops.
-    return 'Getting the object finder ready for Ask (one time)…';
+    return 'Preparing Point (once)…';
   }
   if (state.finder === 'finding') {
-    return 'Finding the object you clicked for Ask…';
+    return 'Finding the object…';
   }
   if (mode === 'point') {
-    return 'Click an object or the background to mark it for Ask · Esc to cancel';
+    return 'Click the subject · Esc cancels';
   }
   if (!state.hasMark) {
-    return 'Drag to mark an area for Ask · Esc when done';
+    return 'Drag to mark an area · Esc to finish';
   }
-  const takeAway = shortcutPlatform(platform) === 'mac' ? '⌥' : 'Alt';
-  return 'Drag to add to the area for Ask · hold ' + takeAway + ' and drag to take away · Esc when done';
+  const key = shortcutPlatform(platform) === 'mac' ? '⌥' : 'Alt';
+  return 'Drag to add · ' + key + '-drag to remove · Esc to finish';
 }
 
 function canEditRasterLayer(context: ToolHintContext): boolean {
@@ -228,7 +228,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
     if (!canEditRasterLayer(context) || context.editingMask) {
       return 'Select unlocked raster-layer pixels to use this brush.';
     }
-    return 'Drag over layer pixels to apply the effect; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes brush size.';
+    return 'Drag to apply the effect; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes brush size.';
   }
 
   if (activeTool === 'clone') {
@@ -257,10 +257,10 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
 
   if (activeTool === 'move') {
     if (!canEditRasterLayer(context)) {
-      return 'Select an unlocked raster layer, then drag or use Arrows to nudge.';
+      return 'Select an unlocked raster layer to move it';
     }
 
-    return 'Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.';
+    return 'Drag, or nudge with arrows (Shift: 10 px)';
   }
 
   if (activeTool === 'transform') {
@@ -283,7 +283,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (toolHasFamily(activeTool, 'selection')) {
-    return 'Drag to select; New, Add, Subtract and Intersect are in the options bar.' + selectionClearHint(context);
+    return 'Drag to select; modes are in the options bar.' + selectionClearHint(context);
   }
 
   if (activeTool === 'crop') {
@@ -303,7 +303,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'text') {
-    return 'Click the canvas to place editable text with the current typography settings.';
+    return 'Click to place text';
   }
 
   if (activeTool === 'shape') {

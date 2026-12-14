@@ -48,7 +48,7 @@ Each option carries, as its accessible description, the note that matters most:
 > change.
 
 Picking the other workspace switches immediately and raises a success notification of the form
-*Pro workspace enabled. Full tools, precision panels, and automation.* The choice is stored on this
+*Pro workspace on* (or *Essentials workspace on*). The choice is stored on this
 device and applied on the next boot.
 
 This is the same switch as the top-bar Essentials/Pro control and **View ▸ Use Essentials
