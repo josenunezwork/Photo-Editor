@@ -99,7 +99,7 @@ export const PROJECT_METHOD_REVIEW_COPY = {
     saveLook: 'Wait for the Look to save',
   },
   checkingLookReason: 'Checking the Look is up to date',
-  notYetSeen: (count: number) => `${count} not yet seen · seen means scrolled past, not inspected`,
+  notYetSeen: (count: number) => `${count} not yet seen`,
   showUnseen: 'Show Those',
   heldSegment: (count: number) => `Held (${count})`,
   unresolvedStatus: (held: number, checks: number) => `${held} held · ${checks} ${checks === 1 ? 'needs' : 'need'} a check`,
