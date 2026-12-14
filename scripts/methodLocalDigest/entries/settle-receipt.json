@@ -1,14 +1,14 @@
 {
-  "base": "4cf80bd5968765817cdb24157763c1904fc5ae510860bd98463a711577d2b539",
-  "accepted": "cf737ffc1102035a3f376d3575a84dc18e573ed3fa3a19cb6c66cefafed1d4bf",
+  "base": "cf737ffc1102035a3f376d3575a84dc18e573ed3fa3a19cb6c66cefafed1d4bf",
+  "accepted": "3cdc35fab05326729d113b04a638a0afa4e0d77f0ba8f6c6bb52af1b9c716704",
   "declarations": [
     {
-      "lane": "rec-perfadjust",
+      "lane": "u-snapshotfull",
       "files": [
-        "src/lib/automation/generalImage/layerProgramAdjustments.ts"
+        "src/lib/library/projectDocuments.ts"
       ],
       "kind": "equivalent",
-      "reason": "Replace per-pixel evaluation for channel-independent adjustment ops (brightness-contrast, non-studio exposure, color-temperature, curves, levels, invert-perceptual, invert-linear, posterize, color-fill, non-preserveLuminosity photo-filter) with 256-entry linear and opaque byte LUTs built once per node; bit-identical output across 0-255, edge parameters, opacities, feathered mattes, and ROIs proven by layerProgramAdjustments.lut.test.ts."
+      "reason": "Copy-only: formatSnapshotSpaceExhaustedMessage and the single-record blocked message return different sentences; no byte, decision, storage or pixel computation changed, so no saved Look can produce different output or holds."
     }
   ],
   "legacyIdentity": []
