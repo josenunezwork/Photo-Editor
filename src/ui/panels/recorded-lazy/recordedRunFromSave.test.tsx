@@ -55,6 +55,7 @@ it('project photo: the button appears only after the app save, and hands the pro
   const savedId = inventory.automations[0]!.id;
   fireEvent.click(runButton()!);
   expect(onClose).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(hub.calls).toHaveLength(1));
   expect(hub.calls).toEqual([expect.objectContaining({ projectId: 'p1' })]);
   expect(takeProjectRunAutomation('other')).toBeNull();
   expect(takeProjectRunAutomation('p1')).toBe(savedId);
