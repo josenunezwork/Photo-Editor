@@ -137,7 +137,7 @@ it('renders a before/after results grid, flags failures visually, and opens a la
   const slider = within(compareDialog as HTMLElement).getByRole('slider', {
     name: COPY.splitSliderLabel,
   });
-  fireEvent.change(slider, { target: { value: '25' } });
+  for (let step = 0; step < 25; step += 1) fireEvent.keyDown(slider, { key: 'ArrowLeft' });
   const clip = compareDialog?.querySelector('[data-batch-compare-before-clip]') as HTMLElement | null;
   expect(clip?.style.clipPath).toContain('75.00%');
 
