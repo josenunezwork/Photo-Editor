@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e5e6bdb987e477299cac014d360610b2c3b7bc3c",
-  "editorRevision": "e5e6bdb987e477299cac014d360610b2c3b7bc3c",
+  "qualifiedBase": "b78d8c3ea7e1f263e94df46736c826e3fd6e4593",
+  "editorRevision": "b78d8c3ea7e1f263e94df46736c826e3fd6e4593",
   "files": [
     {
       "path": "index.html",
@@ -15316,8 +15316,8 @@
     },
     {
       "path": "src/ui/dialogs/RecentFilesDialog.tsx",
-      "sha256": "75074bec28acf8b0b9dddc6c669a3c4ce08f8cafd4449098a4a6a477b1212aed",
-      "bytes": 15709
+      "sha256": "a5eca0ea2fac933faeb6cc6a42b5b849cfddd021f4e3e8c7cd44a906b1c5f6d8",
+      "bytes": 16120
     },
     {
       "path": "src/ui/dialogs/RenameLayerDialog.copy.ts",
@@ -15846,8 +15846,8 @@
     },
     {
       "path": "src/ui/hub/HubOpeningPhoto.tsx",
-      "sha256": "2012a457bf5373ed1f00b7b157b8fc890b2eb298674ca3002838342201a0f7a0",
-      "bytes": 5810
+      "sha256": "743d9e64817b24e5ff1030558660f25fd43dc0c58312b32edffb9158aacd2bdf",
+      "bytes": 6259
     },
     {
       "path": "src/ui/hub/HubPhotoEntry.tsx",
@@ -15856,8 +15856,8 @@
     },
     {
       "path": "src/ui/hub/HubSamplePhotos.tsx",
-      "sha256": "c87dd3d2851dc5d39d55cebf7c2624c61db678a17c8901221b5e08cbce7fb187",
-      "bytes": 3693
+      "sha256": "5eec868fe1639888980b73fb6d4846aff106381da0cdaa6eee072cd8449268be",
+      "bytes": 3996
     },
     {
       "path": "src/ui/hub/HubSampleProject.tsx",
@@ -16966,8 +16966,8 @@
     },
     {
       "path": "src/ui/panels/properties/BlendIfWidget.tsx",
-      "sha256": "3bba3f2f3ec896da4d6f0d9c01c3a162fe1f572451c9e3194166d8b539626b0a",
-      "bytes": 13948
+      "sha256": "22a87d1ee027ba200948e8d90011105ed09dd3614382a95abc8970a58995b53d",
+      "bytes": 14881
     },
     {
       "path": "src/ui/panels/properties/ChannelMixerReviewLauncher.tsx",
