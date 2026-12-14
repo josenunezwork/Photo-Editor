@@ -1,14 +1,14 @@
 {
-  "base": "7f7fbb6c3701542df0929bb4ad9e4994e398534884ebe369da68aa479ad8e8f4",
-  "accepted": "848933b13b7d2f96354e651afb2b6d0136835e8c74da0d42a1217c0b3312704a",
+  "base": "848933b13b7d2f96354e651afb2b6d0136835e8c74da0d42a1217c0b3312704a",
+  "accepted": "bf9e838442cae7b5c0fe0f21b6c43b2bf4e959e3ec4c4b0176069875ef2db890",
   "declarations": [
     {
-      "lane": "u-draftcanon",
+      "lane": "u-fx-numbertext",
       "files": [
-        "src/lib/dimensions.ts"
+        "src/lib/shell/copyFormat.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the private percentText changed, which is read solely by imageScaleSummary, the Image Size dialog's text readout (MenuBar, copyFormat). Targets of 1% or more format exactly as before; only sub-1% readouts change from 0% to one decimal. No pixel, size or geometry helper a saved Look runs is touched."
+      "reason": "Adds three new exported number formatters to copyFormat.ts; no existing function changed and no saved-Look code calls them."
     }
   ],
   "legacyIdentity": []
