@@ -1,0 +1,8 @@
+{
+  "lane": "revert-21a583a00",
+  "files": [
+    "src/lib/automation/generalImage/catalogueLayerRunner.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Automatic revert of 21a583a00 (Merge branch cx/rec-perfrole) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+}
