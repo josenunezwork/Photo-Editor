@@ -1843,8 +1843,8 @@ export function busyDisabledInScope(file: string): boolean {
 }
 
 /**
- * Rule 18's backlog, measured 2026-12-14 at 4e6140378c, after every busy sweep
- * (Ask, methods, automation, projects) had landed: 48 sites in 8 files. Same
+ * Rule 18's backlog, measured 2026-12-14 at main 49f1fc3ba1, after every busy
+ * sweep (Ask, methods, automation, projects) had landed: 44 sites in 8 files. Same
  * two-way ratchet as rule 16's AST arm: a file that rises fails, a file that
  * drops below its number fails, and a file absent from the map must be at zero.
  */
@@ -1856,7 +1856,7 @@ export const BUSY_DISABLED_BACKLOG: Readonly<Record<string, number>> = {
   'src/ui/dialogs/ExportDialog.tsx': 2,
   'src/ui/dialogs/accounts/DesktopAccountsDialog.tsx': 2,
   'src/ui/hosted/HostedAccessGateImpl.tsx': 1,
-  'src/ui/panels/AutomationPanel.tsx': 11,
+  'src/ui/projects/ProjectDetail.tsx': 7,
 };
 
 /** Rule 19's backlog. Both clamp sweeps took it to zero before the rule landed, so every hit is a defect. */
