@@ -1,11 +1,11 @@
 import { formatBytes } from '@/lib/document/documentStats';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 export const COPY = {
-  intro: 'Make exact-size copies with white padding. Your files stay on this device.',
   scope: 'Plain PNG and standard JPEG photos with no transparency, colour profile or extra metadata. Anything else is held and left unchanged.',
   choose: 'Choose Files…', replace: 'Replace Files…', targets: 'Named Sizes', add: 'Add Size', remove: 'Remove',
-  name: 'Name', width: 'Width (px)', height: 'Height (px)', srgb: 'These files have no colour profile; treat them as standard (sRGB) colour.',
-  prepare: 'Prepare Sizes', stop: 'Stop', fit: 'Fit', native: 'Native', preview: 'Output preview',
+  name: 'Name', width: 'Width (px)', height: 'Height (px)', srgb: 'These files have no colour profile; treat them as standard (sRGB) colour.', srgbLabel: 'Standard colour (sRGB)',
+  dropHint: 'Drop PNG or JPEG photos here', removeSize: (index: number) => `Remove Size ${index + 1}`,
+  prepare: (sizes: number) => `Prepare ${countNoun(sizes, 'Size')}`, stop: 'Stop', fit: 'Fit', native: 'Native', preview: 'Output preview',
   reviewHint: 'Checking is optional. Viewing a preview does not approve it.', select: 'Select this output',
   empty: 'Choose files and enter exact named sizes to begin.', ready: 'Ready', pending: 'Waiting', held: 'Held',
   viewResults: 'View Results',
