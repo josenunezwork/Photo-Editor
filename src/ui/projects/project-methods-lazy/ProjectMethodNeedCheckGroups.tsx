@@ -418,6 +418,7 @@ export function ProjectMethodNeedCheckGroups({
   const { id: projectId, createdAt: projectCreatedAt } = project;
   const [fixRead, setFixRead] = useState(() => loadFixes({ id: projectId, createdAt: projectCreatedAt }));
   const [keepFailedOrdinal, setKeepFailedOrdinal] = useState<number | null>(null);
+  const [takeBackFailedOrdinal, setTakeBackFailedOrdinal] = useState<number | null>(null);
   useEffect(() => {
     setFixRead(loadFixes({ id: projectId, createdAt: projectCreatedAt }));
     return subscribeFixes(() => setFixRead(loadFixes({ id: projectId, createdAt: projectCreatedAt })));
@@ -489,6 +490,8 @@ export function ProjectMethodNeedCheckGroups({
     const result = confirmation.store.setGroupDecision(snapshot);
     if (result.ok) {
       confirmationSucceeded.current = true;
+      // A fresh decision supersedes an earlier failed Undo, so its alert no longer describes what is on screen.
+      setUndoError(null);
       // The photos left undecided become the whole group again for the next decision.
       setUntickedRows(previous => new Set([...previous].filter(key => !members.has(key))));
     }
@@ -1474,11 +1477,15 @@ export function ProjectMethodNeedCheckGroups({
               {terminal ? <button
                 className={BUTTON}
                 disabled={busy}
-                onClick={() => { clearFix({ id: projectId, createdAt: projectCreatedAt }, jobId, row.ordinal); }}
+                onClick={() => {
+                  const ok = clearFix({ id: projectId, createdAt: projectCreatedAt }, jobId, row.ordinal);
+                  setTakeBackFailedOrdinal(ok ? null : row.ordinal);
+                }}
                 type="button"
               >
                 {EDITED_COPY.takeBack}
               </button> : null}
+              {takeBackFailedOrdinal === row.ordinal ? <p className="w-full text-[12px] text-primary" role="status">{EDITED_COPY.takeBackFailed}</p> : null}
             </li>;
           })}
         </ul>
