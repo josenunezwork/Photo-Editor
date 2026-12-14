@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6f77479fd9032398e15f67f38a3944a60c309902",
-  "editorRevision": "6f77479fd9032398e15f67f38a3944a60c309902",
+  "qualifiedBase": "adfea69d45a5931fd27cee0db91bd936f7b1f56c",
+  "editorRevision": "adfea69d45a5931fd27cee0db91bd936f7b1f56c",
   "files": [
     {
       "path": "index.html",
@@ -11791,8 +11791,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSelectedAreaAction.tsx",
-      "sha256": "9e32eef93152046fdab611747ea464f20694d0f1084a54c93892619d7e6b7fc9",
-      "bytes": 2252
+      "sha256": "e575ed8820bff34b5198c09f5e3365a94785a7ac3e33d9800b921808d0055485",
+      "bytes": 2567
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx",
@@ -14271,8 +14271,8 @@
     },
     {
       "path": "src/ui/canvas/guide-workflow-lazy/GuideWorkspace.tsx",
-      "sha256": "35c7dbe082c814f6dd8f2df9ecabf101c85b7fc78fcd47f83843a6ef00b55e67",
-      "bytes": 10676
+      "sha256": "2925f06111e8aed0931e1af9b2ec2fa5664e9bca493549bd017624abdbe5868a",
+      "bytes": 12519
     },
     {
       "path": "src/ui/canvas/guide-workflow-lazy/guideWorkflowCopy.ts",
