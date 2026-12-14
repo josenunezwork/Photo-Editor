@@ -52,14 +52,17 @@ export default function AskSetCompareView({ tiles, disabled, onInspect, measure 
   );
   const comparison = useMemo(() => compareDraftSet(entries), [entries]);
   const measuredCount = urls.filter(url => measures.has(url)).length;
+  const unreadableCount = urls.filter(url => measures.has(url) && measures.get(url) === null).length;
   const flagged = [...comparison.badges.keys()].length;
   const comparedCount = Math.max(comparison.sizeCompared, comparison.lightnessCompared);
 
   const summary = measuredCount < urls.length
     ? COPY.measuring(measuredCount, urls.length)
-    : comparedCount === 0
-      ? COPY.tooFew
-      : `${flagged > 0 ? COPY.differs(flagged, entries.length) : COPY.consistent(entries.length)}${comparison.sizeSkipped > 0 ? COPY.sizeSkipped(comparison.sizeSkipped) : ''}`;
+    : entries.length === 0 && unreadableCount > 0
+      ? COPY.noneReadable
+      : `${comparedCount === 0
+        ? COPY.tooFew
+        : `${flagged > 0 ? COPY.differs(flagged, entries.length) : COPY.consistent(entries.length)}${comparison.sizeSkipped > 0 ? COPY.sizeSkipped(comparison.sizeSkipped) : ''}`}${unreadableCount > 0 ? COPY.unreadable(unreadableCount) : ''}`;
 
   return (
     <div data-ask-set-compare="true" className="flex flex-col gap-3">
@@ -70,7 +73,8 @@ export default function AskSetCompareView({ tiles, disabled, onInspect, measure 
       <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))' }}>
         {tiles.map(tile => {
           const badges = comparison.badges.get(tile.id) ?? [];
-          const inCompare = compared(tile);
+          const unread = compared(tile) && measures.has(tile.afterUrl) && measures.get(tile.afterUrl) === null;
+          const inCompare = compared(tile) && !unread;
           return (
             <article
               key={tile.id}
@@ -103,7 +107,7 @@ export default function AskSetCompareView({ tiles, disabled, onInspect, measure 
                 ) : null}
               </div>
               <span className="truncate font-medium text-primary" title={tile.name}>{shortenName(tile.name, 24)}</span>
-              {!inCompare ? <span className="text-[11px] text-secondary">{COPY.notCompared}</span> : null}
+              {!inCompare ? <span className="text-[11px] text-secondary">{unread ? COPY.couldntRead : COPY.notCompared}</span> : null}
             </article>
           );
         })}

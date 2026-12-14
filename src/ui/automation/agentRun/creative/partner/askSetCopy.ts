@@ -268,6 +268,8 @@ export const ASK_SET_COMPARE_COPY = {
   differs: (count: number, compared: number) => `${countNoun(count, 'draft')} of ${compared} differ${count === 1 ? 's' : ''} from the rest of the set. Select a badge to inspect it at 100%.`,
   tooFew: 'Compare needs at least three drafts with a result.',
   sizeSkipped: (count: number) => ` Product size is compared on plain backdrops only; ${countNoun(count, 'draft')} left out.`,
+  noneReadable: 'None of these drafts could be read for comparison.',
+  unreadable: (count: number) => ` ${countNoun(count, 'draft')} couldn't be read.`,
   informationOnly: 'Badges are information only; nothing changes until you Keep.',
   badge: {
     smaller: 'Smaller product',
@@ -283,6 +285,7 @@ export const ASK_SET_COMPARE_COPY = {
   },
   badgeLabel: (badge: string, ordinal: number, name: string, detail: string) => `${badge}: inspect #${ordinal} ${name} at 100%. ${detail}`,
   notCompared: 'Not compared',
+  couldntRead: "Couldn't be read",
 } as const;
 
 /** Ask opened on a set, before any request: the photos it covers and its starting points. */
