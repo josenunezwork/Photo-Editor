@@ -67,8 +67,16 @@
  *     list is the population the tree actually renders.
  * 17. Copy modules use the terms people see in the editor, with no internal
  *     implementation vocabulary or HTTP status codes in the prose.
+ * 18. A button is never natively disabled by its own busy flag. A focused
+ *     button that becomes `disabled` drops keyboard focus to the page, so a
+ *     busy control stays mounted with `aria-disabled` and refuses the click
+ *     (`busyRefusal`). A busy flag is any identifier the same file sets with
+ *     `setX(true)`. See `busyDisabledViolations`.
+ * 19. A bounded `<DraftNumberInput>` passes `onClamp`, so a typed number moved
+ *     to its bounds is explained (`ClampNotice`) rather than silently replaced.
+ *     See `silentClampViolations`.
  *
- * Rules 14 and 16 carry a two-way ratchet of their own (rule 15 needs none: it
+ * Rules 14, 16, 18 and 19 carry a two-way ratchet of their own (rule 15 needs none: it
  * landed at zero). What those record are identifiers — cache keys, a GL program
  * name, mask digests, search aliases — not copy.
  */
@@ -92,7 +100,8 @@ import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 //   9. Rule 13: Prose on an Elevated Surface    — Text tokens the contrast table marks inadmissible on bg-panel-raised, and rule 13's own backlog ratchet.
 //  10. Rule 16's AST Arm: an Adjective Between the Count and the Noun — Counted plurals the line arm cannot see because a modifier sits between the count and the noun, with their own backlog ratchet.
 //  11. Rule 17: Internal Terms in Copy Modules — Check literal copy without matching comments or machine keys.
-//  12. Collection and Entrypoint                — Running every rule over the tree, de-duplicating, and the CLI that reports what is left.
+//  12. Rules 18 and 19: Busy Buttons and Silent Clamps — Buttons natively disabled by their own busy flag, and bounded draft fields with no clamp notice, each with its own backlog ratchet.
+//  13. Collection and Entrypoint                — Running every rule over the tree, de-duplicating, and the CLI that reports what is left.
 // Search for "── N." to jump. Readers that parse this file as text: check-ui-contract.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1801,7 +1810,208 @@ function internalCopyTermVisitor(file: string, sourceFile: ts.SourceFile, violat
   };
 }
 
-// ── 12. Collection and Entrypoint ────────────────────────────────────────────
+// ── 12. Rules 18 and 19: Busy Buttons and Silent Clamps ──────────────────────
+
+export const BUSY_DISABLED_RULE =
+  'a focused button that becomes natively disabled drops keyboard focus to the page. Keep it mounted '
+  + 'with aria-disabled and refuse the click (busyRefusal in src/ui/primitives/busyRefusal.ts).';
+
+export const SILENT_CLAMP_RULE =
+  'the field moves a typed number to its bounds without saying why. Pass onClamp and show ClampNotice.';
+
+/**
+ * Rule 18 stays out of the paths another session is converting on its own
+ * schedule (session R: the recorded Ask cards, the project methods screen and
+ * the project run automation). Its sites there are that session's to move, and
+ * a backlog entry here would make every one of its conversions a two-session
+ * edit. Delete an entry to put that path under the guard.
+ */
+export const BUSY_DISABLED_EXCLUDED_PATHS: readonly string[] = [
+  'src/ui/panels/recorded-lazy/',
+  'src/ui/projects/recorded-lazy/',
+  'src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx',
+  'ProjectRunAutomation',
+];
+
+/** Whether rule 18 reads `file`: shipping TSX under `src/ui/`, minus the excluded paths. */
+export function busyDisabledInScope(file: string): boolean {
+  if (!file.startsWith('src/ui/') || !file.endsWith('.tsx') || /\.test\.tsx$/.test(file)) return false;
+  const name = file.slice(file.lastIndexOf('/') + 1);
+  return !BUSY_DISABLED_EXCLUDED_PATHS.some((path) => (
+    path.includes('/') ? file.startsWith(path) : name.startsWith(path)
+  ));
+}
+
+/**
+ * Rule 18's backlog, measured 2026-12-14 at 4e6140378c, after every busy sweep
+ * (Ask, methods, automation, projects) had landed: 48 sites in 8 files. Same
+ * two-way ratchet as rule 16's AST arm: a file that rises fails, a file that
+ * drops below its number fails, and a file absent from the map must be at zero.
+ */
+export const BUSY_DISABLED_BACKLOG: Readonly<Record<string, number>> = {
+  'src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx': 13,
+  'src/ui/automation/agentRun/generalImage/collection/CollectionTask.tsx': 16,
+  'src/ui/automation/agentRun/project/ProjectSeriesReview.tsx': 2,
+  'src/ui/creativeStudio/CreativeStudioRoot.tsx': 1,
+  'src/ui/dialogs/ExportDialog.tsx': 2,
+  'src/ui/dialogs/accounts/DesktopAccountsDialog.tsx': 2,
+  'src/ui/hosted/HostedAccessGateImpl.tsx': 1,
+  'src/ui/panels/AutomationPanel.tsx': 11,
+};
+
+/** Rule 19's backlog. Both clamp sweeps took it to zero before the rule landed, so every hit is a defect. */
+export const SILENT_CLAMP_BACKLOG: Readonly<Record<string, number>> = {};
+
+/** One rule's per-file count against its backlog across a run, then the ratchet's other direction. */
+function backlogRatchet(name: string, backlog: Readonly<Record<string, number>>): {
+  settle: (file: string, found: readonly Violation[]) => void;
+  finish: () => Violation[];
+} {
+  const violations: Violation[] = [];
+  const counts = new Map<string, number>();
+  return {
+    settle: (file, found) => {
+      counts.set(file, found.length);
+      const allowed = backlog[file] ?? 0;
+      if (found.length > allowed) violations.push(...found.slice(allowed));
+    },
+    finish: () => {
+      for (const [file, allowed] of Object.entries(backlog)) {
+        const seen = counts.get(file);
+        if (seen === undefined || seen >= allowed) continue;
+        violations.push({
+          file,
+          line: 1,
+          rule: `${name} records ${allowed.toString()} site(s) here and only ${seen.toString()} remain. `
+            + `Lower this entry to ${seen.toString()} (or delete it at zero) in the same commit that cleared them.`,
+          excerpt: `backlog ratchet: ${allowed.toString()} recorded, ${seen.toString()} found`,
+        });
+      }
+      return violations;
+    },
+  };
+}
+
+function jsxAttributeNamed(element: ts.JsxOpeningLikeElement, name: string): ts.JsxAttribute | null {
+  for (const property of element.attributes.properties) {
+    if (ts.isJsxAttribute(property) && ts.isIdentifier(property.name) && property.name.text === name) return property;
+  }
+  return null;
+}
+
+function siteAt(file: string, source: string, sourceFile: ts.SourceFile, node: ts.Node, rule: string): Violation {
+  const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+  return { file, line: line + 1, rule, excerpt: (source.split('\n')[line] ?? '').trim().slice(0, 120) };
+}
+
+/**
+ * Rule 18 at one node. A busy setter can sit anywhere in the file, before or
+ * after the button, so the walk collects both halves and `found` is decided
+ * once the walk is over (`resolve`).
+ */
+function busyDisabledVisitor(file: string, source: string, sourceFile: ts.SourceFile): {
+  visitor: TreeVisitor<true>;
+  resolve: () => Violation[];
+} {
+  const busyFlags = new Set<string>();
+  const candidates: Array<{ attribute: ts.JsxAttribute; names: ReadonlySet<string> }> = [];
+  return {
+    visitor: {
+      root: true,
+      enter(node) {
+        if (
+          ts.isCallExpression(node)
+          && ts.isIdentifier(node.expression)
+          && /^set[A-Z]/.test(node.expression.text)
+          && node.arguments.length === 1
+          && node.arguments[0]!.kind === ts.SyntaxKind.TrueKeyword
+        ) {
+          const setter = node.expression.text;
+          busyFlags.add(setter.charAt(3).toLowerCase() + setter.slice(4));
+        }
+        if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+          const tag = node.tagName.getText(sourceFile);
+          const attribute = tag === 'button' || tag.endsWith('Button') ? jsxAttributeNamed(node, 'disabled') : null;
+          const initializer = attribute?.initializer;
+          if (
+            attribute
+            && initializer
+            && ts.isJsxExpression(initializer)
+            && initializer.expression
+            && initializer.expression.kind !== ts.SyntaxKind.FalseKeyword
+          ) {
+            const names = new Set<string>();
+            const collect = (child: ts.Node): void => {
+              if (ts.isIdentifier(child)) names.add(child.text);
+              ts.forEachChild(child, collect);
+            };
+            collect(initializer.expression);
+            candidates.push({ attribute, names });
+          }
+        }
+        return true;
+      },
+    },
+    resolve: () => candidates
+      .filter(({ names }) => [...names].some((name) => busyFlags.has(name)))
+      .map(({ attribute }) => siteAt(file, source, sourceFile, attribute, BUSY_DISABLED_RULE)),
+  };
+}
+
+/** Rule 19 at one node: a `<DraftNumberInput>` given bounds (or a spread that may carry them) and no `onClamp`. */
+function silentClampVisitor(file: string, source: string, sourceFile: ts.SourceFile, found: Violation[]): TreeVisitor<true> {
+  return {
+    root: true,
+    enter(node) {
+      if (
+        (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))
+        && node.tagName.getText(sourceFile) === 'DraftNumberInput'
+      ) {
+        const bounded = node.attributes.properties.some((property) => ts.isJsxSpreadAttribute(property))
+          || jsxAttributeNamed(node, 'min') !== null
+          || jsxAttributeNamed(node, 'max') !== null;
+        if (bounded && !jsxAttributeNamed(node, 'onClamp')) {
+          found.push(siteAt(file, source, sourceFile, node, SILENT_CLAMP_RULE));
+        }
+      }
+      return true;
+    },
+  };
+}
+
+/** Rule 18 alone over `files`, each over its own parse, against `backlog`. */
+export function busyDisabledViolations(
+  files: ReadonlyArray<{ file: string; source: string }>,
+  backlog: Readonly<Record<string, number>> = BUSY_DISABLED_BACKLOG,
+): Violation[] {
+  const ratchet = backlogRatchet('BUSY_DISABLED_BACKLOG', backlog);
+  for (const { file, source } of files) {
+    if (!busyDisabledInScope(file)) continue;
+    const sourceFile = parseSource(file, blankBlockComments(source), ts.ScriptKind.TSX);
+    const busy = busyDisabledVisitor(file, source, sourceFile);
+    walkTree(sourceFile, [busy.visitor]);
+    ratchet.settle(file, busy.resolve());
+  }
+  return ratchet.finish();
+}
+
+/** Rule 19 alone over `files`, each over its own parse, against `backlog`. */
+export function silentClampViolations(
+  files: ReadonlyArray<{ file: string; source: string }>,
+  backlog: Readonly<Record<string, number>> = SILENT_CLAMP_BACKLOG,
+): Violation[] {
+  const ratchet = backlogRatchet('SILENT_CLAMP_BACKLOG', backlog);
+  for (const { file, source } of files) {
+    if (!file.endsWith('.tsx')) continue;
+    const sourceFile = parseSource(file, blankBlockComments(source), ts.ScriptKind.TSX);
+    const found: Violation[] = [];
+    walkTree(sourceFile, [silentClampVisitor(file, source, sourceFile, found)]);
+    ratchet.settle(file, found);
+  }
+  return ratchet.finish();
+}
+
+// ── 13. Collection and Entrypoint ────────────────────────────────────────────
 
 /**
  * The AST rules, as data so the summary line cannot misreport them.
@@ -1810,15 +2020,15 @@ function internalCopyTermVisitor(file: string, sourceFile: ts.SourceFile, violat
  * more rules were added beside it. That is this round's own defect class in this script's
  * own output, so the number is now derived from the list that actually executes.
  */
-const AST_RULE_COUNT = 7;
+const AST_RULE_COUNT = 9;
 
 /**
  * Every AST rule over a run, one file at a time, in ONE walk per parsed text.
  *
- * A `.tsx` file's comment-blanked tree carries rules 7, 10, 11, 12 and 13 (and
- * the class-constant collection the expander needs); its raw tree carries the
- * plural rule and, for a copy module, rule 17. A file with no block comment has
- * one text, so all seven ride one walk. Each rule keeps its own list, so the
+ * A `.tsx` file's comment-blanked tree carries rules 7, 10, 11, 12, 13, 18
+ * and 19 (and the class-constant collection the expander needs); its raw tree
+ * carries the plural rule and, for a copy module, rule 17. A file with no block
+ * comment has one text, so all nine ride one walk. Each rule keeps its own list, so the
  * lists come back in report order exactly as the rules called one by one would
  * produce them. Trees are dropped as soon as their file is done.
  */
@@ -1835,6 +2045,8 @@ function astRuleRun(configSource: string): {
   const elevated: Violation[] = [];
   const copyTerms: Violation[] = [];
   const plural = barePluralTally();
+  const busyRatchet = backlogRatchet('BUSY_DISABLED_BACKLOG', BUSY_DISABLED_BACKLOG);
+  const clampRatchet = backlogRatchet('SILENT_CLAMP_BACKLOG', SILENT_CLAMP_BACKLOG);
 
   return {
     file: (file, source) => {
@@ -1854,6 +2066,8 @@ function astRuleRun(configSource: string): {
         const sourceFile = parseSource(file, scannable, ts.ScriptKind.TSX);
         const expander = walkClassTextExpander(sourceFile);
         const tooltip = tooltipOverDisabledVisitor(file, source, sourceFile, tooltips);
+        const busy = busyDisabledInScope(file) ? busyDisabledVisitor(file, source, sourceFile) : null;
+        const clamps: Violation[] = [];
         const visitors: Array<TreeVisitor<unknown>> = [
           expander.visitor,
           semanticActionFillVisitor(file, source, sourceFile, expander.expand, fills),
@@ -1861,6 +2075,8 @@ function astRuleRun(configSource: string): {
           prohibitedNamingHostVisitor(file, source, sourceFile, namingHosts),
           ...(tooltip ? [tooltip] : []),
           elevatedProseVisitor(file, source, sourceFile, expander.expand, banned, elevated),
+          ...(busy ? [busy.visitor] : []),
+          silentClampVisitor(file, source, sourceFile, clamps),
         ];
         // The raw rules parse the raw text with the same kind; with no block
         // comment that is this very text, so they share this walk.
@@ -1869,6 +2085,8 @@ function astRuleRun(configSource: string): {
           rawRead = true;
         }
         walkTree(sourceFile, visitors);
+        if (busy) busyRatchet.settle(file, busy.resolve());
+        clampRatchet.settle(file, clamps);
       }
       if (!rawRead && (readsPlural || readsCopy)) {
         const sourceFile = parseSource(file, source, rawScriptKind(file));
@@ -1876,7 +2094,10 @@ function astRuleRun(configSource: string): {
       }
       if (script) plural.settle(file, found);
     },
-    finish: () => [fills, deadColors, namingHosts, tooltips, elevated, plural.finish(), copyTerms],
+    finish: () => [
+      fills, deadColors, namingHosts, tooltips, elevated, plural.finish(), copyTerms,
+      busyRatchet.finish(), clampRatchet.finish(),
+    ],
   };
 }
 
