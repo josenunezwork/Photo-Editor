@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7398b423196d1e942c6b75a7e1711cb6386be269",
-  "editorRevision": "7398b423196d1e942c6b75a7e1711cb6386be269",
+  "qualifiedBase": "6c9c46b46701246baf6330345bed94dd8a03f729",
+  "editorRevision": "6c9c46b46701246baf6330345bed94dd8a03f729",
   "files": [
     {
       "path": "index.html",
@@ -14271,13 +14271,13 @@
     },
     {
       "path": "src/ui/canvas/guide-workflow-lazy/GuideWorkspace.tsx",
-      "sha256": "2925f06111e8aed0931e1af9b2ec2fa5664e9bca493549bd017624abdbe5868a",
-      "bytes": 12519
+      "sha256": "9c74900101300ff504d9c7766feb3a6fbb57efec09dc3d993c800fc2bd2ae555",
+      "bytes": 13699
     },
     {
       "path": "src/ui/canvas/guide-workflow-lazy/guideWorkflowCopy.ts",
-      "sha256": "96c6efeb0d56ec9bf8db9c4558bc1ad96c70c12165e55d691fcc1800095e8e33",
-      "bytes": 2753
+      "sha256": "417d623b8e0a957902dfdd120d6b1bd064cf0050c685dde539a568d2bd974dc5",
+      "bytes": 2748
     },
     {
       "path": "src/ui/canvas/guide-workflow-lazy/guideWorkflowModel.ts",
@@ -15246,8 +15246,8 @@
     },
     {
       "path": "src/ui/dialogs/CloseDocumentDialog.tsx",
-      "sha256": "91a5a6caf0bc0285282089bea4142cbc6971b8cda7d557c8f07fad26f913075e",
-      "bytes": 6880
+      "sha256": "1cb08678ceb55248281bcb187772810bc3735e067bc7e9e30a776b2cccee4e79",
+      "bytes": 7472
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialog.tsx",
@@ -15396,8 +15396,8 @@
     },
     {
       "path": "src/ui/dialogs/ProjectSaveDetailsDialog.tsx",
-      "sha256": "c339ac1998858272b9e4c1cc829f55339103ad5497d5641033a76d2b094fcda7",
-      "bytes": 14894
+      "sha256": "ed45c43cea0ca7c4029826959cc3b4e8b5e7253bdb6c4929036a8e800602d2e4",
+      "bytes": 15440
     },
     {
       "path": "src/ui/dialogs/RecentFilesDialog.tsx",
@@ -15741,8 +15741,8 @@
     },
     {
       "path": "src/ui/dialogs/projectSaveDetailsCopy.ts",
-      "sha256": "8ddaf07da442806d74d99a2cebafaf0d549e050e1ff32e8da012010b48fe37f2",
-      "bytes": 6822
+      "sha256": "b0456e7d824207f9c8fc0bc9063817c49bf5f66907d0fdba1d5af13aa3350a37",
+      "bytes": 7105
     },
     {
       "path": "src/ui/dialogs/quickExport.ts",
