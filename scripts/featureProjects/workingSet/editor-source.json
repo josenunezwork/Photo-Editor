@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6ea4ce08713689bc8a75ba11871354da3130eb53",
-  "editorRevision": "6ea4ce08713689bc8a75ba11871354da3130eb53",
+  "qualifiedBase": "7398b423196d1e942c6b75a7e1711cb6386be269",
+  "editorRevision": "7398b423196d1e942c6b75a7e1711cb6386be269",
   "files": [
     {
       "path": "index.html",
@@ -17851,8 +17851,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDuplicateDialog.tsx",
-      "sha256": "9371f5e518ef1a1b62dc2eda094b4808abe4978db86c2b1d805a6fb235616d10",
-      "bytes": 2623
+      "sha256": "74cec7fb34a120bf41a9aa7e1388ca2cfab3db06939a7208f3185f0b1604f4b9",
+      "bytes": 5567
     },
     {
       "path": "src/ui/projects/ProjectEditDialogs.tsx",
@@ -18011,8 +18011,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/ExportFileSizeField.tsx",
-      "sha256": "e045ddea61df8fdfae88ebb65b18158aa6113f934dc6085a536230a58ff01474",
-      "bytes": 3276
+      "sha256": "6ea8384099a8a7bef81f70bd1db50cfcb4d41f23c5f8c25d647c4e18141b081a",
+      "bytes": 3579
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/ExportFolderTemplateField.tsx",
@@ -18026,8 +18026,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog.tsx",
-      "sha256": "e91a42fa33cd6d7f60287d987991d4504793b5c5eea4fb6e0fbbf699da2d25ff",
-      "bytes": 71189
+      "sha256": "7e09d85c5d37cd535fb55b7da7fd9c0b00eb973a96cd5edd8a1ab32a6b8cb9fd",
+      "bytes": 74981
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportAltTextCopy.ts",
