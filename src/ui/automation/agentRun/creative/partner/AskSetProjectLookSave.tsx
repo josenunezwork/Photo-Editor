@@ -70,6 +70,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
   useEffect(() => {
     const abort = new AbortController();
     setPrepared(null);
+    setMessage(null);
     if (samples.length < ASK_SET_LOOK_MIN_SAMPLES) return () => abort.abort();
     lifetime.current = abort;
     const prepare = async () => {
