@@ -375,6 +375,10 @@ const PALE_TINT_MEAN_CHROMA = 48;
  * dark low-chroma material (brown, olive) keeps the hue path.
  */
 const PALE_FINISH_MIN_LIT_LUMA = 150;
+/** A pale finish has almost no saturated tones (chroma above PALE_TINT_MEAN_CHROMA + 12): at most this share. */
+const PALE_FINISH_MAX_STRONG_SHARE = 0.1;
+/** Pale tinted pixels of any other hue (a pastel cap, a pale trim) beyond this share of the mark: not one pale finish. */
+const PALE_FINISH_MAX_OTHER_SHARE = 0.05;
 /**
  * How far paint lifts a finish toward a lighter named colour, as a share of the OKLab lightness gap: a black finish
  * (lit lightness up to 0.4, sRGB ≈ 70) only this share, a light finish (from 0.7, sRGB ≈ 160) all of it.
@@ -491,7 +495,7 @@ function prepareNeutralFinishRecolor(
 ): Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null | undefined {
   let total = 0, neutral = 0;
   const lumaHistogram = new Float64Array(256), tintLuma = new Float64Array(12 * 256);
-  const tintWeight = new Float64Array(12), tintChroma = new Float64Array(12);
+  const tintWeight = new Float64Array(12), tintChroma = new Float64Array(12), tintStrong = new Float64Array(12);
   for (let i = 0; i < subject.length; i++) {
     const weight = subject[i]!;
     if (!weight || rgba[i * 4 + 3] === 0) continue;
@@ -502,6 +506,7 @@ function prepareNeutralFinishRecolor(
       const bin = Math.round(hueOf(r, g, b, max, chroma) / 30) % 12;
       tintWeight[bin] += weight;
       tintChroma[bin] += weight * chroma;
+      if (chroma > PALE_TINT_MEAN_CHROMA + 12) tintStrong[bin] += weight;
       tintLuma[bin * 256 + Math.min(255, Math.round(srgbLuma709(r, g, b)))]! += weight;
       continue;
     }
@@ -519,15 +524,27 @@ function prepareNeutralFinishRecolor(
   });
   let surface = neutral;
   if (neutral < total * NEUTRAL_FINISH_MIN_SHARE) {
-    // A pale finish: its pale tinted pixels are the surface too, so its lit tone is read from them as well.
+    // A pale finish (white or cream under warm light): one pale tinted material, judged with its neighbouring hue bins,
+    // wholly pale (no partial cover), without saturated tones of its own and without a second pale hue beside it. Its
+    // pixels are the surface too, painted whole, and its lit tone is read from them as well. Words that keep a part
+    // ("keeping the stripes white") need the hue path, which honours them.
+    if (request.preserve !== null) return undefined;
+    const peak = tintWeight.indexOf(Math.max(...tintWeight));
+    const material = [peak + 11, peak, peak + 1].map(k => k % 12);
+    let pale = 0, strong = 0, other = 0;
     for (let bin = 0; bin < 12; bin++) {
-      const cover = binCover[bin]!;
-      if (cover <= 0) continue;
-      surface += tintWeight[bin]! * cover;
-      for (let level = 0; level < 256; level++) lumaHistogram[level]! += tintLuma[bin * 256 + level]! * cover;
+      if (material.includes(bin)) { pale += tintWeight[bin]!; strong += tintStrong[bin]!; }
+      else if (binCover[bin]! > 0) other += tintWeight[bin]!;
     }
-    if (surface < total * NEUTRAL_FINISH_MIN_SHARE
-      || histogramPercentile(lumaHistogram, surface, NEUTRAL_FINISH_LIT_PERCENTILE) < PALE_FINISH_MIN_LIT_LUMA) return undefined;
+    if (binCover[peak] !== 1 || strong > pale * PALE_FINISH_MAX_STRONG_SHARE || other > total * PALE_FINISH_MAX_OTHER_SHARE
+      || neutral + pale < total * NEUTRAL_FINISH_MIN_SHARE) return undefined;
+    for (const bin of material) {
+      if (binCover[bin]! < 0) continue;
+      binCover[bin] = 1;
+      for (let level = 0; level < 256; level++) lumaHistogram[level]! += tintLuma[bin * 256 + level]!;
+    }
+    surface += pale;
+    if (histogramPercentile(lumaHistogram, surface, NEUTRAL_FINISH_LIT_PERCENTILE) < PALE_FINISH_MIN_LIT_LUMA) return undefined;
   }
   // The named colour lands on the surface's lit tone (its upper percentile), not its mean: the mean would map half
   // the surface past the colour's own brightest channel, where it clips flat. Below it, shading and texture keep

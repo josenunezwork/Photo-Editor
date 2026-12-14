@@ -162,3 +162,48 @@ describe('marked recolour of a coloured object is unchanged', () => {
     expect(digest(prepared)).toBe('9335d4ac');
   });
 });
+
+// Only a white or cream finish takes the pale path: one pale material, no saturated tones of it, nothing kept by name.
+describe('marked recolour leaves non-pale and kept parts as before', () => {
+  const flat = (left: Rgb, right: Rgb, split: number) => {
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set([...(x < split ? left : right), 255], (y * width + x) * 4);
+    return { width, height, data };
+  };
+
+  it('keeps a warm-lit cream whose shade is strongly tinted fully painted, shade darker than the lit side', () => {
+    const warmCream = cylinder([190, 160, 118], [247, 245, 240]);
+    const { prepared, rendered } = paint('make this black', warmCream);
+    expect(prepared.alpha8[20 * width + 2]).toBeGreaterThan(200);
+    expect(luma709(pixel(rendered, 2, 20))).toBeLessThan(luma709(pixel(rendered, 56, 20)));
+  });
+
+  it('paints a beige object (chroma about 52) black at full opacity', () => {
+    const beige = cylinder([184, 164, 132], [220, 200, 168], false);
+    const { prepared, rendered } = paint('make this black', beige);
+    expect(prepared.alpha8[20 * width + 32]).toBeGreaterThan(240);
+    expect(luma709(pixel(rendered, 56, 20))).toBeLessThan(90);
+  });
+
+  it('paints the shaded side of a glossy red object green, not brown', () => {
+    const glossyRed = cylinder([195, 90, 90], [252, 232, 232]);
+    const { prepared, rendered } = paint('make this green', glossyRed);
+    const shaded = pixel(rendered, 2, 20);
+    expect(prepared.alpha8[20 * width + 2]).toBeGreaterThan(220);
+    expect(shaded[1]).toBeGreaterThan(shaded[0] + 20);
+  });
+
+  it.each([
+    ['recolour the cap green, keeping the stripes white', [248, 248, 248]],
+    ['recolour the cap red, keeping the trim blue', [175, 200, 220]],
+  ] as const)('honours %j on a marked cream cap', (words, kept) => {
+    const prepared = prepareSubjectRecolor(readSubjectRecolor(words)!, flat([...kept], [215, 200, 170], 16), whole, signal, true)!;
+    expect(prepared.alpha8[20 * width + 4]).toBe(0);
+  });
+
+  it('keeps a contrasting pastel cap on a pastel bottle', () => {
+    const bottle = flat([228, 184, 198], [170, 200, 218], 19);
+    const prepared = prepareSubjectRecolor(readSubjectRecolor('make this green')!, bottle, whole, signal, true)!;
+    expect(prepared.alpha8[20 * width + 4]).toBe(0);
+  });
+});
