@@ -157,8 +157,8 @@ export const PROJECT_FOOTER_COPY = {
   created: 'Created',
   lastOpened: 'Last opened',
   timesOpened: 'Times opened',
-  browserStorage: 'All GIMPshop projects',
-  desktopStorage: 'All projects on this Mac',
+  browserStorage: 'GIMPshop storage',
+  desktopStorage: 'GIMPshop on this Mac',
   storageUsage: (used: string, quota: string) => `${used} of ${quota}`,
   storageEviction: 'Your browser may clear saved projects when space runs low.',
 } as const;
