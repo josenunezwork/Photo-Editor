@@ -1,15 +1,15 @@
 {
-  "base": "b949cb5350dc387b238d03ce386310d7034a0a31d578d324b13a08ba8daefe4b",
-  "accepted": "c2fa822ce940e2ce6f723aba58b913aa8a76ff07042c125a41613a849b20c3d9",
+  "base": "c2fa822ce940e2ce6f723aba58b913aa8a76ff07042c125a41613a849b20c3d9",
+  "accepted": "7f7fbb6c3701542df0929bb4ad9e4994e398534884ebe369da68aa479ad8e8f4",
   "declarations": [
     {
-      "lane": "rec-perfrole2",
+      "lane": "rec-clirole",
       "files": [
-        "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-        "src/lib/automation/generalImage/pixelStringCache.ts"
+        "scripts/catalogue/methodRun.ts",
+        "scripts/catalogue/roleProgramCatalogue.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Re-lands rec-perfrole (reverted as revert-21a583a00). catalogueLayerRunner.ts: photos over 4.19 MP (GENERAL_IMAGE_LIMITS.maxPixels) now get workingEdge 1024 in non-strict runRoleProgramPhoto and the tone-set summary as well, so they receive a grounded subject mask instead of an empty atlas or whole-frame tone exposure; tone pre-pass reads are deduped and the pixel-string cache is released after a run. Outputs, digests and holds for photos at or under 4.19 MP are byte-identical (projectRoleBatch.perf.test.ts). Adds pixelStringCache.ts to the covered list because pixels.ts and pixelDigest.ts trust its memoised canonical-length, SHA-256 and preview facts, which decide pixel validity, recorded digests and holds. The digest moves once."
+      "kind": "equivalent",
+      "reason": "methodRun.ts only maps a stale-capability error to the existing stale-look message under --layer-program; roleProgramCatalogue.ts only moves held drafts from the output root into needs-check/. Neither changes any pixel, matte, tone, hold decision or recorded proof of a saved Look."
     }
   ],
   "legacyIdentity": []

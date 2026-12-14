@@ -1,6 +1,0 @@
-{
-  "lane": "rec-clirole",
-  "files": ["scripts/catalogue/methodRun.ts", "scripts/catalogue/roleProgramCatalogue.ts"],
-  "kind": "equivalent",
-  "reason": "methodRun.ts only maps a stale-capability error to the existing stale-look message under --layer-program; roleProgramCatalogue.ts only moves held drafts from the output root into needs-check/. Neither changes any pixel, matte, tone, hold decision or recorded proof of a saved Look."
-}
