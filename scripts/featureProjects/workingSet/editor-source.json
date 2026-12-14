@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b067a4ca6f606b1813fbc0f122f81bbd4df94d1e",
-  "editorRevision": "b067a4ca6f606b1813fbc0f122f81bbd4df94d1e",
+  "qualifiedBase": "a01f3891312fd283c5d6d61eaf8f8a14d8ac7278",
+  "editorRevision": "a01f3891312fd283c5d6d61eaf8f8a14d8ac7278",
   "files": [
     {
       "path": "index.html",
@@ -4111,8 +4111,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectRecolor.ts",
-      "sha256": "e1bb04df5ff7d0a172c38bb52b1d5970e95c4e2f68fca60f0bfd2b84511275d5",
-      "bytes": 42026
+      "sha256": "635662187abf390d33d7ab1f59a9d8a61c74388275d3cc31b4edb69ad0ddf52e",
+      "bytes": 48351
     },
     {
       "path": "src/lib/automation/agent/creativePartner/replyLine.ts",
