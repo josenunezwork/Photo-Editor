@@ -5,10 +5,12 @@ import { NumberInput, type NumberInputProps } from '@/ui/primitives/NumberInput'
 interface Props extends Omit<NumberInputProps, 'value' | 'onChange' | 'onCommit'> {
   value: number;
   onCommit: (value: number) => void;
+  /** Called instead of onCommit when the typed value is below `min`; the field keeps the old value. */
+  onRefuseMin?: () => void;
 }
 
 /** Display rounding never writes back into the exact document geometry. */
-export function LayerTransformNumberInput({ value, onCommit, onFocus, ...props }: Props) {
+export function LayerTransformNumberInput({ value, onCommit, onFocus, onRefuseMin, ...props }: Props) {
   const [draft, setDraft] = useState<string | null>(null);
   const shown = Math.round(value * 10) / 10;
   useEffect(() => { setDraft(null); }, [value, props.disabled]);
@@ -16,8 +18,9 @@ export function LayerTransformNumberInput({ value, onCommit, onFocus, ...props }
     const text = input.value.trim();
     const next = Number(text);
     setDraft(null);
-    if (draft !== null && text !== '' && Number.isFinite(next) && next !== shown
-      && (props.min === undefined || next >= Number(props.min))) onCommit(next);
+    if (draft === null || text === '' || !Number.isFinite(next) || next === shown) return;
+    if (props.min !== undefined && next < Number(props.min)) onRefuseMin?.();
+    else onCommit(next);
   };
   const keyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
