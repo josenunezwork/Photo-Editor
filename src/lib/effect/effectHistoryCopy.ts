@@ -1,11 +1,15 @@
 import { getOpDefinition, hasOp } from '@/engine/ops/registry';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { effectParamDisplayLabel } from './effectParamLabels';
 
 export function effectParameterHistoryLabel(node: AdjustmentNode | null, parameterNames: readonly string[]): string {
   if (!node || !hasOp(node.type)) return 'Change effect parameter';
   const definition = getOpDefinition(node.type);
-  const labels = parameterNames.map((name) => definition.params.find((parameter) => parameter.name === name)?.label ?? name);
+  const labels = parameterNames.map((name) => {
+    const spec = definition.params.find((parameter) => parameter.name === name);
+    return spec ? effectParamDisplayLabel(node.type, spec) : name;
+  });
   return `${definition.label}: ${labels.length ? linkedAxisLabel(labels) ?? labels.join(', ') : 'Parameters'}`;
 }
 

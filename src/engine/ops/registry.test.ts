@@ -84,16 +84,16 @@ describe('OP_DEFINITIONS integrity', () => {
   });
 });
 
-describe('blur radius wording', () => {
-  // The on-photo strength pill steps both axes together and calls them "Radius"; the Inspector and
-  // History show each axis, so they say which one. Param names are persisted and must not change.
+describe('blur axis labels', () => {
+  // Registry labels are Ask goal words (see registry.policy.test.ts). The Inspector and History
+  // say "Horizontal/Vertical radius" through effectParamLabels instead. Param names are persisted.
   it.each([
-    ['gaussian-blur', 'stdDevX', 'stdDevY'],
-    ['box-blur', 'radiusX', 'radiusY'],
-  ] as const)('%s labels its axes as horizontal and vertical radius', (type, x, y) => {
+    ['gaussian-blur', 'stdDevX', 'Size X', 'stdDevY', 'Size Y'],
+    ['box-blur', 'radiusX', 'Radius X', 'radiusY', 'Radius Y'],
+  ] as const)('%s keeps its goal-word labels', (type, x, xLabel, y, yLabel) => {
     const params = getOpDefinition(type).params;
-    expect(params.find((p) => p.name === x)?.label).toBe('Horizontal radius');
-    expect(params.find((p) => p.name === y)?.label).toBe('Vertical radius');
+    expect(params.find((p) => p.name === x)?.label).toBe(xLabel);
+    expect(params.find((p) => p.name === y)?.label).toBe(yLabel);
   });
 });
 
