@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4c4acefdc68bd8814e8f83dfd1c2f44b69eeb42d",
-  "editorRevision": "4c4acefdc68bd8814e8f83dfd1c2f44b69eeb42d",
+  "qualifiedBase": "48a0aacb5808562c67912afa6f1cd6d44cb6ac45",
+  "editorRevision": "48a0aacb5808562c67912afa6f1cd6d44cb6ac45",
   "files": [
     {
       "path": "index.html",
@@ -15956,8 +15956,8 @@
     },
     {
       "path": "src/ui/hub/ProjectHub.tsx",
-      "sha256": "c440007de20e1ff00165ee5957a775c40b7fc897b8b9c12130b4657f80fdb656",
-      "bytes": 53849
+      "sha256": "c9895199297adaf507f7326de6f9fddbce7060b9b5aa274a7385d39a58a9fb91",
+      "bytes": 54033
     },
     {
       "path": "src/ui/hub/ProjectsLoading.tsx",
@@ -16426,13 +16426,13 @@
     },
     {
       "path": "src/ui/layout/useVectorAnchorGeometryWorkflow.ts",
-      "sha256": "27c540fa1870cdcc4ffc0d00a40cc9bcfe62b0c53258976c43cbdf47574f890d",
-      "bytes": 22224
+      "sha256": "94f7984e054e6e794d43936a8e07a6dfda2b4e0c5d770fcfe65edb263ce0a1e6",
+      "bytes": 22271
     },
     {
       "path": "src/ui/layout/vector-anchor-geometry-lazy/VectorAnchorGeometryDialog.tsx",
-      "sha256": "a4d69035d0f3b5cdcf5837e8d4e5d97575d18bcdce72e0ba1c7a3b3e2efe3c1f",
-      "bytes": 10602
+      "sha256": "cf4ac4ef469fb3beeb506a2cb8f7ccaad0fa90f34c20ce4cb1bae672d4b238d3",
+      "bytes": 11189
     },
     {
       "path": "src/ui/layout/vector-anchor-geometry-lazy/vectorAnchorGeometryModel.ts",
@@ -16441,8 +16441,8 @@
     },
     {
       "path": "src/ui/layout/vectorAnchorGeometryCopy.ts",
-      "sha256": "313f37848711c1bc6eb8902c82d7947d8ad8b09e54f1e442f435a680255f76fe",
-      "bytes": 2058
+      "sha256": "e959f1f1130ac387c5f0fb9a262dc9694299c00d7e5ee2e339b1829115753d90",
+      "bytes": 2361
     },
     {
       "path": "src/ui/panels/AutomationPanel.tsx",
@@ -17756,8 +17756,8 @@
     },
     {
       "path": "src/ui/projects/CullMode.tsx",
-      "sha256": "3b2f057c1dd6090633534744d089856f8757ef85deba5bc72f5bbdad1273d412",
-      "bytes": 52666
+      "sha256": "10720c2e6b52c36302291343f5ecf400fc1edecd8208aea0f45c6f439761eee4",
+      "bytes": 52771
     },
     {
       "path": "src/ui/projects/CullPreviewCanvas.tsx",
@@ -18256,8 +18256,8 @@
     },
     {
       "path": "src/ui/projects/cullModeCopy.ts",
-      "sha256": "532f52ad7cc6abad49d01f5774290f3d15ff7112df29445e67d90c8606380117",
-      "bytes": 3823
+      "sha256": "ac4724d529766b17b487c9a5038b7a1f60f06674eaf31660a8d8a68665cd03cc",
+      "bytes": 3999
     },
     {
       "path": "src/ui/projects/cullPersistenceCopy.ts",
