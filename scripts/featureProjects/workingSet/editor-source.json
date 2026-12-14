@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e522851054bf7ab117c5d3cc1402c372570d3e75",
-  "editorRevision": "e522851054bf7ab117c5d3cc1402c372570d3e75",
+  "qualifiedBase": "f000d324afe9210b91c50f38892468da918c503a",
+  "editorRevision": "f000d324afe9210b91c50f38892468da918c503a",
   "files": [
     {
       "path": "index.html",
@@ -14556,8 +14556,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/BackgroundReplacementDialog.tsx",
-      "sha256": "7399e5202f955343be1407fed534b367a1cb9888a39cbdbd390c6710b4cba5e1",
-      "bytes": 2272
+      "sha256": "d7d9c132db6b4ae10fd1f916e8b21ac914b69a13564c76ae183bd01f25085a0f",
+      "bytes": 2388
     },
     {
       "path": "src/ui/canvas/overlay/CanvasGuideWorkflowLauncher.tsx",
@@ -15261,8 +15261,8 @@
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialog.tsx",
-      "sha256": "41fb7f820fd36da8bb1fe200f19de955ff3bb125ca5aaa146be8b5df9ea87b45",
-      "bytes": 6834
+      "sha256": "9033737c41465e2030ce29766be5fb5abbb1ca5cb7f89ce2d4711576f1b9aa73",
+      "bytes": 7115
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialogHost.tsx",
@@ -16241,8 +16241,8 @@
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
-      "sha256": "e42c1b61bb93b09f3cdd7a31f641441575fbf2b3eb2d7662315a6c93cc20c792",
-      "bytes": 34331
+      "sha256": "41a0ea413ad5ecfdb75f1310b00d4e179dd59877ec4607e8d56370cb35441a8f",
+      "bytes": 34671
     },
     {
       "path": "src/ui/layout/VectorAnchorGeometryHost.tsx",
@@ -16461,8 +16461,8 @@
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
-      "sha256": "55d287ad61b10b1f9c26dce9f77ba9eaebc09c6a89aabee1e60bff5e1b042a9a",
-      "bytes": 91630
+      "sha256": "36f99411e331589dae84205938b42e7ecaf9570d55236823ed0c2387c32e9a43",
+      "bytes": 91712
     },
     {
       "path": "src/ui/panels/FontBrowser.tsx",
@@ -16551,8 +16551,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "6a41972f69e45cde7feb14b89f5c915ac3ec3160650ce457fa7f1d16c3af084d",
-      "bytes": 198306
+      "sha256": "b4cb4c86d6b3102f89199e52011f34e64e8ad29f82dc2a928419bd8c7a660571",
+      "bytes": 199269
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
@@ -16746,8 +16746,8 @@
     },
     {
       "path": "src/ui/panels/gradient-ramp-lazy/GradientRampReview.tsx",
-      "sha256": "a87386d57274c132f4161f998f789a545bb29dbb213c8711d76691212c3ab7e5",
-      "bytes": 15312
+      "sha256": "893843906d7a247dc428018b5e4d559a77d0f5457da8c907f4d37d7c7ac7e5a5",
+      "bytes": 15477
     },
     {
       "path": "src/ui/panels/gradient-ramp-lazy/gradientRampReviewCopy.ts",
@@ -17101,8 +17101,8 @@
     },
     {
       "path": "src/ui/panels/properties/GradientRampWidget.tsx",
-      "sha256": "53507cfa670fe2e46d298f0091aeac10d885a8e25320a4dd7b60c5b9b6d2b7a1",
-      "bytes": 9672
+      "sha256": "8ae0082db37eab646c1a36d2a49f9c9c8a07af04cd4dddb104429866c7aaa983",
+      "bytes": 10405
     },
     {
       "path": "src/ui/panels/properties/LayerStylePresetWorkspace.tsx",
@@ -17116,8 +17116,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "192874037777d51e1da4bf6b55121dcc5647cfbd446c1335507892a2e100b29a",
-      "bytes": 11602
+      "sha256": "738dec60a77cd817bd4066fa6b83aa4056c83a9e263f8238942cd45b16a9caf6",
+      "bytes": 11718
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
@@ -17166,8 +17166,8 @@
     },
     {
       "path": "src/ui/panels/properties/VectorShapeStyleSection.tsx",
-      "sha256": "bc25b9b23a74483d55ebbc9e7353aa355c9e604f46dd53c8138c5a25de3f8316",
-      "bytes": 20895
+      "sha256": "643121dbbfb5bd35628673668126227310f4aefd7cd294f221eea7878a2718a3",
+      "bytes": 21962
     },
     {
       "path": "src/ui/panels/properties/addPickerCopy.ts",
@@ -17586,8 +17586,8 @@
     },
     {
       "path": "src/ui/primitives/ColorSwatch.tsx",
-      "sha256": "66d6fc6c59a32ba95ad3bec113afc2c83d5a5acf36ca881aaf277bd1bbcc497f",
-      "bytes": 7181
+      "sha256": "aa9e5b3613415c5a4105e6d33b06da926618ab61e58d3c87fc2a12f764d8abbb",
+      "bytes": 6302
     },
     {
       "path": "src/ui/primitives/ConfirmDialog.tsx",
