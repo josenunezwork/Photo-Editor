@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c29cdf8b6414794344de4f824ff35c2e47c5da77",
-  "editorRevision": "c29cdf8b6414794344de4f824ff35c2e47c5da77",
+  "qualifiedBase": "d68845ff49e6ba10a1708b8a8f56e99871da0270",
+  "editorRevision": "d68845ff49e6ba10a1708b8a8f56e99871da0270",
   "files": [
     {
       "path": "index.html",
@@ -7865,6 +7865,11 @@
       "bytes": 33136
     },
     {
+      "path": "src/lib/automation/recorded/recordedBackdrop.ts",
+      "sha256": "63a05b1ab7f71b7afc0b4e52ca54341f9c0fc39c6c83b468b149fe88ff9477af",
+      "bytes": 2881
+    },
+    {
       "path": "src/lib/automation/recorded/recordedBatch.ts",
       "sha256": "4001728bae86b8655b17f445f888390a881bbdd536f13847dc4390d49ee4276e",
       "bytes": 5599
@@ -7901,8 +7906,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedGeneralize.ts",
-      "sha256": "ee8e8969125f7222c34dca2738f84c37581a83fdfa54471ad46cde0b2548ae1c",
-      "bytes": 25635
+      "sha256": "a5abf69e35c054532f57b5dd49afa9a3ac8832e341d6d9c1ff99cc0a69d92852",
+      "bytes": 26735
     },
     {
       "path": "src/lib/automation/recorded/recordedModelCompile.ts",
@@ -7941,8 +7946,8 @@
     },
     {
       "path": "src/lib/automation/recorded/useRecordedReplayDraft.ts",
-      "sha256": "ec2b75e497463e889e655a6436e0d8dcbf028036e3e21eb72735835a1997df9e",
-      "bytes": 19567
+      "sha256": "f3c6caa438ed917a96628e69d1e5090ce4a55f05aee170533c96f6eb23d3863c",
+      "bytes": 19706
     },
     {
       "path": "src/lib/automation/spatial/approvedMaskAuthority.ts",
