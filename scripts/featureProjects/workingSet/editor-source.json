@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9873e086bbbb3329cdde8331caae21149b7ef574",
-  "editorRevision": "9873e086bbbb3329cdde8331caae21149b7ef574",
+  "qualifiedBase": "5a6d3389f44c366246d813b33356502bf5531624",
+  "editorRevision": "5a6d3389f44c366246d813b33356502bf5531624",
   "files": [
     {
       "path": "index.html",
@@ -7781,8 +7781,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationCopy.ts",
-      "sha256": "477fa87970a9ccec581c007003b01ec5ed532604a3c714eacb8e3c2e24a41b3e",
-      "bytes": 10205
+      "sha256": "05cd1592d0fe9976e68fd0498db8a13c0b8c5ee707717e0b2a1d76265294485e",
+      "bytes": 12422
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationFixtures.ts",
@@ -7811,8 +7811,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedCompile.ts",
-      "sha256": "34e5dca1ec4f48ef84bc1ca668b7e7e87437aeb31c16b5bc40344c96c453fe1e",
-      "bytes": 39698
+      "sha256": "a9cc2aaf533a49e0e54402029951479aa669e959d8597a16c2f74b08f1868ba0",
+      "bytes": 43328
     },
     {
       "path": "src/lib/automation/recorded/recordedCompileTestRecording.ts",
@@ -7871,8 +7871,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedSteer.ts",
-      "sha256": "036184687c6e2270d25397828f795930c2fb3841284119e0d7884fabd0ce3e66",
-      "bytes": 9488
+      "sha256": "b540346626e76f9c203737f44ff6dd603fa82e833329e0e5dd129ee2e7535403",
+      "bytes": 10024
     },
     {
       "path": "src/lib/automation/recorded/recordedStepContext.ts",
@@ -7881,8 +7881,8 @@
     },
     {
       "path": "src/lib/automation/recorded/useRecordedReplayDraft.ts",
-      "sha256": "7a6229b6320d5abecaa4c50b513e55c8144f806c3dd545cc15a5155f0929a43e",
-      "bytes": 13951
+      "sha256": "32f6059adb194ffe8c88d68c9d3c5517d8dea6fc275dd7481ecbd8f4aca1aa0c",
+      "bytes": 14680
     },
     {
       "path": "src/lib/automation/spatial/approvedMaskAuthority.ts",
@@ -17331,8 +17331,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationSheet.tsx",
-      "sha256": "7d41dc1a014699f70d984ccb0a9607781a325dd5cd7d2e736dc558c943af23d2",
-      "bytes": 23463
+      "sha256": "3bc36160a2a84be304c91b8516ad462871b26cb296f393791698c49c9960389e",
+      "bytes": 25174
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedSteerAskCard.tsx",
@@ -17351,8 +17351,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedHeldBox.ts",
-      "sha256": "23bf5567093f23f7a3aa08992e77209ebff8a6c6c8f4d23510f2ca1b02eb87ef",
-      "bytes": 5162
+      "sha256": "d44d9416b73dcb961017e937555f2c1bd80385061b0a9a94e56e5d85b2401f94",
+      "bytes": 6012
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedPictureCopy.ts",
@@ -17361,8 +17361,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedSheetModel.ts",
-      "sha256": "748ae9eba6ca1285b74b1ae463e65a77fee0075fbc1c70e0a291e9f49b4bd051",
-      "bytes": 30849
+      "sha256": "4dd1ed74bafb8c46fd133c9a713f472b0331a86d61f56db113a5e56cfcb44fe2",
+      "bytes": 33811
     },
     {
       "path": "src/ui/panels/recorded-lazy/useRecordedAskSources.ts",
