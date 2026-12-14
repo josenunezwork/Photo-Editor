@@ -1495,10 +1495,9 @@ export function LayersPanel() {
   const moveSiblingIndex = moveSiblings.findIndex(layer => layer.id === activeLayer?.id);
   const canMoveLayerDown = moveSiblingIndex > 0;
   const canMoveLayerUp = moveSiblingIndex >= 0 && moveSiblingIndex < moveSiblings.length - 1;
-  // Reorder controls appear only where there is somewhere to move; a filter keeps them, refused, so the reason stays readable.
+  // Reorder controls appear only where there is somewhere to move. Move down/up stay mounted at the ends of the stack,
+  // refused with the reason as their name, so a press that reaches the end keeps focus.
   const showMoveControls = Boolean(activeLayer) && ((document?.layers.length ?? 0) > 1 || layerFilterActive);
-  const showMoveDown = Boolean(activeLayer) && (canMoveLayerDown || layerFilterActive);
-  const showMoveUp = Boolean(activeLayer) && (canMoveLayerUp || layerFilterActive);
   const moveLayerDownMeta = layerPanelFooterActionMeta('move-down', footerActionContext);
   const moveLayerUpMeta = layerPanelFooterActionMeta('move-up', footerActionContext);
 
@@ -1599,6 +1598,14 @@ export function LayersPanel() {
       return;
     }
 
+    if (event.key === 'F2') {
+      const renameTarget = document?.layers.find((candidate) => candidate.id === layerId);
+      if (!renameTarget) return;
+      event.preventDefault();
+      startRename(renameTarget);
+      return;
+    }
+
     const currentIndex = visibleLayerIds.indexOf(layerId);
     const currentLayer = layers[currentIndex];
     let nextLayerId: string | undefined;
@@ -1674,6 +1681,14 @@ export function LayersPanel() {
 
     selectionAnchorRef.current = layerId;
     setActiveLayer(layerId);
+  };
+
+  // The empty-stack buttons unmount with the empty state; focus the row they created.
+  const addFromEmptyStack = (add: () => void) => {
+    const before = useEditorStore.getState().activeLayerId;
+    add();
+    const created = useEditorStore.getState().activeLayerId;
+    if (created && created !== before) focusLayerRow(created);
   };
 
   const closeLayerMove = () => {
@@ -2736,7 +2751,7 @@ export function LayersPanel() {
               <div className="mt-3 flex flex-wrap justify-center gap-1.5">
                 <button
                   className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                  onClick={() => addLayer()}
+                  onClick={() => addFromEmptyStack(() => addLayer())}
                   type="button"
                 >
                   <Plus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2744,7 +2759,7 @@ export function LayersPanel() {
                 </button>
                 <button
                   className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                  onClick={() => addGroup()}
+                  onClick={() => addFromEmptyStack(() => addGroup())}
                   type="button"
                 >
                   <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2906,9 +2921,21 @@ export function LayersPanel() {
               <MoveVertical aria-hidden="true" className="h-4 w-4" />
             </IconButton>
           </Tooltip>
+          <MoveStepButton
+            icon={ArrowDown}
+            label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerDown ? LAYER_MOVE_COPY.atBottom : moveLayerDownMeta.ariaLabel}
+            onMove={() => moveActiveLayer(-1)}
+            refused={!canMoveLayerDown || layerFilterActive}
+            tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerDown ? LAYER_MOVE_COPY.atBottom : tooltipWithShortcut(moveLayerDownMeta.tooltip, SHORTCUTS.moveLayerDown, true)}
+          />
+          <MoveStepButton
+            icon={ArrowUp}
+            label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerUp ? LAYER_MOVE_COPY.atTop : moveLayerUpMeta.ariaLabel}
+            onMove={() => moveActiveLayer(1)}
+            refused={!canMoveLayerUp || layerFilterActive}
+            tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerUp ? LAYER_MOVE_COPY.atTop : tooltipWithShortcut(moveLayerUpMeta.tooltip, SHORTCUTS.moveLayerUp, true)}
+          />
           </> : null}
-          {showMoveDown ? <PanelButton disabled={!canMoveLayerDown || layerFilterActive} icon={ArrowDown} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer && !canMoveLayerDown ? LAYER_MOVE_COPY.atBottom : tooltipWithShortcut(moveLayerDownMeta.tooltip, SHORTCUTS.moveLayerDown, true)} /> : null}
-          {showMoveUp ? <PanelButton disabled={!canMoveLayerUp || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer && !canMoveLayerUp ? LAYER_MOVE_COPY.atTop : tooltipWithShortcut(moveLayerUpMeta.tooltip, SHORTCUTS.moveLayerUp, true)} /> : null}
         </div>
       </div>
       {groupingWorkflow.presentation && !GroupingDialog ? (
@@ -3541,6 +3568,32 @@ const LayerRow = memo(function LayerRow({
 });
 
 // ── 6. Shared Panel Button ─────────────────────────────────────────────────────
+
+interface MoveStepButtonProps {
+  icon: typeof Plus;
+  label: string;
+  onMove: () => void;
+  refused: boolean;
+  tooltip: string;
+}
+
+// Move down/up: aria-disabled, not disabled, and one element in every state, so
+// the press that reaches the end of the stack keeps focus and reads the reason.
+function MoveStepButton({ icon: Icon, label, onMove, refused, tooltip }: MoveStepButtonProps) {
+  return (
+    <Tooltip content={tooltip} side="bottom">
+      <IconButton
+        aria-disabled={refused || undefined}
+        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
+        label={label}
+        onClick={() => { if (!refused) onMove(); }}
+        size="sm"
+      >
+        <Icon aria-hidden="true" className="h-4 w-4" />
+      </IconButton>
+    </Tooltip>
+  );
+}
 
 interface PanelButtonProps {
   disabled?: boolean;
