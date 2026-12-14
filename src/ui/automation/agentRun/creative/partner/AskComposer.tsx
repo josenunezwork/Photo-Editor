@@ -324,7 +324,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     // Settled while sending is unavailable: only the reload hold may keep waiting, as for any other send.
     if (!sendable) { if (held.afterRead) heldSend.current = holdSendWhileReloading ? { ...held, afterRead: false } : null; return; }
     submitRef.current(held.afterRead);
-  }, [sendable, text, compositionActive, readPending]);
+  }, [sendable, text, compositionActive, readPending, holdSendWhileReloading]);
   const describedReason = reasonId ?? (disabledReason ? `${id}-reason` : null);
   const sendReason = compositionActive ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_REFUSAL_COPY.busy : null);
   const sendClass = `focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 ease-pro disabled:cursor-not-allowed [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
