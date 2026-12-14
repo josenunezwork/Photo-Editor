@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic } from 'lucide-react';
 
-import { DialogButtons, Dialog, NumberInput, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { DialogButtons, Dialog, DraftNumberInput, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { buildFontCatalog, primaryFontFamily } from '@/lib/shell/fontCatalog';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
 import type { TextContent } from '@/model/Layer';
@@ -152,56 +152,46 @@ export function TextLayerDialog({
             </div>
           </div>
         </div>
+        {/* Draft-then-commit, as in the Image Size fields: a typed value is
+            clamped into the field's own range on blur or Enter (min/max alone
+            only hint, so Size 999 or Spacing -500 reached the new layer), and
+            clearing a field restores its previous value instead of 0. The unit
+            suffixes stay plain text, so label scrubbing is off. */}
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
           <span className="text-[11px] text-muted">Size</span>
-          <NumberInput
+          <DraftNumberInput
             aria-label={TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel}
             label="px"
             max={400}
             min={6}
-            onChange={(event) => {
-              const nextSize = event.currentTarget.valueAsNumber;
-
-              if (Number.isFinite(nextSize)) {
-                onFontSizeChange(nextSize);
-              }
-            }}
+            scrub={false}
+            onCommit={onFontSizeChange}
             step={1}
             value={fontSize}
           />
         </div>
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
           <span className="text-[11px] text-muted">Line height</span>
-          <NumberInput
+          <DraftNumberInput
             aria-label={TEXT_LAYER_DIALOG_COPY.lineHeightInputLabel}
             label="×"
             max={3}
             min={0.5}
-            onChange={(event) => {
-              const nextLineHeight = event.currentTarget.valueAsNumber;
-
-              if (Number.isFinite(nextLineHeight)) {
-                onLineHeightChange(nextLineHeight);
-              }
-            }}
+            scrub={false}
+            onCommit={onLineHeightChange}
             step={0.05}
             value={Math.round(lineHeight * 100) / 100}
           />
         </div>
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
           <span className="text-[11px] text-muted">{TEXT_LAYER_DIALOG_COPY.letterSpacingRowLabel}</span>
-          <NumberInput
+          <DraftNumberInput
             aria-label={TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel}
             label="px"
             max={80}
             min={-20}
-            onChange={(event) => {
-              const nextLetterSpacing = event.currentTarget.valueAsNumber;
-
-              if (Number.isFinite(nextLetterSpacing)) {
-                onLetterSpacingChange(nextLetterSpacing);
-              }
-            }}
+            scrub={false}
+            onCommit={onLetterSpacingChange}
             step={0.5}
             value={Math.round(letterSpacing * 10) / 10}
           />
