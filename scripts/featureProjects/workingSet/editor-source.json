@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ddacd074526478c405cd7143f1c9fc51313f06b1",
-  "editorRevision": "ddacd074526478c405cd7143f1c9fc51313f06b1",
+  "qualifiedBase": "afb28431f7d78a05f58e5aaa9259591b63ddfa66",
+  "editorRevision": "afb28431f7d78a05f58e5aaa9259591b63ddfa66",
   "files": [
     {
       "path": "index.html",
@@ -17341,8 +17341,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx",
-      "sha256": "3fbe9a7371f2387a63d4c5c54dd287d0af342098c5617ae2d9ab3de5fa2ca7ee",
-      "bytes": 18252
+      "sha256": "5a0240dd3f6f3e62e08c9369ee99dc93d44e6bdd261653e801657a376a744b18",
+      "bytes": 18618
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx",
@@ -17351,13 +17351,13 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationSheet.tsx",
-      "sha256": "3bc36160a2a84be304c91b8516ad462871b26cb296f393791698c49c9960389e",
-      "bytes": 25174
+      "sha256": "3ad4bd103c3534446452705b1465daa5987c9fb9aa6812ff47dfb95af6b6eca7",
+      "bytes": 33901
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedSteerAskCard.tsx",
-      "sha256": "c789bc6246316b3912d3ec5e32064ecf0caab65349324364e46043ae64058579",
-      "bytes": 16585
+      "sha256": "ab3a1bc13450ae41990fb6f0d5dbbdfbb415b3609d15a9739fb1737e12f73ac6",
+      "bytes": 20349
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx",
@@ -17376,13 +17376,13 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedPictureCopy.ts",
-      "sha256": "6af629330fa6e218c92cbd624e6e4305d8456fd4a8e999f89556a940d6331a44",
-      "bytes": 395
+      "sha256": "4d7e27c756f6c0c1c89b4df8bcf8f9a69e01a2d96847ce56e6a4c111e1543c86",
+      "bytes": 389
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedSheetModel.ts",
-      "sha256": "4dd1ed74bafb8c46fd133c9a713f472b0331a86d61f56db113a5e56cfcb44fe2",
-      "bytes": 33811
+      "sha256": "e8cba4bb57f3d7300814032bddba303a63b6c8fdf4e4cfcffa6add7ffb41733d",
+      "bytes": 40082
     },
     {
       "path": "src/ui/panels/recorded-lazy/useRecordedAskSources.ts",
