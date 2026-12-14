@@ -13,8 +13,9 @@
  * guide ids against it while painting the draft guide.
  */
 
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { APPEARANCE_RESOLVED_EVENT } from '@/lib/platform/appearance';
 import { penAnchorsClose } from '@/lib/shell/penDraft';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { projectVectorAnchors, projectVectorPolylines } from '@/lib/vector/vectorPathProjection';
@@ -285,6 +286,14 @@ export function RulerOverlay({
   const verticalCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paletteRef = useRef<{ inkColor: string; themeKey: string; tickColor: string } | null>(null);
 
+  // The OS appearance can flip under the System theme without any prop changing.
+  const [themeRepaint, setThemeRepaint] = useState(0);
+  useEffect(() => {
+    const repaint = () => setThemeRepaint((count) => count + 1);
+    window.addEventListener(APPEARANCE_RESOLVED_EVENT, repaint);
+    return () => window.removeEventListener(APPEARANCE_RESOLVED_EVENT, repaint);
+  }, []);
+
   useLayoutEffect(() => {
     const horizontalCanvas = horizontalCanvasRef.current;
     const verticalCanvas = verticalCanvasRef.current;
@@ -373,7 +382,7 @@ export function RulerOverlay({
         }
       }
     }
-  }, [canvasHeight, canvasWidth, dpr, horizontalTicks, verticalTicks]);
+  }, [canvasHeight, canvasWidth, dpr, horizontalTicks, themeRepaint, verticalTicks]);
 
   return (
     <>

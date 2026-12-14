@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { APPEARANCE_RESOLVED_EVENT } from '@/lib/platform/appearance';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import {
@@ -554,6 +555,62 @@ describe('RulerOverlay', () => {
     expect(corner?.getAttribute('aria-hidden')).toBe('true');
     expect(corner?.className).toContain('text-ruler-ink');
     expect(corner?.className).toContain('text-[10px]');
+  });
+
+  it('repaints ticks and labels with the new ink when the system appearance flips', () => {
+    const inks: string[] = [];
+    const context = {
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      fillText: vi.fn(),
+      font: '',
+      restore: vi.fn(),
+      rotate: vi.fn(),
+      save: vi.fn(),
+      setTransform: vi.fn(),
+      textAlign: '',
+      textBaseline: '',
+      translate: vi.fn(),
+    };
+    Object.defineProperty(context, 'fillStyle', {
+      configurable: true,
+      get: () => inks[inks.length - 1] ?? '',
+      set: (value: string) => { inks.push(value); },
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    const root = document.documentElement;
+    root.setAttribute('data-theme', 'dark');
+    const getComputedStyleSpy = vi.spyOn(globalThis, 'getComputedStyle').mockImplementation(() => ({
+      getPropertyValue: (name: string) => {
+        const light = root.getAttribute('data-theme') === 'light';
+        return name === '--ruler-ink' ? (light ? '#111111' : '#eeeeee') : '#444444';
+      },
+    }) as unknown as CSSStyleDeclaration);
+
+    render(
+      <RulerOverlay
+        canvasHeight={200}
+        canvasWidth={300}
+        horizontalTicks={[{ label: '0', major: true, position: 10, value: 0 }]}
+        verticalTicks={[{ label: '0', major: true, position: 40, value: 0 }]}
+      />,
+    );
+    expect(inks).toContain('#eeeeee');
+    expect(inks).not.toContain('#111111');
+
+    context.fillText.mockClear();
+    context.fillRect.mockClear();
+    getComputedStyleSpy.mockClear();
+    root.setAttribute('data-theme', 'light');
+    act(() => {
+      window.dispatchEvent(new CustomEvent(APPEARANCE_RESOLVED_EVENT, { detail: { theme: 'light' } }));
+    });
+
+    expect(getComputedStyleSpy).toHaveBeenCalled();
+    expect(context.fillRect).toHaveBeenCalled();
+    expect(context.fillText).toHaveBeenCalled();
+    expect(inks).toContain('#111111');
+    root.removeAttribute('data-theme');
   });
 });
 
