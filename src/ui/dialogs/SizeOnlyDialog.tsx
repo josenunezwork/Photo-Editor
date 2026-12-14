@@ -28,7 +28,10 @@ interface SizeOnlyDialogProps {
   onSubmit: () => void;
   onWidthChange: (width: number) => void;
   open: boolean;
-  /** The change the dialog would make; null or absent while nothing changes, and then no line shows. */
+  /**
+   * The change the dialog would make. Null while nothing changes: no line shows
+   * and the action is off. Absent (no document): no line, action unchanged.
+   */
   sizeHint?: string | null;
   summaryLabel?: string;
   title: string;
@@ -53,6 +56,10 @@ export function SizeOnlyDialog({
   width,
 }: SizeOnlyDialogProps) {
   const widthInputRef = useRef<HTMLInputElement>(null);
+  // MenuBar passes null exactly when the fields hold the document's own size;
+  // applying then only added an empty history row. Undefined (no document)
+  // leaves the action as it was.
+  const unchanged = sizeHint === null;
 
   return (
     <Dialog initialFocusRef={widthInputRef} open={open} onOpenChange={onOpenChange} title={title}>
@@ -60,6 +67,7 @@ export function SizeOnlyDialog({
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
+          if (unchanged) return;
           onSubmit();
         }}
       >
@@ -113,7 +121,12 @@ export function SizeOnlyDialog({
             <div className="numeric break-words text-primary">{sizeHint}</div>
           </div>
         ) : null}
-        <DialogButtons actionLabel={actionLabel} onCancel={() => onOpenChange(false)} />
+        <DialogButtons
+          actionLabel={actionLabel}
+          disabled={unchanged}
+          disabledReason="Change the width or height first."
+          onCancel={() => onOpenChange(false)}
+        />
       </form>
     </Dialog>
   );

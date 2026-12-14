@@ -6,6 +6,7 @@
 // (`ring-focus` is not a class: Tailwind emits no rule for it, and an earlier
 // row shipped with no focus indication because of it).
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/ui/primitives';
@@ -212,5 +213,97 @@ describe('SizeOnlyDialog keep-proportions link', () => {
 
     expect(screen.getByRole('spinbutton', { name: 'Width in pixels' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Keep proportions' })).toBeNull();
+  });
+});
+
+/*
+ * Opened on the document's own size the dialog has nothing to do: MenuBar
+ * passes a null hint exactly then, and applying used to add an empty
+ * "Canvas size" history row. An undefined hint means no document and keeps
+ * the action as it was.
+ */
+describe('SizeOnlyDialog with nothing to change', () => {
+  function renderAction(sizeHint: string | null | undefined, onSubmit = vi.fn()) {
+    render(
+      <TooltipProvider>
+        <SizeOnlyDialog
+          actionLabel="Resize Canvas"
+          height={1000}
+          onHeightChange={vi.fn()}
+          onOpenChange={vi.fn()}
+          onSubmit={onSubmit}
+          onWidthChange={vi.fn()}
+          open
+          {...(sizeHint === undefined ? {} : { sizeHint })}
+          title="Canvas Size"
+          width={1600}
+        />
+      </TooltipProvider>,
+    );
+    return { action: screen.getByRole('button', { name: 'Resize Canvas' }), onSubmit };
+  }
+
+  it('turns the action off with the reason while the size is unchanged', () => {
+    const { action, onSubmit } = renderAction(null);
+
+    expect(action.getAttribute('aria-disabled')).toBe('true');
+    expect(action.getAttribute('title')).toBe('Change the width or height first.');
+    fireEvent.click(action);
+    // Enter in a field, or any other route to the form's submit, is refused too.
+    fireEvent.submit(action.closest('form') as HTMLFormElement);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('turns the action on once there is a change', () => {
+    const { action, onSubmit } = renderAction('1600 × 1000 px → 1800 × 1000 px');
+
+    expect(action.getAttribute('aria-disabled')).toBeNull();
+    expect(action.hasAttribute('disabled')).toBe(false);
+    fireEvent.submit(action.closest('form') as HTMLFormElement);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an undefined hint (no document) as it was', () => {
+    const { action, onSubmit } = renderAction(undefined);
+
+    expect(action.getAttribute('aria-disabled')).toBeNull();
+    expect(action.getAttribute('title')).toBeNull();
+    fireEvent.submit(action.closest('form') as HTMLFormElement);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies on Enter after a typed width turns the hint into a change', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const onSubmit = vi.fn();
+    function Stateful() {
+      const [width, setWidth] = useState(1600);
+      return (
+        <TooltipProvider>
+          <SizeOnlyDialog
+            actionLabel="Resize Canvas"
+            height={1000}
+            onHeightChange={vi.fn()}
+            onOpenChange={vi.fn()}
+            onSubmit={onSubmit}
+            onWidthChange={setWidth}
+            open
+            sizeHint={width === 1600 ? null : `1600 × 1000 px → ${width} × 1000 px`}
+            title="Canvas Size"
+            width={width}
+          />
+        </TooltipProvider>
+      );
+    }
+    render(<Stateful />);
+    const user = userEvent.setup();
+    const field = screen.getByRole('spinbutton', { name: 'Width in pixels' });
+
+    await user.clear(field);
+    await user.type(field, '1600{Enter}');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.clear(field);
+    await user.type(field, '1800{Enter}');
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });
