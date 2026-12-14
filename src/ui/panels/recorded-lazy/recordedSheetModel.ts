@@ -87,7 +87,7 @@ export const RECORDED_SHEET_SHORT_COPY = Object.freeze({
   whatThisDoes: 'What this does',
   sends: 'Sends:',
   locked: 'Locked while sending',
-  truncated: 'First ' + RECORDED_AUTOMATION_LIMITS.maxSteps.toString() + ' steps kept',
+  truncated: 'First ' + countNoun(RECORDED_AUTOMATION_LIMITS.maxSteps, 'step') + ' kept',
   noRecipient: 'No model set up',
   goTo: 'Go to',
 } as const);
