@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ec440af4ca81b71d6ff1b79dc6f8aee0871a255d",
-  "editorRevision": "ec440af4ca81b71d6ff1b79dc6f8aee0871a255d",
+  "qualifiedBase": "e5e6bdb987e477299cac014d360610b2c3b7bc3c",
+  "editorRevision": "e5e6bdb987e477299cac014d360610b2c3b7bc3c",
   "files": [
     {
       "path": "index.html",
@@ -15301,8 +15301,8 @@
     },
     {
       "path": "src/ui/dialogs/PhotoActionPreviewHost.tsx",
-      "sha256": "d2233ce399f254e86f7e0b029a6c0a156694f0c33832b7c7935dd8e214f4eaf6",
-      "bytes": 8990
+      "sha256": "11056298635c513a58aeeb63e2c70d70cb953ded09ab9b8fc5ecc489fb7818b6",
+      "bytes": 9490
     },
     {
       "path": "src/ui/dialogs/PreferencesDialog.tsx",
@@ -19491,8 +19491,8 @@
     },
     {
       "path": "src/ui/projects/useProjectGridMetadata.ts",
-      "sha256": "84f24f8250e33f6008118649de920649711c496b3bf51c7d12be03b6db275670",
-      "bytes": 1620
+      "sha256": "829b1077d84d71e0543a3eb23e820ed31b18d1efb8081fb933cea8a79d80dd0f",
+      "bytes": 2664
     },
     {
       "path": "src/ui/projects/useProjectImportResults.ts",
