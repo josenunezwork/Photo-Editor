@@ -1,7 +1,8 @@
 /**
  * Searchable File → Open Recent review with explicit access recovery.
  * The local MRU orders entries; the Library side-table supplies thumbnails and
- * captured handles. A retained attempt pins its original row/control through
+ * captured handles; Library photos linked by handle or folder grant reopen the
+ * same way the Hub reopens them. A retained attempt pins its original row/control through
  * search and MRU changes without replacing its exact handle by filename.
  * useRecentFileReopenWorkflow owns retirement and truthful native-open outcomes.
  */
@@ -12,6 +13,7 @@ import { Box, FileUp, RotateCcw, Search } from 'lucide-react';
 
 import { supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { recentAssetId } from '@/lib/library/libraryDb';
+import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
 import {
   filterRecentFiles,
   recentFileKindLabel,
@@ -40,8 +42,8 @@ export function RecentFilesDialog({
   entries: RecentFileEntry[];
   onClear: () => void;
   onOpenChange: (open: boolean) => void;
-  /** Reopen a losslessly re-read File (from a re-grantable handle) in a tab. */
-  onOpenFile: (file: File, handle: FileSystemFileHandle) => Promise<OpenFileResult>;
+  /** Reopen a losslessly re-read File in a tab; the handle is absent for a folder-linked photo. */
+  onOpenFile: (file: File, handle?: FileSystemFileHandle) => Promise<OpenFileResult>;
   /** Fallback: reopen the generic picker so the user re-selects the file. */
   onPickFile: () => void;
   open: boolean;
@@ -56,6 +58,7 @@ export function RecentFilesDialog({
   const searchRef = useRef<HTMLInputElement>(null);
   const openActionRef = useRef<HTMLButtonElement>(null);
   const recentAssets = useLibraryStore((state) => state.recentAssets);
+  const projects = useLibraryStore((state) => state.projects);
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
   const filteredEntries = useMemo(() => filterRecentFiles(entries, recentSearch), [entries, recentSearch]);
@@ -159,9 +162,12 @@ export function RecentFilesDialog({
               const pickMeta = recentFilePickAgainMeta(entry);
               const asset = recentAssets[recentAssetId(entry.name, entry.kind)];
               const thumbnail = asset?.thumbnail;
-              // Reopen is only offered when a handle was captured AND this
-              // browser can re-grant permission on it; otherwise fall back.
-              const handle = fsAccess ? asset?.handle : undefined;
+              // Resolved as the Hub's openRecentEntry does: a captured handle,
+              // then the Library photo's handle, then its folder link. A handle
+              // reopens only where this browser can re-grant permission on it.
+              const capturedHandle = asset?.handle ?? recentLibraryHandle(entry, projects);
+              const handle = fsAccess ? capturedHandle : undefined;
+              const link = capturedHandle ? undefined : recentLibraryLink(entry, projects);
               const retained = attempt?.entry.id === entry.id && attempt.entry.timestamp === entry.timestamp;
               const retry = retained && !busy;
               const reopenMeta = recentFileReopenAction(entry.name, retry);
@@ -184,7 +190,7 @@ export function RecentFilesDialog({
                     <div className="mt-0.5 text-[10px] uppercase tracking-normal text-muted">{recentFileKindLabel(entry.kind)}</div>
                   </div>
                   <div className="numeric col-start-2 row-start-2 min-w-0 truncate text-[11px] text-muted sm:col-auto sm:row-auto sm:text-right">{formatRecentTime(entry.timestamp)}</div>
-                  {handle || retained ? (
+                  {handle || link || retained ? (
                     <Tooltip content={reopenMeta.tooltip} side="left">
                       <button
                         aria-disabled={busy}
@@ -193,7 +199,8 @@ export function RecentFilesDialog({
                         data-recent-action="reopen"
                         onClick={() => {
                           if (retained) reopenWorkflow.retry();
-                          else if (handle) void reopenWorkflow.reopen(entry, handle);
+                          else if (handle) void reopenWorkflow.reopen(entry, { handle });
+                          else if (link) void reopenWorkflow.reopen(entry, { link });
                         }}
                         type="button"
                       >
