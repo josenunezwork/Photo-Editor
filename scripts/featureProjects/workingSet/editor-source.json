@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "621b723d131b5cc1cf70873c83b1b60c73393af4",
-  "editorRevision": "621b723d131b5cc1cf70873c83b1b60c73393af4",
+  "qualifiedBase": "ff8fba973f55ca9f0416d0d7333dade0fadd176e",
+  "editorRevision": "ff8fba973f55ca9f0416d0d7333dade0fadd176e",
   "files": [
     {
       "path": "index.html",
@@ -4981,8 +4981,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-      "sha256": "60fa41c3201f6fcb4d4b6db76f8fc0e478c93733970777a949f6119dc8aa91cb",
-      "bytes": 59102
+      "sha256": "1300eaa4e924701746824c5205641f2404b44bf2c0bfac06d5d261b50a0cd1f7",
+      "bytes": 61707
     },
     {
       "path": "src/lib/automation/generalImage/catalogueSetSummary.ts",
@@ -5896,7 +5896,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "2c4b33a0df1df891693056c2fa4f58f35fc33889a1558f6efcb2577c77014975",
+      "sha256": "05d3d40ca6b152d6f30cf6771a4eb9092e6095113c9a86e4c0c2654524aee182",
       "bytes": 19764
     },
     {
@@ -6351,8 +6351,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/projectRoleBatch.ts",
-      "sha256": "838cf52f25e0b37d39d3402a61a7033d682e25ce9cafaa6fd0a77367d8896a17",
-      "bytes": 5649
+      "sha256": "94d3073fba038a3353165b30d577922081ebdb96cb10cc10959919f2500aed31",
+      "bytes": 6763
     },
     {
       "path": "src/lib/automation/generalImage/projectRoleMethodLibrary.ts",
@@ -15376,13 +15376,13 @@
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
-      "sha256": "7c9291afd4fe9dbbc5947187deaf555a00dbcdf0231ce116ebea60d5803a7572",
-      "bytes": 28769
+      "sha256": "a2a93f46fdf52dd8e27d3700f252a56745e187528a41b7f2f320099e2fc396f6",
+      "bytes": 29493
     },
     {
       "path": "src/ui/dialogs/accounts/accountsCopy.ts",
-      "sha256": "5fae40eec89767ac132ae8d98d8b4327e432f3d8c145c0bd2d35bd2885ce1e95",
-      "bytes": 10030
+      "sha256": "06e8d304faf131f2b13ea824bdf3bfc9432bd5fee2d81017f09e75c45f24e3c5",
+      "bytes": 10093
     },
     {
       "path": "src/ui/dialogs/accounts/desktopAccountsActions.ts",
@@ -15401,8 +15401,8 @@
     },
     {
       "path": "src/ui/dialogs/accounts/useDesktopAccounts.ts",
-      "sha256": "2274f961576f2ae9e98805cf34308047cb662b5cb1e24bd2ef9644c589a4414c",
-      "bytes": 6928
+      "sha256": "6a0d09e984a65ccb78ae80efdff4c4eca429c21be9b68df8520e7bc4891d3f52",
+      "bytes": 7425
     },
     {
       "path": "src/ui/dialogs/colorRangeDialogCopy.ts",
@@ -17001,8 +17001,8 @@
     },
     {
       "path": "src/ui/panels/properties/LayerStylePresetWorkspace.tsx",
-      "sha256": "5002ef7a1d0153d7d2fb6b062fcd86d02b2735153619ae06175510752030f38a",
-      "bytes": 6243
+      "sha256": "fb78906e438115ad2c620a81db99dc38e9884c6906d0a47a7f2399dabe2ecf08",
+      "bytes": 6528
     },
     {
       "path": "src/ui/panels/properties/LevelsReviewLauncher.tsx",
@@ -17026,8 +17026,8 @@
     },
     {
       "path": "src/ui/panels/properties/SaveLookWorkspace.tsx",
-      "sha256": "d3e7e9239a53361481f121581a04f27742aead476af5584222f8bb49772272a5",
-      "bytes": 6041
+      "sha256": "f850193257eb88f3df50946c744d494ac0fc199a0f013541eab2ba6d6f12bdaa",
+      "bytes": 6310
     },
     {
       "path": "src/ui/panels/properties/SelectedEffectStateControls.tsx",
@@ -17176,8 +17176,8 @@
     },
     {
       "path": "src/ui/panels/properties/saveLookCopy.ts",
-      "sha256": "3714850391a7db7b1e571e46e6a0026aca04e3bf4581ab526e506fd886099f3d",
-      "bytes": 3359
+      "sha256": "ca80a0c47b60b9aec4b49fea44d6c5bf6f97fe4c2c196853670476371304beac",
+      "bytes": 3277
     },
     {
       "path": "src/ui/panels/properties/selectedTextFormattingCopy.ts",
@@ -17186,8 +17186,8 @@
     },
     {
       "path": "src/ui/panels/properties/stylePresetCopy.ts",
-      "sha256": "505ef13b94cd796226e96cd5b89c843b93199e39ad1d4d69e7b197edfee83462",
-      "bytes": 2830
+      "sha256": "53f7e3bf2f75a47734c4d2df564ec5866dcf9eff4851ce7606065f327adac2fe",
+      "bytes": 2791
     },
     {
       "path": "src/ui/panels/properties/textMetricEntryCopy.ts",
@@ -17666,8 +17666,8 @@
     },
     {
       "path": "src/ui/projects/ProjectArchiveResultDialog.tsx",
-      "sha256": "449a8d2b32aee2b53f43ce8a5b0ce19d5b8b2553e89823be8c53b4c83aee8759",
-      "bytes": 5721
+      "sha256": "2902f9dc124a3c620c0d58c23c4246cc6414474a38162a31daa728c930dad17f",
+      "bytes": 5738
     },
     {
       "path": "src/ui/projects/ProjectBatchExportStatus.tsx",
@@ -17931,8 +17931,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportReviewCopy.ts",
-      "sha256": "5cb4e87fe7d650039201896286d96d63ed94396176ac228447e659b56140ba41",
-      "bytes": 17561
+      "sha256": "692779c9e6cc5bcd9828e018d93041f5aa144c6e031e9bea3e0909e72f9869ba",
+      "bytes": 17642
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/catalogueQuickExport.ts",
@@ -18951,8 +18951,8 @@
     },
     {
       "path": "src/ui/projects/projectArchiveReceiptCopy.ts",
-      "sha256": "fa589d73e43b13c074229868c3f0980689039c86265bcaea8e61820f237c1874",
-      "bytes": 4982
+      "sha256": "0049c14dbb728aeb8cce5cc8643684b82bf7c0e50d9170414c53d2b8d9f89abf",
+      "bytes": 5258
     },
     {
       "path": "src/ui/projects/projectArchiveReceiptModel.ts",
@@ -19061,7 +19061,7 @@
     },
     {
       "path": "src/ui/projects/projectDetailCopy.ts",
-      "sha256": "315e0e83d77adf54086ec11b8ddb6be657e28752f60303b798fffc77c969f8a1",
+      "sha256": "34b2a8a928e90a0a31489032d811a5d1744798e83393a6904cb88613cc5223de",
       "bytes": 17047
     },
     {
