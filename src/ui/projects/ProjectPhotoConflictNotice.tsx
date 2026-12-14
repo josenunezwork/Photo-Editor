@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type MouseEvent } from 'react';
+import { useCallback, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import { projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
@@ -20,6 +20,20 @@ import { claimProjectVersionWorkLease, getProjectVersionWorkLease, releaseProjec
   subscribeProjectVersionWorkLease } from './projectVersionWorkLease';
 import { SECONDARY } from './projectButtonStyles';
 
+/**
+ * Thrown by `reloadLatest` when the person dismissed the permission prompt or the read was called off: not a
+ * failure. It keeps the general message so callers that only read `message` see what they saw before.
+ */
+export class ReloadCancelled extends Error { constructor() { super(COPY.reloadFailed); } }
+
+/** The sentence for a Reload Latest rejection, or null when the person called it off. */
+export function reloadFailureMessage(error: unknown): string | null {
+  if (error instanceof ReloadCancelled) return null;
+  if (error instanceof DOMException && error.name === 'NotFoundError') return COPY.reloadMissing;
+  if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'SecurityError')) return COPY.reloadNoAccess;
+  return COPY.reloadFailed;
+}
+
 export async function reloadLatest(actions: CanvasActions, project: LibraryProject, refId: string, source: Document, sourceTabId: string) {
   const readTab = () => {
     const tabs = useDocumentTabsStore.getState();
@@ -40,7 +54,10 @@ export async function reloadLatest(actions: CanvasActions, project: LibraryProje
     : await (async () => {
       const handle = linkedFileHandle(sourceKind);
       const read = await readLinkedFile(sourceKind, { prompt: true });
-      if (!read.ok) throw read.reason === 'missing' || read.reason === 'no-access' ? read.error : new Error(COPY.reloadFailed);
+      if (!read.ok) {
+        throw read.reason === 'missing' || read.reason === 'no-access' ? read.error
+          : read.reason === 'cancelled' || read.reason === 'denied' ? new ReloadCancelled() : new Error(COPY.reloadFailed);
+      }
       const { file } = read;
       // Checked after the read, as before: a tab change while the file opens still refuses.
       if (readTab() !== source || useEditorStore.getState().document !== before) throw new Error(COPY.reloadFailed);
@@ -81,25 +98,40 @@ const EDITOR_BUTTON = SECONDARY + ' pointer-events-auto';
 
 export function ProjectPhotoConflictNotice({ actions, project, photo, document, tabId, busy, forced, onSaveAsNew, onReloaded, editor }: ProjectPhotoConflictNoticeProps) {
   const [reloading, setReloading] = useState(false);
-  const [failure, setFailure] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const reloadButton = useRef<HTMLButtonElement | null>(null);
+  const setReloadButton = useCallback((node: HTMLButtonElement | null) => {
+    reloadButton.current = node;
+    if (editor) setCanvasConflictTarget(node);
+  }, [editor]);
   const head = projectPhotoHead(photo);
   if (!document || !tabId || !head || (!forced && !projectPhotoIsStale(document, project, photo))) return null;
+  const inactive = Boolean(busy || reloading);
   return <div className={editor ? EDITOR_NOTICE_CLASS + ' border-danger bg-danger-surface' : 'space-y-1 text-[12px]'}
     data-project-photo-conflict="true">
     <div className={editor ? EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring' : undefined} tabIndex={editor ? 0 : undefined}>
       <p role="alert">{projectPhotoConflictMessage(projectPhotoConflictOrigin(project, photo, document))}</p>
       <p>{COPY.conflictEditsOpen}</p>
-      {failure ? <p role="status">{COPY.reloadFailed}</p> : null}
+      {failure ? <p role="status">{failure}</p> : null}
     </div>
     <div className={editor ? 'flex shrink-0 gap-1.5' : 'flex flex-wrap gap-1.5'}>
-      <button type="button" id={editor ? RELOAD_BUTTON_ID : undefined} ref={editor ? setCanvasConflictTarget : undefined}
-        className={editor ? EDITOR_BUTTON : SECONDARY} disabled={busy || reloading} onClick={() => {
-        setReloading(true); setFailure(false);
+      {/* aria-disabled, not disabled: a natively disabled button drops focus to the page while the reload runs. */}
+      <button type="button" id={editor ? RELOAD_BUTTON_ID : undefined}
+        ref={setReloadButton}
+        className={editor ? EDITOR_BUTTON : SECONDARY} aria-disabled={inactive || undefined} onClick={() => {
+        if (inactive) return;
+        setReloading(true); setFailure(null);
         void reloadLatest(actions, project, photo.id, document, tabId)
           .then(reloaded => { if (reloaded) onReloaded?.(); })
-          .catch(() => setFailure(true)).finally(() => setReloading(false));
+          .catch(error => setFailure(reloadFailureMessage(error))).finally(() => {
+            setReloading(false);
+            const button = reloadButton.current;
+            const focused = globalThis.document.activeElement;
+            if (button?.isConnected && (!focused || focused === globalThis.document.body)) button.focus();
+          });
       }}>{COPY.reloadLatest}</button>
-      <button type="button" className={editor ? EDITOR_BUTTON : SECONDARY} disabled={busy || reloading} onClick={event => onSaveAsNew(head, event)}>{COPY.saveAsNewVersion}</button>
+      <button type="button" className={editor ? EDITOR_BUTTON : SECONDARY} aria-disabled={inactive || undefined}
+        onClick={event => { if (!inactive) onSaveAsNew(head, event); }}>{COPY.saveAsNewVersion}</button>
     </div>
   </div>;
 }
