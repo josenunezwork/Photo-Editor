@@ -148,6 +148,9 @@ export function RecentFilesDialog({
           <RecentFilesEmptyStateView
             onAction={() => {
               if (emptyState.kind === 'clear-search') {
+                // This button unmounts once the list returns; move focus to
+                // the field first so typing continues there.
+                searchRef.current?.focus({ preventScroll: true });
                 setRecentSearch('');
                 return;
               }
