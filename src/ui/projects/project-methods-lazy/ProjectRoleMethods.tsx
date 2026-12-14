@@ -63,6 +63,8 @@ const pixelThumb = ({ width, height, data }: Readonly<{ width: number; height: n
   rgbaPreviewDataUrl({ width, height, rgba: data instanceof Uint8Array ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
 const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 /** Lives here so the button needs no lazy chunk; the export module owns the rest of its copy. */
+/** Progress and results stay in view while the panel scrolls, never below the fold. */
+const STATUS = 'sticky top-0 z-10 rounded border border-border bg-panel-raised px-2 py-1 text-xs text-secondary';
 const EXPORT_ALL_READY = 'Export all ready';
 /** The folder Export Ready Photos… makes inside the picked one; reused by later exports, whose files never replace it. */
 const EDITED_PHOTOS_FOLDER = 'Edited Photos';
@@ -380,29 +382,36 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
 
   /** Exports every ready row, one at a time: a changed photo is skipped and counted, names never collide or replace. */
   const exportReady = <Row extends { readonly photoId: string; readonly output: unknown }>(runRows: readonly Row[],
-    reproduce: (row: Row) => Promise<Raster | null>, folderName?: string) => perform(async signal => {
+    reproduce: (row: Row) => Promise<Raster | null>, folderName?: string) => { const before = message; return perform(async signal => {
     const { EXPORT_ALL_COPY, browserDirectoryPicker, exportAllRecordedReady } = await import('./projectRecordedExportAll');
     signal.throwIfAborted();
     const picker = browserDirectoryPicker();
-    setMessage(EXPORT_ALL_COPY.progress(0, runRows.filter(row => row.output !== null).length));
+    const count = runRows.filter(row => row.output !== null).length;
+    // With a picker the status says "Choose a folder…" until a folder is picked; "Exporting 0 of N" never shows while it is open.
+    if (!picker) setMessage(EXPORT_ALL_COPY.progress(0, count));
     try {
       const result = await exportAllRecordedReady(runRows, {
         reproduce, encode: encodeRgba8Png, title, download: downloadBlob,
         // Cancel (or closing the panel) while the picker is open must not leave an empty folder behind.
         pickDirectory: picker && (async () => {
+          setMessage(COPY.choosingFolder);
           const parent = await picker();
           signal.throwIfAborted();
+          setMessage(EXPORT_ALL_COPY.progress(0, count));
           return folderName ? parent.getDirectoryHandle(folderName, { create: true }) : parent;
         }),
-        onProgress: (done, count) => setMessage(EXPORT_ALL_COPY.progress(done, count)), signal,
+        onProgress: (done, total) => setMessage(EXPORT_ALL_COPY.progress(done, total)), signal,
       });
-      setMessage(EXPORT_ALL_COPY.done(result));
+      // A clean folder run reads "3 copies saved."; a zip, a stop, a skip or a failed write keeps the fuller sentence.
+      setMessage(result.kind === 'folder' && !result.cancelled && result.written > 0 && result.written === result.total && !result.skipped.length
+        ? COPY.exportDone(result.written) : EXPORT_ALL_COPY.done(result));
     } catch (error) {
       // Closing the folder picker is not a failure.
-      if (error instanceof DOMException && error.name === 'AbortError') { setMessage(''); return; }
+      // The status goes back to what it was before the click.
+      if (error instanceof DOMException && error.name === 'AbortError') { setMessage(before); return; }
       setMessage(EXPORT_ALL_COPY.failed);
     }
-  }, COPY.exportFailed);
+  }, COPY.exportFailed); };
 
   /** Export Copy: the same file name the bulk exports give this photo. */
   const exportCopy = (photoId: string, reproduce: () => Promise<Raster | null>) => perform(async signal => {
@@ -486,6 +495,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     return <section className="grid gap-3 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}
       onFocus={event => { lastFocus.current = event.target; }}>
       <div className="mx-auto w-full max-w-xl"><StepRailV1 icons={RUN_RAIL_ICONS} label={PROJECT_RUN_RAIL_COPY.label} stages={rail} /></div>
+      {message ? <p role="status" className={STATUS}>{message}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         <button className={PRIMARY} type="button" ref={runButton} disabled={busy || total === 0}
           onClick={() => void runRecipe(!resume)}><Play {...GLYPH} className={`${GLYPH.className} mr-1`} />{resume ? RUN_COPY.recipeContinue(recipeLeft) : RUN_COPY.recipeRun}</button>
@@ -532,11 +542,11 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         <summary className="focus-ring w-fit cursor-pointer text-secondary">{COPY.more}</summary>
         <button className={`${BUTTON} mt-1`} type="button" disabled={busy} onClick={() => void runRecipe(true)}>{RUN_COPY.recipeStartOver}</button>
       </details> : null}
-      {message ? <p role="status" className="text-xs text-secondary">{message}</p> : null}
     </section>;
   }
 
   return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
+    {message ? <p role="status" className={STATUS}>{message}</p> : null}
     {!remembered.length && !savedMethods.length && !recorded.length
       ? repeatGoal ? <p className="text-xs text-secondary">{COPY.noMatch}</p>
         : <div className="flex items-center gap-2"><EmptyGlyph /><p className="text-xs text-secondary">{COPY.empty}</p></div> : null}
@@ -718,6 +728,5 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         {title(request.photo)} · {request.reasons.map(COPY.reason).join(' ')}
       </li>)}</ul>
     </section> : null}
-    {message ? <p role="status" className="text-xs text-secondary">{message}</p> : null}
   </section>;
 }

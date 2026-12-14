@@ -63,7 +63,9 @@ export const PROJECT_ROLE_METHOD_COPY = {
   exportMethod: 'Save to File…',
   exportCopy: 'Export Copy',
   exportReady: 'Export Ready Photos…',
-  exportDone: (count: number) => `${count} copies saved.`,
+  /** Shown from the moment the folder picker opens until a folder is chosen; no count is claimed yet. */
+  choosingFolder: 'Choose a folder…',
+  exportDone: (count: number) => `${count} ${count === 1 ? 'copy' : 'copies'} saved.`,
   exportPartial: (count: number) => `${count} copies saved before the export stopped. Check the destination folder.`,
   exportFailed: 'The copy could not be exported. Check whether the photo has changed.',
   savingFailed: 'The automation could not be saved. Check that the project and photos are still available.',
