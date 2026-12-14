@@ -165,7 +165,11 @@ describe('ProjectProductListDialog', () => {
     Element.prototype.scrollIntoView = () => undefined;
     Element.prototype.hasPointerCapture = () => false;
     Element.prototype.releasePointerCapture = () => undefined;
-    await userEvent.click(screen.getByRole('combobox', { name: COPY.pickLabel('20-S-61362GY-A_f3') }));
+    const pickCombobox = screen.getByRole('combobox', { name: COPY.pickLabel('20-S-61362GY-A_f3') });
+    // A 44px touch target on coarse pointers, and the product-list pick hook, both survive the Select swap.
+    expect(pickCombobox.className).toContain('[@media(pointer:coarse)]:min-h-11');
+    expect(pickCombobox.closest('[data-product-list-pick]')).not.toBeNull();
+    await userEvent.click(pickCombobox);
     await userEvent.click(await screen.findByRole('option', { name: /sloping/i }));
 
     const confirmButton = screen.getByRole('button', { name: COPY.confirmSave(3) });

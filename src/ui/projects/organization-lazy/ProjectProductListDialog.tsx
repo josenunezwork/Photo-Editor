@@ -556,25 +556,27 @@ export function ProjectProductListDialog({
                               {item.photo.title}
                             </span>
                           </div>
-                          <Select
-                            className="min-w-0 flex-1"
-                            disabled={saving}
-                            label={COPY.pickLabel(item.photo.title)}
-                            onChange={(value) => {
-                              setAmbiguousChoices((prev) => {
-                                const next = new Map(prev);
-                                if (!value) next.delete(item.photo.id);
-                                else next.set(item.photo.id, value);
-                                return next;
-                              });
-                            }}
-                            options={[
-                              { value: '', label: COPY.pickPlaceholder },
-                              ...item.candidates.map((option) => ({ value: option.candidate.key, label: formatCandidateOptionLabel(option.candidate) })),
-                              { value: '__skip__', label: COPY.skipPhoto },
-                            ]}
-                            value={currentChoice}
-                          />
+                          <div className="flex min-w-0 flex-1" data-product-list-pick={item.photo.id}>
+                            <Select
+                              className="min-w-0 flex-1 [@media(pointer:coarse)]:min-h-11"
+                              disabled={saving}
+                              label={COPY.pickLabel(item.photo.title)}
+                              onChange={(value) => {
+                                setAmbiguousChoices((prev) => {
+                                  const next = new Map(prev);
+                                  if (!value) next.delete(item.photo.id);
+                                  else next.set(item.photo.id, value);
+                                  return next;
+                                });
+                              }}
+                              options={[
+                                { value: '', label: COPY.pickPlaceholder },
+                                ...item.candidates.map((option) => ({ value: option.candidate.key, label: formatCandidateOptionLabel(option.candidate) })),
+                                { value: '__skip__', label: COPY.skipPhoto },
+                              ]}
+                              value={currentChoice}
+                            />
+                          </div>
                         </article>
                       );
                     })}

@@ -172,7 +172,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
             {COPY.choose}
           </span>
           <Select
-            className="min-w-[200px] flex-1"
+            className="min-w-[200px] flex-1 [@media(pointer:coarse)]:min-h-11"
             label={COPY.choose}
             onChange={(value) => previews.choose(value)}
             options={props.target.versions.map((version) => ({
