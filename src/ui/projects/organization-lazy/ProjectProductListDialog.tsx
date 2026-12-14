@@ -15,6 +15,7 @@ import {
 import type { LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { Select } from '@/ui/primitives/Select';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -31,8 +32,6 @@ import { PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 const VISIBLE_GROUP_CAP = 60;
 const ABSENT_LIST_CAP = 50;
-const SELECT_CLASS =
-  'focus-ring min-h-8 min-w-0 flex-1 rounded border border-control bg-input px-2.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11';
 
 export interface ProjectProductListDialogProps {
   readonly open: boolean;
@@ -557,13 +556,11 @@ export function ProjectProductListDialog({
                               {item.photo.title}
                             </span>
                           </div>
-                          <select
-                            aria-label={COPY.pickLabel(item.photo.title)}
-                            className={SELECT_CLASS}
-                            data-product-list-pick={item.photo.id}
+                          <Select
+                            className="min-w-0 flex-1"
                             disabled={saving}
-                            onChange={(event) => {
-                              const value = event.currentTarget.value;
+                            label={COPY.pickLabel(item.photo.title)}
+                            onChange={(value) => {
                               setAmbiguousChoices((prev) => {
                                 const next = new Map(prev);
                                 if (!value) next.delete(item.photo.id);
@@ -571,16 +568,13 @@ export function ProjectProductListDialog({
                                 return next;
                               });
                             }}
+                            options={[
+                              { value: '', label: COPY.pickPlaceholder },
+                              ...item.candidates.map((option) => ({ value: option.candidate.key, label: formatCandidateOptionLabel(option.candidate) })),
+                              { value: '__skip__', label: COPY.skipPhoto },
+                            ]}
                             value={currentChoice}
-                          >
-                            <option value="">{COPY.pickPlaceholder}</option>
-                            {item.candidates.map((option) => (
-                              <option key={option.candidate.key} value={option.candidate.key}>
-                                {formatCandidateOptionLabel(option.candidate)}
-                              </option>
-                            ))}
-                            <option value="__skip__">{COPY.skipPhoto}</option>
-                          </select>
+                          />
                         </article>
                       );
                     })}
