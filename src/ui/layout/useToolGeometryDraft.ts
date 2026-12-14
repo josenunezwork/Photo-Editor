@@ -8,6 +8,7 @@ import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore
 import type { HistoryState } from '@/state/history';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
+import { normalizedDegrees } from './LayerTransformFields';
 import { toolGeometryDraftCopy } from './toolGeometryDraftCopy';
 
 type Field = 'x' | 'y' | 'angle';
@@ -79,7 +80,7 @@ function ownsSource(draft: GeometryDraft, state: Editor, tabs: Tabs): boolean {
 
 function currentValue(field: Field): number {
   const layer = activeLayerOf(useEditorStore.getState().document);
-  if (field === 'angle') return Math.round((layer?.rotation ?? 0) * (180 / Math.PI) * 10) / 10;
+  if (field === 'angle') return Math.round(normalizedDegrees((layer?.rotation ?? 0) * (180 / Math.PI)) * 10) / 10;
   return layer ? layerTransformPosition(layer)[field] : 0;
 }
 
@@ -140,6 +141,13 @@ function publishedEdit(draft: GeometryDraft, state: Editor, value: number): bool
     if (undo[index] !== history.undoStack[history.undoStack.length - prefixLength + index]) return false;
   }
   return true;
+}
+
+/** Escape hands focus back to the canvas, like the W/H fields; blur when there is no canvas. */
+function leaveField(input: HTMLInputElement) {
+  const workspace = input.ownerDocument.getElementById('canvas-workspace');
+  if (workspace instanceof HTMLElement) workspace.focus({ preventScroll: true });
+  if (input.ownerDocument.activeElement === input) input.blur();
 }
 
 /** One bounded field owns source observation through synchronous native settlement. */
@@ -311,12 +319,16 @@ export function useToolGeometryDraft() {
     }
     const layer = draft.layer.deref();
     if (!layer) { finish(toolGeometryDraftCopy.retired); return; }
-    const value = draft.field === 'angle' ? number * (Math.PI / 180) : number;
+    // The field shows angles in (-180, 180]; store what it will show so 400 and 40 are one value.
+    const degrees = draft.field === 'angle' ? normalizedDegrees(number) : number;
+    const value = draft.field === 'angle' ? degrees * (Math.PI / 180) : number;
+    const sameAngle = draft.field === 'angle' && degrees !== number
+      ? toolGeometryDraftCopy.angleSame(number, Math.round(degrees * 10) / 10) : null;
     const noChange = draft.field === 'angle'
-      ? number === currentValue('angle') || Math.abs(layer.rotation - value) < 1e-6
+      ? Math.round(degrees * 10) / 10 === currentValue('angle') || Math.abs(layer.rotation - value) < 1e-6
       : layerMovedToPosition(layer, draft.field, value) === layer;
     if (!Number.isFinite(value)) { finish(toolGeometryDraftCopy.invalid); return; }
-    if (noChange) { finish(null); return; }
+    if (noChange) { finish(sameAngle); return; }
     // Consume before calling the human predicate: it is an external closure and can reenter.
     draft.phase = 'settling';
     let busy = true;
@@ -337,7 +349,7 @@ export function useToolGeometryDraft() {
     const unchanged = !draft.interrupted && draft.documentPublications === 0 && draft.historyPublications === 0
       && ownsSource(draft, after, useDocumentTabsStore.getState());
     if (draftRef.current === draft) finish(confirmed
-      ? threw ? toolGeometryDraftCopy.appliedWithFailure : null
+      ? threw ? toolGeometryDraftCopy.appliedWithFailure : sameAngle
       : unchanged ? toolGeometryDraftCopy.refused : toolGeometryDraftCopy.uncertain);
   };
 
@@ -360,7 +372,8 @@ export function useToolGeometryDraft() {
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     const composition = composingRef.current;
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+    // An open field tooltip consumes Escape in its document-capture listener; Escape still cancels the field.
+    if ((event.defaultPrevented && event.key !== 'Escape') || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
       || (composition?.input.deref() === event.currentTarget && composition.phase !== 'ended')) return;
     if (event.key.length === 1 || event.key === 'Backspace' || event.key === 'Delete'
       || event.key === 'ArrowUp' || event.key === 'ArrowDown') beginFreshInput(event);
@@ -382,8 +395,11 @@ export function useToolGeometryDraft() {
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat || draftRef.current?.phase === 'settling') return;
-    if (event.key === 'Escape') finish(null);
-    else settle(event.currentTarget);
+    if (event.key === 'Escape') {
+      const input = event.currentTarget;
+      finish(null);
+      leaveField(input);
+    } else settle(event.currentTarget);
   };
 
   const field = (name: Field, value: number) => ({
