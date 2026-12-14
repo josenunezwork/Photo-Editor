@@ -62,7 +62,7 @@ export function ClearHistoryDialog({ workflow }: ClearHistoryDialogProps) {
             data-gimpshop-focus-layer="true"
             data-history-clear-visit={workflow.focusId}
             onCloseAutoFocus={(event) => event.preventDefault()}
-            onEscapeKeyDown={(event) => event.preventDefault()}
+            // Escape reaches onOpenChange(false), which is Cancel; it never confirms.
             onInteractOutside={(event) => event.preventDefault()}
             onOpenAutoFocus={(event) => {
               event.preventDefault();
