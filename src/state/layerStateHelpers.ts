@@ -40,6 +40,20 @@ export function layerRotateCommandLabel(degrees: number): string {
   return 'Rotate layer';
 }
 
+export type LayerCountHistoryVerb = 'Duplicate' | 'Delete';
+
+/** History label for a structural command over `count` selected roots. */
+export function layerCountHistoryLabel(verb: LayerCountHistoryVerb, count: number): string {
+  return count <= 1 ? `${verb} layer` : `${verb} ${count} layers`;
+}
+
+/** True for either form `layerCountHistoryLabel` produces for this verb. */
+export function isLayerCountHistoryLabel(label: string, verb: LayerCountHistoryVerb): boolean {
+  if (label === `${verb} layer`) return true;
+  const match = /^(\w+) ([1-9]\d*) layers$/.exec(label);
+  return match !== null && match[1] === verb && Number(match[2]) > 1;
+}
+
 export interface LayerMutationState {
   activeEditTarget: { kind: DrawableKind; layerId: string } | null;
   activeLayerId: string | null;
