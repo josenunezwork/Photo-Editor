@@ -238,6 +238,21 @@ describe('marked recolour leaves non-pale and kept parts as before', () => {
     expect(prepared.alpha8[20 * width + 60]).toBe(0);
   });
 
+  // Review round 3 (opus): a photo's soft edge between a body and its label must not bridge the two into one surface.
+  it.each([
+    [[165, 155, 128], 2], [[165, 155, 128], 3], [[165, 155, 128], 6], [[185, 172, 140], 4], [[170, 200, 218], 4],
+  ] as const)('keeps the white label of a %j body across a %i px soft edge', (body, softPx) => {
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const t = Math.max(0, Math.min(1, (x - 51 + 0.5) / softPx + 0.5));
+        data.set([...body.map(v => Math.round(v + (246 - v) * t)), 255], (y * width + x) * 4);
+      }
+    }
+    const prepared = prepareSubjectRecolor(readSubjectRecolor('make this green')!, { width, height, data }, whole, signal, true)!;
+    expect(prepared.alpha8[20 * width + 62]).toBe(0);
+  });
+
   it('does not half-paint a charcoal body with a warm-white label', () => {
     const prepared = prepareSubjectRecolor(readSubjectRecolor('make this green')!, flat([58, 58, 60], [246, 238, 222], 35), whole, signal, true);
     expect(prepared === null || [0, 255].includes(prepared.alpha8[20 * width + 4]!)).toBe(true);

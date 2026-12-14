@@ -392,6 +392,14 @@ const PALE_FINISH_MIN_LIT_LUMA = 200;
  */
 const PALE_FINISH_MAX_GAP_LEVELS = 32;
 const PALE_FINISH_GAP_SHARE = 0.001;
+/**
+ * The pale-finish tests read the mark's interior only: pixels farther than PALE_FINISH_EDGE_RADIUS from the mark's
+ * border and from any luma edge (a step above PALE_FINISH_EDGE_STEP across two pixels), so a photo's soft edge between
+ * a body and its label cannot fill the luma gap between them. A mark with too little interior keeps the hue path.
+ */
+const PALE_FINISH_EDGE_RADIUS = 3;
+const PALE_FINISH_EDGE_STEP = 20;
+const PALE_FINISH_MIN_INTERIOR_SHARE = 0.25;
 /** A pale finish has almost no saturated tones (chroma above PALE_TINT_MEAN_CHROMA + 12): at most this share. */
 const PALE_FINISH_MAX_STRONG_SHARE = 0.1;
 /** Pale tinted pixels of any other hue (a pastel cap, a pale trim) beyond this share of the mark: not one pale finish. */
@@ -505,11 +513,36 @@ function neutralFinishSwatch(target: Rgb, reference: number): Rgb {
  * neutral nor pale (the ordinary hue path decides), and null for an unlit black silhouette, which has no shading to
  * carry a colour.
  */
+/** The marked pixels' luma histogram away from the mark's border and its luma edges (see PALE_FINISH_EDGE_RADIUS). */
+function paleInteriorHistogram({ width, height, data: rgba }: FinishSample, subject: Uint8Array): Readonly<{ histogram: Float64Array; total: number }> {
+  const inMark = (i: number) => subject[i] !== 0 && rgba[i * 4 + 3] !== 0;
+  const luma = (i: number) => lumaAt(rgba, i * 4);
+  const edge = new Uint8Array(subject.length);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (!inMark(i) || x === 0 || y === 0 || x === width - 1 || y === height - 1) { edge[i] = 1; continue; }
+      if (Math.abs(luma(i + 1) - luma(i - 1)) > PALE_FINISH_EDGE_STEP
+        || Math.abs(luma(i + width) - luma(i - width)) > PALE_FINISH_EDGE_STEP) edge[i] = 1;
+    }
+  }
+  const near = dilate(edge, width, height, PALE_FINISH_EDGE_RADIUS);
+  const histogram = new Float64Array(256);
+  let total = 0;
+  for (let i = 0; i < subject.length; i++) {
+    if (near[i] || !inMark(i)) continue;
+    histogram[Math.min(255, Math.round(luma(i)))]! += subject[i]!;
+    total += subject[i]!;
+  }
+  return { histogram, total };
+}
+
 function prepareNeutralFinishRecolor(
   request: SubjectRecolorRequest,
-  { data: rgba }: FinishSample,
+  sample: FinishSample,
   subject: Uint8Array,
 ): Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null | undefined {
+  const rgba = sample.data;
   let total = 0, neutral = 0;
   const lumaHistogram = new Float64Array(256), tintLuma = new Float64Array(12 * 256);
   const tintWeight = new Float64Array(12), tintChroma = new Float64Array(12), tintStrong = new Float64Array(12);
@@ -555,18 +588,19 @@ function prepareNeutralFinishRecolor(
     }
     if (binCover[peak] !== 1 || strong > pale * PALE_FINISH_MAX_STRONG_SHARE || other > total * PALE_FINISH_MAX_OTHER_SHARE
       || neutral + pale < total * NEUTRAL_FINISH_MIN_SHARE) return undefined;
-    const body = new Float64Array(256), mark = Float64Array.from(lumaHistogram);
+    const body = new Float64Array(256);
     for (const bin of material) for (let level = 0; level < 256; level++) body[level]! += tintLuma[bin * 256 + level]!;
-    for (let bin = 0; bin < 12; bin++) for (let level = 0; level < 256; level++) mark[level]! += tintLuma[bin * 256 + level]!;
+    const { histogram: mark, total: interior } = paleInteriorHistogram(sample, subject);
+    if (interior < total * PALE_FINISH_MIN_INTERIOR_SHARE) return undefined;
     let dark = 0, gap = 0, widestGap = 0;
     for (let level = 0; level < PALE_FINISH_DARK_LUMA; level++) dark += mark[level]!;
-    const floor = histogramPercentile(mark, total, PALE_FINISH_FLOOR_PERCENTILE);
-    const lit = histogramPercentile(mark, total, NEUTRAL_FINISH_LIT_PERCENTILE);
+    const floor = histogramPercentile(mark, interior, PALE_FINISH_FLOOR_PERCENTILE);
+    const lit = histogramPercentile(mark, interior, NEUTRAL_FINISH_LIT_PERCENTILE);
     for (let level = floor; level <= lit; level++) {
-      gap = mark[level]! < total * PALE_FINISH_GAP_SHARE ? gap + 1 : 0;
+      gap = mark[level]! < interior * PALE_FINISH_GAP_SHARE ? gap + 1 : 0;
       widestGap = Math.max(widestGap, gap);
     }
-    if (floor < PALE_FINISH_FLOOR_LUMA || dark > total * PALE_FINISH_MAX_DARK_SHARE || lit < PALE_FINISH_MIN_LIT_LUMA
+    if (floor < PALE_FINISH_FLOOR_LUMA || dark > interior * PALE_FINISH_MAX_DARK_SHARE || lit < PALE_FINISH_MIN_LIT_LUMA
       || widestGap > PALE_FINISH_MAX_GAP_LEVELS) return undefined;
     // The material is painted whole; any other hue (a small logo or trim) keeps its colour.
     for (let bin = 0; bin < 12; bin++) if (binCover[bin]! >= 0) binCover[bin] = material.includes(bin) ? 1 : 0;
