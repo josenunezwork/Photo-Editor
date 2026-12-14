@@ -247,40 +247,27 @@ export function Select({
     </span>
   ) : null;
 
-  if (disabled && disabledTooltipContent) {
-    const displayLabel = selectDisplayLabel(value, options, groups);
-
-    return (
-      <>
-        {previewDescription}
-        <Tooltip content={disabledTooltipContent} side={tooltipSide}>
-          <span
-            aria-describedby={previewEnabled ? previewDescriptionId : undefined}
-            aria-disabled="true"
-            aria-label={selectDisabledTriggerLabel(label, displayLabel)}
-            className={triggerClassName}
-            role="button"
-            tabIndex={0}
-          >
-            <span className="min-w-0 truncate">{displayLabel}</span>
-            <ChevronDown
-              aria-hidden="true"
-              className="h-3.5 w-3.5 shrink-0 text-muted"
-            />
-          </span>
-        </Tooltip>
-      </>
-    );
-  }
-
+  // One trigger in both states. Swapping to a stand-in element (or setting native
+  // `disabled`, which blurs) when the select turned disabled dropped a focused trigger's
+  // focus to the page: Tab to Blend mode, Alt+] onto an adjustment layer, and focus was
+  // gone. A disabled trigger stays mounted and focusable with aria-disabled, keeps the
+  // caller's triggerRef, and refuses to open.
+  const triggerLabel = disabled && disabledTooltipContent
+    ? selectDisabledTriggerLabel(label, selectDisplayLabel(value, options, groups))
+    : label;
   const trigger = (
     <SelectPrimitive.Trigger
       ref={triggerRef}
       aria-describedby={previewEnabled ? previewDescriptionId : undefined}
-      aria-label={label}
+      aria-disabled={disabled ? 'true' : undefined}
+      aria-label={triggerLabel}
       className={triggerClassName}
-      disabled={disabled}
+      onClick={disabled ? preventSelectOpen : undefined}
       onKeyDown={(event) => {
+        if (disabled && SELECT_OPEN_KEYS.has(event.key)) {
+          event.preventDefault();
+          return;
+        }
         // Skip Radix's closed typeahead so a tool key can bubble without also changing the value.
         if (event.currentTarget.getAttribute('aria-expanded') === 'false'
           && event.key.length === 1 && event.key !== ' '
@@ -289,6 +276,7 @@ export function Select({
         }
       }}
       onKeyDownCapture={previewEnabled ? recordKeyboardModality : undefined}
+      onPointerDown={disabled ? preventSelectOpen : undefined}
       onPointerDownCapture={previewEnabled ? recordPointerModality : undefined}
     >
       <SelectPrimitive.Value>{showItems ? undefined : selectOptionLabel(value, options, groups)}</SelectPrimitive.Value>
@@ -297,6 +285,10 @@ export function Select({
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
+  // The Tooltip wrapper stays whenever either tooltip exists, so turning disabled never
+  // re-parents (and so remounts) the trigger; a state with no tooltip text keeps it shut.
+  const triggerTooltip = disabled ? disabledTooltipContent : tooltip;
+  const hasTooltipWrapper = Boolean(tooltip) || Boolean(disabledTooltip);
 
   const previewFooterLabel = previewEnabled
     ? selectPreviewFooterLabel(previewValue, value, options, groups)
@@ -309,14 +301,14 @@ export function Select({
     <>
       {previewDescription}
       <SelectPrimitive.Root
-        disabled={disabled}
+        disabled={false}
         open={open}
         onOpenChange={handleOpenChange}
         onValueChange={disabled ? undefined : handleValueChange}
         value={value}
       >
-        {tooltip ? (
-          <Tooltip content={tooltip} side={tooltipSide}>
+        {hasTooltipWrapper ? (
+          <Tooltip content={triggerTooltip} open={triggerTooltip ? undefined : false} side={tooltipSide}>
             {trigger}
           </Tooltip>
         ) : (
@@ -402,6 +394,14 @@ export function Select({
       </SelectPrimitive.Root>
     </>
   );
+}
+
+// The keys Radix's trigger opens the list on.
+const SELECT_OPEN_KEYS = new Set([' ', 'Enter', 'ArrowUp', 'ArrowDown']);
+
+/** Radix composes the trigger's handlers and skips its own when the event is default-prevented. */
+function preventSelectOpen(event: { preventDefault: () => void }) {
+  event.preventDefault();
 }
 
 function SelectItem({
