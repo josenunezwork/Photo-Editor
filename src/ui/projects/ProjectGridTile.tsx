@@ -13,12 +13,12 @@ import { useProjectRunTileState, type ProjectRunTileState } from './catalogue-fl
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
-import { PROJECT_GRID_COPY } from './projectGridCopy';
+import { PROJECT_GRID_COPY, type ProjectGridHoldReason } from './projectGridCopy';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectPhotoCardMetaLine, projectPhotoCardTooltip, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { projectTileEnergyTints } from './projectTileEnergy';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
-import { useProjectReadyDraft } from './useProjectPhotoLookStates';
+import { useProjectPhotoHoldReason, useProjectReadyDraft } from './useProjectPhotoLookStates';
 
 /**
  * What a tile asks of the project view when a person acts on it. The view hands every tile the same ref and
@@ -113,17 +113,26 @@ export function ProjectGridName({ name, className = '', skuOf }: { name: string;
   </span>;
 }
 
-/** A state as a dot and a word on the caption, so nothing sits over the photo. */
-export function ProjectGridLookState({ state }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'> }) {
-  return <span className="inline-flex shrink-0 items-center gap-1 text-secondary" data-project-look-state={state}>
-    <span aria-hidden="true" className={'h-1.5 w-1.5 rounded-full ' + LOOK_STATE_DOT_CLASS[state]} />
-    {PROJECT_GRID_COPY.lookStates[state]}
+/**
+ * A state as a dot and a word on the caption, so nothing sits over the photo. A held photo whose reason is known says
+ * the reason instead (the yellow dot already means "needs a check"), cut to one line, with the full sentence on hover.
+ */
+export function ProjectGridLookState({ state, reason }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'>; reason?: ProjectGridHoldReason | null }) {
+  const word = PROJECT_GRID_COPY.lookStates[state];
+  const held = state === 'needs-check' && reason ? reason : null;
+  return <span className={'inline-flex items-center gap-1 text-secondary ' + (held ? 'min-w-0 max-w-full' : 'shrink-0')} data-project-look-state={state}
+    title={held?.full}>
+    <span aria-hidden="true" className={'h-1.5 w-1.5 shrink-0 rounded-full ' + LOOK_STATE_DOT_CLASS[state]} />
+    {held ? <><span className="sr-only">{PROJECT_GRID_COPY.heldPrefix(word)}</span>
+      <span className="min-w-0 truncate" data-project-look-reason="">{held.short}</span></> : word}
   </span>;
 }
 
-export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', runState = 'none', tabIndex, onRename, children }: {
+export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', holdReason = null, runState = 'none', tabIndex, onRename, children }: {
   photo: LibraryDocumentRef;
   lookState?: ProjectPhotoResolvedLookState;
+  /** Why a held photo needs a check, once read; the caption says "Needs a check" until then. */
+  holdReason?: ProjectGridHoldReason | null;
   /** While a look run is live, waiting and working replace the look label; once it ends the label returns. */
   runState?: ProjectRunTileState;
   hideVersion: boolean;
@@ -154,7 +163,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
         {runState === 'waiting' || runState === 'working' ? <span className="inline-flex shrink-0 items-center gap-1 text-secondary" data-project-run-state={runState}>
           <span aria-hidden="true" className={'project-tile-run-dot ' + (runState === 'working' ? 'project-tile-run-dot-working' : 'project-tile-run-dot-waiting')} data-project-run-dot={runState} />
           {PROJECT_GRID_COPY.runStates[runState]}
-        </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} /> : null}
+        </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} reason={holdReason} /> : null}
         {productLabel ? <ProjectGridName className="flex-1 text-secondary" name={photo.title} /> : null}
         {cardMeta ? <span className="numeric min-w-0 truncate" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
       </div>
@@ -165,9 +174,11 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
 
 const TILE_WORKING_ENERGY = energyView('working');
 
-/** The corner word over a run's prepared result, and what it says while the original is held up. */
+/**
+ * What the corner says while the original is held up under a run's prepared result. A Ready card shows no corner word
+ * otherwise: its caption already says Ready, and one card carries one state.
+ */
 export const TILE_DRAFT_COPY = {
-  draft: 'Draft',
   original: 'Original',
   holdHint: 'Hold to see the original',
 } as const;
@@ -203,6 +214,7 @@ function ProjectGridTileView({
   const runState = useProjectRunTileState(projectId, ref.id);
   // An unsaved editor session is newer than any run result, so its preview wins and no draft is read.
   const draft = useProjectReadyDraft(projectId, ref.id, lookState === 'ready' && !preview);
+  const holdReason = useProjectPhotoHoldReason(projectId, ref.id, lookState === 'needs-check');
   // Only a tile that watched the run make its photo wipes to the draft; one scrolled into view later just shows it.
   const sawRun = useRef(false);
   if (runState === 'waiting' || runState === 'working') sawRun.current = true;
@@ -283,9 +295,9 @@ function ProjectGridTileView({
         {selectionMode ? <input aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected}
           className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent" disabled={working} tabIndex={accessoryTabIndex}
           onChange={event => call(actions => actions.check(ref, (event.nativeEvent as globalThis.MouseEvent).shiftKey))} type="checkbox" /> : null}
-        {draft ? <span className={'pointer-events-none absolute top-1.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] font-medium leading-4 text-secondary shadow-sm '
-          + (selectionMode ? 'left-7' : 'left-1.5')} data-project-doc-draft-badge={peeking ? 'original' : 'draft'}>
-          {peeking ? TILE_DRAFT_COPY.original : TILE_DRAFT_COPY.draft}</span> : null}
+        {draft && peeking ? <span className={'pointer-events-none absolute top-1.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] font-medium leading-4 text-secondary shadow-sm '
+          + (selectionMode ? 'left-7' : 'left-1.5')} data-project-doc-draft-badge="original">
+          {TILE_DRAFT_COPY.original}</span> : null}
         {/* Only unavailable sources need a warning over the photo itself. */}
         {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
           <span
@@ -344,7 +356,7 @@ function ProjectGridTileView({
           the full reason stays in the tooltip. */}
       {triageReason !== undefined ? <p data-project-triage-reason={ref.id} title={triageReason}
         className="line-clamp-2 h-10 overflow-hidden px-1.5 py-1 text-[11px] leading-4 text-secondary">{triageReason}</p> : null}
-      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} runState={runState}
+      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} holdReason={holdReason} runState={runState}
         tabIndex={accessoryTabIndex} onRename={working ? undefined : () => call(actions => actions.rename(ref))}>
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} tabIndex={accessoryTabIndex} type="button"
