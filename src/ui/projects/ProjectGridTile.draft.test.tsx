@@ -33,10 +33,10 @@ function renderTile(lookState: ProjectGridTileProps['lookState'] = 'ready') {
   return { ...view, activate, target, badge };
 }
 
-it('shows a Ready photo\'s run draft over its thumbnail, marked Draft', () => {
+it('shows a Ready photo\'s run draft over its thumbnail with no corner word', () => {
   const { container, badge } = renderTile();
   expect(container.querySelector('[data-project-doc-draft="b"]')?.getAttribute('src')).toBe('blob:draft-b');
-  expect(badge()?.textContent).toBe(TILE_DRAFT_COPY.draft);
+  expect(badge()).toBeNull();
 });
 
 it('shows no draft for a kept photo', () => {
@@ -53,7 +53,7 @@ it('shows the original while held, and the click that ends the hold does not sel
   expect(container.querySelector('[data-project-doc-draft="b"]')?.className).toContain('opacity-0');
   fireEvent.pointerUp(target);
   fireEvent.click(target, { detail: 1 });
-  expect(badge()?.textContent).toBe(TILE_DRAFT_COPY.draft);
+  expect(badge()).toBeNull();
   expect(activate).not.toHaveBeenCalled();
 });
 
@@ -63,7 +63,7 @@ it('still selects on a short click', () => {
   act(() => { vi.advanceTimersByTime(100); });
   fireEvent.pointerUp(target);
   fireEvent.click(target, { detail: 1 });
-  expect(badge()?.textContent).toBe(TILE_DRAFT_COPY.draft);
+  expect(badge()).toBeNull();
   expect(activate).toHaveBeenCalledTimes(1);
 });
 
