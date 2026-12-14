@@ -12,10 +12,13 @@ const REASONS: Readonly<Record<string, string>> = {
   'no-measured-change': 'This edit produced no measured change.',
   'source-unavailable': 'This photo could not be read.',
   'render-unavailable': 'This edit could not be rendered on this photo.',
+  'tone-set-unavailable': 'Brightness could not be matched across these photos.',
+  'tone-check-unsupported': "This automation's brightness matching can't be checked here; open the photo to check it.",
+  'method-not-approved': 'Approve the samples again before checking photos.',
 };
 const METRICS: Readonly<Record<string, string>> = {
   fill: 'Subject size', centerX: 'Horizontal position', centerY: 'Vertical position',
-  backgroundResidualRms: 'Background variation', exposureLog2: 'Exposure', cornerMarkResidual: 'Corner detail',
+  backgroundResidualRms: 'Background variation', exposureLog2: 'Brightness', cornerMarkResidual: 'Corner detail',
 };
 
 export const PROJECT_ROLE_METHOD_COPY = {
@@ -43,6 +46,7 @@ export const PROJECT_ROLE_METHOD_COPY = {
   more: 'More',
   chooseFewer: 'Select up to 300 photos in the project to check a batch.',
   checking: (done: number, total: number) => `Checking photo ${done} of ${total}…`,
+  stoppedAfter: (done: number, total: number) => `Stopped after ${done} of ${total} photos.`,
   summary: (ready: number, held: number) => `${ready} ready · ${held} held for review`,
   batchScope: (count: number) => `Checking ${countNoun(count, 'photo')} in this project, not counting the samples.`,
   ready: 'Ready to Export',
@@ -66,6 +70,7 @@ export const PROJECT_ROLE_METHOD_COPY = {
     const [code, metric] = reason.split(':');
     if (code === 'outside-approved-range' && metric && METRICS[metric]) return `${METRICS[metric]} differs from the approved samples.`;
     if (code === 'measurement-missing' && metric && METRICS[metric]) return `${METRICS[metric]} could not be measured.`;
+    if (code === 'outside-set-median' && metric && METRICS[metric]) return `${METRICS[metric]} differs from the rest of the set.`;
     return REASONS[reason] ?? reason.replace(/[-_]/g, ' ');
   },
   /** One plain sentence per photo: codes that say the same thing collapse. */

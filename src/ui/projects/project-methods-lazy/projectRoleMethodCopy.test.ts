@@ -17,6 +17,26 @@ describe('PROJECT_ROLE_METHOD_COPY (Run Automation review)', () => {
     expect(COPY.reasons(['required-role-missing', 'subject-unreliable'])).toBe("Couldn't find the product's outline.");
     expect(COPY.reasons(['person-detected'])).toMatch(/person/);
   });
+  it('gives every reason code the role runner can emit a sentence, never the code', () => {
+    const codes = [
+      'people-unchecked', 'person-detected', 'outside-matte-delta', 'required-role-missing', 'subject-unreliable',
+      'operation-not-supported', 'output-size-mismatch', 'enlargement-exceeded', 'no-measured-change',
+      'source-unavailable', 'render-unavailable', 'tone-set-unavailable', 'tone-check-unsupported',
+      'method-not-approved', 'outside-set-median:exposureLog2', 'measurement-missing:exposureLog2',
+      'outside-approved-range:fill',
+    ];
+    for (const code of codes) {
+      const text = COPY.reason(code);
+      expect(text, code).toMatch(/^[A-Z].*\.$/);
+      expect(text, code).not.toMatch(/[a-z]-[a-z]|exposureLog2|:/);
+    }
+    expect(COPY.reason('outside-set-median:exposureLog2')).toBe('Brightness differs from the rest of the set.');
+    expect(COPY.reason('tone-set-unavailable')).toBe('Brightness could not be matched across these photos.');
+    expect(COPY.reason('method-not-approved')).toBe('Approve the samples again before checking photos.');
+  });
+  it('says where a stopped batch ended', () => {
+    expect(COPY.stoppedAfter(4, 12)).toBe('Stopped after 4 of 12 photos.');
+  });
   it('names the list buttons plainly and hints how to save', () => {
     expect(COPY.saveQueue).toBe('Save This List');
     expect(COPY.openQueue).toBe('Open a Saved List…');
