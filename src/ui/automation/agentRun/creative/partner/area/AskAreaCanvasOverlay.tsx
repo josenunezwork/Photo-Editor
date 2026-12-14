@@ -892,14 +892,15 @@ export function AskAreaCanvasOverlay({
           setTrace({ mask, from: pt });
           applyMark(binding, mask);
           // The finder refused the click as background and the quick pick marked it anyway: say so before Send.
-          if (warning === 'background') setAskAreaPickWarning('background', mask);
+          if (warning === 'background') setAskAreaPickWarning('background', mask, binding.documentId);
         } else if (boxFallback) {
           applyMark(binding, boxFallback);
         } else if (refused) {
           refuseAskAreaPointConfirm(ASK_AREA_COPY.subjectNotSeparated);
         } else if (warning === 'unclear') {
           // Nothing is marked, and Point stays on for another click.
-          setAskAreaPickWarning('unclear');
+          const entry = getAskAreaRawState().entry;
+          setAskAreaPickWarning('unclear', entry && entry.documentId === binding.documentId ? entry.featheredMask : null, binding.documentId);
         } else {
           setAskAreaToolMode('idle');
         }

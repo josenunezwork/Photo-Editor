@@ -7,6 +7,7 @@ import {
   cancelAskAreaPendingRequest,
   askAreaClearedBySize,
   clearAskMarkedArea,
+  getAskAreaRawState,
   toggleAskAreaToolMode,
   useActiveAskArea,
   useAskAreaSurfaceFocused,
@@ -152,7 +153,10 @@ export function AskAreaComposerBar({
             : null;
   const sizeNotice = !area.hasArea && askAreaClearedBySize(openDocument);
   // A Point pick that took the background, or found no clear subject, says so here before Send.
-  const pickWarning = area.finding ? null : askAreaPickWarningFor(pickWarningState, area.hasArea ? area.featheredMask ?? null : null);
+  // The raw Ask mark, never area.featheredMask: for an editor selection that getter feathers the whole photo.
+  const entry = getAskAreaRawState().entry;
+  const pickWarning = area.finding || pickWarningState === null ? null
+    : askAreaPickWarningFor(pickWarningState, openDocument.id, entry && entry.documentId === openDocument.id ? entry.featheredMask : null);
   const warningLine = pickWarning === 'background' ? ASK_AREA_COPY.pickBackground : pickWarning === 'unclear' ? ASK_AREA_COPY.pickUnclear : null;
   const shownHint = warningLine ?? toolHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 

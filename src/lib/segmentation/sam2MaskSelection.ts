@@ -165,7 +165,7 @@ export interface PromptPointDecode extends PromptDecode {
 }
 
 export function selectStrokePlane(decodes: readonly PromptPointDecode[], width: number, height: number): PromptPlaneChoice | null {
-  const picks: { plane: Float32Array; coverage: number; index: number; inside: Uint8Array; area: number }[] = [];
+  const picks: { plane: Float32Array; coverage: number; index: number; inside: Uint8Array; area: number; point: PromptPoint }[] = [];
   for (const decode of decodes) {
     const stats = promptCandidateStats(decode, [decode.point], width, height);
     const k = pickClickCandidate(stats);
@@ -176,7 +176,7 @@ export function selectStrokePlane(decodes: readonly PromptPointDecode[], width: 
     const inside = new Uint8Array(PLANE);
     let area = 0;
     for (let i = 0; i < PLANE; i++) if (plane[i]! > 0) { inside[i] = 1; area++; }
-    picks.push({ plane, coverage: s.coverage, index: k, inside, area });
+    picks.push({ plane, coverage: s.coverage, index: k, inside, area, point: decode.point });
   }
   if (!picks.length) return null;
   const sorted = picks.map((p) => p.coverage).sort((a, b) => a - b);
@@ -200,6 +200,7 @@ export function selectStrokePlane(decodes: readonly PromptPointDecode[], width: 
   const plane = new Float32Array(PLANE).fill(-Infinity);
   let kept = 0;
   const candidates: number[] = [];
+  const keptPoints: PromptPoint[] = [];
   for (const ids of members.values()) {
     if (ids.length < PROMPT_STROKE_RUNNER_UP_RATIO * most) continue;
     kept += ids.length;
@@ -215,9 +216,11 @@ export function selectStrokePlane(decodes: readonly PromptPointDecode[], width: 
       if (value > plane[p]!) plane[p] = value;
     }
     candidates.push(...ids.map((id) => sized[id]!.index));
+    keptPoints.push(...ids.map((id) => sized[id]!.point));
   }
   for (let p = 0; p < PLANE; p++) if (!Number.isFinite(plane[p]!)) plane[p] = -1;
-  dropDetachedStrokeLobes(plane, decodes.map((d) => d.point), width, height);
+  // The hull is the kept points' own: a point dropped as backdrop or outlier never widens it.
+  dropDetachedStrokeLobes(plane, keptPoints, width, height);
   return { plane, candidates, dropped: decodes.length - kept };
 }
 
@@ -709,8 +712,9 @@ export function promptMaskTouchesBackground(alpha: ArrayLike<number>, width: num
   return Number(top) + Number(bottom) + Number(left) + Number(right) >= PROMPT_MASK_BACKGROUND_EDGES;
 }
 
-/** Pixels per 1000 of the long edge around the click that count as "under the click". */
-export const PROMPT_CLICK_REACH = 15;
+/** Radius, in pixels per 1000 of the long edge, of the disc whose mean colour says whether the click is on background. */
+export const PROMPT_CLICK_REACH = 6;
+export const PROMPT_CLICK_DISC_SLACK = 1.5;
 /**
  * The check runs only over a textured background (linen, carpet, wood): on a plain sweep "no edge across the
  * outline" proves nothing (a flat photo has no edges anywhere), so the mark stays as the model gave it.
@@ -790,7 +794,9 @@ export function checkMarkAgainstPhoto(mask: Uint8Array, rgba: ArrayLike<number>,
   for (let i = 0; i < n; i++) {
     if (step[i]! < 2) continue;
     spread += fromMean(i) ** 2;
+    // Both directions, so grain running along one axis (planks, ribs) still reads as texture.
     if (i % width < width - 3 && step[i + 3]! >= 2) { texture += dist(i, i + 3); pairs++; }
+    if (i + 3 * width < n && step[i + 3 * width]! >= 2) { texture += dist(i, i + 3 * width); pairs++; }
   }
   spread = Math.sqrt(spread / ringCount);
   texture = pairs ? texture / pairs : 0;
@@ -800,14 +806,24 @@ export function checkMarkAgainstPhoto(mask: Uint8Array, rgba: ArrayLike<number>,
   const like = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (mask[i] && fromMean(i) <= colourLimit) like[i] = 1;
   // Regions (4-connected) of background-like mark pixels, with their outline and seamless outline pixel counts.
-  // The click holds a region when any pixel of it lies within a few pixels of the click (one noisy pixel under the
-  // cursor may read as unlike the ring).
+  // The click holds a region only when the click itself is on background: the mean colour of a small disc round it
+  // lies within the ring's colour range, widened by half for the folds and shading a disc can sit on (single pixels
+  // under the cursor are too noisy to say). A click on the object
+  // (a dark band) holds none, however close the background beside it.
   const near = new Set<number>();
   const reach = Math.max(2, Math.round((PROMPT_CLICK_REACH * Math.max(width, height)) / 1000));
+  let dr = 0, dg = 0, db = 0, discCount = 0;
   for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
     const x = Math.floor(click.x) + dx, y = Math.floor(click.y) + dy;
-    if (x >= 0 && y >= 0 && x < width && y < height && dx * dx + dy * dy <= reach * reach) near.add(y * width + x);
+    if (x < 0 || y < 0 || x >= width || y >= height || dx * dx + dy * dy > reach * reach) continue;
+    const i = y * width + x;
+    const p = i * 4;
+    dr += rgba[p]!; dg += rgba[p + 1]!; db += rgba[p + 2]!; discCount++;
+    if (mask[i]) near.add(i);
   }
+  if (!discCount || Math.hypot(dr / discCount - mr, dg / discCount - mg, db / discCount - mb) > PROMPT_CLICK_DISC_SLACK * colourLimit) near.clear();
+  // A click on background joins the background-like pixels round it into one region, whatever its noisy pixels read.
+  for (const i of near) like[i] = 1;
   const seen = new Uint8Array(n), stack = new Int32Array(n);
   const drops: number[][] = [];
   let dropped = 0;
@@ -829,6 +845,7 @@ export function checkMarkAgainstPhoto(mask: Uint8Array, rgba: ArrayLike<number>,
         if (like[j] && !seen[j]) { seen[j] = 1; stack[top++] = j; }
       }
       if (x < width - 3 && like[i + 3]) { inner += dist(i, i + 3); innerPairs++; }
+      if (y < height - 3 && like[i + 3 * width]) { inner += dist(i, i + 3 * width); innerPairs++; }
       if (edgeDir) {
         outline++;
         // The colour step across the outline: 2 px inside to 3 px outside, clamped to the frame.

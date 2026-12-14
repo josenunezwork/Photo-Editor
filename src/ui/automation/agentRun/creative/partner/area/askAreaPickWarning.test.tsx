@@ -1,24 +1,192 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+// Review round 1 probes (agy-neon) are kept here as guards, beside the composer warning tests.
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
+import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
-import { AskAreaComposerBar } from './AskAreaComposerBar';
-import { ASK_AREA_COPY } from './askAreaCopy';
-import { checkAskAreaPointMask, setAskAreaPickWarning } from './askAreaSegmentation';
-import { clearAskMarkedArea, resetAskAreaState, resetMarkedAskAreaMemory, setAskMarkedArea } from './askAreaState';
+
+const feather = vi.hoisted(() => ({ calls: [] as Array<{ width: number; height: number }> }));
+vi.mock('@/lib/automation/generalImage/areaEdit', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/automation/generalImage/areaEdit')>();
+  return {
+    ...actual,
+    ensureFeatheredAreaMask: (...args: Parameters<typeof actual.ensureFeatheredAreaMask>) => {
+      feather.calls.push({ width: args[1], height: args[2] });
+      return actual.ensureFeatheredAreaMask(...args);
+    },
+  };
+});
+
+const runPointObjectWorker = vi.fn();
+const preparePointObjectWorker = vi.fn(() => true);
+const warmPointObjectWorker = vi.fn(async () => undefined);
+vi.mock('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient', () => ({
+  runPointObjectWorker, preparePointObjectWorker, warmPointObjectWorker,
+}));
+const selectAskObject = vi.fn();
+const warmAskObjectSelector = vi.fn(async () => false);
+const declineAskObjectSelector = vi.fn();
+vi.mock('@/ui/canvas/segmentation-lazy/askObjectSelector', () => ({
+  selectAskObject, warmAskObjectSelector, declineAskObjectSelector, askObjectSelectorDeclined: () => false,
+}));
+const prepare = vi.fn(async () => ({ ok: false as boolean, reason: 'cpu-only' }));
+vi.mock('@/ui/canvas/segmentation-lazy/promptSegmentationClient', () => ({ promptSegmentationClient: () => ({ prepare }) }));
+
+const { ensureFeatheredAreaMask } = await import('@/lib/automation/generalImage/areaEdit');
+const { AskAreaComposerBar } = await import('./AskAreaComposerBar');
+const { AskAreaCanvasOverlay } = await import('./AskAreaCanvasOverlay');
+const { ASK_AREA_COPY } = await import('./askAreaCopy');
+const { checkAskAreaPointMask, resetAskAreaSelectorPrefetchForTests, setAskAreaPickWarning } = await import('./askAreaSegmentation');
+const { clearAskMarkedArea, getAskAreaRawState, resetAskAreaState, resetMarkedAskAreaMemory, setAskAreaToolMode, setAskMarkedArea } = await import('./askAreaState');
+
+function noise(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 31 - 1; };
+}
+
+function photo(w: number, h: number, paint: (x: number, y: number) => [number, number, number]): Uint8Array {
+  const rgba = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const [r, g, b] = paint(x, y);
+    const p = (y * w + x) * 4;
+    rgba[p] = r; rgba[p + 1] = g; rgba[p + 2] = b; rgba[p + 3] = 255;
+  }
+  return rgba;
+}
+
+function diskMask(w: number, h: number, cx: number, cy: number, r: number): Uint8Array {
+  const mask = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) mask[y * w + x] = 255;
+  return mask;
+}
 
 beforeEach(() => {
+  feather.calls.length = 0;
   resetAskAreaState();
   resetMarkedAskAreaMemory();
+  resetAskAreaSelectorPrefetchForTests();
+  setAskAreaPickWarning(null);
+  act(() => useEditorStore.setState({ viewport: { ...useEditorStore.getState().viewport, zoom: 1, panX: 0, panY: 0 } }));
+  vi.stubGlobal('Worker', class {});
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { gpu: {} }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  runPointObjectWorker.mockReset();
+  selectAskObject.mockReset();
+  prepare.mockClear();
+  resetAskAreaState();
   setAskAreaPickWarning(null);
   act(() => useEditorStore.getState().setDocument(null));
 });
-afterEach(() => {
-  cleanup();
-  resetAskAreaState();
-  setAskAreaPickWarning(null);
-  act(() => useEditorStore.getState().setDocument(null));
+
+describe('review round 1 (pick warnings, feather halo, lazy selection mask)', () => {
+  it('review 1: the composer never feathers a full-size editor selection to check a warning', () => {
+    const W = 2000, H = 1500;
+    const mask = new Float32Array(W * H);
+    for (let y = 600; y < 1100; y++) for (let x = 750; x < 1500; x++) mask[y * W + x] = 1;
+    const doc = { ...createBlankDocument(W, H, 'Product'), selection: createSelectionFromMask(W, H, mask) };
+    act(() => useEditorStore.getState().setDocument(doc));
+    render(<AskAreaComposerBar />);
+    const fullSizeFeathers = feather.calls.filter(c => c.width === W && c.height === H).length;
+    expect(fullSizeFeathers).toBe(0);
+  });
+  it('review 2a: an unclear pick says so even while an earlier mark is the area', async () => {
+    const W = 120, H = 90;
+    const doc = createBlankDocument(W, H, 'Photo');
+    act(() => useEditorStore.getState().setDocument(doc));
+    const existing = new Float32Array(W * H).fill(1, 0, 200);
+    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: W, height: H }, existing));
+
+    const rnd = noise(11);
+    const linenPixels = { width: W, height: H, data: photo(W, H, () => { const t = 14 * rnd(); return [30 + t, 62 + t, 72 + t]; }) };
+    const blob = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((x - 60) ** 2 + (y - 45) ** 2 <= 20 ** 2) blob[y * W + x] = 1;
+    selectAskObject.mockResolvedValueOnce({ ok: true, mask: blob });
+    runPointObjectWorker.mockResolvedValueOnce({ mask: existing, fellBack: false });
+
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.append(workspace);
+    try {
+      render(<><AskAreaComposerBar /><AskAreaCanvasOverlay active sampleMergedPixels={() => linenPixels} /></>);
+      act(() => setAskAreaToolMode('point'));
+      await waitFor(() => expect(prepare).toHaveBeenCalled());
+      const surface = document.querySelector('[data-ask-area-surface]')!;
+      fireEvent(surface, new MouseEvent('pointerdown', { button: 0, clientX: 60, clientY: 45, bubbles: true }));
+      await waitFor(() => expect(getAskAreaRawState().finding).toBe(false));
+      expect(selectAskObject).toHaveBeenCalledOnce();
+      expect(screen.queryByText(ASK_AREA_COPY.pickUnclear)).not.toBeNull();
+    } finally {
+      workspace.remove();
+    }
+  });
+  it('review 2b: Clear mark does not bring back a stale unclear warning', () => {
+    const doc = createBlankDocument(16, 8, 'Product');
+    act(() => useEditorStore.getState().setDocument(doc));
+    const existing = new Float32Array(16 * 8).fill(1, 0, 64);
+    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 16, height: 8 }, existing));
+    act(() => setAskAreaPickWarning('unclear', existing, doc.id));
+    render(<AskAreaComposerBar />);
+    act(() => clearAskMarkedArea(doc));
+    expect(screen.queryByText(ASK_AREA_COPY.pickUnclear)).toBeNull();
+  });
+  it('review 2c: a warning stays with its photo', () => {
+    const docA = createBlankDocument(16, 8, 'PhotoA');
+    const docB = createBlankDocument(16, 8, 'PhotoB');
+    act(() => useEditorStore.getState().setDocument(docA));
+    act(() => setAskAreaPickWarning('unclear', null, docA.id));
+    render(<AskAreaComposerBar />);
+    expect(screen.queryByText(ASK_AREA_COPY.pickUnclear)).not.toBeNull();
+    act(() => useEditorStore.getState().setDocument(docB));
+    expect(screen.queryByText(ASK_AREA_COPY.pickUnclear)).toBeNull();
+  });
+  it('review 4: no feathered halo is left outside a cleared background rim', async () => {
+    const w = 200, h = 150, cx = 100, cy = 75;
+    const rnd = noise(7);
+    const linen = photo(w, h, (x, y) => {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d >= 30 && d <= 40) return [14, 14, 16];
+      const t = 14 * rnd() + 6 * Math.sin(x / 3) * Math.cos(y / 4);
+      return [30 + t, 62 + t, 72 + t];
+    });
+    const binary = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= 50 ** 2) binary[y * w + x] = 1;
+    const feathered = ensureFeatheredAreaMask(binary, w, h, { featherRadiusPx: 6 });
+    const out = await checkAskAreaPointMask(feathered, w, h, { width: w, height: h, data: linen }, { x: cx, y: cy - 35 });
+    expect(out.mask).not.toBeNull();
+    expect(out.mask![cy * w + cx + 46]).toBe(0);
+    expect(out.mask![cy * w + cx + 52]).toBe(0);
+  });
+  it('review 7: a refused click whose quick pick is a clean object gives no background warning', async () => {
+    const W = 200, H = 150;
+    const doc = createBlankDocument(W, H, 'Photo');
+    act(() => useEditorStore.getState().setDocument(doc));
+    const cleanObject = new Float32Array(W * H);
+    for (let y = 50; y < 100; y++) cleanObject.fill(1, y * W + 75, y * W + 125);
+    selectAskObject.mockResolvedValueOnce({ ok: false, reason: 'no-object' });
+    runPointObjectWorker.mockResolvedValueOnce({ mask: cleanObject, fellBack: false });
+
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.append(workspace);
+    try {
+      render(<><AskAreaComposerBar /><AskAreaCanvasOverlay active sampleMergedPixels={() => ({ width: W, height: H, data: new Uint8Array(W * H * 4) })} /></>);
+      act(() => setAskAreaToolMode('point'));
+      await waitFor(() => expect(prepare).toHaveBeenCalled());
+      const surface = document.querySelector('[data-ask-area-surface]')!;
+      fireEvent(surface, new MouseEvent('pointerdown', { button: 0, clientX: 100, clientY: 75, bubbles: true }));
+      await waitFor(() => expect(getAskAreaRawState().entry?.featheredMask).toBe(cleanObject));
+      expect(screen.queryByText(ASK_AREA_COPY.pickBackground)).toBeNull();
+    } finally {
+      workspace.remove();
+    }
+  });
 });
 
 describe('Point pick warnings on the composer, before Send', () => {
@@ -27,7 +195,7 @@ describe('Point pick warnings on the composer, before Send', () => {
     act(() => useEditorStore.getState().setDocument(doc));
     const mask = new Float32Array(16 * 8).fill(1, 0, 64);
     act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 16, height: 8 }, mask));
-    act(() => setAskAreaPickWarning('background', mask));
+    act(() => setAskAreaPickWarning('background', mask, doc.id));
     render(<AskAreaComposerBar />);
     expect(screen.getByText(ASK_AREA_COPY.pickBackground).getAttribute('role')).toBe('status');
     expect(ASK_AREA_COPY.pickBackground).toBe('That picked up the background. Click the object again or use Brush.');
@@ -38,7 +206,7 @@ describe('Point pick warnings on the composer, before Send', () => {
   it('says no clear subject was found when nothing was marked', () => {
     const doc = createBlankDocument(16, 8, 'Product');
     act(() => useEditorStore.getState().setDocument(doc));
-    act(() => setAskAreaPickWarning('unclear'));
+    act(() => setAskAreaPickWarning('unclear', null, doc.id));
     render(<AskAreaComposerBar />);
     expect(screen.getByText(ASK_AREA_COPY.pickUnclear)).toBeTruthy();
     expect(ASK_AREA_COPY.pickUnclear).toBe('I couldn’t find a clear subject. Click it again or use Brush.');

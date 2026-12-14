@@ -148,3 +148,55 @@ describe('a white object on a white backdrop', () => {
     expect(mask).toEqual(before);
   });
 });
+
+describe('review round 1 (click reach, grain direction, dropped stroke points)', () => {
+  it('review 3: a click in the middle of a 24 px band at pick size is on the object, not the background beside it', () => {
+    const w = 1024, h = 768, cx = 512, cy = 384;
+    const rnd = noise(7);
+    const linen = photo(w, h, (x, y) => {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d >= 150 && d <= 174) return [14, 14, 16];
+      const t = 14 * rnd() + 6 * Math.sin(x / 3) * Math.cos(y / 4);
+      return [30 + t, 62 + t, 72 + t];
+    });
+    const mask = diskMask(w, h, cx, cy, 270);
+    const check = checkMarkAgainstPhoto(mask, linen, w, h, { x: cx, y: cy - 162 });
+    expect(check.verdict).toBe('object');
+    expect(mask[cy * w + cx]).toBe(0);
+    expect(mask[cy * w + cx + 240]).toBe(0);
+  });
+  it('review 5: grain running along one axis still reads as texture', () => {
+    const w = 200, h = 150, cx = 100, cy = 75;
+    const wood = photo(w, h, (x, y) => {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d >= 30 && d <= 40) return [14, 14, 16];
+      const grain = 20 * Math.sin((y * Math.PI) / 4);
+      return [120 + grain, 90 + grain, 65 + grain];
+    });
+    const mask = diskMask(w, h, cx, cy, 50);
+    const check = checkMarkAgainstPhoto(mask, wood, w, h, { x: cx, y: cy - 35 });
+    expect(check.dropped).toBeGreaterThan(0);
+    expect(mask[cy * w + cx]).toBe(0);
+  });
+  it('review 6: a stroke point dropped as backdrop does not widen the hull', () => {
+    const M = 256;
+    const decodeOf = (boxes: readonly ([number, number, number, number][] | null)[], iou: readonly number[]) => {
+      const logits = new Float32Array(3 * M * M).fill(-8);
+      boxes.forEach((parts, k) => {
+        for (const [x0, y0, x1, y1] of parts ?? []) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) logits[k * M * M + y * M + x] = 8;
+      });
+      return { logits, iou };
+    };
+    const shoe: [number, number, number, number] = [40, 100, 140, 160];
+    const lobe: [number, number, number, number] = [200, 180, 240, 220];
+    const backdrop: [number, number, number, number] = [0, 100, 256, 256];
+    const decodes = [
+      { ...decodeOf([[shoe, lobe], null, null], [0.9, 0.1, 0.1]), point: { x: 60, y: 130 } },
+      { ...decodeOf([[shoe, lobe], null, null], [0.9, 0.1, 0.1]), point: { x: 90, y: 130 } },
+      { ...decodeOf([[shoe, lobe], null, null], [0.9, 0.1, 0.1]), point: { x: 120, y: 130 } },
+      { ...decodeOf([[backdrop], null, null], [0.9, 0.1, 0.1]), point: { x: 220, y: 200 } },
+    ];
+    const mask = resolveStrokeMask(decodes, M, M)!;
+    expect(mask.alpha[200 * M + 220]).toBe(0);
+  });
+});
