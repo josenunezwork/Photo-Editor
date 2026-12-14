@@ -117,6 +117,57 @@ describe('DesktopAccountsDialog', () => {
     expect(within(details).getByText(COPY.sandboxHowTo)).toBeTruthy();
   });
 
+  it('a missing helper app offers Check again, which re-reads only the engine setup and shows Start helper', async () => {
+    const f = fakeHost();
+    f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...SETUP, sandbox: 'not-installed' as const } });
+    await mount(f);
+    const reads = f.engine.setup.mock.calls.length;
+    const describes = f.keys.describe.mock.calls.length;
+    const lists = f.accounts.list.mock.calls.length + f.accounts.refresh.mock.calls.length;
+    let answer = null as ((value: { ok: true; value: DesktopEngineSetup }) => void) | null;
+    f.engine.setup.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+    const button = within(row('[data-engine-sandbox="not-installed"]')).getByRole('button', { name: COPY.checkAgain }) as HTMLButtonElement;
+    await act(async () => { fireEvent.click(button); });
+    expect(f.engine.setup.mock.calls.length).toBe(reads + 1);
+    const busy = within(row('[data-engine-sandbox="not-installed"]')).getByRole('button', { name: COPY.checking }) as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    await act(async () => { answer?.({ ok: true, value: { ...SETUP, sandbox: 'stopped' } }); });
+    await flush();
+    expect(document.querySelector('[data-engine-sandbox="not-installed"]')).toBeNull();
+    expect(within(row('[data-engine-sandbox="stopped"]')).getByRole('button', { name: COPY.startSandbox })).toBeTruthy();
+    expect(f.keys.describe.mock.calls.length).toBe(describes);
+    expect(f.accounts.list.mock.calls.length + f.accounts.refresh.mock.calls.length).toBe(lists);
+  });
+
+  it('a failed Check again says so in the row', async () => {
+    const f = fakeHost();
+    f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...SETUP, sandbox: 'not-installed' as const } });
+    await mount(f);
+    f.engine.setup.mockResolvedValueOnce({ ok: false as const, code: 'unavailable' as const } as never);
+    await act(async () => { fireEvent.click(within(row('[data-engine-sandbox="not-installed"]')).getByRole('button', { name: COPY.checkAgain })); });
+    await flush();
+    const sandboxRow = row('[data-engine-sandbox="not-installed"]');
+    expect(within(sandboxRow).getByRole('status').textContent).toBe(COPY.sandboxCheckFailed);
+    expect((within(sandboxRow).getByRole('button', { name: COPY.checkAgain }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('a stale Check again reply does not overwrite a newer planner', async () => {
+    const f = fakeHost();
+    f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...SETUP, sandbox: 'not-installed' as const } });
+    f.actions.configureEngine.mockResolvedValue({ ...SETUP, sandbox: 'not-installed', planner: { chosen: 'claude-cli', choices: SETUP.planner.choices } } as never);
+    await mount(f);
+    let answer = null as ((value: { ok: true; value: DesktopEngineSetup }) => void) | null;
+    f.engine.setup.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+    await act(async () => { fireEvent.click(within(row('[data-engine-sandbox="not-installed"]')).getByRole('button', { name: COPY.checkAgain })); });
+    await act(async () => { fireEvent.change(screen.getByLabelText(COPY.plannerLabel), { target: { value: 'claude-cli' } }); });
+    await flush();
+    expect((screen.getByLabelText(COPY.plannerLabel) as HTMLSelectElement).value).toBe('claude-cli');
+    // The read started before the switch answers with the old planner (none chosen); it is dropped.
+    await act(async () => { answer?.({ ok: true, value: { ...SETUP, sandbox: 'not-installed' } }); });
+    await flush();
+    expect((screen.getByLabelText(COPY.plannerLabel) as HTMLSelectElement).value).toBe('claude-cli');
+  });
+
   it('never fills the key field from a reply, and the key leaves the page once saved', async () => {
     const f = fakeHost({ saved: [] });
     const view = await mount(f);

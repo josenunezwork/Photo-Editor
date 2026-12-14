@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { ACCOUNTS_COPY } from './accountsCopy';
 
 describe('ACCOUNTS_COPY', () => {
-  it('tells the person to close and reopen the window after installing Colima', () => {
+  it('tells the person to choose Check again after installing Colima', () => {
     expect(ACCOUNTS_COPY.sandboxHowTo).toBe(
-      'The helper app is Colima. In Terminal, run: brew install colima docker. Then close and reopen this window.',
+      'The helper app is Colima. In Terminal, run: brew install colima docker, then choose Check again.',
     );
-    expect(ACCOUNTS_COPY.sandboxHowTo).not.toContain('reopen Accounts');
-    expect(ACCOUNTS_COPY.sandboxHowTo).not.toContain('Check again');
+    expect(ACCOUNTS_COPY.sandboxHowTo).toContain(ACCOUNTS_COPY.checkAgain);
+    expect(ACCOUNTS_COPY.sandboxHowTo).not.toContain('reopen');
+    expect(ACCOUNTS_COPY.sandboxCheckFailed).toBe('Couldn’t check for the helper app. Try again.');
   });
 
   it('uses the Unicode ellipsis consistently: omitted on inline disclosure, kept on further-input and progress labels', () => {

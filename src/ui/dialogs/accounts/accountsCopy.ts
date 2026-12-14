@@ -49,7 +49,8 @@ export const ACCOUNTS_COPY = Object.freeze({
   startingSandbox: 'Starting the cut-out helper…',
   sandboxFailed: 'Couldn’t start the cut-out helper.',
   sandboxHowToSummary: 'How to install',
-  sandboxHowTo: 'The helper app is Colima. In Terminal, run: brew install colima docker. Then close and reopen this window.',
+  sandboxHowTo: 'The helper app is Colima. In Terminal, run: brew install colima docker, then choose Check again.',
+  sandboxCheckFailed: 'Couldn’t check for the helper app. Try again.',
   notSignedInPlanner: 'not signed in',
   cantTellPlanner: 'sign-in not confirmed',
   // The default (not set up) needs nothing from the person, so it shows nothing.
