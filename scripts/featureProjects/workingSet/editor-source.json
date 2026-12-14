@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5a6d3389f44c366246d813b33356502bf5531624",
-  "editorRevision": "5a6d3389f44c366246d813b33356502bf5531624",
+  "qualifiedBase": "66788ea9730cbb9c0da399c04f1b3973dbb77ca0",
+  "editorRevision": "66788ea9730cbb9c0da399c04f1b3973dbb77ca0",
   "files": [
     {
       "path": "index.html",
@@ -10906,8 +10906,8 @@
     },
     {
       "path": "src/lib/shell/toolHints.ts",
-      "sha256": "6f4fd7bec55f05929fa058ca0579cd20a6affc015f9d5cb386ec1748be38b039",
-      "bytes": 13825
+      "sha256": "c40b90972891dcf4a7bed8c92efe37a5199e50d78d2b1e9d267f94d0fa087865",
+      "bytes": 13538
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
@@ -15116,8 +15116,8 @@
     },
     {
       "path": "src/ui/canvas/textEditCopy.ts",
-      "sha256": "140190637676a0e203178bcc5cf2829fdab548022f0fb5433c54e2c1be8de073",
-      "bytes": 3250
+      "sha256": "9f3980fa6cdf75af59529ae18dbabe7e96443708f8315fb10c9faef11ddf533e",
+      "bytes": 3286
     },
     {
       "path": "src/ui/canvas/transientDocumentLifecycle.ts",
@@ -16116,8 +16116,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "e4d57cf48c83eed270af82fec310104010963ab6349e46572f7fa525bf025d91",
-      "bytes": 250733
+      "sha256": "c9a8484a74116f24946457a46c25fcb6de257cb0ef854fe22688759088408f25",
+      "bytes": 250686
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -16131,8 +16131,8 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "370a3d97c9c3ec19b5bd9f7ff4b8a51329587c6c543db9918bdc3c2795ce48c0",
-      "bytes": 24839
+      "sha256": "331687aa3fae4b2231e231467d5837e65a9a08f762ab78f03956f3988be32dc3",
+      "bytes": 24622
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
@@ -17516,8 +17516,8 @@
     },
     {
       "path": "src/ui/primitives/Panel.tsx",
-      "sha256": "ef364d689b73a17144ae72d2de79b8ab4bbbbb250850a4ef6d87ccbcfee8ba85",
-      "bytes": 5794
+      "sha256": "a7e22eda39dcb0526ed7cfcaa3df6367f51e1c04cd36ae579cf5b5a6f7f5e5e9",
+      "bytes": 5958
     },
     {
       "path": "src/ui/primitives/ScrubValue.tsx",
