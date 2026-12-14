@@ -62,14 +62,22 @@ export function ExportWidthSetOwner({ context, getCurrent, onApply, children }: 
 }) {
   const [load, setLoad] = useState<WidthSetLoad>({ phase: 'idle' });
   const requestRef = useRef<WidthSetRequest | null>(null);
+  // The context a stale load was measured against; any later live, available context clears the stale line.
+  const staleAtRef = useRef<ExportWidthSetContext | null>(null);
+  const contextRef = useRef(context);
 
   useLayoutEffect(() => {
+    contextRef.current = context;
     const request = requestRef.current;
     if (request && load.phase === 'loading'
       && (!sameExportWidthSetContext(request.expected, context) || !context.isLive())) {
       request.active = false;
       requestRef.current = null;
+      staleAtRef.current = context;
       setLoad({ phase: 'stale' });
+    } else if (load.phase === 'stale' && context !== staleAtRef.current && context.isLive() && !context.unavailableReason) {
+      staleAtRef.current = null;
+      setLoad({ phase: 'idle' });
     }
   }, [context, load.phase]);
 
@@ -92,6 +100,7 @@ export function ExportWidthSetOwner({ context, getCurrent, onApply, children }: 
         if (!latest || !latest.isLive() || !sameExportWidthSetContext(request.expected, latest)) {
           request.active = false;
           requestRef.current = null;
+          staleAtRef.current = latest ?? contextRef.current;
           setLoad({ phase: 'stale' });
           return;
         }
@@ -131,8 +140,8 @@ export function ExportWidthSetOwner({ context, getCurrent, onApply, children }: 
         {load.phase === 'failed' ? COPY.retry : COPY.launch}
       </button>
       <p className="text-[10px] leading-4 text-secondary" role="status">
-        {load.phase === 'loading' ? COPY.loading : load.phase === 'failed' ? COPY.failed
-          : load.phase === 'stale' ? COPY.stale : context.unavailableReason}
+        {load.phase === 'loading' ? COPY.loading : context.unavailableReason
+          ?? (load.phase === 'failed' ? COPY.failed : load.phase === 'stale' ? COPY.stale : null)}
       </p>
     </div>)}
     {load.phase === 'ready' ? <load.Surface context={context} expected={load.request.expected}
