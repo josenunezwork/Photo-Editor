@@ -300,10 +300,10 @@ it('switches the shown white matte to PNG only on explicit request', async () =>
   const { onSubmit } = renderExportDialog({ initialFormat: 'jpeg', onBackgroundChange });
 
   expect(screen.getByText(EXPORT_CODEC_COPY.lossyWhite)).toBeTruthy();
-  const format = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Export format' });
-  expect(format.value).toBe('jpeg');
+  expect(chosenFormat()).toBe('jpeg');
   await user.click(screen.getByRole('button', { name: EXPORT_CODEC_COPY.useWhitePng }));
-  expect(format.value).toBe('png');
+  expect(chosenFormat()).toBe('png');
+  expect(formatCard('png').getAttribute('aria-checked')).toBe('true');
   expect(onBackgroundChange).toHaveBeenLastCalledWith('white');
   expect(screen.queryByText(EXPORT_CODEC_COPY.lossyWhite)).toBeNull();
   expect(onSubmit).not.toHaveBeenCalled();
@@ -329,11 +329,25 @@ function sizeField(name: string): HTMLInputElement {
   return screen.getByRole<HTMLInputElement>('spinbutton', { name });
 }
 
+/** The format cards; their group is named by its visible label. */
+const formatCards = () => screen.getByRole('radiogroup', { name: EXPORT_IMAGE_COPY.formatLabel });
+/** The card for one format: its name starts with the format's label, then its trait line. */
+const formatCard = (format: string) => within(formatCards()).getByRole('radio', {
+  name: new RegExp(`^${EXPORT_IMAGE_COPY.formatNames[format as keyof typeof EXPORT_IMAGE_COPY.formatNames]}`, 'u'),
+});
+/** The format the dialog shows as chosen. */
+const chosenFormat = () => document.querySelector('[data-export-format-cards]')?.getAttribute('data-export-format-cards');
+
 async function selectValue(
   user: ReturnType<typeof userEvent.setup>,
   label: string,
   value: string,
 ) {
+  // Format is a set of choice cards (a radiogroup); every other choice here is a Select.
+  if (label === 'Export format') {
+    await user.click(formatCard(value));
+    return;
+  }
   const control = screen.getByRole('combobox', { name: label });
   // The shared Select renders a trigger button plus Radix's hidden native select; a native control is its own target.
   const native = control instanceof HTMLSelectElement ? control : control.parentElement?.querySelector('select');
@@ -487,7 +501,7 @@ describe('ExportDialog', () => {
     const first = renderExportDialog({ firstExport: true, documentWidth: 4000, documentHeight: 3000 });
     const preset = () => screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
     expect(preset().value).toBe('web');
-    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Export format' }).value).toBe('jpeg');
+    expect(chosenFormat()).toBe('jpeg');
     expect(screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge })).toHaveProperty('value', '2048');
     expect(screen.getByRole('status', { name: EXPORT_FLOW_COPY.outputSize }).textContent).toBe(dimensionText(2048, 1536));
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
@@ -507,7 +521,7 @@ describe('ExportDialog', () => {
     saveLastExportPreset({ id: 'last-used', name: 'Last used', format: 'webp', quality: 0.7, background: 'transparent', metadataPolicy: 'strip-all', size: { kind: 'full' } });
     renderExportDialog({ firstExport: true });
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets }).value).toBe('last-used');
-    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Export format' }).value).toBe('webp');
+    expect(chosenFormat()).toBe('webp');
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.metadata }).value).toBe('strip-all');
   });
 
@@ -757,7 +771,7 @@ describe('ExportDialog', () => {
     const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     expect(presets.value).toBe('web');
-    expect((screen.getByRole('combobox', { name: 'Export format' }) as HTMLSelectElement).value).toBe('jpeg');
+    expect(chosenFormat()).toBe('jpeg');
     expect((sizeField('Scale %') as HTMLInputElement).checkValidity()).toBe(true);
     expect(screen.getByRole('slider', { name: 'Export quality' }).getAttribute('aria-valuenow')).toBe('82');
     expect((screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata }) as HTMLSelectElement).value).toBe('strip-location');
@@ -1743,7 +1757,7 @@ describe('ExportDialog', () => {
     expect(screen.queryByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toBeNull();
     const width = sizeField(EXPORT_WORKSPACE_COPY.width);
     expect(edge.compareDocumentPosition(width) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: 'Export format' })).toBeTruthy();
+    expect(formatCards()).toBeTruthy();
     expect(screen.getByRole('slider', { name: 'Export quality' })).toBeTruthy();
     const batch = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
     const presets = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.presetOptions });
@@ -1865,7 +1879,10 @@ describe('Export for Web keeps its raised header on a token that carries prose',
     const dialog = screen.getByRole('dialog');
     expect(dialog.getAttribute('aria-describedby')).toBeNull();
     const header = screen.getByRole('heading', { name: EXPORT_IMAGE_COPY.title }).parentElement!;
-    expect(header.textContent).toBe(EXPORT_IMAGE_COPY.title);
+    // The only other header text is the document's name, never a sentence restating the title.
+    const subtitle = header.querySelector('[data-export-subtitle]')?.textContent ?? '';
+    expect(subtitle).not.toContain(EXPORT_IMAGE_COPY.title);
+    expect(header.textContent).toBe(EXPORT_IMAGE_COPY.title + subtitle);
 
     const emitted = new Set(['text-primary']);
     for (const element of Array.from(header.querySelectorAll<HTMLElement>('*')).concat(header)) {
@@ -2386,7 +2403,7 @@ describe('Export for Web in Essentials', () => {
     expect(form()).toBe('simple');
     expect(moreOptions().getAttribute('aria-expanded')).toBe('false');
     for (const [role, name] of [
-      ['combobox', 'Export format'], ['textbox', 'File name'], ['spinbutton', EXPORT_FLOW_COPY.longEdge],
+      ['radiogroup', EXPORT_IMAGE_COPY.formatLabel], ['textbox', 'File name'], ['spinbutton', EXPORT_FLOW_COPY.longEdge],
       ['button', 'Cancel'], ['button', exportPrimaryActionLabel(true, 1, 1)],
     ] as const) expect(screen.getByRole(role, { name })).toBeTruthy();
     // Scale, Width and Height wait under one size disclosure; the read-out says the pixel size.
@@ -2592,13 +2609,29 @@ describe('export queue copy uses plain words', () => {
 });
 
 describe('Export Image real-app findings (2026-12-13)', () => {
+  it('lays the format out as cards, each with its trait line, and shows the quality value on its label row', () => {
+    renderExportDialog({ initialFormat: 'jpeg', initialQuality: 0.82 });
+    const cards = within(formatCards()).getAllByRole('radio');
+    for (const format of ['png', 'jpeg', 'webp', 'tiff', 'bmp', 'pdf'] as const) {
+      const card = formatCard(format);
+      expect(cards).toContain(card);
+      expect(card.textContent).toBe(EXPORT_IMAGE_COPY.formatNames[format] + EXPORT_IMAGE_COPY.formatTraits[format]);
+    }
+    expect(cards.filter((card) => card.getAttribute('aria-checked') === 'true')).toEqual([formatCard('jpeg')]);
+    // One tab stop: the chosen card.
+    expect(cards.filter((card) => card.tabIndex === 0)).toEqual([formatCard('jpeg')]);
+    const quality = document.querySelector('[data-export-quality]')!;
+    expect(quality.firstElementChild?.textContent).toBe(EXPORT_IMAGE_COPY.qualityLabel + '82%');
+    expect(within(quality as HTMLElement).getByRole('slider', { name: 'Export quality' })).toBeTruthy();
+  });
+
   it('gives the output matte its own full-width row so Black is not cut off', () => {
     renderExportDialog({ initialFormat: 'png' });
     const matte = document.querySelector('[aria-label="Export output matte"][role="radiogroup"]');
     expect(matte).toBeTruthy();
     const row = matte!.closest('.grid');
     expect(row?.className).not.toContain('grid-cols-2');
-    expect(row?.contains(screen.getByRole('combobox', { name: 'Export format' }))).toBe(true);
+    expect(row?.contains(formatCards())).toBe(true);
   });
 
   it('names the preset the settings equal instead of Modified settings', async () => {
