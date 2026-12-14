@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useRef } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { LayerGroupingDialog, type LayerGroupingDialogProps } from './LayerGroupingDialog';
@@ -8,6 +9,8 @@ import { LAYER_GROUPING_WORKFLOW_COPY } from '@/ui/panels/layerGroupingWorkflowC
 import { buildGroupingReview } from './layerGroupingReviewModel';
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { useLayerGroupingWorkflow } from '@/ui/panels/useLayerGroupingWorkflow';
 
 function props(): LayerGroupingDialogProps {
   const layer = createRasterLayer({ id: 'technical-layer-id', name: 'Retouch', width: 10, height: 10 });
@@ -15,7 +18,7 @@ function props(): LayerGroupingDialogProps {
   return { review: buildGroupingReview(document, [layer.id]), reviewToken: {}, documentName: document.name, phase: 'ready',
     message: '', bindContent: vi.fn(), onPresent: () => true, onApply: vi.fn(), onRefresh: vi.fn(), onClose: vi.fn() };
 }
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 it('leads with names and keeps identifiers and unchanged relationships behind closed Details', () => {
   const fixture = props();
   render(<LayerGroupingDialog {...fixture} />);
@@ -81,4 +84,64 @@ it('shows each layer of a product shot once across the whole dialog', () => {
   expect(text.split('Bottle').length - 1).toBe(3); // the layer row, Tone's before line, and the image name
   expect(text).toContain(COPY.above('Tone'));
   expect(text).toContain(COPY.below('Shadow'));
+});
+it('moves focus from a field or Apply that a non-ready phase disables to Refresh, and leaves enabled focus alone', () => {
+  const fixture = props();
+  const view = render(<LayerGroupingDialog {...fixture} />);
+  const field = screen.getByRole('textbox', { name: COPY.name });
+  field.focus();
+  view.rerender(<LayerGroupingDialog {...fixture} phase="retired" message={LAYER_GROUPING_WORKFLOW_COPY.lostFocus} />);
+  const active = document.activeElement as HTMLButtonElement;
+  expect(active.disabled).toBe(false);
+  expect(active.closest('[data-layer-grouping-dialog]')).not.toBeNull();
+  expect(active).toBe(screen.getByRole('button', { name: COPY.refresh }));
+  cleanup();
+  const again = render(<LayerGroupingDialog {...fixture} />);
+  screen.getByRole('button', { name: COPY.apply }).focus();
+  again.rerender(<LayerGroupingDialog {...fixture} phase="uncertain" message={LAYER_GROUPING_WORKFLOW_COPY.uncertain} />);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.refresh }));
+  cleanup();
+  // Focus on a control that stays enabled is the person's choice; the phase change does not move it.
+  const third = render(<LayerGroupingDialog {...fixture} />);
+  const close = screen.getAllByRole('button', { name: COPY.close })[0]!;
+  close.focus();
+  third.rerender(<LayerGroupingDialog {...fixture} phase="retired" message={LAYER_GROUPING_WORKFLOW_COPY.retired} />);
+  expect(document.activeElement).toBe(screen.getAllByRole('button', { name: COPY.done })[0]);
+});
+
+function WorkflowHarness() {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const workflow = useLayerGroupingWorkflow(panelRef, 'all', false);
+  return <div ref={panelRef}>
+    <button ref={workflow.launcherRef} type="button">launcher</button>
+    <button onClick={() => { workflow.requestFromMenu(); workflow.onMenuCloseAutoFocus(new Event('close')); }} type="button">start</button>
+    {workflow.presentation ? <div ref={workflow.bindContent}>
+      <output data-phase={workflow.presentation.phase}>{workflow.presentation.message}</output>
+    </div> : null}
+  </div>;
+}
+async function startVisit() {
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+  const layer = createRasterLayer({ id: 'layer-a', name: 'Retouch', width: 10, height: 10 });
+  const other = createRasterLayer({ id: 'layer-b', name: 'Backdrop', width: 10, height: 10 });
+  useEditorStore.getState().setDocument(createDocument({ name: 'Photo', width: 10, height: 10, layers: [other, layer], activeLayerId: layer.id }));
+  useEditorStore.setState({ hubOpen: false });
+  render(<WorkflowHarness />);
+  fireEvent.click(screen.getByRole('button', { name: 'start' }));
+  const output = () => document.querySelector('output')!;
+  await waitFor(() => expect(output().getAttribute('data-phase')).toBe('ready'));
+  return output;
+}
+it('tells the person the editor lost focus when leaving the window retires the review, not that the selection changed', async () => {
+  const output = await startVisit();
+  act(() => { window.dispatchEvent(new Event('blur')); });
+  expect(output().getAttribute('data-phase')).toBe('retired');
+  expect(output().textContent).toBe(LAYER_GROUPING_WORKFLOW_COPY.lostFocus);
+  expect(output().textContent).not.toBe(LAYER_GROUPING_WORKFLOW_COPY.retired);
+});
+it('keeps the selection-changed message for a real selection change', async () => {
+  const output = await startVisit();
+  act(() => { useEditorStore.setState({ selectedLayerIds: ['layer-b'] }); });
+  expect(output().getAttribute('data-phase')).toBe('retired');
+  expect(output().textContent).toBe(LAYER_GROUPING_WORKFLOW_COPY.retired);
 });

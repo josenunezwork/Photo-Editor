@@ -27,11 +27,23 @@ export function LayerGroupingDialog({ review, reviewToken, documentName, phase, 
   const [draft, setDraft] = useState({ token: reviewToken, name: review.suggestedName });
   const inputRef = useRef<HTMLInputElement>(null);
   const successCloseRef = useRef<HTMLButtonElement>(null);
+  const refreshRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    const button = successCloseRef.current;
-    if (phase !== 'applied' || !button) return;
-    const dom = button.ownerDocument;
-    if (dom.activeElement === dom.body || button.closest('[data-layer-grouping-dialog]')?.contains(dom.activeElement)) {
+    if (phase === 'applied') {
+      const button = successCloseRef.current;
+      if (!button) return;
+      const dom = button.ownerDocument;
+      if (dom.activeElement === dom.body || button.closest('[data-layer-grouping-dialog]')?.contains(dom.activeElement)) {
+        button.focus({ preventScroll: true });
+      }
+      return;
+    }
+    // A retired or uncertain review disables the field and Apply; rescue only focus that was stranded by that.
+    const button = refreshRef.current;
+    if (phase === 'ready' || !button) return;
+    const dom = button.ownerDocument, active = dom.activeElement;
+    if (active === dom.body || (active instanceof HTMLElement && active.matches(':disabled')
+      && button.closest('[data-layer-grouping-dialog]')?.contains(active))) {
       button.focus({ preventScroll: true });
     }
   }, [phase]);
@@ -119,7 +131,7 @@ export function LayerGroupingDialog({ review, reviewToken, documentName, phase, 
           </details>
           <p aria-atomic="true" className="min-h-5 break-words text-[12px] leading-5 text-primary" role="status">{message || review.reason}</p>
           <div className="sticky bottom-0 -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-border bg-panel px-4 py-3">
-            <button className={BUTTON} onClick={onRefresh} type="button">{COPY.refresh}</button>
+            <button className={BUTTON} onClick={onRefresh} ref={refreshRef} type="button">{COPY.refresh}</button>
             <button className={BUTTON} onClick={onClose} type="button">{phase === 'ready' ? COPY.close : COPY.done}</button>
             <button className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[12px] text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-9 [@media(pointer:coarse)]:min-h-11"
               disabled={!enabled} onClick={() => onApply(name)} type="button">{COPY.apply}</button>

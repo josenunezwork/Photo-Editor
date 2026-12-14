@@ -8,6 +8,7 @@ export const LAYER_GROUPING_WORKFLOW_COPY = {
   loading: 'Loading the grouping review…',
   loadFailed: 'The grouping review could not load. Close it and try again when connected.',
   retired: 'The selection changed. Close this and try again.',
+  lostFocus: 'The editor lost focus. Refresh to review again.',
   refused: 'No group was created. Review the current selection before trying again.',
   uncertain: 'The grouping result could not be confirmed. Inspect Layers and History before making another edit.',
   refreshUnavailable: 'A new review is unavailable here. Return to Layers with an editable document and clear filters before reviewing again.',
