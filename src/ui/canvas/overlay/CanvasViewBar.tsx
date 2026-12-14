@@ -153,18 +153,18 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
   const actualSize = useEditorStore((state) => state.actualSize);
   const toggleCompareEffects = useEditorStore((state) => state.toggleCompareEffects);
   const setCompareEffectsPeek = useEditorStore((state) => state.setCompareEffectsPeek);
+  const stepViewportZoom = useCallback((direction: ZoomStepDirection) => {
+    const result = stepViewportZoomAtCenter(useEditorStore.getState, direction);
+    if (result.status === 'confirmed') onZoomReadout(result.zoom);
+  }, [onZoomReadout]);
   const zoomDraft = useViewportZoomDraft({
     disabled: !hasDocument,
     currentValue: formatZoomPercent(zoom),
     parser: 'whole-percent',
     applyPercent: (percent) => zoomViewportAtCenter(useEditorStore.getState, percent / 100),
     onConfirmed: onZoomReadout,
+    onStep: stepViewportZoom,
   });
-
-  const stepViewportZoom = useCallback((direction: ZoomStepDirection) => {
-    const result = stepViewportZoomAtCenter(useEditorStore.getState, direction);
-    if (result.status === 'confirmed') onZoomReadout(result.zoom);
-  }, [onZoomReadout]);
 
   const buttons = useStableHandlers({
     actualSize: () => {
@@ -244,6 +244,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
         >
           <input
             aria-label={zoomInputMeta.ariaLabel}
+            aria-keyshortcuts={hasDocument ? 'ArrowUp ArrowDown' : undefined}
             aria-describedby={zoomDraft.notice ? zoomDraft.noticeId : undefined}
             className="focus-ring numeric h-full w-full rounded bg-transparent pl-2 pr-4 text-right text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
             disabled={!hasDocument}
