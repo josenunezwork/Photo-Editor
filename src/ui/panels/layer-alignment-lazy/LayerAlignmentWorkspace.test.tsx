@@ -68,3 +68,21 @@ describe('Align Layers review', () => {
     expect(onApply).not.toHaveBeenCalled();
   });
 });
+
+describe('Align Layers consumed visit', () => {
+  it('keeps the chosen Reference visibly checked after the visit is consumed', () => {
+    for (const phase of ['applied', 'unchanged', 'refused', 'retired', 'uncertain'] as const) {
+      cleanup();
+      const { rerender } = render(<LayerAlignmentWorkspace bindContent={() => {}} documentName="scene" message="" onApply={vi.fn()} onClose={() => {}}
+        onPresent={() => true} phase="ready" review={review({ bounds: { canvas: { x: 0, y: 0, w: 100, h: 80 }, selection: { x: 10, y: 10, w: 50, h: 40 } } })} />);
+      const refGroup = () => screen.getByRole('radiogroup', { name: COPY.reference });
+      const canvasCard = () => within(refGroup()).getByRole('radio', { name: new RegExp(COPY.targets.canvas) });
+      const selectionCard = () => within(refGroup()).getByRole('radio', { name: new RegExp(COPY.targets.selection) });
+      fireEvent.click(selectionCard());
+      expect(selectionCard().getAttribute('aria-checked'), `ready`).toBe('true');
+      rerender(<LayerAlignmentWorkspace bindContent={() => {}} documentName="scene" message="" onApply={vi.fn()} onClose={() => {}}
+        onPresent={() => true} phase={phase} review={review({ bounds: { canvas: { x: 0, y: 0, w: 100, h: 80 }, selection: { x: 10, y: 10, w: 50, h: 40 } } })} />);
+      expect([canvasCard().getAttribute('aria-checked'), selectionCard().getAttribute('aria-checked')], `phase=${phase}`).toEqual(['false', 'true']);
+    }
+  });
+});

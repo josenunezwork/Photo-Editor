@@ -64,7 +64,7 @@ export function LayerAlignmentWorkspace({ review, documentName, phase, message, 
   const close = () => { if (!composingRef.current) onClose(); };
   const blocked = !enabled || Boolean(proposal.reason);
   const choices: DialogChoice<LayerAlignTarget>[] = (['canvas', 'selection'] as const).map((value) => ({
-    value, label: COPY.targets[value], icon: TARGET_ICON[value], disabled: !enabled,
+    value, label: COPY.targets[value], icon: TARGET_ICON[value],
   }));
   const facts: DialogFact[] = review.members.filter((member) => member.block).map((member): DialogFact => ({ label: COPY.blockedRow(member.path, member.block!), tone: 'danger' }));
   const status = message || proposal.reason || COPY.changed(proposal.changedCount);
@@ -106,7 +106,10 @@ export function LayerAlignmentWorkspace({ review, documentName, phase, message, 
               label={COPY.members(review.members.length)} max={STRIP_MAX} total={review.members.length} />
           </section>
           <div className="space-y-2">
-            <DialogChoiceCards choices={choices} label={COPY.reference} onChange={(value) => { if (enabled && !composingRef.current) setTarget(value); }} value={target} />
+            {/* Choices stay enabled so the chosen one remains checked after the visit is consumed; dispatch is guarded by enabled. */}
+            <div className={enabled ? undefined : 'pointer-events-none opacity-60'}>
+              <DialogChoiceCards choices={choices} label={COPY.reference} onChange={(value) => { if (enabled && !composingRef.current) setTarget(value); }} value={target} />
+            </div>
             <p className="text-[12px] text-secondary" id={fieldId + '-selection'}>{bounds ? COPY.bounds(bounds.x, bounds.y, bounds.w, bounds.h)
               : target === 'selection' ? COPY.selectionUnavailable : COPY.canvasUnavailable}</p>
           </div>
