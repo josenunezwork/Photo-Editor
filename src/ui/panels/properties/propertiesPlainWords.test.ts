@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { EFFECT_COLOR_EDITOR_COPY } from '../effect-color-review-lazy/effectColorReviewCopy';
-import { RAMP_EDITOR_COPY } from '../gradient-ramp-lazy/gradientRampReviewCopy';
+import { EFFECT_COLOR_EDITOR_COPY } from '@/ui/panels/effect-color-review-lazy/effectColorReviewCopy';
+import { RAMP_EDITOR_COPY } from '@/ui/panels/gradient-ramp-lazy/gradientRampReviewCopy';
 import { BLEND_IF_REVIEW_COPY } from './blendIfReviewCopy';
 import { CHANNEL_MIXER_EDITOR_COPY, CHANNEL_MIXER_REVIEW_COPY } from './channelMixerReviewCopy';
 import { EFFECT_COLOR_REVIEW_COPY } from './effectColorReviewCopy';
