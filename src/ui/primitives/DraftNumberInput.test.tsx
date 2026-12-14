@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef, type FormEvent } from 'react';
+import { createRef, useState, type FormEvent } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Dialog } from './Dialog';
@@ -13,6 +13,101 @@ afterEach(() => {
 });
 
 describe('DraftNumberInput', () => {
+  describe('canonical text when a draft ends', () => {
+    function StatefulField({ max, onCommit, start }: { max?: number; onCommit: (value: number) => void; start: number }) {
+      const [value, setValue] = useState(start);
+      return (
+        <DraftNumberInput
+          label="Spacing"
+          max={max}
+          onCommit={(next) => {
+            onCommit(next);
+            setValue(next);
+          }}
+          value={value}
+        />
+      );
+    }
+
+    it('rewrites "05" over 5 to "5" on blur without committing', async () => {
+      const user = userEvent.setup();
+      const onCommit = vi.fn();
+      render(<StatefulField onCommit={onCommit} start={5} />);
+      const input = screen.getByRole('spinbutton', { name: 'Spacing' }) as HTMLInputElement;
+
+      await user.click(input);
+      fireEvent.change(input, { target: { value: '05' } });
+      expect(input.value).toBe('05');
+      fireEvent.blur(input);
+
+      expect(onCommit).not.toHaveBeenCalled();
+      expect(input.value).toBe('5');
+    });
+
+    it('commits "007" over 10 once as 7 and shows "7"', async () => {
+      const user = userEvent.setup();
+      const onCommit = vi.fn();
+      render(<StatefulField onCommit={onCommit} start={10} />);
+      const input = screen.getByRole('spinbutton', { name: 'Spacing' }) as HTMLInputElement;
+
+      await user.click(input);
+      fireEvent.change(input, { target: { value: '007' } });
+      fireEvent.blur(input);
+
+      expect(onCommit).toHaveBeenCalledTimes(1);
+      expect(onCommit).toHaveBeenCalledWith(7);
+      expect(input.value).toBe('7');
+    });
+
+    it('restores "10" after Escape reverts "010" outside a modal', async () => {
+      const user = userEvent.setup();
+      const onCommit = vi.fn();
+      render(<StatefulField onCommit={onCommit} start={10} />);
+      const input = screen.getByRole('spinbutton', { name: 'Spacing' }) as HTMLInputElement;
+
+      await user.click(input);
+      fireEvent.change(input, { target: { value: '010' } });
+      fireEvent.keyDown(input, { key: 'Escape' });
+
+      expect(onCommit).not.toHaveBeenCalled();
+      expect(input.value).toBe('10');
+    });
+
+    it('shows the clamped "200" after "999" with max 200', async () => {
+      const user = userEvent.setup();
+      const onCommit = vi.fn();
+      render(<StatefulField max={200} onCommit={onCommit} start={50} />);
+      const input = screen.getByRole('spinbutton', { name: 'Spacing' }) as HTMLInputElement;
+
+      await user.click(input);
+      fireEvent.change(input, { target: { value: '999' } });
+      fireEvent.blur(input);
+
+      expect(onCommit).toHaveBeenCalledWith(200);
+      expect(input.value).toBe('200');
+    });
+
+    it('shows "200" after "0300" at max 200 is clamped to the current value without committing', async () => {
+      const user = userEvent.setup();
+      const onCommit = vi.fn();
+      render(<StatefulField max={200} onCommit={onCommit} start={200} />);
+      const input = screen.getByRole('spinbutton', { name: 'Spacing' }) as HTMLInputElement;
+
+      await user.click(input);
+      fireEvent.change(input, { target: { value: '0300' } });
+      fireEvent.blur(input);
+
+      expect(onCommit).not.toHaveBeenCalled();
+      expect(input.value).toBe('200');
+    });
+
+    it('still forwards the caller inputRef to the input', () => {
+      const inputRef = createRef<HTMLInputElement>();
+      render(<DraftNumberInput inputRef={inputRef} label="Width" onCommit={vi.fn()} value={3} />);
+      expect(inputRef.current).toBe(screen.getByRole('spinbutton', { name: 'Width' }));
+    });
+  });
+
   it('does not overwrite an external value after an untouched focus and blur', () => {
     const onCommit = vi.fn();
     const view = render(<DraftNumberInput label="Width" onCommit={onCommit} value={10} />);

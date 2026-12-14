@@ -1,0 +1,6 @@
+{
+  "lane": "u-draftcanon",
+  "files": ["src/lib/dimensions.ts"],
+  "kind": "equivalent",
+  "reason": "Only the private percentText changed, which is read solely by imageScaleSummary, the Image Size dialog's text readout (MenuBar, copyFormat). Targets of 1% or more format exactly as before; only sub-1% readouts change from 0% to one decimal. No pixel, size or geometry helper a saved Look runs is touched."
+}

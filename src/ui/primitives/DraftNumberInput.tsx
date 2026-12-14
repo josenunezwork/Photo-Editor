@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 
 import { isInsideOpenModalLayer } from '@/lib/shell/focusLayer';
@@ -57,10 +57,31 @@ function clampToFieldBounds(value: number, min: NumberInputProps['min'], max: Nu
  * While a draft is held the input is marked `data-draft-active`, which is how a
  * dialog knows to give that first Escape to the draft rather than dismissing
  * itself and discarding every other field the operator configured.
+ *
+ * With no draft held the field always shows the value's canonical text, so
+ * "05" over 5 reads "5" after blur and Escape (see the layout effect below).
  */
-export function DraftNumberInput({ onClamp, onCommit, onEnterCommit, value, ...rest }: DraftNumberInputProps) {
+export function DraftNumberInput({ onClamp, onCommit, onEnterCommit, value, inputRef, ...rest }: DraftNumberInputProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const cancelledRef = useRef(false);
+  const fieldRef = useRef<HTMLInputElement | null>(null);
+  const setFieldRef = useCallback((node: HTMLInputElement | null) => {
+    fieldRef.current = node;
+    if (typeof inputRef === 'function') inputRef(node);
+    else if (inputRef) (inputRef as { current: HTMLInputElement | null }).current = node;
+  }, [inputRef]);
+
+  // React only rewrites a number input when its text is loosely unequal to the
+  // value, and "05" == 5, so a draft that ends on the same number (blur without
+  // a commit, Escape over "010" at 10, "007" committed as 7) left the typed
+  // text on screen. Once no draft is held, write the canonical text directly:
+  // a DOM write, not onChange, so it never commits or adds a history entry.
+  useLayoutEffect(() => {
+    const field = fieldRef.current;
+    if (draft !== null || !field || !Number.isFinite(value)) return;
+    const canonical = String(value);
+    if (field.value !== canonical) field.value = canonical;
+  });
 
   // A disabled NumberInput can replace its input with an accessible readout.
   // Cancel the local edit before that replacement so re-enabling cannot revive
@@ -145,6 +166,7 @@ export function DraftNumberInput({ onClamp, onCommit, onEnterCommit, value, ...r
     <NumberInput
       scrub
       {...rest}
+      inputRef={setFieldRef}
       data-draft-active={draft === null ? undefined : 'true'}
       onBlur={handleBlur}
       onChange={(event) => setDraft(event.currentTarget.value)}
