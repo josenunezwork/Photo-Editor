@@ -21,6 +21,11 @@ export const cropActionStripCopy = {
   width: 'Crop width in pixels',
   height: 'Crop height in pixels',
   unit: 'px',
+  /** Field names in the clamp sentence: "Width set to the 2,000 px maximum." */
+  xField: 'X',
+  yField: 'Y',
+  widthField: 'Width',
+  heightField: 'Height',
   liveHint: 'Drag the box or its handles · arrows move it · Enter applies · Esc cancels',
   analysing: 'Looking for a horizon…',
   apply: 'Apply crop',
