@@ -29,7 +29,6 @@ export const DRIVER_ANCHORS = {
   'ask-keep-bar': { selector: '[data-ask-keep="bar"]', note: 'Keep on the draft bar over the photo, once Ask has a draft.' },
   'ask-point-tool': { selector: '[data-ask-area-tool="point"]', note: 'Ask Point, which marks an object.' },
   'ask-brush-tool': { selector: '[data-ask-area-tool="brush"]', note: 'Ask Brush, which marks an area.' },
-  'ask-stage': { selector: '[data-ask-stage="true"]', note: 'Present while Ask has the stage.' },
 
   // Editor
   'editor-canvas': { selector: '#canvas-workspace', note: 'The workspace the photo is drawn in.' },
