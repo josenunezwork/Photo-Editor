@@ -436,13 +436,12 @@ export function formatSnapshotSpaceExhaustedMessage(
 ): string {
   const shortfallBytes = Math.max(1, requiredBytes - availableBytes);
   const what = `There isn’t room on this device to save this version (needs ${formatBytes(shortfallBytes)} more).`;
-  if (reclaimableBytes <= 0) {
-    return `${what} Free space on this device, or use Save Project As to keep it as a file.`;
-  }
-  if (versionReclaimableBytes > 0) {
-    return `${what} Remove older saved versions in Projects to free up to ${formatBytes(versionReclaimableBytes)}.`;
-  }
-  return `${what} Remove photos you no longer need in Projects to free up to ${formatBytes(reclaimableBytes)}.`;
+  const action = reclaimableBytes <= 0
+    ? 'Free space on this device, or use Save Project As to keep it as a file.'
+    : versionReclaimableBytes > 0
+      ? `Remove older saved versions in Projects to free up to ${formatBytes(versionReclaimableBytes)}.`
+      : `Remove photos you no longer need in Projects to free up to ${formatBytes(reclaimableBytes)}.`;
+  return [what, action].join(' ');
 }
 
 export interface ProjectSnapshotFidelityCapacity {
