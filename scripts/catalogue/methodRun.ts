@@ -602,7 +602,10 @@ export async function runRoleProgramMethodFiles(
 ): Promise<RunRoleProgramFilesResult | RoleMethodSummary | null> {
   const { input, destination, existing } = await resolveMethodPaths(options);
   if (existing) throw new Error('Layer programs require a fresh --out directory.');
-  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters);
+  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
+    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
+    throw error;
+  });
   if (invocation.method.artifact.capabilities?.length || invocation.method.artifact.logos?.policy === 'replace') {
     return runAdmittedRoleProgramMethodFiles(options, invocation, input, destination, dryRun, mode);
   }
