@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "76265f0ac7c2eda104e0526cd0bbb4c3fdf08043",
-  "editorRevision": "76265f0ac7c2eda104e0526cd0bbb4c3fdf08043",
+  "qualifiedBase": "9ae36c3258ec04af0d0ac1de2889e8cda956ce19",
+  "editorRevision": "9ae36c3258ec04af0d0ac1de2889e8cda956ce19",
   "files": [
     {
       "path": "index.html",
@@ -15856,8 +15856,8 @@
     },
     {
       "path": "src/ui/hub/ProjectsSection.tsx",
-      "sha256": "9f91f552f101172df07b9090c02b71688a0a79d2705d10a78cd65560fa76a5f5",
-      "bytes": 86364
+      "sha256": "9916fad998ac75ac2738fb8887fd51de9e7d5f48fd627d5da93a7c21b62d594a",
+      "bytes": 86932
     },
     {
       "path": "src/ui/hub/RecentsSection.tsx",
@@ -15956,13 +15956,13 @@
     },
     {
       "path": "src/ui/hub/projectsSectionCopy.ts",
-      "sha256": "1047fdec509ac44e0a9f4df1cacc26341e90996a545d22f7e387d5c3cd4eb387",
-      "bytes": 5173
+      "sha256": "9c062537e78a9adadef4ae150f86f66cc1a0cabd338f5513a8d174528f51d0fb",
+      "bytes": 5174
     },
     {
       "path": "src/ui/hub/recentsSectionCopy.ts",
-      "sha256": "e8237046936d4623755918885710c946c885a7771eaeeb02be3ca99ff2938bd9",
-      "bytes": 491
+      "sha256": "1f73301e5a31236b96091f245128565a08b2b1a0d51294d149a1058a1629f0b3",
+      "bytes": 495
     },
     {
       "path": "src/ui/hub/sample-citrus.jpg",
@@ -15976,8 +15976,8 @@
     },
     {
       "path": "src/ui/hub/startSectionCopy.ts",
-      "sha256": "9a26009a1ae346da836614d97bbe4f6302a3952b5cd82f9db4817645fa492cbc",
-      "bytes": 4363
+      "sha256": "a55623c5edfd3dc42ffcb8074fd5f04016416d9adb7c31abf4abdbd361c433d0",
+      "bytes": 5191
     },
     {
       "path": "src/ui/layout/AgentWorkspaceModalFrame.tsx",
