@@ -9,9 +9,9 @@ import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_BODY_CLASS, DIALOG_FOOTER_CLASS, DIA
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { ChoiceControl } from '@/ui/primitives/Checkbox';
 import { applyChannelMixerReview, type ChannelMixerApply } from './channelMixerReviewApply';
 import { boundedChannelMixerText, channelMixerDraft, channelMixerNumber, CHANNEL_MIXER_ROWS, readChannelMixerDraft,
-import { ChoiceControl } from '@/ui/primitives/Checkbox';
   resetChannelMixerRow, reviewedChannelMixer, type ChannelMixerDraft, type ChannelMixerOutput } from './channelMixerReviewModel';
 
 export interface ChannelMixerReviewProps {
