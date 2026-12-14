@@ -2,6 +2,7 @@ import { forwardRef, useImperativeHandle, useRef, useState, type MutableRefObjec
 
 import type { RectShape } from '@/model/Selection';
 import { Checkbox, Slider, Tooltip } from '@/ui/primitives';
+import { clampNoticeText } from '@/ui/primitives/clampNotice';
 import { CropGeometryInput } from '@/ui/canvas/geometry/rectTransform';
 import { cropActionStripCopy } from './cropActionStripCopy';
 
@@ -52,6 +53,8 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const geometryScrollRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; scrollLeft: number } | null>(null);
   const [finishFields, setFinishFields] = useState(false);
+  // Why a typed number became a different one; the next change replaces it.
+  const [clampNote, setClampNote] = useState('');
   const [analysing, setAnalysing] = useState(false);
   const [autoMessage, setAutoMessage] = useState('');
   // The Auto line describes one proposal for one crop: anything that replaces
@@ -64,7 +67,10 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const [wasIdle, setWasIdle] = useState(idle);
   if (idle !== wasIdle) {
     setWasIdle(idle);
-    if (idle) clearAutoMessage();
+    if (idle) {
+      clearAutoMessage();
+      setClampNote('');
+    }
   }
 
   const applyPreview = (returnFocus: boolean) => {
@@ -100,7 +106,12 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
     },
   }));
 
+  const noteClamp = (field: string, typed: number, kept: number) => {
+    setClampNote(clampNoticeText(field, typed, kept, cropActionStripCopy.unit));
+  };
+
   const status = idle ? cropActionStripCopy.idle : finishFields ? cropActionStripCopy.finishFields
+    : clampNote ? clampNote
     : straightenDisabled ? cropActionStripCopy.unsupported
       : drawing ? cropActionStripCopy.drawing : analysing ? cropActionStripCopy.analysing
         : autoMessage || cropActionStripCopy.liveHint;
@@ -111,7 +122,10 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       className="flex w-full min-w-0 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-panel px-2 pt-1"
       data-crop-preview={idle ? undefined : 'true'}
       data-crop-strip-idle={idle ? 'true' : undefined}
-      onChangeCapture={() => setFinishFields(false)}
+      onChangeCapture={() => {
+        setFinishFields(false);
+        setClampNote('');
+      }}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
       onPointerUp={(event) => event.stopPropagation()}
@@ -164,6 +178,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               accessibleLabel={cropActionStripCopy.x}
               label="X"
               max={Math.max(0, documentSize.width - rect.w)}
+              onClamp={(typed, kept) => noteClamp(cropActionStripCopy.xField, typed, kept)}
               onValue={(x) => onRectChange({ ...rect, x })}
               value={Math.round(rect.x)}
             />
@@ -171,6 +186,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               accessibleLabel={cropActionStripCopy.y}
               label="Y"
               max={Math.max(0, documentSize.height - rect.h)}
+              onClamp={(typed, kept) => noteClamp(cropActionStripCopy.yField, typed, kept)}
               onValue={(y) => onRectChange({ ...rect, y })}
               value={Math.round(rect.y)}
             />
@@ -178,6 +194,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               accessibleLabel={cropActionStripCopy.width}
               label="W"
               max={documentSize.width}
+              onClamp={(typed, kept) => noteClamp(cropActionStripCopy.widthField, typed, kept)}
               onValue={(w) => onRectChange({ ...rect, w }, 'width')}
               value={Math.round(rect.w)}
             />
@@ -185,6 +202,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               accessibleLabel={cropActionStripCopy.height}
               label="H"
               max={documentSize.height}
+              onClamp={(typed, kept) => noteClamp(cropActionStripCopy.heightField, typed, kept)}
               onValue={(h) => onRectChange({ ...rect, h }, 'height')}
               value={Math.round(rect.h)}
             />

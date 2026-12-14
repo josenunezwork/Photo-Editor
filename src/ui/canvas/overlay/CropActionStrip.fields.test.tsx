@@ -1,0 +1,77 @@
+// @vitest-environment jsdom
+
+import { createRef } from 'react';
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { RectShape } from '@/model/Selection';
+import { TooltipProvider } from '@/ui/primitives';
+
+import { cropActionStripCopy } from './cropActionStripCopy';
+import { CropActionStrip, type CropPreviewCompletion } from './CropActionStrip';
+
+afterEach(cleanup);
+
+function renderStrip(rect: RectShape, documentSize = { width: 200, height: 160 }) {
+  const canvasFocusRef = createRef<HTMLDivElement>();
+  const completionRef = createRef<CropPreviewCompletion>();
+  const onApply = vi.fn(() => true);
+  const onRectChange = vi.fn();
+  const tree = (next: RectShape) => (
+    <TooltipProvider>
+      <div ref={canvasFocusRef} tabIndex={-1}>
+        <CropActionStrip
+          completionRef={completionRef}
+          canvasFocusRef={canvasFocusRef}
+          documentSize={documentSize}
+          onApply={onApply}
+          onCancel={vi.fn()}
+          onRectChange={onRectChange}
+          rect={next}
+        />
+      </div>
+    </TooltipProvider>
+  );
+  const view = render(tree(rect));
+  return { onApply, onRectChange, rerender: (next: RectShape) => view.rerender(tree(next)) };
+}
+
+const width = () => screen.getByRole('spinbutton', { name: cropActionStripCopy.width }) as HTMLInputElement;
+const status = () => screen.getByRole('status').textContent;
+
+describe('CropActionStrip number fields', () => {
+  it('shows the new width after a box drag replaces a cleared field, and Enter applies', () => {
+    const { onApply, rerender } = renderStrip({ x: 12, y: 18, w: 80, h: 60 });
+    fireEvent.change(width(), { target: { value: '' } });
+    expect(width().value).toBe('');
+
+    const dragged = { x: 12, y: 18, w: 120, h: 60 };
+    rerender(dragged);
+    expect(width().value).toBe('120');
+
+    fireEvent.keyDown(width(), { key: 'Enter' });
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(dragged);
+    expect(status()).not.toBe(cropActionStripCopy.finishFields);
+  });
+
+  it('shows the committed width again when a cleared field loses focus', () => {
+    renderStrip({ x: 12, y: 18, w: 80, h: 60 });
+    width().focus();
+    fireEvent.change(width(), { target: { value: '' } });
+    expect(width().value).toBe('');
+    fireEvent.blur(width());
+    expect(width().value).toBe('80');
+  });
+
+  it('says why a typed width was clamped, and drops the reason on the next in-range value', () => {
+    const { onRectChange } = renderStrip({ x: 0, y: 0, w: 800, h: 600 }, { width: 2000, height: 1500 });
+    fireEvent.change(width(), { target: { value: '3000' } });
+    // Live preview still receives the typed number; the canvas clamps it.
+    expect(onRectChange).toHaveBeenLastCalledWith({ x: 0, y: 0, w: 3000, h: 600 }, 'width');
+    expect(status()).toBe('Width set to the 2,000 px maximum.');
+
+    fireEvent.change(width(), { target: { value: '1500' } });
+    expect(status()).toBe(cropActionStripCopy.liveHint);
+  });
+});
