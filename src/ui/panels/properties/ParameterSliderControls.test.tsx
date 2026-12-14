@@ -39,7 +39,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const exposureSpec = getOpDefinition('exposure').params.find(param => param.name === 'exposure')!;
+const exposureParam = getOpDefinition('exposure').params.find(param => param.name === 'exposure')!;
+if (exposureParam.kind !== 'slider') throw new Error('Exposure is a slider');
+const exposureSpec = exposureParam;
 
 function openWithExposure() {
   act(() => {
@@ -55,7 +57,6 @@ function openWithExposure() {
 function Row({ layerId, nodeId }: { layerId: string; nodeId: string }) {
   const value = useEditorStore(state => state.document!.layers.find(layer => layer.id === layerId)!.effects[0]!.params.exposure as number);
   const gestures = useEffectDraftGesture(layerId, nodeId);
-  if (exposureSpec.kind !== 'slider') throw new Error('Exposure is a slider');
   return <ScalarSliderControl createGesture={mapEffectGesture(gestures.parameter('exposure'), (next: number) => next)}
     spec={exposureSpec} value={value} onSet={() => {}} />;
 }
