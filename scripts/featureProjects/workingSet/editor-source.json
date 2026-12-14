@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "34b37b397190dd2b23479cf4f60c0501b9885a18",
-  "editorRevision": "34b37b397190dd2b23479cf4f60c0501b9885a18",
+  "qualifiedBase": "88262125a021b40a414caaf0eae46d839b416787",
+  "editorRevision": "88262125a021b40a414caaf0eae46d839b416787",
   "files": [
     {
       "path": "index.html",
@@ -16541,8 +16541,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "4d94f820a5f3818584d5111082d0105911a35446a547c9045e08023ca70d54ef",
-      "bytes": 196240
+      "sha256": "15f5b9a5cfcd9d06888fc8430626b56cfa782ed44bad7cebb2cdebe3bf644730",
+      "bytes": 197611
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
