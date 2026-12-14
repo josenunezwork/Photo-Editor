@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ab03b0a14ddc47fc5515f37d10b567a8d5de5259",
-  "editorRevision": "ab03b0a14ddc47fc5515f37d10b567a8d5de5259",
+  "qualifiedBase": "ab3a10bdc1ead589e05dd2e3bc310e1a2e6ca9bd",
+  "editorRevision": "ab3a10bdc1ead589e05dd2e3bc310e1a2e6ca9bd",
   "files": [
     {
       "path": "index.html",
@@ -16226,8 +16226,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "efd2ac61f8ea621285cc1bee9067c454f44b2db519739eea57932f4c2faeb88b",
-      "bytes": 111293
+      "sha256": "eb53a599f2d0e5b8764af51361f05ca040cedace2083bd2ff05e51d281432164",
+      "bytes": 113599
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
@@ -16846,8 +16846,8 @@
     },
     {
       "path": "src/ui/panels/layer-grouping-lazy/LayerGroupingDialog.tsx",
-      "sha256": "63b7efdb89f53ab3d81a1465bd459da99c47ed6cc08be97e8214a2e18a9e0d65",
-      "bytes": 8978
+      "sha256": "3010f547b9b832dd426302a7ca1ba8b88c011c0ff825676087848a4a15a77437",
+      "bytes": 9574
     },
     {
       "path": "src/ui/panels/layer-grouping-lazy/layerGroupingReviewCopy.ts",
@@ -16931,8 +16931,8 @@
     },
     {
       "path": "src/ui/panels/layerGroupingWorkflowCopy.ts",
-      "sha256": "85c02dcaf081b36797bb2546db710899b4da411c05c9faf26599f88b3bf6cdb3",
-      "bytes": 970
+      "sha256": "f68d48f73c9b3bf2d94308180fd4ef49787c266d8b5d143debb42ceeab255275",
+      "bytes": 1034
     },
     {
       "path": "src/ui/panels/layerMoveCopy.ts",
@@ -17106,18 +17106,18 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "78e5ddef62143a98e776181d66dad81058c9dca8395076d13bae63c1b83a7cf1",
-      "bytes": 10009
+      "sha256": "b29f3a1d7c80bf0818bdc6ef76456f3fe1037eff786fcf05e7ad87fe8813561d",
+      "bytes": 11282
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
-      "sha256": "40303f3dcca188e3499ef0258c082e184f2d5c17a66ee5233898e46a8987dd4f",
-      "bytes": 10279
+      "sha256": "2962c85f567ffb944d87889795bfa0c05de61b466162aaa5b5fcb566b2ac6439",
+      "bytes": 10418
     },
     {
       "path": "src/ui/panels/properties/RangeAdjustmentEditor.tsx",
-      "sha256": "a4eebfe1bde0d82c21349fad1f72fb5f9c0fdf7d0b914bd3d62bd9d8b4778076",
-      "bytes": 7195
+      "sha256": "2c8f1f5ff923cb5717fd6b2ba63bf22233e854bf1e4edd181cb90b81aeed1f0d",
+      "bytes": 7647
     },
     {
       "path": "src/ui/panels/properties/SaveLookWorkspace.tsx",
@@ -17146,8 +17146,8 @@
     },
     {
       "path": "src/ui/panels/properties/ToneWidgets.tsx",
-      "sha256": "a9345907a45a109910630baaa4ed50b659658f269c4f99423023874e3fb6d718",
-      "bytes": 27232
+      "sha256": "9437ab8bed45f0ae97af3d959273cabe12ebb91085622ab1fa970ec5fd044324",
+      "bytes": 27750
     },
     {
       "path": "src/ui/panels/properties/VectorSection.tsx",
@@ -17296,8 +17296,8 @@
     },
     {
       "path": "src/ui/panels/properties/toneWidgetsCopy.ts",
-      "sha256": "f34275f3b9a0010c4fa7ec66c862b3888736bc1b07fc61f68494df18e8d3577a",
-      "bytes": 4567
+      "sha256": "82e558e724f8edb833913d34b7fd86a479d578816d730192c720e6135bfb5229",
+      "bytes": 4776
     },
     {
       "path": "src/ui/panels/properties/useAdjustmentHistogram.ts",
@@ -17521,8 +17521,8 @@
     },
     {
       "path": "src/ui/panels/useLayerGroupingWorkflow.ts",
-      "sha256": "70e8e4bd574be5cd7fff159cbfc01d58206a210c2e7c062ff42e8627c007e342",
-      "bytes": 24126
+      "sha256": "49aff531f61caa05c662379e5af9b522aefc9330ef3a8b3ca9bc812fec230f75",
+      "bytes": 24282
     },
     {
       "path": "src/ui/panels/useLayerNamingWorkflow.ts",
@@ -17566,8 +17566,8 @@
     },
     {
       "path": "src/ui/primitives/ConfirmDialog.tsx",
-      "sha256": "034f9278cd368d55d406cc9f76dcc23eb36bc28d6f258797c6748dcbd661b9eb",
-      "bytes": 4784
+      "sha256": "39ae23ecbe0567f84c8929fed31a83cff2513428c4ca664f387f25f4cd8c6d3a",
+      "bytes": 4996
     },
     {
       "path": "src/ui/primitives/Dialog.tsx",
