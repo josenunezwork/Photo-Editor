@@ -45,7 +45,6 @@ import { GENERAL_IMAGE_LIMITS } from './types';
 import { localMethodWorkingSource, SUBJECT_MATTE_ADMISSION, subjectMaskOverlap } from './methodLocalSubject';
 import type { MethodEscalationPlan } from './methodEscalation';
 import { encodeGeneralImagePixels } from './pixels';
-import { releaseGeneralImagePixelStringCache } from './pixelStringCache';
 import { buildTier0SceneModel } from './sceneModelBuilder';
 import {
   compileRoleProgramToLayerProgram,
@@ -386,58 +385,6 @@ function rasterizeBrandMarkSlot(size: Size, slot: BrandMarkBox): Uint8Array {
     mask.fill(255, y * size.width + slot.x, y * size.width + slot.x + slot.width);
   }
   return mask;
-}
-
-const CATALOGUE_WORKING_ATLAS_EDGE = 1024;
-
-function catalogueWorkingEdge(source: Pick<Raster, 'width' | 'height'>): { readonly workingEdge: number } | Record<string, never> {
-  return source.width * source.height > GENERAL_IMAGE_LIMITS.maxPixels
-    ? { workingEdge: CATALOGUE_WORKING_ATLAS_EDGE }
-    : {};
-}
-
-interface TonePrepassMeta {
-  readonly sourceSha256: string;
-  readonly photoExposureLog2: number | null;
-}
-
-/**
- * Module-private per-ports tiny-metadata cache populated only by `summarizeRoleProgramToneSet` when a batch runner
- * opts in. Retains only `{ sourceSha256, photoExposureLog2 }` (~80 bytes/photo) — never `Raster` or `PartAtlas`
- * references — so peak memory stays O(1) (one photo at a time). Each entry is deleted on first consumption, verified
- * against the Pass-2 `sourceSha256` (and absence of a caller `subjectMask` override), and cleared in `finally`.
- */
-const tonePrepassStores = new WeakMap<LayerProgramCataloguePorts, Map<string, TonePrepassMeta>>();
-
-export interface SummarizeRoleProgramToneSetOptions {
-  readonly cacheOnPorts?: boolean;
-}
-
-/** Drops one photo's cached tone pre-pass metadata from `ports`. */
-export function dropCatalogueTonePrepassEntry(ports: LayerProgramCataloguePorts, photoId: string): void {
-  tonePrepassStores.get(ports)?.delete(photoId);
-}
-
-/** Clears every cached tone pre-pass metadata entry associated with `ports`. */
-export function clearCatalogueTonePrepassCache(ports: LayerProgramCataloguePorts): void {
-  const store = tonePrepassStores.get(ports);
-  if (!store) return;
-  store.clear();
-  tonePrepassStores.delete(ports);
-}
-
-function consumeTonePrepass(
-  ports: LayerProgramCataloguePorts,
-  photoId: string,
-  sourceSha256: string,
-  hasCustomSubjectMask: boolean,
-): TonePrepassMeta | null {
-  const store = tonePrepassStores.get(ports);
-  const entry = store?.get(photoId);
-  if (!store || !entry) return null;
-  store.delete(photoId);
-  if (hasCustomSubjectMask || entry.sourceSha256 !== sourceSha256) return null;
-  return entry;
 }
 
 /**
@@ -828,7 +775,6 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   const cache = input.cache ?? new InMemoryLayerRenderCache();
   const target = input.target ?? 'native-keep';
   const sourceSha256 = input.sourceSha256 ?? await sha256Bytes(input.source.data);
-  const prepass = consumeTonePrepass(ports, input.photoId, sourceSha256, Boolean(input.subjectMask));
   const rawAtlas = await ports.buildAtlas(input.source, sourceSha256, {
     learnedMarkMask: input.learnedMarkMask,
     learnedBrandMark: input.learnedBrandMark,
@@ -837,7 +783,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     personMask: input.personMask,
     replacementAsset: input.template.replacementAsset,
     ...(input.strictProjectMethod ? { strictSubject: true } : {}),
-    ...catalogueWorkingEdge(input.source),
+    ...(input.strictProjectMethod && input.source.width * input.source.height > GENERAL_IMAGE_LIMITS.maxPixels ? { workingEdge: 1024 } : {}),
   });
   const atlas = attachSourceToAtlas(rawAtlas, input.source);
   const personMask = atlas.getMask({ part: 'person' }, 'working');
@@ -862,7 +808,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   const { __detectedBrandMark: mark, __preparedBrandMark: artwork } = atlas as CatalogueAtlas;
   const logoAspectMismatch = mark && artwork && fitBrandMarkToSlot(artwork, mark.corners).kind === 'aspect-mismatch';
   const subjectMask = atlas.getMask({ part: 'subject' }, 'working');
-  const photoExposureLog2 = prepass ? prepass.photoExposureLog2 : measureSourceExposureLog2(input.source, subjectMask);
+  const photoExposureLog2 = measureSourceExposureLog2(input.source, subjectMask);
 
   const compiled = compileRoleProgramToLayerProgram(input.template, {
     sourceSha256,
@@ -1177,11 +1123,8 @@ export async function summarizeRoleProgramToneSet(
   photoCount: number,
   photos: () => AsyncIterable<CataloguePhotoInput> | Iterable<CataloguePhotoInput>,
   templateDigest?: string,
-  options?: SummarizeRoleProgramToneSetOptions,
 ): Promise<CatalogueSetSummary | undefined> {
   if (template.policies.toneSync !== 'set-median' || photoCount < 3) return undefined;
-  const store = options?.cacheOnPorts ? new Map<string, TonePrepassMeta>() : null;
-  if (store) tonePrepassStores.set(ports, store);
   const preExposures: number[] = [];
   for await (const photo of photos()) {
     const sha = photo.sourceSha256 ?? await sha256Bytes(photo.source.data);
@@ -1189,13 +1132,9 @@ export async function summarizeRoleProgramToneSet(
       subjectMask: photo.subjectMask,
       capabilityMasks: photo.capabilityMasks,
       personMask: photo.personMask,
-      ...catalogueWorkingEdge(photo.source),
     });
     const exp = measureSourceExposureLog2(photo.source, atlas.getMask({ part: 'subject' }, 'working'));
     if (exp !== null) preExposures.push(exp);
-    if (store && !photo.subjectMask) {
-      store.set(photo.photoId, { sourceSha256: sha, photoExposureLog2: exp });
-    }
   }
   if (preExposures.length >= 3) {
     return summarizeCatalogueSet({
@@ -1357,13 +1296,8 @@ export async function runRoleProgramCatalogue(
 ): Promise<RunRoleProgramCatalogueResult> {
   const ports = input.ports ?? createFallbackCataloguePorts('browser-only');
   const cache = input.cache ?? new InMemoryLayerRenderCache();
-  try {
-    const context = await prepareRoleProgramCatalogue(input, ports, input.photos.length, () => input.photos);
-    const rendered: CataloguePhotoRunResult[] = [];
-    for (const photo of input.photos) rendered.push(await renderRoleProgramCataloguePhoto(input, context, photo, ports, cache));
-    return summarizeRoleProgramCatalogue(input, context, rendered);
-  } finally {
-    clearCatalogueTonePrepassCache(ports);
-    releaseGeneralImagePixelStringCache();
-  }
+  const context = await prepareRoleProgramCatalogue(input, ports, input.photos.length, () => input.photos);
+  const rendered: CataloguePhotoRunResult[] = [];
+  for (const photo of input.photos) rendered.push(await renderRoleProgramCataloguePhoto(input, context, photo, ports, cache));
+  return summarizeRoleProgramCatalogue(input, context, rendered);
 }
