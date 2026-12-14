@@ -187,7 +187,7 @@ describe('project save details', () => {
     expect(footerButtons[0]!.className).toContain('mr-auto');
     expect(footerButtons[0]!.className).not.toContain('border');
     expect(screen.queryByRole('button', { name: COPY.close })).toBeNull();
-    expect(within(screen.getByRole('list', { name: COPY.statusLabel })).getByText(COPY.lastSavepoint)).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: COPY.statusLabel })).getByText('Saved revision')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: `Close ${COPY.title} dialog` }));
     expect(onClose).toHaveBeenCalledOnce();
     view.unmount();

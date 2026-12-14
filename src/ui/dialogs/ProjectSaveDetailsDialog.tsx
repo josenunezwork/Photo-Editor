@@ -157,14 +157,14 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
     ? [
       { label: COPY.noAttempt, tone: 'muted' },
       ...(destination?.fileName ? [{ label: COPY.fileName, value: destination.fileName, glyph: FileText }] : []),
-      { label: COPY.lastSavepoint, value: savepointLabel, glyph: History },
+      { label: savepointLabel, glyph: History },
     ]
     : [
       { label: attempt.outcome?.fileName ?? attempt.destination.fileName ?? '', glyph: FileText, tone: stateTone,
         value: !attempt.pending && attempt.outcome?.byteSize !== undefined ? formatBytes(attempt.outcome.byteSize) : undefined },
       { label: attempt.pending ? COPY.pending : COPY.where(attempt.outcome, attempt.destination), tone: stateTone },
       ...(!attempt.pending && attempt.outcome?.savedAt !== undefined ? [{ label: COPY.when(attempt.outcome.savedAt), glyph: Clock }] : []),
-      { label: COPY.lastSavepoint, value: savepointLabel, glyph: History },
+      { label: savepointLabel, glyph: History },
     ];
   return <Dialog open={true} onOpenChange={(open) => { if (!open) close(); }} title={COPY.title}
     icon={Save} subtitle={fileName ? COPY.subtitle(projectSavePresentationText(fileName, 256), saveState) : undefined}
