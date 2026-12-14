@@ -34,12 +34,13 @@ function RangeStrip({ range, channel, label }: { readonly range: BlendIfRange | 
   return <div className="min-w-0 space-y-1">
     <p className="flex items-baseline justify-between gap-2 text-[11px] text-muted">
       <span className="truncate">{label} · {BLEND_IF_CHANNEL_LABEL[channel]}</span>
-      {range ? <span aria-label={COPY.stripValuesLabel(range)} className="shrink-0 tabular-nums text-secondary" data-blend-if-strip-values="true">{COPY.stripValues(range)}</span> : null}
+      {range ? <><span aria-hidden="true" className="shrink-0 tabular-nums text-secondary" data-blend-if-strip-values="true">{COPY.stripValues(range)}</span>
+        <span className="sr-only">{COPY.stripValuesLabel(range)}</span></> : null}
     </p>
     {range ? <div aria-hidden="true" className="relative h-5 rounded bg-inset">
       <div className="h-full rounded" style={{ backgroundImage: blendIfTrackGradient(channel),
         maskImage: `linear-gradient(to right, transparent ${percent(range.blackFull)}, black ${percent(range.blackFade)}, black ${percent(range.whiteFade)}, transparent ${percent(range.whiteFull)})` }} />
-      {BLEND_IF_RANGE_FIELDS.map((field) => <span className="absolute -bottom-1 h-2.5 w-2.5 -translate-x-1/2 rotate-45 rounded-[2px] bg-white shadow-thumb"
+      {BLEND_IF_RANGE_FIELDS.map((field) => <span className="absolute -bottom-1 h-2.5 w-2.5 -translate-x-1/2 rotate-45 rounded-[2px] bg-white [box-shadow:var(--thumb-shadow)]"
         key={field} style={{ left: percent(range[field]) }} />)}
     </div> : <p className="text-[11px] text-secondary">{COPY.invalidBand}</p>}
   </div>;

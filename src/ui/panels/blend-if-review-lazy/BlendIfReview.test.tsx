@@ -32,7 +32,7 @@ describe('Blend If ranges dialog', () => {
     const captions = [...dialog.querySelectorAll('[data-blend-if-strip-values]')].map((node) => node.textContent);
     expect(captions).toEqual([COPY.stripValues(original.thisLayer), COPY.stripValues(original.thisLayer),
       COPY.stripValues(original.underlying), COPY.stripValues(original.underlying)]);
-    expect(screen.getAllByLabelText(COPY.stripValuesLabel(original.thisLayer))).toHaveLength(2);
+    expect(screen.getAllByText(COPY.stripValuesLabel(original.thisLayer))).toHaveLength(2);
   });
 
   it('resets one band from its icon button and applies the typed values', () => {
