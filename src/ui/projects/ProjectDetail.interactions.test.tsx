@@ -173,6 +173,9 @@ describe('Project Detail footer', () => {
     }
     expect(await footer.findByText(FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel))).toBeTruthy();
     expect(footer.getByText(FOOTER_COPY.browserStorage)).toBeTruthy();
+    expect(FOOTER_COPY.browserStorage).toBe('All GIMPshop projects');
+    expect(FOOTER_COPY.size('1.0 MB')).toBe('This project: 1.0 MB');
+    expect(FOOTER_COPY.storageUsage('170 MB', '801 GB')).toBe('170 MB of 801 GB');
     expect(footer.getByText(FOOTER_COPY.projectStorageDetail)).toBeTruthy();
     expect(footer.queryByRole('group', { name: meter.ariaLabel })).toBeNull();
     view.unmount();
