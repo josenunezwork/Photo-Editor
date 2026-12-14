@@ -149,6 +149,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const [busy, setBusy] = useState(false);
   const [recipeRows, setRecipeRows] = useState<readonly RecordedProjectRunRowV1[]>([]);
   const [rowThumbs, setRowThumbs] = useState<ReadonlyMap<string, RowThumbs>>(new Map());
+  /** Thumbnails made during a run from the rendered pixels, keyed by that run's row object (never matches another run). */
+  const batchThumbs = useRef(new WeakMap<ProjectRoleBatchRow, RowThumbs>());
   const activity = useRef<AbortController | null>(null);
   const queueFile = useRef<HTMLInputElement>(null);
   const { id: projectId, createdAt } = project;
@@ -264,16 +266,24 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     if (pick.kind === 'method') chooseMethod(pick.method); else if (pick.kind === 'program') chooseProgram(pick.program, null);
   });
 
-  // Small before/after thumbnails for each checked photo, one photo at a time after the check finishes. Only the
-  // bounded preview data URLs are kept; full-size pixels are dropped as soon as each thumbnail is made.
+  // Small before/after thumbnails for each checked photo. A row the run rendered takes them from the pixels the run
+  // handed over (`batchThumbs`); any other row (held, or not from that run) is previewed one photo at a time after the
+  // check finishes. Only the bounded preview data URLs are kept; full-size pixels are dropped as soon as each
+  // thumbnail is made.
   const rowsProgram = method?.program ?? null;
   useEffect(() => {
-    setRowThumbs(new Map());
+    const fromBatch = new Map<string, RowThumbs>();
+    for (const row of rows) {
+      const entry = batchThumbs.current.get(row);
+      if (entry) fromBatch.set(row.photoId, entry);
+    }
+    setRowThumbs(fromBatch);
     if (!runtime || !rowsProgram || !rows.length) return;
     const controller = new AbortController();
     void (async () => {
       for (const row of rows) {
         if (controller.signal.aborted) return;
+        if (fromBatch.has(row.photoId)) continue;
         const result = await runtime.batch.previewRoleSample(rowsProgram, row.photoId, read, row.setSummary).catch(() => null);
         if (controller.signal.aborted) return;
         const entry = { before: thumb(result?.before ?? null), after: thumb(result?.sample.raster ?? null) };
@@ -479,7 +489,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
           onClick={() => void perform(async signal => {
             setRows([]);
             const next: ProjectRoleBatchRow[] = [];
-            await runProjectRoleBatch(method, targets.map(photo => photo.id), read, row => {
+            await runProjectRoleBatch(method, targets.map(photo => photo.id), read, (row, raster, source) => {
+              // A ready row's thumbnails come from the run itself; held rows are previewed afterwards as before.
+              if (row.output && raster && source) batchThumbs.current.set(row, { before: thumb(source), after: thumb(raster) });
               next.push(row);
               setMessage(COPY.checking(next.length, targets.length));
             }, signal);
