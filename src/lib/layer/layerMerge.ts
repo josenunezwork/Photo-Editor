@@ -119,9 +119,20 @@ export function layerMergeDownSummary(document: Document | null, layerId: string
   const visibleSources = sourceLayers.filter((layer) => layer.visible);
   const visibleSourceCount = visibleSources.length;
   const hiddenSourceCount = sourceLayers.length - visibleSourceCount;
-  const maskCount = visibleSources.filter((layer) => layer.hasMask).length;
-  const effectCount = visibleSources.reduce((count, layer) => count + layer.effects.length, 0);
-  const styleCount = visibleSources.reduce((count, layer) => count + layer.styles.length, 0);
+  const maskCount = visibleSources.filter((layer) => layer.hasMask && layer.maskEnabled).length;
+  const effectCount = visibleSources.reduce((count, layer) => count + layer.effects.filter((e) => e.enabled).length, 0);
+  const styleCount = visibleSources.reduce((count, layer) => count + layer.styles.filter((s) => s.enabled).length, 0);
+  const disabledMaskCount = visibleSources.filter((layer) => layer.hasMask && !layer.maskEnabled).length;
+  const disabledEffectCount = visibleSources.reduce((count, layer) => count + layer.effects.filter((e) => !e.enabled).length, 0);
+  const disabledStyleCount = visibleSources.reduce((count, layer) => count + layer.styles.filter((s) => !s.enabled).length, 0);
+  const discardedParts = [
+    disabledMaskCount > 0 ? countNoun(disabledMaskCount, 'disabled mask') : null,
+    disabledEffectCount > 0 ? countNoun(disabledEffectCount, 'disabled live effect') : null,
+    disabledStyleCount > 0 ? countNoun(disabledStyleCount, 'disabled layer style') : null,
+  ].filter((part): part is string => part !== null);
+  const disabledSentence = discardedParts.length > 0
+    ? ' ' + joinCopyList(discardedParts) + ' will be discarded.'
+    : '';
   const bakedParts = [
     maskCount > 0 ? countNoun(maskCount, 'mask') : null,
     effectCount > 0 ? countNoun(effectCount, 'live effect') : null,
@@ -147,6 +158,7 @@ export function layerMergeDownSummary(document: Document | null, layerId: string
       quoted(mergedLayerName) +
       '.' +
       bakeSentence +
+      disabledSentence +
       hiddenSentence +
       ' This can be undone from History.',
     confirmLabel: 'Merge Down',
