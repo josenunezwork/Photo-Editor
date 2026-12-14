@@ -83,7 +83,7 @@ import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
-import { ConfirmDialog, DraftNumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ColorSwatch, ConfirmDialog, DraftNumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
@@ -1511,20 +1511,17 @@ function GradientRampEditor({
               <Fragment key={stop.id}>
               <div className="grid grid-cols-[16px_34px_1fr_66px_28px] items-center gap-2">
                 <GripVertical aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
-                <input
-                  aria-label={toolOptionsBarCopy.gradientStopColor(index + 1)}
-                  className="h-6 w-8 cursor-pointer rounded border border-border bg-transparent p-0"
-                  onChange={(event) => updateStop(stop.id, { color: event.currentTarget.value })}
-                  type="color"
+                <ColorSwatch
+                  hideLabel
+                  label={toolOptionsBarCopy.gradientStopColor(index + 1)}
+                  onChange={(color) => updateStop(stop.id, { color })}
                   value={stop.color}
                 />
-                <input
-                  aria-label={toolOptionsBarCopy.gradientStopPosition(index + 1)}
-                  className="accent-accent"
+                <Slider
+                  label={toolOptionsBarCopy.gradientStopPosition(index + 1)}
                   max={100}
                   min={0}
-                  onChange={(event) => updateStop(stop.id, { offset: Number(event.currentTarget.value) / 100 })}
-                  type="range"
+                  onChange={(value) => updateStop(stop.id, { offset: value / 100 })}
                   value={Math.round(stop.offset * 100)}
                 />
                 <div className="flex min-w-0 items-center gap-0.5 text-[11px] text-muted" data-gradient-stop-opacity="">
