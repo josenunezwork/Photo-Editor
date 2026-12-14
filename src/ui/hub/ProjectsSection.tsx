@@ -319,6 +319,17 @@ function dropLandingStatus(landing: DropLanding): string {
 }
 
 /**
+ * The notice when a drop read no photo at all: the storage stop keeps its own reason, anything else
+ * says how many files could not be read and why, instead of an "Added 0 · Skipped N" tally.
+ */
+function dropProjectNothingReadNotice(summary: IngestSummary): string {
+  if (summary.storageFull) return `${START_SECTION_COPY.dropProjectFailedLead} ${summary.storageFull}`;
+  const reasons: string[] = [];
+  for (const { reason } of summary.skipped) if (!reasons.includes(reason)) reasons.push(reason);
+  return START_SECTION_COPY.dropProjectNoneRead(summary.skipped.length || summary.total, reasons);
+}
+
+/**
  * Local mirror of bulkIngest's private `classifyFileName` extension set (and
  * CanvasView's `isOpenableFileName`). Used to filter directory expansions and the
  * Safari/Firefox plain-`File` fallback before handing sources to `bulkIngest`, so
@@ -865,7 +876,7 @@ export function ProjectsSection() {
       if (controller.signal.aborted && !summary.storageFull) {
         projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectStoppedEmpty, 'info', toastAction));
       } else {
-        projectImportFeedback(() => actions?.showToast(`${START_SECTION_COPY.dropProjectFailed} ${bulkIngest.ingestSummaryToast(summary)}`, 'error', toastAction));
+        projectImportFeedback(() => actions?.showToast(dropProjectNothingReadNotice(summary), 'error', toastAction));
       }
       return;
     }
@@ -880,7 +891,7 @@ export function ProjectsSection() {
       const cause = await bulkIngest.ingestSaveFailureSentence(error, new TextEncoder().encode(JSON.stringify(staged)).byteLength);
       await abandon();
       clearLanding();
-      projectImportFeedback(() => actions?.showToast(cause ? `${START_SECTION_COPY.dropProjectFailed} ${cause}` : START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
+      projectImportFeedback(() => actions?.showToast(cause ? `${START_SECTION_COPY.dropProjectFailedLead} ${cause}` : START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
       return;
     }
     reservation.release();

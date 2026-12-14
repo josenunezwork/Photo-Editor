@@ -22,13 +22,22 @@ export const START_SECTION_COPY = Object.freeze({
   dropProjectMore: (count: number) => `+${count.toString()} more`,
   dropProjectStopping: 'Stopping after the current photo…',
   dropProjectSaving: (name: string) => `Saving “${name}”…`,
-  dropProjectStop: 'Stop and keep photos read',
+  dropProjectStop: 'Stop and Keep Photos Added',
   dropProjectQueued: (count: number) => `${countNoun(count, 'drop')} queued`,
-  dropProjectStopAll: 'Stop all',
+  dropProjectStopAll: 'Stop All',
   dropProjectStoppedEmpty: 'Stopped. No photos were added and no project was created.',
   dropProjectLimit: (limit: number, omitted: number) => `One project holds up to ${countNoun(limit, 'photo')}. ${countNoun(omitted, 'photo')} left out. Drop the rest separately to start another project.`,
   dropProjectAdded: (count: number, name: string) => `${countNoun(count, 'photo')} added to “${name}”.`,
-  dropProjectFailed: 'Could not make a project from these photos.',
+  /** The read itself failed: the whole notice, with a next step. */
+  dropProjectFailed: 'Could not make a project from these photos. Your files are unchanged. Try again, or use Import Folder as Project…',
+  /** The first sentence when a cause sentence follows it (storage full, a save that failed). */
+  dropProjectFailedLead: 'Could not make a project from these photos.',
+  /** Nothing could be read: how many files, why, and what to try instead. */
+  dropProjectNoneRead: (count: number, reasons: readonly string[]) => {
+    const why = reasons.length === 0 ? '' : ` (${reasons.slice(0, 2).join('; ')}${reasons.length > 2 ? ', …' : ''})`;
+    const lead = count === 1 ? `This file could not be read${why}.` : `None of these ${countNoun(count, 'file')} could be read${why}.`;
+    return `${lead} Your files are unchanged. Try photos in JPEG, PNG, WebP, HEIC or TIFF.`;
+  },
   openInTabs: 'Open in tabs instead',
   sampleHeading: 'Or try a sample',
   sampleDescription: 'Two illustrated scenes to explore.',
