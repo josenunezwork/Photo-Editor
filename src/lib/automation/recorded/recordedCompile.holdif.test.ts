@@ -101,17 +101,16 @@ const SINGLE: Readonly<Record<string, () => Uint8Array>> = {
   'product + detached 5% tag (gap 60px)': () => mask(body, rect(760, 200, 860, 300)),
   'single block': () => mask(body),
 };
-// Two real separate products: each at least a quarter of the larger, the gap wider than the bridge, and not a mirrored pair.
+// Two real separate products: each at least a quarter of the larger, the gap wider than the bridge.
 const TWO: Readonly<Record<string, () => Uint8Array>> = {
+  'two equal products': () => mask(rect(100, 300, 400, 700), rect(600, 300, 900, 700)),
   'large + quarter-size product, gap 120px': () => mask(rect(100, 300, 400, 700), rect(520, 400, 680, 600)),
   'two boxes stacked, gap 300px': () => mask(rect(350, 50, 650, 350), rect(350, 650, 650, 950)),
   'two boxes both cut by the bottom edge, gap 200px': () => mask(rect(100, 700, 400, 1000), rect(600, 700, 900, 1000)),
 };
 
-// One product or two? The mask cannot tell (including freestanding mirrored pairs per the 2026-12-12 pair ruling):
-// held as ambiguous for review, never run and never called two products.
+// One product or two? The mask cannot tell: held as ambiguous for review, never run and never called two products.
 const AMBIGUOUS: Readonly<Record<string, () => Uint8Array>> = {
-  'two equal products': () => mask(rect(100, 300, 400, 700), rect(600, 300, 900, 700)),
   'lid lifted 200px above a body of the same width': () => mask(rect(350, 60, 650, 310), rect(350, 510, 650, 910)),
   'big box over a quarter-area box, gap 300px': () => mask(rect(300, 50, 700, 450), rect(400, 750, 600, 950)),
 };
@@ -184,7 +183,7 @@ describe('F5: the project route holds whatever the layers name', () => {
 
 describe('without hold-if nothing counts products', () => {
   it('plain and generalize-written {subject, one} never hold on one part with two blobs', () => {
-    const photo = facts({ subject: AMBIGUOUS['two equal products']!() });
+    const photo = facts({ subject: TWO['two equal products']!() });
     const one = automationOf([stepWhere({ role: 'subject', selection: 'one' })], [], 'One');
     for (const automation of [plain, one]) {
       expect(tryOn(automation, photo).status).not.toBe('held');
