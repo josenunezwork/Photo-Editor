@@ -70,8 +70,8 @@ function programWithWhere(where: RoleMatteExpr, protect?: RoleMatteExpr): RolePr
 describe('projectMethodSynthesis recorded hold reasons (audit F8)', () => {
   it('words a two-product photo under "Only photos with one product" as more than one product, not missing outline', async () => {
     const two = canvas(960, 960, [
-      [0.08, 0.3, 0.4, 0.7, PRODUCT],
-      [0.6, 0.3, 0.92, 0.7, [150, 40, 40]],
+      [0.08, 0.18, 0.44, 0.82, PRODUCT],
+      [0.64, 0.44, 0.88, 0.78, [150, 40, 40]],
     ]);
     const auto = automation([brighten], [ONE_PRODUCT]);
     const program = toProjectRoleMethodProgram(compileRecordedForReplayV1(auto))!;
