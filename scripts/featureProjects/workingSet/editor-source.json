@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "10df0962637aa1f72430cc494a24296f01b20af8",
-  "editorRevision": "10df0962637aa1f72430cc494a24296f01b20af8",
+  "qualifiedBase": "6ea4ce08713689bc8a75ba11871354da3130eb53",
+  "editorRevision": "6ea4ce08713689bc8a75ba11871354da3130eb53",
   "files": [
     {
       "path": "index.html",
@@ -3426,8 +3426,8 @@
     },
     {
       "path": "src/index.css",
-      "sha256": "c68db1b805e53163b17109c61f78d552003e4e10db828ecc53e2e80a58b72212",
-      "bytes": 36757
+      "sha256": "f4f8efd650cd6f524cfe48ce5b455607400f03887278875b68229bdf13c7bea8",
+      "bytes": 44727
     },
     {
       "path": "src/lib/autoEnhance.ts",
@@ -17111,8 +17111,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
-      "sha256": "312e3b6c7b6b9a5b0be5c9f0e47ac26ac00dcdd4ed2bd7e971b6b4f2bf2c07de",
-      "bytes": 11037
+      "sha256": "942ca338de532714c291285fd57deb2a6ec01203644193a417443e11ecf37a59",
+      "bytes": 13443
     },
     {
       "path": "src/ui/panels/properties/RangeAdjustmentEditor.tsx",
@@ -17565,6 +17565,16 @@
       "bytes": 1110
     },
     {
+      "path": "src/ui/primitives/Checkbox.tsx",
+      "sha256": "397bda6a8ecab0949cb7d3f2d31c28f84b19a4ab882b878bc213f8c4f743e02a",
+      "bytes": 4310
+    },
+    {
+      "path": "src/ui/primitives/ColorSwatch.tsx",
+      "sha256": "fc970197e5becafaa2d03d0946feb494f657927eb09d15d5e2d0cd2c878fb7d0",
+      "bytes": 2549
+    },
+    {
       "path": "src/ui/primitives/ConfirmDialog.tsx",
       "sha256": "6c41231e188615c5259139f7857948a6ab8166e92e9c43140281a78b38da83e8",
       "bytes": 6638
@@ -17596,13 +17606,18 @@
     },
     {
       "path": "src/ui/primitives/NumberInput.tsx",
-      "sha256": "7c7bf27c2dd6d4b9f7a1cf4bd7a97217cf867784a3ae17c3a20df8bb5caf59a8",
-      "bytes": 4981
+      "sha256": "1a87e402fd326ec75fccbe6c8a0b1c8af4b78421e7793aff382e3cc9448236f9",
+      "bytes": 5787
     },
     {
       "path": "src/ui/primitives/Panel.tsx",
       "sha256": "a7e22eda39dcb0526ed7cfcaa3df6367f51e1c04cd36ae579cf5b5a6f7f5e5e9",
       "bytes": 5958
+    },
+    {
+      "path": "src/ui/primitives/RadioGroup.tsx",
+      "sha256": "b9020f7186a29b828d2e639ab4d639a3602849a1635abe1d7ce7c49b1494852f",
+      "bytes": 2098
     },
     {
       "path": "src/ui/primitives/ScrubValue.tsx",
@@ -17616,8 +17631,8 @@
     },
     {
       "path": "src/ui/primitives/Select.tsx",
-      "sha256": "8d26c4b910cf25394eec3a5769c4fda8bfa15f7aeb990e6a679559cf32a5e33e",
-      "bytes": 16085
+      "sha256": "96c2e41c593859b757403b9b47dd4df372fbf63209e646093c8a0e00994e9dfe",
+      "bytes": 16257
     },
     {
       "path": "src/ui/primitives/Separator.tsx",
@@ -17626,13 +17641,18 @@
     },
     {
       "path": "src/ui/primitives/Slider.tsx",
-      "sha256": "808eb2d4caa692f89dd1d26a75dad72e4f93f148034694831c535ea90d161abb",
-      "bytes": 7000
+      "sha256": "7a414686fd023f7c319b7dca8c95d78d6b3fab1e9c43cab77e509b71728a7437",
+      "bytes": 12691
+    },
+    {
+      "path": "src/ui/primitives/Switch.tsx",
+      "sha256": "1848a92e988ffa8f70c74773ad9cfac3c8a77021eabc22361bec0ef5a579d327",
+      "bytes": 451
     },
     {
       "path": "src/ui/primitives/ToggleGroup.tsx",
-      "sha256": "d75a0145fd1e43e2e0cf1738f2fc6e70a4ef0fb4f940c59f4e157e85209c032c",
-      "bytes": 4529
+      "sha256": "e21ca4b69045ee17cdb2ccb80385719726caa1a20258d80e74e18fa6f1b5282b",
+      "bytes": 4871
     },
     {
       "path": "src/ui/primitives/Tooltip.tsx",
@@ -17686,8 +17706,8 @@
     },
     {
       "path": "src/ui/primitives/index.ts",
-      "sha256": "49ce708922d778b7bec5beae6ba595c8c2f34848cdda79635eed6d1af03b7530",
-      "bytes": 955
+      "sha256": "9f953c09a893c6d5a6e079c66ffc4b36f6954ff70c8ece46a57a14c09a37a795",
+      "bytes": 1220
     },
     {
       "path": "src/ui/primitives/labelScrub.ts",
@@ -17706,8 +17726,8 @@
     },
     {
       "path": "src/ui/primitives/sliderMeta.ts",
-      "sha256": "87f7bba4653f93dee132787cf34ab03f41bd592dc3bba5c511d017c5c16632ce",
-      "bytes": 755
+      "sha256": "573ab4c772a4fa5e5d49e1aa2f15867fe80606ffe79c1bb9dc10cef10440c9d9",
+      "bytes": 1790
     },
     {
       "path": "src/ui/primitives/useDialogFocusRestore.ts",
