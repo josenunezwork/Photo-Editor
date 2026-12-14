@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { DriverFile } from '../driverApi';
+import type { DriverFile } from '@/driver/driverApi';
 
 const h = vi.hoisted(() => {
   type Listener = () => void;

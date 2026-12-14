@@ -6,7 +6,7 @@
  * `clearToasts()`: dismisses each visible editor toast through its own Dismiss control, the same
  * handler a person's click runs.
  */
-import type { DriverPart } from '../driverApi';
+import type { DriverPart } from '@/driver/driverApi';
 
 export const STILL_ATTRIBUTE = 'data-gimpshop-driver-still';
 const TOAST_STACK_SELECTOR = '[data-canvas-toast-stack]';

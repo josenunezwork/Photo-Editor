@@ -13,7 +13,7 @@ import { peekPublishedCanvasActions, type CanvasActions } from '@/ui/canvas/Canv
 import { openProjectPhotoWithGuard } from '@/ui/projects/openProjectPhotoGuard';
 import { projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
-import type { DriverGotoOptions, DriverPart, DriverScreen } from '../driverApi';
+import type { DriverGotoOptions, DriverPart, DriverScreen } from '@/driver/driverApi';
 
 export const GOTO_TIMEOUT_MS = 15_000;
 const POLL_MS = 50;

@@ -6,7 +6,7 @@
  */
 import { useEditorStore } from '@/state/editorStore';
 
-import type { DriverPart } from '../driverApi';
+import type { DriverPart } from '@/driver/driverApi';
 import { CANVAS_CONTAINER_SELECTOR } from './navigate.part';
 
 export interface PhotoView {

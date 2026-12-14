@@ -10,7 +10,7 @@ import { requestDropProject } from '@/ui/hub/hubDropProject';
 import { SAMPLE_PRODUCT_FOLDER_NAME, createSampleProductFiles } from '@/ui/hub/hubSampleProducts';
 import { useEditorStore } from '@/state/editorStore';
 
-import type { ColorLabelId, DriverFile, DriverPart, DriverSeed } from '../driverApi';
+import type { ColorLabelId, DriverFile, DriverPart, DriverSeed } from '@/driver/driverApi';
 import { requireCanvasActions, showProjects } from './navigate.part';
 
 export const SEED_MAX_FILES = 200;
