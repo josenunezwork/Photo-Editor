@@ -229,6 +229,102 @@ describe('Inspector layer-style colour history', () => {
   });
 });
 
+/**
+ * An open colour gesture must never reuse its pre-pick document once anything else has touched
+ * History: the next tick would push an entry whose undo silently reverts (or resurrects) that edit.
+ */
+describe('Inspector layer-style colour gesture vs interleaved history', () => {
+  function opacity(): number {
+    const s = useEditorStore.getState();
+    return s.document!.layers.find((l) => l.id === s.document!.activeLayerId)!.opacity;
+  }
+  function styleCount(): number {
+    const s = useEditorStore.getState();
+    return s.document!.layers.find((l) => l.id === s.document!.activeLayerId)!.styles.length;
+  }
+  function styleId(): string {
+    const s = useEditorStore.getState();
+    return s.document!.layers.find((l) => l.id === s.document!.activeLayerId)!.styles[0]!.id;
+  }
+
+  it('undo of a tick after an unrelated layer edit keeps that edit', () => {
+    renderInspectorWithDropShadow();
+    pickTicks(colorInput(), ['#110000', '#220000']);
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+    act(() => useEditorStore.getState().setLayerOpacity(layerId, 0.25));
+    pickTicks(colorInput(), ['#330000']);
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#220000');
+    expect(opacity()).toBe(0.25);
+  });
+
+  it('undo mid-gesture then more ticks does not resurrect the undone edits', () => {
+    renderInspectorWithDropShadow();
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+    act(() => useEditorStore.getState().setLayerOpacity(layerId, 0.25));
+    pickTicks(colorInput(), ['#110000']);
+    act(() => useEditorStore.getState().undo());
+    act(() => useEditorStore.getState().undo());
+    pickTicks(colorInput(), ['#440000']);
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#000000');
+    expect(opacity()).toBe(1);
+  });
+
+  it('undo of a tick after an interleaved Distance edit keeps the Distance', () => {
+    renderInspectorWithDropShadow();
+    pickTicks(colorInput(), ['#110000']);
+    act(() => useEditorStore.getState().setLayerStyleParam(styleId(), 'distance', 42));
+    pickTicks(colorInput(), ['#220000']);
+    act(() => useEditorStore.getState().undo());
+    expect(distance()).toBe(42);
+    expect(shadowColor()).toBe('#110000');
+  });
+
+  it('undo of a tick after an interleaved addLayerStyle keeps the added style', () => {
+    renderInspectorWithDropShadow();
+    pickTicks(colorInput(), ['#110000']);
+    act(() => useEditorStore.getState().addLayerStyle('stroke'));
+    expect(styleCount()).toBe(2);
+    pickTicks(colorInput(), ['#220000']);
+    act(() => useEditorStore.getState().undo());
+    expect(styleCount()).toBe(2);
+    expect(shadowColor()).toBe('#110000');
+  });
+
+  it('a closing change after undo cannot leave the stale gesture open', () => {
+    renderInspectorWithDropShadow();
+    const input = colorInput();
+    pickTicks(input, ['#110000']);
+    act(() => useEditorStore.getState().undo());
+    act(() => useEditorStore.getState().setLayerStyleParam(styleId(), 'distance', 24));
+    act(() => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    pickTicks(input, ['#220000']);
+    act(() => useEditorStore.getState().undo());
+    expect(distance()).toBe(24);
+    expect(shadowColor()).toBe('#000000');
+  });
+
+  it('a tick after clearHistory or a same-document reload starts from the current document', () => {
+    renderInspectorWithDropShadow();
+    pickTicks(colorInput(), ['#110000']);
+    act(() => useEditorStore.getState().clearHistory());
+    pickTicks(colorInput(), ['#220000']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color']);
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#110000');
+
+    pickTicks(colorInput(), ['#330000']);
+    const reloaded = structuredClone(useEditorStore.getState().document!);
+    reloaded.layers.find((l) => l.id === reloaded.activeLayerId)!.opacity = 0.5;
+    act(() => useEditorStore.getState().setDocument(reloaded));
+    pickTicks(colorInput(), ['#440000']);
+    act(() => useEditorStore.getState().undo());
+    expect(opacity()).toBe(0.5);
+    expect(shadowColor()).toBe('#330000');
+  });
+});
+
 describe('Inspector layer-style slider history', () => {
   it('guards the Add picker and parameter gestures while a canvas text draft is open', () => {
     const hasInlineTextDraft = vi.fn(() => true);

@@ -3144,7 +3144,7 @@ function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, va
   // command's undo target, so a whole drag collapses to one history entry that returns to the
   // pre-drag look rather than to the penultimate step. Copied from BlendIfWidget, the shipped
   // answer for exactly this shape.
-  const gesture = useRef<{ key: string; undoDocument: Document } | null>(null);
+  const gesture = useRef<{ key: string; undoDocument: Document; lastDocument: Document | null } | null>(null);
   // Owner changes remount this control, so its first drag must not reuse the previous mount's :1 key.
   const [gestureInstanceId] = useState(() => createId('style-gesture'));
   const gestureId = useRef(0);
@@ -3236,7 +3236,10 @@ interface LayerStyleColorControlProps {
 /**
  * Colour swatch for a layer-style param. The native picker fires `input` on every tick of a
  * drag, so each pick is one gesture like the sliders above: the first tick opens it with the
- * pre-pick document, and the picker's closing `change` or a blur ends it.
+ * pre-pick document, and the picker's closing `change` or a blur ends it. A tick only joins the
+ * open gesture while its entry is still the top of History and the document is the one it last
+ * wrote; any other edit, undo, clear or reload in between starts a new gesture from the current
+ * document, so a stale pre-pick document can never become an undo target.
  */
 function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, value, onSet }: LayerStyleColorControlProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -3256,9 +3259,15 @@ function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, va
       endGesture();
       return;
     }
-    if (!gesture.current) {
-      const document = useEditorStore.getState().document;
+    const state = useEditorStore.getState();
+    const document = state.document;
+    const topKey = state.history.undoStack[state.history.undoStack.length - 1]?.coalesceKey ?? null;
 
+    if (gesture.current && (gesture.current.key !== topKey || gesture.current.lastDocument !== document)) {
+      endGesture();
+    }
+
+    if (!gesture.current) {
       if (!document) {
         return;
       }
@@ -3267,11 +3276,14 @@ function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, va
       gesture.current = {
         key: layerStyleParamCoalesceKey(styleId, param, gestureId.current) + ':' + gestureInstanceId,
         undoDocument: document,
+        lastDocument: null,
       };
     }
 
+    const openGesture = gesture.current;
     lastWritten.current = next;
-    onSet(next, { coalesceKey: gesture.current.key, undoDocument: gesture.current.undoDocument });
+    onSet(next, { coalesceKey: openGesture.key, undoDocument: openGesture.undoDocument });
+    openGesture.lastDocument = useEditorStore.getState().document;
   }, [admitEdit, endGesture, gestureInstanceId, onSet, param, styleId]);
 
   // React reports the native `change` only when it carries a value the last `input` did not;
