@@ -19,9 +19,9 @@ export function ProjectCleanupNotice() {
       </div>
       <button
         aria-busy={busy}
-        className="focus-ring mt-2 min-h-11 rounded border border-control bg-input px-3 text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-wait disabled:opacity-50"
-        disabled={busy}
-        onClick={() => void retry()}
+        aria-disabled={busy}
+        className="focus-ring mt-2 min-h-11 rounded border border-control bg-input px-3 text-primary transition-colors duration-150 hover:bg-hover aria-disabled:cursor-wait aria-disabled:opacity-50"
+        onClick={() => { if (!busy) void retry(); }}
         type="button"
       >
         {busy ? PROJECT_CLEANUP_COPY.retrying : PROJECT_CLEANUP_COPY.retry}
