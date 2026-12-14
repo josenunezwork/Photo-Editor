@@ -88,7 +88,7 @@ afterAll(() => {
   else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
 });
 
-let listItems: ReturnType<typeof vi.spyOn>;
+let listItems = null as { mockRestore: () => void } | null;
 beforeEach(() => {
   resetProjectHubBrowseState();
   listItems = vi.spyOn(automationJobsDatabase, 'listItems').mockResolvedValue({ items: [], corruptCount: 0 });
@@ -97,7 +97,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  listItems.mockRestore();
+  listItems?.mockRestore();
   useAutomationJobsStore.setState({ jobs: [] });
 });
 
