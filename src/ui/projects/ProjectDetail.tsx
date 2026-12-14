@@ -2839,7 +2839,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div>
 
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
-      <CatalogueBand model={stageModel} primaryDisabled={working || !actions} quickExport={quickExport}
+      <CatalogueBand model={stageModel} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
         details={{
           'secondary-waiting': waiting && secondaryWaiting ? <ProjectWaitingNotice waiting={secondaryWaiting}
             onOpen={openWaitingDestination} onDismissNewPhotos={dismissWaitingNewPhotos} /> : null,
@@ -3142,8 +3142,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     <div className="flex min-w-0 flex-col gap-1">
                       <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
                       {shouldShowSourceBadge(ref) ? <span className="text-[11px] text-muted">{documentSourceBadge(ref)}</span> : null}
-                      <button type="button" disabled={working} className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"
-                        onClick={() => grid.beginRename(ref, [ref])}>{PROJECT_GRID_COPY.renameOne}</button>
+                      <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_GRID_COPY.renameOne} side="top">
+                        <button type="button" disabled={working} aria-label={refusedProjectControlName(PROJECT_GRID_COPY.renameOne, working ? PROJECT_BUSY_REFUSAL : null)}
+                          className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"
+                          onClick={() => grid.beginRename(ref, [ref])}>{PROJECT_GRID_COPY.renameOne}</button>
+                      </Tooltip>
                       {productLabel ? (
                         <span className="break-words text-[11px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
                           SKU {productLabel}
@@ -3185,13 +3188,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     {[1, 2, 3, 4, 5].map((star) => {
                       const filled = rating !== null && star <= rating;
                       return (
+                        <Tooltip content={working ? PROJECT_BUSY_REFUSAL : star === 1 ? '1 star' : `${star.toString()} stars`} key={star} side="top">
                         <button
-                          aria-label={`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
+                          aria-label={refusedProjectControlName(`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`, working ? PROJECT_BUSY_REFUSAL : null)}
                           aria-pressed={filled}
                           className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                           data-project-doc-rating-star={star.toString()}
                           disabled={working}
-                          key={star}
                           onClick={event => tileCull.rate(ref.id, star, event)}
                           type="button"
                         >
@@ -3200,6 +3203,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                             className={'h-3.5 w-3.5 ' + (filled ? 'fill-warn text-warn' : '')}
                           />
                         </button>
+                        </Tooltip>
                       );
                     })}
                     <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Flag as pick, reject, or none'} side="top">
@@ -3260,7 +3264,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                         </button>
                       </Tooltip>
                     ) : null}
-                    {session && unsavedEdit ? <button type="button" className="focus-ring rounded border border-border px-2 py-1 text-[11px] hover:bg-hover" disabled={working} onClick={() => setSaveEditRefId(ref.id)}>{PROJECT_LINKED_COPY.save}</button> : null}
+                    {session && unsavedEdit ? <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_LINKED_COPY.save} side="top">
+                      <button type="button" className="focus-ring rounded border border-border px-2 py-1 text-[11px] hover:bg-hover" disabled={working}
+                        aria-label={refusedProjectControlName(PROJECT_LINKED_COPY.save, working ? PROJECT_BUSY_REFUSAL : null)}
+                        onClick={() => setSaveEditRefId(ref.id)}>{PROJECT_LINKED_COPY.save}</button></Tooltip> : null}
                     {isSnapshot ? (
                       <Popover.Root open={versionsOpen}
                         onOpenChange={open => {
