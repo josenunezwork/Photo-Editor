@@ -132,6 +132,17 @@ describe('AskComposer: an image attached just before Enter', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('a reload hold still sends once reload ends, even if an old read never settled', () => {
+    vi.useFakeTimers();
+    const onSubmit = vi.fn();
+    const mounted = render(<AskComposer {...props({ text: WORDS, onSubmit, canSubmit: false, holdSendWhileReloading: true })} />);
+    drop(png('hang.png'));
+    act(() => { vi.advanceTimersByTime(ASK_HELD_SEND_MS + 10); });
+    enter();
+    mounted.rerender(<AskComposer {...props({ text: WORDS, onSubmit, canSubmit: true, holdSendWhileReloading: true })} />);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it('sends immediately and once when no read is in flight', () => {
     const onSubmit = vi.fn();
     render(<AskComposer {...props({ text: WORDS, onSubmit })} />);

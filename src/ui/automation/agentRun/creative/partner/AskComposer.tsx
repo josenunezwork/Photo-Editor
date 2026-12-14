@@ -320,7 +320,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     const held = heldSend.current;
     if (!held) return;
     if (held.text !== text || Date.now() - held.at > ASK_HELD_SEND_MS) { heldSend.current = null; return; }
-    if (readPending || compositionActive) return;
+    // Only a hold made for a read waits on it; a reload hold goes to submit, which holds again only for a read that still blocks.
+    if ((readPending && held.afterRead) || compositionActive) return;
     // Settled while sending is unavailable: only the reload hold may keep waiting, as for any other send.
     if (!sendable) { if (held.afterRead) heldSend.current = holdSendWhileReloading ? { ...held, afterRead: false } : null; return; }
     submitRef.current(held.afterRead);
