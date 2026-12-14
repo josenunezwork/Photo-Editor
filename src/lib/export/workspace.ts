@@ -96,16 +96,25 @@ export function exportScaleLabel(scale: number): string {
 
 export function suggestedExportSuffix(scale: number): string {
   const safeScale = clampExportScale(scale);
-  const scaleText = safeScale.toFixed(2).replace(/\.00$/, '').replace(/0$/, '');
+  // Four decimals so 0.25 and 0.2525 do not collide on one file name.
+  const scaleText = safeScale.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
 
   // ASCII: this is a filename suffix (`-2x`), not copy.
   return '-' + scaleText + 'x';
 }
 
+/** The two-decimal suffix rows saved before the four-decimal rule; still counts as suggested. */
+function legacySuggestedExportSuffix(scale: number): string {
+  const scaleText = clampExportScale(scale).toFixed(2).replace(/\.00$/, '').replace(/0$/, '');
+
+  return '-' + scaleText + 'x';
+}
+
 export function withExportSizeScale(target: ExportSizeTarget, scale: number, includeSuffix: boolean): ExportSizeTarget {
   const safeScale = clampExportScale(scale);
-  const previousSuggestedSuffix = suggestedExportSuffix(target.scale);
-  const suffix = includeSuffix && (target.suffix.trim().length === 0 || target.suffix === previousSuggestedSuffix)
+  const wasSuggested = target.suffix === suggestedExportSuffix(target.scale)
+    || target.suffix === legacySuggestedExportSuffix(target.scale);
+  const suffix = includeSuffix && (target.suffix.trim().length === 0 || wasSuggested)
     ? suggestedExportSuffix(safeScale)
     : target.suffix;
 
@@ -197,15 +206,26 @@ export function formatExportBytes(bytes: number): string {
     return 'Unknown';
   }
 
-  if (bytes < 1024) {
-    return Math.round(bytes).toString() + ' B';
+  // Units and precision are picked from the rounded value, so 1023.7 B reads
+  // "1.0 KB" rather than "1024 B".
+  const wholeBytes = Math.round(bytes);
+  if (wholeBytes < 1024) {
+    return wholeBytes.toString() + ' B';
   }
 
-  if (bytes < 1024 * 1024) {
-    return (bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0) + ' KB';
+  const kilobytes = roundedExportUnit(bytes / 1024, 1, 0);
+  if (Number(kilobytes) < 1024) {
+    return kilobytes + ' KB';
   }
 
-  return (bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 2 : 1) + ' MB';
+  return roundedExportUnit(bytes / (1024 * 1024), 2, 1) + ' MB';
+}
+
+/** Fixed text with `smallDigits` below 10 and `largeDigits` once the rounded value reaches 10. */
+function roundedExportUnit(value: number, smallDigits: number, largeDigits: number): string {
+  const small = value.toFixed(smallDigits);
+
+  return Number(small) < 10 ? small : value.toFixed(largeDigits);
 }
 
 /** Resolves one name without normalizing away an editable queue row. */
