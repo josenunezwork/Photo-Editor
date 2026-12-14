@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ff8fba973f55ca9f0416d0d7333dade0fadd176e",
-  "editorRevision": "ff8fba973f55ca9f0416d0d7333dade0fadd176e",
+  "qualifiedBase": "a4a8f9356620da4b7cc9821ff76ec8d4c2777f35",
+  "editorRevision": "a4a8f9356620da4b7cc9821ff76ec8d4c2777f35",
   "files": [
     {
       "path": "index.html",
@@ -8541,13 +8541,18 @@
     },
     {
       "path": "src/lib/effect/effectHistoryCopy.ts",
-      "sha256": "847b0e5af3ad4274e3a62d84fa6e70a918244426b9ab7cc447f028ee690c0de6",
-      "bytes": 1301
+      "sha256": "74db1a90e7006802a297b29f9e0156098bd0dddc4be0810e892b88f38e819b7f",
+      "bytes": 2122
     },
     {
       "path": "src/lib/effect/effectMeta.ts",
       "sha256": "6bc9d7e4f233789dabd49fa1ec77feda208c2a65f55488772c6acefb3b9c6f83",
       "bytes": 5754
+    },
+    {
+      "path": "src/lib/effect/effectParamLabels.ts",
+      "sha256": "b8e1b5e0f1a8dd3d75ac1377ef44b32e3f49ff7e3e3ad17a2e37bfdb11469a94",
+      "bytes": 1407
     },
     {
       "path": "src/lib/effect/effectSoloPreview.ts",
@@ -10801,8 +10806,8 @@
     },
     {
       "path": "src/lib/shell/opSearch.ts",
-      "sha256": "aad6ce34720bc4db67b50851248c5d0b25ac711de3bd4cb750ce541ad416bc89",
-      "bytes": 14803
+      "sha256": "f71ad8a97f4654925f6e2e12f3cc6fac1b5b394cdccc75773dd15f6e10244cf8",
+      "bytes": 14960
     },
     {
       "path": "src/lib/shell/paidImageGenerationPreference.ts",
@@ -16621,8 +16626,8 @@
     },
     {
       "path": "src/ui/panels/effect-settings-reuse-lazy/EffectSettingsReuse.tsx",
-      "sha256": "89ca7646794ae35fb561c7e597fdee54581570f61b28f356e45924a369ce990f",
-      "bytes": 19042
+      "sha256": "5e99c8f5f4b1ccbc513e7469fb330fb1cb945658af93cc0e58a10988c6c185ef",
+      "bytes": 19178
     },
     {
       "path": "src/ui/panels/effect-settings-reuse-lazy/effectSettingsReuseApply.ts",
@@ -17011,8 +17016,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "e5d5a64831bbff97ae53761db9c2732a0d31967d9bf5bfb44a15c2f0f20ab0ef",
-      "bytes": 9831
+      "sha256": "fb53a26f3ec7da4fe6cdaf02488b5c7614974f00ee5902fbd6d43d0119ec90ed",
+      "bytes": 9982
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
@@ -17126,8 +17131,8 @@
     },
     {
       "path": "src/ui/panels/properties/effectStackBrowserModel.ts",
-      "sha256": "049f7b5b67b9ebd092ae9c94e9e87c5f3ace002a571b5bec16c1d31c45a9445f",
-      "bytes": 1411
+      "sha256": "5843fa763df89108a71a8408401e1d272a798475a317594a2a76641b8593d812",
+      "bytes": 1534
     },
     {
       "path": "src/ui/panels/properties/effectStackDragModel.ts",
