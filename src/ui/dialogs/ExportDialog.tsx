@@ -33,7 +33,7 @@ import {
   EXPORT_DEEP_COLOR_TOOLTIP,
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
 } from '@/ui/dialogs/exportDeepColorCopy';
-import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, exportPreviewAssetLabel, type ExportPreviewFallbackReason } from './exportPreviewCopy';
+import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, EXPORT_PREVIEW_FILE_SIZE_LABEL, exportPreviewAssetLabel, type ExportPreviewFallbackReason } from './exportPreviewCopy';
 import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
 import { IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
@@ -630,7 +630,7 @@ export function ExportDialog({
       : displayedPreview.status === 'error'
         ? displayedPreview.error ?? 'Export preview unavailable.'
         : displayedPreview.status === 'ready'
-          ? 'Live export preview ready.'
+          ? ''
           : 'Live export preview is idle.');
   const previewAssetLabel = !sourceCurrent ? '' : showNativeRegion ? EXPORT_FLOW_COPY.samplePreview : avifSupportPending
     ? EXPORT_AVIF_PENDING_COPY.previewLabel
@@ -1711,7 +1711,7 @@ export function ExportDialog({
                     data-export-encoded-bytes={displayedPreview.byteSize ?? 'unavailable'}
                     data-export-estimated-bytes={displayedPreview.byteSize === null ? displayedRegionEstimate ?? undefined : undefined}
                   >
-                    <div className="text-[10px] uppercase tracking-normal text-muted">Encoded size</div>
+                    <div className="text-[10px] text-muted">{EXPORT_PREVIEW_FILE_SIZE_LABEL}</div>
                     <div className="numeric mt-1 text-[15px] font-semibold text-primary">
                       {displayedPreview.byteSize === null ? displayedRegionEstimate === null ? '—' : '≈ ' + formatExportBytes(displayedRegionEstimate) : formatExportBytes(displayedPreview.byteSize)}
                     </div>
@@ -1800,7 +1800,7 @@ export function ExportDialog({
                       />
                     </div>
                     {simple || matteHidden ? null : <div className="min-w-0">
-                      <span className="mb-1 block text-[10px] text-muted">Output matte</span>
+                      <span className="mb-1 block text-[10px] text-muted">{EXPORT_FLOW_COPY.background}</span>
                       <ToggleGroup
                         coarse="floor"
                         items={[
@@ -1879,7 +1879,8 @@ export function ExportDialog({
                   <label className="flex items-center justify-between gap-2">
                     <span className="font-semibold uppercase tracking-normal text-muted">{EXPORT_FLOW_COPY.metadata}</span>
                     <select aria-label={EXPORT_FLOW_COPY.metadata} className="focus-ring h-8 rounded border border-border bg-panel px-2 text-primary" value={metadataPolicy} onChange={(event) => setMetadataPolicy(event.currentTarget.value as ExportMetadataPolicy)}>
-                      <option value="keep">{EXPORT_FLOW_COPY.keep}</option>
+                      {/* Keep and Strip location write the same fields; Keep shows only for a saved setting that chose it. */}
+                      {metadataPolicy === 'keep' ? <option value="keep">{EXPORT_FLOW_COPY.keep}</option> : null}
                       <option value="strip-location">{EXPORT_FLOW_COPY.stripLocation}</option>
                       <option value="strip-all">{EXPORT_FLOW_COPY.stripAll}</option>
                     </select>

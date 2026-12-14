@@ -524,7 +524,7 @@ describe('ExportDialog', () => {
     await user.keyboard('{Enter}');
     await selectValue(user, EXPORT_FLOW_COPY.metadata, 'strip-all');
     await selectValue(user, 'Export format', 'png');
-    await selectValue(user, EXPORT_FLOW_COPY.metadata, 'keep');
+    await selectValue(user, EXPORT_FLOW_COPY.metadata, 'strip-location');
     await selectValue(user, 'Export format', 'jpeg');
     expect(width()).toHaveProperty('value', '700');
     expect(metadata()).toHaveProperty('value', 'strip-all');
@@ -1020,9 +1020,9 @@ describe('ExportDialog', () => {
       const user = userEvent.setup({ delay: null });
       renderExportDialog({ initialFormat: 'jpeg' });
 
-      const encoded = await screen.findByRole('img', { name: 'Campaign encoded export preview' });
+      const encoded = await screen.findByRole('img', { name: 'Campaign preview' });
       expect(encoded.getAttribute('src')).toBe('blob:encoded-preview');
-      expect(screen.getByTestId('export-preview-source').textContent).toBe('Encoded export preview');
+      expect(screen.getByTestId('export-preview-source').textContent).toBe('Preview');
 
       await selectValue(user, 'Export format', 'tiff');
       await screen.findByRole('img', { name: 'Campaign ' + EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL.toLocaleLowerCase() });
@@ -2401,7 +2401,7 @@ describe('Export for Web in Essentials', () => {
     expect(footerSummary()).toMatch(new RegExp('^' + fileName + '\\.png$', 'u'));
     expect(footerSummary()).toBe(exportFooterSummary(true, 1, 1, footerSummary() ?? null));
     expect(exportFooterSummary(true, 1, 1, 'a.png')).toBe('a.png');
-    expect(screen.getByText('Encoded size')).toBeTruthy();
+    expect(screen.getByText('File size')).toBeTruthy();
     // PNG has no quality; JPEG does.
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
     for (const hidden of ['Export scope', 'Preview backdrop', 'Source capture', EXPORT_BYTE_LIMIT_COPY.title,

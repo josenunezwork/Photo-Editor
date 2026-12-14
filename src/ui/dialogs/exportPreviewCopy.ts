@@ -10,7 +10,8 @@ export type ExportPreviewFallbackReason = 'too-large' | 'unsupported' | 'error';
 
 export const EXPORT_PREVIEW_LOADING_LABEL = 'Rendering preview…';
 export const EXPORT_PREVIEW_IDLE_LABEL = 'Waiting for preview…';
-export const EXPORT_PREVIEW_ENCODED_LABEL = 'Encoded export preview';
+export const EXPORT_PREVIEW_ENCODED_LABEL = 'Preview';
+export const EXPORT_PREVIEW_FILE_SIZE_LABEL = 'File size';
 export const EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL = 'Source preview — encoded preview is unavailable at this size';
 export const EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL = 'Source preview — this format cannot be displayed by the browser';
 export const EXPORT_PREVIEW_SOURCE_ERROR_LABEL = 'Source preview — encoded preview could not be prepared';
