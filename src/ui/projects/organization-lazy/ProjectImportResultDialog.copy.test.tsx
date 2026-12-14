@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { ProjectImportResultDialog } from './ProjectImportResultDialog';
@@ -43,7 +42,7 @@ it('leads with the added-photo outcome and keeps the folder limit in details', (
   expect(details?.textContent).toContain(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES));
 });
 
-it('shows only the latest report above the grid, hides View Import Results for clean imports, and opens older reports when diagnostics exist', async () => {
+it('shows only the latest report above the grid, hides View Import Results for clean imports, and opens older reports when diagnostics exist', () => {
   const makeReport = (id: number, added: number, skipped: readonly { name: string; reason: string }[] = []) => projectImportResult(id, {
     visit: {}, projectId: 'p', projectCreatedAt: 1, projectName: { text: 'Project', truncated: false }, route: 'files', consumed: false,
   }, { kind: 'returned', summary: { added, total: added + skipped.length, stopped: false, skipped: [...skipped] }, sources: [], scanLimitReached: false });
@@ -71,13 +70,7 @@ it('shows only the latest report above the grid, hides View Import Results for c
     review={{ id: diagnosticLatest.id, projectId: 'p', phase: 'ready', opener: new WeakRef(opener), fallback: null, Body: null }}
     workflow={{ close: vi.fn(), dismiss: vi.fn(), restoreFocus: vi.fn() }} />);
   expect(screen.getByText(COPY.summary(diagnosticLatest))).toBeTruthy();
-  // The shared Select is a Radix listbox: open the trigger and choose the older report's option.
-  Element.prototype.scrollIntoView = () => undefined;
-  Element.prototype.hasPointerCapture = () => false;
-  Element.prototype.releasePointerCapture = () => undefined;
-  await userEvent.click(screen.getByRole('combobox', { name: COPY.chooseResult }));
-  const options = await screen.findAllByRole('option');
-  await userEvent.click(options[options.length - 1]!);
+  fireEvent.change(screen.getByRole('combobox', { name: COPY.chooseResult }), { target: { value: older.id } });
   expect(screen.getByText(COPY.summary(older))).toBeTruthy();
 });
 

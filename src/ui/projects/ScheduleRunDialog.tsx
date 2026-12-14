@@ -16,7 +16,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { createScheduledRunNotifier, scheduledRunNoticeEnvironment } from '@/lib/platform/scheduledRunNotice';
 import { useLibraryStore } from '@/state/libraryStore';
-import { Checkbox, Select } from '@/ui/primitives';
+import { Select } from '@/ui/primitives';
 import { PRIMARY, GHOST, DANGER_GHOST } from './projectButtonStyles';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
 
@@ -192,8 +192,14 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
           <input className="focus-ring h-7 w-full rounded border border-control bg-input px-2 text-primary" type="datetime-local" value={when}
             aria-invalid={at === null ? true : undefined} aria-describedby={at === null && blocked === COPY.timeInvalid ? reasonId : undefined} onChange={event => setWhen(event.currentTarget.value)} />
         </label>
-        <Checkbox checked={catchUp} label={COPY.catchUp} onChange={event => setCatchUp(event.currentTarget.checked)} />
-        {login && openAtLogin !== null ? <Checkbox checked={openAtLogin} label={COPY.openAtLogin} onChange={event => toggleLogin(event.currentTarget.checked)} /> : null}
+        <label className="flex items-start gap-2">
+          <input className="focus-ring mt-0.5 accent-accent" type="checkbox" checked={catchUp} onChange={event => setCatchUp(event.currentTarget.checked)} />
+          <span>{COPY.catchUp}</span>
+        </label>
+        {login && openAtLogin !== null ? <label className="flex items-start gap-2">
+          <input className="focus-ring mt-0.5 accent-accent" type="checkbox" checked={openAtLogin} onChange={event => toggleLogin(event.currentTarget.checked)} />
+          <span>{COPY.openAtLogin}</span>
+        </label> : null}
         {message ? <p className="text-danger" role="alert">{message}</p> : null}
         <div className="flex flex-col items-end gap-1">
           <button className={PRIMARY} type="button" aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? reasonId : undefined}

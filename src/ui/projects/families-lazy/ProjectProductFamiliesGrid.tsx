@@ -27,7 +27,7 @@ import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
 import { PROJECT_BUSY_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
-import { Checkbox, Tooltip } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives';
 import { projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import { customFamilyForPair, groupProductFamilies, type ProductFamilyGroup } from './productFamilies';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
@@ -736,15 +736,14 @@ export function ProjectProductFamiliesGrid({
             <ProjectGridThumbnail photo={photo} preview={null} projectId={projectId} square={square} />
           </button>
           {selectionMode ? (
-            <Checkbox
+            <input
               aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(photo.title)}
               checked={selected}
-              className="absolute left-1.5 top-1.5 z-10"
+              className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent"
               disabled={working}
-              label=""
               onChange={event => onToggleCheckPhoto(photo, (event.nativeEvent as globalThis.MouseEvent).shiftKey, orderedPhotos)}
-              rowClassName="min-h-4"
               tabIndex={accessoryTabIndex}
+              type="checkbox"
             />
           ) : null}
           {flagLabel ? (

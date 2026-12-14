@@ -26,7 +26,6 @@ import {
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON } from './projectMethodsStyles';
 import { FormRow } from './ProjectMethodFormRows';
-import { Slider } from '@/ui/primitives/Slider';
 import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { RgbaView, type RgbaPixels } from './RgbaView';
@@ -382,42 +381,42 @@ export function ProjectMethodLogoControl({
 
               <FormRow label={COPY.logoWidthLabel}>
                 <div className="flex items-center gap-3">
-                  <div className="w-56">
-                    <Slider
-                      disabled={disabled || matchOriginal}
-                      label={COPY.logoWidthLabel}
-                      max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxSizeFraction * 100}
-                      min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minSizeFraction * 100}
-                      onChange={value => onChange({
-                        policy: 'replace',
-                        mark: { ...activeMark, size: Math.round(value * 10) / 1000 },
-                      })}
-                      step={1}
-                      value={widthPercent}
-                      valueText={COPY.logoWidthValue(widthPercent, activeMark.placement === 'canvas-anchor')}
-                    />
-                  </div>
+                  <input
+                    aria-label={COPY.logoWidthLabel}
+                    aria-valuetext={COPY.logoWidthValue(widthPercent, activeMark.placement === 'canvas-anchor')}
+                    className="focus-ring w-56 accent-accent"
+                    disabled={disabled || matchOriginal}
+                    max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxSizeFraction * 100}
+                    min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minSizeFraction * 100}
+                    onChange={event => onChange({
+                      policy: 'replace',
+                      mark: { ...activeMark, size: Math.round(Number(event.currentTarget.value) * 10) / 1000 },
+                    })}
+                    step={1}
+                    type="range"
+                    value={widthPercent}
+                  />
                   <span aria-hidden="true" className="text-[11px] tabular-nums text-secondary">{widthPercent}%</span>
                 </div>
               </FormRow>
 
               <FormRow label={COPY.logoInsetLabel}>
                 <div className="flex items-center gap-3">
-                  <div className="w-56">
-                    <Slider
-                      disabled={disabled || matchOriginal}
-                      label={COPY.logoInsetLabel}
-                      max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction * 100}
-                      min={0}
-                      onChange={value => onChange({
-                        policy: 'replace',
-                        mark: withReplacementMarkInset(activeMark, value / 100),
-                      })}
-                      step={0.5}
-                      value={insetPercent}
-                      valueText={COPY.logoInsetValue(insetPercent, insetPixels)}
-                    />
-                  </div>
+                  <input
+                    aria-label={COPY.logoInsetLabel}
+                    aria-valuetext={COPY.logoInsetValue(insetPercent, insetPixels)}
+                    className="focus-ring w-56 accent-accent"
+                    disabled={disabled || matchOriginal}
+                    max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction * 100}
+                    min={0}
+                    onChange={event => onChange({
+                      policy: 'replace',
+                      mark: withReplacementMarkInset(activeMark, Number(event.currentTarget.value) / 100),
+                    })}
+                    step={0.5}
+                    type="range"
+                    value={insetPercent}
+                  />
                   <span aria-hidden="true" className="whitespace-nowrap text-[11px] tabular-nums text-secondary">{COPY.logoInsetValue(insetPercent, insetPixels)}</span>
                 </div>
               </FormRow>

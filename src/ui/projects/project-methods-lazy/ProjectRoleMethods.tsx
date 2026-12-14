@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Checkbox } from '@/ui/primitives';
 import { ChevronRight, CircleCheck, CirclePause, Download, FolderDown, GalleryThumbnails, Images, Info, Play, Scan, ScanSearch, SquareArrowOutUpRight, TriangleAlert, Type, User, X, type LucideIcon } from 'lucide-react';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -577,13 +576,14 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         <legend className="flex items-center gap-2 text-xs text-secondary"><SamplesGlyph /><Short full={COPY.samples}>{SHORT.samples}</Short>
           <Short full={COPY.samplesPeopleHint} className={`${CHIP} ${CHIP_TONE.plain}`}><Info {...GLYPH} />{SHORT.samplesHint}</Short></legend>
         <div className="grid max-h-40 grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-x-2 overflow-y-auto">
-          {photos.map(photo => <Checkbox key={photo.id} className="min-w-0" rowClassName="min-h-8 min-w-0 text-xs"
-            checked={sampleIds.includes(photo.id)} disabled={sampleIds.length >= 3 && !sampleIds.includes(photo.id)}
-            onChange={event => {
-              setSampleIds(event.target.checked ? [...sampleIds, photo.id] : sampleIds.filter(id => id !== photo.id));
-              setSamples([]); setApproved([]);
-            }}
-            label={<span className="block truncate" title={photo.title}>{photo.title}</span>} />)}
+          {photos.map(photo => <label key={photo.id} className="flex min-h-8 items-center gap-2 text-xs">
+            <input type="checkbox" checked={sampleIds.includes(photo.id)} disabled={sampleIds.length >= 3 && !sampleIds.includes(photo.id)}
+              onChange={event => {
+                setSampleIds(event.target.checked ? [...sampleIds, photo.id] : sampleIds.filter(id => id !== photo.id));
+                setSamples([]); setApproved([]);
+              }} />
+            <span className="truncate" title={photo.title}>{photo.title}</span>
+          </label>)}
         </div>
       </fieldset>
       <button className={`${BUTTON} w-fit`} type="button" disabled={busy || !sampleIds.length} onClick={() => void perform(async signal => {
@@ -601,9 +601,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
           {before ? <figure className="grid gap-0.5"><img alt={COPY.before} className="h-28 w-full object-contain" src={before} /><figcaption aria-hidden="true" className="text-secondary">{COPY.before}</figcaption></figure> : null}
           {after ? <figure className="grid gap-0.5"><img alt={COPY.after} className="h-28 w-full object-contain" src={after} /><figcaption aria-hidden="true" className="text-secondary">{COPY.after}</figcaption></figure> : null}
         </div>
-        {after ? <Checkbox rowClassName="min-h-9" disabled={busy} label={COPY.approve}
+        {after ? <label className="flex min-h-9 items-center gap-2"><input type="checkbox" disabled={busy}
           checked={approved.includes(photo)} onChange={event => setApproved(event.target.checked
-            ? [...approved, photo] : approved.filter(item => item !== photo))} />
+            ? [...approved, photo] : approved.filter(item => item !== photo))} />{COPY.approve}</label>
           : <div className="grid gap-1"><span>{COPY.reasons(photo.confidence.reasons)}</span>
             <button className={BUTTON} type="button" disabled={busy} onClick={() => {
               setSampleIds(sampleIds.filter(id => id !== photo.photoId));

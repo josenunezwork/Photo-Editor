@@ -188,8 +188,6 @@ describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
     );
 
     await waitFor(() => expect(putImageData).toHaveBeenCalledTimes(2));
-    // The saved-version chooser keeps a 44px touch target on coarse pointers.
-    expect(screen.getByRole('combobox', { name: VERSION_REVIEW_COPY.choose }).className).toContain('[@media(pointer:coarse)]:min-h-11');
 
     fireEvent.click(screen.getByRole('button', { name: VERSION_REVIEW_COPY.actualSize }));
     expect(document.querySelector('[data-version-review-zoom-readout]')?.textContent).toBe('100%');
