@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic } from 'lucide-react';
 
 import { DialogButtons, Dialog, DraftNumberInput, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
@@ -63,6 +63,17 @@ export function TextLayerDialog({
   // Focus opens in the Text box: the words are what a new text layer is for, and
   // typing into Name (with "Text" selected) used to rename the layer instead.
   const textBoxRef = useRef<HTMLTextAreaElement>(null);
+  // Why the last typed number moved into its field's range. With onClamp set, the
+  // first Enter on an out-of-range entry shows the kept value and this reason
+  // instead of adding a layer at a size never on screen; the next Enter adds.
+  const [clampNotice, setClampNotice] = useState<string | null>(null);
+  useEffect(() => setClampNotice(null), [open]);
+  const commitWith = (commit: (value: number) => void) => (value: number) => {
+    setClampNotice(null);
+    commit(value);
+  };
+  const noticeOnClamp = (field: string, unit?: string) => (typed: number, committed: number) =>
+    setClampNotice(TEXT_LAYER_DIALOG_COPY.clampNotice(field, typed, committed, unit));
   const hasName = name.trim().length > 0;
   // An empty Text box refuses Add: the placeholder is a hint, never the layer's words.
   const hasText = content.trim().length > 0;
@@ -163,8 +174,8 @@ export function TextLayerDialog({
         </div>
         {/* Draft-then-commit, as in the Image Size fields: a typed value is
             clamped into the field's own range on blur or Enter (min/max alone
-            only hint, so Size 999 or Spacing -500 reached the new layer), and
-            clearing a field restores its previous value instead of 0. The unit
+            only hint, so Size 999 or Spacing -500 reached the new layer), the
+            reason is shown below, and clearing a field restores its previous value instead of 0. The unit
             suffixes stay plain text, so label scrubbing is off. */}
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
           <span className="text-[11px] text-muted">Size</span>
@@ -174,7 +185,8 @@ export function TextLayerDialog({
             max={400}
             min={6}
             scrub={false}
-            onCommit={onFontSizeChange}
+            onClamp={noticeOnClamp('Size', 'px')}
+            onCommit={commitWith(onFontSizeChange)}
             step={1}
             value={fontSize}
           />
@@ -187,7 +199,8 @@ export function TextLayerDialog({
             max={3}
             min={0.5}
             scrub={false}
-            onCommit={onLineHeightChange}
+            onClamp={noticeOnClamp('Line height')}
+            onCommit={commitWith(onLineHeightChange)}
             step={0.05}
             value={Math.round(lineHeight * 100) / 100}
           />
@@ -200,7 +213,8 @@ export function TextLayerDialog({
             max={80}
             min={-20}
             scrub={false}
-            onCommit={onLetterSpacingChange}
+            onClamp={noticeOnClamp(TEXT_LAYER_DIALOG_COPY.letterSpacingRowLabel, 'px')}
+            onCommit={commitWith(onLetterSpacingChange)}
             step={0.5}
             value={Math.round(letterSpacing * 10) / 10}
           />
@@ -217,6 +231,11 @@ export function TextLayerDialog({
             <span className="font-mono text-[11px] uppercase">{color}</span>
           </label>
         </div>
+        {clampNotice ? (
+          <p aria-atomic="true" aria-live="polite" className="numeric text-[11px] leading-4 text-secondary" role="status">
+            {clampNotice}
+          </p>
+        ) : null}
         {/* Why Create is off, readable without hovering; nothing while it is on. */}
         {missingReason ? <p className="text-[11px] text-secondary">{missingReason}</p> : null}
         <DialogButtons

@@ -10,4 +10,7 @@ export const TEXT_METRIC_ENTRY_COPY = {
   applied: (label: string) => `${label} applied.`,
   unchanged: (label: string) => `${label} is unchanged.`,
   cancelled: (label: string) => `${label} entry canceled.`,
+  /** Why a typed number became a different one; same wording as the dialogs' clamp notices. */
+  clamped: (label: string, typed: number, kept: number) =>
+    `${label} set to the ${kept.toLocaleString('en-US')} ${typed > kept ? 'maximum' : 'minimum'}.`,
 } as const;
