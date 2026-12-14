@@ -32,6 +32,34 @@ export function recordedJudgeFrameSizeV1(width: number, height: number): Readonl
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
+/**
+ * The judge frame of a photo, for the per-photo runner: the photo itself up to `maxPixels` (returned as is, so those
+ * outputs stay byte-identical), else a box-filtered copy at `recordedJudgeFrameSizeV1`. Try on's judge frame has the
+ * same size, so both find, count and bind the product on the same frame.
+ */
+export function recordedJudgeFrameV1(photo: RecordedRoleSampleV1): RecordedRoleSampleV1 {
+  const { width: w, height: h } = recordedJudgeFrameSizeV1(photo.width, photo.height);
+  if (w === photo.width && h === photo.height) return photo;
+  const out = new Uint8Array(w * h * 4);
+  const sum = new Float64Array(4);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.floor((y * photo.height) / h), y1 = Math.max(y0 + 1, Math.floor(((y + 1) * photo.height) / h));
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.floor((x * photo.width) / w), x1 = Math.max(x0 + 1, Math.floor(((x + 1) * photo.width) / w));
+      sum.fill(0);
+      for (let yy = y0; yy < y1; yy++) {
+        for (let xx = x0; xx < x1; xx++) {
+          const i = (yy * photo.width + xx) * 4;
+          for (let c = 0; c < 4; c++) sum[c]! += photo.data[i + c]!;
+        }
+      }
+      const n = (x1 - x0) * (y1 - y0);
+      for (let c = 0; c < 4; c++) out[(y * w + x) * 4 + c] = Math.round(sum[c]! / n);
+    }
+  }
+  return { width: w, height: h, data: out };
+}
+
 export const RECORDED_REPLAY_DRAFT_COPY = Object.freeze({
   title: 'Try on 3 photos',
   body: 'Pick up to 3 photos to see what each step would do. Nothing is saved and your open photo does not change.',

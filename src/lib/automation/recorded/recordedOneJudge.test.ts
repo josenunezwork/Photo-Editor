@@ -11,7 +11,7 @@ import { runRecordedProjectBatchV1, type RecordedProjectRasterV1, type RecordedP
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import * as roleAtlas from './recordedRoleAtlas';
 import type { RecordedRoleSampleV1 } from './recordedRoleAtlas';
-import { recordedJudgeFrameSizeV1, recordedReplayDraftPhotoV1 } from './useRecordedReplayDraft';
+import { recordedJudgeFrameSizeV1, recordedJudgeFrameV1, recordedReplayDraftPhotoV1 } from './useRecordedReplayDraft';
 
 type Px = readonly [number, number, number];
 const BACKDROP: Px = [244, 244, 244];
@@ -332,5 +332,59 @@ describe('recordedJudgeFrameSizeV1: the run\'s own analysis frame', () => {
     expect(recordedJudgeFrameSizeV1(1000, 1000)).toEqual({ width: 1000, height: 1000 });
     expect(recordedJudgeFrameSizeV1(2048, 2048)).toEqual({ width: 2048, height: 2048 });
     expect(recordedJudgeFrameSizeV1(4000, 3000)).toEqual({ width: 1024, height: 768 });
+  });
+
+  it('the runner judges a photo up to the limit on the photo itself (same object: outputs unchanged)', () => {
+    const photo = scenes.plain().sample();
+    expect(recordedJudgeFrameV1(photo)).toBe(photo);
+    const huge = paint(2600, 2600, () => BACKDROP);
+    expect(recordedJudgeFrameV1(huge)).toMatchObject({ width: 1024, height: 1024 });
+  });
+});
+
+// Review round 5 (Opus N8): above maxPixels Try on and the per-photo runner decide on the same 1024 px judge frame.
+describe('one judge: review round 5 (photos above the pixel limit)', () => {
+  const W = 2600, k = W / 1000;
+  const big = {
+    cablePair: () => paint(W, W, (x, y) => (((x >= 100 * k && x < 300 * k) || (x >= 700 * k && x < 900 * k)) && y >= 400 * k && y < 600 * k ? PRODUCT
+      : x >= 300 * k && x < 700 * k && y === Math.round(500 * k) ? [150, 150, 150] : BACKDROP)),
+    plain: () => paint(W, W, (x, y) => (x >= 0.3 * W && x < 0.7 * W && y >= 0.25 * W && y < 0.75 * W ? PRODUCT : BACKDROP)),
+    shadowBeside: () => paint(W, W, (x, y) => {
+      if (x >= 0.3 * W && x < 0.6 * W && y >= 0.25 * W && y < 0.75 * W) return PRODUCT;
+      const dx = (x / W - 0.78) / 0.1, dy = (y / W - 0.72) / 0.03;
+      return dx * dx + dy * dy <= 1 ? [150, 150, 150] : BACKDROP;
+    }),
+    pair: () => paint(W, W, (x, y) => ((x >= 0.1 * W && x < 0.4 * W) || (x >= 0.6 * W && x < 0.9 * W)) && y >= 0.3 * W && y < 0.7 * W ? PRODUCT : BACKDROP),
+  };
+  const tryOn = async (auto: RecordedAutomationV1, full: RecordedRoleSampleV1) => (await recordedReplayDraftPhotoV1(auto, { photoId: 'p', name: 'p',
+    pixels: shrink(full, 160), working: shrink(full, 768), judge: shrink(full, 1024), photoSize: { width: full.width, height: full.height } })).steps[0]!.ok;
+
+  it('N8: a 1 px cable lost at 1024 px gives Try on and the runner the same verdict', async () => {
+    const full = big.cablePair();
+    const auto = automation([brighten], [ONE_PRODUCT]);
+    const runner = await runOne(auto, full);
+    expect(runner.row.holds.length === 0).toBe(await tryOn(auto, full));
+  });
+
+  it('Try on, the runner and the role method hold the same big photos', async () => {
+    const auto = automation([brighten], [ONE_PRODUCT]);
+    const program = toProjectRoleMethodProgram(compileRecordedForReplayV1(auto))!;
+    const seen: Record<string, string> = {};
+    for (const name of ['plain', 'shadowBeside', 'pair'] as const) {
+      const full = big[name]();
+      const role = await prepareProjectRoleSample(program, { photoId: name, source: raster(full), peopleChecked: 'clear' });
+      const runner = await runOne(auto, full);
+      seen[name] = [role.raster ? 'ready' : 'held', (await tryOn(auto, full)) ? 'ready' : 'held', runner.row.holds.length === 0 ? 'ready' : 'held'].join(' ');
+    }
+    expect(seen).toEqual({ plain: 'ready ready ready', shadowBeside: 'held held held', pair: 'held held held' });
+  });
+
+  it('a big photo is judged at 1024 but drawn at full size: the product is brightened where it is on the photo', async () => {
+    const full = big.plain();
+    const runner = await runOne(automation([brighten]), full);
+    expect(runner.raster).toMatchObject({ width: W, height: W });
+    const px = (fx: number, fy: number) => { const i = (Math.round(fy * W) * W + Math.round(fx * W)) * 4; return [...runner.raster!.data.slice(i, i + 3)]; };
+    expect(px(0.31, 0.26)).not.toEqual([...PRODUCT]); // just inside the product's corner: brightened
+    expect(px(0.29, 0.24)).toEqual([...BACKDROP]); // just outside: untouched
   });
 });
