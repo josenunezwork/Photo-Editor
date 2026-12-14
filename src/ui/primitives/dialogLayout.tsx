@@ -2,8 +2,9 @@ import { useId } from 'react';
 
 // Everything except the width so wide dialogs (e.g. Export for Web) can supply
 // their own `widthClass` via `dialogSurfaceClass` while sharing canon chrome.
+// One lifted surface (docs/design/dialog-language.md): no border, the shadow ring is its edge.
 const DIALOG_SURFACE_BASE =
-  'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-panel border border-border bg-panel text-primary shadow-2xl shadow-black/50';
+  'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary shadow-dialog';
 
 export const DIALOG_SURFACE_WIDTH_CLASS = 'w-[min(420px,calc(100vw-24px))]';
 
@@ -27,23 +28,67 @@ export function dialogSurfaceClass({
     .join(' ');
 }
 
+/** The header sits on the surface like the body: no grey title bar, no divider. */
 export const DIALOG_HEADER_CLASS =
-  'flex min-h-11 shrink-0 items-center justify-between border-b border-border bg-panel-raised px-3';
+  'flex min-h-11 shrink-0 items-center justify-between px-3';
 
 export const DIALOG_TITLE_CLASS =
   'min-w-0 flex-1 truncate text-[13px] font-medium';
 
+/** Header with a tile and/or subtitle: a little more air, top-aligned close button. */
+export const DIALOG_HEADER_RICH_CLASS =
+  'flex min-h-11 shrink-0 items-center justify-between gap-2 py-3 pl-4 pr-3';
+
+/** The title next to a header tile: 15 px semibold, verb + object. */
+export const DIALOG_RICH_TITLE_CLASS = 'min-w-0 truncate text-[15px] font-semibold leading-5';
+
+export const DIALOG_SUBTITLE_CLASS = 'min-w-0 truncate text-[12px] leading-4 text-secondary';
+
 export const DIALOG_BODY_CLASS = 'min-h-0 overflow-y-auto p-4';
 
+/** The one tinted band; opaque, so a body scrolling under the sticky footer never shows through. */
+const DIALOG_FOOTER_BAND = 'border-t border-hairline bg-dialog-footer px-4 py-3';
+
+/*
+ * The in-body footer cancels the body's bottom padding so the band meets the surface edge.
+ * `!`: a host form with `space-y-*` resets its children's bottom margin with a stronger selector,
+ * which left a strip of surface under the tinted band (invisible while footer and body shared a colour).
+ */
+const DIALOG_IN_BODY_FOOTER_EDGE = '-mx-4 !-mb-4';
+
+/*
+ * Sticky offsets resolve against the body's content box, not its padding box, so `bottom-0` parked the
+ * band 16 px (the body's `p-4`) above the surface edge. `-bottom-4` lets it sit flush on the edge,
+ * at rest and while the body scrolls under it.
+ */
+const DIALOG_IN_BODY_FOOTER_STICK = 'sticky -bottom-4 z-10';
+
 export const DIALOG_FOOTER_CLASS =
-  'sticky bottom-0 z-10 -mx-4 -mb-4 flex shrink-0 justify-end gap-2 border-t border-border bg-panel px-4 py-3';
+  `${DIALOG_IN_BODY_FOOTER_STICK} ${DIALOG_IN_BODY_FOOTER_EDGE} flex shrink-0 justify-end gap-2 ${DIALOG_FOOTER_BAND}`;
 
 /** A footer outside the scrolling body (the Dialog `footer` prop): it never scrolls away. */
 export const DIALOG_PINNED_FOOTER_CLASS =
-  'flex shrink-0 items-center justify-end gap-2 border-t border-border bg-panel px-4 py-3';
+  `flex shrink-0 items-center justify-end gap-2 ${DIALOG_FOOTER_BAND}`;
 
 export const DIALOG_SPLIT_FOOTER_CLASS =
-  'sticky bottom-0 z-10 -mx-4 -mb-4 flex shrink-0 justify-between gap-2 border-t border-border bg-panel px-4 py-3';
+  `${DIALOG_IN_BODY_FOOTER_STICK} ${DIALOG_IN_BODY_FOOTER_EDGE} flex shrink-0 justify-between gap-2 ${DIALOG_FOOTER_BAND}`;
+
+/**
+ * `.dialog-scroll-hint` covers its edge shadows with the old panel colour; on the elevated
+ * surface that would paint grey bands (white surface, light theme). Same layers, surface colour.
+ */
+export const DIALOG_SCROLL_HINT_STYLE = {
+  background: [
+    'linear-gradient(var(--bg-elevated) 30%, transparent) center top / 100% 32px no-repeat local',
+    'linear-gradient(transparent, var(--bg-elevated) 70%) center bottom / 100% 32px no-repeat local',
+    'radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.38), transparent) center top / 100% 14px no-repeat scroll',
+    'radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.38), transparent) center bottom / 100% 14px no-repeat scroll',
+  ].join(', '),
+} as const;
+
+/** Buttons and cards press in; `--motion-fast` collapses under reduced motion. */
+const PRESS_CLASS =
+  'transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98]';
 
 /*
  * Dialog action buttons are 44px for the hand the device actually has, and the
@@ -72,11 +117,19 @@ export const DIALOG_SPLIT_FOOTER_CLASS =
 export const DIALOG_ACTION_HEIGHT_CLASS =
   'min-h-11 md:min-h-8 [@media(pointer:coarse)]:min-h-11';
 
+/** A quiet text button: no border, no fill until hovered. */
 export const DIALOG_CANCEL_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50`;
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-3 text-[12px] font-medium text-secondary ${PRESS_CLASS} hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100`;
+
+/**
+ * The 1 px top-inner highlight and small drop shadow light the one primary from above.
+ * Held off while focus-visible, where the shared focus ring owns the box shadow.
+ */
+export const DIALOG_PRIMARY_LIFT_CLASS =
+  '[&:not(:focus-visible)]:shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_rgba(0,0,0,0.3)]';
 
 export const DIALOG_SUBMIT_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`;
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} ${PRESS_CLASS} hover:bg-action-hover hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
 
 /**
  * Extra classes for a primary action that is unavailable but stays focusable
@@ -84,7 +137,7 @@ export const DIALOG_SUBMIT_BUTTON_CLASS =
  * native disabled state and does not light up on hover.
  */
 const DIALOG_SUBMIT_REASON_CLASS =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0';
+  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
 export function DialogButtons({
   actionLabel,
