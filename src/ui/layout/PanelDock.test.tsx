@@ -82,11 +82,11 @@ describe('Pro dock content reveal', () => {
     // `proPanelDockStackHeight` owns the height once the layer list is measured. Until then an
     // adjustment takes the same unmeasured default as any layer, never a fixed compact stack.
     expect(dock.style.gridTemplateRows).toBe('minmax(290px, 45fr) var(--pro-dock-split-handle-size) minmax(0, 55fr)');
-    expect(screen.getByRole('group', { name: 'Inspector & precision' }).dataset.adjustmentPriority).toBe('true');
+    expect(screen.getByRole('group', { name: 'Inspector and tools' }).dataset.adjustmentPriority).toBe('true');
     cleanup();
     localStorage.setItem('gimpshop:proPanelDockSplit', '63');
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
-    expect(screen.getByRole('group', { name: 'Inspector & precision' }).dataset.adjustmentPriority).toBeUndefined();
+    expect(screen.getByRole('group', { name: 'Inspector and tools' }).dataset.adjustmentPriority).toBeUndefined();
     cleanup();
     useEditorStore.getState().setDocument(null);
     localStorage.removeItem('gimpshop:proPanelDockSplit');
@@ -169,7 +169,7 @@ describe('Pro dock content reveal', () => {
     } });
     localStorage.setItem('gimpshop:proPanelDockSplit', '63');
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
-    expect(screen.getByRole('separator', { name: /Resize Pro dock groups/ }).getAttribute('aria-valuenow')).toBe('63');
+    expect(screen.getByRole('separator', { name: /Resize panel groups/ }).getAttribute('aria-valuenow')).toBe('63');
     expect(reveal).not.toHaveBeenCalled();
     cleanup();
     localStorage.removeItem('gimpshop:proPanelDockSplit');
@@ -464,11 +464,11 @@ describe('PanelDock group scrolling chrome', () => {
       </TooltipProvider>,
     );
 
-    const group = screen.getByRole('group', { name: 'Stack, history & color' });
+    const group = screen.getByRole('group', { name: 'Layers, History and Color' });
     // Layers, History and Color all live here; the latter two stay one header away.
     expect(group.getAttribute('data-pro-dock-group')).toBe('stack');
     expect(document.getElementById(group.getAttribute('aria-describedby') ?? '')?.textContent)
-      .toBe('Keep Layers visible while you tune the Inspector');
+      .toBe('Layers, History and Color stay visible while you use the Inspector');
   });
 
   it('keeps every Pro panel header pinned to the top of its group viewport', () => {

@@ -145,6 +145,9 @@ const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
   color: Palette,
 };
 
+const PRO_DOCK_UPPER_GROUP_LABEL = 'Layers, History and Color';
+const PRO_DOCK_LOWER_GROUP_LABEL = 'Inspector and tools';
+
 function canFocusPanelDockTarget(target: HTMLElement | null | undefined): target is HTMLElement {
   return Boolean(
     target
@@ -670,8 +673,8 @@ export function PanelDock({
       }}
     >
       <ProDockGroup
-        detail="Keep Layers visible while you tune the Inspector"
-        label="Stack, history & color"
+        detail="Layers, History and Color stay visible while you use the Inspector"
+        label={PRO_DOCK_UPPER_GROUP_LABEL}
         name="stack"
         prioritizeAdjustment={prioritizeAdjustment}
       >
@@ -715,16 +718,16 @@ export function PanelDock({
           className="pointer-events-none absolute inset-0 graphite-dock-divider border-y border-strong bg-panel-raised"
         />
         <Tooltip
-          content="Drag to resize the two Pro dock groups. Arrow keys adjust the split."
+          content="Drag to resize. Double-click to reset. Arrow keys adjust."
           side="left"
         >
           <div
-            aria-label={`Resize Pro dock groups, ${effectiveSplitPercent}% stack and ${100 - effectiveSplitPercent}% Inspector`}
+            aria-label={`Resize panel groups: ${effectiveSplitPercent}% ${PRO_DOCK_UPPER_GROUP_LABEL}; ${100 - effectiveSplitPercent}% ${PRO_DOCK_LOWER_GROUP_LABEL}`}
             aria-orientation="horizontal"
             aria-valuemax={PRO_PANEL_DOCK_MAX_SPLIT_PERCENT}
             aria-valuemin={PRO_PANEL_DOCK_MIN_SPLIT_PERCENT}
             aria-valuenow={effectiveSplitPercent}
-            aria-valuetext={`${effectiveSplitPercent}% stack and history, ${100 - effectiveSplitPercent}% Inspector and precision`}
+            aria-valuetext={`${effectiveSplitPercent}% ${PRO_DOCK_UPPER_GROUP_LABEL}; ${100 - effectiveSplitPercent}% ${PRO_DOCK_LOWER_GROUP_LABEL}`}
             className="group focus-ring relative z-10 mx-3 grid h-full touch-none cursor-row-resize place-items-center transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
             data-pro-dock-split-handle="true"
             // The mirror of the dock width handle's gap (see AppShell.tsx). This
@@ -753,8 +756,8 @@ export function PanelDock({
         </Tooltip>
       </div>
       <ProDockGroup
-        detail="Selected-layer controls first; specialist panels stay nearby"
-        label="Inspector & precision"
+        detail="Settings for the selected layer, with other panels below"
+        label={PRO_DOCK_LOWER_GROUP_LABEL}
         name="inspector"
         prioritizeAdjustment={prioritizeAdjustment}
       >
