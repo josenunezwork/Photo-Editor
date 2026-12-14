@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { generalImageMoney } from './generalImageMoney';
 import { generalImageModelMoney } from './generalImageSetupCopy';
 import type { GeneralImageFollowupState, GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
@@ -21,6 +22,7 @@ export function GeneralImageFollowups({
   framed = false,
 }: Readonly<{ session: Followups; keptUndone?: boolean; paidHoldSummary?: string | null; imageSpentMicros?: number | null; framed?: boolean }>) {
   const state: GeneralImageFollowupOfferState = session.snapshot();
+  const strengthDraft = useStrengthDraft(session, state.busy);
   if (!state.count) return null;
   const routeOffered = state.imageRouteAvailable === true;
   const contextual = /\b(remove|erase|clean up)\b/iu.test(state.goal) ? COPY.removal
@@ -48,7 +50,8 @@ export function GeneralImageFollowups({
       </span>)}
     </div>}
     {strengthAvailable ? <label className="grid gap-1 text-[12px] text-primary">{COPY.strength}
-      <input type="range" min={0} max={100} step={1} value={Math.round(state.strength * 100)} disabled={state.busy || state.selected === 0} onChange={event => void session.strength(Number(event.target.value) / 100)} />
+      <input type="range" min={0} max={100} step={1} value={strengthDraft.value ?? Math.round(state.strength * 100)} disabled={(state.busy && strengthDraft.value === null) || state.selected === 0}
+        onChange={event => strengthDraft.change(Number(event.target.value))} onPointerUp={strengthDraft.release} onPointerCancel={strengthDraft.release} onKeyUp={strengthDraft.release} onBlur={strengthDraft.release} />
     </label> : null}
     {routeOffered ? <>
       <GeneralImagePaidHoldDisclosure entry="followup-chips" summary={paidHoldSummary ? ENGINE_COPY.possibleFollowupHold(paidHoldSummary) : null} />
@@ -60,4 +63,34 @@ export function GeneralImageFollowups({
     </> : null}
     {notice ? <p role="status" className="text-[12px] leading-5 text-primary">{notice}</p> : null}
   </section>;
+}
+
+/**
+ * The Strength slider keeps the dragged value locally and sends it once, on release. Sending every tick made the
+ * first tick busy the session, which then ignored the rest and disabled the slider mid-drag, so the value released
+ * at was lost. A release while the session is busy is held and sent when it is free; the draft shows until then.
+ */
+function useStrengthDraft(session: Followups, busy: boolean) {
+  const [value, setValue] = useState(null as number | null);
+  const unsent = useRef(null as number | null);
+  const queued = useRef(null as number | null);
+  const inFlight = useRef(false);
+  const settle = useCallback(() => {
+    if (inFlight.current || session.snapshot().busy) return;
+    const next = queued.current;
+    if (next === null) { if (unsent.current === null) setValue(null); return; }
+    queued.current = null;
+    inFlight.current = true;
+    const done = () => { inFlight.current = false; settle(); };
+    Promise.resolve(session.strength(next / 100)).then(done, done);
+  }, [session]);
+  useEffect(() => { if (!busy) settle(); }, [busy, settle]);
+  const change = useCallback((next: number) => { unsent.current = next; setValue(next); }, []);
+  const release = useCallback(() => {
+    if (unsent.current === null) return;
+    queued.current = unsent.current;
+    unsent.current = null;
+    settle();
+  }, [settle]);
+  return { value, change, release };
 }

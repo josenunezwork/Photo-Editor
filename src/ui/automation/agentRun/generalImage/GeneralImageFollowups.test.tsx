@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import * as React from 'react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { GeneralImageFollowupFailureCause, GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
@@ -163,4 +164,78 @@ it('gives every engine cause a wording or a deliberate silence', () => {
     else { expect(line).toMatch(/^[A-Z][^\n]+\.$/u); expect(line!.length).toBeLessThanOrEqual(200); }
   }
   expect(generalImageFollowupCauseLine(null)).toBeNull();
+});
+
+/** A session whose strength call busies it until the test resolves the call, like the controller's steer. */
+function steering() {
+  let busy = false;
+  const resolvers: Array<() => void> = [];
+  const listeners = new Set<() => void>();
+  const notify = () => act(() => { for (const listener of listeners) listener(); });
+  const strength = vi.fn((_value: number) => { busy = true; return new Promise<void>(resolve => resolvers.push(() => { busy = false; resolve(); })); });
+  const session = steps(2, 2, { snapshot: () => ({ count: 2, selected: 2, strength: 1, busy, notice: null, goal: 'Make it warmer', remainingModelCostMicros: 0, remainingImageCostMicros: 0 }), strength });
+  return {
+    session, strength, listeners,
+    setBusy(next: boolean) { busy = next; notify(); },
+    async resolve() { await act(async () => { resolvers.shift()!(); await Promise.resolve(); }); notify(); },
+  };
+}
+
+function Live({ fake }: Readonly<{ fake: ReturnType<typeof steering> }>) {
+  const [, bump] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => { fake.listeners.add(bump); return () => { fake.listeners.delete(bump); }; }, [fake]);
+  return <GeneralImageFollowups session={fake.session} />;
+}
+
+function drag(slider: HTMLElement, values: number[]) { for (const value of values) fireEvent.change(slider, { target: { value: String(value) } }); }
+
+it('sends only the Strength value released at, once, and shows the draft while dragging', async () => {
+  const fake = steering();
+  render(<Live fake={fake} />);
+  const slider = screen.getByRole('slider') as HTMLInputElement;
+  drag(slider, [99, 70, 40]);
+  expect(fake.strength).not.toHaveBeenCalled();
+  expect(slider.value).toBe('40');
+  fireEvent.pointerUp(slider);
+  fireEvent.blur(slider);
+  expect(fake.strength).toHaveBeenCalledExactlyOnceWith(0.4);
+  fake.setBusy(true);
+  expect(slider.disabled).toBe(false);
+  expect(slider.value).toBe('40');
+  await fake.resolve();
+  expect(fake.strength).toHaveBeenCalledExactlyOnceWith(0.4);
+  expect(slider.value).toBe('100');
+});
+
+it('keeps the slider live through a busy session mid-drag and sends the value released at once it is free', async () => {
+  const fake = steering();
+  render(<Live fake={fake} />);
+  const slider = screen.getByRole('slider') as HTMLInputElement;
+  drag(slider, [99]);
+  fake.setBusy(true);
+  expect(slider.disabled).toBe(false);
+  drag(slider, [70, 40]);
+  fireEvent.keyUp(slider, { key: 'ArrowLeft' });
+  expect(fake.strength).not.toHaveBeenCalled();
+  expect(slider.value).toBe('40');
+  fake.setBusy(false);
+  expect(fake.strength).toHaveBeenCalledExactlyOnceWith(0.4);
+});
+
+it('holds a second drag released during the first call and sends only its latest value after', async () => {
+  const fake = steering();
+  render(<Live fake={fake} />);
+  const slider = screen.getByRole('slider') as HTMLInputElement;
+  drag(slider, [80]);
+  fireEvent.pointerUp(slider);
+  fake.setBusy(true);
+  drag(slider, [99, 70, 40]);
+  fireEvent.pointerUp(slider);
+  expect(fake.strength.mock.calls).toEqual([[0.8]]);
+  await fake.resolve();
+  expect(fake.strength.mock.calls).toEqual([[0.8], [0.4]]);
+  expect(slider.value).toBe('40');
+  await fake.resolve();
+  expect(fake.strength.mock.calls).toEqual([[0.8], [0.4]]);
+  expect(slider.value).toBe('100');
 });
