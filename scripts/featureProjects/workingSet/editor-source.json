@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "34f1e61b26042a1d29b4f2a6b4cdd295aaeb06d5",
-  "editorRevision": "34f1e61b26042a1d29b4f2a6b4cdd295aaeb06d5",
+  "qualifiedBase": "6f77479fd9032398e15f67f38a3944a60c309902",
+  "editorRevision": "6f77479fd9032398e15f67f38a3944a60c309902",
   "files": [
     {
       "path": "index.html",
@@ -11296,8 +11296,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "4d857a964ee8b1118eb5f09dda71bc16215b9751b3aacf582231c00e5b1b85bc",
-      "bytes": 354507
+      "sha256": "8587f7a2fda57a9e1603c924e256082235f433a692e033cf9c036337f793a262",
+      "bytes": 358255
     },
     {
       "path": "src/state/effectDraft.ts",
