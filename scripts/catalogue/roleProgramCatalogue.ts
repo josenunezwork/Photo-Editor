@@ -117,7 +117,10 @@ export async function runRoleProgramCatalogueFiles(
     await mkdir(outDir);
     for (const row of result.photos) {
       const targetName = `${row.photoId.replace(/\.[^.]+$/, '')}-result.png`;
-      const targetPath = join(outDir, targetName);
+      // Only clean, non-outlier photos are published in the output root; held drafts go under needs-check/.
+      const held = row.verdict.state !== 'clean' || row.outlier !== null;
+      if (held) await mkdir(join(outDir, 'needs-check'), { recursive: true });
+      const targetPath = join(outDir, held ? 'needs-check' : '', targetName);
       input.signal?.throwIfAborted();
       await writeFile(targetPath, encodePngBytes(row.raster), { flag: 'wx' });
       writtenFiles.push(targetPath);
