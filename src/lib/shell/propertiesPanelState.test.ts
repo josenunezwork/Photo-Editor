@@ -52,8 +52,8 @@ describe('propertiesPanelEmptyState', () => {
   it('offers document-start actions before anything is open', () => {
     expect(propertiesPanelEmptyState(false)).toEqual({
       actions: [
-        { kind: 'open-file', label: 'Open File' },
-        { kind: 'try-sample', label: 'Try Sample' },
+        { kind: 'open-file', label: 'Open photo' },
+        { kind: 'try-sample', label: 'Try a sample' },
       ],
       body: COPY.propertiesPhotoBody,
       kind: 'open-document',
@@ -77,7 +77,9 @@ describe('propertiesPanelEmptyState', () => {
 describe('layerPositionDisabledReason', () => {
   it('explains unavailable layer positioning states', () => {
     expect(layerPositionDisabledReason(null, 'canvas', false)).toBe('Select a layer first');
-    expect(layerPositionDisabledReason({ locked: false, type: 'group' }, 'canvas', false)).toBe('Select a raster or text layer first');
+    const nonPixelReason = layerPositionDisabledReason({ locked: false, type: 'group' }, 'canvas', false);
+    expect(nonPixelReason).toBe('Select a pixel or text layer first');
+    expect(nonPixelReason).not.toMatch(/raster/i);
     expect(layerPositionDisabledReason({ locked: true, type: 'raster' }, 'canvas', false)).toBe('Unlock the layer to move it');
     expect(layerPositionDisabledReason({ locked: false, type: 'raster' }, 'selection', false)).toBe('Make a selection first');
   });
