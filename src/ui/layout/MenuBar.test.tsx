@@ -1313,9 +1313,9 @@ describe('menu information architecture', () => {
       'Match Color to Layer Below',
       'Surface Blur…',
       'Denoise…',
-      'Retinex…',
-      'Edge-Preserving Smooth (Anisotropic)…',
-      'Total Variation Denoise…',
+      'Even Out Lighting…',
+      'Edge-Preserving Smooth…',
+      'Flatten Noise…',
       'Median Filter…',
       'Equalize',
     ]);
@@ -1325,7 +1325,7 @@ describe('menu information architecture', () => {
       'Superpixel Mosaic…',
       'Low Poly…',
       'Ink Sketch…',
-      'Stipple (Weighted Voronoi)…',
+      'Stipple…',
       'Painterly…',
       'CMYK Halftone…',
       'Crosshatch Sketch…',
@@ -1406,10 +1406,10 @@ describe('menu information architecture', () => {
     ]);
 
     expect(group('Share Details')).toEqual([
-      'Copy Editor Handoff Pack',
-      'Copy Automation Recipe Pack',
-      'Copy LLM Automation Prompt',
-      'Download Automation Recipe Pack',
+      'Copy Full Editor Report',
+      'Copy Recipes',
+      'Copy AI Prompt',
+      'Download Recipes',
       '-',
       'Copy Document Status',
       'Copy History Summary',
@@ -1495,7 +1495,7 @@ describe('menu information architecture', () => {
     renderMenusWithDocument();
 
     const handoff = capturedMenu('Edit').find((item) => item.label === 'Share Details');
-    const pack = handoff?.children?.find((item) => item.label === 'Copy Editor Handoff Pack');
+    const pack = handoff?.children?.find((item) => item.label === 'Copy Full Editor Report');
 
     expect(pack?.shortcut).toBe(SHORTCUTS.copyEditorHandoffPack);
   });
@@ -1965,7 +1965,7 @@ describe('menu tidy: transform reasons, one theme control, one panel submenu', (
     render(<MenuBar />);
     return capturedMenu('Layer').find(item => item.label === 'Transform')!.children!;
   }
-  const transformLabels = ['Reset Layer Transform', 'Flip Layer Horizontal', 'Flip Layer Vertical', 'Rotate Layer 90° CCW', 'Rotate Layer 90° CW'];
+  const transformLabels = ['Reset Layer Transform', 'Flip Layer Horizontal', 'Flip Layer Vertical', 'Rotate Layer 90° Left', 'Rotate Layer 90° Right'];
 
   it('explains unavailable transform rows without the align verb', () => {
     const group = transformRows(createGroupLayer({ id: 'transform-group', name: 'Group', width: 16, height: 12 }));

@@ -314,21 +314,25 @@
             "label": "Share Details",
             "children": [
               {
-                "label": "Copy Editor Handoff Pack",
+                "label": "Copy Full Editor Report",
                 "shortcut": "Shift+Ctrl+H",
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Copy Automation Recipe Pack",
-                "sideEffect": "external"
+                "label": "Copy Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Copy LLM Automation Prompt",
-                "sideEffect": "external"
+                "label": "Copy AI Prompt",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Download Automation Recipe Pack",
-                "sideEffect": "external"
+                "label": "Download Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
                 "label": "-"
@@ -518,7 +522,25 @@
             "opensDialog": true
           }
         ],
-        "label": "Edit"
+        "label": "Edit",
+        "paletteOnly": [
+          {
+            "label": "Copy Editor Handoff Pack",
+            "commandId": "editor.edit.copy-editor-handoff-pack"
+          },
+          {
+            "label": "Copy Automation Recipe Pack",
+            "commandId": "editor.edit.copy-automation-recipe-pack"
+          },
+          {
+            "label": "Copy LLM Automation Prompt",
+            "commandId": "editor.edit.copy-llm-automation-prompt"
+          },
+          {
+            "label": "Download Automation Recipe Pack",
+            "commandId": "editor.edit.download-automation-recipe-pack"
+          }
+        ]
       },
       {
         "items": [
@@ -794,23 +816,25 @@
                 "menuOnly": true
               },
               {
-                "label": "Retinex…",
+                "label": "Even Out Lighting…",
                 "disabled": true,
-                "disabledReason": "Open or create a document first",
+                "disabledReason": "Select a raster layer first",
                 "opensDialog": true,
                 "menuOnly": true
               },
               {
-                "label": "Edge-Preserving Smooth (Anisotropic)…",
+                "label": "Edge-Preserving Smooth…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Total Variation Denoise…",
+                "label": "Flatten Noise…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Median Filter…",
@@ -855,20 +879,21 @@
               {
                 "label": "Ink Sketch…",
                 "disabled": true,
-                "disabledReason": "Open or create a document first",
+                "disabledReason": "Select a raster layer first",
                 "opensDialog": true,
                 "menuOnly": true
               },
               {
-                "label": "Stipple (Weighted Voronoi)…",
+                "label": "Stipple…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Painterly…",
                 "disabled": true,
-                "disabledReason": "Open or create a document first",
+                "disabledReason": "Select a raster layer first",
                 "opensDialog": true,
                 "menuOnly": true
               },
@@ -920,10 +945,28 @@
             "commandId": "editor.image.retinex-msrcr"
           },
           {
+            "label": "Edge-Preserving Smooth (Anisotropic)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.edge-preserving-smooth-anisotropic"
+          },
+          {
+            "label": "Total Variation Denoise",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.total-variation-denoise"
+          },
+          {
             "label": "Ink Sketch (XDoG)",
             "disabled": true,
             "disabledReason": "Select a raster layer first",
             "commandId": "editor.image.ink-sketch-xdog"
+          },
+          {
+            "label": "Stipple (Weighted Voronoi)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.stipple-weighted-voronoi"
           },
           {
             "label": "Painterly (Anisotropic Kuwahara)",
@@ -1215,14 +1258,16 @@
                 "disabledReason": "Open or create a document first"
               },
               {
-                "label": "Rotate Layer 90° CCW",
+                "label": "Rotate Layer 90° Left",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Rotate Layer 90° CW",
+                "label": "Rotate Layer 90° Right",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               }
             ]
           },
@@ -1705,6 +1750,18 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.layer.stamp-visible"
+          },
+          {
+            "label": "Rotate Layer 90° CCW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.rotate-layer-90-ccw"
+          },
+          {
+            "label": "Rotate Layer 90° CW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.rotate-layer-90-cw"
           },
           {
             "label": "Center Text in Canvas",
@@ -2480,24 +2537,29 @@
                 "commandId": "editor.window.agent-run"
               },
               {
-                "label": "Open Automation Panel in Pro Workspace",
-                "commandId": "editor.window.toggle-automation-panel"
+                "label": "Open Automation in Pro",
+                "commandId": "editor.window.toggle-automation-panel",
+                "menuOnly": true
               },
               {
-                "label": "Open Scopes Panel in Pro Workspace",
-                "commandId": "editor.window.toggle-scopes-panel"
+                "label": "Open Scopes in Pro",
+                "commandId": "editor.window.toggle-scopes-panel",
+                "menuOnly": true
               },
               {
-                "label": "Open Navigator Panel in Pro Workspace",
-                "commandId": "editor.window.toggle-navigator-panel"
+                "label": "Open Navigator in Pro",
+                "commandId": "editor.window.toggle-navigator-panel",
+                "menuOnly": true
               },
               {
-                "label": "Open Channels Panel in Pro Workspace",
-                "commandId": "editor.window.toggle-channels-panel"
+                "label": "Open Channels in Pro",
+                "commandId": "editor.window.toggle-channels-panel",
+                "menuOnly": true
               },
               {
-                "label": "Open Project Panel in Pro Workspace",
-                "commandId": "editor.window.toggle-project-panel"
+                "label": "Open Project in Pro",
+                "commandId": "editor.window.toggle-project-panel",
+                "menuOnly": true
               }
             ]
           },
@@ -2525,24 +2587,28 @@
                 "sideEffect": "view"
               },
               {
-                "label": "Go to Scopes Panel in Pro Workspace",
+                "label": "Go to Scopes in Pro",
                 "commandId": "editor.window.go-to-scopes-panel",
-                "sideEffect": "view"
+                "sideEffect": "view",
+                "menuOnly": true
               },
               {
-                "label": "Go to Navigator Panel in Pro Workspace",
+                "label": "Go to Navigator in Pro",
                 "commandId": "editor.window.go-to-navigator-panel",
-                "sideEffect": "view"
+                "sideEffect": "view",
+                "menuOnly": true
               },
               {
-                "label": "Go to Channels Panel in Pro Workspace",
+                "label": "Go to Channels in Pro",
                 "commandId": "editor.window.go-to-channels-panel",
-                "sideEffect": "view"
+                "sideEffect": "view",
+                "menuOnly": true
               },
               {
-                "label": "Go to Project Panel in Pro Workspace",
+                "label": "Go to Project in Pro",
                 "commandId": "editor.window.go-to-project-panel",
-                "sideEffect": "view"
+                "sideEffect": "view",
+                "menuOnly": true
               }
             ]
           },
@@ -2954,21 +3020,25 @@
             "label": "Share Details",
             "children": [
               {
-                "label": "Copy Editor Handoff Pack",
+                "label": "Copy Full Editor Report",
                 "shortcut": "Shift+Ctrl+H",
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Copy Automation Recipe Pack",
-                "sideEffect": "external"
+                "label": "Copy Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Copy LLM Automation Prompt",
-                "sideEffect": "external"
+                "label": "Copy AI Prompt",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Download Automation Recipe Pack",
-                "sideEffect": "external"
+                "label": "Download Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
                 "label": "-"
@@ -3158,7 +3228,25 @@
             "opensDialog": true
           }
         ],
-        "label": "Edit"
+        "label": "Edit",
+        "paletteOnly": [
+          {
+            "label": "Copy Editor Handoff Pack",
+            "commandId": "editor.edit.copy-editor-handoff-pack"
+          },
+          {
+            "label": "Copy Automation Recipe Pack",
+            "commandId": "editor.edit.copy-automation-recipe-pack"
+          },
+          {
+            "label": "Copy LLM Automation Prompt",
+            "commandId": "editor.edit.copy-llm-automation-prompt"
+          },
+          {
+            "label": "Download Automation Recipe Pack",
+            "commandId": "editor.edit.download-automation-recipe-pack"
+          }
+        ]
       },
       {
         "items": [
@@ -3434,23 +3522,25 @@
                 "menuOnly": true
               },
               {
-                "label": "Retinex…",
+                "label": "Even Out Lighting…",
                 "disabled": true,
-                "disabledReason": "Open or create a document first",
+                "disabledReason": "Select a raster layer first",
                 "opensDialog": true,
                 "menuOnly": true
               },
               {
-                "label": "Edge-Preserving Smooth (Anisotropic)…",
+                "label": "Edge-Preserving Smooth…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Total Variation Denoise…",
+                "label": "Flatten Noise…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Median Filter…",
@@ -3495,20 +3585,21 @@
               {
                 "label": "Ink Sketch…",
                 "disabled": true,
-                "disabledReason": "Open or create a document first",
+                "disabledReason": "Select a raster layer first",
                 "opensDialog": true,
                 "menuOnly": true
               },
               {
-                "label": "Stipple (Weighted Voronoi)…",
+                "label": "Stipple…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Painterly…",
                 "disabled": true,
-                "disabledReason": "Open or create a document first",
+                "disabledReason": "Select a raster layer first",
                 "opensDialog": true,
                 "menuOnly": true
               },
@@ -3572,10 +3663,28 @@
             "commandId": "editor.image.retinex-msrcr"
           },
           {
+            "label": "Edge-Preserving Smooth (Anisotropic)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.edge-preserving-smooth-anisotropic"
+          },
+          {
+            "label": "Total Variation Denoise",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.total-variation-denoise"
+          },
+          {
             "label": "Ink Sketch (XDoG)",
             "disabled": true,
             "disabledReason": "Select a raster layer first",
             "commandId": "editor.image.ink-sketch-xdog"
+          },
+          {
+            "label": "Stipple (Weighted Voronoi)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.stipple-weighted-voronoi"
           },
           {
             "label": "Painterly (Anisotropic Kuwahara)",
@@ -3860,14 +3969,16 @@
                 "disabledReason": "Open or create a document first"
               },
               {
-                "label": "Rotate Layer 90° CCW",
+                "label": "Rotate Layer 90° Left",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Rotate Layer 90° CW",
+                "label": "Rotate Layer 90° Right",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               }
             ]
           },
@@ -4534,7 +4645,21 @@
             ]
           }
         ],
-        "label": "Layer"
+        "label": "Layer",
+        "paletteOnly": [
+          {
+            "label": "Rotate Layer 90° CCW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.rotate-layer-90-ccw"
+          },
+          {
+            "label": "Rotate Layer 90° CW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.rotate-layer-90-cw"
+          }
+        ]
       },
       {
         "items": [
@@ -5610,21 +5735,25 @@
             "label": "Share Details",
             "children": [
               {
-                "label": "Copy Editor Handoff Pack",
+                "label": "Copy Full Editor Report",
                 "shortcut": "Shift+Ctrl+H",
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Copy Automation Recipe Pack",
-                "sideEffect": "external"
+                "label": "Copy Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Copy LLM Automation Prompt",
-                "sideEffect": "external"
+                "label": "Copy AI Prompt",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Download Automation Recipe Pack",
-                "sideEffect": "external"
+                "label": "Download Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
                 "label": "-"
@@ -5814,7 +5943,25 @@
             "opensDialog": true
           }
         ],
-        "label": "Edit"
+        "label": "Edit",
+        "paletteOnly": [
+          {
+            "label": "Copy Editor Handoff Pack",
+            "commandId": "editor.edit.copy-editor-handoff-pack"
+          },
+          {
+            "label": "Copy Automation Recipe Pack",
+            "commandId": "editor.edit.copy-automation-recipe-pack"
+          },
+          {
+            "label": "Copy LLM Automation Prompt",
+            "commandId": "editor.edit.copy-llm-automation-prompt"
+          },
+          {
+            "label": "Download Automation Recipe Pack",
+            "commandId": "editor.edit.download-automation-recipe-pack"
+          }
+        ]
       },
       {
         "items": [
@@ -6081,23 +6228,25 @@
                 "menuOnly": true
               },
               {
-                "label": "Retinex…",
+                "label": "Even Out Lighting…",
                 "disabled": true,
-                "disabledReason": "Select a layer first",
+                "disabledReason": "Select a raster layer first",
                 "opensDialog": true,
                 "menuOnly": true
               },
               {
-                "label": "Edge-Preserving Smooth (Anisotropic)…",
+                "label": "Edge-Preserving Smooth…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Total Variation Denoise…",
+                "label": "Flatten Noise…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Median Filter…",
@@ -6142,20 +6291,21 @@
               {
                 "label": "Ink Sketch…",
                 "disabled": true,
-                "disabledReason": "Select a layer first",
+                "disabledReason": "Select a raster layer first",
                 "opensDialog": true,
                 "menuOnly": true
               },
               {
-                "label": "Stipple (Weighted Voronoi)…",
+                "label": "Stipple…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Painterly…",
                 "disabled": true,
-                "disabledReason": "Select a layer first",
+                "disabledReason": "Select a raster layer first",
                 "opensDialog": true,
                 "menuOnly": true
               },
@@ -6219,10 +6369,28 @@
             "commandId": "editor.image.retinex-msrcr"
           },
           {
+            "label": "Edge-Preserving Smooth (Anisotropic)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.edge-preserving-smooth-anisotropic"
+          },
+          {
+            "label": "Total Variation Denoise",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.total-variation-denoise"
+          },
+          {
             "label": "Ink Sketch (XDoG)",
             "disabled": true,
             "disabledReason": "Select a raster layer first",
             "commandId": "editor.image.ink-sketch-xdog"
+          },
+          {
+            "label": "Stipple (Weighted Voronoi)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.stipple-weighted-voronoi"
           },
           {
             "label": "Painterly (Anisotropic Kuwahara)",
@@ -6498,14 +6666,16 @@
                 "disabledReason": "Select a raster or text layer first"
               },
               {
-                "label": "Rotate Layer 90° CCW",
+                "label": "Rotate Layer 90° Left",
                 "disabled": true,
-                "disabledReason": "Select a raster or text layer first"
+                "disabledReason": "Select a raster or text layer first",
+                "menuOnly": true
               },
               {
-                "label": "Rotate Layer 90° CW",
+                "label": "Rotate Layer 90° Right",
                 "disabled": true,
-                "disabledReason": "Select a raster or text layer first"
+                "disabledReason": "Select a raster or text layer first",
+                "menuOnly": true
               }
             ]
           },
@@ -7172,7 +7342,21 @@
             ]
           }
         ],
-        "label": "Layer"
+        "label": "Layer",
+        "paletteOnly": [
+          {
+            "label": "Rotate Layer 90° CCW",
+            "disabled": true,
+            "disabledReason": "Select a raster or text layer first",
+            "commandId": "editor.layer.rotate-layer-90-ccw"
+          },
+          {
+            "label": "Rotate Layer 90° CW",
+            "disabled": true,
+            "disabledReason": "Select a raster or text layer first",
+            "commandId": "editor.layer.rotate-layer-90-cw"
+          }
+        ]
       },
       {
         "items": [

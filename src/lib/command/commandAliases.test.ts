@@ -624,3 +624,17 @@ describe('mask requests follow the active layer', () => {
     expect(rankPaletteCommands(commands(true), query, 1)[0]?.command.title).toBe(title);
   });
 });
+
+describe('plain menu labels stay searchable under the registered titles', () => {
+  // The menu shows the plain words; the palette row keeps the registered title, so the plain words live in its keywords.
+  it.each([
+    ['Copy Editor Handoff Pack', 'copy full editor report'],
+    ['Copy Automation Recipe Pack', 'copy recipes'],
+    ['Copy LLM Automation Prompt', 'copy ai prompt'],
+    ['Download Automation Recipe Pack', 'download recipes'],
+    ['Retinex (MSRCR)', 'even out lighting'],
+    ['Total Variation Denoise', 'flatten noise'],
+  ])('%s carries "%s"', (title, words) => {
+    expect(commandAliasKeywords(title)).toContain(words);
+  });
+});
