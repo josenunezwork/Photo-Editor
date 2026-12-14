@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e50f9a121567aa57d28f61eccb99dfc92c18a484",
-  "editorRevision": "e50f9a121567aa57d28f61eccb99dfc92c18a484",
+  "qualifiedBase": "8a89cd30a2ccdf58e06c438d02a79e46610cf724",
+  "editorRevision": "8a89cd30a2ccdf58e06c438d02a79e46610cf724",
   "files": [
     {
       "path": "index.html",
@@ -11471,8 +11471,8 @@
     },
     {
       "path": "src/theme/tokens.css",
-      "sha256": "e6be9e9d237b9651654c7ef4068c10c9822b8f888f2f1dd14ef03c000ba410cd",
-      "bytes": 7940
+      "sha256": "f9dc15eeffcb1ed6f3b1f3089a7883789bffccb4373edd4f0070fb6a4ca18523",
+      "bytes": 9098
     },
     {
       "path": "src/tools/autoStraighten.ts",
@@ -11816,8 +11816,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx",
-      "sha256": "86ffeddd826f3e9a9ce9df5d11993c7788e3b230c097bb4406ca6ef524b98174",
-      "bytes": 23458
+      "sha256": "987428ddd7495bc654b827bc2d34cbf9d0d9124145b231bf1841911a8d79722e",
+      "bytes": 24673
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx",
@@ -15456,8 +15456,8 @@
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.tsx",
-      "sha256": "7fa42988b1881dd3e4e2171ac251dadba05cfe80747d68e259ca3631986ca95a",
-      "bytes": 9620
+      "sha256": "bb3646e361cc8591961820c2a8adf037569f752b2735ba5aad78b35eca265740",
+      "bytes": 9822
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
@@ -16506,8 +16506,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "ae26d228fba34cc353932a619997ef55e825fbe05af1d3fa1f148db9010f3f50",
-      "bytes": 179697
+      "sha256": "ae232225b9fb88c473040dccf262e5790457f691f95167ad5843e281c202232e",
+      "bytes": 180104
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -19686,8 +19686,8 @@
     },
     {
       "path": "tailwind.config.js",
-      "sha256": "88f033a7f2ce067bbd4d14e9305c77642eb8fc05464f8dea67f3dd394db08eb1",
-      "bytes": 6267
+      "sha256": "4fc1333d31d496ea75dc2acc4418999b20ea919e7bea03896af313bdf17783d0",
+      "bytes": 6814
     },
     {
       "path": "tsconfig.json",
