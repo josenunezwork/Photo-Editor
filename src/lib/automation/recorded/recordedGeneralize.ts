@@ -145,6 +145,20 @@ export function ruleSelectionCanvasBoxV1(selection: RecordedSelectionSummaryV1):
   return decided(canvasBox(selection.bbox));
 }
 
+/** The background: the backdrop role, or everything but the product. */
+function isBackgroundBinding(binding: RecordedBindingV1): boolean {
+  if (binding.kind !== 'role') return false;
+  const where = binding.where as RoleMatteExpr;
+  if ('role' in where) return where.role === 'backdrop' && where.selection === undefined;
+  return 'not' in where && 'role' in where.not && where.not.role === 'subject' && where.not.selection === undefined;
+}
+
+/** A canvas box whose edges reach every side of the frame (within `insideEpsilon`). */
+function spansCanvas(bbox: RecordedCanvasBoxV1): boolean {
+  const eps = RECORDED_GENERALIZE_THRESHOLDS.insideEpsilon;
+  return bbox.x0 <= eps && bbox.y0 <= eps && bbox.x1 >= 1 - eps && bbox.y1 >= 1 - eps;
+}
+
 /** A role the selection mostly covers is offered as another place (never chosen on device). */
 const ALTERNATIVE_ROLE_IOU = 0.5;
 
@@ -165,7 +179,12 @@ function withAlternatives(result: RecordedRuleResultV1, selection: RecordedSelec
     .map((entry): RecordedBindingV1 => ({ kind: 'role', where: roleRef(entry.role, 'one') }));
   const inside = ruleSelectionInsideSubjectV1(selection, context);
   const wholePhoto: RecordedBindingV1 = { kind: 'role', where: { role: 'full-frame' } };
-  const options = [result.binding, ...(inside ? [inside.binding] : []), canvasBox(selection.bbox), ...roles, ...ones, wholePhoto];
+  // A selection that is the background (rec-bgplace) is never offered the whole canvas: its box spans the frame, so
+  // "the same spot" and "the whole photo" would both brighten the product too.
+  const background = isBackgroundBinding(result.binding);
+  const box = canvasBox(selection.bbox);
+  const options = [result.binding, ...(inside ? [inside.binding] : []), ...(background && spansCanvas(selection.bbox) ? [] : [box]),
+    ...roles, ...ones, ...(background ? [] : [wholePhoto])];
   const seen = new Set<string>();
   const candidates = options.filter((binding) => {
     const key = JSON.stringify(binding);
