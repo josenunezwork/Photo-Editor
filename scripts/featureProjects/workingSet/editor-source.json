@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "998b294fd21178f14db79ccf24b6552e71f9d090",
-  "editorRevision": "998b294fd21178f14db79ccf24b6552e71f9d090",
+  "qualifiedBase": "afee987b33f0593dff27401cb6818cf007442ab7",
+  "editorRevision": "afee987b33f0593dff27401cb6818cf007442ab7",
   "files": [
     {
       "path": "index.html",
@@ -6406,8 +6406,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/projectMethodSynthesis.ts",
-      "sha256": "4a2d91e73c95c6744b9372b0ac5edde62462623bb649432f748ebedc9f56465a",
-      "bytes": 21240
+      "sha256": "c27f21661827b426fba25336e89371e26243259b63ffc0ccb51bb5c311d76f7c",
+      "bytes": 21248
     },
     {
       "path": "src/lib/automation/generalImage/projectRoleBatch.ts",
@@ -7906,8 +7906,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedGeneralize.ts",
-      "sha256": "a5abf69e35c054532f57b5dd49afa9a3ac8832e341d6d9c1ff99cc0a69d92852",
-      "bytes": 26735
+      "sha256": "684bb91d94c18b44dd75f4216ec61a2a6ec2014aa62d93bf8b67598e42d325cd",
+      "bytes": 28181
     },
     {
       "path": "src/lib/automation/recorded/recordedModelCompile.ts",
@@ -7931,8 +7931,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedRoleAtlas.ts",
-      "sha256": "3e7a2bdbcf03b86e125dd835c1f934edd06ee5aac864dbe7482b01ebc9e6b32e",
-      "bytes": 18592
+      "sha256": "0f5d204059a2ae881112148696cb6b194ee37a01a4ec8d29c1f0ccac90bd0d4f",
+      "bytes": 19631
     },
     {
       "path": "src/lib/automation/recorded/recordedSteer.ts",
@@ -17396,8 +17396,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx",
-      "sha256": "3d793ce9458dba141704bcb16bb9725dc299e3bcd7e81177c6eb9ba34c0aad78",
-      "bytes": 7050
+      "sha256": "bea86187a85c0be6276fdd243dddf078b1dd366800f4e8a3db6fb2d59406c268",
+      "bytes": 7443
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationSheet.tsx",
