@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2df26c93a2d8399a341dd0cc1dcc476ae601eba0",
-  "editorRevision": "2df26c93a2d8399a341dd0cc1dcc476ae601eba0",
+  "qualifiedBase": "93dbd2900f65e14d300d127c934f03bfa301eb28",
+  "editorRevision": "93dbd2900f65e14d300d127c934f03bfa301eb28",
   "files": [
     {
       "path": "index.html",
@@ -14096,8 +14096,8 @@
     },
     {
       "path": "src/ui/canvas/document-close-review-lazy/documentCloseReviewCopy.ts",
-      "sha256": "6938a8da5fc7a9367085cab95f801fbc89abc34132641fa64a370da63fcc4229",
-      "bytes": 4344
+      "sha256": "747131f0c95e42a9aaf0d0a3f4fbcad2eb72648253f8aee1383db99410cfae37",
+      "bytes": 4308
     },
     {
       "path": "src/ui/canvas/document-close-review-lazy/documentCloseReviewModel.ts",
@@ -18876,8 +18876,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodTeachStepCopy.ts",
-      "sha256": "4ea0250a4fde0bdcda7cde64c500d660dbdba65af75dab8b9dea4b28de1ad2be",
-      "bytes": 13885
+      "sha256": "ed21e66ca4f6f7b38221a5d38e0d76fb7befa2438575cc42fefa79808c22c0ae",
+      "bytes": 14046
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodTeachStepFlow.ts",
@@ -18986,8 +18986,8 @@
     },
     {
       "path": "src/ui/projects/projectCollectionAppendCopy.ts",
-      "sha256": "a8031e658581c965626e8f26f9ac24502b55cbda6db783dce97ae0ac891c7b9c",
-      "bytes": 4052
+      "sha256": "950738448f4812138c5155ffdd6c50e858aa1c76820ce6d735efb7dcfca22323",
+      "bytes": 3918
     },
     {
       "path": "src/ui/projects/projectCollectionSaveState.ts",
@@ -19231,8 +19231,8 @@
     },
     {
       "path": "src/ui/projects/projectSubsetCopy.ts",
-      "sha256": "c8ec525dc5371c5c8aa7b39e6b990368078c49db9039e320d12ea0a4d35041e2",
-      "bytes": 2087
+      "sha256": "ab355170b4fbfea4a181ea98d13905951bfa2260def47d6d3d7bbbf438e2c42d",
+      "bytes": 2018
     },
     {
       "path": "src/ui/projects/projectTileCullCopy.ts",
