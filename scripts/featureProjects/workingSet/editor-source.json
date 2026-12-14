@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3db16ed43d5829602c8d4adebae28f625769a20f",
-  "editorRevision": "3db16ed43d5829602c8d4adebae28f625769a20f",
+  "qualifiedBase": "d4ffaa4ab7cb9fcc08bc4c07b5656656e45d2235",
+  "editorRevision": "d4ffaa4ab7cb9fcc08bc4c07b5656656e45d2235",
   "files": [
     {
       "path": "index.html",
@@ -9881,8 +9881,8 @@
     },
     {
       "path": "src/lib/pixelOps/clahe.ts",
-      "sha256": "c90bd3e3d171d47799a9063eaace4101bf33e04640af9f81069d01117a897d89",
-      "bytes": 6902
+      "sha256": "46de421cb8b8e98310367d9be6af933fd326ce5b5bde0247a6aaf5991ffa1854",
+      "bytes": 7343
     },
     {
       "path": "src/lib/pixelOps/connectedComponents.ts",
@@ -11336,8 +11336,8 @@
     },
     {
       "path": "src/state/libraryStore.ts",
-      "sha256": "85a76f057255f539f3da2011a0d663989006eaab18c22a128b7059221806c80b",
-      "bytes": 72245
+      "sha256": "b1c2dba1cc0263c3a22dde7fca2689008bbe3d22e946284aa0a0d820047cd2f8",
+      "bytes": 73661
     },
     {
       "path": "src/state/projectPhotoKeepHistory.ts",
