@@ -67,7 +67,7 @@ vi.mock('@/ui/primitives', async (importOriginal) => ({
 }));
 
 import { SHORTCUTS, TOOL_LABELS } from '@/lib/shell/keymap';
-import { DIRECT_SELECT_LAYER_REQUIRED_HINT } from '@/lib/shell/toolHints';
+import { DIRECT_SELECT_LAYER_REQUIRED_HINT, toolHintText } from '@/lib/shell/toolHints';
 import {
   DEFAULT_BACKGROUND_COLOR,
   DEFAULT_FOREGROUND_COLOR,
@@ -146,12 +146,37 @@ describe('Toolbar', () => {
     expect(toolbar.closest('aside')?.getAttribute('data-document-state')).toBe('empty');
 
     const brush = screen.getByRole('button', {
-      name: 'Brush tool, shortcut B. Open or create a document to use this tool.',
+      name: 'Brush tool, shortcut B. ' + TOOLBAR_COPY.noDocument,
     });
     expect(brush.getAttribute('aria-disabled')).toBe('true');
     expect(brush.getAttribute('aria-keyshortcuts')).toBe('B');
     await user.click(brush);
     expect(useEditorStore.getState().activeTool).toBe('move');
+  });
+
+  it('spells the no-document reason once, in the status line\'s own words', () => {
+    render(<Toolbar />);
+
+    // One sentence for the status hint, every tool's name and the More menu.
+    expect(TOOLBAR_COPY.noDocument).toBe(toolHintText('brush', { activeLayer: null, editingMask: false, hasDocument: false, hasSelection: false }));
+    const brush = screen.getByRole('button', { name: /^Brush tool, shortcut B\./ });
+    expect(brush.getAttribute('aria-label')?.endsWith('. ' + TOOLBAR_COPY.noDocument)).toBe(true);
+  });
+
+  it('explains the disabled More tools trigger in its visible tooltip, not only to screen readers', () => {
+    useEditorStore.setState({ experienceMode: 'essentials' });
+    render(<Toolbar />);
+
+    const moreTooltip = screen.getAllByRole('tooltip').find((tooltip) => (
+      tooltip.textContent?.startsWith('More tools') ?? false
+    ));
+    expect(moreTooltip?.textContent).toContain(TOOLBAR_COPY.noDocument);
+    expect(moreTooltip?.textContent).not.toContain(TOOLBAR_COPY.moreToolsSummary(MORE_TOOL_IDS.length));
+
+    const disabledTrigger = screen.getAllByRole('button').find((button) => (
+      button.getAttribute('aria-disabled') === 'true' && (button.getAttribute('aria-label')?.startsWith('More tools') ?? false)
+    ));
+    expect(disabledTrigger?.getAttribute('aria-label')).toBe('More tools. ' + TOOLBAR_COPY.noDocument);
   });
 
   it('activates tools by click and by the vertical roving keyboard pattern', async () => {
@@ -338,6 +363,12 @@ describe('Toolbar', () => {
 
     const previous = screen.getByRole('button', { name: TOOLBAR_COPY.previous });
     const next = screen.getByRole('button', { name: TOOLBAR_COPY.next });
+    // Like every other rail control, the chevrons explain themselves with Tooltip, not the native title.
+    expect(previous.getAttribute('title')).toBeNull();
+    expect(next.getAttribute('title')).toBeNull();
+    expect(screen.getAllByRole('tooltip').map((tooltip) => tooltip.textContent)).toEqual(
+      expect.arrayContaining([TOOLBAR_COPY.previous, TOOLBAR_COPY.next]),
+    );
     expect((previous as HTMLButtonElement).disabled).toBe(true);
     expect((next as HTMLButtonElement).disabled).toBe(false);
     expect(toolbar.getAttribute('aria-describedby')).not.toBeNull();
@@ -481,7 +512,7 @@ describe('Toolbar', () => {
     ))).toHaveLength(TOOL_IDS.length);
   });
 
-  it('counts the specialist tools the More menu hides instead of naming five of them', () => {
+  it('counts the tools the More menu hides instead of naming five of them', () => {
     useEditorStore.setState({
       document: createBlankDocument(64, 48, 'More tools inventory'),
       experienceMode: 'essentials',

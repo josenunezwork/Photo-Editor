@@ -129,7 +129,7 @@ Each tool button announces itself as *"<Tool> tool, shortcut <key>"* — for exa
 shortcut B* — and carries `aria-keyshortcuts` with both the Meta and Control forms of any primary
 chord, so a screen reader announces the right modifier regardless of platform. With no document
 open the buttons are marked `aria-disabled` and the name gains a reason:
-*…. Open or create a document to use this tool.*
+*…. Open, paste, or create a document to start editing.*
 
 The arrow keys are claimed by the toolbar while you are roving it, specifically so they cannot also
 nudge the active layer behind you.
