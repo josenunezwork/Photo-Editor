@@ -60,6 +60,8 @@ interface SelectProps {
    * would have to guess which element they got.
    */
   triggerRef?: Ref<HTMLButtonElement>;
+  /** The id of a line that explains this control; it joins the trigger's `aria-describedby`. */
+  describedBy?: string;
 }
 
 export function Select({
@@ -77,6 +79,7 @@ export function Select({
   preview,
   tooltip,
   triggerRef,
+  describedBy,
   tooltipSide = 'bottom',
 }: SelectProps) {
   const previewEnabled = preview !== undefined;
@@ -259,7 +262,7 @@ export function Select({
   const trigger = (
     <SelectPrimitive.Trigger
       ref={triggerRef}
-      aria-describedby={previewEnabled ? previewDescriptionId : undefined}
+      aria-describedby={[describedBy, previewEnabled ? previewDescriptionId : undefined].filter(Boolean).join(' ') || undefined}
       aria-disabled={disabled ? 'true' : undefined}
       aria-label={triggerLabel}
       className={triggerClassName}

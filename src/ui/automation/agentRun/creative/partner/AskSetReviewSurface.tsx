@@ -714,17 +714,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           ) : null}
 
           {!awaitingEngineDrafts && view.scope !== 'tabs' ? (
-            <select
-              aria-label={ASK_SET_COPY.fidelity}
-              aria-describedby={`${headingId}-fidelity`}
+            <Select
+              label={ASK_SET_COPY.fidelity}
+              describedBy={`${headingId}-fidelity`}
               value={view.fidelity}
               disabled={view.keepingAll}
-              onChange={event => onChangeFidelity(event.currentTarget.value as SnapshotFidelity)}
-              className={ASK_CONTROL_CLASS}
-            >
-              <option value="editable">{ASK_SET_COPY.editable}</option>
-              <option value="flattened">{ASK_SET_COPY.rendered}</option>
-            </select>
+              onChange={value => onChangeFidelity(value as SnapshotFidelity)}
+              options={[{ value: 'editable', label: ASK_SET_COPY.editable }, { value: 'flattened', label: ASK_SET_COPY.rendered }]}
+            />
           ) : null}
 
           {!awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="inline-flex">

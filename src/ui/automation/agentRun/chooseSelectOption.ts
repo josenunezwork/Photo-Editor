@@ -14,5 +14,6 @@ export function chooseSelectOption(trigger: HTMLElement, name: string | RegExp):
   polyfillRadixSelect();
   act(() => { trigger.focus(); });
   fireEvent.keyDown(trigger, { key: 'Enter' });
-  fireEvent.click(screen.getByRole('option', { name }));
+  // A list that is still closing can stay mounted in jsdom, so take the newest match.
+  fireEvent.click(screen.getAllByRole('option', { name }).at(-1)!);
 }
