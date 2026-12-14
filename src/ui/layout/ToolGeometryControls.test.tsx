@@ -45,3 +45,72 @@ it('the options bar angle accepts 400 as 40 and shows 40, and follows undo', () 
   act(() => useEditorStore.getState().undo());
   expect(angle().value).toBe('0');
 });
+
+function renderWithCanvas() {
+  render(
+    <CanvasActionsProvider><TooltipProvider>
+      <div id="canvas-workspace" tabIndex={-1} />
+      <Live />
+    </TooltipProvider></CanvasActionsProvider>,
+  );
+  const meta = (field: 'x' | 'angle') => geometryControlMeta(field, activeLayerOf(useEditorStore.getState().document)).ariaLabel;
+  return {
+    angle: () => screen.getByRole('spinbutton', { name: meta('angle') }) as HTMLInputElement,
+    x: () => screen.getByRole('spinbutton', { name: meta('x') }) as HTMLInputElement,
+    workspace: () => document.getElementById('canvas-workspace')!,
+  };
+}
+
+it('a confirmed 400 is stored as 40, says so in the status line, and adds one History entry', () => {
+  const { angle } = renderWithCanvas();
+  const before = useEditorStore.getState().history.undoStack.length;
+  angle().focus();
+  fireEvent.change(angle(), { target: { value: '400' } });
+  fireEvent.keyDown(angle(), { key: 'Enter' });
+  const layer = activeLayerOf(useEditorStore.getState().document)!;
+  expect(layer.rotation).toBeCloseTo(40 * Math.PI / 180, 9);
+  expect(angle().value).toBe('40');
+  expect(document.getElementById(angle().getAttribute('aria-describedby')!)?.textContent).toBe('400° is the same as 40°.');
+  expect(useEditorStore.getState().history.undoStack.length).toBe(before + 1);
+});
+
+it('an in-range angle commits without the same-angle notice', () => {
+  const { angle } = renderWithCanvas();
+  angle().focus();
+  fireEvent.change(angle(), { target: { value: '-30' } });
+  fireEvent.keyDown(angle(), { key: 'Enter' });
+  expect(angle().value).toBe('-30');
+  expect(angle().getAttribute('aria-describedby')).toBeNull();
+});
+
+it('Escape restores the angle, leaves the field for the canvas, and records nothing', () => {
+  const { angle, workspace } = renderWithCanvas();
+  const before = useEditorStore.getState().history.undoStack.length;
+  angle().focus();
+  fireEvent.change(angle(), { target: { value: '12' } });
+  fireEvent.keyDown(angle(), { key: 'Escape' });
+  expect(angle().value).toBe('0');
+  expect(document.activeElement).toBe(workspace());
+  expect(useEditorStore.getState().history.undoStack.length).toBe(before);
+});
+
+it('Escape with no draft also leaves the field, for X as well', () => {
+  const { angle, x, workspace } = renderWithCanvas();
+  angle().focus();
+  fireEvent.keyDown(angle(), { key: 'Escape' });
+  expect(document.activeElement).toBe(workspace());
+  x().focus();
+  fireEvent.change(x(), { target: { value: '7' } });
+  fireEvent.keyDown(x(), { key: 'Escape' });
+  expect(x().value).toBe('0');
+  expect(document.activeElement).toBe(workspace());
+});
+
+it('Escape blurs the field when there is no canvas to move to', () => {
+  render(<CanvasActionsProvider><TooltipProvider><Live /></TooltipProvider></CanvasActionsProvider>);
+  const name = geometryControlMeta('angle', activeLayerOf(useEditorStore.getState().document)).ariaLabel;
+  const angle = screen.getByRole('spinbutton', { name }) as HTMLInputElement;
+  angle.focus();
+  fireEvent.keyDown(angle, { key: 'Escape' });
+  expect(document.activeElement).not.toBe(angle);
+});
