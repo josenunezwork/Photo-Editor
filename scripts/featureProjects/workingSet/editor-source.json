@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9c4460c62f34697ed192b3e2069acab71ea3113d",
-  "editorRevision": "9c4460c62f34697ed192b3e2069acab71ea3113d",
+  "qualifiedBase": "87641609a9cc32057c9aee86fe2815b47ea91710",
+  "editorRevision": "87641609a9cc32057c9aee86fe2815b47ea91710",
   "files": [
     {
       "path": "index.html",
@@ -11011,8 +11011,8 @@
     },
     {
       "path": "src/lib/shell/viewportZoom.ts",
-      "sha256": "7ef227f032161f13c8efc16c6def850930d69fefe96422829e55d9050a1cd07f",
-      "bytes": 3980
+      "sha256": "e73f9a99c0b91f578cd541cca09c40f0b24da2231ec9a3029a3f8ad9e6eab9dd",
+      "bytes": 4674
     },
     {
       "path": "src/lib/shell/viewportZoomNavigation.ts",
@@ -15871,13 +15871,13 @@
     },
     {
       "path": "src/ui/hooks/useViewportZoomDraft.ts",
-      "sha256": "bcf05a2c725d8a5557b25476fc638d8217e9e1408edc5383200f12f0e71078cf",
-      "bytes": 7908
+      "sha256": "37a9a16343b0cd2d92e59bd05a1d411b5405d67bf664887616f5ef2833554410",
+      "bytes": 9078
     },
     {
       "path": "src/ui/hooks/viewportZoomDraftCopy.ts",
-      "sha256": "50ac42fb7def43ee18bb64c4babcb01aaa6e005f348c6ce756e7a270e7d8f80f",
-      "bytes": 208
+      "sha256": "d62394c292f0ef2db59ae8a18125271ffab66b41b13075f6e0938601f77910aa",
+      "bytes": 409
     },
     {
       "path": "src/ui/hosted/HostedAccessContext.ts",
