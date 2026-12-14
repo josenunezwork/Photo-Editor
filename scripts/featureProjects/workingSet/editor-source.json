@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0efb541bd9a7723982e3522c713d0f1ac6de0ee6",
-  "editorRevision": "0efb541bd9a7723982e3522c713d0f1ac6de0ee6",
+  "qualifiedBase": "336a56fe5efbb26bf794032d4d443a4df53525a1",
+  "editorRevision": "336a56fe5efbb26bf794032d4d443a4df53525a1",
   "files": [
     {
       "path": "index.html",
@@ -10041,8 +10041,8 @@
     },
     {
       "path": "src/lib/platform/notifications.ts",
-      "sha256": "c116ab43de41bff26a6c2a9c61a6bc32dc7c6c6d6a8b271b73ac39ffa9fca734",
-      "bytes": 6007
+      "sha256": "33698570af8c6d5a1368fdc151b38262d9a8990eb68a379d9755b5de207024f6",
+      "bytes": 6246
     },
     {
       "path": "src/lib/platform/perfStats.ts",
@@ -14111,8 +14111,8 @@
     },
     {
       "path": "src/ui/canvas/documentEditNotifications.ts",
-      "sha256": "be8548788c0741b87f34435e9d197bb7e8a09c9dd1a34a56959aa1b98e099a51",
-      "bytes": 1403
+      "sha256": "41d06171ff2c04557f999fee71582a8f06701b801e634dbc2c7fab2f242b9803",
+      "bytes": 2813
     },
     {
       "path": "src/ui/canvas/editor-coach-lazy/EditorGuardLine.copy.ts",
@@ -14176,8 +14176,8 @@
     },
     {
       "path": "src/ui/canvas/geometryEditCopy.ts",
-      "sha256": "ee632d0e01460b73e77e212971d8dc4184442e78e11c5c2471bc62fc6b663e51",
-      "bytes": 3596
+      "sha256": "8c6c300e1d2f9e2944a34d0ca6eef7bbc0aaa5b134e3bb117e634fc15cc3f1f7",
+      "bytes": 3735
     },
     {
       "path": "src/ui/canvas/guide-workflow-lazy/GuideWorkspace.tsx",
@@ -16206,8 +16206,8 @@
     },
     {
       "path": "src/ui/layout/menuBar/useLayerDuplicateWorkflow.ts",
-      "sha256": "e0161d6765a2a3bd74cb747f85354e04d1e427b005185226fc2b945045d666d3",
-      "bytes": 19799
+      "sha256": "b662c6e553af801f4216f60df062e40f37ae8cf595267c3e3f1be79fb5bf1f6d",
+      "bytes": 19477
     },
     {
       "path": "src/ui/layout/menuBarCopy.ts",
