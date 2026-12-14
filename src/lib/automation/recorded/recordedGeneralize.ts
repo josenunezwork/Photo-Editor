@@ -349,7 +349,10 @@ function opWords(op: string): string {
 
 function placeName(binding: RecordedBindingV1): string {
   if (binding.kind === 'role' && !('kind' in binding.where) && 'role' in binding.where && binding.where.role === 'full-frame') return 'the whole photo';
-  return describeRecordedBindingV1(binding).replace(/^On every photo: /, '').replace(/^Same spot on every photo$/, 'the same spot on every photo');
+  const plain = binding.kind === 'role' && 'role' in binding.where && 'selection' in binding.where
+    ? { ...binding, where: { role: binding.where.role } } as RecordedBindingV1
+    : binding;
+  return describeRecordedBindingV1(plain).replace(/^On every photo: /, '').replace(/^Same spot on every photo$/, 'the same spot on every photo');
 }
 
 export function sayRoleLayerV1(layer: RoleLayer, binding: RecordedBindingV1): string {
@@ -404,7 +407,8 @@ function withResult(step: RecordedStepV1, result: RecordedRuleResultV1): Recorde
 }
 
 function generalizeRoleLayer(step: Extract<RecordedStepV1, { kind: 'role-layer' }>, context: RecordedStepContextV1 | undefined): RecordedStepV1 {
-  if (!context) return withResult(step, { binding: { kind: 'literal' }, candidates: [], status: 'needs-decision' });
+  // No context means no real choices to offer: stay exactly as recorded rather than an undecidable step.
+  if (!context) return withResult(step, { binding: { kind: 'literal' }, candidates: [], status: 'decided' });
   const result = generalizeSelectionV1(context.selection, context);
   const where: RoleMatteExpr = result.binding.kind === 'role' && !('kind' in result.binding.where)
     ? JSON.parse(JSON.stringify(result.binding.where)) as RoleMatteExpr
