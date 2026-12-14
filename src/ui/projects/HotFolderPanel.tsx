@@ -160,7 +160,6 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
   }, [open, project.id]);
 
   const outputName = hotFolderOutputName(output);
-  const lookName = looks?.find(look => look.value === methodId)?.label ?? saved?.methodId ?? '';
   const folderName = grant?.name ?? '';
   // Why Start Watching cannot go yet. The output reason is the line under its field, so it is not repeated.
   const blocked = !grant ? COPY.chooseFolderFirst : !methodId ? COPY.chooseLook : !outputName ? COPY.outputInvalid : null;
@@ -192,6 +191,19 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
   };
 
   const active = status.kind !== 'off' ? runningHotFolder(project.id)?.config ?? saved : saved;
+  // The running Look's name, from the running config; null while Looks load or when it is no longer saved.
+  const runningLookName = active ? looks?.find(look => look.value === active.methodId)?.label ?? null : null;
+  const folderGone = status.kind === 'paused' && status.reason === 'gone';
+
+  // The watched folder was moved or deleted: pick it again and keep the same Look and output folder.
+  const chooseAgain = async () => {
+    if (!active) return;
+    setMessage(null);
+    const picked = await folders.pick({});
+    if (!live.current) return;
+    if (picked.ok) await start({ ...active, grantId: picked.value.id, grantName: picked.value.name });
+    else if (picked.code !== 'cancelled') setMessage(COPY.pickFailed);
+  };
 
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Trigger asChild>
@@ -207,10 +219,12 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
         {active && status.kind !== 'off' ? <>
           <p className="text-primary">{status.kind === 'paused'
             ? COPY.paused(status.reason, active.grantName, active.outputSubfolder)
-            : COPY.watching(active.grantName, lookName || active.methodId)}</p>
+            : runningLookName ? COPY.watching(active.grantName, runningLookName) : COPY.watchingNoLook(active.grantName)}</p>
           <p aria-live="polite">{COPY.counts(status.queued, status.done, status.failed)}</p>
+          {message ? <p className="text-danger" role="alert">{message}</p> : null}
           <div className="flex justify-end gap-2">
             <button className={DANGER_GHOST} type="button" onClick={() => { void stop(); }}>{COPY.stop}</button>
+            {folderGone ? <button className={SECONDARY} type="button" onClick={() => { void chooseAgain(); }}>{COPY.chooseFolder}</button> : null}
             {status.kind === 'watching'
               ? <button className={SECONDARY} type="button" onClick={() => { void runningHotFolder(project.id)?.pause(); }}>{COPY.pause}</button>
               : <button className={PRIMARY} type="button" onClick={() => { void runningHotFolder(project.id)?.start(); }}>{COPY.resume}</button>}

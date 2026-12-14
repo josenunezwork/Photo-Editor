@@ -160,7 +160,8 @@ describe('pickFolderAsProject', () => {
     expect(picker).toHaveBeenCalledOnce();
     expect(getPendingDropProjectCount()).toBe(0);
     expect(concurrent.beforeRequest).not.toHaveBeenCalled();
-    expect(concurrent.showToast).not.toHaveBeenCalled();
+    // Each dropped pick says so (pickFolderAsProject.silent.test.ts covers the copy).
+    expect(concurrent.showToast).toHaveBeenCalledTimes(2);
     expect(concurrent.openFileList).not.toHaveBeenCalled();
     read.resolve(entry.file);
     expect(await first).toBe('requested');
@@ -337,7 +338,7 @@ describe('pickFolderAsProject on the desktop host', () => {
       ['0.jpg', ...Array.from({ length: MAX_DOCUMENT_TABS - 1 }, (_, index) => `${(index + 2).toString()}.jpg`)],
     );
     const left = 300 - MAX_DOCUMENT_TABS - 1;
-    expect(deps.showToast).toHaveBeenCalledWith(`${left.toString()} files skipped — document tab limit`, 'info');
+    expect(deps.showToast).toHaveBeenCalledWith(`${left.toString()} files skipped — document tab limit; 1 couldn’t be read`, 'info');
   });
 });
 

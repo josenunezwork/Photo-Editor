@@ -1463,7 +1463,8 @@ describe('preset and specialist controls', () => {
     fireEvent.change(y, { target: { value: '-10.25' } });
     expect(useEditorStore.getState().document).toBe(before);
     fireEvent.keyDown(y, { key: 'Enter' });
-    expect(y.value).toBe('-10.25');
+    // The field shows one decimal; the stored corners below stay exact.
+    expect(y.value).toBe('-10.2');
     expect(y.getAttribute('aria-describedby')).toBeNull();
     expect(activeLayerOf(useEditorStore.getState().document)?.quad?.corners)
       .toEqual(corners.map((corner) => ({ x: corner.x, y: corner.y - 60.25 })));

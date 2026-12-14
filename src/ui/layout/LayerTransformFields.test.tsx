@@ -112,7 +112,7 @@ it('exposes all four corner coordinates after perspective, even in scale mode', 
   expect(activeLayerOf(useEditorStore.getState().document)?.quad?.corners[0].x).toBe(10);
 });
 
-it('rounds only the readout and accumulates arrow steps into one blur commit', () => {
+it('rounds only the readout and accumulates arrow steps from the shown figure into one blur commit', () => {
   const layer = activeLayerOf(useEditorStore.getState().document)!;
   act(() => useEditorStore.getState().setLayerSize(layer.id, { w: 100.12345, h: 80.54321 }));
   fields();
@@ -128,7 +128,8 @@ it('rounds only the readout and accumulates arrow steps into one blur commit', (
   fireEvent.keyDown(width, { key: 'ArrowUp', shiftKey: true });
   expect(useEditorStore.getState().history.undoStack).toHaveLength(depth);
   fireEvent.blur(width);
-  expect(activeLayerOf(useEditorStore.getState().document)?.size.w).toBe(111.12345);
+  // Arrows step from the shown 100.1, so the field and the commit agree on 111.1.
+  expect(activeLayerOf(useEditorStore.getState().document)?.size.w).toBe(111.1);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
 });
 it('commits corner Y and Inspector angle once each and preserves exact undo', () => {

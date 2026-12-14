@@ -24,7 +24,9 @@ import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { ChevronDown } from 'lucide-react';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ColorSwatch } from '@/ui/primitives/ColorSwatch';
+import { Slider } from '@/ui/primitives/Slider';
 import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { FormRow, FormSection } from './ProjectMethodFormRows';
@@ -433,21 +435,20 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
               </button>
             </div>
             {enlargementOpen ? (
-              <label className="flex items-center gap-3 text-[11px] text-secondary">
-                <span className="sr-only">{COPY.enlargementSliderLabel}</span>
-                <input
-                  aria-label={COPY.enlargementSliderLabel}
-                  aria-valuetext={COPY.enlargementValue(maxEnlargement)}
-                  className="focus-ring w-56 accent-accent"
-                  max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement}
-                  min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minEnlargement}
-                  onChange={event => onSettingsChange({ ...settings, maxEnlargement: Math.round(Number(event.currentTarget.value) * 100) / 100 })}
-                  step={0.05}
-                  type="range"
-                  value={maxEnlargement}
-                />
+              <div className="flex items-center gap-3 text-[11px] text-secondary">
+                <div className="w-56">
+                  <Slider
+                    label={COPY.enlargementSliderLabel}
+                    max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement}
+                    min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minEnlargement}
+                    onChange={value => onSettingsChange({ ...settings, maxEnlargement: Math.round(value * 100) / 100 })}
+                    step={0.05}
+                    value={maxEnlargement}
+                    valueText={COPY.enlargementValue(maxEnlargement)}
+                  />
+                </div>
                 <span aria-hidden="true" className="tabular-nums">{COPY.enlargementValue(maxEnlargement)}</span>
-              </label>
+              </div>
             ) : null}
           </FormRow>
         ) : null}
@@ -472,7 +473,8 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
                 value={settings.background.toLowerCase()}
               />
               <div className="flex items-center gap-2">
-                <ColorSwatch hideLabel label={COPY.pickBackground} onChange={color => onSettingsChange({ ...settings, background: color })}
+                <ColorSwatch hideLabel label={COPY.pickBackground}
+                  onChange={value => onSettingsChange({ ...settings, background: value })}
                   value={backgroundValid ? settings.background.toLowerCase() : HAND_BUILT_DEFAULTS.background} />
                 <input aria-describedby={backgroundValid ? undefined : backgroundErrorId} aria-invalid={!backgroundValid} aria-label={COPY.backgroundHex}
                   className={`${INPUT} w-24 font-mono`} maxLength={7} onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })}
@@ -493,11 +495,8 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           </div>
         </FormRow>
         <FormRow label={COPY.edgesRowLabel}>
-          <label className="flex w-fit items-center gap-2 text-[12px] text-primary">
-            <input aria-describedby={anchorHelpId} checked={settings.anchorClipped === true} className="focus-ring accent-accent"
-              onChange={event => onSettingsChange({ ...settings, anchorClipped: event.currentTarget.checked })} type="checkbox" />
-            {COPY.anchorClipped}
-          </label>
+          <Checkbox aria-describedby={anchorHelpId} checked={settings.anchorClipped === true} label={COPY.anchorClipped}
+            onChange={event => onSettingsChange({ ...settings, anchorClipped: event.currentTarget.checked })} />
           <p className="text-[11px] text-secondary" id={anchorHelpId}>{COPY.anchorClippedHelp}
             {__AGENTIC_PROVIDERS__ && !localOnly ? ` ${COPY.anchorClippedEngineHelp}` : ''}</p>
         </FormRow>

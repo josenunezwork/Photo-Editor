@@ -277,7 +277,9 @@ export function AskStartingPoints({
     <p id={tileDescriptionId} className="sr-only">{ASK_STARTING_POINTS_COPY.tileDescription}</p>
     {backgroundGroup}
     {engineGroup}
-    {extra.length > 0 ? <button type="button" data-ask-starters-more="true" aria-expanded={expanded} aria-controls={gridId}
+    {/* Not while the first tiles render: opening it then shows nothing and makes the host restart the render with more
+        looks, so the six tiles being waited for arrive later. The placeholders hold the grid's height meanwhile. */}
+    {extra.length > 0 && !waiting ? <button type="button" data-ask-starters-more="true" aria-expanded={expanded} aria-controls={gridId}
       className="focus-ring -ml-1 inline-flex h-7 w-fit items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary transition-colors duration-150 hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
       onClick={toggleMore}>
       <ChevronDown aria-hidden="true" size={14} className={`transition-transform duration-150 ease-pro motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} />

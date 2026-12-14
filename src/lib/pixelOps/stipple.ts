@@ -90,7 +90,30 @@ export function stipple(img: RgbaImage, options: StippleOptions = {}): RgbaImage
   }
 
   const nPoints = Math.min(MAX_POINTS, Math.round(totalDensity * densityFactor));
-  if (nPoints <= 0) return out; // essentially blank/white image → no dots
+  if (nPoints <= 0 || totalDensity <= 0) return out; // essentially blank/white image → no dots
+
+  // Density CDF so every fallback draw lands on ink, never on blank paper.
+  const cdf = new Float64Array(wW * wH);
+  {
+    let acc = 0;
+    for (let k = 0; k < wW * wH; k += 1) {
+      acc += density[k];
+      cdf[k] = acc;
+    }
+  }
+  const cdfTotal = cdf[wW * wH - 1];
+  const drawFromDensity = (i: number): void => {
+    const u = rand() * cdfTotal;
+    let lo = 0;
+    let hi = wW * wH - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (cdf[mid] <= u) lo = mid + 1;
+      else hi = mid;
+    }
+    px[i] = (lo % wW) + rand();
+    py[i] = Math.floor(lo / wW) + rand();
+  };
 
   // Initialise points by rejection sampling weighted by density.
   const px = new Float32Array(nPoints);
@@ -111,11 +134,8 @@ export function stipple(img: RgbaImage, options: StippleOptions = {}): RgbaImage
         placed += 1;
       }
     }
-    // If rejection sampling fell short (very light image), fill the rest uniformly.
-    for (; placed < nPoints; placed += 1) {
-      px[placed] = rand() * wW;
-      py[placed] = rand() * wH;
-    }
+    // If rejection sampling fell short (very light image), draw the rest from the density CDF.
+    for (; placed < nPoints; placed += 1) drawFromDensity(placed);
   }
 
   // Lloyd relaxation with a rebuilt spatial grid for approximate nearest queries.
@@ -207,14 +227,15 @@ export function stipple(img: RgbaImage, options: StippleOptions = {}): RgbaImage
       }
     }
 
-    // Move each point to its density-weighted centroid (empty cells reseed randomly).
+    // Move each point to its density-weighted centroid. Empty cells reseed from the
+    // density CDF, except on the final pass, where they are left for the renderer to skip.
+    const lastIter = iter === iterations - 1;
     for (let i = 0; i < nPoints; i += 1) {
       if (sumW[i] > 1e-6) {
         px[i] = sumX[i] / sumW[i];
         py[i] = sumY[i] / sumW[i];
-      } else {
-        px[i] = rand() * wW;
-        py[i] = rand() * wH;
+      } else if (!lastIter) {
+        drawFromDensity(i);
       }
     }
   }
@@ -225,6 +246,8 @@ export function stipple(img: RgbaImage, options: StippleOptions = {}): RgbaImage
   const r = dotRadius;
   const rCeil = Math.ceil(r + 0.5);
   for (let i = 0; i < nPoints; i += 1) {
+    // A point whose final cell holds no density would be a dot on blank paper.
+    if (sumW[i] <= 1e-6) continue;
     const cx = (px[i] + 0.5) * invScaleX;
     const cy = (py[i] + 0.5) * invScaleY;
     const x0 = Math.max(0, Math.floor(cx - rCeil));
