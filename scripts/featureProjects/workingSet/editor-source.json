@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "87641609a9cc32057c9aee86fe2815b47ea91710",
-  "editorRevision": "87641609a9cc32057c9aee86fe2815b47ea91710",
+  "qualifiedBase": "c8e972ef2fab5e850b7b4137f2f56319325beac6",
+  "editorRevision": "c8e972ef2fab5e850b7b4137f2f56319325beac6",
   "files": [
     {
       "path": "index.html",
@@ -12366,8 +12366,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/AskProjectExport.tsx",
-      "sha256": "beedc27536ce544b51a31a4c57a721769a50a45829c465c9cbb0544f2a4b719e",
-      "bytes": 5464
+      "sha256": "f6e3d8f28a7a2d621643ea3bc6bf2bc4ac5ee6c67e0be899a8476addade6ff94",
+      "bytes": 6538
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/AskProjectSave.tsx",
@@ -12421,8 +12421,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askProjectCopy.ts",
-      "sha256": "c60219199f89365143caa6d8bd73d0858208f89faaa62cff27e939d78ef58242",
-      "bytes": 2197
+      "sha256": "c81d56990c24072497bee96eee701b93fb25f14832c8af8c4b0743ce66d5efe7",
+      "bytes": 2509
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askProjectExportFile.ts",
@@ -16476,8 +16476,8 @@
     },
     {
       "path": "src/ui/panels/HistoryTimelineReturnNotice.tsx",
-      "sha256": "6dcc1dd835bc265cd2329ca90fc5e682d2619483a717e1ba53984d774766f08c",
-      "bytes": 2269
+      "sha256": "e499a45cc7e579e1a80869a5ae439c39936b2452a7560b6455fb6cd48dd1266c",
+      "bytes": 2312
     },
     {
       "path": "src/ui/panels/LayerBlendModeControl.tsx",
@@ -16516,8 +16516,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "ae232225b9fb88c473040dccf262e5790457f691f95167ad5843e281c202232e",
-      "bytes": 180104
+      "sha256": "b22dbb734abc544154bb471dc94385bcbcce216ca4816f008c96a67d5e87bf61",
+      "bytes": 181619
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -17496,8 +17496,8 @@
     },
     {
       "path": "src/ui/panels/useHistoryTimelineReturn.ts",
-      "sha256": "158c954d8662047b0b8c491842c85f811bfb7b5a0dfbb338c6033d1caef0ab02",
-      "bytes": 17038
+      "sha256": "8095cb5cdc5614091509f97f919de5bdde63f87db678d17b9eb485e9a6bff26d",
+      "bytes": 17923
     },
     {
       "path": "src/ui/panels/useLayerAlignmentWorkflow.ts",
@@ -17611,8 +17611,8 @@
     },
     {
       "path": "src/ui/primitives/SearchInput.tsx",
-      "sha256": "0c307746644aaa127618ed60b7eb6aaf5a9f20e5d51a61fc54057b6745b8c025",
-      "bytes": 4715
+      "sha256": "299c1097c7e915487fa497ce40df533d8a8787de835df798ba1b5407e2e2469f",
+      "bytes": 5482
     },
     {
       "path": "src/ui/primitives/Select.tsx",
@@ -17766,8 +17766,8 @@
     },
     {
       "path": "src/ui/projects/ProjectBatchExportStatus.tsx",
-      "sha256": "e354eddb04c252206aa7b6ff94093bdac871162cd4f2bc99d96923311375bc9d",
-      "bytes": 5067
+      "sha256": "67927c940362198b8d9d167af1941e9790b9046ab5f0d95020edbf093f4bed01",
+      "bytes": 5141
     },
     {
       "path": "src/ui/projects/ProjectCard.tsx",
