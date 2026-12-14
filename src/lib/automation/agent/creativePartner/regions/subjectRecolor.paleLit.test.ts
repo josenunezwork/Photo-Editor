@@ -224,6 +224,22 @@ describe('marked recolour leaves non-pale and kept parts as before', () => {
     expect(prepared.alpha8[20 * width + 1]).toBe(0);
   });
 
+  // Review round 2 (opus): the pale path is for a mark that is pale as a whole; anything else is recoloured as before.
+  it('paints the dark brown stripes of a cream object whole, not faded to mud', () => {
+    const prepared = prepareSubjectRecolor(readSubjectRecolor('make this green')!, flat([76, 60, 44], [238, 226, 204], 22), whole, signal, true)!;
+    expect(prepared.alpha8[20 * width + 4]).toBe(255);
+  });
+
+  it('keeps the white label of a khaki body', () => {
+    const prepared = prepareSubjectRecolor(readSubjectRecolor('make this green')!, flat([165, 155, 128], [246, 246, 246], 51), whole, signal, true)!;
+    expect(prepared.alpha8[20 * width + 60]).toBe(0);
+  });
+
+  it('does not half-paint a charcoal body with a warm-white label', () => {
+    const prepared = prepareSubjectRecolor(readSubjectRecolor('make this green')!, flat([58, 58, 60], [246, 238, 222], 35), whole, signal, true);
+    expect(prepared === null || [0, 255].includes(prepared.alpha8[20 * width + 4]!)).toBe(true);
+  });
+
   it('keeps a contrasting pastel cap on a pastel bottle', () => {
     const bottle = flat([228, 184, 198], [170, 200, 218], 19);
     const prepared = prepareSubjectRecolor(readSubjectRecolor('make this green')!, bottle, whole, signal, true)!;

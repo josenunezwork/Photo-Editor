@@ -371,15 +371,20 @@ const PALE_TINT_MEAN_CHROMA = 48;
 /**
  * A white or cream object under warm light is tinted on its shaded side and washes out to near-white where lit, so
  * neither half alone is most of it; neutral and pale tinted pixels together are. Such a pale finish takes the neutral
- * path (its lit half painted too, see `prepareNeutralFinishRecolor`) when its lit tone is at least this sRGB luma; a
- * dark low-chroma material (brown, olive) keeps the hue path.
+ * path (its lit half painted too, see `prepareNeutralFinishRecolor`) only when the whole mark is pale: its darker tones
+ * (this percentile, every marked pixel) are at least PALE_FINISH_FLOOR_LUMA and almost none of it
+ * (PALE_FINISH_MAX_DARK_SHARE) is below PALE_FINISH_DARK_LUMA, so a dark or mid-tone part (brown stripes, a charcoal
+ * body) keeps the hue path. Thresholds in sRGB luma.
  */
-const PALE_FINISH_MIN_LIT_LUMA = 150;
+const PALE_FINISH_FLOOR_PERCENTILE = 0.2;
+const PALE_FINISH_FLOOR_LUMA = 140;
+const PALE_FINISH_DARK_LUMA = 100;
+const PALE_FINISH_MAX_DARK_SHARE = 0.02;
 /**
- * The pale material's own middle tone (sRGB luma, its median) must be at least this: a dark brown or olive body with a
- * white label has a bright lit percentile from the label alone, but its own body is dark and keeps the hue path.
+ * The pale material itself must light up near white (its own lit tone, this sRGB luma): a khaki or beige body lit
+ * evenly at mid-tone is a coloured object, and a white label beside it must not lend it a lit tone.
  */
-const PALE_FINISH_MIN_BODY_LUMA = 120;
+const PALE_FINISH_MIN_MATERIAL_LIT_LUMA = 200;
 /** A pale finish has almost no saturated tones (chroma above PALE_TINT_MEAN_CHROMA + 12): at most this share. */
 const PALE_FINISH_MAX_STRONG_SHARE = 0.1;
 /** Pale tinted pixels of any other hue (a pastel cap, a pale trim) beyond this share of the mark: not one pale finish. */
@@ -488,7 +493,7 @@ function neutralFinishSwatch(target: Rgb, reference: number): Rgb {
  * tone lands on the named colour (as that finish would show it, see `neutralFinishSwatch`), the shader's two-layer
  * branch keeps the shading and holds the gloss at its own level and the light's colour (`finishLayers`), pale tinted
  * parts take the colour by their own luma and saturated details keep theirs. A pale finish (white or cream under warm
- * light, `PALE_FINISH_MIN_LIT_LUMA`) is painted the same way, its lit half included, where the hue path would cut the
+ * light, `PALE_FINISH_FLOOR_LUMA`) is painted the same way, its lit half included, where the hue path would cut the
  * washed-out half out of the paint along a ragged chroma line. Returns undefined when the mark is neither mostly
  * neutral nor pale (the ordinary hue path decides), and null for an unlit black silhouette, which has no shading to
  * carry a colour.
@@ -543,14 +548,18 @@ function prepareNeutralFinishRecolor(
     }
     if (binCover[peak] !== 1 || strong > pale * PALE_FINISH_MAX_STRONG_SHARE || other > total * PALE_FINISH_MAX_OTHER_SHARE
       || neutral + pale < total * NEUTRAL_FINISH_MIN_SHARE) return undefined;
-    const body = new Float64Array(256);
+    const body = new Float64Array(256), mark = Float64Array.from(lumaHistogram);
     for (const bin of material) for (let level = 0; level < 256; level++) body[level]! += tintLuma[bin * 256 + level]!;
-    if (histogramPercentile(body, pale, 0.5) < PALE_FINISH_MIN_BODY_LUMA) return undefined;
+    for (let bin = 0; bin < 12; bin++) for (let level = 0; level < 256; level++) mark[level]! += tintLuma[bin * 256 + level]!;
+    let dark = 0;
+    for (let level = 0; level < PALE_FINISH_DARK_LUMA; level++) dark += mark[level]!;
+    if (histogramPercentile(mark, total, PALE_FINISH_FLOOR_PERCENTILE) < PALE_FINISH_FLOOR_LUMA
+      || dark > total * PALE_FINISH_MAX_DARK_SHARE
+      || histogramPercentile(body, pale, NEUTRAL_FINISH_LIT_PERCENTILE) < PALE_FINISH_MIN_MATERIAL_LIT_LUMA) return undefined;
     // The material is painted whole; any other hue (a small logo or trim) keeps its colour.
     for (let bin = 0; bin < 12; bin++) if (binCover[bin]! >= 0) binCover[bin] = material.includes(bin) ? 1 : 0;
     for (let level = 0; level < 256; level++) lumaHistogram[level]! += body[level]!;
     surface += pale;
-    if (histogramPercentile(lumaHistogram, surface, NEUTRAL_FINISH_LIT_PERCENTILE) < PALE_FINISH_MIN_LIT_LUMA) return undefined;
   }
   // The named colour lands on the surface's lit tone (its upper percentile), not its mean: the mean would map half
   // the surface past the colour's own brightest channel, where it clips flat. Below it, shading and texture keep
