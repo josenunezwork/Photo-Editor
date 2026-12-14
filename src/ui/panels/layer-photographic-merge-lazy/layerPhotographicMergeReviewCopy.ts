@@ -45,5 +45,10 @@ export const LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY = {
   create: 'Create Result',
   previous: 'Previous Layers',
   next: 'Next Layers',
+  strip: (count: number, documentName: string) => countNoun(count, 'selected layer') + ' · ' + documentName,
+  resultList: 'What you get',
+  howItWorks: 'How it works',
+  layerDetails: (count: number) => 'Details for ' + countNoun(count, 'layer'),
+  blockedRow: (path: string, reason: string) => path + ': ' + reason,
   page: (start: number, end: number, total: number) => 'Showing layers ' + start.toString() + '–' + end.toString() + ' of ' + total.toString(),
 } as const;
