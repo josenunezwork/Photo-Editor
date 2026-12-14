@@ -21,12 +21,19 @@ export function isHoldoutPath(value) {
   return /hold-?out|held-?out/i.test(String(value));
 }
 
-/** The environment every step runs in: no tokens, no signing identity, no keychain discovery. */
+/**
+ * Variables that would put the test-only agent driver (src/driver) into the packaged web build, or let the privacy
+ * step accept it. A packaged app never carries the driver, whatever the calling shell exported.
+ */
+const DRIVER_ENV = Object.freeze(['VITE_GIMPSHOP_DRIVER', 'GIMPSHOP_DRIVER_DIST']);
+
+/** The environment every step runs in: no tokens, no signing identity, no keychain discovery, no agent driver. */
 export function packageEnv(base) {
   const env = {};
   for (const [key, value] of Object.entries(base)) {
     if (value !== undefined && !BLOCKED_ENV.test(key)) env[key] = value;
   }
+  for (const key of DRIVER_ENV) delete env[key];
   env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
   return env;
 }
