@@ -203,6 +203,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
       onOpenChange?.(true);
       return;
     }
+    setFailed(false);
     const pending = {};
     opening.current = pending;
     // The build flag must guard the import itself so offline builds do not pull the engine's host graph into agent-image-task.
@@ -243,6 +244,11 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
       else if (retryHasFocus && (document.activeElement === focused || document.activeElement === document.body)) restoreFocus.current = true;
     });
   }
+  /** Undo removes the focused button (and Export and Refine), so a successful one hands focus to the composer. */
+  function undoKept() {
+    if (!keptUndo.undo()) return;
+    (askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current)?.focus();
+  }
   function exportKept() {
     if (!onExportKept) return;
     const fail = () => { if (mounted.current) setExportFailed(true); };
@@ -254,7 +260,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   }
   const notice = completion && !scopeChanged && !(completionUndone && undoAnswered) ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
     {completion.outcome === 'kept' ? completionUndone ? COPY.keptUndone : RESULT_COPY.kept : RESULT_COPY.discarded}
-    {completion.outcome === 'kept' && keptUndo.available ? <><span aria-hidden="true">·</span><button type="button" className={ASK_CONTROL_CLASS} onClick={keptUndo.undo}>{RESULT_COPY.undo}</button></> : null}
+    {completion.outcome === 'kept' && keptUndo.available ? <><span aria-hidden="true">·</span><button type="button" className={ASK_CONTROL_CLASS} onClick={undoKept}>{RESULT_COPY.undo}</button></> : null}
     {completion.outcome === 'kept' && !completionUndone && onExportKept && exportKeptEnabled ? <button type="button" data-general-image-export-kept="true" className={ASK_CONTROL_CLASS} onClick={exportKept}>{COPY.exportKept}</button> : null}
     {completion.outcome === 'kept' && !completionUndone && !completion.upscale && !completion.localFrame ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}
     {completion.outcome === 'kept' && !completionUndone && exportFailed ? <span data-general-image-export-failed="true" className="text-primary">{COPY.exportKeptUnavailable}</span> : null}
@@ -263,7 +269,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section ref={launchSection} className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
     {setup && !needsReconnect && !reconnecting ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}
-    {failed ? <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.unavailable}</p> : null}
+    {failed ? <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.panelLoadFailed}</p> : null}
     {pendingConnectionGoal ? <p className="break-words text-[12px] leading-5 text-primary">{SETUP_COPY.requestQuote(pendingConnectionGoal)}</p> : null}
     {reconnecting || needsReconnect ? <GeneralImageReconnect phase={connection.phase} reconnecting={reconnecting} onReconnect={reconnectEngine} /> : <div className="flex flex-wrap gap-2">
       {setup || offered ? <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open()}>{setup ? COPY.engineOptions : COPY.launch}</button>
