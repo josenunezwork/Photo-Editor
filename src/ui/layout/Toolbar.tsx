@@ -235,9 +235,11 @@ export function Toolbar() {
     <span className="block max-w-[230px]">
       <span className="block font-medium">More tools</span>
       <span className="mt-1 block leading-4 text-secondary">
-        {activeMoreToolMeta
-          ? TOOLBAR_COPY.moreToolsSelected(activeMoreToolMeta.label)
-          : TOOLBAR_COPY.moreToolsSummary(moreTools.length)}
+        {document === null
+          ? TOOLBAR_COPY.noDocument
+          : activeMoreToolMeta
+            ? TOOLBAR_COPY.moreToolsSelected(activeMoreToolMeta.label)
+            : TOOLBAR_COPY.moreToolsSummary(moreTools.length)}
       </span>
     </span>
   );
@@ -542,16 +544,17 @@ export function Toolbar() {
       <p className="sr-only" id={TOOLBAR_KEYBOARD_HINT_ID}>{TOOLBAR_COPY.keyboardInstructions}</p>
       {overflow.present ? <p className="sr-only" id={TOOLBAR_OVERFLOW_HINT_ID}>{TOOLBAR_COPY.overflowHint}</p> : null}
       {overflow.present ? (
-        <button
-          aria-label={TOOLBAR_COPY.previous}
-          className="focus-ring mb-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={overflow.atStart}
-          onClick={() => moveTools('previous')}
-          title={TOOLBAR_COPY.previous}
-          type="button"
-        >
-          <ChevronUp aria-hidden="true" className="h-3 w-3" />
-        </button>
+        <Tooltip content={TOOLBAR_COPY.previous} side="right">
+          <button
+            aria-label={TOOLBAR_COPY.previous}
+            className="focus-ring mb-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={overflow.atStart}
+            onClick={() => moveTools('previous')}
+            type="button"
+          >
+            <ChevronUp aria-hidden="true" className="h-3 w-3" />
+          </button>
+        </Tooltip>
       ) : null}
       <div
         aria-describedby={overflow.present ? TOOLBAR_KEYBOARD_HINT_ID + ' ' + TOOLBAR_OVERFLOW_HINT_ID : TOOLBAR_KEYBOARD_HINT_ID}
@@ -626,7 +629,7 @@ export function Toolbar() {
                 return {
                   checked: activeTool === tool.id,
                   disabled: document === null,
-                  disabledReason: document === null ? 'Open or create a document to use this tool.' : undefined,
+                  disabledReason: document === null ? TOOLBAR_COPY.noDocument : undefined,
                   label: meta.label,
                   shortcut: meta.shortcut,
                   onSelect: () => setActiveTool(tool.id),
@@ -646,7 +649,7 @@ export function Toolbar() {
                 </IconButton>
               )}
               triggerDisabled={document === null}
-              triggerDisabledLabel="More tools unavailable. Open or create a document to start editing."
+              triggerDisabledLabel={'More tools. ' + TOOLBAR_COPY.noDocument}
               triggerTooltip={moreToolsTooltip}
               triggerTooltipSide="right"
             />
@@ -654,16 +657,17 @@ export function Toolbar() {
         ) : null}
       </div>
       {overflow.present ? (
-        <button
-          aria-label={TOOLBAR_COPY.next}
-          className="focus-ring mt-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={overflow.atEnd}
-          onClick={() => moveTools('next')}
-          title={TOOLBAR_COPY.next}
-          type="button"
-        >
-          <ChevronDown aria-hidden="true" className="h-3 w-3" />
-        </button>
+        <Tooltip content={TOOLBAR_COPY.next} side="right">
+          <button
+            aria-label={TOOLBAR_COPY.next}
+            className="focus-ring mt-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={overflow.atEnd}
+            onClick={() => moveTools('next')}
+            type="button"
+          >
+            <ChevronDown aria-hidden="true" className="h-3 w-3" />
+          </button>
+        </Tooltip>
       ) : null}
       <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-55')} ref={footRef}>
         <div className="relative h-10 w-10">
@@ -773,7 +777,7 @@ const ToolRailButton = memo(function ToolRailButton({
         aria-keyshortcuts={ariaKeyShortcut(shortcut)}
         className={clsx('relative', !hasDocument && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
         {...{ [GLIDE_TARGET_ATTRIBUTE]: id }}
-        label={hasDocument ? ariaLabel : ariaLabel + '. Open or create a document to use this tool.'}
+        label={hasDocument ? ariaLabel : ariaLabel + '. ' + TOOLBAR_COPY.noDocument}
         onClick={hasDocument ? () => onSelect(id) : undefined}
         onFocus={(event) => onFocusStop(id, event.currentTarget)}
         ref={registerStop(id)}
