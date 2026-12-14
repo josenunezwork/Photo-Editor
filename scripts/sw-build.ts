@@ -156,6 +156,8 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     if (isOnDemandProjectAutomationAssetPath(normalized)) continue;
     if (normalized.startsWith('project-method-lazy/')) continue;
     if (normalized.startsWith('canvas-extension-lazy/')) continue;
+    // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback load on first open.
+    if (normalized.startsWith('menu-rare-lazy/')) continue;
     if (isOnDemandAgentProviderAssetPath(normalized)) continue;
     // Everything Vite's separate worker build emits. Its output default would
     // have put all of it in `assets/`, because `config.worker.rollupOptions
