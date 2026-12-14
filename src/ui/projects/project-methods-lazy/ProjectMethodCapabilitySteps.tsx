@@ -83,7 +83,7 @@ export function ProjectMethodCapabilitySteps({
               const updatedAt = capabilityUpdatedAt?.[binding.capabilityId];
               const updatedText = typeof updatedAt === 'number' && Number.isFinite(updatedAt)
                 ? COPY.stepUpdatedRelative(formatRecentRelativeTime(updatedAt, now))
-                : lookVersion !== undefined
+                : lookVersion === 1
                   ? COPY.stepAddedInVersion(lookVersion)
                   : null;
               const metaLine = [provenText, updatedText].filter(Boolean).join(' · ');
