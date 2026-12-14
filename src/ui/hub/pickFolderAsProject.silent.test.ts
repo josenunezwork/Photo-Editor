@@ -23,7 +23,7 @@ afterEach(() => {
 describe('pickFolderAsProject never drops a pick without a word', () => {
   it('a second pick while the first is still reading says so, once, and the next pick after it proceeds', async () => {
     let releaseListing = null as (() => void) | null;
-    const listed = [{ path: 'a.jpg', kind: 'file', size: 1, modified: 1 }];
+    const listed = [{ path: 'a.jpg', kind: 'file' as const, size: 1, modified: 1 }];
     const folders = shellFolders(
       async () => ({ ok: true, value: { id: 'a'.repeat(32), name: 'Shelf' } }),
       async () => ({ ok: true, value: listed }),
