@@ -47,6 +47,10 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   guidePlaceholder: 'e.g. skip photos with people',
   removeRule: 'Remove',
   notUnderstood: 'Not understood — ignored',
+  /** A Not understood phrase that never left this computer: the automation ignores it and no model saw it. */
+  notUnderstoodNotSent: 'Not understood · not sent',
+  /** A Not understood phrase a steering send carried (or may have): said so, never "not sent". */
+  notUnderstoodSent: 'Not understood · sent to a model',
   nothingToApply: 'nothing to apply this to',
   undoRemove: 'Undo',
   removedRule: 'Removed',
@@ -84,6 +88,7 @@ export const RECORDED_SHEET_SHORT_COPY = Object.freeze({
   steps: 'Steps',
   checkWithModel: 'Check with a model',
   askModel: 'Ask a model',
+  setUpModel: 'Set up a model…',
   whatThisDoes: 'What this does',
   sends: 'Sends:',
   locked: 'Locked while sending',
@@ -157,6 +162,8 @@ export interface RecordedAskSendSnapshotV1 {
   readonly recipient: string;
   readonly text: string;
   readonly pictureDigest: string | null;
+  /** A steering send only: the Not understood phrases it carried, so the sheet can show each as sent. */
+  readonly phrases?: readonly string[];
 }
 
 /** Which ask a send came from: the steering ask, or the decide/check ask (one pipeline, one history). */
@@ -578,9 +585,14 @@ export function askWaitingCopyV1(seconds: number): string {
 }
 
 /** "Ask a model to understand these": the not understood phrases only, never a picture or the steps. */
+/** The sheet's one way into the model asks: it opens both the guide card and the places card. */
+export const RECORDED_ASK_ONE_OPEN_V1 = 'Ask a model to understand your guide and check where each step goes';
+
 export const RECORDED_STEER_ASK_COPY = Object.freeze({
-  open: 'Ask a model to understand these',
+  open: RECORDED_ASK_ONE_OPEN_V1,
   title: 'What do these mean?',
+  /** The guide card's Send, named apart from the places card's Send; it starts with the visible word. */
+  sendLabel: 'Send the phrases not understood',
   whatIsSent: 'What is sent: only the phrases marked Not understood and the list of rules this app knows. No photo and no steps are sent.',
   keep: 'Keep',
   discard: 'Remove',
@@ -658,13 +670,16 @@ export function askModelResultCopyV1(result: Readonly<{ status: string; turns: n
 }
 
 export const RECORDED_CHECK_COPY = Object.freeze({
-  open: 'Ask a model to check these steps',
+  open: RECORDED_ASK_ONE_OPEN_V1,
   title: 'Check places',
   body: 'The model looks at where each step goes and may suggest another place. Nothing changes unless you click Use this.',
   nothingToCheck: 'Each step has only one place it can go, so there is nothing for a model to check.',
   suggests: 'The model suggests:',
+  /** The short visible lead of a suggestion row ("Model: Whole photo"). */
+  suggestsShort: 'Model:',
   use: 'Use this',
   ignore: 'Ignore',
+  againstGuide: 'Goes against your guide',
   agreed: 'The model suggested no changes.',
 } as const);
 
@@ -685,6 +700,8 @@ export function recordedCheckViewV1(steps: readonly RecordedStepV1[]): RecordedS
 export interface RecordedCheckSuggestionV1 {
   readonly stepId: string;
   readonly binding: RecordedBindingV1;
+  /** The model's own one line for this step at that place, when it gave one. */
+  readonly say?: string;
 }
 
 /** The line for a check with no suggestion: says how many of the asked steps the model answered, never more. */
@@ -702,15 +719,143 @@ export function recordedCheckNoChangeCopyV1(
 /** Only the answers that point somewhere other than the step's current place; nothing is applied here. */
 export function recordedCheckSuggestionsV1(
   steps: readonly RecordedStepV1[],
-  answer: Readonly<{ answers: readonly Readonly<{ stepId: string; choice: number }>[] }>,
+  answer: Readonly<{ answers: readonly Readonly<{ stepId: string; choice: number; say?: string }>[] }>,
 ): RecordedCheckSuggestionV1[] {
   const byId = new Map(steps.map((step) => [step.id, step]));
   return answer.answers.flatMap((entry) => {
     const step = byId.get(entry.stepId);
     if (!step || entry.choice === 0) return [];
     const binding = stepBindingChoicesV1(step)[entry.choice];
-    return binding ? [{ stepId: step.id, binding }] : [];
+    const say = typeof entry.say === 'string' && entry.say.trim().length > 0 ? entry.say.trim() : null;
+    return binding ? [{ stepId: step.id, binding, ...(say ? { say } : {}) }] : [];
   });
+}
+
+// --- Guide conflicts -------------------------------------------------------------------------------
+
+type GuidePartV1 = 'product' | 'background';
+const PRODUCT_WORD = /\b(products?|items?|subjects?|objects?)\b/iu;
+const BACKGROUND_WORD = /\b(backgrounds?|backdrops?)\b/iu;
+const NEGATION = /\b(never|not|don['’]?t|do not|avoid|without|except|leave)\b/iu;
+const ONLY_THEN_PART = /\bonly\s+(?:[\p{L}'’-]+\s+){0,3}?(?:the\s+)?(products?|items?|subjects?|objects?|backgrounds?|backdrops?)\b/iu;
+const PRODUCT_ROLES: ReadonlySet<string> = new Set(['subject', 'interior-holes', 'full-frame']);
+const BACKGROUND_ROLES: ReadonlySet<string> = new Set(['backdrop', 'wall', 'floor', 'full-frame']);
+
+function partOfWord(word: string): GuidePartV1 {
+  return BACKGROUND_WORD.test(word) ? 'background' : 'product';
+}
+
+/** What one guide phrase rules out, read clause by clause: "only the backdrop" and "never the product" both rule out the product. */
+function guideForbidsV1(phrase: string): ReadonlySet<GuidePartV1> {
+  const forbids = new Set<GuidePartV1>();
+  for (const clause of phrase.split(/[,;:]|\bbut\b/iu)) {
+    const only = ONLY_THEN_PART.exec(clause);
+    if (only) {
+      forbids.add(partOfWord(only[1]!) === 'product' ? 'background' : 'product');
+      continue;
+    }
+    if (!NEGATION.test(clause)) continue;
+    if (PRODUCT_WORD.test(clause)) forbids.add('product');
+    if (BACKGROUND_WORD.test(clause)) forbids.add('background');
+  }
+  return forbids;
+}
+
+function whereCoversV1(where: unknown, part: GuidePartV1): boolean | null {
+  if (!where || typeof where !== 'object') return null;
+  const record = where as Record<string, unknown>;
+  if (typeof record.role === 'string') {
+    const roles = part === 'product' ? PRODUCT_ROLES : BACKGROUND_ROLES;
+    if (roles.has(record.role)) return true;
+    return (part === 'product' ? BACKGROUND_ROLES : PRODUCT_ROLES).has(record.role) ? false : null;
+  }
+  if ('not' in record) {
+    const inner = whereCoversV1(record.not, part);
+    return inner === null ? null : !inner;
+  }
+  if (Array.isArray(record.union)) {
+    const each = record.union.map((entry) => whereCoversV1(entry, part));
+    if (each.some((value) => value === true)) return true;
+    return each.every((value) => value === false) ? false : null;
+  }
+  return null;
+}
+
+/** Whether a place takes in that part of the photo: true, false, or null when this device cannot tell. */
+export function recordedBindingCoversV1(binding: RecordedBindingV1, part: GuidePartV1): boolean | null {
+  if (binding.kind === 'role') return 'kind' in binding.where ? (part === 'product' ? null : false) : whereCoversV1(binding.where, part);
+  if (binding.kind === 'relative-box' && binding.of === 'canvas') {
+    return binding.x0 <= 0 && binding.y0 <= 0 && binding.x1 >= 1 && binding.y1 >= 1 ? true : null;
+  }
+  return null;
+}
+
+/**
+ * The guide words a place goes against, or null: a rule the person kept that pins this step elsewhere, or a phrase they
+ * typed that rules out a part the place takes in ("Only brighten the backdrop, never the product" against the whole
+ * photo). Read from the person's own text, understood or not, so a Not understood phrase still guards its step.
+ */
+export function recordedGuideConflictV1(
+  step: RecordedStepV1,
+  binding: RecordedBindingV1,
+  steerText: string,
+  constraints: readonly RecordedConstraintV1[],
+  steps: readonly RecordedStepV1[] = [step],
+): string | null {
+  const key = stableKey(binding);
+  for (const constraint of constraints) {
+    if (constraint.kind === 'pin' && 'binding' in constraint && constraint.stepId === step.id && stableKey(constraint.binding) !== key) {
+      return describeRecordedSteerChipV1(constraint, steps);
+    }
+  }
+  if (step.kind !== 'role-layer') return null;
+  for (const phrase of splitRecordedSteerPhrasesV1(steerText)) {
+    for (const part of guideForbidsV1(phrase)) {
+      if (recordedBindingCoversV1(binding, part) === true) return phrase.replace(/[.!?;\s]+$/u, '');
+    }
+  }
+  return null;
+}
+
+/**
+ * A model's decide answer, kept only where it agrees with the guide: each step it placed against the guide goes back to
+ * undecided, and its place comes back as a suggestion marked "Goes against your guide" (never the default).
+ */
+export function recordedDecidedWithinGuideV1(
+  before: readonly RecordedStepV1[],
+  after: readonly RecordedStepV1[],
+  steerText: string,
+  constraints: readonly RecordedConstraintV1[],
+): Readonly<{ steps: readonly RecordedStepV1[]; withheld: readonly RecordedCheckSuggestionV1[] }> {
+  const decided = new Set(modelDecidedStepIdsV1(before, after));
+  const previous = new Map(before.map((step) => [step.id, step]));
+  const withheld: RecordedCheckSuggestionV1[] = [];
+  const steps = after.map((step) => {
+    const was = previous.get(step.id);
+    if (!decided.has(step.id) || !was) return step;
+    if (recordedGuideConflictV1(step, step.binding, steerText, constraints, after) === null) return step;
+    withheld.push({ stepId: step.id, binding: structuredClone(step.binding), ...(step.say !== was.say ? { say: step.say } : {}) });
+    return was;
+  });
+  return { steps: withheld.length > 0 ? steps : after, withheld };
+}
+
+/**
+ * The Not understood phrases a steering send carried, or may have (pressed and not known to have stayed here). A
+ * phrase in this set is shown as sent; every other one as not sent.
+ */
+export function recordedSentUnmappedPhrasesV1(log: readonly RecordedSendLogEntryV1[]): ReadonlySet<string> {
+  const sent = new Set<string>();
+  for (const entry of log) {
+    if (entry.kind !== 'steer' || entry.status === 'not-sent') continue;
+    for (const phrase of entry.phrases ?? []) sent.add(phrase);
+  }
+  return sent;
+}
+
+/** The chip words for a Not understood phrase: whether it left this computer is always said. */
+export function recordedUnmappedChipV1(text: string, sent: ReadonlySet<string>): string {
+  return '“' + text + '” · ' + (sent.has(text) ? RECORDED_SHEET_COPY.notUnderstoodSent : RECORDED_SHEET_COPY.notUnderstoodNotSent);
 }
 
 /** The five stages the sheet walks through, in order; the rail at the top of the sheet draws one dot each. */
