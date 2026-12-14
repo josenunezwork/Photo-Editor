@@ -127,7 +127,7 @@ export function filterRecentFiles(entries: RecentFileEntry[], query: string): Re
 
   return entries.filter((entry) =>
     entry.name.toLowerCase().includes(normalizedQuery) ||
-    entry.kind.toLowerCase().includes(normalizedQuery),
+    entry.kind.toLowerCase().startsWith(normalizedQuery),
   );
 }
 

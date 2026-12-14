@@ -191,6 +191,13 @@ describe('filterRecentFiles', () => {
     expect(filterRecentFiles(mixedEntries, 'PROJECT').map((entry) => entry.name)).toEqual(['portrait.gimpshop']);
     expect(filterRecentFiles(mixedEntries, 'export').map((entry) => entry.name)).toEqual(['final.webp']);
   });
+
+  it('matches the kind only as a prefix, not any substring', () => {
+    expect(filterRecentFiles(mixedEntries, 'port').map((entry) => entry.name)).toEqual([
+      'portrait.gimpshop',
+      'portrait.png',
+    ]);
+  });
 });
 
 describe('recent file row metadata', () => {
