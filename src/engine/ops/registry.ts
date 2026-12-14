@@ -78,7 +78,7 @@ export const CHANNEL_LABELS: Record<CurveChannel, string> = {
   alpha: 'Alpha',
 };
 
-export const HUE_RANGE_LABELS = ['Master', 'Red', 'Yellow', 'Green', 'Cyan', 'Blue', 'Magenta'] as const;
+export const HUE_RANGE_LABELS = ['All colors', 'Reds', 'Yellows', 'Greens', 'Cyans', 'Blues', 'Magentas'] as const;
 
 // Selective Color hue/tone ranges, in the fixed order the shader reads (indices 0..8).
 export const SELECTIVE_COLOR_RANGES = [
@@ -155,12 +155,12 @@ function cloneParamValue(value: AdjustmentParamValue): AdjustmentParamValue {
 
 const trcChoice: ChoiceParamSpec = {
   name: 'space',
-  label: 'TRC',
+  label: 'Tone math',
   kind: 'choice',
   defaultValue: 'perceptual',
   options: [
     { value: 'perceptual', label: 'Perceptual' },
-    { value: 'linear', label: 'Linear' },
+    { value: 'linear', label: 'Linear light' },
   ],
 };
 
