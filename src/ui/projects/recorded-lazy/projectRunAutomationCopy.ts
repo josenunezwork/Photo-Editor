@@ -3,7 +3,6 @@ import { countNoun } from '@/lib/shell/copyFormat';
 /** The project menu's "Run Automation…" label; its own module so the menu does not load the automation code. */
 export const PROJECT_RUN_AUTOMATION_MENU_COPY = Object.freeze({
   label: 'Run Automation…',
-  detail: 'Run steps you recorded on this project or selection',
 });
 
 export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({

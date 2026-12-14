@@ -53,6 +53,13 @@ describe('CatalogueBand: energy', () => {
   });
 });
 
+it('says the suggested look is below in one short line', () => {
+  render(<CatalogueBand model={catalogueStage({ ...base, proposal: 'showing' })} details={{}} handlers={handlers()} />);
+  expect(screen.getByText(COPY.proposalShowing)).toBeTruthy();
+  expect(COPY.proposalShowing).toBe('Suggested look below. Nothing changes until you use it.');
+  cleanup();
+});
+
 describe('CatalogueBand: one band, one primary, the old strips’ handlers', () => {
   const cases: [string, Partial<CatalogueStageInputs>, keyof CatalogueBandHandlers][] = [
     ['importing', { importing: { label: 'Adding 3 of 14…', stopping: false, stopTitle: 'Stop adding files' } }, 'onStopImport'],
