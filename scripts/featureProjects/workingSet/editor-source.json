@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6b69d736d792d29c93dd753ca9eefc4483130929",
-  "editorRevision": "6b69d736d792d29c93dd753ca9eefc4483130929",
+  "qualifiedBase": "21f06e5a32e09767878242063d7ca831ddae0805",
+  "editorRevision": "21f06e5a32e09767878242063d7ca831ddae0805",
   "files": [
     {
       "path": "index.html",
@@ -15851,8 +15851,8 @@
     },
     {
       "path": "src/ui/hub/ProjectHub.tsx",
-      "sha256": "35b32cfbb22a62b86701d1dd786d56afad0c1cbd64f4648e743f57709fc6d8c7",
-      "bytes": 52454
+      "sha256": "1137db487e06af789b522b6787181d6317c6cb0a5527865107c20f98f1de8cdf",
+      "bytes": 53828
     },
     {
       "path": "src/ui/hub/ProjectsLoading.tsx",
@@ -15866,8 +15866,8 @@
     },
     {
       "path": "src/ui/hub/RecentsSection.tsx",
-      "sha256": "b025ae4a364031200cb829c345e8ede4aec06612e200323e9caa88b13b78abd9",
-      "bytes": 8296
+      "sha256": "26d2453ee8cb5d09e356633b241e0203570f599e0884b65d826d8edb23f18cbf",
+      "bytes": 8379
     },
     {
       "path": "src/ui/hub/StartSection.tsx",
@@ -15946,8 +15946,8 @@
     },
     {
       "path": "src/ui/hub/projectExportActivityCopy.ts",
-      "sha256": "1672cd1c4f210211af31d08192a96f361394fdeae6dd816c0b1f47338e53ca05",
-      "bytes": 2175
+      "sha256": "2d8efb20dc155bb2f7fa985816b3de75fda4bf6cda9494e7ab7ba2cdeebfdb1a",
+      "bytes": 2947
     },
     {
       "path": "src/ui/hub/projectHubBrowseState.ts",
@@ -15966,8 +15966,8 @@
     },
     {
       "path": "src/ui/hub/recentsSectionCopy.ts",
-      "sha256": "1f73301e5a31236b96091f245128565a08b2b1a0d51294d149a1058a1629f0b3",
-      "bytes": 495
+      "sha256": "68376059f168ff8e8e44cf4d808b5740a5cb85028cba315e603beb67e0c8eae2",
+      "bytes": 957
     },
     {
       "path": "src/ui/hub/sample-citrus.jpg",
@@ -17696,8 +17696,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "e53a802e6448fcee51b6dc976a36d3a80e5e8bed409be1af31efdc495e81a5f2",
-      "bytes": 229747
+      "sha256": "761801049ed65dd0596959410b2d9cf26ad23f130268132d8e72bf6b42e4844a",
+      "bytes": 231088
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -19051,13 +19051,13 @@
     },
     {
       "path": "src/ui/projects/projectDeliveryLedgerCopy.ts",
-      "sha256": "89f52f7b09640511217c2c2fc0f7bb8902c796ca4336c59abf7d4892ef5e6c27",
-      "bytes": 703
+      "sha256": "ffb81222ec62548ba3cc842604ad297aaebabbd3dc26e8df5a57a2f18e9575b6",
+      "bytes": 636
     },
     {
       "path": "src/ui/projects/projectDetailCopy.ts",
-      "sha256": "7b2e15f47facd7282f1226bccfc517f81a0c50ce25e39012bace4c92ea1e8af3",
-      "bytes": 14802
+      "sha256": "315e0e83d77adf54086ec11b8ddb6be657e28752f60303b798fffc77c969f8a1",
+      "bytes": 17047
     },
     {
       "path": "src/ui/projects/projectDetailEscape.ts",
@@ -19436,8 +19436,8 @@
     },
     {
       "path": "src/ui/projects/useProjectBatchExportWorkflow.ts",
-      "sha256": "61b6a6ee5203435dd9278f631b87c58a8e1084cbaa5e7cffb276ff291b9bb30e",
-      "bytes": 19432
+      "sha256": "d2892a6bd34eec5f0f5f4a7327337a747d794e541520204820727eebe6ad3c14",
+      "bytes": 20672
     },
     {
       "path": "src/ui/projects/useProjectCollectionAppendWorkflow.ts",
