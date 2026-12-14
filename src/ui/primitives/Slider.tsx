@@ -117,38 +117,12 @@ export function Slider({
     <span aria-hidden="true" className={ORIGIN_TICK_CLASS} data-slider-origin="" style={{ left: originPercent.toString() + '%' }} />
   );
 
-  if (disabled && disabledTooltipContent) {
-    const thumbPercent = sliderFillPercent(value, trackMin, trackMax);
-
-    return (
-      <Tooltip content={disabledTooltipContent} side={tooltipSide}>
-        <span
-          aria-disabled="true"
-          aria-label={sliderDisabledLabel(label, ariaLabel, displayValue)}
-          aria-orientation="horizontal"
-          aria-valuemax={max}
-          aria-valuemin={min}
-          aria-valuenow={value}
-          aria-valuetext={displayValue}
-          className={rootClassName + ' focus-ring cursor-not-allowed opacity-40'}
-          role="slider"
-          tabIndex={0}
-        >
-          <span className={TRACK_CLASS}>
-            <span className={FILL_CLASS} style={fillStyle} />
-          </span>
-          {tick}
-          <span
-            aria-hidden="true"
-            className={THUMB_BOX_CLASS + ' pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2'}
-            style={{ left: thumbPercent.toString() + '%' }}
-          >
-            <span className={THUMB_DOT_CLASS} />
-          </span>
-        </span>
-      </Tooltip>
-    );
-  }
+  // Disabled with a refusal to explain, the control stays the same Radix tree, enabled underneath, so a focused thumb
+  // keeps focus (and stays reachable by Tab to read the refusal) when its layer becomes refused. Radix's own
+  // `disabled` would drop the thumb's tabIndex. The captures below eat the press and the keys before Radix sees them.
+  const refused = disabled && Boolean(disabledTooltipContent);
+  const tooltipContent = disabled ? disabledTooltipContent : tooltip;
+  const keyboardSteps = ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp'];
 
   const endPointer = () => {
     drag.current.active = false;
@@ -159,11 +133,22 @@ export function Slider({
   const control = (
     <SliderPrimitive.Root
       aria-label={ariaLabel ?? label}
-      className={rootClassName}
-      disabled={disabled}
+      // Radix sets no data-disabled on the refused path, so the refused look is spelled out (and the drag cursor dropped).
+      className={refused ? rootClassName.replace('cursor-ew-resize', 'cursor-not-allowed') + ' opacity-40' : rootClassName}
+      disabled={disabled && !refused}
       max={trackMax}
       min={trackMin}
+      onKeyDownCapture={(event) => {
+        if (!refused || !keyboardSteps.includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onPointerDownCapture={(event) => {
+        if (refused) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         if (event.button !== 0) return;
         // Where the pointer went down, in track values, the way Radix reads it. A press on the track jumps there
         // (Radix's slide start, the first change while `start` holds); a press on the thumb does not, and the drag
@@ -232,20 +217,25 @@ export function Slider({
       </SliderPrimitive.Track>
       {tick}
       <SliderPrimitive.Thumb
-        aria-label={ariaLabel ?? label}
+        aria-disabled={refused ? 'true' : undefined}
+        aria-label={refused ? sliderDisabledLabel(label, ariaLabel, displayValue) : ariaLabel ?? label}
         aria-valuemax={max}
         aria-valuemin={min}
         aria-valuenow={value}
         aria-valuetext={displayValue}
         className={THUMB_BOX_CLASS + ' focus-ring'}
-        onDoubleClick={onThumbDoubleClick}
+        onDoubleClick={refused ? undefined : onThumbDoubleClick}
       >
         <span aria-hidden="true" className={THUMB_DOT_CLASS} style={thumbDotShiftStyle(shownValue, trackMin, trackMax)} />
       </SliderPrimitive.Thumb>
     </SliderPrimitive.Root>
   );
 
-  return tooltip ? <Tooltip content={tooltip} side={tooltipSide}>{control}</Tooltip> : control;
+  // The wrapper depends only on whether there is anything to say, never on `disabled`, so a flip never remounts the thumb.
+  return tooltip || disabledTooltip ? (
+    // A refusal-only slider has nothing to say while enabled: keep the wrapper (so the thumb stays mounted) but closed.
+    <Tooltip content={tooltipContent} open={tooltipContent ? undefined : false} side={tooltipSide}>{control}</Tooltip>
+  ) : control;
 }
 
 function roundToStep(value: number, step: number, anchor: number): number {
