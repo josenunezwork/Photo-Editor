@@ -3329,7 +3329,7 @@ function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, va
 
   return (
     <div className="flex h-7 items-center gap-2 rounded border border-border bg-input px-2">
-      <PickerSwatch hideLabel label={accessibleLabel} onChange={write} onClose={endGesture} value={value} />
+      <PickerSwatch hideLabel label={accessibleLabel} onChange={write} onOpenChange={(open) => { if (!open) endGesture(); }} value={value} />
       <span className="font-mono text-[11px] uppercase text-secondary">{value}</span>
     </div>
   );

@@ -51,6 +51,15 @@ describe('ColorSwatch (app picker, the default)', () => {
     expect(onClose).toHaveBeenCalledWith('#445566');
   });
 
+  it('reports every open and close through onOpenChange, changed or not', () => {
+    const onOpenChange = vi.fn();
+    render(<ColorSwatch label="Fill colour" onChange={() => {}} onOpenChange={onOpenChange} value="#336699" />);
+    const swatch = screen.getByRole('button', { name: 'Fill colour' });
+    fireEvent.click(swatch);
+    fireEvent.click(swatch);
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+  });
+
   it('says the current colour to assistive tech', () => {
     render(<ColorSwatch hideLabel label="Fill colour" onChange={() => {}} value="#ABCDEF" />);
     const swatch = screen.getByRole('button', { name: 'Fill colour' });

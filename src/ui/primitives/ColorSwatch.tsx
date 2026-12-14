@@ -25,6 +25,8 @@ interface ColorSwatchProps {
   alpha?: boolean;
   /** App picker only: called once when the picker closes after the colour was changed (the commit moment; `onChange` is every tick). */
   onClose?: (value: string) => void;
+  /** App picker only: called on every open and close, for controls that group a pick's ticks into one gesture. */
+  onOpenChange?: (open: boolean) => void;
 }
 
 const SWATCH_COPY = {
@@ -37,7 +39,7 @@ const SWATCH_COPY = {
  * the app's own picker popover (ColorPickerPopover.tsx); Esc or a click outside closes it and focus returns to the
  * swatch (an Esc while the hex field holds a draft only reverts it). `picker="native"` keeps the platform colour input, drawn by the control baseline in index.css.
  */
-export function ColorSwatch({ alpha = false, className, description, disabled = false, disabledReason, hideLabel = false, label, onChange, onClose, picker = 'app', value }: ColorSwatchProps) {
+export function ColorSwatch({ alpha = false, className, description, disabled = false, disabledReason, hideLabel = false, label, onChange, onClose, onOpenChange: onOpenChanged, picker = 'app', value }: ColorSwatchProps) {
   const descriptionId = useId();
   const reasonId = useId();
   const valueId = useId();
@@ -54,6 +56,7 @@ export function ColorSwatch({ alpha = false, className, description, disabled = 
     // Only a colour the user actually picked joins the recent row.
     else if (latest.current !== openedWith.current) { rememberPickerColor(latest.current); onClose?.(latest.current); }
     setOpen(next);
+    onOpenChanged?.(next);
   };
 
   const shown = normalizeHex(value, alpha) ?? value;
