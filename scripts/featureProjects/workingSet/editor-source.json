@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fea0c8e9f3f116481a5f73cbc565c41a59e84808",
-  "editorRevision": "fea0c8e9f3f116481a5f73cbc565c41a59e84808",
+  "qualifiedBase": "687d19ddfd9e6b40b4a886b0dd73adfb588b03bd",
+  "editorRevision": "687d19ddfd9e6b40b4a886b0dd73adfb588b03bd",
   "files": [
     {
       "path": "index.html",
@@ -17071,8 +17071,8 @@
     },
     {
       "path": "src/ui/panels/properties/VectorShapeStyleSection.tsx",
-      "sha256": "28b3cf8bb0dc2ddf7e50f5ad1da8d07b42c48dfccb8bba0107125d24ff273c52",
-      "bytes": 17938
+      "sha256": "df6749c1e8fcaf4c39edae7d87b5bac84e7d597f6cb12ccaf26ff85e97d145c8",
+      "bytes": 20637
     },
     {
       "path": "src/ui/panels/properties/addPickerCopy.ts",
@@ -17311,8 +17311,8 @@
     },
     {
       "path": "src/ui/panels/properties/useVectorStyleTarget.ts",
-      "sha256": "f7267eeec6c6978308be80cdcc89f79051349944469358c4f2dd22842af4637d",
-      "bytes": 11710
+      "sha256": "1cafbce99e2af08884174198a3f2cd2df64deb065c319916d1cea2b5353a3d3d",
+      "bytes": 12269
     },
     {
       "path": "src/ui/panels/properties/vectorSectionCopy.ts",
