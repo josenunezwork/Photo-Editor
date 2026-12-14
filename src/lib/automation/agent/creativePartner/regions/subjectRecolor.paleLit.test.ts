@@ -201,6 +201,29 @@ describe('marked recolour leaves non-pale and kept parts as before', () => {
     expect(prepared.alpha8[20 * width + 4]).toBe(0);
   });
 
+  // Review round 2: a dark body with a white label is not a pale finish, and a small second hue keeps its colour.
+  it.each([
+    ['make this green', [246, 246, 246], [76, 60, 44]],
+    ['make this red', [248, 248, 248], [82, 92, 66]],
+  ] as const)('%j keeps the white label of a dark low-chroma object and paints the body', (words, label, body) => {
+    const sample = flat([...label], [...body], 13);
+    const prepared = prepareSubjectRecolor(readSubjectRecolor(words)!, sample, whole, signal, true)!;
+    expect(prepared.alpha8[20 * width + 4]).toBe(0);
+    expect(prepared.alpha8[20 * width + 48]).toBe(255);
+    const node = mapCreativeAssignmentTreatmentV1(prepared.operation, 'recolour')!;
+    const painted = pixel(render(sample.data, prepared.alpha8, node), 48, 20);
+    if (words === 'make this green') expect(painted[1]).toBeGreaterThan(painted[0] + 40);
+    else expect(painted[0]).toBeGreaterThan(140);
+  });
+
+  it.each([
+    ['make this green', [228, 184, 198], [170, 200, 218]],
+    ['make this black', [166, 196, 220], [215, 200, 170]],
+  ] as const)('%j leaves a small contrasting trim on a pale object untouched', (words, trim, body) => {
+    const prepared = prepareSubjectRecolor(readSubjectRecolor(words)!, flat([...trim], [...body], 3), whole, signal, true)!;
+    expect(prepared.alpha8[20 * width + 1]).toBe(0);
+  });
+
   it('keeps a contrasting pastel cap on a pastel bottle', () => {
     const bottle = flat([228, 184, 198], [170, 200, 218], 19);
     const prepared = prepareSubjectRecolor(readSubjectRecolor('make this green')!, bottle, whole, signal, true)!;

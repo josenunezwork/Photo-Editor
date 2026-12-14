@@ -375,6 +375,11 @@ const PALE_TINT_MEAN_CHROMA = 48;
  * dark low-chroma material (brown, olive) keeps the hue path.
  */
 const PALE_FINISH_MIN_LIT_LUMA = 150;
+/**
+ * The pale material's own middle tone (sRGB luma, its median) must be at least this: a dark brown or olive body with a
+ * white label has a bright lit percentile from the label alone, but its own body is dark and keeps the hue path.
+ */
+const PALE_FINISH_MIN_BODY_LUMA = 120;
 /** A pale finish has almost no saturated tones (chroma above PALE_TINT_MEAN_CHROMA + 12): at most this share. */
 const PALE_FINISH_MAX_STRONG_SHARE = 0.1;
 /** Pale tinted pixels of any other hue (a pastel cap, a pale trim) beyond this share of the mark: not one pale finish. */
@@ -538,11 +543,12 @@ function prepareNeutralFinishRecolor(
     }
     if (binCover[peak] !== 1 || strong > pale * PALE_FINISH_MAX_STRONG_SHARE || other > total * PALE_FINISH_MAX_OTHER_SHARE
       || neutral + pale < total * NEUTRAL_FINISH_MIN_SHARE) return undefined;
-    for (const bin of material) {
-      if (binCover[bin]! < 0) continue;
-      binCover[bin] = 1;
-      for (let level = 0; level < 256; level++) lumaHistogram[level]! += tintLuma[bin * 256 + level]!;
-    }
+    const body = new Float64Array(256);
+    for (const bin of material) for (let level = 0; level < 256; level++) body[level]! += tintLuma[bin * 256 + level]!;
+    if (histogramPercentile(body, pale, 0.5) < PALE_FINISH_MIN_BODY_LUMA) return undefined;
+    // The material is painted whole; any other hue (a small logo or trim) keeps its colour.
+    for (let bin = 0; bin < 12; bin++) if (binCover[bin]! >= 0) binCover[bin] = material.includes(bin) ? 1 : 0;
+    for (let level = 0; level < 256; level++) lumaHistogram[level]! += body[level]!;
     surface += pale;
     if (histogramPercentile(lumaHistogram, surface, NEUTRAL_FINISH_LIT_PERCENTILE) < PALE_FINISH_MIN_LIT_LUMA) return undefined;
   }
