@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -205,6 +205,16 @@ export function PhotoActionPreviewHost({
       paintPreviewPixels(canvasRef.current, draft.width, draft.height, draft.data);
     }
   }, [method]);
+
+  // The canvas only mounts once `hasSample` is true, so the sampling effect's
+  // own paint finds no canvas on the first visit. Paint the unfiltered draft
+  // here, right after the canvas mounts, unless a worker result already landed.
+  useLayoutEffect(() => {
+    if (!hasSample || readyRef.current) return;
+    const draft = buffersRef.current?.draft;
+    if (!draft) return;
+    paintPreviewPixels(canvasRef.current, draft.width, draft.height, draft.data);
+  }, [hasSample]);
 
   // Schedule immediate draft update + debounced 640 px refine whenever values change.
   useEffect(() => {
