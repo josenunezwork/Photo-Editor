@@ -259,14 +259,14 @@ describe('a keyed command never merges into an unrecorded same-key entry', () =>
     const styleId = activeLayer().styles[0]!.id;
     state().clearHistory();
     const d0 = state().document!;
-    const d1 = updateLayer(d0, layerId, (layer) => ({ ...layer, offsetX: 5 }));
+    const d1 = updateLayer(d0, layerId, (layer) => ({ ...layer, offset: { x: 5, y: 0 } }));
     state().commitDocumentChange('Nudge layer', d0, d1, { coalesceKey: 'shared:1' });
 
     state().setLayerStyleParam(styleId, 'distance', 25, { coalesceKey: 'shared:1', undoDocument: state().document! });
 
     expect(state().history.undoStack).toHaveLength(2);
     while (state().history.undoStack.length > 0) state().undo();
-    expect(activeLayer().offsetX ?? 0).toBe(0);
+    expect(activeLayer().offset.x).toBe(0);
     expect(state().document).toBe(d0);
   });
 
@@ -292,7 +292,7 @@ describe('a keyed command never merges into an unrecorded same-key entry', () =>
     const styleId = activeLayer().styles[0]!.id;
     state().clearHistory();
     const d0 = state().document!;
-    const d1 = updateLayer(d0, layerId, (layer) => ({ ...layer, offsetX: 5 }));
+    const d1 = updateLayer(d0, layerId, (layer) => ({ ...layer, offset: { x: 5, y: 0 } }));
     state().commitDocumentChange('Nudge layer', d0, d1, { coalesceKey: 'shared:1' });
     const dRun = state().document!;
     state().setLayerStyleParam(styleId, 'distance', 10, { coalesceKey: 'style:run', undoDocument: dRun });
