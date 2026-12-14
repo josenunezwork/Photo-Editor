@@ -3,11 +3,22 @@ import type { TextFormatSummary, TextRunFormatChange } from '@/lib/text/textRunF
 import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import { TEXT_FORMAT_COPY as COPY } from './textFormatCopy';
-import { EMPTY_TEXT_FORMAT_DRAFT, TEXT_FORMAT_NUMBERS, textFormatChange, type TextFormatNumber } from './textFormatModel';
+import {
+  EMPTY_TEXT_FORMAT_DRAFT, TEXT_FORMAT_NUMBERS, isTextFormatInvalid, textFormatChange, type TextFormatField, type TextFormatNumber,
+} from './textFormatModel';
 
 const controlClass = 'focus-ring min-h-8 min-w-0 w-full rounded border border-control bg-input px-2 py-1 text-[12px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]';
 const buttonClass = 'focus-ring min-h-8 rounded border border-control px-2 py-1 text-[12px] text-primary hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]';
 const labels = { fontSize: COPY.size, fontWeight: COPY.weight, fontStretch: COPY.width, letterSpacing: COPY.tracking };
+const messageLabels: Record<TextFormatField, string> = {
+  fontFamily: COPY.font, color: COPY.color, fontSize: COPY.size, fontWeight: COPY.weight, fontStretch: COPY.widthShort, letterSpacing: COPY.tracking,
+};
+
+function invalidMessage(field: TextFormatField): string {
+  const detail = field === 'color' ? COPY.colorInvalid : field === 'fontFamily' ? COPY.fontInvalid
+    : COPY.inRange(TEXT_FORMAT_NUMBERS[field].min, TEXT_FORMAT_NUMBERS[field].max);
+  return COPY.invalidField(messageLabels[field], detail);
+}
 
 export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
   readonly summary: TextFormatSummary;
@@ -18,6 +29,13 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
   const composingRef = useRef(false);
   const id = useId();
   const change = textFormatChange(draft);
+  const invalidField = isTextFormatInvalid(change) ? change.invalid : null;
+  const applicable = typeof change === 'string' || isTextFormatInvalid(change) ? null : change;
+  const validationId = `${id}-validation`;
+  // The failing input carries aria-invalid and points at the status line that names it.
+  const invalidProps = (field: TextFormatField, describedBy: string) => invalidField === field
+    ? { 'aria-invalid': true as const, 'aria-describedby': `${describedBy} ${validationId}` }
+    : { 'aria-describedby': describedBy };
   const current = (value: string | number | boolean | null) => COPY.current(value === null ? COPY.mixed
     : typeof value === 'boolean' ? value ? COPY.on : COPY.off : String(value));
   const numericRow = (field: TextFormatNumber) => {
@@ -35,7 +53,7 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
           value={value === null ? 'unchanged' : 'set'}>
           <option value="unchanged">{COPY.unchanged}</option><option value="set">{COPY.set}</option>
         </select>
-        <input aria-describedby={`${id}-${field}-current ${id}-${field}-range${field === 'fontStretch' ? ` ${id}-${field}-help` : ''}`} className={controlClass}
+        <input {...invalidProps(field, `${id}-${field}-current ${id}-${field}-range${field === 'fontStretch' ? ` ${id}-${field}-help` : ''}`)} className={controlClass}
           disabled={value === null} id={`${id}-${field}`} max={bounds.max} min={bounds.min}
           onChange={event => setDraft(previous => ({ ...previous, [field]: event.target.value }))}
           step={bounds.step} type="number" value={value ?? ''} />
@@ -65,7 +83,7 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
     }}
     onSubmit={event => {
       event.preventDefault();
-      if (!disabled && !composingRef.current && typeof change !== 'string') onApply(change);
+      if (!disabled && !composingRef.current && applicable) onApply(applicable);
     }}>
     <fieldset className="space-y-3" disabled={disabled}>
       <label className="flex items-center gap-2 text-[12px] text-primary">
@@ -77,7 +95,9 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
         <div className="space-y-1">
           <label className="text-[12px] text-primary" htmlFor={`${id}-font`}>{COPY.font}</label>
           <p className="break-words text-[11px] text-secondary">{current(summary.fontFamily)}</p>
-          <select aria-label={COPY.action(COPY.font)} className={controlClass} id={`${id}-font`} value={draft.fontFamily === null ? 'unchanged' : 'set'}
+          <select aria-label={COPY.action(COPY.font)} className={controlClass} id={`${id}-font`}
+            aria-invalid={invalidField === 'fontFamily' ? true : undefined}
+            aria-describedby={invalidField === 'fontFamily' ? validationId : undefined} value={draft.fontFamily === null ? 'unchanged' : 'set'}
             onChange={event => setDraft(previous => ({ ...previous, fontFamily: event.target.value === 'unchanged' ? null : summary.fontFamily ?? 'sans-serif' }))}>
             <option value="unchanged">{COPY.unchanged}</option><option value="set">{COPY.set}</option>
           </select>
@@ -92,7 +112,7 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
               onChange={event => setDraft(previous => ({ ...previous, color: event.target.value === 'unchanged' ? null : /^#[0-9a-f]{6}$/i.test(summary.color ?? '') ? summary.color : '#000000' }))}>
               <option value="unchanged">{COPY.unchanged}</option><option value="set">{COPY.set}</option>
             </select>
-            <input aria-describedby={`${id}-color-help`} className={controlClass} disabled={draft.color === null}
+            <input {...invalidProps('color', `${id}-color-help`)} className={controlClass} disabled={draft.color === null}
               id={`${id}-color`} onChange={event => setDraft(previous => ({ ...previous, color: event.target.value }))}
               type="text" value={draft.color ?? ''} />
           </div>
@@ -112,10 +132,10 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
         {numericRow('letterSpacing')}
       </fieldset>
     </fieldset>
-    <p className="text-[11px] text-secondary" id={`${id}-validation`} role="status">
-      {disabled ? '' : change === 'invalid' ? COPY.invalid : change === 'empty' ? COPY.noChanges : ''}
+    <p className="text-[11px] text-secondary" id={validationId} role="status">
+      {disabled ? '' : invalidField !== null ? invalidMessage(invalidField) : change === 'empty' ? COPY.noChanges : ''}
     </p>
-    <button aria-describedby={`${id}-validation`} aria-disabled={disabled || typeof change === 'string'}
+    <button aria-describedby={validationId} aria-disabled={disabled || applicable === null}
       className={buttonClass + ' border-action-border bg-action text-white hover:bg-action-hover'} type="submit">{COPY.apply}</button>
   </form>;
 }
