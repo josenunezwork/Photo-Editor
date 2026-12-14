@@ -84,7 +84,7 @@ function renderHost() {
   return render(
     <HostedAccessGate>
       <EditorCommandRegistryProvider>
-        <AgentWorkspacePeekProvider value={{ registerPeek: () => () => undefined }}>
+        <AgentWorkspacePeekProvider value={{ effectiveSheetMode: 'review', sheetPresentation: false, peekHost: null, registerPeek: () => () => undefined }}>
           <CreativePartnerWorkspaceHost active presentation="column" />
         </AgentWorkspacePeekProvider>
       </EditorCommandRegistryProvider>
