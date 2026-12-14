@@ -10,7 +10,7 @@ const fake = vi.hoisted(() => ({
   read: vi.fn(async () => ({ methods: [{ methodId: 'look-1', name: 'Clean White', versions: [{}] }] })) as unknown as ReturnType<typeof vi.fn>,
   /** The running hot folder the panel sees; null means off. */
   running: null as null | { config: Record<string, string>; status: () => unknown; start: () => Promise<void>; pause: () => Promise<void> },
-  switchOn: vi.fn(async () => undefined),
+  switchOn: vi.fn(async (_config: unknown) => undefined),
 }));
 vi.mock('@/lib/platform/host/platformHost', () => ({
   getPlatformHost: () => ({ folders: { pick: fake.pick } }),
