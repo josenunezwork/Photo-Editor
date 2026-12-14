@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import vm from 'node:vm';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
@@ -11,30 +11,18 @@ import {
   type CapabilityDefinition,
 } from '@/lib/automation/generalImage/capability/capabilityProtocol';
 import { buildCapabilityWorkerSource } from '@/lib/automation/generalImage/capability/capabilityWorkerSource';
-import {
-  PROJECT_CAPABILITY_AUTHORING,
-  type ProjectCapabilityAuthoringTurnRequest,
-  type ProjectCapabilityAuthoringTurnResult,
-} from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
+import { PROJECT_CAPABILITY_AUTHORING } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { LibraryProject } from '@/lib/library/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
-import type { ProjectMethodFix, ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
-import { ProjectMethodFixLearn } from './ProjectMethodFixLearn';
-import { isProjectMethodFixGroup, projectMethodFixGroups, type ProjectMethodFixGroup } from './projectMethodFixGroups';
-import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader, SavedProjectMethod } from './projectMethodFlow';
 import { ProjectMethodTeachStep } from './ProjectMethodTeachStep';
 import {
   PROJECT_METHOD_TEACH_STEP_COPY as COPY,
-  teachStepRecipientLabel,
 } from './projectMethodTeachStepCopy';
 import {
-  defaultTeachStepKindForGroup,
-  saveProvenCapabilityToLook,
   type TeachStepClientPort,
 } from './projectMethodTeachStepFlow';
 import * as teachStepFlow from './projectMethodTeachStepFlow';
@@ -71,8 +59,6 @@ vi.mock('./RgbaView', async importOriginal => ({
   ...await importOriginal<typeof import('./RgbaView')>(),
   RgbaView: () => null,
 }));
-
-const TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 function createVmSandboxFactory(): CapabilitySandboxFactory {
   return (def: CapabilityDefinition) => {

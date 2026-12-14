@@ -1,15 +1,10 @@
 // @vitest-environment jsdom
-import { projectDeleteConfirmationBody } from '@/ui/projects/projectDeleteCopy';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import {
   PROJECT_BUSY_REFUSAL,
-  PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL,
-  PROJECT_NO_DOCUMENTS_REFUSAL,
-  PROJECT_PLACEHOLDER_REFUSAL,
 } from '@/ui/projects/refusedProjectControlCopy';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
-import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
 import { PROJECT_CLEANUP_COPY } from '@/ui/projects/projectCleanupCopy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -137,8 +132,6 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ProjectPanel } from './ProjectPanel';
-import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
-import { PROJECT_RENAME_COPY } from '@/ui/projects/projectRenameCopy';
 
 const originalLibraryActions = {
   addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
@@ -170,37 +163,6 @@ function snapshotRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocume
     thumbnail: 'data:image/png;base64,AAAA',
     title: 'Hero retouch.psd',
     width: 800,
-    ...overrides,
-  };
-}
-
-function handleRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef {
-  const handle = {
-    getFile: vi.fn(async () => new File(['linked'], 'Linked source.png', { type: 'image/png' })),
-  } as unknown as FileSystemFileHandle;
-  return {
-    addedAt: 11,
-    height: 480,
-    id: 'handle-ref',
-    layerCount: 1,
-    source: { handle, kind: 'handle' },
-    thumbnail: null,
-    title: 'Linked source.png',
-    width: 640,
-    ...overrides,
-  };
-}
-
-function placeholderRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef {
-  return {
-    addedAt: 12,
-    height: 900,
-    id: 'remote-ref',
-    layerCount: 2,
-    source: { kind: 'placeholder', reason: 'remote-pending' },
-    thumbnail: 'https://remote.example/unsafe.png',
-    title: 'Remote concept',
-    width: 1200,
     ...overrides,
   };
 }
