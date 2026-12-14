@@ -42,7 +42,7 @@ describe('LocalSegmentationSelectionDialog cancellation', () => {
       </TooltipProvider>,
     );
 
-    const generate = screen.getByRole('button', { name: 'Generate Locally' });
+    const generate = screen.getByRole('button', { name: 'Find Subject' });
     await waitFor(() => expect(document.activeElement).toBe(generate));
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -53,7 +53,7 @@ describe('LocalSegmentationSelectionDialog cancellation', () => {
   it('disposes the dialog through Escape without applying reviewed selection work', async () => {
     const user = userEvent.setup(); const onOpenChange = vi.fn(); const onAccept = vi.fn(() => true);
     render(<TooltipProvider><LocalSegmentationSelectionDialog binding={binding()} initialKind="subject" onAccept={onAccept} onOpenChange={onOpenChange} open rgba={new Uint8Array(12).fill(255)} /></TooltipProvider>);
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Generate Locally' })));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Find Subject' })));
     await user.keyboard('{Escape}');
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onAccept).not.toHaveBeenCalled();
