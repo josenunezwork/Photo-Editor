@@ -34,10 +34,15 @@ const OPEN_MODAL = '[role="dialog"][aria-modal="true"], [role="alertdialog"], [r
 function ownsUndo(target: EventTarget | null) {
   return target instanceof HTMLElement && (target.isContentEditable || target.closest(OWNS_UNDO) !== null);
 }
+/** After a failed action: return focus to its control only when focus was lost (on body or nowhere), never when the person moved it. */
+function refocusIfLost(control: HTMLElement | null | undefined) {
+  if (document.activeElement === null || document.activeElement === document.body) control?.focus();
+}
 
 function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; project: LibraryProject }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const undoButton = useRef<HTMLButtonElement>(null);
   const undo = async () => {
     if (busy) return;
     setBusy(true); setError(false);
@@ -46,7 +51,7 @@ function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; pro
       if (kind === 'deleted') await library.restoreDeletedProject(project.id);
       else await library.archiveProject(project.id, false);
     }
-    catch { setError(true); }
+    catch { setError(true); refocusIfLost(undoButton.current); }
     finally { setBusy(false); }
   };
   // Leaving the hub (or opening it from the editor) withdraws the offer, like opening a project.
@@ -69,7 +74,7 @@ function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; pro
     data-project-deleted-notice={kind === 'deleted' ? true : undefined} data-project-lifecycle-notice={kind}>
     <p className="min-w-0 max-w-full truncate text-[12px] text-primary" role="status" title={project.name}>
       {kind === 'deleted' ? COPY.deletedNotice(project.name) : COPY.archivedNotice(project.name)}</p>
-    <button className={SECONDARY} disabled={busy} onClick={() => void undo()} type="button">{COPY.undo}</button>
+    <button aria-disabled={busy} className={SECONDARY} onClick={() => void undo()} ref={undoButton} type="button">{COPY.undo}</button>
     {error ? <p className="text-[12px] text-primary" role="alert">{COPY.failure}</p> : null}
   </div>;
 }
@@ -123,7 +128,10 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
       if (view === 'deleted') await useLibraryStore.getState().restoreDeletedProject(id);
       else await useLibraryStore.getState().archiveProject(id, false);
       if (viewEpoch.current === epoch) { focusAfter.current = focusInside ? { id: neighbour } : null; setRestored({ name, view }); }
-    } catch { setError(true); }
+    } catch {
+      setError(true);
+      refocusIfLost(Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []).find(el => el.dataset.projectRow === id)?.querySelector<HTMLElement>('button'));
+    }
     finally { setBusy(false); }
   };
   return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-label={COPY[view]} ref={section}>
@@ -141,8 +149,8 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
         <LifecycleRowThumbnail project={project} />
         <div className="min-w-0 flex-1"><p className="break-words text-[13px] font-medium text-primary">{project.name}</p>
           <p className="text-[12px] text-secondary">{COPY.photos(project.documents.length)}</p></div>
-        <button className={SECONDARY} disabled={busy} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
-        {view === 'deleted' ? <button className={SECONDARY} disabled={busy} onClick={() => setTarget(project)} type="button">{COPY.permanent}</button> : null}
+        <button aria-disabled={busy} className={SECONDARY} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
+        {view === 'deleted' ? <button aria-disabled={busy} className={SECONDARY} onClick={() => { if (!busy) setTarget(project); }} type="button">{COPY.permanent}</button> : null}
       </li>)}</ul>}
     <ConfirmDialog body={target ? COPY.permanentBody(target.name) : ''} confirmLabel={COPY.permanentConfirm}
       onConfirm={async () => { if (target) { await useLibraryStore.getState().permanentlyDeleteProject(target.id, target.deletedAt); setTarget(null); } }}
