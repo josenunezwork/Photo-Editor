@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "835349c5186df5f53c692f8b08ddab5c042fbb3f",
-  "editorRevision": "835349c5186df5f53c692f8b08ddab5c042fbb3f",
+  "qualifiedBase": "dcebdc635bb9be98fff8cf8893e342a485c2a288",
+  "editorRevision": "dcebdc635bb9be98fff8cf8893e342a485c2a288",
   "files": [
     {
       "path": "index.html",
@@ -17316,8 +17316,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx",
-      "sha256": "91bbf15dcf7c775fba465838ff426fb01fbcca1b64933e6891c9353f33b61f63",
-      "bytes": 7856
+      "sha256": "a25fc82e5b03d6137e2f71fffd7eb79d72f53f19eefe4eab06b9e150ae23e24a",
+      "bytes": 8317
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedContextCapture.ts",
