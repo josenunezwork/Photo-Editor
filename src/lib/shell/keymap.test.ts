@@ -251,7 +251,7 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
 
     const palette = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Command Palette');
 
-    expect(palette?.rows[0]).toEqual({ action: 'Open the command palette', shortcut: SHORTCUTS.commandPalette });
+    expect(palette?.rows[0]).toEqual({ action: 'Search Commands', shortcut: SHORTCUTS.commandPalette });
     // Still found by the words a person types, from its new section.
     for (const query of ['command palette', 'project hub', 'keyboard shortcuts']) {
       expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query).length, query).toBeGreaterThan(0);
@@ -342,6 +342,25 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
   ])('finds the size shortcut for %s', (query, shortcut) => {
     const rows = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query).flatMap(section => section.rows);
     expect(rows.map(row => row.shortcut)).toEqual([shortcut]);
+  });
+
+  it.each([
+    ['command palette', 'Search Commands', SHORTCUTS.commandPalette],
+    ['search commands', 'Search Commands', SHORTCUTS.commandPalette],
+    ['select none', 'Select none (deselect)', SHORTCUTS.selectNone],
+    ['deselect', 'Select none (deselect)', SHORTCUTS.selectNone],
+    ['group selected layers', 'Group selected layers', SHORTCUTS.groupLayer],
+    ['swap colors', 'Swap colors', SHORTCUTS.swapColors],
+    ['reset colors', 'Reset colors', SHORTCUTS.defaultColors],
+    ['default colors', 'Reset colors', SHORTCUTS.defaultColors],
+  ])('matches on-screen labels and aliases for %s', (query, action, shortcut) => {
+    const rows = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query).flatMap((section) => section.rows);
+    expect(rows).toEqual([{ action, shortcut }]);
+  });
+
+  it('uses the on-screen Save label in File', () => {
+    const file = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'File');
+    expect(file?.rows).toContainEqual({ action: 'Save', shortcut: SHORTCUTS.save });
   });
 
   it('sources the Command Palette section from the palette key hints', () => {
