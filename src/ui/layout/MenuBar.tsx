@@ -77,7 +77,7 @@ import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry'
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { getLayerAndDescendantIds } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
-import { activeLayerOf, findLayerById, type LayerColorLabel, type TextContent } from '@/model/Layer';
+import { activeLayerOf, DEFAULT_TEXT_CONTENT, findLayerById, textLayerNameDraft, type LayerColorLabel, type TextContent } from '@/model/Layer';
 // IMP30 Lane A — the Agent workspace's open/close state. Deliberately a tiny
 // state-only module outside `src/ui/automation`: MenuBar is on the eager boot
 // path, so a static edge into the agent graph would undo ADR 0024's on-demand
@@ -1508,8 +1508,10 @@ export function MenuBar() {
       return;
     }
 
-    setTextLayerName(layerNameDraft(currentDocument.layers.map((layer) => layer.name), 'Text'));
-    setTextLayerContent('New text');
+    setTextLayerName(textLayerNameDraft(currentDocument.layers));
+    // Empty, with the default words as a placeholder: prefilled real text
+    // made a click-and-type give "New textHello".
+    setTextLayerContent('');
     const editorState = useEditorStore.getState();
     setTextLayerAlign(editorState.toolOptions.textAlign);
     setTextLayerBold(editorState.toolOptions.textBold);
@@ -4509,6 +4511,7 @@ export function MenuBar() {
             bold={textLayerBold}
             color={textLayerColor}
             content={textLayerContent}
+            defaultContent={DEFAULT_TEXT_CONTENT}
             fontFamily={textLayerFontFamily}
             fontSize={textLayerFontSize}
             italic={textLayerItalic}
@@ -4531,7 +4534,7 @@ export function MenuBar() {
                 align: textLayerAlign,
                 bold: textLayerBold,
                 color: textLayerColor,
-                content: textLayerContent,
+                content: textLayerContent.trim() ? textLayerContent : DEFAULT_TEXT_CONTENT,
                 fontFamily: textLayerFontFamily,
                 fontSize: textLayerFontSize,
                 italic: textLayerItalic,
