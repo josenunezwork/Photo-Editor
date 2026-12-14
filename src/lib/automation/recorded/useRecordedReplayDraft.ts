@@ -23,9 +23,11 @@ export const RECORDED_REPLAY_DRAFT_MAX_PHOTOS = 3;
 export { recordedJudgeFrameSizeV1, recordedJudgeFrameV1 } from './recordedRoleAtlas';
 
 export const RECORDED_REPLAY_DRAFT_COPY = Object.freeze({
-  title: 'Try on 3 photos',
+  title: 'Try on',
+  /** Behind the card's "?": the limit and what does not change live here, not on the card. */
   body: 'Pick up to 3 photos to see what each step would do. Nothing is saved and your open photo does not change.',
-  pick: 'Choose Photos…',
+  help: 'What this does',
+  pick: 'Choose photos…',
   trying: 'Trying…',
   before: 'Before',
   after: 'After',

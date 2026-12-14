@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
 import { parseStoredRecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
+import { RECORDED_REPLAY_DRAFT_COPY } from '@/lib/automation/recorded/useRecordedReplayDraft';
 
 const calls: { compile: unknown[]; pack: unknown[]; mint: unknown[] } = { compile: [], pack: [], mint: [] };
 vi.mock('@/lib/automation/provider/desktopCliProviderTurn', async (original) => ({
@@ -120,7 +121,7 @@ it('note: the Automation saved line clears once the automation changes after sav
 it('note: Try on photos never hangs: a photo that never opens is reported unreadable and the card finishes', async () => {
   const decode = vi.fn(() => new Promise<never>(() => undefined));
   render(<RecordedTryOnPhotos automation={automation()} decode={decode} decodeTimeoutMs={20} />);
-  const input = screen.getByLabelText('Choose Photos…') as HTMLInputElement;
+  const input = screen.getByLabelText(RECORDED_REPLAY_DRAFT_COPY.pick) as HTMLInputElement;
   fireEvent.change(input, { target: { files: [new File([new Uint8Array(1)], 'a.png', { type: 'image/png' })] } });
   await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/could not be read/u));
   expect(document.body.textContent).not.toMatch(/Trying on/u);
