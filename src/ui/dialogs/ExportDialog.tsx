@@ -1856,16 +1856,25 @@ export function ExportDialog({
                   {offerExactWhite ? <div className="text-[11px] leading-4 text-secondary">
                     <p>{EXPORT_CODEC_COPY.lossyWhite}</p>
                     <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
-                      onClick={() => {
+                      onClick={(event) => {
+                        const section = event.currentTarget.closest('section');
                         rememberFormatDraft();
                         onFormatChange('png');
                         onBackgroundChange('white');
+                        // The button unmounts with this click; hand focus to the control that shows the result.
+                        requestAnimationFrame(() => section?.querySelector<HTMLElement>('[aria-label="Export format"]')?.focus());
                       }}>{EXPORT_CODEC_COPY.useWhitePng}</button>
                   </div> : null}
                   {offerLosslessWebp ? <div className="text-[11px] leading-4 text-secondary">
                     <p>{EXPORT_CODEC_COPY.lossyTones}</p>
                     <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
-                      onClick={() => onQualityChange(1)}>{EXPORT_CODEC_COPY.useLosslessWebp}</button>
+                      onClick={(event) => {
+                        const section = event.currentTarget.closest('section');
+                        onQualityChange(1);
+                        // The button unmounts with this click; hand focus to the quality slider, else the format select.
+                        requestAnimationFrame(() => (section?.querySelector<HTMLElement>('[role="slider"][aria-label="Export quality"]')
+                          ?? section?.querySelector<HTMLElement>('[aria-label="Export format"]'))?.focus());
+                      }}>{EXPORT_CODEC_COPY.useLosslessWebp}</button>
                   </div> : null}
                 </section>
 
