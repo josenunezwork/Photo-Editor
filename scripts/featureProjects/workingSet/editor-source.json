@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fb6bb241513158733780e5040dc47fad9b125142",
-  "editorRevision": "fb6bb241513158733780e5040dc47fad9b125142",
+  "qualifiedBase": "a75917454dbc3d5a75b79beba2c45f455d1a2655",
+  "editorRevision": "a75917454dbc3d5a75b79beba2c45f455d1a2655",
   "files": [
     {
       "path": "index.html",
@@ -15456,8 +15456,8 @@
     },
     {
       "path": "src/ui/dialogs/SizeOnlyDialog.tsx",
-      "sha256": "6316a2d43c2241c3a62b069e6b25c5b4500fde6b35ef8ddf3a87d1430bcef114",
-      "bytes": 9662
+      "sha256": "11104ae6fb11d7c7aec91479030eecd1db8181f479fcff09bf57ee4c94c94cdf",
+      "bytes": 9159
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.copy.ts",
@@ -16226,8 +16226,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "eb53a599f2d0e5b8764af51361f05ca040cedace2083bd2ff05e51d281432164",
-      "bytes": 113599
+      "sha256": "b41d1cb2e613f321565ec336f57a2bbecc154ca101c204fd8919b8bcf0bbceb0",
+      "bytes": 114063
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
@@ -16541,8 +16541,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "15f5b9a5cfcd9d06888fc8430626b56cfa782ed44bad7cebb2cdebe3bf644730",
-      "bytes": 197611
+      "sha256": "4db87eece859d438e0bf6c08f250cfcce60338650ad5e62fb90e157288d441b5",
+      "bytes": 198044
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
@@ -17111,8 +17111,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
-      "sha256": "2962c85f567ffb944d87889795bfa0c05de61b466162aaa5b5fcb566b2ac6439",
-      "bytes": 10418
+      "sha256": "312e3b6c7b6b9a5b0be5c9f0e47ac26ac00dcdd4ed2bd7e971b6b4f2bf2c07de",
+      "bytes": 11037
     },
     {
       "path": "src/ui/panels/properties/RangeAdjustmentEditor.tsx",
@@ -17156,8 +17156,8 @@
     },
     {
       "path": "src/ui/panels/properties/VectorShapeStyleSection.tsx",
-      "sha256": "df6749c1e8fcaf4c39edae7d87b5bac84e7d597f6cb12ccaf26ff85e97d145c8",
-      "bytes": 20637
+      "sha256": "643121dbbfb5bd35628673668126227310f4aefd7cd294f221eea7878a2718a3",
+      "bytes": 21962
     },
     {
       "path": "src/ui/panels/properties/addPickerCopy.ts",
@@ -17643,6 +17643,11 @@
       "path": "src/ui/primitives/TooltipIconButton.tsx",
       "sha256": "d27721ec81df573aec75bf081c03b0210201a1875ea74c9accaf485785b11450",
       "bytes": 1674
+    },
+    {
+      "path": "src/ui/primitives/clampNotice.tsx",
+      "sha256": "f73c63267854d2bf54f8b763b5ba906aced7fb4d6eaf83ec0a299dbc2cb099e0",
+      "bytes": 904
     },
     {
       "path": "src/ui/primitives/confirmDialogCopy.ts",
