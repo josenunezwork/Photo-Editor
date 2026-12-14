@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { CircleCheck, CirclePause, FolderDown, Play, Scan, TriangleAlert, Type, User, X, type LucideIcon } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ChevronRight, CircleCheck, CirclePause, Download, FolderDown, GalleryThumbnails, Images, Info, Play, Scan, ScanSearch, SquareArrowOutUpRight, TriangleAlert, Type, User, X, type LucideIcon } from 'lucide-react';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { projectRoleReviewQueue, readMethodReviewQueue, type MethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
@@ -12,8 +12,10 @@ import type * as RecordedRoute from '@/ui/projects/recorded-lazy/projectRunAutom
 import type * as RecordedProjectRun from '@/lib/automation/recorded/recordedProjectRun';
 import type { RecordedProjectPhotoReaderV1, RecordedProjectRunRowV1 } from '@/lib/automation/recorded/recordedProjectRun';
 import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1, type RecordedHoldReasonKeyV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
-import { ProjectRunAutomationRefusal } from '@/ui/projects/recorded-lazy/ProjectRunAutomationPicker';
-import { PROJECT_RUN_AUTOMATION_COPY as RUN_COPY } from '@/ui/projects/recorded-lazy/projectRunAutomationCopy';
+import { ProjectRunAutomationRefusal, StepRailV1 } from '@/ui/projects/recorded-lazy/ProjectRunAutomationPicker';
+import {
+  PROJECT_RUN_AUTOMATION_COPY as RUN_COPY, PROJECT_RUN_RAIL_COPY, PROJECT_RUN_SHORT_COPY as SHORT, projectRunRailV1, type ProjectRunRailKeyV1,
+} from '@/ui/projects/recorded-lazy/projectRunAutomationCopy';
 import type { ProjectRoleBatchRow, ProjectRolePhotoReader } from '@/lib/automation/generalImage/projectRoleBatch';
 import type { ProjectRoleMethod, ProjectRolePhoto } from '@/lib/automation/generalImage/projectMethodSynthesis';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
@@ -56,9 +58,16 @@ interface Sample {
 interface RowThumbs { readonly before: string | null; readonly after: string | null }
 
 const thumb = (raster: Raster | null) => raster && rgbaPreviewDataUrl({ ...raster, rgba: raster.data });
+/** The same bounded preview for the recorded runner's pixels, which may be clamped. */
+const pixelThumb = ({ width, height, data }: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>) =>
+  rgbaPreviewDataUrl({ width, height, rgba: data instanceof Uint8Array ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
 const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 /** Lives here so the button needs no lazy chunk; the export module owns the rest of its copy. */
+/** Progress and results stay in view while the panel scrolls, never below the fold. */
+const STATUS = 'sticky top-0 z-10 rounded border border-border bg-panel-raised px-2 py-1 text-xs text-secondary';
 const EXPORT_ALL_READY = 'Export all ready';
+/** The folder Export Ready Photos… makes inside the picked one; reused by later exports, whose files never replace it. */
+const EDITED_PHOTOS_FOLDER = 'Edited Photos';
 const GLYPH = { width: 14, height: 14, strokeWidth: 2, 'aria-hidden': true, className: 'inline-block shrink-0 align-[-2px]' } as const;
 const PEOPLE_REASONS = new Set(['person-detected', 'people-unchecked']);
 const OUTLINE_REASONS = new Set(['required-role-missing', 'subject-unreliable', 'outside-matte-delta']);
@@ -113,6 +122,28 @@ const EmptyGlyph = () => <svg data-glyph="empty" aria-hidden="true" viewBox="0 0
   <path d="M6 4h12" /><rect x="3" y="7" width="15" height="13" rx="2" /><path d="m3 17 4-4 3 3 2-2 6 6" /><circle cx="19.5" cy="6.5" r="2.5" fill="currentColor" />
 </svg>;
 
+const RUN_RAIL_ICONS: Readonly<Record<ProjectRunRailKeyV1, LucideIcon>> = { samples: GalleryThumbnails, check: ScanSearch, review: CirclePause, export: FolderDown };
+const CHIP = 'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums';
+const CHIP_TONE = { plain: 'border-border text-secondary', ready: 'border-success text-success', held: 'border-warn text-warn' } as const;
+/**
+ * A short visible label whose full sentence stays in the page: as screen-reader text and as the tooltip. Tests and
+ * screen readers find the sentence; the eye reads the label.
+ */
+function Short({ full, children, className = '' }: { full: string; children: ReactNode; className?: string }) {
+  return <span className={className} title={full}><span aria-hidden="true" className="contents">{children}</span><span className="sr-only">{full}</span></span>;
+}
+/** The run's counts as two chips; the sentence ("8 ready · 2 held for review") is the screen-reader text and tooltip. */
+function SummaryChips({ ready, held, full }: { ready: number; held: number; full: string }) {
+  return <p className="flex flex-wrap items-center gap-1.5" data-run-summary="">
+    <Short full={full} className="inline-flex flex-wrap items-center gap-1.5">
+      <span className={`${CHIP} ${CHIP_TONE.ready}`}><CircleCheck {...GLYPH} />{SHORT.ready(ready)}</span>
+      {held ? <span className={`${CHIP} ${CHIP_TONE.held}`}><CirclePause {...GLYPH} />{SHORT.held(held)}</span> : null}
+    </Short>
+  </p>;
+}
+/** Icon-only row action: the old label is its accessible name and tooltip. */
+const ICON_BUTTON = 'focus-ring inline-grid h-7 w-7 shrink-0 place-items-center rounded border border-border text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
+
 interface RoleRuntime {
   readonly library: typeof RoleMethodLibrary;
   readonly memory: typeof RoleMethodMemory;
@@ -136,6 +167,24 @@ async function loadRoleRuntime(): Promise<RoleRuntime> {
     import('@/lib/automation/recorded/recordedProjectRun'),
   ]);
   return { library, memory, batch, synthesis, recorded, route, projectRun };
+}
+
+/**
+ * Passes a progress update on at most once per `ms` (the first goes out at once). A 300-photo run would otherwise commit
+ * one React render per photo. The caller flushes the final state itself, then `cancel`s so no late update lands.
+ */
+function throttledUpdate(apply: () => void, ms = 150) {
+  let timer = null as ReturnType<typeof setTimeout> | null;
+  let last = -Infinity;
+  const run = () => { timer = null; last = performance.now(); apply(); };
+  return {
+    push() {
+      if (timer !== null) return;
+      const wait = last + ms - performance.now();
+      if (wait <= 0) run(); else timer = setTimeout(run, wait);
+    },
+    cancel() { if (timer !== null) { clearTimeout(timer); timer = null; } },
+  };
 }
 
 const filename = (title: string) => title.replace(/\.[a-z0-9]+$/i, '').replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 80) || 'Photo';
@@ -164,8 +213,21 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [recipeRows, setRecipeRows] = useState<readonly RecordedProjectRunRowV1[]>([]);
-  const [rowThumbs, setRowThumbs] = useState<ReadonlyMap<string, RowThumbs>>(new Map());
-  /** Thumbnails made during a run from the rendered pixels, keyed by that run's row object (never matches another run). */
+  /** A recipe run is in progress (busy also covers an export, which keeps the summary and its button in place). */
+  const [running, setRunning] = useState(false);
+  /** How many photos the recipe run in progress covers, fixed at its start (the selection may change mid-run). */
+  const [recipeRunTotal, setRecipeRunTotal] = useState(0);
+  /**
+   * A role-method check is in progress, with the photo count it started on. Separate from `busy`, which also covers
+   * exports and saved lists, so the step rail never says "Running" while an export runs.
+   */
+  const [roleRun, setRoleRun] = useState<number | null>(null);
+  /** Ready-row thumbnails made during the recipe run from the pixels it read and drew, keyed by that run's row object. */
+  const recipeThumbs = useRef(new WeakMap<RecordedProjectRunRowV1, RowThumbs>());
+  const runButton = useRef<HTMLButtonElement>(null);
+  /** The last control focused in the recipe panel; when it leaves the page (Cancel) focus goes to Run. */
+  const lastFocus = useRef<Element | null>(null);
+  /** Thumbnails made during a run from the pixels it handed over, keyed by that run's row object (never matches another run). */
   const batchThumbs = useRef(new WeakMap<ProjectRoleBatchRow, RowThumbs>());
   const activity = useRef<AbortController | null>(null);
   const queueFile = useRef<HTMLInputElement>(null);
@@ -177,7 +239,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     for (const ref of project.documents) counts.set(ref.id, (counts.get(ref.id) ?? 0) + 1);
     return project.documents.filter(ref => ref.source.kind !== 'placeholder' && counts.get(ref.id) === 1);
   }, [project.documents]);
-  const title = (id: string) => photos.find(photo => photo.id === id)?.title ?? id;
+  const titleById = useMemo(() => new Map(photos.map(photo => [photo.id, photo.title])), [photos]);
+  const title = (id: string) => titleById.get(id) ?? id;
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const remembered = useMemo(() => runtime?.memory.listRememberedProjectEdits({ id: projectId, createdAt }).filter(entry => !repeatGoal
     || normalized(entry.roleProgram.description) === normalized(repeatGoal)) ?? [], [runtime, projectId, createdAt, repeatGoal]);
   // Run Automation… names a saved recorded automation; its RoleProgram is offered directly. Every recorded program shares
@@ -280,41 +344,34 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     if (pick.kind === 'method') chooseMethod(pick.method); else if (pick.kind === 'program') chooseProgram(pick.program, null);
   });
 
-  // Small before/after thumbnails for each checked photo. A row the run rendered takes them from the pixels the run
-  // handed over (`batchThumbs`); any other row (held, or not from that run) is previewed one photo at a time after the
-  // check finishes. Only the bounded preview data URLs are kept; full-size pixels are dropped as soon as each
-  // thumbnail is made.
-  const rowsProgram = method?.program ?? null;
-  useEffect(() => {
-    const fromBatch = new Map<string, RowThumbs>();
-    for (const row of rows) {
-      const entry = batchThumbs.current.get(row);
-      if (entry) fromBatch.set(row.photoId, entry);
-    }
-    setRowThumbs(fromBatch);
-    if (!runtime || !rowsProgram || !rows.length) return;
-    const controller = new AbortController();
-    void (async () => {
-      for (const row of rows) {
-        if (controller.signal.aborted) return;
-        if (fromBatch.has(row.photoId)) continue;
-        const result = await runtime.batch.previewRoleSample(rowsProgram, row.photoId, read, row.setSummary).catch(() => null);
-        if (controller.signal.aborted) return;
-        const entry = { before: thumb(result?.before ?? null), after: thumb(result?.sample.raster ?? null) };
-        setRowThumbs(previous => new Map(previous).set(row.photoId, entry));
-      }
-    })();
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `read` is recreated each render; rows change per run.
-  }, [runtime, rowsProgram, rows]);
+  // Small before/after thumbnails for each checked photo, made from the pixels the run handed over (`batchThumbs`), so
+  // no photo is rendered a second time. A row the run had no pixels for (unreadable, or brightness could not be
+  // matched) shows the no-result placeholder. Only the bounded preview data URLs are kept.
+  const rowThumbs = useMemo(() => new Map(rows.map(row => [row.photoId, batchThumbs.current.get(row) ?? { before: null, after: null }])), [rows]);
 
-  const training = new Set(method?.proof.samples.map(sample => sample.photoId));
-  const targets = photos.filter(photo => !training.has(photo.id) && (!selectedIds.length || selectedIds.includes(photo.id)));
-  const ready = rows.filter(row => row.output !== null);
-  const held = rows.filter(row => row.output === null);
-  const recipeTargets = photos.filter(photo => !selectedIds.length || selectedIds.includes(photo.id));
-  const recipeReady = recipeRows.filter(row => row.output !== null);
-  const recipeHeld = recipeRows.filter(row => row.output === null);
+  // Cancel exists only while busy: when it (or any focused control) goes away with the work, focus moves to Run
+  // instead of falling to the page.
+  useEffect(() => {
+    if (busy) return;
+    const last = lastFocus.current;
+    if (last && !last.isConnected && (!document.activeElement || document.activeElement === document.body)) runButton.current?.focus();
+  }, [busy]);
+
+  const targets = useMemo(() => {
+    const training = new Set(method?.proof.samples.map(sample => sample.photoId));
+    return photos.filter(photo => !training.has(photo.id) && (!selectedSet.size || selectedSet.has(photo.id)));
+  }, [photos, method, selectedSet]);
+  const ready = useMemo(() => rows.filter(row => row.output !== null), [rows]);
+  const held = useMemo(() => rows.filter(row => row.output === null), [rows]);
+  const recipeTargets = useMemo(() => photos.filter(photo => !selectedSet.size || selectedSet.has(photo.id)), [photos, selectedSet]);
+  const recipeReady = useMemo(() => recipeRows.filter(row => row.output !== null), [recipeRows]);
+  const recipeHeld = useMemo(() => recipeRows.filter(row => row.output === null), [recipeRows]);
+  const recipeLeft = useMemo(() => {
+    const done = new Set(recipeRows.map(row => row.photoId));
+    return recipeTargets.filter(photo => !done.has(photo.id)).length;
+  }, [recipeRows, recipeTargets]);
+  const recipeHoldGroups = useMemo(() => recipe ? recordedHoldGroups(recipeHeld, new Set(recipe.automation.steps
+    .filter(step => step.kind === 'document' && step.literal.type === 'add-text-layer').map(step => step.id))) : [], [recipe, recipeHeld]);
 
   if (!runtime) return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-busy={!message} aria-label={COPY.heading}>
     <p role="status" className="text-xs text-secondary">{message || COPY.loading}</p>
@@ -323,9 +380,51 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const { previewRoleSample, reproduceApprovedRoleOutput, runProjectRoleBatch } = runtime.batch;
   const { MAX_ROLE_METHOD_PHOTOS, synthesizeProjectRoleMethod } = runtime.synthesis;
 
-  const rowThumbPair = (photoId: string) => {
+  /** Exports every ready row, one at a time: a changed photo is skipped and counted, names never collide or replace. */
+  const exportReady = <Row extends { readonly photoId: string; readonly output: unknown }>(runRows: readonly Row[],
+    reproduce: (row: Row) => Promise<Raster | null>, folderName?: string) => { const before = message; return perform(async signal => {
+    const { EXPORT_ALL_COPY, browserDirectoryPicker, exportAllRecordedReady } = await import('./projectRecordedExportAll');
+    signal.throwIfAborted();
+    const picker = browserDirectoryPicker();
+    const count = runRows.filter(row => row.output !== null).length;
+    // With a picker the status says "Choose a folder…" until a folder is picked; "Exporting 0 of N" never shows while it is open.
+    if (!picker) setMessage(EXPORT_ALL_COPY.progress(0, count));
+    try {
+      const result = await exportAllRecordedReady(runRows, {
+        reproduce, encode: encodeRgba8Png, title, download: downloadBlob,
+        // Cancel (or closing the panel) while the picker is open must not leave an empty folder behind.
+        pickDirectory: picker && (async () => {
+          setMessage(COPY.choosingFolder);
+          const parent = await picker();
+          signal.throwIfAborted();
+          setMessage(EXPORT_ALL_COPY.progress(0, count));
+          return folderName ? parent.getDirectoryHandle(folderName, { create: true }) : parent;
+        }),
+        onProgress: (done, total) => setMessage(EXPORT_ALL_COPY.progress(done, total)), signal,
+      });
+      // A clean folder run reads "3 copies saved."; a zip, a stop, a skip or a failed write keeps the fuller sentence.
+      setMessage(result.kind === 'folder' && !result.cancelled && result.written > 0 && result.written === result.total && !result.skipped.length
+        ? COPY.exportDone(result.written) : EXPORT_ALL_COPY.done(result));
+    } catch (error) {
+      // Closing the folder picker is not a failure.
+      // The status goes back to what it was before the click.
+      if (error instanceof DOMException && error.name === 'AbortError') { setMessage(before); return; }
+      setMessage(EXPORT_ALL_COPY.failed);
+    }
+  }, COPY.exportFailed); };
+
+  /** Export Copy: the same file name the bulk exports give this photo. */
+  const exportCopy = (photoId: string, reproduce: () => Promise<Raster | null>) => perform(async signal => {
+    const raster = await reproduce();
+    signal.throwIfAborted();
+    if (!raster) throw new Error();
+    const { recordedExportFileName } = await import('./projectRecordedExportAll');
+    signal.throwIfAborted();
+    downloadBlob(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png(raster))], { type: 'image/png' }), recordedExportFileName(title(photoId)));
+  }, COPY.exportFailed);
+
+  const rowThumbPair = (photoId: string, pair = rowThumbs.get(photoId) as RowThumbs | undefined) => {
     const name = title(photoId);
-    const pair = rowThumbs.get(photoId);
     const cell = (src: string | null | undefined, label: string) => src
       ? <img alt={label} className="h-10 w-10 shrink-0 rounded-sm object-contain" src={src} />
       : <span role="img" aria-label={label} className="grid h-10 w-10 shrink-0 place-items-center rounded-sm border border-border text-[10px] text-secondary"
@@ -344,78 +443,110 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       {onOpenInEditor && firstPhoto ? <div><button className={BUTTON} type="button"
         onClick={event => onOpenInEditor(firstPhoto, event.currentTarget)}>{RUN_COPY.openInEditor}</button></div> : null}
     </section>;
-    return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
-      <p className="text-xs text-secondary">{total ? RUN_COPY.recipeScope(total) : RUN_COPY.recipeNoPhotos}</p>
+    // After a stop the finished rows stay; Continue runs only the photos without one (Start over, under More, redoes all).
+    const resume = !running && recipeRows.length > 0 && recipeLeft > 0;
+    const runRecipe = (fresh: boolean) => perform(async signal => {
+      const targetIds = new Set(recipeTargets.map(photo => photo.id));
+      const next: RecordedProjectRunRowV1[] = fresh ? [] : recipeRows.filter(row => targetIds.has(row.photoId));
+      const finished = new Set(next.map(row => row.photoId));
+      const ids = recipeTargets.map(photo => photo.id).filter(id => !finished.has(id));
+      setRecipeRows([...next]);
+      setRecipeRunTotal(next.length + ids.length);
+      setRunning(true);
+      setMessage(COPY.checking(next.length, total));
+      // Rows and the count reach the screen at most every ~150 ms (and at the end), not once per photo.
+      const progress = throttledUpdate(() => { setRecipeRows([...next]); setMessage(COPY.checking(next.length, total)); });
+      signal.addEventListener('abort', () => {
+        progress.cancel();
+        setRecipeRows([...next]);
+        setMessage(RUN_COPY.recipeStopped(next.length, total));
+      }, { once: true });
+      // The pixels the runner read for the photo it is on, held only until its row arrives (for the before thumbnail).
+      let source = null as Readonly<{ photoId: string; pixels: Awaited<ReturnType<RecordedProjectPhotoReaderV1>> }> | null;
+      const readForRun: RecordedProjectPhotoReaderV1 = async (photoId, need) => {
+        source = null;
+        const pixels = await readRecorded(photoId, need);
+        source = { photoId, pixels };
+        return pixels;
+      };
+      try {
+        // The runner takes up to 300 photos at a time; a larger project runs in turns under the same Cancel.
+        for (let start = 0; start < ids.length; start += RECORDED_PROJECT_RUN_MAX_PHOTOS) {
+          // Full-size rasters are dropped here: export re-renders a ready photo and checks it against its digests.
+          await runRecordedProjectBatchV1(automation, ids.slice(start, start + RECORDED_PROJECT_RUN_MAX_PHOTOS), readForRun, (row, raster) => {
+            const before = source?.photoId === row.photoId ? source.pixels : null;
+            source = null;
+            if (row.output && raster && before) recipeThumbs.current.set(row, { before: pixelThumb(before), after: pixelThumb(raster) });
+            next.push(row);
+            progress.push();
+          }, signal);
+        }
+      } finally {
+        source = null;
+        progress.cancel();
+        setRecipeRows([...next]);
+        setRunning(false);
+      }
+      setMessage('');
+    }, COPY.loadFailed);
+    const scope = !total ? RUN_COPY.recipeNoPhotos : selectedIds.length ? RUN_COPY.recipeScopeSelected(total) : RUN_COPY.recipeScope(total);
+    const rail = projectRunRailV1({ checked: recipeRows.length, left: running ? Math.max(0, recipeRunTotal - recipeRows.length) : recipeLeft,
+      ready: recipeReady.length, held: recipeHeld.length, running });
+    return <section className="grid gap-3 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}
+      onFocus={event => { lastFocus.current = event.target; }}>
+      <div className="mx-auto w-full max-w-xl"><StepRailV1 icons={RUN_RAIL_ICONS} label={PROJECT_RUN_RAIL_COPY.label} stages={rail} /></div>
+      {message ? <p role="status" className={STATUS}>{message}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <button className={PRIMARY} type="button" disabled={busy || total === 0 || total > RECORDED_PROJECT_RUN_MAX_PHOTOS}
-          onClick={() => void perform(async signal => {
-            const next: RecordedProjectRunRowV1[] = [];
-            setRecipeRows([]);
-            setMessage(COPY.checking(0, total));
-            signal.addEventListener('abort', () => setMessage(RUN_COPY.recipeStopped(next.length, total)), { once: true });
-            // Rasters are dropped here: export re-renders a ready photo and checks it against its digests.
-            await runRecordedProjectBatchV1(automation, recipeTargets.map(photo => photo.id), readRecorded, row => {
-              next.push(row);
-              setRecipeRows([...next]);
-              setMessage(COPY.checking(next.length, total));
-            }, signal);
-            setMessage('');
-          }, COPY.loadFailed)}><Play {...GLYPH} className={`${GLYPH.className} mr-1`} />{RUN_COPY.recipeRun}</button>
+        <button className={PRIMARY} type="button" ref={runButton} disabled={busy || total === 0}
+          onClick={() => void runRecipe(!resume)}><Play {...GLYPH} className={`${GLYPH.className} mr-1`} />{resume ? RUN_COPY.recipeContinue(recipeLeft) : RUN_COPY.recipeRun}</button>
         {busy ? <button className={BUTTON} type="button" onClick={() => activity.current?.abort()}>
           <X {...GLYPH} className={`${GLYPH.className} mr-1`} />{RUN_COPY.recipeCancel}</button> : null}
+        {/* No photos is a reason, so it stays on screen; otherwise the count is a chip and the sentence its tooltip. */}
+        {total ? <Short full={scope} className={`${CHIP} ${CHIP_TONE.plain}`}><Images {...GLYPH} />{SHORT.photos(total)}</Short>
+          : <p className="text-xs text-secondary">{scope}</p>}
+        {recipeRows.length && !running ? <SummaryChips full={COPY.summary(recipeReady.length, recipeHeld.length)} held={recipeHeld.length} ready={recipeReady.length} /> : null}
+        {/* Stays mounted (aria-disabled) while it exports, so keyboard focus stays on it. */}
+        {recipeReady.length && !running ? <button className={`${BUTTON} ml-auto`} type="button" aria-disabled={busy || undefined}
+          onClick={() => { if (!busy) void exportReady(recipeRows, row => reproduceRecordedProjectOutputV1(automation, row, readRecorded)); }}><FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{EXPORT_ALL_READY}</button> : null}
       </div>
-      {total > RECORDED_PROJECT_RUN_MAX_PHOTOS ? <p className="text-xs text-secondary">{COPY.chooseFewer}</p> : null}
-      {recipeRows.length && !busy ? <p className="text-xs font-medium">{COPY.summary(recipeReady.length, recipeHeld.length)}</p> : null}
-      {recipeReady.length && !busy ? <div><button className={BUTTON} type="button"
-        onClick={() => void perform(async signal => {
-          const { EXPORT_ALL_COPY, browserDirectoryPicker, exportAllRecordedReady } = await import('./projectRecordedExportAll');
-          setMessage(EXPORT_ALL_COPY.progress(0, recipeReady.length));
-          try {
-            const result = await exportAllRecordedReady(recipeRows, {
-              reproduce: row => reproduceRecordedProjectOutputV1(automation, row, readRecorded),
-              encode: encodeRgba8Png, title, pickDirectory: browserDirectoryPicker(), download: downloadBlob,
-              onProgress: (done, count) => setMessage(EXPORT_ALL_COPY.progress(done, count)), signal,
-            });
-            setMessage(EXPORT_ALL_COPY.done(result));
-          } catch (error) {
-            // Closing the folder picker is not a failure.
-            if (error instanceof DOMException && error.name === 'AbortError') { setMessage(''); return; }
-            setMessage(EXPORT_ALL_COPY.failed);
-          }
-        }, COPY.exportFailed)}><FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{EXPORT_ALL_READY}</button></div> : null}
-      {recipeReady.length ? <details className="text-xs">
-        <summary className="focus-ring cursor-pointer"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} />{COPY.ready} ({recipeReady.length})</summary>
-        <ul className="grid gap-1">{recipeReady.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
-          <span>{title(row.photoId)}</span>
-          <button className={BUTTON} type="button" disabled={busy} onClick={() => void perform(async signal => {
-            const raster = await reproduceRecordedProjectOutputV1(automation, row, readRecorded);
-            signal.throwIfAborted();
-            if (!raster) throw new Error();
-            downloadBlob(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png(raster))], { type: 'image/png' }), `${filename(title(row.photoId))}-result.png`);
-          }, COPY.exportFailed)}>{COPY.exportCopy}</button>
-        </li>)}</ul>
-      </details> : null}
       {recipeHeld.length ? <div className="grid gap-1">
-        <h4 className="flex items-center gap-1 text-xs font-medium"><CirclePause data-glyph="held" {...GLYPH} />{COPY.held}</h4>
-        {recordedHoldGroups(recipeHeld, new Set(automation.steps.filter(step => step.kind === 'document' && step.literal.type === 'add-text-layer').map(step => step.id))).map(({ key, reason, photoIds, sentence, textStep }) => {
+        <h4 className="sr-only">{COPY.held}</h4>
+        {recipeHoldGroups.map(({ key, reason, photoIds, sentence, textStep }) => {
           const [kind, Icon] = recordedReasonGlyph([reason], textStep);
-          return <details key={key} className="text-xs">
-            <summary className="focus-ring cursor-pointer"><span data-glyph={kind} className="mr-1 inline-flex align-[-2px]"><Icon {...GLYPH} /></span>{RUN_COPY.heldGroup(sentence, photoIds.length)}</summary>
-            <ul className="grid max-h-48 gap-1 overflow-y-auto pl-5">{photoIds.map(photoId => <li key={photoId} className="flex flex-wrap items-center gap-2">
-              <span>{title(photoId)}</span>
-              {onOpenInEditor ? <button className={BUTTON} type="button" disabled={busy}
-                onClick={event => onOpenInEditor(photoId, event.currentTarget)}>{RUN_COPY.openInEditor}</button>
+          return <details key={key} className="group rounded border border-border border-l-2 border-l-warn text-xs">
+            <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 px-2 py-1.5">
+              {/* display:flex drops the native disclosure marker, so the chevron says the line opens. */}
+              <ChevronRight {...GLYPH} className={`${GLYPH.className} text-secondary transition-transform group-open:rotate-90`} />
+              <span className="flex min-w-0 flex-1 items-center gap-2"><span data-glyph={kind} className="inline-flex text-warn"><Icon {...GLYPH} /></span>{RUN_COPY.heldGroup(sentence, photoIds.length)}</span>
+            </summary>
+            <ul className="grid max-h-48 gap-1 overflow-y-auto px-2 pb-2 pl-8">{photoIds.map(photoId => <li key={photoId} className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate" title={title(photoId)}>{title(photoId)}</span>
+              {onOpenInEditor ? <button aria-label={RUN_COPY.openInEditor} className={ICON_BUTTON} type="button" disabled={busy} title={RUN_COPY.openInEditor}
+                onClick={event => onOpenInEditor(photoId, event.currentTarget)}><SquareArrowOutUpRight {...GLYPH} /></button>
                 : onOpenInAsk ? <button className={BUTTON} type="button" disabled={busy} title={PROJECT_METHODS_COPY.openInAskHelp}
                   onClick={() => onOpenInAsk(photoId)}>{PROJECT_METHODS_COPY.openInAsk}</button> : null}
             </li>)}</ul>
           </details>;
         })}
       </div> : null}
-      {message ? <p role="status" className="text-xs text-secondary">{message}</p> : null}
+      {recipeReady.length ? <details className="text-xs">
+        <summary className="focus-ring cursor-pointer"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} /><Short full={`${COPY.ready} (${recipeReady.length})`}>{SHORT.readyTitle} · {recipeReady.length}</Short></summary>
+        <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">{recipeReady.map(row => <li key={row.photoId} className="grid gap-1 rounded border border-border p-1.5">
+          {rowThumbPair(row.photoId, recipeThumbs.current.get(row) ?? { before: null, after: null })}
+          <span className="flex items-center gap-1"><span className="min-w-0 flex-1 truncate" title={title(row.photoId)}>{title(row.photoId)}</span>
+          <button aria-label={COPY.exportCopy} className={ICON_BUTTON} type="button" disabled={busy} title={COPY.exportCopy} onClick={() => void exportCopy(row.photoId,
+            () => reproduceRecordedProjectOutputV1(automation, row, readRecorded))}><Download {...GLYPH} /></button></span>
+        </li>)}</ul>
+      </details> : null}
+      {resume ? <details className="text-xs">
+        <summary className="focus-ring w-fit cursor-pointer text-secondary">{COPY.more}</summary>
+        <button className={`${BUTTON} mt-1`} type="button" disabled={busy} onClick={() => void runRecipe(true)}>{RUN_COPY.recipeStartOver}</button>
+      </details> : null}
     </section>;
   }
 
   return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
+    {message ? <p role="status" className={STATUS}>{message}</p> : null}
     {!remembered.length && !savedMethods.length && !recorded.length
       ? repeatGoal ? <p className="text-xs text-secondary">{COPY.noMatch}</p>
         : <div className="flex items-center gap-2"><EmptyGlyph /><p className="text-xs text-secondary">{COPY.empty}</p></div> : null}
@@ -436,10 +567,14 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         {savedMethods.map(item => <option key={item.methodId} value={item.methodId}>{COPY.method(item.program.name, item.version)}</option>)}
       </select>
     </label> : null}
+    {program || method ? <div className="mx-auto w-full max-w-xl"><StepRailV1 icons={RUN_RAIL_ICONS} label={PROJECT_RUN_RAIL_COPY.label} stages={projectRunRailV1({
+      samples: program ? 'picking' : 'approved', checked: rows.length,
+      left: roleRun !== null ? Math.max(0, roleRun - rows.length) : rows.length ? Math.max(0, targets.length - rows.length) : 0,
+      ready: ready.length, held: held.length, running: roleRun !== null })} /></div> : null}
     {program ? <>
       <fieldset disabled={busy} className="grid gap-1">
-        <legend className="text-xs text-secondary"><SamplesGlyph />{COPY.samples}</legend>
-        <p className="text-xs text-secondary">{COPY.samplesPeopleHint}</p>
+        <legend className="flex items-center gap-2 text-xs text-secondary"><SamplesGlyph /><Short full={COPY.samples}>{SHORT.samples}</Short>
+          <Short full={COPY.samplesPeopleHint} className={`${CHIP} ${CHIP_TONE.plain}`}><Info {...GLYPH} />{SHORT.samplesHint}</Short></legend>
         <div className="grid max-h-40 grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-x-2 overflow-y-auto">
           {photos.map(photo => <label key={photo.id} className="flex min-h-8 items-center gap-2 text-xs">
             <input type="checkbox" checked={sampleIds.includes(photo.id)} disabled={sampleIds.length >= 3 && !sampleIds.includes(photo.id)}
@@ -451,7 +586,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
           </label>)}
         </div>
       </fieldset>
-      <button className={BUTTON} type="button" disabled={busy || !sampleIds.length} onClick={() => void perform(async signal => {
+      <button className={`${BUTTON} w-fit`} type="button" disabled={busy || !sampleIds.length} onClick={() => void perform(async signal => {
         setSamples([]); setApproved([]);
         for (const id of sampleIds) {
           const { before, sample } = await previewRoleSample(program, id, read);
@@ -476,7 +611,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
               setApproved(approved.filter(item => item.photoId !== photo.photoId));
             }}>{COPY.pickAnother}</button></div>}
       </li>)}</ul> : null}
-      <button className={PRIMARY} type="button" disabled={busy || !stored || !approved.length} onClick={() => void perform(async signal => {
+      <button className={`${PRIMARY} w-fit`} type="button" disabled={busy || !stored || !approved.length} title={!approved.length ? COPY.saveHint : undefined} onClick={() => void perform(async signal => {
         const fresh: ProjectRolePhoto[] = [];
         for (const photo of approved) {
           const { sample } = await previewRoleSample(program, photo.photoId, read);
@@ -498,70 +633,57 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     </> : null}
     {method && !program ? <>
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-xs text-secondary">{COPY.batchScope(targets.length)}</p>
         <button className={PRIMARY} type="button" disabled={busy || targets.length === 0 || targets.length > MAX_ROLE_METHOD_PHOTOS}
           onClick={() => void perform(async signal => {
             setRows([]);
             const next: ProjectRoleBatchRow[] = [];
-            await runProjectRoleBatch(method, targets.map(photo => photo.id), read, (row, raster, source) => {
-              // A ready row's thumbnails come from the run itself; held rows are previewed afterwards as before.
-              if (row.output && raster && source) batchThumbs.current.set(row, { before: thumb(source), after: thumb(raster) });
-              next.push(row);
-              setMessage(COPY.checking(next.length, targets.length));
-            }, signal);
-            setRows(next);
+            const total = targets.length;
+            setRoleRun(total);
+            setMessage(COPY.checking(0, total));
+            // Rows and the count reach the screen at most every ~150 ms (and at the end), not once per photo.
+            const progress = throttledUpdate(() => { setRows([...next]); setMessage(COPY.checking(next.length, total)); });
+            try {
+              await runProjectRoleBatch(method, targets.map(photo => photo.id), read, (row, raster, source) => {
+                // Thumbnails come from the run itself; the full-size pixels are dropped after this call.
+                if (source) batchThumbs.current.set(row, { before: thumb(source), after: row.output ? thumb(raster) : null });
+                next.push(row);
+                progress.push();
+              }, signal);
+            } catch {
+              // Cancel or a failed photo keeps every photo already checked.
+              progress.cancel();
+              setRows([...next]);
+              setRoleRun(null);
+              setMessage(RUN_COPY.recipeStopped(next.length, total));
+              return;
+            }
+            progress.cancel();
+            setRows([...next]);
+            setRoleRun(null);
             setMessage('');
           }, COPY.loadFailed)}>{COPY.run}</button>
+        {busy ? <button className={BUTTON} type="button" onClick={() => activity.current?.abort()}>
+          <X {...GLYPH} className={`${GLYPH.className} mr-1`} />{RUN_COPY.recipeCancel}</button> : null}
+        <Short full={COPY.batchScope(targets.length)} className={`${CHIP} ${CHIP_TONE.plain}`}><Images {...GLYPH} />{SHORT.photos(targets.length)}</Short>
         <button className={BUTTON} type="button" disabled={busy} onClick={() => chooseProgram(method.program, method)}>{COPY.replace}</button>
         <button className={BUTTON} type="button" disabled={busy} onClick={() => saveTextFile(`${filename(method.program.name)}.role-method.json`, JSON.stringify(method))}>{COPY.exportMethod}</button>
       </div>
       {targets.length > MAX_ROLE_METHOD_PHOTOS ? <p className="text-xs text-secondary">{COPY.chooseFewer}</p> : null}
-      {rows.length ? <p className="text-xs font-medium">{COPY.summary(ready.length, held.length)}</p> : null}
+      {rows.length ? <SummaryChips full={COPY.summary(ready.length, held.length)} held={held.length} ready={ready.length} /> : null}
       {ready.length ? <details className="text-xs">
-        <summary className="focus-ring cursor-pointer"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} />{COPY.ready} ({ready.length})</summary>
-        <ul className="grid gap-1">{ready.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
+        <summary className="focus-ring cursor-pointer"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} /><Short full={`${COPY.ready} (${ready.length})`}>{SHORT.readyTitle} · {ready.length}</Short></summary>
+        <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">{ready.map(row => <li key={row.photoId} className="grid gap-1 rounded border border-border p-1.5">
           {rowThumbPair(row.photoId)}
-          <span>{title(row.photoId)}</span>
-          <button className={BUTTON} type="button" disabled={busy} onClick={() => void perform(async signal => {
-            const raster = await reproduceApprovedRoleOutput(method, row, read);
-            signal.throwIfAborted();
-            if (!raster) throw new Error();
-            downloadBlob(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png(raster))], { type: 'image/png' }), `${filename(title(row.photoId))}-result.png`);
-          }, COPY.exportFailed)}>{COPY.exportCopy}</button>
+          <span className="flex items-center gap-1"><span className="min-w-0 flex-1 truncate" title={title(row.photoId)}>{title(row.photoId)}</span>
+          <button aria-label={COPY.exportCopy} className={ICON_BUTTON} type="button" disabled={busy} title={COPY.exportCopy} onClick={() => void exportCopy(row.photoId,
+            () => reproduceApprovedRoleOutput(method, row, read))}><Download {...GLYPH} /></button></span>
         </li>)}</ul>
       </details> : null}
-      {ready.length > 1 && typeof window.showDirectoryPicker === 'function' ? <button className={BUTTON} type="button" disabled={busy}
-        onClick={() => void perform(async signal => {
-          const parent = await window.showDirectoryPicker!({ mode: 'readwrite' }).catch(() => null);
-          if (!parent) return;
-          signal.throwIfAborted();
-          const directory = await parent.getDirectoryHandle(`Edited Photos ${crypto.randomUUID()}`, { create: true });
-          let count = 0;
-          try {
-            for (const row of ready) {
-              signal.throwIfAborted();
-              const raster = await reproduceApprovedRoleOutput(method, row, read);
-              signal.throwIfAborted();
-              if (!raster) throw new Error();
-              const bytes = uint8ArrayToArrayBuffer(encodeRgba8Png(raster));
-              const file = await directory.getFileHandle(`${count + 1}-${filename(title(row.photoId))}.png`, { create: true });
-              const writable = await file.createWritable?.();
-              if (!writable) throw new Error();
-              try {
-                signal.throwIfAborted();
-                await writable.write(bytes);
-                signal.throwIfAborted();
-                await writable.close();
-                count++;
-              } catch (error) { await writable.abort?.().catch(() => undefined); throw error; }
-            }
-            setMessage(COPY.exportDone(count));
-          } catch {
-            if (!signal.aborted) setMessage(COPY.exportPartial(count));
-          }
-        }, COPY.exportFailed)}>{COPY.exportReady}</button> : null}
+      {ready.length ? <div><button className={BUTTON} type="button" disabled={busy}
+        onClick={() => void exportReady(rows, row => reproduceApprovedRoleOutput(method, row, read), EDITED_PHOTOS_FOLDER)}>
+        <FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{COPY.exportReady}</button></div> : null}
       {held.length ? <div className="grid gap-2">
-        <h4 className="flex items-center gap-1 text-xs font-medium"><CirclePause data-glyph="held" {...GLYPH} />{COPY.held}</h4>
+        <h4 className="flex items-center gap-1 text-xs font-medium text-warn"><CirclePause data-glyph="held" {...GLYPH} /><Short full={COPY.held}>{SHORT.heldTitle} · {held.length}</Short></h4>
         <ul className="grid max-h-48 gap-1 overflow-y-auto text-xs">{held.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
           {rowThumbPair(row.photoId)}
           <strong>{title(row.photoId)}</strong> · {(() => {
@@ -606,6 +728,5 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         {title(request.photo)} · {request.reasons.map(COPY.reason).join(' ')}
       </li>)}</ul>
     </section> : null}
-    {message ? <p role="status" className="text-xs text-secondary">{message}</p> : null}
   </section>;
 }

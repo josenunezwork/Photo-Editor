@@ -139,7 +139,7 @@ it('the first trial after opening reuses the warm worker and skips its load', as
   workers.made[0]!.finishLoad();
   finishRead();
   const accept = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave });
-  await waitFor(() => expect(accept.disabled).toBe(false), { timeout: 5_000 });
+  await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('false'), { timeout: 5_000 });
   // The worker existed before the trial asked for one, the trial created no other, and it did not wait on a load.
   expect(trialStep.workersAtTrial).toEqual([1]);
   expect(workers.made).toHaveLength(1);

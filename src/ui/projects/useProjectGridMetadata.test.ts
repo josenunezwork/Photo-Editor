@@ -29,4 +29,30 @@ describe('direct grid review keys', () => {
     await waitFor(() => expect(hook.result.current.status?.error).toBe(true));
     expect(finish).toHaveBeenCalledOnce();
   });
+  it('clears a failed rating once that photo is rated to the attempted value another way', async () => {
+    const photo = (id: string, rating?: number) => ({ id, title: id, width: 8, height: 8, layerCount: 1, addedAt: 1, thumbnail: null,
+      source: { kind: 'placeholder' as const, reason: 'remote-pending' as const }, rating });
+    const project = (a?: number, b?: number): LibraryProject => ({ id: 'a', name: 'A', createdAt: 1, updatedAt: 1, documents: [photo('photo', a), photo('other', b)] });
+    useLibraryStore.setState({ projects: [project()], setDocumentRating: vi.fn(async () => { throw new Error('storage unavailable'); }) });
+    const hook = renderHook(() => useProjectGridMetadata('a', () => ({ current: () => true, finish: vi.fn() })));
+    act(() => hook.result.current.rate('photo', 3));
+    await waitFor(() => expect(hook.result.current.status).toEqual({ error: true, message: COPY.metadataFailed }));
+    act(() => useLibraryStore.setState({ projects: [project(undefined, 5)] }));
+    expect(hook.result.current.status?.error).toBe(true);
+    act(() => useLibraryStore.setState({ projects: [project(2, 5)] }));
+    expect(hook.result.current.status?.error).toBe(true);
+    act(() => useLibraryStore.setState({ projects: [project(3, 5)] }));
+    expect(hook.result.current.status).toBeNull();
+  });
+  it('clears a failed flag when the photo leaves the project', async () => {
+    const doc = { id: 'photo', title: 'Photo', width: 8, height: 8, layerCount: 1, addedAt: 1, thumbnail: null,
+      source: { kind: 'placeholder' as const, reason: 'remote-pending' as const } };
+    useLibraryStore.setState({ projects: [{ id: 'a', name: 'A', createdAt: 1, updatedAt: 1, documents: [doc] }],
+      setDocumentFlag: vi.fn(async () => { throw new Error('storage unavailable'); }) });
+    const hook = renderHook(() => useProjectGridMetadata('a', () => ({ current: () => true, finish: vi.fn() })));
+    act(() => hook.result.current.flag('photo', 'reject'));
+    await waitFor(() => expect(hook.result.current.status?.error).toBe(true));
+    act(() => useLibraryStore.setState({ projects: [{ id: 'a', name: 'A', createdAt: 1, updatedAt: 2, documents: [] }] }));
+    expect(hook.result.current.status).toBeNull();
+  });
 });

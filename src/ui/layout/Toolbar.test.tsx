@@ -577,6 +577,21 @@ describe('Toolbar', () => {
     expect(useEditorStore.getState().backgroundColor).toBe(DEFAULT_BACKGROUND_COLOR);
   });
 
+  it('previews swatch drag ticks without flooding Recent, then publishes the final colour once', () => {
+    const { container } = render(<Toolbar />);
+    const foreground = container.querySelector<HTMLInputElement>('input[aria-label^="Foreground color"]') as HTMLInputElement;
+    const before = useEditorStore.getState().recentColors.length;
+    for (const hex of ['#111111', '#222222', '#333333']) {
+      fireEvent.input(foreground, { target: { value: hex } });
+      expect(useEditorStore.getState().foregroundColor).toBe(hex);
+    }
+    expect(useEditorStore.getState().recentColors.length).toBe(before);
+    fireEvent(foreground, new Event('change', { bubbles: true }));
+    const recent = useEditorStore.getState().recentColors;
+    expect(recent.length).toBe(before + 1);
+    expect(recent[0]).toBe('#333333');
+  });
+
   // `.focus-ring` matches `:focus-visible` on the focused element, and the
   // focusable element here is the `opacity-0` <input type="color"> inside the
   // label -- a <label> is never focusable, so tabbing into either swatch painted

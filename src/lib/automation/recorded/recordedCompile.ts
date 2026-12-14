@@ -42,8 +42,10 @@ import type {
   RecordedCompiledV1,
   RecordedConstraintV1,
   RecordedDocumentStepV1,
+  RecordedReferenceV1,
+  RecordedRoleNameV1,
 } from './recordedAutomationTypes';
-import { placeAnchoredV1, referenceBoxV1, type RecordedPixelBoxV1 } from './recordedGeneralize';
+import { placeAnchoredV1, recordedAnchorSizeV1, recordedResizeOffsetV1, referenceBoxV1, type RecordedPixelBoxV1 } from './recordedGeneralize';
 import type { RecordedStepContextV1 } from './recordedStepContext';
 
 type FrameSpec = Extract<RoleReframeSpec, { kind: 'frame' }>;
@@ -69,6 +71,12 @@ export interface RecordedCompiledPlanV1 extends RecordedCompiledV1 {
   readonly holds: readonly RecordedHoldConstraintV1[];
   /** Constraints that had nothing to act on (an unmapped phrase, a colour pin on an adjustment). */
   readonly ignoredConstraints: readonly RecordedConstraintV1[];
+  /**
+   * Text steps a steering pin placed (rec-textplace). A pin's `size` is a placement guess (`recordedSteer` reuses the
+   * recorded fraction on another reference, or a default), not the recorded text width, so these keep their recorded
+   * font size, as before text scaled with its anchor. Absent: none.
+   */
+  readonly pinnedTextStepIds?: readonly string[];
 }
 
 /** Why a step is held on every photo, so the sheet can name the real cause. */
@@ -285,6 +293,7 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
   const ignored: RecordedConstraintV1[] = [...plan.ignoredConstraints];
   let frameResized = false;
   const pinHeld: RecordedUnrepeatableV1[] = [];
+  const pinnedText: string[] = [...(plan.pinnedTextStepIds ?? [])];
   const layerIdOf = (stepId: string): string | null => plan.layerSteps.find((entry) => entry.stepId === stepId)?.layerId ?? null;
   const mapLayer = (layerId: string, change: (layer: RoleLayer) => RoleLayer | null): boolean => {
     let hit = false;
@@ -353,7 +362,14 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
         const binding = constraint.binding;
         const docIndex = documentSteps.findIndex((entry) => entry.stepId === constraint.stepId);
         if (docIndex >= 0) {
+          // A canvas resize binds by its box only: an anchor pin ("keep the logo at the bottom right") has nothing to
+          // move there, and would leave the resize at its literal size. Refused and reported.
+          if (documentSteps[docIndex]!.step.type === 'resize-canvas' && binding.kind === 'anchor') {
+            ignored.push(constraint);
+            break;
+          }
           documentSteps = documentSteps.map((entry, index) => index === docIndex ? { ...entry, binding: copy(binding) } : entry);
+          if (documentSteps[docIndex]!.step.type === 'add-text-layer' && !pinnedText.includes(constraint.stepId)) pinnedText.push(constraint.stepId);
           break;
         }
         const boxIndex = boxLayers.findIndex((entry) => entry.stepId === constraint.stepId);
@@ -394,6 +410,7 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
     unrepeatable: [...unrepeatableOnFrameV1(plan, boxLayers, frameResized ? reframe : null), ...pinHeld],
     holds,
     ignoredConstraints: ignored,
+    ...(pinnedText.length > 0 ? { pinnedTextStepIds: pinnedText } : {}),
   };
 }
 
@@ -412,6 +429,11 @@ export interface RecordedPreconditionV1 {
   readonly stepId: string;
   readonly ok: boolean;
   readonly reason: RecordedHoldReasonKeyV1 | null;
+  /**
+   * On a failed 'part-missing': the part that was not found, so the sentence names it (`recordedHoldSentenceV1`).
+   * Absent: the product (the stored sentence), or not known.
+   */
+  readonly part?: RecordedRoleNameV1;
 }
 
 export interface RecordedBoxPlacementV1 {
@@ -501,27 +523,99 @@ function boxTooThinV1(binding: BoxBinding, frameOutput: Readonly<{ width: number
 
 /** Smallest legible text height after binding (decision 9). */
 export const RECORDED_MIN_TEXT_PX = 8;
+/** The editor's largest font size (`editorStore.addTextLayer`, the recipe's `fontSize` range). */
+const RECORDED_MAX_TEXT_PX = 400;
 const GLYPH_WIDTH = 0.6;
+
+/**
+ * The canvas document steps run on: the photo after the role tier (the frame's output when it frames), then after
+ * each bound resize-canvas. `photo` is where the source photo lands on it (its top-left and scale), so a part's box
+ * follows the photo: after a frame it is measured on the frame's output, like a canvas box (rec-steerpin). Null when
+ * the frame's placement of the photo is not known here: a part reference then holds instead of binding at the
+ * part's old place.
+ */
+interface RecordedDocumentCanvasV1 {
+  readonly width: number;
+  readonly height: number;
+  readonly photo: Readonly<{ x: number; y: number; scale: number }> | null;
+}
+
+function documentReferenceV1(of: RecordedReferenceV1, context: RecordedStepContextV1, canvas: RecordedDocumentCanvasV1): RecordedPixelBoxV1 | null {
+  if (of === 'canvas') return { x: 0, y: 0, width: canvas.width, height: canvas.height };
+  const box = referenceBoxV1(of, context);
+  if (!box || !canvas.photo) return null;
+  const { x, y, scale } = canvas.photo;
+  return { x: x + box.x * scale, y: y + box.y * scale, width: box.width * scale, height: box.height * scale };
+}
+
+/**
+ * Where a frame puts the source photo on its output, as the layer runner frames (`planLayerSubjectFrame`): the
+ * subject's box scaled to fit inside the margin (a fraction of the short edge, or pixels; 7.5% when unset; at most 49%)
+ * and centred, a scale within 1e-4 of 1 snapped to 1 with a whole-pixel shift. Null when the subject is not one part
+ * that this photo has, so a part placement holds rather than guess.
+ */
+function framedPhotoV1(frame: FrameSpec, context: RecordedStepContextV1): RecordedDocumentCanvasV1['photo'] {
+  // No subject frames the product, as `compileRoleProgramToLayerProgram` compiles it; the whole photo is always there.
+  const expr = frame.subject ?? { role: 'subject' as const };
+  const role = 'role' in expr && expr.role !== 'capability-mask' ? expr.role : null;
+  const subject = role === 'full-frame' ? { x: 0, y: 0, width: context.size.width, height: context.size.height }
+    : role ? referenceBoxV1({ role }, context) : null;
+  if (!subject || !(subject.width > 0) || !(subject.height > 0)) return null;
+  const shortEdge = Math.min(frame.width, frame.height);
+  const margin = frame.marginPixels !== null && !(frame.marginPixels === 0 && frame.margin !== null) ? frame.marginPixels
+    : frame.margin !== null ? frame.margin * shortEdge : 0.075 * shortEdge;
+  const inset = Math.min(margin, 0.49 * shortEdge);
+  let scale = Math.min(Math.max(1, frame.width - 2 * inset) / subject.width, Math.max(1, frame.height - 2 * inset) / subject.height);
+  if (Math.abs(scale - 1) < 1e-4) scale = 1;
+  let x = frame.width / 2 - (subject.x + subject.width / 2) * scale;
+  let y = frame.height / 2 - (subject.y + subject.height / 2) * scale;
+  if (scale === 1) { x = Math.round(x); y = Math.round(y); }
+  return { x, y, scale };
+}
+
+/**
+ * Text scales with its anchor (rec-textplace): the anchor's `size` is the recorded text width over its reference
+ * width, so the font is that fraction of this reference. Where the recorded font still gives exactly the stored
+ * `size` (the recording's own reference), it is kept to the byte. The editor's largest size caps it.
+ */
+function boundFontSizeV1(recorded: number, longest: number, binding: RecordedBindingV1, reference: RecordedPixelBoxV1): number {
+  if (binding.kind !== 'anchor' || !(reference.width > 0)) return recorded;
+  // The same product, in the same order, as `estimateTextBoxV1`, so the stored `size` is matched to the bit.
+  if (recordedAnchorSizeV1(longest * recorded * GLYPH_WIDTH, reference.width) === binding.size) return recorded;
+  return Math.round(((binding.size * reference.width) / (longest * GLYPH_WIDTH)) * 100) / 100;
+}
 
 function bindDocumentStep(
   entry: RecordedDocumentStepV1,
   context: RecordedStepContextV1,
-): Readonly<{ step: AutomationRecipeStep } | { reason: RecordedHoldReasonKeyV1 }> {
+  canvas: RecordedDocumentCanvasV1,
+  keepFont: boolean,
+): Readonly<{ step: AutomationRecipeStep } | { reason: RecordedHoldReasonKeyV1; part?: RecordedRoleNameV1 }> {
   const step = copy(entry.step);
   const binding = entry.binding;
+  const size = { width: canvas.width, height: canvas.height };
   if (binding.kind === 'literal' || binding.kind === 'frame' || binding.kind === 'role') return { step };
-  const reference = referenceBoxV1(binding.of, context);
-  if (!reference) return { reason: 'part-missing' };
+  const reference = documentReferenceV1(binding.of, context, canvas);
+  if (!reference) return binding.of === 'canvas' ? { reason: 'part-missing' } : { reason: 'part-missing', part: binding.of.role };
   if (step.type === 'add-text-layer') {
-    const fontSize = step.text.fontSize ?? 24;
-    const longest = Math.max(1, ...step.text.content.split('\n').map((line) => line.length));
+    const lines = step.text.content.split('\n');
+    const longest = Math.max(1, ...lines.map((line) => line.length));
+    const recorded = step.text.fontSize ?? 24;
+    const scaled = keepFont ? recorded : boundFontSizeV1(recorded, longest, binding, reference);
+    const fontSize = Math.min(RECORDED_MAX_TEXT_PX, scaled);
+    // A capped font is narrower than the anchor's box: it is aligned by its own width. So is a pinned text, which keeps
+    // its recorded font: the pin's `size` may be a fraction of another reference (a canvas fraction under the product,
+    // a product fraction in a corner), so it would misplace the label (rec-steerpin).
     const placed = binding.kind === 'anchor'
-      ? placeAnchoredV1(binding, reference)
+      ? placeAnchoredV1((fontSize < scaled || keepFont) && reference.width > 0
+        ? { ...binding, size: (longest * fontSize * GLYPH_WIDTH) / reference.width }
+        : binding, reference)
       : (() => { const box = boxOn(binding, reference); return { x: box.x, y: box.y, width: box.width }; })();
-    const box = { x: placed.x, y: placed.y, width: longest * fontSize * GLYPH_WIDTH, height: fontSize * 1.25 * step.text.content.split('\n').length };
-    if (fontSize < RECORDED_MIN_TEXT_PX || !insideCanvas(box, context.size)) {
-      return { reason: insideCanvas({ ...box, width: 1, height: 1 }, context.size) ? 'text-does-not-fit' : 'box-outside' };
+    const box = { x: placed.x, y: placed.y, width: longest * fontSize * GLYPH_WIDTH, height: fontSize * 1.25 * lines.length };
+    if (fontSize < RECORDED_MIN_TEXT_PX || !insideCanvas(box, size)) {
+      return { reason: insideCanvas({ ...box, width: 1, height: 1 }, size) ? 'text-does-not-fit' : 'box-outside' };
     }
+    if (fontSize !== recorded) step.text.fontSize = fontSize;
     step.text.position = { x: Math.round(placed.x), y: Math.round(placed.y) };
     return { step };
   }
@@ -532,6 +626,13 @@ function bindDocumentStep(
     return { step: { ...step, width, height } };
   }
   return { step };
+}
+
+/** The canvas after a bound document step: a resize-canvas sets it, every other step keeps it. */
+function documentCanvasAfterV1(canvas: RecordedDocumentCanvasV1, step: AutomationRecipeStep): RecordedDocumentCanvasV1 {
+  if (step.type !== 'resize-canvas') return canvas;
+  const offset = recordedResizeOffsetV1(step, canvas);
+  return { width: step.width, height: step.height, photo: canvas.photo ? { ...canvas.photo, x: canvas.photo.x + offset.x, y: canvas.photo.y + offset.y } : null };
 }
 
 function frameEnlarges(frame: FrameSpec, context: RecordedStepContextV1): boolean {
@@ -548,7 +649,10 @@ function frameEnlarges(frame: FrameSpec, context: RecordedStepContextV1): boolea
 export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: RecordedPhotoFactsV1): RecordedPhotoBindingV1 {
   const preconditions: RecordedPreconditionV1[] = [];
   const pass = (stepId: string) => preconditions.push({ stepId, ok: true, reason: null });
-  const fail = (stepId: string, reason: RecordedHoldReasonKeyV1) => preconditions.push({ stepId, ok: false, reason });
+  const fail = (stepId: string, reason: RecordedHoldReasonKeyV1, part?: RecordedRoleNameV1 | null) =>
+    preconditions.push(part && part !== 'subject' ? { stepId, ok: false, reason, part } : { stepId, ok: false, reason });
+  const named = (roles: Iterable<RoleName>): RecordedRoleNameV1 | null =>
+    [...roles].find((role): role is RecordedRoleNameV1 => role !== 'capability-mask' && role !== 'full-frame') ?? null;
   const { context } = photo;
 
   for (const hold of plan.holds) {
@@ -582,17 +686,19 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
       const layer = layers.find((candidate) => candidate.id === entry.layerId);
       if (!layer) continue;
       const { roles, one } = rolesIn(layer.where);
-      const isMissing = [...roles].some((role) => missing.has(role) || !rolePresent(context, role));
+      const missingRoles = [...roles].filter((role) => missing.has(role) || !rolePresent(context, role));
+      const isMissing = missingRoles.length > 0;
       const isAmbiguous = [...roles].some((role) => ambiguous.has(role)) || [...one].some((role) => instancesOf(context, role) > 1)
         || productsHeld;
-      if (isMissing) fail(entry.stepId, 'part-missing');
+      if (isMissing) fail(entry.stepId, 'part-missing', named(missingRoles));
       else if (isAmbiguous) fail(entry.stepId, 'part-ambiguous');
       else pass(entry.stepId);
     }
     if (plan.reframeStepId && plan.roleProgram.reframe) {
       const reframe = plan.roleProgram.reframe;
       const subjectRoles = reframe.kind === 'frame' && reframe.subject ? rolesIn(reframe.subject).roles : new Set<RoleName>();
-      if ([...subjectRoles].some((role) => missing.has(role) || !rolePresent(context, role))) fail(plan.reframeStepId, 'part-missing');
+      const missingSubject = [...subjectRoles].filter((role) => missing.has(role) || !rolePresent(context, role));
+      if (missingSubject.length > 0) fail(plan.reframeStepId, 'part-missing', named(missingSubject));
       else if (reframe.kind === 'frame' && frameEnlarges(reframe, context)) fail(plan.reframeStepId, 'frame-enlarges');
       else pass(plan.reframeStepId);
     }
@@ -607,7 +713,7 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     const of = entry.binding.of;
     const reference = referenceBoxV1(of, context);
     if (!reference || (of !== 'canvas' && !rolePresent(context, of.role))) {
-      fail(entry.stepId, 'part-missing');
+      fail(entry.stepId, 'part-missing', of === 'canvas' ? null : of.role);
       continue;
     }
     // A box of a role with more than one instance lands on whichever part binds first: hold, like a role step.
@@ -622,7 +728,18 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     const where = compiledLayers.find((layer) => layer.id === entry.layer.id)?.where;
     const rect = where && 'rect' in where ? where.rect : null;
     if (boxHeld || !rect) {
-      fail(entry.stepId, of === 'canvas' ? 'box-outside' : 'part-missing');
+      // The engine drops a place too small to cover a pixel; say that, not a missing part.
+      const placed = boxOn(entry.binding, reference);
+      const norm = {
+        left: Math.round((placed.x / context.size.width) * 10_000), top: Math.round((placed.y / context.size.height) * 10_000),
+        right: Math.round(((placed.x + placed.width) / context.size.width) * 10_000), bottom: Math.round(((placed.y + placed.height) / context.size.height) * 10_000),
+      };
+      const thinOnGrid = [context.size, photo.atlas.workingSize, photo.atlas.nativeSize].some((grid) => rectPixelArea(norm, grid) === 0);
+      if (thinOnGrid && of !== 'canvas') {
+        fail(entry.stepId, 'box-too-thin', of.role);
+        continue;
+      }
+      fail(entry.stepId, of === 'canvas' ? 'box-outside' : 'part-missing', of === 'canvas' ? null : of.role);
       continue;
     }
     // A post-frame layer runs on the framed output: its canvas box is checked on that grid, not the source's.
@@ -635,10 +752,10 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     }
     const grids = outputSize ? [outputSize] : [context.size, photo.atlas.workingSize, photo.atlas.nativeSize];
     const box = rectToPixelBox(rect, outputSize ?? context.size);
-    // The same thin box gets the same answer on a Try-on thumbnail and the full photo: below one pixel on the
-    // smallest grid a draft uses, it holds on every photo, as well as on any grid where it rounds to nothing.
-    if (rectPixelArea(rect, RECORDED_MIN_BOX_GRID) === 0 || grids.some((grid) => rectPixelArea(rect, grid) === 0)) {
-      fail(entry.stepId, 'box-too-thin');
+    // A canvas box under one pixel on the smallest draft grid holds on every photo (save time reads the same rule);
+    // a part box is judged only on the grids it is written on, as the role method does.
+    if ((of === 'canvas' && rectPixelArea(rect, RECORDED_MIN_BOX_GRID) === 0) || grids.some((grid) => rectPixelArea(rect, grid) === 0)) {
+      fail(entry.stepId, 'box-too-thin', of === 'canvas' ? null : of.role);
       continue;
     }
     placements.push({ stepId: entry.stepId, layer: copy(entry.layer), box });
@@ -655,14 +772,21 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     fail('*', 'part-missing');
   }
 
+  // Document steps run in order after the role tier: each binds on the canvas the steps before it left (the frame's
+  // output after a frame, the new size after a resize-canvas), not on the source photo's size.
+  const frame = layerProgram?.reframe && plan.roleProgram?.reframe?.kind === 'frame' ? plan.roleProgram.reframe : null;
+  let canvas: RecordedDocumentCanvasV1 = frame
+    ? { width: frame.width, height: frame.height, photo: framedPhotoV1(frame, context) }
+    : { width: context.size.width, height: context.size.height, photo: { x: 0, y: 0, scale: 1 } };
   const bound: AutomationRecipeStep[] = [];
   for (const entry of plan.documentSteps) {
-    const result = bindDocumentStep(entry, context);
+    const result = bindDocumentStep(entry, context, canvas, plan.pinnedTextStepIds?.includes(entry.stepId) === true);
     if ('reason' in result) {
-      fail(entry.stepId, result.reason);
+      fail(entry.stepId, result.reason, 'part' in result ? result.part : null);
       continue;
     }
     bound.push(result.step);
+    canvas = documentCanvasAfterV1(canvas, result.step);
     pass(entry.stepId);
   }
   for (const entry of plan.unrepeatable) fail(entry.stepId, entry.reason);

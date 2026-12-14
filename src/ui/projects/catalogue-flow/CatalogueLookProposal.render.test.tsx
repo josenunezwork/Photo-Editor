@@ -84,8 +84,9 @@ it('reads the look summary\'s size from the same value as the Size chip', () => 
   // The sample photos' sizes are not known here, so the summary cannot lean on them: the chip alone says the look follows the photos.
   const { unmount } = renderPanel();
   expect(screen.getByRole('radio', { name: COPY.originalSizeChip }).getAttribute('aria-checked')).toBe('true');
-  // The plain line names the shape; the exact pixels sit under Details.
-  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.plainSampleShape(COPY.plainLandscape));
+  // The plain line names the shape; Original Size and the exact pixels sit under Details.
+  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.plainLandscape);
+  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).not.toContain('sample size');
   expect(document.querySelector('[data-catalogue-look-proposal-exact]')!.textContent).toContain(COPY.originalSize(4000, 3000));
   unmount();
   setup({ settings: { ...settings, size: { width: 2000, height: 2000 } } });
@@ -196,10 +197,11 @@ it('says the look model is downloading in place of the batch start line, and the
   expect(screen.getByText(COPY.starting(0, 12))).toBeTruthy();
 });
 
-it('shows each untried sample being worked on, never an empty After frame that says Waiting', () => {
+it('shows each untried sample as its own Before photo, dimmed, never a pasted subject or an empty frame', () => {
   const proposal = mocks.proposal as { authoring: Record<string, unknown> };
   proposal.authoring = {
     ...proposal.authoring,
+    // A found subject no longer lifts out of the placeholder as a hard rectangle.
     exactSubjects: new Map([['b', { subjectConfidence: 0.9, subjectRefusal: null,
       framing: { sourceSize: { width: 400, height: 300 }, bounds: { x: 100, y: 30, width: 200, height: 240 } } }]]),
   };
@@ -207,9 +209,24 @@ it('shows each untried sample being worked on, never an empty After frame that s
   for (const id of ['a', 'b', 'c']) {
     const after = document.querySelectorAll(`[data-catalogue-look-proposal-sample="${id}"] figure`)[1]!;
     expect(after.textContent).not.toContain(COPY.waiting);
-    expect(after.querySelector('[data-catalogue-look-proposal-working]')).not.toBeNull();
+    const working = after.querySelector<HTMLElement>('[data-catalogue-look-proposal-working]')!;
+    expect(working.dataset.catalogueLookProposalWorking).toBe('before');
+    expect(working.dataset.catalogueLookProposalWorkingTurn).toBe('queued');
+    expect(working.getAttribute('aria-label')).toBe(COPY.afterQueued(id));
+    expect(working.querySelectorAll('[style*="clip-path"]')).toHaveLength(0);
   }
-  // Once the on-device subject check found the product, its own bounds are lifted out of the dimmed photo.
-  expect(document.querySelector('[data-catalogue-look-proposal-sample="b"] [data-catalogue-look-proposal-working]')!.getAttribute('data-catalogue-look-proposal-working')).toBe('subject');
-  expect(document.querySelector('[data-catalogue-look-proposal-sample="a"] [data-catalogue-look-proposal-working]')!.getAttribute('data-catalogue-look-proposal-working')).toBe('scan');
+});
+
+it('shows the look model download with three photos, in place of the too-few line, and that line once it is in', () => {
+  setup();
+  mocks.proposal = { ...mocks.proposal, ready: false, step: { kind: 'stuck', reason: 'too-few' },
+    chips: { ...(mocks.proposal.chips as object), adjusted: false },
+    authoring: { ...(mocks.proposal.authoring as object), samples: ['a', 'b'], suggested: ['a', 'b'] } };
+  renderPanel();
+  expect(screen.getByText(COPY.tooFew(2))).toBeTruthy();
+  act(() => reportObjectModelDownload({ loaded: 101_000_000, total: 176_000_000 }));
+  expect(screen.getByText('Downloading the look model (176 MB, once)… 57%')).toBeTruthy();
+  expect(screen.queryByText(COPY.tooFew(2))).toBeNull();
+  act(() => reportObjectModelDownload(null));
+  expect(screen.getByText(COPY.tooFew(2))).toBeTruthy();
 });

@@ -321,6 +321,40 @@ function buildSteer(text: string, steps: readonly RecordedStepV1[]): { section: 
   return { section, unmapped };
 }
 
+/** Sorted keys, numbers exact (no rounding), `undefined` members dropped: for local digests only, never sent. */
+function exactStableText(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(exactStableText).join(',') + ']';
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return '{' + Object.keys(record).sort()
+      .filter((key) => record[key] !== undefined)
+      .map((key) => JSON.stringify(key) + ':' + exactStableText(record[key]))
+      .join(',') + '}';
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/**
+ * sha256 of the whole step (every field: id, kind, status, description, recorded values, where it came from, binding
+ * and the candidates in order). The packer stores it per step and the compile recomputes it, so any edit to a step
+ * after packing makes the packet stale (the body would describe another step, or a choice index would land on the
+ * wrong candidate).
+ */
+export function recordedCompileStepDigestV1(step: RecordedStepV1): Promise<string> {
+  return sha256Text(exactStableText(step));
+}
+
+/**
+ * Each packed step's `recordedCompileStepDigestV1`, by packet, in step order. Kept beside the packet rather than in
+ * it, so the packet's own data is unchanged; a packet this packer did not make has none and is treated as stale.
+ */
+const packedStepDigests = new WeakMap<RecordedCompilePacketV1, readonly string[]>();
+
+/** The step digests recorded when `packet` was packed, or null for a packet this packer did not make. */
+export function recordedCompilePackedStepDigestsV1(packet: RecordedCompilePacketV1): readonly string[] | null {
+  return packedStepDigests.get(packet) ?? null;
+}
+
 /** sha256(prefixVersion, body, steer, imageDigest, imageBytesDigest), one part per line. */
 export function recordedCompileCacheKeyV1(body: string, steer: string, imageDigest: string | null, imageBytesDigest: string | null = null): Promise<string> {
   return sha256Text([RECORDED_COMPILE_PREFIX_VERSION_V1, body, steer, imageDigest ?? '', imageBytesDigest ?? ''].join('\n'));
@@ -346,23 +380,23 @@ export async function packRecordedCompileRequestV1(
   if (steer.length > RECORDED_COMPILE_PACKET_LIMITS.maxSteerSectionChars) return { ok: false, reason: 'too-large', chars: steer.length };
   const imageDigest = options.image?.digest ?? null;
   const imageBytesDigest = options.image?.bytesDigest ?? null;
-  return {
-    ok: true,
-    packet: Object.freeze({
-      prefixVersion: RECORDED_COMPILE_PREFIX_VERSION_V1,
-      prefix: RECORDED_COMPILE_PREFIX_V1,
-      body,
-      steer,
-      imageDigest,
-      imageBytesDigest,
-      cacheKey: await recordedCompileCacheKeyV1(body, steer, imageDigest, imageBytesDigest),
-      steps: Object.freeze(steps.map((step, index) => Object.freeze({
-        packetId: `s${index + 1}`, stepId: step.id, status: step.status,
-        candidates: step.status === 'needs-decision' ? (step.candidates ?? []).length : 0,
-      }))),
-      unmapped: Object.freeze(unmapped),
-    }),
-  };
+  const digests = Object.freeze(await Promise.all(steps.map(recordedCompileStepDigestV1)));
+  const packet: RecordedCompilePacketV1 = Object.freeze({
+    prefixVersion: RECORDED_COMPILE_PREFIX_VERSION_V1,
+    prefix: RECORDED_COMPILE_PREFIX_V1,
+    body,
+    steer,
+    imageDigest,
+    imageBytesDigest,
+    cacheKey: await recordedCompileCacheKeyV1(body, steer, imageDigest, imageBytesDigest),
+    steps: Object.freeze(steps.map((step, index) => Object.freeze({
+      packetId: `s${index + 1}`, stepId: step.id, status: step.status,
+      candidates: step.status === 'needs-decision' ? (step.candidates ?? []).length : 0,
+    }))),
+    unmapped: Object.freeze(unmapped),
+  });
+  packedStepDigests.set(packet, digests);
+  return { ok: true, packet };
 }
 
 /** The text the compile turn sends: prefix, body, then the steering section only when there is one. */

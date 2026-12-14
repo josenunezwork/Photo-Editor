@@ -43,6 +43,7 @@ import {
   CLOUD_BACKUP_CHECKING,
   CLOUD_BACKUP_CHECK_FAILED,
   CLOUD_BACKUP_CHECK_RETRY,
+  CLOUD_BACKUP_UNAVAILABLE,
   CLOUD_BACKUP_NOW,
   CLOUD_COPY_KEPT,
   CLOUD_DELETE_COPY,
@@ -217,6 +218,28 @@ describe('Cloud backup authority controls', () => {
     renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={retained} />);
     expect(screen.queryByText(CLOUD_COPY_KEPT)).toBeNull();
     expect(screen.queryByRole('button', { name: CLOUD_DELETE_COPY })).toBeNull();
+  });
+
+  it('explains why Delete cloud copy is unavailable instead of silently disabling it', async () => {
+    controls.state.syncAuthorityReady = true;
+    controls.state.syncAuthorityByProjectId = { [project.id]: false };
+    const disableBackup = vi.fn(async () => undefined);
+    controls.backend = backend({ canMutateCloud: false, disableBackup });
+    const retained = {
+      ...project,
+      sync: { ...project.sync!, enabled: false, remoteCopyState: 'retained' as const },
+    };
+
+    renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={retained} />);
+
+    const del = screen.getByRole('button', { name: CLOUD_DELETE_COPY });
+    expect(del.getAttribute('aria-disabled')).toBe('true');
+    expect((del as HTMLButtonElement).disabled).toBeFalsy();
+    expect(del.getAttribute('data-cloud-delete-retry')).toBe('true');
+    fireEvent.click(del);
+    expect(disableBackup).not.toHaveBeenCalled();
+    fireEvent.focus(del);
+    expect((await screen.findAllByText(CLOUD_BACKUP_UNAVAILABLE)).length).toBeGreaterThan(0);
   });
 
   it('offers retry for an account-bound legacy deletion failure and lets typed absent win', () => {

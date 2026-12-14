@@ -1707,7 +1707,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const differing = storefront?.mostDifferent ? differingToHold(state, sectionRows) : [];
     const differingKept = storefront?.mostDifferent ? differingToUndo(state, sectionRows) : [];
     const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || (previews.get(row.ordinal)?.key === comparisonKey(row) && previews.get(row.ordinal)?.pixels?.logo));
-    const storefrontToggle = <button aria-pressed={Boolean(storefront)} className={GHOST_TOGGLE} type="button"
+    const storefrontToggle = <button aria-pressed={Boolean(storefront)} className={GHOST_TOGGLE} type="button" data-testid="drive-review-storefront-toggle"
       onClick={() => setStorefrontSections(current => ({ ...current, [state]: current[state] ? undefined : { guides: false } }))}>
       {REVIEW_COPY.storefrontGrid}
     </button>;
@@ -1754,7 +1754,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         {inHeader ? null : sectionViewControls(section.state, sectionRows)}
       </div>
       {section.state === 'changed' ? <p className="text-[11px] text-secondary" id="method-review-ready-keys">{KEYS_COPY.readyKeys}</p> : null}
-      <ul className={storefront ? 'grid items-start gap-2 grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'grid items-start gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,520px),1fr))]'} onFocus={trackActiveCard}
+      <ul data-testid="drive-review-grid" className={storefront ? 'grid items-start gap-2 grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'grid items-start gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,520px),1fr))]'} onFocus={trackActiveCard}
         onKeyDown={activeInspectorOrdinal === null ? event => stepReadyCard(
           event,
           section.state === 'changed' ? holdReadyCard : undefined,
@@ -1821,7 +1821,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
                   {row.state === 'changed' && terminal && actions && !refusal && !staleLook
                     ? <button tabIndex={tab} className={CARD_KEEP} disabled={busy || checking || checkingLookVersion} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
                   {row.state === 'changed' && terminal
-                    ? <button tabIndex={tab} aria-pressed={held.has(row.ordinal)} className={GHOST_TOGGLE} disabled={busy}
+                    ? <button tabIndex={tab} aria-pressed={held.has(row.ordinal)} className={GHOST_TOGGLE} data-testid="drive-review-hold" disabled={busy}
                       onClick={() => toggleHold(row.ordinal)} type="button">{held.has(row.ordinal) ? REVIEW_COPY.held : REVIEW_COPY.hold}</button> : null}
                   {row.state === 'changed' && terminal ? fixMenu(row, tab) : null}
                   {(refusal === 'keep-storage' || refusal === 'keep-check-unavailable') && actions

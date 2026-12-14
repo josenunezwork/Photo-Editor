@@ -205,3 +205,83 @@ describe('CropActionStrip live guidance', () => {
     expect(statusText()).toBe(cropActionStripCopy.liveHint);
   });
 });
+
+describe('CropActionStrip Auto result clears when it no longer describes the crop', () => {
+  function seat(onAuto: () => Promise<boolean | null>) {
+    const canvasFocusRef = createRef<HTMLDivElement>();
+    const onAngleChange = vi.fn();
+    const onDrawHorizon = vi.fn();
+    const strip = (idle: boolean) => (
+      <TooltipProvider>
+        <div ref={canvasFocusRef} tabIndex={-1}>
+          <CropActionStrip
+            canvasFocusRef={canvasFocusRef}
+            documentSize={{ width: 200, height: 160 }}
+            idle={idle}
+            onApply={vi.fn(() => true)}
+            onAngleChange={onAngleChange}
+            onAuto={onAuto}
+            onCancel={vi.fn(() => true)}
+            onDrawHorizon={onDrawHorizon}
+            onRectChange={vi.fn()}
+            rect={rect}
+          />
+        </div>
+      </TooltipProvider>
+    );
+    const view = render(strip(false));
+    return { onAngleChange, onDrawHorizon, setIdle: (idle: boolean) => view.rerender(strip(idle)) };
+  }
+  const statusText = () => document.querySelector('p[role="status"]')?.textContent ?? '';
+  const pressAuto = async () => {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: cropActionStripCopy.auto })); });
+  };
+
+  it('drops the proposal once the crop is applied or cancelled and a new box is drawn', async () => {
+    const { setIdle } = seat(vi.fn(async () => true));
+    await pressAuto();
+    expect(statusText()).toBe(cropActionStripCopy.autoProposed);
+    setIdle(true);
+    expect(statusText()).toBe(cropActionStripCopy.idle);
+    setIdle(false);
+    expect(statusText()).toBe(cropActionStripCopy.liveHint);
+  });
+
+  it('does not let a result still in flight land on the next crop', async () => {
+    let resolve = (_value: boolean | null) => {};
+    const { setIdle } = seat(vi.fn(() => new Promise<boolean | null>((done) => { resolve = done; })));
+    await pressAuto();
+    expect(statusText()).toBe(cropActionStripCopy.analysing);
+    setIdle(true);
+    setIdle(false);
+    await act(async () => { resolve(true); });
+    expect(statusText()).toBe(cropActionStripCopy.liveHint);
+  });
+
+  it('drops a failure line once the angle is set by hand', async () => {
+    const { onAngleChange } = seat(vi.fn(async () => { throw new Error('analysis failed'); }));
+    await pressAuto();
+    expect(statusText()).toBe(cropActionStripCopy.autoFailed);
+    fireEvent.change(screen.getByRole('slider', { name: cropActionStripCopy.straighten }), { target: { value: '2.5' } });
+    expect(onAngleChange).toHaveBeenCalledOnce();
+    expect(statusText()).toBe(cropActionStripCopy.liveHint);
+  });
+
+  it('drops the result when Draw a line is toggled', async () => {
+    const { onDrawHorizon } = seat(vi.fn(async () => true));
+    await pressAuto();
+    expect(statusText()).toBe(cropActionStripCopy.autoProposed);
+    fireEvent.click(screen.getByRole('button', { name: cropActionStripCopy.draw }));
+    expect(onDrawHorizon).toHaveBeenCalledOnce();
+    expect(statusText()).toBe(cropActionStripCopy.liveHint);
+  });
+
+  it('drops an earlier result when a later Auto is fenced out', async () => {
+    const results: (boolean | null)[] = [false, null];
+    seat(vi.fn(async () => results.shift() ?? null));
+    await pressAuto();
+    expect(statusText()).toBe(cropActionStripCopy.autoNone);
+    await pressAuto();
+    expect(statusText()).toBe(cropActionStripCopy.liveHint);
+  });
+});

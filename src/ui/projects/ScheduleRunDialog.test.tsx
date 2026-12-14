@@ -9,6 +9,7 @@ import { ScheduleRunDialog } from './ScheduleRunDialog';
 const fake = vi.hoisted(() => ({
   scheduler: { schedule: vi.fn(() => null), cancel: vi.fn() },
   looks: [{ methodId: 'look-1', name: 'Clean White', versions: [{}] }] as unknown[],
+  failRead: false,
 }));
 vi.mock('@/lib/platform/host/platformHost', () => ({
   getPlatformHost: () => ({ background: { hold: vi.fn(), release: vi.fn() }, login: null }),
@@ -25,7 +26,10 @@ vi.mock('@/lib/automation/project/schedule/runSchedule', async (importOriginal) 
   ensureRunScheduler: () => fake.scheduler,
 }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
-  readSavedProjectMethods: async () => ({ methods: fake.looks }),
+  readSavedProjectMethods: async () => {
+    if (fake.failRead) throw new Error('read failed');
+    return { methods: fake.looks };
+  },
 }));
 
 const project = { id: 'p1', name: 'Project', documents: [] } as unknown as LibraryProject;
@@ -45,6 +49,7 @@ beforeEach(() => {
   localStorage.clear();
   fake.scheduler.schedule.mockClear();
   fake.scheduler.cancel.mockClear();
+  fake.failRead = false;
 });
 afterEach(() => { cleanup(); });
 
@@ -73,6 +78,31 @@ describe('ScheduleRunDialog', () => {
     expect(button.textContent).toBe(COPY.cancelRun);
     fireEvent.click(button);
     expect(fake.scheduler.cancel).toHaveBeenCalledWith('r1');
+  });
+
+  async function closeAndReopen() {
+    await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Schedule…|Scheduled/u })); });
+    await act(async () => { await Promise.resolve(); });
+  }
+
+  it('drops the old Saved Looks alert when the dialog is reopened and the read works', async () => {
+    fake.failRead = true;
+    await openDialog();
+    expect(screen.getByText(COPY.looksUnavailable)).toBeTruthy();
+    fake.failRead = false;
+    await closeAndReopen();
+    expect(screen.queryByText(COPY.looksUnavailable)).toBeNull();
+    expect(screen.getByText('Clean White')).toBeTruthy();
+  });
+
+  it('drops the past-time message when the dialog is closed and reopened', async () => {
+    await openDialog();
+    fireEvent.change(screen.getByLabelText(COPY.when), { target: { value: '2001-01-01T09:00' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.schedule })); });
+    expect(screen.getByText(COPY.timePast)).toBeTruthy();
+    await closeAndReopen();
+    expect(screen.queryByText(COPY.timePast)).toBeNull();
   });
 
   it('enables Schedule Run with no reason once a Look and a time are set', async () => {

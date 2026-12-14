@@ -143,4 +143,65 @@ describe('guide tools', () => {
     expect(store().document).toBe(before);
     expect(store().document!.guides).toHaveLength(0);
   });
+
+  describe('keyboard focus', () => {
+    const press = (name: string) => {
+      const button = screen.getByRole('button', { name });
+      button.focus();
+      fireEvent.click(button);
+    };
+    const chooseRow = (id: string, ordinal: number, position: number) => {
+      fireEvent.click(screen.getByRole('button', { name: guideRowText({ id, ordinal, orientation: 'vertical', position }) }));
+    };
+
+    it('Delete moves focus to Cancel, and Cancel returns it to Delete', () => {
+      const id = store().addGuide('vertical', 120)!;
+      open();
+      chooseRow(id, 1, 120);
+      press(COPY.delete);
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.cancelDelete }));
+      press(COPY.cancelDelete);
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.delete }));
+      expect(store().document!.guides).toHaveLength(1);
+    });
+
+    it('a confirmed delete focuses the first remaining guide row', () => {
+      const first = store().addGuide('vertical', 120)!;
+      const second = store().addGuide('vertical', 200)!;
+      open();
+      chooseRow(second, 2, 200);
+      press(COPY.delete);
+      press(COPY.confirmDelete);
+      expect(store().document!.guides).toHaveLength(1);
+      expect(screen.getByText(COPY.deleted)).toBeTruthy();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: guideRowText({ id: first, ordinal: 1, orientation: 'vertical', position: 120 }) }));
+    });
+
+    it('a confirmed delete of the last guide focuses Add Horizontal', () => {
+      const id = store().addGuide('vertical', 120)!;
+      open();
+      chooseRow(id, 1, 120);
+      press(COPY.delete);
+      press(COPY.confirmDelete);
+      expect(store().document!.guides).toHaveLength(0);
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.addHorizontal }));
+    });
+
+    it('Next at the last page stays focused and aria-disabled instead of dropping focus', () => {
+      for (let index = 0; index < 51; index += 1) store().addGuide('vertical', index + 1);
+      open();
+      const previous = screen.getByRole('button', { name: COPY.previous });
+      expect(previous.getAttribute('aria-disabled')).toBe('true');
+      expect(previous.hasAttribute('disabled')).toBe(false);
+      press(COPY.next);
+      const next = screen.getByRole('button', { name: COPY.next });
+      expect(next.getAttribute('aria-disabled')).toBe('true');
+      expect(next.hasAttribute('disabled')).toBe(false);
+      expect(document.activeElement).toBe(next);
+      const pageText = document.body.textContent;
+      fireEvent.click(next);
+      expect(document.body.textContent).toBe(pageText);
+      expect(previous.getAttribute('aria-disabled')).toBeNull();
+    });
+  });
 });

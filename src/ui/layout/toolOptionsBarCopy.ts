@@ -24,6 +24,8 @@ export const toolOptionsBarCopy = {
   askModeRegion: (mode: 'point' | 'brush') => (mode === 'point' ? 'Ask Point marking' : 'Ask Brush marking'),
   /** Point ends itself on a click, so its button only cancels; Brush ends and keeps what was brushed. */
   askModeEnd: (mode: 'point' | 'brush') => (mode === 'point' ? 'Cancel' : 'Done'),
+  /** Shown once when a brush stroke, bucket click or gradient drag runs at 0% opacity and paints nothing. */
+  zeroOpacityNoPaint: 'Opacity is 0%, so nothing was painted. Raise Opacity in the options bar.',
   maskHide: 'Hide · Black',
   maskReveal: 'Reveal · White',
   maskSwap: 'Swap Hide and Reveal (X)',

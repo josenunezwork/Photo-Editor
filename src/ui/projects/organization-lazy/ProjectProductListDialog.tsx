@@ -65,6 +65,7 @@ export function ProjectProductListDialog({
   const [phase, setPhase] = useState<ParsePhase>({ kind: 'idle' });
   const [fileName, setFileName] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
   const [report, setReport] = useState<ProductListMatchReport | null>(null);
   const [checkedPhotoIds, setCheckedPhotoIds] = useState<ReadonlySet<string>>(() => new Set());
   const [ambiguousChoices, setAmbiguousChoices] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -96,6 +97,7 @@ export function ProjectProductListDialog({
     parseControllerRef.current = controller;
 
     setErrorMessage(null);
+    setNoticeMessage(null);
     setReport(null);
     setCheckedPhotoIds(new Set());
     setAmbiguousChoices(new Map());
@@ -186,6 +188,7 @@ export function ProjectProductListDialog({
     if (!reservation) return;
     setSaving(true);
     setErrorMessage(null);
+    setNoticeMessage(null);
     try {
       const { result, receipt } = await saveProjectProductListMatches(
         project.id,
@@ -204,7 +207,8 @@ export function ProjectProductListDialog({
         onSaved(receipt, receipt.changes.length);
         onClose();
       } else if (result.status === 'no-op') {
-        onClose();
+        setErrorMessage(result.project.createdAt !== project.createdAt ? COPY.saveConflict : null);
+        setNoticeMessage(result.project.createdAt !== project.createdAt ? null : COPY.alreadySaved);
       } else {
         setErrorMessage(COPY.saveConflict);
       }
@@ -420,6 +424,16 @@ export function ProjectProductListDialog({
             role="alert"
           >
             {errorMessage}
+          </p>
+        ) : null}
+
+        {noticeMessage ? (
+          <p
+            className="rounded border border-border bg-inset px-3 py-2 text-[12px] text-secondary"
+            data-product-list-notice="true"
+            role="status"
+          >
+            {noticeMessage}
           </p>
         ) : null}
 

@@ -217,6 +217,7 @@ import {
   shouldShowNotesCounter,
   shouldShowSourceBadge,
   showProjectStorageMeter,
+  projectStorageEvictionPlacement,
 } from './detailModel';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { ProjectImportResultPublisher } from './useProjectImportResults';
@@ -2073,7 +2074,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // The desktop app is a host offering any desktop section (the capability test the save words use), never a host identity.
   const isDesktopHost = savesGoStraightToDownloads();
   const storageLabel = isDesktopHost ? PROJECT_FOOTER_COPY.desktopStorage : PROJECT_FOOTER_COPY.browserStorage;
-  const showStorageMeter = showProjectStorageMeter(storage, storagePersisted);
+  const showStorageMeter = showProjectStorageMeter(storage);
+  const evictionPlacement = projectStorageEvictionPlacement(storage, storagePersisted, isDesktopHost);
   const projectDetailsId = `project-footer-details-${project.id}`;
   const notesLength = notesDraft.length;
   const BriefChevron = briefOpen ? ChevronDown : ChevronRight;
@@ -2283,7 +2285,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       key: 'match-product-list',
       label: PROJECT_PRODUCT_LIST_MENU_COPY.label,
       ariaLabel: refusedProjectControlName('Match to a Product List', productListRefusal),
-      detail: productListRefusal ?? PROJECT_PRODUCT_LIST_MENU_COPY.detail,
+      detail: productListRefusal ?? undefined,
       refused: productListRefusal !== null,
       dataAttribute: 'data-project-match-product-list',
       onSelect: () => productList.begin(archiveExportTriggerRef.current),
@@ -2301,7 +2303,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     {
       key: 'run-recipe', label: PROJECT_DETAIL_COPY.runRecipe, dataAttribute: 'data-project-automation-open',
       ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.runRecipe, recipeRefusal),
-      detail: recipeRefusal ?? PROJECT_DETAIL_COPY.runRecipeDetail,
+      detail: recipeRefusal ?? undefined,
       refused: recipeRefusal !== null,
       onSelect: () => {
         if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
@@ -2312,7 +2314,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     {
       key: 'run-automation', label: PROJECT_RUN_AUTOMATION_MENU_COPY.label, dataAttribute: 'data-project-run-automation',
       ariaLabel: refusedProjectControlName(PROJECT_RUN_AUTOMATION_MENU_COPY.label, recipeRefusal),
-      detail: recipeRefusal ?? PROJECT_RUN_AUTOMATION_MENU_COPY.detail,
+      detail: recipeRefusal ?? undefined,
       refused: recipeRefusal !== null,
       onSelect: () => {
         if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
@@ -2839,7 +2841,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div>
 
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
-      <CatalogueBand model={stageModel} primaryDisabled={working || !actions} quickExport={quickExport}
+      <CatalogueBand model={stageModel} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
         details={{
           'secondary-waiting': waiting && secondaryWaiting ? <ProjectWaitingNotice waiting={secondaryWaiting}
             onOpen={openWaitingDestination} onDismissNewPhotos={dismissWaitingNewPhotos} /> : null,
@@ -3142,8 +3144,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     <div className="flex min-w-0 flex-col gap-1">
                       <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
                       {shouldShowSourceBadge(ref) ? <span className="text-[11px] text-muted">{documentSourceBadge(ref)}</span> : null}
-                      <button type="button" disabled={working} className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"
-                        onClick={() => grid.beginRename(ref, [ref])}>{PROJECT_GRID_COPY.renameOne}</button>
+                      <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_GRID_COPY.renameOne} side="top">
+                        <button type="button" disabled={working} aria-label={refusedProjectControlName(PROJECT_GRID_COPY.renameOne, working ? PROJECT_BUSY_REFUSAL : null)}
+                          className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"
+                          onClick={() => grid.beginRename(ref, [ref])}>{PROJECT_GRID_COPY.renameOne}</button>
+                      </Tooltip>
                       {productLabel ? (
                         <span className="break-words text-[11px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
                           SKU {productLabel}
@@ -3185,13 +3190,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     {[1, 2, 3, 4, 5].map((star) => {
                       const filled = rating !== null && star <= rating;
                       return (
+                        <Tooltip content={working ? PROJECT_BUSY_REFUSAL : star === 1 ? '1 star' : `${star.toString()} stars`} key={star} side="top">
                         <button
-                          aria-label={`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
+                          aria-label={refusedProjectControlName(`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`, working ? PROJECT_BUSY_REFUSAL : null)}
                           aria-pressed={filled}
                           className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                           data-project-doc-rating-star={star.toString()}
                           disabled={working}
-                          key={star}
                           onClick={event => tileCull.rate(ref.id, star, event)}
                           type="button"
                         >
@@ -3200,6 +3205,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                             className={'h-3.5 w-3.5 ' + (filled ? 'fill-warn text-warn' : '')}
                           />
                         </button>
+                        </Tooltip>
                       );
                     })}
                     <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Flag as pick, reject, or none'} side="top">
@@ -3260,7 +3266,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                         </button>
                       </Tooltip>
                     ) : null}
-                    {session && unsavedEdit ? <button type="button" className="focus-ring rounded border border-border px-2 py-1 text-[11px] hover:bg-hover" disabled={working} onClick={() => setSaveEditRefId(ref.id)}>{PROJECT_LINKED_COPY.save}</button> : null}
+                    {session && unsavedEdit ? <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_LINKED_COPY.save} side="top">
+                      <button type="button" className="focus-ring rounded border border-border px-2 py-1 text-[11px] hover:bg-hover" disabled={working}
+                        aria-label={refusedProjectControlName(PROJECT_LINKED_COPY.save, working ? PROJECT_BUSY_REFUSAL : null)}
+                        onClick={() => setSaveEditRefId(ref.id)}>{PROJECT_LINKED_COPY.save}</button></Tooltip> : null}
                     {isSnapshot ? (
                       <Popover.Root open={versionsOpen}
                         onOpenChange={open => {
@@ -3536,6 +3545,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               ) : null}
             </dl>
             {footerSummary.size ? <p className="mt-2 text-[11px] text-secondary">{PROJECT_FOOTER_COPY.projectStorageDetail}</p> : null}
+            {evictionPlacement === 'details' ? <p className="mt-1 text-[11px] text-secondary">{PROJECT_FOOTER_COPY.storageEviction}</p> : null}
             </>
           ) : null}
         </div>
@@ -3563,7 +3573,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             </span>
           </div>
         ) : null}
-        {storagePersisted === false && !isDesktopHost ? (
+        {evictionPlacement === 'footer' ? (
           <p className="mt-2 text-[11px] text-secondary">{PROJECT_FOOTER_COPY.storageEviction}</p>
         ) : null}
       </section>

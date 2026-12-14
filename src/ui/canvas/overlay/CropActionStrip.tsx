@@ -54,6 +54,18 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const [finishFields, setFinishFields] = useState(false);
   const [analysing, setAnalysing] = useState(false);
   const [autoMessage, setAutoMessage] = useState('');
+  // The Auto line describes one proposal for one crop: anything that replaces
+  // the angle or ends the crop drops it, and a result still in flight then lands nowhere.
+  const autoRunRef = useRef(0);
+  const clearAutoMessage = () => {
+    autoRunRef.current += 1;
+    setAutoMessage('');
+  };
+  const [wasIdle, setWasIdle] = useState(idle);
+  if (idle !== wasIdle) {
+    setWasIdle(idle);
+    if (idle) clearAutoMessage();
+  }
 
   const applyPreview = (returnFocus: boolean) => {
     const strip = stripRef.current;
@@ -205,7 +217,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       {onAngleChange ? <div className={'flex min-w-0 flex-[1_1_420px] flex-wrap items-center gap-2 text-[11px]' + (idle ? ' opacity-50' : '')} {...(idle ? INERT : null)}>
         <label className="flex min-w-40 flex-1 items-center gap-2">
           {cropActionStripCopy.straighten}
-          <input aria-label={cropActionStripCopy.straighten} className="min-w-12 flex-1 accent-accent" disabled={straightenDisabled} max="45" min="-45" onChange={event => onAngleChange(Number(event.target.value) * Math.PI / 180)} step="0.1" type="range" value={angle * 180 / Math.PI} />
+          <input aria-label={cropActionStripCopy.straighten} className="min-w-12 flex-1 accent-accent" disabled={straightenDisabled} max="45" min="-45" onChange={event => { clearAutoMessage(); onAngleChange(Number(event.target.value) * Math.PI / 180); }} step="0.1" type="range" value={angle * 180 / Math.PI} />
           <output className="w-12 shrink-0 text-right tabular-nums">{(angle * 180 / Math.PI).toFixed(1)}°</output>
         </label>
         <Tooltip content={cropActionStripCopy.autoHint} side="top">
@@ -213,10 +225,12 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           <button aria-disabled={analysing || straightenDisabled || undefined} className="focus-ring rounded border border-border px-2 py-1 aria-disabled:opacity-40" onClick={() => {
             if (!onAuto || analysing || straightenDisabled) return;
             setAnalysing(true);
-            void onAuto().then(result => { if (result !== null) setAutoMessage(result ? cropActionStripCopy.autoProposed : cropActionStripCopy.autoNone); }).catch(() => setAutoMessage(cropActionStripCopy.autoFailed)).finally(() => setAnalysing(false));
+            const run = ++autoRunRef.current;
+            const report = (message: string) => { if (run === autoRunRef.current) setAutoMessage(message); };
+            void onAuto().then(result => report(result === null ? '' : result ? cropActionStripCopy.autoProposed : cropActionStripCopy.autoNone)).catch(() => report(cropActionStripCopy.autoFailed)).finally(() => setAnalysing(false));
           }} type="button">{cropActionStripCopy.auto}</button>
         </Tooltip>
-        <button aria-pressed={drawing} className="focus-ring rounded border border-border px-2 py-1 disabled:opacity-40" disabled={straightenDisabled} onClick={onDrawHorizon} type="button">{cropActionStripCopy.draw}</button>
+        <button aria-pressed={drawing} className="focus-ring rounded border border-border px-2 py-1 disabled:opacity-40" disabled={straightenDisabled} onClick={() => { clearAutoMessage(); onDrawHorizon?.(); }} type="button">{cropActionStripCopy.draw}</button>
         <label className="flex items-center gap-1"><input checked={constrain} onChange={event => onConstrainChange?.(event.target.checked)} type="checkbox" />{cropActionStripCopy.constrain}</label>
       </div> : null}
       {/* Reserve prompt space so entering and finishing horizon mode leaves the photo under the pointer. */}

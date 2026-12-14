@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { LibraryProject } from '@/lib/library/types';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
@@ -46,6 +46,8 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
   const [results, setResults] = useState<Awaited<ReturnType<typeof scanProjectDuplicates>> | null>(null);
   const [failed, setFailed] = useState(false);
   const [choices, setChoices] = useState<ReadonlyMap<string, Choices>>(() => new Map());
+  const [attempt, setAttempt] = useState(0);
+  const statusRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     const controller = new AbortController();
     void scanProjectDuplicates(project, controller.signal, (done, total) => setProgress({ done, total })).then(
@@ -53,7 +55,15 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
       () => { if (!controller.signal.aborted) setFailed(true); },
     );
     return () => controller.abort();
-  }, [project]);
+  }, [project, attempt]);
+  // The Try Again button unmounts on click; keep focus inside the dialog on the checking line.
+  useEffect(() => { if (attempt) statusRef.current?.focus(); }, [attempt]);
+  const retry = () => {
+    setFailed(false);
+    setResults(null);
+    setProgress({ done: 0, total: project.documents.length });
+    setAttempt(count => count + 1);
+  };
 
   const rows = results?.groups.map(group => {
     const id = group[0].ref.id;
@@ -74,8 +84,12 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
           if (onRemove(targets)) onClose();
         }}>{COPY.remove(removalCount)}</button>
     </div> : undefined}>
-    {failed ? <p role="alert" className="text-[13px] text-primary">{COPY.failed}</p> : !results
-      ? <p role="status" className="text-[13px] tabular-nums text-secondary">{COPY.checking(progress.done, progress.total)}</p> : <>
+    {failed ? <div className="flex items-center gap-3">
+      <p role="alert" className="text-[13px] text-primary">{COPY.failed}</p>
+      <button type="button" onClick={retry}
+        className={'focus-ring rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover ' + DIALOG_ACTION_HEIGHT_CLASS}>{COPY.tryAgain}</button>
+    </div> : !results
+      ? <p ref={statusRef} tabIndex={-1} role="status" className="text-[13px] tabular-nums text-secondary outline-none">{COPY.checking(progress.done, progress.total)}</p> : <>
         {results.unavailable ? <p role="status" className="text-[13px] text-secondary">{COPY.unavailable(results.unavailable)}</p> : null}
         {!results.unavailable && !rows.length ? <p role="status" className="text-[13px] text-primary">{COPY.empty}</p> : null}
         {rows.length ? <p className="mb-3 text-[13px] text-secondary">{COPY.review}</p> : null}

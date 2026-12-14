@@ -5,6 +5,7 @@ import { ArrowDownWideNarrow, Clipboard, ClipboardPaste, Code2, Copy, History, P
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
+import { maskPaintActive, paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard, copyPaletteToClipboard, copyTextToClipboard, readHexColorFromClipboard } from '@/lib/clipboard/clipboardText';
 import { eyeDropperSupported, isEyeDropperAbort, pickScreenColor } from '@/lib/platform/eyeDropper';
@@ -72,7 +73,7 @@ import type { PaletteMutationOutcome } from '@/ui/panels/color/paletteReviewMode
 import { usePaletteReview } from '@/ui/panels/color/usePaletteReview';
 import { ColorChannelField } from '@/ui/panels/color/ColorChannelField';
 import { colorEntryValue, effectiveColorEntryHsv } from '@/ui/panels/color/colorEntryModel';
-import { useColorEntryWorkflow, type ColorSpectrumEntry } from '@/ui/panels/color/useColorEntryWorkflow';
+import { colorEntryColor, useColorEntryWorkflow, type ColorSpectrumEntry } from '@/ui/panels/color/useColorEntryWorkflow';
 import { ExtractedPaletteLauncher } from '@/ui/panels/color/ExtractedPaletteLauncher';
 import { useExtractedPaletteWorkflow } from '@/ui/panels/color/useExtractedPaletteWorkflow';
 import { ColorPanelMore } from '@/ui/panels/color/ColorPanelMore';
@@ -96,6 +97,9 @@ import { EXTRACTED_PALETTE_WORKFLOW_COPY } from '@/ui/panels/color/extractedPale
 // ── 1. Color Models and Swatches ──────────────────────────────────────────────
 
 type ColorTarget = 'foreground' | 'background';
+
+/** While a mask is the edit target the panel shows the black and white pair painting uses. */
+export const COLOR_PANEL_MASK_NOTE = 'Painting a mask: colours are black and white.';
 
 const COLOR_SWATCHES = [
   '#000000',
@@ -132,8 +136,9 @@ function ColorPanelBody() {
   const colorInputIntentRef = useRef(0);
   const colorEntry = useColorEntryWorkflow(colorInputIntentRef, selectedColorTargetRef);
   const colorEntryController = colorEntry.controller;
-  const foregroundColor = useEditorStore((state) => state.foregroundColor);
-  const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const foregroundColor = useEditorStore(paintForegroundColor);
+  const backgroundColor = useEditorStore(paintBackgroundColor);
+  const maskPainting = useEditorStore(maskPaintActive);
   const hasDocument = useEditorStore((state) => state.document !== null);
   const recentColors = useEditorStore((state) => state.recentColors);
   const savedColors = useEditorStore((state) => state.savedColors);
@@ -216,7 +221,7 @@ function ColorPanelBody() {
     }
     if (normalizedHexDraft) {
       if (!colorEntryController.replaceColor(activeColorTarget, normalizedHexDraft)) return false;
-      setHexDraft(normalizedHexDraft);
+      setHexDraft(colorEntryColor(useEditorStore.getState(), activeColorTarget));
       suppressNextColorBlur.current = true;
       return true;
     }
@@ -246,8 +251,9 @@ function ColorPanelBody() {
 
       if (hex) {
         if (!colorEntryController.replaceColor(target, hex)) return;
-        setHexDraft(hex);
-        actions?.showToast('Picked ' + hex, 'success');
+        const shown = colorEntryColor(useEditorStore.getState(), target);
+        setHexDraft(shown);
+        actions?.showToast('Picked ' + shown, 'success');
       }
     } catch (error) {
       if (isCurrentColorInput(target, intent) && !isEyeDropperAbort(error)) {
@@ -303,8 +309,9 @@ function ColorPanelBody() {
         return;
       }
       if (!colorEntryController.replaceColor(target, pasted)) return;
-      setHexDraft(pasted);
-      actions?.showToast('Pasted ' + pasted.toUpperCase() + ' to ' + target, 'success');
+      const shown = colorEntryColor(useEditorStore.getState(), target);
+      setHexDraft(shown);
+      actions?.showToast('Pasted ' + shown.toUpperCase() + ' to ' + target, 'success');
     } catch (error) {
       if (isCurrentColorInput(target, intent)) {
         actions?.showToast(clipboardErrorMessage(error, 'Could not paste HEX color.'), 'error');
@@ -468,8 +475,11 @@ function ColorPanelBody() {
     </>
   );
   const entryStatus = (
+    <>
+    {maskPainting && <p className="text-[10px] leading-4 text-secondary" data-color-panel-mask-note="">{COLOR_PANEL_MASK_NOTE}</p>}
     <p aria-live="polite" aria-atomic="true" className={colorEntry.snapshot.message ? 'text-[10px] leading-4 text-primary' : 'sr-only'}
       id="color-panel-entry-status" role="status">{colorEntry.snapshot.message}</p>
+    </>
   );
   const capturedColorSections = (
     <>
@@ -843,12 +853,51 @@ function PinnedColorReadouts({
   records: PinnedColorSampler[];
 }) {
   const headingId = 'color-panel-pinned-readouts-heading';
+  const sectionRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLDivElement>(null);
+  // The saved-colour swatches' pattern: a keyboard Delete unmounts the focused button, so remember
+  // the neighbour now and move focus to it once the record is gone. Pointer deletes leave focus alone.
+  const pendingDeleteFocus = useRef<{
+    id: string;
+    nextId: string | null;
+    previousId: string | null;
+    source: HTMLButtonElement;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    const pending = pendingDeleteFocus.current;
+    pendingDeleteFocus.current = null;
+    if (!pending || records.some((record) => record.id === pending.id)) return;
+
+    const ownerDocument = pending.source.ownerDocument;
+    const activeElement = ownerDocument.activeElement;
+    if (activeElement !== pending.source && activeElement !== ownerDocument.body) return;
+
+    const section = sectionRef.current;
+    const deleteButtonFor = (id: string | null) => id === null
+      ? null
+      : Array.from(section?.querySelectorAll<HTMLButtonElement>('button[data-saved-pick-delete]') ?? [])
+        .find((button) => button.dataset.savedPickDelete === id) ?? null;
+    const target = deleteButtonFor(pending.nextId)
+      ?? deleteButtonFor(pending.previousId)
+      ?? section?.querySelector<HTMLButtonElement>('button[data-saved-pick-save]')
+      ?? headingRef.current;
+    target?.focus();
+  }, [records]);
+
+  const deleteRecord = (id: string, source: HTMLButtonElement) => {
+    const index = records.findIndex((record) => record.id === id);
+    pendingDeleteFocus.current = source.ownerDocument.activeElement === source
+      ? { id, nextId: records[index + 1]?.id ?? null, previousId: records[index - 1]?.id ?? null, source }
+      : null;
+    onDelete(id);
+  };
 
   return (
-    <section aria-labelledby={headingId} className="rounded border border-border bg-input p-2">
+    <section aria-labelledby={headingId} className="rounded border border-border bg-input p-2" ref={sectionRef}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <div className="text-[11px] text-secondary" id={headingId}>Saved picks</div>
+          <div className="text-[11px] text-secondary outline-none" id={headingId} ref={headingRef} tabIndex={-1}>Saved picks</div>
           {/* The StatusBar pattern: a bare span is role=generic, where ARIA 1.2
               prohibits naming, so the count sentence was dropped. Hide the
               abbreviated readout and put the sentence beside it as content. */}
@@ -871,6 +920,7 @@ function PinnedColorReadouts({
             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton
+            data-saved-pick-save=""
             disabled={!lastPickedColor}
             label="Save the last pick"
             onClick={onPin}
@@ -925,7 +975,7 @@ function PinnedColorReadouts({
             <PinnedColorReadoutRow
               canRefresh={lastPickedColor !== null}
               key={record.id}
-              onDelete={onDelete}
+              onDelete={deleteRecord}
               onRefresh={onRefresh}
               onRename={onRename}
               onReviewSample={onReviewSample}
@@ -947,7 +997,7 @@ function PinnedColorReadoutRow({
   record,
 }: {
   canRefresh: boolean;
-  onDelete: (id: string) => void;
+  onDelete: (id: string, source: HTMLButtonElement) => void;
   onRefresh: (id: string) => void;
   onRename: (id: string, name: string) => void;
   onReviewSample: (hex: string, context: string) => void;
@@ -1028,8 +1078,9 @@ function PinnedColorReadoutRow({
             <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton
+            data-saved-pick-delete={record.id}
             label={'Delete saved pick ' + record.name}
-            onClick={() => onDelete(record.id)}
+            onClick={(event) => onDelete(record.id, event.currentTarget)}
             side="bottom"
             size="sm"
             tooltip="Delete saved pick"

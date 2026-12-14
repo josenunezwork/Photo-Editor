@@ -348,7 +348,7 @@ async function cpuJpegEncoder(): Promise<RecordedJpegEncoderV1> {
 }
 
 /** sha256 over the size (8 bytes, big-endian) and the RGBA pixels. */
-export function recordedPixelDigestV1(width: number, height: number, pixels: Uint8Array): Promise<string> {
+export function recordedPixelDigestV1(width: number, height: number, pixels: Uint8Array | Uint8ClampedArray): Promise<string> {
   const bytes = new Uint8Array(8 + pixels.length);
   const view = new DataView(bytes.buffer);
   view.setUint32(0, width);

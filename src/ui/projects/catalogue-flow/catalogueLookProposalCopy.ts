@@ -15,20 +15,17 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   /** The look keeps the photos' own size: the person reads it as "no resizing", not as a big number. */
   originalSize: (width: number, height: number) => `Original size (${width} × ${height} px)`,
   margin: (percent: number) => `${percent}% margin`,
-  /** The plain-words line names the shape, not the pixels; the exact size and margin sit under Details. */
+  /** The plain-words line names the colour, the shape and the framing in a word each; exact values sit under Details. */
   plainSquare: 'Square',
   plainPortrait: 'Portrait',
   plainLandscape: 'Landscape',
-  /** Original Size: every photo gets the samples' frame, so the shape is named with where it came from. */
-  plainSampleShape: (shape: string) => `${shape} (sample size)`,
   /** `margin` is the share of each side left empty, so 0.075 leaves the product about 85% of the frame. */
-  plainFill: (margin: number) => margin <= 0.1 ? 'Product fills most of the frame'
-    : margin <= 0.2 ? 'Product with room around it' : 'Product with plenty of room around it',
+  plainFill: (margin: number) => margin <= 0.1 ? 'Tight framing' : margin <= 0.2 ? 'Medium framing' : 'Roomy framing',
   details: 'Details',
   /** The After frame while its sample is still being made: the photo shows, dimmed, until the result arrives. */
   afterWorking: (name: string) => `${name} after, being made`,
-  /** A sample still waiting its turn: the photo shows, dimmed and still. */
-  afterQueued: (name: string) => `${name} after, waiting its turn`,
+  /** A sample still waiting: its Before photo shows, dimmed and still. */
+  afterQueued: (name: string) => `${name} after, waiting`,
   shadowRemoved: 'shadow removed',
   shadowAdded: 'soft shadow',
   logoRemoved: 'corner logos removed',
@@ -41,9 +38,9 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
     `Downloading the look model (${Math.round(total / 1_000_000)} MB, once)… ${Math.min(100, Math.floor((loaded / total) * 100))}%`,
   trying: (done: number, total: number) => `Trying the look on sample ${Math.min(done + 1, total)} of ${total}…`,
   replacing: (from: string, to: string) => `${from} did not suit the look, so ${to} is tried instead.`,
-  wideningMargin: 'Making room so no product is enlarged…',
+  wideningMargin: 'Making room so nothing is enlarged…',
   /** Stays after the automatic sizing fix, so the wider margin is never unexplained. */
-  marginWidened: (percent: number) => `Margin widened to ${percent}% so no product is enlarged`,
+  marginWidened: (percent: number) => `Margin ${percent}%, so nothing is enlarged`,
   /** Lets products be enlarged a little so they fill more of the frame; tried on the same samples. */
   fillMore: 'Fill More',
   /** A smaller size chip on which every product fits without enlarging, at the look's first margin. */
@@ -54,7 +51,8 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   trialFailed: (name: string, reason: string) => `${name}: ${reason}`,
   /** Shown when the automatic tries could not get three passing samples; the look is not hidden, only not offered. */
   stuck: 'Three samples did not pass with this look. Change… lets you choose other samples or settings.',
-  tooFew: 'Fewer than three photos have a product this look can find. Change… lets you choose samples yourself.',
+  /** `found` is how many photos had a product the look could find (fewer than three). */
+  tooFew: (found: number) => `Found a product in ${found === 0 ? 'no photos' : `only ${countNoun(found, 'photo')}`}. Use Change… to pick samples.`,
   failed: 'The suggested look could not be prepared. Use Looks… to make one by hand.',
   before: (name: string) => `${name} before`,
   after: (name: string) => `${name} after`,

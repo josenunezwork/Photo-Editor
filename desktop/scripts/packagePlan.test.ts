@@ -119,6 +119,18 @@ describe('desktop package plan', () => {
       expect(env).not.toHaveProperty(key);
     }
   });
+
+  it('strips the test-only agent driver flags, so a packaged app never carries the driver', () => {
+    const env = packageEnv({ PATH: '/usr/bin', VITE_GIMPSHOP_DRIVER: 'true', GIMPSHOP_DRIVER_DIST: '1', VITE_AGENTIC_BUILD: 'true' });
+    expect(env).not.toHaveProperty('VITE_GIMPSHOP_DRIVER');
+    expect(env).not.toHaveProperty('GIMPSHOP_DRIVER_DIST');
+    expect(env.VITE_AGENTIC_BUILD).toBe('true');
+    for (const step of packagePlan({ root, desktopDir })) {
+      const stepEnv = (step as { env?: Record<string, string> }).env ?? {};
+      expect(stepEnv).not.toHaveProperty('VITE_GIMPSHOP_DRIVER');
+      expect(stepEnv).not.toHaveProperty('GIMPSHOP_DRIVER_DIST');
+    }
+  });
 });
 
 /** A minimal asar: the 16-byte pickle prefix, then the JSON header. */

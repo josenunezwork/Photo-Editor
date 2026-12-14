@@ -1,0 +1,14 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "ask-empty",
+  "description": "A sample photo open in the editor with Ask open on its empty state.",
+  "steps": [
+    { "step": "seed", "seed": "openImage", "file": "samples/scene.png" },
+    { "step": "goto", "screen": "editor", "ask": "open" },
+    { "step": "wait", "anchor": "ask-composer" },
+    { "step": "idle", "timeoutMs": 60000 },
+    { "step": "clearToasts" },
+    { "step": "still" },
+    { "step": "shot", "name": "ask-empty" }
+  ]
+}

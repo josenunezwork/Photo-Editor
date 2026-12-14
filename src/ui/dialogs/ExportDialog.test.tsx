@@ -524,7 +524,7 @@ describe('ExportDialog', () => {
     await user.keyboard('{Enter}');
     await selectValue(user, EXPORT_FLOW_COPY.metadata, 'strip-all');
     await selectValue(user, 'Export format', 'png');
-    await selectValue(user, EXPORT_FLOW_COPY.metadata, 'keep');
+    await selectValue(user, EXPORT_FLOW_COPY.metadata, 'strip-location');
     await selectValue(user, 'Export format', 'jpeg');
     expect(width()).toHaveProperty('value', '700');
     expect(metadata()).toHaveProperty('value', 'strip-all');
@@ -1020,9 +1020,9 @@ describe('ExportDialog', () => {
       const user = userEvent.setup({ delay: null });
       renderExportDialog({ initialFormat: 'jpeg' });
 
-      const encoded = await screen.findByRole('img', { name: 'Campaign encoded export preview' });
+      const encoded = await screen.findByRole('img', { name: 'Campaign preview' });
       expect(encoded.getAttribute('src')).toBe('blob:encoded-preview');
-      expect(screen.getByTestId('export-preview-source').textContent).toBe('Encoded export preview');
+      expect(screen.getByTestId('export-preview-source').textContent).toBe('Preview');
 
       await selectValue(user, 'Export format', 'tiff');
       await screen.findByRole('img', { name: 'Campaign ' + EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL.toLocaleLowerCase() });
@@ -2401,7 +2401,7 @@ describe('Export for Web in Essentials', () => {
     expect(footerSummary()).toMatch(new RegExp('^' + fileName + '\\.png$', 'u'));
     expect(footerSummary()).toBe(exportFooterSummary(true, 1, 1, footerSummary() ?? null));
     expect(exportFooterSummary(true, 1, 1, 'a.png')).toBe('a.png');
-    expect(screen.getByText('Encoded size')).toBeTruthy();
+    expect(screen.getByText('File size')).toBeTruthy();
     // PNG has no quality; JPEG does.
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
     for (const hidden of ['Export scope', 'Preview backdrop', 'Source capture', EXPORT_BYTE_LIMIT_COPY.title,
@@ -2446,6 +2446,18 @@ describe('Export for Web in Essentials', () => {
     renderExportDialog();
     expect(form()).toBe('full');
     expect(screen.queryByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL })).toBeNull();
+  });
+
+  it('hides Use Current Photo until the photo differs and Save Preset Changes until a preset is chosen', async () => {
+    const user = userEvent.setup({ delay: null });
+    useEditorStore.setState({ experienceMode: 'pro' });
+    renderExportDialog({ documentWidth: 1000, documentHeight: 800 });
+    expect(screen.queryByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh })).toBeNull();
+    expect(screen.queryByRole('button', { name: EXPORT_FLOW_COPY.savePreset })).toBeNull();
+    await user.selectOptions(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }), 'png');
+    expect(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset })).toBeTruthy();
+    act(() => useEditorStore.getState().setDocument({ ...useEditorStore.getState().document! }));
+    expect(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh })).toBeTruthy();
   });
 
   it('keeps the source refusal and its recovery in the simple form', () => {

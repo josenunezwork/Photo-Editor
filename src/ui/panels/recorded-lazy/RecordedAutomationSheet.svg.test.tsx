@@ -27,7 +27,8 @@ const steps = [
 beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
 
-const row = (say: string) => screen.getByText(say).closest('li') as HTMLElement;
+// The step title (a span), not a place menu option that may share its words.
+const row = (say: string) => screen.getByText(say, { selector: 'span' }).closest('li') as HTMLElement;
 
 it('shows a place glyph per binding kind beside the place menu, hidden from screen readers', () => {
   render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={steps} onClose={() => undefined} raster={null} />);

@@ -311,6 +311,7 @@ original dimensions. Flags are review hints, including intentional colour change
 | Script | npm alias | Purpose |
 | --- | --- | --- |
 | `bench/speed/run.ts` | `bench:speed` | Seven wall-clock steps a person waits through (cold start, folder import, first thumbnail, open, Auto Levels, batch export in headless GPU Chromium against the shared preview; `catalogue:release` over the same photos), each `--runs` times (default 3). Prints one table and `TOTAL <s>s (median)`; writes a numeric receipt (hashes and byte sizes, never names) to `.tmp/bench/speed/`. Flags `--url`, `--runs`, `--profile adr0162`, `--folder`, `--list`, `--steps`, `--cpu-profile <step>`, `--out`; refuses held-out paths and non-loopback URLs. See [speed benchmark](../docs/agents/speed-benchmark.md). |
+| `drive/cli.ts` | `app:drive` | Plays a JSON scenario (`drive/scenarios/*.json`) against an app that has the test-only driver, with a real mouse and keyboard in Chromium at 2x, and saves PNG shots, an optional screencast and `run.json`. `--serve dev` starts a loopback dev server for the run; `--url` takes a running driver build; refuses held-out paths, non-loopback URLs and `--out` under `.artifacts/`. Not part of any gate. See [driving the app](../docs/agents/driving-the-app.md). |
 | `bench/speed/core.ts`, `bench/speed/browserSteps.ts`, `bench/speed/cliStep.ts` | *(imported)* | Pure arguments, hashing, statistics, receipt and CPU-profile hot spots; the browser pass; the CLI step. |
 | `bench/compat/run.ts` | `bench:compat` | Compatibility corpus runner (built by its own lane). |
 

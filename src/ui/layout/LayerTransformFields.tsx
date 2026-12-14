@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 
 import { layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
@@ -11,6 +11,14 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { transformGeometryCopy as copy } from '@/lib/shell/transformGeometryCopy';
 import { LayerTransformNumberInput } from './LayerTransformNumberInput';
 
+/** An angle is accepted modulo 360 and shown in (-180, 180], so 400 reads 40. */
+export function normalizedDegrees(degrees: number): number {
+  if (!Number.isFinite(degrees)) return 0;
+  const turned = ((degrees % 360) + 360) % 360;
+  const value = turned > 180 ? turned - 360 : turned;
+  return Math.abs(value) < 1e-9 ? 0 : value;
+}
+
 /** Both numeric surfaces use exact source geometry and native History actions. */
 export function LayerTransformFields({ layer, inline = false, showPosition = false }: { layer: Layer; inline?: boolean; showPosition?: boolean }) {
   const [linked, setLinked] = useState(true);
@@ -22,6 +30,13 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
   const original = layerSourceSize(layer);
   const corners = layerDocumentCorners(layer);
   const [refusal, setRefusal] = useState('');
+  // The field whose typed value was refused; it carries aria-invalid until the document or a later edit moves on.
+  const [invalidField, setInvalidField] = useState<string | null>(null);
+  const reasonId = useId();
+  useEffect(() => { setRefusal(''); setInvalidField(null); }, [layer]);
+  const refuse = (field: string | null, reason: string) => { setInvalidField(field); setRefusal(reason); };
+  const invalid = (field: string) => invalidField === field && refusal
+    ? { 'aria-invalid': true as const, 'aria-describedby': reasonId } : {};
   const disabledReason = layer.locked ? copy.lockedReason : layer.type !== 'raster' ? copy.notPixelReason(layer.type) : null;
   const disabled = disabledReason !== null;
   // A refused value keeps the old one; the status line says why instead of letting it vanish.
@@ -29,17 +44,17 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
     const state = useEditorStore.getState();
     const tabs = useDocumentTabsStore.getState();
     if (state.document !== source.current || state.document?.activeLayerId !== layer.id) {
-      setRefusal(copy.layerChanged);
+      refuse(null, copy.layerChanged);
       return;
     }
     if (state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive
       || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine
       || tabs.busy || tabs.transitioning || tabs.automationLease || tabs.automationIsolation
       || actions?.isCanvasEditActive?.()) {
-      setRefusal(copy.finishEditFirst);
+      refuse(null, copy.finishEditFirst);
       return;
     }
-    setRefusal('');
+    refuse(null, '');
     apply();
   };
   const resize = (axis: 'w' | 'h', value: number) => guard(() => {
@@ -90,30 +105,32 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
           {...common}
           aria-label={copy.angle}
           label="°"
-          onCommit={(value) => guard(() => useEditorStore.getState().setLayerRotation(layer.id, value * Math.PI / 180))}
-          value={layer.rotation * 180 / Math.PI}
+          onCommit={(value) => guard(() => useEditorStore.getState().setLayerRotation(layer.id, normalizedDegrees(value) * Math.PI / 180))}
+          value={normalizedDegrees(layer.rotation * 180 / Math.PI)}
         />
       </div> : null}
       <div className={inline ? 'flex w-[320px] items-center gap-2' : 'grid grid-cols-[1fr_1fr_1fr_24px] items-center gap-1'}>
         {(['w', 'h'] as const).map((axis) => (
           <LayerTransformNumberInput
             {...common}
+            {...invalid(axis)}
             aria-label={axis === 'w' ? copy.width : copy.height}
             key={axis}
             label={axis === 'w' ? 'W' : 'H'}
             min={1}
             onCommit={(value) => resize(axis, value)}
-            onRefuseMin={() => setRefusal(copy.belowMin(axis === 'w' ? copy.widthName : copy.heightName, 1, 'px'))}
+            onRefuseMin={() => refuse(axis, copy.belowMin(axis === 'w' ? copy.widthName : copy.heightName, 1, 'px'))}
             tooltip={axis === 'w' ? copy.widthPixels : copy.heightPixels}
             value={size[axis]}
           />
         ))}
         <LayerTransformNumberInput
           {...common}
+          {...invalid('scale')}
           aria-label={copy.scalePercent}
           label="%"
           min={scaleMin}
-          onRefuseMin={() => setRefusal(copy.belowMin(copy.scaleName, Math.ceil(scaleMin * 10) / 10, '%'))}
+          onRefuseMin={() => refuse('scale', copy.belowMin(copy.scaleName, Math.ceil(scaleMin * 10) / 10, '%'))}
           onCommit={(value) => guard(() => {
             const ratio = value * original.w / (100 * size.w);
             useEditorStore.getState().setLayerSize(layer.id, { w: size.w * ratio, h: size.h * ratio });
@@ -145,6 +162,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
         aria-atomic="true"
         aria-live="polite"
         className={refusal ? 'whitespace-nowrap text-[11px] text-secondary' : 'sr-only'}
+        id={reasonId}
         role="status"
       >{refusal}</p>
     </div>

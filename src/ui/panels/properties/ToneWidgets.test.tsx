@@ -524,14 +524,14 @@ describe('Levels endpoint numeric controls', () => {
     const editor = levelsFixture();
     const input = screen.getByRole('spinbutton', { name: 'Input black value' });
     const reset = screen.getByRole('button', { name: LEVELS_INLINE_COPY.resetInput }) as HTMLButtonElement;
-    expect(reset.disabled).toBe(true);
+    expect(reset.getAttribute('aria-disabled')).toBe('true');
     expect(reset.querySelector('svg')).not.toBeNull();
     fireEvent.change(input, { target: { value: '51' } });
     fireEvent.blur(input);
     expect(editor.levels().value.lowInput).toBe(0.2);
     expect(historySize()).toBe(1);
-    expect(reset.disabled).toBe(false);
-    expect((screen.getByRole('button', { name: LEVELS_INLINE_COPY.resetOutput }) as HTMLButtonElement).disabled).toBe(true);
+    expect(reset.getAttribute('aria-disabled')).toBe('false');
+    expect(screen.getByRole('button', { name: LEVELS_INLINE_COPY.resetOutput }).getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(reset);
     expect(editor.levels().value.lowInput).toBe(0);
     expect(editor.levels().value.highInput).toBe(1);

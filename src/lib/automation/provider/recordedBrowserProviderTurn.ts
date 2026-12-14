@@ -22,6 +22,15 @@ import { RECORDED_WEB_SOURCE_PREFIX_V1, type DesktopCliSourceV1 } from '@/lib/au
 
 export { RECORDED_WEB_SOURCE_PREFIX_V1 };
 const MAX_OUTPUT_TOKENS = 2048;
+/** The default and the longest turn deadline (the desktop route's 120 s default and 600 s cap). */
+const DEFAULT_TIMEOUT_MS = 120_000;
+const MAX_TIMEOUT_MS = 600_000;
+
+/** A turn's deadline as a timer delay: the default for a value that is not a usable number, never above the cap. */
+function webDeadlineMs(timeoutMs: number): number {
+  if (!Number.isFinite(timeoutMs)) return DEFAULT_TIMEOUT_MS;
+  return Math.min(MAX_TIMEOUT_MS, Math.max(1, timeoutMs));
+}
 
 const LABELS: Readonly<Record<BrowserProviderId, string>> = Object.freeze({
   openai: 'OpenAI (your own key, sent from this browser)',
@@ -72,14 +81,21 @@ export function recordedWebAiV1(deps: Readonly<{ fetcher?: typeof fetch }> = {})
     if (provider === null || !agentBrowserProviderTurnAvailable()) return { ok: false, code: 'unavailable' };
     const images = request.images ?? [];
     if (images.length > 1) return { ok: false, code: 'bad-request' };
+    // One run per id: a second would replace the first's controller and leave it uncancellable.
+    if (inFlight.has(request.runId)) return { ok: false, code: 'exists' };
     const controller = new AbortController();
     inFlight.set(request.runId, controller);
-    const timer = setTimeout(() => controller.abort(new DOMException('timeout', 'TimeoutError')), Math.max(1, request.timeoutMs));
-    let handle: ReturnType<typeof createAgentBrowserProviderResponderV1> | null = null;
-    try {
+    const timer = setTimeout(() => controller.abort(new DOMException('timeout', 'TimeoutError')), webDeadlineMs(request.timeoutMs));
+    let handle = null as ReturnType<typeof createAgentBrowserProviderResponderV1> | null;
+    // Cancel and the deadline end the wait at once, even when a key read or the provider's reply never settles
+    // (a stalled body read does not see the signal); whatever arrives later is dropped unread.
+    const boundary = new Promise<typeof ABORTED>((resolve) => {
+      controller.signal.addEventListener('abort', () => resolve(ABORTED), { once: true });
+    });
+    const work = async (): Promise<DesktopReply<{ readonly text: string }>> => {
       const apiKey = await getProviderKey(provider).catch(() => null);
       if (apiKey === null || apiKey === '') return { ok: false, code: 'not-configured' };
-      if (controller.signal.aborted) return { ok: false, code: 'cancelled' };
+      if (controller.signal.aborted) return abortedReply(controller);
       handle = createAgentBrowserProviderResponderV1({ apiKey, provider, signal: controller.signal, ...(deps.fetcher ? { fetcher: deps.fetcher } : {}) });
       const wire: OpenAiResponsesRequest = {
         model: AGENT_BROWSER_PROVIDER_MODELS_V1[provider],
@@ -95,15 +111,19 @@ export function recordedWebAiV1(deps: Readonly<{ fetcher?: typeof fetch }> = {})
         tools: [],
       };
       const raw = await handle.respond(wire);
-      if (controller.signal.aborted) return { ok: false, code: timedOut(controller) ? 'timeout' : 'cancelled' };
+      if (controller.signal.aborted) return abortedReply(controller);
       const parsed = parseOpenAiAutomationResponse(raw);
       if (parsed.errors.length > 0) return { ok: false, code: 'failed' };
       return { ok: true, value: { text: parsed.outputText } };
-    } catch {
-      return { ok: false, code: controller.signal.aborted ? (timedOut(controller) ? 'timeout' : 'cancelled') : 'failed' };
+    };
+    try {
+      const reply = work().catch((): DesktopReply<{ readonly text: string }> =>
+        controller.signal.aborted ? abortedReply(controller) : { ok: false, code: 'failed' });
+      const outcome = await Promise.race([reply, boundary]);
+      return outcome === ABORTED ? abortedReply(controller) : outcome;
     } finally {
       clearTimeout(timer);
-      inFlight.delete(request.runId);
+      if (inFlight.get(request.runId) === controller) inFlight.delete(request.runId);
       handle?.dispose();
     }
   };
@@ -112,6 +132,12 @@ export function recordedWebAiV1(deps: Readonly<{ fetcher?: typeof fetch }> = {})
     return { ok: true, value: null };
   };
   return Object.freeze({ run, cancel });
+}
+
+const ABORTED: unique symbol = Symbol('aborted');
+
+function abortedReply(controller: AbortController): DesktopReply<{ readonly text: string }> {
+  return { ok: false, code: timedOut(controller) ? 'timeout' : 'cancelled' };
 }
 
 function timedOut(controller: AbortController): boolean {

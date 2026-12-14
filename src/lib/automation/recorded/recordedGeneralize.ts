@@ -145,6 +145,20 @@ export function ruleSelectionCanvasBoxV1(selection: RecordedSelectionSummaryV1):
   return decided(canvasBox(selection.bbox));
 }
 
+/** The background: the backdrop role, or everything but the product. */
+function isBackgroundBinding(binding: RecordedBindingV1): boolean {
+  if (binding.kind !== 'role') return false;
+  const where = binding.where as RoleMatteExpr;
+  if ('role' in where) return where.role === 'backdrop' && where.selection === undefined;
+  return 'not' in where && 'role' in where.not && where.not.role === 'subject' && where.not.selection === undefined;
+}
+
+/** A canvas box whose edges reach every side of the frame (within `insideEpsilon`). */
+function spansCanvas(bbox: RecordedCanvasBoxV1): boolean {
+  const eps = RECORDED_GENERALIZE_THRESHOLDS.insideEpsilon;
+  return bbox.x0 <= eps && bbox.y0 <= eps && bbox.x1 >= 1 - eps && bbox.y1 >= 1 - eps;
+}
+
 /** A role the selection mostly covers is offered as another place (never chosen on device). */
 const ALTERNATIVE_ROLE_IOU = 0.5;
 
@@ -165,7 +179,12 @@ function withAlternatives(result: RecordedRuleResultV1, selection: RecordedSelec
     .map((entry): RecordedBindingV1 => ({ kind: 'role', where: roleRef(entry.role, 'one') }));
   const inside = ruleSelectionInsideSubjectV1(selection, context);
   const wholePhoto: RecordedBindingV1 = { kind: 'role', where: { role: 'full-frame' } };
-  const options = [result.binding, ...(inside ? [inside.binding] : []), canvasBox(selection.bbox), ...roles, ...ones, wholePhoto];
+  // A selection that is the background (rec-bgplace) is never offered the whole canvas: its box spans the frame, so
+  // "the same spot" and "the whole photo" would both brighten the product too.
+  const background = isBackgroundBinding(result.binding);
+  const box = canvasBox(selection.bbox);
+  const options = [result.binding, ...(inside ? [inside.binding] : []), ...(background && spansCanvas(selection.bbox) ? [] : [box]),
+    ...roles, ...ones, ...(background ? [] : [wholePhoto])];
   const seen = new Set<string>();
   const candidates = options.filter((binding) => {
     const key = JSON.stringify(binding);
@@ -177,14 +196,38 @@ function withAlternatives(result: RecordedRuleResultV1, selection: RecordedSelec
   return candidates.length > 1 ? { ...result, candidates: JSON.parse(JSON.stringify(candidates)) as RecordedBindingV1[] } : result;
 }
 
+/** At most this share of the frame, a selection reaching every edge has a hole in it (not Select All). */
+const UNNAMED_BACKGROUND_MAX_AREA = 0.99;
+
+/**
+ * A background no detector named (rec-bgrecord): a selection reaching every edge of the frame with a hole in it (Select
+ * Background around a product) that matched no found part closely enough, whether no backdrop was found or the one
+ * found differs from the selection (a vignetted sweep). Bound to the whole canvas or the whole photo, it would cover
+ * the product on every photo, so it is asked, never decided silently: "the background" (it binds where a backdrop is
+ * found and holds elsewhere) or the same spot.
+ */
+export function ruleUnnamedBackgroundV1(result: RecordedRuleResultV1, selection: RecordedSelectionSummaryV1): RecordedRuleResultV1 {
+  if (result.status !== 'decided' || !spansCanvas(selection.bbox)
+    || !(selection.area <= UNNAMED_BACKGROUND_MAX_AREA)) return result;
+  const { binding } = result;
+  const wholeFrame = (binding.kind === 'relative-box' && binding.of === 'canvas' && spansCanvas(binding))
+    || (binding.kind === 'role' && JSON.stringify(binding.where) === JSON.stringify({ role: 'full-frame' }));
+  if (!wholeFrame) return result;
+  return {
+    binding: canvasBox(selection.bbox),
+    candidates: [{ kind: 'role', where: roleRef('backdrop') }, canvasBox(selection.bbox)],
+    status: 'needs-decision',
+  };
+}
+
 /** Where a role-tier step applies. No selection means the whole photo. */
 export function generalizeSelectionV1(selection: RecordedSelectionSummaryV1 | null, context: RecordedStepContextV1): RecordedRuleResultV1 {
   if (!selection) return decided({ kind: 'role', where: { role: 'full-frame' } });
-  return withAlternatives(ruleSelectionMatchesRoleV1(selection)
+  return withAlternatives(ruleUnnamedBackgroundV1(ruleSelectionMatchesRoleV1(selection)
     ?? ruleSelectionMatchesInverseV1(selection)
     ?? ruleSelectionOneOfSeveralV1(selection, context)
     ?? ruleSelectionInsideSubjectV1(selection, context)
-    ?? ruleSelectionCanvasBoxV1(selection), selection, context);
+    ?? ruleSelectionCanvasBoxV1(selection), selection), selection, context);
 }
 
 // ── Anchored placement (text) ───────────────────────────────────────────
@@ -221,6 +264,20 @@ export function placeAnchoredV1(
   };
 }
 
+/** An anchor's stored `size`: the placed width as a fraction of its reference width, to three places. */
+export function recordedAnchorSizeV1(width: number, referenceWidth: number): number {
+  return round3(width / referenceWidth);
+}
+
+/** Where a canvas resize puts the old canvas's top-left corner on the new canvas (the engine's `resizeOffset`). */
+export function recordedResizeOffsetV1(
+  resize: Readonly<{ width: number; height: number; anchor?: AutomationCanvasAnchor }>,
+  before: Readonly<{ width: number; height: number }>,
+): Readonly<{ x: number; y: number }> {
+  const [hx, hy] = ANCHOR_POINTS[resize.anchor ?? 'center'];
+  return { x: Math.round((resize.width - before.width) * hx), y: Math.round((resize.height - before.height) * hy) };
+}
+
 function anchorFor(textBox: RecordedPixelBoxV1, reference: RecordedPixelBoxV1): RecordedBindingV1 | null {
   if (reference.width <= 0 || reference.height <= 0) return null;
   const centreX = textBox.x + textBox.width / 2, centreY = textBox.y + textBox.height / 2;
@@ -232,7 +289,7 @@ function anchorFor(textBox: RecordedPixelBoxV1, reference: RecordedPixelBoxV1): 
   }
   if (!best) return null;
   const [ax, ay] = ANCHOR_POINTS[best];
-  const size = round3(textBox.width / reference.width);
+  const size = recordedAnchorSizeV1(textBox.width, reference.width);
   const offsetX = round3((textBox.x + ax * textBox.width - reference.x - ax * reference.width) / reference.width);
   const offsetY = round3((textBox.y - reference.y - ay * reference.height) / reference.height);
   if (!inRange(offsetX) || !inRange(offsetY) || !(size > 0) || size > maxFraction) return null;
@@ -335,7 +392,10 @@ function opWords(op: string): string {
 
 function placeName(binding: RecordedBindingV1): string {
   if (binding.kind === 'role' && !('kind' in binding.where) && 'role' in binding.where && binding.where.role === 'full-frame') return 'the whole photo';
-  return describeRecordedBindingV1(binding).replace(/^On every photo: /, '').replace(/^Same spot on every photo$/, 'the same spot on every photo');
+  const plain = binding.kind === 'role' && 'role' in binding.where && 'selection' in binding.where
+    ? { ...binding, where: { role: binding.where.role } } as RecordedBindingV1
+    : binding;
+  return describeRecordedBindingV1(plain).replace(/^On every photo: /, '').replace(/^Same spot on every photo$/, 'the same spot on every photo');
 }
 
 export function sayRoleLayerV1(layer: RoleLayer, binding: RecordedBindingV1): string {
@@ -390,7 +450,8 @@ function withResult(step: RecordedStepV1, result: RecordedRuleResultV1): Recorde
 }
 
 function generalizeRoleLayer(step: Extract<RecordedStepV1, { kind: 'role-layer' }>, context: RecordedStepContextV1 | undefined): RecordedStepV1 {
-  if (!context) return withResult(step, { binding: { kind: 'literal' }, candidates: [], status: 'needs-decision' });
+  // No context means no real choices to offer: stay exactly as recorded rather than an undecidable step.
+  if (!context) return withResult(step, { binding: { kind: 'literal' }, candidates: [], status: 'decided' });
   const result = generalizeSelectionV1(context.selection, context);
   const where: RoleMatteExpr = result.binding.kind === 'role' && !('kind' in result.binding.where)
     ? JSON.parse(JSON.stringify(result.binding.where)) as RoleMatteExpr

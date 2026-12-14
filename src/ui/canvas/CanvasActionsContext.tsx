@@ -11,7 +11,7 @@ import type { ProjectSaveAttempt, ProjectSaveDestination } from '@/lib/project/p
 import type { ExportSourceExpectation } from '@/lib/export/exportSource';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
-import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
@@ -707,10 +707,22 @@ function createCanvasActionsViewChannel(): CanvasActionsViewChannel {
 
 const CanvasActionsContext = createContext<CanvasActionsRegistry | null>(null);
 
+// The actions the mounted provider last published, for readers outside React (the test-only driver).
+let publishedCanvasActions: CanvasActions | null = null;
+
+/** The canvas actions currently published by the mounted provider, or null. Read-only; no new capability. */
+export function peekPublishedCanvasActions(): CanvasActions | null {
+  return publishedCanvasActions;
+}
+
 export function CanvasActionsProvider({ children }: { children: ReactNode }) {
   const [actions, setActions] = useState<CanvasActions | null>(null);
   const [view] = useState(createCanvasActionsViewChannel);
   const value = useMemo(() => ({ actions, setActions, ...view }), [actions, view]);
+  useEffect(() => {
+    publishedCanvasActions = actions;
+    return () => { if (publishedCanvasActions === actions) publishedCanvasActions = null; };
+  }, [actions]);
 
   return <CanvasActionsContext.Provider value={value}>{children}</CanvasActionsContext.Provider>;
 }

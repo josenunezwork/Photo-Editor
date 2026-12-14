@@ -7,4 +7,5 @@ export const PROJECT_METHOD_KEEP_MY_EDIT_COPY = {
   fixedNote: 'You edited these after the run and kept your edit.',
   fixedPill: 'Fixed by you',
   takeBack: 'Take back',
+  takeBackFailed: 'This could not be taken back on this device. Nothing changed.',
 } as const;

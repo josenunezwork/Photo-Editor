@@ -5,8 +5,8 @@ import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 export const ASK_SET_COPY = {
   action: 'Apply to other photos…', title: 'Apply to Other Photos',
   description: 'Preview this look on each photo. Keep applies it to the selected photos, with one Undo each. Everything stays on this device.',
-  same: 'Same settings', sameMeaning: 'Use the same operations and values on every photo.',
-  match: 'Match this photo', matchMeaning: 'Recalculate tone and neutral balance from each photo to approach the kept photo; keep the creative effects.',
+  same: 'Same settings', sameMeaning: 'Every photo gets the same edits.',
+  match: 'Match this photo', matchMeaning: 'Adjust each photo’s tone and color balance toward this one; creative effects stay.',
   add: 'Add photos…', stop: 'Stop', close: 'Done',
   empty: 'Open or add another photo to try this look.', unavailable: 'Keep an on-device, whole-photo look first.',
   unsupported: 'This look uses a selected area. Apply a whole-photo look to use it on a set.',
@@ -15,7 +15,7 @@ export const ASK_SET_COPY = {
   previewFailed: 'This device could not preview the photo. The original is unchanged. Try again.', loadFailed: 'This device could not load the photo.', publicationFailed: 'The photo could not be changed safely.',
   capacity: 'The photo could not be opened. The open-photo or device memory limit may have been reached.',
   stopped: 'Stopped before applying this photo.', noChange: 'Its tone already matches; there is no change to apply.',
-  recipeMeaning: 'Recipes keep the saved settings on the active layer; matching stays in this sheet. Recipe runs export an edited PNG for each photo on this device. Command-line runs can use the recipe ID.',
+  recipeMeaning: 'A recipe saves these settings so you can run them on other photos later.',
   recipeId: 'Recipe ID',
   recipe: 'Save as recipe', recipeName: 'Recipe name', recipeSaved: 'Recipe saved on this device.', recipeFailed: 'The recipe could not be saved on this device.',
   lookLabel: 'Look',
@@ -268,6 +268,8 @@ export const ASK_SET_COMPARE_COPY = {
   differs: (count: number, compared: number) => `${countNoun(count, 'draft')} of ${compared} differ${count === 1 ? 's' : ''} from the rest of the set. Select a badge to inspect it at 100%.`,
   tooFew: 'Compare needs at least three drafts with a result.',
   sizeSkipped: (count: number) => ` Product size is compared on plain backdrops only; ${countNoun(count, 'draft')} left out.`,
+  noneReadable: 'None of these drafts could be read for comparison.',
+  unreadable: (count: number) => ` ${countNoun(count, 'draft')} couldn't be read.`,
   informationOnly: 'Badges are information only; nothing changes until you Keep.',
   badge: {
     smaller: 'Smaller product',
@@ -283,6 +285,7 @@ export const ASK_SET_COMPARE_COPY = {
   },
   badgeLabel: (badge: string, ordinal: number, name: string, detail: string) => `${badge}: inspect #${ordinal} ${name} at 100%. ${detail}`,
   notCompared: 'Not compared',
+  couldntRead: "Couldn't be read",
 } as const;
 
 /** Ask opened on a set, before any request: the photos it covers and its starting points. */

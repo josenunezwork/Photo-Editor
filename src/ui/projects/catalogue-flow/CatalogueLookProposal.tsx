@@ -4,7 +4,6 @@ import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodL
 import { Dialog } from '@/ui/primitives/Dialog';
 import { ENERGY_REST, energyView } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
-import type { ProjectMethodSubjectFraming } from '@/lib/library/projectPhotoPrepSubject';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
@@ -45,16 +44,16 @@ function backgroundName(settings: HandBuiltMethodSettings): string {
 }
 
 /**
- * The look as a person would describe it: background, the frame's shape, how much of the frame the product fills, then anything
- * not left at its default. Exact pixels and the margin percentage stay in `lookSummary`, shown under Details.
+ * The look as a person would describe it, a word or two each: background, the frame's shape, the framing, then anything
+ * not left at its default. Exact pixels, Original Size and the margin percentage stay in `lookSummary`, under Details.
  */
-export function plainLookSummary(settings: HandBuiltMethodSettings, ownSize = false): string {
+export function plainLookSummary(settings: HandBuiltMethodSettings): string {
   const { width, height } = settings.size ?? HAND_BUILT_DEFAULTS.size;
   // Original Size still gives every photo one frame, the samples' size, so the line names that frame's shape.
   const shape = width === height ? COPY.plainSquare : width < height ? COPY.plainPortrait : COPY.plainLandscape;
   return COPY.summary([
-    COPY.background(backgroundName(settings)),
-    ownSize ? COPY.plainSampleShape(shape) : shape,
+    backgroundName(settings),
+    shape,
     COPY.plainFill(settings.margin),
     ...(settings.shadow === 'remove' ? [COPY.shadowRemoved] : settings.shadow === 'add' ? [COPY.shadowAdded] : []),
     ...(settings.logos?.policy === 'remove' ? [COPY.logoRemoved] : []),
@@ -79,48 +78,30 @@ const SAMPLE_SLIDE_MS = 260;
 const EASE = 'cubic-bezier(0.2, 0.7, 0.2, 1)';
 
 /**
- * The After frame before its result exists: the photo itself, dimmed, under a slow band of light, so the wait shows
- * the sample being worked on instead of an empty box. Once the on-device subject check has found the product, that
- * region is lifted out of the dimmed photo (its real bounds, not a guess), which is the first thing the look does.
+ * The After frame before its result exists: the Before photo, dimmed, so the pair reads as "this one is next" rather
+ * than as a broken result. The sample being tried now adds a slow band of light; one waiting its turn stays still.
+ * (A lifted subject rectangle used to sit on it; on a dark frame it read as a pasted, finished result.)
  */
-function WorkingAfter({ photo, subject, title, active }: {
+function WorkingAfter({ photo, title, active }: {
   readonly photo: LibraryDocumentRef | undefined;
-  readonly subject: ProjectMethodSubjectFraming | undefined;
   readonly title: string;
   /** False while the sample only waits its turn: the photo stays dimmed and still, with no band. */
   readonly active: boolean;
 }) {
   const band = useRef<HTMLSpanElement>(null);
-  const lifted = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!active || reducedMotion() || typeof band.current?.animate !== 'function') return;
     const animation = band.current.animate([{ left: '-45%' }, { left: '105%' }], { duration: 2400, iterations: Infinity, easing: 'ease-in-out' });
     return () => animation.cancel();
   }, [active]);
-  const hasSubject = Boolean(subject);
-  useLayoutEffect(() => {
-    if (!hasSubject || reducedMotion() || typeof lifted.current?.animate !== 'function') return;
-    lifted.current.animate([{ opacity: 0, transform: 'scale(1)' }, { opacity: 1, transform: 'scale(1.04)' }], { duration: 420, easing: EASE, fill: 'forwards' });
-  }, [hasSubject]);
-  const size = subject?.sourceSize ?? (photo && photo.width > 0 && photo.height > 0 ? { width: photo.width, height: photo.height } : null);
-  // The box takes the photo's own shape, so the subject's bounds map onto it in plain percentages.
-  const box = size ? { aspectRatio: `${size.width} / ${size.height}`, ...(size.width >= size.height ? { width: '100%' } : { height: '100%' }) } : { width: '100%', height: '100%' };
-  const inset = subject ? (() => {
-    const { bounds, sourceSize: { width, height } } = subject;
-    const pct = (value: number, of: number) => `${Math.max(0, Math.min(100, (value / of) * 100)).toFixed(2)}%`;
-    return `inset(${pct(bounds.y, height)} ${pct(width - bounds.x - bounds.width, width)} ${pct(height - bounds.y - bounds.height, height)} ${pct(bounds.x, width)} round 3px)`;
-  })() : null;
-  const picture = (className: string) => <LibraryThumbnailImage alt="" className={`absolute inset-0 h-full w-full ${className}`} fallback={null}
-    value={photo?.thumbnail} wrapperClassName="absolute inset-0" />;
-  return <div aria-label={active ? COPY.afterWorking(title) : COPY.afterQueued(title)} className="relative max-h-full max-w-full overflow-hidden"
-    data-catalogue-look-proposal-working={subject ? 'subject' : 'scan'}
+  // Drawn exactly as the Before frame draws its thumbnail, so the two frames line up and only the dimming differs.
+  return <div aria-label={active ? COPY.afterWorking(title) : COPY.afterQueued(title)} className="absolute inset-0 overflow-hidden"
+    data-catalogue-look-proposal-working="before"
     data-catalogue-look-proposal-working-turn={active ? 'now' : 'queued'}
-    role="img" style={box}>
-    {picture('object-fill opacity-30 saturate-50')}
-    {inset ? <span className="absolute inset-0 origin-center drop-shadow-[0_6px_10px_rgba(0,0,0,0.35)]" ref={lifted}>
-      <span className="absolute inset-0" style={{ clipPath: inset }}>{picture('object-fill')}</span>
-    </span> : null}
-    {active ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-[45%] bg-gradient-to-r from-transparent via-white/25 to-transparent"
+    role="img">
+    <LibraryThumbnailImage alt="" className="absolute inset-0 m-auto h-full w-full object-contain opacity-40" fallback={null}
+      value={photo?.thumbnail} wrapperClassName="absolute inset-0" />
+    {active ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-[45%] bg-gradient-to-r from-transparent via-white/20 to-transparent"
       ref={band} style={{ left: '-45%' }} /> : null}
   </div>;
 }
@@ -135,15 +116,13 @@ function SettledAfter({ fadeIn, children }: { readonly fadeIn: boolean; readonly
   return <div className="absolute inset-0 grid place-items-center" ref={host}>{children}</div>;
 }
 
-function SamplePair({ refId, photo, trial, state, updating = null, subject, motion = null }: {
+function SamplePair({ refId, photo, trial, state, updating = null, motion = null }: {
   readonly refId: string;
   readonly photo: LibraryDocumentRef | undefined;
   readonly trial: ProjectSampleTrial | undefined;
   readonly state: 'waiting' | 'trying' | 'done';
   /** `trial` is the result of the look before a change; it stays on screen, dimmed, until the new one arrives. */
   readonly updating?: 'trying' | 'waiting' | null;
-  /** Where the on-device subject check found the product, once it has. */
-  readonly subject?: ProjectMethodSubjectFraming;
   /** A replaced sample slides out before its replacement slides in. */
   readonly motion?: 'leaving' | 'entering' | null;
 }) {
@@ -179,7 +158,7 @@ function SamplePair({ refId, photo, trial, state, updating = null, subject, moti
     <figure className={FRAME}>
       {pixels ? <SettledAfter fadeIn={sawWorking.current}><RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}${updating ? ' opacity-40' : ''}`} fit label={COPY.after(title)} pixels={pixels.after} /></SettledAfter>
         : trial ? <p className="px-1 text-center text-[11px] text-secondary">{METHODS_COPY.noSampleResult}</p>
-          : <WorkingAfter active={trying} photo={photo} subject={subject} title={title} />}
+          : <WorkingAfter active={trying} photo={photo} title={title} />}
       <figcaption className={CAPTION}>{METHODS_COPY.after}</figcaption>
       {updating ? <span className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] leading-4 text-secondary"
         data-catalogue-look-proposal-sample-updating={updating}>{updating === 'trying' ? COPY.sampleUpdating : COPY.waiting}</span> : null}
@@ -366,7 +345,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   // Called before the early return below, so the hook order never changes.
   const sampleSlots = useSampleSlots(proposal.authoring.samples.slice(0, 5));
   if (availability !== 'available') return null;
-  const { samples, trials, previousTrials, trialProgress, version, documentById, exactSubjects } = authoring;
+  const { samples, trials, previousTrials, trialProgress, version, documentById } = authoring;
   // After a chip change, a result counts only once it was made with the settings shown; until then the previous
   // result stays on screen, dimmed, so the panel never empties.
   const current = !chips.adjusted || chips.fresh;
@@ -378,10 +357,12 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   // The batch can be the first use of the model too (samples tried elsewhere): the download line stands in for 0 of N.
   const status = starting ? (modelDownload ? COPY.downloadingModel(modelDownload) : COPY.starting(starting.done, starting.total))
     : committing ? COPY.saving
-      : step.kind === 'stuck' ? (step.reason === 'too-few' ? COPY.tooFew : step.reason === 'not-tried' ? COPY.changeNotTried
+      // Whenever the model downloads, say so: with few photos the look reads as stuck until it is in (a 3-photo project
+      // sat on the too-few line with no progress for 50 s).
+      : modelDownload ? COPY.downloadingModel(modelDownload)
+      : step.kind === 'stuck' ? (step.reason === 'too-few' ? COPY.tooFew(authoring.suggested.length) : step.reason === 'not-tried' ? COPY.changeNotTried
         : chips.adjusted ? COPY.changeLeftChecks(failedCount) : COPY.stuck)
         : step.kind === 'sizing-fix' ? COPY.wideningMargin
-          : modelDownload ? COPY.downloadingModel(modelDownload)
           : trialProgress !== null && current ? COPY.trying(doneCount, samples.length)
             : chips.busy ? COPY.updating
               : chips.adjusted && failedCount ? COPY.changeLeftChecks(failedCount)
@@ -401,7 +382,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         const trial = trialFor(id);
         const previous = !trial && chips.adjusted ? chips.lastShown.get(id) : undefined;
         return <SamplePair key={id} photo={documentById.get(id)} refId={id} trial={trial ?? previous} motion={motion}
-          state={trial ? 'done' : id === nextId ? 'trying' : 'waiting'} subject={exactSubjects?.get(id)?.framing}
+          state={trial ? 'done' : id === nextId ? 'trying' : 'waiting'}
           updating={previous ? (id === nextId ? 'trying' : 'waiting') : null} />;
       })}
       {samples.length === 0 ? [0, 1, 2].map(index => <li aria-hidden="true" className="mx-auto grid w-full grid-cols-2 gap-1" key={index}
@@ -412,7 +393,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-1">
       <div className="flex min-w-[240px] flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <h2 className="text-[13px] font-medium text-primary" id="catalogue-look-proposal-title">{COPY.title}</h2>
-        {tried ? <p className="text-[12px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(tried, ownSize)}</p> : null}
+        {tried ? <p className="text-[12px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(tried)}</p> : null}
         {/* The exact size and margin, for the person who needs the numbers; closed by default so the line stays plain. */}
         {tried ? <details className="group self-baseline text-[11px] text-secondary" data-catalogue-look-proposal-details>
           <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-0.5 rounded underline decoration-dotted underline-offset-2 hover:text-primary [&::-webkit-details-marker]:hidden">

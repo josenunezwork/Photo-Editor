@@ -40,7 +40,7 @@ const TARGET_LABEL: Readonly<Record<DraftScopeRegionTargetV1, string>> = Object.
 export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   scoped: (target: DraftScopeRegionTargetV1, description: string) => scopedSentence(target, description),
   backgroundWhitened: 'Cleaner and whiter',
-  surfaceRecolored: (color: string) => `Recolored the surface to ${color}.`,
+  surfaceRecolored: (color: string) => `Made it ${color}.`,
   backgroundReplaced: (label: string, percent?: number, area?: string) =>
     `Made the background${area ? ` on ${area}` : ''} ${label.toLowerCase()}${percent !== undefined && percent < 100 ? `, ${percent} %` : ''}.`,
   framedEvenMargin: 'Centred with an even margin.',
@@ -152,9 +152,9 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   skippedNeedsEngine: (wordings: readonly string[]) => `${wordings.length === 1 ? 'This part needs' : 'These parts need'} the image engine: ${joinWords(wordings, 'and')}.`,
   /** MAGIC1 L2 item 2: the words asked for an area, which Ask never guesses from a noun. */
   needsArea: 'Mark the area on the photo first, then say what to change there.',
-  confirmSubject: 'Needs a check. Click the subject on the photo to confirm what to keep.',
+  confirmSubject: 'Click the subject to keep · Esc cancels',
   /** A correction names the subject (“keep the lockers, not the woman”); Ask asks for exactly that click. */
-  confirmNamedSubject: (subject: string) => `Click ${subject} on the photo to confirm what to keep.`,
+  confirmNamedSubject: (subject: string) => `Click ${subject} to keep · Esc cancels`,
   protectLettering: 'Brush over the lettering you want to protect, then send your request again.',
   markPartToRecolor: 'Point at or brush over the part you want recoloured, then send your request again.',
   dragOverPart: (part: string) => `Drag over ${part}`,

@@ -29,6 +29,7 @@ export const SELECTION_REFINEMENT_COPY = {
   views: { ants: 'Marching Ants', overlay: 'Overlay', black: 'On Black', white: 'On White', mask: 'Black and White' },
   current: 'Reviewed selection',
   radius: 'Radius (px)',
+  zeroRadius: 'Enter a radius above 0 px.',
   edgeMenu: 'Refine Edge…',
   markArea: 'Mark Area',
   clearArea: 'Refine Entire Edge',
@@ -41,6 +42,11 @@ export const SELECTION_REFINEMENT_COPY = {
   retained: 'Each change can be undone.',
   operations: { feather: 'Feather', grow: 'Grow', shrink: 'Shrink', border: 'Border', smooth: 'Smooth', edge: 'Refine Edge' },
 } as const;
+
+/** Radius-driven adjustments change nothing at 0 px (Border would clear the selection); Refine Edge still refines. */
+export function refinementApplyBlockedReason(kind: RefinementKind, radius: number): string | null {
+  return kind !== 'edge' && radius <= 0 ? SELECTION_REFINEMENT_COPY.zeroRadius : null;
+}
 
 export function refinementApplyOutcomeText(sequence: number, kind: RefinementKind, radius: number,
   outcome: 'published' | 'publishedWithError' | 'retired' | 'unchanged' | 'uncertain'): string {

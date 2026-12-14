@@ -23,6 +23,9 @@ import {
   provideAskAreaQuickPickPhoto,
   warmAskAreaQuickPick,
   rasterizeRoughBrushStroke,
+  askAreaWarningMark,
+  setAskAreaPickWarning,
+  type AskAreaPickWarning,
   type AskAreaPoint,
   type PickObjectAtPointOptions,
 } from './askAreaSegmentation';
@@ -33,6 +36,7 @@ import {
   completeAskAreaMarkedGesture,
   getAskAreaRawState,
   refuseAskAreaPointConfirm,
+  resolveActiveAskArea,
   setAskAreaFinding,
   setAskAreaSurfaceFocused,
   setAskAreaToolMode,
@@ -624,9 +628,11 @@ export function AskAreaCanvasOverlay({
     markMadeOn.current = { key: markKey, documentId: openDocument.id, revision: openDocument.revision };
   }
   const keptUnderMark = markMadeOn.current !== null && openDocument !== null && openDocument.revision !== markMadeOn.current.revision;
-  // While a draft shows, and after an edit is kept on the area, the area stays on the photo as a thin edge, so the
-  // wash never tints the draft or the kept result.
-  const outline = (draftPresent || keptUnderMark) && !interactive;
+  // While a draft shows, the area is not drawn at all: its edge over the draft read as a halo on the result
+  // (2026-12-13). It comes back on Discard. After an edit is kept on the area, it stays as a thin edge, so the wash
+  // never tints the kept result.
+  const underDraft = draftPresent && !interactive;
+  const outline = keptUnderMark && !interactive;
   const showsArea = active && !suppressed && host !== null && openDocument !== null;
   const documentWidth = openDocument?.width ?? 0;
   const documentHeight = openDocument?.height ?? 0;
@@ -674,7 +680,7 @@ export function AskAreaCanvasOverlay({
     [documentHeight, documentWidth, fullMask],
   );
   const displayedMask = selectionWash ?? fullWash;
-  const visible = active && !suppressed && host !== null && openDocument !== null
+  const visible = active && !suppressed && host !== null && openDocument !== null && !underDraft
     && (interactive || displayedMask !== null);
 
   // A Brush stroke may point at an object (askAreaBrushObject.ts). Resolved as soon as the stroke ends, so the
@@ -842,8 +848,10 @@ export function AskAreaCanvasOverlay({
     setFindingAt(pt);
     setQuickPick(null);
     setAskAreaFinding(true);
+    setAskAreaPickWarning(null);
     let refused = false;
     let noPixels = false;
+    let warning = null as AskAreaPickWarning | null;
     void pickObjectAtPoint({
       // Read only when the worker does not already hold this revision's pixels.
       sample: () => sampleMergedPixels(ASK_AREA_PICK_SAMPLE_EDGE),
@@ -865,6 +873,7 @@ export function AskAreaCanvasOverlay({
         selector: { mode: 'click' as const, points: [pt] },
         // The quick pick is on the photo at once, dashed, while the object finder works (or downloads).
         onQuickPick: (mask: Float32Array) => { if (pickAbortRef.current === abort) setQuickPick({ pick: abort, mask }); },
+        onPickWarning: (kind: AskAreaPickWarning) => { warning = kind; },
       }),
       ...(excludePeople ? { excludePeople } : {}),
     })
@@ -884,10 +893,18 @@ export function AskAreaCanvasOverlay({
           noteAskAreaPointPick(mask);
           setTrace({ mask, from: pt });
           applyMark(binding, mask);
+          // The finder refused the click as background and the quick pick marked it anyway: say so before Send.
+          if (warning === 'background') setAskAreaPickWarning('background', mask, binding.documentId);
         } else if (boxFallback) {
           applyMark(binding, boxFallback);
         } else if (refused) {
           refuseAskAreaPointConfirm(ASK_AREA_COPY.subjectNotSeparated);
+        } else if (warning === 'unclear') {
+          // Nothing is marked, and Point stays on for another click. Said only on the photo and revision clicked:
+          // a pick that lands after a new selection or another photo says nothing.
+          if (liveDoc && liveDoc.id === binding.documentId && liveDoc.revision === binding.revision) {
+            setAskAreaPickWarning('unclear', askAreaWarningMark(resolveActiveAskArea(liveDoc), liveDoc.selection), binding.documentId);
+          }
         } else {
           setAskAreaToolMode('idle');
         }
@@ -951,6 +968,7 @@ export function AskAreaCanvasOverlay({
       return;
     }
 
+    setAskAreaPickWarning(null);
     // A new stroke replaces a Point pick still in flight.
     if (pickAbortRef.current) {
       pickAbortRef.current.abort();

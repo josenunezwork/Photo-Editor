@@ -1,0 +1,232 @@
+// @vitest-environment jsdom
+/**
+ * A vector colour pick is one gesture, not one History row per picker tick.
+ *
+ * The native colour input fires `input` on every tick of a drag. Each tick used to dispatch
+ * its own `updateVectorContent`, so one drag left dozens of rows and Undo walked back through
+ * the drag. A pick now opens a coalesced gesture on its first tick (with the pre-pick document
+ * as the undo target) and ends it on the closing `change` or blur. It also ends early when
+ * anything else has touched History, so a stale pre-pick document never becomes an undo target.
+ */
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
+import { useEditorStore } from '@/state/editorStore';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
+import { TooltipProvider } from '@/ui/primitives';
+
+import { VECTOR_STYLE_COPY as COPY } from './vectorSectionCopy';
+
+vi.stubGlobal('Path2D', class {
+  moveTo() {}
+  lineTo() {}
+  bezierCurveTo() {}
+  closePath() {}
+});
+
+function stubCanvas2D(): () => void {
+  const original = HTMLCanvasElement.prototype.getContext;
+  const context = {
+    canvas: { width: 1, height: 1 }, globalAlpha: 1, fillStyle: '#000000', strokeStyle: '#000000',
+    lineWidth: 1, lineJoin: '', lineCap: '', miterLimit: 10, lineDashOffset: 0,
+    globalCompositeOperation: 'source-over',
+    clearRect: () => {}, save: () => {}, restore: () => {}, clip: () => {}, setLineDash: () => {},
+    drawImage: () => {}, fill: () => {}, stroke: () => {},
+    createLinearGradient: () => ({ addColorStop: () => {} }),
+    createRadialGradient: () => ({ addColorStop: () => {} }),
+    getImageData: (_x: number, _y: number, width: number, height: number) => ({
+      data: new Uint8ClampedArray(Math.max(4, width * height * 4)),
+    }),
+  };
+  HTMLCanvasElement.prototype.getContext = (() => context) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  return () => { HTMLCanvasElement.prototype.getContext = original; };
+}
+
+let restoreCanvas: (() => void) | null = null;
+
+beforeEach(() => {
+  restoreCanvas = stubCanvas2D();
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.getState().setVectorSelection(null);
+});
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.getState().setVectorSelection(null);
+  restoreCanvas?.();
+  restoreCanvas = null;
+});
+
+function renderShapeInspector(gradient = false): string {
+  const state = useEditorStore.getState();
+  state.newDocument(80, 60, 'transparent');
+  state.setHubOpen(false);
+  state.addShapeLayer('rect', { x: 10, y: 10, w: 20, h: 20 }, {
+    fill: createVectorFill({ color: '#ff0000' }),
+    stroke: createVectorStroke({ color: '#00ff00', width: 2, enabled: true }),
+  });
+  render(
+    <CanvasActionsProvider>
+      <TooltipProvider>
+        <PropertiesPanel />
+      </TooltipProvider>
+    </CanvasActionsProvider>,
+  );
+  if (gradient) {
+    act(() => { fireEvent.click(screen.getByRole('button', { name: /^Gradient/u })); });
+  }
+  return useEditorStore.getState().document!.activeLayerId!;
+}
+
+function shape() {
+  const s = useEditorStore.getState();
+  return s.document!.layers.find((l) => l.id === s.document!.activeLayerId)!.vector!.shapes[0]!;
+}
+
+function layerOpacity(): number {
+  const s = useEditorStore.getState();
+  return s.document!.layers.find((l) => l.id === s.document!.activeLayerId)!.opacity;
+}
+
+function labels(): string[] {
+  return useEditorStore.getState().history.undoStack.map((entry) => entry.label);
+}
+
+function input(label: string): HTMLInputElement {
+  return screen.getByLabelText<HTMLInputElement>(label, { selector: 'input' });
+}
+
+/** The native picker fires `input` on every tick of a drag; React maps each to onChange. */
+function pickTicks(element: HTMLInputElement, values: readonly string[]): void {
+  for (const value of values) act(() => { fireEvent.input(element, { target: { value } }); });
+}
+
+function closePick(element: HTMLInputElement): void {
+  act(() => { element.dispatchEvent(new Event('change', { bubbles: true })); });
+}
+
+describe('Vector colour pick history', () => {
+  it('three fill ticks then change make one entry whose undo restores the original colour', () => {
+    renderShapeInspector();
+    const before = labels().length;
+    const fill = input(COPY.fillColor);
+    pickTicks(fill, ['#110000', '#220000', '#330000']);
+    closePick(fill);
+    expect(shape().fill.color).toBe('#330000');
+    expect(labels().length).toBe(before + 1);
+    expect(labels().at(-1)).toBe(COPY.editFillColor);
+    expect(screen.queryByText(COPY.stale)).toBeNull();
+
+    act(() => useEditorStore.getState().undo());
+    expect(shape().fill.color).toBe('#ff0000');
+    expect(labels().length).toBe(before);
+  });
+
+  it('stroke ticks coalesce too, and two picks stay two entries', () => {
+    renderShapeInspector();
+    const before = labels().length;
+    const stroke = input(COPY.strokeColor);
+    pickTicks(stroke, ['#000011', '#000022']);
+    closePick(stroke);
+    pickTicks(stroke, ['#000033', '#000044']);
+    act(() => { fireEvent.blur(stroke); });
+    expect(labels().length).toBe(before + 2);
+    act(() => useEditorStore.getState().undo());
+    expect(shape().stroke.color).toBe('#000022');
+    act(() => useEditorStore.getState().undo());
+    expect(shape().stroke.color).toBe('#00ff00');
+  });
+
+  it('gradient stop ticks coalesce into one entry per pick', () => {
+    renderShapeInspector(true);
+    const before = labels().length;
+    const startColor = shape().fill.gradient!.stops[0]!.color;
+    const start = input(COPY.gradientStart);
+    pickTicks(start, ['#123456', '#234567', '#345678']);
+    closePick(start);
+    const end = input(COPY.gradientEnd);
+    pickTicks(end, ['#010101', '#020202']);
+    closePick(end);
+    expect(labels().length).toBe(before + 2);
+    expect(labels().slice(-2)).toEqual([COPY.editGradientStart, COPY.editGradientEnd]);
+    act(() => useEditorStore.getState().undo());
+    act(() => useEditorStore.getState().undo());
+    expect(shape().fill.gradient!.stops[0]!.color).toBe(startColor);
+  });
+
+  it('an interleaved edit mid-pick is not reverted by undo', () => {
+    const layerId = renderShapeInspector();
+    const before = labels().length;
+    pickTicks(input(COPY.fillColor), ['#110000', '#220000']);
+    act(() => useEditorStore.getState().setLayerOpacity(layerId, 0.25));
+    const afterInterleaved = labels().length;
+    expect(afterInterleaved).toBe(before + 2);
+    // The interleaved edit retires the appearance target and unmounts the picker with its gesture.
+    expect(screen.queryByLabelText(COPY.fillColor, { selector: 'input' })).toBeNull();
+    expect(screen.getByText(COPY.stale)).toBeTruthy();
+
+    // A fresh pick after re-choosing starts from the current document, not the old pre-pick one.
+    act(() => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFirst })); });
+    const fill = input(COPY.fillColor);
+    pickTicks(fill, ['#440000', '#550000']);
+    closePick(fill);
+    expect(labels().length).toBe(afterInterleaved + 1);
+    act(() => useEditorStore.getState().undo());
+    expect(layerOpacity()).toBe(0.25);
+    expect(shape().fill.color).toBe('#220000');
+    act(() => useEditorStore.getState().undo());
+    act(() => useEditorStore.getState().undo());
+    expect(layerOpacity()).toBe(1);
+    expect(shape().fill.color).toBe('#ff0000');
+    expect(labels().length).toBe(before);
+  });
+
+  it('undo mid-pick then a new pick does not resurrect the undone ticks', () => {
+    renderShapeInspector();
+    const before = labels().length;
+    pickTicks(input(COPY.fillColor), ['#110000']);
+    act(() => useEditorStore.getState().undo());
+    expect(shape().fill.color).toBe('#ff0000');
+    expect(screen.queryByLabelText(COPY.fillColor, { selector: 'input' })).toBeNull();
+    expect(labels().length).toBe(before);
+
+    act(() => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFirst })); });
+    const fill = input(COPY.fillColor);
+    pickTicks(fill, ['#440000']);
+    closePick(fill);
+    expect(labels().length).toBe(before + 1);
+    act(() => useEditorStore.getState().undo());
+    expect(shape().fill.color).toBe('#ff0000');
+    expect(labels().length).toBe(before);
+  });
+  it('a stroke tick during an unended fill pick keeps the stroke edit through the next fill tick and undo', () => {
+    renderShapeInspector();
+    const before = labels().length;
+    const fill = input(COPY.fillColor);
+    pickTicks(fill, ['#110000', '#220000']);
+    // A sibling field succeeds mid-pick; the fill field stays mounted and its pick is still open.
+    pickTicks(input(COPY.strokeColor), ['#000099']);
+    expect(shape().stroke.color).toBe('#000099');
+    expect(input(COPY.fillColor)).toBe(fill);
+    expect(labels().length).toBe(before + 2);
+
+    // The next fill tick must start a new entry instead of replacing a stale row.
+    pickTicks(fill, ['#330000']);
+    expect(shape().fill.color).toBe('#330000');
+    expect(shape().stroke.color).toBe('#000099');
+    expect(labels().length).toBe(before + 3);
+
+    act(() => useEditorStore.getState().undo());
+    expect(shape().fill.color).toBe('#220000');
+    expect(shape().stroke.color).toBe('#000099');
+    act(() => useEditorStore.getState().undo());
+    expect(shape().stroke.color).toBe('#00ff00');
+    expect(shape().fill.color).toBe('#220000');
+    act(() => useEditorStore.getState().undo());
+    expect(shape().fill.color).toBe('#ff0000');
+    expect(labels().length).toBe(before);
+  });
+});

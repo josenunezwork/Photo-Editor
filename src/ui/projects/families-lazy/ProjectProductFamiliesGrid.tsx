@@ -1178,7 +1178,7 @@ export function ProjectProductFamiliesGrid({
               event.stopPropagation();
               setDropTargetId(null);
               const draggedId = readDraggedPhotoId(event, projectId);
-              if (!draggedId) return;
+              if (!draggedId || projection.loose.some(photo => photo.id === draggedId)) return;
               void applyOverride(draggedId, { kind: 'loose' });
             }}
           >

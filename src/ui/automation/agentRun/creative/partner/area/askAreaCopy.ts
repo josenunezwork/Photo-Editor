@@ -1,13 +1,3 @@
-/**
- * The key that takes away while brushing, as this platform names it. Read the way shortcutLabels.ts reads it (a
- * browser with a Mac platform string says Option; tests and scripts outside a browser say Option too), inlined so this
- * copy module imports nothing.
- */
-function takeAwayKeyLabel(): string {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return 'Option';
-  return /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent) ? 'Option' : 'Alt';
-}
-
 export const ASK_AREA_COPY = Object.freeze({
   thisArea: 'This area',
   removeArea: 'Clear mark',
@@ -17,10 +7,10 @@ export const ASK_AREA_COPY = Object.freeze({
   /** Accessible names: the editor's paint Brush tool already answers to "Brush", so these say what they mark. */
   pointToolLabel: 'Mark an object in Ask: Point',
   brushToolLabel: 'Mark an area in Ask: Brush',
-  pointToolTooltip: 'Click an object on the photo to mark it',
+  pointToolTooltip: 'Click an object to change just that part',
   brushTool: 'Brush Area',
   brushToolShort: 'Brush',
-  brushToolTooltip: 'Drag across the photo to mark a rough area',
+  brushToolTooltip: 'Drag across the photo to change just that part',
   /** Why Point and Brush are unavailable, said in their tooltip and accessible name. */
   toolsWaitForFinder: 'Finding the object you clicked; Point and Brush are back in a moment',
   toolsWaitForTyping: 'Finish typing, then mark an area',
@@ -29,16 +19,13 @@ export const ASK_AREA_COPY = Object.freeze({
   canvasWashLabel: 'Marked area wash',
   pointHint: 'Click an object or background on the photo · Esc to cancel',
   brushHint: 'Drag across the photo to brush an area · Esc to cancel',
-  /** With an area already there, Brush refines it in place. */
-  brushRefineHint: `Drag to add · ${takeAwayKeyLabel()}-drag to take away · Esc when done`,
-  firstRunHint: 'Choose Point or Brush to change just one part of the photo.',
   clearedBySize: 'The marked area was cleared because the photo changed size.',
-  composerQuestion: 'What would you like to change in this area?',
-  pendingDragHint: (prompt: string) => `${prompt} · Esc to cancel`,
+  composerQuestion: 'What should change here?',
+  pendingDragHint: (prompt: string) => /\bEsc\b/u.test(prompt) ? prompt : `${prompt} · Esc to cancel`,
   cancelPendingDrag: 'Cancel',
   findingObject: 'Finding object…',
   /** The object selector's one-time download (about 97 MB); the canvas draws the same percentage round the click. */
-  selectorDownload: (percent: number) => `Getting the object finder ready · ${percent}%`,
+  selectorDownload: (percent: number) => `Preparing Point (once) · ${percent}%`,
   selectorDownloadLabel: 'Object finder download',
   selectorCancelTooltip: 'Stop the download and use the quick pick',
   /** Said on the marking surface while it has keyboard focus, and as its accessible name. */
@@ -46,5 +33,9 @@ export const ASK_AREA_COPY = Object.freeze({
   /** Point's keyboard sentence: Enter asks the object finder about the box's centre; the box is the fallback. */
   keyboardPoint: 'Arrow keys place a box · Enter finds the object at its centre · Esc cancels',
   /** A one-click subject confirmation that found no clean edge never applies the rough disc. */
+  /** Said on the composer, before Send, when a Point pick took the table or wall instead of the object. */
+  pickBackground: 'That picked up the background. Click the object again or use Brush.',
+  /** Said when the object finder's answer was itself background; nothing is marked. */
+  pickUnclear: 'I couldn’t find a clear subject. Click it again or use Brush.',
   subjectNotSeparated: 'I couldn’t separate that subject cleanly; try marking it with Brush',
 });

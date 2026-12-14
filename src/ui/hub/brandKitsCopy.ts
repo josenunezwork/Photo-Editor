@@ -23,6 +23,7 @@ export const BRAND_KITS_COPY = Object.freeze({
   lookOption: (look: string, project: string) => `${look} — ${project}`,
   looksLoading: 'Loading saved looks…',
   looksFailed: 'The editor couldn’t read saved looks from your projects.',
+  looksRetry: 'Try Again',
   noLooks: 'Save a look in a project first, then make a brand kit from it.',
   swatchesLabel: 'Brand Colors',
   swatchesHint: 'Up to 8 hex colors, separated by commas, such as #ffffff, #f4f3ef',

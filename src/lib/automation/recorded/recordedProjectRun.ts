@@ -11,10 +11,11 @@ import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
 import { recordedProjectRunHoldsV1 } from './recordedBatch';
 import type { RecordedTextPainterV1 } from './recordedDocumentRender';
+import type { RecordedCompiledPlanV1 } from './recordedCompile';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import type { RecordedReplayHoldV1 } from './recordedReplay';
 import type { RecordedRoleSampleV1 } from './recordedRoleAtlas';
-import { recordedPeopleCheckNeededV1, recordedTryOnRenderV1, type RecordedPeopleCheckV1 } from './useRecordedReplayDraft';
+import { recordedJudgeFrameV1, recordedPeopleCheckNeededV1, recordedTryOnRenderV1, type RecordedPeopleCheckV1 } from './useRecordedReplayDraft';
 
 /** Same cap as `MAX_ROLE_METHOD_PHOTOS`. */
 export const RECORDED_PROJECT_RUN_MAX_PHOTOS = 300;
@@ -42,18 +43,22 @@ export interface RecordedProjectRunOptionsV1 {
 
 interface PhotoResult { readonly row: RecordedProjectRunRowV1; readonly raster: RecordedProjectRasterV1 | null }
 
-async function runPhoto(automation: RecordedAutomationV1, photoId: string, pixels: RecordedProjectPhotoV1, signal?: AbortSignal,
+async function runPhoto(compiled: RecordedCompiledPlanV1, automation: RecordedAutomationV1, photoId: string, pixels: RecordedProjectPhotoV1, signal?: AbortSignal,
   options: RecordedProjectRunOptionsV1 = {}): Promise<PhotoResult> {
   // Try on's own render (facts, role tier, document steps on a detached copy), so the output equals its after picture.
-  const sourceDigest = await recordedPixelDigestV1(pixels.width, pixels.height, Uint8Array.from(pixels.data));
+  const sourceDigest = await recordedPixelDigestV1(pixels.width, pixels.height, pixels.data);
   signal?.throwIfAborted();
+  // One judge frame (rec-onejudge): above the pixel limit the product is found, counted and bound on the same 1024 px
+  // frame Try on judges on; the output is still drawn on the full photo. Smaller photos are their own judge frame.
+  const judgeOn = recordedJudgeFrameV1(pixels);
   const { replay, after, roleTier, documentHolds } = await recordedTryOnRenderV1(automation, pixels,
-    { ...(options.textPainter !== undefined ? { textPainter: options.textPainter } : {}), ...(signal ? { signal } : {}),
+    { compiled, sourceSha256: sourceDigest, ...(options.textPainter !== undefined ? { textPainter: options.textPainter } : {}), ...(signal ? { signal } : {}),
+      ...(judgeOn !== pixels ? { judgeOn } : {}),
       ...(pixels.peopleChecked !== undefined ? { peopleChecked: pixels.peopleChecked } : {}) });
   signal?.throwIfAborted();
   const holds = replay.status === 'nothing'
     ? [{ stepId: '*', reason: 'nothing-to-do' as const }]
-    : recordedProjectRunHoldsV1(compileRecordedForReplayV1(automation), replay, roleTier, documentHolds);
+    : recordedProjectRunHoldsV1(compiled, replay, roleTier, documentHolds);
   const raster = after;
   if (holds.length > 0 || !raster) return { row: { photoId, holds, output: null }, raster: null };
   const outputDigest = await recordedPixelDigestV1(raster.width, raster.height, raster.data);
@@ -74,14 +79,16 @@ export async function runRecordedProjectBatchV1(automation: RecordedAutomationV1
   if (photoIds.length > RECORDED_PROJECT_RUN_MAX_PHOTOS || new Set(photoIds).size !== photoIds.length) {
     throw new Error('A recorded automation batch requires up to 300 distinct photos.');
   }
-  const need = Object.freeze({ people: recordedPeopleCheckNeededV1(compileRecordedForReplayV1(automation)) });
+  // Compiled once for the whole run: the automation does not change between photos.
+  const compiled = compileRecordedForReplayV1(automation);
+  const need = Object.freeze({ people: recordedPeopleCheckNeededV1(compiled) });
   for (const photoId of photoIds) {
     signal?.throwIfAborted();
     let result: PhotoResult;
     try {
       const pixels = await read(photoId, need);
       signal?.throwIfAborted();
-      result = await runPhoto(automation, photoId, pixels, signal, options);
+      result = await runPhoto(compiled, automation, photoId, pixels, signal, options);
     } catch (error) {
       result = unreadableRow(photoId, error, signal);
     }
@@ -96,8 +103,9 @@ export async function reproduceRecordedProjectOutputV1(automation: RecordedAutom
   if (!row.output) return null;
   let result: PhotoResult;
   try {
-    const need = { people: recordedPeopleCheckNeededV1(compileRecordedForReplayV1(automation)) };
-    result = await runPhoto(automation, row.photoId, await read(row.photoId, need), undefined, options);
+    const compiled = compileRecordedForReplayV1(automation);
+    const need = { people: recordedPeopleCheckNeededV1(compiled) };
+    result = await runPhoto(compiled, automation, row.photoId, await read(row.photoId, need), undefined, options);
   } catch {
     return null;
   }

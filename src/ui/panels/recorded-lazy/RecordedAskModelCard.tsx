@@ -1,4 +1,4 @@
-import { Image as ImageGlyph, Type as TextGlyph } from 'lucide-react';
+import { Image as ImageGlyph, Send, Type as TextGlyph } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -25,6 +25,7 @@ import {
   recordedCheckNoChangeCopyV1,
   askModelCardTitleV1,
   askModelResultCopyV1,
+  askSentPartsV1,
   askRecipientLabelV1,
   askWaitingCopyV1,
   needsDecisionCountV1,
@@ -38,7 +39,7 @@ import {
   type RecordedSendLogStatusV1,
   sendLogStatusOfTurnsV1,
 } from './recordedSheetModel';
-import { AskRecipientBadgeV1, AskSentNoteV1 } from './RecordedSteerAskCard';
+import { ASK_SEND_BUTTON_CLASS_V1, AskCardHeaderV1, AskWhatIsSentV1, NoRecipientV1, AskRecipientBadgeV1, AskSentNoteV1, useSettlingAskAiV1, useStopWaitingFocusV1 } from './RecordedSteerAskCard';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
@@ -84,14 +85,18 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   /** The recorded photo as it was before the first step, or null when it could not be read. */
   raster?: RecordedRasterV1 | null;
 }) {
-  const { sources, ai } = useRecordedAskSourcesV1();
+  const { sources, ai: sourceAi } = useRecordedAskSourcesV1();
+  const ai = useSettlingAskAiV1(sourceAi);
   const automation = useMemo(
     () => (mode === 'check' ? { ...draft, steps: recordedCheckViewV1(draft.steps) } : draft),
     [mode, draft],
   );
   const [sourceId, setSourceId] = useState<string | null>(null);
-  const [packet, setPacket] = useState<RecordedCompilePacketV1 | null | 'refused'>(null);
+  // The packet with the inputs it was packed from: it counts only while those are still what the card shows, so in
+  // the render where the steps change (an answer just landed) Send is already off, not on for one stale render.
+  const [packed, setPacked] = useState<Readonly<{ inputs: readonly unknown[]; packet: RecordedCompilePacketV1 | 'refused' }> | null>(null);
   const [busy, setBusy] = useState(false);
+  const focus = useStopWaitingFocusV1(busy);
   const [waited, setWaited] = useState(0);
   // The latest press of Send and the last send that actually left (at least one turn), so the line beside Send
   // states only what happened, about that send, not the current recipient, text or picture.
@@ -105,8 +110,12 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   const shownAttempt: RecordedAskSendSnapshotV1 | null = phase === 'never' && latest ? latest : attempt;
   const [message, setMessage] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
-  const [withPicture, setWithPicture] = useState(false);
-  const [picture, setPicture] = useState<RecordedAnnotatedImageV1 | null | 'none'>(null);
+  const [pictureTicked, setWithPicture] = useState(false);
+  // The tick counts only while there is a photo to draw; without one the card is text only (and says so).
+  const withPicture = pictureTicked && raster !== null;
+  // The drawn picture with the steps, contexts and photo it was drawn from: it counts only while those are still
+  // what the card shows, so after a step edit the old picture (and its legend) can never be packed or sent.
+  const [drawn, setDrawn] = useState<Readonly<{ inputs: readonly unknown[]; image: RecordedAnnotatedImageV1 | 'none' }> | null>(null);
   const [pictureUrl, setPictureUrl] = useState<string | null>(null);
   const undecided = needsDecisionCountV1(automation.steps);
   // Only the understood steering phrases leave the device; "Not understood — ignored" text stays here.
@@ -119,15 +128,20 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
     if (sources) setSourceId((current) => current ?? sources[0]?.id ?? null);
   }, [sources]);
 
+  const drawInputs = [raster, automation.steps, contexts] as const;
+  const picture: RecordedAnnotatedImageV1 | null | 'none' = withPicture && drawn
+    && drawn.inputs.length === drawInputs.length && drawn.inputs.every((value, index) => value === drawInputs[index])
+    ? drawn.image
+    : null;
   useEffect(() => {
-    if (!withPicture || !raster) {
-      setPicture(null);
-      return undefined;
-    }
+    // Cleared first: until the picture of these steps is drawn there is no picture, and Send stays off.
+    setDrawn(null);
+    if (!withPicture || !raster) return undefined;
     let live = true;
+    const inputs = [raster, automation.steps, contexts] as const;
     void renderRecordedAnnotatedImageV1(raster, automation.steps, recordedTracesOfV1(automation.steps, contexts))
-      .then((image) => { if (live) setPicture(image ?? 'none'); })
-      .catch(() => { if (live) setPicture('none'); });
+      .then((image) => { if (live) setDrawn({ inputs, image: image ?? 'none' }); })
+      .catch(() => { if (live) setDrawn({ inputs, image: 'none' }); });
     return () => { live = false; };
   }, [withPicture, raster, automation.steps, contexts]);
 
@@ -143,13 +157,20 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   }, [picture]);
 
   const sentPicture = withPicture && picture && picture !== 'none' ? picture : null;
+  const packInputs = [automation.steps, steerText, contexts, sentPicture] as const;
+  const packet = packed && packed.inputs.length === packInputs.length && packed.inputs.every((value, index) => value === packInputs[index])
+    ? packed.packet
+    : null;
   useEffect(() => {
     let live = true;
-    setPacket(null);
+    const inputs = [automation.steps, steerText, contexts, sentPicture] as const;
+    const setPacket = (value: RecordedCompilePacketV1 | 'refused') => setPacked({ inputs, packet: value });
     const image = sentPicture ? { digest: sentPicture.pixelDigest, bytesDigest: sentPicture.bytesDigest, legend: sentPicture.legendText } : null;
-    void packRecordedCompileRequestV1(automation.steps, contexts, { steer: steerText, image }).then((result) => {
-      if (live) setPacket(result.ok ? result.packet : 'refused');
-    });
+    // A packing failure (e.g. no hashing on this page) says so, rather than leaving Send off with no reason.
+    void packRecordedCompileRequestV1(automation.steps, contexts, { steer: steerText, image }).then(
+      (result) => { if (live) setPacket(result.ok ? result.packet : 'refused'); },
+      () => { if (live) setPacket('refused'); },
+    );
     return () => { live = false; };
   }, [automation.steps, steerText, contexts, sentPicture]);
 
@@ -167,7 +188,8 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   const prompt = packet && packet !== 'refused' ? recordedCompilePromptV1(packet) : null;
 
   const send = () => {
-    if (!source || !packet || packet === 'refused' || busy) return;
+    // Checked synchronously: a second click before the first one's render must not start a second turn.
+    if (!source || !packet || packet === 'refused' || busy || abort.current !== null) return;
     const runId = mintRunId();
     // Minted synchronously inside the click; null outside a live click, and then the compile refuses.
     const image = sentPicture;
@@ -193,7 +215,8 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
       if (result.turns > 0) setLastSent(snapshot);
         report?.(sendLogStatusOfTurnsV1(result.turns));
       setPhase(result.turns > 0 ? 'sent' : 'not-sent');
-      if (controller.signal.aborted && result.status !== 'answered') {
+      // Stopped, or no longer this card's send: an answer that lands now is never applied or suggested.
+      if (controller.signal.aborted || abort.current !== controller) {
         setMessage(askModelResultCopyV1({ status: 'gave-up', turns: result.turns, reason: 'cancelled' }, 0));
         return;
       }
@@ -216,41 +239,44 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
       setMessage(askModelResultCopyV1(result, 0));
     }).finally(() => {
       if (!settled) { setPhase('unknown'); report?.('unknown'); }
+      if (abort.current !== controller) return;
+      abort.current = null;
       setBusy(false);
       onSendingChange?.(false);
-      abort.current = null;
     }).catch(() => undefined); // The line already says the outcome is not known.
   };
 
+  const title = mode === 'check' ? RECORDED_CHECK_COPY.title : askModelCardTitleV1(undecided);
+  const whatIsSent = sentPicture ? RECORDED_ASK_SEND_COPY.whatIsSentWithPicture : withPicture && picture === null ? RECORDED_ASK_SEND_COPY.whatIsSentPictureWaiting : RECORDED_ASK_SEND_COPY.whatIsSent;
   return (
-    <section className="min-w-0 space-y-1 overflow-hidden rounded border border-border p-2">
-      <h3 className="text-[12px] text-primary">{mode === 'check' ? RECORDED_CHECK_COPY.title : askModelCardTitleV1(undecided)}</h3>
-      <p className="text-[11px] text-secondary">{mode === 'check' ? RECORDED_CHECK_COPY.body : RECORDED_ASK_MODEL_COPY.body}</p>
+    <section className="min-w-0 space-y-2 overflow-hidden rounded border border-border bg-panel-raised p-2.5">
+      <AskCardHeaderV1 headingRef={focus.headingRef} title={title}>{mode === 'check' ? RECORDED_CHECK_COPY.body : RECORDED_ASK_MODEL_COPY.body}</AskCardHeaderV1>
       {mode === 'check' && undecided === 0 ? <p className="text-[11px] text-secondary">{RECORDED_CHECK_COPY.nothingToCheck}</p> : null}
-      {undecided === 0 && mode === 'check' ? null : sources && sources.length === 0 ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.noRecipient}</p> : null}
+      {undecided === 0 && mode === 'check' ? null : sources && sources.length === 0 ? <NoRecipientV1 /> : null}
       {sources && sources.length > 0 && undecided > 0 ? (
         <>
-          <label className="block min-w-0 space-y-0.5 text-[11px] text-secondary">
-            <span className="block"><AskRecipientBadgeV1 label={RECORDED_ASK_SEND_COPY.recipientLabel} /></span>
-            <select
-              className="focus-ring block w-full min-w-0 max-w-full truncate rounded border border-border bg-input px-2 py-0.5 text-[11px] text-primary"
-              disabled={busy}
-              onChange={(event) => setSourceId(event.currentTarget.value)}
-              value={sourceId ?? ''}
-            >
-              {sources.map((entry) => <option key={entry.id} value={entry.id}>{askRecipientLabelV1(entry)}</option>)}
-            </select>
-          </label>
-          <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.whatIsSent}</p>
-          {prompt ? (
-            <details className="text-[11px] text-secondary">
-              <summary className="cursor-pointer">{RECORDED_ASK_SEND_COPY.showText}</summary>
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-1 text-[10px]">{prompt}</pre>
-            </details>
-          ) : null}
-          {raster ? (
-            <div className="space-y-1">
-              <label className="flex items-center gap-2 text-[11px] text-secondary">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <label className="flex min-w-0 flex-1 items-center gap-1 rounded border border-border bg-input pl-1.5 text-[11px] text-secondary">
+              <AskRecipientBadgeV1 label={RECORDED_ASK_SEND_COPY.recipientLabel} quiet />
+              <select
+                className="focus-ring block w-full min-w-0 max-w-full truncate bg-transparent px-1 py-1 text-[11px] text-primary outline-none"
+                disabled={busy}
+                onChange={(event) => setSourceId(event.currentTarget.value)}
+                value={sourceId ?? ''}
+              >
+                {sources.map((entry) => <option key={entry.id} value={entry.id}>{askRecipientLabelV1(entry)}</option>)}
+              </select>
+            </label>
+            {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
+            <button className={ASK_SEND_BUTTON_CLASS_V1} disabled={busy || !source || !prompt || (withPicture && picture === null)} onClick={send} ref={focus.sendRef} type="button">
+              <Send aria-hidden="true" className={'h-3 w-3' + (busy ? ' motion-safe:animate-pulse' : '')} />
+              {busy ? askWaitingCopyV1(waited) : RECORDED_ASK_SEND_COPY.send}
+            </button>
+          </div>
+          <AskWhatIsSentV1 parts={askSentPartsV1(sentPicture ? 'compile-picture' : withPicture && picture === null ? 'compile-picture-waiting' : 'compile')} sentence={whatIsSent} />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {raster ? (
+              <label className="flex items-center gap-1.5 text-[11px] text-secondary" title={RECORDED_PICTURE_COPY.detail}>
                 <input checked={withPicture} disabled={busy} onChange={(event) => setWithPicture(event.currentTarget.checked)} type="checkbox" />
                 <span aria-hidden="true" className="inline-flex items-center gap-0.5" data-glyph={withPicture ? 'text-and-picture' : 'text-only'}>
                   <TextGlyph className="h-3 w-3" />
@@ -258,19 +284,22 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
                 </span>
                 <span>{RECORDED_PICTURE_COPY.tick}</span>
               </label>
-              {withPicture ? <p className="text-[11px] text-secondary">{RECORDED_PICTURE_COPY.detail}</p> : null}
-              {withPicture && pictureUrl ? <img alt={RECORDED_PICTURE_COPY.thumbnail} className="max-h-40 rounded border border-border" src={pictureUrl} /> : null}
-              {withPicture && picture === 'none' ? <p className="text-[11px] text-secondary">{RECORDED_PICTURE_COPY.none}</p> : null}
+            ) : null}
+            {prompt ? (
+              <details className="text-[11px] text-secondary">
+                <summary className="cursor-pointer hover:text-primary">{RECORDED_ASK_SEND_COPY.showText}</summary>
+                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-1 text-[10px]">{prompt}</pre>
+              </details>
+            ) : null}
+          </div>
+          {raster && withPicture ? (
+            <div className="space-y-1">
+              <p className="sr-only">{RECORDED_PICTURE_COPY.detail}</p>
+              {pictureUrl ? <img alt={RECORDED_PICTURE_COPY.thumbnail} className="max-h-40 rounded border border-border" src={pictureUrl} /> : null}
+              {picture === 'none' ? <p className="text-[11px] text-secondary">{RECORDED_PICTURE_COPY.none}</p> : null}
             </div>
           ) : null}
           {packet === 'refused' ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.packRefused}</p> : null}
-          <div className="flex items-center gap-2">
-            <button className={SMALL_BUTTON} disabled={busy || !source || !prompt || (withPicture && picture === null)} onClick={send} type="button">
-              {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
-            </button>
-            {busy ? <button className={SMALL_BUTTON} onClick={() => abort.current?.abort()} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
-          </div>
-          {busy ? <p className="text-[11px] text-secondary" role="timer">{askWaitingCopyV1(waited)}</p> : null}
         </>
       ) : null}
       <AskSentNoteV1

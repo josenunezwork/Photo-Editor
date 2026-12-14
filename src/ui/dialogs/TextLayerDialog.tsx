@@ -13,6 +13,7 @@ export function TextLayerDialog({
   bold,
   color,
   content,
+  defaultContent,
   fontFamily,
   fontSize,
   italic,
@@ -37,6 +38,8 @@ export function TextLayerDialog({
   bold: boolean;
   color: string;
   content: string;
+  /** Shown as a placeholder and used when the Text box is left empty. */
+  defaultContent?: string;
   fontFamily: string;
   fontSize: number;
   italic: boolean;
@@ -58,7 +61,8 @@ export function TextLayerDialog({
   open: boolean;
 }) {
   const nameInputRef = useRef<HTMLInputElement>(null);
-  const canCreate = name.trim().length > 0 && content.trim().length > 0;
+  // An empty Text box is allowed: the layer gets defaultContent, which the box shows as its placeholder.
+  const canCreate = name.trim().length > 0;
   const boldMeta = textStyleToggleMeta('bold', bold);
   const italicMeta = textStyleToggleMeta('italic', italic);
   const fontOptions = useMemo(() => {
@@ -70,7 +74,7 @@ export function TextLayerDialog({
 
     return options;
   }, [fontFamily]);
-  const missingReason = TEXT_LAYER_DIALOG_COPY.missingReason(name.trim().length > 0, content.trim().length > 0);
+  const missingReason = TEXT_LAYER_DIALOG_COPY.missingReason(name.trim().length > 0, true);
 
   return (
     <Dialog initialFocusRef={nameInputRef} open={open} onOpenChange={onOpenChange} title="Add Text Layer">
@@ -99,6 +103,7 @@ export function TextLayerDialog({
           <textarea
             className="focus-ring h-20 resize-none rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary"
             onChange={(event) => onContentChange(event.currentTarget.value)}
+            placeholder={defaultContent}
             value={content}
           />
         </label>

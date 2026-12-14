@@ -3,7 +3,7 @@
 import { historyStateLabel } from '@/lib/history/historySummary';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-export const HISTORY_BOOKMARKS_HEADING = 'History bookmarks';
+export const HISTORY_BOOKMARKS_HEADING = 'Bookmarks';
 
 export const HISTORY_SEARCH_RESULT_HINT = '↓ Focus a result';
 export const HISTORY_SEARCH_LABEL = 'Search history';
@@ -38,7 +38,7 @@ export function historySnapshotMatchCount(matching: number, total: number): stri
 }
 
 export function historySnapshotRetentionCount(saved: number, limit: number): string {
-  return countNoun(saved, 'bookmark') + ' · Limit: ' + countNoun(limit, 'bookmark');
+  return saved.toString() + ' of ' + countNoun(limit, 'bookmark');
 }
 
 export const HISTORY_CURRENT_STATE_HIDDEN_NOTICE =
@@ -169,6 +169,32 @@ export const HISTORY_COPY_SUMMARY_FAILED = 'Could not copy history summary.';
 export const HISTORY_RECIPE_READY_HINT = 'Preview selected applied history steps as a reusable recipe';
 export const HISTORY_RECIPE_REDO_FIRST_HINT = 'Redo an edit before recording a recipe';
 export const HISTORY_RECIPE_EDIT_FIRST_HINT = 'Make an edit before recording a recipe';
+
+/** The word at the start of the recording bar; the bar's dot and the live step count follow it. */
+export const HISTORY_RECORDING_BAR_LABEL = 'Recording';
+
+/** The bar's live count: the steps Stop will save, after merged changes are counted once. */
+export function historyRecordingStepCount(count: number): string {
+  return countNoun(count, 'step');
+}
+
+/** Read by screen readers in place of the bar's visible word and count. */
+export function historyRecordingStatusLabel(count: number): string {
+  return 'Recording, ' + countNoun(count, 'step');
+}
+
+/** Short visible badge on a History row that stands for several changes the recording keeps as one step. */
+export function historyRecordingMergedBadge(count: number): string {
+  return '×' + count.toString();
+}
+
+/** Read after the row name, so a screen reader hears what the badge shows. */
+export function historyRecordingMergedSuffix(count: number): string {
+  return count.toString() + ' changes, recorded as one step';
+}
+
+/** The name of the "?" button that shows the bookmarks explainer as a tooltip. */
+export const HISTORY_BOOKMARKS_ABOUT_LABEL = 'About bookmarks';
 
 export function historyRecordingElsewhereLabel(tabTitle: string): string {
   return `Recording in ${tabTitle}`;

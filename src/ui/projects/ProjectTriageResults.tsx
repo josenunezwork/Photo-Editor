@@ -4,6 +4,9 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { clearProjectTriage, flagProjectTriage } from './projectTriageActions';
 
+// Closing drops the only undo for saved flags; the flags themselves stay.
+const KEEP_FLAGS_CLOSE = 'Keep flags and close';
+
 export function ProjectTriageResults({ projectId, createdAt, documents, onSelect, disabled }: {
   projectId: string; createdAt: number; documents: readonly LibraryDocumentRef[]; onSelect: (photos: readonly LibraryDocumentRef[]) => void; disabled: boolean;
 }) {
@@ -25,11 +28,11 @@ export function ProjectTriageResults({ projectId, createdAt, documents, onSelect
     {view.message && result ? <p role="status" className="text-[12px] text-secondary">{view.message}</p> : null}
     <div className="flex flex-wrap gap-2">
       {chosen.length > 0 ? <>
-        <button className={button} type="button" disabled={disabled || view.busy || view.undo !== null} onClick={() => void flagProjectTriage()}>{COPY.flag}</button>
+        {view.undo === null ? <button className={button} type="button" disabled={disabled || view.busy} onClick={() => void flagProjectTriage()}>{COPY.flag}</button> : null}
         <button className={button} type="button" disabled={disabled || view.busy} onClick={() => onSelect(chosen)}>{COPY.select}</button>
       </> : null}
       {view.undo ? <button className={button} type="button" disabled={disabled || view.busy} onClick={() => void flagProjectTriage(true)}>{COPY.undo}</button> : null}
-      <button className={button} type="button" disabled={view.busy} onClick={clearProjectTriage}>{COPY.clear}</button>
+      <button className={button} type="button" disabled={view.busy} onClick={clearProjectTriage}>{view.undo ? KEEP_FLAGS_CLOSE : COPY.clear}</button>
     </div>
   </section>;
 }

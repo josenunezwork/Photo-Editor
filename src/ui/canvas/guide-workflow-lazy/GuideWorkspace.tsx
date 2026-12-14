@@ -12,23 +12,44 @@ import { nudgeGuideCoordinate, type GuideFilter } from './guideWorkflowModel';
 import { useGuideWorkflow } from './useGuideWorkflow';
 
 const BUTTON = 'focus-ring rounded border border-border bg-input px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const PAGE_BUTTON = BUTTON + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-input';
 
 export function GuideWorkspace(props: GuideWorkspaceProps) {
   const workflow = useGuideWorkflow(props);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
   const focusFieldOnSelectRef = useRef(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
+  const addHorizontalRef = useRef<HTMLButtonElement>(null);
+  const previousFocusStateRef = useRef({ deleteReview: false, selected: false });
   const composingRef = useRef(false);
   const descriptionId = useId();
   const fieldId = useId();
   const { draft, inventory, editable } = workflow;
   const selected = draft.selected;
   const dirty = selected !== null && draft.coordinate !== selected.position.toString();
+  const firstPage = inventory.page === 0;
+  const lastPage = inventory.page + 1 >= inventory.pages;
   useLayoutEffect(() => {
     if (!focusFieldOnSelectRef.current) return;
     focusFieldOnSelectRef.current = false;
     if (selected) fieldRef.current?.focus();
   }, [selected]);
+  useLayoutEffect(() => {
+    const previous = previousFocusStateRef.current;
+    previousFocusStateRef.current = { deleteReview: draft.deleteReview, selected: selected !== null };
+    // Disabling or unmounting the focused control drops focus to the page; only then put it back somewhere useful.
+    const active = document.activeElement;
+    const lost = !active || active === document.body || active === surfaceRef.current || !active.isConnected || Boolean(editorRef.current?.contains(active));
+    if (!lost) return;
+    if (!previous.deleteReview && draft.deleteReview) cancelDeleteRef.current?.focus();
+    else if (previous.selected && !selected && draft.outcome === COPY.deleted) {
+      (listRef.current?.querySelector<HTMLButtonElement>('button[data-guide-id]:not(:disabled)') ?? addHorizontalRef.current)?.focus();
+    } else if (previous.deleteReview && !draft.deleteReview && selected) deleteRef.current?.focus();
+  }, [draft.deleteReview, draft.outcome, selected]);
   const addGuide = (orientation: GuideOrientation) => {
     focusFieldOnSelectRef.current = true;
     workflow.add(orientation);
@@ -70,7 +91,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
             <p className="text-[12px] text-secondary">{guideInventoryText(inventory.total, inventory.page, inventory.pages)}</p>
           </div>
           {!inventory.valid ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] text-primary" role="status">{inventory.reason === 'unavailable' ? COPY.unavailable : COPY.invalid}</p> : null}
-          <div className="max-h-[240px] space-y-1 overflow-y-auto rounded border border-border p-1" role="group" aria-label={COPY.title}>
+          <div className="max-h-[240px] space-y-1 overflow-y-auto rounded border border-border p-1" role="group" aria-label={COPY.title} ref={listRef}>
             {inventory.rows.map((row) => <button key={row.id} data-guide-id={row.id} className={BUTTON + ' flex w-full flex-wrap items-center justify-between gap-1 text-left' + (selected?.id === row.id ? ' border-accent bg-accent-surface' : '')}
               aria-pressed={selected?.id === row.id} disabled={!editable || draft.deleteReview} onClick={() => workflow.choose(row)} type="button">
               <span className="numeric">{guideRowText(row)}</span>
@@ -78,17 +99,20 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
             {inventory.valid && inventory.total === 0 ? <p className="p-2 text-[12px] text-secondary">{COPY.empty}</p> : null}
             {inventory.valid && inventory.total === 0 ? <div className="space-y-2 p-2">
               <div className="flex flex-wrap gap-2">
-                <button className={BUTTON} disabled={!editable} onClick={() => addGuide('horizontal')} type="button">{COPY.addHorizontal}</button>
+                <button ref={addHorizontalRef} className={BUTTON} disabled={!editable} onClick={() => addGuide('horizontal')} type="button">{COPY.addHorizontal}</button>
                 <button className={BUTTON} disabled={!editable} onClick={() => addGuide('vertical')} type="button">{COPY.addVertical}</button>
               </div>
               <p className="text-[12px] text-secondary">{COPY.rulerHint}</p>
             </div> : null}
           </div>
           <div className="flex items-center justify-between gap-2">
-            <button className={BUTTON} disabled={inventory.page === 0} onClick={() => workflow.setPage(inventory.page - 1)} type="button">{COPY.previous}</button>
-            <button className={BUTTON} disabled={inventory.page + 1 >= inventory.pages} onClick={() => workflow.setPage(inventory.page + 1)} type="button">{COPY.next}</button>
+            {/* aria-disabled, not disabled: a natively disabled button drops keyboard focus when paging reaches an end. */}
+            <button className={PAGE_BUTTON} aria-disabled={firstPage || undefined}
+              onClick={() => { if (!firstPage) workflow.setPage(inventory.page - 1); }} type="button">{COPY.previous}</button>
+            <button className={PAGE_BUTTON} aria-disabled={lastPage || undefined}
+              onClick={() => { if (!lastPage) workflow.setPage(inventory.page + 1); }} type="button">{COPY.next}</button>
           </div>
-          {selected ? <div data-guide-id={selected.id} className="space-y-2 rounded border border-border bg-panel-raised p-3">
+          {selected ? <div ref={editorRef} data-guide-id={selected.id} className="space-y-2 rounded border border-border bg-panel-raised p-3">
             <p className="numeric text-[12px] text-primary">{guideRowText(selected)}</p>
             <label className="block text-[12px] text-secondary" htmlFor={fieldId}>{selected.orientation === 'vertical' ? COPY.positionX : COPY.positionY}</label>
             <input ref={fieldRef} id={fieldId} form="" type="text" inputMode="text" maxLength={64} value={draft.coordinate}
@@ -116,13 +140,13 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
             <div className="flex flex-wrap gap-2">
               <button className={BUTTON} disabled={!editable || !workflow.coordinateValid || draft.deleteReview}
                 onClick={() => { if (!composingRef.current) workflow.move(); }} type="button">{COPY.move}</button>
-              <button className={BUTTON} disabled={!editable || draft.deleteReview} onClick={workflow.prepareDelete} type="button">{COPY.delete}</button>
+              <button ref={deleteRef} className={BUTTON} disabled={!editable || draft.deleteReview} onClick={workflow.prepareDelete} type="button">{COPY.delete}</button>
               <button className={BUTTON} disabled={!editable || !props.visit.showGuides || draft.deleteReview} onClick={workflow.locate} type="button">{COPY.locate}</button>
             </div>
             {draft.deleteReview ? <div className="space-y-2 rounded border border-danger bg-danger-surface p-2">
               <p className="break-all text-[12px] text-primary">{guideDeleteText(selected)}</p>
               <button className={BUTTON + ' border-danger bg-danger-action text-white hover:bg-danger-action-hover'} disabled={!editable} onClick={workflow.confirmDelete} type="button">{COPY.confirmDelete}</button>
-              <button className={BUTTON + ' ml-2'} onClick={workflow.cancelDelete} type="button">{COPY.cancelDelete}</button>
+              <button ref={cancelDeleteRef} className={BUTTON + ' ml-2'} onClick={workflow.cancelDelete} type="button">{COPY.cancelDelete}</button>
             </div> : null}
           </div> : <p className="text-[12px] text-secondary">{COPY.choose}</p>}
           {!props.visit.showGuides ? <div className="space-y-2">

@@ -131,7 +131,7 @@ describe('PropertiesPanel effect stack', () => {
     act(() => useEditorStore.getState().addEffectToActiveLayer('3d-lut'));
     fireEvent.click(screen.getByRole('button', { name: /^Looks \d+ looks$/ }));
 
-    const save = button('Save 2 effect nodes as a look preset');
+    const save = button('Save 2 effects as a look preset');
     expect(save.hasAttribute('disabled')).toBe(false);
     fireEvent.click(save);
     const dialog = screen.getByRole('dialog', { name: 'Save Look' });
@@ -149,7 +149,7 @@ describe('PropertiesPanel effect stack', () => {
     expect(screen.getByRole('dialog', { name: SAVE_LOOK_COPY.title })).toBe(dialog);
     fireEvent.click(button(SAVE_LOOK_COPY.done));
 
-    fireEvent.click(button('Save 2 effect nodes as a look preset'));
+    fireEvent.click(button('Save 2 effects as a look preset'));
     const nextDialog = screen.getByRole('dialog', { name: 'Save Look' });
     const beforeCount = useEditorStore.getState().customPresets.length;
     const staleSubmit = nextDialog.querySelector<HTMLButtonElement>('button[type="submit"]');
@@ -230,17 +230,17 @@ describe('PropertiesPanel effect stack', () => {
   it('derives the bypass control from the enabled count rather than the node count', () => {
     renderEffectStack();
 
-    expect(button('Bypass 2 effect nodes on Background')).toBeTruthy();
+    expect(button('Bypass 2 effects on Background')).toBeTruthy();
 
     fireEvent.click(button('Disable Vibrance adjustment'));
 
     // The mixed state names the DISABLED count, which a bare `.length` can never produce: with an
     // unfiltered count the helper always takes the all-enabled branch and says "Bypass" instead.
-    expect(button('Enable 1 effect node on Background')).toBeTruthy();
+    expect(button('Enable 1 effect on Background')).toBeTruthy();
 
     fireEvent.click(button('Disable Brightness-Contrast adjustment'));
 
-    expect(button('Enable 2 effect nodes on Background')).toBeTruthy();
+    expect(button('Enable 2 effects on Background')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Bypass / })).toBeNull();
   });
 

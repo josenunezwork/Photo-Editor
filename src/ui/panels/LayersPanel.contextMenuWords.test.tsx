@@ -67,10 +67,23 @@ describe('Layers row context menu words', () => {
     expect(labels).toContain('Copy as Code');
   });
 
-  it('names rotation by direction and the clipping toggle in sentence case', () => {
+  it('names rotation by direction and the clipping toggle in title case, like the menus', () => {
     const labels = flatten(menuFor(pixels)).map((item) => item.label);
-    expect(labels).toEqual(expect.arrayContaining(['Rotate 90° Left', 'Rotate 90° Right', 'Create clipping mask']));
-    expect(labels).not.toContain('Create Clipping Mask');
+    expect(labels).toEqual(expect.arrayContaining(['Rotate 90° Left', 'Rotate 90° Right', 'Create Clipping Mask']));
+    expect(labels).not.toContain('Create clipping mask');
+  });
+
+  // One capitalisation style across the menu: "Fit layer in view" sat beside "Reveal All", "Disable mask" beside
+  // "Feather Mask…". Every word is capitalised except short joining words after the first.
+  const SMALL_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'with']);
+  it.each(cases)('writes every row in title case for a %s', (_name, layer) => {
+    for (const hasSelection of [false, true]) {
+      const lower = flatten(menuFor(layer, hasSelection))
+        .map((item) => item.label)
+        .filter((label) => label !== '-')
+        .filter((label) => label.split(/\s+/u).some((word, index) => /^\p{Ll}/u.test(word) && !(index > 0 && SMALL_WORDS.has(word))));
+      expect(lower).toEqual([]);
+    }
   });
 
   it.each([

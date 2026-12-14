@@ -2961,6 +2961,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (toolOptions.brushOpacity <= 0 || !strokeHasCoverage(session.stroke)) {
         useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
+        if (toolOptions.brushOpacity <= 0) showToast(toolOptionsBarCopy.zeroOpacityNoPaint, 'info');
         strokeRef.current = null;
         straightPaintGesture?.settle(pointerId, null, endpoint);
         return;
@@ -3098,7 +3099,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       strokeRef.current = null;
       straightPaintGesture?.settle(pointerId, witness, endpoint);
     },
-    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, straightPaintGesture, strokeRef, toolOptions],
+    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, showToast, straightPaintGesture, strokeRef, toolOptions],
   );
 
   // GPU dab evaluation is fetched when a tool that uses it is first chosen, so it
@@ -3919,6 +3920,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const startBucketFill = useCallback(
     (docPoint: LocalPoint): Promise<void> | undefined => {
+      // A fill at 0% opacity paints nothing: say so once per click, before any wand work.
+      if (toolOptions.fillOpacity <= 0) {
+        showToast(toolOptionsBarCopy.zeroOpacityNoPaint, 'info');
+        return undefined;
+      }
       const { computeWandSelection } = wandSelectionMathIfLoaded()!;
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
@@ -3996,7 +4002,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         commitBucketFill(target, outcome.region, currentDocument.selection, sourceIsDocument);
       });
     },
-    [commitBucketFill, compositorRef, getDrawableTarget, getSelectionSourceCache, resolveWandWorkerHost, toolOptions.bucketAntialias, toolOptions.bucketContiguous, toolOptions.bucketCriterion, toolOptions.bucketDiagonal, toolOptions.bucketSampleMerged, toolOptions.bucketThreshold],
+    [commitBucketFill, compositorRef, getDrawableTarget, getSelectionSourceCache, resolveWandWorkerHost, showToast, toolOptions.bucketAntialias, toolOptions.bucketContiguous, toolOptions.bucketCriterion, toolOptions.bucketDiagonal, toolOptions.fillOpacity, toolOptions.bucketSampleMerged, toolOptions.bucketThreshold],
   );
   enqueueBucketFillRef.current = (docPoint) => {
     const queue = bucketFillQueueRef.current;
@@ -5372,6 +5378,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (toolOptions.fillOpacity <= 0) {
+        showToast(toolOptionsBarCopy.zeroOpacityNoPaint, 'info');
         return;
       }
 
@@ -5437,6 +5444,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       foregroundColor,
       getDrawableTarget,
       restoreTarget,
+      showToast,
       toolOptions,
     ],
   );

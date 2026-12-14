@@ -193,4 +193,68 @@ describe('PhotoActionPreviewHost', () => {
     unmount();
     expect(disposed).toBe(1);
   });
+  describe('first frame paint', () => {
+    const painted: Array<{ width: number; height: number; first: number }> = [];
+
+    beforeEach(() => {
+      painted.length = 0;
+      class FakeImageData {
+        constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+      }
+      vi.stubGlobal('ImageData', FakeImageData);
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ({
+        putImageData(image: { data: Uint8ClampedArray; width: number; height: number }) {
+          painted.push({ width: image.width, height: image.height, first: image.data[0] ?? -1 });
+        },
+      })) as never);
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it('paints the unfiltered draft on mount even when the worker never answers', async () => {
+      canvasActionsMock.current = { sampleActiveLayerPixels: () => makeSample(640, 426) };
+      render(
+        <PhotoActionPreviewHost
+          createWorkerHost={() => new Promise<WholeLayerFilterWorkerHost>(() => undefined)}
+          label="Painterly"
+          method="oilPaintImage"
+          values={{ radius: 6 }}
+        />,
+      );
+      await act(async () => { await Promise.resolve(); });
+      expect(painted).toHaveLength(1);
+      expect(painted[0]).toEqual({ width: 256, height: 170, first: 120 });
+    });
+
+    it('lets a worker result replace the draft frame', async () => {
+      canvasActionsMock.current = { sampleActiveLayerPixels: () => makeSample(640, 426) };
+      const host = {
+        generation: 0,
+        busy: false,
+        nextIdentity: (d: string, l: string, r: number) => ({ requestId: 1, generation: 0, documentId: d, layerId: l, revision: r }),
+        run: (input: WholeLayerFilterWorkerRunInput) => Promise.resolve({
+          kind: 'ok' as const,
+          width: input.width,
+          height: input.height,
+          data: new Uint8ClampedArray(input.width * input.height * 4).fill(7),
+        }),
+        cancel() { /* unused */ },
+        dispose() { /* unused */ },
+      } as unknown as WholeLayerFilterWorkerHost;
+      render(
+        <PhotoActionPreviewHost
+          createWorkerHost={() => Promise.resolve(host)}
+          label="Painterly"
+          method="oilPaintImage"
+          values={{ radius: 6 }}
+        />,
+      );
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+      expect(painted[0]?.first).toBe(120);
+      expect(painted[painted.length - 1]?.first).toBe(7);
+    });
+  });
 });

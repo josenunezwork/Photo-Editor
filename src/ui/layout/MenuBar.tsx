@@ -77,7 +77,7 @@ import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry'
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { getLayerAndDescendantIds } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
-import { activeLayerOf, findLayerById, type LayerColorLabel, type TextContent } from '@/model/Layer';
+import { activeLayerOf, DEFAULT_TEXT_CONTENT, findLayerById, textLayerNameDraft, type LayerColorLabel, type TextContent } from '@/model/Layer';
 // IMP30 Lane A — the Agent workspace's open/close state. Deliberately a tiny
 // state-only module outside `src/ui/automation`: MenuBar is on the eager boot
 // path, so a static edge into the agent graph would undo ADR 0024's on-demand
@@ -357,8 +357,12 @@ function checkedToggleCommandTitle(item: Pick<DropdownItem, 'checked' | 'command
   return PANEL_TOGGLE_ID.test(item.commandId) ? (item.checked ? 'Hide ' : 'Show ') + item.label : null;
 }
 
+/**
+ * The registered title behind a row: a plain-label row (see `PLAIN_MENU_LABELS`) answers with its original label, so
+ * disabled reasons, the Hub allowlist and full-photo admission read the same title the palette and catalog use.
+ */
 function menuCommandTitle(item: DropdownItem): string {
-  return checkedToggleCommandTitle(item) ?? stripMenuCommandTitle(item.label);
+  return checkedToggleCommandTitle(item) ?? stripMenuCommandTitle((item.menuOnly ? plainRowOriginalLabel(item.label) : undefined) ?? item.label);
 }
 
 function commandNeedsFullPhoto(group: string, id: string, sideEffect?: ReturnType<typeof editorCommandAutomationMeta>['sideEffect']): boolean {
@@ -430,18 +434,52 @@ const pickerPaletteOptions = [
 interface WorkspaceMenu { label: string; items: DropdownItem[]; paletteOnly?: DropdownItem[] }
 
 /**
- * Menu rows whose shown label drops a parenthesised algorithm name. The row becomes `menuOnly` and the original moves
- * to the menu's palette-only list, so the registered title and id do not change (saved recipes, Ask, automation) and
- * the algorithm name stays in the palette row, where searching for it still finds the command.
+ * Menu rows whose shown label is plainer than the registered title (an algorithm name, a CW/CCW direction, an internal
+ * pack name). The row becomes `menuOnly` and the original moves to the menu's palette-only list, so the registered
+ * title and id do not change (saved recipes, Ask, automation) and the old words stay in the palette row, where
+ * searching for them still finds the command. The new words are palette keywords in `commandAliases.ts`.
  */
 const PLAIN_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = {
   'Adaptive Equalize (CLAHE)…': { label: 'Adaptive Equalize…' },
   [DENOISE_PHOTO_ACTION_COPY.title + '…']: { label: 'Denoise…' },
-  'Retinex (MSRCR)…': { label: 'Retinex…' },
+  'Retinex (MSRCR)…': { label: 'Even Out Lighting…' },
+  'Edge-Preserving Smooth (Anisotropic)…': { label: 'Edge-Preserving Smooth…' },
+  'Total Variation Denoise…': { label: 'Flatten Noise…' },
   'Ink Sketch (XDoG)…': { label: 'Ink Sketch…' },
+  'Stipple (Weighted Voronoi)…': { label: 'Stipple…' },
   'Painterly (Anisotropic Kuwahara)…': { label: 'Painterly…' },
   'Scanlines (CRT)': { label: 'CRT Scanlines' },
+  'Copy Editor Handoff Pack': { label: 'Copy Full Editor Report' },
+  'Copy Automation Recipe Pack': { label: 'Copy Recipes' },
+  'Copy LLM Automation Prompt': { label: 'Copy AI Prompt' },
+  'Download Automation Recipe Pack': { label: 'Download Recipes' },
+  'Rotate Layer 90° CCW': { label: 'Rotate Layer 90° Left' },
+  'Rotate Layer 90° CW': { label: 'Rotate Layer 90° Right' },
 };
+
+/** Essentials' "Open Scopes Panel in Pro Workspace" rows read "Open Scopes in Pro"; the registered title keeps the long form. */
+const PRO_PANEL_ROW = /^(Open|Focus|Go to) (.+) Panel in Pro Workspace$/u;
+
+const ORIGINAL_MENU_LABELS: ReadonlyMap<string, string> = new Map(
+  Object.entries(PLAIN_MENU_LABELS).map(([original, plain]) => [plain.label!, original]),
+);
+const PLAIN_PRO_PANEL_ROW = /^(Open|Focus|Go to) (.+) in Pro$/u;
+
+/** The original label of a plain-label row, or undefined when `label` is not one. */
+function plainRowOriginalLabel(label: string): string | undefined {
+  const original = ORIGINAL_MENU_LABELS.get(label);
+  if (original) return original;
+  const pro = PLAIN_PRO_PANEL_ROW.exec(label);
+  return pro ? pro[1]! + ' ' + pro[2]! + ' Panel in Pro Workspace' : undefined;
+}
+
+/** The plain label for a leaf row, if it has one. */
+function plainMenuLabel(label: string): Partial<DropdownItem> | undefined {
+  const plain = PLAIN_MENU_LABELS[label];
+  if (plain) return plain;
+  const pro = PRO_PANEL_ROW.exec(label);
+  return pro ? { label: pro[1]! + ' ' + pro[2]! + ' in Pro' } : undefined;
+}
 
 /** Essentials only: the model name gives way to what the row does. Pro keeps the model name. */
 const ESSENTIALS_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = {
@@ -483,7 +521,7 @@ function workspaceMenu(menu: WorkspaceMenu, experienceMode: ExperienceMode): Wor
         removed = true;
         continue;
       }
-      const plain = item.children ? undefined : PLAIN_MENU_LABELS[item.label] ?? (essentials ? ESSENTIALS_MENU_LABELS[item.label] : undefined);
+      const plain = item.children ? undefined : plainMenuLabel(item.label) ?? (essentials ? ESSENTIALS_MENU_LABELS[item.label] : undefined);
       if (plain) {
         moved.push(item);
         out.push({ ...item, ...plain, menuOnly: true });
@@ -1508,8 +1546,10 @@ export function MenuBar() {
       return;
     }
 
-    setTextLayerName(layerNameDraft(currentDocument.layers.map((layer) => layer.name), 'Text'));
-    setTextLayerContent('New text');
+    setTextLayerName(textLayerNameDraft(currentDocument.layers));
+    // Empty, with the default words as a placeholder: prefilled real text
+    // made a click-and-type give "New textHello".
+    setTextLayerContent('');
     const editorState = useEditorStore.getState();
     setTextLayerAlign(editorState.toolOptions.textAlign);
     setTextLayerBold(editorState.toolOptions.textBold);
@@ -2261,10 +2301,7 @@ export function MenuBar() {
 
     setExperienceMode(mode);
     const option = experienceModeOption(mode);
-    actions?.showToast(
-      option.label + ' workspace enabled. ' + option.description,
-      'success',
-    );
+    actions?.showToast(option.label + ' workspace on', 'success');
   }, [actions, experienceMode, setExperienceMode]);
 
   const openAutomationPanel = useCallback((focus: boolean): void => {
@@ -4509,6 +4546,7 @@ export function MenuBar() {
             bold={textLayerBold}
             color={textLayerColor}
             content={textLayerContent}
+            defaultContent={DEFAULT_TEXT_CONTENT}
             fontFamily={textLayerFontFamily}
             fontSize={textLayerFontSize}
             italic={textLayerItalic}
@@ -4531,7 +4569,7 @@ export function MenuBar() {
                 align: textLayerAlign,
                 bold: textLayerBold,
                 color: textLayerColor,
-                content: textLayerContent,
+                content: textLayerContent.trim() ? textLayerContent : DEFAULT_TEXT_CONTENT,
                 fontFamily: textLayerFontFamily,
                 fontSize: textLayerFontSize,
                 italic: textLayerItalic,

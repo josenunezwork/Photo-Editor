@@ -6,7 +6,7 @@
  */
 
 import type { HistoryRecipeRangeV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
-import { describeRecordedBindingV1, describeRecordedConstraintV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
+import { describeRecordedBindingV1, describeRecordedConstraintV1, describeRecordedSteerChipV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import {
   RECORDED_AUTOMATION_LIMITS,
   RECORDED_AUTOMATION_SCHEMA,
@@ -17,7 +17,7 @@ import {
 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { normalizeRecordedSteerTextV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
 import { sayRoleLayerV1 } from '@/lib/automation/recorded/recordedGeneralize';
-import { parseRecordedSteerV1 } from '@/lib/automation/recorded/recordedSteer';
+import { parseRecordedSteerV1, splitRecordedSteerPhrasesV1 } from '@/lib/automation/recorded/recordedSteer';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { Command } from '@/state/history';
 
@@ -44,9 +44,12 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   description: 'These steps will be repeated on other photos. Check where each one goes.',
   deleteStep: 'Delete step',
   guideLabel: 'Guide it',
-  guidePlaceholder: "Tell it what to keep or skip, e.g. 'skip photos with people'",
+  guidePlaceholder: 'e.g. skip photos with people',
   removeRule: 'Remove',
   notUnderstood: 'Not understood — ignored',
+  nothingToApply: 'nothing to apply this to',
+  undoRemove: 'Undo',
+  removedRule: 'Removed',
   nameLabel: 'Name',
   defaultName: 'My automation',
   save: 'Save as Automation',
@@ -73,6 +76,20 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   stoppedShort: { 'nothing-recorded': 'Nothing recorded', 'document-changed': 'Recording stopped', 'history-rewound': 'Recording stopped' },
   lockedWhileSending: 'Locked while sending, so what is shown stays what is leaving.',
   sameSpot: 'Same spot on every photo',
+  heldRow: 'Can’t repeat yet. The reason is beside Save.',
+} as const);
+
+/** Short visible labels; the full sentence each stands for stays as the control's accessible name or sr-only text. */
+export const RECORDED_SHEET_SHORT_COPY = Object.freeze({
+  steps: 'Steps',
+  checkWithModel: 'Check with a model',
+  askModel: 'Ask a model',
+  whatThisDoes: 'What this does',
+  sends: 'Sends:',
+  locked: 'Locked while sending',
+  truncated: 'First ' + countNoun(RECORDED_AUTOMATION_LIMITS.maxSteps, 'step') + ' kept',
+  noRecipient: 'No model set up',
+  goTo: 'Go to',
 } as const);
 
 export function recordingStepsLabelV1(count: number): string {
@@ -118,8 +135,15 @@ export function recordedSaveBlockedReasonV1(held: readonly RecordedStepV1[]): st
   return '“' + step.say + '” can’t repeat yet: ' + cause + '. ' + fix;
 }
 
+/** The same refusal in a few words for the footer; the full cause stays beside it for screen readers and as its tooltip. */
+export function recordedSaveBlockedShortV1(held: readonly RecordedStepV1[]): string | null {
+  const step = held[0];
+  if (!step) return null;
+  return '“' + step.say + '” can’t repeat yet. ' + (heldPlaceClears.get(step) === true ? 'Pick another place or delete it.' : 'Delete it to save.');
+}
+
 export function askModelCardTitleV1(count: number): string {
-  return 'Ask a model to decide ' + count.toString() + (count === 1 ? ' step' : ' steps');
+  return 'Decide ' + count.toString() + (count === 1 ? ' step' : ' steps');
 }
 
 export const RECORDED_ASK_MODEL_COPY = Object.freeze({
@@ -319,6 +343,35 @@ export function placeChoiceLabelV1(binding: RecordedBindingV1): string {
   return binding.kind === 'relative-box' && binding.of === 'canvas' ? RECORDED_SHEET_COPY.sameSpot : describeRecordedBindingV1(binding);
 }
 
+/**
+ * The place menu's own words, shortened: the step title already says what the step does, so the menu says only
+ * where ("On every photo: the product" reads "Every photo · product"). Anything it does not recognise stays whole.
+ */
+export function placeChoiceShortV1(binding: RecordedBindingV1): string {
+  const full = placeChoiceLabelV1(binding);
+  const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  const bare = (text: string) => text.replace(/^the /u, '');
+  let match: RegExpMatchArray | null;
+  if (full === RECORDED_SHEET_COPY.sameSpot) return 'Same spot';
+  if (full === 'Exactly as recorded') return 'As recorded';
+  if (full === 'The same size frame around the product') return 'Same frame · product';
+  if ((match = /^On every photo: (.+)$/u.exec(full))) return 'Every photo · ' + bare(match[1]!);
+  if ((match = /^Same spot every time: (.+) of the photo$/u.exec(full))) return 'Same spot · ' + match[1]!;
+  if ((match = /^Same spot on (.+)$/u.exec(full))) return 'Same spot · ' + bare(match[1]!);
+  if ((match = /^Kept at the (.+) of (.+)$/u.exec(full))) return cap(match[1]!) + ' · ' + bare(match[2]!);
+  return full;
+}
+
+/** "What is sent", as a few words each, for the compact line beside Send; the full sentence stays for screen readers and the tooltip. */
+export function askSentPartsV1(kind: 'compile' | 'compile-picture' | 'compile-picture-waiting' | 'steer'): readonly string[] {
+  switch (kind) {
+    case 'steer': return ['phrases not understood', 'rule list', 'no photo or steps'];
+    case 'compile-picture': return ['step names', 'choices', 'guide text', 'marked-up picture'];
+    case 'compile-picture-waiting': return ['step names', 'choices', 'guide text', 'marked-up picture (drawing…)'];
+    default: return ['step names', 'choices', 'guide text', 'no photo'];
+  }
+}
+
 export function needsDecisionCountV1(steps: readonly RecordedStepV1[]): number {
   return steps.filter((step) => step.status === 'needs-decision').length;
 }
@@ -336,6 +389,11 @@ export interface RecordedSteerViewV1 {
   readonly unmapped: readonly string[];
   /** What the automation stores: kept chips, then the unmapped phrases. */
   readonly constraints: readonly RecordedConstraintV1[];
+  /**
+   * Rules the text still asks for that the person removed, shown struck through with Undo so retyping a phrase never
+   * leaves the sheet silent (rec-steerpin F8b). Absent: none.
+   */
+  readonly removedChips?: readonly RecordedSteerChipV1[];
 }
 
 /** Live steps captured by `recordedSteerViewV1` so `withKeptModelRulesV1` can drop dangling step-bound constraints without changing the view shape. */
@@ -375,6 +433,7 @@ export function recordedSteerViewV1(text: string, steps: readonly RecordedStepV1
   const chips: RecordedSteerChipV1[] = [];
   const unmapped: string[] = [];
   const constraints: RecordedConstraintV1[] = [];
+  const removedChips: RecordedSteerChipV1[] = [];
   for (const constraint of parsed.constraints) {
     if (constraint.kind === 'unmapped') {
       unmapped.push(constraint.text);
@@ -382,13 +441,45 @@ export function recordedSteerViewV1(text: string, steps: readonly RecordedStepV1
       continue;
     }
     const key = stableKey(constraint);
-    if (removed.has(key) || chips.some((chip) => chip.key === key)) continue;
-    chips.push({ key, label: describeRecordedConstraintV1(constraint), constraint });
+    if (chips.some((chip) => chip.key === key) || removedChips.some((chip) => chip.key === key)) continue;
+    const chip = { key, label: describeRecordedSteerChipV1(constraint, steps), constraint };
+    if (removed.has(key)) {
+      removedChips.push(chip);
+      continue;
+    }
+    chips.push(chip);
     constraints.push(constraint);
   }
-  const view: RecordedSteerViewV1 = { chips, unmapped, constraints };
+  const view: RecordedSteerViewV1 = { chips, unmapped, constraints, ...(removedChips.length > 0 ? { removedChips } : {}) };
   steerViewSteps.set(view, steps);
   return view;
+}
+
+/** Keys of the kept chips whose rule has nothing to act on (`ignoredConstraints` of the hold check), shown dashed. */
+export function recordedIgnoredChipKeysV1(chips: readonly RecordedSteerChipV1[], ignored: readonly RecordedConstraintV1[]): ReadonlySet<string> {
+  const keys = new Set(ignored.filter((constraint) => constraint.kind !== 'unmapped').map(stableKey));
+  return new Set(chips.filter((chip) => keys.has(chip.key)).map((chip) => chip.key));
+}
+
+/** Phrases of the kept model rules whose every rule has nothing to act on, shown dashed like an on-device chip. */
+export function recordedIgnoredKeptRulesV1(kept: readonly Readonly<{ phrase: string; constraints: readonly RecordedConstraintV1[] }>[], ignored: readonly RecordedConstraintV1[]): ReadonlySet<string> {
+  const keys = new Set(ignored.filter((constraint) => constraint.kind !== 'unmapped').map(stableKey));
+  return new Set(kept.filter((rule) => rule.constraints.length > 0 && rule.constraints.every((constraint) => keys.has(stableKey(constraint)))).map((rule) => rule.phrase));
+}
+
+/**
+ * The steering text to save: a phrase is dropped when this device maps it to rules and the person removed every one of
+ * them, so a removed rule's words are not kept as guide text with nothing behind them (rec-steerpin F8b). Phrases no
+ * rule maps, and any text with nothing removed, are kept as typed.
+ */
+export function recordedSteerSavedTextV1(text: string, steps: readonly RecordedStepV1[], removed: ReadonlySet<string>): string {
+  if (removed.size === 0) return text;
+  const phrases = splitRecordedSteerPhrasesV1(text);
+  const kept = phrases.filter((phrase) => {
+    const mapped = parseRecordedSteerV1(phrase, steps).constraints.filter((constraint) => constraint.kind !== 'unmapped');
+    return mapped.length === 0 || !mapped.every((constraint) => removed.has(stableKey(constraint)));
+  });
+  return kept.length === phrases.length ? text : kept.map((phrase) => phrase.replace(/[.!?;\s]+$/u, '') + '.').join(' ');
 }
 
 /**
@@ -424,6 +515,8 @@ export interface RecordedAutomationDraftV1 {
   readonly steerText: string;
   readonly constraints: readonly RecordedConstraintV1[];
   readonly steps: readonly RecordedStepV1[];
+  /** Chip keys the person removed: phrases asking only for those are not saved as guide text. */
+  readonly removed?: ReadonlySet<string>;
 }
 
 export function recordedAutomationIdV1(now: number, random: number): string {
@@ -433,7 +526,8 @@ export function recordedAutomationIdV1(now: number, random: number): string {
 /** The stored automation; validation happens in `saveRecordedAutomation`. */
 export function recordedAutomationFromDraftV1(draft: RecordedAutomationDraftV1): RecordedAutomationV1 {
   const name = draft.name.trim().slice(0, RECORDED_AUTOMATION_LIMITS.maxNameChars) || RECORDED_SHEET_COPY.defaultName;
-  const text = normalizeRecordedSteerTextV1(draft.steerText).trim().slice(0, RECORDED_AUTOMATION_LIMITS.maxSteerChars);
+  const steerText = draft.removed ? recordedSteerSavedTextV1(draft.steerText, draft.steps, draft.removed) : draft.steerText;
+  const text = normalizeRecordedSteerTextV1(steerText).trim().slice(0, RECORDED_AUTOMATION_LIMITS.maxSteerChars);
   return {
     schema: RECORDED_AUTOMATION_SCHEMA,
     id: draft.id,
@@ -455,7 +549,11 @@ export const RECORDED_ASK_SEND_COPY = Object.freeze({
   recipientLabel: 'Send to',
   noRecipient: 'No model is set up on this computer. Steps that are not decided repeat exactly as recorded.',
   whatIsSent: 'What is sent: the step names, their choices in plain words and your guide text. No photo is sent.',
-  showText: 'Show the exact text',
+  /** Only while the ticked picture is the one shown below and goes with the text. */
+  whatIsSentWithPicture: 'What is sent: the step names, their choices in plain words, your guide text and the marked-up picture shown below.',
+  /** Ticked, still drawing: Send is off until the picture is shown. */
+  whatIsSentPictureWaiting: 'What is sent: the step names, their choices in plain words, your guide text and the marked-up picture, once it is shown below.',
+  showText: 'Exact text',
   send: 'Send',
   sending: 'Waiting for the model…',
   cancel: 'Stop waiting',
@@ -482,7 +580,7 @@ export function askWaitingCopyV1(seconds: number): string {
 /** "Ask a model to understand these": the not understood phrases only, never a picture or the steps. */
 export const RECORDED_STEER_ASK_COPY = Object.freeze({
   open: 'Ask a model to understand these',
-  title: 'Ask a model what these mean',
+  title: 'What do these mean?',
   whatIsSent: 'What is sent: only the phrases marked Not understood and the list of rules this app knows. No photo and no steps are sent.',
   keep: 'Keep',
   discard: 'Remove',
@@ -539,6 +637,7 @@ export function withKeptModelRulesV1(
     chips: view.chips,
     unmapped: view.unmapped.filter((text) => !phrases.has(text)),
     constraints,
+    ...(view.removedChips ? { removedChips: view.removedChips } : {}),
     kept: active.map((entry) => entry.rule),
   };
 }
@@ -560,7 +659,7 @@ export function askModelResultCopyV1(result: Readonly<{ status: string; turns: n
 
 export const RECORDED_CHECK_COPY = Object.freeze({
   open: 'Ask a model to check these steps',
-  title: 'Ask a model to check these steps',
+  title: 'Check places',
   body: 'The model looks at where each step goes and may suggest another place. Nothing changes unless you click Use this.',
   nothingToCheck: 'Each step has only one place it can go, so there is nothing for a model to check.',
   suggests: 'The model suggests:',
@@ -612,4 +711,76 @@ export function recordedCheckSuggestionsV1(
     const binding = stepBindingChoicesV1(step)[entry.choice];
     return binding ? [{ stepId: step.id, binding }] : [];
   });
+}
+
+/** The five stages the sheet walks through, in order; the rail at the top of the sheet draws one dot each. */
+export type RecordedRailKeyV1 = 'record' | 'guide' | 'check' | 'try' | 'save';
+
+/** done: finished; needs: waiting on the person (optional, but worth a look); ready: the next thing to do; optional: may be skipped; blocked: cannot happen yet. */
+export type RecordedRailStateV1 = 'done' | 'needs' | 'ready' | 'optional' | 'blocked';
+
+export interface RecordedRailStepV1 {
+  readonly key: RecordedRailKeyV1;
+  readonly label: string;
+  readonly state: RecordedRailStateV1;
+  /** A few words with the numbers behind the state, for the tooltip and screen readers. */
+  readonly detail: string;
+}
+
+export const RECORDED_RAIL_COPY = Object.freeze({
+  label: 'Progress',
+  record: 'Record',
+  guide: 'Guide',
+  check: 'Check',
+  try: 'Try on',
+  save: 'Save',
+  optional: 'Optional',
+  ready: 'Ready to save',
+  saved: 'Saved',
+  sent: 'Checked by a model',
+  noSteps: 'No steps',
+  held: 'A step can’t repeat yet',
+} as const);
+
+/**
+ * The rail's state for each stage, read only from what the sheet already knows: the steps, how many still need a
+ * place, how many are held, the rules kept from Guide it, the phrases not understood, whether a decide/check send
+ * actually left, and whether the draft shown is the one saved.
+ */
+export function recordedSheetRailV1(input: Readonly<{
+  steps: number;
+  undecided: number;
+  held: number;
+  rules: number;
+  notUnderstood: number;
+  checkSent: boolean;
+  saved: boolean;
+}>): readonly RecordedRailStepV1[] {
+  const none = input.steps === 0;
+  const guide: RecordedRailStepV1 = input.notUnderstood > 0
+    ? { key: 'guide', label: RECORDED_RAIL_COPY.guide, state: 'needs', detail: countNoun(input.notUnderstood, 'phrase') + ' not understood' }
+    : input.rules > 0
+      ? { key: 'guide', label: RECORDED_RAIL_COPY.guide, state: 'done', detail: countNoun(input.rules, 'rule') }
+      : { key: 'guide', label: RECORDED_RAIL_COPY.guide, state: none ? 'blocked' : 'optional', detail: RECORDED_RAIL_COPY.optional };
+  const check: RecordedRailStepV1 = none
+    ? { key: 'check', label: RECORDED_RAIL_COPY.check, state: 'blocked', detail: RECORDED_RAIL_COPY.noSteps }
+    : input.undecided > 0
+      ? { key: 'check', label: RECORDED_RAIL_COPY.check, state: 'needs', detail: countNoun(input.undecided, 'step') + ' to decide' }
+      : input.checkSent
+        ? { key: 'check', label: RECORDED_RAIL_COPY.check, state: 'done', detail: RECORDED_RAIL_COPY.sent }
+        : { key: 'check', label: RECORDED_RAIL_COPY.check, state: 'optional', detail: RECORDED_RAIL_COPY.optional };
+  const save: RecordedRailStepV1 = input.saved && !none
+    ? { key: 'save', label: RECORDED_RAIL_COPY.save, state: 'done', detail: RECORDED_RAIL_COPY.saved }
+    : none
+      ? { key: 'save', label: RECORDED_RAIL_COPY.save, state: 'blocked', detail: RECORDED_RAIL_COPY.noSteps }
+      : input.held > 0
+        ? { key: 'save', label: RECORDED_RAIL_COPY.save, state: 'blocked', detail: RECORDED_RAIL_COPY.held }
+        : { key: 'save', label: RECORDED_RAIL_COPY.save, state: 'ready', detail: RECORDED_RAIL_COPY.ready };
+  return [
+    { key: 'record', label: RECORDED_RAIL_COPY.record, state: none ? 'blocked' : 'done', detail: none ? RECORDED_RAIL_COPY.noSteps : countNoun(input.steps, 'step') },
+    guide,
+    check,
+    { key: 'try', label: RECORDED_RAIL_COPY.try, state: none ? 'blocked' : 'optional', detail: none ? RECORDED_RAIL_COPY.noSteps : RECORDED_RAIL_COPY.optional },
+    save,
+  ];
 }

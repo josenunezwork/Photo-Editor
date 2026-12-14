@@ -76,6 +76,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/dimensions.ts',
   'src/lib/automation/generalImage/pixelDigest.ts',
   'src/lib/automation/generalImage/pixels.ts',
+  'src/lib/automation/generalImage/pixelStringCache.ts', // memoised validity, digest and preview read by pixels.ts and pixelDigest.ts
   'src/lib/automation/core/canonicalJson.ts',
   'src/lib/automation/core/digest.ts',
   'src/lib/automation/core/exactData.ts',
@@ -247,7 +248,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/measuredVerificationGeometry.ts',
 ] as const;
 // Saved Looks bind source decoding and rendering so proof from different input pixels cannot qualify an output.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'b8a6ac10bd4bcc76e3c75cb3d603c2c33926394643cdc0969298bc25d2b73260';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '32be2c58149058481a0d5c281aa938609a7b9998c7e31f3b3f7974b63ec0f60f';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

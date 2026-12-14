@@ -88,6 +88,19 @@ export function RecentFilesDialog({
     }
   }, [open]);
 
+  // The list was actually cleared: retire any reopen failure with it, and hand
+  // focus from the unmounted Clear Recent to the action that remains.
+  const entryCountRef = useRef(entries.length);
+  const { clearPresentation } = reopenWorkflow;
+  useEffect(() => {
+    const previous = entryCountRef.current;
+    entryCountRef.current = entries.length;
+    if (previous > 0 && entries.length === 0) {
+      clearPresentation();
+      openActionRef.current?.focus();
+    }
+  }, [entries.length, clearPresentation]);
+
   return (
     <Dialog initialFocusRef={entries.length > 0 ? searchRef : openActionRef} open={open} onOpenChange={reopenWorkflow.changeOpen} title="Open Recent">
       <div className="space-y-4">
@@ -236,11 +249,9 @@ export function RecentFilesDialog({
               className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60`}
               onClick={() => {
                 if (reopenWorkflow.isPending()) return;
-                reopenWorkflow.clearPresentation();
+                // Only asks: the caller may confirm first, and a cancelled
+                // confirm must leave the failure and focus where they were.
                 onClear();
-                // Clear Recent unmounts with the list it cleared; hand focus to
-                // the action that remains instead of dropping it on the body.
-                openActionRef.current?.focus();
               }}
               type="button"
             >

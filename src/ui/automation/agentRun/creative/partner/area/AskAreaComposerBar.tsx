@@ -1,4 +1,5 @@
 import { Brush, MousePointerClick, X } from 'lucide-react';
+import { useSyncExternalStore } from 'react';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ASK_AREA_COPY } from './askAreaCopy';
@@ -6,7 +7,6 @@ import {
   cancelAskAreaPendingRequest,
   askAreaClearedBySize,
   clearAskMarkedArea,
-  hasMarkedAskAreaBefore,
   toggleAskAreaToolMode,
   useActiveAskArea,
   useAskAreaSurfaceFocused,
@@ -14,7 +14,7 @@ import {
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
-import { prefetchAskAreaSelector, prepareAskAreaQuickPick } from './askAreaSegmentation';
+import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prefetchAskAreaSelector, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';
 
 /**
  * Hovering or focusing Point or Brush starts the object finder on its way and the photo's quick pick matte, so the
@@ -131,6 +131,7 @@ export function AskAreaComposerBar({
   const area = useActiveAskArea(openDocument);
   const rawDownload = useAskAreaSelectorDownload();
   const surfaceFocused = useAskAreaSurfaceFocused();
+  const pickWarningState = useSyncExternalStore(subscribeAskAreaPickWarning, getAskAreaPickWarning, getAskAreaPickWarning);
   if (!openDocument) return null;
 
   // A download started by hovering a tool stays quiet; it shows (short status and Cancel) once a tool is armed or a mark waits on it.
@@ -147,12 +148,14 @@ export function AskAreaComposerBar({
         : area.toolMode === 'point'
           ? ASK_AREA_COPY.pointHint
           : area.toolMode === 'brush'
-            ? (area.hasArea ? ASK_AREA_COPY.brushRefineHint : ASK_AREA_COPY.brushHint)
+            ? (area.hasArea ? null : ASK_AREA_COPY.brushHint)
             : null;
   const sizeNotice = !area.hasArea && askAreaClearedBySize(openDocument);
-  // Until the first mark on this device, the bar says what marking is for, wherever the tools themselves sit.
-  const firstRunHint = !area.hasArea && area.toolMode === 'idle' && !hasMarkedAskAreaBefore();
-  const shownHint = toolHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : firstRunHint ? ASK_AREA_COPY.firstRunHint : null);
+  // A Point pick that took the background, or found no clear subject, says so here before Send.
+  const pickWarning = area.finding || pickWarningState === null ? null
+    : askAreaPickWarningFor(pickWarningState, openDocument.id, askAreaWarningMark(area, openDocument.selection));
+  const warningLine = pickWarning === 'background' ? ASK_AREA_COPY.pickBackground : pickWarning === 'unclear' ? ASK_AREA_COPY.pickUnclear : null;
+  const shownHint = warningLine ?? toolHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 
   if (!includeTools && !area.hasArea && shownHint === null) {
     return null;
@@ -188,7 +191,7 @@ export function AskAreaComposerBar({
       {shownHint ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* The first-run hint is a standing instruction, not news: only live hints are announced. */}
-          <p role={toolHint !== null || sizeNotice ? 'status' : undefined} data-ask-area-hint="true" className="text-[11px] leading-4 text-secondary">
+          <p role={warningLine !== null || toolHint !== null || sizeNotice ? 'status' : undefined} data-ask-area-hint="true" data-ask-area-pick-warning={pickWarning ?? undefined} className="text-[11px] leading-4 text-secondary">
             {shownHint}
           </p>
           {download ? (

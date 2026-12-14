@@ -1,7 +1,8 @@
 /**
  * Device-storage analytics for the IMP7 Projects browser. The browser's
  * `navigator.storage.estimate()` reports the origin's total IndexedDB/Cache
- * usage and quota; the Projects detail view renders it as a meter mirroring the
+ * usage and quota (including downloaded models); the Projects detail view
+ * labels it as app storage, not project storage, and renders it as a meter mirroring the
  * HistoryPanel memory meter. Everything is feature-detected and local — no
  * telemetry, nothing uploaded — and every function is node-testable with a
  * stubbed `navigator`.

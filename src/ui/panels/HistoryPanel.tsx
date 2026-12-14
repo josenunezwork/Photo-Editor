@@ -6,6 +6,7 @@ import {
   Bookmark,
   BookmarkPlus,
   CheckCircle2,
+  CircleHelp,
   Eraser,
   FileText,
   History as ReviewReturnIcon,
@@ -74,6 +75,7 @@ import {
   historyThumbnailKey,
   type HistoryThumbnailStatus,
 } from '@/lib/history/historyVisuals';
+import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { useEditorStore } from '@/state/editorStore';
 import {
   currentHistoryIndex,
@@ -130,6 +132,7 @@ import {
   HISTORY_RECIPE_REDO_FIRST_HINT,
   HISTORY_RECORD_HINT,
   HISTORY_RECORD_LABEL,
+  HISTORY_RECORDING_BAR_LABEL,
   HISTORY_RECORD_NO_DOCUMENT_HINT,
   HISTORY_SEARCH_CLEAR_LABEL,
   HISTORY_THUMBNAIL_PLACEHOLDER_LABEL,
@@ -143,6 +146,10 @@ import {
   historyFilteredTimelineScope,
   historyKindFilterTooltip,
   historyRecordingElsewhereLabel,
+  historyRecordingMergedBadge,
+  historyRecordingMergedSuffix,
+  historyRecordingStatusLabel,
+  historyRecordingStepCount,
   historyShowRecordingTabLabel,
   historySnapshotCreatedToast,
   historySnapshotDeletedToast,
@@ -154,6 +161,7 @@ import {
   HISTORY_FIND_OPEN_TOOLTIP,
   HISTORY_MORE_ACTIONS_LABEL,
   HISTORY_SEARCH_RESULT_HINT,
+  HISTORY_BOOKMARKS_ABOUT_LABEL,
   HISTORY_BOOKMARKS_HEADING,
   HISTORY_SEARCH_LABEL,
   HISTORY_SEARCH_PLACEHOLDER,
@@ -316,6 +324,61 @@ function historyRowAnnotation(command: Command | null): HistoryRowAnnotationV1 |
   }
 }
 
+/** Rows a live recording keeps as one step: the rows to hide, the count on each row that stays, and where each hidden row went. */
+export interface HistoryRecordingFoldsV1 {
+  readonly hidden: ReadonlySet<number>;
+  readonly merged: ReadonlyMap<number, number>;
+  /** Hidden row index -> the index of the row that stands for it (the last of its group). */
+  readonly keptOf: ReadonlyMap<number, number>;
+}
+
+/**
+ * The recorder's own supersession rule (`recordedFromHistoryV1`): inside the recorded range, only the last
+ * command per mint `supersedesKey` becomes a step, so the earlier ones are folded into that row. Display only:
+ * Undo, Redo and history itself are untouched. Null when the session no longer matches the stack (another
+ * document, or history rewound past its start). Every superseded row is hidden, bookmarked or not, so the rows
+ * always match what Stop saves; `keptOf` lets "Show in timeline" land on the row that now stands for it.
+ */
+export function historyRecordingFoldsV1(
+  undoStack: readonly Command[],
+  session: Readonly<{ startIndex: number; anchor: Command | null }>,
+): HistoryRecordingFoldsV1 | null {
+  if (!Number.isSafeInteger(session.startIndex) || session.startIndex < 0 || undoStack.length < session.startIndex) return null;
+  const anchor = session.startIndex === 0 ? null : undoStack[session.startIndex - 1] ?? null;
+  if (anchor !== session.anchor) return null;
+  const groups = new Map<string, number[]>();
+  for (let index = session.startIndex; index < undoStack.length; index += 1) {
+    const command = undoStack[index]!;
+    const key = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command)?.lineage.supersedesKey;
+    if (!key) continue;
+    const group = groups.get(key);
+    if (group) group.push(index);
+    else groups.set(key, [index]);
+  }
+  const hidden = new Set<number>();
+  const merged = new Map<number, number>();
+  const keptOf = new Map<number, number>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const last = group[group.length - 1]!;
+    for (const index of group.slice(0, -1)) {
+      hidden.add(index);
+      keptOf.set(index, last);
+    }
+    merged.set(last, group.length);
+  }
+  return hidden.size > 0 ? { hidden, merged, keptOf } : null;
+}
+
+function withRecordingMerge(annotation: HistoryRowAnnotationV1 | null, count: number | undefined): HistoryRowAnnotationV1 | null {
+  if (count === undefined) return annotation;
+  const badge = historyRecordingMergedBadge(count);
+  const accessibleSuffix = historyRecordingMergedSuffix(count);
+  return annotation
+    ? { badge: annotation.badge + ' · ' + badge, accessibleSuffix: annotation.accessibleSuffix + '. ' + accessibleSuffix }
+    : { badge, accessibleSuffix };
+}
+
 // ── 2. History panel orchestration ───────────────────────────────────────────
 
 export function HistoryPanel({ active = true }: { active?: boolean }) {
@@ -419,7 +482,24 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
     () => historySnapshotDiscovery(entries, resolvedBookmarks, historySearch, historyKindFilter),
     [entries, historyKindFilter, historySearch, resolvedBookmarks],
   );
-  const filteredEntries = snapshotDiscovery.entries;
+  // While this document records, rows the recorder will keep as one step show as one row (finding 15).
+  const recordingFolds = useMemo(
+    () => (recordedSession && recordedSession.documentId === documentId
+      ? historyRecordingFoldsV1(history.undoStack, recordedSession)
+      : null),
+    [documentId, history.undoStack, recordedSession],
+  );
+  // What Stop will save: the recorded entries, each merged group counted once. Null when not recording here.
+  const recordingStepCount = recordedSession && recordedSession.documentId === documentId
+    && history.undoStack.length >= recordedSession.startIndex
+    ? history.undoStack.length - recordedSession.startIndex - (recordingFolds?.hidden.size ?? 0)
+    : null;
+  const filteredEntries = useMemo(
+    () => (recordingFolds
+      ? snapshotDiscovery.entries.filter((entry) => !recordingFolds.hidden.has(entry.index))
+      : snapshotDiscovery.entries),
+    [recordingFolds, snapshotDiscovery.entries],
+  );
   const focusedHistoryEntry = documentId !== null && focusedHistoryTarget?.documentId === documentId
     ? filteredEntries.find((entry) => (
         historyThumbnailKey(documentId, entry.command, entry.index) === focusedHistoryTarget.thumbnailKey
@@ -910,7 +990,9 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
 
     const retainedBookmark = activeBookmarks.find((candidate) => candidate.id === bookmark.id);
     const resolved = retainedBookmark ? resolveHistoryBookmark(retainedBookmark, liveState.history) : null;
-    const entry = resolved ? filteredEntries.find((candidate) => candidate.index === resolved.entryIndex) : null;
+    // A bookmark on a change the recording merged shows the row that now stands for it.
+    const shownIndex = resolved ? recordingFolds?.keptOf.get(resolved.entryIndex) ?? resolved.entryIndex : null;
+    const entry = shownIndex !== null ? filteredEntries.find((candidate) => candidate.index === shownIndex) : null;
     if (!entry) {
       setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
       return;
@@ -1040,6 +1122,61 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
         if (input.ownerDocument.activeElement === row) event.preventDefault();
       }}
     >
+      {recordedSession && recordingElsewhereTab ? (
+        <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" data-history-recording-row="" data-history-recording-elsewhere="">
+          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-danger-action" />
+          <span className="min-w-0 truncate text-[11px]" title={historyRecordingElsewhereLabel(recordingElsewhereTab.title)}>{historyRecordingElsewhereLabel(recordingElsewhereTab.title)}</span>
+          <button
+            aria-label={historyShowRecordingTabLabel(recordingElsewhereTab.title)}
+            className={HISTORY_SMALL_ACTION_CLASS}
+            data-history-show-recording-tab=""
+            disabled={actions?.documentTabsBusy ?? true}
+            onClick={() => { if (actions && !actions.documentTabsBusy) void actions.switchDocumentTab(recordingElsewhereTab.id); }}
+            title={historyShowRecordingTabLabel(recordingElsewhereTab.title)}
+            type="button"
+          >
+            <SquareArrowOutUpRight aria-hidden="true" className="h-3.5 w-3.5" focusable="false" />
+          </button>
+        </div>
+      ) : null}
+      {recordedSession ? (
+        // Stays mounted while another tab shows: the host owns the capture, first raster and any open sheet.
+        // The plain wrapper carries `hidden`: a display utility on the same element would beat preflight's
+        // [hidden] rule. The sheet is a portaled modal Dialog, so this wrapper does not hide it.
+        // The bar's own dot and word show only while the host shows a live count ([data-recording-label]);
+        // the host's dot just before that label is hidden so the bar reads "● Recording · N steps · Stop · Cancel".
+        // Both are aria-hidden: the host's status line already says "Recording N steps…" to a screen reader.
+        <div hidden={recordingElsewhereTab ? true : undefined}>
+          <div
+            aria-label={HISTORY_RECORDING_BAR_LABEL}
+            className="group/recbar flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden rounded border border-border bg-panel-raised px-2 py-1 has-[[data-recording-label]]:border-danger-action has-[[data-recording-label]]:bg-danger-surface [&_[data-recording-label]]:hidden [&_span:has(+[data-recording-label])]:hidden"
+            data-history-recording-bar=""
+            data-history-recording-row=""
+            role="group"
+          >
+            <span aria-hidden="true" className="hidden shrink-0 items-center gap-1.5 group-has-[[data-recording-label]]/recbar:inline-flex" data-history-recording-word="">
+              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-danger-action motion-reduce:animate-none" />
+              <span className="text-[11px] font-medium text-primary">{HISTORY_RECORDING_BAR_LABEL}</span>
+              <span className="text-[11px] text-muted">·</span>
+            </span>
+            {recordingStepCount !== null ? (
+              // The bar's own count replaces the host's (hidden above): it counts merged changes once, as Stop saves them.
+              <span
+                aria-live="polite"
+                className="hidden min-w-0 truncate text-[11px] text-primary group-has-[[data-recording-label]]/recbar:inline"
+                data-history-recording-count=""
+                title={historyRecordingStatusLabel(recordingStepCount)}
+              >
+                <span aria-hidden="true">{historyRecordingStepCount(recordingStepCount)}</span>
+                <span className="sr-only">{historyRecordingStatusLabel(recordingStepCount)}</span>
+              </span>
+            ) : null}
+            <Suspense fallback={null}>
+              <RecordedAutomationHost onEnd={() => setRecordedSession(null)} session={recordedSession} />
+            </Suspense>
+          </div>
+        </div>
+      ) : null}
       <div className="flex items-center gap-1">
         <HistoryActionButton
           disabled={!hasDocument || history.undoStack.length === 0}
@@ -1059,6 +1196,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
               className={clsx(HISTORY_SMALL_ACTION_CLASS, HISTORY_SMALL_ACTION_REFUSED_CLASS, 'w-auto gap-1 px-1.5')}
               aria-disabled={documentId === null || undefined}
               aria-label={HISTORY_RECORD_LABEL + ': ' + recordHint}
+              data-testid="drive-history-record"
               onClick={() => {
                 if (documentId === null) return;
                 const stack = useEditorStore.getState().history.undoStack;
@@ -1166,35 +1304,6 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           />
         ) : null}
       </div>
-      {recordedSession && recordingElsewhereTab ? (
-        <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" data-history-recording-row="" data-history-recording-elsewhere="">
-          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-danger-action" />
-          <span className="min-w-0 truncate text-[11px]" title={historyRecordingElsewhereLabel(recordingElsewhereTab.title)}>{historyRecordingElsewhereLabel(recordingElsewhereTab.title)}</span>
-          <button
-            aria-label={historyShowRecordingTabLabel(recordingElsewhereTab.title)}
-            className={HISTORY_SMALL_ACTION_CLASS}
-            data-history-show-recording-tab=""
-            disabled={actions?.documentTabsBusy ?? true}
-            onClick={() => { if (actions && !actions.documentTabsBusy) void actions.switchDocumentTab(recordingElsewhereTab.id); }}
-            title={historyShowRecordingTabLabel(recordingElsewhereTab.title)}
-            type="button"
-          >
-            <SquareArrowOutUpRight aria-hidden="true" className="h-3.5 w-3.5" focusable="false" />
-          </button>
-        </div>
-      ) : null}
-      {recordedSession ? (
-        // Stays mounted while another tab shows: the host owns the capture, first raster and any open sheet.
-        // The plain wrapper carries `hidden`: a display utility on the same element would beat preflight's
-        // [hidden] rule. The sheet is a portaled modal Dialog, so this wrapper does not hide it.
-        <div hidden={recordingElsewhereTab ? true : undefined}>
-          <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" data-history-recording-row="">
-            <Suspense fallback={null}>
-              <RecordedAutomationHost onEnd={() => setRecordedSession(null)} session={recordedSession} />
-            </Suspense>
-          </div>
-        </div>
-      ) : null}
       {historyFindVisible ? (
         <div className="space-y-2" id={historyFindRegionId}>
           <SearchInput
@@ -1377,7 +1486,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
             {filteredEntries.map((entry) => {
               const thumbnailKey = documentId !== null ? historyThumbnailKey(documentId, entry.command, entry.index) : '';
               return <HistoryRow
-                annotation={historyRowAnnotation(entry.command)}
+                annotation={withRecordingMerge(historyRowAnnotation(entry.command), recordingFolds?.merged.get(entry.index))}
                 command={entry.command}
                 currentIndex={currentIndex}
                 focusable={entry.index === focusableHistoryIndex}
@@ -1513,11 +1622,22 @@ function HistoryBookmarks({
   );
 
   return (
-    <section aria-labelledby="history-snapshots-heading" className="rounded border border-border bg-panel">
+    <section aria-describedby="history-snapshots-explainer" aria-labelledby="history-snapshots-heading" className="rounded border border-border bg-panel">
       <div className="flex items-center justify-between gap-2 border-b border-border px-2 py-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <Bookmark aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
           <h3 className="text-[11px] font-medium text-primary" id="history-snapshots-heading">{HISTORY_BOOKMARKS_HEADING}</h3>
+          <TooltipIconButton
+            aria-describedby="history-snapshots-explainer"
+            className="h-5 w-5 border-0 text-muted"
+            data-history-bookmarks-about=""
+            label={HISTORY_BOOKMARKS_ABOUT_LABEL}
+            side="bottom"
+            size="sm"
+            tooltip={HISTORY_SNAPSHOT_EXPLAINER}
+          >
+            <CircleHelp aria-hidden="true" className="h-3 w-3" />
+          </TooltipIconButton>
           <span role="group" aria-label={historySnapshotRetentionCount(retainedCount, MAX_HISTORY_BOOKMARKS)} className="numeric text-[9px] text-muted">
             {retainedCount.toString()}/{MAX_HISTORY_BOOKMARKS.toString()}
           </span>
@@ -1538,7 +1658,8 @@ function HistoryBookmarks({
           </button>
         </Tooltip>
       </div>
-      <p className="px-2 pb-1.5 pt-1 text-[10px] leading-4 text-muted">
+      {/* The explainer is a "?" tooltip on screen; screen readers hear it as the section's description. */}
+      <p className="sr-only" id="history-snapshots-explainer">
         {HISTORY_SNAPSHOT_EXPLAINER}
       </p>
       {filtering ? (

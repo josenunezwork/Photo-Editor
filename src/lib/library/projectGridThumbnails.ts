@@ -85,6 +85,11 @@ function drainThumbnailQueue(): void {
   }
 }
 
+/** Grid thumbnails rendering or waiting for a slot. Read-only, for test tooling that waits for the grid to settle. */
+export function pendingGridThumbnailCount(): number {
+  return activeThumbnails + thumbnailQueue.length;
+}
+
 export function queueGridThumbnail<T>(work: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     thumbnailQueue.push(() => {

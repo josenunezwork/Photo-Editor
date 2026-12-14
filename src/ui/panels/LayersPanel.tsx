@@ -156,6 +156,11 @@ interface LayerConfirmationOwner {
   selectedLayerIds: readonly string[];
 }
 
+// A second press within this window and slop of a press on a layer name is
+// the same double-click (see `namePressRef`); 500 ms is the common OS default.
+const NAME_DOUBLE_PRESS_MS = 500;
+const NAME_DOUBLE_PRESS_SLOP_PX = 4;
+
 interface RenameExitFocusClaim {
   readonly input: HTMLInputElement;
   readonly row: HTMLElement;
@@ -271,6 +276,11 @@ const layerAnchorOptions: Array<{ anchor: LayerAnchor; label: string }> = [
   { anchor: 'bottom-center', label: 'bottom center' },
   { anchor: 'bottom-right', label: 'bottom right' },
 ];
+
+/** "top left" -> "Top Left", for the title-case context menu rows. */
+function anchorTitle(label: string): string {
+  return label.replace(/\b\w/gu, (letter) => letter.toUpperCase());
+}
 
 const layerColorByValue = new Map(layerColorOptions.map((option) => [option.value, option]));
 const layerStackStatusIcons: Record<LayerStackStatusChipId, typeof Eye> = {
@@ -404,8 +414,8 @@ function contextMenuItems(
         : layer.visible ? 'Hide' : 'Show',
       action: 'visibility',
     },
-    { label: 'Show only this layer', action: 'solo' },
-    { label: 'Show all layers', action: 'show-all' },
+    { label: 'Show Only This Layer', action: 'solo' },
+    { label: 'Show All Layers', action: 'show-all' },
     { label: '-' },
     ...(layer.type === 'adjustment' ? [
       {
@@ -431,10 +441,10 @@ function contextMenuItems(
       action: 'clipping-toggle',
       disabled: !layer.clipToBelow && !canClip,
       disabledReason: !layer.clipToBelow && !canClip ? 'Needs a raster or group below' : undefined,
-      label: layer.clipToBelow ? 'Release clipping mask' : 'Create clipping mask',
+      label: layer.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
     }]),
     { label: '-' },
-    { label: batchSelection ? 'Group ' + selectedLayerCountLabel : 'Group layer', action: 'group' },
+    { label: batchSelection ? 'Group ' + selectedLayerCountLabel : 'Group Layer', action: 'group' },
     {
       label: 'Ungroup',
       action: 'ungroup',
@@ -467,7 +477,7 @@ function contextMenuItems(
     },
     { label: '-' },
     {
-      label: 'Rasterize text',
+      label: 'Rasterize Text',
       action: 'rasterize-text',
       disabled: !layer.text || layer.locked,
       disabledReason: !layer.text
@@ -477,19 +487,19 @@ function contextMenuItems(
           : undefined,
     },
     {
-      label: 'Text to selection',
+      label: 'Text to Selection',
       action: 'text-to-selection',
       disabled: !layer.text,
       disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
     },
     {
-      label: 'Add text to selection',
+      label: 'Add Text to Selection',
       action: 'text-to-selection-add',
       disabled: !layer.text,
       disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
     },
     {
-      label: 'Subtract text from selection',
+      label: 'Subtract Text from Selection',
       action: 'text-to-selection-subtract',
       disabled: !layer.text || !hasSelection,
       disabledReason: !layer.text
@@ -499,7 +509,7 @@ function contextMenuItems(
           : undefined,
     },
     {
-      label: 'Intersect text with selection',
+      label: 'Intersect Text with Selection',
       action: 'text-to-selection-intersect',
       disabled: !layer.text || !hasSelection,
       disabledReason: !layer.text
@@ -509,31 +519,31 @@ function contextMenuItems(
           : undefined,
     },
     {
-      label: 'Rasterize vector layer',
+      label: 'Rasterize Vector Layer',
       action: 'rasterize-vector',
       disabled: rasterizeVectorLayerDisabledReason(layer) !== null,
       disabledReason: rasterizeVectorLayerDisabledReason(layer) ?? undefined,
     },
     {
-      label: 'Vector path to selection',
+      label: 'Vector Path to Selection',
       action: 'vector-to-selection',
       disabled: vectorPathToSelectionDisabledReason(layer) !== null,
       disabledReason: vectorPathToSelectionDisabledReason(layer) ?? undefined,
     },
     {
-      label: 'Layer bounds to selection',
+      label: 'Layer Bounds to Selection',
       action: 'layer-bounds-selection',
       disabled: layer.type === 'group',
       disabledReason: layer.type === 'group' ? 'Select a non-group layer first' : undefined,
     },
     {
-      label: 'Add layer bounds to selection',
+      label: 'Add Layer Bounds to Selection',
       action: 'layer-bounds-selection-add',
       disabled: layer.type === 'group',
       disabledReason: layer.type === 'group' ? 'Select a non-group layer first' : undefined,
     },
     {
-      label: 'Subtract layer bounds from selection',
+      label: 'Subtract Layer Bounds from Selection',
       action: 'layer-bounds-selection-subtract',
       disabled: layer.type === 'group' || !hasSelection,
       disabledReason: layer.type === 'group'
@@ -543,7 +553,7 @@ function contextMenuItems(
           : undefined,
     },
     {
-      label: 'Intersect layer bounds with selection',
+      label: 'Intersect Layer Bounds with Selection',
       action: 'layer-bounds-selection-intersect',
       disabled: layer.type === 'group' || !hasSelection,
       disabledReason: layer.type === 'group'
@@ -553,13 +563,13 @@ function contextMenuItems(
           : undefined,
     },
     {
-      label: 'Fit layer in view',
+      label: 'Fit Layer in View',
       action: 'fit-layer-view',
       disabled: layer.type === 'group',
       disabledReason: layer.type === 'group' ? 'Select a non-group layer first' : undefined,
     },
     {
-      label: 'Fit layer to canvas',
+      label: 'Fit Layer to Canvas',
       action: 'fit-layer-canvas',
       disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked,
       disabledReason: pixelEditKindReason(layer, 'fit', 'Use Fit text to canvas for editable text')
@@ -568,7 +578,7 @@ function contextMenuItems(
           : undefined),
     },
     {
-      label: 'Fit layer to selection',
+      label: 'Fit Layer to Selection',
       action: 'fit-layer-selection',
       disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked || !hasSelection,
       disabledReason: pixelEditKindReason(layer, 'fit', 'Use Fit text to selection for editable text')
@@ -579,7 +589,7 @@ function contextMenuItems(
             : undefined),
     },
     {
-      label: 'Fill layer to canvas',
+      label: 'Fill Layer to Canvas',
       action: 'fill-layer-canvas',
       disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked,
       disabledReason: pixelEditKindReason(layer, 'fill')
@@ -588,7 +598,7 @@ function contextMenuItems(
           : undefined),
     },
     {
-      label: 'Fill layer to selection',
+      label: 'Fill Layer to Selection',
       action: 'fill-layer-selection',
       disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked || !hasSelection,
       disabledReason: pixelEditKindReason(layer, 'fill')
@@ -599,7 +609,7 @@ function contextMenuItems(
             : undefined),
     },
     {
-      label: 'Crop layer to canvas',
+      label: 'Crop Layer to Canvas',
       action: 'crop-layer-canvas',
       disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked,
       disabledReason: pixelEditKindReason(layer, 'crop')
@@ -608,7 +618,7 @@ function contextMenuItems(
           : undefined),
     },
     {
-      label: 'Crop layer to selection',
+      label: 'Crop Layer to Selection',
       action: 'crop-layer-selection',
       disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked || !hasSelection,
       disabledReason: pixelEditKindReason(layer, 'crop')
@@ -619,19 +629,19 @@ function contextMenuItems(
             : undefined),
     },
     {
-      label: 'Copy layer position CSS',
+      label: 'Copy Layer Position CSS',
       action: 'copy-layer-css',
     },
     {
-      label: 'Copy layer position HTML',
+      label: 'Copy Layer Position HTML',
       action: 'copy-layer-html',
     },
     {
-      label: 'Copy layer position HTML and CSS',
+      label: 'Copy Layer Position HTML and CSS',
       action: 'copy-layer-html-css',
     },
     {
-      label: 'Center layer in canvas',
+      label: 'Center Layer in Canvas',
       action: 'center-layer-canvas',
       disabled: layer.type !== 'raster' || layer.locked,
       disabledReason: placementKindReason(layer)
@@ -643,10 +653,10 @@ function contextMenuItems(
       action: layerAnchorAction('canvas', option.anchor),
       disabled: Boolean(layerAnchorDisabledReason),
       disabledReason: layerAnchorDisabledReason,
-      label: 'Snap layer to canvas ' + option.label,
+      label: 'Snap Layer to Canvas ' + anchorTitle(option.label),
     })),
     {
-      label: 'Reset layer transform',
+      label: 'Reset Layer Transform',
       action: 'reset-layer-transform',
       disabled: layer.type !== 'raster' || layer.locked,
       disabledReason: placementKindReason(layer, 'Adjustment layers have no transform to reset')
@@ -673,7 +683,7 @@ function contextMenuItems(
           : undefined),
     },
     {
-      label: 'Flip layer horizontal',
+      label: 'Flip Layer Horizontal',
       action: 'flip-layer-horizontal',
       disabled: layer.type !== 'raster' || layer.locked,
       disabledReason: placementKindReason(layer, "Adjustment layers can't be flipped")
@@ -682,7 +692,7 @@ function contextMenuItems(
           : undefined),
     },
     {
-      label: 'Flip layer vertical',
+      label: 'Flip Layer Vertical',
       action: 'flip-layer-vertical',
       disabled: layer.type !== 'raster' || layer.locked,
       disabledReason: placementKindReason(layer, "Adjustment layers can't be flipped")
@@ -691,7 +701,7 @@ function contextMenuItems(
           : undefined),
     },
     {
-      label: 'Center layer in selection',
+      label: 'Center Layer in Selection',
       action: 'center-layer-selection',
       disabled: layer.type !== 'raster' || layer.locked || !hasSelection,
       disabledReason: !hasSelection
@@ -705,10 +715,10 @@ function contextMenuItems(
       action: layerAnchorAction('selection', option.anchor),
       disabled: Boolean(selectionLayerAnchorDisabledReason),
       disabledReason: selectionLayerAnchorDisabledReason,
-      label: 'Snap layer to selection ' + option.label,
+      label: 'Snap Layer to Selection ' + anchorTitle(option.label),
     })),
     {
-      label: 'Center text in canvas',
+      label: 'Center Text in Canvas',
       action: 'center-text',
       disabled: !layer.text || layer.locked,
       disabledReason: !layer.text
@@ -718,7 +728,7 @@ function contextMenuItems(
           : undefined,
     },
     {
-      label: 'Fit text to canvas width',
+      label: 'Fit Text to Canvas Width',
       action: 'fit-text-canvas',
       disabled: !layer.text || layer.locked,
       disabledReason: !layer.text
@@ -728,7 +738,7 @@ function contextMenuItems(
           : undefined,
     },
     {
-      label: 'Fit text to canvas',
+      label: 'Fit Text to Canvas',
       action: 'fit-text-bounds',
       disabled: !layer.text || layer.locked,
       disabledReason: !layer.text
@@ -738,31 +748,31 @@ function contextMenuItems(
           : undefined,
     },
     {
-      label: 'Copy text content',
+      label: 'Copy Text Content',
       action: 'copy-text-content',
       disabled: !layer.text,
       disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
     },
     {
-      label: 'Copy text CSS',
+      label: 'Copy Text CSS',
       action: 'copy-text-css',
       disabled: !layer.text,
       disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
     },
     {
-      label: 'Copy text HTML',
+      label: 'Copy Text HTML',
       action: 'copy-text-html',
       disabled: !layer.text,
       disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
     },
     {
-      label: 'Copy text HTML and CSS',
+      label: 'Copy Text HTML and CSS',
       action: 'copy-text-html-css',
       disabled: !layer.text,
       disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
     },
     {
-      label: 'Copy text SVG',
+      label: 'Copy Text SVG',
       action: 'copy-text-svg',
       disabled: !layer.text,
       disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
@@ -817,19 +827,19 @@ function contextMenuItems(
     { label: 'Show Mask Alone', action: 'mask-alone', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
     { label: 'Show Mask Overlay', action: 'mask-overlay', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
     {
-      label: layer.maskEnabled ? 'Disable mask' : 'Enable mask',
+      label: layer.maskEnabled ? 'Disable Mask' : 'Enable Mask',
       action: 'mask-toggle',
       disabled: !layer.hasMask,
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : undefined,
     },
     {
-      label: 'Apply mask',
+      label: 'Apply Mask',
       action: 'mask-apply',
       disabled: maskApplyDisabledReason !== undefined,
       disabledReason: maskApplyDisabledReason,
     },
     {
-      label: 'Delete mask',
+      label: 'Delete Mask',
       action: 'mask-delete',
       disabled: !layer.hasMask,
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : undefined,
@@ -1567,6 +1577,11 @@ export function LayersPanel() {
 
   const focusLayerRow = (layerId: string) => {
     window.requestAnimationFrame(() => {
+      // A double-click's first press schedules this; by the frame, the second
+      // press may have opened the rename field. Taking focus then would close
+      // the rename and send the typed name to tool shortcuts.
+      const focused = globalThis.document.activeElement;
+      if (focused instanceof HTMLInputElement && focused.closest('[data-layer-id]') && layerListRef.current?.contains(focused)) return;
       const row = [...(layerListRef.current?.querySelectorAll<HTMLElement>('[data-layer-id]') ?? [])]
         .find((candidate) => candidate.dataset.layerId === layerId);
       row?.focus();
@@ -1862,6 +1877,47 @@ export function LayersPanel() {
     setRenamingLayerId(null);
     renameValueRef.current = '';
   };
+  // A double-click on a layer name belongs to the name it started on. The first
+  // press selects that layer, and selecting can reflow the dock under a still
+  // pointer (the mask hint above the list, a taller Inspector, the active row
+  // scrolled into view), so the second press may land on another row or on the
+  // footer's Delete button, and the native dblclick never reaches the name.
+  // The name records its press; a second press at the same spot within the
+  // double-click window starts rename on that layer instead and swallows the
+  // rest of the gesture. Rows that do not reflow still get `onDoubleClick`.
+  const namePressRef = useRef<{ at: number; layerId: string; x: number; y: number } | null>(null);
+  const startRenameByIdRef = useRef<(layerId: string) => void>(() => undefined);
+  startRenameByIdRef.current = (layerId: string) => {
+    const layer = findLayerById(useEditorStore.getState().document?.layers, layerId);
+    if (layer) startRename(layer);
+  };
+  useEffect(() => {
+    let swallowUntil = 0;
+    const onPointerDown = (event: PointerEvent) => {
+      const press = namePressRef.current;
+      namePressRef.current = null;
+      if (!press || event.button !== 0 || performance.now() - press.at > NAME_DOUBLE_PRESS_MS
+        || Math.abs((event.clientX || 0) - press.x) > NAME_DOUBLE_PRESS_SLOP_PX
+        || Math.abs((event.clientY || 0) - press.y) > NAME_DOUBLE_PRESS_SLOP_PX) return;
+      event.preventDefault();
+      event.stopPropagation();
+      swallowUntil = performance.now() + NAME_DOUBLE_PRESS_MS;
+      startRenameByIdRef.current(press.layerId);
+    };
+    const swallow = (event: Event) => {
+      if (swallowUntil === 0) return;
+      if (performance.now() > swallowUntil) { swallowUntil = 0; return; }
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type === 'dblclick') swallowUntil = 0;
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    for (const type of ['mousedown', 'mouseup', 'click', 'dblclick'] as const) window.addEventListener(type, swallow, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      for (const type of ['mousedown', 'mouseup', 'click', 'dblclick'] as const) window.removeEventListener(type, swallow, true);
+    };
+  }, []);
   const closeDeleteConfirmation = () => {
     deleteConfirmationOwnerRef.current = null;
     setDeleteLayerId(null);
@@ -2192,6 +2248,11 @@ export function LayersPanel() {
       }
     },
     onRenameStart: (layer: Layer) => startRename(layer),
+    onNamePointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
+      // Shift/Cmd/Ctrl presses extend the selection; they never start a rename.
+      namePressRef.current = event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey ? null
+        : { at: performance.now(), layerId: layer.id, x: event.clientX || 0, y: event.clientY || 0 };
+    },
     onRenameValueChange: (value: string) => { renameValueRef.current = value; },
     onSelect: (layer: Layer, event: MouseEvent<HTMLElement>) => { useMaskViewStore.getState().clear(); selectLayerFromPointer(layer.id, event); },
     onSelectPixels: (layer: Layer) => { useMaskViewStore.getState().clear(); activateLayerForAction(layer.id); },
@@ -2225,7 +2286,7 @@ export function LayersPanel() {
   } : null), [document, hasSelection, rowHandlers, selectionCount, selectedLayerIdSet]);
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
+    <div className="relative flex h-full min-h-0 flex-col gap-1 p-2" data-testid="drive-layers-panel" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
       {/* `shrink-0`: a short panel body scrolls to this strip; the column must not crush it to a rule. */}
       <div className="relative shrink-0" data-selected-layer-strip="true">
         <div className={clsx('grid items-center gap-2', headerActions ? 'grid-cols-[minmax(0,1fr)_104px]' : 'grid-cols-[minmax(0,1fr)_104px_auto]')}>
@@ -2772,7 +2833,7 @@ export function LayersPanel() {
       */}
       <div className={clsx('sticky bottom-0 z-10 mt-auto flex items-center justify-between border-t border-border pt-1', headerActions ? 'bg-panel' : 'bg-app')}>
         <div className="flex items-center gap-1">
-          <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} tooltip={tooltipWithShortcut(addLayerMeta.tooltip, SHORTCUTS.newLayer, Boolean(document))} />
+          <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} testId="drive-layers-add" tooltip={tooltipWithShortcut(addLayerMeta.tooltip, SHORTCUTS.newLayer, Boolean(document))} />
           <DropdownMenu.Root onOpenChange={groupingWorkflow.onMenuOpenChange} open={groupingWorkflow.menuOpen}>
             {document ? <Tooltip content={LAYER_GROUPING_WORKFLOW_COPY.tooltip}>
               <DropdownMenu.Trigger asChild>
@@ -3039,6 +3100,7 @@ interface LayerRowHandlers {
   onRenameCommit: (layerId: string) => void;
   onRenameKeyDown: (layer: Layer, event: KeyboardEvent<HTMLInputElement>) => void;
   onRenameStart: (layer: Layer) => void;
+  onNamePointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
   onRenameValueChange: (value: string) => void;
   onSelect: (layer: Layer, event: MouseEvent<HTMLElement>) => void;
   onSelectPixels: (layer: Layer) => void;
@@ -3346,6 +3408,7 @@ const LayerRow = memo(function LayerRow({
                       event.stopPropagation();
                       handlers.onRenameStart(layer);
                     }}
+                    onPointerDown={(event) => handlers.onNamePointerDown(layer, event)}
                     onKeyDown={(event) => {
                       if (event.key === 'F2') {
                         event.preventDefault();
@@ -3481,12 +3544,14 @@ interface PanelButtonProps {
   icon: typeof Plus;
   label: string;
   onClick: () => void;
+  /** A stable hook for the page driver; an attribute only. */
+  testId?: string;
   tooltip?: string;
 }
 
-function PanelButton({ disabled = false, icon: Icon, label, onClick, tooltip }: PanelButtonProps) {
+function PanelButton({ disabled = false, icon: Icon, label, onClick, testId, tooltip }: PanelButtonProps) {
   return (
-    <TooltipIconButton disabled={disabled} label={label} onClick={onClick} side="bottom" size="sm" tooltip={tooltip ?? label}>
+    <TooltipIconButton data-testid={testId} disabled={disabled} label={label} onClick={onClick} side="bottom" size="sm" tooltip={tooltip ?? label}>
       <Icon aria-hidden="true" className="h-4 w-4" />
     </TooltipIconButton>
   );

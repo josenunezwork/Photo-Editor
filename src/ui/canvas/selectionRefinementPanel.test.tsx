@@ -1,0 +1,57 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
+import type { RefinementKind } from '@/lib/selection/refinementMask';
+import { SELECTION_REFINEMENT_COPY as COPY } from './selectionRefinementCopy';
+import { SelectionRefinementPanel } from './selection-refinement-lazy/SelectionRefinementPanel';
+
+vi.mock('./selection-refinement-lazy/SelectionRefinementPreview', () => ({ SelectionRefinementPreview: () => null }));
+afterEach(cleanup);
+
+function renderPanel(kind: RefinementKind, radius: number, extra: Partial<SelectionRefinementView> = {}) {
+  const workflow = { change: vi.fn(), apply: vi.fn(), review: vi.fn(), save: vi.fn(), mode: vi.fn() } as unknown as SelectionRefinementWorkflow;
+  const view = {
+    id: 1, token: {}, decision: {}, kind, radii: { edge: 8, feather: 8, grow: 2, shrink: 2, border: 2, smooth: 2, [kind]: radius },
+    source: null, preview: {}, previewBusy: false, applied: false, mode: 'overlay', name: 'Photo', width: 12, height: 10,
+    bounds: { x: 1, y: 1, w: 7, h: 6 }, feather: 0, hasSelection: true, ready: true, message: null, ...extra,
+  } as unknown as SelectionRefinementView;
+  render(<SelectionRefinementPanel workflow={workflow} view={view} />);
+  return workflow;
+}
+
+describe('Refine Selection panel', () => {
+  for (const kind of ['grow', 'shrink', 'feather', 'border', 'smooth'] as const) {
+    it(`${kind} at 0 px turns Apply off with a visible reason and never applies`, () => {
+      const workflow = renderPanel(kind, 0);
+      const apply = screen.getByRole('button', { name: COPY.apply }) as HTMLButtonElement;
+      expect(apply.disabled).toBe(true);
+      const reason = screen.getByText(COPY.zeroRadius);
+      expect(apply.getAttribute('aria-describedby')).toBe(reason.id);
+      fireEvent.click(apply);
+      expect(workflow.apply).not.toHaveBeenCalled();
+    });
+  }
+  it('keeps Apply on above 0 px and for Refine Edge at 0 px', () => {
+    renderPanel('grow', 1);
+    expect((screen.getByRole('button', { name: COPY.apply }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(COPY.zeroRadius)).toBeNull();
+    cleanup();
+    renderPanel('edge', 0);
+    expect((screen.getByRole('button', { name: COPY.apply }) as HTMLButtonElement).disabled).toBe(false);
+  });
+  it('keeps Preview Again on after an apply at 0 px', () => {
+    renderPanel('grow', 0, { applied: true });
+    expect((screen.getByRole('button', { name: COPY.previewAgain }) as HTMLButtonElement).disabled).toBe(false);
+  });
+  it('marks only the chosen adjustment, with the pressed style the theme honours', () => {
+    renderPanel('shrink', 2);
+    const group = screen.getByRole('group', { name: COPY.operation });
+    const pressed = Array.from(group.querySelectorAll('button[aria-pressed="true"]'));
+    expect(pressed.map((node) => node.textContent)).toEqual([COPY.operations.shrink]);
+    for (const node of group.querySelectorAll('button')) {
+      expect(node.className).toContain('aria-pressed:border-accent');
+      expect(node.className).toContain('aria-pressed:bg-accent-surface');
+    }
+  });
+});

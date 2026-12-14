@@ -10,6 +10,8 @@ import type { MatchColorReference, MatchColorReview } from '@/ui/canvas/hooks/ma
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
+const KEEP_REASON_ID = 'match-color-keep-reason';
+
 interface Props {
   review: MatchColorReview;
   sample: (review: MatchColorReview, reference: MatchColorReference, signal: AbortSignal) => Promise<{ target: ColorImage; reference: ColorImage } | null>;
@@ -93,6 +95,8 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
   }, [asset, ownerToken, preview, review, strength]);
 
   const canKeep = Boolean(selected && asset && asset === shown?.asset && strength === shown.strength && strength > 0);
+  const keepReason = feedback || canKeep ? '' : !selected ? COPY.keepNeedsReference : strength === 0 ? COPY.keepZeroStrength : '';
+  const statusText = feedback || keepReason;
   function keepMatch() {
     if (!selected || !asset || !canKeep) return;
     if (keep(review, selected, asset, strength / 100)) close();
@@ -111,7 +115,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
       footer={
         <>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} type="button">{COPY.cancel}</button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!canKeep} onClick={keepMatch} type="button">{COPY.keep}</button>
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!canKeep} aria-describedby={keepReason ? KEEP_REASON_ID : undefined} onClick={keepMatch} type="button">{COPY.keep}</button>
         </>
       }
     >
@@ -156,7 +160,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
             }}
           />
         </label>
-        {feedback && <p role="status" className="text-secondary">{feedback}</p>}
+        {statusText && <p id={feedback ? undefined : KEEP_REASON_ID} role="status" className="text-secondary">{statusText}</p>}
       </div>
     </Dialog>
   );

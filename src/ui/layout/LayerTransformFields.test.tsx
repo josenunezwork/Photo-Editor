@@ -257,3 +257,51 @@ it('says the layer changed when another edit wins mid-typing, and a valid commit
   expect(activeLayerOf(useEditorStore.getState().document)?.size.w).toBe(200);
   expect(status()).toBe('');
 });
+
+it('marks a refused size field invalid, points it at the reason, and puts the real value back', () => {
+  fields(true);
+  const width = screen.getByRole('spinbutton', { name: copy.width }) as HTMLInputElement;
+  expect(width.getAttribute('aria-invalid')).toBeNull();
+  expectRefused(copy.width, '0', 'Width must be at least 1 px.');
+  const refused = screen.getByRole('spinbutton', { name: copy.width });
+  expect(refused.getAttribute('aria-invalid')).toBe('true');
+  expect(refused.getAttribute('aria-describedby')).toBe(screen.getByRole('status').id);
+  expect((refused as HTMLInputElement).value).toBe('100');
+  const scale = screen.getByRole('spinbutton', { name: copy.scalePercent }) as HTMLInputElement;
+  expectRefused(copy.scalePercent, '0', copy.belowMin(copy.scaleName, 1.3, '%'));
+  expect(scale.value).toBe('100');
+  expect(scale.getAttribute('aria-invalid')).toBe('true');
+  expect(screen.getByRole('spinbutton', { name: copy.width }).getAttribute('aria-invalid')).toBeNull();
+});
+
+it('re-syncs the size fields and clears the reason after undo and redo', () => {
+  fields(true);
+  enter(copy.width, '200');
+  const width = () => (screen.getByRole('spinbutton', { name: copy.width }) as HTMLInputElement).value;
+  const scale = () => (screen.getByRole('spinbutton', { name: copy.scalePercent }) as HTMLInputElement).value;
+  expect(width()).toBe('200');
+  expectRefused(copy.width, '0', 'Width must be at least 1 px.');
+  act(() => useEditorStore.getState().undo());
+  expect(width()).toBe('100');
+  expect(scale()).toBe('100');
+  expect(status()).toBe('');
+  expect(screen.getByRole('spinbutton', { name: copy.width }).getAttribute('aria-invalid')).toBeNull();
+  act(() => useEditorStore.getState().redo());
+  expect(width()).toBe('200');
+  expect(scale()).toBe('200');
+});
+
+it('accepts an Inspector angle modulo 360 and shows the normalised value', () => {
+  fields();
+  enter(copy.angle, '400');
+  const layer = activeLayerOf(useEditorStore.getState().document)!;
+  expect(layer.rotation * 180 / Math.PI).toBeCloseTo(40);
+  expect((screen.getByRole('spinbutton', { name: copy.angle }) as HTMLInputElement).value).toBe('40');
+  enter(copy.angle, '-200');
+  expect((screen.getByRole('spinbutton', { name: copy.angle }) as HTMLInputElement).value).toBe('160');
+});
+
+it('normalises degrees into (-180, 180]', async () => {
+  const { normalizedDegrees } = await import('./LayerTransformFields');
+  expect([400, 360, 180, 181, -180, -30, 720.5, Number.NaN].map(normalizedDegrees)).toEqual([40, 0, 180, -179, 180, -30, 0.5, 0]);
+});

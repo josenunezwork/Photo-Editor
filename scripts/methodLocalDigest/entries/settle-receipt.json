@@ -1,14 +1,15 @@
 {
-  "base": "8f598e456dc06425bf9682794869f131271dad654f6c426d27c9a631bd16eadd",
-  "accepted": "35e482d4177721ddd9c9c61461d0cb13b7ae9253d93c1efed234d473fc978340",
+  "base": "c2fa822ce940e2ce6f723aba58b913aa8a76ff07042c125a41613a849b20c3d9",
+  "accepted": "7f7fbb6c3701542df0929bb4ad9e4994e398534884ebe369da68aa479ad8e8f4",
   "declarations": [
     {
-      "lane": "rec-perfrole",
+      "lane": "rec-clirole",
       "files": [
-        "src/lib/automation/generalImage/catalogueLayerRunner.ts"
+        "scripts/catalogue/methodRun.ts",
+        "scripts/catalogue/roleProgramCatalogue.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Pass workingEdge: 1024 to buildAtlas whenever a photo exceeds GENERAL_IMAGE_LIMITS.maxPixels (4.19 MP) in non-strict runRoleProgramPhoto and summarizeRoleProgramToneSet: photos > 4.19 MP now get a grounded subject mask instead of an empty atlas or whole-frame tone exposure (outputs, digests, and holds for photos <= 4.19 MP, including <= 4.19 MP photos framed onto > 4.19 MP canvases, are byte-identical)."
+      "kind": "equivalent",
+      "reason": "methodRun.ts only maps a stale-capability error to the existing stale-look message under --layer-program; roleProgramCatalogue.ts only moves held drafts from the output root into needs-check/. Neither changes any pixel, matte, tone, hold decision or recorded proof of a saved Look."
     }
   ],
   "legacyIdentity": []

@@ -42,19 +42,44 @@ export function ConfirmDialog({
   title,
 }: ConfirmDialogProps) {
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
+  const confirmButtonRef = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Hosts keep this mounted and flip `open`, so each opening is a new visit:
+  // reset during render (not in an effect) so a stale error never paints.
+  const [wasOpen, setWasOpen] = useState(open);
+  const visit = useRef(0);
+  // One confirmation per instance at a time, across visits: a host that closes
+  // and reopens for the same target must not start the action again while the
+  // earlier call is still running, so the new visit opens busy until it settles.
+  const inFlight = useRef(false);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      visit.current += 1;
+      setConfirming(inFlight.current);
+      setError(null);
+    }
+  }
 
   const confirm = async () => {
-    if (confirming) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
+    const thisVisit = visit.current;
     setConfirming(true);
     setError(null);
     try {
       await onConfirm();
-      onOpenChange(false);
+      if (thisVisit === visit.current) onOpenChange(false);
     } catch (error) {
+      if (thisVisit !== visit.current) return;
       setError(error instanceof ConfirmDialogRefusal ? error.message : failureMessage);
+      const button = confirmButtonRef.current;
+      const active = document.activeElement;
+      const dialog = button?.closest('[role="alertdialog"]');
+      if (button && (!active || active === document.body || !dialog?.contains(active))) button.focus();
     } finally {
+      inFlight.current = false;
       setConfirming(false);
     }
   };
@@ -78,8 +103,10 @@ export function ConfirmDialog({
         {error ? <p className="mr-auto rounded border border-danger bg-danger-surface px-2 py-1 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
         <button
           className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-          disabled={confirming}
-          onClick={() => onOpenChange(false)}
+          aria-disabled={confirming}
+          onClick={() => {
+            if (!confirming) onOpenChange(false);
+          }}
           ref={cancelButtonRef}
           type="button"
         >
@@ -87,8 +114,9 @@ export function ConfirmDialog({
         </button>
         <button
           className="focus-ring-danger min-h-11 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
-          disabled={confirming}
+          aria-disabled={confirming}
           onClick={() => void confirm()}
+          ref={confirmButtonRef}
           type="button"
         >
           {confirming ? CONFIRM_DIALOG_BUSY_LABEL : confirmLabel}

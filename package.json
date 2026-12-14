@@ -8,6 +8,7 @@
   },
   "scripts": {
     "photos:judge": "vite-node scripts/photoJudge/cli.ts",
+    "app:drive": "vite-node scripts/drive/cli.ts",
     "catalogue:consistency": "vite-node scripts/catalogue/consistencyCli.ts",
     "catalogue:fix": "vite-node scripts/catalogue/consistencyCli.ts",
     "method": "vite-node scripts/method.ts",

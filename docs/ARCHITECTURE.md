@@ -1673,6 +1673,14 @@ empty scopes. MenuBar holds one bounded scalar search snapshot through a type-on
 importing ranking or navigation runtime. Explicit Resume re-evaluates current commands and preserves
 normal authority/availability checks; no executable callback or synthetic agent command is retained.
 
+### Test-only page driver
+
+`src/driver/` is a small surface for scripted takes (filming, screenshots, hand checks), installed on `window` only in a
+development server or a build made with `VITE_GIMPSHOP_DRIVER=true`, and never with hosted access. `src/driver/driverApi.ts`
+holds the contract and `src/driver/parts/` one module per capability (idle detection, seeding, navigation, photo geometry,
+anchors, still styling). It drives the visible UI and applies no edit; `npm run app:drive` plays scenarios over it. See
+[driving the app](./agents/driving-the-app.md).
+
 ## Tooling And Interaction
 
 Tools are selected in store as ToolId and exposed by the toolbar, keymap, and canvas pointer

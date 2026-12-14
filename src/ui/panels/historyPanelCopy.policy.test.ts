@@ -74,6 +74,10 @@ const TEMPLATE_SAMPLES: Readonly<Record<string, { readonly delegatesStateLabel?:
       historyPanelCopy.historyKindFilterTooltip(true, 'Filter', 2),
     ],
   },
+  historyRecordingStepCount: { sample: () => [historyPanelCopy.historyRecordingStepCount(1), historyPanelCopy.historyRecordingStepCount(2)] },
+  historyRecordingStatusLabel: { sample: () => [historyPanelCopy.historyRecordingStatusLabel(1), historyPanelCopy.historyRecordingStatusLabel(2)] },
+  historyRecordingMergedBadge: { sample: () => [historyPanelCopy.historyRecordingMergedBadge(3)] },
+  historyRecordingMergedSuffix: { sample: () => [historyPanelCopy.historyRecordingMergedSuffix(3)] },
   historyRecordingElsewhereLabel: { sample: () => [historyPanelCopy.historyRecordingElsewhereLabel('Beach walk')] },
   historyShowRecordingTabLabel: { sample: () => [historyPanelCopy.historyShowRecordingTabLabel('Beach walk')] },
   historySnapshotCreatedToast: { sample: () => [historyPanelCopy.historySnapshotCreatedToast('Sky tone')] },
@@ -240,7 +244,7 @@ describe('the History panel speaks in steps and bookmarks, not engineering words
   });
 
   it('uses sentence case for panel controls and dialogs, and names comparison clearly', () => {
-    expect(HISTORY_BOOKMARKS_HEADING).toBe('History bookmarks');
+    expect(HISTORY_BOOKMARKS_HEADING).toBe('Bookmarks');
     expect(HISTORY_FIND_LABEL).toBe('Find in history');
     expect(HISTORY_SNAPSHOT_SHOW_STATE_LABEL).toBe('Show step in timeline');
     expect(HISTORY_SNAPSHOT_STATE_LABEL).toBe('Step to name');

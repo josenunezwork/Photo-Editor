@@ -656,3 +656,124 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
     tooltip: savedLabel + ' and ' + recentLabel,
   };
 }
+
+/** The Pro dock's lower group, top to bottom. Automation keeps its own collapse state. */
+export const PRO_PANEL_DOCK_LOWER_PANEL_IDS = ['properties', 'automation', 'scopes', 'navigator', 'channels', 'project'] as const;
+export type ProPanelDockLowerPanelId = (typeof PRO_PANEL_DOCK_LOWER_PANEL_IDS)[number];
+
+export function isProPanelDockLowerPanelId(value: unknown): value is ProPanelDockLowerPanelId {
+  return typeof value === 'string' && (PRO_PANEL_DOCK_LOWER_PANEL_IDS as readonly string[]).includes(value);
+}
+
+/**
+ * The height, header included, at which each lower panel shows its first content block: the
+ * Inspector's first section, one scope, the minimap, the composite and three channel rows, the
+ * first recipes or projects. A panel just opened is never given less.
+ */
+export const PRO_PANEL_DOCK_USABLE_PX: Record<ProPanelDockLowerPanelId, number> = {
+  properties: PRO_PANEL_DOCK_PANEL_HEADER_PX + 160,
+  automation: PRO_PANEL_DOCK_PANEL_HEADER_PX + 144,
+  scopes: PRO_PANEL_DOCK_PANEL_HEADER_PX + 168,
+  navigator: PRO_PANEL_DOCK_PANEL_HEADER_PX + 160,
+  channels: PRO_PANEL_DOCK_PANEL_HEADER_PX + 168,
+  project: PRO_PANEL_DOCK_PANEL_HEADER_PX + 144,
+};
+
+export interface ProPanelDockRoomPanel {
+  id: ProPanelDockLowerPanelId;
+  open: boolean;
+  /** Header plus the measured height of its content, when known; a panel never asks for more. */
+  natural?: number;
+}
+
+export interface ProPanelDockRoomInput {
+  /** The lower group's height before anything is taken from the stack above it. */
+  groupHeight: number;
+  /** Pixels the Layers stack holds above its own minimum; 0 under a divider the person placed. */
+  stackSlack: number;
+  /** Every lower panel, in dock order. */
+  panels: readonly ProPanelDockRoomPanel[];
+  /** The panel just opened or revealed. */
+  focus: ProPanelDockLowerPanelId | null;
+}
+
+export interface ProPanelDockRoom {
+  /** Height, header included, for each panel left open. */
+  heights: Partial<Record<ProPanelDockLowerPanelId, number>>;
+  /** Pixels the stack gives up for the lower group. */
+  stackGive: number;
+  /** Open panels collapsed to their headers to make room, lowest first. */
+  collapse: ProPanelDockLowerPanelId[];
+  /** Whether every open panel fits without scrolling the group. */
+  fits: boolean;
+}
+
+/**
+ * Room for the panel just opened in the Pro dock's lower group. The opened panel gets its usable
+ * height; the room comes from whichever other panel (or the Layers stack) holds the most above its
+ * floor, then by collapsing the lowest other open panel to its header. The opened panel and the
+ * Inspector are never collapsed, and the opened panel is never the one squeezed. Collapsed headers
+ * below the last open panel may scroll out of view. Spare height goes to the Inspector, as before.
+ * Returns null without a focus, so a dock where nothing was just opened keeps its current layout.
+ */
+export function proPanelDockRoom(input: ProPanelDockRoomInput): ProPanelDockRoom | null {
+  const { focus } = input;
+  const groupHeight = Math.max(0, Math.round(input.groupHeight));
+  const stackSlack = Math.max(0, Math.round(input.stackSlack));
+  if (!focus || !input.panels.some(panel => panel.id === focus && panel.open)) return null;
+  const header = PRO_PANEL_DOCK_PANEL_HEADER_PX;
+  const order = input.panels.map(panel => panel.id);
+  const wants: Partial<Record<ProPanelDockLowerPanelId, number>> = {};
+  const floors: Partial<Record<ProPanelDockLowerPanelId, number>> = {};
+  for (const panel of input.panels) {
+    if (!panel.open) continue;
+    const natural = panel.natural !== undefined && Number.isFinite(panel.natural)
+      ? Math.max(header, Math.round(panel.natural))
+      : Number.POSITIVE_INFINITY;
+    const want = Math.min(PRO_PANEL_DOCK_USABLE_PX[panel.id], natural);
+    wants[panel.id] = want;
+    floors[panel.id] = panel.id === focus ? want : Math.min(want, PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX);
+  }
+  const open = new Set(input.panels.filter(panel => panel.open).map(panel => panel.id));
+  const collapse: ProPanelDockLowerPanelId[] = [];
+  // Squeeze the current open set; when even that leaves a deficit, collapse the lowest other
+  // panel and start over, so a panel squeezed for a neighbour that then closed gets its room back.
+  for (;;) {
+    const heights: Partial<Record<ProPanelDockLowerPanelId, number>> = {};
+    for (const id of open) heights[id] = wants[id];
+    let last = -1;
+    order.forEach((id, index) => { if (open.has(id)) last = index; });
+    const used = order.slice(0, last + 1).reduce((sum, id) => sum + (open.has(id) ? heights[id] ?? 0 : header), 0);
+    let stackGive = 0;
+    let deficit = used - groupHeight;
+    while (deficit > 0) {
+      let best = null as ProPanelDockLowerPanelId | null;
+      let bestSlack = 0;
+      for (const id of order) {
+        if (!open.has(id) || id === focus) continue;
+        const slack = (heights[id] ?? 0) - (floors[id] ?? 0);
+        if (slack > bestSlack) { best = id; bestSlack = slack; }
+      }
+      const stackLeft = stackSlack - stackGive;
+      if (stackLeft <= 0 && !best) break;
+      const take = Math.min(deficit, Math.max(stackLeft, bestSlack));
+      if (stackLeft > bestSlack) stackGive += take;
+      else if (best) heights[best] = (heights[best] ?? 0) - take;
+      deficit -= take;
+    }
+    if (deficit > 0) {
+      const lowest = [...order].reverse().find(id => open.has(id) && id !== focus && id !== 'properties');
+      if (lowest) {
+        open.delete(lowest);
+        collapse.push(lowest);
+        continue;
+      }
+    }
+    if (deficit < 0) {
+      // Spare height: the Inspector fills it, else the opened panel does.
+      const filler = open.has('properties') ? 'properties' : focus;
+      heights[filler] = (heights[filler] ?? 0) - deficit;
+    }
+    return { heights, stackGive, collapse, fits: deficit <= 0 };
+  }
+}

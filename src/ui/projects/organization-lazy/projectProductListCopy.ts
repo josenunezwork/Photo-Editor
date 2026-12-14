@@ -7,7 +7,6 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_PRODUCT_LIST_COPY = Object.freeze({
   menuLabel: 'Match to a Product List…',
-  menuDetail: 'Match photos to SKUs and titles from a shop CSV on this device',
   needsPhotos: 'Add photos before matching a product list',
   title: 'Match to a Product List',
   description:
@@ -46,6 +45,7 @@ export const PROJECT_PRODUCT_LIST_COPY = Object.freeze({
   undoneNotice: 'Restored earlier product details.',
   nothingToUndo: 'Nothing to undo: those photos changed since.',
   saveConflict: 'This project changed. Reopen Match to a Product List to check again.',
+  alreadySaved: 'These photos already have these product details.',
   saveFailed: 'Could not save the matched product details.',
   undoFailed: 'Could not undo the product details change.',
   undo: 'Undo',

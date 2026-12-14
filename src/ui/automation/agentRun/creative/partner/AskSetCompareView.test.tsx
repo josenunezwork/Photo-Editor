@@ -67,4 +67,21 @@ describe('AskSetCompareView', () => {
     await screen.findByText(COPY.consistent(3), { exact: false });
     expect(new Set(measure.mock.calls.map(call => call[0])).size).toBe(3);
   });
+
+  it('marks drafts that could not be read, and names them in the summary', async () => {
+    const measure = vi.fn(async (url: string) => (url === 'blob:after-2' || url === 'blob:after-4' ? null : onWhite(0.7)));
+    const mounted = render(<AskSetCompareView tiles={[1, 2, 3, 4, 5].map(n => tile(n))} disabled={false} onInspect={vi.fn()} measure={measure} />);
+    await screen.findByText(COPY.consistent(3), { exact: false });
+    expect(screen.getByRole('status').textContent).toContain(COPY.unreadable(2).trim());
+    expect(screen.getAllByText(COPY.couldntRead)).toHaveLength(2);
+    expect(mounted.container.querySelector('[data-ask-set-compare-cell="2"]')!.textContent).toContain(COPY.couldntRead);
+    expect(mounted.container.querySelector('[data-ask-set-compare-cell="1"]')!.textContent).not.toContain(COPY.couldntRead);
+  });
+
+  it('says none could be read when every measurement fails', async () => {
+    const measure = vi.fn(async (_url: string) => null);
+    render(<AskSetCompareView tiles={[1, 2, 3, 4].map(n => tile(n))} disabled={false} onInspect={vi.fn()} measure={measure} />);
+    await screen.findByText(COPY.noneReadable);
+    expect(screen.queryByText(COPY.tooFew, { exact: false })).toBeNull();
+  });
 });

@@ -29,3 +29,11 @@ describe('export failure copy', () => {
     expect(EXPORT_DELIVERY_COPY.stalled).toContain('stopped responding');
   });
 });
+
+describe('export count summary', () => {
+  it('says Downloaded, plainly', async () => {
+    const { exportBatchSavedSummary } = await import('./exportBatchCopy');
+    expect(exportBatchSavedSummary(1, 1)).toBe('Downloaded 1 file.');
+    expect(exportBatchSavedSummary(3, 8)).toBe('Downloaded 3 of 8 files.');
+  });
+});

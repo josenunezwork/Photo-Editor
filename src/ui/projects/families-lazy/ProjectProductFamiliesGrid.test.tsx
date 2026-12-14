@@ -314,6 +314,72 @@ it('persists Not This Product from the tile menu, reaches Move to… by keyboard
   expect(outerDropSpy).not.toHaveBeenCalled();
 });
 
+it('ignores a drop of an already-ungrouped photo on Not grouped, but still ungroups a grouped photo dropped there', async () => {
+  const doorSilver = makePhoto('d1', '01-custom-door-engraving-silver.jpg');
+  const doorGreen = makePhoto('d2', '28-custom-door-engraving-green.jpg');
+  const doorBlack = makePhoto('d3', '31-custom-door-engraving-black.jpg');
+  const lockerGray = makePhoto('l1', '01-61362GY-A_f1.jpg', 320, 320);
+  const lockerTan = makePhoto('l2', '02-62362TN-A_f.jpg', 320, 320);
+  const looseScene = makePhoto('s1', '67-band-room-installation.jpg', 1800, 1200);
+  const photos = [doorSilver, doorGreen, doorBlack, lockerGray, lockerTan, looseScene];
+  const consistentShape = makeShape(0.75, 0.5);
+  vi.mocked(cachedProductShape).mockReturnValue(undefined);
+  vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map(photos.map(photo => [photo.id, photo.id === 's1' ? null : consistentShape])));
+  setDocumentProductFamilyMock.mockClear();
+
+  render(
+    <ProjectProductFamiliesGrid
+      methodsRefusal={null}
+      onActivatePhoto={vi.fn()}
+      onMakeFamilyConsistent={vi.fn()}
+      onOpenPhoto={vi.fn()}
+      onQuickLookPhoto={vi.fn()}
+      onRenamePhoto={vi.fn()}
+      onToggleCheckPhoto={vi.fn()}
+      photos={photos}
+      projectId="proj"
+      selectedIds={new Set()}
+      selectionMode={false}
+      square={true}
+      tileSize={{ width: 168, height: 168 }}
+      working={false}
+    />,
+  );
+
+  await waitFor(() => {
+    expect(document.querySelector('[data-product-family-loose="true"] [data-product-family-tile="s1"]')).not.toBeNull();
+  });
+  const looseSection = document.querySelector<HTMLElement>('[data-product-family-loose="true"]')!;
+  const makeTransfer = () => {
+    const store = new Map<string, string>();
+    return {
+      effectAllowed: 'all',
+      dropEffect: 'move',
+      get types() { return [...store.keys()]; },
+      setData: (type: string, value: string) => { store.set(type, value); },
+      getData: (type: string) => store.get(type) ?? '',
+    };
+  };
+
+  const looseTile = document.querySelector<HTMLElement>('[data-product-family-tile="s1"]')!;
+  const looseTransfer = makeTransfer();
+  fireEvent.dragStart(looseTile, { dataTransfer: looseTransfer });
+  fireEvent.dragOver(looseSection, { dataTransfer: looseTransfer });
+  fireEvent.drop(looseSection, { dataTransfer: looseTransfer });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+  expect(screen.queryByText(/grouping updated/i)).toBeNull();
+
+  const groupedTile = document.querySelector<HTMLElement>('[data-product-family-tile="d1"]')!;
+  const groupedTransfer = makeTransfer();
+  fireEvent.dragStart(groupedTile, { dataTransfer: groupedTransfer });
+  fireEvent.dragOver(looseSection, { dataTransfer: groupedTransfer });
+  fireEvent.drop(looseSection, { dataTransfer: groupedTransfer });
+  await waitFor(() => {
+    expect(setDocumentProductFamilyMock).toHaveBeenCalledWith('proj', 'd1', { kind: 'loose' });
+  });
+});
+
 it('reserves the uniform two-line SKU footer slot across grouped tiles when matched product metadata is present', async () => {
   const matchedLocker: LibraryDocumentRef = {
     ...makePhoto('l1', '01-61362GY-A_f1.jpg', 1000, 1000),
