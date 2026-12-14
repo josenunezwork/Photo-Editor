@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ae1202f41ba97bdfa80a971d4ff20c535dfe3d87",
-  "editorRevision": "ae1202f41ba97bdfa80a971d4ff20c535dfe3d87",
+  "qualifiedBase": "c3c0a2b809e28827eebed320caa0d53e2cc4bdca",
+  "editorRevision": "c3c0a2b809e28827eebed320caa0d53e2cc4bdca",
   "files": [
     {
       "path": "index.html",
@@ -11821,8 +11821,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx",
-      "sha256": "95573dfca217f2595d07fc9d29083de841ec608675b53d0519c6861f6020a03f",
-      "bytes": 25261
+      "sha256": "2e16495e0248ee8cf16223de28c1fc56fc261f6531ca64a9c90165ad21c68007",
+      "bytes": 26237
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx",
@@ -12096,8 +12096,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetCopy.ts",
-      "sha256": "f508d09a5d15bbf41dcf6016cbc195a77c917e353b6c9894b88f7be71f29cde7",
-      "bytes": 22745
+      "sha256": "826abac9c14f1a3f3cab61bff0c9adc01d37fec423a23de0d772dca5d29e8d97",
+      "bytes": 23213
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetEngineCanvas.ts",
