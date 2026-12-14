@@ -18,7 +18,7 @@ import {
   assertMergeInputs,
   blendImagesByWeightMaps,
   laplacian3x3,
-  lumaPlane,
+  visibleLumaPlane,
 } from './imagePyramid';
 import type { RgbaImage } from './rgbaImage';
 
@@ -39,7 +39,7 @@ export const FUSION_WELL_EXPOSED_SIGMA = 0.2;
 export function exposureFusionWeights(image: RgbaImage): Float32Array {
   const { width, height, data } = image;
   const pixelCount = width * height;
-  const contrast = laplacian3x3(lumaPlane(image)).data;
+  const contrast = laplacian3x3(visibleLumaPlane(image)).data;
   const weights = new Float32Array(pixelCount);
   const wellExposedDenominator = 2 * FUSION_WELL_EXPOSED_SIGMA * FUSION_WELL_EXPOSED_SIGMA;
 
