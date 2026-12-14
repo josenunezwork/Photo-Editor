@@ -7,7 +7,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, Brush as AskBrushIcon, ChevronDown, Copy, GripVertical, Image, Italic, MousePointerClick, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { clsx } from 'clsx';
 
-import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
+import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, HEAL_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { CropSessionOptions } from './CropSessionOptions';
 import { CROP_PRESETS } from '@/tools/cropPresets';
@@ -729,7 +729,7 @@ export function ToolOptionsBar() {
           ) : (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? group('paint-hardness',
             <FixedBehaviorPill behavior={toolOptionsBarCopy.tipEdgePill} />,
           ) : group('paint-hardness',
-            <SliderField {...toolSliderMeta('brush-hardness')} value={options.brushHardness} onChange={(brushHardness) => updateToolOptions({ brushHardness })} />,
+            <SliderField {...toolSliderMeta('brush-hardness')} value={activeTool === 'heal' ? healEffectiveHardness(options.brushHardness, options.healAutomatic === true) : options.brushHardness} {...(activeTool === 'heal' ? { max: HEAL_HARDNESS_MAX, min: options.healAutomatic === true ? HEAL_HARDNESS_MIN_AUTOMATIC : 0 } : {})} onChange={(brushHardness) => updateToolOptions({ brushHardness })} />,
           )}
           {activeTool !== 'smudge' ? group('paint-opacity', <SliderField {...toolSliderMeta('brush-opacity')} value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />) : null}
           {activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow', <SliderField {...toolSliderMeta('brush-flow')} value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />) : null}

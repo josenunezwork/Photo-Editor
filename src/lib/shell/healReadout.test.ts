@@ -5,9 +5,12 @@ import { SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_RADIUS } from '@/tools/pa
 import {
   HEAL_AUTOMATIC_MAX_DIAMETER,
   HEAL_AUTOMATIC_MAX_RADIUS,
+  HEAL_HARDNESS_MAX,
+  HEAL_HARDNESS_MIN_AUTOMATIC,
   HEAL_MAX_DIAMETER,
   HEAL_MAX_RADIUS,
   healEffectiveDiameter,
+  healEffectiveHardness,
   healMaxDiameter,
 } from './healReadout';
 
@@ -36,5 +39,18 @@ describe('healReadout', () => {
   it('names the cap for each mode', () => {
     expect(healMaxDiameter()).toBe(HEAL_MAX_DIAMETER);
     expect(healMaxDiameter(true)).toBe(HEAL_AUTOMATIC_MAX_DIAMETER);
+  });
+
+  it('states the hardness a healing dab actually uses', () => {
+    expect(HEAL_HARDNESS_MIN_AUTOMATIC).toBe(80);
+    expect(HEAL_HARDNESS_MAX).toBe(95);
+    const table: Array<[number, boolean, number]> = [
+      [20, true, 80], [20, false, 20], [80, true, 80], [90, true, 90],
+      [100, true, 95], [100, false, 95], [0, false, 0], [95, false, 95],
+    ];
+    for (const [hardness, automatic, expected] of table) {
+      expect(healEffectiveHardness(hardness, automatic)).toBe(expected);
+    }
+    expect(healEffectiveHardness(50)).toBe(50);
   });
 });
