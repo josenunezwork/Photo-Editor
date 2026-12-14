@@ -49,12 +49,12 @@ import { ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { ASK_HEADER_ICON_CLASS, AskHeader, AskHeaderOptions } from './AskHeader';
 import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { askRequestParts, askRequestPartStarter } from './askRequestParts';
+import { askRequestParts } from './askRequestParts';
+import { askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, keptEdits } from './askExperienceHelpers';
 import { isOpenEndedStarter, ASK_ENGINE_GLYPH, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askPointRequest, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
 import { askCompoundHandoffs, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
-import { creativeAssignmentRefusalExamplesV1, type CreativeAssignmentExampleScopeV1 } from '@/lib/automation/agent/creativePartner/workingExamples';
 import { AskCropDraftOverlay, AskSquareCropChoice, AskStraightenNudgeControl } from './AskCropDraftOverlay';
 import { findWholePhotoCropV1, orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import type { AskBodyView, AskExperienceHostProps } from './askPresentationTypes';
@@ -84,31 +84,6 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
 function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: CreativeAssignmentInputContextV1 | null): boolean {
   return (a === null && b === null) || assignmentInputContextsMatchV1(a, b);
 }
-
-/**
- * Showcase item 6: a several-part request the quick edits could not read as one is answered by naming its parts and
- * the starting points they match; a chip sends words the quick edits can draft (both at once, or one), never a preset
- * that only shares a word with the request.
- */
-function askPartsOptions(parts: readonly string[]): { question: string; answers: readonly { label: string; words: string }[] } {
-  const matched = parts.map(part => askRequestPartStarter(part, [...ASK_STARTERS, ...ASK_MORE_MOODS]));
-  const starters = [...new Map(matched.filter((starter): starter is AskStarter => starter !== null).map(starter => [starter.id, starter])).values()];
-  const all = starters.length === parts.length;
-  return {
-    question: ASK_COPY.partsQuestion(parts, starters.map(starter => starter.label)),
-    answers: [...all && starters.length > 1 ? [{ label: ASK_COPY.partsBoth(starters.length), words: starters.map(starter => starter.text).join(' and ') }] : [],
-      ...starters.map(starter => ({ label: starter.label, words: starter.text }))],
-  };
-}
-
-/** The refusal's named examples as chips: on-device starters that send the example's own words. */
-const ASK_REFUSAL_EXAMPLE_STARTERS: Readonly<Record<CreativeAssignmentExampleScopeV1, readonly AskStarter[]>> = Object.freeze({
-  'whole-photo': creativeAssignmentRefusalExamplesV1('whole-photo').map(example => Object.freeze({ id: `working-whole-photo-${example.id}`, label: example.label, text: example.text })),
-  area: creativeAssignmentRefusalExamplesV1('area').map(example => Object.freeze({ id: `working-area-${example.id}`, label: example.label, text: example.text })),
-});
-
-/** A graph's edits by their operation instances, which an Undo that restores a Keep as the draft carries over. */
-const keptEdits = (graph: Readonly<{ operations: readonly Readonly<{ instanceId: string }>[] }>) => graph.operations.map(op => op.instanceId).join(' ');
 
 export function AskExperience(props: AskExperienceProps) {
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
