@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cfa3750890ee4a0aed4cb689342cd337abd5cf3e",
-  "editorRevision": "cfa3750890ee4a0aed4cb689342cd337abd5cf3e",
+  "qualifiedBase": "449dbc19b65a1b444f552560aa024e740e191544",
+  "editorRevision": "449dbc19b65a1b444f552560aa024e740e191544",
   "files": [
     {
       "path": "index.html",
@@ -10826,8 +10826,8 @@
     },
     {
       "path": "src/lib/shell/lastAppliedEffect.ts",
-      "sha256": "18dd665a9bc00dee50bb0e7ecdf4550ee5088d0cdfdfc768b465fb563c2f1a61",
-      "bytes": 14570
+      "sha256": "aaa70b2a4b2baa09d02d77c2ce55daeed27826d8eb707cf350b027cdcdc644c6",
+      "bytes": 14656
     },
     {
       "path": "src/lib/shell/lookPhotoAdaptation.ts",
