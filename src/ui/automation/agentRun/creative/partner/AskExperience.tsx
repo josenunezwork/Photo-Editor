@@ -962,7 +962,12 @@ export function AskExperience(props: AskExperienceProps) {
     && (view.presentation === 'exact-draft' || view.presentation === 'progressive-draft');
   // E1-3: the follow-up chips are the next words; the "Try:" line that repeated them is gone.
   const wordsAction = view.actions.steer.enabled && view.inputContext !== null ? 'steer' : 'submit';
-  const wordsSendable = view.actions[wordsAction].enabled && view.inputContext !== null && !composing;
+  // The box's own safety gate: words sent from a chip never go against a photo the column says is stale or a Keep whose
+  // outcome is uncertain. The box's draft-context mismatch is left out, because chips send the view's own context.
+  const wordsUnsafe = !setReviewOpen && (view.sourceStatus !== 'current' || view.publication === 'uncertain');
+  const wordsSendable = view.actions[wordsAction].enabled && view.inputContext !== null && !composing && !wordsUnsafe;
+  // A chip dimmed by that gate points at the stage line, which already says why (askStageCopy).
+  const wordsUnsafeReasonId = wordsUnsafe ? `${id}-stage` : undefined;
   const sendWords = (text: string) => {
     if (!wordsSendable || !view.inputContext) return;
     setSentOnce(true); setSendCount(count => count + 1);
@@ -975,11 +980,14 @@ export function AskExperience(props: AskExperienceProps) {
   const answersWaitId = `${id}-answers-wait`;
   const answersWaitForWords = draft.text.trim().length > 0 && draft.text !== affectedWords;
   const answersWaitShown = answersWaitForWords && !composing && (unboundAdmission || wordsSendable);
+  // An answer that admits the photo meets the box's own condition for admitting it: only an uncertain Keep refuses there.
+  const answersUnsafe = unboundAdmission ? !setReviewOpen && view.publication === 'uncertain' : wordsUnsafe;
   const answerButtons = question ? <><div className="flex flex-wrap gap-2" data-ask-clarification-actions="true">
     {options?.answers.map(answer => <button key={answer.label} type="button" className={ASK_CHIP_CLASS}
-      disabled={composing || !unboundAdmission && !wordsSendable || answersWaitForWords}
-      aria-describedby={answersWaitShown ? answersWaitId : undefined}
+      disabled={composing || answersUnsafe || !unboundAdmission && !wordsSendable || answersWaitForWords}
+      aria-describedby={answersWaitShown ? answersWaitId : answersUnsafe ? `${id}-stage` : undefined}
       onClick={() => {
+        if (answersUnsafe) return;
         cancelAskAreaPendingRequest();
         if (unboundAdmission) {
           setSentOnce(true); setSendCount(count => count + 1);
@@ -1023,7 +1031,7 @@ export function AskExperience(props: AskExperienceProps) {
     {squareChoice ? <AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={sendWords} /> : null}
     {followUpChips.length > 0 ? <div role="group" aria-label={ASK_COPY.followUps} data-ask-follow-ups="true" className="flex flex-wrap gap-2 px-1">
       {followUpChips.map(chip => <button type="button" key={chip.id}
-        className={ASK_CHIP_CLASS} data-ask-follow-up={chip.id} disabled={!wordsSendable}
+        className={ASK_CHIP_CLASS} data-ask-follow-up={chip.id} disabled={!wordsSendable} aria-describedby={wordsUnsafeReasonId}
         onClick={() => sendWords(chip.text)}>{chip.label}</button>)}
     </div> : null}
   </> : null;
@@ -1139,7 +1147,7 @@ export function AskExperience(props: AskExperienceProps) {
     && !(props.canReviewProject && parsePhotoTriageRequest(latestWords) !== null);
   const retryWaiting = !wordsSendable || retriedFor.current === replyRequestKey;
   const outcomeRetry = retryRefused ? <div className="flex flex-wrap gap-2"><button type="button" className={`${ASK_CHIP_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
-    data-ask-outcome-retry="true" aria-disabled={retryWaiting || undefined} onClick={() => {
+    data-ask-outcome-retry="true" aria-disabled={retryWaiting || undefined} aria-describedby={wordsUnsafeReasonId} onClick={() => {
       if (!wordsSendable || retriedFor.current === replyRequestKey) return;
       retriedFor.current = replyRequestKey;
       cancelAskAreaPendingRequest();
@@ -1183,6 +1191,7 @@ export function AskExperience(props: AskExperienceProps) {
   };
   // Ask's review keys (askKeys.ts). Each acts on what is in view at the press: the draft on the photo, the open More
   // Options, the starter looks. A key with nothing of Ask's to act on is not consumed, so it keeps its old meaning.
+  // Escape stops a running request first (no draft on the photo, an empty box), before it leaves the box or the column.
   const onAskKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || taskWorkspaceActive || setReviewOpen) return;
     // Cmd+Z in an empty box undoes the photo's last step, as on the canvas (an open draft's Undo is Discard instead).
@@ -1198,6 +1207,14 @@ export function AskExperience(props: AskExperienceProps) {
     if (draftOnPhoto && !inOptions && activeAskArea.toolMode === 'idle' && askEscapeClosesOverlay(keyEvent, event.currentTarget)
       && seamLoupeRef.current?.close()) {
       event.preventDefault();
+      return;
+    }
+    // Unsent words in a field keep Escape's leave-field, so they are never at risk; a held key stops once.
+    const wordsInField = event.target instanceof HTMLTextAreaElement && event.target.value.length > 0;
+    if ((action === 'leave-field' && !wordsInField || action === 'discard') && stopRunning && !draftOnPhoto && !inOptions
+      && activeAskArea.toolMode === 'idle') {
+      event.preventDefault();
+      if (!event.repeat) emit({ type: 'stop' });
       return;
     }
     if (action === 'leave-field') {
@@ -1358,7 +1375,7 @@ export function AskExperience(props: AskExperienceProps) {
         {!setReviewOpen && !simplifiedEmpty && !props.subjectBackgroundDraft ? slots?.sourceActions : null}
         {/* UX10 A2: only what is running or what answers the pending question sits above the box. */}
         {!setReviewOpen && (stopInBand || view.actions.continue.enabled && view.decision?.kind !== 'permission' || markOffered && markAnswers) ? <div className="flex flex-wrap gap-3">
-          {stopInBand ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
+          {stopInBand ? <button type="button" className={ASK_CONTROL_CLASS} aria-keyshortcuts="Escape" onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
           {view.actions.continue.enabled && view.decision?.kind !== 'permission' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'continue' })}>{ASK_COPY.resume}</button> : null}
           {markOffered && markAnswers ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onMarkArea}>{ASK_COPY.markArea}</button> : null}
         </div> : null}
@@ -1380,7 +1397,7 @@ export function AskExperience(props: AskExperienceProps) {
           reply={needsAreaPromptShown ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? (keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
           question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
           working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: workingLine === null ? null : acknowledged ? <button type="button" className={ASK_CONTROL_CLASS} onClick={acknowledged.onStop}>{ASK_COPY.stop}</button>
-            : stopRunning ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null }}
+            : stopRunning ? <button type="button" className={ASK_CONTROL_CLASS} aria-keyshortcuts="Escape" onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null }}
           outcome={outcomeLine === null ? null : { line: outcomeLine, action: threadRefusalChips(failureOutcome === ASK_REFUSAL_COPY.unsupported) ?? (refusalStarters.length > 0 ? <div role="group" aria-label={ASK_COPY.starters} data-ask-refusal-starters="true" className="flex flex-wrap gap-2">
             {refusalStarters.map(starterButton)}</div> : outcomeRetry) }}
           showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <>{followUps}{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
