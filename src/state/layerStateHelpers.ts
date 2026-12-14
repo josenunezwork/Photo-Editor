@@ -2,6 +2,7 @@ import type { DrawableKind } from '@/engine/Compositor';
 import { effectComparisonSummary } from '@/lib/effect/effectComparison';
 import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
 import {
   getLayerAndDescendantIds,
@@ -44,7 +45,7 @@ export type LayerCountHistoryVerb = 'Duplicate' | 'Delete';
 
 /** History label for a structural command over `count` selected roots. */
 export function layerCountHistoryLabel(verb: LayerCountHistoryVerb, count: number): string {
-  return count <= 1 ? `${verb} layer` : `${verb} ${count} layers`;
+  return count <= 1 ? `${verb} layer` : `${verb} ${countNoun(count, 'layer')}`;
 }
 
 /** True for either form `layerCountHistoryLabel` produces for this verb. */
