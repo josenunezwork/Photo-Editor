@@ -1,10 +1,14 @@
 import type { LibraryProject } from '@/lib/library/types';
 import type { RecoveryProjectLink } from '@/lib/platform/sessionRecovery';
-import { getProjectDocumentLink, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
+import { getProjectDocumentLink, linkedProjectPhoto, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 
 /** Copies the live project link of `documentId` into the plain shape a checkpoint stores; undefined when unlinked. */
 export function recoveryProjectLinkFor(documentId: string): RecoveryProjectLink | undefined {
-  const link = getProjectDocumentLink(documentId);
+  return recoveryProjectLinkCopy(getProjectDocumentLink(documentId));
+}
+
+/** Copies one live project link into the plain shape a checkpoint stores; undefined when unlinked. */
+export function recoveryProjectLinkCopy(link: ProjectDocumentLink | undefined): RecoveryProjectLink | undefined {
   if (!link) return undefined;
   return {
     projectId: link.projectId,
@@ -36,7 +40,8 @@ function storedLink(value: unknown): RecoveryProjectLink | null {
 /**
  * The link a restored checkpoint may carry, re-checked against the Library as it is now.
  * Null (restore unlinked) when the checkpoint has no link, or its project or photo no longer
- * exists, or the project id now names a different project: never a different photo.
+ * exists, the project is in Recently deleted, the photo's bytes are on another device, or the
+ * project id now names a different project: never a different photo, never one Save cannot write.
  */
 export async function resolveRecoveryProjectLink(
   stored: unknown, loadProject: (id: string) => Promise<LibraryProject | null>,
@@ -46,21 +51,29 @@ export async function resolveRecoveryProjectLink(
   let project: LibraryProject | null;
   try { project = await loadProject(link.projectId); } catch { return null; }
   if (!project || project.id !== link.projectId) return null;
-  if (link.projectCreatedAt !== undefined && project.createdAt !== link.projectCreatedAt) return null;
-  if (!project.documents.some(ref => ref.id === link.refId)) return null;
+  const photo = linkedProjectPhoto(project, link);
+  if (!photo || photo.source.kind === 'placeholder') return null;
   return { ...link, ...(link.head ? { head: { ...link.head } } : {}), projectName: project.name };
 }
 
 /**
  * Reads the Library before the restored document goes live and returns a synchronous step that
  * reconnects it to its project photo. Save then writes back to that photo and the back button names
- * the project, as when the photo is opened from its project. Loaded lazily to keep the Library and
- * project modules out of the canvas chunk.
+ * the project, as when the photo is opened from its project. The project is read from the hydrated
+ * Library store, the same cache Save reads, so a link is never restored that Save would refuse.
+ * The project modules load lazily to stay out of the canvas chunk.
  */
 export async function prepareRecoveryProjectLink(stored: unknown): Promise<(documentId: string) => void> {
   if (!storedLink(stored)) return () => {};
-  const [{ loadProject }, linkage] = await Promise.all([import('@/lib/library/libraryDb'), import('@/ui/projects/projectDocumentLinkage')]);
-  const link = await resolveRecoveryProjectLink(stored, loadProject);
+  const [{ useLibraryStore }, linkage] = await Promise.all([import('@/state/libraryStore'), import('@/ui/projects/projectDocumentLinkage')]);
+  // A restore can run before anything opened the Library; a failed hydration leaves it empty and restores unlinked.
+  if (!useLibraryStore.getState().hydrated) {
+    try { await useLibraryStore.getState().hydrateLibrary(); } catch { return () => {}; }
+  }
+  const link = await resolveRecoveryProjectLink(stored, async id => {
+    const state = useLibraryStore.getState();
+    return state.hydrated ? state.projects.find(project => project.id === id) ?? null : null;
+  });
   if (!link) return () => {};
   // Not "at open": the restored document holds edits the project photo never saw.
   return documentId => linkage.rememberProjectDocumentLink(documentId, link, false);

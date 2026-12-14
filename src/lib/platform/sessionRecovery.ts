@@ -212,6 +212,15 @@ export interface RecoveryProjectLink {
   projectCreatedAt?: number;
 }
 
+function sameRecoveryProjectLink(a: RecoveryProjectLink | undefined, b: RecoveryProjectLink | undefined): boolean {
+  if (!a || !b) return a === b;
+  return a.projectId === b.projectId && a.refId === b.refId && a.projectName === b.projectName
+    && a.revisionAtOpen === b.revisionAtOpen && a.tileDocumentIdAtOpen === b.tileDocumentIdAtOpen
+    && a.projectCreatedAt === b.projectCreatedAt
+    && (!a.head || !b.head ? a.head === b.head
+      : a.head.tileDocumentId === b.head.tileDocumentId && a.head.revisionAtAdd === b.head.revisionAtAdd);
+}
+
 export interface RecoveryCheckpointWitness {
   readonly tabId: string;
   readonly checkpointId: string;
@@ -714,6 +723,8 @@ async function runTiledRecoverySave({
         previousSession
         && previousCapture?.document === document
         && previousCapture.savedSelections.deref() === savedSelections
+        // A link added, moved to a new head or forgotten without a document change still needs writing.
+        && sameRecoveryProjectLink(previousSession.projectLink, projectLink)
       ) {
         return {
           estimatedBytes: previousRecord?.estimatedBytes ?? 0,
