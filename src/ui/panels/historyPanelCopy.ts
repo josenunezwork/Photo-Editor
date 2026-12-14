@@ -3,33 +3,33 @@
 import { historyStateLabel } from '@/lib/history/historySummary';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-export const HISTORY_BOOKMARKS_HEADING = 'History Bookmarks';
+export const HISTORY_BOOKMARKS_HEADING = 'History bookmarks';
 
 export const HISTORY_SEARCH_RESULT_HINT = '↓ Focus a result';
 export const HISTORY_SEARCH_LABEL = 'Search history';
 export const HISTORY_SEARCH_PLACEHOLDER = 'Search history, kind or bookmark name';
-export const HISTORY_SEARCH_TOOLTIP = 'Search undo and redo states by label, kind or named bookmark';
+export const HISTORY_SEARCH_TOOLTIP = 'Search undo and redo steps by label, kind or named bookmark';
 
 /** The one control that reveals search and the kind filters on a short timeline. */
-export const HISTORY_FIND_LABEL = 'Find in History';
+export const HISTORY_FIND_LABEL = 'Find in history';
 export const HISTORY_FIND_OPEN_TOOLTIP = 'Search and filter the history timeline';
 export const HISTORY_FIND_CLOSE_TOOLTIP = 'Hide search and clear the history filters';
 
 /** The overflow beside Clear and Copy; it holds the actions a short session rarely needs. */
 export const HISTORY_MORE_ACTIONS_LABEL = 'More history actions';
 
-export const HISTORY_SNAPSHOT_SHOW_STATE_LABEL = 'Show State in Timeline';
+export const HISTORY_SNAPSHOT_SHOW_STATE_LABEL = 'Show step in timeline';
 export const HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE =
   'This bookmark’s step could not be shown in the current timeline. Review the current document and filters, then select the bookmark again.';
 export const HISTORY_SNAPSHOT_NO_MATCHES_BODY =
   'No bookmarks match the active filters. Clear filters to see every bookmark.';
 
 export function historySnapshotRevealLabel(name: string): string {
-  return 'Show state in timeline for bookmark “' + name + '”';
+  return 'Show step in timeline for bookmark “' + name + '”';
 }
 
 export function historySnapshotRevealTooltip(name: string): string {
-  return 'Show the state marked by “' + name + '” without returning to it';
+  return 'Show the step marked by “' + name + '” without returning to it';
 }
 
 /** "2 of 5 bookmarks." while a search or kind filter hides some bookmarks. */
@@ -42,29 +42,29 @@ export function historySnapshotRetentionCount(saved: number, limit: number): str
 }
 
 export const HISTORY_CURRENT_STATE_HIDDEN_NOTICE =
-  'The current state is hidden by the active filters.';
+  'The current step is hidden by the active filters.';
 
-export const HISTORY_TIMELINE_RETURN_CONFIRMED = 'The requested state is current in History.';
+export const HISTORY_TIMELINE_RETURN_CONFIRMED = 'The requested step is current in History.';
 export const HISTORY_TIMELINE_RETURN_REFUSED =
-  'The requested state was not reached. Review the current timeline before trying again.';
+  'The requested step was not reached. Review the current timeline before trying again.';
 export const HISTORY_TIMELINE_RETURN_DRAFT_REFUSED =
-  'The adjustment preview prevented Redo. Finish or cancel the preview before returning to a later state.';
+  'The adjustment preview prevented Redo. Finish or cancel the preview before returning to a later step.';
 export const HISTORY_TIMELINE_RETURN_STALE =
-  'The document or timeline changed before this return. Choose a state from the current timeline.';
+  'The document or timeline changed before this return. Choose a step from the current timeline.';
 export const HISTORY_TIMELINE_RETURN_UNCERTAIN =
-  'The return could not be confirmed. History or pixels may have changed. Review the current state before continuing.';
+  'The return could not be confirmed. History or pixels may have changed. Review the current step before continuing.';
 export const HISTORY_TIMELINE_RETURN_REVEAL_FAILED =
-  'The current state could not be revealed. Review the document and timeline before trying again.';
-export const HISTORY_TIMELINE_RETURN_SHOW = 'Show Current State';
-export const HISTORY_TIMELINE_RETURN_SHOW_FILTERED = 'Clear Filters and Show Current State';
+  'The current step could not be revealed. Review the document and timeline before trying again.';
+export const HISTORY_TIMELINE_RETURN_SHOW = 'Show current step';
+export const HISTORY_TIMELINE_RETURN_SHOW_FILTERED = 'Clear filters and show current step';
 export const HISTORY_TIMELINE_RETURN_DISMISS = 'Dismiss history return outcome';
 
 export function historyTimelineRequestedState(entryIndex: number, label: string): string {
-  return 'Requested state: ' + historyStateLabel(entryIndex) + ' · ' + label;
+  return 'Requested step: ' + historyStateLabel(entryIndex) + ' · ' + label;
 }
 
 export function historyCurrentStateReadout(entryIndex: number, label: string): string {
-  return 'Current state: ' + historyStateLabel(entryIndex) + ' · ' + label;
+  return 'Current step: ' + historyStateLabel(entryIndex) + ' · ' + label;
 }
 
 export function historyTimelineRowTooltip(entryIndex: number, label: string, actionLabel: string): string {
@@ -89,12 +89,12 @@ export const HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE =
   'This bookmark is no longer available. Select another bookmark or create a new one.';
 
 export const HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE =
-  'The document or History changed. Refresh Steps to find the same step if it is still there; this name is kept.';
+  'The document or History changed. Refresh steps to find the same step if it is still there; this name is kept.';
 
 export const HISTORY_SNAPSHOT_TARGET_MISSING_NOTICE =
   'The chosen step is no longer in History. Choose another step; this name is kept.';
-export const HISTORY_SNAPSHOT_STATE_LABEL = 'History state to name';
-export const HISTORY_SNAPSHOT_STATE_HEADING = 'State';
+export const HISTORY_SNAPSHOT_STATE_LABEL = 'Step to name';
+export const HISTORY_SNAPSHOT_STATE_HEADING = 'Step';
 export const HISTORY_SNAPSHOT_CHOOSE_STATE_LABEL = 'Choose a step';
 export const HISTORY_SNAPSHOT_CHOICE_BOUNDARY = 'Naming a step leaves the canvas as it is.';
 
@@ -102,12 +102,12 @@ export const HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE =
   'This review belongs to a document that was closed or replaced. Close this dialog and create a new bookmark.';
 
 export const HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE =
-  'The bookmark state was not confirmed as current. Review the timeline before returning to a bookmark again.';
+  'The bookmark step was not confirmed as current. Review the timeline before returning to a bookmark again.';
 
 export const HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE =
   'The bookmark return could not be confirmed. History may have moved. Review the current timeline before continuing.';
 
-export const HISTORY_SNAPSHOT_REFRESH_LABEL = 'Refresh Steps';
+export const HISTORY_SNAPSHOT_REFRESH_LABEL = 'Refresh steps';
 
 export function historySnapshotStateChoice(entryIndex: number, label: string, currentIndex = entryIndex): string {
   return historyStateLabel(entryIndex) + ' · ' + label + ' · '
@@ -130,9 +130,9 @@ export function historyStaleSnapshotNotice(count: number): string {
     + ' because the marked step is no longer in History.';
 }
 
-/** The create button's name once the panel is holding as many snapshots as it will keep. */
+/** The create button's reason and action once the panel is holding as many bookmarks as it will keep. */
 export function historySnapshotLimitLabel(max: number): string {
-  return 'History bookmark limit reached (' + max.toString() + ')';
+  return 'Bookmark limit reached (' + max.toString() + '). Delete one to add another.';
 }
 
 // Alternation gives identical explicit outcomes a new live-region text mutation.
@@ -190,8 +190,7 @@ export const HISTORY_CLEAR_FILTERS_BUTTON = 'Clear';
 export const HISTORY_TIMELINE_LABEL = 'History timeline';
 
 export function historyKindFilterTooltip(active: boolean, kindLabel: string, count: number): string {
-  const states = count === 1 ? 'state' : 'states';
-  return (active ? 'Clear ' : 'Filter history by ') + `${kindLabel}`.toLowerCase() + ` (${count} ${states})`;
+  return (active ? 'Clear ' : 'Filter history by ') + `${kindLabel}`.toLowerCase() + ` (${countNoun(count, 'step')})`;
 }
 
 export const HISTORY_THUMBNAIL_UNAVAILABLE_LABEL = 'History thumbnail unavailable';
@@ -201,13 +200,13 @@ export const HISTORY_THUMBNAIL_PLACEHOLDER_LABEL = 'History thumbnail placeholde
 
 export const HISTORY_BOOKMARK_NEW_BUTTON = 'New';
 export const HISTORY_BOOKMARK_CURRENT_BADGE = 'Current';
-export const HISTORY_BOOKMARK_CURRENT_TOOLTIP = 'Current history state';
-export const HISTORY_BOOKMARK_LIMIT_TOAST = 'History bookmark limit reached.';
+export const HISTORY_BOOKMARK_CURRENT_TOOLTIP = 'Current history step';
+export const HISTORY_BOOKMARK_LIMIT_TOAST = 'Bookmark limit reached. Delete one to add another.';
 export const HISTORY_BOOKMARK_NAME_REQUIRED_TOAST = 'Enter a bookmark name.';
 
-/** A bookmark row's step: the timeline's own numbering, where the initial state is State 1. */
+/** A bookmark row's step: delegates to historyStateLabel so bookmarks never drift from timeline rows. */
 export function historyBookmarkStateLabel(entryIndex: number, targetLabel: string): string {
-  return `State ${entryIndex + 2} · ${targetLabel}`;
+  return historyStateLabel(entryIndex) + ' · ' + targetLabel;
 }
 
 export function historyBookmarkJumpTooltip(stateLabel: string): string {
@@ -226,13 +225,13 @@ export function historyBookmarkDeleteLabel(name: string): string {
   return `Delete bookmark ${name}`;
 }
 
-export const HISTORY_BOOKMARK_CREATE_TITLE = 'Create History Bookmark';
-export const HISTORY_BOOKMARK_RENAME_TITLE = 'Rename History Bookmark';
+export const HISTORY_BOOKMARK_CREATE_TITLE = 'Create history bookmark';
+export const HISTORY_BOOKMARK_RENAME_TITLE = 'Rename history bookmark';
 export const HISTORY_BOOKMARK_NAME_HEADING = 'Name';
 export const HISTORY_BOOKMARK_NAME_INPUT_LABEL = 'History bookmark name';
 export const HISTORY_BOOKMARK_CANCEL = 'Cancel';
-export const HISTORY_BOOKMARK_CREATE_SUBMIT = 'Create Bookmark';
-export const HISTORY_BOOKMARK_RENAME_SUBMIT = 'Save Name';
+export const HISTORY_BOOKMARK_CREATE_SUBMIT = 'Create bookmark';
+export const HISTORY_BOOKMARK_RENAME_SUBMIT = 'Save name';
 
 /** Toast after the panel writes a new named bookmark of the current state. */
 export function historySnapshotCreatedToast(name: string): string {
