@@ -88,14 +88,18 @@ export function toPerPhotoRecipes(compiled: RecordedCompiledPlanV1, photos: read
  * Holds for the client-side project runner (`runRecordedProjectBatchV1`, rec-batchrun2). Unlike
  * `toPerPhotoRecipes`, role-tier steps are not held when the runner rendered them; `needs-the-app` stays only for
  * steps with no headless runner: document steps unless `documentHolds` says what the document renderer
- * (`renderRecordedDocumentStepsV1`) did, role-tier steps when the role tier was tried and could not be rendered. `roleTier` is `'not-tried'` when the photo is already held for a document step. Precondition holds
+ * (`renderRecordedDocumentStepsV1`) did, role-tier steps (and only those) when the role tier was tried and could not be rendered. `roleTier` is `'not-tried'` when the photo is already held for a document step. Precondition holds
  * are returned exactly as the replay plan has them.
  */
 export function recordedProjectRunHoldsV1(compiled: RecordedCompiledPlanV1, replay: RecordedReplayPlanV1,
   roleTier: 'rendered' | 'unrendered' | 'not-tried', documentHolds: readonly RecordedReplayHoldV1[] | null = null): RecordedReplayHoldV1[] {
   if (replay.status === 'held') return [...replay.holds];
   const holds: RecordedReplayHoldV1[] = [];
-  if (roleTier === 'unrendered') for (const stepId of roleTierStepIds(compiled)) holds.push({ stepId, reason: 'needs-the-app' });
+  if (roleTier === 'unrendered') {
+    // The document renderer never ran: the role tier is what failed, so only its steps are held (rec-runblocker).
+    for (const stepId of roleTierStepIds(compiled)) holds.push({ stepId, reason: 'needs-the-app' });
+    return holds;
+  }
   // The document renderer's own holds when it ran (rec-textrun); otherwise every document step needs the app.
   if (documentHolds) holds.push(...documentHolds);
   else for (const entry of compiled.documentSteps) holds.push({ stepId: entry.stepId, reason: 'needs-the-app' });
