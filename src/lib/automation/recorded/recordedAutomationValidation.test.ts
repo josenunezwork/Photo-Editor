@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import type { LayerProgram, LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramTypes';
 import { sampleRecordedAutomationJson } from './recordedAutomationFixtures';
+import {
+  readRecordedAutomationInventory,
+  RECORDED_AUTOMATIONS_STORAGE_KEY,
+  type RecordedAutomationStorageLike,
+} from './recordedAutomationStorage';
+import { syntheticRecordedAutomation } from './recordedCompileTestRecording';
+import { generalizeKeptLayerProgramStepsV1 } from './recordedGeneralize';
+import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import {
   canonicalRecordedAutomationJsonV1,
   importRecordedAutomationFileV1,
@@ -224,5 +233,251 @@ describe('importRecordedAutomationFileV1 (Open File)', () => {
     // Opening mints a fresh local id (a file's id never replaces a stored automation); everything else is the same bytes.
     expect(opened.automation.id).not.toBe(clean.id);
     expect(recordedAutomationFileTextV1({ ...opened.automation, id: clean.id as string })).toBe(file);
+  });
+});
+
+describe('Finding 7: find query kind guard and duplicate role-layer literal.id normalization', () => {
+  function roleLayerStep(id: string, literalId: string, options: Readonly<{ historyIndex?: number; producer?: string; where?: Json; over?: string }> = {}): Json {
+    const isPatch = options.over !== undefined || literalId.startsWith('l-');
+    const literalWhere = options.where ? { ...options.where } : { role: isPatch ? 'backdrop' : 'subject' };
+    const bindingWhere = options.where ? { ...options.where } : { role: isPatch ? 'backdrop' : 'subject' };
+    return {
+      id,
+      say: 'Layer ' + id,
+      from: { historyIndex: options.historyIndex ?? 0, producer: options.producer ?? 'engine-layer-program' },
+      kind: 'role-layer',
+      literal: isPatch
+        ? {
+          id: literalId,
+          kind: 'patch',
+          intent: 'Clean ' + id,
+          where: literalWhere,
+          ...(options.over !== undefined ? { over: options.over } : {}),
+          source: { fill: 'match-ring' },
+          detail: 'none',
+        }
+        : {
+          id: literalId,
+          kind: 'adjust',
+          intent: 'Adjust ' + id,
+          where: literalWhere,
+          node: { type: 'exposure', params: { exposure: 0.2 } },
+        },
+      binding: { kind: 'role', where: bindingWhere },
+      status: 'decided',
+    };
+  }
+
+  function minimalAutomation(stepList: Json[], constraints: Json[] = []): Json {
+    return {
+      schema: 'recorded-automation-v1',
+      id: 'f7-automation',
+      name: 'F7 check',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      steer: null,
+      constraints,
+      steps: stepList,
+    };
+  }
+
+  it('refuses a role binding where.kind that is not "find" in binding, candidates, and pin constraints', () => {
+    for (const badKind of ['auto-people', null, 123, '', 'find-v2']) {
+      const badBinding = minimalAutomation([
+        {
+          ...roleLayerStep('s1', 's1'),
+          binding: { kind: 'role', where: { kind: badKind, noun: 'price tag', count: 'one' } },
+        },
+      ]);
+      const imported = importRecordedAutomationFileV1(JSON.stringify(badBinding));
+      expect(imported.status).toBe('refused');
+      if (imported.status === 'refused') {
+        expect(imported.errors.join(' ')).toMatch(/automation\.steps\[0\]\.binding\.where\.kind.*must be "find"/);
+      }
+      expect(refused(badBinding)).toMatch(/automation\.steps\[0\]\.binding\.where\.kind.*must be "find"/);
+    }
+
+    const badAutoPeople = minimalAutomation([
+      {
+        ...roleLayerStep('s1', 's1'),
+        binding: { kind: 'role', where: { kind: 'auto-people' } },
+      },
+    ]);
+    expect(refused(badAutoPeople)).toMatch(/automation\.steps\[0\]\.binding\.where\.kind.*must be "find"/);
+
+    const badCandidate = minimalAutomation([
+      {
+        ...roleLayerStep('s1', 's1'),
+        candidates: [{ kind: 'role', where: { kind: 'auto-people', noun: 'price tag', count: 'one' } }],
+      },
+    ]);
+    expect(refused(badCandidate)).toMatch(/automation\.steps\[0\]\.candidates\[0\]\.where\.kind.*must be "find"/);
+
+    const badPin = minimalAutomation(
+      [roleLayerStep('s1', 's1')],
+      [{ kind: 'pin', stepId: 's1', binding: { kind: 'role', where: { kind: 'auto-people', noun: 'price tag', count: 'one' } } }],
+    );
+    expect(refused(badPin)).toMatch(/automation\.constraints\[0\]\.binding\.where\.kind.*must be "find"/);
+  });
+
+  it('deterministically renames duplicate role-layer literal.id values so existing multi-keep files parse and compile cleanly', () => {
+    const dupLiteralId = minimalAutomation([
+      roleLayerStep('s1', 'adjust-tone', { historyIndex: 0, where: { role: 'subject' } }),
+      roleLayerStep('s2', 'adjust-tone', { historyIndex: 1, where: { role: 'backdrop' } }),
+    ]);
+
+    const parsed = parseStoredRecordedAutomationV1(dupLiteralId);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.automation.steps.map((step) => step.kind === 'role-layer' ? step.literal.id : null))
+      .toEqual(['adjust-tone', 'adjust-tone-2']);
+
+    const compiled = compileRecordedForReplayV1(parsed.automation);
+    expect(compiled.roleProgram).not.toBeNull();
+    expect(compiled.unrepeatable).toEqual([]);
+    expect(compiled.roleProgram?.pre.map((layer) => layer.id)).toEqual(['adjust-tone', 'adjust-tone-2']);
+
+    // Open File also accepts and deterministically renames the duplicate layer id.
+    const opened = importRecordedAutomationFileV1(JSON.stringify(dupLiteralId));
+    expect(opened.status).toBe('imported');
+    if (opened.status !== 'imported') return;
+    expect(opened.automation.steps.map((step) => step.kind === 'role-layer' ? step.literal.id : null))
+      .toEqual(['adjust-tone', 'adjust-tone-2']);
+    expect(compileRecordedForReplayV1(opened.automation).roleProgram?.pre.map((layer) => layer.id))
+      .toEqual(['adjust-tone', 'adjust-tone-2']);
+
+    // Idempotent: re-parsing canonical JSON leaves ids and bytes unchanged.
+    const firstBytes = canonicalRecordedAutomationJsonV1(parsed.automation);
+    expect(firstBytes).not.toBeNull();
+    const reparsed = parseStoredRecordedAutomationV1(JSON.parse(firstBytes!));
+    expect(reparsed.ok).toBe(true);
+    if (!reparsed.ok) return;
+    expect(canonicalRecordedAutomationJsonV1(reparsed.automation)).toBe(firstBytes);
+  });
+
+  it('avoids colliding with later existing literal.ids and enforces the 80-character RoleLayer id limit', () => {
+    const laterTaken = minimalAutomation([
+      roleLayerStep('s1', 'adjust-tone', { historyIndex: 0 }),
+      roleLayerStep('s2', 'adjust-tone', { historyIndex: 1 }),
+      roleLayerStep('s3', 'adjust-tone-2', { historyIndex: 2 }),
+    ]);
+    const parsedLater = parseStoredRecordedAutomationV1(laterTaken);
+    expect(parsedLater.ok).toBe(true);
+    if (!parsedLater.ok) return;
+    expect(parsedLater.automation.steps.map((step) => step.kind === 'role-layer' ? step.literal.id : null))
+      .toEqual(['adjust-tone', 'adjust-tone-3', 'adjust-tone-2']);
+    expect(compileRecordedForReplayV1(parsedLater.automation).roleProgram?.pre.map((layer) => layer.id))
+      .toEqual(['adjust-tone', 'adjust-tone-3', 'adjust-tone-2']);
+
+    const maxId = 'a'.repeat(80);
+    const maxLenDup = minimalAutomation([
+      roleLayerStep('s1', maxId, { historyIndex: 0 }),
+      roleLayerStep('s2', maxId, { historyIndex: 1 }),
+    ]);
+    const parsedMax = parseStoredRecordedAutomationV1(maxLenDup);
+    expect(parsedMax.ok).toBe(true);
+    if (!parsedMax.ok) return;
+    const ids = parsedMax.automation.steps.map((step) => step.kind === 'role-layer' ? step.literal.id : '');
+    expect(ids[0]).toBe(maxId);
+    expect(ids[1]).not.toBe(maxId);
+    expect(ids[1]!.length).toBeLessThanOrEqual(80);
+    expect(compileRecordedForReplayV1(parsedMax.automation).roleProgram?.pre.map((layer) => layer.id)).toEqual(ids);
+  });
+
+  it('rewrites sibling RolePatchLayer.over within the same kept engine program when its parent literal.id was renamed', () => {
+    const twoPrograms = minimalAutomation([
+      roleLayerStep('s1', 'l-bg', { historyIndex: 1 }),
+      roleLayerStep('s2', 'l-fix', { historyIndex: 1, over: 'l-bg' }),
+      roleLayerStep('s3', 'l-bg', { historyIndex: 2 }),
+      roleLayerStep('s4', 'l-fix', { historyIndex: 2, over: 'l-bg' }),
+      roleLayerStep('s5', 'l-other', { historyIndex: 3, over: 'l-bg' }),
+    ]);
+    const parsed = parseStoredRecordedAutomationV1(twoPrograms);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const summary = parsed.automation.steps.map((step) => step.kind === 'role-layer'
+      ? { id: step.literal.id, over: step.literal.kind === 'patch' ? step.literal.over : undefined }
+      : null);
+    expect(summary).toEqual([
+      { id: 'l-bg', over: undefined },
+      { id: 'l-fix', over: 'l-bg' },
+      { id: 'l-bg-2', over: undefined },
+      { id: 'l-fix-2', over: 'l-bg-2' },
+      { id: 'l-other', over: 'l-bg' },
+    ]);
+    const compiled = compileRecordedForReplayV1(parsed.automation);
+    expect(compiled.roleProgram).not.toBeNull();
+    expect(compiled.roleProgram?.pre.map((layer) => layer.id)).toEqual(['l-bg', 'l-fix', 'l-bg-2', 'l-fix-2', 'l-other']);
+  });
+
+  it('round-trips every existing recorded fixture and an old-shape stored multi-keep automation unchanged or compiled cleanly', () => {
+    // 1. Existing repo fixtures parse and stay byte-identical.
+    for (const fixture of [sampleRecordedAutomationJson(), syntheticRecordedAutomation('skip photos with people')]) {
+      const raw = JSON.parse(JSON.stringify(fixture)) as RecordedAutomationV1;
+      const bytes = canonicalRecordedAutomationJsonV1(raw);
+      expect(bytes).not.toBeNull();
+      const reparsed = parseStoredRecordedAutomationV1(JSON.parse(bytes!));
+      expect(reparsed.ok).toBe(true);
+      if (!reparsed.ok) return;
+      expect(canonicalRecordedAutomationJsonV1(reparsed.automation)).toBe(bytes);
+    }
+
+    // 2. Two kept LayerPrograms generalized by generalizeKeptLayerProgramStepsV1 (as main writes them today).
+    const scene: LayerProgramWireScene = {
+      native: { width: 1000, height: 1000 },
+      working: { width: 512, height: 512 },
+      backdrop: 'plain',
+      subject: { x: 80, y: 60, width: 340, height: 390 },
+      tilt: null,
+      corners: [],
+      logoReference: false,
+      upscale: false,
+      parts: [
+        { pick: 1, id: 'product', kind: 'product', label: 'Product', box: { left: 1562, top: 1172, right: 8203, bottom: 8789 }, reliable: true },
+        { pick: 2, id: 'backdrop', kind: 'backdrop', label: 'Backdrop', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, reliable: true },
+      ],
+    };
+    const program: LayerProgram = {
+      programId: 'lp-kept',
+      sourceSha256: 'a'.repeat(64),
+      intent: [{ id: 'i-1', say: 'Clean the background.', layerId: 'l-bg' }],
+      queries: [],
+      pre: [{ id: 'l-bg', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      reframe: null,
+      post: [],
+      attempts: [],
+      steerEpoch: 0,
+    };
+    let n = 0;
+    const nextId = () => 's' + (++n).toString();
+    const keep1 = generalizeKeptLayerProgramStepsV1({ program, scene, goal: 'Clean the background.' }, { historyIndex: 1, producer: 'engine-layer-program' }, nextId);
+    const keep2 = generalizeKeptLayerProgramStepsV1({ program, scene, goal: 'Clean the background again.' }, { historyIndex: 2, producer: 'engine-layer-program' }, nextId);
+    expect(keep1 && keep2).toBeTruthy();
+
+    // Write the old-shape stored row directly into localStorage (exactly as main writes it today with duplicate l-bg).
+    const oldSavedRow = {
+      schema: 'recorded-automation-v1',
+      id: 'old-multi-keep',
+      name: 'Two kept engine edits',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      steer: null,
+      constraints: [],
+      steps: [...keep1!, ...keep2!],
+    };
+    const values = new Map<string, string>([[RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([oldSavedRow])]]);
+    const storage: RecordedAutomationStorageLike = {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => { values.set(key, value); },
+      removeItem: (key) => { values.delete(key); },
+    };
+
+    const inventory = readRecordedAutomationInventory(storage);
+    expect(inventory.status).toBe('readable');
+    if (inventory.status !== 'readable') return;
+    expect(inventory.unreadableRows).toEqual([]);
+    expect(inventory.automations).toHaveLength(1);
+    const compiled = compileRecordedForReplayV1(inventory.automations[0]!);
+    expect(compiled.roleProgram).not.toBeNull();
+    expect(compiled.unrepeatable).toEqual([]);
+    expect(compiled.roleProgram?.pre.map((layer) => layer.id)).toEqual(['l-bg', 'l-bg-2']);
   });
 });
