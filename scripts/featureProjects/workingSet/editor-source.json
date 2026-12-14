@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a01f3891312fd283c5d6d61eaf8f8a14d8ac7278",
-  "editorRevision": "a01f3891312fd283c5d6d61eaf8f8a14d8ac7278",
+  "qualifiedBase": "49900ed39d7e2bcc3a15023b990b1dbce726e8a4",
+  "editorRevision": "49900ed39d7e2bcc3a15023b990b1dbce726e8a4",
   "files": [
     {
       "path": "index.html",
@@ -6361,8 +6361,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/projectMethodSynthesis.ts",
-      "sha256": "ad35fbad2a25d3aa66a77edbf13ad72032ea68bc0f13c260a41599524d4f9707",
-      "bytes": 20718
+      "sha256": "4a2d91e73c95c6744b9372b0ac5edde62462623bb649432f748ebedc9f56465a",
+      "bytes": 21240
     },
     {
       "path": "src/lib/automation/generalImage/projectRoleBatch.ts",
@@ -7866,8 +7866,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedProjectRun.ts",
-      "sha256": "69ae9ec2582a83075253d0630bbf4d6e4e7834477cc573f229ffda15352990c7",
-      "bytes": 6302
+      "sha256": "812941cddf63a2771d3ae31d046fe50084df7b076327246e5a69600dd2fe9f4f",
+      "bytes": 6657
     },
     {
       "path": "src/lib/automation/recorded/recordedReplay.ts",
@@ -7881,8 +7881,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedRoleAtlas.ts",
-      "sha256": "8e943f56a0f5f4e5b6b5d725d7ee510f65c7ca825f934b63ebb9f82f71fdf46f",
-      "bytes": 3240
+      "sha256": "e1e645966d13d9e683d47b961d1bbbb7e496aa602b4439fde349c60a51668797",
+      "bytes": 17162
     },
     {
       "path": "src/lib/automation/recorded/recordedSteer.ts",
@@ -7896,8 +7896,8 @@
     },
     {
       "path": "src/lib/automation/recorded/useRecordedReplayDraft.ts",
-      "sha256": "32f6059adb194ffe8c88d68c9d3c5517d8dea6fc275dd7481ecbd8f4aca1aa0c",
-      "bytes": 14680
+      "sha256": "f2c2372cf6785bbd7d68d844c8f391de4fe807216f653aef82c9152f0f5131be",
+      "bytes": 16937
     },
     {
       "path": "src/lib/automation/spatial/approvedMaskAuthority.ts",
@@ -17361,8 +17361,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx",
-      "sha256": "9e336f186694d31a82fb4452e6641e439ce8d99523f863bd7209cb939308dd86",
-      "bytes": 8511
+      "sha256": "17e475723db46bd476b0ad78b57119571eee1883149049e7f7c39c22bcd9d717",
+      "bytes": 9213
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedContextCapture.ts",
@@ -17391,8 +17391,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/useRecordedReplayDraftState.ts",
-      "sha256": "2f03eefb17ad321c2f44ed05fc3285beb9d51ae74a7f5b3d8747d95670343f3e",
-      "bytes": 4285
+      "sha256": "4b3510455292c7ce6b20bc1d15e7481560387c2a632e0fb9cd16472679042c91",
+      "bytes": 4293
     },
     {
       "path": "src/ui/panels/stackReorder.ts",
