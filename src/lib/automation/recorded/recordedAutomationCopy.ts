@@ -163,7 +163,9 @@ function partName(reference: RecordedReferenceV1): string {
 
 function areaName(where: RoleMatteExpr): string {
   if ('role' in where) {
-    return where.role === 'capability-mask' ? 'the marked area' : RECORDED_PART_NAMES[where.role];
+    if (where.role === 'capability-mask') return 'the marked area';
+    const name = RECORDED_PART_NAMES[where.role];
+    return 'selection' in where && where.selection === 'one' ? 'one ' + name.replace(/^the /, '') + ' (hold if more than one)' : name;
   }
   if ('not' in where) return 'everything except ' + areaName(where.not);
   if ('part' in where) return 'the found object';
