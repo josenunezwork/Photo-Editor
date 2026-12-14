@@ -1,15 +1,14 @@
 {
-  "base": "a2a5d1bd62cad6b7c3401450e9a579c2a876f211c53636a1666209a4a3961a64",
-  "accepted": "379d23e7230ccdca469245694e8edcf2adc991a7f45124ea3e3354b55cd53e00",
+  "base": "379d23e7230ccdca469245694e8edcf2adc991a7f45124ea3e3354b55cd53e00",
+  "accepted": "22be9e9143523911ff9dea0912ece4210fa0a8c56c5e3dc003851b5b4155317c",
   "declarations": [
     {
-      "lane": "u-openreason",
+      "lane": "rec-rolewords",
       "files": [
-        "src/lib/image/decode.worker.ts",
-        "src/lib/image/decodeWorkerClient.ts"
+        "src/lib/automation/generalImage/catalogueLayerRunner.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the error path changes: a failed worker decode now relays the error's name and string code beside the same message, and the page rebuilds the Error with them. Successful decodes, payloads and transfers are byte-identical, so no saved Look output or hold can change."
+      "reason": "Doubt layerId tagging only in catalogueLayerRunner.ts: splits gating compile doubts for ambiguous subject (more-than-one-product) and fixed-place box holds (place-outside, place-too-small) into distinct layerId tags while keeping gating, notes, compilation, matte resolution, rendering, and hold decisions byte-identical for every photo and saved Look."
     }
   ],
   "legacyIdentity": []

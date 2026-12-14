@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "336a56fe5efbb26bf794032d4d443a4df53525a1",
-  "editorRevision": "336a56fe5efbb26bf794032d4d443a4df53525a1",
+  "qualifiedBase": "c0a5a59c29918157dd1006cb67bc6533e0a7da8a",
+  "editorRevision": "c0a5a59c29918157dd1006cb67bc6533e0a7da8a",
   "files": [
     {
       "path": "index.html",
@@ -4981,8 +4981,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-      "sha256": "b22e0d1ed6d315cd16820ae8c4bc6d08bccfdf69fe3d8deb6638d64b75f98a7e",
-      "bytes": 56977
+      "sha256": "60fa41c3201f6fcb4d4b6db76f8fc0e478c93733970777a949f6119dc8aa91cb",
+      "bytes": 59102
     },
     {
       "path": "src/lib/automation/generalImage/catalogueSetSummary.ts",
@@ -6346,8 +6346,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/projectMethodSynthesis.ts",
-      "sha256": "3b22c79a4fb45ab1a560bb574aad7c91360ea1b46fe52b786aca9feccb4906f9",
-      "bytes": 20420
+      "sha256": "ad35fbad2a25d3aa66a77edbf13ad72032ea68bc0f13c260a41599524d4f9707",
+      "bytes": 20718
     },
     {
       "path": "src/lib/automation/generalImage/projectRoleBatch.ts",
@@ -15096,8 +15096,8 @@
     },
     {
       "path": "src/ui/canvas/textEditCopy.ts",
-      "sha256": "776edd14887a2fab8d93255396b4174970f8ae430da7a5208ee263e8cc4f4502",
-      "bytes": 3197
+      "sha256": "140190637676a0e203178bcc5cf2829fdab548022f0fb5433c54e2c1be8de073",
+      "bytes": 3250
     },
     {
       "path": "src/ui/canvas/transientDocumentLifecycle.ts",
@@ -16876,8 +16876,8 @@
     },
     {
       "path": "src/ui/panels/layerWorkflowFilterCopy.ts",
-      "sha256": "ae696f8733c59960a8b429fb179a5f1d1120fc4214ca30b1b27b62d36519b036",
-      "bytes": 2311
+      "sha256": "d49d8ede2b437c527babe4761a0287b78fedd63e607578c8e314a0a3903dfe72",
+      "bytes": 2226
     },
     {
       "path": "src/ui/panels/mask-reuse-lazy/MaskReuseWorkspace.tsx",
@@ -18906,8 +18906,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectRoleMethodCopy.ts",
-      "sha256": "d39563cfd561236c9b61a566d58407588ebb44bba01a5926733da35b450f2878",
-      "bytes": 4724
+      "sha256": "010d4fc6df8504271e4462488790df69db234ab1bf05ecd7daf0d5ae74eebc07",
+      "bytes": 4922
     },
     {
       "path": "src/ui/projects/project-methods-lazy/recordedMethodMatch.ts",

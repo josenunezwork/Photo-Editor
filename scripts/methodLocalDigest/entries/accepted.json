@@ -285,7 +285,7 @@
     {
       "file": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
       "row": "b22e0d1ed6d315cd16820ae8c4bc6d08bccfdf69fe3d8deb6638d64b75f98a7e",
-      "accepted": "b22e0d1ed6d315cd16820ae8c4bc6d08bccfdf69fe3d8deb6638d64b75f98a7e"
+      "accepted": "60fa41c3201f6fcb4d4b6db76f8fc0e478c93733970777a949f6119dc8aa91cb"
     },
     {
       "file": "src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts",
