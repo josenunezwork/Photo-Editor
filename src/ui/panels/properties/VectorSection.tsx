@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react';
+import { type KeyboardEvent, useRef } from 'react';
 
 import { clsx } from 'clsx';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Layers, Search, Spline, Trash2 } from 'lucide-react';
@@ -17,9 +17,12 @@ import {
   anchorAt,
   convertVectorAnchor,
   deleteVectorAnchor,
+  sameAnchorRef,
+  type VectorAnchorRef,
   vectorSelectionSummary,
 } from '@/lib/vector/vectorPathEdit';
-import type { Layer } from '@/model/Layer';
+import type { Document } from '@/model/Document';
+import { createId, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { TextActionButton } from './inspectorPrimitives';
 import { VectorShapeStyleSection } from './VectorShapeStyleSection';
@@ -37,6 +40,14 @@ export function VectorSection({ layer }: { layer: Layer }) {
   const vectorLayerToSelection = useEditorStore((state) => state.vectorLayerToSelection);
   const vectorSelection = useEditorStore((state) => state.vectorSelection);
   const setVectorSelection = useEditorStore((state) => state.setVectorSelection);
+  // A run of nudge clicks is one History row, like a run of canvas arrow keys.
+  const nudgeRun = useRef<{
+    key: string;
+    undoDocument: Document;
+    layerId: string;
+    anchor: VectorAnchorRef;
+    lastDocument: Document | null;
+  } | null>(null);
   const content = layer.vector;
 
   if (!content) {
@@ -73,9 +84,31 @@ export function VectorSection({ layer }: { layer: Layer }) {
 
     const next = nudgeVectorAnchorInDocument(content, layer, selection, { x: dx, y: dy });
 
-    if (next && next !== content) {
-      updateVectorContent(layer.id, next, 'Nudge anchor');
+    if (!next || next === content) {
+      return;
     }
+
+    // Continue the run only while History's top still carries its key, the layer and anchor are
+    // unchanged, and the document is the one the run last wrote; otherwise its pre-run document
+    // is stale and must never become an undo target.
+    const state = useEditorStore.getState();
+    const document = state.document;
+    if (!document) return;
+    const topKey = state.history.undoStack[state.history.undoStack.length - 1]?.coalesceKey ?? null;
+    let run = nudgeRun.current;
+    if (
+      !run
+      || run.key !== topKey
+      || run.layerId !== layer.id
+      || !sameAnchorRef(run.anchor, selection)
+      || run.lastDocument !== document
+    ) {
+      run = { key: createId('vector-nudge'), undoDocument: document, layerId: layer.id, anchor: selection, lastDocument: null };
+      nudgeRun.current = run;
+    }
+
+    updateVectorContent(layer.id, next, 'Nudge anchor', { coalesceKey: run.key, undoDocument: run.undoDocument });
+    run.lastDocument = useEditorStore.getState().document;
   };
 
   const selectedAnchorPosition = selection
