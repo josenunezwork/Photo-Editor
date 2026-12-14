@@ -13,14 +13,18 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, readdir, realpath, rename, rmdir, stat, lstat, unlink } from 'node:fs/promises';
 import { dirname, extname, join, resolve, sep } from 'node:path';
-import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
+import { canonicalStableJson, hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
+import { sha256Text } from '@/lib/automation/core/digest';
 import {
   createFallbackCataloguePorts, InMemoryLayerRenderCache, prepareRoleProgramCatalogue,
   runRoleProgramPhoto, summarizeRoleProgramCatalogue,
   type CataloguePhotoInput, type RoleProgramCatalogueContext,
 } from '@/lib/automation/generalImage/catalogueLayerRunner';
 import type { Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
-import { RECORDED_HOLD_ONE_TEMPLATE_ID } from '@/lib/automation/generalImage/roleProgram';
+import {
+  projectRoleProgram, readProjectRoleMethod, ROLE_METHOD_SCHEMA, runProjectRoleMethodPhoto, type ProjectRoleMethod,
+} from '@/lib/automation/generalImage/projectMethodSynthesis';
+import { digestRoleProgram, RECORDED_HOLD_ONE_TEMPLATE_ID } from '@/lib/automation/generalImage/roleProgram';
 import type {
   CatalogueOutlier, CatalogueOutlierReason, CataloguePhotoMeasurement, RoleMatteExpr, RoleProgram,
 } from '@/lib/automation/generalImage/roleProgramTypes';
@@ -184,6 +188,53 @@ export function recordedCatalogueHold(
   return notes.length ? { reason: 'needs-a-look', notes } : null;
 }
 
+const TONE_NOTES: Readonly<Record<string, string>> = {
+  'tone-check-unsupported': 'Match brightness across the set can only be checked for a plain exposure on the product. Open it in the app to review.',
+  'outside-set-median:exposureLog2': "Its brightness is still too far from the set's median after matching.",
+  'measurement-missing:exposureLog2': "Its brightness could not be measured against the set's median.",
+};
+const TONE_UNCHECKED_NOTE = 'Match brightness across the set could not be checked.';
+
+function hasSetMedianLayer(template: RoleProgram): boolean {
+  return [...template.pre, ...template.post].some(layer => layer.kind === 'adjust' && layer.toneSync?.mode === 'set-median');
+}
+
+/**
+ * The app's set-median tone check (`scoreAgainstRun` / `setMedianCheckSupported` in projectMethodSynthesis) is not
+ * exported, so the CLI reaches it through the app's own runner: an in-memory method for this program whose proof
+ * carries one placeholder sample with no metrics. With no approved metrics the sample-range part of the score is
+ * empty, so the only reasons the app can add are its set-median ones, which depend on the program, the run median and
+ * the tone move alone. The record never leaves this process and is never written. Null (refused) holds fail-closed.
+ */
+async function setMedianToneScorer(template: RoleProgram): Promise<ProjectRoleMethod | null> {
+  const program = projectRoleProgram(template);
+  if (!program) return null;
+  // Same limits as projectMethodSynthesis' METHOD_BUDGET; a record past them fails the read, which holds every row.
+  const budget = { maxDepth: 24, maxNodes: 4_200, maxStringCodeUnits: 120_000, maxUtf8Bytes: 250_000 };
+  const hashRecord = (record: object, domain: string) => sha256Text(canonicalStableJson(record, budget), { domain });
+  const placeholder = await sha256Text('no approved samples', { domain: 'recorded-run-tone-check-v1' });
+  const proofSchema = 'project-role-method-proof-v1';
+  const proofBody = { schema: proofSchema, programDigest: await digestRoleProgram(program),
+    samples: [{ photoId: 'recorded-run', sourceDigest: placeholder, outputDigest: placeholder, metrics: {} }] };
+  const proof = { ...proofBody, digest: await hashRecord(proofBody, proofSchema) };
+  const body = { schema: ROLE_METHOD_SCHEMA, methodId: randomUUID(), version: 1, parentDigest: null, program, proof };
+  return readProjectRoleMethod({ ...body, contentDigest: await hashRecord(body, ROLE_METHOD_SCHEMA) }).catch(() => null);
+}
+
+/** Plain notes for the app's set-median holds on one photo, or none when the app's tone check passes it. */
+async function setMedianToneHold(scorer: ProjectRoleMethod | null, photo: CataloguePhotoInput,
+  setSummary: NonNullable<RoleProgramCatalogueContext['preSetSummary']>): Promise<readonly string[]> {
+  if (!scorer) return [TONE_UNCHECKED_NOTE];
+  // Person protection stays with the CLI's own holds; `clear` only lets the app path reach its tone check.
+  const result = await runProjectRoleMethodPhoto(scorer, { photoId: photo.photoId, source: photo.source, setSummary, peopleChecked: 'clear' })
+    .catch(() => null);
+  if (!result) return [TONE_UNCHECKED_NOTE];
+  if (result.raster) return [];
+  const notes = result.confidence.reasons.flatMap(reason => TONE_NOTES[reason] ?? []);
+  // Any other hold by the app's runner here is one the CLI's own checks missed: hold it too (fail-closed).
+  return notes.length ? notes : ['The app holds this photo too: ' + (result.confidence.reasons.join(', ') || 'needs a look') + '.'];
+}
+
 async function stageOutput(out: string, bytes: Uint8Array): Promise<string> {
   const staging = join(out, '.batch-pending');
   await mkdir(staging, { recursive: true });
@@ -319,6 +370,11 @@ export async function runRecordedAutomation(argv: readonly string[], log: (line:
           }
         };
         const context: RoleProgramCatalogueContext = await prepareRoleProgramCatalogue({ template }, ports, readable.length, photos);
+        // The app holds rows of a set-median tone-synced run that its tone check cannot pass (projectRoleBatch). Only
+        // when the run has a set summary (3 or more photos), as in the app; otherwise the tone layer runs as recorded.
+        const toneSetSummary = hasSetMedianLayer(template) ? context.preSetSummary : undefined;
+        const toneScorer = toneSetSummary ? await setMedianToneScorer(template) : null;
+        const sourcesByName = new Map(sources.map(source => [source.name, source]));
         const entries: RenderEntry[] = [];
         for (const [index, source] of sources.entries()) {
           if (!source.digest) {
@@ -370,7 +426,11 @@ export async function runRecordedAutomation(argv: readonly string[], log: (line:
             continue;
           }
           const finalized = finalizedById.get(entry.source.name) ?? entry.evidence;
-          const hold = recordedCatalogueHold(template, entry.evidence.verdict, finalized, holdPerson);
+          let hold = recordedCatalogueHold(template, entry.evidence.verdict, finalized, holdPerson);
+          if (!hold && toneSetSummary) {
+            const toneNotes = await setMedianToneHold(toneScorer, await decode(sourcesByName.get(entry.source.name)!), toneSetSummary);
+            if (toneNotes.length) hold = { reason: 'needs-a-look', notes: toneNotes };
+          }
           if (hold) {
             if (entry.stagedPath) {
               await unlink(entry.stagedPath).catch(error => { if (!missing(error)) throw error; });

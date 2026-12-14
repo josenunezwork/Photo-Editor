@@ -900,4 +900,76 @@ describe('automation:run', () => {
     }
     expect(code).toBe(0);
   }, 60_000);
+
+  // Review round 2, F4: the app's set-median tone check (projectMethodSynthesis scoreAgainstRun) has to hold the
+  // same rows in the CLI. Both cases are sample-independent: the CLI has no approved samples, the app's check here
+  // depends only on the program, the run median and the tone move.
+  async function toneSyncedParity(label: string, steps: unknown[], shades: readonly number[]) {
+    const draft = recordedAutomationFromDraftV1({
+      id: 'recorded-' + label, name: 'Tone ' + label, createdAt: '2026-12-13T00:00:00.000Z', steerText: '', constraints: [], steps,
+    } as never);
+    const automation = { ...draft, constraints: [{ kind: 'tone', toneSync: 'set-median' }] } as typeof draft;
+    const photos: Record<string, { width: number; height: number; data: Uint8Array }> = {};
+    shades.forEach((shade, index) => {
+      const raster = { width: 96, height: 96, data: new Uint8Array(96 * 96 * 4).fill(255) };
+      for (let y = 24; y < 72; y++) for (let x = 26 + index; x < 68 + index; x++) raster.data.set([shade, shade + 10, shade + 20, 255], (y * 96 + x) * 4);
+      photos['t' + index.toString() + '.png'] = raster;
+    });
+    const inDir = join(dir, label + '-in');
+    const outDir = join(dir, label + '-out');
+    await mkdir(inDir);
+    for (const [name, raster] of Object.entries(photos)) await writeFile(join(inDir, name), encodeRgba8Png(raster));
+    const autoPath = await write(label + '.automation.json', recordedAutomationFileTextV1(automation)!);
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], () => undefined);
+    const report = JSON.parse(await readFile(join(outDir, 'report.json'), 'utf8')) as RecordedRunReport;
+
+    const program = toProjectRoleMethodProgram(compileRecordedForReplayV1(automation))!;
+    expect(program.policies.toneSync).toBe('set-median');
+    const sample = await prepareProjectRoleSample(program, { photoId: 't1.png', source: photos['t1.png']!, peopleChecked: 'clear' });
+    const method = (await synthesizeProjectRoleMethod(program, [sample]))!;
+    const app: Record<string, { reasons: readonly string[]; bytes: Buffer | null }> = {};
+    await runProjectRoleBatch(method, Object.keys(photos), async id => ({ source: photos[id]!, peopleChecked: 'clear' }),
+      (row, raster) => { app[row.photoId] = { reasons: row.confidence.reasons, bytes: raster ? Buffer.from(encodeRgba8Png(raster)) : null }; });
+    return { code, report, app, names: Object.keys(photos) };
+  }
+
+  it('holds every row of an unsupported set-median tone-synced automation, as the app does (review 2 / F4)', async () => {
+    const frameSpec = { kind: 'frame', width: 64, height: 64, square: true, margin: 0.1, marginPixels: null, subject: { role: 'subject' }, padding: [255, 255, 255] };
+    const { code, report, app, names } = await toneSyncedParity('tone-frame', [
+      { id: 'exp', say: 'Exposure on the whole photo', from: { historyIndex: 0, producer: 'operator-add-adjustment' }, kind: 'role-layer',
+        literal: { id: 'exp', kind: 'adjust', intent: 'Recorded exposure', where: { role: 'full-frame' }, node: { type: 'exposure', params: { exposure: 0.25 } } },
+        binding: { kind: 'role', where: { role: 'full-frame' } }, status: 'decided' },
+      { id: 'frm', say: 'Square frame around the product', from: { historyIndex: 1, producer: 'operator-resize-canvas' }, kind: 'reframe',
+        literal: structuredClone(frameSpec), binding: { kind: 'frame', frame: structuredClone(frameSpec) }, status: 'decided' },
+    ], [60, 90, 120, 150]);
+    for (const name of names) {
+      expect([name, app[name]!.bytes]).toEqual([name, null]);
+      expect(app[name]!.reasons).toContain('tone-check-unsupported');
+      const row = report.rows.find(r => r.input === name)!;
+      expect([name, row.status, row.reason]).toEqual([name, 'held', 'needs-a-look']);
+      expect(row.notes.join(' ')).toMatch(/can only be checked for a plain exposure/u);
+      await expect(access(join(dir, 'tone-frame-out', name.replace(/\.png$/u, '-result.png')))).rejects.toThrow();
+    }
+    expect(code).toBe(2);
+  }, 180_000);
+
+  it('holds and releases the same rows as the app for the supported set-median shape (review 2 / F4)', async () => {
+    const { code, report, app, names } = await toneSyncedParity('tone-plain', [
+      { id: 'exp', say: 'Exposure on the product', from: { historyIndex: 0, producer: 'operator-add-adjustment' }, kind: 'role-layer',
+        literal: { id: 'exp', kind: 'adjust', intent: 'Recorded exposure', where: { role: 'subject' }, node: { type: 'exposure', params: { exposure: 0.5 } } },
+        binding: { kind: 'role', where: { role: 'subject' } }, status: 'decided' },
+    ], [20, 90, 100, 110, 230]);
+    let held = 0;
+    for (const name of names) {
+      const row = report.rows.find(r => r.input === name)!;
+      const appHeld = app[name]!.bytes === null;
+      held += appHeld ? 1 : 0;
+      expect([name, row.status, app[name]!.reasons]).toEqual([name, appHeld ? 'held' : 'released', app[name]!.reasons]);
+      if (!appHeld) {
+        const cliBytes = await readFile(join(dir, 'tone-plain-out', row.output!));
+        expect([name, cliBytes.equals(app[name]!.bytes!)]).toEqual([name, true]);
+      }
+    }
+    expect(code).toBe(held ? 2 : 0);
+  }, 180_000);
 });
