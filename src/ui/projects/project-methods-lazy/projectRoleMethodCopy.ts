@@ -27,7 +27,7 @@ const METRICS: Readonly<Record<string, string>> = {
 export const PROJECT_ROLE_METHOD_COPY = {
   heading: 'Run Automation',
   open: 'Run Automation…',
-  description: 'Try the automation on up to three photos and approve the results. Then it checks the rest on this device, and you export the ready copies.',
+  description: 'Try it on samples, check the rest on this device, then export.',
   loading: 'Loading automations…',
   empty: 'Keep an edit in this project, or record an automation, to run it on other photos.',
   noMatch: 'This automation cannot run on this project’s photos on this device.',

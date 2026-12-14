@@ -77,9 +77,10 @@ describe('Run Automation glyphs', () => {
     await waitFor(() => expect(within(select).getAllByRole('option').length).toBe(2));
     fireEvent.change(select, { target: { value: 'm1' } });
     fireEvent.click(screen.getByRole('button', { name: COPY.replace }));
-    const legend = await screen.findByText(COPY.samples);
+    // rec-rundesign: the legend shows a short label; the full sentence stays its screen-reader text and tooltip.
+    const legend = (await screen.findByText(COPY.samples)).closest('legend')!;
     expect(legend.querySelector('svg[aria-hidden="true"][data-glyph="samples"]')).toBeTruthy();
-    expect(legend.textContent).toBe(COPY.samples);
+    expect(legend.querySelector(`[title="${COPY.samples}"]`)).toBeTruthy();
   });
 
   it('illustrates the empty state and keeps its caption', async () => {

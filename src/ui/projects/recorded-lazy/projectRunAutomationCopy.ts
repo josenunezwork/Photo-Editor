@@ -9,19 +9,19 @@ export const PROJECT_RUN_AUTOMATION_MENU_COPY = Object.freeze({
 export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   ...PROJECT_RUN_AUTOMATION_MENU_COPY,
   title: 'Run Automation',
-  description: 'Choose a saved automation. You review the results before anything is kept.',
-  empty: 'No saved automations yet. Record some steps from the History panel and save them.',
+  description: 'You review the results before anything is kept.',
+  empty: 'No automations yet. Record one from History.',
   unreadable: "Your saved automations couldn't be read.",
   close: 'Cancel',
   dismiss: 'Close',
   openInEditor: 'Open in editor',
   /** Why a chosen automation can't run on a whole project, known from its steps before any photo is read. */
   refused: Object.freeze({
-    'adds-text': 'This automation adds text, which needs the editor.',
-    'resizes-canvas': 'This automation changes the canvas size, which needs the editor.',
-    'needs-the-editor': 'This automation has a step that needs the editor.',
-    'cannot-repeat': "This automation has a step that can't be repeated on other photos.",
-    'nothing-to-do': 'This automation has no steps that change a photo.',
+    'adds-text': 'Adds text, which needs the editor.',
+    'resizes-canvas': 'Changes the canvas size, which needs the editor.',
+    'needs-the-editor': 'Has a step that needs the editor.',
+    'cannot-repeat': "Has a step that can't repeat on other photos.",
+    'nothing-to-do': 'No step changes a photo.',
   } satisfies Record<ProjectRunAutomationBlockerV1, string>),
   /** The project run of a recorded automation (ProjectRoleMethods). */
   recipeScope: (count: number) => `Runs on ${countNoun(count, 'photo')} in this project. Nothing is saved until you export.`,
@@ -40,6 +40,81 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   recipeStartOver: 'Start over',
   recipeStopped: (done: number, total: number) => `Stopped after ${done} of ${countNoun(total, 'photo')}.`,
 });
+
+/**
+ * Short visible labels for the project run (rec-rundesign). The full sentence each one stands for stays in the page
+ * as screen-reader text and as the tooltip, so no count, reason or promise is lost.
+ */
+export const PROJECT_RUN_SHORT_COPY = Object.freeze({
+  photos: (count: number) => countNoun(count, 'photo'),
+  ready: (count: number) => `${count} ready`,
+  held: (count: number) => `${count} held`,
+  readyTitle: 'Ready',
+  heldTitle: 'Held',
+  samples: 'Pick up to 3 samples',
+  samplesHint: 'Product only',
+});
+
+/** The stages of a project run, drawn by the step rail above it. */
+export type ProjectRunRailKeyV1 = 'samples' | 'check' | 'review' | 'export';
+/** Same states as the Automation sheet's rail (done, needs, ready, optional, blocked). */
+export type ProjectRunRailStateV1 = 'done' | 'needs' | 'ready' | 'optional' | 'blocked';
+export interface ProjectRunRailStepV1 {
+  readonly key: ProjectRunRailKeyV1;
+  readonly label: string;
+  readonly state: ProjectRunRailStateV1;
+  /** The numbers behind the state, for the tooltip and screen readers. */
+  readonly detail: string;
+}
+
+export const PROJECT_RUN_RAIL_COPY = Object.freeze({
+  label: 'Progress',
+  samples: 'Samples',
+  check: 'Check',
+  review: 'Review',
+  export: 'Export',
+  approved: 'Approved',
+  pick: 'Pick and approve samples',
+  notRun: 'Not run yet',
+  running: 'Running',
+  left: (count: number) => `${count} left`,
+  allChecked: 'All checked',
+  nothingHeld: 'Nothing held',
+  noneReady: 'Nothing ready yet',
+});
+
+/**
+ * The run's stages, read only from what the screen already holds: whether samples are approved (role methods only;
+ * omitted for a recorded automation), the rows checked, how many are left, and whether a run is going. Export is never
+ * marked done: the screen does not know whether the copies arrived.
+ */
+export function projectRunRailV1(input: Readonly<{
+  samples?: 'picking' | 'approved';
+  checked: number;
+  left: number;
+  ready: number;
+  held: number;
+  running: boolean;
+}>): readonly ProjectRunRailStepV1[] {
+  const C = PROJECT_RUN_RAIL_COPY;
+  const waiting = input.samples === 'picking';
+  const samples: ProjectRunRailStepV1[] = input.samples === undefined ? []
+    : [{ key: 'samples', label: C.samples, state: waiting ? 'ready' : 'done', detail: waiting ? C.pick : C.approved }];
+  const check: ProjectRunRailStepV1 = waiting
+    ? { key: 'check', label: C.check, state: 'blocked', detail: C.pick }
+    : input.running ? { key: 'check', label: C.check, state: 'ready', detail: `${C.running} · ${input.checked} of ${input.checked + input.left}` }
+    : input.checked === 0 ? { key: 'check', label: C.check, state: 'ready', detail: C.notRun }
+    : input.left > 0 ? { key: 'check', label: C.check, state: 'needs', detail: C.left(input.left) }
+    : { key: 'check', label: C.check, state: 'done', detail: C.allChecked };
+  const ran = input.checked > 0 && !input.running;
+  const review: ProjectRunRailStepV1 = !ran ? { key: 'review', label: C.review, state: 'blocked', detail: C.notRun }
+    : input.held > 0 ? { key: 'review', label: C.review, state: 'needs', detail: PROJECT_RUN_SHORT_COPY.held(input.held) }
+    : { key: 'review', label: C.review, state: 'done', detail: C.nothingHeld };
+  const exp: ProjectRunRailStepV1 = ran && input.ready > 0
+    ? { key: 'export', label: C.export, state: 'ready', detail: PROJECT_RUN_SHORT_COPY.ready(input.ready) }
+    : { key: 'export', label: C.export, state: 'blocked', detail: C.noneReady };
+  return [...samples, check, review, exp];
+}
 
 /** Which batch path a saved automation goes to, and the name role methods match remembered edits by. */
 export interface ProjectRunAutomationRouteV1 {
