@@ -106,6 +106,10 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const live = useRef(true);
   const nameInput = useRef<HTMLInputElement>(null);
   const newKitButton = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const lookSelect = useRef<HTMLSelectElement>(null);
+  // Try Again leaves the page when pressed; focus moves to the look list once it can take it.
+  const focusLooksOnLoad = useRef(false);
   const list = useRef<HTMLDivElement>(null);
   const focusReturn = useRef<FocusReturn | null>(null);
   // Read by the dialog once its content has mounted: the name field when the form is open, else the
@@ -138,6 +142,11 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const refused = writable ? {} : { 'aria-disabled': true, 'aria-describedby': unreadableId };
 
   const formOpen = form !== null;
+  useEffect(() => {
+    if (!focusLooksOnLoad.current || (looks === null && !looksFailed)) return;
+    focusLooksOnLoad.current = false;
+    (looks === null ? saveButton.current : lookSelect.current)?.focus();
+  }, [looks, looksFailed]);
   useEffect(() => {
     if (formOpen) nameInput.current?.focus();
   }, [formOpen]);
@@ -199,7 +208,13 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
         const { serializeProjectLookFile } = await loadLookShare();
         lookText = await serializeProjectLookFile({ name: look.name }, { version: look.version, proof: look.proof });
       } catch {
-        if (live.current) { setBusy(false); setError(COPY.errors.lookUnreadable); }
+        if (live.current) {
+          setBusy(false);
+          setError(COPY.errors.lookUnreadable);
+          // Save stays focusable while busy; if focus still left it, put it back beside the reason.
+          const active = document.activeElement;
+          if (!active || active === document.body) saveButton.current?.focus();
+        }
         return;
       }
       if (!live.current) return;
@@ -255,39 +270,45 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     refresh();
   };
 
+  // While the look is prepared the save has already read the form, so the fields hold still until it lands.
+  const editForm = (patch: Partial<FormState>) => { if (form && !busy) setForm({ ...form, ...patch }); };
+
   const formView = form ? <form aria-labelledby="brand-kit-form-title" className={SECTION} data-brand-kit-form="true"
     onSubmit={event => { event.preventDefault(); void submit(); }}>
     <h3 className="text-[13px] font-semibold text-primary" id="brand-kit-form-title">{form.editing ? COPY.formEditTitle : COPY.formNewTitle}</h3>
     <label className="grid gap-1 text-[12px] text-secondary">
       {COPY.nameLabel}
-      <input className={INPUT} maxLength={60} ref={nameInput} onChange={event => setForm({ ...form, name: event.currentTarget.value })} value={form.name} />
+      <input className={INPUT} maxLength={60} readOnly={busy} ref={nameInput} onChange={event => editForm({ name: event.currentTarget.value })} value={form.name} />
     </label>
     <label className="grid gap-1 text-[12px] text-secondary">
       {COPY.lookFieldLabel}
-      <select className={INPUT} disabled={looks === null && !form.editing}
-        onChange={event => setForm({ ...form, lookKey: event.currentTarget.value })} value={form.lookKey}>
+      <select className={INPUT} ref={lookSelect} disabled={busy || (looks === null && !form.editing)}
+        onChange={event => editForm({ lookKey: event.currentTarget.value })} value={form.lookKey}>
         {form.editing ? <option value={KEEP_CURRENT}>{COPY.keepCurrentLook(form.editing.lookName)}</option>
           : <option value="">{COPY.chooseLook}</option>}
         {(looks ?? []).map(look => <option key={lookKeyOf(look)} value={lookKeyOf(look)}>{COPY.lookOption(look.name, look.projectName)}</option>)}
       </select>
     </label>
-    {looksFailed ? <p className="text-[12px] text-primary" role="status">{COPY.looksFailed}</p>
+    {looksFailed ? <div className="flex flex-wrap items-center gap-2">
+      <p className="text-[12px] text-primary" role="status">{COPY.looksFailed}</p>
+      <button className={BUTTON} onClick={() => { focusLooksOnLoad.current = true; loadLooks(); }} type="button">{COPY.looksRetry}</button>
+    </div>
       : looks === null ? <p className="text-[12px] text-secondary" role="status">{COPY.looksLoading}</p>
         : !looks.length && !form.editing ? <p className="text-[12px] text-secondary" role="status">{COPY.noLooks}</p> : null}
     <label className="grid gap-1 text-[12px] text-secondary">
       {COPY.swatchesLabel}
-      <input className={INPUT} onChange={event => setForm({ ...form, swatches: event.currentTarget.value })}
+      <input className={INPUT} onChange={event => editForm({ swatches: event.currentTarget.value })} readOnly={busy}
         placeholder="#ffffff, #f4f3ef" value={form.swatches} />
       <span className="text-[11px]">{COPY.swatchesHint}</span>
     </label>
     <div className="flex flex-wrap justify-end gap-2">
       <button className={BUTTON} onClick={closeForm} type="button">{COPY.cancel}</button>
-      <button className={PRIMARY} disabled={busy} type="submit">{busy ? COPY.saving : COPY.save}</button>
+      <button aria-disabled={busy || undefined} className={PRIMARY} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
     </div>
   </form> : null;
 
   return <>
-    <Dialog description={COPY.description} initialFocusRef={initialFocus} onOpenChange={onOpenChange} open={open} surfaceWidthClass="w-[min(560px,calc(100vw-2rem))]" title={COPY.title}>
+    <Dialog description={COPY.description} dismissable={!busy} initialFocusRef={initialFocus} onOpenChange={onOpenChange} open={open} surfaceWidthClass="w-[min(560px,calc(100vw-2rem))]" title={COPY.title}>
       <div className="grid gap-3" data-brand-kits-dialog="true">
         {state.status === 'unreadable' ? <p className="text-[12px] text-primary" id={unreadableId} role="alert">{COPY.unreadable}</p> : null}
         {state.status === 'ok' && state.unreadableCount ? <p className="text-[12px] text-secondary">{COPY.skipped(state.unreadableCount)}</p> : null}
