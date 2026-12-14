@@ -36,16 +36,19 @@ import {
 // listbox is open. The slot label is a pure derivation from store order, so the
 // primitives are stood in for as plain markup and the labels are read directly.
 vi.mock('@/ui/primitives', () => ({
+  Checkbox: ({ label, ...props }: { label: ReactNode; checked?: boolean; disabled?: boolean; id?: string; onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void }) => (
+    <label><input {...props} type="checkbox" />{label}</label>
+  ),
   Dialog: ({ children }: { children?: ReactNode }) => <div role="dialog">{children}</div>,
   // The action label is derived from the typed name — Save or Replace — so the
   // stub has to render it. It stayed `null` while the label was a constant.
   DialogButtons: ({ actionLabel, disabled }: { actionLabel: string; disabled?: boolean }) => (
     <button disabled={disabled} type="submit">{actionLabel}</button>
   ),
-  Select: ({ options }: { options: ReadonlyArray<{ label: string; value: string }> }) => (
-    <ul data-testid="stored-selection-options">
-      {options.map((option) => <li key={option.value}>{option.label}</li>)}
-    </ul>
+  Select: ({ disabled, label, onChange, options, value }: { disabled?: boolean; label: string; onChange?: (value: string) => void; options: ReadonlyArray<{ label: string; value: string }>; value: string }) => (
+    <select aria-label={label} disabled={disabled} onChange={(event) => onChange?.(event.currentTarget.value)} value={value}>
+      {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+    </select>
   ),
   ToggleGroup: () => null,
 }));

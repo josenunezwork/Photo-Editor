@@ -95,7 +95,8 @@ describe('Run Recipe', () => {
     fireEvent.click(queue);
     fireEvent.click(queue);
     const close = screen.getByRole('button', { name: COPY.close }) as HTMLButtonElement;
-    expect(close.disabled).toBe(true);
+    expect(close.disabled).toBe(false);
+    expect(close.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(close);
     fireEvent.keyDown(close, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();

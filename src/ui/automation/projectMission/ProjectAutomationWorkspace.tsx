@@ -394,8 +394,8 @@ export function ProjectAutomationWorkspace({
                   ? 'project-automation-close-blocked-status'
                   : undefined
               }
-              className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-secondary transition-colors hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
-              disabled={running}
+              className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-secondary transition-colors hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+              aria-disabled={running || undefined}
               onClick={handleClose}
               type="button"
             >
@@ -719,8 +719,8 @@ export function ProjectAutomationWorkspace({
                     ? 'project-automation-close-blocked-status'
                     : undefined
                 }
-                className="focus-ring inline-flex h-11 items-center justify-center rounded border border-border px-4 text-[12px] transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-                disabled={running}
+                className="focus-ring inline-flex h-11 items-center justify-center rounded border border-border px-4 text-[12px] transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                aria-disabled={running || undefined}
                 onClick={handleClose}
                 type="button"
               >
@@ -733,8 +733,9 @@ export function ProjectAutomationWorkspace({
                       ? 'project-automation-disabled-reason'
                       : undefined
                   }
-                  className="focus-ring inline-flex h-11 items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-white transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
-                  disabled={!plan || !execution.available || running}
+                  className="focus-ring inline-flex h-11 items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-white transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                  disabled={!plan || !execution.available}
+                  aria-disabled={running || undefined}
                   onClick={() => void startRun()}
                   type="button"
                 >

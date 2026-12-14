@@ -5,7 +5,7 @@ import { SAVED_SELECTION_METADATA_COPY } from '@/lib/selection/savedSelectionCop
 import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
 import type { SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
-import { Dialog, DialogButtons, Select, ToggleGroup } from '@/ui/primitives';
+import { Checkbox, Dialog, DialogButtons, Select, ToggleGroup } from '@/ui/primitives';
 import { SavedSelectionLoadWorkflowHost } from './SavedSelectionLoadWorkflowHost';
 import { SavedSelectionManagementHost } from './SavedSelectionManagementHost';
 
@@ -226,16 +226,12 @@ function SavedSelectionCompactDialog() {
                 value={combineMode}
               />
             </div>
-            <label className="flex items-center gap-2 text-[11px] text-secondary" htmlFor="saved-selection-invert">
-              <input
-                checked={invert}
-                className="focus-ring h-3.5 w-3.5 rounded border border-border bg-input"
-                id="saved-selection-invert"
-                onChange={(event) => setInvert(event.currentTarget.checked)}
-                type="checkbox"
-              />
-              Invert the stored selection before combining
-            </label>
+            <Checkbox
+              checked={invert}
+              id="saved-selection-invert"
+              label="Invert the stored selection before combining"
+              onChange={(event) => setInvert(event.currentTarget.checked)}
+            />
           </>
         ) : null}
         {mode === 'save' && !hasSelection ? (
