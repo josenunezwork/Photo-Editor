@@ -11149,7 +11149,7 @@ export function CanvasView() {
           A fixed box on its own compositor layer: a new hex relayouts only the swatch, and following
           the pointer composites instead of repainting the canvas area. */}
       <div
-        className="numeric pointer-events-none absolute left-0 top-0 z-30 flex h-6 w-[88px] items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel pl-1 pr-2 text-[11px] text-primary shadow-lg will-change-transform [contain:strict]"
+        className="numeric pointer-events-none absolute left-0 top-0 z-30 [&:not([hidden])]:flex h-6 w-[88px] items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel pl-1 pr-2 text-[11px] text-primary shadow-lg will-change-transform [contain:strict]"
         data-picker-loupe=""
         hidden
         ref={pickerLoupeRef}

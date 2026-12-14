@@ -35,6 +35,20 @@ describe('Align Layers review', () => {
     expect(document.querySelectorAll('[data-align-diagram]').length).toBe(6);
   });
 
+  it('names the layers as chips, with no empty thumbnail boxes, when no thumbnails exist', () => {
+    open();
+    expect(document.querySelectorAll('[data-align-member-chips] li').length).toBe(2);
+    expect(screen.getByText('a path')).toBeTruthy();
+    expect(document.querySelectorAll('img').length).toBe(0);
+  });
+
+  it('shows real thumbnails once every layer has one', () => {
+    useEditorStore.setState({ layerThumbnails: { a: { layer: 'data:image/png;base64,AA' }, b: { layer: 'data:image/png;base64,BB' } } as never });
+    open();
+    expect(document.querySelectorAll('img').length).toBe(2);
+    expect(document.querySelector('[data-align-member-chips]')).toBeNull();
+  });
+
   it('applies the chosen alignment and reference', () => {
     const { onApply } = open();
     fireEvent.click(screen.getByRole('radio', { name: COPY.kinds.right }));
