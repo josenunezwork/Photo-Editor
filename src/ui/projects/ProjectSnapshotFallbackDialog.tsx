@@ -10,12 +10,12 @@ interface ProjectSnapshotFallbackDialogProps {
 export function ProjectSnapshotFallbackDialog({ open, onOpenChange, onConfirm }: ProjectSnapshotFallbackDialogProps) {
   return (
     <ConfirmDialog
-      body="This will save one rendered layer. The original layers, masks, and effects will not remain separately editable in this Library snapshot."
-      confirmLabel="Save Flattened Snapshot"
+      body="This saves the photo as one layer. Its layers, masks, and effects won’t stay separately editable in this version."
+      confirmLabel="Save Flattened"
       onConfirm={onConfirm}
       onOpenChange={onOpenChange}
       open={open}
-      title="Save Flattened Snapshot?"
+      title="Save Flattened Version?"
     />
   );
 }

@@ -1,5 +1,6 @@
 import type { LibraryHydrationFailure } from '@/state/libraryStore';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { snapshotStorageUnavailableMessage } from '@/ui/projects/projectSnapshotModel';
 import type { HubProjectStatusKind } from './hubProjectStatus';
 
 /** Action-needing hub statuses shown as rollup filter chips and ranked first by "Needs you first". */
@@ -71,12 +72,12 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
    * The pane used to say "Check your browser storage, then try again" for every
    * failure, which is advice in only one of the three cases. The `unavailable`
    * sentence is the one this product already ships for the same condition
-   * (`projectSnapshotModel.ts`), reused verbatim rather than reworded.
+   * (`projectSnapshotModel.ts`), shared rather than reworded, desktop and web wording included.
    */
   loadErrorBody: (cause: LibraryHydrationFailure): string => {
     switch (cause) {
       case 'unavailable':
-        return 'Library storage is unavailable. Enable browser storage and try again.';
+        return snapshotStorageUnavailableMessage();
       case 'blocked':
         return 'Another GIMPshop Web tab has the library database open. Close that tab, then try again.';
       case 'unknown':

@@ -435,14 +435,13 @@ export function formatSnapshotSpaceExhaustedMessage(
   versionReclaimableBytes = 0,
 ): string {
   const shortfallBytes = Math.max(1, requiredBytes - availableBytes);
-  const neededPart = `Not enough browser storage: needs ${formatBytes(requiredBytes)} (${formatBytes(shortfallBytes)} more than the ${formatBytes(availableBytes)} available after safety headroom)`;
-  if (reclaimableBytes <= 0) {
-    return `${neededPart}; Projects currently holds 0 B of removable snapshots on this device.`;
-  }
-  if (versionReclaimableBytes > 0) {
-    return `${neededPart}; up to ${formatBytes(versionReclaimableBytes)} in saved versions (${formatBytes(reclaimableBytes)} total across saved snapshots) can be freed in Projects.`;
-  }
-  return `${neededPart}; up to ${formatBytes(reclaimableBytes)} can be freed by removing saved snapshots in Projects.`;
+  const what = `There isn’t room on this device to save this version (needs ${formatBytes(shortfallBytes)} more).`;
+  const action = reclaimableBytes <= 0
+    ? 'Free space on this device, or use Save Project As to keep it as a file.'
+    : versionReclaimableBytes > 0
+      ? `Remove older saved versions in Projects to free up to ${formatBytes(versionReclaimableBytes)}.`
+      : `Remove photos you no longer need in Projects to free up to ${formatBytes(reclaimableBytes)}.`;
+  return [what, action].join(' ');
 }
 
 export interface ProjectSnapshotFidelityCapacity {
@@ -570,7 +569,7 @@ export async function assessProjectSnapshotCapacity(
   }
   const reclaimable = await inspectReclaimableLibraryBytes();
   const blockedMessage = requested.recordLimitExceeded
-    ? 'This document exceeds the maximum single-snapshot storage limit.'
+    ? 'This photo is too large to save as a version on this device. Use Save Project As to keep it as a file.'
     : formatSnapshotSpaceExhaustedMessage(
       requested.estimatedBytes,
       availableBytes,

@@ -492,11 +492,11 @@ describe('ProjectPanel', () => {
     render(<ProjectPanel />);
 
     await user.click(screen.getByRole('button', { name: 'Add current document to Campaign' }));
-    const fallback = await screen.findByRole('alertdialog', { name: 'Save Flattened Snapshot?' });
+    const fallback = await screen.findByRole('alertdialog', { name: 'Save Flattened Version?' });
     expect(mocks.addCurrentDocument).not.toHaveBeenCalled();
-    expect(fallback.textContent).toContain('The original layers, masks, and effects will not remain separately editable');
+    expect(fallback.textContent).toContain('layers, masks, and effects won’t stay separately editable');
 
-    await user.click(within(fallback).getByRole('button', { name: 'Save Flattened Snapshot' }));
+    await user.click(within(fallback).getByRole('button', { name: 'Save Flattened' }));
     await waitFor(() => expect(mocks.addCurrentDocument).toHaveBeenCalledWith(expect.objectContaining({
       fidelity: 'flattened',
       projectId: 'project-1',
