@@ -137,6 +137,19 @@ export function ProjectPhotoConflictNotice({ actions, project, photo, document, 
 }
 
 
+/**
+ * After a successful Save as New Version the photo is no longer stale, so the notice and its focused Save button
+ * unmount and focus falls to the page. On the next frame, unless someone else has claimed focus, continue on the
+ * canvas the notice sat over.
+ */
+function focusCanvasIfDropped() {
+  requestAnimationFrame(() => {
+    const focused = globalThis.document.activeElement;
+    if (focused && focused !== globalThis.document.body && focused.isConnected) return;
+    globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
+  });
+}
+
 export function EditorConflictRecovery({ actions, document, photo, project, tabId }: {
   actions: CanvasActions; document: Document; photo: LibraryDocumentRef; project: LibraryProject; tabId: string;
 }) {
@@ -159,6 +172,7 @@ export function EditorConflictRecovery({ actions, document, photo, project, tabI
       }
       await saveProjectEdit(project.id, photo, document, actions, fidelity, { expectedHead: head, assertMaySave: current });
       actions.showToast?.(COPY.saved, 'success');
+      focusCanvasIfDropped();
     } catch (error) {
       const message = projectLinkedFailureMessage(error);
       if (!isProjectPhotoConflictMessage(message)) setFailure(message);
