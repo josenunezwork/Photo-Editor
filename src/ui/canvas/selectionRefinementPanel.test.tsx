@@ -25,7 +25,7 @@ describe('Refine Selection panel', () => {
     it(`${kind} at 0 px turns Apply off with a visible reason and never applies`, () => {
       const workflow = renderPanel(kind, 0);
       const apply = screen.getByRole('button', { name: COPY.apply }) as HTMLButtonElement;
-      expect(apply.disabled).toBe(true);
+      expect(apply.getAttribute('aria-disabled')).toBe('true');
       const reason = screen.getByText(COPY.zeroRadius);
       expect(apply.getAttribute('aria-describedby')).toBe(reason.id);
       fireEvent.click(apply);
@@ -34,15 +34,15 @@ describe('Refine Selection panel', () => {
   }
   it('keeps Apply on above 0 px and for Refine Edge at 0 px', () => {
     renderPanel('grow', 1);
-    expect((screen.getByRole('button', { name: COPY.apply }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: COPY.apply }).getAttribute('aria-disabled')).toBeNull();
     expect(screen.queryByText(COPY.zeroRadius)).toBeNull();
     cleanup();
     renderPanel('edge', 0);
-    expect((screen.getByRole('button', { name: COPY.apply }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: COPY.apply }).getAttribute('aria-disabled')).toBeNull();
   });
   it('keeps Preview Again on after an apply at 0 px', () => {
     renderPanel('grow', 0, { applied: true });
-    expect((screen.getByRole('button', { name: COPY.previewAgain }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: COPY.previewAgain }).getAttribute('aria-disabled')).toBeNull();
   });
   it('marks only the chosen adjustment, with the pressed style the theme honours', () => {
     renderPanel('shrink', 2);
