@@ -316,7 +316,7 @@ export function GeneralImageLayerProgramPanel({
                         label={control.label}
                         value={control.value}
                         disabled={steeringDisabled}
-                        options={control.options}
+                        options={[...control.options]}
                         onChange={next => sendAssetSteer(key, {
                           kind: 'asset-finish', layerId: control.layerId, finish: next === 'decal' ? 'decal' : 'print',
                         })}
@@ -378,7 +378,7 @@ export function GeneralImageLayerProgramPanel({
                       label={control.label}
                       value={control.value}
                       disabled={steeringDisabled}
-                      options={control.options}
+                      options={[...control.options]}
                       onChange={next => onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: next })}
                     />
                   </div>
