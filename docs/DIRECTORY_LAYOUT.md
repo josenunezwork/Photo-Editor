@@ -13,6 +13,8 @@ src/
     creativePartner/ # bounded assignment lifecycle and stage scheduling
   assets/            # bundled static assets
     models/          # prebuilt local-segmentation model and license
+  driver/            # test-only page driver for scripted takes (dev server and VITE_GIMPSHOP_DRIVER builds only)
+    parts/           # one module per driver capability: idle, seed, navigate, canvas, locate, still
   engine/            # WebGL2: context, textures, FBO pool, compositor, shader registry
     gl/              # low-level GL helpers (program, texture, framebuffer, quad)
     shaders/         # .glsl or .ts template strings: blendmodes, adjustments, filters
