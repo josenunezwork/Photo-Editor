@@ -128,8 +128,6 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const stopKind = primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep';
   // The page holds export and keep while it is busy; say why, in the tooltip and the name.
   const heldReason = !stopKind && disabled ? primaryDisabledReason : null;
-  const baseName = primary?.kind === 'export-changed' ? primary.ariaLabel : undefined;
-  const mainName = heldReason === null ? baseName : refusedProjectControlName(baseName ?? (primary?.label ?? ''), heldReason);
   const review = primary?.kind === 'keep-ready' ? primary.review : null;
   const checks = model.secondaryChecks;
   const line = model.secondary ? `${model.headline} · ${model.secondary}` : model.headline;
@@ -148,7 +146,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     disabled={primaryDisabled}
     onClick={() => handlers.onQuickExport?.()}>{quickLabel}</button></Tooltip>
     : primary ? <Tooltip content={heldReason ?? primary.label} side="top"><button type="button" className={fill}
-    aria-label={mainName}
+    aria-label={refusedProjectControlName(primary.kind === 'export-changed' ? primary.ariaLabel : primary.label, heldReason)}
     data-catalogue-band-primary={primary.kind}
     data-project-method-review-open={primary.kind === 'waiting' && waitingDestination?.kind === 'review' ? 'true' : undefined}
     data-project-export-changed={primary.kind === 'export-changed' ? 'true' : undefined}
