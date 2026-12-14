@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f1c44268657b18e7b70e0a873c2559bf91711a60",
-  "editorRevision": "f1c44268657b18e7b70e0a873c2559bf91711a60",
+  "qualifiedBase": "3970b6e6c0b280e8817d989459d0a93ebfcb2b98",
+  "editorRevision": "3970b6e6c0b280e8817d989459d0a93ebfcb2b98",
   "files": [
     {
       "path": "index.html",
@@ -10776,8 +10776,8 @@
     },
     {
       "path": "src/lib/shell/exportImageCopy.ts",
-      "sha256": "f31c13c4359578a2a74b048f6801dd97f13e8a4b194b5a2927013bc77bdb3e38",
-      "bytes": 130
+      "sha256": "d96712aa7285180befd4eb0351f8ae9d15853ac072437b85c6ea3171b5dd44a2",
+      "bytes": 637
     },
     {
       "path": "src/lib/shell/favoriteCommands.ts",
@@ -15276,8 +15276,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportByteLimitPanel.tsx",
-      "sha256": "e845581659240b7a01eb7f398eccd50954f309f9a2a4fc22a101ab8dbba7710d",
-      "bytes": 4658
+      "sha256": "d88ba85d25cb710b03fa88cf85ce8222d45ecdffd95ab48d025edb3c80ff5012",
+      "bytes": 4690
     },
     {
       "path": "src/ui/dialogs/ExportDeliveryReceiptOwner.tsx",
@@ -15286,18 +15286,18 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "a613ff280f37b243439a54a4297f1bd2dc61757009358b0d56784fb5652e9186",
-      "bytes": 132631
+      "sha256": "037e7f93d212b43091b4dc3f3aba65fad92acfe153ad1491b449cffbaf7e3f27",
+      "bytes": 133547
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
-      "sha256": "b3044c1d79bb6ac9775e11f906fb07ac9c3dd66d8125638a7404ad18b100e401",
-      "bytes": 2713
+      "sha256": "539ba3cd9563b173b9e7d17ab772b72539a50341c10f638437712719ce44e96f",
+      "bytes": 2697
     },
     {
       "path": "src/ui/dialogs/ExportOptionsDisclosure.tsx",
-      "sha256": "927eefb312830802ed504ee7d762e211bc14903a47e2286a23b148042e7bb108",
-      "bytes": 1109
+      "sha256": "4cf43da2c54759981b5558b52e76c34fad098bacfc0a1a687de9fa894fcc0b32",
+      "bytes": 1332
     },
     {
       "path": "src/ui/dialogs/ExportPresetDeliverySummary.tsx",
