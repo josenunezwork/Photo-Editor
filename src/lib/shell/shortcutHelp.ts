@@ -439,7 +439,7 @@ export function shortcutSearchEmptyState(query: string): ShortcutSearchEmptyStat
 
   return {
     actionLabel: 'Clear search',
-    body: 'No shortcut actions or key chords match “' + trimmed + '”. Clear search to show the full shortcut map.',
+    body: 'No shortcuts match “' + trimmed + '”.',
     title: 'No matching shortcuts',
   };
 }

@@ -15,6 +15,9 @@ import { Dialog, SearchInput } from '@/ui/primitives';
 
 import { TRANSFORM_SHORTCUT_HELP } from './ShortcutsDialog.copy';
 
+/** A mouse gesture, not a key: shown as plain text rather than a key chip. */
+const isGestureShortcut = (shortcut: string) => /^(Release|Drag|Click|Double-click)\b/.test(shortcut);
+
 const sheetSections = (context: ShortcutContext) => shortcutSectionsForContext(context).map(section => section.title === 'Canvas and Pointer'
   ? {
     ...section,
@@ -91,8 +94,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
             coarse-pointer floor, so no height is passed through `className`. */}
         <SearchInput
           clearLabel="Clear shortcut search"
-          countLabel={visibleShortcutCount.toString() + '/' + totalShortcutCount.toString()}
-          countTooltip="Shortcuts matching your search, of the full map"
+          countLabel={visibleShortcutCount.toString() + ' of ' + totalShortcutCount.toString()}
           inputRef={searchRef}
           label="Search keyboard shortcuts"
           onChange={setShortcutSearch}
@@ -122,7 +124,11 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
                   {section.rows.map((row) => (
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-[11px]" key={row.action + row.shortcut}>
                       <span className="min-w-0 leading-4 text-secondary">{row.action}</span>
-                      <kbd className="numeric rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-primary">{shortcutGlyphLabel(row.shortcut)}</kbd>
+                      {isGestureShortcut(row.shortcut) ? (
+                        <span className="text-[10px] text-muted">{row.shortcut}</span>
+                      ) : (
+                        <kbd className="numeric rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-primary">{shortcutGlyphLabel(row.shortcut)}</kbd>
+                      )}
                     </div>
                   ))}
                 </div>

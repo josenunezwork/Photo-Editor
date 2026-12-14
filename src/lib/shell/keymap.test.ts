@@ -537,14 +537,14 @@ describe('shortcut search helpers', () => {
     expect(shortcutSearchEmptyState('   ')).toBeNull();
     expect(shortcutSearchEmptyState('vanish')).toEqual({
       actionLabel: 'Clear search',
-      body: 'No shortcut actions or key chords match “vanish”. Clear search to show the full shortcut map.',
+      body: 'No shortcuts match “vanish”.',
       title: 'No matching shortcuts',
     });
   });
 
   it('trims the search query in the empty-state copy', () => {
     expect(shortcutSearchEmptyState('  no-match  ')?.body).toBe(
-      'No shortcut actions or key chords match “no-match”. Clear search to show the full shortcut map.',
+      'No shortcuts match “no-match”.',
     );
   });
 });
