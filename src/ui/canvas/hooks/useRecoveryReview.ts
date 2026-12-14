@@ -4,7 +4,6 @@ import {
   isTiledRecoverySession,
   readRecoveryInventory,
   MAX_RECOVERY_SESSION_RECORDS,
-  recoveryCheckpointNewerThanSave,
   recoveryCheckpointWitnessFromOffer,
   recoveryAgeLabel,
   recoverySummary,
@@ -12,6 +11,7 @@ import {
   type StoredSession,
 } from '@/lib/platform/sessionRecovery';
 import { forgetRecoveryDeparture, readRecoveryDeparture } from '@/lib/platform/recoveryDeparture';
+import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave } from '@/ui/canvas/recoverySessionNewer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { RECOVERY_REVIEW_COPY as copy, RECOVERY_REVIEW_FAILURE, RECOVERY_REVIEW_NONE_AVAILABLE, RECOVERY_SELECTED_DELETE_COPY, RECOVERY_RESTORE_BATCH_COPY, RECOVERY_STARTUP_NOTICE_COPY as noticeCopy, recoveryRestoreBatchSummary } from '@/ui/canvas/recoverySessionCopy';
@@ -136,7 +136,7 @@ function rowsFor(
       age: recoveryAgeLabel(session.savedAt, now),
       mayMissLatestEdits: expectedCheckpoints !== undefined
         && (checkpoint.checkpointId === null || !expectedCheckpoints.includes(checkpoint.checkpointId)),
-      newerThanSave: recoveryCheckpointNewerThanSave(session),
+      newerThanSave: recoveryCopyNewerThanSave(session),
       selected: selected.has(key),
       refreshIdentity: modernIdentity !== null && identityCounts.get(modernIdentity) === 1 ? modernIdentity : null,
     };
@@ -233,6 +233,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       let result: RecoveryInventoryReadResult;
       try {
         result = await readRecoveryInventory();
+        // The newer-than-saved line follows each project photo as the Library holds it now.
+        if (result.status === 'read') await resolveRecoveryCopiesNewerThanSave(result.sessions);
       } catch {
         result = { status: 'unconfirmed' };
       }
@@ -281,8 +283,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         setState({ open: false, phase: 'ready', inventory: 'read', notice: copy.inventoryRead, rows, visit: request });
         const single = eligible.length === 1 ? { name: eligible[0]!.name } : null;
         const message = [
-          single ? noticeCopy.single(single.name, rows[0]!.age, recoveryCheckpointNewerThanSave(eligible[0]!)) : eligible.length > 0 ? noticeCopy.waiting(eligible.length) : '',
-          !single && eligible.some(recoveryCheckpointNewerThanSave) ? noticeCopy.newerCopies : '',
+          single ? noticeCopy.single(single.name, rows[0]!.age, recoveryCopyNewerThanSave(eligible[0]!)) : eligible.length > 0 ? noticeCopy.waiting(eligible.length) : '',
+          !single && eligible.some(recoveryCopyNewerThanSave) ? noticeCopy.newerCopies : '',
           rows.some((row) => row.mayMissLatestEdits) ? (single ? noticeCopy.olderCopy : noticeCopy.olderCopies) : '',
           missing.length > 0 ? noticeCopy.missing(missing.length) : '',
         ].filter(Boolean).join(' ');

@@ -1,0 +1,90 @@
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { LibraryProject } from '@/lib/library/types';
+import {
+  loadRecoverySession,
+  noteRecoverySavepoint,
+  saveTiledRecoverySession,
+  type RecoveryProjectLink,
+  type StoredSession,
+} from '@/lib/platform/sessionRecovery';
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
+import { useLibraryStore } from '@/state/libraryStore';
+
+import { RECOVERY_STARTUP_NOTICE_COPY as copy } from './recoverySessionCopy';
+import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave } from './recoverySessionNewer';
+
+// "It has edits newer than the saved photo." follows the document as it is now: a project photo
+// that still exists (whether or not it was saved in the session that wrote the copy), never one
+// whose project was deleted. Unlinked copies keep the recorded save time.
+const CREATED = 1_700_000_000_000;
+const LINK: RecoveryProjectLink = { projectId: 'project-a', refId: 'ref-photo', projectCreatedAt: CREATED };
+const NEWER = ' It has edits newer than the saved photo.';
+
+function project(overrides: Partial<LibraryProject> = {}): LibraryProject {
+  return { id: 'project-a', name: 'Spring', createdAt: CREATED, updatedAt: CREATED,
+    documents: [{ id: 'ref-photo', source: { kind: 'snapshot' } }], ...overrides } as unknown as LibraryProject;
+}
+
+const layer = createRasterLayer({ name: 'Pixels', width: 1, height: 1 });
+const base = createDocument({ name: 'Honey jar', width: 1, height: 1, layers: [layer] });
+
+async function checkpoint(tabId: string, document: Document, projectLink?: RecoveryProjectLink): Promise<StoredSession> {
+  await saveTiledRecoverySession({
+    document, savedSelections: EMPTY_SAVED_SELECTIONS, tabId, viewport: { zoom: 1, panX: 0, panY: 0 },
+    readLayerPixels: () => ({ width: 1, height: 1, data: new Uint8Array([10, 20, 30, 255]) }),
+    readMaskPixels: () => null,
+    ...(projectLink ? { projectLink } : {}),
+  });
+  const offered = await loadRecoverySession(tabId);
+  if (!offered) throw new Error('no checkpoint');
+  return offered;
+}
+
+const line = (session: StoredSession) => copy.single(session.name, 'just now', recoveryCopyNewerThanSave(session));
+
+beforeEach(() => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  useLibraryStore.setState({ hydrated: true, projects: [project()], hydrateLibrary: vi.fn(async () => true) });
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('recovery notice: newer than the saved photo', () => {
+  it('says it for a project photo edited after it was opened, with no save in that session', async () => {
+    const session = await checkpoint('tab-first', { ...base, revision: base.revision + 1 }, LINK);
+    await resolveRecoveryCopiesNewerThanSave([session]);
+    expect(line(session).endsWith(NEWER)).toBe(true);
+  });
+
+  it('drops it once the project is deleted, even though a save time was recorded', async () => {
+    noteRecoverySavepoint('tab-deleted', base, { savedSelections: EMPTY_SAVED_SELECTIONS, savedAt: Date.now() - 1000 });
+    const session = await checkpoint('tab-deleted', { ...base, revision: base.revision + 1 }, LINK);
+    useLibraryStore.setState({ projects: [] });
+    await resolveRecoveryCopiesNewerThanSave([session]);
+    expect(line(session).endsWith(NEWER)).toBe(false);
+  });
+
+  it('drops it when the project is in Recently deleted or the Library cannot be read', async () => {
+    const trashed = await checkpoint('tab-trashed', { ...base, revision: base.revision + 1 }, LINK);
+    const unread = await checkpoint('tab-unread', { ...base, revision: base.revision + 2 }, LINK);
+    await resolveRecoveryCopiesNewerThanSave([trashed], async () => project({ deletedAt: CREATED + 5 }));
+    await resolveRecoveryCopiesNewerThanSave([unread], async () => { throw new Error('blocked'); });
+    expect(recoveryCopyNewerThanSave(trashed)).toBe(false);
+    expect(recoveryCopyNewerThanSave(unread)).toBe(false);
+  });
+
+  it('keeps the recorded save time for a photo not in a project', async () => {
+    noteRecoverySavepoint('tab-file', base, { savedSelections: EMPTY_SAVED_SELECTIONS, savedAt: Date.now() - 1000 });
+    const saved = await checkpoint('tab-file', { ...base, revision: base.revision + 1 });
+    const neverSaved = await checkpoint('tab-never', { ...base, revision: base.revision + 1 });
+    const load = vi.fn(async () => project());
+    await resolveRecoveryCopiesNewerThanSave([saved, neverSaved], load);
+    expect(recoveryCopyNewerThanSave(saved)).toBe(true);
+    expect(recoveryCopyNewerThanSave(neverSaved)).toBe(false);
+    expect(load).not.toHaveBeenCalled();
+  });
+});
