@@ -14,7 +14,8 @@ import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import { planRecordedReplayV1, recordedHoldsOfV1, type RecordedReplayHoldV1, type RecordedReplayPlanV1 } from './recordedReplay';
 import { recordedRenderHoldKeyV1, renderRecordedDocumentStepsV1, type RecordedRasterV1, type RecordedTextPainterV1 } from './recordedDocumentRender';
-import { recordedAdmitSubjectV1, recordedAdmittedAtlasV1, recordedRoleAtlasFromPixelsV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
+import { recordedRoleAtlasV1 } from './recordedBackdrop';
+import { recordedAdmitSubjectV1, recordedAdmittedAtlasV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
 import type { RecordedCompiledPlanV1 } from './recordedCompile';
 
@@ -183,7 +184,8 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   // runner's photo), as the role method reads the photo; a thumbnail blurs thin parts away. Only the after picture
   // reads the thumbnail's own masks.
   const judgeOn = options.judgeOn ?? pixels;
-  const found = recordedRoleAtlasFromPixelsV1(judgeOn);
+  // The background by the editor's own plain-backdrop detector (rec-bgplace), so Try on and the run find the same one.
+  const found = await recordedRoleAtlasV1(judgeOn);
   // Bound at the photo's own size, so a thumbnail gets the same places, font sizes and holds as the full photo.
   const photoSize = options.photoSize ?? null;
   const size = photoSize ? { width: photoSize.width, height: photoSize.height } : { width: pixels.width, height: pixels.height };
@@ -201,7 +203,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   const several = compiled.holds.some((hold) => hold.role === 'subject') && found.listParts().includes('subject')
     && subjectProductsV1(found).count > 1;
   const atlas = recordedAdmittedAtlasV1(found, admitted || several);
-  const previewAtlas = judgeOn === pixels ? atlas : recordedAdmittedAtlasV1(recordedRoleAtlasFromPixelsV1(pixels), admitted || several);
+  const previewAtlas = judgeOn === pixels ? atlas : recordedAdmittedAtlasV1(await recordedRoleAtlasV1(pixels), admitted || several);
   let context = buildRecordedStepContextV1(document, null, atlas);
   const checksPeople = recordedPeopleCheckNeededV1(compiled);
   // Only an automation with the person rule reads the check, so every other automation binds exactly as before.
