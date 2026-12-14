@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2ec4152588c2787557f7c072b9e0c7b5a4febb76",
-  "editorRevision": "2ec4152588c2787557f7c072b9e0c7b5a4febb76",
+  "qualifiedBase": "605b4ae992463382a1d86e31737b94ec69af7413",
+  "editorRevision": "605b4ae992463382a1d86e31737b94ec69af7413",
   "files": [
     {
       "path": "index.html",
@@ -9281,8 +9281,8 @@
     },
     {
       "path": "src/lib/library/batchExportNames.ts",
-      "sha256": "6fac94c0e33e435a2655093822cc045832eec8daccce224e4029a477b540ca6f",
-      "bytes": 4663
+      "sha256": "ae0f6b0f03c7660ce3bbb63bb0b087ad2c64ca6516863369a20da55d696744c2",
+      "bytes": 4835
     },
     {
       "path": "src/lib/library/batchExportPresets.ts",
