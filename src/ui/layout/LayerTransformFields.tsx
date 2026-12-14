@@ -21,15 +21,25 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
   const position = showPosition ? layerTransformPosition(layer) : layer.offset;
   const original = layerSourceSize(layer);
   const corners = layerDocumentCorners(layer);
-  const disabled = layer.locked || layer.type !== 'raster';
+  const [refusal, setRefusal] = useState('');
+  const disabledReason = layer.locked ? copy.lockedReason : layer.type !== 'raster' ? copy.notPixelReason(layer.type) : null;
+  const disabled = disabledReason !== null;
+  // A refused value keeps the old one; the status line says why instead of letting it vanish.
   const guard = (apply: () => void) => {
     const state = useEditorStore.getState();
     const tabs = useDocumentTabsStore.getState();
-    if (state.document !== source.current || state.document?.activeLayerId !== layer.id
-      || state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive
+    if (state.document !== source.current || state.document?.activeLayerId !== layer.id) {
+      setRefusal(copy.layerChanged);
+      return;
+    }
+    if (state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive
       || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine
       || tabs.busy || tabs.transitioning || tabs.automationLease || tabs.automationIsolation
-      || actions?.isCanvasEditActive?.()) return;
+      || actions?.isCanvasEditActive?.()) {
+      setRefusal(copy.finishEditFirst);
+      return;
+    }
+    setRefusal('');
     apply();
   };
   const resize = (axis: 'w' | 'h', value: number) => guard(() => {
@@ -39,8 +49,9 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
       h: axis === 'h' ? value : linked ? size.h * ratio : size.h,
     });
   });
+  const scaleMin = Math.max(1, size.w / size.h) * 100 / original.w;
   const focus = () => { source.current = useEditorStore.getState().document; };
-  const common = { disabled, onFocus: focus };
+  const common = { disabled, disabledTooltip: disabledReason ?? undefined, onFocus: focus };
   const cornerFields = (
     <div className="space-y-2">
       {layer.quad && !inline ? <p className="text-[11px] text-secondary">{copy.perspectiveActive}</p> : null}
@@ -65,6 +76,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
   );
   return (
     <div className={inline ? 'flex shrink-0 items-center gap-2' : 'space-y-2'}>
+      {disabledReason && !inline ? <p className="text-[11px] text-secondary">{disabledReason}</p> : null}
       {showPosition ? <div className="grid grid-cols-3 gap-2">
         {(['x', 'y'] as const).map((axis) => <LayerTransformNumberInput
           {...common}
@@ -91,6 +103,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
             label={axis === 'w' ? 'W' : 'H'}
             min={1}
             onCommit={(value) => resize(axis, value)}
+            onRefuseMin={() => setRefusal(copy.belowMin(axis === 'w' ? copy.widthName : copy.heightName, 1, 'px'))}
             tooltip={axis === 'w' ? copy.widthPixels : copy.heightPixels}
             value={size[axis]}
           />
@@ -99,7 +112,8 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
           {...common}
           aria-label={copy.scalePercent}
           label="%"
-          min={Math.max(1, size.w / size.h) * 100 / original.w}
+          min={scaleMin}
+          onRefuseMin={() => setRefusal(copy.belowMin(copy.scaleName, Math.ceil(scaleMin * 10) / 10, '%'))}
           onCommit={(value) => guard(() => {
             const ratio = value * original.w / (100 * size.w);
             useEditorStore.getState().setLayerSize(layer.id, { w: size.w * ratio, h: size.h * ratio });
@@ -127,6 +141,12 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
         <summary className="focus-ring cursor-pointer">{copy.cornerDisclosure}</summary>
         <div className="mt-2">{cornerFields}</div>
       </details> : null}
+      <p
+        aria-atomic="true"
+        aria-live="polite"
+        className={refusal ? 'whitespace-nowrap text-[11px] text-secondary' : 'sr-only'}
+        role="status"
+      >{refusal}</p>
     </div>
   );
 }

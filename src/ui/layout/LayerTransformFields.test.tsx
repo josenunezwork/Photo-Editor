@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { createBlankDocument, updateLayer } from '@/model/Document';
-import { activeLayerOf, createTextContent } from '@/model/Layer';
+import { activeLayerOf, createTextContent, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
@@ -18,11 +18,11 @@ beforeEach(() => {
   useEditorStore.setState({ hubOpen: false });
 });
 afterEach(cleanup);
-function fields() {
+function fields(inline = false) {
   const layer = activeLayerOf(useEditorStore.getState().document)!;
   function LiveFields() {
     const current = useEditorStore((state) => activeLayerOf(state.document))!;
-    return <LayerTransformFields layer={current} showPosition />;
+    return inline ? <LayerTransformFields inline layer={current} /> : <LayerTransformFields layer={current} showPosition />;
   }
   render(<CanvasActionsProvider><TooltipProvider><LiveFields /></TooltipProvider></CanvasActionsProvider>);
   return layer;
@@ -188,4 +188,72 @@ it('scrubs a dimension by its label into one History step, and Escape leaves non
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+function patchActive(patch: Partial<Layer>) {
+  const document = useEditorStore.getState().document!;
+  const layer = activeLayerOf(document)!;
+  act(() => useEditorStore.getState().previewDocument(updateLayer(document, layer.id, (current) => ({ ...current, ...patch }))));
+}
+function status() {
+  return screen.getByRole('status').textContent;
+}
+function expectRefused(name: string, value: string, reason: string) {
+  const before = useEditorStore.getState().document;
+  const depth = useEditorStore.getState().history.undoStack.length;
+  const input = screen.getByRole('spinbutton', { name }) as HTMLInputElement;
+  const shown = input.value;
+  enter(name, value);
+  expect(useEditorStore.getState().document).toBe(before);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(depth);
+  expect((screen.getByRole('spinbutton', { name }) as HTMLInputElement).value).toBe(shown);
+  expect(status()).toBe(reason);
+}
+it('says why a locked layer refuses size changes, as a note in the Inspector and on the field', () => {
+  patchActive({ locked: true });
+  fields();
+  expect(screen.getByText(copy.lockedReason)).toBeTruthy();
+  const width = screen.getByRole('spinbutton', { name: new RegExp('^' + copy.width) });
+  expect(width.getAttribute('aria-disabled')).toBe('true');
+  act(() => width.focus());
+  const tip = screen.getByRole('tooltip');
+  expect(tip.textContent).toContain(copy.lockedReason);
+  expect(width.getAttribute('aria-describedby')).toBe(tip.id);
+});
+it('names a non-pixel layer kind in the options bar tooltip without an inline note', () => {
+  patchActive({ type: 'group' });
+  fields(true);
+  const reason = copy.notPixelReason('group');
+  expect(reason).toBe('This is a group layer. These fields work on pixel layers.');
+  expect(screen.queryByText(reason)).toBeNull();
+  const width = screen.getByRole('spinbutton', { name: new RegExp('^' + copy.width) });
+  act(() => width.focus());
+  expect(screen.getByRole('tooltip').textContent).toContain(reason);
+  expect(copy.notPixelReason('adjustment')).toBe('This is an adjustment layer. These fields work on pixel layers.');
+});
+it('keeps the old width below the minimum and says why', () => {
+  fields();
+  expectRefused(copy.width, '0', copy.belowMin(copy.widthName, 1, 'px'));
+  expect(status()).toBe('Width must be at least 1 px.');
+  expectRefused(copy.height, '0.5', 'Height must be at least 1 px.');
+});
+it('keeps the old value while another edit is open and says why', () => {
+  fields();
+  useEditorStore.setState({ opacityDraft: { layerId: 'x', opacity: 0.5 } as never });
+  expectRefused(copy.width, '200', copy.finishEditFirst);
+  expect(status()).toBe('Finish the current edit first.');
+  useEditorStore.setState({ opacityDraft: null as never, effectDraft: {} as never });
+  expectRefused(copy.x, '12', copy.finishEditFirst);
+});
+it('says the layer changed when another edit wins mid-typing, and a valid commit clears the line', () => {
+  const layer = fields();
+  const input = screen.getByRole('spinbutton', { name: copy.width });
+  input.focus();
+  fireEvent.change(input, { target: { value: '200' } });
+  act(() => useEditorStore.getState().setLayerOffset(layer.id, { x: 1, y: 0 }));
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(status()).toBe(copy.layerChanged);
+  enter(copy.width, '200');
+  expect(activeLayerOf(useEditorStore.getState().document)?.size.w).toBe(200);
+  expect(status()).toBe('');
 });
