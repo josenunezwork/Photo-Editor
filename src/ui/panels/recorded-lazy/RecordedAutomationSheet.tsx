@@ -61,7 +61,6 @@ import {
   recordedSentUnmappedPhrasesV1,
   recordedUnmappedChipV1,
   recordedCheckViewV1,
-  recordedSteerSavedTextV1,
 } from './recordedSheetModel';
 import { RECORDED_STEER_ASK_COPY } from './recordedSheetModel';
 
@@ -340,8 +339,9 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   }, []);
   const onSendingChange = useCallback((on: boolean) => setSendingCount((count) => Math.max(0, count + (on ? 1 : -1))), []);
   const steer = useMemo(() => withKeptModelRulesV1(recordedSteerViewV1(steerText, steps, removed), keptRules), [steerText, steps, removed, keptRules]);
-  // The guide as it would be saved: a phrase whose every rule chip was removed no longer counts.
-  const guideText = useMemo(() => recordedSteerSavedTextV1(steerText, steps, removed), [steerText, steps, removed]);
+  // The guard reads the guide exactly as the person sees it: removing a rule chip never drops the other words' guard
+  // (fails closed; holding back costs one click).
+  const guideText = steerText;
   guideRef.current = { text: guideText, constraints: steer.constraints };
   const sentPhrases = useMemo(() => recordedSentUnmappedPhrasesV1(sendLog, steer.unmapped), [sendLog, steer.unmapped]);
   const undecided = needsDecisionCountV1(steps);
