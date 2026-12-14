@@ -1201,6 +1201,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'automation-project-management-copy', match: 'exact', path: 'src/ui/automation/shared/automationProjectManagementCopy.ts' },
   // A precache orphan whose only importer is the provenance inspector.
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/pixelProvenanceCopy.ts' },
+  // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback load on first open. They left the
+  // precached, idle-warmed `menuBarDialogs` group because no offline path needs them.
+  ...([
+    'src/ui/dialogs/AboutDialog.tsx',
+    'src/ui/dialogs/PreferencesDialog.tsx',
+    'src/ui/dialogs/preferencesCopy.ts',
+    'src/ui/dialogs/EditorHandoffFallbackDialog.tsx',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-dialogs', match: 'exact', path })),
   { chunk: 'creative-studio-root', match: 'exact', path: 'src/ui/creativeStudio/creativeStudioCopy.ts' },
   // Ask's project photo review measures, ranks and flags at first use; the installed grid keeps only its results view.
   { chunk: 'project-photo-review', match: 'exact', path: 'src/ui/projects/projectTriageReview.ts' },
@@ -1870,6 +1878,7 @@ export function emittedChunkFileName(chunkName: string): string {
   if (chunkName === 'automation-memory-maintenance' || chunkName === 'automation-project-management' || chunkName === 'automation-project-management-copy') {
     return 'project-automation-lazy/[name]-[hash].js';
   }
+  if (chunkName === 'menu-rare-dialogs') return 'menu-rare-lazy/[name]-[hash].js';
   const targetReviewRoot = targetReviewOnDemandChunkRoot(chunkName);
   if (targetReviewRoot) return `${targetReviewRoot}/[name]-[hash].js`;
   const guideWorkflowRoot = guideWorkflowOnDemandChunkRoot(chunkName);
