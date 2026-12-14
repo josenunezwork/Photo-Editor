@@ -1,0 +1,8 @@
+{
+  "lane": "rec-perfrole",
+  "files": [
+    "src/lib/automation/generalImage/catalogueLayerRunner.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Pass workingEdge: 1024 to buildAtlas whenever a photo exceeds GENERAL_IMAGE_LIMITS.maxPixels (4.19 MP) in non-strict runRoleProgramPhoto and summarizeRoleProgramToneSet: photos > 4.19 MP now get a grounded subject mask instead of an empty atlas or whole-frame tone exposure (outputs, digests, and holds for photos <= 4.19 MP, including <= 4.19 MP photos framed onto > 4.19 MP canvases, are byte-identical)."
+}
