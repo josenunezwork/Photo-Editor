@@ -20,7 +20,7 @@ vi.mock('@/lib/shell/askIdleScheduler', () => ({
   isAskInputPending: () => false, shouldYieldAskSlice: () => false, noteAskUserInput: ports.noteInput,
 }));
 
-import { startProjectIdlePrep, type ProjectIdlePrep } from './projectPhotoPrepScheduler';
+import { pendingProjectPhotoPrepCount, startProjectIdlePrep, type ProjectIdlePrep } from './projectPhotoPrepScheduler';
 import type { ProjectPhotoPrepRequest } from './projectPhotoPrep.worker';
 
 const project: LibraryProject = { id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: ['first', 'visible', 'last'].map(id => ({
@@ -105,6 +105,23 @@ describe('project photo idle preparation', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     await vi.advanceTimersByTimeAsync(100);
     expect(workers).toHaveLength(3);
+  });
+
+  it('counts remaining work for test tooling: a due refresh, then queued photos; 0 while parked or stopped', async () => {
+    expect(pendingProjectPhotoPrepCount()).toBe(0);
+    const controller = start();
+    expect(pendingProjectPhotoPrepCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(pendingProjectPhotoPrepCount()).toBe(3);
+    workers[0]!.onmessage!({ data: { kind: 'skipped', reason: 'unreadable' } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pendingProjectPhotoPrepCount()).toBe(2);
+    controller.setBlocked(true);
+    expect(pendingProjectPhotoPrepCount()).toBe(0);
+    controller.setBlocked(false);
+    expect(pendingProjectPhotoPrepCount()).toBe(2);
+    controller.stop();
+    expect(pendingProjectPhotoPrepCount()).toBe(0);
   });
 
   it('still invalidates a changed head while parked for Keep and Undo', async () => {

@@ -39,6 +39,20 @@ export interface ProjectIdlePrep {
 
 type Pending = { readonly ref: LibraryDocumentRef; readonly kind: 'photo' | 'model' };
 
+/** Each live (started, not stopped) preparation's read of its remaining work. Read-only; never schedules. */
+const livePrepCounts = new Set<() => number>();
+
+/**
+ * Photo preparation work still to do across every live project preparation: queued photos (the one in flight
+ * included) plus one for a due refresh or model check. A parked (blocked) preparation reports 0, since it cannot
+ * progress until its screen unblocks it. For test tooling that waits for the app to settle; never changes timing.
+ */
+export function pendingProjectPhotoPrepCount(): number {
+  let total = 0;
+  for (const count of livePrepCounts) total += count();
+  return total;
+}
+
 function idleSlice(callback: (deadline?: IdleDeadline) => void): () => void {
   if (typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
     const id = requestIdleCallback(callback);
@@ -247,6 +261,8 @@ export function startProjectIdlePrep(initial: LibraryProject, options: ProjectId
     schedule();
   });
 
+  const remaining = () => (stopped || blocked ? 0 : pending.length + (refresh ? 1 : 0) + (checkModel ? 1 : 0));
+  livePrepCounts.add(remaining);
   for (const type of INPUT_EVENTS) document.addEventListener(type, onInput, { capture: true, passive: true });
   document.addEventListener('visibilitychange', onVisibility);
   schedule();
@@ -258,6 +274,7 @@ export function startProjectIdlePrep(initial: LibraryProject, options: ProjectId
     },
     stop() {
       stopped = true;
+      livePrepCounts.delete(remaining);
       cancel();
       unsubscribe();
       document.removeEventListener('visibilitychange', onVisibility);
