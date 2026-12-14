@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c1e1fbbfd03f5b5ec26d3f611f0af6b659a7f4a4",
-  "editorRevision": "c1e1fbbfd03f5b5ec26d3f611f0af6b659a7f4a4",
+  "qualifiedBase": "f215fcd0cafead1f67c391e42e3e46af6ee43929",
+  "editorRevision": "f215fcd0cafead1f67c391e42e3e46af6ee43929",
   "files": [
     {
       "path": "index.html",
@@ -13856,8 +13856,8 @@
     },
     {
       "path": "src/ui/canvas/SelectionRefinementNumberInput.tsx",
-      "sha256": "8eee5d4825c2c32714e66d5726e8fa9f6d13a17183924c2d047ebecbe638649a",
-      "bytes": 2377
+      "sha256": "2902c6de1111b2668c96edd22f0bac5f25df8fbee9337554fc31b312a8e88f0e",
+      "bytes": 3336
     },
     {
       "path": "src/ui/canvas/adjustmentBeforeCopy.ts",
@@ -15146,8 +15146,8 @@
     },
     {
       "path": "src/ui/canvas/selection-refinement-lazy/SelectionRefinementPanel.tsx",
-      "sha256": "d87ae8054c401e1dde88ca2905a4ab6c7b58b0b39a629996101b830290e15fed",
-      "bytes": 4215
+      "sha256": "d07dde76f2cabe9b4a5dcf5f077065e2e08818d56380f6c14014a20245744c4d",
+      "bytes": 4903
     },
     {
       "path": "src/ui/canvas/selection-refinement-lazy/SelectionRefinementPreview.tsx",
@@ -15161,8 +15161,8 @@
     },
     {
       "path": "src/ui/canvas/selectionRefinementCopy.ts",
-      "sha256": "0135f2c3df20efadb37fa4b49cce25d3d456f7a164e1713d88431ac079988fc4",
-      "bytes": 3389
+      "sha256": "523319c13bfdb0646c42088c87c1ed0f5b51df185fab92bae63ff074dc48742b",
+      "bytes": 3779
     },
     {
       "path": "src/ui/canvas/selectionRefinementPlacement.ts",
@@ -15401,8 +15401,8 @@
     },
     {
       "path": "src/ui/dialogs/RecentFilesDialog.tsx",
-      "sha256": "a5eca0ea2fac933faeb6cc6a42b5b849cfddd021f4e3e8c7cd44a906b1c5f6d8",
-      "bytes": 16120
+      "sha256": "c7f8990a46f4bcd8291eac6da46743a08f7bd42fe2025e1ec16e8c1368150e9b",
+      "bytes": 16755
     },
     {
       "path": "src/ui/dialogs/RenameLayerDialog.copy.ts",
@@ -15441,8 +15441,8 @@
     },
     {
       "path": "src/ui/dialogs/SelectionAdjustDialog.tsx",
-      "sha256": "d5df99d222e7ea320ff6bf820d0b2202277ef7b798bd5247bcc23cf4724e4d37",
-      "bytes": 6864
+      "sha256": "bab618d4032faa526d0111ea1f31563292b672c850d99ab95dfd541d2979b590",
+      "bytes": 7504
     },
     {
       "path": "src/ui/dialogs/ShortcutsDialog.copy.ts",
@@ -15461,13 +15461,13 @@
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.copy.ts",
-      "sha256": "5df18150b7e658ab2a2ddd8dcdfaee4a41e49ba6f2e193b648523ed8cdd7c7d2",
-      "bytes": 655
+      "sha256": "9b340b54f936bf6d9b6294b7bf91aafd94b6377262d0d5ee2fc7488722149a1a",
+      "bytes": 1113
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.tsx",
-      "sha256": "bb3646e361cc8591961820c2a8adf037569f752b2735ba5aad78b35eca265740",
-      "bytes": 9822
+      "sha256": "624f2c5f6a89ddb772ab046cbdeb35d8df4605426996c3874d36fff91bcace1e",
+      "bytes": 10975
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
@@ -15831,8 +15831,8 @@
     },
     {
       "path": "src/ui/dialogs/useRecentFileReopenWorkflow.ts",
-      "sha256": "86c86de13edf971abd14f3bec40ac2f636d0aca161f7357d7122c116a8f4e935",
-      "bytes": 4618
+      "sha256": "a61156f3ddc40dac908f1c032806f07bbe7348162ddfb06c39e89d50976d9211",
+      "bytes": 5665
     },
     {
       "path": "src/ui/hooks/useHistoryClearWorkflow.ts",
@@ -17286,8 +17286,8 @@
     },
     {
       "path": "src/ui/panels/properties/textMetricEntryCopy.ts",
-      "sha256": "9cdfeb7e39825911b2caf9242bdb7b0dd654d4d2a5b01493386d6af4a97a4e45",
-      "bytes": 704
+      "sha256": "e2710b9ca0d83ded042c286e6b2e353fb9b425535c1c2cab3dbe6bf39effc009",
+      "bytes": 959
     },
     {
       "path": "src/ui/panels/properties/textMetricEntryModel.ts",
@@ -17386,8 +17386,8 @@
     },
     {
       "path": "src/ui/panels/properties/useTextMetricEntry.ts",
-      "sha256": "e4efe1ecfb460a2a1cf5fec13a8bb4f3e45c151e0cece20e0fbe65f9323c061e",
-      "bytes": 13147
+      "sha256": "10d3bce468274c37dcf5783d6f79578df93c5adf35f8dc81675db2850f7cd211",
+      "bytes": 13407
     },
     {
       "path": "src/ui/panels/properties/useTextStylePresetWorkflow.ts",
