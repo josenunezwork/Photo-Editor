@@ -244,7 +244,7 @@ describe('the History panel speaks in steps and bookmarks, not engineering words
   });
 
   it('uses sentence case for panel controls and dialogs, and names comparison clearly', () => {
-    expect(HISTORY_BOOKMARKS_HEADING).toBe('History bookmarks');
+    expect(HISTORY_BOOKMARKS_HEADING).toBe('Bookmarks');
     expect(HISTORY_FIND_LABEL).toBe('Find in history');
     expect(HISTORY_SNAPSHOT_SHOW_STATE_LABEL).toBe('Show step in timeline');
     expect(HISTORY_SNAPSHOT_STATE_LABEL).toBe('Step to name');
