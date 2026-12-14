@@ -693,3 +693,46 @@ describe('document export name', () => {
     expect(exportFileNameDraft('  ', 'png')).toBe('Untitled.png');
   });
 });
+
+describe('encodePixelsToBlob square export and codec truth', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const opaqueFourByTwo = () => ({
+    width: 4,
+    height: 2,
+    data: Uint8Array.from({ length: 4 * 2 * 4 }, (_, index) => index % 4 === 3 ? 255 : 40),
+  });
+
+  it('leaves square bars transparent for a format that keeps alpha', async () => {
+    const { decodePngPixels } = await import('@/lib/image/pngDecoder');
+    const blob = await encodePixelsToBlob(opaqueFourByTwo(), { format: 'png', squareSize: 4, omitColorProfile: true });
+    const decoded = await decodePngPixels(new Uint8Array(await blob.arrayBuffer()));
+    expect([decoded.width, decoded.height]).toEqual([4, 4]);
+    expect(decoded.data[3]).toBe(0);
+    expect(decoded.data[(3 * 4 + 3) * 4 + 3]).toBe(0);
+    expect([...decoded.data.subarray((1 * 4) * 4, (1 * 4) * 4 + 4)]).toEqual([40, 40, 40, 255]);
+  });
+
+  it('keeps white opaque square bars for a flattening format', async () => {
+    const { default: decodeJpeg } = await import('jpeg-js/lib/decoder.js');
+    const blob = await encodePixelsToBlob(opaqueFourByTwo(), { format: 'jpeg', squareSize: 4, quality: 1, omitColorProfile: true });
+    const decoded = decodeJpeg(new Uint8Array(await blob.arrayBuffer()), { useTArray: true });
+    expect([decoded.width, decoded.height]).toEqual([4, 4]);
+    expect(decoded.data[3]).toBe(255);
+    expect(decoded.data[0]).toBeGreaterThan(240);
+  });
+
+  it('refuses a browser PNG fallback instead of saving it under the AVIF name', async () => {
+    const { convertCalls } = installCanvasMocks(new Uint8ClampedArray(), TEST_PNG);
+    vi.spyOn(OffscreenCanvas.prototype, 'convertToBlob').mockImplementation(async (options) => {
+      convertCalls.push({ quality: options?.quality, type: options?.type });
+      return new Blob([TEST_PNG], { type: 'image/png' });
+    });
+    await expect(encodePixelsToBlob(opaqueFourByTwo(), { format: 'avif' }))
+      .rejects.toThrow('This browser cannot save AVIF files. Choose PNG or JPEG.');
+    expect(convertCalls).toEqual([{ quality: 0.92, type: 'image/avif' }]);
+  });
+});

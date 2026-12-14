@@ -170,8 +170,8 @@ export function resizeExportPixels(source: PixelBuffer, width: number, height: n
   return { width, height, data };
 }
 
-/** Letterbox rather than crop a product whose edges may matter to a listing. */
-export function squareExportPixels(source: PixelBuffer, edge: number, matte: readonly [number, number, number]): PixelBuffer {
+/** Letterbox rather than crop a product whose edges may matter to a listing; no matte leaves the bars transparent. */
+export function squareExportPixels(source: PixelBuffer, edge: number, matte?: readonly [number, number, number]): PixelBuffer {
   assertSquareEdge(edge);
   const scale = edge / Math.max(source.width, source.height);
   const fitted = resizeExportPixels(source, Math.max(1, Math.round(source.width * scale)), Math.max(1, Math.round(source.height * scale)));
