@@ -49,17 +49,22 @@ export function ConfirmDialog({
   // reset during render (not in an effect) so a stale error never paints.
   const [wasOpen, setWasOpen] = useState(open);
   const visit = useRef(0);
+  // One confirmation per instance at a time, across visits: a host that closes
+  // and reopens for the same target must not start the action again while the
+  // earlier call is still running, so the new visit opens busy until it settles.
+  const inFlight = useRef(false);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
       visit.current += 1;
-      setConfirming(false);
+      setConfirming(inFlight.current);
       setError(null);
     }
   }
 
   const confirm = async () => {
-    if (confirming) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     const thisVisit = visit.current;
     setConfirming(true);
     setError(null);
@@ -74,7 +79,8 @@ export function ConfirmDialog({
       const dialog = button?.closest('[role="alertdialog"]');
       if (button && (!active || active === document.body || !dialog?.contains(active))) button.focus();
     } finally {
-      if (thisVisit === visit.current) setConfirming(false);
+      inFlight.current = false;
+      setConfirming(false);
     }
   };
 
