@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "099ac1a47b49b2bf6fe028032942b5a89161c731",
-  "editorRevision": "099ac1a47b49b2bf6fe028032942b5a89161c731",
+  "qualifiedBase": "fd6917e3166827503b562449f81f364dad7933ab",
+  "editorRevision": "fd6917e3166827503b562449f81f364dad7933ab",
   "files": [
     {
       "path": "index.html",
@@ -16596,8 +16596,8 @@
     },
     {
       "path": "src/ui/panels/effect-color-review-lazy/effectColorReviewCopy.ts",
-      "sha256": "3a308eb6f7dbfd1b4a01948b4b5e1322bc1686368b8a30bc2d12e6cc152b0531",
-      "bytes": 1221
+      "sha256": "8560c8ac905642404ea4d354d81596b829de9d1f4278f8942858558c87f44a11",
+      "bytes": 1199
     },
     {
       "path": "src/ui/panels/effect-color-review-lazy/effectColorReviewModel.ts",
@@ -16631,8 +16631,8 @@
     },
     {
       "path": "src/ui/panels/gradient-ramp-lazy/gradientRampReviewCopy.ts",
-      "sha256": "3b7ef27ccc6d2cdaa13852d8a1717a2d78e5a3de6c4a124aa229128c9c65c265",
-      "bytes": 1179
+      "sha256": "085e34d21f9ce59429915c8544426ba01d7b29411ac1aee5bfdd96be7f40b75c",
+      "bytes": 1151
     },
     {
       "path": "src/ui/panels/gradient-ramp-lazy/gradientRampReviewModel.ts",
@@ -17061,8 +17061,8 @@
     },
     {
       "path": "src/ui/panels/properties/blendIfReviewCopy.ts",
-      "sha256": "1291a2e798afbb7fc60b05f2942637ee12db3bbe2ca2ef577c4892a1d0465b39",
-      "bytes": 655
+      "sha256": "2395346e4dde9faf1ea62119446f2430233d963c89401bee0b10b8ff09c2107e",
+      "bytes": 615
     },
     {
       "path": "src/ui/panels/properties/blendIfReviewOwner.ts",
@@ -17071,8 +17071,8 @@
     },
     {
       "path": "src/ui/panels/properties/channelMixerReviewCopy.ts",
-      "sha256": "bc1e90c41d70a2d819eb654907cbabd7d865703e68566ec4589dd899b1f18517",
-      "bytes": 3211
+      "sha256": "83d0eb771a0353743d2f0912817f3cacbf9d6453bdf19764ba3b367089a2a9f5",
+      "bytes": 3171
     },
     {
       "path": "src/ui/panels/properties/channelMixerReviewOwner.ts",
@@ -17091,8 +17091,8 @@
     },
     {
       "path": "src/ui/panels/properties/effectColorReviewCopy.ts",
-      "sha256": "83f09969eb5723006681a599e7ff7b5ba1b162720f63875620dab22ca1fce91f",
-      "bytes": 1052
+      "sha256": "1f41f1750f1d9a71b5c50a0be806265e918d4913bc79100c222da523b50a093a",
+      "bytes": 1012
     },
     {
       "path": "src/ui/panels/properties/effectColorReviewOwner.ts",
@@ -17101,8 +17101,8 @@
     },
     {
       "path": "src/ui/panels/properties/effectSettingsReuseCopy.ts",
-      "sha256": "d3fc1b84245af4c52ce4b2ee93f8fe4e1cd760a7a72bcbe5d6386ad5d75416df",
-      "bytes": 818
+      "sha256": "a213bf6793640283af5a0e9744e759e35ec3b301e220686f856ff77d01089483",
+      "bytes": 778
     },
     {
       "path": "src/ui/panels/properties/effectSettingsReuseOwner.ts",
@@ -17126,8 +17126,8 @@
     },
     {
       "path": "src/ui/panels/properties/gradientRampReviewCopy.ts",
-      "sha256": "fe7b0acbdcca57107f2ce60e2128e31f89751368c7a9373b599b167195b870d4",
-      "bytes": 711
+      "sha256": "1d25d06e2187496c15051b14daa297600bfd3be428ae0d26bac8191251185fd0",
+      "bytes": 671
     },
     {
       "path": "src/ui/panels/properties/gradientRampReviewOwner.ts",
