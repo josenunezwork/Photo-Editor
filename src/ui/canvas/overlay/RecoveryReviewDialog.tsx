@@ -38,6 +38,12 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
   const selectedCount = rows.filter((row) => row.selected).length;
   // One row needs no choosing: Restore and Delete… already name it as their whole scope.
   const choosing = rows.length > 1;
+  // Controls that stop applying stay focusable (aria-disabled + guard): a native disable drops focus to <body>.
+  const guardedClass = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+  const allSelected = !actionable || selectedCount === rows.length;
+  const noneSelected = !actionable || selectedCount === 0;
+  // An empty, settled list has nothing to act on: Restore and Delete… are natively disabled then.
+  const nothingOffered = rows.length === 0 && !busy;
   const dismissalId = useId();
   const deleteTriggerRef = useRef<HTMLButtonElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
@@ -109,8 +115,8 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
           {rows.length > 0 ? (
             <>
               {choosing ? <div className="mb-2 flex flex-wrap items-center gap-2">
-                <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={!actionable || selectedCount === rows.length} onClick={() => onSelectionChange(rows.map((row) => row.key))} type="button">{copy.selectAll}</button>
-                <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={!actionable || selectedCount === 0} onClick={() => onSelectionChange([])} type="button">{copy.clearSelection}</button>
+                <button aria-disabled={allSelected} className={DIALOG_CANCEL_BUTTON_CLASS + guardedClass} onClick={() => { if (!allSelected) onSelectionChange(rows.map((row) => row.key)); }} type="button">{copy.selectAll}</button>
+                <button aria-disabled={noneSelected} className={DIALOG_CANCEL_BUTTON_CLASS + guardedClass} onClick={() => { if (!noneSelected) onSelectionChange([]); }} type="button">{copy.clearSelection}</button>
                 <span className="text-[11px] text-secondary">{copy.selectedCount(selectedCount)}</span>
               </div> : null}
               <ul aria-label={copy.identities} className="space-y-1">
@@ -118,10 +124,10 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
                   <label className="flex min-h-7 items-start gap-2 [@media(pointer:coarse)]:min-h-11">
                     {choosing ? <input
                       aria-label={copy.selectionLabel(row.summary, row.age, row.mayMissLatestEdits, row.newerThanSave)}
+                      aria-disabled={!actionable}
                       checked={row.selected}
-                      className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent"
-                      disabled={!actionable}
-                      onChange={(event) => onSelectionChange(rows.filter((candidate) => candidate.key === row.key ? event.currentTarget.checked : candidate.selected).map((candidate) => candidate.key))}
+                      className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                      onChange={(event) => { if (actionable) onSelectionChange(rows.filter((candidate) => candidate.key === row.key ? event.currentTarget.checked : candidate.selected).map((candidate) => candidate.key)); }}
                       type="checkbox"
                     /> : null}
                     <span className="min-w-0">
@@ -144,8 +150,8 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
           </> : <>
           {/* No checked row means every offered row, exactly as the former Delete All Offered… and Restore All. */}
           <button aria-describedby={dismissalId} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{copy.notNow}</button>
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={!actionable || rows.length === 0} onClick={() => { if (selectedCount > 0) onReviewDeletion(); else onReviewAllDeletion(); }} ref={deleteTriggerRef} type="button">{deleteCopy.openAll}</button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!actionable || rows.length === 0} onClick={selectedCount > 0 ? onRestoreSelected : onRestore} type="button">{copy.restoreLabel(selectedCount, rows.length)}</button>
+          <button aria-disabled={!actionable} className={DIALOG_CANCEL_BUTTON_CLASS + guardedClass} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered) return; if (selectedCount > 0) onReviewDeletion(); else onReviewAllDeletion(); }} ref={deleteTriggerRef} type="button">{deleteCopy.openAll}</button>
+          <button aria-disabled={!actionable} className={DIALOG_SUBMIT_BUTTON_CLASS + guardedClass} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered) return; if (selectedCount > 0) onRestoreSelected(); else onRestore(); }} type="button">{copy.restoreLabel(selectedCount, rows.length)}</button>
           </>}
         </div>
       </div>
