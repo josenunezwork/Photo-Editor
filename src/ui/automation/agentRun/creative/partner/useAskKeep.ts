@@ -4,6 +4,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { holdCanvasPresentation } from '@/lib/shell/canvasPresentationHold';
 import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
+import { ASK_DRAFT_BAR_COPY } from './askDraftBarCopy';
 
 /** Presentation guard only; every Keep is revalidated at the host's private boundary. */
 export function askCanReviewKeep(view: CreativeAssignmentViewV1): boolean {
@@ -31,6 +32,7 @@ export interface AskKeepControl {
   readonly samePhoto: boolean;
   /** Why Keep is unavailable, or null while it is available. */
   readonly reason: string | null;
+  /** A Keep the host refused, said only while the review it was pressed on is still the one on the photo. */
   readonly failure: string | null;
   readonly keep: () => void;
 }
@@ -73,7 +75,9 @@ type CreativeAssignmentDraftOperation = NonNullable<CreativeAssignmentViewV1['cu
 export function useAskKeep({ view, onKeep, progressing, comparing = false }: AskKeepOptions): AskKeepControl {
   const pendingRef = useRef<string | null>(null);
   const [pendingReview, setPendingReview] = useState<string | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  // Keyed to its review: a new request, a Discard and a new draft, or a strength change is a new review and reads clean.
+  const [failed, setFailure] = useState<Readonly<{ reviewId: string; message: string }> | null>(null);
+  const failure = failed !== null && failed.reviewId === view.publicationReview?.reviewId ? failed.message : null;
   const pending = pendingReview !== null && pendingReview === view.publicationReview?.reviewId;
   const unchanged = !progressing && view.execution === 'idle' && view.presentation === 'exact-draft' && draftChangesNothing(view);
   const canKeep = askCanReviewKeep(view) && !unchanged && !pending && !progressing && !comparing;
@@ -100,13 +104,13 @@ export function useAskKeep({ view, onKeep, progressing, comparing = false }: Ask
     try {
       const result = onKeep(review);
       if (result) void result.then(finish, () => {
-        if (pendingRef.current === review.reviewId) setFailure(ASK_COPY.failedAction);
+        if (pendingRef.current === review.reviewId) setFailure({ reviewId: review.reviewId, message: ASK_DRAFT_BAR_COPY.keepFailed });
         finish();
       });
       // A synchronous host acknowledges by replacing the current view/review.
       else releaseHold();
     } catch {
-      setFailure(ASK_COPY.failedAction); finish();
+      setFailure({ reviewId: review.reviewId, message: ASK_DRAFT_BAR_COPY.keepFailed }); finish();
     }
   };
   return { canKeep, pending, checking, samePhoto, reason, failure, keep };
