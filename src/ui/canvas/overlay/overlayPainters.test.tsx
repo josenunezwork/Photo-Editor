@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
@@ -25,6 +27,7 @@ import {
   pickerSampleSizeShortLabel,
   pickerSourceShortLabel,
   pickerTargetShortLabel,
+  RulerOverlay,
   strokeDocumentPolylines,
   vectorAnchorsInDocumentSpace,
   vectorPolylinesInDocumentSpace,
@@ -32,6 +35,11 @@ import {
 } from './overlayPainters';
 
 type DrawCommand = readonly [name: string, ...values: unknown[]];
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function recordingContext(): {
   calls: DrawCommand[];
@@ -500,13 +508,27 @@ describe('guide overlays', () => {
     expect(widths).toEqual([1, 2]);
   });
 
-  it('announces rounded position, orientation, and the correct nudge keys', () => {
-    expect(guideAccessibleLabel({ id: 'v', orientation: 'vertical', position: 12.4 })).toBe(
-      'Vertical guide at 12 pixels. Use the Move tool to drag it, Left and Right arrows to nudge, Shift for 10 pixels, or Delete to remove.',
+  it('announces rounded position, orientation, and compact key hints in px', () => {
+    const vertical = guideAccessibleLabel({ id: 'v', orientation: 'vertical', position: 12.4 });
+    const horizontal = guideAccessibleLabel({ id: 'h', orientation: 'horizontal', position: 12.6 });
+
+    expect(vertical).toBe(
+      'Vertical guide at 12 px · drag to move, arrows nudge (Shift ×10), Delete removes',
     );
-    expect(guideAccessibleLabel({ id: 'h', orientation: 'horizontal', position: 12.6 })).toBe(
-      'Horizontal guide at 13 pixels. Use the Move tool to drag it, Up and Down arrows to nudge, Shift for 10 pixels, or Delete to remove.',
+    expect(horizontal).toBe(
+      'Horizontal guide at 13 px · drag to move, arrows nudge (Shift ×10), Delete removes',
     );
+
+    for (const label of [
+      vertical,
+      horizontal,
+      guideAccessibleLabel({ id: 'v4', orientation: 'vertical', position: 412 }),
+      guideAccessibleLabel({ id: 'h4', orientation: 'horizontal', position: 4096 }),
+    ]) {
+      expect(label).toContain(' px');
+      expect(label).not.toContain('pixels');
+      expect(label.length).toBeLessThan(90);
+    }
   });
 
   it('announces a guide move as position alone, with no instruction manual', () => {
@@ -515,6 +537,23 @@ describe('guide overlays', () => {
     // The keys a guide answers to belong to its name and its description, which
     // are read once. A nudge repeats only what the nudge changed.
     expect(guidePositionAnnouncement({ id: 'v', orientation: 'vertical', position: 311 })).not.toContain('Move tool');
+  });
+});
+
+describe('RulerOverlay', () => {
+  it('shows a muted aria-hidden px unit in the ruler corner', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+
+    const { container } = render(
+      <RulerOverlay horizontalTicks={[]} verticalTicks={[]} />,
+    );
+
+    const corner = container.querySelector('[data-canvas-horizontal-ruler="true"] > div');
+    expect(corner).not.toBeNull();
+    expect(corner?.textContent?.trim()).toBe('px');
+    expect(corner?.getAttribute('aria-hidden')).toBe('true');
+    expect(corner?.className).toContain('text-ruler-ink');
+    expect(corner?.className).toContain('text-[10px]');
   });
 });
 
@@ -660,43 +699,39 @@ describe('block-accelerated and incremental marching-ants boundaries', () => {
   });
 
   it('refines large zoomed-out selections incrementally across frames and caches unchanged phase steps', () => {
-    const originalDocument = globalThis.document;
     const putImageDataCalls: Array<readonly [number, number, number, number]> = [];
-
-    globalThis.document = {
-      createElement(tag: string) {
-        if (tag !== 'canvas') {
-          throw new Error('Unexpected tag: ' + tag);
-        }
-        return {
-          width: 0,
-          height: 0,
-          getContext(type: string) {
-            if (type !== '2d') return null;
-            return {
-              createImageData(w: number, h: number) {
-                return {
-                  width: w,
-                  height: h,
-                  data: new Uint8ClampedArray(w * h * 4),
-                } as unknown as ImageData;
-              },
-              putImageData(
-                _img: ImageData,
-                _dx: number,
-                _dy: number,
-                dirtyX: number,
-                dirtyY: number,
-                dirtyW: number,
-                dirtyH: number,
-              ) {
-                putImageDataCalls.push([dirtyX, dirtyY, dirtyW, dirtyH]);
-              },
-            };
-          },
-        };
-      },
-    } as unknown as Document;
+    const createElementSpy = vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+      if (tag !== 'canvas') {
+        throw new Error('Unexpected tag: ' + tag);
+      }
+      return {
+        width: 0,
+        height: 0,
+        getContext(type: string) {
+          if (type !== '2d') return null;
+          return {
+            createImageData(w: number, h: number) {
+              return {
+                width: w,
+                height: h,
+                data: new Uint8ClampedArray(w * h * 4),
+              } as unknown as ImageData;
+            },
+            putImageData(
+              _img: ImageData,
+              _dx: number,
+              _dy: number,
+              dirtyX: number,
+              dirtyY: number,
+              dirtyW: number,
+              dirtyH: number,
+            ) {
+              putImageDataCalls.push([dirtyX, dirtyY, dirtyW, dirtyH]);
+            },
+          };
+        },
+      };
+    }) as unknown as typeof document.createElement);
 
     try {
       const width = 1000;
@@ -772,7 +807,7 @@ describe('block-accelerated and incremental marching-ants boundaries', () => {
         expect(fastBoundary.state.complete).toBe(true);
       }
     } finally {
-      globalThis.document = originalDocument;
+      createElementSpy.mockRestore();
     }
   });
 });
