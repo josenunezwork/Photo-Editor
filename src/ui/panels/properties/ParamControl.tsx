@@ -165,30 +165,56 @@ function ArraySliderControl({ createGesture, spec, value, onSet }: ArraySliderCo
   );
 }
 
+/** How an entry is shown when its stored range is not the one people read (hue -1..1 shown as degrees). */
+export interface ArrayEntryDisplayScale {
+  /** Shown value = stored value x scale. */
+  scale: number;
+  suffix: string;
+  /** Step in shown units. */
+  step: number;
+}
+
 interface ArraySliderEntryControlProps extends ArraySliderControlProps {
   index: number;
   label: string;
   displayLabel?: string;
   scrubLabel?: string;
+  displayScale?: ArrayEntryDisplayScale;
+}
+
+/** A scaled readout: one decimal at most, so 45 reads "45", not "45.0". */
+function formatScaledEntry(value: number): string {
+  return String(Math.round(value * 10) / 10 || 0);
 }
 
 /** The gesture mapper retains the original array and index for its native token. */
-export function ArraySliderEntryControl({ createGesture, displayLabel, index, label, onSet, scrubLabel, spec, value }: ArraySliderEntryControlProps) {
-  const entry = value[index]!;
+export function ArraySliderEntryControl({ createGesture, displayLabel, displayScale, index, label, onSet, scrubLabel, spec, value }: ArraySliderEntryControlProps) {
   const track = BALANCE_TRACKS[spec.name];
+  // Shown values convert back to the stored range before clamping, so the stored op and its
+  // History entries never see the display unit.
+  const scale = displayScale?.scale ?? 1;
+  const stored = (shown: number) => displayScale ? shown / scale : shown;
+  const shown = (storedValue: number) => displayScale ? storedValue * scale : storedValue;
+  const entry = shown(value[index]!);
+  const min = shown(spec.min);
+  const max = shown(spec.max);
+  const step = displayScale?.step ?? spec.step;
+  const suffix = displayScale?.suffix ?? '';
+  const format = displayScale ? formatScaledEntry : formatNumber;
   const update = (next: number) => {
     const copy = [...value];
-    copy[index] = clampFinite(next, spec.min, spec.max);
+    copy[index] = clampFinite(stored(next), spec.min, spec.max);
     onSet(copy);
   };
   const entryGesture = mapEffectGesture(createGesture, (next: number) => {
     const copy = [...value];
-    copy[index] = clampFinite(next, spec.min, spec.max);
+    copy[index] = clampFinite(stored(next), spec.min, spec.max);
     return copy;
   });
-  const entryDefault = Array.isArray(spec.defaultValue) && typeof spec.defaultValue[index] === 'number'
+  const storedDefault = Array.isArray(spec.defaultValue) && typeof spec.defaultValue[index] === 'number'
     ? (spec.defaultValue[index] as number)
     : undefined;
+  const entryDefault = storedDefault === undefined ? undefined : shown(storedDefault);
 
   return (
     <div className="space-y-1">
@@ -197,23 +223,25 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, index, la
         <ScrubValue
           createGesture={entryGesture}
           defaultValue={entryDefault}
-          format={formatNumber}
+          format={format}
           label={scrubLabel ?? label}
-          max={spec.max}
-          min={spec.min}
+          max={max}
+          min={min}
           pointerOnly
-          step={spec.step}
+          step={step}
+          suffix={displayScale ? suffix : undefined}
           value={entry}
         />
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_62px] items-center gap-2">
         <div className={track ? 'color-balance-track relative' : undefined} data-color-balance-axis={track ? spec.name : undefined}
           style={track ? { '--balance-gradient': track } as CSSProperties : undefined}>
-          <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={spec.max} min={spec.min} step={spec.step} value={entry} />
+          <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={max} min={min} step={step} value={entry}
+            valueText={displayScale ? format(entry) + suffix : undefined} />
           {track ? <span aria-hidden="true" data-balance-neutral="" className="pointer-events-none absolute left-1/2 top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-primary" /> : null}
         </div>
         <EffectNumberInput createGesture={entryGesture} label={spec.label + ' ' + label + ' value'}
-          max={spec.max} min={spec.min} onSet={update} step={spec.step} value={entry} />
+          max={max} min={min} onSet={update} step={step} value={entry} />
       </div>
     </div>
   );

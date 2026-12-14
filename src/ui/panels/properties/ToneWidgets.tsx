@@ -126,6 +126,8 @@ interface CurvesWidgetProps {
 export function CurvesWidget({ createGesture, curves, histogram, nodeId }: CurvesWidgetProps) {
   const input = useCurveInput(nodeId);
   const [picking, setPicking] = useState(false);
+  const pickerAvailable = Boolean(input.sample && input.layer);
+  const pickerUnavailableLabel = `${CURVE_EDIT_COPY.picker} · ${CURVE_EDIT_COPY.pickerUnavailable}`;
   const pickerButton = useRef<HTMLButtonElement | null>(null);
   const editing = useCurvePointEditing(curves, createGesture);
   const { channel, points, selectedIndex, selectedPoint } = editing;
@@ -280,13 +282,15 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           />;
         })}
       </svg>
-      <Tooltip content={CURVE_EDIT_COPY.picker} side="left">
-        <button ref={pickerButton} type="button" aria-pressed={picking} aria-label={CURVE_EDIT_COPY.picker}
-          disabled={!input.sample || !input.layer}
-          className={'focus-ring absolute left-1 top-1 grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 '
-            + (picking ? 'bg-accent-surface text-primary' : 'text-secondary hover:bg-hover hover:text-primary')}
+      {/* aria-disabled, not disabled, as Add point: text, shape and fill layers (and a layer still loading)
+          have no sample to pick from, and a disabled button could not be focused to learn why. */}
+      <Tooltip content={pickerAvailable ? CURVE_EDIT_COPY.picker : pickerUnavailableLabel} side="left">
+        <button ref={pickerButton} type="button" aria-pressed={picking && pickerAvailable} aria-disabled={!pickerAvailable}
+          aria-label={pickerAvailable ? CURVE_EDIT_COPY.picker : pickerUnavailableLabel}
+          className={'focus-ring absolute left-1 top-1 grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 '
+            + (!pickerAvailable ? 'cursor-not-allowed text-secondary opacity-40' : picking ? 'bg-accent-surface text-primary' : 'text-secondary hover:bg-hover hover:text-primary')}
           data-curve-picker-toggle="true"
-          onClick={() => setPicking(value => !value)}><Pipette aria-hidden="true" className="h-3.5 w-3.5" /></button>
+          onClick={() => { if (pickerAvailable) setPicking(value => !value); }}><Pipette aria-hidden="true" className="h-3.5 w-3.5" /></button>
       </Tooltip>
       </div>
       </div>
