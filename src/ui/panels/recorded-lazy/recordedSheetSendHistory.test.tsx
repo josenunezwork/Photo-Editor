@@ -44,12 +44,12 @@ function automation(undecided = 1) {
   return { ...parsed.automation, steps: parsed.automation.steps.map((step, index) => (index < undecided ? { ...step, status: 'needs-decision' as const } : step)) };
 }
 const body = () => document.body.textContent ?? '';
-async function clickSend(n = 1) {
-  const send = await screen.findByRole('button', { name: 'Send' });
+async function clickSend(n = 1, name = 'Send') {
+  const send = await screen.findByRole('button', { name });
   await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(send);
   await waitFor(() => expect(state.calls).toBe(n));
-  await screen.findByRole('button', { name: 'Send' });
+  await screen.findByRole('button', { name });
 }
 const contexts = new Map();
 
@@ -122,12 +122,13 @@ it('ask send history: sheet: after a steer ask was sent, clearing and retyping t
   const guide = screen.getByPlaceholderText(RECORDED_SHEET_COPY.guidePlaceholder);
   fireEvent.change(guide, { target: { value: 'Boost colour on the whole photo' } });
   fireEvent.click(await screen.findByRole('button', { name: RECORDED_STEER_ASK_COPY.open }));
-  await clickSend();
+  await clickSend(1, RECORDED_STEER_ASK_COPY.sendLabel);
   expect(body()).toMatch(/Sent to CLI-A\./u);
   fireEvent.change(guide, { target: { value: '' } });
   fireEvent.change(guide, { target: { value: 'Make it pop a lot' } });
-  await screen.findByRole('button', { name: 'Send' });
-  expect(body()).not.toMatch(/Nothing has been sent yet/u);
+  await screen.findByRole('button', { name: RECORDED_STEER_ASK_COPY.sendLabel });
+  // rec-askone: the places card opened beside it truly has sent nothing; the guide card must not say so.
+  expect(screen.getByRole('heading', { name: RECORDED_STEER_ASK_COPY.title }).closest('section')?.textContent ?? '').not.toMatch(/Nothing has been sent yet/u);
 });
 
 function sheetAutomationSteps(undecided: number) {

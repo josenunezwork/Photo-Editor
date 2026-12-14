@@ -1,5 +1,5 @@
 import { Bot, CheckCheck, CircleHelp, Laptop, Send, ShieldCheck, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import { describeRecordedConstraintV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
@@ -28,6 +28,8 @@ import {
   type RecordedKeptModelRuleV1,
 } from './recordedSheetModel';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { isDesktopAccountsHost, OPEN_SETTINGS_EVENT } from '@/ui/dialogs/accounts/settingsEntry';
 import { AskMark } from '@/ui/primitives/AskMark';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
@@ -48,14 +50,35 @@ export function AskWhatIsSentV1({ sentence, parts }: { sentence: string; parts: 
   );
 }
 
-/** No model to send to: a short line on screen, the full reason for screen readers and as the tooltip. */
+/**
+ * Told when the person presses "Set up a model…", so the sheet can list the models again once they come back from
+ * Accounts. Without a provider the button still opens Accounts.
+ */
+export const RecordedAskSetUpContextV1 = createContext<(() => void) | null>(null);
+
+/**
+ * No model to send to: a short line on screen, the full reason for screen readers and as the tooltip, and on the
+ * desktop a "Set up a model…" button that opens Accounts (the same way the app menu's Settings… does).
+ */
 export function NoRecipientV1() {
+  const onSetUp = useContext(RecordedAskSetUpContextV1);
+  const canSetUp = isDesktopAccountsHost(getPlatformHost());
   return (
-    <p className="flex items-center gap-1 text-[11px] text-secondary" title={RECORDED_ASK_SEND_COPY.noRecipient}>
-      <Bot aria-hidden="true" className="h-3 w-3 shrink-0" />
-      <span aria-hidden="true">{RECORDED_SHEET_SHORT_COPY.noRecipient}</span>
-      <span className="sr-only">{RECORDED_ASK_SEND_COPY.noRecipient}</span>
-    </p>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <p className="flex items-center gap-1 text-[11px] text-secondary" title={RECORDED_ASK_SEND_COPY.noRecipient}>
+        <Bot aria-hidden="true" className="h-3 w-3 shrink-0" />
+        <span aria-hidden="true">{RECORDED_SHEET_SHORT_COPY.noRecipient}</span>
+        <span className="sr-only">{RECORDED_ASK_SEND_COPY.noRecipient}</span>
+      </p>
+      {canSetUp ? (
+        <button
+          className={SMALL_BUTTON}
+          data-set-up-model=""
+          onClick={() => { onSetUp?.(); window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT)); }}
+          type="button"
+        >{RECORDED_SHEET_SHORT_COPY.setUpModel}</button>
+      ) : null}
+    </div>
   );
 }
 
@@ -244,8 +267,10 @@ export function recordedModelChipLabelV1(chip: RecordedSteerModelChipV1): string
  * no picture, no steps), Send. Each mapping comes back as a suggestion the person keeps or removes; nothing applies
  * without Keep.
  */
-export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, sent, latest, onSend, onSendingChange }: {
+export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, sent, latest, onSend, onSendingChange, sendLabel }: {
   automation: RecordedAutomationV1;
+  /** Send's accessible name when another card's Send sits beside it; it starts with the visible word "Send". */
+  sendLabel?: string;
   /** The sheet's last real steering send (from its send log); undefined when the card stands alone. */
   sent?: RecordedSendLogEntryV1 | null;
   /** The sheet's latest logged press of this kind, whatever its outcome; it outlives this card. */
@@ -291,7 +316,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
     const grant = mintRecordedSteerGrantV1({ runId, documentId, source });
     const controller = new AbortController();
     abort.current = controller;
-    const snapshot: RecordedAskSendSnapshotV1 = { sourceId: source.id, recipient: source.label, text: prompt, pictureDigest: null };
+    const snapshot: RecordedAskSendSnapshotV1 = { sourceId: source.id, recipient: source.label, text: prompt, pictureDigest: null, phrases: askedPhrases };
     let settled = false;
     const report = onSend?.(snapshot);
     setBusy(true);
@@ -342,7 +367,8 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
               </select>
             </label>
             {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
-            <button className={ASK_SEND_BUTTON_CLASS_V1} disabled={busy || !source || !prompt} onClick={send} ref={focus.sendRef} type="button">
+            {/* In the sheet it is named apart from the places card's Send, which the one "Ask a model" opens beside it. */}
+            <button aria-label={sendLabel && !busy ? sendLabel : undefined} className={ASK_SEND_BUTTON_CLASS_V1} disabled={busy || !source || !prompt} onClick={send} ref={focus.sendRef} type="button">
               <Send aria-hidden="true" className={'h-3 w-3' + (busy ? ' motion-safe:animate-pulse' : '')} />
               {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
             </button>

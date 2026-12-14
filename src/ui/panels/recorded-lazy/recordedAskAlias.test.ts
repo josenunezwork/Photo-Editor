@@ -288,7 +288,7 @@ describe('rec-askalias (Finding 7): kept step-bound steering rules drop dead con
       target: { value: 'keep wording near the bottom' },
     });
     fireEvent.click(await screen.findByRole('button', { name: RECORDED_STEER_ASK_COPY.open }));
-    const send = await screen.findByRole('button', { name: 'Send' });
+    const send = await screen.findByRole('button', { name: RECORDED_STEER_ASK_COPY.sendLabel });
     await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(send);
 
