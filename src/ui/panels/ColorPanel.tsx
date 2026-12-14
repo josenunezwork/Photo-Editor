@@ -5,6 +5,7 @@ import { ArrowDownWideNarrow, Clipboard, ClipboardPaste, Code2, Copy, History, P
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
+import { maskPaintActive, paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard, copyPaletteToClipboard, copyTextToClipboard, readHexColorFromClipboard } from '@/lib/clipboard/clipboardText';
 import { eyeDropperSupported, isEyeDropperAbort, pickScreenColor } from '@/lib/platform/eyeDropper';
@@ -72,7 +73,7 @@ import type { PaletteMutationOutcome } from '@/ui/panels/color/paletteReviewMode
 import { usePaletteReview } from '@/ui/panels/color/usePaletteReview';
 import { ColorChannelField } from '@/ui/panels/color/ColorChannelField';
 import { colorEntryValue, effectiveColorEntryHsv } from '@/ui/panels/color/colorEntryModel';
-import { useColorEntryWorkflow, type ColorSpectrumEntry } from '@/ui/panels/color/useColorEntryWorkflow';
+import { colorEntryColor, useColorEntryWorkflow, type ColorSpectrumEntry } from '@/ui/panels/color/useColorEntryWorkflow';
 import { ExtractedPaletteLauncher } from '@/ui/panels/color/ExtractedPaletteLauncher';
 import { useExtractedPaletteWorkflow } from '@/ui/panels/color/useExtractedPaletteWorkflow';
 import { ColorPanelMore } from '@/ui/panels/color/ColorPanelMore';
@@ -96,6 +97,9 @@ import { EXTRACTED_PALETTE_WORKFLOW_COPY } from '@/ui/panels/color/extractedPale
 // ── 1. Color Models and Swatches ──────────────────────────────────────────────
 
 type ColorTarget = 'foreground' | 'background';
+
+/** While a mask is the edit target the panel shows the black and white pair painting uses. */
+export const COLOR_PANEL_MASK_NOTE = 'Painting a mask: colours are black and white.';
 
 const COLOR_SWATCHES = [
   '#000000',
@@ -132,8 +136,9 @@ function ColorPanelBody() {
   const colorInputIntentRef = useRef(0);
   const colorEntry = useColorEntryWorkflow(colorInputIntentRef, selectedColorTargetRef);
   const colorEntryController = colorEntry.controller;
-  const foregroundColor = useEditorStore((state) => state.foregroundColor);
-  const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const foregroundColor = useEditorStore(paintForegroundColor);
+  const backgroundColor = useEditorStore(paintBackgroundColor);
+  const maskPainting = useEditorStore(maskPaintActive);
   const hasDocument = useEditorStore((state) => state.document !== null);
   const recentColors = useEditorStore((state) => state.recentColors);
   const savedColors = useEditorStore((state) => state.savedColors);
@@ -216,7 +221,7 @@ function ColorPanelBody() {
     }
     if (normalizedHexDraft) {
       if (!colorEntryController.replaceColor(activeColorTarget, normalizedHexDraft)) return false;
-      setHexDraft(normalizedHexDraft);
+      setHexDraft(colorEntryColor(useEditorStore.getState(), activeColorTarget));
       suppressNextColorBlur.current = true;
       return true;
     }
@@ -246,8 +251,9 @@ function ColorPanelBody() {
 
       if (hex) {
         if (!colorEntryController.replaceColor(target, hex)) return;
-        setHexDraft(hex);
-        actions?.showToast('Picked ' + hex, 'success');
+        const shown = colorEntryColor(useEditorStore.getState(), target);
+        setHexDraft(shown);
+        actions?.showToast('Picked ' + shown, 'success');
       }
     } catch (error) {
       if (isCurrentColorInput(target, intent) && !isEyeDropperAbort(error)) {
@@ -303,8 +309,9 @@ function ColorPanelBody() {
         return;
       }
       if (!colorEntryController.replaceColor(target, pasted)) return;
-      setHexDraft(pasted);
-      actions?.showToast('Pasted ' + pasted.toUpperCase() + ' to ' + target, 'success');
+      const shown = colorEntryColor(useEditorStore.getState(), target);
+      setHexDraft(shown);
+      actions?.showToast('Pasted ' + shown.toUpperCase() + ' to ' + target, 'success');
     } catch (error) {
       if (isCurrentColorInput(target, intent)) {
         actions?.showToast(clipboardErrorMessage(error, 'Could not paste HEX color.'), 'error');
@@ -468,8 +475,11 @@ function ColorPanelBody() {
     </>
   );
   const entryStatus = (
+    <>
+    {maskPainting && <p className="text-[10px] leading-4 text-secondary" data-color-panel-mask-note="">{COLOR_PANEL_MASK_NOTE}</p>}
     <p aria-live="polite" aria-atomic="true" className={colorEntry.snapshot.message ? 'text-[10px] leading-4 text-primary' : 'sr-only'}
       id="color-panel-entry-status" role="status">{colorEntry.snapshot.message}</p>
+    </>
   );
   const capturedColorSections = (
     <>
