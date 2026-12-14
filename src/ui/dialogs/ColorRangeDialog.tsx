@@ -1,6 +1,6 @@
 import { useRef, useState, type Ref } from 'react';
 
-import { Dialog, DialogButtons, DraftNumberInput, Select, Slider, ToggleGroup } from '@/ui/primitives';
+import { ColorSwatch, Dialog, DialogButtons, DraftNumberInput, Select, Slider, ToggleGroup } from '@/ui/primitives';
 import {
   COLOR_RANGE_CRITERION_OPTIONS,
   COLOR_RANGE_MODE_OPTIONS,
@@ -108,18 +108,9 @@ export function ColorRangeDialog({
         }}
       >
         <div className={ROW_CLASS}>
-          <label className={ROW_LABEL_CLASS} htmlFor="color-range-reference">
-            {COPY.reference}
-          </label>
+          <span className={ROW_LABEL_CLASS}>{COPY.reference}</span>
           <div className="flex items-center gap-2">
-            <input
-              aria-label={COPY.referenceAria}
-              className="h-7 w-12 cursor-pointer rounded border border-border bg-transparent p-0"
-              id="color-range-reference"
-              onChange={(event) => onSettingsChange({ color: event.currentTarget.value })}
-              type="color"
-              value={settings.color}
-            />
+            <ColorSwatch hideLabel label={COPY.referenceAria} onChange={(color) => onSettingsChange({ color })} value={settings.color} />
             <span className="numeric text-[11px] uppercase text-secondary">{settings.color}</span>
           </div>
         </div>
