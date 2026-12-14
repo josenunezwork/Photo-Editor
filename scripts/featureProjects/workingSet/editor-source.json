@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3d324f15248233289d4969a4f0ee4bcea6e23c94",
-  "editorRevision": "3d324f15248233289d4969a4f0ee4bcea6e23c94",
+  "qualifiedBase": "34b37b397190dd2b23479cf4f60c0501b9885a18",
+  "editorRevision": "34b37b397190dd2b23479cf4f60c0501b9885a18",
   "files": [
     {
       "path": "index.html",
@@ -8486,8 +8486,8 @@
     },
     {
       "path": "src/lib/command/commandAliases.ts",
-      "sha256": "4d0ca8ee6c65517090b6e46006a3de8791227224f40106f7192e58cfdb676a3f",
-      "bytes": 31100
+      "sha256": "ac90480ccb312b508919b9b0133753baacc6dac8d1f39cb60b1e0d466bd16685",
+      "bytes": 31336
     },
     {
       "path": "src/lib/command/commandPalette.ts",
@@ -16196,13 +16196,13 @@
     },
     {
       "path": "src/ui/layout/MenuBar.menuTreePin.json",
-      "sha256": "1a79e0432ce343d0eaa20fa7af35f1a02e5d5d1ff6eedc5411914da2a7d554fe",
-      "bytes": 280025
+      "sha256": "da3bdf8b3bdfc8e1164731ea93d4792edfa05f403759484e7baddeaa3437528f",
+      "bytes": 282600
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "0adb718a1a7e1ae8df42ddbd0336820868ee15cd3df1a330b461047c264c9ac5",
-      "bytes": 253697
+      "sha256": "7215b69638c04b8b94f36eb3672fb5e073ac412cf2d34e1c577fca7c0ae8401f",
+      "bytes": 254021
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
