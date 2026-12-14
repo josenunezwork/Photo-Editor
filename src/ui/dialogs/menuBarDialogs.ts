@@ -13,17 +13,16 @@
  * here: it has carried its own lazy boundary since IMP13 Lane B and keeps it.
  * See `.codex/imp19-f-boot-set-tuning.md` (F2) and the `EditorChrome.tsx`
  * exemplar this barrel copies.
- *
- * u-raredialogs: About, Preferences and the handoff fallback are NOT here either. No offline path needs them, and
- * this chunk is install-precached and idle-warmed, so MenuBar imports each directly from the first-use
- * `menu-rare-dialogs` chunk (`menu-rare-lazy/`, never precached). Recent Files stays: it reopens photos offline.
  */
+export { AboutDialog } from '@/ui/dialogs/AboutDialog';
 export { DocumentSizeDialog } from '@/ui/dialogs/DocumentSizeDialog';
 export { DuplicateLayerDialog } from '@/ui/dialogs/DuplicateLayerDialog';
+export { EditorHandoffFallbackDialog } from '@/ui/dialogs/EditorHandoffFallbackDialog';
 export { NewGroupDialog } from '@/ui/dialogs/NewGroupDialog';
 export { NewGuideDialog } from '@/ui/dialogs/NewGuideDialog';
 export { NewLayerDialog } from '@/ui/dialogs/NewLayerDialog';
 export { LayerUngroupDialogHost } from '@/ui/dialogs/LayerUngroupDialogHost';
+export { PreferencesDialog } from '@/ui/dialogs/PreferencesDialog';
 export { RecentFilesDialog } from '@/ui/dialogs/RecentFilesDialog';
 export { RenameLayerDialog } from '@/ui/dialogs/RenameLayerDialog';
 export { SaveProjectAsDialog } from '@/ui/dialogs/SaveProjectAsDialog';
