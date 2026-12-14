@@ -77,6 +77,7 @@ export const RECORDED_HOLD_REASON_COPY = Object.freeze({
   'text-does-not-fit': 'Text would not fit under the product',
   'frame-enlarges': 'The photo would have to be made bigger',
   'has-person': 'Has a person',
+  'people-unchecked': "Couldn't check for people on this device",
   'more-than-one-product': 'Has more than one product',
   'needs-the-app': 'This step needs the app; open the photo to finish it',
   'font-missing': "A font this automation uses isn't installed",

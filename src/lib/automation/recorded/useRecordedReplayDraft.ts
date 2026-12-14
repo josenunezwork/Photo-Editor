@@ -11,10 +11,11 @@ import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1 } from './reco
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
-import { planRecordedReplayV1, type RecordedReplayHoldV1, type RecordedReplayPlanV1 } from './recordedReplay';
+import { planRecordedReplayV1, recordedHoldsOfV1, type RecordedReplayHoldV1, type RecordedReplayPlanV1 } from './recordedReplay';
 import { recordedRenderHoldKeyV1, renderRecordedDocumentStepsV1, type RecordedRasterV1, type RecordedTextPainterV1 } from './recordedDocumentRender';
 import { recordedRoleAtlasFromPixelsV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
+import type { RecordedCompiledPlanV1 } from './recordedCompile';
 
 export const RECORDED_REPLAY_DRAFT_MAX_PHOTOS = 3;
 
@@ -32,11 +33,27 @@ export const RECORDED_REPLAY_DRAFT_COPY = Object.freeze({
   unreadable: "Couldn't open this photo",
 });
 
+/**
+ * The on-device people check for one photo (the role method's `detectProjectPhotoPeople`): a person found, none found,
+ * or the check could not run. Asked for only when the automation has "Skip photos with a person".
+ */
+export type RecordedPeopleCheckV1 = 'detected' | 'none' | 'unavailable';
+
+/** Runs the people check on a photo's pixels; the page supplies it (the model lives in the UI's lazy chunk). */
+export type RecordedPeopleCheckerV1 = (pixels: RecordedRoleSampleV1, signal?: AbortSignal) => Promise<RecordedPeopleCheckV1>;
+
+/** True when the compiled automation holds photos with a person, so each photo needs the people check. */
+export function recordedPeopleCheckNeededV1(compiled: RecordedCompiledPlanV1): boolean {
+  return compiled.holds.some((hold) => hold.role === 'person');
+}
+
 export interface RecordedReplayDraftInputV1 {
   readonly photoId: string;
   readonly name: string;
   /** The photo, already decoded and downscaled to a thumbnail. */
   readonly pixels: RecordedRoleSampleV1;
+  /** The people check, when the caller already ran it; otherwise `checkPeople` runs it (only when needed). */
+  readonly peopleChecked?: RecordedPeopleCheckV1;
 }
 
 export interface RecordedReplayDraftStepV1 {
@@ -109,6 +126,18 @@ export interface RecordedReplayDraftOptionsV1 {
   /** Draws text steps; omitted: the page painter (text.ts). */
   readonly textPainter?: RecordedTextPainterV1 | null;
   readonly signal?: AbortSignal;
+  /**
+   * The photo's people check. Read only when the automation has "Skip photos with a person": 'detected' holds the
+   * photo ('has-person'), 'none' lets it run, and 'unavailable' or no answer holds it ('people-unchecked': fail closed).
+   */
+  readonly peopleChecked?: RecordedPeopleCheckV1;
+}
+
+/** "Couldn't check for people": the binding with one more whole-photo hold, so the photo is held. */
+function heldForUncheckedPeople(replay: RecordedReplayPlanV1): RecordedReplayPlanV1 {
+  const binding = { ...replay.binding, held: true,
+    preconditions: [...replay.binding.preconditions, { stepId: '*', ok: false, reason: 'people-unchecked' as const }] };
+  return { status: 'held', holds: recordedHoldsOfV1(binding), binding };
 }
 
 /** What Try on renders for one photo; the project runner uses the same result (rec-textrun). */
@@ -135,7 +164,12 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   };
   const sourceSha256 = await recordedPixelDigestV1(pixels.width, pixels.height, Uint8Array.from(pixels.data));
   options.signal?.throwIfAborted();
-  const replay = planRecordedReplayV1(compiled, { sourceSha256, atlas, context: buildRecordedStepContextV1(document, null, atlas) });
+  let context = buildRecordedStepContextV1(document, null, atlas);
+  const checksPeople = recordedPeopleCheckNeededV1(compiled);
+  // Only an automation with the person rule reads the check, so every other automation binds exactly as before.
+  if (checksPeople && options.peopleChecked === 'detected') context = { ...context, person: true };
+  let replay = planRecordedReplayV1(compiled, { sourceSha256, atlas, context });
+  if (checksPeople && !context.person && options.peopleChecked !== 'none') replay = heldForUncheckedPeople(replay);
   if (replay.status === 'held' || replay.status === 'nothing') return { replay, after: null, roleTier: 'not-tried', documentHolds: null };
   const { layerProgram, recipe } = replay.binding;
   let after = null as RecordedRasterV1 | null;
@@ -157,9 +191,16 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
 
 /** One photo of the try: per-step ✓/✗ with reasons, and the after picture when it can be drawn. */
 export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV1, input: RecordedReplayDraftInputV1,
-  options: RecordedReplayDraftOptionsV1 = {}): Promise<RecordedReplayDraftPhotoV1> {
+  options: RecordedReplayDraftOptionsV1 = {}, checkPeople?: RecordedPeopleCheckerV1): Promise<RecordedReplayDraftPhotoV1> {
   const { pixels } = input;
-  const { replay, after, documentHolds } = await recordedTryOnRenderV1(automation, pixels, options);
+  // The same people answer the project run uses (rec-people), so Try on and the run agree.
+  let peopleChecked = input.peopleChecked ?? options.peopleChecked;
+  if (peopleChecked === undefined && checkPeople && recordedPeopleCheckNeededV1(compileRecordedForReplayV1(automation))) {
+    try { peopleChecked = await checkPeople(pixels, options.signal); } catch { peopleChecked = 'unavailable'; }
+    options.signal?.throwIfAborted();
+  }
+  const { replay, after, documentHolds } = await recordedTryOnRenderV1(automation, pixels,
+    { ...options, ...(peopleChecked !== undefined ? { peopleChecked } : {}) });
   const failed = new Map<string, string>();
   for (const entry of replay.binding.preconditions) {
     if (!entry.ok && entry.reason !== null && !failed.has(entry.stepId)) failed.set(entry.stepId, RECORDED_HOLD_REASON_COPY[entry.reason]);
