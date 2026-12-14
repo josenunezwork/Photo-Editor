@@ -1,15 +1,24 @@
-import { createFallbackCataloguePorts, summarizeRoleProgramToneSet, type CataloguePhotoInput } from './catalogueLayerRunner';
+import {
+  clearCatalogueTonePrepassCache,
+  createFallbackCataloguePorts,
+  dropCatalogueTonePrepassEntry,
+  summarizeRoleProgramToneSet,
+  type CataloguePhotoInput,
+  type SummarizeRoleProgramToneSetOptions,
+} from './catalogueLayerRunner';
 import type { Raster } from './layerProgramTypes';
+import { releaseGeneralImagePixelStringCache } from './pixelStringCache';
 import {
   holdProjectRolePhoto, MAX_ROLE_METHOD_PHOTOS, prepareProjectRoleSample, runProjectRoleMethodPhoto,
   type ProjectRoleConfidence, type ProjectRoleMethod, type ProjectRolePhoto,
 } from './projectMethodSynthesis';
-import type { CatalogueSetSummary, RoleProgram } from './roleProgramTypes';
+import type { CatalogueSetSummary, LayerProgramCataloguePorts, RoleProgram } from './roleProgramTypes';
 
 export type ProjectRolePhotoReader = (photoId: string) => Promise<{
   readonly source: Raster;
   readonly peopleChecked?: 'clear' | 'detected';
 }>;
+
 export interface ProjectRoleBatchRow {
   readonly photoId: string;
   readonly confidence: ProjectRoleConfidence;
@@ -28,13 +37,15 @@ export async function previewRoleSample(program: RoleProgram, photoId: string, r
   return { before: input.source, sample };
 }
 
-/**
- * The set-median tone summary for one run's photos, as Try on builds it. Computed fresh for each run (never cached:
- * a photo unreadable in one run must not shape the next); undefined without tone sync or under 3 photos.
- */
-export function projectRoleToneSet(method: ProjectRoleMethod, photoIds: readonly string[],
-  read: ProjectRolePhotoReader, signal?: AbortSignal): Promise<CatalogueSetSummary | undefined> {
+function runToneSetPrepass(
+  method: ProjectRoleMethod,
+  photoIds: readonly string[],
+  read: ProjectRolePhotoReader,
+  signal?: AbortSignal,
+  sharedPorts?: LayerProgramCataloguePorts,
+): Promise<CatalogueSetSummary | undefined> {
   if (method.program.policies.toneSync !== 'set-median' || photoIds.length < 3) return Promise.resolve(undefined);
+  const ports = sharedPorts ?? createFallbackCataloguePorts('browser-only');
   async function* photos(): AsyncIterable<CataloguePhotoInput> {
     for (const photoId of photoIds) {
       signal?.throwIfAborted();
@@ -43,15 +54,29 @@ export function projectRoleToneSet(method: ProjectRoleMethod, photoIds: readonly
       if (input) yield { ...input, photoId };
     }
   }
-  return summarizeRoleProgramToneSet(method.program, createFallbackCataloguePorts('browser-only'), photoIds.length, photos);
+  const cacheOptions: SummarizeRoleProgramToneSetOptions | undefined = sharedPorts
+    ? { cacheOnPorts: true }
+    : undefined;
+  return summarizeRoleProgramToneSet(method.program, ports, photoIds.length, photos, undefined, cacheOptions);
+}
+
+/**
+ * The set-median tone summary for one run's photos, as Try on builds it. Computed fresh for each run (never cached:
+ * a photo unreadable in one run must not shape the next); undefined without tone sync or under 3 photos.
+ */
+export function projectRoleToneSet(method: ProjectRoleMethod, photoIds: readonly string[],
+  read: ProjectRolePhotoReader, signal?: AbortSignal): Promise<CatalogueSetSummary | undefined> {
+  return runToneSetPrepass(method, photoIds, read, signal);
 }
 
 async function renderApprovedWithSource(method: ProjectRoleMethod, photoId: string,
-  read: ProjectRolePhotoReader, setSummary?: CatalogueSetSummary): Promise<{ source: Raster | null; result: ProjectRolePhoto }> {
+  read: ProjectRolePhotoReader, setSummary?: CatalogueSetSummary,
+  ports?: LayerProgramCataloguePorts): Promise<{ source: Raster | null; result: ProjectRolePhoto }> {
   const input = await read(photoId).catch(() => null);
   if (!input) return { source: null, result: holdProjectRolePhoto(photoId, ['source-unavailable']) };
-  const result = await runProjectRoleMethodPhoto(method, { photoId, ...input, ...(setSummary ? { setSummary } : {}) })
-    .catch(() => holdProjectRolePhoto(photoId, ['render-unavailable']));
+  const result = await runProjectRoleMethodPhoto(method, {
+    photoId, ...input, ...(setSummary ? { setSummary } : {}), ...(ports ? { ports } : {}),
+  }).catch(() => holdProjectRolePhoto(photoId, ['render-unavailable']));
   return { source: input.source, result };
 }
 
@@ -73,22 +98,30 @@ export async function runProjectRoleBatch(method: ProjectRoleMethod, photoIds: r
     throw new Error('A method batch requires up to 300 distinct photos.');
   }
   signal?.throwIfAborted();
-  // One pre-pass per run. If it fails, brightness cannot be matched: every row is held rather than passed as recorded.
-  let toneSetFailed = false;
-  const setSummary = await projectRoleToneSet(method, photoIds, read, signal).catch(() => {
-    signal?.throwIfAborted();
-    toneSetFailed = true;
-    return undefined;
-  });
-  for (const photoId of photoIds) {
-    signal?.throwIfAborted();
-    const { source, result } = toneSetFailed
-      ? { source: null, result: holdProjectRolePhoto(photoId, ['tone-set-unavailable']) }
-      : await renderApprovedWithSource(method, photoId, read, setSummary);
-    signal?.throwIfAborted();
-    await visit({ photoId, confidence: result.confidence,
-      output: result.raster ? { sourceDigest: result.sourceDigest, outputDigest: result.outputDigest } : null,
-      ...(setSummary ? { setSummary } : {}) }, result.raster, source);
+  const ports = createFallbackCataloguePorts('browser-only');
+  try {
+    // One pre-pass per run. If it fails, brightness cannot be matched: every row is held rather than passed as recorded.
+    let toneSetFailed = false;
+    const setSummary = await runToneSetPrepass(method, photoIds, read, signal, ports).catch(() => {
+      signal?.throwIfAborted();
+      toneSetFailed = true;
+      return undefined;
+    });
+    if (toneSetFailed) clearCatalogueTonePrepassCache(ports);
+    for (const photoId of photoIds) {
+      signal?.throwIfAborted();
+      const { source, result } = toneSetFailed
+        ? { source: null, result: holdProjectRolePhoto(photoId, ['tone-set-unavailable']) }
+        : await renderApprovedWithSource(method, photoId, read, setSummary, ports);
+      dropCatalogueTonePrepassEntry(ports, photoId);
+      signal?.throwIfAborted();
+      await visit({ photoId, confidence: result.confidence,
+        output: result.raster ? { sourceDigest: result.sourceDigest, outputDigest: result.outputDigest } : null,
+        ...(setSummary ? { setSummary } : {}) }, result.raster, source);
+    }
+  } finally {
+    clearCatalogueTonePrepassCache(ports);
+    releaseGeneralImagePixelStringCache();
   }
 }
 
