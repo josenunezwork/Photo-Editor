@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, ReactNode, Ref } from 'react';
+import { useCallback, useRef, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
 
 import { Search, X } from 'lucide-react';
 
@@ -62,6 +62,19 @@ export function SearchInput({
   value,
 }: SearchInputProps) {
   const frameClassName = className ? searchInputFrameClassName + ' ' + className : searchInputFrameClassName;
+  // The clear button exists only while there is text, so clearing unmounts the
+  // focused button and focus would fall to <body>. Seat focus on the field first,
+  // for every caller, before `onClear` empties it.
+  const ownInputRef = useRef<HTMLInputElement | null>(null);
+  const setInputRef = useCallback((node: HTMLInputElement | null) => {
+    ownInputRef.current = node;
+    if (typeof inputRef === 'function') inputRef(node);
+    else if (inputRef) (inputRef as { current: HTMLInputElement | null }).current = node;
+  }, [inputRef]);
+  const clear = useCallback(() => {
+    try { ownInputRef.current?.focus({ preventScroll: true }); } catch { /* Clearing still runs if focus is refused. */ }
+    onClear?.();
+  }, [onClear]);
 
   if (disabled && disabledTooltip) {
     return (
@@ -101,7 +114,7 @@ export function SearchInput({
         onCompositionStart={onCompositionStart}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
-        ref={inputRef}
+        ref={setInputRef}
         role={role}
         type="search"
         value={value}
@@ -110,7 +123,7 @@ export function SearchInput({
         <button
           aria-label={clearLabel}
           className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-          onClick={onClear}
+          onClick={clear}
           type="button"
         >
           <X aria-hidden="true" className="h-3.5 w-3.5" />
