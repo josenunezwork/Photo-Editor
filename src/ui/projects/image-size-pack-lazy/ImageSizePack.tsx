@@ -12,7 +12,7 @@ import { Switch } from '@/ui/primitives/Switch';
 import { COPY, heldReason } from './copy';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
 
-const secondary = 'focus-ring min-h-8 rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
+const secondary = 'focus-ring min-h-8 rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 const button = secondary;
 const input = 'focus-ring mt-1 min-h-8 w-full min-w-0 rounded bg-elevated px-2 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:min-h-11';
 const primary = DIALOG_SUBMIT_BUTTON_CLASS;
@@ -124,7 +124,9 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
     if (checked) keys.add(outputKey(row)); else keys.delete(outputKey(row));
     setSelected({ binding: resultBinding(state)!, keys: [...keys] });
   };
+  const blocked = !files.length ? COPY.needFiles : files.length > LIMITS.sources ? COPY.countLimit : !srgb ? COPY.needSrgb : '';
   const prepare = () => {
+    if (blocked) return;
     if (delivery.current || session.current?.state.running) return;
     const invalidIndex = errors.findIndex(error => Object.keys(error).length > 0);
     revoke(); setReceipt(null);
@@ -290,13 +292,14 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
       </> : null}
       <div className="flex flex-wrap justify-end gap-2">
         {locked ? <button className={button} type="button" onClick={() => { revoke(false); setNotice(busy ? COPY.closedDelivery : COPY.stopped); }}>{COPY.stop}</button> : <>
-          <button type="button" className={settled ? button : primary} disabled={!files.length || files.length > LIMITS.sources || !srgb} onClick={prepare}>{COPY.prepare(targets.length)}</button>
+          <button type="button" className={`${settled ? button : primary} aria-disabled:cursor-not-allowed aria-disabled:opacity-40`} aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? 'size-pack-prepare-why' : undefined} onClick={prepare}>{COPY.prepare(targets.length)}</button>
           {state.outcomes.length ? <>
             {directorySupported ? <button className={primary} type="button" disabled={!selectedRows.length} onClick={() => startDelivery('directory')}>{COPY.directory}</button> : null}
             <button className={directorySupported ? button : primary} type="button" disabled={!selectedRows.length} onClick={() => startDelivery('zip')}>{COPY.zip}</button>
           </> : null}
         </>}
       </div>
+      {!locked && blocked ? <p id="size-pack-prepare-why" className="text-right text-secondary">{blocked}</p> : null}
       {!locked && state.outcomes.length ? <p className="text-secondary">{COPY.zipFact}</p> : null}
     </footer>
   </div>;
