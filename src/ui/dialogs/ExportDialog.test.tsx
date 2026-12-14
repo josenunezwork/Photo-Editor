@@ -1879,10 +1879,7 @@ describe('Export for Web keeps its raised header on a token that carries prose',
     const dialog = screen.getByRole('dialog');
     expect(dialog.getAttribute('aria-describedby')).toBeNull();
     const header = screen.getByRole('heading', { name: EXPORT_IMAGE_COPY.title }).parentElement!;
-    // The only other header text is the document's name, never a sentence restating the title.
-    const subtitle = header.querySelector('[data-export-subtitle]')?.textContent ?? '';
-    expect(subtitle).not.toContain(EXPORT_IMAGE_COPY.title);
-    expect(header.textContent).toBe(EXPORT_IMAGE_COPY.title + subtitle);
+    expect(header.textContent).toBe(EXPORT_IMAGE_COPY.title);
 
     const emitted = new Set(['text-primary']);
     for (const element of Array.from(header.querySelectorAll<HTMLElement>('*')).concat(header)) {

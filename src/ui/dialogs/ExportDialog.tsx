@@ -1599,10 +1599,8 @@ export function ExportDialog({
           <div className={DIALOG_HEADER_CLASS}>
             <div className="flex min-w-0 items-center gap-3">
               <DialogIconTile icon={Download} tone="tool" />
-              <div className="min-w-0">
-                <DialogPrimitive.Title className="truncate text-[15px] font-semibold leading-5 text-primary">{EXPORT_IMAGE_COPY.title}</DialogPrimitive.Title>
-                {documentName ? <p className="truncate text-[12px] leading-4 text-muted" data-export-subtitle="true">{documentName}</p> : null}
-              </div>
+              {/* The source line under the header names the document, so the header carries the title alone (UX12). */}
+              <DialogPrimitive.Title className="truncate text-[15px] font-semibold leading-5 text-primary">{EXPORT_IMAGE_COPY.title}</DialogPrimitive.Title>
             </div>
             <Tooltip content={EXPORT_IMAGE_COPY.close} {...closeTooltip.tooltip} side="bottom">
               <DialogPrimitive.Close asChild>
@@ -1888,7 +1886,10 @@ export function ExportDialog({
                   </div> : null}
                 </section>
 
-                <ExportQueuePanel {...queuePanel} simple />
+                {/* The size group sits on the surface like its neighbours; the panel's own card chrome is for the queue in Batch. */}
+                <div className="[&>section]:rounded-none [&>section]:border-0 [&>section]:bg-transparent [&>section]:p-0">
+                  <ExportQueuePanel {...queuePanel} simple />
+                </div>
                 {/* One Metadata section: what is kept, the privacy line, then (full form) the authorship fields. */}
                 <section
                   className="space-y-2 text-[11px] leading-4 text-muted"

@@ -7,12 +7,12 @@ export const EXPORT_IMAGE_COPY = {
   /** One short trait under each format card. */
   formatTraits: {
     png: 'Lossless',
-    jpeg: 'Small photos',
-    webp: 'Small, web',
+    jpeg: 'Photos',
+    webp: 'Web',
     avif: 'Smallest',
     tiff: 'Print',
-    bmp: 'Uncompressed',
-    pdf: 'Document',
+    bmp: 'Raw',
+    pdf: 'Page',
   },
   formatNames: { png: 'PNG', jpeg: 'JPEG', webp: 'WebP', avif: 'AVIF', tiff: 'TIFF', bmp: 'BMP', pdf: 'PDF' },
   qualityLabel: 'Quality',
