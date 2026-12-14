@@ -182,7 +182,7 @@ describe('toolSliderMeta', () => {
       ariaLabel: 'Brush opacity',
       defaultValue: 100,
       label: 'Opacity',
-      tooltip: 'Brush opacity controls the maximum transparency of each stroke',
+      tooltip: 'Caps how opaque each stroke can get',
     });
     expect(toolSliderMeta('fill-opacity')).toEqual({
       ariaLabel: 'Fill opacity',

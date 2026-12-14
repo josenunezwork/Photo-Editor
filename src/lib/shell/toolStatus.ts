@@ -4,7 +4,7 @@ import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
 import type { Layer } from '@/model/Layer';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textFontLabel } from '@/lib/text/textOptions';
-import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
+import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
 import { altKeyLabel, cloneSourceRoutesBrief } from '@/lib/shell/cloneSourceRoutes';
 import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelState';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
@@ -271,7 +271,7 @@ const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
     ariaLabel: 'Brush opacity',
     defaultValue: 100,
     label: 'Opacity',
-    tooltip: 'Brush opacity controls the maximum transparency of each stroke',
+    tooltip: 'Caps how opaque each stroke can get',
   },
   'brush-size': {
     ariaLabel: 'Brush size',
@@ -680,18 +680,21 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-export function cloneSampleSourceToggleItems(): ToolToggleOptionMeta[] {
+/** Layer/Merged sample source, shared by Clone and Healing; `tool` picks the verb. */
+export function cloneSampleSourceToggleItems(tool: 'clone' | 'heal' = 'clone'): ToolToggleOptionMeta[] {
+  const verb = tool === 'heal' ? 'Heal' : 'Clone';
+  const sample = tool === 'heal' ? 'Sample healing texture' : 'Sample clone pixels';
   return [
     {
-      ariaLabel: 'Clone from the active layer',
+      ariaLabel: verb + ' from the active layer',
       label: 'Layer',
-      tooltip: 'Sample clone pixels from the active raster layer only',
+      tooltip: sample + ' from the active raster layer only',
       value: 'layer',
     },
     {
-      ariaLabel: 'Clone from the merged visible image',
+      ariaLabel: verb + ' from the merged visible image',
       label: 'Merged',
-      tooltip: 'Sample clone pixels from the visible merged composite',
+      tooltip: sample + ' from the visible merged composite',
       value: 'merged',
     },
   ];
@@ -873,7 +876,8 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
     return null;
   }
 
-  const hardness = activeTool === 'pencil' ? 100 : Math.round(activeTool === 'heal' ? options.healHardness : options.brushHardness);
+  // Heal states the hardness the dab paints with (clamped like the slider), not the stored number.
+  const hardness = activeTool === 'pencil' ? 100 : Math.round(activeTool === 'heal' ? healEffectiveHardness(options.healHardness, options.healAutomatic === true) : options.brushHardness);
   // Heal repairs at most `HEAL_MAX_DIAMETER`, so the chip states the footprint
   // the click reaches rather than the number the Size slider is parked on.
   const statedSize = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
@@ -1036,7 +1040,7 @@ export function healToolGuideText(options: PaintToolOptions): string {
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',
     roundedInteger(healEffectiveDiameter(options.brushSize, options.healAutomatic === true)) + ' px',
-    'Hardness ' + roundedPercent(options.healHardness),
+    'Hardness ' + roundedPercent(healEffectiveHardness(options.healHardness, options.healAutomatic === true)),
     'Opacity ' + roundedPercent(options.brushOpacity),
   ].join(' · ');
 }

@@ -1159,7 +1159,7 @@ describe('paint controls', () => {
 
   it.each([
     { control: 'Use aligned clone source', field: 'cloneAligned', initialControl: 'Use fixed clone source', initialValue: false, nextValue: true, tool: 'clone' },
-    { control: 'Clone from the merged visible image', field: 'cloneSampleMerged', initialControl: 'Clone from the active layer', initialValue: false, nextValue: true, tool: 'heal' },
+    { control: 'Heal from the merged visible image', field: 'cloneSampleMerged', initialControl: 'Heal from the active layer', initialValue: false, nextValue: true, tool: 'heal' },
     { control: 'Burn', field: 'dodgeBurnMode', initialControl: 'Dodge', initialValue: 'dodge', nextValue: 'burn', tool: 'dodgeBurn' },
     { control: 'Desaturate', field: 'spongeMode', initialControl: 'Saturate', initialValue: 'saturate', nextValue: 'desaturate', tool: 'sponge' },
     { control: 'Sharpen', field: 'blurSharpenMode', initialControl: 'Blur', initialValue: 'blur', nextValue: 'sharpen', tool: 'blurSharpen' },
