@@ -62,6 +62,7 @@ import {
   loadAutomationPanelCollapsed,
   loadProPanelDockSplitPercent,
   panelDockBadgeMeta,
+  panelDockPanelToReveal,
   persistAutomationPanelCollapsed,
   persistProPanelDockSplitPercent,
   visiblePanelDockPanelIds,
@@ -314,6 +315,30 @@ export function PanelDock({
     if (viewport && editor) revealProPanelDockTarget(viewport, editor.querySelector<HTMLElement>('[data-tone-primary]') ?? editor, 0);
   }, [customProSplit, experienceMode, collapsedPanels.properties, activeLayerId, selectedEffectId, activeLayerEffectCount, defaultStackHeight]);
   const panelHeaderRefs = useRef<Partial<Record<PanelDockPanelId, HTMLButtonElement | null>>>({});
+  // A panel opened anywhere but its own header (Window ▸ Panels, a shortcut) can land below the
+  // visible bottom of its group, so the menu shows a check and nothing visibly changes. Scroll
+  // that one panel into view once it has rendered. A click on the header is already in view.
+  const revealPreviousCollapsedRef = useRef(collapsedPanels);
+  const headerTogglePanelRef = useRef<PanelDockPanelId | null>(null);
+  useEffect(() => {
+    const previous = revealPreviousCollapsedRef.current;
+    revealPreviousCollapsedRef.current = collapsedPanels;
+    const fromHeader = headerTogglePanelRef.current;
+    headerTogglePanelRef.current = null;
+    const panel = panelDockPanelToReveal(previous, collapsedPanels, experienceMode);
+    // A pending focus request scrolls to its own target; let it.
+    if (!panel || panel === fromHeader || useEditorStore.getState().panelDockFocusRequest) return;
+    const header = panelHeaderRefs.current[panel];
+    const section = header?.closest<HTMLElement>('section');
+    // Only the lower group scrolls; the upper one sizes its panels to fit.
+    const viewport = section?.parentElement;
+    if (!section || viewport?.dataset.proDockGroup !== 'inspector') return;
+    const bounds = viewport.getBoundingClientRect();
+    const box = section.getBoundingClientRect();
+    const shown = Math.min(box.height, PRO_PANEL_DOCK_PANEL_HEADER_PX + 120);
+    if (box.top >= bounds.top && box.top + shown <= bounds.bottom) return;
+    revealProPanelDockTarget(viewport, section, 0);
+  }, [collapsedPanels, experienceMode]);
   const essentialPanelTabRefs = useRef<Partial<Record<EssentialPanelDockPanelId, HTMLButtonElement | null>>>({});
   const proSplitDragRef = useRef<{
     height: number;
@@ -348,6 +373,7 @@ export function PanelDock({
   const togglePanelHeader =
     (panel: keyof typeof collapsedPanels) =>
     (event: MouseEvent<HTMLButtonElement>) => {
+      headerTogglePanelRef.current = panel;
       if (event.altKey) {
         setAutomationPanelCollapsed(true);
         focusPanel(panel);
@@ -693,6 +719,7 @@ export function PanelDock({
           headerButtonRef={panelHeaderRef('history')}
           onToggle={event => {
             if (colorPriority && !event.altKey) {
+              headerTogglePanelRef.current = 'history';
               togglePanel('color');
               if (collapsedPanels.history) togglePanel('history');
             } else togglePanelHeader('history')(event);

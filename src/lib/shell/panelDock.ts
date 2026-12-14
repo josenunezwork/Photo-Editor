@@ -117,6 +117,26 @@ export function visiblePanelDockPanelIds(mode: ExperienceMode): readonly PanelDo
   return mode === 'essentials' ? ESSENTIAL_PANEL_DOCK_PANEL_IDS : PANEL_DOCK_PANEL_IDS;
 }
 
+/**
+ * The one Pro panel that just went from collapsed to open, so the dock can scroll it into view
+ * (Window ▸ Panels can open a panel below the visible bottom of the dock). Null when nothing or
+ * several panels opened at once (Show all panels, a reset), and always in Essentials.
+ */
+export function panelDockPanelToReveal(
+  previous: Readonly<Record<PanelDockPanelId, boolean>>,
+  next: Readonly<Record<PanelDockPanelId, boolean>>,
+  mode: ExperienceMode,
+): PanelDockPanelId | null {
+  if (mode === 'essentials') return null;
+  let opened = null as PanelDockPanelId | null;
+  for (const panel of PANEL_DOCK_PANEL_IDS) {
+    if (!previous[panel] || next[panel]) continue;
+    if (opened) return null;
+    opened = panel;
+  }
+  return opened;
+}
+
 export const DEFAULT_ACTIVE_ESSENTIAL_PANEL: EssentialPanelDockPanelId = 'layers';
 
 // The label an operator reads for each dock panel. Panel order comes from PANEL_DOCK_PANEL_IDS.

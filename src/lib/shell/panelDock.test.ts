@@ -18,6 +18,7 @@ import {
   DEFAULT_PANEL_DOCK_LAYOUT,
   ESSENTIAL_PANEL_DOCK_PANEL_IDS,
   PANEL_DOCK_PANEL_IDS,
+  panelDockPanelToReveal,
   clampPanelDockWidth,
   defaultProPanelDockStackHeight,
   proPanelDockStackHeight,
@@ -707,4 +708,30 @@ describe('whole-row default dock sizing', () => {
 it('does not reserve empty layer rows for a short document', () => {
   expect(defaultProPanelDockStackHeight(1000, 24, 208, 53, 1)).toBe(261);
   expect(defaultProPanelDockStackHeight(1000, 24, 208, 53, 30)).toBe(632);
+});
+
+describe('panelDockPanelToReveal', () => {
+  const ALL_COLLAPSED = {
+    layers: true, properties: true, history: true, color: true,
+    scopes: true, navigator: true, channels: true, project: true,
+  };
+
+  it('names the one Pro panel that just opened', () => {
+    expect(panelDockPanelToReveal(ALL_COLLAPSED, { ...ALL_COLLAPSED, channels: false }, 'pro')).toBe('channels');
+    expect(panelDockPanelToReveal(
+      { ...ALL_COLLAPSED, layers: false },
+      { ...ALL_COLLAPSED, navigator: false },
+      'pro',
+    )).toBe('navigator');
+  });
+
+  it('reveals nothing when nothing, or several panels, opened', () => {
+    expect(panelDockPanelToReveal(ALL_COLLAPSED, ALL_COLLAPSED, 'pro')).toBeNull();
+    expect(panelDockPanelToReveal(ALL_COLLAPSED, { ...ALL_COLLAPSED, scopes: false, channels: false }, 'pro')).toBeNull();
+    expect(panelDockPanelToReveal({ ...ALL_COLLAPSED, scopes: false }, ALL_COLLAPSED, 'pro')).toBeNull();
+  });
+
+  it('never reveals in Essentials, whose dock is tabs', () => {
+    expect(panelDockPanelToReveal(ALL_COLLAPSED, { ...ALL_COLLAPSED, history: false }, 'essentials')).toBeNull();
+  });
 });
