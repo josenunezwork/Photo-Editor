@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7961127c24abf4fbfea24510898c54adca9001e9",
-  "editorRevision": "7961127c24abf4fbfea24510898c54adca9001e9",
+  "qualifiedBase": "9ef3075cf63dc6960c29f870da0e1a937554b1fe",
+  "editorRevision": "9ef3075cf63dc6960c29f870da0e1a937554b1fe",
   "files": [
     {
       "path": "index.html",
@@ -16366,8 +16366,8 @@
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
-      "sha256": "838a4dcdf074254d10d12a72dfc9722b6d76fcb6fbec3b31055d370bd6420059",
-      "bytes": 86065
+      "sha256": "8a97d51b59ca11ad7a6c95b31d3d2df4d930f1cf7e93d7e3dca734c0a1448202",
+      "bytes": 86743
     },
     {
       "path": "src/ui/panels/FontBrowser.tsx",
@@ -16601,8 +16601,8 @@
     },
     {
       "path": "src/ui/panels/color/useColorEntryWorkflow.ts",
-      "sha256": "74822c8d3bb0640afbe4ead6b04b3c950c2264bb6b9c358ab0b717122a047601",
-      "bytes": 15693
+      "sha256": "af4e6f35eac66402e2fee7df5d95d602b8ce43422f27ea20ba9c3469949cb9ac",
+      "bytes": 17385
     },
     {
       "path": "src/ui/panels/color/useExtractedPaletteWorkflow.ts",
@@ -17006,8 +17006,8 @@
     },
     {
       "path": "src/ui/panels/properties/GradientRampWidget.tsx",
-      "sha256": "9547ccbeba223b3daafed3b880f051236d49c180cf0c3900e95c27c4eff46177",
-      "bytes": 5922
+      "sha256": "e51bdc99c966fa18d2d5d2de902d4abbc16b6ea76a4f351fcb2f1a7985f8470e",
+      "bytes": 8329
     },
     {
       "path": "src/ui/panels/properties/LayerStylePresetWorkspace.tsx",
@@ -17021,8 +17021,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "fb53a26f3ec7da4fe6cdaf02488b5c7614974f00ee5902fbd6d43d0119ec90ed",
-      "bytes": 9982
+      "sha256": "78e5ddef62143a98e776181d66dad81058c9dca8395076d13bae63c1b83a7cf1",
+      "bytes": 10009
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
