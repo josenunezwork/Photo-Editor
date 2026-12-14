@@ -246,9 +246,8 @@ export function guideStrokeStyle(active: boolean): GuideStroke {
 
 export function guideAccessibleLabel(guide: Guide): string {
   const orientation = guide.orientation === 'vertical' ? 'Vertical' : 'Horizontal';
-  const arrows = guide.orientation === 'vertical' ? 'Left and Right' : 'Up and Down';
 
-  return orientation + ' guide at ' + Math.round(guide.position).toString() + ' pixels. Use the Move tool to drag it, ' + arrows + ' arrows to nudge, Shift for 10 pixels, or Delete to remove.';
+  return orientation + ' guide at ' + Math.round(guide.position).toString() + ' px · drag to move, arrows nudge (Shift ×10), Delete removes';
 }
 
 /**
@@ -380,7 +379,12 @@ export function RulerOverlay({
     <>
       <div className="graphite-ruler pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel backdrop-blur-sm" data-canvas-horizontal-ruler="true">
         <canvas aria-hidden="true" className="block h-full w-full" ref={horizontalCanvasRef} />
-        <div className="graphite-ruler absolute inset-y-0 left-0 z-10 w-7 border-r border-strong bg-panel-raised" />
+        <div
+          aria-hidden="true"
+          className="graphite-ruler absolute inset-y-0 left-0 z-10 flex w-7 select-none items-center justify-center border-r border-strong bg-panel-raised text-[10px] leading-none text-ruler-ink"
+        >
+          px
+        </div>
       </div>
       <div className="graphite-ruler pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel backdrop-blur-sm">
         <canvas aria-hidden="true" className="block h-full w-full" ref={verticalCanvasRef} />
