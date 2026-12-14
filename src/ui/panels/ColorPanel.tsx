@@ -853,12 +853,51 @@ function PinnedColorReadouts({
   records: PinnedColorSampler[];
 }) {
   const headingId = 'color-panel-pinned-readouts-heading';
+  const sectionRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLDivElement>(null);
+  // The saved-colour swatches' pattern: a keyboard Delete unmounts the focused button, so remember
+  // the neighbour now and move focus to it once the record is gone. Pointer deletes leave focus alone.
+  const pendingDeleteFocus = useRef<{
+    id: string;
+    nextId: string | null;
+    previousId: string | null;
+    source: HTMLButtonElement;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    const pending = pendingDeleteFocus.current;
+    pendingDeleteFocus.current = null;
+    if (!pending || records.some((record) => record.id === pending.id)) return;
+
+    const ownerDocument = pending.source.ownerDocument;
+    const activeElement = ownerDocument.activeElement;
+    if (activeElement !== pending.source && activeElement !== ownerDocument.body) return;
+
+    const section = sectionRef.current;
+    const deleteButtonFor = (id: string | null) => id === null
+      ? null
+      : Array.from(section?.querySelectorAll<HTMLButtonElement>('button[data-saved-pick-delete]') ?? [])
+        .find((button) => button.dataset.savedPickDelete === id) ?? null;
+    const target = deleteButtonFor(pending.nextId)
+      ?? deleteButtonFor(pending.previousId)
+      ?? section?.querySelector<HTMLButtonElement>('button[data-saved-pick-save]')
+      ?? headingRef.current;
+    target?.focus();
+  }, [records]);
+
+  const deleteRecord = (id: string, source: HTMLButtonElement) => {
+    const index = records.findIndex((record) => record.id === id);
+    pendingDeleteFocus.current = source.ownerDocument.activeElement === source
+      ? { id, nextId: records[index + 1]?.id ?? null, previousId: records[index - 1]?.id ?? null, source }
+      : null;
+    onDelete(id);
+  };
 
   return (
-    <section aria-labelledby={headingId} className="rounded border border-border bg-input p-2">
+    <section aria-labelledby={headingId} className="rounded border border-border bg-input p-2" ref={sectionRef}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <div className="text-[11px] text-secondary" id={headingId}>Saved picks</div>
+          <div className="text-[11px] text-secondary outline-none" id={headingId} ref={headingRef} tabIndex={-1}>Saved picks</div>
           {/* The StatusBar pattern: a bare span is role=generic, where ARIA 1.2
               prohibits naming, so the count sentence was dropped. Hide the
               abbreviated readout and put the sentence beside it as content. */}
@@ -881,6 +920,7 @@ function PinnedColorReadouts({
             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton
+            data-saved-pick-save=""
             disabled={!lastPickedColor}
             label="Save the last pick"
             onClick={onPin}
@@ -935,7 +975,7 @@ function PinnedColorReadouts({
             <PinnedColorReadoutRow
               canRefresh={lastPickedColor !== null}
               key={record.id}
-              onDelete={onDelete}
+              onDelete={deleteRecord}
               onRefresh={onRefresh}
               onRename={onRename}
               onReviewSample={onReviewSample}
@@ -957,7 +997,7 @@ function PinnedColorReadoutRow({
   record,
 }: {
   canRefresh: boolean;
-  onDelete: (id: string) => void;
+  onDelete: (id: string, source: HTMLButtonElement) => void;
   onRefresh: (id: string) => void;
   onRename: (id: string, name: string) => void;
   onReviewSample: (hex: string, context: string) => void;
@@ -1038,8 +1078,9 @@ function PinnedColorReadoutRow({
             <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton
+            data-saved-pick-delete={record.id}
             label={'Delete saved pick ' + record.name}
-            onClick={() => onDelete(record.id)}
+            onClick={(event) => onDelete(record.id, event.currentTarget)}
             side="bottom"
             size="sm"
             tooltip="Delete saved pick"
