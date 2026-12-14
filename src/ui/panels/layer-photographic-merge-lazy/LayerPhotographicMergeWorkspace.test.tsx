@@ -41,13 +41,20 @@ describe('Photographic Merge review', () => {
   });
 
   it('shows the selected layers as a thumbnail strip from the published Layers thumbnails', () => {
-    useEditorStore.setState({ layerThumbnails: { bottom: { layer: 'data:image/png;base64,AAAA' } } });
+    useEditorStore.setState({ layerThumbnails: { bottom: { layer: 'data:image/png;base64,AAAA' }, top: { layer: 'data:image/png;base64,BBBB' } } });
     open();
     const strip = screen.getByRole('list', { name: COPY.members(2) });
     const images = within(strip).getAllByRole('img');
     expect(images.map((image) => image.getAttribute('alt'))).toEqual(['bottom path', 'top path']);
     expect(images[0]?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
     expect(screen.getByText(COPY.strip(2, 'scene'))).toBeTruthy();
+  });
+
+  it('names the layers as chips, with no empty thumbnail boxes, when thumbnails are missing', () => {
+    open();
+    const strip = screen.getByRole('list', { name: COPY.members(2) });
+    expect(within(strip).queryAllByRole('img')).toHaveLength(0);
+    expect(within(strip).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['bottom path', 'top path']);
   });
 
   it('keeps a blocking reason and each blocked layer visible, outside the closed Details', () => {

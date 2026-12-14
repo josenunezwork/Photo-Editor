@@ -47,7 +47,7 @@ describe('Style Selected Layers review', () => {
   });
 
   it('shows the targets as a thumbnail strip and what each layer gets', () => {
-    useEditorStore.setState({ layerThumbnails: { a: { layer: 'data:image/png;base64,AAAA' } } });
+    useEditorStore.setState({ layerThumbnails: { a: { layer: 'data:image/png;base64,AAAA' }, b: { layer: 'data:image/png;base64,BBBB' } } });
     open({ review: review({ choice: { source: 'builtin', id: 'outline' }, preset: outline }) });
     const strip = screen.getByRole('list', { name: COPY.members(2) });
     expect(within(strip).getAllByRole('img').map((image) => image.getAttribute('alt'))).toEqual(['a path', 'b path']);
@@ -55,6 +55,13 @@ describe('Style Selected Layers review', () => {
     const list = screen.getByRole('list', { name: COPY.targetList });
     expect(within(list).getAllByText(COPY.stack(0, 1))).toHaveLength(2);
     expect(screen.getByRole('status').textContent).toBe(COPY.appends(1, 2));
+  });
+
+  it('names the targets as chips, with no empty thumbnail boxes, when thumbnails are missing', () => {
+    open();
+    const strip = screen.getByRole('list', { name: COPY.members(2) });
+    expect(within(strip).queryAllByRole('img')).toHaveLength(0);
+    expect(within(strip).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['a path', 'b path']);
   });
 
   it('keeps a blocked layer and the reason visible and refuses to apply', () => {

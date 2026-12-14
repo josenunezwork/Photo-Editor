@@ -40,8 +40,9 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
       <div className="flex min-w-0 items-start justify-between gap-1">
         <div className="min-w-0 flex-1">
           {/* The name once, with its place in the stack beside it; screen readers hear the full position. */}
-          <div className="break-words text-[12px] font-semibold text-primary">
-            {label}<span aria-hidden="true" className="numeric text-[11px] font-normal text-secondary">{' · ' + effectStackShortPositionText(index + 1, total)}</span>
+          <div className="flex min-w-0 items-baseline text-[12px] font-semibold text-primary" data-effect-title="">
+            <span className="min-w-0 truncate" title={label}>{label}</span>
+            <span aria-hidden="true" className="numeric shrink-0 whitespace-nowrap text-[11px] font-normal text-secondary">{' · ' + effectStackShortPositionText(index + 1, total)}</span>
             <span className="sr-only">{effectStackPositionText(index + 1, total)}</span>
           </div>
         </div>

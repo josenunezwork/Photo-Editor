@@ -85,6 +85,11 @@ describe('selected adjustment', () => {
     const seen = visibleText(toolbar);
     expect(seen).toContain('Exposure · 1 of 1');
     expect(seen.match(/Exposure/g)).toHaveLength(1);
+    // The count never wraps away from the name; a long name truncates instead.
+    const title = toolbar.querySelector('[data-effect-title]')!;
+    expect(title.children[0]?.className).toContain('truncate');
+    expect(title.children[1]?.className).toContain('whitespace-nowrap');
+    expect(title.children[1]?.className).toContain('shrink-0');
     expect(seen).not.toContain('Adjustment 1 of 1');
     expect(within(toolbar as HTMLElement).getByText('Adjustment 1 of 1').className).toContain('sr-only');
   });

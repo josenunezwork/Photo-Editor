@@ -35,8 +35,6 @@ const TARGET_PAGE_SIZE = 10;
 const PRESET_PAGE_SIZE = 12;
 const STYLE_PAGE_SIZE = 8;
 const STRIP_MAX = 6;
-/** An empty tile (checkerboard well) for a layer whose thumbnail has not been published yet. */
-const NO_THUMBNAIL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const CARD = 'relative flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-floating bg-control-fill p-2.5 text-left shadow-[inset_0_0_0_1px_var(--hairline)] '
   + 'transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-control-fill-hover '
   + 'has-[:checked]:bg-accent-surface has-[:checked]:shadow-[inset_0_0_0_1.5px_var(--accent)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent '
@@ -161,8 +159,13 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
         <div className={DIALOG_BODY_CLASS + ' space-y-4 pt-1'}>
           <section aria-labelledby={fieldId + '-targets'} className="space-y-2">
             <h3 className={DIALOG_SECTION_LABEL_CLASS + ' break-words normal-case tracking-normal'} id={fieldId + '-targets'}>{COPY.targets(review.memberIds.length, documentName)}</h3>
-            <DialogPreviewStrip images={review.members.slice(0, STRIP_MAX).map((member) => ({ src: thumbnails[member.id]?.layer ?? NO_THUMBNAIL, alt: member.path }))}
-              label={COPY.members(review.memberIds.length)} max={STRIP_MAX} total={review.memberIds.length} />
+            {review.members.slice(0, STRIP_MAX).every((member) => thumbnails[member.id]?.layer)
+              ? <DialogPreviewStrip images={review.members.slice(0, STRIP_MAX).map((member) => ({ src: thumbnails[member.id]?.layer ?? '', alt: member.path }))}
+                label={COPY.members(review.memberIds.length)} max={STRIP_MAX} total={review.memberIds.length} />
+              : <ul aria-label={COPY.members(review.memberIds.length)} className="flex flex-wrap items-center gap-1.5" data-style-member-chips="">
+                {review.members.slice(0, STRIP_MAX).map((member) => <li className="max-w-full truncate rounded-full bg-control-fill px-2.5 py-1 text-[12px] text-secondary" key={member.id} title={member.path}>{member.path}</li>)}
+                {review.memberIds.length > STRIP_MAX ? <li className="px-1 text-[12px] text-muted">+{review.memberIds.length - STRIP_MAX}</li> : null}
+              </ul>}
           </section>
           <fieldset className="min-w-0 space-y-2" disabled={!enabled}>
             <legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.choose}</legend>
