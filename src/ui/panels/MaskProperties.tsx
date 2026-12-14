@@ -65,7 +65,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
         onClick={() => view.toggle(documentId, layer.id, mode)}>{mode === 'alone' ? COPY.alone : COPY.overlay}</button>)}
     </div>
     <MaskNumber key={layer.id + ':feather'} label={COPY.feather} max={1000} value={layer.maskProperties?.feather ?? 0} onCommit={feather => setProperties(layer.id, { feather })} />
-    <MaskNumber key={layer.id + ':density'} label={COPY.density} max={100} value={(layer.maskProperties?.density ?? 1) * 100} onCommit={density => setProperties(layer.id, { density: density / 100 })} />
+    <MaskNumber key={layer.id + ':density'} label={COPY.density} max={100} value={Math.round((layer.maskProperties?.density ?? 1) * 1000) / 10} onCommit={density => setProperties(layer.id, { density: density / 100 })} />
     {destinations.length > 0 ? <details className="text-[12px] text-secondary">
       <summary className="focus-ring cursor-pointer rounded">{COPY.copyOpen}</summary>
       <div className="mt-2 flex gap-1">

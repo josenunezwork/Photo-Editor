@@ -295,7 +295,8 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
         const next = { ...layer.maskProperties, ...properties };
         if (next.feather !== undefined) next.feather = Number.isFinite(next.feather) ? Math.max(0, Math.min(1000, next.feather)) : 0;
         if (next.density !== undefined) next.density = Number.isFinite(next.density) ? Math.max(0, Math.min(1, next.density)) : 1;
-        return JSON.stringify(next) === JSON.stringify(layer.maskProperties) ? layer : { ...layer, maskProperties: next };
+        const filled = (props: typeof next | undefined) => JSON.stringify({ feather: props?.feather ?? 0, density: props?.density ?? 1, inverted: props?.inverted ?? false });
+        return filled(next) === filled(layer.maskProperties) ? layer : { ...layer, maskProperties: next };
       }));
     },
     toggleLayerMaskLinked: (layerId) => {
