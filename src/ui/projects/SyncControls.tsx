@@ -619,15 +619,26 @@ function HostedCloudBackupSection({
                 : hasRetainedCopy ? CLOUD_COPY_KEPT : CLOUD_BACKUP_LOCAL_ONLY}
             </p>
             {hasRetainedCopy ? (
+              writeControlsDisabled ? (
+                <Tooltip content={controlsDisabledReason}>
+                  <DisabledCloudAction
+                    ariaLabel={deleteNeedsRetry ? CLOUD_RETRY_DELETE_COPY : CLOUD_DELETE_COPY}
+                    className="focus-ring-danger mt-2 h-7 rounded border border-danger bg-danger-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
+                    dataAttributes={{ 'data-cloud-delete-retry': 'true' }}
+                  >
+                    {deleteNeedsRetry ? CLOUD_RETRY_DELETE_COPY : CLOUD_DELETE_COPY}
+                  </DisabledCloudAction>
+                </Tooltip>
+              ) : (
               <button
-                className="focus-ring-danger mt-2 h-7 rounded border border-danger bg-danger-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-40"
+                className="focus-ring-danger mt-2 h-7 rounded border border-danger bg-danger-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
                 data-cloud-delete-retry="true"
-                disabled={writeControlsDisabled}
                 onClick={() => disableBackup(true)}
                 type="button"
               >
                 {deleteNeedsRetry ? CLOUD_RETRY_DELETE_COPY : CLOUD_DELETE_COPY}
               </button>
+              )
             ) : null}
           </div>
         )}
