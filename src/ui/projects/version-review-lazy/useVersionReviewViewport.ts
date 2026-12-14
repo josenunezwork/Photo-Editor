@@ -240,9 +240,13 @@ export function useVersionReviewViewport(input: {
     const wheelStep = event.deltaY < 0 ? 1.2 : 1 / 1.2;
     const factor = event.ctrlKey ? pinchWheelFactor(event.deltaY) : wheelStep;
     // Accumulate wheel events that land before React renders the new scale.
-    const next = clamp((wheelScale.current ?? fitScale) * factor, fitScale, MAX_EXPLICIT_SCALE);
-    const atFit = event.ctrlKey ? next === fitScale : Math.abs(next - fitScale) < 0.005;
-    if (atFit && event.deltaY > 0) {
+    const previous = wheelScale.current ?? fitScale;
+    // Same floor as the zoom buttons, so zooming out below Fit keeps shrinking.
+    const next = clamp(previous * factor, Math.min(MIN_EXPLICIT_SCALE, fitScale), MAX_EXPLICIT_SCALE);
+    // Snap to Fit only when zooming out crosses Fit from above.
+    const fitTolerance = event.ctrlKey ? 0 : 0.005;
+    const crossesFit = previous > fitScale && next <= fitScale + fitTolerance;
+    if (crossesFit && event.deltaY > 0) {
       setZoomToFit();
     } else {
       setZoomScale(next);
