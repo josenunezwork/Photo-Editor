@@ -33,5 +33,9 @@ export const ASK_AREA_COPY = Object.freeze({
   /** Point's keyboard sentence: Enter asks the object finder about the box's centre; the box is the fallback. */
   keyboardPoint: 'Arrow keys place a box · Enter finds the object at its centre · Esc cancels',
   /** A one-click subject confirmation that found no clean edge never applies the rough disc. */
+  /** Said on the composer, before Send, when a Point pick took the table or wall instead of the object. */
+  pickBackground: 'That picked up the background. Click the object again or use Brush.',
+  /** Said when the object finder's answer was itself background; nothing is marked. */
+  pickUnclear: 'I couldn’t find a clear subject. Click it again or use Brush.',
   subjectNotSeparated: 'I couldn’t separate that subject cleanly; try marking it with Brush',
 });

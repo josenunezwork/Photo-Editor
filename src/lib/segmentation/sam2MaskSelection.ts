@@ -26,6 +26,11 @@
 //   mask shares the stem (selectClickSeedPlane).
 // - Both: holes enclosed by the mask and smaller than 1 % of its area are filled (model speckle in texture; a mug
 //   handle's hole is larger and stays), and loose islands under 1 % that hold no prompt point are removed.
+// - Stroke lobes: a detached part of a stroke's mask that holds no stroke point and lies outside the brushed hull
+//   is dropped whatever its size (dropDetachedStrokeLobes).
+// - Point marks are checked against the photo afterwards (checkMarkAgainstPhoto, called from Ask's mark path):
+//   background carried into the mark is cleared, and a mark that is a 3-edge backdrop is flagged
+//   (promptMaskTouchesBackground) so Ask says so before Send.
 //
 // Worker-safe: pure functions over typed arrays.
 
@@ -212,7 +217,68 @@ export function selectStrokePlane(decodes: readonly PromptPointDecode[], width: 
     candidates.push(...ids.map((id) => sized[id]!.index));
   }
   for (let p = 0; p < PLANE; p++) if (!Number.isFinite(plane[p]!)) plane[p] = -1;
+  dropDetachedStrokeLobes(plane, decodes.map((d) => d.point), width, height);
   return { plane, candidates, dropped: decodes.length - kept };
+}
+
+/** A stroke's brushed hull is widened by this many 256-plane cells (about a brush radius, 5 % of the frame). */
+export const PROMPT_STROKE_HULL_MARGIN = 12;
+
+/** Convex hull (counter-clockwise, no repeats) of plane-space points. */
+function convexHull(points: readonly { x: number; y: number }[]): { x: number; y: number }[] {
+  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+  if (sorted.length < 3) return sorted;
+  const cross = (o: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower: { x: number; y: number }[] = [], upper: { x: number; y: number }[] = [];
+  for (const p of sorted) { while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) lower.pop(); lower.push(p); }
+  for (let i = sorted.length - 1; i >= 0; i--) { const p = sorted[i]!; while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) upper.pop(); upper.push(p); }
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
+
+/** Distance in cells from `p` to the convex polygon `hull` (0 inside it). */
+function hullDistance(hull: readonly { x: number; y: number }[], p: { x: number; y: number }): number {
+  if (!hull.length) return Infinity;
+  if (hull.length === 1) return Math.hypot(p.x - hull[0]!.x, p.y - hull[0]!.y);
+  let inside = hull.length >= 3, best = Infinity;
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i]!, b = hull[(i + 1) % hull.length]!;
+    const ex = b.x - a.x, ey = b.y - a.y, len = ex * ex + ey * ey;
+    if ((ex * (p.y - a.y) - ey * (p.x - a.x)) < 0) inside = false;
+    const t = len ? Math.max(0, Math.min(1, ((p.x - a.x) * ex + (p.y - a.y) * ey) / len)) : 0;
+    best = Math.min(best, Math.hypot(p.x - (a.x + t * ex), p.y - (a.y + t * ey)));
+  }
+  return inside ? 0 : best;
+}
+
+/**
+ * Clears 8-connected lobes of a stroke's plane that hold no stroke point and lie wholly outside the brushed hull
+ * widened by {@link PROMPT_STROKE_HULL_MARGIN} (a loop of carpet beside a sneaker's heel that one point's mask
+ * carried along, 2026-12-13). Lobes of any size go; a lobe the stroke touched or reached stays. Returns the cells
+ * cleared.
+ */
+export function dropDetachedStrokeLobes(plane: Float32Array, points: readonly PromptPoint[], width: number, height: number): number {
+  if (!points.length) return 0;
+  const { inside } = insideOf(plane);
+  const cells = new Set(points.map((p) => planeIndex(p, width, height)));
+  const hull = convexHull([...cells].map((i) => ({ x: i % M, y: Math.floor(i / M) })));
+  const seen = new Uint8Array(PLANE);
+  let cleared = 0;
+  for (let start = 0; start < PLANE; start++) {
+    if (!inside[start] || seen[start]) continue;
+    const part = partAt(inside, start)!;
+    let holds = false, near = false;
+    const ids: number[] = [];
+    for (let i = 0; i < PLANE; i++) {
+      if (!part[i]) continue;
+      seen[i] = 1; ids.push(i);
+      if (cells.has(i)) holds = true;
+      if (!near && hullDistance(hull, { x: i % M, y: Math.floor(i / M) }) <= PROMPT_STROKE_HULL_MARGIN) near = true;
+    }
+    if (holds || near) continue;
+    for (const i of ids) plane[i] = Math.min(plane[i]!, -1);
+    cleared += ids.length;
+  }
+  return cleared;
 }
 
 /**
@@ -613,4 +679,180 @@ export function resolveClickMask(decode: PromptDecode, click: PromptPoint, width
 export function resolveStrokeMask(decodes: readonly PromptPointDecode[], width: number, height: number): PromptMask | null {
   const choice = selectStrokePlane(decodes, width, height);
   return choice ? finishPromptMask(choice.plane, width, height, decodes.map((d) => d.point)) : null;
+}
+
+/** The ring of photo just outside a mark that stands for "the background here", in pixels per 1000 of the long edge. */
+export const PROMPT_RING_WIDTH = 30;
+/** A pixel reads as that background when its 3x3 colour lies within this many ring deviations of the ring's mean... */
+export const PROMPT_RING_COLOUR_SIGMAS = 2;
+/** ...or within this flat colour distance (0..441 RGB), whichever is larger. */
+export const PROMPT_RING_COLOUR_FLOOR = 10;
+/** An outline pixel crosses no real edge when the colour step across it is at most this many times the ring's texture... */
+export const PROMPT_SEAM_TEXTURE_RATIO = 2;
+/** ...or this flat step, whichever is larger. */
+export const PROMPT_SEAM_FLOOR = 8;
+/** A background-like region leaves the mark when at least this share of its stretch of outline is seamless. */
+export const PROMPT_SEAM_SHARE = 0.5;
+/** A whole mark is the background when the region holding the click is at least this share of it, seamless too. */
+export const PROMPT_BACKGROUND_MARK_SHARE = 0.5;
+/**
+ * True when a finished 0/255 (or 0..1) mark touches {@link PROMPT_MASK_BACKGROUND_EDGES} or more frame edges: the
+ * table or wall a click landed on. The click rule still answers a backdrop click with it (a click on the wall means
+ * the wall; a lamp cord's c0 is the backdrop, measured), so the mark is kept and Ask says, before Send, that it
+ * picked up the background (a spoon handle's click outlined the whole tabletop, 2026-12-13).
+ */
+export function promptMaskTouchesBackground(alpha: ArrayLike<number>, width: number, height: number, threshold = 0.5): boolean {
+  if (alpha.length !== width * height || width < 1 || height < 1) return false;
+  let top = false, bottom = false, left = false, right = false;
+  for (let x = 0; x < width; x++) { top ||= alpha[x]! >= threshold; bottom ||= alpha[(height - 1) * width + x]! >= threshold; }
+  for (let y = 0; y < height; y++) { left ||= alpha[y * width]! >= threshold; right ||= alpha[y * width + width - 1]! >= threshold; }
+  return Number(top) + Number(bottom) + Number(left) + Number(right) >= PROMPT_MASK_BACKGROUND_EDGES;
+}
+
+/** Pixels per 1000 of the long edge around the click that count as "under the click". */
+export const PROMPT_CLICK_REACH = 15;
+/**
+ * The check runs only over a textured background (linen, carpet, wood): on a plain sweep "no edge across the
+ * outline" proves nothing (a flat photo has no edges anywhere), so the mark stays as the model gave it.
+ */
+export const PROMPT_RING_MIN_TEXTURE = 4;
+
+export interface PromptPixelCheck {
+  /** 'background' when the mark itself is a piece of the background (nothing was changed); else 'object'. */
+  readonly verdict: 'object' | 'background';
+  /** Mask pixels cleared as background (0 for 'background'). */
+  readonly dropped: number;
+}
+
+/**
+ * Checks a Point mark against the photo it was made on. The model's whole-object candidate is often the object plus
+ * the cloth inside and around it (headphones on linen: the band's interior and a rim of linen came with it,
+ * 2026-12-13); its predicted IoU cannot tell. The photo can: the ring just outside the mark is the background, and
+ * a part of the mark with the ring's colour that meets the outline without any edge (the colour step across the
+ * outline no larger than the ring's own texture) is that same background carried in. Such regions are cleared,
+ * unless they hold the click. A region with no outline at all (enclosed by the object) is cleared when its colour
+ * and texture match the ring. When the region holding the click is itself most of the mark and seamless, the mark
+ * is a blob of background, and the verdict is 'background' with `mask` unchanged. `mask` (0/255) and `rgba` are
+ * `width` x `height`; `click` is in those pixels. Over a plain backdrop (ring texture under
+ * {@link PROMPT_RING_MIN_TEXTURE}) nothing is judged: a white object on a white sweep keeps everything.
+ */
+export function checkMarkAgainstPhoto(mask: Uint8Array, rgba: ArrayLike<number>, width: number, height: number, click: PromptPoint): PromptPixelCheck {
+  const n = width * height;
+  if (mask.length !== n || rgba.length < n * 4) return { verdict: 'object', dropped: 0 };
+  let area = 0;
+  for (let i = 0; i < n; i++) if (mask[i]) area++;
+  if (!area || area === n) return { verdict: 'object', dropped: 0 };
+  // 3x3 mean colour.
+  const box = new Float32Array(n * 3);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let r = 0, g = 0, b = 0, c = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= height) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= width) continue;
+          const p = (yy * width + xx) * 4;
+          r += rgba[p]!; g += rgba[p + 1]!; b += rgba[p + 2]!; c++;
+        }
+      }
+      const o = (y * width + x) * 3;
+      box[o] = r / c; box[o + 1] = g / c; box[o + 2] = b / c;
+    }
+  }
+  const dist = (i: number, j: number) => Math.hypot(box[i * 3]! - box[j * 3]!, box[i * 3 + 1]! - box[j * 3 + 1]!, box[i * 3 + 2]! - box[j * 3 + 2]!);
+  // The ring: outside pixels 2..R steps (4-connected) from the mark.
+  const R = Math.max(3, Math.round((PROMPT_RING_WIDTH * Math.max(width, height)) / 1000));
+  const step = new Uint16Array(n);
+  let frontier: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (mask[i]) continue;
+    const x = i % width, y = (i - x) / width;
+    if ((x > 0 && mask[i - 1]) || (x < width - 1 && mask[i + 1]) || (y > 0 && mask[i - width]) || (y < height - 1 && mask[i + width])) { step[i] = 1; frontier.push(i); }
+  }
+  for (let d = 2; d <= R && frontier.length; d++) {
+    const next: number[] = [];
+    for (const i of frontier) {
+      const x = i % width, y = (i - x) / width;
+      for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, y > 0 ? i - width : -1, y < height - 1 ? i + width : -1]) {
+        if (j >= 0 && !mask[j] && !step[j]) { step[j] = d; next.push(j); }
+      }
+    }
+    frontier = next;
+  }
+  let ringCount = 0, mr = 0, mg = 0, mb = 0;
+  for (let i = 0; i < n; i++) if (step[i]! >= 2) { ringCount++; mr += box[i * 3]!; mg += box[i * 3 + 1]!; mb += box[i * 3 + 2]!; }
+  if (!ringCount) return { verdict: 'object', dropped: 0 };
+  mr /= ringCount; mg /= ringCount; mb /= ringCount;
+  const fromMean = (i: number) => Math.hypot(box[i * 3]! - mr, box[i * 3 + 1]! - mg, box[i * 3 + 2]! - mb);
+  let spread = 0, texture = 0, pairs = 0;
+  for (let i = 0; i < n; i++) {
+    if (step[i]! < 2) continue;
+    spread += fromMean(i) ** 2;
+    if (i % width < width - 3 && step[i + 3]! >= 2) { texture += dist(i, i + 3); pairs++; }
+  }
+  spread = Math.sqrt(spread / ringCount);
+  texture = pairs ? texture / pairs : 0;
+  if (texture < PROMPT_RING_MIN_TEXTURE) return { verdict: 'object', dropped: 0 };
+  const colourLimit = Math.max(PROMPT_RING_COLOUR_FLOOR, PROMPT_RING_COLOUR_SIGMAS * spread);
+  const seamLimit = Math.max(PROMPT_SEAM_FLOOR, PROMPT_SEAM_TEXTURE_RATIO * texture);
+  const like = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (mask[i] && fromMean(i) <= colourLimit) like[i] = 1;
+  // Regions (4-connected) of background-like mark pixels, with their outline and seamless outline pixel counts.
+  // The click holds a region when any pixel of it lies within a few pixels of the click (one noisy pixel under the
+  // cursor may read as unlike the ring).
+  const near = new Set<number>();
+  const reach = Math.max(2, Math.round((PROMPT_CLICK_REACH * Math.max(width, height)) / 1000));
+  for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
+    const x = Math.floor(click.x) + dx, y = Math.floor(click.y) + dy;
+    if (x >= 0 && y >= 0 && x < width && y < height && dx * dx + dy * dy <= reach * reach) near.add(y * width + x);
+  }
+  const seen = new Uint8Array(n), stack = new Int32Array(n);
+  const drops: number[][] = [];
+  let dropped = 0;
+  for (let start = 0; start < n; start++) {
+    if (!like[start] || seen[start]) continue;
+    const ids: number[] = [];
+    let top = 0, outline = 0, seamless = 0, holdsClick = false, inner = 0, innerPairs = 0;
+    stack[top++] = start; seen[start] = 1;
+    while (top) {
+      const i = stack[--top]!;
+      ids.push(i);
+      if (near.has(i)) holdsClick = true;
+      const x = i % width, y = (i - x) / width;
+      const nbrs: [number, number, number][] = [[x > 0 ? i - 1 : -1, -1, 0], [x < width - 1 ? i + 1 : -1, 1, 0], [y > 0 ? i - width : -1, 0, -1], [y < height - 1 ? i + width : -1, 0, 1]];
+      let edgeDir: [number, number] | null = null;
+      for (const [j, dx, dy] of nbrs) {
+        if (j < 0) continue;
+        if (!mask[j]) { edgeDir ??= [dx, dy]; continue; }
+        if (like[j] && !seen[j]) { seen[j] = 1; stack[top++] = j; }
+      }
+      if (x < width - 3 && like[i + 3]) { inner += dist(i, i + 3); innerPairs++; }
+      if (edgeDir) {
+        outline++;
+        // The colour step across the outline: 2 px inside to 3 px outside, clamped to the frame.
+        const [dx, dy] = edgeDir;
+        const ix = Math.min(width - 1, Math.max(0, x - 2 * dx)), iy = Math.min(height - 1, Math.max(0, y - 2 * dy));
+        const ox = Math.min(width - 1, Math.max(0, x + 3 * dx)), oy = Math.min(height - 1, Math.max(0, y + 3 * dy));
+        if (dist(iy * width + ix, oy * width + ox) <= seamLimit) seamless++;
+      }
+    }
+    const isSeamless = outline > 0 && seamless >= PROMPT_SEAM_SHARE * outline;
+    if (holdsClick) {
+      if (isSeamless && ids.length >= PROMPT_BACKGROUND_MARK_SHARE * area) return { verdict: 'background', dropped: 0 };
+      continue;
+    }
+    if (ids.length < PROMPT_MASK_HOLE_FRACTION * area) continue;
+    const innerTexture = innerPairs ? inner / innerPairs : texture;
+    const enclosedMatch = outline === 0 && innerTexture <= 2 * texture + PROMPT_SEAM_FLOOR && innerTexture >= texture / 2;
+    if (isSeamless || enclosedMatch) { drops.push(ids); dropped += ids.length; }
+  }
+  // Clearing nearly all of the mark means the mark was never the object.
+  if (dropped >= (1 - PROMPT_MASK_HOLE_FRACTION) * area) return { verdict: 'background', dropped: 0 };
+  if (!dropped) return { verdict: 'object', dropped: 0 };
+  for (const ids of drops) for (const i of ids) mask[i] = 0;
+  // Single pixels of the cleared background that read unlike the ring (weave, noise) are left as specks: clear them.
+  dropped += removeSmallIslands(mask, width, height, [click]);
+  return { verdict: 'object', dropped };
 }

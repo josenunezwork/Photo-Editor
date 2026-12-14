@@ -1,0 +1,150 @@
+// Three Point/Brush picks the 2026-12-13 scouting pass filmed going wrong, rebuilt from synthetic decodes and pixels:
+// a click beside a thin object on a table, a click on headphones that carried the linen inside and around them, and a
+// brush stroke whose union kept a detached lobe of carpet.
+import { describe, expect, it } from 'vitest';
+import {
+  checkMarkAgainstPhoto,
+  pickClickCandidate,
+  promptCandidateStats,
+  promptMaskTouchesBackground,
+  resolveClickMarkMask,
+  resolveStrokeMask,
+  type PromptPointDecode,
+} from './sam2MaskSelection';
+
+const M = 256;
+
+function decodeOf(boxes: readonly ([number, number, number, number][] | null)[], iou: readonly number[]) {
+  const logits = new Float32Array(3 * M * M).fill(-8);
+  boxes.forEach((parts, k) => {
+    for (const [x0, y0, x1, y1] of parts ?? []) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) logits[k * M * M + y * M + x] = 8;
+  });
+  return { logits, iou };
+}
+
+describe('a click beside a thin object on a table (3 frame edges)', () => {
+  // The tabletop: full width, lower 60 % of the frame (left, right, bottom edges; 0.6 of the frame). The spoon: a
+  // thin bar wholly inside it, so the on-surface rule (mostly outside c0) does not catch it and c0-first answers
+  // with the tabletop, as it does for any backdrop click.
+  const table: [number, number, number, number] = [0, 102, 256, 256];
+  const spoon: [number, number, number, number] = [100, 150, 160, 156];
+  const click = { x: 130, y: 152 };
+
+  it('is the tabletop, and the finished mark reads as background so Ask says so before Send', () => {
+    const decode = { ...decodeOf([[table], [spoon], null], [0.9, 0.62, 0.05]), point: click, points: [click] };
+    const stats = promptCandidateStats(decode, [click], M, M);
+    expect(stats[0]!.edges).toBe(3);
+    expect(pickClickCandidate(stats)).toBe(0);
+    const mask = resolveClickMarkMask([decode], M, M)!;
+    expect(promptMaskTouchesBackground(mask.alpha, M, M, 128)).toBe(true);
+  });
+
+  it('a mark on the spoon alone, or on an object touching two edges, does not', () => {
+    const spoonOnly = new Uint8Array(M * M);
+    for (let y = 150; y < 156; y++) for (let x = 100; x < 160; x++) spoonOnly[y * M + x] = 255;
+    expect(promptMaskTouchesBackground(spoonOnly, M, M, 128)).toBe(false);
+    // A product cropped at the bottom-left corner touches two edges: still an object.
+    const corner = new Float32Array(M * M);
+    for (let y = 120; y < M; y++) for (let x = 0; x < 120; x++) corner[y * M + x] = 1;
+    expect(promptMaskTouchesBackground(corner, M, M)).toBe(false);
+  });
+});
+
+describe('a brush stroke whose union keeps a detached lobe', () => {
+  it('drops a lobe outside the brushed hull that holds no stroke point', () => {
+    // The shoe: x 40..140, y 100..160. Each point's mask also carries a loop of carpet far to the right.
+    const shoe: [number, number, number, number] = [40, 100, 140, 160];
+    const lobe: [number, number, number, number] = [200, 180, 240, 220];
+    const points = [{ x: 60, y: 130 }, { x: 90, y: 130 }, { x: 120, y: 130 }];
+    const decodes: PromptPointDecode[] = points.map((point) => ({ ...decodeOf([[shoe, lobe], null, null], [0.9, 0.1, 0.1]), point }));
+    const mask = resolveStrokeMask(decodes, M, M)!;
+    expect(mask.alpha[200 * M + 220]).toBe(0);
+    expect(mask.alpha[130 * M + 90]).toBe(255);
+    expect(mask.alpha[105 * M + 45]).toBe(255);
+  });
+
+  it('keeps a lobe the stroke reached', () => {
+    // A sole strip two cells below the shoe, within a brush radius of the stroke line.
+    const shoe: [number, number, number, number] = [40, 120, 140, 140];
+    const sole: [number, number, number, number] = [60, 142, 120, 150];
+    const points = [{ x: 60, y: 130 }, { x: 90, y: 130 }, { x: 120, y: 130 }];
+    const decodes: PromptPointDecode[] = points.map((point) => ({ ...decodeOf([[shoe, sole], null, null], [0.9, 0.1, 0.1]), point }));
+    const mask = resolveStrokeMask(decodes, M, M)!;
+    expect(mask.alpha[146 * M + 90]).toBe(255);
+  });
+});
+
+/** Deterministic noise in -1..1. */
+function noise(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 31 - 1; };
+}
+
+/** A `w` x `h` photo: `paint(x, y)` gives each pixel's RGB. */
+function photo(w: number, h: number, paint: (x: number, y: number) => [number, number, number]): Uint8Array {
+  const rgba = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const [r, g, b] = paint(x, y);
+    const p = (y * w + x) * 4;
+    rgba[p] = r; rgba[p + 1] = g; rgba[p + 2] = b; rgba[p + 3] = 255;
+  }
+  return rgba;
+}
+
+function diskMask(w: number, h: number, cx: number, cy: number, r: number): Uint8Array {
+  const mask = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) mask[y * w + x] = 255;
+  return mask;
+}
+
+describe('a click on headphones lying on linen (ring with a background hole)', () => {
+  const w = 200, h = 150, cx = 100, cy = 75;
+  const rnd = noise(7);
+  // Linen: dark teal with a weave of +-14; the headphones: a near-black band, radius 30..40.
+  const linen = photo(w, h, (x, y) => {
+    const d = Math.hypot(x - cx, y - cy);
+    if (d >= 30 && d <= 40) return [14, 14, 16];
+    const t = 14 * rnd() + 6 * Math.sin(x / 3) * Math.cos(y / 4);
+    return [30 + t, 62 + t, 72 + t];
+  });
+
+  it('clears the linen inside the band and the rim around it, and keeps the band', () => {
+    const mask = diskMask(w, h, cx, cy, 50);
+    const check = checkMarkAgainstPhoto(mask, linen, w, h, { x: cx, y: cy - 35 });
+    expect(check.verdict).toBe('object');
+    expect(check.dropped).toBeGreaterThan(0);
+    expect(mask[cy * w + cx]).toBe(0); // the band's interior
+    expect(mask[cy * w + cx + 46]).toBe(0); // the rim of linen outside it
+    expect(mask[(cy - 35) * w + cx]).toBe(255); // the band
+    expect(mask[cy * w + cx + 35]).toBe(255);
+  });
+
+  it('calls a click between the cups that returned a blob of linen background, and leaves the mask alone', () => {
+    const mask = diskMask(w, h, cx, cy, 20);
+    const before = mask.slice();
+    const check = checkMarkAgainstPhoto(mask, linen, w, h, { x: cx, y: cy });
+    expect(check.verdict).toBe('background');
+    expect(mask).toEqual(before);
+  });
+});
+
+describe('a white object on a white backdrop', () => {
+  it('keeps every part of the object over a plain backdrop, even where the object is as white as the backdrop', () => {
+    const w = 160, h = 120;
+    const rnd = noise(3);
+    // Backdrop 246 +-2; the object: 240 white, a 2 px grey outline, a dark sole along its bottom.
+    const rgba = photo(w, h, (x, y) => {
+      const inside = x >= 40 && x < 120 && y >= 30 && y < 90;
+      if (!inside) { const v = 246 + 2 * rnd(); return [v, v, v]; }
+      if (x < 42 || x >= 118 || y < 32) return [170, 170, 172];
+      if (y >= 80) return [40, 40, 44];
+      return [240, 240, 241];
+    });
+    const mask = new Uint8Array(w * h);
+    for (let y = 30; y < 90; y++) for (let x = 40; x < 120; x++) mask[y * w + x] = 255;
+    const before = mask.slice();
+    const check = checkMarkAgainstPhoto(mask, rgba, w, h, { x: 80, y: 85 });
+    expect(check).toEqual({ verdict: 'object', dropped: 0 });
+    expect(mask).toEqual(before);
+  });
+});
