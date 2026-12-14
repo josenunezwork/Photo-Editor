@@ -580,6 +580,33 @@ export function ProjectHub(props: ProjectHubProps) {
     }
   }, [hubAdaptiveLandingPending, hydrated, projectCount, setHubSection]);
 
+  // Any move to another Hub view (a project card, the rail, Back) closes the results popover,
+  // which would otherwise stay over the new view's header.
+  const searchNavigationRef = useRef({ hubProjectId, hubSection });
+  useEffect(() => {
+    const previous = searchNavigationRef.current;
+    if (previous.hubProjectId === hubProjectId && previous.hubSection === hubSection) return;
+    searchNavigationRef.current = { hubProjectId, hubSection };
+    setQuery('');
+    setMobileSearchOpen(false);
+  }, [hubProjectId, hubSection]);
+
+  // While the results popover is open, Escape closes it before any other Hub layer
+  // (photo selection, Back) sees the key. Capture phase so it runs first.
+  useEffect(() => {
+    if (!searchActive) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 || searchComposingRef.current) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('[role="dialog"], [role="alertdialog"]') && !hubRootRef.current?.contains(target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setQuery('');
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [searchActive]);
+
   // Escape dismisses project controls before navigating up from the current Hub view.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

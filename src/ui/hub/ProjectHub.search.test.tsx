@@ -7,7 +7,7 @@
  * that never scrolls) were both invisible to every assertion this repo already
  * had. `ProjectHub.ask.test.tsx` is owned by another lane; this file is additive.
  */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,6 +20,7 @@ import type { RecentFileEntry } from '@/lib/recent/recent';
 import { createBlankDocument } from '@/model/Document';
 import { TooltipProvider } from '@/ui/primitives';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
+import { registerProjectDetailEscapeLayer } from '@/ui/projects/projectDetailEscape';
 
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
@@ -405,5 +406,46 @@ describe('hub search roving highlight', () => {
     expect(screen.getByRole('option').textContent).toBe('Sunset 1');
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(useLibraryStore.getState().hubProjectId).toBe('p1');
+  });
+});
+
+describe('hub search popover closes on navigation', () => {
+  it('leaves no open popover after a project is opened from outside the results', () => {
+    renderHub(sunsets(3));
+    typeQuery('sunset');
+    expect(screen.queryByRole('listbox')).not.toBeNull();
+
+    // A project card click goes through the store, not through the popover.
+    act(() => { useLibraryStore.getState().selectHubProject('p1'); });
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect((screen.getByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel }) as HTMLInputElement).value).toBe('');
+  });
+
+  it('closes the popover when the hub section changes', () => {
+    renderHub(sunsets(3));
+    typeQuery('sunset');
+    act(() => { useLibraryStore.getState().setHubSection('recents'); });
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('closes the popover on Escape and keeps the photo selection', () => {
+    useLibraryStore.setState({ hydrated: true, projects: sunsets(2), hubSection: 'projects', hubProjectId: 'p0' });
+    render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    const clearSelection = vi.fn(() => true);
+    const unregister = registerProjectDetailEscapeLayer(0, clearSelection);
+    typeQuery('sunset');
+    expect(screen.queryByRole('listbox')).not.toBeNull();
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(clearSelection).not.toHaveBeenCalled();
+    expect(useLibraryStore.getState().hubProjectId).toBe('p0');
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(clearSelection).toHaveBeenCalledOnce();
+    unregister();
   });
 });
