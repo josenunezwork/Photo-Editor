@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { DIALOG_BODY_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, DIALOG_PINNED_FOOTER_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { Select } from '@/ui/primitives';
 import { PROJECT_IMPORT_UPGRADE_COPY as UPGRADE_COPY } from '@/lib/library/organization-lazy/projectImportUpgradeCopy';
 import { PROJECT_IMPORT_RESULT_COPY as COPY } from '@/ui/projects/projectImportResultCopy';
 import { PROJECT_FOLDER_SCAN_MAX_FILES, folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
@@ -37,13 +38,12 @@ export function ProjectImportResultDialog({ result: initialResult, reports = [in
         <div className={DIALOG_HEADER_CLASS}><DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title></div>
         <div className={DIALOG_BODY_CLASS}>
           <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">{COPY.description}</DialogPrimitive.Description>
-          {reports.length > 1 ? <label className="mt-3 grid gap-1 text-[12px] text-secondary">
+          {reports.length > 1 ? <div className="mt-3 grid gap-1 text-[12px] text-secondary">
             {COPY.chooseResult}
-            <select className="focus-ring min-h-8 rounded border border-border bg-input px-2 text-primary" value={result.id}
-              onChange={event => { setSelectedResultId(Number(event.currentTarget.value)); setPage(0); }}>
-              {[...reports].reverse().map(report => <option key={report.id} value={report.id}>{COPY.resultOption(report)}</option>)}
-            </select>
-          </label> : null}
+            <Select label={COPY.chooseResult} value={String(result.id)}
+              onChange={value => { setSelectedResultId(Number(value)); setPage(0); }}
+              options={[...reports].reverse().map(report => ({ value: String(report.id), label: COPY.resultOption(report) }))} />
+          </div> : null}
           <p className="mt-3 [overflow-wrap:anywhere] text-[13px] text-primary">{COPY.notice(result)}</p>
           {result.stopReason ? <p className="mt-2 rounded border border-warn-border bg-warn-surface p-2 [overflow-wrap:anywhere] text-[13px] text-primary" role="status">{result.stopReason.text}</p> : null}
           <dl className="mt-3 grid grid-cols-2 gap-3 text-[12px] sm:grid-cols-4">

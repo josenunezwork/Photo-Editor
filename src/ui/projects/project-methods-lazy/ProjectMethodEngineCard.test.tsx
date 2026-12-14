@@ -646,7 +646,10 @@ it('writes the person’s too-small and enlargement choices over the authored Lo
   } finally { for (const key of polyfilled) Reflect.deleteProperty(Element.prototype, key); }
   fireEvent.click(await screen.findByRole('radio', { name: COPY.whenTooSmallKeepSize }));
   fireEvent.click(screen.getByRole('button', { name: COPY.enlargementAdjust }));
-  fireEvent.change(screen.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) }), { target: { value: '1.5' } });
+  // The shared Slider is a Radix thumb: step it by 0.05 with the arrow keys up to 1.5.
+  const enlargement = screen.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) });
+  const steps = Math.round((1.5 - Number(enlargement.getAttribute('aria-valuenow'))) / 0.05);
+  for (let index = 0; index < Math.abs(steps); index += 1) fireEvent.keyDown(enlargement, { key: steps > 0 ? 'ArrowRight' : 'ArrowLeft' });
   await reviewAndConfirm();
   await waitFor(() => expect(mocks.trySamples).toHaveBeenCalledOnce());
   const tried = mocks.trySamples.mock.calls[0]![1] as GeneralImageMethodVersion;
