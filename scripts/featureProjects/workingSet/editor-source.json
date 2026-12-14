@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fa0db5f058f1defb0f23a39750754840770f92e3",
-  "editorRevision": "fa0db5f058f1defb0f23a39750754840770f92e3",
+  "qualifiedBase": "f1c44268657b18e7b70e0a873c2559bf91711a60",
+  "editorRevision": "f1c44268657b18e7b70e0a873c2559bf91711a60",
   "files": [
     {
       "path": "index.html",
@@ -14571,8 +14571,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/CropActionStrip.tsx",
-      "sha256": "ddac5100c017d0f924e07296f8647e4edab00789cc9ac4af98933ffbd56eee20",
-      "bytes": 11715
+      "sha256": "09da2dfefa2e1ec535985025b8be9f4c1c4a5817102844e20137290fad849a6c",
+      "bytes": 11773
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextBoxControls.tsx",
@@ -14606,8 +14606,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/MatchColorDialog.tsx",
-      "sha256": "0be5f621d04f4393ba993556d81ae40a82aa520ea990989b78af65e1951f7a8e",
-      "bytes": 6967
+      "sha256": "1acb55f156c93025bf82d7163dcf4ef22d28d364aae5f1f92e6f48ea3ad662a7",
+      "bytes": 6946
     },
     {
       "path": "src/ui/canvas/overlay/NotificationCenter.tsx",
@@ -15426,8 +15426,8 @@
     },
     {
       "path": "src/ui/dialogs/SavedSelectionDialog.tsx",
-      "sha256": "7d433bb43c1711bc2d9f7469a316609445d420be1b1811ecf1cebb9487d88067",
-      "bytes": 12601
+      "sha256": "dea0d54e6484e1fa0954b4c60d72b31389cd4814d6f58a898d419d97e48e242e",
+      "bytes": 12354
     },
     {
       "path": "src/ui/dialogs/SavedSelectionLoadWorkflowHost.tsx",
@@ -15781,8 +15781,8 @@
     },
     {
       "path": "src/ui/dialogs/saved-selection-reuse-lazy/SavedSelectionLoadReview.tsx",
-      "sha256": "b4c08874fa75a7f4e3f5d7d73b704c733e5af82109bf11529d30ff6133ac0ad7",
-      "bytes": 4419
+      "sha256": "092befe037c04442d876a31936d57224b97d88df4d8d25e3b902b97a45167194",
+      "bytes": 3971
     },
     {
       "path": "src/ui/dialogs/saved-selection-reuse-lazy/savedSelectionLoadReviewCopy.ts",
