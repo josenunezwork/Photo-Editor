@@ -1,0 +1,8 @@
+{
+  "lane": "rec-rolewords",
+  "files": [
+    "src/lib/automation/generalImage/catalogueLayerRunner.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Doubt layerId tagging only in catalogueLayerRunner.ts: splits gating compile doubts for ambiguous subject (more-than-one-product) and fixed-place box holds (place-outside, place-too-small) into distinct layerId tags while keeping gating, notes, compilation, matte resolution, rendering, and hold decisions byte-identical for every photo and saved Look."
+}
