@@ -33,7 +33,7 @@ export function ProjectBatchExportStatus({
   const pending = view.phase === 'running' || view.phase === 'stopping';
   if (compact && pending) return <section aria-label={COPY.status} className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] text-secondary">
     <p aria-live="polite" aria-atomic="true" className="min-w-0 flex-1 truncate">{projectBatchExportPendingLine(view, true)}</p>
-    <button type="button" className="focus-ring min-h-8 rounded border border-border px-2" disabled={view.phase === 'stopping'} onClick={onStop}>{COPY[view.phase]}</button>
+    <button type="button" className="focus-ring min-h-8 rounded border border-border px-2 aria-disabled:opacity-50" aria-disabled={view.phase === 'stopping'} onClick={() => { if (view.phase !== 'stopping') onStop(); }}>{COPY[view.phase]}</button>
   </section>;
   if (!pending && view.delivery && detailsElsewhere) return null;
   const succeeded = view.phase === 'completed' && view.failed === 0 && view.unrequested === 0;
