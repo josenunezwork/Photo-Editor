@@ -108,6 +108,13 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const newKitButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const focusReturn = useRef<FocusReturn | null>(null);
+  // Read by the dialog once its content has mounted: the name field when the form is open, else the
+  // first kit's Edit button, else New Brand Kit…, so focus never starts on the close button.
+  const initialFocus = useRef({
+    get current(): HTMLElement | null {
+      return nameInput.current ?? list.current?.querySelector<HTMLElement>('[data-brand-kit-edit]') ?? newKitButton.current;
+    },
+  }).current;
   const unreadableId = useId();
 
   useEffect(() => {
@@ -117,6 +124,12 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   useEffect(() => {
     if (open) setState(readBrandKits(store));
   }, [open, store]);
+  // A status line belongs to the visit that made it: reopening starts clean.
+  useEffect(() => {
+    if (!open) return;
+    setMessage(null);
+    setError(null);
+  }, [open]);
 
   const refresh = () => setState(readBrandKits(store));
   const kits = state.status === 'ok' ? state.kits : [];
@@ -218,6 +231,12 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     const parsed = parseBrandKitFile(text);
     if (!parsed || !(await lookTextReadable(parsed.lookText))) { if (live.current) setError(COPY.errors.fileInvalid); return; }
     if (!live.current) return;
+    const current = readBrandKits(store);
+    const name = parsed.name.replace(/\s+/g, ' ').trim();
+    if (current.status === 'ok' && current.kits.some(kit => kit.name === name && kit.lookText === parsed.lookText)) {
+      setError(COPY.errors.duplicate(name));
+      return;
+    }
     const result = saveBrandKit(parsed, store);
     if (result.status !== 'saved') { setError(writeError(result)); return; }
     setMessage(COPY.imported(result.kit.name));
@@ -268,7 +287,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   </form> : null;
 
   return <>
-    <Dialog description={COPY.description} onOpenChange={onOpenChange} open={open} surfaceWidthClass="w-[min(560px,calc(100vw-2rem))]" title={COPY.title}>
+    <Dialog description={COPY.description} initialFocusRef={initialFocus} onOpenChange={onOpenChange} open={open} surfaceWidthClass="w-[min(560px,calc(100vw-2rem))]" title={COPY.title}>
       <div className="grid gap-3" data-brand-kits-dialog="true">
         {state.status === 'unreadable' ? <p className="text-[12px] text-primary" id={unreadableId} role="alert">{COPY.unreadable}</p> : null}
         {state.status === 'ok' && state.unreadableCount ? <p className="text-[12px] text-secondary">{COPY.skipped(state.unreadableCount)}</p> : null}
