@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 55,
+  "epoch": 56,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -169,8 +169,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/roleProgram.ts",
-      "row": "6f5f0d4dcd9bd82ae37221a4bb284b8cfb3ade6094b10acfba7bdb3e47cedce0",
-      "accepted": "94c4497fb5162cbfed46fee5f1b98326593b65a507dc313c05f792d85d6038c0"
+      "row": "17fc5d6e60b783438416c35524772404faeae1a75be04fcf753594521357433d",
+      "accepted": "17fc5d6e60b783438416c35524772404faeae1a75be04fcf753594521357433d"
     },
     {
       "file": "src/lib/automation/generalImage/roleProgramTypes.ts",
@@ -284,7 +284,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-      "row": "b22e0d1ed6d315cd16820ae8c4bc6d08bccfdf69fe3d8deb6638d64b75f98a7e",
+      "row": "60fa41c3201f6fcb4d4b6db76f8fc0e478c93733970777a949f6119dc8aa91cb",
       "accepted": "60fa41c3201f6fcb4d4b6db76f8fc0e478c93733970777a949f6119dc8aa91cb"
     },
     {
@@ -449,7 +449,7 @@
     },
     {
       "file": "src/lib/library/projectDocuments.ts",
-      "row": "13507646b5ab30044db4011a3e359c5c0b3c75afcf635a3ae60db4f9723717f2",
+      "row": "d9721e8c5a08a1e84a51f528e08cfb814d0a60af0d49098fcb4291c587fe785b",
       "accepted": "d9721e8c5a08a1e84a51f528e08cfb814d0a60af0d49098fcb4291c587fe785b"
     },
     {
@@ -549,7 +549,7 @@
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
-      "row": "b1ee00af7712814ae088a816acad54e344640d69405c323ad01d5a3a74a98574",
+      "row": "d00d45ab443b8c7bf2eb9e74760032b57a07be0de8dcfc35ba0e4cfeb12dc26f",
       "accepted": "d00d45ab443b8c7bf2eb9e74760032b57a07be0de8dcfc35ba0e4cfeb12dc26f"
     },
     {
@@ -604,7 +604,7 @@
     },
     {
       "file": "src/lib/image/decode.worker.ts",
-      "row": "9be5cf2875ad03250968955c0dab2b27602ddaa7c4142177b72c8e6b4862484a",
+      "row": "faeb00f1f6498d94f37b9424518f58f884f9e81bd9974a62d853c2e888de0253",
       "accepted": "faeb00f1f6498d94f37b9424518f58f884f9e81bd9974a62d853c2e888de0253"
     },
     {
@@ -614,7 +614,7 @@
     },
     {
       "file": "src/lib/image/decodeWorkerClient.ts",
-      "row": "d671b96cdbe5f859f2027ad07218bcddc525d4e1c704d0a69f3964459303caa4",
+      "row": "049c7209a6bfc63dde55c0147fb33a873e2973af63bc13c692f1b271e0e0073c",
       "accepted": "049c7209a6bfc63dde55c0147fb33a873e2973af63bc13c692f1b271e0e0073c"
     },
     {
@@ -924,7 +924,7 @@
     },
     {
       "file": "src/engine/ops/registry.ts",
-      "row": "b43167f365a2ff416c01be4355ab42b28506c860f3fe6ddeafd8f9b9724202dd",
+      "row": "5eba25ba8ee2b96c88ffcd8687b6559cc80c71af6679791de16761427d1b584d",
       "accepted": "5eba25ba8ee2b96c88ffcd8687b6559cc80c71af6679791de16761427d1b584d"
     },
     {
@@ -1064,7 +1064,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/layerProgramAdjustments.ts",
-      "row": "092d29ddb9c89f36e5ec29860ee4a8f7a044e0387281f12b4f3266f615c776b5",
+      "row": "aa04e73766eab8f89b5fd994e53fa2ec1e5c6f74f08b72051fee84b7228ed497",
       "accepted": "aa04e73766eab8f89b5fd994e53fa2ec1e5c6f74f08b72051fee84b7228ed497"
     },
     {

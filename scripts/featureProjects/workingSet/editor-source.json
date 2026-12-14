@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0c5e60c552fc6b018c9ce7db735498db329ddef1",
-  "editorRevision": "0c5e60c552fc6b018c9ce7db735498db329ddef1",
+  "qualifiedBase": "897442a3ad201087d8197d91ad50ab6d5f160b3e",
+  "editorRevision": "897442a3ad201087d8197d91ad50ab6d5f160b3e",
   "files": [
     {
       "path": "index.html",
@@ -5896,7 +5896,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "7aca4ab484b9a69b7ec22af63b2451aa7490ad7bfc6cad2867e251d8e50f88ae",
+      "sha256": "2c4b33a0df1df891693056c2fa4f58f35fc33889a1558f6efcb2577c77014975",
       "bytes": 19764
     },
     {
@@ -6481,8 +6481,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/roleProgram.ts",
-      "sha256": "94c4497fb5162cbfed46fee5f1b98326593b65a507dc313c05f792d85d6038c0",
-      "bytes": 120935
+      "sha256": "17fc5d6e60b783438416c35524772404faeae1a75be04fcf753594521357433d",
+      "bytes": 116573
     },
     {
       "path": "src/lib/automation/generalImage/roleProgramMemory.ts",
@@ -17351,8 +17351,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/useRecordedAskSources.ts",
-      "sha256": "089651865babf35b7fc8dd65d94a2dfe591ab58a1ab1e4e662e2dbcb544e7ecd",
-      "bytes": 1607
+      "sha256": "89c33024598ab3aa9500513b71cd404dfbc4caa79a7d06bf4abc0ae342e4028b",
+      "bytes": 3619
     },
     {
       "path": "src/ui/panels/recorded-lazy/useRecordedReplayDraftState.ts",

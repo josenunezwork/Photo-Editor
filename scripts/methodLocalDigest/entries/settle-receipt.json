@@ -1,14 +1,14 @@
 {
-  "base": "cf737ffc1102035a3f376d3575a84dc18e573ed3fa3a19cb6c66cefafed1d4bf",
-  "accepted": "3cdc35fab05326729d113b04a638a0afa4e0d77f0ba8f6c6bb52af1b9c716704",
+  "base": "3cdc35fab05326729d113b04a638a0afa4e0d77f0ba8f6c6bb52af1b9c716704",
+  "accepted": "6680b8d7db0facfbd72f5cb16814c3239e4f2b25658065892d4afad5a324901a",
   "declarations": [
     {
-      "lane": "u-snapshotfull",
+      "lane": "revert-95b4fcbef",
       "files": [
-        "src/lib/library/projectDocuments.ts"
+        "src/lib/automation/generalImage/roleProgram.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Copy-only: formatSnapshotSpaceExhaustedMessage and the single-record blocked message return different sentences; no byte, decision, storage or pixel computation changed, so no saved Look can produce different output or holds."
+      "kind": "identity-change",
+      "reason": "Automatic revert of 95b4fcbef (Merge branch cx/rec-pairs) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
     }
   ],
   "legacyIdentity": []
