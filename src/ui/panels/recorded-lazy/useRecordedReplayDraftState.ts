@@ -11,6 +11,10 @@ import {
 import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 
 let peopleRuntime = null as LocalSegmentationRuntime | null;
+let peopleModules = null as Promise<[typeof import('@/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer'),
+  typeof import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime')]> | null;
+/** A people check that has not answered by then counts as one that could not run: Try on never waits forever. */
+export const RECORDED_TRY_PEOPLE_CHECK_MS = 30_000;
 
 /**
  * Try on's people check, the project run's own (`detectProjectPhotoPeople`), on the picked photo's thumbnail. Runs only
@@ -18,14 +22,25 @@ let peopleRuntime = null as LocalSegmentationRuntime | null;
  * and Try on holds the photo as "Couldn't check for people on this device" (rec-people).
  */
 const checkPeople: RecordedPeopleCheckerV1 = async (pixels) => {
-  const [{ detectProjectPhotoPeople, localProjectPhotoPeopleModel }, { LocalSegmentationRuntime: Runtime }] = await Promise.all([
+  // One load shared by the up-to-three photos checked at once.
+  peopleModules ??= Promise.all([
     import('@/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer'),
     import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime'),
   ]);
+  const [{ detectProjectPhotoPeople, localProjectPhotoPeopleModel }, { LocalSegmentationRuntime: Runtime }] = await peopleModules.catch((error: unknown) => {
+    peopleModules = null;
+    throw error;
+  });
   peopleRuntime ??= new Runtime();
   const rgba = new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength);
-  return await detectProjectPhotoPeople({ width: pixels.width, height: pixels.height, rgba }, localProjectPhotoPeopleModel(peopleRuntime)) === 'detected'
-    ? 'detected' : 'none';
+  let timer = undefined as ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('people check timed out')), RECORDED_TRY_PEOPLE_CHECK_MS); });
+  try {
+    const found = await Promise.race([detectProjectPhotoPeople({ width: pixels.width, height: pixels.height, rgba }, localProjectPhotoPeopleModel(peopleRuntime)), late]);
+    return found === 'detected' ? 'detected' : 'none';
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 export type RecordedReplayDraftStateV1 =

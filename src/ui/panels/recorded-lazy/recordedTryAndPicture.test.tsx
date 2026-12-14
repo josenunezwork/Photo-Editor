@@ -27,6 +27,12 @@ vi.mock('@/lib/automation/recorded/recordedAnnotatedImage', async (original) => 
     crop: { x0: 0, y0: 0, x1: 1, y1: 1 }, legend: [], legendText: 'LEGEND',
   }),
 }));
+// The fixture has "Skip photos with a person", so Try on runs the people check (rec-people); jsdom has no model.
+const people = vi.hoisted(() => ({ checked: 0 }));
+vi.mock('@/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer', () => ({
+  detectProjectPhotoPeople: async () => { people.checked += 1; return 'clear'; },
+  localProjectPhotoPeopleModel: () => ({}),
+}));
 import { RecordedAskModelCard } from './RecordedAskModelCard';
 import { RecordedTryOnPhotos, RECORDED_PICTURE_COPY } from './RecordedTryOnPhotos';
 
@@ -87,6 +93,7 @@ it('Try on 3 photos lists a tick or a reason per step for each picked photo', as
   fireEvent.change(input, { target: { files } });
   const rows = await screen.findAllByRole('listitem', { name: /a\.png|b\.png|c\.png/u });
   expect(decode).toHaveBeenCalledTimes(3);
+  expect(people.checked).toBe(3);
   expect(rows.length).toBeGreaterThan(0);
   expect(screen.getAllByText(/✓|✗/u).length).toBeGreaterThanOrEqual(automation().steps.length);
 });
