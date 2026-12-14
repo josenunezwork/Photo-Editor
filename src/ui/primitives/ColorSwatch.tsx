@@ -1,11 +1,13 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 
+import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
 
+import { ColorPickerPanel, normalizeHex, rememberPickerColor } from './ColorPickerPopover';
 import { Tooltip } from './Tooltip';
 
 interface ColorSwatchProps {
-  /** `#rrggbb`. */
+  /** `#rrggbb` (or `#rrggbbaa` with `alpha`). */
   value: string;
   onChange: (value: string) => void;
   /** Accessible name; shown beside the swatch unless `hideLabel`. */
@@ -16,19 +18,67 @@ interface ColorSwatchProps {
   /** Why the swatch is off; it stays focusable, refuses to open and says why (the `DialogButtons` pattern). */
   disabledReason?: string;
   className?: string;
+  /** `app` (default) opens the app's own picker popover; `native` falls back to the platform colour input. */
+  picker?: 'app' | 'native';
+  /** App picker only: show the opacity strip; `value` and `onChange` then carry `#rrggbbaa`. */
+  alpha?: boolean;
 }
 
+const SWATCH_COPY = {
+  current: (hex: string) => `Current colour ${hex}`,
+  picker: (label: string) => `${label} picker`,
+} as const;
+
 /**
- * A 22px colour swatch (dialog-language.md "Controls"). The app has no colour-picker popover of its own yet, so the
- * swatch is the native colour input, drawn by the control baseline: the OS well's bezel is gone, a hairline ring and a
- * 3px gap frame the colour, and a click opens the platform picker. When an in-app picker lands, only this file changes.
+ * A 22px colour swatch (dialog-language.md "Controls"): a hairline ring and a 3px gap frame the colour. A click opens
+ * the app's own picker popover (ColorPickerPopover.tsx); Esc or a click outside closes it and focus returns to the
+ * swatch. `picker="native"` keeps the platform colour input, drawn by the control baseline in index.css.
  */
-export function ColorSwatch({ className, description, disabled = false, disabledReason, hideLabel = false, label, onChange, value }: ColorSwatchProps) {
+export function ColorSwatch({ alpha = false, className, description, disabled = false, disabledReason, hideLabel = false, label, onChange, picker = 'app', value }: ColorSwatchProps) {
   const descriptionId = useId();
   const reasonId = useId();
+  const valueId = useId();
   const reason = disabled ? disabledReason?.trim() || null : null;
   const describedBy = clsx(description ? descriptionId : null, reason ? reasonId : null) || undefined;
-  const row = (
+  const [open, setOpen] = useState(false);
+  const openedWith = useRef(value);
+  const latest = useRef(value);
+  latest.current = value;
+
+  const onOpenChange = (next: boolean) => {
+    if (next && (disabled || reason)) return;
+    if (next) openedWith.current = value;
+    // Only a colour the user actually picked joins the recent row.
+    else if (latest.current !== openedWith.current) rememberPickerColor(latest.current);
+    setOpen(next);
+  };
+
+  const shown = normalizeHex(value, alpha) ?? value;
+  const labelText = hideLabel ? null : <span className={clsx('min-w-0', disabled && 'opacity-40')}>{label}</span>;
+  const appRow = (
+    <label className={clsx('inline-flex min-h-7 items-center gap-2 text-[12px] text-primary', disabled ? 'cursor-not-allowed' : 'cursor-pointer')}>
+      <Popover.Trigger asChild>
+        <button
+          aria-describedby={clsx(valueId, describedBy)}
+          aria-disabled={reason ? 'true' : undefined}
+          aria-label={hideLabel ? label : undefined}
+          className={clsx(
+            'focus-ring relative h-[22px] w-[22px] shrink-0 rounded-[7px] p-[3px] transition-shadow duration-[var(--motion-fast)]',
+            disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer',
+            // One ring at a time: accent while the picker is open, hairline (track on hover) otherwise.
+              open ? 'shadow-[inset_0_0_0_1.5px_var(--accent)]' : clsx('shadow-[inset_0_0_0_1px_var(--hairline)]', !disabled && 'hover:shadow-[inset_0_0_0_1px_var(--control-track)]'),
+          )}
+          data-color-swatch=""
+          disabled={disabled && !reason}
+          type="button"
+        >
+          <span aria-hidden="true" className={clsx('block h-full w-full overflow-hidden rounded-[4px]', alpha && 'checkerboard')}><span className="block h-full w-full" style={{ backgroundColor: shown.slice(0, 7), opacity: alpha && shown.length === 9 ? parseInt(shown.slice(7), 16) / 255 : 1 }} /></span>
+        </button>
+      </Popover.Trigger>
+      {labelText}
+    </label>
+  );
+  const row = picker === 'native' ? (
     <label className={clsx('inline-flex min-h-7 items-center gap-2 text-[12px] text-primary', disabled ? 'cursor-not-allowed' : 'cursor-pointer')}>
       <input
         aria-describedby={describedBy}
@@ -41,15 +91,31 @@ export function ColorSwatch({ className, description, disabled = false, disabled
         type="color"
         value={value}
       />
-      {hideLabel ? null : <span className={clsx('min-w-0', disabled && 'opacity-40')}>{label}</span>}
+      {labelText}
     </label>
+  ) : (
+    <Popover.Root onOpenChange={onOpenChange} open={open}>
+      {reason ? <Tooltip content={reason} side="top">{appRow}</Tooltip> : appRow}
+      <Popover.Portal>
+        <Popover.Content
+          align="start"
+          aria-label={SWATCH_COPY.picker(label)}
+          className="z-50 origin-[var(--radix-popover-content-transform-origin)] rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)] data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
+          collisionPadding={12}
+          sideOffset={6}
+        >
+          <ColorPickerPanel alpha={alpha} onChange={onChange} value={value} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
   // Description and reason sit outside the <label> so they describe the swatch instead of joining its name.
   return (
     <div className={clsx('inline-flex flex-col', className)}>
-      {reason ? <Tooltip content={reason} side="top">{row}</Tooltip> : row}
+      {reason && picker === 'native' ? <Tooltip content={reason} side="top">{row}</Tooltip> : row}
       {description ? <span className={hideLabel ? 'sr-only' : 'pl-8 text-[11px] text-secondary'} id={descriptionId}>{description}</span> : null}
       {reason ? <span className="sr-only" id={reasonId}>{reason}</span> : null}
+      {picker === 'app' ? <span className="sr-only" id={valueId}>{SWATCH_COPY.current(shown)}</span> : null}
     </div>
   );
 }
