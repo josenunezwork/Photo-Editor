@@ -369,8 +369,8 @@ describe('Toolbar', () => {
     expect(screen.getAllByRole('tooltip').map((tooltip) => tooltip.textContent)).toEqual(
       expect.arrayContaining([TOOLBAR_COPY.previous, TOOLBAR_COPY.next]),
     );
-    expect((previous as HTMLButtonElement).disabled).toBe(true);
-    expect((next as HTMLButtonElement).disabled).toBe(false);
+    expect(previous.getAttribute('aria-disabled')).toBe('true');
+    expect(next.getAttribute('aria-disabled')).toBeNull();
     expect(toolbar.getAttribute('aria-describedby')).not.toBeNull();
     expect(toolbar.getAttribute('aria-describedby')?.split(' ')).toContain(screen.getByText(TOOLBAR_COPY.overflowHint).id);
 
@@ -383,8 +383,8 @@ describe('Toolbar', () => {
     // At the bottom the roles swap, so neither end offers a move that does nothing.
     setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1036, scrollTop: 546 });
     fireEvent.scroll(toolbar);
-    expect((screen.getByRole('button', { name: TOOLBAR_COPY.previous }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole('button', { name: TOOLBAR_COPY.next }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: TOOLBAR_COPY.previous }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: TOOLBAR_COPY.next }).getAttribute('aria-disabled')).toBe('true');
 
     // A window tall enough for the whole column withdraws the affordance again.
     setScrollMetrics(toolbar, { clientHeight: 1036, scrollHeight: 1036, scrollTop: 0 });

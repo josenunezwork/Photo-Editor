@@ -21,8 +21,8 @@ export type ToolbarRovingAction = { type: 'focus'; key: string };
  * abandon an unfinished canvas interaction. The "More tools" menu-button
  * trigger participates as the last stop but is
  * focus-only — moving onto it never selects, and once it already holds focus
- * both arrows are deferred (return `null`) so its native open-on-arrow
- * menu-button behavior is preserved. Home/End still rove away from it. Returns
+ * ArrowDown is deferred (returns `null`) so its native open-on-arrow
+ * menu-button behavior is preserved, while ArrowUp roves to the previous stop. Home/End still rove away from it. Returns
  * `null` for unhandled keys so the caller leaves default behavior intact.
  */
 export function toolbarRovingKeyboardAction(
@@ -43,7 +43,9 @@ export function toolbarRovingKeyboardAction(
   switch (key) {
     case 'ArrowDown':
     case 'ArrowUp':
-      if (stops[anchor].toolId === null) {
+      // ArrowDown on the menu-button trigger opens its menu; ArrowUp has no
+      // native meaning there, so it roves like on every other stop.
+      if (key === 'ArrowDown' && stops[anchor].toolId === null) {
         return null;
       }
 

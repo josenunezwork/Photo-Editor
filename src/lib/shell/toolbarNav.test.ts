@@ -59,9 +59,15 @@ describe('toolbarRovingKeyboardAction', () => {
     });
   });
 
-  it('defers both arrows to the menu button once it already holds focus', () => {
+  it('defers ArrowDown to the menu button, and ArrowUp roves to the previous stop', () => {
     expect(toolbarRovingKeyboardAction('ArrowDown', TOOLBAR_MORE_STOP_KEY, essentialsStops)).toBeNull();
-    expect(toolbarRovingKeyboardAction('ArrowUp', TOOLBAR_MORE_STOP_KEY, essentialsStops)).toBeNull();
+    expect(toolbarRovingKeyboardAction('ArrowUp', TOOLBAR_MORE_STOP_KEY, essentialsStops)).toEqual({
+      type: 'focus', key: 'text',
+    });
+    // A lone trigger wraps to itself.
+    expect(toolbarRovingKeyboardAction('ArrowUp', TOOLBAR_MORE_STOP_KEY, [{ key: TOOLBAR_MORE_STOP_KEY, toolId: null }])).toEqual({
+      type: 'focus', key: TOOLBAR_MORE_STOP_KEY,
+    });
   });
 
   it('still roves away from the trigger with Home and End', () => {
