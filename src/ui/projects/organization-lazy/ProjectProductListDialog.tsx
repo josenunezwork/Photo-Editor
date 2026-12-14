@@ -323,9 +323,10 @@ export function ProjectProductListDialog({
             {COPY.localStorageNote}
           </p>
           <button
-            className={DIALOG_CANCEL_BUTTON_CLASS}
-            disabled={saving}
+            aria-disabled={saving || undefined}
+            className={`${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
             onClick={() => {
+              if (saving) return;
               stopParse();
               onClose();
             }}
@@ -394,9 +395,9 @@ export function ProjectProductListDialog({
           >
             <button
               className={SECONDARY}
+              aria-disabled={saving || undefined}
               data-product-list-choose="true"
-              disabled={saving}
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => { if (!saving) fileInputRef.current?.click(); }}
               ref={chooseButtonRef}
               type="button"
             >
@@ -445,9 +446,9 @@ export function ProjectProductListDialog({
               </span>
               <button
                 className={SECONDARY}
+                aria-disabled={saving || undefined}
                 data-product-list-choose="true"
-                disabled={saving}
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => { if (!saving) fileInputRef.current?.click(); }}
                 ref={chooseButtonRef}
                 type="button"
               >
@@ -462,10 +463,11 @@ export function ProjectProductListDialog({
                 </h3>
                 {exactMatched.length > 0 ? (
                   <button
-                    className="focus-ring rounded px-1.5 py-0.5 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"
+                    aria-disabled={saving || undefined}
+                    className="focus-ring rounded px-1.5 py-0.5 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                     data-product-list-toggle-group="matched"
-                    disabled={saving}
                     onClick={() => {
+                      if (saving) return;
                       const allChecked = exactMatched.every((item) => checkedPhotoIds.has(item.photo.id));
                       setGroupChecked(exactMatched, !allChecked);
                     }}
@@ -500,10 +502,11 @@ export function ProjectProductListDialog({
                     {COPY.containedSkuHeading(containedMatched.length)}
                   </h3>
                   <button
-                    className="focus-ring rounded px-1.5 py-0.5 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"
+                    aria-disabled={saving || undefined}
+                    className="focus-ring rounded px-1.5 py-0.5 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                     data-product-list-toggle-group="sku-in-name"
-                    disabled={saving}
                     onClick={() => {
+                      if (saving) return;
                       const allChecked = containedMatched.every((item) => checkedPhotoIds.has(item.photo.id));
                       setGroupChecked(containedMatched, !allChecked);
                     }}
@@ -718,18 +721,18 @@ export function ProjectProductListSavedNotice({
       <span className="min-w-0 flex-1">{message}</span>
       {activeReceipt ? (
         <button
+          aria-disabled={undoBusy || busy || undefined}
           className={SECONDARY}
-          disabled={undoBusy || busy}
-          onClick={() => void undo()}
+          onClick={() => { if (!undoBusy && !busy) void undo(); }}
           type="button"
         >
           {COPY.undo}
         </button>
       ) : null}
       <button
+        aria-disabled={undoBusy || undefined}
         className={SECONDARY}
-        disabled={undoBusy}
-        onClick={onDismiss}
+        onClick={() => { if (!undoBusy) onDismiss(); }}
         type="button"
       >
         {COPY.dismiss}
