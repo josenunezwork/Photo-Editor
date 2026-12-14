@@ -6,16 +6,26 @@ import { useEditorStore } from '@/state/editorStore';
 import { MASK_PROPERTIES_COPY as COPY } from './maskPropertiesCopy';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { shortenName } from '@/lib/shell/copyFormat';
+import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
-/** The field's max is only a browser hint; a typed value is clamped to [0, max] before it reaches the mask. */
-function MaskNumber({ label, value, max, onCommit }: { label: string; value: number; max: number; onCommit: (value: number) => void }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  return <label className="flex items-center justify-between gap-2 text-[12px] text-secondary">
-    {label}<input aria-label={label} className="focus-ring w-20 rounded border border-control bg-input px-2 py-1 text-primary"
-      type="number" min={0} max={max} step={1} value={draft ?? value} onChange={event => setDraft(event.target.value)}
-      onBlur={() => { if (draft !== null && draft.trim() && Number.isFinite(Number(draft))) onCommit(Math.min(max, Math.max(0, Number(draft)))); setDraft(null); }}
-      onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setDraft(null); } }} />
-  </label>;
+/**
+ * A typed value outside [0, max] is held to the bound, and the line under the field says so, naming the number typed.
+ * When the bound is already the shown value DraftNumberInput skips the commit; it is sent anyway (the store drops a
+ * no-op without a History entry) so a clamped entry always reaches the mask the same way.
+ */
+function MaskNumber({ label, unit, value, max, onCommit }: { label: string; unit: string; value: number; max: number; onCommit: (value: number) => void }) {
+  const [notice, setNotice] = useState<string | null>(null);
+  const name = label.split(' (')[0]!;
+  return <div className="space-y-1">
+    <DraftNumberInput aria-label={label} label={label} min={0} max={max} step={1} value={value}
+      onCommit={next => { setNotice(null); onCommit(next); }}
+      onClamp={(typed, committed) => {
+        if (committed === value) onCommit(committed);
+        setNotice(clampNoticeText(name, typed, committed, unit) + ' You typed ' + typed.toLocaleString('en-US') + '.');
+      }} />
+    <ClampNotice text={notice} />
+  </div>;
 }
 
 export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer; documentId: string; maskActive: boolean }) {
@@ -64,8 +74,8 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
         aria-pressed={view.documentId === documentId && view.layerId === layer.id && view.mode === mode}
         onClick={() => view.toggle(documentId, layer.id, mode)}>{mode === 'alone' ? COPY.alone : COPY.overlay}</button>)}
     </div>
-    <MaskNumber key={layer.id + ':feather'} label={COPY.feather} max={1000} value={layer.maskProperties?.feather ?? 0} onCommit={feather => setProperties(layer.id, { feather })} />
-    <MaskNumber key={layer.id + ':density'} label={COPY.density} max={100} value={Math.round((layer.maskProperties?.density ?? 1) * 1000) / 10} onCommit={density => setProperties(layer.id, { density: density / 100 })} />
+    <MaskNumber key={layer.id + ':feather'} label={COPY.feather} unit="px" max={1000} value={layer.maskProperties?.feather ?? 0} onCommit={feather => setProperties(layer.id, { feather })} />
+    <MaskNumber key={layer.id + ':density'} label={COPY.density} unit="%" max={100} value={Math.round((layer.maskProperties?.density ?? 1) * 1000) / 10} onCommit={density => setProperties(layer.id, { density: density / 100 })} />
     {destinations.length > 0 ? <details className="text-[12px] text-secondary">
       <summary className="focus-ring cursor-pointer rounded">{COPY.copyOpen}</summary>
       <div className="mt-2 flex gap-1">
