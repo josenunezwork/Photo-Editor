@@ -162,6 +162,8 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
   const [hsva, setHsva] = useState<Hsva>(() => hexToHsva(value));
   const lastEmitted = useRef(normalizeHex(value, alpha));
   const [hexDraft, setHexDraft] = useState<string | null>(null);
+  // Set by Enter on a draft that is not a colour yet; the next keystroke clears it.
+  const [hexTried, setHexTried] = useState(false);
   const [recentList] = useState(() => recentPickerColors());
 
   useEffect(() => {
@@ -219,16 +221,24 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
   const opaqueHex = hsvaToHex({ ...hsva, a: 1 });
   const pureHue = hsvaToHex({ h: hsva.h, s: 1, v: 1, a: 1 });
   const shownHex = hsvaToHex(hsva, alpha);
-  const draftValid = hexDraft === null || normalizeHex(hexDraft, alpha) !== null;
-  const commitHexDraft = () => {
+  // A half-typed hex is not an error: only a character that can never be hex, or Enter on an unfinished one, is.
+  const draftValid = hexDraft === null || normalizeHex(hexDraft, alpha) !== null
+    || (!hexTried && !/[^#0-9a-f]/i.test(hexDraft));
+  const revertHexDraft = () => {
+    setHexDraft(null);
+    setHexTried(false);
+  };
+  /** Commits a valid draft; an invalid one is kept and flagged after Enter, and reverted on blur. */
+  const commitHexDraft = (onInvalid: 'flag' | 'revert') => {
     if (hexDraft === null) return;
     const norm = normalizeHex(hexDraft, alpha);
     if (norm) {
       const next = hexToHsva(norm);
       // A typed grey keeps the hue the user had, so the square does not jump to red.
       commit(next.s === 0 ? { ...next, h: hsva.h } : next);
-      setHexDraft(null);
-    }
+      revertHexDraft();
+    } else if (onInvalid === 'flag') setHexTried(true);
+    else revertHexDraft();
   };
 
   return (
@@ -307,13 +317,21 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
             !draftValid && 'shadow-[inset_0_0_0_1.5px_var(--danger)]',
           )}
           data-color-picker-hex=""
+          // draftInput.ts DRAFT_ACTIVE_ATTRIBUTE: tells ColorSwatch's popover that Escape belongs to this draft.
+          data-draft-active={hexDraft !== null ? 'true' : undefined}
           maxLength={alpha ? 9 : 7}
-          onBlur={commitHexDraft}
-          onChange={(event) => setHexDraft(event.target.value)}
+          onBlur={() => commitHexDraft('revert')}
+          onChange={(event) => {
+            setHexDraft(event.target.value);
+            setHexTried(false);
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();
-              commitHexDraft();
+              commitHexDraft('flag');
+            } else if (event.key === 'Escape' && hexDraft !== null) {
+              // The popover leaves this Escape alone (escapeBelongsToActiveDraft); the next one closes it.
+              revertHexDraft();
             }
           }}
           spellCheck={false}

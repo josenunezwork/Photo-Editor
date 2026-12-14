@@ -4,6 +4,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
 
 import { ColorPickerPanel, normalizeHex, rememberPickerColor } from './ColorPickerPopover';
+import { escapeBelongsToActiveDraft } from './draftInput';
 import { Tooltip } from './Tooltip';
 
 interface ColorSwatchProps {
@@ -32,7 +33,7 @@ const SWATCH_COPY = {
 /**
  * A 22px colour swatch (dialog-language.md "Controls"): a hairline ring and a 3px gap frame the colour. A click opens
  * the app's own picker popover (ColorPickerPopover.tsx); Esc or a click outside closes it and focus returns to the
- * swatch. `picker="native"` keeps the platform colour input, drawn by the control baseline in index.css.
+ * swatch (an Esc while the hex field holds a draft only reverts it). `picker="native"` keeps the platform colour input, drawn by the control baseline in index.css.
  */
 export function ColorSwatch({ alpha = false, className, description, disabled = false, disabledReason, hideLabel = false, label, onChange, picker = 'app', value }: ColorSwatchProps) {
   const descriptionId = useId();
@@ -102,6 +103,8 @@ export function ColorSwatch({ alpha = false, className, description, disabled = 
           aria-label={SWATCH_COPY.picker(label)}
           className="z-50 origin-[var(--radix-popover-content-transform-origin)] rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)] data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={12}
+          // The first Escape reverts a half-typed hex; the second closes the picker.
+          onEscapeKeyDown={(event) => { if (escapeBelongsToActiveDraft(event.target)) event.preventDefault(); }}
           sideOffset={6}
         >
           <ColorPickerPanel alpha={alpha} onChange={onChange} value={value} />
