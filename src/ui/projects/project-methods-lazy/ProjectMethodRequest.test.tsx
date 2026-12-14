@@ -300,7 +300,9 @@ it('shows too-small handling only when smaller photos exist and adjusts maxEnlar
   expect(adjustToggle.getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(adjustToggle);
   expect(adjustToggle.getAttribute('aria-expanded')).toBe('true');
-  fireEvent.change(noSmall.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) }), { target: { value: '1.4' } });
+  // The shared Slider is a Radix thumb: three 0.05 keyboard steps take 1.25 to 1.4.
+  const enlargement = noSmall.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) });
+  for (let step = 0; step < 3; step += 1) fireEvent.keyDown(enlargement, { key: 'ArrowRight' });
   expect(latest.maxEnlargement).toBe(1.4);
   expect(noSmall.getByText(COPY.enlargementSummary('1.4×'))).toBeTruthy();
 
@@ -536,9 +538,9 @@ it('offers the next distinct square preset, distinguishes exact vs majority vs f
   expect(options[1]).toBe(COPY.squareSize(1200));
   fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('option')).toBeNull());
-  for (const input of view.container.querySelectorAll('input[type="radio"], input[type="range"], input[type="checkbox"]')) {
-    expect(input.className).toContain('accent-accent');
-  }
+  // The choice controls come from the shared kit now; the control baseline in index.css draws the native inputs.
+  // Only the margin range is still native (it needs a ref and aria-describedby the shared Slider does not take).
+  expect(view.container.querySelectorAll('input[type="range"]')).toHaveLength(1);
 
   view.rerender(
     <ProjectMethodRequest
