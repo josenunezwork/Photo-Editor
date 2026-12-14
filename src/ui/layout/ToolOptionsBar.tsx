@@ -83,7 +83,7 @@ import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
-import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ConfirmDialog, DraftNumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { toolIcons } from './Toolbar';
@@ -2380,19 +2380,19 @@ function CompactNumber({
         step={step}
         value={value}
       />
+      {/*
+        The typed figure is a draft committed once on blur/Enter (clamped to
+        min/max; Escape reverts). Clamping each keystroke snapped the first digit
+        of "48" to a minimum of 6, so the field ended at "68".
+      */}
       <div className="w-[54px] shrink-0">
-        <NumberInput
+        <DraftNumberInput
           aria-label={ariaLabel}
           label=""
           max={max}
           min={min}
-          onChange={(event) => {
-            const nextValue = event.currentTarget.valueAsNumber;
-
-            if (Number.isFinite(nextValue)) {
-              onValue(clampToRange(nextValue));
-            }
-          }}
+          onCommit={onValue}
+          scrub={false}
           step={step}
           tooltip={tooltip}
           value={displayValue}
