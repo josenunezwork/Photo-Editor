@@ -777,7 +777,7 @@
             "label": "Repair & Detail",
             "children": [
               {
-                "label": "Adaptive Equalize…",
+                "label": "Local Contrast…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
                 "opensDialog": true,
@@ -837,10 +837,11 @@
                 "menuOnly": true
               },
               {
-                "label": "Median Filter…",
+                "label": "Remove Specks…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Equalize",
@@ -859,16 +860,18 @@
                 "opensDialog": true
               },
               {
-                "label": "Quantize Colors…",
+                "label": "Reduce Colors…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Superpixel Mosaic…",
+                "label": "Cell Mosaic…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Low Poly…",
@@ -955,6 +958,24 @@
             "disabled": true,
             "disabledReason": "Select a raster layer first",
             "commandId": "editor.image.total-variation-denoise"
+          },
+          {
+            "label": "Median Filter",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.median-filter"
+          },
+          {
+            "label": "Quantize Colors",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.quantize-colors"
+          },
+          {
+            "label": "Superpixel Mosaic",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.superpixel-mosaic"
           },
           {
             "label": "Ink Sketch (XDoG)",
@@ -2742,8 +2763,9 @@
             "sideEffect": "external"
           },
           {
-            "label": "Try Sample: Handoff",
-            "sideEffect": "external"
+            "label": "Try Sample: Text as Code",
+            "sideEffect": "external",
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -2894,7 +2916,13 @@
             ]
           }
         ],
-        "label": "File"
+        "label": "File",
+        "paletteOnly": [
+          {
+            "label": "Try Sample: Handoff",
+            "commandId": "editor.file.try-sample-handoff"
+          }
+        ]
       },
       {
         "items": [
@@ -3483,7 +3511,7 @@
             "label": "Repair & Detail",
             "children": [
               {
-                "label": "Adaptive Equalize…",
+                "label": "Local Contrast…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
                 "opensDialog": true,
@@ -3543,10 +3571,11 @@
                 "menuOnly": true
               },
               {
-                "label": "Median Filter…",
+                "label": "Remove Specks…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Equalize",
@@ -3565,16 +3594,18 @@
                 "opensDialog": true
               },
               {
-                "label": "Quantize Colors…",
+                "label": "Reduce Colors…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Superpixel Mosaic…",
+                "label": "Cell Mosaic…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Low Poly…",
@@ -3673,6 +3704,24 @@
             "disabled": true,
             "disabledReason": "Select a raster layer first",
             "commandId": "editor.image.total-variation-denoise"
+          },
+          {
+            "label": "Median Filter",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.median-filter"
+          },
+          {
+            "label": "Quantize Colors",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.quantize-colors"
+          },
+          {
+            "label": "Superpixel Mosaic",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.superpixel-mosaic"
           },
           {
             "label": "Ink Sketch (XDoG)",
@@ -5475,8 +5524,9 @@
             "sideEffect": "external"
           },
           {
-            "label": "Try Sample: Handoff",
-            "sideEffect": "external"
+            "label": "Try Sample: Text as Code",
+            "sideEffect": "external",
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -5613,7 +5663,13 @@
             ]
           }
         ],
-        "label": "File"
+        "label": "File",
+        "paletteOnly": [
+          {
+            "label": "Try Sample: Handoff",
+            "commandId": "editor.file.try-sample-handoff"
+          }
+        ]
       },
       {
         "items": [
@@ -6189,7 +6245,7 @@
             "label": "Repair & Detail",
             "children": [
               {
-                "label": "Adaptive Equalize…",
+                "label": "Local Contrast…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
                 "opensDialog": true,
@@ -6249,10 +6305,11 @@
                 "menuOnly": true
               },
               {
-                "label": "Median Filter…",
+                "label": "Remove Specks…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Equalize",
@@ -6271,16 +6328,18 @@
                 "opensDialog": true
               },
               {
-                "label": "Quantize Colors…",
+                "label": "Reduce Colors…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Superpixel Mosaic…",
+                "label": "Cell Mosaic…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Low Poly…",
@@ -6379,6 +6438,24 @@
             "disabled": true,
             "disabledReason": "Select a raster layer first",
             "commandId": "editor.image.total-variation-denoise"
+          },
+          {
+            "label": "Median Filter",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.median-filter"
+          },
+          {
+            "label": "Quantize Colors",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.quantize-colors"
+          },
+          {
+            "label": "Superpixel Mosaic",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.superpixel-mosaic"
           },
           {
             "label": "Ink Sketch (XDoG)",
