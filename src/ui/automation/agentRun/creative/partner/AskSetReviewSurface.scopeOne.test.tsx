@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { chooseSelectOption } from '../../chooseSelectOption';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { ASK_SET_COPY } from './askSetCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
@@ -43,8 +44,14 @@ function props(v: AskSetSessionView, onChangeScope = vi.fn()): AskSetReviewSurfa
     onChangeScope, onChangeFidelity: vi.fn(), onStop: vi.fn(), onClose: vi.fn() };
 }
 
-const scopeSelect = () => screen.queryByRole('combobox', { name: ASK_SET_COPY.targets }) as HTMLSelectElement | null;
-const options = (select: HTMLSelectElement) => Array.from(select.options).map(o => [o.value, o.disabled]);
+const scopeSelect = () => screen.queryByRole('combobox', { name: ASK_SET_COPY.targets });
+const isDisabled = (select: HTMLElement) => select.getAttribute('aria-disabled') === 'true';
+/** Opens the menu from the keyboard and reads each choice with whether it is refused. */
+const options = (select: HTMLElement) => {
+  act(() => { select.focus(); });
+  fireEvent.keyDown(select, { key: 'Enter' });
+  return screen.getAllByRole('option').map(o => [o.textContent, o.hasAttribute('data-disabled')]);
+};
 
 it('shows no scope menu for open photos alone, and the header still names them', () => {
   const { container } = render(<AskSetReviewSurface {...props(view())} />);
@@ -64,7 +71,7 @@ it('shows the menu with both choices enabled for a project plus a selection', ()
   render(<AskSetReviewSurface {...props(view({ scope: 'project', projectName: 'Catalogue', hasProject: true,
     hasSelection: true, hasMultipleTabs: false }))} />);
   const select = scopeSelect()!;
-  expect(options(select)).toEqual([['project', false], ['selection', false], ['tabs', true]]);
+  expect(options(select)).toEqual([[ASK_SET_COPY.project, false], [ASK_SET_COPY.selection, false], [ASK_SET_COPY.tabs, true]]);
 });
 
 it('shows the menu for a project plus several tabs', () => {
@@ -77,17 +84,17 @@ it('keeps the menu on a scope whose selection was cleared so the person can leav
   render(<AskSetReviewSurface {...props(view({ scope: 'selection', projectName: 'Catalogue', hasProject: true,
     hasSelection: false, hasMultipleTabs: false }), onChangeScope)} />);
   const select = scopeSelect()!;
-  expect(options(select)).toEqual([['project', false], ['selection', true], ['tabs', true]]);
-  fireEvent.change(select, { target: { value: 'project' } });
+  expect(options(select)).toEqual([[ASK_SET_COPY.project, false], [ASK_SET_COPY.selection, true], [ASK_SET_COPY.tabs, true]]);
+  fireEvent.click(screen.getByRole('option', { name: ASK_SET_COPY.project }));
   expect(onChangeScope).toHaveBeenCalledExactlyOnceWith('project');
 });
 
 it('still disables the menu while preparing or keeping', () => {
   const base = { scope: 'project', projectName: 'Catalogue', hasProject: true } as const;
   const { rerender } = render(<AskSetReviewSurface {...props(view({ ...base, preparing: true }))} />);
-  expect(scopeSelect()!.disabled).toBe(true);
+  expect(isDisabled(scopeSelect()!)).toBe(true);
   rerender(<AskSetReviewSurface {...props(view({ ...base, keepingAll: true }))} />);
-  expect(scopeSelect()!.disabled).toBe(true);
+  expect(isDisabled(scopeSelect()!)).toBe(true);
   rerender(<AskSetReviewSurface {...props(view({ ...base }))} />);
-  expect(scopeSelect()!.disabled).toBe(false);
+  expect(isDisabled(scopeSelect()!)).toBe(false);
 });

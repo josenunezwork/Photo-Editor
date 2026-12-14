@@ -9,7 +9,9 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { Select } from '@/ui/primitives/Select';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
@@ -363,13 +365,13 @@ function SetTileCard({
     >
       <div className="flex min-w-0 items-center gap-2">
         {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' ? (
-          <input
-            type="checkbox"
-            className="focus-ring h-4 w-4 shrink-0 accent-accent"
+          <Checkbox
+            label={<span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span>}
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
             checked={tile.checked}
             disabled={disabled || !canKeepSetTile({ ...tile, skipped: false })}
             onChange={event => onToggleChecked(event.currentTarget.checked)}
+            rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11"
           />
         ) : null}
         <span
@@ -698,23 +700,17 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
 
         <div data-ask-set-toolbar="true" className="flex min-w-0 flex-wrap items-center gap-1.5">
           {scopeChoices >= 2 ? (
-            <select
-              aria-label={ASK_SET_COPY.targets}
+            <Select
+              label={ASK_SET_COPY.targets}
               value={view.scope}
               disabled={view.preparing || view.keepingAll}
-              onChange={event => onChangeScope(event.currentTarget.value as AskSetResolvedScope)}
-              className={ASK_CONTROL_CLASS}
-            >
-              <option value="project" disabled={!view.hasProject}>
-                {ASK_SET_COPY.project}
-              </option>
-              <option value="selection" disabled={!view.hasSelection}>
-                {ASK_SET_COPY.selection}
-              </option>
-              <option value="tabs" disabled={!view.hasMultipleTabs && view.scope !== 'tabs'}>
-                {ASK_SET_COPY.tabs}
-              </option>
-            </select>
+              onChange={value => onChangeScope(value as AskSetResolvedScope)}
+              options={[
+                { value: 'project', label: ASK_SET_COPY.project, disabled: !view.hasProject },
+                { value: 'selection', label: ASK_SET_COPY.selection, disabled: !view.hasSelection },
+                { value: 'tabs', label: ASK_SET_COPY.tabs, disabled: !view.hasMultipleTabs && view.scope !== 'tabs' },
+              ]}
+            />
           ) : null}
 
           {!awaitingEngineDrafts && view.scope !== 'tabs' ? (
