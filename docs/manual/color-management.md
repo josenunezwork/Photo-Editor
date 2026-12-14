@@ -34,8 +34,8 @@ foreground/background pair with swap and reset, HEX, and swatches. RGB and HSV
 fields, contrast, **Compare Captured Colors…**, saved picks, saved
 colors, harmony, tints and shades, and recent colors sit in one **More**
 disclosure; this browser remembers whether it is open. Closed, **More** names a
-canvas pick and the pinned and saved counts beside it, and the entry status
-line stays outside it. Inside **More**, an empty pinned, saved or recent section
+canvas pick and the saved-pick and saved-color counts beside it, and the entry status
+line stays outside it. Inside **More**, an empty saved-picks, saved-colors or recent section
 is one line. In Pro the panel shows every section as before.
 
 **Scopes is a Pro-only panel.** In Essentials, **Window ▸ Panels ▸ Scopes** reads
@@ -186,8 +186,8 @@ is one line: *"Use the Color Picker on the canvas, then save the pick here."*
 
 ## Comparing captured colors
 
-**Compare Captured Colors** opens two roles for explicitly chosen last-pick or pinned readouts.
-Each choice copies its color and source context. Later picks, pin edits and document changes
+**Compare Captured Colors** opens two roles for explicitly chosen Last pick or saved picks.
+Each choice copies its color and source context. Later picks, saved-pick edits and document changes
 do not change those choices; use the replacement controls to choose again.
 
 The preview and ratio compare the captured opaque HEX colors as text and background. They do

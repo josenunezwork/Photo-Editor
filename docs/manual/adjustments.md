@@ -352,14 +352,14 @@ random seed so two instances do not look identical.
 ### Reusing colors in effect parameters
 
 Beside a color setting, **Edit Color…** opens a color dialog while the color picker still works.
-Enter three- or six-digit HEX, or choose the Foreground, Background, a saved color, the latest
-readout or a pinned readout. These choices copy colors without sampling the image or changing your
+Enter three- or six-digit HEX, or choose the Foreground, Background, a saved color, Last pick
+or a saved pick. These choices copy colors without sampling the image or changing your
 working palette, and they stay fixed while the dialog is open.
 
 Compare the original and new swatches, use **Restore Original**, then **Apply** or **Cancel**.
 A changed color applies as one edit with one Undo step; applying the same color does nothing. If
 the document or effect changes while the dialog is open, close it and open it again from
-Properties. If a change cannot be confirmed, check the effect and History before trying again.
+Inspector. If a change cannot be confirmed, check the effect and History before trying again.
 Imported colors that are not solid six-digit HEX stay as they are and cannot be edited here.
 
 ### Editing a Gradient Map ramp
@@ -371,7 +371,7 @@ position keep their order.
 
 Nothing changes until Apply. Applying an unchanged ramp does nothing; a changed ramp applies as one
 edit with one Undo step. The quick controls still work. If the document or effect changes while the
-dialog is open, close it and open it again from Properties. Canceling leaves the effect as it was;
+dialog is open, close it and open it again from Inspector. Canceling leaves the effect as it was;
 if the ramp was not applied or the change cannot be confirmed, check the effect and History before
 trying again.
 
@@ -662,7 +662,7 @@ output.
 
 - An available disabled node can still be auditioned — Solo enables it for the preview while its
   eye stays visibly off, so the stored stack state remains honest. A disabled loaded LUT with a
-  missing or corrupt asset cannot start Solo from Properties; import the LUT again to create a new
+  missing or corrupt asset cannot start Solo from Inspector; import the LUT again to create a new
   effect.
 - Solo is latched: keep it on while tuning parameters and the isolated result rebases live.
 - Tap **Solo** again or press **Escape** to restore the full stack. Selecting another node or layer,
