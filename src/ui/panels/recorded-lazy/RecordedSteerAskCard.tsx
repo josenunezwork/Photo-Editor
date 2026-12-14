@@ -1,5 +1,5 @@
 import { Bot, CheckCheck, CircleHelp, Laptop, Send, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { describeRecordedConstraintV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
@@ -8,6 +8,7 @@ import {
   mintRecordedSteerGrantV1,
   recordedCompileRecipientCopyV1,
   recordedSteerAskPromptV1,
+  type RecordedAskAiV1,
   type RecordedSteerModelChipV1,
 } from '@/lib/automation/recorded/recordedModelCompile';
 
@@ -69,11 +70,94 @@ export function AskSentNoteV1({ phase, attempt, lastSent, matches, attemptMatche
   const glyph = askNoteGlyphV1(phase, attempt, lastSent, matches);
   const Icon = NOTE_GLYPHS[glyph];
   return (
-    <p className="flex items-start gap-1 text-[11px] text-secondary" data-glyph={glyph}>
+    <p className="flex items-start gap-1 text-[11px] text-secondary" data-glyph={glyph} role="status">
       <Icon aria-hidden="true" className={'mt-px h-3 w-3 shrink-0' + (glyph === 'sending' ? ' motion-safe:animate-pulse' : glyph === 'stale' ? ' text-warn' : '')} />
       <span>{askSentNoteV1(phase, attempt, lastSent, matches, attemptMatches)}</span>
     </p>
   );
+}
+
+/** How long past a run's own deadline the card still waits for the adapter to report it. */
+export const ASK_CLIENT_DEADLINE_GRACE_MS_V1 = 5_000;
+type AskRunReplyV1 = Awaited<ReturnType<RecordedAskAiV1['run']>>;
+/** The default and the longest run deadline (the desktop shell's 120 s default and 600 s cap, restated). */
+const ASK_DEFAULT_TIMEOUT_MS_V1 = 120_000;
+const ASK_MAX_TIMEOUT_MS_V1 = 600_000;
+
+/** A run's deadline as a timer delay: the default for a value that is not a usable number, never above the cap. */
+function askDeadlineMsV1(timeoutMs: number): number {
+  if (!Number.isFinite(timeoutMs)) return ASK_DEFAULT_TIMEOUT_MS_V1;
+  return Math.min(ASK_MAX_TIMEOUT_MS_V1, Math.max(1, timeoutMs));
+}
+
+/**
+ * The Ask cards' adapter, passed to the compile and the steering ask in place of the source's own. It adds no send
+ * and no consent: it only forwards the calls those make after spending their grant. Its `run` always settles: at once
+ * as `cancelled` when that run is cancelled, or as `timeout` (cancelling the run) when the adapter has not answered by
+ * the run's own deadline plus a grace period. Every cancel still reaches the real adapter; a reply that comes later
+ * is dropped unread. Without it a wedged command-line tool or a lost cancel leaves "Stop waiting" doing nothing and
+ * the sheet locked.
+ */
+export function settlingAskAiV1(adapter: RecordedAskAiV1): RecordedAskAiV1 {
+  const waiting = new Map<string, () => void>();
+  const run: RecordedAskAiV1['run'] = (request) => {
+    // One run per id: a second would replace the first's cancel and leave it hanging.
+    if (waiting.has(request.runId)) return Promise.resolve({ ok: false, code: 'exists' });
+    let release: (reply: AskRunReplyV1) => void = () => undefined;
+    const boundary = new Promise<AskRunReplyV1>((resolve) => { release = resolve; });
+    const stop = () => release({ ok: false, code: 'cancelled' });
+    waiting.set(request.runId, stop);
+    const deadline = setTimeout(() => {
+      release({ ok: false, code: 'timeout' });
+      void Promise.resolve().then(() => adapter.cancel({ runId: request.runId })).catch(() => undefined);
+    }, askDeadlineMsV1(request.timeoutMs) + ASK_CLIENT_DEADLINE_GRACE_MS_V1);
+    // Started now, not in a later microtask, so the real adapter knows the run before any cancel can reach it.
+    let reply: Promise<AskRunReplyV1>;
+    try {
+      reply = Promise.resolve(adapter.run(request));
+    } catch {
+      reply = Promise.resolve({ ok: false, code: 'failed' });
+    }
+    reply = reply.catch((): AskRunReplyV1 => ({ ok: false, code: 'failed' }));
+    return Promise.race([reply, boundary]).finally(() => {
+      clearTimeout(deadline);
+      if (waiting.get(request.runId) === stop) waiting.delete(request.runId);
+    });
+  };
+  const cancel: RecordedAskAiV1['cancel'] = (request) => {
+    waiting.get(request.runId)?.();
+    return adapter.cancel(request);
+  };
+  return Object.freeze({ run, cancel });
+}
+
+export function useSettlingAskAiV1(ai: RecordedAskAiV1 | null): RecordedAskAiV1 | null {
+  return useMemo(() => (ai ? settlingAskAiV1(ai) : null), [ai]);
+}
+
+/**
+ * Keeps keyboard focus in the card when "Stop waiting" goes away (pressed, or the answer came while it had focus):
+ * back on Send, or on the card's heading when Send is not available.
+ */
+export function useStopWaitingFocusV1(busy: boolean) {
+  const sendRef = useRef<HTMLButtonElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const stopNode = useRef<HTMLButtonElement | null>(null);
+  const restore = useRef(false);
+  const stopRef = useCallback((node: HTMLButtonElement | null) => {
+    // React detaches the ref before it removes the button, so focus can still be read here.
+    if (node === null && stopNode.current !== null && stopNode.current === document.activeElement) restore.current = true;
+    stopNode.current = node;
+  }, []);
+  const stopPressed = useCallback(() => { restore.current = true; }, []);
+  useEffect(() => {
+    if (busy || !restore.current) return;
+    restore.current = false;
+    const send = sendRef.current;
+    if (send && !send.disabled) send.focus();
+    else headingRef.current?.focus();
+  }, [busy]);
+  return { sendRef, headingRef, stopRef, stopPressed };
 }
 
 /** A small glyph before the recipient label; the label words stay. */
@@ -109,9 +193,11 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
   phrases: readonly string[];
   onKeep: (rule: RecordedKeptModelRuleV1) => void;
 }) {
-  const { sources, ai } = useRecordedAskSourcesV1();
+  const { sources, ai: sourceAi } = useRecordedAskSourcesV1();
+  const ai = useSettlingAskAiV1(sourceAi);
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const focus = useStopWaitingFocusV1(busy);
   // The latest press of Send and the last send that actually left (at least one turn), so the line beside Send
   // states only what happened, about that send, not the current recipient, text or picture.
   const [attempt, setAttempt] = useState<RecordedAskSendSnapshotV1 | null>(null);
@@ -131,7 +217,8 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
   const prompt = phrases.length > 0 ? recordedSteerAskPromptV1(phrases) : null;
 
   const send = () => {
-    if (!source || !prompt || busy) return;
+    // Checked synchronously: a second click before the first one's render must not start a second turn.
+    if (!source || !prompt || busy || abort.current !== null) return;
     const runId = mintRunId();
     // Minted synchronously inside the click; null outside a live click, and then the ask refuses.
     const grant = mintRecordedSteerGrantV1({ runId, documentId, source });
@@ -157,14 +244,20 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
         setOffered(result.chips);
         if (result.chips.length === 0) setMessage(RECORDED_STEER_ASK_COPY.noMatch);
       })
-      .finally(() => { if (!settled) { setPhase('unknown'); report?.('unknown'); } setBusy(false); onSendingChange?.(false); abort.current = null; })
+      .finally(() => {
+        if (!settled) { setPhase('unknown'); report?.('unknown'); }
+        if (abort.current !== controller) return;
+        abort.current = null;
+        setBusy(false);
+        onSendingChange?.(false);
+      })
       // The line already says the outcome is not known; nothing else to do with the rejection.
       .catch(() => undefined);
   };
 
   return (
     <section className="space-y-1 rounded border border-border p-2">
-      <h3 className="text-[12px] text-primary">{RECORDED_STEER_ASK_COPY.title}</h3>
+      <h3 className="text-[12px] text-primary" ref={focus.headingRef} tabIndex={-1}>{RECORDED_STEER_ASK_COPY.title}</h3>
       {sources && sources.length === 0 ? <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.noRecipient}</p> : null}
       {sources && sources.length > 0 ? (
         <>
@@ -187,10 +280,10 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
             </details>
           ) : null}
           <div className="flex items-center gap-2">
-            <button className={SMALL_BUTTON} disabled={busy || !source || !prompt} onClick={send} type="button">
+            <button className={SMALL_BUTTON} disabled={busy || !source || !prompt} onClick={send} ref={focus.sendRef} type="button">
               {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
             </button>
-            {busy ? <button className={SMALL_BUTTON} onClick={() => abort.current?.abort()} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
+            {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
           </div>
         </>
       ) : null}

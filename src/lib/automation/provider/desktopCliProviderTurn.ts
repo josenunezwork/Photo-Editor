@@ -274,6 +274,61 @@ export interface DesktopCliProviderTurnOptionsV1 {
   readonly timeoutMs?: number;
 }
 
+/** How long past a run's own deadline this side still waits for the shell to report it, before giving up on it. */
+export const DESKTOP_CLI_CLIENT_DEADLINE_GRACE_MS_V1 = 5_000;
+
+type DesktopCliAiV1 = Pick<PlatformAiSection, 'run' | 'cancel'>;
+
+/** The shell's longest run (DESKTOP_AI_MAX_TIMEOUT_MS), restated: also keeps a timer delay inside what timers accept. */
+const SETTLING_MAX_TIMEOUT_MS_V1 = 600_000;
+
+/** A run's deadline as a timer delay: the default for a value that is not a usable number, never above the shell's. */
+function settlingDeadlineMsV1(timeoutMs: number): number {
+  if (!Number.isFinite(timeoutMs)) return DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1;
+  return Math.min(SETTLING_MAX_TIMEOUT_MS_V1, Math.max(1, timeoutMs));
+}
+type DesktopCliRunReplyV1 = Awaited<ReturnType<DesktopCliAiV1['run']>>;
+
+/**
+ * The same `run` / `cancel` adapter, except that `run` always settles: when its run is cancelled (answered as
+ * `cancelled` at once) or when the shell has not answered by the run's own deadline plus a grace period (answered as
+ * `timeout`, and the run is cancelled). Every cancel still reaches the wrapped adapter. A reply or rejection that
+ * arrives after that is dropped, never read. Without this, a wedged CLI or an `ai.run` that never settles after
+ * `ai.cancel` leaves "Stop waiting" doing nothing and whatever waits on the turn locked.
+ */
+export function settlingDesktopCliAiV1<A extends DesktopCliAiV1>(ai: A): A {
+  const waiting = new Map<string, () => void>();
+  const run: DesktopCliAiV1['run'] = (request) => {
+    // One run per id, as the shell: a second would replace the first's cancel and leave it hanging.
+    if (waiting.has(request.runId)) return Promise.resolve({ ok: false, code: 'exists' });
+    let release: (reply: DesktopCliRunReplyV1) => void = () => undefined;
+    const boundary = new Promise<DesktopCliRunReplyV1>((resolve) => { release = resolve; });
+    const stop = () => release({ ok: false, code: 'cancelled' });
+    waiting.set(request.runId, stop);
+    const deadline = setTimeout(() => {
+      release({ ok: false, code: 'timeout' });
+      void Promise.resolve().then(() => ai.cancel({ runId: request.runId })).catch(() => undefined);
+    }, settlingDeadlineMsV1(request.timeoutMs) + DESKTOP_CLI_CLIENT_DEADLINE_GRACE_MS_V1);
+    // Started now, not in a later microtask, so the real adapter knows the run before any cancel can reach it.
+    let reply: Promise<DesktopCliRunReplyV1>;
+    try {
+      reply = Promise.resolve(ai.run(request));
+    } catch {
+      reply = Promise.resolve({ ok: false, code: 'failed' });
+    }
+    reply = reply.catch((): DesktopCliRunReplyV1 => ({ ok: false, code: 'failed' }));
+    return Promise.race([reply, boundary]).finally(() => {
+      clearTimeout(deadline);
+      if (waiting.get(request.runId) === stop) waiting.delete(request.runId);
+    });
+  };
+  const cancel: DesktopCliAiV1['cancel'] = (request) => {
+    waiting.get(request.runId)?.();
+    return ai.cancel(request);
+  };
+  return Object.freeze({ ...ai, run, cancel }) as A;
+}
+
 /** One closed request, one dispatch, no loop. The reply is parsed exactly as the browser path's. */
 export async function runDesktopCliProviderTurnV1(
   options: DesktopCliProviderTurnOptionsV1 & { readonly request: unknown; readonly signal: AbortSignal },
@@ -304,13 +359,15 @@ export async function runDesktopCliProviderTurnV1(
     ? Math.max(1000, Math.min(DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1, Math.round(options.timeoutMs!)))
     : DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1;
   let cancelled = false;
+  // Raced against the signal and a client deadline, so Stop and the deadline end the wait even if the shell never answers.
+  const settling = settlingDesktopCliAiV1(ai);
   const onAbort = () => {
     cancelled = true;
-    void ai.cancel({ runId }).catch(() => undefined);
+    void Promise.resolve().then(() => settling.cancel({ runId })).catch(() => undefined);
   };
   options.signal.addEventListener('abort', onAbort, { once: true });
   try {
-    const reply = await ai.run({
+    const reply = await settling.run({
       runId, id: options.source.id, prompt, timeoutMs,
       ...(options.model !== undefined ? { model: options.model } : {}),
       ...(images.length > 0 ? { images } : {}),
