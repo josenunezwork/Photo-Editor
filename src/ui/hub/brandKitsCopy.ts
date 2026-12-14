@@ -41,6 +41,7 @@ export const BRAND_KITS_COPY = Object.freeze({
     writeFailed: 'The browser refused to save the brand kit.',
     fileInvalid: 'That file isn’t a brand kit this editor can read.',
     fileTooLarge: 'That file is too large to be a brand kit.',
+    duplicate: (name: string) => `“${name}” is already in your brand kits.`,
   }),
   saved: (name: string) => `Saved “${name}”.`,
   imported: (name: string) => `Added “${name}” from the file.`,

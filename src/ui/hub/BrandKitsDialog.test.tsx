@@ -115,8 +115,75 @@ it('saves a kit to a portable file and opens it back as a new kit, refusing othe
   fireEvent.change(input, { target: { files: [new File(['{"schema":"other"}'], 'x.json')] } });
   await screen.findByText(COPY.errors.fileInvalid);
   fireEvent.change(input, { target: { files: [new File([text], fileName)] } });
-  await screen.findByText(COPY.imported('Portable'));
-  expect(kitsOf(storage).map(kit => kit.name)).toEqual(['Portable', 'Portable']);
+  await screen.findByText(COPY.errors.duplicate('Portable'));
+  expect(kitsOf(storage).map(kit => kit.name)).toEqual(['Portable']);
+
+  const renamed = text.replace('"name": "Portable"', '"name": "Portable Two"');
+  fireEvent.change(input, { target: { files: [new File([renamed], fileName)] } });
+  await screen.findByText(COPY.imported('Portable Two'));
+  expect(kitsOf(storage).map(kit => kit.name).sort()).toEqual(['Portable', 'Portable Two']);
+});
+
+it('refuses opening the same kit file twice, even with spacing differences in the name', async () => {
+  const storage = memoryStorage();
+  renderDialog(storage);
+  const lookText = JSON.stringify(savedLook.version.definition);
+  const file = (name: string) => new File([JSON.stringify({ schema: 'gimpshop-brand-kit-v1', name, swatches: ['#111111'], lookName: 'Pure White', lookText })], 'kit.brand-kit.json');
+  const input = document.querySelector('[data-brand-kit-file-input]') as HTMLInputElement;
+  fireEvent.change(input, { target: { files: [file('Shop  Kit')] } });
+  await screen.findByText(COPY.imported('Shop Kit'));
+  fireEvent.change(input, { target: { files: [file('Shop   Kit')] } });
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('“Shop Kit” is already in your brand kits.'));
+  expect(screen.queryByText(COPY.imported('Shop Kit'))).toBeNull();
+  expect(kitsOf(storage)).toHaveLength(1);
+});
+
+const rerenderable = (storage: Storage, open: boolean) => <TooltipProvider>
+  <BrandKitsDialog onOpenChange={vi.fn()} open={open} readLooks={async () => [savedLook]} storage={storage} />
+</TooltipProvider>;
+
+it('opens with focus on New Brand Kit… when there are no kits', async () => {
+  renderDialog(memoryStorage());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.newKit })));
+});
+
+it('opens with focus on the first kit’s Edit button when kits exist', async () => {
+  const storage = memoryStorage();
+  twoKits(storage);
+  renderDialog(storage);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: `${COPY.edit} A` })));
+});
+
+it('reopens with focus on the name field when the form was left open', async () => {
+  const storage = memoryStorage();
+  twoKits(storage);
+  const view = render(rerenderable(storage, true));
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.edit} B` }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: COPY.nameLabel })));
+  view.rerender(rerenderable(storage, false));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  (document.activeElement as HTMLElement | null)?.blur();
+  view.rerender(rerenderable(storage, true));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: COPY.nameLabel })));
+});
+
+it('reopening clears the last saved or error line', async () => {
+  const storage = memoryStorage();
+  const lookText = JSON.stringify(savedLook.version.definition);
+  expect(saveBrandKit({ name: 'Portable', swatches: [], lookName: 'Pure White', lookText }, storage).status).toBe('saved');
+  const view = render(rerenderable(storage, true));
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.saveToFile} Portable` }));
+  expect(screen.getByText(COPY.fileSaved('portable.brand-kit.json'))).toBeTruthy();
+  const input = document.querySelector('[data-brand-kit-file-input]') as HTMLInputElement;
+  fireEvent.change(input, { target: { files: [new File(['{"schema":"other"}'], 'x.json')] } });
+  await screen.findByText(COPY.errors.fileInvalid);
+  view.rerender(rerenderable(storage, false));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  view.rerender(rerenderable(storage, true));
+  await screen.findByRole('dialog');
+  expect(screen.queryByText(COPY.errors.fileInvalid)).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('status')).toBeNull();
 });
 
 it('shows an unreadable store and refuses changes on buttons that say why', () => {
