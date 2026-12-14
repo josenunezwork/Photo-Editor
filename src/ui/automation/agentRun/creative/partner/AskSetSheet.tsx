@@ -99,6 +99,26 @@ export async function closeAskSetPreviewTabs(opened: ReadonlyMap<string, AskSetO
   }
 }
 
+/** Ask's composer when it is on screen and can take focus; the sheet hands focus back to it on close. */
+export function askComposerForFocus(): HTMLElement | null {
+  const composer = globalThis.document.querySelector<HTMLElement>('textarea[data-ask-composer="true"]');
+  return composer?.isConnected && !composer.matches(':disabled') && !composer.closest('[hidden], [inert]') ? composer : null;
+}
+
+/**
+ * After the preview tab closes settle (they switch tabs and re-render Ask, which can unmount what the Dialog
+ * restored), focus the composer, but only when focus fell on the floor: the same unclaimed rule as the Dialog restore.
+ */
+function returnFocusToComposerIfUnclaimed() {
+  globalThis.requestAnimationFrame(() => {
+    const active = globalThis.document.activeElement;
+    const claimed = active instanceof HTMLElement && active.isConnected
+      && active !== globalThis.document.body && active !== globalThis.document.documentElement
+      && active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]') === null;
+    if (!claimed) askComposerForFocus()?.focus();
+  });
+}
+
 export interface AskSetSheetProps {
   readonly look: KeptAskLook;
   readonly actions: CanvasActions;
@@ -143,7 +163,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       run.current?.abort();
       const opened = openedBySheet.current;
       openedBySheet.current = new Map();
-      if (opened.size) void closeAskSetPreviewTabs(opened, actionsRef.current);
+      if (opened.size) void closeAskSetPreviewTabs(opened, actionsRef.current).then(returnFocusToComposerIfUnclaimed, returnFocusToComposerIfUnclaimed);
     };
   }, []);
   useEffect(() => {
@@ -287,7 +307,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const saved = outcomes?.filter(item => item.saved).length ?? 0;
   const storageRefusals = outcomes?.filter(item => item.storageFull) ?? [];
   const failures = outcomes?.filter(item => item.reason && !item.storageFull) ?? [];
-  return <Dialog open title={COPY.title} description={COPY.description} onOpenChange={open => { if (!open && !busyRef.current) onClose(); }} dismissable={!running && !adding && !preparing}
+  return <Dialog open title={COPY.title} description={COPY.description} returnFocusFallback={askComposerForFocus} onOpenChange={open => { if (!open && !busyRef.current) onClose(); }} dismissable={!running && !adding && !preparing}
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
       <p role="status" className="mr-auto text-[12px] text-secondary">{running ? COPY.progress(processing?.index ?? 0, previewCount, processing?.name)
         : outcomes ? scope === 'tabs' ? COPY.summary(applied, skipped.length) : COPY.savedSummary(saved, applied, skipped.length) : !ready ? COPY.preparing : COPY.reviewCount(previewCount, targets.length)}</p>
