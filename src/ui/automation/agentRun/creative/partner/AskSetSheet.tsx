@@ -139,6 +139,9 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const [preparedKey, setPreparedKey] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [processing, setProcessing] = useState<{ index: number; name: string } | null>(null);
+  // Stop was pressed: the photo in hand still finishes. `name` is captured at the press, before the run marks the rest.
+  const [stopping, setStopping] = useState<{ name?: string } | null>(null);
+  const [stopped, setStopped] = useState(false);
   const [outcomes, setOutcomes] = useState<readonly AskSetOutcome[] | null>(null);
   const [refresh, setRefresh] = useState(0);
   const preparationKey = `${scope}:${mode}:${refresh}`;
@@ -229,7 +232,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
 
   const apply = async () => {
     if (busyRef.current || !ready || adding || outcomes) return;
-    busyRef.current = true; setRunning(true);
+    busyRef.current = true; setRunning(true); setStopped(false);
     const controller = new AbortController();
     run.current = controller;
     const sourceTab = useDocumentTabsStore.getState().activeTabId;
@@ -282,8 +285,13 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       try {
         if (sourceTab && useDocumentTabsStore.getState().tabs.some(tab => tab.id === sourceTab)) await actionsRef.current.switchDocumentTab(sourceTab);
       } catch { /* Applied documents remain reviewable if the original tab cannot be restored. */ }
-      run.current = null; busyRef.current = false; setRunning(false);
+      run.current = null; busyRef.current = false; setRunning(false); setStopping(null);
     }
+  };
+  const stop = () => {
+    if (stopping || !run.current) return;
+    setStopping({ name: processing?.name }); setStopped(true);
+    run.current.abort();
   };
   const add = async (files: readonly File[]) => {
     if (busyRef.current) return;
@@ -308,13 +316,18 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const skipped = outcomes?.filter(item => !item.applied) ?? [];
   const saved = outcomes?.filter(item => item.saved).length ?? 0;
   const storageRefusals = outcomes?.filter(item => item.storageFull) ?? [];
-  const failures = outcomes?.filter(item => item.reason && !item.storageFull) ?? [];
+  const notStarted = outcomes?.filter(item => item.reason === COPY.stopped).length ?? 0;
+  // Photos the Stop never reached are counted in the summary, not listed one by one.
+  const failures = outcomes?.filter(item => item.reason && !item.storageFull && item.reason !== COPY.stopped) ?? [];
+  const summary = stopped ? scope === 'tabs' ? COPY.stoppedSummary(applied, notStarted) : COPY.stoppedSavedSummary(saved, applied, notStarted)
+    : scope === 'tabs' ? COPY.summary(applied, skipped.length) : COPY.savedSummary(saved, applied, skipped.length);
   return <Dialog open title={COPY.title} description={COPY.description} returnFocusFallback={askComposerForFocus} onOpenChange={open => { if (!open && !busyRef.current) onClose(); }} dismissable={!running && !adding && !preparing}
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
-      <p role="status" className="mr-auto text-[12px] text-secondary">{running ? COPY.progress(processing?.index ?? 0, previewCount, processing?.name)
-        : outcomes ? scope === 'tabs' ? COPY.summary(applied, skipped.length) : COPY.savedSummary(saved, applied, skipped.length) : !ready ? COPY.preparing : COPY.reviewCount(previewCount, targets.length)}</p>
+      <p role="status" className="mr-auto text-[12px] text-secondary">{running ? stopping ? COPY.stoppingAfter(stopping.name) : COPY.progress(processing?.index ?? 0, previewCount, processing?.name)
+        : outcomes ? summary : !ready ? COPY.preparing : COPY.reviewCount(previewCount, targets.length)}</p>
       {/* One footer slot without keys: Keep N, Stop and Done reuse one button element, so focus stays put as it swaps. */}
-      {running ? <button className={ASK_CONTROL_CLASS} onClick={() => run.current?.abort()}>{COPY.stop}</button>
+      {running ? <button className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={stopping ? true : undefined}
+          onClick={stop}>{stopping ? COPY.stopping : COPY.stop}</button>
         : outcomes ? <button className={ASK_CONTROL_CLASS} onClick={onClose}>{COPY.close}</button>
         : <button className={`${ASK_PRIMARY_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-ask-action`} disabled={!ready || !previewCount} aria-disabled={adding || undefined}
           onClick={() => { if (!adding) void apply(); }}>{COPY.keepCount(previewCount)}</button>}
