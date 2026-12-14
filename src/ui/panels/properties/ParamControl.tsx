@@ -14,7 +14,7 @@ import {
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
-import { ScrubValue, Select } from '@/ui/primitives';
+import { Checkbox, ScrubValue, Select } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { CurvesWidget, LevelsWidget } from './ToneWidgets';
 import { EffectColorInput, GradientRampWidget } from './GradientRampWidget';
@@ -72,15 +72,13 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
 
   if (spec.kind === 'checkbox') {
     return (
-      <label className="flex h-8 items-center justify-between rounded border border-border bg-inset px-2 text-[12px] text-secondary">
-        <span>{spec.label}</span>
-        <input
-          checked={typeof value === 'boolean' ? value : Boolean(spec.defaultValue)}
-          className="h-4 w-4 accent-[var(--accent)]"
-          onChange={(event) => setParam(spec.name, event.currentTarget.checked)}
-          type="checkbox"
-        />
-      </label>
+      <Checkbox
+        checked={typeof value === 'boolean' ? value : Boolean(spec.defaultValue)}
+        className="rounded border border-border bg-inset px-2"
+        label={spec.label}
+        onChange={(event) => setParam(spec.name, event.currentTarget.checked)}
+        rowClassName="min-h-8 [@media(pointer:coarse)]:min-h-11"
+      />
     );
   }
 

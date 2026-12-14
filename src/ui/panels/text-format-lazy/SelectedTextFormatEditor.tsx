@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { TextFormatSummary, TextRunFormatChange } from '@/lib/text/textRunFormatting';
 import { FontBrowser } from '@/ui/panels/FontBrowser';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import { TEXT_FORMAT_COPY as COPY } from './textFormatCopy';
 import {
@@ -86,10 +87,8 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
       if (!disabled && !composingRef.current && applicable) onApply(applicable);
     }}>
     <fieldset className="space-y-3" disabled={disabled}>
-      <label className="flex items-center gap-2 text-[12px] text-primary">
-        <input checked={draft.defaults} onChange={event => setDraft(previous => ({ ...previous, defaults: event.target.checked }))} type="checkbox" />
-        {COPY.defaults}
-      </label>
+      <Checkbox checked={draft.defaults} label={COPY.defaults} rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11"
+        onChange={event => setDraft(previous => ({ ...previous, defaults: event.target.checked }))} />
       <p className="text-[11px] leading-5 text-secondary">{COPY.defaultsHelp}</p>
       <fieldset className="space-y-3 disabled:opacity-50" disabled={draft.defaults}>
         <div className="space-y-1">

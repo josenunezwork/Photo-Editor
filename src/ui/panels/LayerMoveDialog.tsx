@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { Dialog, DialogButtons, SearchInput } from '@/ui/primitives';
+import { ChoiceControl } from '@/ui/primitives/Checkbox';
 import { LAYER_MOVE_COPY, layerMoveSelectionText, layerMoveTitle } from './layerMoveCopy';
 import { layerMoveDestinations, type LayerMoveOwner } from './layerMoveWorkflow';
 
@@ -69,10 +70,18 @@ export function LayerMoveDialog({ owner, onClose, onMove }: LayerMoveDialogProps
           <legend className="mb-1 text-[12px] text-secondary">{LAYER_MOVE_COPY.position}</legend>
           <div className="flex flex-wrap gap-2">
             {(['above', 'below', 'inside'] as const).map((value) => (
-              <label className="focus-ring-within flex min-h-8 cursor-pointer items-center gap-2 rounded border border-control bg-input px-2 text-[12px] hover:bg-hover [@media(pointer:coarse)]:min-h-11" key={value}>
-                <input aria-describedby={value === 'inside' && !hasGroup ? noGroupId : undefined} checked={position === value} name={radioName + '-position'} onChange={() => choosePosition(value)} type="radio" value={value} />
-                {value === 'above' ? LAYER_MOVE_COPY.above : value === 'below' ? LAYER_MOVE_COPY.below : LAYER_MOVE_COPY.inside}
-              </label>
+              <ChoiceControl
+                aria-describedby={value === 'inside' && !hasGroup ? noGroupId : undefined}
+                checked={position === value}
+                className="focus-ring-within rounded border border-control bg-input px-2 hover:bg-hover"
+                key={value}
+                label={value === 'above' ? LAYER_MOVE_COPY.above : value === 'below' ? LAYER_MOVE_COPY.below : LAYER_MOVE_COPY.inside}
+                name={radioName + '-position'}
+                onChange={() => choosePosition(value)}
+                rowClassName="min-h-8 [@media(pointer:coarse)]:min-h-11"
+                type="radio"
+                value={value}
+              />
             ))}
             {hasGroup ? null : <p className="self-center text-[11px] text-secondary" id={noGroupId}>{LAYER_MOVE_COPY.noGroup}</p>}
           </div>
@@ -84,10 +93,20 @@ export function LayerMoveDialog({ owner, onClose, onMove }: LayerMoveDialogProps
               const disabledReason = target.moving ? LAYER_MOVE_COPY.movingDestination
                 : position === 'inside' && !target.group ? LAYER_MOVE_COPY.groupRequired : null;
               return (
-                <label className={'focus-ring-within flex min-h-8 items-start gap-2 rounded border p-2 text-[12px] [@media(pointer:coarse)]:min-h-11 ' + (targetId === target.id ? 'border-accent bg-accent-surface' : 'border-transparent') + (disabledReason ? ' cursor-not-allowed text-muted' : ' cursor-pointer text-primary hover:bg-hover')} key={target.id} title={disabledReason ?? target.path}>
-                  <input aria-label={target.path} checked={targetId === target.id} className="mt-0.5 shrink-0" disabled={Boolean(disabledReason)} name={radioName + '-destination'} onChange={() => setTargetId(target.id)} type="radio" value={target.id} />
-                  <span className="min-w-0 break-words">{target.path}{disabledReason ? <span className="mt-1 block text-[11px] text-secondary">{disabledReason}</span> : null}</span>
-                </label>
+                <ChoiceControl
+                  aria-label={target.path}
+                  checked={targetId === target.id}
+                  className={'focus-ring-within flex rounded border px-2 ' + (targetId === target.id ? 'border-accent bg-accent-surface' : 'border-transparent') + (disabledReason ? ' text-muted' : ' text-primary hover:bg-hover')}
+                  disabled={Boolean(disabledReason)}
+                  key={target.id}
+                  label={<span className="block min-w-0 break-words">{target.path}{disabledReason ? <span className="mt-1 block text-[11px] text-secondary">{disabledReason}</span> : null}</span>}
+                  name={radioName + '-destination'}
+                  onChange={() => setTargetId(target.id)}
+                  rowClassName="min-h-8 w-full py-1 [@media(pointer:coarse)]:min-h-11"
+                  title={disabledReason ?? target.path}
+                  type="radio"
+                  value={target.id}
+                />
               );
             })}
             {visible.length === 0 ? <p className="p-2 text-[12px] text-secondary" role="status">{LAYER_MOVE_COPY.noResults}</p> : null}
