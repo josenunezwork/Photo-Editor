@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a4481f95f72af17ecff9d7dcf23f19a1e50a51b2",
-  "editorRevision": "a4481f95f72af17ecff9d7dcf23f19a1e50a51b2",
+  "qualifiedBase": "3d324f15248233289d4969a4f0ee4bcea6e23c94",
+  "editorRevision": "3d324f15248233289d4969a4f0ee4bcea6e23c94",
   "files": [
     {
       "path": "index.html",
@@ -13836,8 +13836,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "58aebf7a05d9d1bdaf8997a181b34f23b6d74d1ac55258ba7a2feedb00c72e0c",
-      "bytes": 569022
+      "sha256": "003c11e8fb2087da82cb58d9264f1550229876bf12a3a126e4d148851c9b3ca6",
+      "bytes": 569055
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -14486,8 +14486,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useRecoveryReview.ts",
-      "sha256": "ec163e7071970b61c77872849ea4069be34d36eead832333b571ba8f293b4594",
-      "bytes": 30059
+      "sha256": "5dd119239e57640cc1e549abcf1edc062ed926036d4d818889ce9acb31911e65",
+      "bytes": 33207
     },
     {
       "path": "src/ui/canvas/hooks/useSelectionRefinementWorkflow.ts",
@@ -14938,6 +14938,16 @@
       "path": "src/ui/canvas/recoverySessionDiscard.ts",
       "sha256": "116aa7ff6df4d3a1c65ec2a3089f92640cab005970ea4d23f06bd7168e3fec26",
       "bytes": 1022
+    },
+    {
+      "path": "src/ui/canvas/recoverySessionNewer.ts",
+      "sha256": "1d605caa7793d26177081296ebdbf34aa6618caacc73289aad0f723702ba9bff",
+      "bytes": 6136
+    },
+    {
+      "path": "src/ui/canvas/recoverySessionView.ts",
+      "sha256": "01a3023253b326a2ead4ae1ef4cd80569ac93b633b522043e73523e0f79a1d6e",
+      "bytes": 676
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx",
