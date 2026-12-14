@@ -38,7 +38,7 @@ describe('Align Layers review', () => {
   it('names the layers as chips, with no empty thumbnail boxes, when no thumbnails exist', () => {
     open();
     expect(document.querySelectorAll('[data-align-member-chips] li').length).toBe(2);
-    expect(screen.getByText('a path')).toBeTruthy();
+    expect(document.querySelector('[data-align-member-chips]')?.textContent).toContain('a path');
     expect(document.querySelectorAll('img').length).toBe(0);
   });
 
