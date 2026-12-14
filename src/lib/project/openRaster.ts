@@ -13,7 +13,7 @@ import { ArchiveLimitError, assertArchiveCompressedSize, limitedUnzipSync } from
 import { checkedRgba8BufferByteLength, validateProjectDimension } from '@/lib/dimensions';
 import { clamp01 } from '@/lib/mathUtils';
 import { createDocument, type Document } from '@/model/Document';
-import { createGroupLayer, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer, isDefaultBlendIf, layerSourceSize, type Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 
 /**
@@ -252,6 +252,14 @@ export async function createOpenRasterArchive({
 
   if (document.guides.length > 0) {
     addWarning(warnings, 'guides-not-exported', 'OpenRaster baseline has no guide metadata; document guides are omitted.', 'lossy');
+  }
+
+  if (document.annotations.length > 0) {
+    addWarning(warnings, 'annotations-not-exported', `OpenRaster baseline has no annotation metadata; ${document.annotations.length.toString()} pinned note(s) are omitted.`, 'lossy');
+  }
+
+  if (document.layoutFrames.length > 0) {
+    addWarning(warnings, 'layout-frames-not-exported', `OpenRaster baseline has no layout frame metadata; ${document.layoutFrames.length.toString()} layout frame(s) are omitted.`, 'lossy');
   }
 
   const dpi = Math.max(1, Math.round(document.dpi));
@@ -785,6 +793,14 @@ function warnUnsupportedLayerSemantics(layer: Layer, warnings: OpenRasterWarning
 
   if (layer.clipToBelow) {
     addWarning(warnings, 'clipping-not-exported', `Layer "${layer.name}" is clipped to the layer below; OpenRaster baseline cannot preserve clipping semantics.`, 'lossy', layer.id);
+  }
+
+  if (!isDefaultBlendIf(layer.blendIf)) {
+    addWarning(warnings, 'blend-if-not-exported', `Layer "${layer.name}" uses Blend If; OpenRaster baseline cannot preserve it, so the reopened layer renders differently from mergedimage.png.`, 'lossy', layer.id);
+  }
+
+  if (layer.smartObject) {
+    addWarning(warnings, 'smart-object-rasterized-on-export', `Smart Object layer "${layer.name}" is exported as raster pixels; OpenRaster baseline cannot preserve the Smart Object marker, so it reopens as an ordinary paintable layer.`, 'lossy', layer.id);
   }
 
   if (layer.adjustmentScope !== 'backdrop') {
