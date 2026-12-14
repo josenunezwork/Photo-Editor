@@ -13,6 +13,8 @@ export const MATCH_COLOR_COPY = {
   unavailable: 'Could not preview this reference.',
   changed: 'The photo or reference changed. Open Match Color again.',
   needsReference: 'Open another photo or add a reference layer',
+  keepNeedsReference: 'Choose a reference to preview.',
+  keepZeroStrength: 'Strength is 0%, so there is nothing to keep.',
   keep: 'Keep',
   cancel: 'Cancel',
 };
