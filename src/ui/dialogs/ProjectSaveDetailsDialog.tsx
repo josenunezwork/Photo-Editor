@@ -167,7 +167,7 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
               <p>{COPY.nextStep}</p>
             </> : null}
             {!attempt.pending && attempt.outcome && attempt.outcome.editorCompletion === 'complete' && attempt.outcome.delivery !== 'on-disk' ? (
-              <p>{COPY.browserCaveat}</p>
+              <p>{COPY.caveatFor(attempt.outcome.delivery)}</p>
             ) : null}
           </>}
         </div>

@@ -394,4 +394,22 @@ describe('SaveProjectAsDialog platform words', () => {
     expect(screen.queryByText(/cannot confirm its arrival/iu)).toBeNull();
     expect(screen.queryByText(/request another download/iu)).toBeNull();
   });
+
+  it('does not claim Saved to Downloads on desktop when delivery is unconfirmed', async () => {
+    const user = userEvent.setup();
+    installPlatformHost(desktopHost);
+    const receipt: ProjectSaveOutcome = {
+      fileName: 'hero.gimpshop',
+      delivery: 'download-unconfirmed',
+      editorCompletion: 'needs-review',
+    };
+    const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
+      onOutcome(receipt);
+      return true;
+    });
+    renderDialog({ fileName: 'hero.gimpshop', onSubmit, projectCopy: true });
+    await user.click(screen.getByRole('button', { name: 'Save Copy' }));
+    expect(await screen.findByText(/could not be confirmed/u)).toBeTruthy();
+    expect(screen.queryByText('Saved to Downloads.')).toBeNull();
+  });
 });

@@ -33,6 +33,10 @@ export const PROJECT_SAVE_DETAILS_COPY = {
       ? 'Saved to Downloads.'
       : 'Check that the file arrived in your Downloads folder. The editor cannot confirm its arrival.';
   },
+  /** The caveat for a non-disk delivery: desktop claims success only when delivery was confirmed. */
+  caveatFor: (delivery: ProjectSaveOutcome['delivery']): string => savesGoStraightToDownloads() && delivery === 'download-unconfirmed'
+    ? 'Check your Downloads folder to be sure the file is there.'
+    : PROJECT_SAVE_DETAILS_COPY.browserCaveat,
   get repeatDownload(): string {
     return savesGoStraightToDownloads()
       ? 'Another Save may save another copy. Check your Downloads folder before continuing.'

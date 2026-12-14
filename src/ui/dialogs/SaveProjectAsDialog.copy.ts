@@ -29,6 +29,10 @@ export const SAVE_PROJECT_AS_DIALOG_COPY = {
       ? 'Saved to Downloads.'
       : 'Check that the file arrived in your browser downloads. The browser owns the copy, and the editor cannot confirm its arrival.';
   },
+  /** The caveat for a non-disk delivery: desktop claims success only when delivery was confirmed. */
+  caveatFor: (delivery: ProjectSaveOutcome['delivery']): string => savesGoStraightToDownloads() && delivery === 'download-unconfirmed'
+    ? 'Check your Downloads folder to be sure the file is there.'
+    : SAVE_PROJECT_AS_DIALOG_COPY.browserCaveat,
   needsReview: 'The editor could not finish every save step. Review its state before saving again or closing the document.',
   get newVisit(): string {
     return savesGoStraightToDownloads()

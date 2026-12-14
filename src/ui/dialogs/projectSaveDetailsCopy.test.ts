@@ -85,6 +85,16 @@ describe('PROJECT_SAVE_DETAILS_COPY across platforms', () => {
     }
   });
 
+  it('does not claim a desktop save reached Downloads when delivery is unconfirmed', () => {
+    installPlatformHost(desktopHost);
+    expect(PROJECT_SAVE_DETAILS_COPY.caveatFor('download-requested')).toBe('Saved to Downloads.');
+    const line = PROJECT_SAVE_DETAILS_COPY.caveatFor('download-unconfirmed');
+    expect(line).not.toContain('Saved to Downloads.');
+    expect(line).not.toMatch(/browser|confirm its arrival/iu);
+    installPlatformHost(webPlatformHost);
+    expect(PROJECT_SAVE_DETAILS_COPY.caveatFor('download-unconfirmed')).toBe(PROJECT_SAVE_DETAILS_COPY.browserCaveat);
+  });
+
   it('reads the host per use so switching hosts updates the copy immediately', () => {
     installPlatformHost(desktopHost);
     expect(PROJECT_SAVE_DETAILS_COPY.browserCaveat).toBe('Saved to Downloads.');
