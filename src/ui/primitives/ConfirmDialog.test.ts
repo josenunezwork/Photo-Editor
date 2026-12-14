@@ -17,6 +17,7 @@ describe('ConfirmDialog accessibility contract', () => {
   it('uses guarded alert-dialog semantics with Cancel as the initial focus target', () => {
     expect(CONFIRM_DIALOG_ACCESSIBILITY).toEqual({
       dismissable: false,
+      escapeCancels: 'when-idle',
       initialFocusTarget: 'cancel',
       role: 'alertdialog',
       showCloseButton: false,
@@ -49,11 +50,9 @@ describe('ConfirmDialog accessibility contract', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('prevents Escape from closing both pending and rejected confirmations', () => {
-    for (const state of ['pending', 'rejected']) {
-      const event = { preventDefault: vi.fn() };
-      preventDialogDismissal(CONFIRM_DIALOG_ACCESSIBILITY.dismissable, event);
-      expect(event.preventDefault, `${state} confirmation`).toHaveBeenCalledOnce();
-    }
+  it('blocks outside clicks on every confirmation; Escape is covered in ConfirmDialog.escape.test.tsx', () => {
+    const event = { preventDefault: vi.fn() };
+    preventDialogDismissal(CONFIRM_DIALOG_ACCESSIBILITY.dismissable, event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
   });
 });

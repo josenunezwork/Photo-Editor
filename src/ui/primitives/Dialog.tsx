@@ -22,6 +22,8 @@ interface DialogProps {
   description?: ReactNode;
   descriptionClassName?: string;
   dismissable?: boolean;
+  /** Whether Escape closes the dialog; defaults to `dismissable`. Outside clicks always follow `dismissable`. */
+  escapeDismissable?: boolean;
   /** Fades and shadows the body's clipped edge(s) while more content lies beyond them. */
   scrollHint?: boolean;
   /** Actions pinned below the scrolling body, so the primary action is never scrolled out of view. */
@@ -92,6 +94,7 @@ function DialogSurface({
   description,
   descriptionClassName,
   dismissable = true,
+  escapeDismissable = dismissable,
   footer,
   initialFocusRef,
   onBlockedInteractOutside,
@@ -154,7 +157,7 @@ function DialogSurface({
             }
           }}
           onEscapeKeyDown={(event) => {
-            preventDialogDismissal(dismissable, event);
+            preventDialogDismissal(escapeDismissable, event);
             // Radix observes Escape before the composing field can consume it.
             if (event.isComposing || event.keyCode === 229) {
               event.preventDefault();
