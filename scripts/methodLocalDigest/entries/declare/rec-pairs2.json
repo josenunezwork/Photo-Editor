@@ -1,8 +1,0 @@
-{
-  "lane": "rec-pairs2",
-  "files": [
-    "src/lib/automation/generalImage/roleProgram.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Only countSubjectProducts in roleProgram.ts changed (dropping top/bottom caption banners, joining slender agreeing-width edge-cut legs, and marking freestanding mirrored pairs ambiguous): it is read solely by RECORDED_HOLD_ONE_TEMPLATE_ID and recordedCompile.ts hold-if checks. No saved Look or catalogue method carries that template id or a hold-if constraint, and recordedHoldifMainEquiv.test.ts proves outputs/holds without hold-if are byte-identical."
-}

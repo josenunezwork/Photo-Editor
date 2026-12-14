@@ -1,14 +1,14 @@
 {
-  "base": "3cdc35fab05326729d113b04a638a0afa4e0d77f0ba8f6c6bb52af1b9c716704",
-  "accepted": "6680b8d7db0facfbd72f5cb16814c3239e4f2b25658065892d4afad5a324901a",
+  "base": "6680b8d7db0facfbd72f5cb16814c3239e4f2b25658065892d4afad5a324901a",
+  "accepted": "8f598e456dc06425bf9682794869f131271dad654f6c426d27c9a631bd16eadd",
   "declarations": [
     {
-      "lane": "revert-95b4fcbef",
+      "lane": "rec-pairs2",
       "files": [
         "src/lib/automation/generalImage/roleProgram.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Automatic revert of 95b4fcbef (Merge branch cx/rec-pairs) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+      "kind": "equivalent",
+      "reason": "Only countSubjectProducts in roleProgram.ts changed (dropping top/bottom caption banners, joining slender agreeing-width edge-cut legs, and marking freestanding mirrored pairs ambiguous): it is read solely by RECORDED_HOLD_ONE_TEMPLATE_ID and recordedCompile.ts hold-if checks. No saved Look or catalogue method carries that template id or a hold-if constraint, and recordedHoldifMainEquiv.test.ts proves outputs/holds without hold-if are byte-identical."
     }
   ],
   "legacyIdentity": []
