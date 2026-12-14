@@ -38,13 +38,33 @@ export function exportSampleAtlas(tiles: PixelBuffer[]): PixelBuffer {
   return { width: edge * grid, height: edge * grid, data };
 }
 
+/** Edge of the probe encode that measures per-file bytes (headers, tables, ICC, metadata). */
+const FIXED_PROBE_EDGE = 8;
+
+function cropTopLeft(pixels: PixelBuffer, edge: number): PixelBuffer {
+  const data = new Uint8Array(edge * edge * 4);
+  for (let y = 0; y < edge; y += 1) data.set(pixels.data.subarray(y * pixels.width * 4, (y * pixels.width + edge) * 4), y * edge * 4);
+  return { width: edge, height: edge, data };
+}
+
 export async function encodeExportSample(
   sample: ExportPreviewSample, options: EncodeOptions,
   encode: (pixels: PixelBuffer, options: EncodeOptions) => Promise<Blob>,
 ): Promise<{ blob: Blob; estimate: number }> {
   const atlas = sample.atlas ?? exportSampleAtlas(sample.tiles!);
-  const [blob, measurement] = await Promise.all([encode(sample.visible, options), encode(atlas, options)]);
+  const atlasArea = atlas.width * atlas.height;
+  const probeArea = FIXED_PROBE_EDGE * FIXED_PROBE_EDGE;
+  const canProbe = atlas.width >= FIXED_PROBE_EDGE && atlas.height >= FIXED_PROBE_EDGE && atlasArea > probeArea;
+  const [blob, measurement, probe] = await Promise.all([
+    encode(sample.visible, options), encode(atlas, options),
+    canProbe ? encode(cropTopLeft(atlas, FIXED_PROBE_EDGE), options) : Promise.resolve(null),
+  ]);
   // WebP's independent tile boundaries add payload; the 0.96 correction is calibrated on six photographs.
   const payloadRatio = options.format === 'webp' ? 0.96 : 1;
-  return { blob, estimate: Math.round(measurement.size * payloadRatio * sample.width * sample.height / (atlas.width * atlas.height)) };
+  const area = sample.width * sample.height;
+  if (!probe) return { blob, estimate: Math.round(measurement.size * payloadRatio * area / atlasArea) };
+  // Two points (probe, atlas) separate per-file bytes from per-pixel payload, so only the payload scales with area.
+  const perPixel = Math.max(0, measurement.size - probe.size) / (atlasArea - probeArea);
+  const fixed = Math.min(probe.size, Math.max(0, probe.size - perPixel * probeArea));
+  return { blob, estimate: Math.round(fixed + Math.max(0, measurement.size - fixed) * payloadRatio * area / atlasArea) };
 }
