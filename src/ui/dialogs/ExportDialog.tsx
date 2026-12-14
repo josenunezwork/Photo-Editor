@@ -289,6 +289,8 @@ export function ExportDialog({
   const scaleInputRef = useRef<HTMLInputElement>(null);
   const fileNameInputRef = useRef<HTMLInputElement>(null);
   const primaryActionRef = useRef<HTMLButtonElement>(null);
+  // Use Current Photo unmounts itself once the source is current; a keyboard press hands focus to Export.
+  const refreshFocusRef = useRef<HTMLButtonElement | null>(null);
   const terminalFocusRef = useRef<{
     target: HTMLButtonElement; surface: Element; visit: ExportDialogVisit;
     controller: AbortController; retired: boolean; dispose: () => void;
@@ -1423,6 +1425,20 @@ export function ExportDialog({
       && !target.closest('[hidden], [inert], [aria-hidden="true"]')
       && target.getClientRects().length > 0) target.focus();
   }, [exportError, exporting, open, settledComplete, visit]);
+  useLayoutEffect(() => {
+    const origin = refreshFocusRef.current;
+    if (!origin || !sourceCurrent) return;
+    refreshFocusRef.current = null;
+    const primary = primaryActionRef.current;
+    const form = primary?.isConnected ? primary.form : null;
+    const active = document.activeElement;
+    if (!form || !open || !visit.active || !mountedRef.current
+      || (active && active !== document.body && active !== origin && active !== form.closest('[role="dialog"]'))) return;
+    // A natively disabled Export cannot hold focus; the first enabled control (the preset picker) takes it instead.
+    const target = !primary!.disabled ? primary
+      : form.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])');
+    target?.focus();
+  }, [open, sourceCurrent, visit]);
   // Counts advance only on download requests; Stop leaves earlier requests intact.
   const exportBatchTotal = exportProgress?.total ?? selectedTargetCount;
   const exportBatchCompleted = exportProgress?.completed ?? 0;
@@ -1629,8 +1645,9 @@ export function ExportDialog({
               {sourceCurrent ? null : <button
                 aria-disabled={exporting}
                 className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-wait aria-disabled:opacity-40`}
-                onClick={() => {
+                onClick={(event) => {
                   if (!mountedRef.current || !visit.active || exportAbortRef.current) return;
+                  if (document.activeElement === event.currentTarget) refreshFocusRef.current = event.currentTarget;
                   sourceReview.refresh();
                 }}
                 title={EXPORT_SOURCE_REVIEW_COPY.refreshHint}
