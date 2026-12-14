@@ -93,6 +93,7 @@ export function DocumentTabStrip() {
   const operationFocusOriginRef = useRef<HTMLElement | null>(null);
   const mountedRef = useRef(true);
   const transitionBusy = busy || operationPending;
+  const newTabUnavailable = !actions || transitionBusy || !actions.canAddDocumentTab;
   const recordingDocumentId = useHistoryRecordingStore((state) => state.documentId);
   const recordingTabId = useHistoryRecordingStore((state) => state.tabId);
   // Which document each tab was last seen showing (the active tab with the editor document).
@@ -414,6 +415,7 @@ export function DocumentTabStrip() {
                   tabTitle={tab.title}
                 />
               ) : null}
+              <Tooltip content={DOCUMENT_TAB_STRIP_COPY.closeTab(tabDirty)} side="bottom">
               <button
                 aria-label={`Close ${tab.title}${tabDirty ? ', unsaved changes' : ''}`}
                 className="focus-ring mr-1 grid h-5 w-5 shrink-0 place-items-center rounded text-muted opacity-70 transition-colors duration-150 ease-pro hover:bg-active hover:text-primary group-hover:opacity-100 focus:opacity-100"
@@ -422,17 +424,18 @@ export function DocumentTabStrip() {
                   if (actions) void runStripOperation(() => recovery.run('close', tab.id, (observer) => actions.closeDocumentTab(tab.id, observer)), event.currentTarget);
                 }}
                 tabIndex={-1}
-                title={tabDirty ? 'Close tab (confirmation required)' : 'Close tab'}
                 type="button"
               >
                 <X aria-hidden="true" className="h-3 w-3" />
               </button>
+              </Tooltip>
             </div>
           );
             })}
           </div>
         </div>
         {overflow.present && !overflow.atStart ? (
+          <Tooltip content={DOCUMENT_TAB_STRIP_COPY.previous} side="bottom">
           <button
             aria-label={DOCUMENT_TAB_STRIP_COPY.previous}
             className="focus-ring absolute inset-y-0 left-0 z-10 grid w-7 place-items-center border-r border-strong bg-panel-raised text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
@@ -441,8 +444,10 @@ export function DocumentTabStrip() {
           >
             <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
+          </Tooltip>
         ) : null}
         {overflow.present && !overflow.atEnd ? (
+          <Tooltip content={DOCUMENT_TAB_STRIP_COPY.next} side="bottom">
           <button
             aria-label={DOCUMENT_TAB_STRIP_COPY.next}
             className="focus-ring absolute inset-y-0 right-0 z-10 grid w-7 place-items-center border-l border-strong bg-panel-raised text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
@@ -451,6 +456,7 @@ export function DocumentTabStrip() {
           >
             <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
+          </Tooltip>
         ) : null}
       </div>
       <div className="flex shrink-0 items-center border-l border-strong px-1">
@@ -460,19 +466,23 @@ export function DocumentTabStrip() {
             <Files aria-hidden="true" className="h-4 w-4" />
           </button>
         </Tooltip>
-        <button
-          aria-label="Create a new blank document tab"
-          className="focus-ring grid h-6 w-7 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={!actions || transitionBusy || !actions.canAddDocumentTab}
-          onClick={() => {
-            recovery.dismiss();
-            void actions?.createNewDocument({ width: 1600, height: 1000, dpi: 72, fill: 'transparent' });
-          }}
-          title={actions?.canAddDocumentTab === false ? 'Document tab limit reached' : 'New blank document tab'}
-          type="button"
-        >
-          <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
-        </button>
+        {/* A disabled native button takes no focus and opens no tooltip, so an unavailable
+            New button is aria-disabled on the same focusable button (as the view bar's 100%). */}
+        <Tooltip content={actions?.canAddDocumentTab === false ? DOCUMENT_TAB_STRIP_COPY.newTabLimit : DOCUMENT_TAB_STRIP_COPY.newTab} side="bottom">
+          <button
+            aria-disabled={newTabUnavailable || undefined}
+            aria-label={DOCUMENT_TAB_STRIP_COPY.newTabLabel}
+            className={`focus-ring grid h-6 w-7 place-items-center rounded text-muted transition-colors duration-150 ease-pro ${newTabUnavailable ? 'cursor-not-allowed opacity-40' : 'hover:bg-hover hover:text-primary'}`}
+            onClick={() => {
+              if (newTabUnavailable) return;
+              recovery.dismiss();
+              void actions?.createNewDocument({ width: 1600, height: 1000, dpi: 72, fill: 'transparent' });
+            }}
+            type="button"
+          >
+            <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
         <span className="sr-only" data-document-tabs-memory>
           {memoryStatus}
         </span>
