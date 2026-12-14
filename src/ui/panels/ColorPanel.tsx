@@ -148,7 +148,6 @@ function ColorPanelBody() {
   const pinnedColorSamplers = useEditorStore((state) => state.pinnedColorSamplers);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
-  const addSavedColor = useEditorStore((state) => state.addSavedColor);
   const clearRecentColors = useEditorStore((state) => state.clearRecentColors);
   const pinLastPickedColor = useEditorStore((state) => state.pinLastPickedColor);
   const renamePinnedColorSampler = useEditorStore((state) => state.renamePinnedColorSampler);
@@ -340,11 +339,11 @@ function ColorPanelBody() {
   const pasteSavedPalette = () => paletteReview.controller.paste();
 
   const saveActiveColor = () => {
-    try {
-      addSavedColor(activeColor);
-    } catch {
-      actions?.showToast(SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, 'error');
-    }
+    const outcome = paletteReview.controller.mutate('add', activeColor);
+    if (outcome.status === 'unconfirmed') {
+      try { actions?.showToast(SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, 'error'); }
+      catch { paletteReview.controller.notificationFailed(); }
+    } else if (outcome.receipt?.evicted.length) notifyPaletteOutcome(outcome);
   };
 
   const clearSavedPalette = () => {
