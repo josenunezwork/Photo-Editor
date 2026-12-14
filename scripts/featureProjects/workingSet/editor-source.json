@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f79e8e0e14931087a0266c3745ca7d1618aca83c",
-  "editorRevision": "f79e8e0e14931087a0266c3745ca7d1618aca83c",
+  "qualifiedBase": "1bfebbfeb9cb4ed39d498813f55d3ce4cd84f188",
+  "editorRevision": "1bfebbfeb9cb4ed39d498813f55d3ce4cd84f188",
   "files": [
     {
       "path": "index.html",
@@ -2986,8 +2986,8 @@
     },
     {
       "path": "src/driver/driverApi.ts",
-      "sha256": "6cf58d22363864e6d0f7fe2960d9efad23fa506caf72102b4bb01427e2ea8146",
-      "bytes": 6556
+      "sha256": "9f8e88f8e39aafb31ffe700e5a516a3635030e29628c92d84211581a3398b8dd",
+      "bytes": 6696
     },
     {
       "path": "src/driver/installDriver.ts",
@@ -3000,9 +3000,24 @@
       "bytes": 1522
     },
     {
+      "path": "src/driver/parts/draws.ts",
+      "sha256": "a9f0f2217a422938506fc1dd2a9be6ed3621dc075e03a8543a54a4fb6e8967bd",
+      "bytes": 3755
+    },
+    {
+      "path": "src/driver/parts/idle.part.ts",
+      "sha256": "c1d8293420fd00b3d1f84bde7615aa681713a29f23f68978f61069a4e81c38e1",
+      "bytes": 6917
+    },
+    {
       "path": "src/driver/parts/locate.part.ts",
       "sha256": "b640203dcff136340b03c4eb305d5e697ca2fc58b76d502eaab0dc104f6639dd",
       "bytes": 784
+    },
+    {
+      "path": "src/driver/parts/models.ts",
+      "sha256": "0934e609b305f3587309a50aac9e69a786e5f059bb1aa6d3dc46f72f98208ed7",
+      "bytes": 2136
     },
     {
       "path": "src/engine/Compositor.lazyBackupTiles.ts",
@@ -9461,8 +9476,8 @@
     },
     {
       "path": "src/lib/library/projectGridThumbnails.ts",
-      "sha256": "1092e3991f132443eaf395748ba6d19036cd5faf46530fa0cc3df2750d9fb33e",
-      "bytes": 4509
+      "sha256": "f44756e45cc0f6eec8a030e3767ddaf48d4ea6180459132ce5ef503374c9e446",
+      "bytes": 4736
     },
     {
       "path": "src/lib/library/projectLifecycle.ts",
@@ -9511,8 +9526,8 @@
     },
     {
       "path": "src/lib/library/projectPhotoPrepScheduler.ts",
-      "sha256": "4f9c09c4eb8d03c5d539827d050103c8db600bff355d0412a7a031057780993e",
-      "bytes": 12174
+      "sha256": "159e1863d8a87f9d17e0363b1b3d6e1ae2e7a30ce74a902a647c037e04a43a22",
+      "bytes": 13014
     },
     {
       "path": "src/lib/library/projectPhotoPrepStore.ts",
