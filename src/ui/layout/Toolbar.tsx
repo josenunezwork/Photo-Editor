@@ -200,6 +200,11 @@ export function Toolbar() {
   const backgroundColor = useEditorStore(paintBackgroundColor);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
+  const publishRecentColor = useEditorStore((state) => state.publishRecentColor);
+  // Each input tick previews the colour without touching Recent; the one native
+  // change event (picker closed) publishes the final colour once.
+  const previewForeground = useCallback((color: string) => setForegroundColor(color, false), [setForegroundColor]);
+  const previewBackground = useCallback((color: string) => setBackgroundColor(color, false), [setBackgroundColor]);
   const swapColors = useEditorStore((state) => state.swapColors);
   const resetColors = useEditorStore((state) => state.resetColors);
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
@@ -674,13 +679,15 @@ export function Toolbar() {
           <ToolbarColorSwatch
             className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             color={backgroundColor}
-            onChange={setBackgroundColor}
+            onChange={previewBackground}
+            onCommit={publishRecentColor}
             target="background"
           />
           <ToolbarColorSwatch
             className="focus-ring-within absolute left-0 top-0 h-7 w-7 overflow-hidden rounded border border-primary shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             color={foregroundColor}
-            onChange={setForegroundColor}
+            onChange={previewForeground}
+            onCommit={publishRecentColor}
             target="foreground"
           />
         </div>
@@ -793,13 +800,25 @@ const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
   className,
   color,
   onChange,
+  onCommit,
   target,
 }: {
   className: string;
   color: string;
   onChange: (color: string) => void;
+  onCommit: (color: string) => void;
   target: ToolbarColorTarget;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const commitRef = useRef(onCommit);
+  commitRef.current = onCommit;
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return undefined;
+    const commit = () => commitRef.current(input.value);
+    input.addEventListener('change', commit);
+    return () => input.removeEventListener('change', commit);
+  }, []);
   const label = toolbarColorAriaLabel(target, color);
 
   return (
@@ -813,6 +832,7 @@ const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
           aria-label={label}
           className="h-full w-full cursor-pointer opacity-0"
           onChange={(event) => onChange(event.currentTarget.value)}
+          ref={inputRef}
           type="color"
           value={color}
         />
