@@ -5,6 +5,7 @@ import {
   RECORDED_STEP_STATUS_COPY,
   RECORDED_STORAGE_COPY,
 } from '@/lib/automation/recorded/recordedAutomationCopy';
+import { RECORDED_RUN_FROM_SAVE_COPY } from '@/lib/automation/recorded/recordedAutomationCopy';
 import { saveRecordedAutomation } from '@/lib/automation/recorded/recordedAutomationStorage';
 import { RECORDED_AUTOMATION_LIMITS, type RecordedConstraintV1, type RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { recordedAutomationFileTextV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
@@ -14,6 +15,10 @@ import { Dialog } from '@/ui/primitives';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { StepRailV1 } from '@/ui/projects/recorded-lazy/ProjectRunAutomationPicker';
+import { openProjectHub } from '@/lib/shell/projectHub';
+import { useLibraryStore } from '@/state/libraryStore';
+import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { requestProjectRunAutomation } from '@/ui/projects/projectMethodsRequest';
 
 import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotatedImage';
 
@@ -292,6 +297,8 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const [savedLine, setSavedLine] = useState<{ text: string; draft: unknown } | null>(null);
   // The draft as last saved (to the app or a file); closing with anything else asks first.
   const [savedDraft, setSavedDraft] = useState<unknown>(null);
+  // The draft as last saved to the app's own list (not a file): the one "Run on this project" can choose.
+  const [appSavedDraft, setAppSavedDraft] = useState<unknown>(null);
   const [confirmingClose, setConfirmingClose] = useState(false);
   // The one "Ask a model" action: opens the guide card (for Not understood phrases) and the places card together.
   const [askOpen, setAskOpen] = useState(false);
@@ -373,6 +380,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     const text = RECORDED_STORAGE_COPY[result.status === 'stale' ? 'uncertain' : result.status];
     if (result.status === 'saved') {
       setSavedDraft(current);
+      setAppSavedDraft(current);
       setSavedMessage(text + ' ' + RECORDED_SHEET_COPY.savedWhere, current);
     } else {
       setMessage(text);
@@ -396,6 +404,18 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   };
 
   const unsaved = steps.length > 0 && savedDraft !== draft;
+  // "Run on this project": only for a recording that started from a project photo, and only once this very draft is saved
+  // in the app (a file save leaves nothing in the picker's list).
+  const linkedProjectId = useLibraryStore((state) => {
+    const link = getProjectDocumentLink(documentId);
+    return link && state.projects.some((entry) => entry.id === link.projectId && entry.deletedAt === undefined) ? link.projectId : null;
+  });
+  const runFromSave = () => {
+    if (linkedProjectId === null || appSavedDraft !== draft) return;
+    const automationId = (draft as { id: string }).id;
+    onClose();
+    openProjectHub({ section: 'projects', projectId: linkedProjectId, onApplied: () => requestProjectRunAutomation(linkedProjectId, automationId) });
+  };
   const requestClose = () => {
     if (unsaved) setConfirmingClose(true);
     else onClose();
@@ -419,6 +439,9 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
         </div>
       ) : null}
       {!blockedReason && message ? <p className="mr-auto self-center text-[11px] text-secondary" role="status">{message}</p> : null}
+      {linkedProjectId !== null && appSavedDraft === draft ? (
+        <button className={DIALOG_CANCEL_BUTTON_CLASS + ' whitespace-nowrap'} data-recorded-run-on-project="" onClick={runFromSave} title={RECORDED_RUN_FROM_SAVE_COPY.hint} type="button">{RECORDED_RUN_FROM_SAVE_COPY.action}</button>
+      ) : null}
       <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={requestClose} type="button">{RECORDED_SHEET_COPY.close}</button>
       <button className={DIALOG_CANCEL_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={saveToFile} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
       <button className={DIALOG_SUBMIT_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={save} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.save}</button>
