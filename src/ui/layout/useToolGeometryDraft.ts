@@ -78,10 +78,15 @@ function ownsSource(draft: GeometryDraft, state: Editor, tabs: Tabs): boolean {
     && state.history === draft.history.deref() && state.selectedLayerIds === draft.selection.deref();
 }
 
+/** The fields show one decimal; stored geometry stays exact. */
+export function shownGeometry(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
 function currentValue(field: Field): number {
   const layer = activeLayerOf(useEditorStore.getState().document);
-  if (field === 'angle') return Math.round(normalizedDegrees((layer?.rotation ?? 0) * (180 / Math.PI)) * 10) / 10;
-  return layer ? layerTransformPosition(layer)[field] : 0;
+  if (field === 'angle') return shownGeometry(normalizedDegrees((layer?.rotation ?? 0) * (180 / Math.PI)));
+  return layer ? shownGeometry(layerTransformPosition(layer)[field]) : 0;
 }
 
 function usableInput(input: HTMLInputElement): boolean {
@@ -326,7 +331,7 @@ export function useToolGeometryDraft() {
       ? toolGeometryDraftCopy.angleSame(number, Math.round(degrees * 10) / 10) : null;
     const noChange = draft.field === 'angle'
       ? Math.round(degrees * 10) / 10 === currentValue('angle') || Math.abs(layer.rotation - value) < 1e-6
-      : layerMovedToPosition(layer, draft.field, value) === layer;
+      : number === currentValue(draft.field) || layerMovedToPosition(layer, draft.field, value) === layer;
     if (!Number.isFinite(value)) { finish(toolGeometryDraftCopy.invalid); return; }
     if (noChange) { finish(sameAngle); return; }
     // Consume before calling the human predicate: it is an external closure and can reenter.
@@ -386,7 +391,7 @@ export function useToolGeometryDraft() {
       if (!draft) return;
       const value = Number(event.currentTarget.value);
       if (!Number.isFinite(value)) return;
-      draft.text = String(value + (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1));
+      draft.text = String(shownGeometry(value + (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1)));
       setView({ field, text: draft.text, notice: null });
       return;
     }
