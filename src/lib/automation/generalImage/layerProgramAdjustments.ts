@@ -311,6 +311,223 @@ function gaussianBlurRoi(
   return out;
 }
 
+interface ChannelLuts {
+  readonly r: Float64Array;
+  readonly g: Float64Array;
+  readonly b: Float64Array;
+}
+
+function buildSharedChannelLuts(mapLinear: (lin: number) => number): ChannelLuts {
+  const lut = new Float64Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    lut[i] = mapLinear(SRGB8_TO_LINEAR[i]!);
+  }
+  return { r: lut, g: lut, b: lut };
+}
+
+function buildOpaqueByteLut(lut: Float64Array, opacity: number): Uint8Array {
+  const bytes = new Uint8Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    const o = SRGB8_TO_LINEAR[i]!;
+    bytes[i] = linearToSrgb8Fast(o + (lut[i]! - o) * opacity);
+  }
+  return bytes;
+}
+
+/**
+ * Builds 256-entry linear target LUTs once per node for channel-independent ops, avoiding
+ * per-pixel closures and sRGB/linear power calls. Returns null for spatially varying or
+ * cross-channel ops (e.g. exposure with a studioLightField, photo-filter with preserveLuminosity).
+ */
+function buildChannelLutsForNode(
+  node: AdjustmentNodeValue,
+  curveSampling?: 'editor',
+): ChannelLuts | null {
+  switch (node.type) {
+    case 'brightness-contrast': {
+      const bcBright = numParam(node, 'brightness', 0) * 0.5;
+      const bcSlant = Math.tan((numParam(node, 'contrast', 0) + 1) * (Math.PI / 4));
+      return buildSharedChannelLuts(lin => {
+        let s = linearToSrgb01(lin);
+        s = bcBright < 0 ? s * (1 + bcBright) : s + (1 - s) * bcBright;
+        s = (s - 0.5) * bcSlant + 0.5;
+        return srgb01ToLinear(s);
+      });
+    }
+    case 'exposure': {
+      if (readStudioLightField(node.params.studioLightField)) return null;
+      const exposureBlack = numParam(node, 'blackLevel', 0);
+      const exposureGain = 2 ** numParam(node, 'exposure', 0);
+      return buildSharedChannelLuts(lin => clamp01((lin - exposureBlack) * exposureGain));
+    }
+    case 'color-temperature': {
+      const temp = numParam(node, 'temperature', 0);
+      const tint = numParam(node, 'tint', 0);
+      const gR = 1 + 0.3 * temp + 0.06 * tint;
+      const gG = 1 - 0.12 * tint;
+      const gB = 1 - 0.3 * temp + 0.06 * tint;
+      const r = new Float64Array(256);
+      const g = new Float64Array(256);
+      const b = new Float64Array(256);
+      for (let i = 0; i < 256; i += 1) {
+        const s = linearToSrgb01(SRGB8_TO_LINEAR[i]!);
+        r[i] = srgb01ToLinear(s * gR);
+        g[i] = srgb01ToLinear(s * gG);
+        b[i] = srgb01ToLinear(s * gB);
+      }
+      return { r, g, b };
+    }
+    case 'curves': {
+      const curvesParam = node.params.curves as CurveMap | undefined;
+      if (!curvesParam) return null;
+      const trcSpace = strParam(node, 'space', 'perceptual');
+      const editorCurve = curveSampling === 'editor' ? buildCurveLut(curvesParam) : null;
+      const channels = ['red', 'green', 'blue'] as const;
+      const tables = channels.map((channel, index) => {
+        const lut = new Float64Array(256);
+        for (let i = 0; i < 256; i += 1) {
+          const lin = SRGB8_TO_LINEAR[i]!;
+          const input = trcSpace === 'linear' ? lin : linearToSrgb01(lin);
+          // The editor applies each channel curve first and the master curve second.
+          const output = editorCurve
+            ? sampleEditorCurve(editorCurve, 0, sampleEditorCurve(editorCurve, index + 1, input))
+            : evaluateCurvePoints(curvesParam[channel], evaluateCurvePoints(curvesParam.value, input));
+          lut[i] = trcSpace === 'linear' ? clamp01(output) : srgb01ToLinear(output);
+        }
+        return lut;
+      });
+      return { r: tables[0]!, g: tables[1]!, b: tables[2]! };
+    }
+    case 'levels': {
+      const levelsParam = node.params.levels as LevelsMap | undefined;
+      if (!levelsParam) return null;
+      const trcSpace = strParam(node, 'space', 'perceptual');
+      const r = new Float64Array(256);
+      const g = new Float64Array(256);
+      const b = new Float64Array(256);
+      for (let i = 0; i < 256; i += 1) {
+        const lin = SRGB8_TO_LINEAR[i]!;
+        const v0 = trcSpace === 'linear' ? lin : linearToSrgb01(lin);
+        const v1 = evaluateLevelsChannel(levelsParam.value, v0);
+        const rOut = evaluateLevelsChannel(levelsParam.red, v1);
+        const gOut = evaluateLevelsChannel(levelsParam.green, v1);
+        const bOut = evaluateLevelsChannel(levelsParam.blue, v1);
+        r[i] = trcSpace === 'linear' ? clamp01(rOut) : srgb01ToLinear(rOut);
+        g[i] = trcSpace === 'linear' ? clamp01(gOut) : srgb01ToLinear(gOut);
+        b[i] = trcSpace === 'linear' ? clamp01(bOut) : srgb01ToLinear(bOut);
+      }
+      return { r, g, b };
+    }
+    case 'invert-perceptual':
+      return buildSharedChannelLuts(lin => srgb01ToLinear(1 - linearToSrgb01(lin)));
+    case 'invert-linear':
+      return buildSharedChannelLuts(lin => 1 - lin);
+    case 'posterize': {
+      const posterizeLevels = Math.max(1, Math.round(numParam(node, 'levels', 8)));
+      return buildSharedChannelLuts(lin =>
+        srgb01ToLinear(Math.round(linearToSrgb01(lin) * posterizeLevels) / posterizeLevels));
+    }
+    case 'color-fill': {
+      const fillColor = hexToRgba(strParam(node, 'color', '#3b82f6'));
+      const fillOpacity = clamp01(numParam(node, 'opacity', 0.5));
+      const fR = srgb01ToLinear(fillColor.r);
+      const fG = srgb01ToLinear(fillColor.g);
+      const fB = srgb01ToLinear(fillColor.b);
+      const r = new Float64Array(256);
+      const g = new Float64Array(256);
+      const b = new Float64Array(256);
+      for (let i = 0; i < 256; i += 1) {
+        const lin = SRGB8_TO_LINEAR[i]!;
+        r[i] = lin + (fR - lin) * fillOpacity;
+        g[i] = lin + (fG - lin) * fillOpacity;
+        b[i] = lin + (fB - lin) * fillOpacity;
+      }
+      return { r, g, b };
+    }
+    case 'photo-filter': {
+      if (boolParam(node, 'preserveLuminosity', true)) return null;
+      const fillColor = hexToRgba(strParam(node, 'color', '#3b82f6'));
+      const filterDensity = clamp01(numParam(node, 'density', 0.25));
+      const mR = 1 - filterDensity + filterDensity * fillColor.r;
+      const mG = 1 - filterDensity + filterDensity * fillColor.g;
+      const mB = 1 - filterDensity + filterDensity * fillColor.b;
+      const r = new Float64Array(256);
+      const g = new Float64Array(256);
+      const b = new Float64Array(256);
+      for (let i = 0; i < 256; i += 1) {
+        const s = linearToSrgb01(SRGB8_TO_LINEAR[i]!);
+        r[i] = srgb01ToLinear(s * mR);
+        g[i] = srgb01ToLinear(s * mG);
+        b[i] = srgb01ToLinear(s * mB);
+      }
+      return { r, g, b };
+    }
+    default:
+      return null;
+  }
+}
+
+function applyChannelLuts(
+  source: Raster,
+  out: Uint8Array,
+  roi: PixelRect,
+  alpha: Uint8Array | null,
+  opacity: number,
+  luts: ChannelLuts,
+): Raster {
+  const { r: lutR, g: lutG, b: lutB } = luts;
+  const byteLutR = buildOpaqueByteLut(lutR, opacity);
+  const byteLutG = lutG === lutR ? byteLutR : buildOpaqueByteLut(lutG, opacity);
+  const byteLutB = lutB === lutR ? byteLutR : lutB === lutG ? byteLutG : buildOpaqueByteLut(lutB, opacity);
+  const src = source.data;
+  const srcWidth = source.width;
+  const roiWidth = roi.width;
+  const roiHeight = roi.height;
+
+  if (alpha === null) {
+    const roiWidth4 = roiWidth * 4;
+    for (let ry = 0; ry < roiHeight; ry += 1) {
+      let dst = ((roi.y + ry) * srcWidth + roi.x) * 4;
+      const rowEnd = dst + roiWidth4;
+      for (; dst < rowEnd; dst += 4) {
+        if (out[dst + 3] === 0) continue;
+        out[dst] = byteLutR[src[dst]!]!;
+        out[dst + 1] = byteLutG[src[dst + 1]!]!;
+        out[dst + 2] = byteLutB[src[dst + 2]!]!;
+      }
+    }
+    return { width: srcWidth, height: source.height, data: out };
+  }
+
+  for (let ry = 0; ry < roiHeight; ry += 1) {
+    const matteRow = ry * roiWidth;
+    const docRow = (roi.y + ry) * srcWidth + roi.x;
+    for (let rx = 0; rx < roiWidth; rx += 1) {
+      const mByte = alpha[matteRow + rx]!;
+      if (mByte === 0) continue;
+      const dst = (docRow + rx) * 4;
+      if (out[dst + 3] === 0) continue;
+      if (mByte === 255) {
+        out[dst] = byteLutR[src[dst]!]!;
+        out[dst + 1] = byteLutG[src[dst + 1]!]!;
+        out[dst + 2] = byteLutB[src[dst + 2]!]!;
+      } else {
+        const w = (mByte / 255) * opacity;
+        const bR = src[dst]!;
+        const bG = src[dst + 1]!;
+        const bB = src[dst + 2]!;
+        const oR = SRGB8_TO_LINEAR[bR]!;
+        const oG = SRGB8_TO_LINEAR[bG]!;
+        const oB = SRGB8_TO_LINEAR[bB]!;
+        out[dst] = linearToSrgb8Fast(oR + (lutR[bR]! - oR) * w);
+        out[dst + 1] = linearToSrgb8Fast(oG + (lutG[bG]! - oG) * w);
+        out[dst + 2] = linearToSrgb8Fast(oB + (lutB[bB]! - oB) * w);
+      }
+    }
+  }
+  return { width: srcWidth, height: source.height, data: out };
+}
+
 /**
  * Evaluates a non-destructive `AdjustmentNodeValue` over `source` strictly inside `roi` and `alpha`
  * in linear light / GIMP math for previews and offscreen verification.
@@ -410,6 +627,11 @@ export function applyAdjustmentNodeToRaster(
     return { width: source.width, height: source.height, data: out };
   }
 
+  const channelLuts = buildChannelLutsForNode(node, curveSampling);
+  if (channelLuts) {
+    return applyChannelLuts(source, out, roi, alpha, opacity, channelLuts);
+  }
+
   // Pre-read op parameters outside the pixel loop.
   const exposureBlack = numParam(node, 'blackLevel', 0);
   const exposureGain = 2 ** numParam(node, 'exposure', 0);
@@ -420,10 +642,6 @@ export function applyAdjustmentNodeToRaster(
     const x = clamp01(((roi.x + Math.floor(i / 3) + 0.5) / source.width - fieldX) / fieldWidth) * 2 - 1;
     return 2 ** (x * studio[i % 3 + 3]!);
   });
-  const bcBright = numParam(node, 'brightness', 0) * 0.5;
-  const bcSlant = Math.tan((numParam(node, 'contrast', 0) + 1) * (Math.PI / 4));
-  const temp = numParam(node, 'temperature', 0);
-  const tint = numParam(node, 'tint', 0);
   const vibrance = numParam(node, 'vibrance', 0);
   const saturation = numParam(node, 'saturation', 0);
   const shadows = numParam(node, 'shadows', 0);
@@ -439,13 +657,11 @@ export function applyAdjustmentNodeToRaster(
   const desatMode = strParam(node, 'mode', 'luminance');
   const thresholdLow = numParam(node, 'low', 0.5);
   const thresholdHigh = numParam(node, 'high', 1);
-  const posterizeLevels = Math.max(1, Math.round(numParam(node, 'levels', 8)));
   const blackWhiteWeights = [
     numParam(node, 'red', 0.4), numParam(node, 'yellow', 0.6), numParam(node, 'green', 0.4),
     numParam(node, 'cyan', 0.6), numParam(node, 'blue', 0.2), numParam(node, 'magenta', 0.8),
   ];
   const fillColor = hexToRgba(strParam(node, 'color', '#3b82f6'));
-  const fillOpacity = clamp01(numParam(node, 'opacity', 0.5));
   const filterDensity = clamp01(numParam(node, 'density', 0.25));
   const splitShadow = hexToRgba(strParam(node, 'shadowColor', '#1f3a5f'));
   const splitHighlight = hexToRgba(strParam(node, 'highlightColor', '#f0c060'));
@@ -456,20 +672,6 @@ export function applyAdjustmentNodeToRaster(
   const vigCy = numParam(node, 'centerY', 0.5);
   const vigRx = Math.max(0.001, numParam(node, 'radiusX', 1));
   const vigRy = Math.max(0.001, numParam(node, 'radiusY', 1));
-  const curvesParam = node.params.curves as CurveMap | undefined;
-  const levelsParam = node.params.levels as LevelsMap | undefined;
-  const trcSpace = strParam(node, 'space', 'perceptual');
-  const editorCurve = node.type === 'curves' && curvesParam && curveSampling === 'editor'
-    ? buildCurveLut(curvesParam) : null;
-  const curveTables = node.type === 'curves' && curvesParam
-    ? (['red', 'green', 'blue'] as const).map((channel, index) => Float64Array.from(SRGB8_TO_LINEAR, lin => {
-        const input = trcSpace === 'linear' ? lin : linearToSrgb01(lin);
-        // The editor applies each channel curve first and the master curve second.
-        const output = editorCurve
-          ? sampleEditorCurve(editorCurve, 0, sampleEditorCurve(editorCurve, index + 1, input))
-          : evaluateCurvePoints(curvesParam[channel], evaluateCurvePoints(curvesParam.value, input));
-        return trcSpace === 'linear' ? clamp01(output) : srgb01ToLinear(output);
-      })) : null;
 
   for (let ry = 0; ry < roi.height; ry += 1) {
     const matteRow = ry * roi.width;
@@ -506,27 +708,6 @@ export function applyAdjustmentNodeToRaster(
           tR = clamp01((oR - exposureBlack) * exposureGain);
           tG = clamp01((oG - exposureBlack) * exposureGain);
           tB = clamp01((oB - exposureBlack) * exposureGain);
-          break;
-        }
-        case 'brightness-contrast': {
-          const mapCh = (lin: number): number => {
-            let s = linearToSrgb01(lin);
-            s = bcBright < 0 ? s * (1 + bcBright) : s + (1 - s) * bcBright;
-            s = (s - 0.5) * bcSlant + 0.5;
-            return srgb01ToLinear(s);
-          };
-          tR = mapCh(oR);
-          tG = mapCh(oG);
-          tB = mapCh(oB);
-          break;
-        }
-        case 'color-temperature': {
-          const gR = 1 + 0.3 * temp + 0.06 * tint;
-          const gG = 1 - 0.12 * tint;
-          const gB = 1 - 0.3 * temp + 0.06 * tint;
-          tR = srgb01ToLinear(linearToSrgb01(oR) * gR);
-          tG = srgb01ToLinear(linearToSrgb01(oG) * gG);
-          tB = srgb01ToLinear(linearToSrgb01(oB) * gB);
           break;
         }
         case 'vibrance': {
@@ -620,28 +801,6 @@ export function applyAdjustmentNodeToRaster(
           tR = tG = tB = srgb01ToLinear(min + chroma * weight);
           break;
         }
-        case 'curves': {
-          if (curveTables) {
-            tR = curveTables[0]![source.data[dst]!]!;
-            tG = curveTables[1]![source.data[dst + 1]!]!;
-            tB = curveTables[2]![source.data[dst + 2]!]!;
-          }
-          break;
-        }
-        case 'levels': {
-          if (levelsParam) {
-            const mapOne = (lin: number, ch: 'red' | 'green' | 'blue'): number => {
-              const v0 = trcSpace === 'linear' ? lin : linearToSrgb01(lin);
-              const v1 = evaluateLevelsChannel(levelsParam.value, v0);
-              const v2 = evaluateLevelsChannel(levelsParam[ch], v1);
-              return trcSpace === 'linear' ? clamp01(v2) : srgb01ToLinear(v2);
-            };
-            tR = mapOne(oR, 'red');
-            tG = mapOne(oG, 'green');
-            tB = mapOne(oB, 'blue');
-          }
-          break;
-        }
         case 'desaturate': {
           const rS = linearToSrgb01(oR);
           const gS = linearToSrgb01(oG);
@@ -677,40 +836,12 @@ export function applyAdjustmentNodeToRaster(
           tB = srgb01ToLinear(bS + (sB - bS) * amt);
           break;
         }
-        case 'invert-perceptual': {
-          tR = srgb01ToLinear(1 - linearToSrgb01(oR));
-          tG = srgb01ToLinear(1 - linearToSrgb01(oG));
-          tB = srgb01ToLinear(1 - linearToSrgb01(oB));
-          break;
-        }
-        case 'invert-linear': {
-          tR = 1 - oR;
-          tG = 1 - oG;
-          tB = 1 - oB;
-          break;
-        }
         case 'threshold': {
           const yS = linearToSrgb01(0.2126 * oR + 0.7152 * oG + 0.0722 * oB);
           const bin = yS >= thresholdLow && yS <= thresholdHigh ? 1 : 0;
           tR = bin;
           tG = bin;
           tB = bin;
-          break;
-        }
-        case 'posterize': {
-          const q = (lin: number) => srgb01ToLinear(Math.round(linearToSrgb01(lin) * posterizeLevels) / posterizeLevels);
-          tR = q(oR);
-          tG = q(oG);
-          tB = q(oB);
-          break;
-        }
-        case 'color-fill': {
-          const fR = srgb01ToLinear(fillColor.r);
-          const fG = srgb01ToLinear(fillColor.g);
-          const fB = srgb01ToLinear(fillColor.b);
-          tR = oR + (fR - oR) * fillOpacity;
-          tG = oG + (fG - oG) * fillOpacity;
-          tB = oB + (fB - oB) * fillOpacity;
           break;
         }
         case 'photo-filter': {
