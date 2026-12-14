@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e59db8e44ab29b9356086e1ec5f66387c79575ce",
-  "editorRevision": "e59db8e44ab29b9356086e1ec5f66387c79575ce",
+  "qualifiedBase": "21b7817329b578b633e1d074b12e8f06f05e27db",
+  "editorRevision": "21b7817329b578b633e1d074b12e8f06f05e27db",
   "files": [
     {
       "path": "index.html",
@@ -8426,8 +8426,8 @@
     },
     {
       "path": "src/lib/command/commandPalette.ts",
-      "sha256": "d02d9aaf69d6ba7273cf31a350094617eae512661359c829d7b54ed83676f4ce",
-      "bytes": 29447
+      "sha256": "81edffbd32a8e595d0f3c2b9d4fd23b79cd413cd5ffb28a13b4a63e633b91fff",
+      "bytes": 29448
     },
     {
       "path": "src/lib/command/commandPaletteCopy.ts",
@@ -14466,8 +14466,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/CanvasViewBar.tsx",
-      "sha256": "0c16e59243358f2a5e444fb19b4c8a5b851151a09a8cb9492ce9841e869df17c",
-      "bytes": 14336
+      "sha256": "ca899ce995cfdda3c94460c326444870354f44d5a2be39de72953d74f8d31d99",
+      "bytes": 15096
     },
     {
       "path": "src/ui/canvas/overlay/ContextualActionBar.tsx",
@@ -16006,8 +16006,8 @@
     },
     {
       "path": "src/ui/layout/CommandPalette.tsx",
-      "sha256": "355966f5295ff62339b99c02c27662bf746f26541e5954d80c7f7876f3ea08c2",
-      "bytes": 60538
+      "sha256": "b60fd0c398439b91fec63a80f1aa345d79ba3e36179d12bbdba4b3e2f58c7e90",
+      "bytes": 60645
     },
     {
       "path": "src/ui/layout/CropSessionOptions.tsx",
