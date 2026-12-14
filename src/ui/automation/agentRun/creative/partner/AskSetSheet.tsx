@@ -331,14 +331,14 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
         }}>{OPEN_PROJECTS_FOR_STORAGE}</button>
       </div> : null}
       <div className="grid gap-1 text-[13px]">{COPY.targets}
-        <Select label={COPY.targets} value={scope} disabled={running || adding || preparing || !!outcomes} onChange={value => setScope(value as typeof scope)}
+        <Select className="[@media(pointer:coarse)]:min-h-11" label={COPY.targets} value={scope} disabled={running || adding || preparing || !!outcomes} onChange={value => setScope(value as typeof scope)}
           options={[{ value: 'tabs', label: COPY.tabs }, { value: 'project', label: COPY.project, disabled: !project },
             { value: 'selection', label: COPY.selection, disabled: !project || !projectPhotoSelection(project.id).length }]} />
       </div>
       {scope !== 'tabs' ? <>
         <p className="text-[12px] text-secondary">{COPY.projectMeaning}</p>
         <div className="grid gap-1 text-[12px]">{COPY.fidelity}
-          <Select label={COPY.fidelity} value={fidelity} disabled={running || !!outcomes} onChange={value => setFidelity(value as SnapshotFidelity)}
+          <Select className="[@media(pointer:coarse)]:min-h-11" label={COPY.fidelity} value={fidelity} disabled={running || !!outcomes} onChange={value => setFidelity(value as SnapshotFidelity)}
             options={[{ value: 'editable', label: COPY.editable }, { value: 'flattened', label: COPY.rendered }]} />
         </div>
         {fidelity === 'flattened' ? <p className="text-[12px] text-secondary">{COPY.renderedMeaning}</p> : null}

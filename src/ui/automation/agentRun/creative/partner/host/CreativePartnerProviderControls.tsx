@@ -133,7 +133,7 @@ export function CreativePartnerProviderControls({ controls, assignment, sourceLa
     </div>
     {view.available ? <>
       <div className="grid gap-1 text-[12px] text-secondary">{COPY.provider}
-        <Select label={COPY.provider} disabled={disabled} value={view.provider} options={[{ value: 'openai', label: 'OpenAI' }, { value: 'gemini', label: 'Google Gemini' }]}
+        <Select className="[@media(pointer:coarse)]:min-h-11" label={COPY.provider} disabled={disabled} value={view.provider} options={[{ value: 'openai', label: 'OpenAI' }, { value: 'gemini', label: 'Google Gemini' }]}
           onChange={value => { if (value === 'openai' || value === 'gemini') controls.setProvider(value); }} />
       </div>
       <p className="text-[12px] text-secondary">{COPY.providerModel(view.provider === 'openai' ? 'OpenAI' : 'Google Gemini', view.model)}</p>

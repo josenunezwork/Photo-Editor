@@ -701,6 +701,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         <div data-ask-set-toolbar="true" className="flex min-w-0 flex-wrap items-center gap-1.5">
           {scopeChoices >= 2 ? (
             <Select
+              className="[@media(pointer:coarse)]:min-h-11"
               label={ASK_SET_COPY.targets}
               value={view.scope}
               disabled={view.preparing || view.keepingAll}
@@ -715,6 +716,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
 
           {!awaitingEngineDrafts && view.scope !== 'tabs' ? (
             <Select
+              className="[@media(pointer:coarse)]:min-h-11"
               label={ASK_SET_COPY.fidelity}
               describedBy={`${headingId}-fidelity`}
               value={view.fidelity}
