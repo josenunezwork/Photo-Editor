@@ -411,6 +411,12 @@ export function recordedIgnoredChipKeysV1(chips: readonly RecordedSteerChipV1[],
   return new Set(chips.filter((chip) => keys.has(chip.key)).map((chip) => chip.key));
 }
 
+/** Phrases of the kept model rules whose every rule has nothing to act on, shown dashed like an on-device chip. */
+export function recordedIgnoredKeptRulesV1(kept: readonly Readonly<{ phrase: string; constraints: readonly RecordedConstraintV1[] }>[], ignored: readonly RecordedConstraintV1[]): ReadonlySet<string> {
+  const keys = new Set(ignored.filter((constraint) => constraint.kind !== 'unmapped').map(stableKey));
+  return new Set(kept.filter((rule) => rule.constraints.length > 0 && rule.constraints.every((constraint) => keys.has(stableKey(constraint)))).map((rule) => rule.phrase));
+}
+
 /**
  * The steering text to save: a phrase is dropped when this device maps it to rules and the person removed every one of
  * them, so a removed rule's words are not kept as guide text with nothing behind them (rec-steerpin F8b). Phrases no

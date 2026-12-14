@@ -102,7 +102,7 @@ export function recordedHoldSentenceV1(hold: Readonly<{ reason: RecordedHoldReas
  * under the product, otherwise on the photo, whose edge is what it did not fit inside.
  */
 export function recordedTextHoldSentenceV1(binding: RecordedBindingV1 | null | undefined): string {
-  const underProduct = binding?.kind === 'anchor' && binding.of !== 'canvas' && binding.of.role === 'subject' && binding.anchor.startsWith('bottom');
+  const underProduct = binding?.kind === 'anchor' && binding.of !== 'canvas' && binding.of.role === 'subject' && binding.anchor.startsWith('bottom') && binding.offsetY >= 0;
   return underProduct ? RECORDED_HOLD_REASON_COPY['text-does-not-fit'] : 'Text would not fit on the photo';
 }
 

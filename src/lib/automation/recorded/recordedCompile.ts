@@ -555,10 +555,11 @@ function documentReferenceV1(of: RecordedReferenceV1, context: RecordedStepConte
  * that this photo has, so a part placement holds rather than guess.
  */
 function framedPhotoV1(frame: FrameSpec, context: RecordedStepContextV1): RecordedDocumentCanvasV1['photo'] {
-  const roles = frame.subject ? [...rolesIn(frame.subject).roles] : [];
-  const subject = frame.subject === undefined
-    ? { x: 0, y: 0, width: context.size.width, height: context.size.height }
-    : roles.length === 1 && roles[0] !== 'capability-mask' && 'role' in frame.subject ? referenceBoxV1({ role: roles[0]! as RecordedRoleNameV1 }, context) : null;
+  // No subject frames the product, as `compileRoleProgramToLayerProgram` compiles it; the whole photo is always there.
+  const expr = frame.subject ?? { role: 'subject' as const };
+  const role = 'role' in expr && expr.role !== 'capability-mask' ? expr.role : null;
+  const subject = role === 'full-frame' ? { x: 0, y: 0, width: context.size.width, height: context.size.height }
+    : role ? referenceBoxV1({ role }, context) : null;
   if (!subject || !(subject.width > 0) || !(subject.height > 0)) return null;
   const shortEdge = Math.min(frame.width, frame.height);
   const margin = frame.marginPixels !== null && !(frame.marginPixels === 0 && frame.margin !== null) ? frame.marginPixels
@@ -727,7 +728,7 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     const where = compiledLayers.find((layer) => layer.id === entry.layer.id)?.where;
     const rect = where && 'rect' in where ? where.rect : null;
     if (boxHeld || !rect) {
-      fail(entry.stepId, of === 'canvas' ? 'box-outside' : 'part-missing');
+      fail(entry.stepId, of === 'canvas' ? 'box-outside' : 'part-missing', of === 'canvas' ? null : of.role);
       continue;
     }
     // A post-frame layer runs on the framed output: its canvas box is checked on that grid, not the source's.

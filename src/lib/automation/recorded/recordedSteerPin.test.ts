@@ -7,13 +7,13 @@ import { describe, expect, it } from 'vitest';
 import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { ignoredSteerRulesV1 } from '@/ui/panels/recorded-lazy/recordedHeldBox';
 import { recordedAutomationFromDraftV1, recordedIgnoredChipKeysV1, recordedSteerViewV1 } from '@/ui/panels/recorded-lazy/recordedSheetModel';
-import { describeRecordedSteerChipV1, recordedTextHoldSentenceV1 } from './recordedAutomationCopy';
+import { describeRecordedSteerChipV1, recordedHoldSentenceV1, recordedTextHoldSentenceV1 } from './recordedAutomationCopy';
 import type { RecordedAutomationV1, RecordedConstraintV1, RecordedStepV1 } from './recordedAutomationTypes';
 import { bindRecordedToPhotoV1, compileRecordedV1, type RecordedPhotoBindingV1 } from './recordedCompile';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import { recordedRoleAtlasFromMasksV1 } from './recordedRoleAtlas';
 import { parseRecordedSteerV1 } from './recordedSteer';
-import type { RecordedStepContextV1 } from './recordedStepContext';
+import { buildRecordedStepContextV1, type RecordedStepContextV1 } from './recordedStepContext';
 import { recordedReplayDraftPhotoV1 } from './useRecordedReplayDraft';
 
 type Roles = RecordedStepContextV1['roles'];
@@ -180,5 +180,51 @@ describe('rec-textplace follow-ups', () => {
     // 90 px wide (font 37.5), centred at 250 and 2% of 300 px below the product's bottom.
     expect(binding.preconditions.find((entry) => entry.stepId === 't1')).toEqual({ stepId: 't1', ok: true, reason: null });
     expect(textsOf(binding)[0]!.text).toEqual({ content: 'SALE', fontSize: 37.5, position: { x: 205, y: 406 } });
+  });
+});
+
+describe('review round 1 (agy-neon)', () => {
+  const ROLES: Roles = [{ role: 'subject', instances: 1, bbox: { x0: 0.4, y0: 0.4, x1: 0.6, y1: 0.6 }, area: 0.04, confidence: 1 }];
+  const subjectAtlas = () => recordedRoleAtlasFromMasksV1(100, 100, [
+    { id: 'subject', alpha: Uint8Array.from({ length: 10_000 }, (_, i) => (i % 100 >= 40 && i % 100 < 60 && i >= 4000 && i < 6000 ? 255 : 0)), reliable: true },
+  ]);
+  const frameStep = (frame: object) => ({ id: 'f1', say: 'Frame', from: { historyIndex: 0, producer: 'operator-resize-canvas' }, kind: 'reframe',
+    literal: frame, binding: { kind: 'frame', frame }, status: 'decided' } as unknown as RecordedStepV1);
+
+  it('1a: a frame with no subject frames the product, as the program compiles it, and the text is measured there', () => {
+    const framed = frameStep({ kind: 'frame', width: 500, height: 500, square: true, margin: 0.2, marginPixels: null, padding: 'auto' });
+    const text = textStep('t1', { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.02, size: 0.3 }, 48);
+    const binding = bindOn(compileRecordedV1(automationOf([framed, text])), ctx(1000, 1000, ROLES), subjectAtlas());
+    expect(binding.layerProgram?.reframe).toMatchObject({ kind: 'frame', width: 500, height: 500, subject: { part: 'subject' } });
+    expect(binding.preconditions.find((entry) => entry.stepId === 't1')).toEqual({ stepId: 't1', ok: true, reason: null });
+    expect(textsOf(binding)[0]!.text).toEqual({ content: 'SALE', fontSize: 37.5, position: { x: 205, y: 406 } });
+  });
+
+  it('1b: a frame around the whole photo places text on the product, though the photo lists no whole-photo part', () => {
+    const framed = frameStep({ kind: 'frame', width: 500, height: 500, square: true, margin: 0.2, marginPixels: null, subject: { role: 'full-frame' }, padding: 'auto' });
+    const text = textStep('t1', { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.02, size: 0.3 }, 24);
+    const constraints = parseRecordedSteerV1('put the text under the product', [text]).constraints;
+    const binding = bindOn(compileRecordedForReplayV1(automationOf([framed, text], constraints, 'x')), ctx(1000, 1000, ROLES), subjectAtlas());
+    expect(binding.preconditions.find((entry) => entry.stepId === 'f1')).toEqual({ stepId: 'f1', ok: true, reason: null });
+    expect(binding.preconditions.find((entry) => entry.stepId === 't1')).toEqual({ stepId: 't1', ok: true, reason: null });
+    // The 1000 px photo fits 300 px (scale 0.3, shift 100): the product is 220..280; the 57.6 px label is centred at 250,
+    // its top 6% (the pin's offset) of the 60 px product below the product.
+    expect(textsOf(binding)[0]!.text.position).toEqual({ x: Math.round(250 - 57.6 / 2), y: Math.round(280 + 0.06 * 60) });
+  });
+
+  it('3: a box on the background whose rect cannot be placed names the background', () => {
+    const step = { id: 'b1', say: 'Brighten part of the background', from: { historyIndex: 0, producer: 'operator-add-adjustment' }, kind: 'role-layer',
+      literal: { id: 'b1', kind: 'adjust', intent: 'Recorded brightness', where: { role: 'full-frame' }, node: { type: 'brightness-contrast', params: { brightness: 0.2 } } },
+      binding: { kind: 'relative-box', of: { role: 'backdrop' }, x0: 0.1, y0: 0.1, x1: 0.101, y1: 0.5 }, status: 'decided' } as unknown as RecordedStepV1;
+    const atlas = recordedRoleAtlasFromMasksV1(100, 100, [{ id: 'backdrop', alpha: new Uint8Array(10_000).fill(255), reliable: true }]);
+    const doc = { width: 100, height: 100, layers: [{ type: 'raster', visible: true, opacity: 1, blendMode: 'normal', offset: { x: 0, y: 0 }, size: { width: 100, height: 100 } }] };
+    const binding = bindOn(compileRecordedV1(automationOf([step])), buildRecordedStepContextV1(doc as never, null, atlas), atlas);
+    const pre = binding.preconditions.find((entry) => entry.stepId === 'b1')!;
+    expect(pre).toMatchObject({ ok: false, reason: 'part-missing' });
+    expect(recordedHoldSentenceV1({ reason: pre.reason!, ...(pre.part ? { part: pre.part } : {}) })).toBe("Couldn't find the background");
+  });
+
+  it('4: text inside the bottom of the product does not say "under the product"', () => {
+    expect(recordedTextHoldSentenceV1({ kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: -0.1, size: 0.5 })).toBe('Text would not fit on the photo');
   });
 });

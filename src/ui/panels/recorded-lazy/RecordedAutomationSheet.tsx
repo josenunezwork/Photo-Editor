@@ -38,6 +38,7 @@ import {
   recordedAutomationFromDraftV1,
   recordedAutomationIdV1,
   recordedIgnoredChipKeysV1,
+  recordedIgnoredKeptRulesV1,
   placeChoiceLabelV1,
   recordedSteerViewV1,
   recordedSaveBlockedReasonV1,
@@ -247,7 +248,9 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   // kept mounted across decide → check so its result line and Sent note stay.
   const asking = steps.length > 0 && (undecided > 0 || checking || latestCompile !== null);
   const held = useMemo(() => new Set(heldBoxStepIdsV1(steps, steer.constraints)), [steps, steer.constraints]);
-  const idle = useMemo(() => recordedIgnoredChipKeysV1(steer.chips, ignoredSteerRulesV1(steps, steer.constraints)), [steer.chips, steer.constraints, steps]);
+  const ignoredRules = useMemo(() => ignoredSteerRulesV1(steps, steer.constraints), [steps, steer.constraints]);
+  const idle = useMemo(() => recordedIgnoredChipKeysV1(steer.chips, ignoredRules), [steer.chips, ignoredRules]);
+  const idleKept = useMemo(() => recordedIgnoredKeptRulesV1(steer.kept, ignoredRules), [steer.kept, ignoredRules]);
   const draft = useMemo(
     () => recordedAutomationFromDraftV1({ ...identity, name, steerText, constraints: steer.constraints, steps, removed }),
     [identity, name, steerText, steer.constraints, steps, removed],
@@ -362,7 +365,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
           />
           {sending ? <span className="block text-[11px] text-secondary">{RECORDED_SHEET_COPY.lockedWhileSending}</span> : null}
         </label>
-        {steer.chips.length > 0 || steer.unmapped.length > 0 || (steer.removedChips?.length ?? 0) > 0 ? (
+        {steer.chips.length > 0 || steer.kept.length > 0 || steer.unmapped.length > 0 || (steer.removedChips?.length ?? 0) > 0 ? (
           <ul aria-label={RECORDED_SHEET_COPY.guideLabel} className="flex flex-wrap gap-1">
             {steer.chips.map((chip) => (
               <li
@@ -392,8 +395,11 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
               </li>
             ))}
             {steer.kept.map((rule) => (
-              <li className="flex items-center gap-1 rounded-full border border-border bg-input px-2 py-0.5 text-[11px] text-primary" key={'model-' + rule.phrase}>
-                <span>{rule.label}</span>
+              <li
+                className={'flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ' + (idleKept.has(rule.phrase) ? 'border-dashed border-border text-secondary' : 'border-border bg-input text-primary')}
+                key={'model-' + rule.phrase}
+              >
+                <span>{idleKept.has(rule.phrase) ? rule.label + ' · ' + RECORDED_SHEET_COPY.nothingToApply : rule.label}</span>
                 <button
                   aria-label={RECORDED_SHEET_COPY.removeRule + ': ' + rule.label}
                   className="focus-ring text-secondary hover:text-primary"
