@@ -327,7 +327,9 @@ async function selectWithModel(options: PickObjectAtPointOptions, selector: NonN
       options.onPickWarning('unclear');
       return UNCLEAR;
     }
-    return noteAskAreaModelObject(checked);
+    // Background cleared between two things (a strip of table between a spoon and a mug) can leave them apart: the
+    // mark is cut to the clicked one again.
+    return noteAskAreaModelObject(checked === mask ? checked : keepClickedAskAreaPart(checked, options.docWidth, options.docHeight, click).mask);
   } catch {
     return null;
   } finally {

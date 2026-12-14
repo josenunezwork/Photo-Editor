@@ -138,7 +138,9 @@ export function AskAreaComposerBar({
   // A download started by hovering a tool stays quiet; it shows (short status and Cancel) once a tool is armed or a mark waits on it.
   const download = rawDownload && (area.toolMode !== 'idle' || area.finding) ? rawDownload : null;
   const percent = download ? Math.floor((100 * download.loaded) / Math.max(1, download.total)) : 0;
-  const toolHint = download
+  // Live hints (a download, a pending find or drag, keyboard marking) say what is happening now; the standing Point
+  // and Brush hints are instructions that a warning about the mark may cover.
+  const liveHint = download
     ? ASK_AREA_COPY.selectorDownload(percent)
     : area.finding
     ? ASK_AREA_COPY.findingObject
@@ -146,20 +148,23 @@ export function AskAreaComposerBar({
       ? ASK_AREA_COPY.pendingDragHint(area.pendingRequest.prompt)
       : area.toolMode !== 'idle' && surfaceFocused
         ? (area.toolMode === 'point' ? ASK_AREA_COPY.keyboardPoint : ASK_AREA_COPY.keyboardMark)
-        : area.toolMode === 'point'
-          ? ASK_AREA_COPY.pointHint
-          : area.toolMode === 'brush'
-            ? (area.hasArea ? null : ASK_AREA_COPY.brushHint)
-            : null;
+        : null;
+  const standingHint = liveHint !== null ? null
+    : area.toolMode === 'point'
+      ? ASK_AREA_COPY.pointHint
+      : area.toolMode === 'brush'
+        ? (area.hasArea ? null : ASK_AREA_COPY.brushHint)
+        : null;
+  const toolHint = liveHint ?? standingHint;
   const sizeNotice = !area.hasArea && askAreaClearedBySize(openDocument);
   // A Point pick that took the background, or found no clear subject, says so here before Send.
   const pickWarning = area.finding || pickWarningState === null ? null
     : askAreaPickWarningFor(pickWarningState, openDocument.id, askAreaWarningMark(area, openDocument.selection));
   const pickLine = pickWarning === 'background' ? ASK_AREA_COPY.pickBackground : pickWarning === 'unclear' ? ASK_AREA_COPY.pickUnclear : null;
   // Any Ask mark (Point, Brush or the quick pick) that covers most of the photo says so before Send.
-  const coversMost = pickLine === null && !area.finding && area.source === 'ask' && askAreaMarkCoversMostOfPhoto(area.featheredMask);
+  const coversMost = pickLine === null && liveHint === null && area.source === 'ask' && askAreaMarkCoversMostOfPhoto(area.featheredMask);
   const warningLine = pickLine ?? (coversMost ? ASK_AREA_COPY.markCoversMostOfPhoto : null);
-  const shownHint = warningLine ?? toolHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
+  const shownHint = pickLine ?? liveHint ?? warningLine ?? standingHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 
   if (!includeTools && !area.hasArea && shownHint === null) {
     return null;

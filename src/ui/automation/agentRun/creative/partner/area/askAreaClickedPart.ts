@@ -10,7 +10,8 @@ import type { AskAreaPoint } from './askAreaBrushRaster';
  * lamp's base joined through its stem) is connected to it and stays.
  */
 
-/** The part search works on a grid at most this long on its long edge; one cell is the finest cut it makes. */
+/** The part search works on a grid at most this long on its long edge; one cell is the finest cut it makes, and two
+ * parts less than a cell apart count as one. */
 export const ASK_AREA_PART_GRID_EDGE = 512;
 /** A click that landed just outside the mask (its edge, a feathered rim) takes the nearest part within this share of the grid's long edge. */
 export const ASK_AREA_PART_CLICK_REACH = 0.02;
@@ -82,10 +83,13 @@ function partOf(grid: Uint8Array, width: number, height: number, start: number):
   return { part, size };
 }
 
-/** The marked cell nearest the click within `reach` cells (Chebyshev rings), or -1. */
+/**
+ * The marked cell nearest the click (straight-line distance) within `reach` cells, or -1. Rings are searched outwards
+ * until the ring itself is farther than the best cell found, so a nearer cell on a later ring still wins.
+ */
 function nearestMarked(grid: Uint8Array, width: number, height: number, cx: number, cy: number, reach: number): number {
-  for (let r = 0; r <= reach; r++) {
-    let best = -1, bestD = Infinity;
+  let best = -1, bestD = Infinity;
+  for (let r = 0; r <= reach && r * r <= bestD; r++) {
     for (let y = Math.max(0, cy - r); y <= Math.min(height - 1, cy + r); y++) {
       for (let x = Math.max(0, cx - r); x <= Math.min(width - 1, cx + r); x++) {
         if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) !== r || !grid[y * width + x]) continue;
@@ -93,9 +97,8 @@ function nearestMarked(grid: Uint8Array, width: number, height: number, cx: numb
         if (d < bestD) { bestD = d; best = y * width + x; }
       }
     }
-    if (best >= 0) return best;
   }
-  return -1;
+  return best;
 }
 
 /**
@@ -107,17 +110,21 @@ export function keepClickedAskAreaPart(mask: Float32Array, docWidth: number, doc
   if (!(docWidth >= 1 && docHeight >= 1) || mask.length !== docWidth * docHeight) return { mask, dropped: 0 };
   const scale = Math.min(1, ASK_AREA_PART_GRID_EDGE / Math.max(docWidth, docHeight));
   const width = Math.max(1, Math.round(docWidth * scale)), height = Math.max(1, Math.round(docHeight * scale));
+  // A cell is marked when any document pixel in it is: a thin stem or handle narrower than a cell still joins its
+  // object, and a click on any marked pixel lands on a marked cell.
   const grid = new Uint8Array(width * height);
-  let marked = 0;
-  for (let y = 0; y < height; y++) {
-    const row = Math.min(docHeight - 1, Math.floor(((y + 0.5) * docHeight) / height)) * docWidth;
-    for (let x = 0; x < width; x++) {
-      if (mask[row + Math.min(docWidth - 1, Math.floor(((x + 0.5) * docWidth) / width))]! >= 0.5) { grid[y * width + x] = 1; marked++; }
-    }
+  const cellX = new Int32Array(docWidth);
+  for (let x = 0; x < docWidth; x++) cellX[x] = Math.min(width - 1, Math.floor(((x + 0.5) * width) / docWidth));
+  for (let y = 0; y < docHeight; y++) {
+    const row = Math.min(height - 1, Math.floor(((y + 0.5) * height) / docHeight)) * width;
+    const at = y * docWidth;
+    for (let x = 0; x < docWidth; x++) if (mask[at + x]! >= 0.5) grid[row + cellX[x]!] = 1;
   }
+  let marked = 0;
+  for (let i = 0; i < grid.length; i++) marked += grid[i]!;
   if (marked === 0) return { mask, dropped: 0 };
-  const cx = Math.min(width - 1, Math.max(0, Math.floor((click.x * width) / docWidth)));
-  const cy = Math.min(height - 1, Math.max(0, Math.floor((click.y * height) / docHeight)));
+  const cx = Math.min(width - 1, Math.max(0, Math.floor(((Math.floor(click.x) + 0.5) * width) / docWidth)));
+  const cy = Math.min(height - 1, Math.max(0, Math.floor(((Math.floor(click.y) + 0.5) * height) / docHeight)));
   const reach = Math.max(2, Math.round(ASK_AREA_PART_CLICK_REACH * Math.max(width, height)));
   const start = nearestMarked(grid, width, height, cx, cy, reach);
   if (start < 0) return { mask, dropped: 0 };

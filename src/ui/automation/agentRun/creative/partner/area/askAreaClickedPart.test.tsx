@@ -21,7 +21,7 @@ const { keepClickedAskAreaPart, askAreaMarkCoverage, askAreaMarkCoversMostOfPhot
 const { pickObjectAtPoint, resetAskAreaSelectorPrefetchForTests } = await import('./askAreaSegmentation');
 const { AskAreaComposerBar } = await import('./AskAreaComposerBar');
 const { ASK_AREA_COPY } = await import('./askAreaCopy');
-const { resetAskAreaState, resetMarkedAskAreaMemory, setAskMarkedArea } = await import('./askAreaState');
+const { resetAskAreaState, resetMarkedAskAreaMemory, setAskAreaToolMode, setAskMarkedArea } = await import('./askAreaState');
 
 const W = 400, H = 260;
 
@@ -151,5 +151,15 @@ describe('the composer says before Send when a mark covers most of the photo', (
     act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 40, height: 20 }, mask));
     render(<AskAreaComposerBar />);
     expect(screen.queryByText(ASK_AREA_COPY.markCoversMostOfPhoto) !== null).toBe(said);
+  });
+  it('covers the standing Point hint while Point stays armed after the click', () => {
+    const doc = createBlankDocument(40, 20, 'Photo');
+    act(() => useEditorStore.getState().setDocument(doc));
+    act(() => {
+      setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 40, height: 20 }, new Float32Array(40 * 20).fill(1));
+      setAskAreaToolMode('point');
+    });
+    render(<AskAreaComposerBar />);
+    expect(document.querySelector('[data-ask-area-hint]')?.textContent).toBe(ASK_AREA_COPY.markCoversMostOfPhoto);
   });
 });
