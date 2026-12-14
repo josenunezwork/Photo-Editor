@@ -32,10 +32,15 @@ function bytesBase64(bytes: Uint8Array): string {
   for (let offset = 0; offset < bytes.length; offset += 32_768) chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 32_768)));
   return btoa(chunks.join(''));
 }
+/** The coordinate fields take percentages of the photo's width and height; the protocol keeps 0–1. */
 function point(x: string, y: string): SamSelectionPoint | null {
   if (!x.trim() || !y.trim()) return null;
   const px = Number(x); const py = Number(y);
-  return Number.isFinite(px) && Number.isFinite(py) && px >= 0 && px <= 1 && py >= 0 && py <= 1 ? [px, py] : null;
+  return Number.isFinite(px) && Number.isFinite(py) && px >= 0 && px <= 100 && py >= 0 && py <= 100 ? [px / 100, py / 100] : null;
+}
+/** A 0–1 coordinate as field text: a percentage to one decimal place. */
+function percentText(value: number): string {
+  return String(Math.round(value * 1000) / 10);
 }
 function containDialogGesture(event: SyntheticEvent): void {
   if (event.target instanceof Element && event.target.closest('[role="dialog"]')) event.stopPropagation();
@@ -54,10 +59,10 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
   const [mode, setMode] = useState<Mode>('foreground');
   const [foreground, setForeground] = useState<readonly SamSelectionPoint[]>([]);
   const [background, setBackground] = useState<readonly SamSelectionPoint[]>([]);
-  const [coordinates, setCoordinates] = useState<readonly [string, string]>(['0.5', '0.5']);
+  const [coordinates, setCoordinates] = useState<readonly [string, string]>(['50', '50']);
   const [boxStart, setBoxStart] = useState<SamSelectionPoint | null>(null);
   const [box, setBox] = useState<SamSelectionBox | null>(null);
-  const [boxFields, setBoxFields] = useState<readonly string[]>(['0.2', '0.2', '0.8', '0.8']);
+  const [boxFields, setBoxFields] = useState<readonly string[]>(['20', '20', '80', '80']);
   const operation = useRef<AbortController | null>(null);
   const alive = useRef(true);
   const preview = useRef<HTMLCanvasElement>(null);
@@ -144,7 +149,7 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
       const first: SamSelectionPoint = [Math.min(boxStart[0], next[0]), Math.min(boxStart[1], next[1])];
       const second: SamSelectionPoint = [Math.max(boxStart[0], next[0]), Math.max(boxStart[1], next[1])];
       if (first[0] === second[0] || first[1] === second[1]) { setMessage(copy.invalidBox); return; }
-      setBox([first, second]); setBoxStart(null); setBoxFields([...first, ...second].map(String)); return;
+      setBox([first, second]); setBoxStart(null); setBoxFields([...first, ...second].map(percentText)); return;
     }
     if (foreground.length + background.length >= SAM_SELECTION_MAX_PROMPTS) { setMessage(copy.promptLimit); return; }
     if (mode === 'foreground') setForeground(values => [...values, next]); else setBackground(values => [...values, next]);
