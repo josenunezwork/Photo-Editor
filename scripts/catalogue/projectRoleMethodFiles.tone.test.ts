@@ -123,13 +123,13 @@ it('rejects a run.json tone summary that is malformed, unexpected, or disagrees 
   const ctx = await setup();
   await runProjectRoleMethodFiles(ctx);
   const original = await readFile(join(ctx.out, 'run.json'), 'utf8');
-  const tamper = async (change: (run: Record<string, any>) => void) => {
+  const tamper = async (change: (run: { toneSet?: unknown; toneSetFailed?: boolean }) => void) => {
     const run = JSON.parse(original);
     change(run);
     await writeFile(join(ctx.out, 'run.json'), JSON.stringify(run, null, 2) + '\n');
     await expect(runProjectRoleMethodFiles({ ...ctx, resume: true })).rejects.toThrow();
   };
-  await tamper(run => { run.toneSet.exposureLog2.median += 0.5; });
+  await tamper(run => { (run.toneSet as { exposureLog2: { median: number } }).exposureLog2.median += 0.5; });
   for (const bad of [[], {}, 'corrupt', { schema: 'catalogue-set-summary-v1', templateDigest: 'x', count: 3, exposureLog2: { median: 'n', count: 3 } }]) {
     await tamper(run => { run.toneSet = bad; });
   }
