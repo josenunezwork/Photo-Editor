@@ -30,6 +30,11 @@ export const ASK_SET_COPY = {
   keepCount: (count: number) => `Keep look on ${countNoun(count, 'photo')}`,
   progress: (done: number, total: number, name?: string) => `${done} of ${total}${name ? `: ${name}` : ''}`,
   summary: (applied: number, skipped: number) => `${countNoun(applied, 'photo')} changed; ${countNoun(skipped, 'photo')} skipped.`,
+  stopping: 'Stopping…',
+  stoppingAfter: (name?: string) => name ? `Finishing ${name}, then stopping…` : 'Stopping…',
+  stoppedSummary: (changed: number, notStarted: number) => `Stopped. ${countNoun(changed, 'photo')} changed; ${notStarted} not started.`,
+  stoppedSavedSummary: (saved: number, changed: number, notStarted: number) =>
+    `Stopped. ${countNoun(saved, 'version')} saved; ${countNoun(changed, 'photo')} kept in tabs; ${notStarted} not started.`,
 };
 
 /** Count first, then the project name; a blank name drops the separator instead of leaving a dangling dot. */
