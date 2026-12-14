@@ -193,7 +193,8 @@ export function ProjectPanel() {
     }
   }, [hydrated, hydrateLibrary]);
 
-  const canAddCurrent = Boolean(actions && activeDocument) && !working;
+  const hasAddableDocument = Boolean(actions && activeDocument);
+  const canAddCurrent = hasAddableDocument && !working;
   // Linkage from the active document back to the project snapshot ref it was
   // opened from (recorded at open time in `handleOpenDocument`). Drives the
   // per-project "Save version" button, which is rendered only on the owning
@@ -471,13 +472,14 @@ export function ProjectPanel() {
                     <FolderKanban aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
                 </Tooltip>
-                <Tooltip content={canAddCurrent ? 'Add the current document' : 'Open a document to add it'} side="left">
+                <Tooltip content={canAddCurrent ? 'Add the current document' : (working ? PROJECT_BUSY_REFUSAL : 'Open a document to add it')} side="left">
                   <button
                     aria-label={refusedProjectControlName('Add current document to ' + project.name, canAddCurrent ? null : (working ? PROJECT_BUSY_REFUSAL : PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL))}
-                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                     data-project-add-document={project.id}
-                    disabled={!canAddCurrent}
-                    onClick={() => void handleAddCurrent(project)}
+                    aria-disabled={(hasAddableDocument && working) || undefined}
+                    disabled={!hasAddableDocument}
+                    onClick={() => { if (!working) void handleAddCurrent(project); }}
                     type="button"
                   >
                     <ImagePlus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -487,10 +489,11 @@ export function ProjectPanel() {
                   <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Save the current document as a new version'} side="left">
                     <button
                       aria-label={refusedProjectControlName('Save a new version of ' + linkedRef.title, working ? PROJECT_BUSY_REFUSAL : null)}
-                      className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                      className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                       data-project-save-version={project.id}
-                      disabled={working || stale}
-                      onClick={event => versionSave.begin(project, linkedRef, event.currentTarget)}
+                      aria-disabled={(working && !stale) || undefined}
+                      disabled={stale}
+                      onClick={event => { if (!working) versionSave.begin(project, linkedRef, event.currentTarget); }}
                       type="button"
                     >
                       <History aria-hidden="true" className="h-3.5 w-3.5" />
@@ -500,10 +503,11 @@ export function ProjectPanel() {
                 <Tooltip content={working ? PROJECT_BUSY_REFUSAL : (project.documents.length === 0 ? PROJECT_NO_DOCUMENTS_REFUSAL : PROJECT_BATCH_EXPORT_COPY.tooltip)} side="left">
                   <button
                     aria-label={refusedProjectControlName(PROJECT_BATCH_EXPORT_COPY.label(project.name), working ? PROJECT_BUSY_REFUSAL : (project.documents.length === 0 ? PROJECT_NO_DOCUMENTS_REFUSAL : null))}
-                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                     data-project-export-all={project.id}
-                    disabled={working || project.documents.length === 0}
-                    onClick={() => void handleExportAll(project)}
+                    aria-disabled={(working && project.documents.length > 0) || undefined}
+                    disabled={project.documents.length === 0}
+                    onClick={() => { if (!working) void handleExportAll(project); }}
                     type="button"
                   >
                     <Download aria-hidden="true" className="h-3.5 w-3.5" />
