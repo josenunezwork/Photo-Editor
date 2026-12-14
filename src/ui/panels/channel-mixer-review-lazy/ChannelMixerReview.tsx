@@ -11,6 +11,7 @@ import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { applyChannelMixerReview, type ChannelMixerApply } from './channelMixerReviewApply';
 import { boundedChannelMixerText, channelMixerDraft, channelMixerNumber, CHANNEL_MIXER_ROWS, readChannelMixerDraft,
+import { ChoiceControl } from '@/ui/primitives/Checkbox';
   resetChannelMixerRow, reviewedChannelMixer, type ChannelMixerDraft, type ChannelMixerOutput } from './channelMixerReviewModel';
 
 export interface ChannelMixerReviewProps {
@@ -100,15 +101,13 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
           <p className="text-[12px] leading-5 text-secondary">{COPY.settingsHelp}</p>
           <p className="text-[12px] leading-5 text-secondary">{COPY.monochromeHelp}</p>
           <form className="space-y-4" onSubmit={(event) => event.preventDefault()} ref={formRef}>
-            <label className="flex min-h-9 flex-wrap items-center gap-2 text-[12px] text-primary">
-              <input className="focus-ring h-4 w-4 accent-accent" defaultChecked={original.monochrome} disabled={!enabled}
-                name="monochrome" onChange={(event) => {
-                  if (!canReplace()) { event.currentTarget.checked = draft.monochrome; return; }
-                  const checked = event.currentTarget.checked;
-                  setDraft((previous) => ({ ...previous, monochrome: checked })); setFeedback('');
-                }} type="checkbox" />{COPY.monochrome}
-              <span className="text-secondary">{COPY.modeOriginal(original.monochrome)}</span>
-            </label>
+            <ChoiceControl defaultChecked={original.monochrome} disabled={!enabled}
+              label={<>{COPY.monochrome} <span className="text-secondary">{COPY.modeOriginal(original.monochrome)}</span></>}
+              name="monochrome" onChange={(event) => {
+                if (!canReplace()) { event.currentTarget.checked = draft.monochrome; return; }
+                const checked = event.currentTarget.checked;
+                setDraft((previous) => ({ ...previous, monochrome: checked })); setFeedback('');
+              }} rowClassName="min-h-9 [@media(pointer:coarse)]:min-h-11" type="checkbox" />
             {CHANNEL_MIXER_ROWS.map((row) => <fieldset className="space-y-3 rounded border border-border p-3" disabled={!enabled} key={row.name}>
               <legend className="px-1 text-[12px] font-medium text-primary">{COPY.outputs[row.name]}</legend>
               {draft.monochrome ? <p className="text-[12px] text-secondary">{row.name === 'red' ? COPY.grayscale : COPY.retained}</p> : null}
