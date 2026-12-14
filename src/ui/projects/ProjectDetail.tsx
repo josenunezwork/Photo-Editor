@@ -162,7 +162,7 @@ import { ProjectTileCullStatus } from './ProjectTileCullStatus';
 import { useProjectTileCullWorkflow } from './useProjectTileCullWorkflow';
 import { useProjectDocumentOpenWorkflow } from './useProjectDocumentOpenWorkflow';
 import { useProjectRenameWorkflow } from './useProjectRenameWorkflow';
-import { ProjectRenameOutcome } from './ProjectRenameDialog';
+import { handRenameFocus, ProjectRenameOutcome } from './ProjectRenameDialog';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
 import { useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
 import { ProjectBatchExportStatus, projectBatchExportStatusShown } from './ProjectBatchExportStatus';
@@ -2925,10 +2925,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onOpenInAsk={openPhotoInAsk} /></Suspense> : null}
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
-        <ProjectRenameOutcome id="project-detail-rename-outcome" workflow={rename} />
+        <ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} workflow={rename} />
         {rename.readOnly && !rename.busy ? <button
           className="focus-ring min-h-[32px] rounded border border-border bg-panel-raised px-3 py-1.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-[44px]"
-          onClick={rename.close} type="button">{PROJECT_RENAME_COPY.close}</button> : null}
+          onClick={event => { handRenameFocus(event.currentTarget, detailTitleRef); rename.close(); }} type="button">{PROJECT_RENAME_COPY.close}</button> : null}
       </div> : null}
 
       {contextOpen ? <section className="mt-3 overflow-hidden rounded border border-border bg-input" data-project-context-section="true" id="project-context-return">
@@ -3281,10 +3281,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                       <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Export this document'} side="top">
                         <button
                           aria-label={refusedProjectControlName(`Export ${ref.title}`, working ? PROJECT_BUSY_REFUSAL : null)}
-                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                          aria-disabled={working || undefined}
+                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                           data-project-doc-export={ref.id}
-                          disabled={working}
-                          onClick={() => void handleExportDocument(ref)}
+                          onClick={() => { if (!working) void handleExportDocument(ref); }}
                           type="button"
                         >
                           <Download aria-hidden="true" className="h-3 w-3" />
@@ -3393,14 +3393,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                             working ? PROJECT_BUSY_REFUSAL : null,
                                           )}
                                           aria-pressed={Boolean(version.pinned)}
-                                          className={`focus-ring inline-flex h-6 w-6 items-center justify-center rounded border transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ${
+                                          className={`focus-ring inline-flex h-6 w-6 items-center justify-center rounded border transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-40 ${
                                             version.pinned
                                               ? 'border-accent bg-accent-surface text-primary hover:bg-accent-surface-strong'
                                               : 'border-transparent text-secondary hover:border-border hover:bg-hover hover:text-primary'
                                           }`}
+                                          aria-disabled={working || undefined}
                                           data-doc-version-pin={version.id}
-                                          disabled={working}
                                           onClick={() => {
+                                            if (working) return;
                                             void setDocumentVersionPinned(project.id, ref.id, version.id, !version.pinned).catch(() => {
                                               actions?.showToast(PROJECT_DETAIL_COPY.pinVersionFailed, 'error');
                                             });
@@ -3413,10 +3414,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                       <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Open a copy in a new tab'} side="top">
                                         <button
                                           aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.openVersionCopy(description), working ? PROJECT_BUSY_REFUSAL : null)}
-                                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                                          aria-disabled={working || undefined}
+                                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                                           data-doc-version-open={version.id}
-                                          disabled={working}
-                                          onClick={() => void handleOpenVersionCopy(ref, version, description)}
+                                          onClick={() => { if (!working) void handleOpenVersionCopy(ref, version, description); }}
                                           type="button"
                                         >
                                           <Copy aria-hidden="true" className="h-3 w-3" />

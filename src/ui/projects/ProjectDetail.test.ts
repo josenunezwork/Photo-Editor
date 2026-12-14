@@ -265,7 +265,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('rename.cancelDraft()');
     expect(PROJECT_DETAIL_SOURCE).toContain('readOnly={rename.readOnly}');
     expect(PROJECT_DETAIL_SOURCE).toContain('value={rename.view?.name ?? project.name}');
-    expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectRenameOutcome id="project-detail-rename-outcome" workflow={rename} />');
+    expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} workflow={rename} />');
   });
 
   it('moves local projects to trash without deleting their Cloud backup', () => {
