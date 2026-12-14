@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e43c4175165cc17e3091cd39e847142ddc1dfce8",
-  "editorRevision": "e43c4175165cc17e3091cd39e847142ddc1dfce8",
+  "qualifiedBase": "d18263915490e505013e66b9d35b09ebdcd9e758",
+  "editorRevision": "d18263915490e505013e66b9d35b09ebdcd9e758",
   "files": [
     {
       "path": "index.html",
@@ -16556,13 +16556,13 @@
     },
     {
       "path": "src/ui/panels/blend-if-review-lazy/BlendIfReview.tsx",
-      "sha256": "1f8daf656c0c01e0e819182227fc983f91f179e44ab65ce2d6a96ed396fa0d91",
-      "bytes": 15004
+      "sha256": "ba3fedbd203e4031bfc1409f238d984ebf8548e4fb7cf9b3f915df231d1b6df0",
+      "bytes": 15824
     },
     {
       "path": "src/ui/panels/blend-if-review-lazy/blendIfReviewCopy.ts",
-      "sha256": "d2442fd88c654e621025dc0f09efcde34c01d2507561ba883c0d62bc106febbb",
-      "bytes": 1610
+      "sha256": "74398bc03643cc337aee9ab1a7d6deb71b0e8f75a7071d7425d0c95fc45db25a",
+      "bytes": 1937
     },
     {
       "path": "src/ui/panels/blend-if-review-lazy/blendIfReviewModel.ts",
@@ -16876,13 +16876,13 @@
     },
     {
       "path": "src/ui/panels/layer-photographic-merge-lazy/LayerPhotographicMergeWorkspace.tsx",
-      "sha256": "f0fb70cb17ef27201d88db3ad6cdd73154f28793057c35f5773c91bf5341cc17",
-      "bytes": 10084
+      "sha256": "77d863f71739c9bfe9a24a5c6e200e6d41975e490ee1b28af9c67cae8a34f09b",
+      "bytes": 11268
     },
     {
       "path": "src/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewCopy.ts",
-      "sha256": "c629986f218b61e490d6ddd5fc9150188bab3f570347696536d4a5a729c5346a",
-      "bytes": 3467
+      "sha256": "c15a398357bccd8fc52b8438ec888dd632f91c78b2989b3caacc75cdb4e51c09",
+      "bytes": 3786
     },
     {
       "path": "src/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewModel.ts",
@@ -16891,13 +16891,13 @@
     },
     {
       "path": "src/ui/panels/layer-style-selection-lazy/LayerStyleSelectionWorkspace.tsx",
-      "sha256": "84b36965dca26538acd765fa6e5019b92902d7aed016a4be3feb93609900002c",
-      "bytes": 12362
+      "sha256": "7f67775055706b32ddbb8fe837cf74b2162dcbc56c285fa09c3e21dee0c1c534",
+      "bytes": 17533
     },
     {
       "path": "src/ui/panels/layer-style-selection-lazy/layerStyleSelectionReviewCopy.ts",
-      "sha256": "366703df6fc0d6f0a2db879272174b75c7d5c43e83ba61acc978c2b59b714ef2",
-      "bytes": 2865
+      "sha256": "ffd4c9432b4d07c582bd4410374820c02606b70072dc0d49cd40e2c9e950eaaf",
+      "bytes": 3359
     },
     {
       "path": "src/ui/panels/layer-style-selection-lazy/layerStyleSelectionReviewModel.ts",
