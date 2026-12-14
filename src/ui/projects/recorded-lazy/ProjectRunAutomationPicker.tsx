@@ -41,7 +41,7 @@ export function StepRailV1<Key extends string>({ label, stages, icons, onGo }: {
   return (
     <ol aria-label={label} className="flex items-start" data-rail="">
       {stages.map((stage, index) => {
-        const Icon = icons[stage.key];
+        const Icon: LucideIcon = icons[stage.key];
         const name = stage.label + ': ' + stage.detail;
         return (
           <li className="relative flex min-w-0 flex-1 justify-center" data-rail-state={stage.state} key={stage.key}>
