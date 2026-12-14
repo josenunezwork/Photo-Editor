@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseSelectOptionWhenReady } from '@/ui/automation/agentRun/chooseSelectOption';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
@@ -54,8 +55,7 @@ describe('collection explicit submission', () => {
       entries.forEach((entry, index) => options.onProgress(entry, index + 1, 2)); return entries;
     });
     panel(sampleStatus);
-    await screen.findByRole('option', { name: /Warm/ });
-    fireEvent.change(screen.getByLabelText(COPY.method), { target: { value: `method:${method.contentDigest}` } });
+    await chooseSelectOptionWhenReady(screen.getByRole('combobox', { name: COPY.method }), /Warm/);
     fireEvent.change(screen.getByLabelText(COPY.files), { target: { files: [new File(['first'], 'first.png', { type: 'image/png' }), new File(['second'], 'second.png', { type: 'image/png' })] } });
     await screen.findByText('private-1.png');
     fireEvent.click(screen.getByLabelText(COPY.visualSharing));
@@ -71,8 +71,7 @@ describe('collection explicit submission', () => {
 
   it('performs sequential local intake without executing, then submits only through the trial gesture', async () => {
     panel();
-    await screen.findByRole('option', { name: /Warm/ });
-    fireEvent.change(screen.getByLabelText(COPY.method), { target: { value: `method:${method.contentDigest}` } });
+    await chooseSelectOptionWhenReady(screen.getByRole('combobox', { name: COPY.method }), /Warm/);
     fireEvent.change(screen.getByLabelText(COPY.files), { target: { files: [new File(['png'], 'private.png', { type: 'image/png' })] } });
     await screen.findByText('private.png');
     expect(mocks.ticket).not.toHaveBeenCalled();
@@ -93,15 +92,14 @@ describe('collection explicit submission', () => {
     mocks.library.mockResolvedValue({ status: 'ready', methods: [{ ...method, definition: { ...method.definition, artifact: { kind: 'composition' } } }], fence: { incarnation: 'project', epoch: 'epoch' } });
     panel();
     expect(await screen.findByText(COPY.noMethods)).toBeTruthy();
-    expect(screen.queryByRole('option', { name: /Warm/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /Warm/ })).toBeNull(); // the list was never opened
     expect(mocks.controller.start).not.toHaveBeenCalled();
   });
 
   it('refuses stale project lifecycle intake before reading selected files', async () => {
     mocks.lifecycle.mockResolvedValue(null as never);
     panel();
-    await screen.findByRole('option', { name: /Warm/ });
-    fireEvent.change(screen.getByLabelText(COPY.method), { target: { value: `method:${method.contentDigest}` } });
+    await chooseSelectOptionWhenReady(screen.getByRole('combobox', { name: COPY.method }), /Warm/);
     fireEvent.change(screen.getByLabelText(COPY.files), { target: { files: [new File(['png'], 'private.png', { type: 'image/png' })] } });
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(mocks.census).not.toHaveBeenCalled();

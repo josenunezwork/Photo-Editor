@@ -1,4 +1,5 @@
 import { CollectionEditionPanel } from './CollectionEditionPanel';
+import { Select } from '@/ui/primitives/Select';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { useCollectionRevision } from './useCollectionRevision';
 import { COLLECTION_EDITION_COPY as EDITION_COPY } from './collectionEditionCopy';
@@ -77,6 +78,7 @@ interface Props {
 }
 
 /** One collection retains browser-only sources and explicit delivery authority through separate checked ports. */
+const NONE = '__none__';
 export function CollectionTask({ initialGoal, initialStatus, initialProjectId, projects, pairingAddress, onClose, inactive = false, methodLibraryRefreshToken = 0, actions, onDevelopMethod, onEditIndividually, onReviseVersion, collectionHistoryRefreshToken = 0 }: Readonly<Props>) {
   const fileMeaningId = useId();
   const inactiveRef = useRef(inactive); inactiveRef.current = inactive;
@@ -563,8 +565,12 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
       {notice ? <p role="status" className="text-secondary">{notice}</p> : null}
       {error ? <p role="alert" className="rounded border border-warn-border bg-warn-surface p-2">{error}</p> : null}
       {!snapshot ? <>
-        <label className="grid gap-1">{COPY.project}<select className="focus-ring min-h-11 rounded border border-control bg-input px-2" value={projectId} disabled={locked} onChange={event => { if (!inactiveRef.current) { individual.invalidate(); learning.invalidate(); setProjectId(event.target.value); } }}><option value="">{COPY.noProject}</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-        <label className="grid gap-1">{COPY.method}<select className="focus-ring min-h-11 rounded border border-control bg-input px-2" value={methodKey} disabled={locked} onChange={event => { if (inactiveRef.current) return; setValues({}); const selected = methods.find(item => `${item.methodId}:${item.contentDigest}` === event.target.value); if (!selected || !isCollectionReferenceMethod(selected)) releaseReference(); setSampleTrial(false); setNumericRepair(false); setMethodKey(event.target.value); }}><option value="">{COPY.noMethod}</option>{compatibleMethods.map(item => <option key={`${item.methodId}:${item.contentDigest}`} disabled={!isCollectionMethodEligible(item, status)} value={`${item.methodId}:${item.contentDigest}`}>{item.definition.name} · {item.version}</option>)}</select></label>
+        <div className="grid gap-1">{COPY.project}<Select label={COPY.project} className="min-h-11" value={projectId || NONE} disabled={locked}
+          options={[{ value: NONE, label: COPY.noProject }, ...projects.map(project => ({ value: project.id, label: project.name }))]}
+          onChange={next => { if (!inactiveRef.current) { individual.invalidate(); learning.invalidate(); setProjectId(next === NONE ? '' : next); } }} /></div>
+        <div className="grid gap-1">{COPY.method}<Select label={COPY.method} className="min-h-11" value={methodKey || NONE} disabled={locked}
+          options={[{ value: NONE, label: COPY.noMethod }, ...compatibleMethods.map(item => ({ value: `${item.methodId}:${item.contentDigest}`, label: `${item.definition.name} · ${item.version}`, disabled: !isCollectionMethodEligible(item, status) }))]}
+          onChange={next => { if (inactiveRef.current) return; const key = next === NONE ? '' : next; setValues({}); const selected = methods.find(item => `${item.methodId}:${item.contentDigest}` === key); if (!selected || !isCollectionReferenceMethod(selected)) releaseReference(); setSampleTrial(false); setNumericRepair(false); setMethodKey(key); }} /></div>
         {projectId && compatibleMethods.length === 0 ? <p className="text-secondary">{COPY.noMethods}</p> : compatibleMethods.length > 0 && !compatibleMethods.some(item => isCollectionMethodEligible(item, status)) ? <p className="text-secondary">{COPY.methodWorkerUnavailable}</p> : null}
         {method ? <CollectionMethodSettings method={method} values={values} disabled={locked} onChange={(name, value) => { if (!inactiveRef.current) setValues(previous => ({ ...previous, [name]: value })); }} /> : null}
         <label className="grid gap-1">{COPY.files}<input aria-label={COPY.files} aria-describedby={fileMeaningId} type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={locked || !projectId} onChange={event => void chooseFiles(event)} /><span id={fileMeaningId} className="text-secondary">{COPY.fileMeaning}</span></label>
