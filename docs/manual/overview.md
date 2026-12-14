@@ -64,7 +64,7 @@ afterwards.
    canvas. A profile with no projects yet opens on **Start**; a profile that already has projects
    opens on **Projects**.
 2. **Get an image on screen.** **Start** leads with **Import Folder as Project…**, which makes a
-   project from a folder of photos, and **Try a Sample Project**, which draws six product photos on
+   project from a folder of photos, and **Try Sample Photos**, which draws six product photos on
    this device and makes them into a project. Below them sit **Open File**, **Import from Photos…**
    (desktop app only), **New Project**, **Paste Image** and **New Canvas** (choose size, DPI, and
    fill). Drop one photo anywhere on Start to open it, or several to start a project. To look around

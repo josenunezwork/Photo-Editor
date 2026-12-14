@@ -20,12 +20,12 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
 describe('Try a sample project', () => {
-  it('says it makes a project, not that it opens a photo', () => {
+  it('shows the same words as its accessible name', () => {
     render(<TooltipProvider><HubSampleProject beforeRequest={vi.fn()} /></TooltipProvider>);
     const button = screen.getByRole('button', { name: FIRST_RUN_COPY.trySamples });
-    expect(button.getAttribute('aria-label')).toContain('Project');
-    expect(FIRST_RUN_COPY.trySamplesBusy).toContain('Project');
-    expect(FIRST_RUN_COPY.trySamples).not.toMatch(/Sample Photos/);
+    expect(button.getAttribute('aria-label')).toBe(FIRST_RUN_COPY.trySamples);
+    expect(button.textContent).toBe(FIRST_RUN_COPY.trySamples);
+    expect(FIRST_RUN_COPY.trySamples).toBe('Try Sample Photos');
   });
 
   it('makes a project from the drawn sample photos through the ordinary drop path', async () => {
