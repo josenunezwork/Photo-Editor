@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectMethodScope } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
-import { loadFixes } from '@/ui/projects/projectMethodFixes';
+import { clearFix, loadFixes, recordFix } from '@/ui/projects/projectMethodFixes';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMethodGroupDecisionCopy';
@@ -110,5 +110,62 @@ describe('Undo alert after a later group decision', () => {
     await confirm(1);
     expect(screen.queryByText(DECISION_COPY.storage)).toBeNull();
     expect(screen.queryByText(DECISION_COPY.undoChanged)).toBeNull();
+  });
+});
+
+describe('a Take back failure belongs to that one fix', () => {
+  const makeProject = (tileA: string): LibraryProject => ({
+    id: 'shop', name: 'Catalogue', createdAt: 1, updatedAt: 1,
+    documents: ['a', 'b'].map(id => ({
+      id, title: `Photo ${id}`, width: 1000, height: 1000, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: id === 'a' ? tileA : `tile-${id}-edited` },
+    })),
+  });
+  const stale = (ordinal: number, id: string): ProjectMethodResultRow =>
+    ({ ordinal, documentRefId: id, state: 'stale', reason: 'This photo changed after the look read it.', recordedHead: head(id) });
+  const fixedRow = (id: string) => document.querySelector(`[data-project-method-fixed-photo="${id}"]`) as HTMLElement | null;
+  /** Keeps photo a, then fails to take it back because storage refuses the write. */
+  const keepThenFailTakeBack = () => {
+    act(() => { fireEvent.click(screen.getAllByRole('button', { name: EDITED_COPY.keepMyEdit })[0]!); });
+    const setItem = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    act(() => { fireEvent.click(within(fixedRow('a')!).getByRole('button', { name: EDITED_COPY.takeBack })); });
+    expect(within(fixedRow('a')!).getByRole('status').textContent).toBe(EDITED_COPY.takeBackFailed);
+    setItem.mockRestore();
+  };
+
+  it('does not follow the photo when it is edited again and kept again', () => {
+    const base: ProjectMethodNeedCheckGroupsProps = {
+      jobId: 'job-1', project: makeProject('tile-a-edited-1'), rows: [stale(0, 'a'), stale(1, 'b')], terminal: true, busy: false, connected: false,
+    };
+    const view = render(<ProjectMethodNeedCheckGroups {...base} />);
+    keepThenFailTakeBack();
+    view.rerender(<ProjectMethodNeedCheckGroups {...base} project={makeProject('tile-a-edited-2')} />);
+    expect(fixedRow('a')).toBeNull();
+    act(() => { fireEvent.click(screen.getAllByRole('button', { name: EDITED_COPY.keepMyEdit })[0]!); });
+    expect(fixedRow('a')).toBeTruthy();
+    expect(within(fixedRow('a')!).queryByRole('status')).toBeNull();
+  });
+
+  it('does not show on the same ordinal of another run', () => {
+    const project = makeProject('tile-a-edited');
+    const rows = [stale(0, 'a')];
+    expect(recordFix(identity, {
+      jobId: 'job-2', ordinal: 0, kind: 'by-hand',
+      recordedHead: { tileDocumentId: 'tile-a', revisionAtAdd: null, versionCount: 0 },
+    }, project.documents[0]!)).toBe(true);
+    const view = render(<ProjectMethodNeedCheckGroups jobId="job-1" project={project} rows={rows} terminal busy={false} connected={false} />);
+    keepThenFailTakeBack();
+    view.rerender(<ProjectMethodNeedCheckGroups jobId="job-2" project={project} rows={rows} terminal busy={false} connected={false} />);
+    expect(fixedRow('a')).toBeTruthy();
+    expect(within(fixedRow('a')!).queryByRole('status')).toBeNull();
+  });
+
+  it('does not come back after the fix is cleared elsewhere and the photo is kept again', () => {
+    render(<ProjectMethodNeedCheckGroups jobId="job-1" project={makeProject('tile-a-edited')} rows={[stale(0, 'a')]} terminal busy={false} connected={false} />);
+    keepThenFailTakeBack();
+    act(() => { expect(clearFix(identity, 'job-1', 0)).toBe(true); });
+    expect(fixedRow('a')).toBeNull();
+    act(() => { fireEvent.click(screen.getByRole('button', { name: EDITED_COPY.keepMyEdit })); });
+    expect(within(fixedRow('a')!).queryByRole('status')).toBeNull();
   });
 });
