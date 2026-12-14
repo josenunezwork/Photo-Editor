@@ -472,6 +472,48 @@ describe('layer rows inside a group the compositor skips', () => {
   });
 });
 
+describe('adjustment row words', () => {
+  function node(type: AdjustmentNode['type'], enabled = true): AdjustmentNode {
+    return { enabled, id: type + String(enabled), params: {}, type };
+  }
+
+  it('names the adjustment instead of "Adjustment · 1 fx"', () => {
+    const levels = createAdjustmentLayer({ effects: [node('levels')], height: 10, name: 'Look', width: 10 });
+
+    expect(layerRowMetaText(levels, undefined, { omitDefaults: true })).toBe('Levels');
+  });
+
+  it('counts further enabled nodes and says when every node is off', () => {
+    const stacked = createAdjustmentLayer({ effects: [node('levels'), node('curves'), node('vibrance', false)], height: 10, name: 'Look', width: 10 });
+    const off = createAdjustmentLayer({ effects: [node('levels', false), node('curves', false)], height: 10, name: 'Look', width: 10 });
+    const firstOff = createAdjustmentLayer({ effects: [node('levels', false), node('curves')], height: 10, name: 'Look', width: 10 });
+
+    expect(layerRowMetaText(stacked, undefined, { omitDefaults: true })).toBe('Levels + 1');
+    expect(layerRowMetaText(off, undefined, { omitDefaults: true })).toBe('Levels off');
+    expect(layerRowMetaText(firstOff, undefined, { omitDefaults: true })).toBe('Curves');
+  });
+
+  it('keeps scope and opacity tokens after the name', () => {
+    const scoped = createAdjustmentLayer({ effects: [node('levels')], height: 10, name: 'Look', opacity: 0.5, width: 10 });
+    scoped.adjustmentScope = 'group';
+
+    expect(layerRowMetaText(scoped, undefined, { omitDefaults: true })).toBe('Levels · Parent group · 50%');
+  });
+
+  it('falls back to Adjustment for an unknown op', () => {
+    const unknown = createAdjustmentLayer({ effects: [{ enabled: true, id: 'x', params: {}, type: 'not-an-op' as AdjustmentNode['type'] }], height: 10, name: 'Look', width: 10 });
+
+    expect(layerRowMetaText(unknown, undefined, { omitDefaults: true })).toBe('Adjustment · 1 fx');
+  });
+
+  it('leaves the tooltip and type label on the full wording', () => {
+    const levels = createAdjustmentLayer({ effects: [node('levels')], height: 10, name: 'Look', width: 10 });
+
+    expect(layerTypeLabel(levels)).toBe('Adjustment layer');
+    expect(layerRowMetaText(levels)).toBe('Adjustment · 100% · Normal · 1 fx');
+  });
+});
+
 describe('activeLayerStatusCopyText', () => {
   it('returns a compact no-layer handoff string', () => {
     expect(activeLayerStatusCopyText(null)).toBe('No active layer');
@@ -782,13 +824,33 @@ describe('layer row action metadata', () => {
 
   it('describes mask selection and Shift-click mask toggling', () => {
     expect(layerMaskActionMeta({ maskEnabled: true, name: 'Portrait' }, false)).toEqual({
-      ariaLabel: 'Select layer mask for Portrait. Shift-click to disable mask.',
-      tooltip: 'Edit mask for Portrait (Shift-click: disable mask)',
+      ariaLabel: 'Select layer mask for Portrait. Shift-click to disable mask, Option-click to view it alone, ⌘-click to load it as a selection.',
+      tooltip: 'Edit mask for Portrait (Shift-click: disable mask · Option-click: view alone · ⌘-click: select)',
     });
     expect(layerMaskActionMeta({ maskEnabled: false, name: 'Portrait' }, true)).toEqual({
-      ariaLabel: 'Layer mask selected for Portrait. Shift-click to enable mask.',
-      tooltip: 'Editing mask for Portrait (Shift-click: enable mask)',
+      ariaLabel: 'Layer mask selected for Portrait. Shift-click to enable mask, Option-click to view it alone, ⌘-click to load it as a selection.',
+      tooltip: 'Editing mask for Portrait (Shift-click: enable mask · Option-click: view alone · ⌘-click: select)',
     });
+  });
+});
+
+describe('row modifier words follow the platform', () => {
+  it('spells the eye gesture Alt on Windows and Option on a Mac', () => {
+    expect(layerVisibilityActionMeta({ name: 'Retouch', visible: true }, { platform: 'Win32' })).toEqual({
+      ariaLabel: 'Hide layer Retouch. Alt-click to show only this layer.',
+      tooltip: 'Hide Retouch (Alt-click: show only this layer)',
+    });
+    expect(layerVisibilityActionMeta({ name: 'Retouch', visible: true }, { platform: 'MacIntel' }).tooltip)
+      .toBe('Hide Retouch (Option-click: show only this layer)');
+  });
+
+  it('names Alt-click and Ctrl-click on the mask thumbnail', () => {
+    expect(layerMaskActionMeta({ maskEnabled: true, name: 'Portrait' }, false, 'Win32')).toEqual({
+      ariaLabel: 'Select layer mask for Portrait. Shift-click to disable mask, Alt-click to view it alone, Ctrl-click to load it as a selection.',
+      tooltip: 'Edit mask for Portrait (Shift-click: disable mask · Alt-click: view alone · Ctrl-click: select)',
+    });
+    expect(layerMaskActionMeta({ maskEnabled: false, name: 'Portrait' }, true, 'MacIntel').tooltip)
+      .toBe('Editing mask for Portrait (Shift-click: enable mask · Option-click: view alone · ⌘-click: select)');
   });
 });
 

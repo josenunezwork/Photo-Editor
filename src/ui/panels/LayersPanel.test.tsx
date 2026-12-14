@@ -1,6 +1,8 @@
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import { LAYER_MASK_APPLY_LOCKED_REASON, LAYER_MASK_TARGET_COPY } from '@/lib/layer/layerMaskActions';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { primaryKeyName } from '@/lib/layer/layerMeta';
+import { altKeyName } from '@/lib/shell/shortcutLabels';
 // @vitest-environment jsdom
 import { useEffect, type ReactNode } from 'react';
 
@@ -1074,20 +1076,20 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'layer', layerId: base.id });
 
     const maskButton = within(row('Hero Glow')).getByRole('button', {
-      name: 'Select layer mask for Hero Glow. Shift-click to enable mask.',
+      name: 'Select layer mask for Hero Glow. Shift-click to enable mask, ' + altKeyName() + '-click to view it alone, ' + primaryKeyName() + '-click to load it as a selection.',
     });
     await user.click(maskButton);
     expect(useEditorStore.getState().activeLayerId).toBe(hero.id);
     expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'mask', layerId: hero.id });
 
     const activeMaskButton = within(row('Hero Glow')).getByRole('button', {
-      name: 'Layer mask selected for Hero Glow. Shift-click to enable mask.',
+      name: 'Layer mask selected for Hero Glow. Shift-click to enable mask, ' + altKeyName() + '-click to view it alone, ' + primaryKeyName() + '-click to load it as a selection.',
     });
     fireEvent.click(activeMaskButton, { shiftKey: true });
     expect(layerById(hero.id).maskEnabled).toBe(true);
     expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'mask', layerId: hero.id });
     expect(within(row('Hero Glow')).getByRole('button', {
-      name: 'Layer mask selected for Hero Glow. Shift-click to disable mask.',
+      name: 'Layer mask selected for Hero Glow. Shift-click to disable mask, ' + altKeyName() + '-click to view it alone, ' + primaryKeyName() + '-click to load it as a selection.',
     })).toBeTruthy();
   });
 });
@@ -2021,7 +2023,7 @@ describe('LayersPanel rows inside a group the compositor skips', () => {
     const eye = within(childRow).getByRole('button', { name: /^Hide layer Group Child/ });
 
     expect(eye.getAttribute('aria-label')).toBe(
-      'Hide layer Group Child. Option-click to show only this layer. Group Retouch Group is off, so Group Child is not on the canvas.',
+      'Hide layer Group Child. ' + altKeyName() + '-click to show only this layer. Group Retouch Group is off, so Group Child is not on the canvas.',
     );
     // State reaches the glyph, never the sentence: `--text-muted` clears 3:1 for
     // an icon and stays under the 4.5:1 a label would need.
@@ -2051,7 +2053,7 @@ describe('LayersPanel rows inside a group the compositor skips', () => {
     renderPanel();
 
     const unblocked = within(row('Group Child')).getByRole('button', { name: /^Hide layer Group Child/ });
-    expect(unblocked.getAttribute('aria-label')).toBe('Hide layer Group Child. Option-click to show only this layer.');
+    expect(unblocked.getAttribute('aria-label')).toBe('Hide layer Group Child. ' + altKeyName() + '-click to show only this layer.');
     expect(unblocked.className).toContain('text-secondary');
     expect(within(row('Group Child')).getByText('75% · Screen')).toBeTruthy();
 
@@ -2062,7 +2064,7 @@ describe('LayersPanel rows inside a group the compositor skips', () => {
 
     // A closed eye already reads as “not on the canvas”; only an open one lies.
     const shut = within(row('Group Child')).getByRole('button', { name: /^Show layer Group Child/ });
-    expect(shut.getAttribute('aria-label')).toBe('Show layer Group Child. Option-click to show only this layer.');
+    expect(shut.getAttribute('aria-label')).toBe('Show layer Group Child. ' + altKeyName() + '-click to show only this layer.');
     expect(shut.className).toContain('text-secondary');
   });
 });

@@ -9,6 +9,8 @@ import { isSmartObjectLayer, type Layer, type LayerColorLabel } from '@/model/La
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { joinCopyList } from './layerCopyList';
+import { getOpDefinition, hasOp } from '@/engine/ops/registry';
+import { altKeyName, currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
 const colorLabelNames: Record<LayerColorLabel, string> = {
   none: 'None',
@@ -283,6 +285,29 @@ function effectsText(layer: Pick<LayerMeta, 'effects'>): string | null {
   return enabledCount === 1 ? '1 fx' : enabledCount.toString() + ' fx';
 }
 
+/**
+ * The adjustment a row's one truncating line should name: the first enabled
+ * node's label, "+ n" for further enabled nodes, or "<first> off" when every
+ * node is off. Null when the layer has no nodes, or names an op this build does
+ * not know, so the caller keeps the generic "Adjustment · n fx" wording.
+ */
+function adjustmentRowName(layer: Pick<LayerMeta, 'effects'>): string | null {
+  const nodes = layer.effects;
+
+  if (nodes.length === 0 || !nodes.every((node) => hasOp(node.type))) {
+    return null;
+  }
+
+  const enabled = nodes.filter((node) => node.enabled);
+
+  if (enabled.length === 0) {
+    return getOpDefinition(nodes[0]!.type).label + ' off';
+  }
+
+  const label = getOpDefinition(enabled[0]!.type).label;
+  return enabled.length === 1 ? label : label + ' + ' + (enabled.length - 1).toString();
+}
+
 function stylesText(layer: Pick<LayerMeta, 'styles'>): string | null {
   if (layer.styles.length === 0) {
     return null;
@@ -369,7 +394,9 @@ export function layerRowMetaText(
     }
 
     if (layer.type === 'adjustment') {
-      parts.push('Adjustment');
+      // The row names which adjustment it is; dialogs, the tooltip and the
+      // status bar's type label keep "Adjustment layer".
+      parts.push((omitDefaults ? adjustmentRowName(layer) : null) ?? 'Adjustment');
 
       if (layer.adjustmentScope === 'group') {
         parts.push('Parent group');
@@ -401,7 +428,9 @@ export function layerRowMetaText(
     parts.push(layer.maskEnabled ? 'Mask' : 'Mask off');
   }
 
-  const effectSummary = effectsText(layer);
+  // A named adjustment row already says what its nodes are and how many.
+  const namedAdjustment = omitDefaults && layer.type === 'adjustment' && adjustmentRowName(layer) !== null;
+  const effectSummary = namedAdjustment ? null : effectsText(layer);
   if (effectSummary) {
     parts.push(effectSummary);
   }
@@ -539,6 +568,8 @@ export interface LayerVisibilityActionOptions {
    * the clause, so the eye's own state stays the caller's judgement.
    */
   blockedByGroupName?: string | null;
+  /** Platform string for the modifier word; defaults to the running browser. */
+  platform?: string;
 }
 
 export function layerVisibilityActionMeta(
@@ -546,8 +577,9 @@ export function layerVisibilityActionMeta(
   options?: LayerVisibilityActionOptions,
 ): LayerRowActionMeta {
   const action = layer.visible ? 'Hide' : 'Show';
-  const ariaLabel = action + ' layer ' + layer.name + '. Option-click to show only this layer.';
-  const tooltip = action + ' ' + layer.name + ' (Option-click: show only this layer)';
+  const alt = altKeyName(options?.platform);
+  const ariaLabel = action + ' layer ' + layer.name + '. ' + alt + '-click to show only this layer.';
+  const tooltip = action + ' ' + layer.name + ' (' + alt + '-click: show only this layer)';
   const blockedByGroupName = options?.blockedByGroupName;
 
   if (!blockedByGroupName) {
@@ -627,12 +659,21 @@ export function layerTargetActionMeta(layer: LayerTargetMeta, active: boolean): 
   };
 }
 
-export function layerMaskActionMeta(layer: LayerMaskTargetMeta, active: boolean): LayerRowActionMeta {
+/** The primary modifier as a Mac keyboard prints it (⌘), or Ctrl elsewhere. */
+export function primaryKeyName(platform = currentPlatformLabel()): string {
+  return shortcutPlatform(platform) === 'mac' ? '⌘' : 'Ctrl';
+}
+
+export function layerMaskActionMeta(layer: LayerMaskTargetMeta, active: boolean, platform = currentPlatformLabel()): LayerRowActionMeta {
   const shiftAction = layer.maskEnabled ? 'disable mask' : 'enable mask';
+  const alt = altKeyName(platform);
+  const primary = primaryKeyName(platform);
 
   return {
-    ariaLabel: (active ? 'Layer mask selected for ' : 'Select layer mask for ') + layer.name + '. Shift-click to ' + shiftAction + '.',
-    tooltip: (active ? 'Editing mask for ' : 'Edit mask for ') + layer.name + ' (Shift-click: ' + shiftAction + ')',
+    ariaLabel: (active ? 'Layer mask selected for ' : 'Select layer mask for ') + layer.name + '. Shift-click to ' + shiftAction
+      + ', ' + alt + '-click to view it alone, ' + primary + '-click to load it as a selection.',
+    tooltip: (active ? 'Editing mask for ' : 'Edit mask for ') + layer.name + ' (Shift-click: ' + shiftAction
+      + ' · ' + alt + '-click: view alone · ' + primary + '-click: select)',
   };
 }
 
