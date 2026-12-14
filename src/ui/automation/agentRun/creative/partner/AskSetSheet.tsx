@@ -10,7 +10,7 @@ import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { openAskSetProjectPhoto } from './askSetProject';
 import { initialAskSetScope } from './askSetProjectScope';
 import type { SnapshotFidelity } from '@/lib/library/types';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -20,6 +20,9 @@ import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
 import { applyAskSet, reconcileAskSetSelection, type AskSetMode, type AskSetOutcome, type AskSetTarget, type KeptAskLook } from './askSetLook';
 import { saveAskSetRecipe } from './askSetRecipe';
+
+/** Shown on a photo with no preview: it is never ticked, counted or run. */
+export const ASK_SET_LEFT_OUT = 'Preview failed, so this photo is left out.';
 
 export interface AskSetSheetProps {
   readonly look: KeptAskLook;
@@ -48,6 +51,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const [recipeName, setRecipeName] = useState(look.name);
   const [savedRecipeId, setSavedRecipeId] = useState<string | null>(null);
   const [recipeMessage, setRecipeMessage] = useState<string | null>(null);
+  const leftOutId = useId();
   const picker = useRef<HTMLInputElement>(null);
   const run = useRef<AbortController | null>(null);
   const actionsRef = useRef(actions);
@@ -93,7 +97,8 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           prepared.push(target); setTargets([...prepared]);
           await new Promise<void>(resolve => setTimeout(resolve, 0));
         }
-        const ids = prepared.map(item => item.id);
+        // Only previewed photos can be kept, so only they are ticked or remembered as seen.
+        const ids = prepared.filter(item => item.preview).map(item => item.id);
         const known = knownTargets.current;
         knownTargets.current = new Set(ids);
         setSelected(current => reconcileAskSetSelection(ids, known, current));
@@ -114,7 +119,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
     run.current = controller;
     const sourceTab = useDocumentTabsStore.getState().activeTabId;
     try {
-      const result = await applyAskSet(look, targets.filter(item => selected.has(item.id)), controller.signal, {
+      const result = await applyAskSet(look, keepTargets, controller.signal, {
         switchTo: async id => {
           if (!useDocumentTabsStore.getState().tabs.some(tab => tab.id === id)) throw new Error(COPY.missing);
           await actionsRef.current.switchDocumentTab(id);
@@ -181,7 +186,9 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       setFileFailures(current => [...current, ...failed]); setScope('tabs'); setRefresh(value => value + 1);
     } finally { busyRef.current = false; setAdding(false); }
   };
-  const previewCount = targets.filter(item => selected.has(item.id) && item.preview).length;
+  // One set drives the button count, the run and the progress denominator.
+  const keepTargets = targets.filter(item => selected.has(item.id) && item.preview);
+  const previewCount = keepTargets.length;
   const applied = outcomes?.filter(item => item.applied).length ?? 0;
   const skipped = outcomes?.filter(item => !item.applied) ?? [];
   const saved = outcomes?.filter(item => item.saved).length ?? 0;
@@ -189,7 +196,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const failures = outcomes?.filter(item => item.reason && !item.storageFull) ?? [];
   return <Dialog open title={COPY.title} description={COPY.description} onOpenChange={open => { if (!open && !busyRef.current) onClose(); }} dismissable={!running && !adding && !preparing}
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
-      <p role="status" className="mr-auto text-[12px] text-secondary">{running ? COPY.progress(processing?.index ?? 0, selected.size, processing?.name)
+      <p role="status" className="mr-auto text-[12px] text-secondary">{running ? COPY.progress(processing?.index ?? 0, previewCount, processing?.name)
         : outcomes ? scope === 'tabs' ? COPY.summary(applied, skipped.length) : COPY.savedSummary(saved, applied, skipped.length) : !ready ? COPY.preparing : COPY.reviewCount(previewCount, targets.length)}</p>
       {running ? <button className={ASK_CONTROL_CLASS} onClick={() => run.current?.abort()}>{COPY.stop}</button>
         : outcomes ? <button className={ASK_CONTROL_CLASS} onClick={onClose}>{COPY.close}</button>
@@ -225,14 +232,16 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       </label>
       <p className="text-[12px] text-secondary">{mode === 'same' ? `${COPY.same}: ${COPY.sameMeaning}` : COPY.matchMeaning}</p>
       <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
-        {targets.map(target => <label key={target.id} className="grid min-w-0 gap-1 text-[12px]">
+        {targets.map((target, index) => <label key={target.id} className="grid min-w-0 gap-1 text-[12px]">
           <span className="relative aspect-square overflow-hidden rounded border border-border bg-canvas">
             {target.preview ? <img alt="" src={target.preview.url} className="h-full w-full object-contain" /> : null}
-            <input type="checkbox" aria-label={target.name} checked={selected.has(target.id)} disabled={running || adding || preparing || !!outcomes}
+            <input type="checkbox" aria-label={target.name} checked={!!target.preview && selected.has(target.id)} disabled={!target.preview || running || adding || preparing || !!outcomes}
+              aria-describedby={target.preview ? undefined : `${leftOutId}-${index}`}
               className="absolute left-1 top-1" onChange={event => setSelected(current => { const next = new Set(current); if (event.target.checked) next.add(target.id); else next.delete(target.id); return next; })} />
           </span>
           <span className="break-words [overflow-wrap:anywhere]" title={target.name}>{target.name}</span>
           {target.reason ? <span className="text-secondary">{target.reason}</span> : null}
+          {target.preview ? null : <span id={`${leftOutId}-${index}`} className="text-secondary">{ASK_SET_LEFT_OUT}</span>}
         </label>)}
       </div>
       {!targets.length ? <p className="text-[12px] text-secondary">{COPY.empty}</p> : null}
