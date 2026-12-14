@@ -121,13 +121,10 @@ photos, run it on hundreds of photos on the device, review the results, then exp
   before **Keep All Ready**. **Undo the N That Differ** undoes the kept ones through each photo's own
   Undo, and **Stop** ends it after the photo in progress.
 
-<img src="./docs/readme/record-automation.gif" alt="A two-mugs photo: Record, a box on one mug with more vibrance, Stop; the Automation sheet maps “skip photos with people” to a hold rule; Ask a model to check these steps sends the steps to Claude Haiku, which suggests the whole photo, and Use this applies it; the steps are tried on three photos; after Save, Run Automation… on a project approves three samples and checks the rest: two product photos ready, two photos of people held for review" width="800" />
+<img src="./docs/readme/clip-review-differ.gif" alt="The Sample Photos project of six product photos: Use This Look on All 6 is clicked and each tile goes from Working to Ready in turn. Review opens, Storefront Grid and Most Different First are turned on, the gift box and the mug move to the front with the lines “Has no shadow, unlike the rest” and “Shadow falls a different way from the rest”, and one press of Hold the 2 That Differ puts both on hold" width="800" />
 
-*Record an edit once, steer it in plain words, try it on three photos, then run it on a project: products come back ready and photos of people are held for review.*
+*Run a look on the sample photos, then let review find the two results that do not match the rest and hold both in one press.*
 
-  <img src="./docs/readme/clip-review-differ.gif" alt="The Sample Photos project of six product photos: Use This Look on All 6 is clicked and each tile goes from Working to Ready in turn. Review opens, Storefront Grid and Most Different First are turned on, the gift box and the mug move to the front with the lines “Has no shadow, unlike the rest” and “Shadow falls a different way from the rest”, and one press of Hold the 2 That Differ puts both on hold" width="800" />
-
-  *Run a look on the sample photos, then let review find the two results that do not match the rest and hold both in one press.*
 - With the image engine connected, **Teach a Step** lets the engine write an extra on-device step
   from labelled examples. Some photos are held back as an unseen test and are never sent to the
   engine.
@@ -140,13 +137,39 @@ requests:
 | `npm run catalogue:release -- --in DIR --out DIR` | One-command release: prepare every photo, run the method on the photos held for review, and write a report. Rerun the same command to resume. |
 | `npm run catalogue:prepare` | Prepare staged images, a listing manifest and an exception list from listings, local images and one presentation spec. |
 | `npm run method -- create` / `run` | Create a saved look file, or apply one to a folder of photos. |
+| `npm run automation:run -- --automation FILE --in DIR --out DIR` | Repeat a recorded automation saved to a file on a folder of photos. Steps that add text or layers are held for the app. |
 | `npm run catalogue:consistency` | Measure a folder and write a consistency report and contact sheet. |
 | `npm run catalogue:fix` | Write corrected candidates from a consistency report. |
 | `npm run catalogue:tone` | Apply an explicit tone policy to a folder. |
 
 Originals are never changed. See [Prepare a catalogue](./docs/manual/catalogue.md),
-[Compare and normalize a catalogue](./docs/manual/catalogue-consistency.md) and
-[Apply a saved look from the command line](./docs/manual/saved-look-cli.md).
+[Compare and normalize a catalogue](./docs/manual/catalogue-consistency.md),
+[Apply a saved look from the command line](./docs/manual/saved-look-cli.md) and
+[Repeat a recorded automation on a folder](./docs/manual/automations.md).
+
+### Recorded automations: record an edit once, repeat it
+
+<img src="./docs/readme/record-automation.gif" alt="A two-mugs photo: Record, a box on one mug with more vibrance, Stop; the Automation sheet maps “skip photos with people” to a hold rule; Ask a model to check these steps sends the steps to Claude Haiku, which suggests the whole photo, and Use this applies it; the steps are tried on three photos; after Save, Run Automation… on a project approves three samples and checks the rest: two product photos ready, two photos of people held for review" width="800" />
+
+*Record an edit once, steer it in plain words, try it on three photos, then run it on a project: products come back ready and photos of people are held for review.*
+
+- Press **Record** in the History panel, edit the photo, then **Stop**. The **Automation** sheet lists
+  each step and where it goes on a photo. A change that cannot be repeated yet is marked
+  *not recorded* and left out.
+- **Guide it** in plain words, for example "skip photos with people". A phrase the app cannot read is
+  marked *Not understood* and ignored; **Ask a model to understand these** sends only those phrases
+  and the list of rules the app knows, never the photo.
+- **Ask a model to check these steps** looks at where each step goes and may suggest another place.
+  A step that could go more than one way can be decided the same way. A card says who receives what
+  before you send, nothing changes until you click **Use this**, and you can save without sending.
+- **Try on 3 photos** shows a before and after for each photo and a reason for any step that does
+  not fit. Nothing is saved.
+- **Save as Automation**, or **Save to File…** to use it from the command line.
+- In a project, **⋯ › Run Automation…** runs it on the whole project or a selection on this device.
+  Some automations first ask you to approve up to three sample photos. Photos that need a look, such
+  as a photo with a person when the automation skips people, are held and grouped by reason.
+  **Export all ready** writes the ready copies to a folder or a zip; held photos are never exported,
+  and nothing is saved until you export.
 
 ### Ask and the image engine
 
@@ -207,8 +230,10 @@ browser it adds:
   read in place. Keep, Undo and versions never write into that folder; an edit is kept inside the app,
   and Undo goes back to the file in the folder;
 - **Import from Photos…**, which copies the photos you pick from the Photos library into a project;
-- starting the local image engine for you, and running SAM 3.1 selections on the Mac GPU, once a
-  `desktop.json` file points at them;
+- the local image engine packaged inside the app, started with **Start Engine**;
+- running SAM 3.1 selections on the Mac GPU, once a `desktop.json` file points at the model;
+- **Watch Folder…** on a project page: new photos dropped into a folder you choose are added to the
+  project and get a saved Look, and kept results are saved into a folder inside it;
 - scheduling a saved Look to run on a project at a chosen time, with run progress on the Dock icon
   and a notice when the run finishes.
 
