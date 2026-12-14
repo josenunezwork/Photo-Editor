@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "34d0baab88e4239648b069661b4e6f4a85cdc272",
-  "editorRevision": "34d0baab88e4239648b069661b4e6f4a85cdc272",
+  "qualifiedBase": "3560aa253093beadc2e8b815f38a1c904b684a4f",
+  "editorRevision": "3560aa253093beadc2e8b815f38a1c904b684a4f",
   "files": [
     {
       "path": "index.html",
@@ -16186,8 +16186,8 @@
     },
     {
       "path": "src/ui/layout/LayerTransformNumberInput.tsx",
-      "sha256": "58b5f305b003d088f281bb5186a5e48fcee9a87153cf6931efcb3e62bcb4a4ed",
-      "bytes": 2347
+      "sha256": "fddab9726c86432edb47add20a35fb2dba0416bd445f56c5f18e930e4ed17946",
+      "bytes": 2594
     },
     {
       "path": "src/ui/layout/LazySurfaceBoundary.tsx",
@@ -16226,8 +16226,8 @@
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
-      "sha256": "f8c161ae83ebb2634fb20aeb59cb38bc4920214565024386faf17c95e49558b0",
-      "bytes": 3569
+      "sha256": "b09fe9e1f45016aab3d28fd99723fa7eb05957891c8105abff0d768da44eae2a",
+      "bytes": 3607
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
@@ -16421,8 +16421,8 @@
     },
     {
       "path": "src/ui/layout/useToolGeometryDraft.ts",
-      "sha256": "d68ed6d97451d058cd89206ee4a9fc0d7b70986322e5237252e1b1409bd108cb",
-      "bytes": 22592
+      "sha256": "91f37f8bc46e2e7e64307ee75b79e18b19c276231c65074c1aea3f7b53555cec",
+      "bytes": 22816
     },
     {
       "path": "src/ui/layout/useVectorAnchorGeometryWorkflow.ts",
