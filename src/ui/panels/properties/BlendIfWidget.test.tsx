@@ -175,3 +175,67 @@ describe('Blend If thumb geometry and keyboard endpoints', () => {
     expect(activeBlendStops()).toEqual([20, 20, 200, 240]);
   });
 });
+
+function stubDragTrack(): { track: HTMLDivElement; blackStart: HTMLElement } {
+  const track = globalThis.document.querySelector('[data-blend-if-track="thisLayer"]') as HTMLDivElement;
+  Object.defineProperties(track, {
+    getBoundingClientRect: { configurable: true, value: () => ({ width: 255 }) },
+    hasPointerCapture: { configurable: true, value: () => true },
+    releasePointerCapture: { configurable: true, value: () => {} },
+    setPointerCapture: { configurable: true, value: () => {} },
+  });
+  const blackStart = globalThis.document.querySelector('[data-blend-if-stop="0"]') as HTMLElement;
+  return { track, blackStart };
+}
+
+function activeLayerOpacity(): number {
+  const document = useEditorStore.getState().document;
+  const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId);
+  if (!layer) {
+    throw new Error('Expected an active layer');
+  }
+  return layer.opacity;
+}
+
+describe('Blend If drag history', () => {
+  it('an uninterrupted drag stays one history entry', () => {
+    renderWidget();
+    const depth = useEditorStore.getState().history.undoStack.length;
+    const { track, blackStart } = stubDragTrack();
+
+    fireEvent.pointerDown(blackStart, { button: 0, clientX: 20, pointerId: 7 });
+    fireEvent.pointerMove(track, { clientX: 30, pointerId: 7 });
+    fireEvent.pointerMove(track, { clientX: 40, pointerId: 7 });
+    fireEvent.pointerUp(track, { clientX: 40, pointerId: 7 });
+
+    expect(activeBlendStops()).toEqual([20, 20, 200, 240]);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(depth + 1);
+    useEditorStore.getState().undo();
+    expect(activeBlendStops()).toEqual([10, 20, 200, 240]);
+  });
+
+  it('an unrelated edit made mid-drag survives one Undo', () => {
+    renderWidget();
+    const layerId = useEditorStore.getState().document?.activeLayerId as string;
+    const startOpacity = activeLayerOpacity();
+    const editedOpacity = startOpacity === 0.5 ? 0.25 : 0.5;
+    const { track, blackStart } = stubDragTrack();
+
+    fireEvent.pointerDown(blackStart, { button: 0, clientX: 20, pointerId: 7 });
+    fireEvent.pointerMove(track, { clientX: 25, pointerId: 7 });
+    expect(activeBlendStops()).toEqual([15, 20, 200, 240]);
+
+    // Another edit lands while the thumb is still held (an Ask result, a shortcut).
+    useEditorStore.getState().setLayerOpacity(layerId, editedOpacity);
+    expect(activeLayerOpacity()).toBe(editedOpacity);
+
+    fireEvent.pointerMove(track, { clientX: 30, pointerId: 7 });
+    fireEvent.pointerUp(track, { clientX: 30, pointerId: 7 });
+    expect(activeBlendStops()).toEqual([20, 20, 200, 240]);
+
+    useEditorStore.getState().undo();
+    // Only the post-edit part of the drag is undone; the interleaved edit is kept.
+    expect(activeLayerOpacity()).toBe(editedOpacity);
+    expect(activeBlendStops()).toEqual([15, 20, 200, 240]);
+  });
+});

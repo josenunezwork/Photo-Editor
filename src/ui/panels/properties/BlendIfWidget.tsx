@@ -283,8 +283,10 @@ export function BlendIfWidget({ layer, active = false, documentId = null, previe
   // The document as it was when this gesture began. `runDocumentCommand` retains it as the merged
   // command's undo target, so a whole drag collapses to one history entry that returns to the
   // pre-drag state. Model-only edits are explicitly allowed to do this — see
-  // `DocumentMutationOptions.undoDocument`.
-  const gesture = useRef<{ key: string; undoDocument: Document } | null>(null);
+  // `DocumentMutationOptions.undoDocument`. `lastDocument` is the document the gesture's own last
+  // tick produced: if History or the document moved on without it (an Ask result or shortcut landed
+  // mid-drag), the retained pre-drag document is stale and must never become an undo target.
+  const gesture = useRef<{ key: string; undoDocument: Document; lastDocument: Document | null } | null>(null);
   const gestureId = useRef(0);
   const blendIf = layer.blendIf ?? DEFAULT_BLEND_IF;
 
@@ -295,24 +297,39 @@ export function BlendIfWidget({ layer, active = false, documentId = null, previe
       return;
     }
 
-    if (!gesture.current) {
-      const document = useEditorStore.getState().document;
+    const state = useEditorStore.getState();
+    const document = state.document;
 
-      if (!document) {
-        return;
+    if (!document) {
+      gesture.current = null;
+      return;
+    }
+
+    // The same guard the canvas nudge runs carry: once another command tops the undo stack, or the
+    // document is no longer the one this gesture last wrote, end the run and start a fresh one from
+    // the current document so Undo cannot revert the interleaved edit.
+    if (gesture.current) {
+      const topKey = state.history.undoStack.at(-1)?.coalesceKey ?? null;
+      if (topKey !== gesture.current.key || document !== gesture.current.lastDocument) {
+        gesture.current = null;
       }
+    }
 
+    if (!gesture.current) {
       gestureId.current += 1;
       gesture.current = {
         key: blendIfCoalesceKey(layer.id, band, gestureId.current),
         undoDocument: document,
+        lastDocument: null,
       };
     }
 
+    const run = gesture.current;
     setLayerBlendIf(layer.id, next, {
-      coalesceKey: gesture.current.key,
-      undoDocument: gesture.current.undoDocument,
+      coalesceKey: run.key,
+      undoDocument: run.undoDocument,
     });
+    run.lastDocument = useEditorStore.getState().document;
   }, [layer.id, setLayerBlendIf]);
 
   const changeBand = useCallback((band: BlendIfBand, stops: readonly number[]) => {
