@@ -8,6 +8,12 @@ const evidence = (patch: Partial<PhotoMeasurements> = {}): PhotoMeasurements => 
 const photo = (id: string, patch: Partial<PhotoMeasurements> = {}): MeasuredProjectPhoto => ({ id, title: id, evidence: evidence(patch) });
 
 describe('project triage requests and evidence', () => {
+  it('uses singular verbs when exactly one photo is excluded', () => {
+    expect(PHOTO_TRIAGE_COPY.unavailable(1)).toBe('1 photo could not be measured and was excluded.');
+    expect(PHOTO_TRIAGE_COPY.unavailable(2)).toMatch(/were excluded/u);
+    expect(PHOTO_TRIAGE_COPY.faceUnavailable(1)).toContain('it was');
+    expect(PHOTO_TRIAGE_COPY.faceUnavailable(2)).toContain('they were');
+  });
   it('routes the requested questions locally, leaving editing instructions to the compiler', () => {
     expect(parsePhotoTriageRequest('pick the best 5 portraits')).toEqual({ kind: 'best', count: 5, portraits: true });
     expect(parsePhotoTriageRequest('which photos are blurry or badly exposed?')).toEqual({ kind: 'blur-exposure' });
