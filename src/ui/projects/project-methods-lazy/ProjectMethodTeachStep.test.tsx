@@ -349,6 +349,58 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(hold.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('tells the person how to recover when the engine is not ready or refuses as unavailable', async () => {
+    const user = userEvent.setup();
+    const { project, group, readyPhotoIds, readSource, savedMethod } = makeFixture();
+    const props = { group, onCancel: vi.fn(), onSaved: vi.fn(), project, readSource, readyPhotoIds, savedMethod };
+
+    // Connected engine whose step authoring status is not ready names the planner requirement, restart, and re-check control.
+    const view = render(
+      <ProjectMethodTeachStep
+        {...props}
+        clientOverride={null}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: false }}
+      />,
+    );
+    const engineCard = document.querySelector<HTMLElement>('[data-project-method-teach-engine="true"]')!;
+    const statusText = within(engineCard).getByRole('status').textContent ?? '';
+    expect(statusText).toBe(COPY.engineUnavailable);
+    expect(statusText).toContain(COPY.checkStepAuthoring);
+    expect(statusText).toMatch(/restart/i);
+    expect(statusText).toContain('OpenAI');
+    expect(statusText).toContain('Codex');
+    expect(statusText).toContain('Antigravity');
+
+    // Fallback recipient notice says how to start the engine on this computer.
+    expect(COPY.recipientUnknown).toContain('Start the image engine on this computer');
+
+    // Mid-run unavailable refusal explains nothing was saved and gives a next step.
+    const authorTurn = vi.fn(async (): Promise<ProjectCapabilityAuthoringTurnResult> => ({
+      status: 'unavailable',
+      spend: { calls: 0, actualMicros: 0, unsettledMicros: 0 },
+    }));
+    view.rerender(
+      <ProjectMethodTeachStep
+        {...props}
+        clientOverride={{ status: vi.fn(), authorTurn }}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'gpt-6.2-sol' }}
+      />,
+    );
+    await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+    await user.click(document.querySelector('[data-teach-step-share-checkbox="true"]') as HTMLInputElement);
+    await user.click(document.querySelector('[data-teach-step-submit="true"]') as HTMLButtonElement);
+    const unproven = await waitFor(() => {
+      const card = document.querySelector<HTMLElement>('[data-project-method-teach-step-unproven="true"]');
+      expect(card).not.toBeNull();
+      return card!;
+    });
+    const refusalText = within(unproven).getByRole('status').textContent ?? '';
+    expect(refusalText).toBe(COPY.refusalCopy.unavailable);
+    expect(refusalText).toContain('Nothing was saved.');
+    expect(refusalText).toMatch(/try again/i);
+    expect(screen.queryByRole('button', { name: COPY.teachStepSaveToLook })).toBeNull();
+  });
+
   it('offers an on-device route to logo and margin settings even with no image engine', async () => {
     const user = userEvent.setup();
     connectionState = { phase: 'absent', worker: null };
