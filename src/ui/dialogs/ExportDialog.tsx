@@ -1743,7 +1743,7 @@ export function ExportDialog({
                 </div>
               </section>
 
-              <div className="min-w-0 space-y-3">
+              <div className="min-w-0 space-y-5">
                 {successfulCompletion ? <div className="space-y-2 text-[11px] text-secondary">
                   <p>{EXPORT_COMPLETION_COPY.browserLimit}</p>
                   <button className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-primary hover:bg-hover`}
@@ -1753,7 +1753,7 @@ export function ExportDialog({
                   <button
                     aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}
                     aria-expanded={!simple}
-                    className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                    className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
                     onClick={() => {
                       saveExportMoreOptions(simple);
                       setMoreOptions(simple);
@@ -1763,7 +1763,7 @@ export function ExportDialog({
                     <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5', simple && '-rotate-90')} />
                     {EXPORT_MORE_OPTIONS_LABEL}
                   </button>
-                  {hiddenSettings ? <span className="min-w-0 text-[10px] leading-4 text-primary" id="export-hidden-settings">{hiddenSettings}</span> : null}
+                  {hiddenSettings ? <span className="min-w-0 text-[11px] leading-4 text-muted" id="export-hidden-settings">{hiddenSettings}</span> : null}
                 </div> : null}
                 {runRecord ? <ExportRunManifest run={runRecord} stopRequested={exportProgress?.stopRequested ?? false}
                   recoveryDisabledReason={recoveryReason} revision={remainingRevision} onDecision={chooseRecovery} /> : null}
@@ -1891,12 +1891,12 @@ export function ExportDialog({
                 <ExportQueuePanel {...queuePanel} simple />
                 {/* One Metadata section: what is kept, the privacy line, then (full form) the authorship fields. */}
                 <section
-                  className="space-y-2 rounded border border-border bg-input p-3 text-[10px] leading-4 text-secondary"
+                  className="space-y-2 text-[11px] leading-4 text-muted"
                   data-export-metadata="true"
                   data-export-metadata-supported={deliveryMetadataSupported ? 'true' : 'false'}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold uppercase tracking-normal text-muted">{EXPORT_FLOW_COPY.metadata}</span>
+                    <span className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_FLOW_COPY.metadata}</span>
                     <Select
                       label={EXPORT_FLOW_COPY.metadata}
                       onChange={(value) => setMetadataPolicy(value as ExportMetadataPolicy)}
@@ -1910,16 +1910,16 @@ export function ExportDialog({
                     />
                   </div>
                   <p>{simple ? EXPORT_WORKSPACE_COPY.privacySimple : EXPORT_FLOW_COPY.privacy}</p>
-                  {simple ? null : <div className="overflow-hidden rounded border border-border bg-panel">
+                  {simple ? null : <div className="overflow-hidden rounded-floating bg-control-fill">
                   <button
                     aria-controls="export-metadata-fields"
                     aria-expanded={metadataOpen}
-                    className="focus-ring flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                    className="focus-ring flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
                     onClick={() => setMetadataOpen((current) => !current)}
                     type="button"
                   >
                     <span className="min-w-0">
-                      <span className="block text-[11px] font-medium text-primary">{EXPORT_FLOW_COPY.authorship}</span>
+                      <span className="block text-[12px] font-medium text-primary">{EXPORT_FLOW_COPY.authorship}</span>
                       <span
                         aria-live="polite"
                         className={clsx('mt-0.5 block text-[10px]', deliveryMetadataSupported ? 'text-secondary' : 'text-muted')}
@@ -1934,7 +1934,7 @@ export function ExportDialog({
                     />
                   </button>
                   <div
-                    className="space-y-2 border-t border-border px-3 py-3"
+                    className="space-y-2 border-t border-hairline px-3 py-3"
                     hidden={!metadataOpen}
                     id="export-metadata-fields"
                   >
@@ -1946,7 +1946,7 @@ export function ExportDialog({
                         <button
                           aria-description={hasMetadata ? undefined : 'No metadata to clear'}
                           aria-disabled={!hasMetadata}
-                          className="focus-ring min-h-7 shrink-0 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-panel aria-disabled:hover:text-secondary"
+                          className="focus-ring min-h-7 shrink-0 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary"
                           onClick={clearExportMetadata}
                           type="button"
                         >
@@ -1960,7 +1960,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[10px] text-muted">Author</span>
                           <input
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring h-8 w-full rounded border border-muted bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            className="focus-ring h-8 w-full rounded border-0 bg-elevated px-2.5 text-[13px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)] placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.author}
                             onChange={(event) => updateExportMetadata('author', event.currentTarget.value)}
                             placeholder="Photographer or creator name"
@@ -1971,7 +1971,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[10px] text-muted">Copyright</span>
                           <input
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring h-8 w-full rounded border border-muted bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            className="focus-ring h-8 w-full rounded border-0 bg-elevated px-2.5 text-[13px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)] placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.copyright}
                             onChange={(event) => updateExportMetadata('copyright', event.currentTarget.value)}
                             placeholder="© 2026 Jane Smith"
@@ -1982,7 +1982,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[10px] text-muted">Description</span>
                           <textarea
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring min-h-20 w-full resize-y rounded border border-muted bg-panel px-2 py-1.5 text-[12px] leading-4 text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            className="focus-ring min-h-20 w-full resize-y rounded border-0 bg-elevated px-2.5 py-1.5 text-[13px] leading-4 shadow-[inset_0_0_0_1px_var(--hairline)] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.description}
                             onChange={(event) => updateExportMetadata('description', event.currentTarget.value)}
                             placeholder="Describe the exported image"
@@ -1995,8 +1995,8 @@ export function ExportDialog({
                 </section>
                 {simple ? null : <>
                 <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.sourceOptions}>
-                  {matteHidden ? <section className="space-y-2 rounded border border-border bg-input p-3">
-                    <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">{EXPORT_FLOW_COPY.fill}</div>
+                  {matteHidden ? <section className="space-y-2">
+                    <div className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_FLOW_COPY.fill}</div>
                     <ToggleGroup
                       coarse="floor"
                       items={[
@@ -2007,10 +2007,10 @@ export function ExportDialog({
                       onValueChange={(value) => onBackgroundChange(value as ExportBackground)}
                       value={backgroundForFormat}
                     />
-                    <p className="text-[10px] leading-4 text-secondary">{exportFillNote(exportFormat)}</p>
+                    <p className="text-[11px] leading-4 text-muted">{exportFillNote(exportFormat)}</p>
                   </section> : null}
-                  <section className="space-y-2 rounded border border-border bg-input p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
+                  <section className="space-y-2">
+                  <div className={DIALOG_SECTION_LABEL_CLASS}>Export scope</div>
                   <ToggleGroup
                     coarse="floor"
                     items={[
@@ -2037,7 +2037,7 @@ export function ExportDialog({
                     value={exportScope}
                   />
                   {selectionUnavailableReason || layerUnavailableReason ? (
-                    <ul aria-label={EXPORT_SCOPE_COPY.unavailableLabel} className="space-y-1 border-l border-border pl-2 text-[10px] leading-4 text-secondary">
+                    <ul aria-label={EXPORT_SCOPE_COPY.unavailableLabel} className="space-y-1 border-l-2 border-hairline pl-2 text-[11px] leading-4 text-secondary">
                       {selectionUnavailableReason ? (
                         <li><span className="font-medium text-primary">{EXPORT_SCOPE_COPY.selectionLabel}:</span> {selectionUnavailableReason}</li>
                       ) : null}
@@ -2046,7 +2046,7 @@ export function ExportDialog({
                       ) : null}
                     </ul>
                   ) : null}
-                  <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-muted">
+                  <div className="rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-muted">
                     {exportScope === 'selection'
                       ? 'Output is cropped to the selection bounds; feathered selection coverage becomes alpha.'
                       : exportScope === 'active-layer'
@@ -2054,7 +2054,7 @@ export function ExportDialog({
                         : 'Output uses the full visible document composite.'}
                   </div>
                 </section>
-                  <p className="text-[10px] leading-4 text-secondary" id="export-color-boundary">{EXPORT_WORKSPACE_COPY.colorBoundary}</p>
+                  <p className="text-[11px] leading-4 text-muted" id="export-color-boundary">{EXPORT_WORKSPACE_COPY.colorBoundary}</p>
                 </ExportOptionsDisclosure>
                 <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.batchOptions}>
                 <ExportByteLimitPanel draft={byteLimitDraft} onDraftChange={setByteLimitDraft}
