@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { batchExportBaseName } from '@/lib/library/batchExport';
-import { Dialog } from '@/ui/primitives';
+import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
-import type { ProjectDocumentBatchResult, ProjectDocumentOutcome, ProjectDocumentTarget } from './projectDocumentBatch';
+import { refusedProjectControlName } from './refusedProjectControlCopy';
+import { isRetryableProjectDocumentOutcome, type ProjectDocumentBatchResult, ProjectDocumentOutcome, ProjectDocumentTarget } from './projectDocumentBatch';
 
 function wasExported(outcome: ProjectDocumentOutcome): boolean {
   return outcome.status === 'written' || outcome.status === 'download-requested';
@@ -80,6 +81,8 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
   const compactExport = result?.operation.kind === 'export' && result.outcomes.length > 0
     && !manifestIssue
     && result.outcomes.every(wasExported);
+  const anyRetryable = result?.outcomes.some(outcome => isRetryableProjectDocumentOutcome(result.operation, outcome)) ?? false;
+  const retryRefusal = !retryAvailable && !busy ? COPY.retryUnavailable : null;
   const exportScope = result?.operation.kind === 'export'
     ? PROJECT_BATCH_EXPORT_COPY.photoScopeCount(result.operation.scope, result.outcomes.length)
     : null;
@@ -142,11 +145,15 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
       <div className="mt-3 flex flex-wrap gap-2">
         {onUndo && (result.operation.kind === 'rating' || result.operation.kind === 'flag' || result.operation.kind === 'clear-product')
           ? <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onUndo} type="button">{COPY.undoMarks}</button> : null}
-        {!isExport || retryAvailable ? (
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy || !retryAvailable} onClick={onRetry} type="button">
-            {isExport ? PROJECT_BATCH_EXPORT_COPY.resume : COPY.retry}
-          </button>
-        ) : null}
+        {isExport ? (retryAvailable ? (
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onRetry} type="button">{PROJECT_BATCH_EXPORT_COPY.resume}</button>
+        ) : null) : anyRetryable ? (retryRefusal !== null ? (
+          <Tooltip content={retryRefusal} side="top">
+            <button aria-disabled aria-label={refusedProjectControlName(COPY.retry, retryRefusal)} className={DIALOG_CANCEL_BUTTON_CLASS + ' opacity-50'} type="button">{COPY.retry}</button>
+          </Tooltip>
+        ) : (
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onRetry} type="button">{COPY.retry}</button>
+        )) : null}
         <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
       </div>
     </section> : null}
