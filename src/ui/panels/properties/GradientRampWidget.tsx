@@ -1,9 +1,8 @@
 import { Trash2 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ChangeEvent } from 'react';
 
 import { normalizeGradientStops } from '@/tools/paint/gradient';
 import type { GradientRamp } from '@/model/AdjustmentNode';
-import { ColorSwatch } from '@/ui/primitives/ColorSwatch';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 import { EffectNumberInput } from './ParameterSliderControls';
@@ -85,7 +84,7 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
       </div>
       {stops.map((stop, index) => (
         <div className={ROW_GRID} key={stop.id}>
-          <EffectColorInput label={`Gradient stop ${index + 1} color`}
+          <EffectColorInput className="h-6 w-7 rounded border border-border bg-transparent p-0" label={`Gradient stop ${index + 1} color`}
             createGesture={mapEffectGesture(createGesture, (color: string) => ({ stops: normalizeGradientStops(stops.map(entry => entry.id === stop.id ? { ...entry, color } : entry)) }))}
             onSet={(color) => setStop(stop.id, { color })} value={stop.color} />
           <span className="flex min-w-0 items-center gap-1">
@@ -133,17 +132,20 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
 }
 
 /**
- * The in-app picker reports every drag tick through `onChange` and is closed once when the pick
- * settles. Ticks preview one draft gesture; closing the picker (or unmounting) commits it, so a
- * whole pick is one History entry. If no gesture can start, the settled value is written once
- * through `onSet`.
+ * A native colour picker fires `input` on every drag tick and `change` once when the pick
+ * settles. Ticks preview one draft gesture; `change`, blur or unmount commit it, so a whole
+ * pick is one History entry. React's `onChange` also fires for `change` (and skips it when the
+ * value already matches), so the commit listens to the native event instead. If no gesture can
+ * start, the settled value is written once through `onSet`.
  */
-export function EffectColorInput({ createGesture, label, onSet, value }: {
+export function EffectColorInput({ className, createGesture, label, onSet, value }: {
+  className: string;
   createGesture: EffectGestureFactory<string>;
   label: string;
   onSet: (value: string) => void;
   value: string;
 }) {
+  const input = useRef<HTMLInputElement>(null);
   const gesture = useRef<{ handle: EffectGesture<string> | null; latest: string } | null>(null);
   const latest = useRef({ createGesture, onSet });
   latest.current = { createGesture, onSet };
@@ -153,7 +155,8 @@ export function EffectColorInput({ createGesture, label, onSet, value }: {
     current.latest = next;
     if (current.handle && !current.handle.preview(next)) current.handle = null;
   };
-  const settle = () => {
+  const settle = (next?: string) => {
+    if (next !== undefined) tick(next);
     const current = gesture.current;
     gesture.current = null;
     if (!current) return;
@@ -162,8 +165,22 @@ export function EffectColorInput({ createGesture, label, onSet, value }: {
   };
   const settleRef = useRef(settle);
   settleRef.current = settle;
-  useEffect(() => () => settleRef.current(), []);
-  return <ColorSwatch hideLabel label={label} onChange={tick} onOpenChange={(open) => { if (!open) settle(); }} value={value} />;
+  useEffect(() => {
+    const element = input.current;
+    if (!element) return undefined;
+    const onNativeChange = () => settleRef.current(element.value);
+    element.addEventListener('change', onNativeChange);
+    return () => {
+      element.removeEventListener('change', onNativeChange);
+      settleRef.current();
+    };
+  }, []);
+  return <input aria-label={label} className={className} ref={input} type="color" value={value}
+    onBlur={() => settle()}
+    onChange={(event: ChangeEvent<HTMLInputElement>) => {
+      if (event.nativeEvent.type === 'change') return;
+      tick(event.currentTarget.value);
+    }} />;
 }
 
 function hexWithAlpha(color: string, opacity: number): string {
