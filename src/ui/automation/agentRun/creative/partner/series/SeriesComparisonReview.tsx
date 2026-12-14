@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef } from 'react';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
 import type { SeriesReviewController, SeriesReviewControllerView } from './seriesReviewController';
 import { SERIES_COPY as COPY, seriesComparisonPositionCopy, seriesComparisonSelectedCopy, seriesTargetLabel } from './seriesCopy';
@@ -52,11 +53,9 @@ export function SeriesComparisonReview({ controller, view, onClose, onReturnSele
       <figure className="min-w-0"><figcaption>{COPY.draftPreview}</figcaption>{draftUrl
         ? <img src={draftUrl} alt={seriesTargetLabel(COPY.draftPreview, target.name)} className="max-h-80 w-full object-contain" /> : <p>{COPY.noPreview}</p>}</figure>
     </div>
-    <label className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2">
-      <input type="checkbox" className="focus-ring h-4 w-4 shrink-0" checked={target.selected} disabled={busy || !target.canSelect}
-        aria-label={seriesTargetLabel(COPY.comparisonSelect, target.name)} aria-describedby={`${id}-selection`}
-        onChange={event => controller.selectComparison(sequence, target.documentRefId, event.target.checked)} />{COPY.comparisonSelect}
-    </label>
+    <Checkbox checked={target.selected} disabled={busy || !target.canSelect} label={COPY.comparisonSelect}
+      aria-label={seriesTargetLabel(COPY.comparisonSelect, target.name)} aria-describedby={`${id}-selection`}
+      onChange={event => controller.selectComparison(sequence, target.documentRefId, event.target.checked)} />
     <p id={`${id}-selection`} className="text-secondary">{COPY.comparisonSelectionScope}</p>
     <div className="flex flex-wrap gap-3">
       <button type="button" className={CONTROL} onClick={() => onReturnSelection(sequence, target.documentRefId)}>{COPY.returnSelection}</button>

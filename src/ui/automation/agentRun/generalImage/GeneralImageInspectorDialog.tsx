@@ -1,4 +1,5 @@
 import { generalImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { GeneralImageNativeInspection } from './GeneralImageNativeInspection';
 import { useRef, useState } from 'react';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -21,9 +22,7 @@ export function GeneralImageInspectorDialog({ source, candidate, candidateId, ca
         <p>{COPY.candidateDimensions(candidate.width, candidate.height)}</p>
       </div>
       <p className="text-[12px] leading-5 text-secondary">{capture?.scaledPhoto?.downscaled ? COPY.nativeDimensions(capture.scaledPhoto.documentWidth, capture.scaledPhoto.documentHeight) : COPY.resolution}</p>
-      <label className="flex min-h-11 w-fit items-center gap-2 text-[12px] text-primary">
-        <input ref={focus} type="checkbox" className="focus-ring" checked={fit} onChange={event => setFit(event.target.checked)} />{COPY.fit}
-      </label>
+      <Checkbox className="w-fit" inputRef={focus} checked={fit} label={COPY.fit} onChange={event => setFit(event.target.checked)} />
       <div className="max-h-[60svh] min-w-0 overflow-auto">
         {native ? <GeneralImageNativeInspection capture={native} candidate={candidate} /> : <GeneralImageCompareView source={source} candidate={candidate} candidateId={candidateId} mask={null} size="native" fit={fit} />}
       </div>
