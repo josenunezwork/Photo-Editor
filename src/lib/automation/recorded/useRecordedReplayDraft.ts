@@ -14,7 +14,7 @@ import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import { planRecordedReplayV1, recordedHoldsOfV1, type RecordedReplayHoldV1, type RecordedReplayPlanV1 } from './recordedReplay';
 import { recordedRenderHoldKeyV1, renderRecordedDocumentStepsV1, type RecordedRasterV1, type RecordedTextPainterV1 } from './recordedDocumentRender';
-import { recordedAdmitSubjectV1, recordedAdmittedAtlasV1, recordedProductsOnV1, recordedRoleAtlasFromPixelsV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
+import { recordedAdmitSubjectV1, recordedAdmittedAtlasV1, recordedRoleAtlasFromPixelsV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
 import type { RecordedCompiledPlanV1 } from './recordedCompile';
 
@@ -145,17 +145,16 @@ export interface RecordedReplayDraftOptionsV1 {
    */
   readonly photoSize?: Readonly<{ width: number; height: number }>;
   /**
-   * The frame the product's outline is judged on (`recordedAdmitSubjectV1`), when `pixels` is a thumbnail: Try on's
-   * working-size copy. Omitted: `pixels`, as the project run judges its own photo.
+   * The frame the parts are found, counted, bound and admitted on (`recordedAdmitSubjectV1`), when `pixels` is a
+   * thumbnail: Try on's working-size copy. Omitted: `pixels`, as the project run judges its own photo.
    */
   readonly judgeOn?: RecordedRoleSampleV1;
 }
 
-/** "Couldn't check for people" (or, rec-onejudge, a product count the thumbnail missed): one more whole-photo hold. */
-function heldForUncheckedPeople(replay: RecordedReplayPlanV1,
-  reason: 'people-unchecked' | 'more-than-one-product' | 'part-ambiguous' = 'people-unchecked'): RecordedReplayPlanV1 {
+/** "Couldn't check for people": the binding with one more whole-photo hold, so the photo is held. */
+function heldForUncheckedPeople(replay: RecordedReplayPlanV1): RecordedReplayPlanV1 {
   const binding = { ...replay.binding, held: true,
-    preconditions: [...replay.binding.preconditions, { stepId: '*', ok: false, reason }] };
+    preconditions: [...replay.binding.preconditions, { stepId: '*', ok: false, reason: 'people-unchecked' as const }] };
   return { status: 'held', holds: recordedHoldsOfV1(binding), binding };
 }
 
@@ -176,7 +175,11 @@ export interface RecordedTryOnRenderV1 {
 export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pixels: RecordedRoleSampleV1,
   options: RecordedReplayDraftOptionsV1 = {}): Promise<RecordedTryOnRenderV1> {
   const compiled = compileRecordedForReplayV1(automation);
-  const found = recordedRoleAtlasFromPixelsV1(pixels);
+  // One judge (rec-onejudge): the parts are found, counted and bound on the judged frame (Try on's working copy, the
+  // runner's photo), as the role method reads the photo; a thumbnail blurs thin parts away. Only the after picture
+  // reads the thumbnail's own masks.
+  const judgeOn = options.judgeOn ?? pixels;
+  const found = recordedRoleAtlasFromPixelsV1(judgeOn);
   // Bound at the photo's own size, so a thumbnail gets the same places, font sizes and holds as the full photo.
   const photoSize = options.photoSize ?? null;
   const size = photoSize ? { width: photoSize.width, height: photoSize.height } : { width: pixels.width, height: pixels.height };
@@ -186,32 +189,27 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   };
   const sourceSha256 = await recordedPixelDigestV1(pixels.width, pixels.height, Uint8Array.from(pixels.data));
   options.signal?.throwIfAborted();
-  // One judge (rec-onejudge): the role method's own subject admission; a product it would not trust is not there.
-  const admitted = found.listParts().includes('subject') ? await recordedAdmitSubjectV1(options.judgeOn ?? pixels, sourceSha256) : true;
+  // The role method's own subject admission; a product it would not trust is not there.
+  const admitted = found.listParts().includes('subject') ? await recordedAdmitSubjectV1(judgeOn, sourceSha256) : true;
   options.signal?.throwIfAborted();
-  // Under "Only photos with one product", products are counted on the bound atlas and on the judged frame (Try on's
-  // working copy sees thin parts the thumbnail blurs away). A turned-down mask that counts as more than one product
-  // stays, so the photo is held in the role method's words ("more than one product", not a missing outline).
-  const countsProducts = compiled.holds.some((hold) => hold.role === 'subject') && found.listParts().includes('subject');
-  const bound = countsProducts ? subjectProductsV1(found) : null;
-  const judged = countsProducts && options.judgeOn ? recordedProductsOnV1(options.judgeOn) : bound;
-  const several = (bound?.count ?? 0) > 1 || (judged?.count ?? 0) > 1;
+  // Under "Only photos with one product", a turned-down mask that counts as more than one product stays, so the
+  // photo is held in the role method's words ("more than one product", not a missing outline).
+  const several = compiled.holds.some((hold) => hold.role === 'subject') && found.listParts().includes('subject')
+    && subjectProductsV1(found).count > 1;
   const atlas = recordedAdmittedAtlasV1(found, admitted || several);
+  const previewAtlas = judgeOn === pixels ? atlas : recordedAdmittedAtlasV1(recordedRoleAtlasFromPixelsV1(pixels), admitted || several);
   let context = buildRecordedStepContextV1(document, null, atlas);
   const checksPeople = recordedPeopleCheckNeededV1(compiled);
   // Only an automation with the person rule reads the check, so every other automation binds exactly as before.
   if (checksPeople && options.peopleChecked === 'detected') context = { ...context, person: true };
   let replay = planRecordedReplayV1(compiled, { sourceSha256, atlas, context });
-  if (judged && judged.count > 1 && (bound?.count ?? 0) <= 1) {
-    replay = heldForUncheckedPeople(replay, judged.ambiguous ? 'part-ambiguous' : 'more-than-one-product');
-  }
   if (checksPeople && !context.person && options.peopleChecked !== 'none') replay = heldForUncheckedPeople(replay);
   if (replay.status === 'held' || replay.status === 'nothing') return { replay, after: null, roleTier: 'not-tried', documentHolds: null };
   const { layerProgram, recipe } = replay.binding;
   let after = null as RecordedRasterV1 | null;
   let roleTier: RecordedTryOnRenderV1['roleTier'] = 'not-tried';
   if (layerProgram) {
-    after = await previewLayerProgram(layerProgram, atlas, pixels);
+    after = await previewLayerProgram(layerProgram, previewAtlas, pixels);
     options.signal?.throwIfAborted();
     roleTier = after ? 'rendered' : 'unrendered';
   }

@@ -11,7 +11,7 @@
 
 import { analyseLightBackground, lightBackgroundSubjectMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import type { PartAtlas, PartRef, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
-import { countSubjectProducts, SUBJECT_COMPONENT_LIMITS, type SubjectProductsV1 } from '@/lib/automation/generalImage/roleProgram';
+import { SUBJECT_COMPONENT_LIMITS } from '@/lib/automation/generalImage/roleProgram';
 
 export interface RecordedRoleMaskV1 {
   /** A part id `partToSymbolicRole` understands: 'subject', 'backdrop', 'whole-photo', … */
@@ -216,13 +216,6 @@ export function recordedRoleAtlasFromPixelsV1(sample: RecordedRoleSampleV1): Par
     parts.push({ id: 'backdrop', alpha: notBackdrop.map((value) => 255 - value), reliable: true });
   }
   return recordedRoleAtlasFromMasksV1(width, height, parts);
-}
-
-/** Products on a frame, counted as the binding counts them (`countSubjectProducts` on this file's product mask). */
-export function recordedProductsOnV1(sample: RecordedRoleSampleV1): SubjectProductsV1 {
-  const notBackdrop = notBackdropMask(sample);
-  return notBackdrop ? countSubjectProducts(recordedDominantSubjectV1(notBackdrop, sample.width, sample.height), sample.width, sample.height)
-    : { count: 0, ambiguous: false };
 }
 
 /**

@@ -294,3 +294,19 @@ describe('one judge: review round 2', () => {
     expect(tried.steps[0]!.reason).not.toBe(RECORDED_HOLD_REASON_COPY['part-missing']);
   });
 });
+
+// Review round 3 (Opus N6): a thin cable joining one product's parts fades on the thumbnail; Try on with its working
+// copy counts on the working copy, as the run counts on the photo.
+describe('one judge: review round 3', () => {
+  for (const [shade, thick] of [[150, 1], [170, 1], [120, 1], [150, 2], [190, 2], [100, 1]] as const) {
+    it(`N6: two boxes joined by a thin cable (shade ${String(shade)}, ${String(thick)} px)`, async () => {
+      const W = 1000;
+      const full = paint(W, W, (x, y) => (((x >= 100 && x < 300) || (x >= 700 && x < 900)) && y >= 400 && y < 600 ? PRODUCT
+        : x >= 300 && x < 700 && y >= 500 && y < 500 + thick ? [shade, shade, shade] : BACKDROP));
+      for (const auto of [automation([brighten], [ONE_PRODUCT]), automation([brighten])]) {
+        const { role, tryWork, runner } = await verdictsOf(auto, full);
+        expect({ tryWork, runner }).toEqual({ tryWork: role, runner: role });
+      }
+    });
+  }
+});
