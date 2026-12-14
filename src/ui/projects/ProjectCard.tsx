@@ -51,12 +51,26 @@ const COVER_LAYOUTS = [
   'grid-cols-2 grid-rows-2',
 ] as const;
 
+function coverAspect(width: number, height: number): number | null {
+  return width > 0 && height > 0 ? width / height : null;
+}
+
+/** Wider than 2:1 or taller than 1:2: cropping to the 4:3 cover would hide most of the photo. */
+function farFromCoverAspect(aspect: number | null): boolean {
+  return aspect !== null && (aspect > 2 || aspect < 0.5);
+}
+
 function ProjectCardCoverImage({ coverProjectId, document, showWholePhoto }: {
   coverProjectId?: string; document: LibraryDocumentRef; showWholePhoto: boolean;
 }) {
   const source = useLibraryThumbnailSource(document.thumbnail);
+  // Stored size first so an extreme photo does not jump on load; the loaded thumbnail wins.
+  const [loadedAspect, setLoadedAspect] = useState(null as number | null);
+  const aspect = loadedAspect ?? coverAspect(document.width, document.height);
+  const fitWhole = showWholePhoto && farFromCoverAspect(aspect);
   return source ? (
-    <img alt="" className={`block h-full w-full ${showWholePhoto ? 'object-scale-down' : 'object-cover'}`} data-project-card-cover={coverProjectId} decoding="async" src={source} />
+    <img alt="" className={`block h-full w-full ${fitWhole ? 'object-contain' : 'object-cover'}`} data-project-card-cover={coverProjectId} decoding="async"
+      onLoad={(event) => setLoadedAspect(coverAspect(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight))} src={source} />
   ) : null;
 }
 

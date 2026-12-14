@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -66,11 +66,41 @@ describe('ProjectCard cover', () => {
     if (count === 3) expect(mosaic.firstElementChild?.classList.contains('row-span-2')).toBe(true);
   });
 
-  it('fits a single photo without enlarging its thumbnail', () => {
-    const { container } = renderCard([photo(0)]);
+  function loadCover(container: HTMLElement, naturalWidth: number, naturalHeight: number) {
+    const image = container.querySelector<HTMLImageElement>(`img[data-project-card-cover="${project.id}"]`)!;
+    Object.defineProperties(image, { naturalWidth: { value: naturalWidth }, naturalHeight: { value: naturalHeight } });
+    fireEvent.load(image);
+    return image;
+  }
+
+  it('fills the cover with a square single photo (no side bars)', () => {
+    const { container } = renderCard([{ ...photo(0), width: 1000, height: 1000 }]);
+    const image = loadCover(container, 120, 120);
+    expect(image.classList.contains('object-cover')).toBe(true);
+    expect(image.classList.contains('object-contain')).toBe(false);
+    expect(container.querySelector('img.object-scale-down')).toBeNull();
+  });
+
+  it('fits a 3:1 single photo whole on the inset fill', () => {
+    const { container } = renderCard([{ ...photo(0), width: 3000, height: 1000 }]);
     const mosaic = container.querySelector('[data-project-card-mosaic="1"]')!;
-    expect(mosaic.classList.contains('bg-inset')).toBe(true);
-    expect(mosaic.querySelector(`img.object-scale-down[data-project-card-cover="${project.id}"]`)).not.toBeNull();
+    expect(mosaic.querySelector(`img.object-contain[data-project-card-cover="${project.id}"]`)).not.toBeNull();
+    const image = loadCover(container, 300, 100);
+    expect(image.classList.contains('object-contain')).toBe(true);
+    expect(image.parentElement!.classList.contains('bg-inset')).toBe(true);
+    expect(container.querySelector('img.object-scale-down')).toBeNull();
+  });
+
+  it('reads the fit from the loaded image, not only the stored size', () => {
+    const { container } = renderCard([{ ...photo(0), width: 1000, height: 1000 }]);
+    expect(loadCover(container, 100, 300).classList.contains('object-contain')).toBe(true);
+  });
+
+  it('keeps every tile filled for a 3:1 photo in a multi-photo project', () => {
+    const { container } = renderCard([{ ...photo(0), width: 3000, height: 1000 }, photo(1)]);
+    loadCover(container, 300, 100);
+    expect(container.querySelectorAll('[data-project-card-mosaic="2"] img.object-cover')).toHaveLength(2);
+    expect(container.querySelector('img.object-contain, img.object-scale-down')).toBeNull();
   });
 
   it('fills the cover when only one thumbnail is available in a multi-photo project', () => {
