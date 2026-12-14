@@ -642,7 +642,9 @@ describe('DocumentTabStrip', () => {
 
     const active = await screen.findByRole('tab', { name: 'First draft' });
     expect((active as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Close First draft' }) as HTMLButtonElement).disabled).toBe(true);
+    const close = screen.getByRole('button', { name: 'Close First draft' });
+    expect(close.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(close);
     const newTab = screen.getByRole('button', { name: 'Create a new blank document tab' });
     expect(newTab.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(newTab);

@@ -418,9 +418,11 @@ export function DocumentTabStrip() {
               <Tooltip content={DOCUMENT_TAB_STRIP_COPY.closeTab(tabDirty)} side="bottom">
               <button
                 aria-label={`Close ${tab.title}${tabDirty ? ', unsaved changes' : ''}`}
-                className="focus-ring mr-1 grid h-5 w-5 shrink-0 place-items-center rounded text-muted opacity-70 transition-colors duration-150 ease-pro hover:bg-active hover:text-primary group-hover:opacity-100 focus:opacity-100"
-                disabled={transitionBusy}
+                aria-disabled={transitionBusy || undefined}
+                className={`focus-ring mr-1 grid h-5 w-5 shrink-0 place-items-center rounded text-muted opacity-70 transition-colors duration-150 ease-pro group-hover:opacity-100 focus:opacity-100 ${transitionBusy ? 'cursor-not-allowed' : 'hover:bg-active hover:text-primary'}`}
                 onClick={(event) => {
+                  // aria-disabled, not disabled: a disabled native button opens no tooltip.
+                  if (transitionBusy) return;
                   if (actions) void runStripOperation(() => recovery.run('close', tab.id, (observer) => actions.closeDocumentTab(tab.id, observer)), event.currentTarget);
                 }}
                 tabIndex={-1}
