@@ -1,4 +1,5 @@
 import { MAX_DOCUMENT_TABS } from '@/lib/document/documentTabs';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { pickFolderSource } from '@/lib/platform/folderSource';
 import { pickDirectory, PROJECT_DIRECTORY_SCAN_MAX_DEPTH, scanOpenableFilesInDirectory } from '@/lib/platform/fsAccess';
@@ -16,6 +17,11 @@ type FolderProjectPickerDeps = Pick<CanvasActions, 'showToast' | 'openFileList'>
 };
 
 let pickingFolder = false;
+
+/** A second pick while one is still reading is dropped, so this must not promise it will open later. */
+export const FOLDER_PICK_BUSY_NOTICE = 'Already reading a folder. Try again when it finishes.';
+/** "Open in tabs" when not one of the folder's photos could be read. */
+export const FOLDER_TABS_UNREADABLE_NOTICE = 'Couldn’t read these photos from the folder. Check that it is still there and try again.';
 
 // The shell's listing caps: deepest level it enters and names it returns (folders included).
 const GRANT_MAX_DEPTH = 6;
@@ -106,6 +112,7 @@ async function pickGrantedFolderAsProject(
  */
 async function openGrantedInTabs(grantId: string, paths: readonly string[], deps: FolderProjectPickerDeps): Promise<void> {
   const files: File[] = [];
+  let unreadable = 0;
   let next = 0;
   while (next < paths.length && files.length < MAX_DOCUMENT_TABS) {
     const path = paths[next];
@@ -113,17 +120,31 @@ async function openGrantedInTabs(grantId: string, paths: readonly string[], deps
     try {
       const read = await readLinkedFile({ kind: 'folder', grantId, path }, { prompt: false });
       if (read.ok) files.push(read.file);
+      else unreadable += 1;
     } catch {
       // Left out, as an unreadable file in a browser drop is.
+      unreadable += 1;
     }
   }
-  if (files.length > 0) await deps.openFileList(files, {});
+  if (files.length === 0) {
+    // Not one could be read: say so rather than open nothing in silence.
+    if (paths.length > 0) projectImportFeedback(() => deps.showToast(FOLDER_TABS_UNREADABLE_NOTICE, 'error'));
+    return;
+  }
+  await deps.openFileList(files, {});
   const unread = paths.length - next;
-  if (unread > 0) deps.showToast(`${unread.toString()} file${unread === 1 ? '' : 's'} skipped — document tab limit`, 'info');
+  const notices: string[] = [];
+  if (unread > 0) notices.push(`${unread.toString()} file${unread === 1 ? '' : 's'} skipped — document tab limit`);
+  if (unreadable > 0) notices.push(unread > 0 ? `${unreadable.toString()} couldn’t be read` : `${countNoun(unreadable, 'photo')} couldn’t be read`);
+  if (notices.length > 0) deps.showToast(notices.join('; '), 'info');
 }
 
 export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promise<'requested' | 'cancelled' | 'empty' | 'failed' | 'busy'> {
-  if (pickingFolder) return 'busy';
+  if (pickingFolder) {
+    // The second pick is dropped, not queued: say so, or the click looks like it did nothing.
+    projectImportFeedback(() => deps.showToast(FOLDER_PICK_BUSY_NOTICE, 'info'));
+    return 'busy';
+  }
   pickingFolder = true;
   try {
     // Desktop: the shell's own picker and a folder grant, so the photos stay linked where they are.
