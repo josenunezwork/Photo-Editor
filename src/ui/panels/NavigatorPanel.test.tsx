@@ -432,8 +432,8 @@ describe('NavigatorPanel', () => {
     const user = userEvent.setup();
     render(<NavigatorPanel />);
 
-    expect(screen.getByRole('button', { name: 'Make a selection to fit Navigator view to selection' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Fit Navigator view to active layer' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Fit view to selection' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Fit view to layer' })).not.toBeNull();
 
     const selection = rasterizeRectangle(
       { x: 100, y: 80, w: 120, h: 60 },
@@ -441,16 +441,60 @@ describe('NavigatorPanel', () => {
     );
     act(() => useEditorStore.setState({ document: { ...document, selection } }));
 
-    await user.click(screen.getByRole('button', { name: 'Fit Navigator view to selection' }));
+    await user.click(screen.getByRole('button', { name: 'Fit view to selection' }));
     expect(useEditorStore.getState().viewport).toEqual(
       navigatorFitRectViewport(selection.bounds as NonNullable<typeof selection.bounds>, 1600, 1000, 800, 500),
     );
 
     act(() => useEditorStore.setState({ viewport: { panX: 0, panY: 0, zoom: 1 } }));
-    await user.click(screen.getByRole('button', { name: 'Fit Navigator view to active layer' }));
+    await user.click(screen.getByRole('button', { name: 'Fit view to layer' }));
     expect(useEditorStore.getState().viewport).toEqual(
       navigatorFitRectViewport({ x: 400, y: 200, w: 200, h: 100 }, 1600, 1000, 800, 500),
     );
+  });
+
+  describe('disabled fit buttons', () => {
+    function setup(patch: Record<string, unknown>, selected = false) {
+      const base = createBlankDocument(1600, 1000, 'Fit reasons');
+      const layer = { ...base.layers[0], offset: { x: 0, y: 0 }, size: { h: 100, w: 200 }, ...patch };
+      const selection = selected ? rasterizeRectangle({ x: 1, y: 1, w: 10, h: 10 }, { antialias: false, height: 1000, width: 1600 }) : null;
+      useEditorStore.setState({
+        canvasSize: { dpr: 1, height: 500, width: 800 },
+        document: { ...base, layers: [layer], selection } as never,
+        resourceBridge: null,
+        viewport: { panX: 0, panY: 0, zoom: 1 },
+      });
+      render(<NavigatorPanel />);
+    }
+    function reasonOf(name: string) {
+      const button = screen.getByRole('button', { name });
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      const id = button.getAttribute('aria-describedby');
+      expect(id).toBeTruthy();
+      return (document.getElementById(id as string)?.textContent ?? '');
+    }
+
+    it('says there is no selection, keeping the name', () => {
+      setup({});
+      expect(reasonOf('Fit view to selection')).toBe('Make a selection first.');
+    });
+
+    it('says there is no layer', () => {
+      const base = createBlankDocument(1600, 1000, 'No layer');
+      useEditorStore.setState({ document: { ...base, layers: [] } as never, resourceBridge: null });
+      render(<NavigatorPanel />);
+      expect(reasonOf('Fit view to layer')).toBe('There is no layer to fit.');
+    });
+
+    it('explains a group', () => {
+      setup({ type: 'group' }, true);
+      expect(reasonOf('Fit view to layer')).toBe('Groups have no bounds of their own; pick a layer inside it.');
+    });
+
+    it('explains an empty layer', () => {
+      setup({ size: { h: 0, w: 0 } }, true);
+      expect(reasonOf('Fit view to layer')).toBe('This layer is empty.');
+    });
   });
 
   it('has no copy-summary or step-zoom buttons, keeping the slider, Fit and 100%', () => {
