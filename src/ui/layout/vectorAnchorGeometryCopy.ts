@@ -7,6 +7,7 @@ export const VECTOR_ANCHOR_GEOMETRY_COPY = {
   retired: 'The anchor changed while this was open. Close it and select the anchor again.',
   unconfirmed: 'Could not confirm the change. Check the layer and History before trying again.',
   applied: 'Anchor moved. You can undo it; each Apply adds its own Undo step.',
+  appliedHandle: 'Handle moved. You can undo it; each Apply adds its own Undo step.',
   unchanged: 'Nothing to change.',
   invalid: 'Enter a number from −1,000,000 to 1,000,000 px.',
   preservation: 'This would also change other parts of the shape or go past the size limits, so nothing was changed.',
@@ -34,3 +35,8 @@ export const VECTOR_ANCHOR_GEOMETRY_COPY = {
   address: (shape: number, subpath: number, anchor: number) => 'Shape ' + (shape + 1).toString()
     + ' · Subpath ' + (subpath + 1).toString() + ' · Anchor ' + (anchor + 1).toString(),
 } as const;
+
+/** Fields show positions to two decimals; dragged points are stored at sub-pixel precision. */
+export function shownGeometryCoordinate(value: number): string {
+  return (Math.round(value * 100) / 100).toString();
+}

@@ -5,7 +5,7 @@ import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import type { VectorHandleKind } from '@/lib/vector/vectorPathEdit';
 import { useEditorStore } from '@/state/editorStore';
 import type { VectorGeometrySnapshot, VectorGeometryVisit } from '@/ui/layout/useVectorAnchorGeometryWorkflow';
-import { VECTOR_ANCHOR_GEOMETRY_COPY as COPY } from '@/ui/layout/vectorAnchorGeometryCopy';
+import { VECTOR_ANCHOR_GEOMETRY_COPY as COPY, shownGeometryCoordinate as shown } from '@/ui/layout/vectorAnchorGeometryCopy';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { parseGeometryCoordinate, type VectorGeometryDraft } from './vectorAnchorGeometryModel';
@@ -29,13 +29,23 @@ function targetPoint(source: VectorGeometrySnapshot, kind: VectorHandleKind) {
   return kind === 'anchor' ? source.anchor : source[kind];
 }
 
+/** A typed value equal to the shown (rounded) figure means "keep the exact stored value" for that axis. */
+function unchangedAxis(raw: string, value: number): boolean {
+  return parseGeometryCoordinate(raw) === Number(shown(value));
+}
+
+function settleShown(draft: VectorGeometryDraft, point: { x: number; y: number } | null): VectorGeometryDraft {
+  if (!point) return draft;
+  return { ...draft, x: unchangedAxis(draft.x, point.x) ? point.x.toString() : draft.x, y: unchangedAxis(draft.y, point.y) ? point.y.toString() : draft.y };
+}
+
 /** Draft-only inputs never dispatch on blur; each explicit Apply, or Enter in a position field (not composing, not repeating), is applied once. */
 export function VectorAnchorGeometryDialog({ visit, source, message, present, close, apply }: Props) {
   const id = useId();
   const xRef = useRef<HTMLInputElement>(null);
   const composingRef = useRef(false);
   const [draft, setDraft] = useState<VectorGeometryDraft>({
-    kind: 'anchor', x: source.anchor.x.toString(), y: source.anchor.y.toString(), aligned: true, decision: 0,
+    kind: 'anchor', x: shown(source.anchor.x), y: shown(source.anchor.y), aligned: true, decision: 0,
   });
   const draftRef = useRef(draft);
   const updateDraft = (next: VectorGeometryDraft) => { draftRef.current = next; setDraft(next); };
@@ -46,12 +56,12 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
     if (visit.retired || visit.busy || composingRef.current) return;
     const current = draftRef.current;
     const selected = targetPoint(source, current.kind);
-    if (selected) updateDraft({ ...current, x: selected.x.toString(), y: selected.y.toString(), decision: current.decision + 1 });
+    if (selected) updateDraft({ ...current, x: shown(selected.x), y: shown(selected.y), decision: current.decision + 1 });
   };
   const choose = (kind: VectorHandleKind) => {
     if (visit.retired || visit.busy || composingRef.current) return;
     const selected = targetPoint(source, kind);
-    if (selected) updateDraft({ ...draftRef.current, kind, x: selected.x.toString(), y: selected.y.toString(), decision: draftRef.current.decision + 1 });
+    if (selected) updateDraft({ ...draftRef.current, kind, x: shown(selected.x), y: shown(selected.y), decision: draftRef.current.decision + 1 });
   };
   const fieldKey = (event: KeyboardEvent<HTMLInputElement>, axis: 'x' | 'y') => {
     if (visit.retired || visit.busy || event.nativeEvent.isComposing || event.keyCode === 229 || composingRef.current) return;
@@ -63,16 +73,16 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
     if (event.key === 'Escape' && event.currentTarget.getAttribute('data-draft-active') === 'true') {
       event.preventDefault(); event.stopPropagation();
       const selected = targetPoint(source, draftRef.current.kind);
-      if (selected) updateDraft({ ...draftRef.current, [axis]: selected[axis].toString(), decision: draftRef.current.decision + 1 });
+      if (selected) updateDraft({ ...draftRef.current, [axis]: shown(selected[axis]), decision: draftRef.current.decision + 1 });
     }
   };
   const applyDraft = () => {
     if (visit.retired || visit.busy || composingRef.current || !valid) return;
     const submitted = draftRef.current;
     updateDraft({ ...submitted, decision: submitted.decision + 1 });
-    const next = apply(submitted);
+    const next = apply(settleShown(submitted, targetPoint(source, submitted.kind)));
     const selected = next && targetPoint(next, submitted.kind);
-    if (selected) updateDraft({ ...submitted, x: selected.x.toString(), y: selected.y.toString(), decision: submitted.decision + 1 });
+    if (selected) updateDraft({ ...submitted, x: shown(selected.x), y: shown(selected.y), decision: submitted.decision + 1 });
   };
 
   return <DialogPrimitive.Root open onOpenChange={open => { if (!open && !composingRef.current) close(visit); }}>
@@ -122,7 +132,7 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
               <span>{axis === 'x' ? COPY.x : COPY.y}</span>
               <input ref={axis === 'x' ? xRef : undefined} aria-describedby={valid ? id + '-bounds' : id + '-bounds ' + id + '-invalid'} aria-invalid={parseGeometryCoordinate(draft[axis]) === null}
                 className={FIELD_CLASS} type="text" inputMode="decimal" autoComplete="off" spellCheck={false} maxLength={32}
-                data-draft-active={point && draft[axis] !== point[axis].toString() ? 'true' : undefined} value={draft[axis]}
+                data-draft-active={point && !unchangedAxis(draft[axis], point[axis]) ? 'true' : undefined} value={draft[axis]}
                 onCompositionStart={() => { composingRef.current = true; }} onCompositionEnd={() => { composingRef.current = false; }}
                 onKeyDown={event => fieldKey(event, axis)} onChange={event => {
                   if (!visit.retired && !visit.busy) updateDraft({ ...draftRef.current, [axis]: event.currentTarget.value.slice(0, 32), decision: draftRef.current.decision + 1 });
