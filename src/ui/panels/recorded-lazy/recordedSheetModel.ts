@@ -761,11 +761,14 @@ function partOfWord(word: string): GuidePartV1 {
 /**
  * What one guide phrase rules out, read clause by clause: "only the backdrop" and "never the product" both rule out the
  * product. A negation rules out only the first part word after it ("the product and not the background" rules out the
- * background). A clause about photos, counts or margins ("Only photos with one product") is not a place rule.
+ * background). A clause about photos, counts or margins ("Only photos with one product"), or one this device maps to a
+ * rule chip, is not a place rule; the phrase's other clauses still are ("Skip photos with people, never the product").
  */
-function guideForbidsV1(phrase: string): ReadonlySet<GuidePartV1> {
+function guideForbidsV1(phrase: string, understood: (clause: string) => boolean): ReadonlySet<GuidePartV1> {
   const forbids = new Set<GuidePartV1>();
-  for (const clause of phrase.split(/[,;:]|\bbut\b/iu)) {
+  for (const clause of phrase.split(/[,;:]|\bbut\b|\band\b/iu)) {
+    // A clause this device maps to a rule is that rule chip; the other clauses of the phrase still count.
+    if (clause.trim().length === 0 || understood(clause)) continue;
     const only = ONLY_THEN_PART.exec(clause);
     if (only) {
       forbids.add(partOfWord(only[1]!) === 'product' ? 'background' : 'product');
@@ -837,10 +840,9 @@ export function recordedGuideConflictV1(
     }
   }
   if (step.kind !== 'role-layer') return null;
+  const understood = (clause: string) => parseRecordedSteerV1(clause, steps).constraints.some((constraint) => constraint.kind !== 'unmapped');
   for (const phrase of splitRecordedSteerPhrasesV1(steerText)) {
-    // A phrase this device understood is a rule chip; its own rule (a pin above) is what it says about places.
-    if (parseRecordedSteerV1(phrase, steps).constraints.some((constraint) => constraint.kind !== 'unmapped')) continue;
-    for (const part of guideForbidsV1(phrase)) {
+    for (const part of guideForbidsV1(phrase, understood)) {
       if (recordedBindingCoversV1(binding, part) === true) return phrase.replace(/[.!?;\s]+$/u, '');
     }
   }
