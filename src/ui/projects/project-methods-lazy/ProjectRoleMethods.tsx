@@ -143,6 +143,24 @@ async function loadRoleRuntime(): Promise<RoleRuntime> {
   return { library, memory, batch, synthesis, recorded, route, projectRun };
 }
 
+/**
+ * Passes a progress update on at most once per `ms` (the first goes out at once). A 300-photo run would otherwise commit
+ * one React render per photo. The caller flushes the final state itself, then `cancel`s so no late update lands.
+ */
+function throttledUpdate(apply: () => void, ms = 150) {
+  let timer = null as ReturnType<typeof setTimeout> | null;
+  let last = -Infinity;
+  const run = () => { timer = null; last = performance.now(); apply(); };
+  return {
+    push() {
+      if (timer !== null) return;
+      const wait = last + ms - performance.now();
+      if (wait <= 0) run(); else timer = setTimeout(run, wait);
+    },
+    cancel() { if (timer !== null) { clearTimeout(timer); timer = null; } },
+  };
+}
+
 const filename = (title: string) => title.replace(/\.[a-z0-9]+$/i, '').replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 80) || 'Photo';
 
 export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAutomationId, readSource, onOpenInAsk, onOpenInEditor }: {
@@ -188,7 +206,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     for (const ref of project.documents) counts.set(ref.id, (counts.get(ref.id) ?? 0) + 1);
     return project.documents.filter(ref => ref.source.kind !== 'placeholder' && counts.get(ref.id) === 1);
   }, [project.documents]);
-  const title = (id: string) => photos.find(photo => photo.id === id)?.title ?? id;
+  const titleById = useMemo(() => new Map(photos.map(photo => [photo.id, photo.title])), [photos]);
+  const title = (id: string) => titleById.get(id) ?? id;
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const remembered = useMemo(() => runtime?.memory.listRememberedProjectEdits({ id: projectId, createdAt }).filter(entry => !repeatGoal
     || normalized(entry.roleProgram.description) === normalized(repeatGoal)) ?? [], [runtime, projectId, createdAt, repeatGoal]);
   // Run Automation… names a saved recorded automation; its RoleProgram is offered directly. Every recorded program shares
@@ -304,15 +324,21 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     if (last && !last.isConnected && (!document.activeElement || document.activeElement === document.body)) runButton.current?.focus();
   }, [busy]);
 
-  const training = new Set(method?.proof.samples.map(sample => sample.photoId));
-  const targets = photos.filter(photo => !training.has(photo.id) && (!selectedIds.length || selectedIds.includes(photo.id)));
-  const ready = rows.filter(row => row.output !== null);
-  const held = rows.filter(row => row.output === null);
-  const recipeTargets = photos.filter(photo => !selectedIds.length || selectedIds.includes(photo.id));
-  const recipeReady = recipeRows.filter(row => row.output !== null);
-  const recipeDone = new Set(recipeRows.map(row => row.photoId));
-  const recipeLeft = recipeTargets.filter(photo => !recipeDone.has(photo.id)).length;
-  const recipeHeld = recipeRows.filter(row => row.output === null);
+  const targets = useMemo(() => {
+    const training = new Set(method?.proof.samples.map(sample => sample.photoId));
+    return photos.filter(photo => !training.has(photo.id) && (!selectedSet.size || selectedSet.has(photo.id)));
+  }, [photos, method, selectedSet]);
+  const ready = useMemo(() => rows.filter(row => row.output !== null), [rows]);
+  const held = useMemo(() => rows.filter(row => row.output === null), [rows]);
+  const recipeTargets = useMemo(() => photos.filter(photo => !selectedSet.size || selectedSet.has(photo.id)), [photos, selectedSet]);
+  const recipeReady = useMemo(() => recipeRows.filter(row => row.output !== null), [recipeRows]);
+  const recipeHeld = useMemo(() => recipeRows.filter(row => row.output === null), [recipeRows]);
+  const recipeLeft = useMemo(() => {
+    const done = new Set(recipeRows.map(row => row.photoId));
+    return recipeTargets.filter(photo => !done.has(photo.id)).length;
+  }, [recipeRows, recipeTargets]);
+  const recipeHoldGroups = useMemo(() => recipe ? recordedHoldGroups(recipeHeld, new Set(recipe.automation.steps
+    .filter(step => step.kind === 'document' && step.literal.type === 'add-text-layer').map(step => step.id))) : [], [recipe, recipeHeld]);
 
   if (!runtime) return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-busy={!message} aria-label={COPY.heading}>
     <p role="status" className="text-xs text-secondary">{message || COPY.loading}</p>
@@ -387,7 +413,13 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       setRecipeRows([...next]);
       setRunning(true);
       setMessage(COPY.checking(next.length, total));
-      signal.addEventListener('abort', () => setMessage(RUN_COPY.recipeStopped(next.length, total)), { once: true });
+      // Rows and the count reach the screen at most every ~150 ms (and at the end), not once per photo.
+      const progress = throttledUpdate(() => { setRecipeRows([...next]); setMessage(COPY.checking(next.length, total)); });
+      signal.addEventListener('abort', () => {
+        progress.cancel();
+        setRecipeRows([...next]);
+        setMessage(RUN_COPY.recipeStopped(next.length, total));
+      }, { once: true });
       // The pixels the runner read for the photo it is on, held only until its row arrives (for the before thumbnail).
       let source = null as Readonly<{ photoId: string; pixels: Awaited<ReturnType<RecordedProjectPhotoReaderV1>> }> | null;
       const readForRun: RecordedProjectPhotoReaderV1 = async (photoId, need) => {
@@ -405,12 +437,13 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
             source = null;
             if (row.output && raster && before) recipeThumbs.current.set(row, { before: pixelThumb(before), after: pixelThumb(raster) });
             next.push(row);
-            setRecipeRows([...next]);
-            setMessage(COPY.checking(next.length, total));
+            progress.push();
           }, signal);
         }
       } finally {
         source = null;
+        progress.cancel();
+        setRecipeRows([...next]);
         setRunning(false);
       }
       setMessage('');
@@ -440,7 +473,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       </details> : null}
       {recipeHeld.length ? <div className="grid gap-1">
         <h4 className="flex items-center gap-1 text-xs font-medium"><CirclePause data-glyph="held" {...GLYPH} />{COPY.held}</h4>
-        {recordedHoldGroups(recipeHeld, new Set(automation.steps.filter(step => step.kind === 'document' && step.literal.type === 'add-text-layer').map(step => step.id))).map(({ key, reason, photoIds, sentence, textStep }) => {
+        {recipeHoldGroups.map(({ key, reason, photoIds, sentence, textStep }) => {
           const [kind, Icon] = recordedReasonGlyph([reason], textStep);
           return <details key={key} className="text-xs">
             <summary className="focus-ring cursor-pointer"><span data-glyph={kind} className="mr-1 inline-flex align-[-2px]"><Icon {...GLYPH} /></span>{RUN_COPY.heldGroup(sentence, photoIds.length)}</summary>
@@ -552,19 +585,24 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
             const next: ProjectRoleBatchRow[] = [];
             const total = targets.length;
             setMessage(COPY.checking(0, total));
+            // Rows and the count reach the screen at most every ~150 ms (and at the end), not once per photo.
+            const progress = throttledUpdate(() => { setRows([...next]); setMessage(COPY.checking(next.length, total)); });
             try {
               await runProjectRoleBatch(method, targets.map(photo => photo.id), read, (row, raster, source) => {
                 // Thumbnails come from the run itself; the full-size pixels are dropped after this call.
                 if (source) batchThumbs.current.set(row, { before: thumb(source), after: row.output ? thumb(raster) : null });
                 next.push(row);
-                setRows([...next]);
-                setMessage(COPY.checking(next.length, total));
+                progress.push();
               }, signal);
             } catch {
               // Cancel or a failed photo keeps every photo already checked.
+              progress.cancel();
+              setRows([...next]);
               setMessage(RUN_COPY.recipeStopped(next.length, total));
               return;
             }
+            progress.cancel();
+            setRows([...next]);
             setMessage('');
           }, COPY.loadFailed)}>{COPY.run}</button>
         {busy ? <button className={BUTTON} type="button" onClick={() => activity.current?.abort()}>
