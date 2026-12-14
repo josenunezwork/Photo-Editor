@@ -455,6 +455,10 @@ export const RECORDED_ASK_SEND_COPY = Object.freeze({
   recipientLabel: 'Send to',
   noRecipient: 'No model is set up on this computer. Steps that are not decided repeat exactly as recorded.',
   whatIsSent: 'What is sent: the step names, their choices in plain words and your guide text. No photo is sent.',
+  /** Only while the ticked picture is the one shown below and goes with the text. */
+  whatIsSentWithPicture: 'What is sent: the step names, their choices in plain words, your guide text and the marked-up picture shown below.',
+  /** Ticked, still drawing: Send is off until the picture is shown. */
+  whatIsSentPictureWaiting: 'What is sent: the step names, their choices in plain words, your guide text and the marked-up picture, once it is shown below.',
   showText: 'Show the exact text',
   send: 'Send',
   sending: 'Waiting for the model…',

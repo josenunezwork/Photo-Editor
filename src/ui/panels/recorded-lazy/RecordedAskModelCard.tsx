@@ -110,7 +110,9 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   const [message, setMessage] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   const [withPicture, setWithPicture] = useState(false);
-  const [picture, setPicture] = useState<RecordedAnnotatedImageV1 | null | 'none'>(null);
+  // The drawn picture with the steps, contexts and photo it was drawn from: it counts only while those are still
+  // what the card shows, so after a step edit the old picture (and its legend) can never be packed or sent.
+  const [drawn, setDrawn] = useState<Readonly<{ inputs: readonly unknown[]; image: RecordedAnnotatedImageV1 | 'none' }> | null>(null);
   const [pictureUrl, setPictureUrl] = useState<string | null>(null);
   const undecided = needsDecisionCountV1(automation.steps);
   // Only the understood steering phrases leave the device; "Not understood — ignored" text stays here.
@@ -123,15 +125,20 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
     if (sources) setSourceId((current) => current ?? sources[0]?.id ?? null);
   }, [sources]);
 
+  const drawInputs = [raster, automation.steps, contexts] as const;
+  const picture: RecordedAnnotatedImageV1 | null | 'none' = withPicture && drawn
+    && drawn.inputs.length === drawInputs.length && drawn.inputs.every((value, index) => value === drawInputs[index])
+    ? drawn.image
+    : null;
   useEffect(() => {
-    if (!withPicture || !raster) {
-      setPicture(null);
-      return undefined;
-    }
+    // Cleared first: until the picture of these steps is drawn there is no picture, and Send stays off.
+    setDrawn(null);
+    if (!withPicture || !raster) return undefined;
     let live = true;
+    const inputs = [raster, automation.steps, contexts] as const;
     void renderRecordedAnnotatedImageV1(raster, automation.steps, recordedTracesOfV1(automation.steps, contexts))
-      .then((image) => { if (live) setPicture(image ?? 'none'); })
-      .catch(() => { if (live) setPicture('none'); });
+      .then((image) => { if (live) setDrawn({ inputs, image: image ?? 'none' }); })
+      .catch(() => { if (live) setDrawn({ inputs, image: 'none' }); });
     return () => { live = false; };
   }, [withPicture, raster, automation.steps, contexts]);
 
@@ -205,7 +212,8 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
       if (result.turns > 0) setLastSent(snapshot);
         report?.(sendLogStatusOfTurnsV1(result.turns));
       setPhase(result.turns > 0 ? 'sent' : 'not-sent');
-      if (controller.signal.aborted && result.status !== 'answered') {
+      // Stopped, or no longer this card's send: an answer that lands now is never applied or suggested.
+      if (controller.signal.aborted || abort.current !== controller) {
         setMessage(askModelResultCopyV1({ status: 'gave-up', turns: result.turns, reason: 'cancelled' }, 0));
         return;
       }
@@ -254,7 +262,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
               {sources.map((entry) => <option key={entry.id} value={entry.id}>{askRecipientLabelV1(entry)}</option>)}
             </select>
           </label>
-          <p className="text-[11px] text-secondary">{RECORDED_ASK_SEND_COPY.whatIsSent}</p>
+          <p className="text-[11px] text-secondary">{sentPicture ? RECORDED_ASK_SEND_COPY.whatIsSentWithPicture : withPicture && picture === null ? RECORDED_ASK_SEND_COPY.whatIsSentPictureWaiting : RECORDED_ASK_SEND_COPY.whatIsSent}</p>
           {prompt ? (
             <details className="text-[11px] text-secondary">
               <summary className="cursor-pointer">{RECORDED_ASK_SEND_COPY.showText}</summary>
