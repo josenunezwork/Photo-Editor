@@ -1,4 +1,4 @@
-import { useRef, type Ref } from 'react';
+import { useRef, useState, type Ref } from 'react';
 import { Link2, Unlink2 } from 'lucide-react';
 
 import { DialogButtons, Dialog, DraftNumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
@@ -132,10 +132,34 @@ export function SizeOnlyDialog({
   );
 }
 
+/** Pixel bounds of the W and H fields. */
+const SIZE_MIN_PX = 1;
+const SIZE_MAX_PX = 16384;
+
+/**
+ * Why a typed number became a different one: "Width set to the 16,384 px
+ * maximum." `unit` is appended to the bound when given.
+ */
+export function clampNoticeText(field: string, typed: number, committed: number, unit = ''): string {
+  const bound = committed.toLocaleString('en-US') + (unit ? ' ' + unit : '');
+  return field + ' set to the ' + bound + (typed > committed ? ' maximum.' : ' minimum.');
+}
+
+/** The one-line reason under a field that clamped a typed value. */
+export function ClampNotice({ text }: { text: string | null }) {
+  return text ? (
+    <p aria-atomic="true" className="numeric text-[11px] leading-4 text-secondary" role="status">
+      {text}
+    </p>
+  ) : null;
+}
+
 export function SizeFields({
   aspectLink,
   height,
+  notice: controlledNotice,
   onHeightChange,
+  onNoticeChange,
   onWidthChange,
   width,
   widthInputRef,
@@ -146,7 +170,13 @@ export function SizeFields({
    */
   aspectLink?: { locked: boolean; onLockedChange: (locked: boolean) => void };
   height: number;
+  /**
+   * The clamp reason shown under the pair, when the parent owns it (New
+   * Document clears it from its presets). Absent, the fields keep their own.
+   */
+  notice?: string | null;
   onHeightChange: (height: number) => void;
+  onNoticeChange?: (notice: string | null) => void;
   onWidthChange: (width: number) => void;
   width: number;
   /** Lands on the W input so a dialog can open ready to retype the width. */
@@ -156,10 +186,32 @@ export function SizeFields({
   // Number('') === 0 and snap the field to 1, dragging the linked dimension with
   // it under the proportions link, and nothing clamped an over-large entry, so
   // the Result guide could describe a size the dialog would then refuse.
+  // The clamp itself is said out loud: typing 20000 used to show 16384 with no
+  // reason, and 99999 over 16384 looked like ignored keystrokes.
+  const [ownNotice, setOwnNotice] = useState<string | null>(null);
+  const notice = onNoticeChange ? (controlledNotice ?? null) : ownNotice;
+  const setNotice = onNoticeChange ?? setOwnNotice;
+  const commitWidth = (next: number) => {
+    setNotice(null);
+    onWidthChange(next);
+  };
+  const commitHeight = (next: number) => {
+    setNotice(null);
+    onHeightChange(next);
+  };
   const widthField = (
     <div className="flex min-w-0 items-center gap-2">
       <div className="min-w-0 flex-1">
-        <DraftNumberInput aria-label="Width in pixels" inputRef={widthInputRef} label="Width" min={1} max={16384} onCommit={onWidthChange} value={width} />
+        <DraftNumberInput
+          aria-label="Width in pixels"
+          inputRef={widthInputRef}
+          label="Width"
+          min={SIZE_MIN_PX}
+          max={SIZE_MAX_PX}
+          onClamp={(typed, committed) => setNotice(clampNoticeText('Width', typed, committed, 'px'))}
+          onCommit={commitWidth}
+          value={width}
+        />
       </div>
       <span className="text-[11px] text-secondary">px</span>
     </div>
@@ -167,36 +219,50 @@ export function SizeFields({
   const heightField = (
     <div className="flex min-w-0 items-center gap-2">
       <div className="min-w-0 flex-1">
-        <DraftNumberInput aria-label="Height in pixels" label="Height" min={1} max={16384} onCommit={onHeightChange} value={height} />
+        <DraftNumberInput
+          aria-label="Height in pixels"
+          label="Height"
+          min={SIZE_MIN_PX}
+          max={SIZE_MAX_PX}
+          onClamp={(typed, committed) => setNotice(clampNoticeText('Height', typed, committed, 'px'))}
+          onCommit={commitHeight}
+          value={height}
+        />
       </div>
       <span className="text-[11px] text-secondary">px</span>
     </div>
   );
   if (!aspectLink) {
     return (
-      <div className="grid grid-cols-2 gap-3">
-        {widthField}
-        {heightField}
-      </div>
+      <>
+        <div className="grid grid-cols-2 gap-3">
+          {widthField}
+          {heightField}
+        </div>
+        <ClampNotice text={notice} />
+      </>
     );
   }
   const { locked, onLockedChange } = aspectLink;
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-      {widthField}
-      {/* The name stays "Keep proportions" in both states; aria-pressed carries on/off. */}
-      <TooltipIconButton
-        active={locked}
-        className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-        label="Keep proportions"
-        onClick={() => onLockedChange(!locked)}
-        side="bottom"
-        size="sm"
-        tooltip={locked ? 'Keep proportions' : 'Proportions unlinked'}
-      >
-        {locked ? <Link2 aria-hidden size={14} /> : <Unlink2 aria-hidden size={14} />}
-      </TooltipIconButton>
-      {heightField}
-    </div>
+    <>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+        {widthField}
+        {/* The name stays "Keep proportions" in both states; aria-pressed carries on/off. */}
+        <TooltipIconButton
+          active={locked}
+          className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+          label="Keep proportions"
+          onClick={() => onLockedChange(!locked)}
+          side="bottom"
+          size="sm"
+          tooltip={locked ? 'Keep proportions' : 'Proportions unlinked'}
+        >
+          {locked ? <Link2 aria-hidden size={14} /> : <Unlink2 aria-hidden size={14} />}
+        </TooltipIconButton>
+        {heightField}
+      </div>
+      <ClampNotice text={notice} />
+    </>
   );
 }

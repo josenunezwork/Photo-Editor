@@ -7,6 +7,15 @@ import { resolveNumericDraft } from './draftInput';
 import { NumberInput, type NumberInputProps } from './NumberInput';
 
 export interface DraftNumberInputProps extends Omit<NumberInputProps, 'onChange' | 'value'> {
+  /**
+   * Told when a typed entry was moved into the field's own `min`/`max`, with the
+   * number typed and the number kept, so the caller can say why the field
+   * changed. Called even when the kept value equals the current one and no
+   * commit happens. Given inside a dialog, the first Enter on an out-of-range
+   * entry only commits (the dialog stays open showing the reason); the next
+   * Enter submits.
+   */
+  onClamp?: (typed: number, committed: number) => void;
   onCommit: (value: number) => void;
   onEnterCommit?: (value: number) => void;
   value: number;
@@ -49,7 +58,7 @@ function clampToFieldBounds(value: number, min: NumberInputProps['min'], max: Nu
  * dialog knows to give that first Escape to the draft rather than dismissing
  * itself and discarding every other field the operator configured.
  */
-export function DraftNumberInput({ onCommit, onEnterCommit, value, ...rest }: DraftNumberInputProps) {
+export function DraftNumberInput({ onClamp, onCommit, onEnterCommit, value, ...rest }: DraftNumberInputProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const cancelledRef = useRef(false);
 
@@ -77,6 +86,11 @@ export function DraftNumberInput({ onCommit, onEnterCommit, value, ...rest }: Dr
     if (clamped !== value) {
       onCommit(clamped);
     }
+    // After the commit, so a caller that clears its reason on every commit
+    // still ends up showing this one.
+    if (clamped !== next) {
+      onClamp?.(next, clamped);
+    }
   };
 
   const handleBlur = () => {
@@ -101,6 +115,9 @@ export function DraftNumberInput({ onCommit, onEnterCommit, value, ...rest }: Dr
         // Render the typed value before native submission reads the form.
         // An unfinished draft restores the field without applying the dialog.
         if (!Number.isFinite(entered)) event.preventDefault();
+        // A caller that explains clamping gets to show the size before it is
+        // used: "20000 Enter" must not create a canvas at a size never on screen.
+        else if (onClamp && clampToFieldBounds(entered, rest.min, rest.max) !== entered) event.preventDefault();
         flushSync(commitDraft);
         return;
       }
