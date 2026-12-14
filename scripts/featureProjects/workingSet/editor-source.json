@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d18263915490e505013e66b9d35b09ebdcd9e758",
-  "editorRevision": "d18263915490e505013e66b9d35b09ebdcd9e758",
+  "qualifiedBase": "8dd7e82c5eb43bd226829a90d2e9de28383184f8",
+  "editorRevision": "8dd7e82c5eb43bd226829a90d2e9de28383184f8",
   "files": [
     {
       "path": "index.html",
@@ -15276,8 +15276,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportByteLimitPanel.tsx",
-      "sha256": "33a935e94daaed8dab4d8b053aab2a1e45d9eb11f2609e70630a5d62d485c092",
-      "bytes": 4910
+      "sha256": "e845581659240b7a01eb7f398eccd50954f309f9a2a4fc22a101ab8dbba7710d",
+      "bytes": 4658
     },
     {
       "path": "src/ui/dialogs/ExportDeliveryReceiptOwner.tsx",
@@ -15286,13 +15286,13 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "d805ae33f14e375cc1d648560d9225d3ea0835704e702a4ba7a9ab7487079f01",
-      "bytes": 132779
+      "sha256": "a613ff280f37b243439a54a4297f1bd2dc61757009358b0d56784fb5652e9186",
+      "bytes": 132631
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
-      "sha256": "6b6b6dbe100b493ac7539f2210c7cd109f9dd02464ca828432e523ad564b734c",
-      "bytes": 2941
+      "sha256": "b3044c1d79bb6ac9775e11f906fb07ac9c3dd66d8125638a7404ad18b100e401",
+      "bytes": 2713
     },
     {
       "path": "src/ui/dialogs/ExportOptionsDisclosure.tsx",
@@ -15311,8 +15311,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportQueuePanel.tsx",
-      "sha256": "79f4837b0d6e04cd3ca34afdaab386f4fc71c11a14c64650c0ef49e0c8d27d13",
-      "bytes": 18696
+      "sha256": "ee30b8c45b23bfd94044b5a8e5f7374efbd2884d69a997a139da28370f49dfee",
+      "bytes": 18553
     },
     {
       "path": "src/ui/dialogs/ExportRunManifest.tsx",
@@ -15391,8 +15391,8 @@
     },
     {
       "path": "src/ui/dialogs/PreferencesDialog.tsx",
-      "sha256": "2600578925ba6b24b37ffb60945c39d4cb8b87e10ca53bb384d85f25fd795d12",
-      "bytes": 14060
+      "sha256": "c3a17a24c88797d58c310782ddd4cdbd52d095b3950d8be7a9a65228514510f7",
+      "bytes": 13082
     },
     {
       "path": "src/ui/dialogs/ProjectSaveDetailsDialog.tsx",
@@ -15466,8 +15466,8 @@
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.tsx",
-      "sha256": "624f2c5f6a89ddb772ab046cbdeb35d8df4605426996c3874d36fff91bcace1e",
-      "bytes": 10975
+      "sha256": "0685ec8b7650566df8708dead41b474559f2a43a976bb90909b790c700f4c829",
+      "bytes": 10689
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
@@ -16226,8 +16226,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "b41d1cb2e613f321565ec336f57a2bbecc154ca101c204fd8919b8bcf0bbceb0",
-      "bytes": 114063
+      "sha256": "872f170348e34fc3a7e416f5b5b0e2ce701348089cfc507e79da86fac9cd98ba",
+      "bytes": 113839
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
