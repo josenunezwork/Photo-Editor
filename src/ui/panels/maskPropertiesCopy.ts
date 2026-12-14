@@ -30,6 +30,9 @@ export const MASK_PROPERTIES_COPY = {
   copyTo: 'Copy mask to layer',
   copyOpen: 'Copy Mask…',
   copyHint: 'Copy replaces the destination’s mask. Undo restores it.',
+  copied: (name: string) => 'Mask copied to “' + name + '”. Undo restores it.',
+  notCopied: 'The mask wasn’t copied. The destination is locked, changed, or too large.',
+  copyFailed: 'The mask couldn’t be copied. The destination layer is unchanged.',
   hint: maskPropertiesHint(),
   selectionHint: maskPropertiesSelectionHint(),
 } as const;

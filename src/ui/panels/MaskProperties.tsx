@@ -24,11 +24,23 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
   const view = useMaskViewStore();
   const document = useEditorStore(state => state.document);
   const [copyTarget, setCopyTarget] = useState('');
+  const [copyResult, setCopyResult] = useState<string | null>(null);
   const destinations = document?.layers.filter(candidate => candidate.id !== layer.id && !candidate.locked) ?? [];
   const destinationId = destinations.some(candidate => candidate.id === copyTarget) ? copyTarget : destinations[0]?.id ?? '';
   const button = 'focus-ring rounded border border-control bg-input px-2 py-1 text-[12px] text-primary hover:bg-hover';
   const iconButton = 'focus-ring inline-flex items-center justify-center rounded border border-control bg-input p-1.5 text-primary hover:bg-hover';
-  return <Popover.Root>
+  /** copyLayerMask returns nothing: a published document means it copied; a throw means the upload failed and was rolled back. */
+  const copyMask = () => {
+    const before = useEditorStore.getState().document;
+    const name = destinations.find(candidate => candidate.id === destinationId)?.name ?? '';
+    try {
+      useEditorStore.getState().copyLayerMask(layer.id, destinationId);
+      setCopyResult(useEditorStore.getState().document !== before ? COPY.copied(shortenName(name)) : COPY.notCopied);
+    } catch {
+      setCopyResult(COPY.copyFailed);
+    }
+  };
+  return <Popover.Root onOpenChange={() => setCopyResult(null)}>
     <Popover.Trigger asChild>
     <button type="button" className="focus-ring shrink-0 rounded border border-border bg-input px-2 py-1 text-left text-[12px] text-primary hover:bg-hover">
       <span className="font-semibold">{COPY.properties}</span>
@@ -57,7 +69,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
     {destinations.length > 0 ? <details className="text-[12px] text-secondary">
       <summary className="focus-ring cursor-pointer rounded">{COPY.copyOpen}</summary>
       <div className="mt-2 flex gap-1">
-        <select aria-label={COPY.copyTo} value={destinationId} onChange={event => setCopyTarget(event.target.value)}
+        <select aria-label={COPY.copyTo} value={destinationId} onChange={event => { setCopyTarget(event.target.value); setCopyResult(null); }}
           className="focus-ring min-w-0 flex-1 rounded border border-control bg-input p-1 text-primary">
           {destinations.map((candidate, index) => (
             <option key={candidate.id} value={candidate.id} aria-label={`${index + 1}. ${candidate.name}`} title={candidate.name}>
@@ -65,8 +77,9 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
             </option>
           ))}
         </select>
-        <button className={button} type="button" onClick={() => useEditorStore.getState().copyLayerMask(layer.id, destinationId)}>{COPY.copy}</button>
+        <button className={button} type="button" onClick={copyMask}>{COPY.copy}</button>
       </div>
+      {copyResult ? <p role="status" data-mask-copy-result="" className="mt-1 text-primary">{copyResult}</p> : null}
       <p className="mt-1">{COPY.copyHint}</p>
     </details> : null}
     <p className="text-[11px] text-secondary">{COPY.hint}</p>
