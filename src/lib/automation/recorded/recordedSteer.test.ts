@@ -100,8 +100,9 @@ describe('decision 14 steering table (one test per row)', () => {
     ]);
     expect(plan.roleProgram?.policies.logos).toBe('keep');
     const bound = bindRecordedToPhotoV1(plan, photo(100, { subject: [[30, 30, 70, 70]], backdrop: [[0, 0, 100, 10]] }));
-    // Right edge at 96 px (4% in), box 20 px wide → x = 76; top at 100 - 14 = 86.
-    expect(bound.recipe?.steps).toEqual([{ type: 'add-text-layer', text: { content: 'SALE', fontSize: 10, position: { x: 76, y: 86 } } }]);
+    // Right edge at 96 px (4% in); a pinned text keeps its font and is aligned by its own width, 4 × 10 × 0.6 = 24 px
+    // (rec-steerpin), not by the pin's 20 px guess → x = 72; top at 100 - 14 = 86.
+    expect(bound.recipe?.steps).toEqual([{ type: 'add-text-layer', text: { content: 'SALE', fontSize: 10, position: { x: 72, y: 86 } } }]);
   });
 
   it('"square, 2000 px, 8% margin" → frame constraint → the program frames at 2000 × 2000 with 8%', () => {
@@ -130,8 +131,9 @@ describe('decision 14 steering table (one test per row)', () => {
     const { parsed, plan } = steer('put the text under the product');
     expect(parsed.constraints).toEqual([{ kind: 'pin', stepId: 't', binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.2 } }]);
     const bound = bindRecordedToPhotoV1(plan, photo(200, { subject: [[50, 50, 150, 150]], backdrop: [[0, 0, 200, 10]] }));
-    // Centred under the product: 100 - 20/2 = 90; 6% of the product's height below its bottom: 150 + 6 = 156.
-    expect(bound.recipe?.steps).toEqual([{ type: 'add-text-layer', text: { content: 'SALE', fontSize: 10, position: { x: 90, y: 156 } } }]);
+    // Centred under the product by its own 24 px width (rec-steerpin): 100 - 24/2 = 88; 6% of the product's height below
+    // its bottom: 150 + 6 = 156.
+    expect(bound.recipe?.steps).toEqual([{ type: 'add-text-layer', text: { content: 'SALE', fontSize: 10, position: { x: 88, y: 156 } } }]);
   });
 
   it('"white background" → pin an explicit white on the background fill', () => {

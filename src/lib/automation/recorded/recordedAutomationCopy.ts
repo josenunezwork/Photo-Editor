@@ -88,6 +88,24 @@ export const RECORDED_HOLD_REASON_COPY = Object.freeze({
 
 export type RecordedHoldReasonKeyV1 = keyof typeof RECORDED_HOLD_REASON_COPY;
 
+/**
+ * The sentence for one live hold (rec-steerpin): a missing part is named from RECORDED_PART_NAMES ("Couldn't find the
+ * background"). Without a part it is the stored sentence, which stored project rows keep reading.
+ */
+export function recordedHoldSentenceV1(hold: Readonly<{ reason: RecordedHoldReasonKeyV1; part?: RecordedRoleNameV1 }>): string {
+  if (hold.reason === 'part-missing' && hold.part !== undefined && hold.part !== 'subject') return "Couldn't find " + RECORDED_PART_NAMES[hold.part];
+  return RECORDED_HOLD_REASON_COPY[hold.reason];
+}
+
+/**
+ * The sentence for a text that does not fit, from where the text is placed: "under the product" only for a text placed
+ * under the product, otherwise on the photo, whose edge is what it did not fit inside.
+ */
+export function recordedTextHoldSentenceV1(binding: RecordedBindingV1 | null | undefined): string {
+  const underProduct = binding?.kind === 'anchor' && binding.of !== 'canvas' && binding.of.role === 'subject' && binding.anchor.startsWith('bottom') && binding.offsetY >= 0;
+  return underProduct ? RECORDED_HOLD_REASON_COPY['text-does-not-fit'] : 'Text would not fit on the photo';
+}
+
 /** The families of a CSS font-family list, in order, unquoted: quoted names keep their commas; backslash escapes are honoured. */
 export function recordedFontFamiliesV1(list: string): string[] {
   const families: string[] = [];
@@ -177,6 +195,22 @@ export function describeRecordedBindingV1(binding: RecordedBindingV1): string {
     case 'literal':
       return 'Exactly as recorded';
   }
+}
+
+/**
+ * The chip text for a steering rule as the sheet shows it: a pin that places a step names that step
+ * ("Always: “Add text "SALE"” at the bottom right"), so the person sees what moves. Other rules read as
+ * `describeRecordedConstraintV1`.
+ */
+export function describeRecordedSteerChipV1(constraint: RecordedConstraintV1, steps: readonly Readonly<{ id: string; say: string }>[]): string {
+  const step = constraint.kind === 'pin' && 'binding' in constraint ? steps.find((candidate) => candidate.id === constraint.stepId) : undefined;
+  if (!step || constraint.kind !== 'pin' || !('binding' in constraint) || constraint.binding.kind !== 'anchor') return describeRecordedConstraintV1(constraint);
+  const { binding } = constraint;
+  const where = binding.of === 'canvas'
+    ? 'at the ' + ANCHOR_COPY[binding.anchor]
+    : binding.anchor.startsWith('bottom') && binding.offsetY > 0 ? 'under ' + partName(binding.of)
+      : 'at the ' + ANCHOR_COPY[binding.anchor] + ' of ' + partName(binding.of);
+  return 'Always: “' + step.say + '” ' + where;
 }
 
 /** The chip text for one steering rule. */

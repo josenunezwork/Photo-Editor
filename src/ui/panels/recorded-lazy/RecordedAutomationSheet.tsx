@@ -16,7 +16,7 @@ import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotat
 
 import { RecordedAskModelCard } from './RecordedAskModelCard';
 import { RecordedSteerAskCard } from './RecordedSteerAskCard';
-import { heldBoxStepIdsV1 } from './recordedHeldBox';
+import { heldBoxStepIdsV1, ignoredSteerRulesV1 } from './recordedHeldBox';
 
 import {
   RECORDED_CHECK_COPY,
@@ -37,6 +37,8 @@ import {
   recordedAutomationFileNameV1,
   recordedAutomationFromDraftV1,
   recordedAutomationIdV1,
+  recordedIgnoredChipKeysV1,
+  recordedIgnoredKeptRulesV1,
   placeChoiceLabelV1,
   recordedSteerViewV1,
   recordedSaveBlockedReasonV1,
@@ -246,9 +248,12 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   // kept mounted across decide → check so its result line and Sent note stay.
   const asking = steps.length > 0 && (undecided > 0 || checking || latestCompile !== null);
   const held = useMemo(() => new Set(heldBoxStepIdsV1(steps, steer.constraints)), [steps, steer.constraints]);
+  const ignoredRules = useMemo(() => ignoredSteerRulesV1(steps, steer.constraints), [steps, steer.constraints]);
+  const idle = useMemo(() => recordedIgnoredChipKeysV1(steer.chips, ignoredRules), [steer.chips, ignoredRules]);
+  const idleKept = useMemo(() => recordedIgnoredKeptRulesV1(steer.kept, ignoredRules), [steer.kept, ignoredRules]);
   const draft = useMemo(
-    () => recordedAutomationFromDraftV1({ ...identity, name, steerText, constraints: steer.constraints, steps }),
-    [identity, name, steerText, steer.constraints, steps],
+    () => recordedAutomationFromDraftV1({ ...identity, name, steerText, constraints: steer.constraints, steps, removed }),
+    [identity, name, steerText, steer.constraints, steps, removed],
   );
   const automation = () => draft;
   const setMessage = (text: string) => { setSavedLine(null); setPlainMessage(text); };
@@ -360,11 +365,14 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
           />
           {sending ? <span className="block text-[11px] text-secondary">{RECORDED_SHEET_COPY.lockedWhileSending}</span> : null}
         </label>
-        {steer.chips.length > 0 || steer.unmapped.length > 0 ? (
+        {steer.chips.length > 0 || steer.kept.length > 0 || steer.unmapped.length > 0 || (steer.removedChips?.length ?? 0) > 0 ? (
           <ul aria-label={RECORDED_SHEET_COPY.guideLabel} className="flex flex-wrap gap-1">
             {steer.chips.map((chip) => (
-              <li className="flex items-center gap-1 rounded-full border border-border bg-input px-2 py-0.5 text-[11px] text-primary" key={chip.key}>
-                <span>{chip.label}</span>
+              <li
+                className={'flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ' + (idle.has(chip.key) ? 'border-dashed border-border text-secondary' : 'border-border bg-input text-primary')}
+                key={chip.key}
+              >
+                <span>{idle.has(chip.key) ? chip.label + ' · ' + RECORDED_SHEET_COPY.nothingToApply : chip.label}</span>
                 <button
                   aria-label={RECORDED_SHEET_COPY.removeRule + ': ' + chip.label}
                   className="focus-ring text-secondary hover:text-primary"
@@ -374,9 +382,24 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
                 >×</button>
               </li>
             ))}
+            {(steer.removedChips ?? []).map((chip) => (
+              <li className="flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] text-secondary" key={'removed-' + chip.key}>
+                <s aria-label={RECORDED_SHEET_COPY.removedRule + ': ' + chip.label}>{chip.label}</s>
+                <button
+                  aria-label={RECORDED_SHEET_COPY.undoRemove + ': ' + chip.label}
+                  className="focus-ring text-secondary underline hover:text-primary"
+                  disabled={sending}
+                  onClick={() => setRemoved((current) => new Set([...current].filter((key) => key !== chip.key)))}
+                  type="button"
+                >{RECORDED_SHEET_COPY.undoRemove}</button>
+              </li>
+            ))}
             {steer.kept.map((rule) => (
-              <li className="flex items-center gap-1 rounded-full border border-border bg-input px-2 py-0.5 text-[11px] text-primary" key={'model-' + rule.phrase}>
-                <span>{rule.label}</span>
+              <li
+                className={'flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ' + (idleKept.has(rule.phrase) ? 'border-dashed border-border text-secondary' : 'border-border bg-input text-primary')}
+                key={'model-' + rule.phrase}
+              >
+                <span>{idleKept.has(rule.phrase) ? rule.label + ' · ' + RECORDED_SHEET_COPY.nothingToApply : rule.label}</span>
                 <button
                   aria-label={RECORDED_SHEET_COPY.removeRule + ': ' + rule.label}
                   className="focus-ring text-secondary hover:text-primary"

@@ -6,7 +6,7 @@
  */
 
 import type { HistoryRecipeRangeV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
-import { describeRecordedBindingV1, describeRecordedConstraintV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
+import { describeRecordedBindingV1, describeRecordedConstraintV1, describeRecordedSteerChipV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import {
   RECORDED_AUTOMATION_LIMITS,
   RECORDED_AUTOMATION_SCHEMA,
@@ -17,7 +17,7 @@ import {
 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { normalizeRecordedSteerTextV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
 import { sayRoleLayerV1 } from '@/lib/automation/recorded/recordedGeneralize';
-import { parseRecordedSteerV1 } from '@/lib/automation/recorded/recordedSteer';
+import { parseRecordedSteerV1, splitRecordedSteerPhrasesV1 } from '@/lib/automation/recorded/recordedSteer';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { Command } from '@/state/history';
 
@@ -47,6 +47,9 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   guidePlaceholder: "Tell it what to keep or skip, e.g. 'skip photos with people'",
   removeRule: 'Remove',
   notUnderstood: 'Not understood — ignored',
+  nothingToApply: 'nothing to apply this to',
+  undoRemove: 'Undo',
+  removedRule: 'Removed',
   nameLabel: 'Name',
   defaultName: 'My automation',
   save: 'Save as Automation',
@@ -336,6 +339,11 @@ export interface RecordedSteerViewV1 {
   readonly unmapped: readonly string[];
   /** What the automation stores: kept chips, then the unmapped phrases. */
   readonly constraints: readonly RecordedConstraintV1[];
+  /**
+   * Rules the text still asks for that the person removed, shown struck through with Undo so retyping a phrase never
+   * leaves the sheet silent (rec-steerpin F8b). Absent: none.
+   */
+  readonly removedChips?: readonly RecordedSteerChipV1[];
 }
 
 /** Live steps captured by `recordedSteerViewV1` so `withKeptModelRulesV1` can drop dangling step-bound constraints without changing the view shape. */
@@ -375,6 +383,7 @@ export function recordedSteerViewV1(text: string, steps: readonly RecordedStepV1
   const chips: RecordedSteerChipV1[] = [];
   const unmapped: string[] = [];
   const constraints: RecordedConstraintV1[] = [];
+  const removedChips: RecordedSteerChipV1[] = [];
   for (const constraint of parsed.constraints) {
     if (constraint.kind === 'unmapped') {
       unmapped.push(constraint.text);
@@ -382,13 +391,45 @@ export function recordedSteerViewV1(text: string, steps: readonly RecordedStepV1
       continue;
     }
     const key = stableKey(constraint);
-    if (removed.has(key) || chips.some((chip) => chip.key === key)) continue;
-    chips.push({ key, label: describeRecordedConstraintV1(constraint), constraint });
+    if (chips.some((chip) => chip.key === key) || removedChips.some((chip) => chip.key === key)) continue;
+    const chip = { key, label: describeRecordedSteerChipV1(constraint, steps), constraint };
+    if (removed.has(key)) {
+      removedChips.push(chip);
+      continue;
+    }
+    chips.push(chip);
     constraints.push(constraint);
   }
-  const view: RecordedSteerViewV1 = { chips, unmapped, constraints };
+  const view: RecordedSteerViewV1 = { chips, unmapped, constraints, ...(removedChips.length > 0 ? { removedChips } : {}) };
   steerViewSteps.set(view, steps);
   return view;
+}
+
+/** Keys of the kept chips whose rule has nothing to act on (`ignoredConstraints` of the hold check), shown dashed. */
+export function recordedIgnoredChipKeysV1(chips: readonly RecordedSteerChipV1[], ignored: readonly RecordedConstraintV1[]): ReadonlySet<string> {
+  const keys = new Set(ignored.filter((constraint) => constraint.kind !== 'unmapped').map(stableKey));
+  return new Set(chips.filter((chip) => keys.has(chip.key)).map((chip) => chip.key));
+}
+
+/** Phrases of the kept model rules whose every rule has nothing to act on, shown dashed like an on-device chip. */
+export function recordedIgnoredKeptRulesV1(kept: readonly Readonly<{ phrase: string; constraints: readonly RecordedConstraintV1[] }>[], ignored: readonly RecordedConstraintV1[]): ReadonlySet<string> {
+  const keys = new Set(ignored.filter((constraint) => constraint.kind !== 'unmapped').map(stableKey));
+  return new Set(kept.filter((rule) => rule.constraints.length > 0 && rule.constraints.every((constraint) => keys.has(stableKey(constraint)))).map((rule) => rule.phrase));
+}
+
+/**
+ * The steering text to save: a phrase is dropped when this device maps it to rules and the person removed every one of
+ * them, so a removed rule's words are not kept as guide text with nothing behind them (rec-steerpin F8b). Phrases no
+ * rule maps, and any text with nothing removed, are kept as typed.
+ */
+export function recordedSteerSavedTextV1(text: string, steps: readonly RecordedStepV1[], removed: ReadonlySet<string>): string {
+  if (removed.size === 0) return text;
+  const phrases = splitRecordedSteerPhrasesV1(text);
+  const kept = phrases.filter((phrase) => {
+    const mapped = parseRecordedSteerV1(phrase, steps).constraints.filter((constraint) => constraint.kind !== 'unmapped');
+    return mapped.length === 0 || !mapped.every((constraint) => removed.has(stableKey(constraint)));
+  });
+  return kept.length === phrases.length ? text : kept.map((phrase) => phrase.replace(/[.!?;\s]+$/u, '') + '.').join(' ');
 }
 
 /**
@@ -424,6 +465,8 @@ export interface RecordedAutomationDraftV1 {
   readonly steerText: string;
   readonly constraints: readonly RecordedConstraintV1[];
   readonly steps: readonly RecordedStepV1[];
+  /** Chip keys the person removed: phrases asking only for those are not saved as guide text. */
+  readonly removed?: ReadonlySet<string>;
 }
 
 export function recordedAutomationIdV1(now: number, random: number): string {
@@ -433,7 +476,8 @@ export function recordedAutomationIdV1(now: number, random: number): string {
 /** The stored automation; validation happens in `saveRecordedAutomation`. */
 export function recordedAutomationFromDraftV1(draft: RecordedAutomationDraftV1): RecordedAutomationV1 {
   const name = draft.name.trim().slice(0, RECORDED_AUTOMATION_LIMITS.maxNameChars) || RECORDED_SHEET_COPY.defaultName;
-  const text = normalizeRecordedSteerTextV1(draft.steerText).trim().slice(0, RECORDED_AUTOMATION_LIMITS.maxSteerChars);
+  const steerText = draft.removed ? recordedSteerSavedTextV1(draft.steerText, draft.steps, draft.removed) : draft.steerText;
+  const text = normalizeRecordedSteerTextV1(steerText).trim().slice(0, RECORDED_AUTOMATION_LIMITS.maxSteerChars);
   return {
     schema: RECORDED_AUTOMATION_SCHEMA,
     id: draft.id,
@@ -543,6 +587,7 @@ export function withKeptModelRulesV1(
     chips: view.chips,
     unmapped: view.unmapped.filter((text) => !phrases.has(text)),
     constraints,
+    ...(view.removedChips ? { removedChips: view.removedChips } : {}),
     kept: active.map((entry) => entry.rule),
   };
 }
