@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
 import { parseStoredRecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
+import { RECORDED_REPLAY_DRAFT_COPY } from '@/lib/automation/recorded/useRecordedReplayDraft';
 
 const calls: { compile: unknown[]; pack: unknown[]; mint: unknown[] } = { compile: [], pack: [], mint: [] };
 vi.mock('@/lib/automation/provider/desktopCliProviderTurn', async (original) => ({
@@ -88,12 +89,12 @@ it('Try on 3 photos lists a tick or a reason per step for each picked photo', as
   const shot = { width: 8, height: 8, data: new Uint8Array(256).fill(240) };
   const decode = vi.fn(async (file: File) => ({ photoId: file.name, name: file.name, pixels: shot }));
   render(<RecordedTryOnPhotos automation={automation()} decode={decode} />);
-  const input = screen.getByLabelText('Choose Photos…') as HTMLInputElement;
+  const input = screen.getByLabelText(RECORDED_REPLAY_DRAFT_COPY.pick) as HTMLInputElement;
   const files = ['a.png', 'b.png', 'c.png', 'd.png'].map((name) => new File([new Uint8Array(1)], name, { type: 'image/png' }));
   fireEvent.change(input, { target: { files } });
   const rows = await screen.findAllByRole('listitem', { name: /a\.png|b\.png|c\.png/u });
   expect(decode).toHaveBeenCalledTimes(3);
   expect(people.checked).toBe(3);
   expect(rows.length).toBeGreaterThan(0);
-  expect(screen.getAllByText(/✓|✗/u).length).toBeGreaterThanOrEqual(automation().steps.length);
+  expect(document.querySelectorAll('[data-try-step]').length).toBeGreaterThanOrEqual(automation().steps.length);
 });

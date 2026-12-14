@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
 import { parseStoredRecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
+import { RECORDED_REPLAY_DRAFT_COPY } from '@/lib/automation/recorded/useRecordedReplayDraft';
 
 // Behaves like LocalSegmentationRuntime.withLogits: one active run plus one queued; a third call at once is refused
 // with "busy" (review round 1, agy-neon). A busy runtime must never read as "Couldn't check for people".
@@ -32,7 +33,7 @@ it('Try on checks three photos for people one at a time, so a busy model never h
   const shot = { width: 8, height: 8, data: new Uint8Array(256).fill(240) };
   const decode = vi.fn(async (file: File) => ({ photoId: file.name, name: file.name, pixels: shot }));
   render(<RecordedTryOnPhotos automation={parsed.automation} decode={decode} />);
-  const input = screen.getByLabelText('Choose Photos…') as HTMLInputElement;
+  const input = screen.getByLabelText(RECORDED_REPLAY_DRAFT_COPY.pick) as HTMLInputElement;
   const files = ['a.png', 'b.png', 'c.png'].map((name) => new File([new Uint8Array(1)], name, { type: 'image/png' }));
   fireEvent.change(input, { target: { files } });
   await screen.findAllByRole('listitem', { name: /a\.png|b\.png|c\.png/u }, { timeout: 3000 });

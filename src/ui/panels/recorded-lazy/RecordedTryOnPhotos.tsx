@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Check, CircleHelp, EyeOff, ImagePlus, Images, LoaderCircle, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useState } from 'react';
 
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
@@ -27,7 +28,9 @@ export function unreadableLabelV1(count: number, of: number): string {
 const THUMB_EDGE = 160;
 /** The people check's working frame, as the run's. */
 const RECORDED_TRY_WORKING_EDGE = 768;
-const SMALL_BUTTON = 'focus-ring-within cursor-pointer rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
+/** The sheet's quiet pill action; the file input inside it carries the focus. */
+const PICK_ACTION = 'focus-ring-within inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary has-[:disabled]:cursor-default has-[:disabled]:opacity-60';
+const THUMB_BOX = 'h-16 w-16 shrink-0 rounded border border-border';
 
 function drawSized(bitmap: ImageBitmap, width: number, height: number): { width: number; height: number; data: Uint8Array } {
   const canvas = new OffscreenCanvas(width, height);
@@ -73,13 +76,21 @@ function pixelsUrl(pixels: { width: number; height: number; data: Uint8Array | U
   return canvas.toDataURL('image/png');
 }
 
+/** One thumbnail; its name (Before / After) is its alt text and tooltip, not a caption. */
 function Thumb({ label, pixels }: { label: string; pixels: { width: number; height: number; data: Uint8Array | Uint8ClampedArray } }) {
   const url = useMemo(() => pixelsUrl(pixels), [pixels]);
+  return url
+    ? <img alt={label} className={THUMB_BOX + ' bg-input object-contain'} src={url} title={label} />
+    : <div aria-label={label} className={THUMB_BOX} role="img" title={label} />;
+}
+
+/** Where the after picture would be when it cannot be drawn here: a dashed box, the full sentence as tooltip and for screen readers. */
+function NoAfterThumb() {
   return (
-    <figure className="space-y-0.5">
-      {url ? <img alt={label} className="h-20 w-20 rounded border border-border object-contain" src={url} /> : <div aria-label={label} className="h-20 w-20 rounded border border-border" role="img" />}
-      <figcaption className="text-[10px] text-secondary">{label}</figcaption>
-    </figure>
+    <div className={THUMB_BOX + ' grid place-items-center border-dashed text-muted'} data-no-after="" title={RECORDED_REPLAY_DRAFT_COPY.noAfter}>
+      <EyeOff aria-hidden="true" className="h-4 w-4" />
+      <span className="sr-only">{RECORDED_REPLAY_DRAFT_COPY.noAfter}</span>
+    </div>
   );
 }
 
@@ -96,7 +107,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-/** "Try on 3 photos": before/after thumbnails and a ✓ or ✗ with its reason per step. Nothing is saved. */
+/**
+ * "Try on": a title, [Choose photos…] and a "?" for the explanation; then per photo before → after thumbnails and a tick or a
+ * cross with its reason per step. Nothing is saved.
+ */
 export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhotoV1, decodeTimeoutMs = RECORDED_TRY_DECODE_TIMEOUT_MS }: {
   automation: RecordedAutomationV1;
   decode?: (file: File) => Promise<RecordedReplayDraftInputV1>;
@@ -108,6 +122,8 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
   const [opening, setOpening] = useState(0);
   // How many photos were picked, when that is more than the limit, so the card can say some were left out.
   const [pickedCount, setPickedCount] = useState(0);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpId = useId();
   useEffect(() => { setUnreadable({ count: 0, of: 0 }); setPickedCount(0); }, [automation]);
   const pick = (files: FileList | File[] | null) => {
     const picked = Array.from(files ?? []);
@@ -126,39 +142,58 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
   const busy = opening > 0 || state.status === 'trying';
   const progress = opening > 0 ? tryingLabelV1(opening) : state.status === 'trying' ? RECORDED_REPLAY_DRAFT_COPY.trying : null;
   return (
-    <section aria-label={RECORDED_REPLAY_DRAFT_COPY.title} className="space-y-1 rounded border border-border p-2">
-      <h3 className="text-[12px] text-primary">{RECORDED_REPLAY_DRAFT_COPY.title}</h3>
-      <p className="text-[11px] text-secondary">{RECORDED_REPLAY_DRAFT_COPY.body}</p>
-      <label className={SMALL_BUTTON + ' inline-block'}>
-        {busy ? RECORDED_REPLAY_DRAFT_COPY.trying : RECORDED_REPLAY_DRAFT_COPY.pick}
-        <input
-          accept="image/*"
-          aria-label={RECORDED_REPLAY_DRAFT_COPY.pick}
-          className="sr-only"
-          disabled={busy || automation.steps.length === 0}
-          multiple
-          onChange={(event) => { pick(event.currentTarget.files); event.currentTarget.value = ''; }}
-          type="file"
-        />
-      </label>
-      {progress ? <p aria-live="polite" className="text-[11px] text-secondary" role="status">{progress}</p> : null}
+    <section aria-label={RECORDED_REPLAY_DRAFT_COPY.title} className="min-w-0 space-y-2 rounded border border-border bg-panel-raised p-2.5">
+      <div className="flex items-center gap-1.5">
+        <Images aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />
+        <h3 className="text-[12px] font-medium text-primary">{RECORDED_REPLAY_DRAFT_COPY.title}</h3>
+        <button
+          aria-controls={helpId}
+          aria-expanded={helpOpen}
+          aria-label={RECORDED_REPLAY_DRAFT_COPY.help}
+          className={'focus-ring grid h-5 w-5 shrink-0 place-items-center rounded-full hover:text-primary ' + (helpOpen ? 'text-primary' : 'text-muted')}
+          onClick={() => setHelpOpen((open) => !open)}
+          title={RECORDED_REPLAY_DRAFT_COPY.help}
+          type="button"
+        ><CircleHelp aria-hidden="true" className="h-3.5 w-3.5" /></button>
+        <span className="flex-1" />
+        <label className={PICK_ACTION} title={progress ?? RECORDED_REPLAY_DRAFT_COPY.body}>
+          {busy ? <LoaderCircle aria-hidden="true" className="h-3 w-3 animate-spin" /> : <ImagePlus aria-hidden="true" className="h-3 w-3" />}
+          {busy ? RECORDED_REPLAY_DRAFT_COPY.trying : RECORDED_REPLAY_DRAFT_COPY.pick}
+          <input
+            accept="image/*"
+            aria-label={RECORDED_REPLAY_DRAFT_COPY.pick}
+            className="sr-only"
+            disabled={busy || automation.steps.length === 0}
+            multiple
+            onChange={(event) => { pick(event.currentTarget.files); event.currentTarget.value = ''; }}
+            type="file"
+          />
+        </label>
+      </div>
+      <p className="text-[11px] leading-4 text-secondary" hidden={!helpOpen} id={helpId}>{RECORDED_REPLAY_DRAFT_COPY.body}</p>
+      {/* The count being tried is announced and is the busy control's tooltip; the control itself just says Trying…. */}
+      {progress ? <p aria-live="polite" className="sr-only" role="status">{progress}</p> : null}
       {pickedCount > RECORDED_REPLAY_DRAFT_MAX_PHOTOS ? <p className="text-[11px] text-secondary">{'Tried the first ' + String(RECORDED_REPLAY_DRAFT_MAX_PHOTOS) + ' of ' + String(pickedCount) + ' photos.'}</p> : null}
       {unreadable.count > 0 ? <p className="text-[11px] text-danger" role="alert">{unreadableLabelV1(unreadable.count, unreadable.of)}</p> : null}
       {state.status === 'done' ? (
-        <ul className="space-y-2">
+        <ul className="divide-y divide-border">
           {state.photos.map((photo) => (
-            <li aria-label={photo.name} className="flex gap-2 rounded border border-border p-1" key={photo.photoId}>
+            <li aria-label={photo.name} className="flex items-start gap-2 py-1.5 first:pt-0 last:pb-0" key={photo.photoId}>
               <Thumb label={RECORDED_REPLAY_DRAFT_COPY.before} pixels={photo.before} />
-              {photo.after ? <Thumb label={RECORDED_REPLAY_DRAFT_COPY.after} pixels={photo.after} /> : null}
+              <ArrowRight aria-hidden="true" className="mt-6 h-3 w-3 shrink-0 text-muted" />
+              {photo.after ? <Thumb label={RECORDED_REPLAY_DRAFT_COPY.after} pixels={photo.after} /> : <NoAfterThumb />}
               <div className="min-w-0 flex-1 space-y-0.5">
-                <p className="truncate text-[11px] text-primary">{photo.name}</p>
-                {photo.after ? null : <p className="text-[10px] text-secondary">{RECORDED_REPLAY_DRAFT_COPY.noAfter}</p>}
+                <p className="truncate text-[11px] text-muted" title={photo.name}>{photo.name}</p>
                 <ol className="space-y-0.5">
                   {photo.steps.map((step) => (
-                    <li className="text-[11px] text-secondary" key={step.stepId}>
-                      <span aria-hidden="true">{step.ok ? '✓ ' : '✗ '}</span>
-                      <span className="text-primary">{step.say}</span>
-                      {step.ok ? <span className="sr-only">{RECORDED_REPLAY_DRAFT_COPY.applies}</span> : <span>{' · ' + (step.reason ?? '')}</span>}
+                    <li className="flex items-start gap-1 text-[11px] leading-4" data-try-step={step.ok ? 'ok' : 'no'} key={step.stepId}>
+                      {step.ok
+                        ? <Check aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-success" />
+                        : <X aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-danger" />}
+                      <span className="min-w-0">
+                        <span className={step.ok ? 'text-primary' : 'text-secondary'}>{step.say}</span>
+                        {step.ok ? <span className="sr-only">{RECORDED_REPLAY_DRAFT_COPY.applies}</span> : <span className="block text-[10px] text-danger">{step.reason ?? ''}</span>}
+                      </span>
                     </li>
                   ))}
                 </ol>
