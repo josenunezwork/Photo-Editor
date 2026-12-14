@@ -14,6 +14,8 @@ interface ConfirmDialogProps {
   onOpenChange: (open: boolean) => void;
   open: boolean;
   overlayClassName?: string;
+  /** Local return target when the opener is gone, e.g. a row the confirmation deleted. */
+  returnFocusFallback?: () => HTMLElement | null;
   surfaceClassName?: string;
   surfaceStyle?: CSSProperties;
   title: string;
@@ -40,6 +42,7 @@ export function ConfirmDialog({
   onOpenChange,
   open,
   overlayClassName,
+  returnFocusFallback,
   surfaceClassName,
   surfaceStyle,
   title,
@@ -97,6 +100,7 @@ export function ConfirmDialog({
       onOpenChange={onOpenChange}
       overlayClassName={overlayClassName}
       open={open}
+      returnFocusFallback={returnFocusFallback}
       role={CONFIRM_DIALOG_ACCESSIBILITY.role}
       showCloseButton={CONFIRM_DIALOG_ACCESSIBILITY.showCloseButton}
       surfaceClassName={surfaceClassName}
