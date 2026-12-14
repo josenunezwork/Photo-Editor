@@ -99,7 +99,7 @@ export function ColorSwatch({ alpha = false, className, description, disabled = 
         <Popover.Content
           align="start"
           aria-label={SWATCH_COPY.picker(label)}
-          className="z-50 origin-[var(--radix-popover-content-transform-origin)] rounded-floating bg-elevated p-3 text-primary shadow-dialog data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
+          className="z-50 origin-[var(--radix-popover-content-transform-origin)] rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)] data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={12}
           sideOffset={6}
         >

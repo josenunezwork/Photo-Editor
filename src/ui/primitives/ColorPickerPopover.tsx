@@ -141,7 +141,7 @@ function usePointerFraction(onFraction: (x: number, y: number) => void) {
   };
 }
 
-const THUMB_CLASS = 'pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-thumb';
+const THUMB_CLASS = 'pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white [box-shadow:var(--thumb-shadow)]';
 const STRIP_CLASS = 'focus-ring relative h-3 w-full cursor-ew-resize touch-none rounded-full';
 
 interface ColorPickerPanelProps {
@@ -301,7 +301,7 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
           aria-invalid={draftValid ? undefined : 'true'}
           autoComplete="off"
           className={clsx(
-            'numeric h-7 min-w-0 flex-1 rounded-md bg-control-fill px-2 font-mono text-[12px] uppercase text-primary outline-none shadow-[inset_0_0_0_1px_var(--hairline)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]',
+            'numeric h-7 min-w-0 flex-1 rounded bg-control-fill px-2 font-mono text-[12px] uppercase text-primary outline-none shadow-[inset_0_0_0_1px_var(--hairline)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent)]',
             !draftValid && 'shadow-[inset_0_0_0_1.5px_var(--danger)]',
           )}
           data-color-picker-hex=""
@@ -327,7 +327,7 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
             {recentList.map((hex) => (
               <button
                 aria-label={colorPickerCopy.recentSwatch(hex)}
-                className="focus-ring checkerboard relative h-5 w-5 overflow-hidden rounded-md shadow-[inset_0_0_0_1px_var(--hairline)] transition-transform duration-[var(--motion-fast)] hover:scale-110"
+                className="focus-ring checkerboard relative h-5 w-5 overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)] transition-transform duration-[var(--motion-fast)] hover:scale-110"
                 key={hex}
                 onClick={() => {
                   const next = hexToHsva(hex);
