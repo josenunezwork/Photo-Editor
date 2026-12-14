@@ -46,6 +46,7 @@ export const PROJECT_PRODUCT_LIST_COPY = Object.freeze({
   undoneNotice: 'Restored earlier product details.',
   nothingToUndo: 'Nothing to undo: those photos changed since.',
   saveConflict: 'This project changed. Reopen Match to a Product List to check again.',
+  alreadySaved: 'These photos already have these product details.',
   saveFailed: 'Could not save the matched product details.',
   undoFailed: 'Could not undo the product details change.',
   undo: 'Undo',
