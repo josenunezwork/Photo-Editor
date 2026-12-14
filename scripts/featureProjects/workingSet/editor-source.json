@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0ea2944d8467a1e7d1331e904d21e180b70a7fdb",
-  "editorRevision": "0ea2944d8467a1e7d1331e904d21e180b70a7fdb",
+  "qualifiedBase": "ae1202f41ba97bdfa80a971d4ff20c535dfe3d87",
+  "editorRevision": "ae1202f41ba97bdfa80a971d4ff20c535dfe3d87",
   "files": [
     {
       "path": "index.html",
@@ -17656,8 +17656,8 @@
     },
     {
       "path": "src/ui/primitives/Slider.tsx",
-      "sha256": "7a414686fd023f7c319b7dca8c95d78d6b3fab1e9c43cab77e509b71728a7437",
-      "bytes": 12691
+      "sha256": "49d0c9456faf35d3052e9d00b8379ca18843ea13a994b897de3ba8c0417d1e54",
+      "bytes": 13163
     },
     {
       "path": "src/ui/primitives/Switch.tsx",
