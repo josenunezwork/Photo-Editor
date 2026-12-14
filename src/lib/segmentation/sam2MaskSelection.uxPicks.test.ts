@@ -200,3 +200,33 @@ describe('review round 1 (click reach, grain direction, dropped stroke points)',
     expect(mask.alpha[200 * M + 220]).toBe(0);
   });
 });
+
+describe('review round 2 (thin and medium-contrast objects)', () => {
+  it('review 2A: a click on a 5 px black strap on wood at pick size is on the object', () => {
+    const w = 1024, h = 768, cx = 512, cy = 384;
+    const wood = photo(w, h, (x, y) => {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d >= 160 && d <= 165) return [14, 14, 16];
+      const grain = 20 * Math.sin((y * Math.PI) / 4);
+      return [120 + grain, 90 + grain, 65 + grain];
+    });
+    const mask = diskMask(w, h, cx, cy, 270);
+    const check = checkMarkAgainstPhoto(mask, wood, w, h, { x: cx, y: cy - 162 });
+    expect(check.verdict).toBe('object');
+    expect(mask[cy * w + cx]).toBe(0);
+  });
+
+  it('review 2B: a click 3 px inside the edge of a 24 px slate band on wood is on the object', () => {
+    const w = 1024, h = 768, cx = 512, cy = 384;
+    const wood = photo(w, h, (x, y) => {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d >= 150 && d <= 174) return [72, 70, 65];
+      const grain = 20 * Math.sin((y * Math.PI) / 4);
+      return [120 + grain, 90 + grain, 65 + grain];
+    });
+    const mask = diskMask(w, h, cx, cy, 270);
+    const check = checkMarkAgainstPhoto(mask, wood, w, h, { x: cx, y: cy - 171 });
+    expect(check.verdict).toBe('object');
+    expect(mask[cy * w + cx]).toBe(0);
+  });
+});

@@ -712,9 +712,6 @@ export function promptMaskTouchesBackground(alpha: ArrayLike<number>, width: num
   return Number(top) + Number(bottom) + Number(left) + Number(right) >= PROMPT_MASK_BACKGROUND_EDGES;
 }
 
-/** Radius, in pixels per 1000 of the long edge, of the disc whose mean colour says whether the click is on background. */
-export const PROMPT_CLICK_REACH = 6;
-export const PROMPT_CLICK_DISC_SLACK = 1.5;
 /**
  * The check runs only over a textured background (linen, carpet, wood): on a plain sweep "no edge across the
  * outline" proves nothing (a flat photo has no edges anywhere), so the mark stays as the model gave it.
@@ -727,6 +724,48 @@ export interface PromptPixelCheck {
   /** Mask pixels cleared as background (0 for 'background'). */
   readonly dropped: number;
 }
+
+/**
+ * True when the 8-connected part of `mask` holding `clickIndex` meets the pixels cleared from `original` along most
+ * of its outline, and either mostly without an edge (at least {@link PROMPT_SEAM_SHARE} of that boundary seamless)
+ * or it is a speck coloured near the ring (under {@link PROMPT_CLICK_SPECK_SHARE} of the mark, mean colour within
+ * twice the ring's range).
+ */
+function clickPatchIsBackground(mask: Uint8Array, original: Uint8Array, originalArea: number, clickIndex: number, width: number, height: number,
+  stepAcross: (i: number, dx: number, dy: number) => number, seamLimit: number, fromRing: (i: number) => number, colourLimit: number): boolean {
+  const seen = new Uint8Array(mask.length), stack = new Int32Array(mask.length);
+  let top = 0, outline = 0, toCleared = 0, seamless = 0, size = 0, colour = 0;
+  stack[top++] = clickIndex; seen[clickIndex] = 1;
+  while (top) {
+    const i = stack[--top]!;
+    size++; colour += fromRing(i);
+    const x = i % width, y = (i - x) / width;
+    let edge = false, cleared: [number, number] | null = null;
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      const j = ny * width + nx;
+      if (!mask[j]) { edge = true; if (original[j]) cleared ??= [dx, dy]; }
+    }
+    if (edge) {
+      outline++;
+      if (cleared) { toCleared++; if (stepAcross(i, cleared[0], cleared[1]) <= seamLimit) seamless++; }
+    }
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      const j = ny * width + nx;
+      if (mask[j] && !seen[j]) { seen[j] = 1; stack[top++] = j; }
+    }
+  }
+  if (!toCleared || toCleared < PROMPT_SEAM_SHARE * outline) return false;
+  if (seamless >= PROMPT_SEAM_SHARE * toCleared) return true;
+  // A speck of off-colour cloth under the cursor (a fold's shading) is too small to have an outline of its own.
+  return size < PROMPT_CLICK_SPECK_SHARE * originalArea && colour / size <= 2 * colourLimit;
+}
+
+/** A patch left under the click smaller than this share of the mark, coloured near the ring, is background. */
+export const PROMPT_CLICK_SPECK_SHARE = 0.05;
 
 /**
  * Checks a Point mark against the photo it was made on. The model's whole-object candidate is often the object plus
@@ -806,24 +845,14 @@ export function checkMarkAgainstPhoto(mask: Uint8Array, rgba: ArrayLike<number>,
   const like = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (mask[i] && fromMean(i) <= colourLimit) like[i] = 1;
   // Regions (4-connected) of background-like mark pixels, with their outline and seamless outline pixel counts.
-  // The click holds a region only when the click itself is on background: the mean colour of a small disc round it
-  // lies within the ring's colour range, widened by half for the folds and shading a disc can sit on (single pixels
-  // under the cursor are too noisy to say). A click on the object
-  // (a dark band) holds none, however close the background beside it.
-  const near = new Set<number>();
-  const reach = Math.max(2, Math.round((PROMPT_CLICK_REACH * Math.max(width, height)) / 1000));
-  let dr = 0, dg = 0, db = 0, discCount = 0;
-  for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
-    const x = Math.floor(click.x) + dx, y = Math.floor(click.y) + dy;
-    if (x < 0 || y < 0 || x >= width || y >= height || dx * dx + dy * dy > reach * reach) continue;
-    const i = y * width + x;
-    const p = i * 4;
-    dr += rgba[p]!; dg += rgba[p + 1]!; db += rgba[p + 2]!; discCount++;
-    if (mask[i]) near.add(i);
-  }
-  if (!discCount || Math.hypot(dr / discCount - mr, dg / discCount - mg, db / discCount - mb) > PROMPT_CLICK_DISC_SLACK * colourLimit) near.clear();
-  // A click on background joins the background-like pixels round it into one region, whatever its noisy pixels read.
-  for (const i of near) like[i] = 1;
+  const clickIndex = Math.min(height - 1, Math.max(0, Math.floor(click.y))) * width + Math.min(width - 1, Math.max(0, Math.floor(click.x)));
+  /** The colour step across a boundary at `i` towards (dx, dy): 2 px back to 3 px on, clamped to the frame. */
+  const stepAcross = (i: number, dx: number, dy: number) => {
+    const x = i % width, y = (i - x) / width;
+    const ix = Math.min(width - 1, Math.max(0, x - 2 * dx)), iy = Math.min(height - 1, Math.max(0, y - 2 * dy));
+    const ox = Math.min(width - 1, Math.max(0, x + 3 * dx)), oy = Math.min(height - 1, Math.max(0, y + 3 * dy));
+    return dist(iy * width + ix, oy * width + ox);
+  };
   const seen = new Uint8Array(n), stack = new Int32Array(n);
   const drops: number[][] = [];
   let dropped = 0;
@@ -835,7 +864,7 @@ export function checkMarkAgainstPhoto(mask: Uint8Array, rgba: ArrayLike<number>,
     while (top) {
       const i = stack[--top]!;
       ids.push(i);
-      if (near.has(i)) holdsClick = true;
+      if (i === clickIndex) holdsClick = true;
       const x = i % width, y = (i - x) / width;
       const nbrs: [number, number, number][] = [[x > 0 ? i - 1 : -1, -1, 0], [x < width - 1 ? i + 1 : -1, 1, 0], [y > 0 ? i - width : -1, 0, -1], [y < height - 1 ? i + width : -1, 0, 1]];
       let edgeDir: [number, number] | null = null;
@@ -848,11 +877,7 @@ export function checkMarkAgainstPhoto(mask: Uint8Array, rgba: ArrayLike<number>,
       if (y < height - 3 && like[i + 3 * width]) { inner += dist(i, i + 3 * width); innerPairs++; }
       if (edgeDir) {
         outline++;
-        // The colour step across the outline: 2 px inside to 3 px outside, clamped to the frame.
-        const [dx, dy] = edgeDir;
-        const ix = Math.min(width - 1, Math.max(0, x - 2 * dx)), iy = Math.min(height - 1, Math.max(0, y - 2 * dy));
-        const ox = Math.min(width - 1, Math.max(0, x + 3 * dx)), oy = Math.min(height - 1, Math.max(0, y + 3 * dy));
-        if (dist(iy * width + ix, oy * width + ox) <= seamLimit) seamless++;
+        if (stepAcross(i, edgeDir[0], edgeDir[1]) <= seamLimit) seamless++;
       }
     }
     const isSeamless = outline > 0 && seamless >= PROMPT_SEAM_SHARE * outline;
@@ -865,11 +890,18 @@ export function checkMarkAgainstPhoto(mask: Uint8Array, rgba: ArrayLike<number>,
     const enclosedMatch = outline === 0 && innerTexture <= 2 * texture + PROMPT_SEAM_FLOOR && innerTexture >= texture / 2;
     if (isSeamless || enclosedMatch) { drops.push(ids); dropped += ids.length; }
   }
-  // Clearing nearly all of the mark means the mark was never the object.
-  if (dropped >= (1 - PROMPT_MASK_HOLE_FRACTION) * area) return { verdict: 'background', dropped: 0 };
   if (!dropped) return { verdict: 'object', dropped: 0 };
+  const original = mask.slice();
   for (const ids of drops) for (const i of ids) mask[i] = 0;
   // Single pixels of the cleared background that read unlike the ring (weave, noise) are left as specks: clear them.
   dropped += removeSmallIslands(mask, width, height, [click]);
+  // What is left under the click decides whether the mark was ever an object. Nothing left, or a patch that meets the
+  // cleared background mostly without an edge (a fold or shadow of the same cloth), means the click was on the
+  // background: the mark is restored and called background. An object (a band, a strap, a slate edge) meets it
+  // across a real edge however thin it is or however near its edge the click landed.
+  if (!mask[clickIndex] || clickPatchIsBackground(mask, original, area, clickIndex, width, height, stepAcross, seamLimit, fromMean, colourLimit)) {
+    mask.set(original);
+    return { verdict: 'background', dropped: 0 };
+  }
   return { verdict: 'object', dropped };
 }

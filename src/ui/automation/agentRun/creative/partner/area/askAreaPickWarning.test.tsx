@@ -38,7 +38,7 @@ const { AskAreaComposerBar } = await import('./AskAreaComposerBar');
 const { AskAreaCanvasOverlay } = await import('./AskAreaCanvasOverlay');
 const { ASK_AREA_COPY } = await import('./askAreaCopy');
 const { checkAskAreaPointMask, resetAskAreaSelectorPrefetchForTests, setAskAreaPickWarning } = await import('./askAreaSegmentation');
-const { clearAskMarkedArea, getAskAreaRawState, resetAskAreaState, resetMarkedAskAreaMemory, setAskAreaToolMode, setAskMarkedArea } = await import('./askAreaState');
+const { clearAskMarkedArea, getAskAreaRawState, rebindAskMarkedAreaAfterKeep, resetAskAreaState, resetMarkedAskAreaMemory, setAskAreaToolMode, setAskMarkedArea } = await import('./askAreaState');
 
 function noise(seed: number): () => number {
   let s = seed >>> 0;
@@ -226,5 +226,88 @@ describe('checkAskAreaPointMask', () => {
     for (let y = 0; y < docH; y++) for (let x = 0; x < docW; x++) if ((x - 120) ** 2 + (y - 90) ** 2 <= 40 ** 2) mask[y * docW + x] = 1;
     const out = await checkAskAreaPointMask(mask, docW, docH, { width: w, height: h, data }, { x: 120, y: 90 });
     expect(out.mask).toBeNull();
+  });
+});
+
+describe('review round 2 (warning scope, empty marks)', () => {
+  it('review r2 1A: a size-changing Keep silences the warning and says the mark was cleared', () => {
+    const doc = createBlankDocument(100, 100, 'Product');
+    act(() => useEditorStore.getState().setDocument(doc));
+    const mask = new Float32Array(100 * 100).fill(1, 0, 5000);
+    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 100, height: 100 }, mask));
+    act(() => setAskAreaPickWarning('background', mask, doc.id));
+
+    const resizedDoc = { ...doc, width: 80, height: 80, revision: doc.revision + 1 };
+    act(() => {
+      rebindAskMarkedAreaAfterKeep(doc, resizedDoc);
+      useEditorStore.getState().setDocument(resizedDoc);
+    });
+
+    render(<AskAreaComposerBar />);
+    expect(document.querySelector('[data-ask-area-chip]')).toBeNull();
+    expect(screen.queryByText(ASK_AREA_COPY.pickBackground)).toBeNull();
+    expect(screen.queryByText(ASK_AREA_COPY.clearedBySize)).not.toBeNull();
+  });
+  it('review r2 1B-i: Clear on an editor selection silences an unclear warning', async () => {
+    const W = 120, H = 90;
+    const selMask = new Float32Array(W * H).fill(1, 0, 200);
+    const doc = { ...createBlankDocument(W, H, 'Photo'), selection: createSelectionFromMask(W, H, selMask) };
+    act(() => useEditorStore.getState().setDocument(doc));
+
+    const rnd = noise(11);
+    const linenPixels = { width: W, height: H, data: photo(W, H, () => { const t = 14 * rnd(); return [30 + t, 62 + t, 72 + t]; }) };
+    const blob = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((x - 60) ** 2 + (y - 45) ** 2 <= 20 ** 2) blob[y * W + x] = 1;
+    selectAskObject.mockResolvedValueOnce({ ok: true, mask: blob });
+    runPointObjectWorker.mockResolvedValueOnce({ mask: selMask, fellBack: false });
+
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.append(workspace);
+    try {
+      render(<><AskAreaComposerBar /><AskAreaCanvasOverlay active sampleMergedPixels={() => linenPixels} /></>);
+      act(() => setAskAreaToolMode('point'));
+      await waitFor(() => expect(prepare).toHaveBeenCalled());
+      const surface = document.querySelector('[data-ask-area-surface]')!;
+      fireEvent(surface, new MouseEvent('pointerdown', { button: 0, clientX: 60, clientY: 45, bubbles: true }));
+      await waitFor(() => expect(getAskAreaRawState().finding).toBe(false));
+      expect(screen.queryByText(ASK_AREA_COPY.pickUnclear)).not.toBeNull();
+
+      const removeBtn = screen.getByRole('button', { name: ASK_AREA_COPY.removeArea });
+      fireEvent.click(removeBtn);
+      expect(screen.queryByText(ASK_AREA_COPY.pickUnclear)).toBeNull();
+    } finally {
+      workspace.remove();
+    }
+  });
+  it('review r2 1B-ii: a new editor selection silences an earlier unclear warning', () => {
+    const W = 64, H = 64;
+    const doc = createBlankDocument(W, H, 'Photo');
+    act(() => useEditorStore.getState().setDocument(doc));
+    act(() => setAskAreaPickWarning('unclear', null, doc.id));
+    render(<AskAreaComposerBar />);
+    expect(screen.queryByText(ASK_AREA_COPY.pickUnclear)).not.toBeNull();
+
+    const selMask = new Float32Array(W * H).fill(1, 0, 500);
+    const docWithSel = { ...doc, revision: doc.revision + 1, selection: createSelectionFromMask(W, H, selMask) };
+    act(() => useEditorStore.getState().setDocument(docWithSel));
+    expect(document.querySelector('[data-ask-area-chip]')).not.toBeNull();
+    expect(screen.queryByText(ASK_AREA_COPY.pickUnclear)).toBeNull();
+  });
+  it('review r2 3: a blob of background with specks and a crease by the click is no mark, never an empty one', async () => {
+    const w = 600, h = 450, cx = 300, cy = 225;
+    const rnd = noise(7);
+    const linen = photo(w, h, (x, y) => {
+      const d = Math.hypot(x - cx, y - cy);
+      if (x >= cx + 2 && x <= cx + 4 && y >= cy - 1 && y <= cy + 1) return [255, 255, 255];
+      if (d < 170 && x % 14 === 0 && y % 14 === 0 && d > 10) return [255, 255, 255];
+      const t = 14 * rnd() + 6 * Math.sin(x / 3) * Math.cos(y / 4);
+      return [30 + t, 62 + t, 72 + t];
+    });
+    const mask = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= 180 ** 2) mask[y * w + x] = 1;
+    const out = await checkAskAreaPointMask(mask, w, h, { width: w, height: h, data: linen }, { x: cx, y: cy });
+    const remaining = out.mask ? out.mask.reduce((sum, v) => sum + (v > 0 ? 1 : 0), 0) : -1;
+    expect({ isNull: out.mask === null, remaining }).toEqual({ isNull: true, remaining: -1 });
   });
 });

@@ -23,6 +23,7 @@ import {
   provideAskAreaQuickPickPhoto,
   warmAskAreaQuickPick,
   rasterizeRoughBrushStroke,
+  askAreaWarningMark,
   setAskAreaPickWarning,
   type AskAreaPickWarning,
   type AskAreaPoint,
@@ -35,6 +36,7 @@ import {
   completeAskAreaMarkedGesture,
   getAskAreaRawState,
   refuseAskAreaPointConfirm,
+  resolveActiveAskArea,
   setAskAreaFinding,
   setAskAreaSurfaceFocused,
   setAskAreaToolMode,
@@ -899,8 +901,9 @@ export function AskAreaCanvasOverlay({
           refuseAskAreaPointConfirm(ASK_AREA_COPY.subjectNotSeparated);
         } else if (warning === 'unclear') {
           // Nothing is marked, and Point stays on for another click.
-          const entry = getAskAreaRawState().entry;
-          setAskAreaPickWarning('unclear', entry && entry.documentId === binding.documentId ? entry.featheredMask : null, binding.documentId);
+          const live = useEditorStore.getState().document;
+          const liveArea = resolveActiveAskArea(live);
+          setAskAreaPickWarning('unclear', askAreaWarningMark(liveArea, live?.selection), binding.documentId);
         } else {
           setAskAreaToolMode('idle');
         }

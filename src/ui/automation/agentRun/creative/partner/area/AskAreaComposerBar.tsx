@@ -7,7 +7,6 @@ import {
   cancelAskAreaPendingRequest,
   askAreaClearedBySize,
   clearAskMarkedArea,
-  getAskAreaRawState,
   toggleAskAreaToolMode,
   useActiveAskArea,
   useAskAreaSurfaceFocused,
@@ -15,7 +14,7 @@ import {
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
-import { askAreaPickWarningFor, getAskAreaPickWarning, prefetchAskAreaSelector, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';
+import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prefetchAskAreaSelector, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';
 
 /**
  * Hovering or focusing Point or Brush starts the object finder on its way and the photo's quick pick matte, so the
@@ -153,10 +152,8 @@ export function AskAreaComposerBar({
             : null;
   const sizeNotice = !area.hasArea && askAreaClearedBySize(openDocument);
   // A Point pick that took the background, or found no clear subject, says so here before Send.
-  // The raw Ask mark, never area.featheredMask: for an editor selection that getter feathers the whole photo.
-  const entry = getAskAreaRawState().entry;
   const pickWarning = area.finding || pickWarningState === null ? null
-    : askAreaPickWarningFor(pickWarningState, openDocument.id, entry && entry.documentId === openDocument.id ? entry.featheredMask : null);
+    : askAreaPickWarningFor(pickWarningState, openDocument.id, askAreaWarningMark(area, openDocument.selection));
   const warningLine = pickWarning === 'background' ? ASK_AREA_COPY.pickBackground : pickWarning === 'unclear' ? ASK_AREA_COPY.pickUnclear : null;
   const shownHint = warningLine ?? toolHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 

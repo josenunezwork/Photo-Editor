@@ -69,14 +69,14 @@ export type AskAreaPickWarning = 'background' | 'unclear';
  * A warning belongs to one photo and to the mark that was the area when it was said: the new mark for
  * 'background', the mark already there (or none) for 'unclear'. Another photo, a new mark or Clear silences it.
  */
-interface PickWarningState { readonly warning: AskAreaPickWarning; readonly mark: Float32Array | null; readonly documentId: string }
+interface PickWarningState { readonly warning: AskAreaPickWarning; readonly mark: object | null; readonly documentId: string }
 let pickWarning: PickWarningState | null = null;
 const pickWarningListeners = new Set<() => void>();
 
 /** Sets the Point pick warning for `documentId` while `mark` is its area, or clears it (`null`). */
 export function setAskAreaPickWarning(warning: null): void;
-export function setAskAreaPickWarning(warning: AskAreaPickWarning, mark: Float32Array | null, documentId: string): void;
-export function setAskAreaPickWarning(warning: AskAreaPickWarning | null, mark: Float32Array | null = null, documentId = ''): void {
+export function setAskAreaPickWarning(warning: AskAreaPickWarning, mark: object | null, documentId: string): void;
+export function setAskAreaPickWarning(warning: AskAreaPickWarning | null, mark: object | null = null, documentId = ''): void {
   const next = warning ? { warning, mark, documentId } : null;
   if (!next && !pickWarning) return;
   pickWarning = next;
@@ -90,8 +90,16 @@ export function subscribeAskAreaPickWarning(listener: () => void): () => void {
 
 export function getAskAreaPickWarning(): PickWarningState | null { return pickWarning; }
 
-/** The warning that applies now: same photo, and the area is still the mark it was said for. */
-export function askAreaPickWarningFor(state: PickWarningState | null, documentId: string | null, mark: Float32Array | null): AskAreaPickWarning | null {
+/**
+ * What stands for the live area in a warning, without feathering anything: an Ask mark's own mask, an editor
+ * selection's Selection object (its `featheredMask` is a lazy full-photo blur and is never read), or null.
+ */
+export function askAreaWarningMark(area: { readonly source: 'ask' | 'selection' | null; readonly featheredMask: Float32Array | null }, selection: object | null | undefined): object | null {
+  return area.source === 'ask' ? area.featheredMask : area.source === 'selection' ? selection ?? null : null;
+}
+
+/** The warning that applies now: same photo, and the area is still the one it was said for. */
+export function askAreaPickWarningFor(state: PickWarningState | null, documentId: string | null, mark: object | null): AskAreaPickWarning | null {
   return state && documentId !== null && state.documentId === documentId && state.mark === mark ? state.warning : null;
 }
 
@@ -132,6 +140,8 @@ export async function checkAskAreaPointMask(mask: Float32Array, docWidth: number
   const check = checkMarkAgainstPhoto(small, pixels.data, width, height, { x: (click.x * width) / docWidth, y: (click.y * height) / docHeight });
   if (check.verdict === 'background') return { mask: null, dropped: 0 };
   if (!check.dropped) return { mask, dropped: 0 };
+  // A mark cleared to nothing is no mark (said as unclear), never an empty area.
+  if (!small.some((v) => v > 0)) return { mask: null, dropped: 0 };
   // Cleared: the dropped pixels, and every pixel outside the kept mark that lies nearer the dropped part than the
   // kept part, so the feather ramp outside a dropped rim (under one half, never in `before`) goes with it instead of
   // floating as a faint halo. The kept part's own ramp is nearer the kept part and stays.
