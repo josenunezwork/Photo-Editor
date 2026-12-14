@@ -9,7 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ChannelsPanel } from './ChannelsPanel';
-import { CHANNEL_RESTRICTION_BOUNDARIES, CHANNEL_RESTRICTION_SCOPE } from './channelRestrictionCopy';
+import { CHANNEL_RESTRICTION_INFO } from './channelRestrictionCopy';
 import { CHANNELS_NO_DOCUMENT_BODY } from './channelsPanelCopy';
 
 afterEach(() => {
@@ -64,37 +64,36 @@ describe('ChannelsPanel', () => {
     ).toBe('true');
   });
 
-  it('names both sides of the paint restriction behind the info button, not as visible paragraphs', async () => {
+  it('names both sides of the paint restriction in one short paragraph behind the info button', async () => {
     useEditorStore.setState({ document: createBlankDocument(8, 8, 'Channels') });
     const { container } = renderPanel();
 
-    // Layout only: the summary stays, the two long sentences wait behind the Info button.
-    expect(container.textContent).not.toContain(CHANNEL_RESTRICTION_SCOPE);
-    expect(container.textContent).not.toContain(CHANNEL_RESTRICTION_BOUNDARIES);
+    // Layout only: the summary stays, the sentence waits behind the Info button.
+    expect(container.textContent).not.toContain(CHANNEL_RESTRICTION_INFO);
     expect(screen.getByText(/Strokes write every color channel\./)).not.toBeNull();
 
-    screen.getByRole('button', { name: 'What the channel restriction covers' }).focus();
-    expect((await screen.findAllByText((text) => text.includes(CHANNEL_RESTRICTION_SCOPE))).length).toBeGreaterThan(0);
-    expect((await screen.findAllByText((text) => text.includes(CHANNEL_RESTRICTION_BOUNDARIES))).length).toBeGreaterThan(0);
+    screen.getByRole('button', { name: 'Which tools follow these channels' }).focus();
+    const hits = await screen.findAllByText((text) => text.includes(CHANNEL_RESTRICTION_INFO));
+    expect(hits.length).toBeGreaterThan(0);
+    // One paragraph: the whole sentence is the text of a single <p>, not split across two.
+    expect(hits.some((el) => el.tagName === 'P' && el.textContent === CHANNEL_RESTRICTION_INFO)).toBe(true);
 
     for (const id of [...toolsInFamily('channel-restricted'), ...toolsInFamily('channel-unrestricted')]) {
-      expect(CHANNEL_RESTRICTION_SCOPE, `${id} is missing from the restriction sentence`)
+      expect(CHANNEL_RESTRICTION_INFO, `${id} is missing from the restriction sentence`)
         .toContain(TOOL_LABELS[id]);
     }
 
-    // The shipped defect this replaces: with Red targeted, one Gradient drag rewrote green and
-    // blue across the whole layer while the panel promised the stroke was restricted. Gradient is
-    // now named, and it is named on the side that comes after the restricted list.
+    // The shipped defect this guards: Gradient rewrote every channel while the panel promised a
+    // restricted stroke. It is named on the side that comes after the restricted list.
     expect(toolsInFamily('channel-restricted')).not.toContain('gradient');
-    expect(CHANNEL_RESTRICTION_SCOPE.indexOf(TOOL_LABELS.gradient))
-      .toBeGreaterThan(CHANNEL_RESTRICTION_SCOPE.indexOf(TOOL_LABELS.brush));
+    expect(CHANNEL_RESTRICTION_INFO.indexOf(TOOL_LABELS.gradient))
+      .toBeGreaterThan(CHANNEL_RESTRICTION_INFO.indexOf(TOOL_LABELS.brush));
   });
 
   it('keeps the restriction copy out of the empty state, which has no strokes to restrict', () => {
     const { container } = renderPanel();
 
-    expect(container.textContent).not.toContain(CHANNEL_RESTRICTION_SCOPE);
-    expect(container.textContent).not.toContain(CHANNEL_RESTRICTION_BOUNDARIES);
+    expect(container.textContent).not.toContain(CHANNEL_RESTRICTION_INFO);
   });
 
   it('still releases the restriction when the composite ROW is clicked', async () => {
