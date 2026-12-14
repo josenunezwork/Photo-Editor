@@ -7,7 +7,7 @@ import { channelRows, channelTargetSummary, type ChannelRow } from '@/lib/shell/
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives';
 
-import { CHANNEL_RESTRICTION_BOUNDARIES, CHANNEL_RESTRICTION_SCOPE } from './channelRestrictionCopy';
+import { CHANNEL_RESTRICTION_INFO } from './channelRestrictionCopy';
 import { CHANNELS_NO_DOCUMENT_BODY } from './channelsPanelCopy';
 
 /**
@@ -78,15 +78,12 @@ function ChannelsPanelBody() {
         <p className="flex-1">{summary}</p>
         <Tooltip
           content={(
-            <div className="flex max-w-[260px] flex-col gap-1.5">
-              <p>{CHANNEL_RESTRICTION_SCOPE}</p>
-              <p>{CHANNEL_RESTRICTION_BOUNDARIES}</p>
-            </div>
+            <p className="max-w-[260px]">{CHANNEL_RESTRICTION_INFO}</p>
           )}
           side="top"
         >
           <button
-            aria-label="What the channel restriction covers"
+            aria-label="Which tools follow these channels"
             className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded text-secondary hover:bg-hover"
             type="button"
           >
