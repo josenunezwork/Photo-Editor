@@ -752,7 +752,8 @@ describe('Photoshop PSD import', () => {
       const codes = warningCodes(parsed.warnings);
 
       expect(parsed.document.name).toBe('Imported PSD');
-      expect(parsed.document.dpi).toBeCloseTo(254);
+      // ResolutionInfo hRes is always pixels per inch; the PPCM unit is display-only (Adobe spec, GIMP psd loader).
+      expect(parsed.document.dpi).toBe(100);
       expect(parsed.document.guides).toHaveLength(1);
       expect(parsed.document.layers.some((layer) => layer.name === 'Adjustment without preview')).toBe(false);
       for (const [name, loss] of [

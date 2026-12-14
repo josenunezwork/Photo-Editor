@@ -196,6 +196,12 @@ describe('StatusBar', () => {
     expectStatusField('Document save state: Saved to disk. Saved to poster.gimpshop on disk', 'Saved to disk');
   });
 
+  it('prints a non-integer dpi as a whole number', () => {
+    useEditorStore.setState({ document: createBlankDocument(20, 10, 'Odd dpi', 72.009), experienceMode: 'pro' });
+    render(<StatusBar />);
+    expectStatusField('Print resolution: 72 dpi', '72 dpi');
+  });
+
   it('renders Pro dimensions, precision, comparison, memory, layer, picker, cursor, and selection state live', async () => {
     const selection = rasterizeRectangle(
       { x: 1, y: 2, w: 4, h: 2 },

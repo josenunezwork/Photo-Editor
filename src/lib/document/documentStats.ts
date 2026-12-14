@@ -167,7 +167,7 @@ export function documentStatusCopyText(
   return [
     'Document: ' + document.name,
     'Status: ' + documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination, projectCollection),
-    'Size: ' + dimensionText(document.width, document.height) + ' @ ' + document.dpi.toString() + ' dpi',
+    'Size: ' + dimensionText(document.width, document.height) + ' @ ' + formatDpi(document.dpi) + ' dpi',
     'Zoom: ' + zoomPercentLabel(zoom),
     'Structure: ' + documentStructureStatusText(document),
     'Memory: ' + formatBytes(estimateDocumentMemoryBytes(document, history)),
@@ -255,6 +255,12 @@ export function documentMemoryStatusMeta(document: Document | null, history?: Hi
   };
 }
 
+/** Whole number when within 0.05 of one, else one decimal (72.009 -> "72", 72.4 -> "72.4"). */
+export function formatDpi(dpi: number): string {
+  const rounded = Math.round(dpi);
+  return Math.abs(dpi - rounded) < 0.05 ? rounded.toString() : dpi.toFixed(1);
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes <= 0) {
     return '0 B';
@@ -264,7 +270,8 @@ export function formatBytes(bytes: number): string {
   let value = bytes;
   let unitIndex = 0;
 
-  while (value >= 1024 && unitIndex < units.length - 1) {
+  // Round before choosing the unit so 1,048,500 bytes reads "1.0 MB", never "1024 KB".
+  while (Math.round(value) >= 1024 && unitIndex < units.length - 1) {
     value /= 1024;
     unitIndex += 1;
   }

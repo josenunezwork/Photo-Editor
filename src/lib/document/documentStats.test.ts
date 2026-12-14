@@ -387,6 +387,19 @@ describe('documentMemoryStatusMeta', () => {
   });
 });
 
+describe('dpi and byte rounding', () => {
+  it('prints a near-integer dpi as a whole number in Copy status', () => {
+    const doc = createDocument({ name: 'T', width: 10, height: 10, dpi: 72.009, layers: [] });
+    expect(documentStatusCopyText(doc, false, null, 1)).toContain('@ 72 dpi');
+    const odd = createDocument({ name: 'T', width: 10, height: 10, dpi: 72.4, layers: [] });
+    expect(documentStatusCopyText(odd, false, null, 1)).toContain('@ 72.4 dpi');
+  });
+
+  it('never shows 1024 KB', () => {
+    expect(formatBytes(1_048_500)).toBe('1.0 MB');
+  });
+});
+
 describe('formatBytes', () => {
   it('returns "0 B" for exactly zero', () => {
     expect(formatBytes(0)).toBe('0 B');
