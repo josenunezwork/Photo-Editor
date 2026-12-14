@@ -175,7 +175,8 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.change(screen.getByLabelText(SETUP_COPY.goal), { target: { value: 'The current collection goal' } });
     fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
-    await waitFor(() => expect((screen.getByRole('button', { name: COLLECTION_COPY.entry }) as HTMLButtonElement).disabled).toBe(false));
+    // Busy while pairing: aria-disabled (still focusable) rather than natively disabled; the press is refused until it clears.
+    await waitFor(() => expect(screen.getByRole('button', { name: COLLECTION_COPY.entry }).hasAttribute('aria-disabled')).toBe(false));
     expect(onEditCollection).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: COLLECTION_COPY.entry }));
     expect(onEditCollection).toHaveBeenCalledWith('pair', 'project-1', 'The current collection goal', ready);

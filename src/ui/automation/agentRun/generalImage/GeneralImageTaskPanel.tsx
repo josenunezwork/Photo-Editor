@@ -250,6 +250,8 @@ function writeTaskDetailsOpen(open: boolean): void {
 // ── 2. Task panel ────────────────────────────────────────
 
 const NO_PAID_ROUTES: GeneralImagePaidTurnRoutes = Object.freeze({});
+/** A button that is busy stays focusable (aria-disabled) and refuses the press in its handler, so focus never drops to the page. */
+const BUSY_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDeclined, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onRepeatInProject, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits, paidRoutes = NO_PAID_ROUTES }: GeneralImageTaskPanelProps) {
   const servedContinueGoal = useRef<number | null>(null);
@@ -365,6 +367,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   // A send button (the card's, or Let it see the photo and try again): capture now, then start once the capture lands.
   const [launching, setLaunching] = useState(false);
   const launchStep = useRef<'capture' | 'start' | null>(null);
+  const addingReplacementRef = useRef(false);
+  // The paid clean-source override: one call at a time, refused again until the controller settles it.
+  const overrideRequest = useRef(false);
   const launchImageService = useRef<GeneralImageWorkerStatus['imageService']>(null);
   const keptUndo = useGeneralImageKeptUndo();
   const initialCapture = sourceSeed?.capture ?? null;
@@ -1335,7 +1340,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   }
   /** A send button's press: the person's choice about previews, then the photo captured now and the request started. */
   function launch(share: boolean) {
-    if (launching || loadingAsset || starting || pairing || !state.controller || startAllowanceDisabledReason(1) !== null) return;
+    // launchStep is the synchronous latch: a second press in the same frame is refused before React re-renders.
+    if (launchStep.current !== null || launching || loadingAsset || starting || pairing || !state.controller || startAllowanceDisabledReason(1) !== null) return;
     setAskAreaToolMode('idle');
     setSharePreviews(share);
     setError(null);
@@ -1363,14 +1369,15 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     launch(true);
   }
   async function addReplacement() {
-    if (!revisionHandoff || addingReplacement) return;
+    if (!revisionHandoff || addingReplacement || addingReplacementRef.current) return;
+    addingReplacementRef.current = true;
     setAddingReplacement(true);
     try {
       const result = await revisionHandoff.session.addReplacement(revisionHandoff.store, REVISION_COPY.selectionReason);
       if (result) revisionHandoff.onAdded(result);
       if (mounted.current) setHasRevisionReplacement(revisionHandoff.session.canAddReplacement());
       if (mounted.current) setReplacementNotice(result ? REVISION_COPY.added : REVISION_COPY.addFailed);
-    } finally { if (mounted.current) setAddingReplacement(false); }
+    } finally { addingReplacementRef.current = false; if (mounted.current) setAddingReplacement(false); }
   }
   function sendDirection(reason?: string) {
     const controller = state.controller;
@@ -2290,9 +2297,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             <span className="min-w-0 truncate text-[12px] font-normal leading-4 text-secondary">{localFrameCapture ? LOCAL_FRAME_COPY.title : autoStartLocalUpscale || localUpscaleGoal || selected?.upscale ? UPSCALE_COPY.start : COPY.subtitle}</span></h3>
           <span className="sr-only shrink-0 items-center rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] leading-3 text-secondary inline-flex">{keptUndone ? COPY.keptUndone : view?.humanCandidates && view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) : GENERAL_IMAGE_STATUS_COPY[view ? generalImagePresentedPhase(view) : 'idle']}</span>
         </div>
-        {onBackToCollection ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`} disabled={starting || !!view?.transitionPending} onClick={() => { revokeCapture(); onBackToCollection(); }}>{LEARNING_COPY.back}</button> : null}
-        <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`}
-          disabled={starting || !!view?.transitionPending} onClick={() => { revokeCapture(); onClose(); }}>{COPY.backToAsk}</button>
+        {onBackToCollection ? <button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS} min-h-11 shrink-0`} disabled={!!view?.transitionPending} aria-disabled={starting || undefined} onClick={() => { if (starting) return; revokeCapture(); onBackToCollection(); }}>{LEARNING_COPY.back}</button> : null}
+        <button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS} min-h-11 shrink-0`}
+          disabled={!!view?.transitionPending} aria-disabled={starting || undefined} onClick={() => { if (starting) return; revokeCapture(); onClose(); }}>{COPY.backToAsk}</button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
         <div className="grid min-w-0 grid-cols-1 gap-3 pb-2">
@@ -2307,7 +2314,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             <GeneralImageRequestQuote goal={stripAskPointerNoteV1(goal)} planned={null} area={null} />
             <GeneralImagePendingSteps />
           </> : null}
-          {settingUp && localUpscaleGoal ? <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11 w-fit`} disabled={loadingAsset || pairing || !editorDocument} onClick={() => void startLocalUpscale(goal)}>{UPSCALE_COPY.start}</button> : null}
+          {settingUp && localUpscaleGoal ? <button type="button" className={`${ASK_PRIMARY_CLASS} ${BUSY_CLASS} min-h-11 w-fit`} disabled={!editorDocument} aria-disabled={loadingAsset || pairing || undefined} onClick={() => { if (loadingAsset || pairing) return; void startLocalUpscale(goal); }}>{UPSCALE_COPY.start}</button> : null}
           {settingUp && cardActive && !localUpscaleGoal ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
             allowImageServices={allowImageServices}
             onAllowImageServicesChange={changeAllowImageServices}
@@ -2351,7 +2358,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           {settingUp && !cardActive && !autoStartLocalUpscale && !localFrameCapture ? <details data-general-image-more-ways="true" className="rounded border border-border">
             <summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{COPY.moreWays}</summary>
             <div className="grid gap-3 border-t border-border p-3">
-              {settingUp && onEditCollection ? <section className="grid gap-1 border-b border-border pb-2"><p className="text-[11px] leading-4 text-secondary">{COLLECTION_COPY.entryMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={starting || pairing || loadingAsset} onClick={() => onEditCollection(pairingAddress, projectId, goal, state.worker ?? undefined)}>{COLLECTION_COPY.entry}</button></section> : null}
+              {settingUp && onEditCollection ? <section className="grid gap-1 border-b border-border pb-2"><p className="text-[11px] leading-4 text-secondary">{COLLECTION_COPY.entryMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS} min-h-11 w-fit`} aria-disabled={starting || pairing || loadingAsset || undefined} onClick={() => { if (starting || pairing || loadingAsset) return; onEditCollection(pairingAddress, projectId, goal, state.worker ?? undefined); }}>{COLLECTION_COPY.entry}</button></section> : null}
               {settingUp && projectId ? <p className="break-words text-[11px] leading-4 text-secondary">{METHODS_COPY.projectDisclosure}</p> : null}
               {settingUp ? (<section className="grid gap-1 border-t border-border py-2">
                 <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
@@ -2365,9 +2372,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               <button
                 type="button"
                 data-general-image-clear-memory="true"
-                className={`${ASK_CONTROL_CLASS} min-h-9`}
-                disabled={starting || pairing || !!view?.transitionPending}
-                onClick={clearRemembered}
+                className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS} min-h-9`}
+                disabled={!!view?.transitionPending}
+                aria-disabled={starting || pairing || undefined}
+                onClick={() => { if (!starting && !pairing) clearRemembered(); }}
               >
                 {LAYER_PROGRAM_COPY.clearRememberedEdits}
               </button>
@@ -2426,8 +2434,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                         }}>{ASK_AREA_COPY.brushToolShort}</button>
                       {markedAnswerKey === areaAnswerKey && activeAskArea.source === 'ask' ? (
                         <div className="flex flex-wrap items-center gap-2">
-                          <button ref={markedAreaButton} type="button" className={`${ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending || loadingAsset}
-                            onClick={() => void applyMarkedArea()}>{PIXEL_LOCK_COPY.useMarkedArea}</button>
+                          <button ref={markedAreaButton} type="button" className={`${ASK_PRIMARY_CLASS} ${BUSY_CLASS} min-h-11`} disabled={view.transitionPending} aria-disabled={loadingAsset || undefined}
+                            onClick={() => { if (!loadingAsset) void applyMarkedArea(); }}>{PIXEL_LOCK_COPY.useMarkedArea}</button>
                           <GeneralImagePaidHoldDisclosure entry="question-answer" summary={questionAnswerHoldSummary} inline />
                         </div>
                       ) : null}
@@ -2443,10 +2451,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                   {wholePhotoStop ? null : <label className={`${ASK_CONTROL_CLASS} focus-ring-within w-fit`}><span>{SETUP_COPY.addReference}</span><input type="file" accept="image/*" className="sr-only" disabled={view.transitionPending || starting || pairing || loadingAsset} onChange={event => void addFile('reference', event)} /></label>}
                   {questionReferences?.taskId === view.taskId && questionReferences.revision === view.intentRevision && questionReferences.assets.length ? <div className="grid gap-1">
                     <p className="text-[11px] leading-4 text-secondary">{RECOVERY_COPY.referenceSharing}</p>
-                    {questionReferences.assets.map(asset => <div key={asset.id} className="flex items-center gap-2"><span className="min-w-0 flex-1 break-words text-[12px]">{asset.name}</span><button type="button" className={ASK_CONTROL_CLASS} disabled={loadingAsset || view.transitionPending} onClick={() => setQuestionReferences(previous => previous ? { ...previous, assets: previous.assets.filter(item => item.id !== asset.id) } : null)}>{SETUP_COPY.remove}</button></div>)}
+                    {questionReferences.assets.map(asset => <div key={asset.id} className="flex items-center gap-2"><span className="min-w-0 flex-1 break-words text-[12px]">{asset.name}</span><button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS}`} disabled={view.transitionPending} aria-disabled={loadingAsset || undefined} onClick={() => { if (!loadingAsset) setQuestionReferences(previous => previous ? { ...previous, assets: previous.assets.filter(item => item.id !== asset.id) } : null); }}>{SETUP_COPY.remove}</button></div>)}
                   </div> : null}
                   {wholePhotoStop ? null : <p className="text-[12px] leading-5 text-secondary">{RECOVERY_COPY.draftMeaning}</p>}
-                  {wholePhotoStop ? null : <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.transitionPending || starting || pairing || loadingAsset || !view.goal.trim()} onClick={() => {
+                  {wholePhotoStop ? null : <button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS} min-h-11 w-fit`} disabled={view.transitionPending || !view.goal.trim()} aria-disabled={starting || pairing || loadingAsset || undefined} onClick={() => {
+                    if (starting || pairing || loadingAsset) return;
                     const current = state.controller?.getSnapshot();
                     if (current?.taskId === view.taskId && current.phase === 'needs-input' && !current.transitionPending
                       && current.intentRevision === view.intentRevision && current.question?.text === question.text) setDirection(current.goal);
@@ -2454,7 +2463,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                   {/* MAGIC1 E3, from facts only: this request was sent without previews and the model is asking. */}
                   {!sharePreviews && !sourceSeed && !revisionHandoff ? <div data-general-image-blind="true" className="flex flex-wrap items-center gap-2 border-t border-accent-muted pt-2">
                     <p className="text-[12px] leading-5 text-primary">{SEND_COPY.blindQuestion}</p>
-                    <button type="button" className={`${direction.trim() ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending || launching || starting || pairing || loadingAsset || !view.goal.trim()} onClick={letModelSee}>{SEND_COPY.letItSee}</button>
+                    <button type="button" className={`${direction.trim() ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} ${BUSY_CLASS} min-h-11`} disabled={view.transitionPending || !view.goal.trim()} aria-disabled={launching || starting || pairing || loadingAsset || undefined} onClick={() => { if (!launching && !starting && !pairing && !loadingAsset) letModelSee(); }}>{SEND_COPY.letItSee}</button>
                     <GeneralImagePaidHoldDisclosure entry="let-it-see" summary={letItSeeHoldSummary} inline />
                   </div> : null}
                   {/* The options' cost ends their row, so it reads as theirs and not as a repeat of the line above. At the
@@ -2490,8 +2499,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 {scaledRasterResult && !(keptUndone) ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
                 <div className="flex flex-wrap gap-2">
                   {keptUndo.available ? <button type="button" data-general-image-kept-undo="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending} onClick={undoKeep}>{COPY.undoKeep}</button> : null}
-                  {onRepeatInProject && projectId && !keptUndone ? <button type="button" data-general-image-repeat="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending || !!view.imageVariantsPending || starting || pairing || loadingAsset}
-                    onClick={() => onRepeatInProject(projectId, view.goal)}>{COPY.repeat}</button> : null}
+                  {onRepeatInProject && projectId && !keptUndone ? <button type="button" data-general-image-repeat="true" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS} min-h-11`} disabled={view.transitionPending || !!view.imageVariantsPending} aria-disabled={starting || pairing || loadingAsset || undefined}
+                    onClick={() => { if (!starting && !pairing && !loadingAsset) onRepeatInProject(projectId, view.goal); }}>{COPY.repeat}</button> : null}
                 </div>
               </section> : null}
               </ResultPart>
@@ -2534,9 +2543,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                         type="button"
                         data-general-image-draft-choice="local"
                         aria-pressed={draftComparison.active === 'local'}
-                        disabled={loadingAsset || pairing || starting || !!view.transitionPending}
-                        className={`focus-ring whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] leading-4 ${draftComparison.active === 'local' ? 'bg-ask-muted font-medium text-primary' : 'text-secondary hover:text-primary'}`}
-                        onClick={() => draftComparison.onSelect('local')}
+                        disabled={!!view.transitionPending}
+                        aria-disabled={loadingAsset || pairing || starting || undefined}
+                        className={`${BUSY_CLASS} focus-ring whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] leading-4 ${draftComparison.active === 'local' ? 'bg-ask-muted font-medium text-primary' : 'text-secondary hover:text-primary'}`}
+                        onClick={() => { if (!loadingAsset && !pairing && !starting) draftComparison.onSelect('local'); }}
                       >
                         {draftComparison.localLabel}
                       </button>
@@ -2544,9 +2554,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                         type="button"
                         data-general-image-draft-choice="enhanced"
                         aria-pressed={draftComparison.active === 'enhanced'}
-                        disabled={loadingAsset || pairing || starting || !!view.transitionPending}
-                        className={`focus-ring whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] leading-4 ${draftComparison.active === 'enhanced' ? 'bg-ask-muted font-medium text-primary' : 'text-secondary hover:text-primary'}`}
-                        onClick={() => draftComparison.onSelect('enhanced')}
+                        disabled={!!view.transitionPending}
+                        aria-disabled={loadingAsset || pairing || starting || undefined}
+                        className={`${BUSY_CLASS} focus-ring whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] leading-4 ${draftComparison.active === 'enhanced' ? 'bg-ask-muted font-medium text-primary' : 'text-secondary hover:text-primary'}`}
+                        onClick={() => { if (!loadingAsset && !pairing && !starting) draftComparison.onSelect('enhanced'); }}
                       >
                         {draftComparison.enhancedLabel}
                       </button>
@@ -2565,10 +2576,16 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               {view.notice?.kind === 'needs-clean-source' && view.notice.imageBoundMicros > 0 && allowImageServices && imageService
                 && (view.phase === 'ready' || view.phase === 'partial') ? (
                   <div className="grid gap-1">
-                    <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
+                    <button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS} w-fit`}
                       aria-describedby={`${id}-feasibility-override`}
-                      disabled={loadingAsset || pairing || !!view.transitionPending || ledgerBlockedReason !== null}
-                      onClick={() => void state.controller?.correct(GENERAL_IMAGE_FEASIBILITY_COPY.override)}>
+                      disabled={!!view.transitionPending || ledgerBlockedReason !== null}
+                      aria-disabled={loadingAsset || pairing || undefined}
+                      onClick={() => {
+                        const controller = state.controller;
+                        if (!controller || overrideRequest.current || loadingAsset || pairing || view.transitionPending || ledgerBlockedReason !== null) return;
+                        overrideRequest.current = true;
+                        void controller.correct(GENERAL_IMAGE_FEASIBILITY_COPY.override).finally(() => { overrideRequest.current = false; });
+                      }}>
                       {GENERAL_IMAGE_FEASIBILITY_COPY.override}
                     </button>
                     <p id={`${id}-feasibility-override`} className="text-[12px] leading-4 text-secondary">
@@ -2710,7 +2727,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           ) : null}
         </div>
       </div>
-      {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded border border-border bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={addingReplacement || !hasRevisionReplacement} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
+      {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded border border-border bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS}`} disabled={!hasRevisionReplacement} aria-disabled={addingReplacement || undefined} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
       {view?.humanCandidates && selected ? <div className="lg:hidden"><GeneralImageCandidateFilmstrip candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} /></div> : null}
       {quickVersionShown ? <GeneralImageCanvasQuickVersion url={quickVersion.url} documentId={quickVersion.documentId} revision={quickVersion.revision} label={IMAGE_ENGINE_QUICK_PREVIEW_LABEL} /> : null}
       {view && sourceCapture && (ACTIVE.has(view.phase) || (view.phase === 'needs-input' && view.groundingQuestion)) ? <GeneralImageCanvasProgress
@@ -2735,8 +2752,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={presentedSelected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} /> : localOptions.length > 1 ? <GeneralImageCandidateFilmstrip compact local candidates={localOptions}
           selectedId={presentedSelected.id} busy={loadingAsset || pairing || view.transitionPending || ACTIVE.has(view.phase)}
           onSelect={id => state.controller?.selectCandidate(id)} /> : localAlternative && state.controller?.openLocalAlternatives ? (
-            <button type="button" className={ASK_CONTROL_CLASS} disabled={localAlternative.loading || loadingAsset || pairing || view.transitionPending}
-              onClick={() => void state.controller?.openLocalAlternatives?.(presentedSelected.id).catch(() => { /* The active draft remains available. */ })}>
+            <button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS}`} disabled={localAlternative.loading || view.transitionPending} aria-disabled={loadingAsset || pairing || undefined}
+              onClick={() => { if (!loadingAsset && !pairing) void state.controller?.openLocalAlternatives?.(presentedSelected.id).catch(() => { /* The active draft remains available. */ }); }}>
               {localAlternative.loading ? CANDIDATE_COPY.preparingAlternative : CANDIDATE_COPY.showAlternative}
             </button>
           ) : undefined}
