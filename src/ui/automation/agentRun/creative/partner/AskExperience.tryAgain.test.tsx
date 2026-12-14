@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { AskExperience, type AskExperienceProps } from './AskExperience';
+import { ASK_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY } from './askCopy';
+import { resetAskAreaState } from './area/askAreaState';
+
+/*
+ * A request that ends without a draft says "Try again" or "Try saying it another way"; the row under it gives that step.
+ * Try Again sends the same words through the box's own path, once, and only on a click. Edit Words puts them back.
+ */
+
+afterEach(() => {
+  cleanup();
+  resetAskAreaState();
+});
+
+const messages = [{ id: 'request-1', role: 'user' as const, text: 'warmer' }];
+
+function props(overrides: Partial<AskExperienceProps> = {}): AskExperienceProps {
+  return { view: creativeAssignmentViewFixtureV1(), draft: { text: '', context: null }, onDraftChange: vi.fn(), onInput: vi.fn(), onKeep: vi.fn(),
+    presentation: 'column', activeBody: 'conversation', onBodyChange: vi.fn(), onShowEditorPanels: vi.fn(), onRequestReview: vi.fn(), messages, ...overrides };
+}
+
+const failed = (refusal: CreativeAssignmentViewV1['refusal'], patch: Partial<CreativeAssignmentViewV1> = {}) =>
+  creativeAssignmentViewFixtureV1({ execution: 'idle', refusal, announcement: null, ...patch });
+const outcome = () => document.querySelector('[data-ask-outcome="true"]') as HTMLElement | null;
+const tryAgain = () => within(outcome()!).queryByRole('button', { name: ASK_COPY.tryAgain });
+const sends = (onInput: ReturnType<typeof vi.fn>) => onInput.mock.calls.filter(([input]) => input.type === 'submit' || input.type === 'steer');
+
+describe('Ask: Try Again under a failed or stopped request', () => {
+  it.each(['internal-failure', 'provider-unavailable', 'cancelled'] as const)('offers Try Again after %s and sends the words once', refusal => {
+    const onInput = vi.fn();
+    render(<AskExperience {...props({ view: failed(refusal), onInput })} />);
+    expect(within(outcome()!).getByText(ASK_REFUSAL_COPY[refusal])).toBeTruthy();
+    const chip = tryAgain()!;
+    expect(chip).not.toBeNull();
+    expect(chip.getAttribute('data-ask-outcome-retry')).toBe('true');
+    // Nothing is sent until the person clicks.
+    expect(sends(onInput)).toHaveLength(0);
+    fireEvent.click(chip);
+    expect(sends(onInput)).toHaveLength(1);
+    expect(sends(onInput)[0]![0]).toEqual(expect.objectContaining({ text: 'warmer' }));
+    // A second click before the view moves sends nothing, and the chip says it is waiting.
+    fireEvent.click(chip);
+    fireEvent.click(chip);
+    expect(sends(onInput)).toHaveLength(1);
+    expect(chip.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement?.tagName).toBe('TEXTAREA');
+  });
+
+  it('never opens or connects the engine', () => {
+    const onInput = vi.fn(), onOpenEngine = vi.fn(), onConnectEngine = vi.fn();
+    render(<AskExperience {...props({ view: failed('internal-failure'), onInput, onOpenEngine, onConnectEngine })} />);
+    fireEvent.click(tryAgain()!);
+    expect(onOpenEngine).not.toHaveBeenCalled();
+    expect(onConnectEngine).not.toHaveBeenCalled();
+    expect(onInput.mock.calls.every(([input]) => input.type === 'submit' || input.type === 'steer')).toBe(true);
+  });
+
+  it('stays focusable but refuses the click while the box cannot send', () => {
+    const base = failed('internal-failure');
+    const view: CreativeAssignmentViewV1 = { ...base, actions: { ...base.actions, submit: { enabled: false, reason: 'busy' }, steer: { enabled: false, reason: 'busy' } } };
+    const onInput = vi.fn();
+    render(<AskExperience {...props({ view, onInput })} />);
+    const chip = tryAgain()! as HTMLButtonElement;
+    expect(chip.getAttribute('aria-disabled')).toBe('true');
+    expect(chip.disabled).toBe(false);
+    fireEvent.click(chip);
+    expect(sends(onInput)).toHaveLength(0);
+  });
+
+  it('shows Try Again under Stopped', () => {
+    const onInput = vi.fn();
+    render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ execution: 'stopped', announcement: { id: 's', code: 'stopped' } }), onInput })} />);
+    const chip = tryAgain();
+    expect(chip).not.toBeNull();
+    fireEvent.click(chip!);
+    expect(sends(onInput)).toHaveLength(1);
+  });
+
+  it('offers Edit Words for a request it could not plan: the box gets the words, nothing is sent', async () => {
+    const onInput = vi.fn();
+    function Harness() {
+      const [draft, setDraft] = useState<AskExperienceProps['draft']>({ text: '', context: null });
+      return <AskExperience {...props({ view: failed('invalid-plan'), onInput, draft, onDraftChange: setDraft })} />;
+    }
+    render(<Harness />);
+    expect(tryAgain()).toBeNull();
+    fireEvent.click(within(outcome()!).getByRole('button', { name: ASK_COPY.editWords }));
+    const box = document.querySelector('textarea')!;
+    expect(box.value).toBe('warmer');
+    expect(document.activeElement).toBe(box);
+    expect(onInput).not.toHaveBeenCalled();
+  });
+
+  it('leaves an unsupported request with its starters and no Try Again', () => {
+    const base = creativeAssignmentViewFixtureV1();
+    const view: CreativeAssignmentViewV1 = { ...base, refusal: 'unsupported', brief: { ...base.brief!, clauses: [{ ...base.brief!.clauses[0]!, support: 'unsupported' }] } };
+    render(<AskExperience {...props({ view })} />);
+    expect(within(outcome()!).getByText(ASK_THREAD_COPY.cannot)).toBeTruthy();
+    expect(screen.getByRole('group', { name: ASK_COPY.starters })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ASK_COPY.tryAgain })).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_COPY.editWords })).toBeNull();
+  });
+});

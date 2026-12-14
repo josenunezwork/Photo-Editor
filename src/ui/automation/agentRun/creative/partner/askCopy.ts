@@ -132,6 +132,8 @@ export const ASK_COPY = Object.freeze({
   initialLabel: 'Describe a change…', correctionLabel: 'What would you change next?',
   submit: 'Show Me', submitEngine: 'Send to Engine', steer: 'Change Direction', answer: 'Reply',
   writeReply: 'Write a Reply',
+  /** Under a failed or stopped request: send the same words again, or put them back in the box to reword. */
+  tryAgain: 'Try Again', editWords: 'Edit Words',
   answersWaitForWords: 'Send or clear your words to use these answers.',
   useAsDraft: 'Use as Draft', reviewReplacement: 'Review Replacement…',
   reviewReplacementMeaning: 'Review this request before replacing your unsent words.',
