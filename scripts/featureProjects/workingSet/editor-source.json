@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f5f1d111789ecfadda18d9ed31be511f06c5d92d",
-  "editorRevision": "f5f1d111789ecfadda18d9ed31be511f06c5d92d",
+  "qualifiedBase": "9873e086bbbb3329cdde8331caae21149b7ef574",
+  "editorRevision": "9873e086bbbb3329cdde8331caae21149b7ef574",
   "files": [
     {
       "path": "index.html",
@@ -15851,8 +15851,8 @@
     },
     {
       "path": "src/ui/hub/HubPhotoEntry.tsx",
-      "sha256": "4994fb5bcaadadb5758e1a5539260c2a893a97d76d905cffffafa7b2382c580a",
-      "bytes": 6436
+      "sha256": "f9db02fb7ff76a760e748db2825eb6ed22b3067b78dd9d36337c609c20c4d1b9",
+      "bytes": 6431
     },
     {
       "path": "src/ui/hub/HubSamplePhotos.tsx",
@@ -15861,13 +15861,13 @@
     },
     {
       "path": "src/ui/hub/HubSampleProject.tsx",
-      "sha256": "1e89b27267c214340291bfb476a7c40e77d7dc9c4c19b0fb8a0345857c74b49b",
-      "bytes": 2189
+      "sha256": "eb1ce076cd1479ae9db45f88e13795e6a1e0b487b803f1c11dbd887af4bc8dc4",
+      "bytes": 2184
     },
     {
       "path": "src/ui/hub/ProjectHub.tsx",
-      "sha256": "1137db487e06af789b522b6787181d6317c6cb0a5527865107c20f98f1de8cdf",
-      "bytes": 53828
+      "sha256": "0aa9c4df8adeffe28e5ace68356129df7ff4605a32ff98915416be1bafd1ff58",
+      "bytes": 53684
     },
     {
       "path": "src/ui/hub/ProjectsLoading.tsx",
@@ -15901,8 +15901,8 @@
     },
     {
       "path": "src/ui/hub/firstRunCopy.ts",
-      "sha256": "2a62e4264614f9a2ffb0b867f99d521f74838b0cab918afdd4e51af4ba9be356",
-      "bytes": 776
+      "sha256": "5546e0364bccda8a90370aecd0d2084130943062390b47c1d723f9a637c21c61",
+      "bytes": 730
     },
     {
       "path": "src/ui/hub/hubDropProject.ts",
@@ -15976,8 +15976,8 @@
     },
     {
       "path": "src/ui/hub/projectsSectionCopy.ts",
-      "sha256": "61cdc0497f863cf1217c8f6593f7466f24a88a2a80b310960dd99cfa5956a374",
-      "bytes": 5251
+      "sha256": "88751aead836888e42d69cec1190f56a37af202f1f04c5947ab3534fb9442fc7",
+      "bytes": 5228
     },
     {
       "path": "src/ui/hub/recentsSectionCopy.ts",
