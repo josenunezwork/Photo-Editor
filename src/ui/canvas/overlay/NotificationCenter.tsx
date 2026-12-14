@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Bell, CheckCircle2, CircleAlert, Download, Info, Trash2, X } from 'lucide-react';
 
 import { serializeDiagnostics } from '@/lib/platform/errorLog';
-import { notificationAgeLabel, notificationsForDocument, type EditorNotification } from '@/lib/platform/notifications';
+import { notificationAgeLabel, notificationAutoDismissDelay, notificationsForDocument, type EditorNotification } from '@/lib/platform/notifications';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { IconButton, Tooltip } from '@/ui/primitives';
 
@@ -101,6 +101,65 @@ function toneIcon(tone: EditorNotification['tone']) {
   return <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />;
 }
 
+interface ToastTimer {
+  handle: number | null;
+  remaining: number;
+  startedAt: number;
+}
+
+/**
+ * Timed toasts expire here rather than where they are raised, so the clock starts
+ * when the center first sees a toast (after the lazy chunk loads) and pauses while
+ * the pointer or keyboard focus is in the toast stack (WCAG 2.2.1). A held toast
+ * resumes with the time it had left. Every timed toast in `active` runs, including
+ * ones hidden beyond the live slice; condition-ended toasts never expire. Timers key
+ * on id: a merged repeat carries a new id and so gets a fresh delay.
+ */
+function useToastAutoDismiss(active: readonly EditorNotification[], paused: boolean, onDismiss: (id: number) => void) {
+  const timers = useRef(new Map<number, ToastTimer>());
+  const onDismissRef = useRef(onDismiss);
+  useEffect(() => { onDismissRef.current = onDismiss; }, [onDismiss]);
+
+  useEffect(() => {
+    const map = timers.current;
+    const now = Date.now();
+    const live = new Set<number>();
+    for (const notification of active) {
+      const delay = notificationAutoDismissDelay(notification.ending);
+      if (delay === null) continue;
+      live.add(notification.id);
+      if (!map.has(notification.id)) map.set(notification.id, { handle: null, remaining: delay, startedAt: now });
+    }
+    for (const [id, timer] of map) {
+      if (!live.has(id)) {
+        if (timer.handle !== null) window.clearTimeout(timer.handle);
+        map.delete(id);
+      } else if (paused && timer.handle !== null) {
+        window.clearTimeout(timer.handle);
+        timer.handle = null;
+        timer.remaining = Math.max(0, timer.remaining - (now - timer.startedAt));
+      } else if (!paused && timer.handle === null) {
+        timer.startedAt = now;
+        timer.handle = window.setTimeout(() => {
+          map.delete(id);
+          onDismissRef.current(id);
+        }, timer.remaining);
+      }
+    }
+  }, [active, paused]);
+
+  useEffect(() => () => {
+    // Unmount (or a StrictMode remount): stop the clocks but keep what each toast has left.
+    const now = Date.now();
+    for (const timer of timers.current.values()) {
+      if (timer.handle === null) continue;
+      window.clearTimeout(timer.handle);
+      timer.handle = null;
+      timer.remaining = Math.max(0, timer.remaining - (now - timer.startedAt));
+    }
+  }, []);
+}
+
 export function NotificationCenter({ active, activeDocumentId = null, history, historyVisible = true, onClearHistory, onDismiss }: NotificationCenterProps) {
   const [open, setOpen] = useState(false);
   const [diagnosticExportNotice, setDiagnosticExportNotice] = useState({ generation: 0, message: '' });
@@ -109,6 +168,20 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const errorCount = history.filter((notification) => notification.tone === 'error').length;
   const live = liveNotificationSlice(notificationsForDocument(active, activeDocumentId));
+  const stackRef = useRef<HTMLDivElement | null>(null);
+  const [pointerInStack, setPointerInStack] = useState(false);
+  const [focusInStack, setFocusInStack] = useState(false);
+  const stackShown = live.shown.length > 0;
+  useEffect(() => {
+    // A toast removed under the pointer or focus fires no leave or blur, so re-check.
+    if (!stackShown) {
+      setPointerInStack(false);
+      setFocusInStack(false);
+    } else if (stackRef.current && !stackRef.current.contains(document.activeElement)) {
+      setFocusInStack(false);
+    }
+  }, [active, stackShown]);
+  useToastAutoDismiss(active, pointerInStack || focusInStack, onDismiss);
   const closePanel = useCallback((restoreFocus = true) => {
     setOpen(false);
     if (restoreFocus) {
@@ -168,7 +241,17 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
     <>
       {live.shown.length > 0 ? (
         <EditorNotice>
-          <div className="contents" data-canvas-toast-stack="true">
+          <div
+            className="contents"
+            data-canvas-toast-stack="true"
+            onBlur={(event) => {
+              if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setFocusInStack(false);
+            }}
+            onFocus={() => setFocusInStack(true)}
+            onPointerEnter={() => setPointerInStack(true)}
+            onPointerLeave={() => setPointerInStack(false)}
+            ref={stackRef}
+          >
             {live.shown.map((notification) => (
               <div aria-live={notification.tone === 'error' ? 'assertive' : 'polite'} className="min-w-0 max-w-[min(100%,29rem)]" key={notification.id} role={notification.tone === 'error' ? 'alert' : 'status'}>
                 <NotificationToast notification={notification} onDismiss={onDismiss} />
