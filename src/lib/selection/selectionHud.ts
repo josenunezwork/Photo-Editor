@@ -48,9 +48,9 @@ export function selectionHudSummary(
   return size + footprint + featherLabel;
 }
 
-/** Explains the distinct, edit-blocking all-zero selection state. */
+/** Explains the distinct, edit-blocking all-zero selection state and how to exit it. */
 export function selectionHudEmptySummary(): string {
-  return 'Selection is empty · no pixels will be affected';
+  return 'Empty selection · edits change nothing. Deselect to edit the whole layer.';
 }
 
 function compactNumber(value: number): string {

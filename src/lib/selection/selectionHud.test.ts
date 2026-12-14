@@ -59,8 +59,10 @@ describe('selection HUD helpers', () => {
 
   it('keeps an all-zero selection distinct from an absent selection', () => {
     const empty = createSelectionFromMask(2, 2, new Float32Array(4));
+    const summary = selectionHudEmptySummary();
 
-    expect(selectionHudEmptySummary()).toBe('Selection is empty · no pixels will be affected');
+    expect(summary).toBe('Empty selection · edits change nothing. Deselect to edit the whole layer.');
+    expect(summary).toContain(selectionHudActionLabel('deselect'));
     expect(selectionStatusCopyText(empty)).toBe(['Selection: empty', 'No pixels will be affected'].join('\n'));
   });
 
