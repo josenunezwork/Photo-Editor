@@ -61,7 +61,7 @@ const heldOn = (a: RecordedAutomationV1, photo: Photo) => {
 };
 
 describe('hold if more than one product: aliased subject parts', () => {
-  for (const [name, parts] of Object.entries({
+  for (const [name, parts] of Object.entries<Readonly<Record<string, Uint8Array>>>({
     'one product as two identical parts (subject = product)': { subject: mask(block), product: mask(block) },
     'one product, one part inside the other': { subject: mask(block), product: mask(rect(320, 220, 680, 680)) },
   })) {
@@ -83,7 +83,7 @@ describe('hold if more than one product: aliased subject parts', () => {
     }
   });
 
-  for (const [name, parts] of Object.entries({
+  for (const [name, parts] of Object.entries<Readonly<Record<string, Uint8Array>>>({
     'two aliased parts over two separated blobs (subject = product)': { subject: mask(left, right), product: mask(left, right) },
     'two aliased parts over two separated blobs (foreground a little tighter)': { subject: mask(left, right), foreground: mask(rect(110, 310, 390, 690), rect(610, 310, 890, 690)) },
   })) {
