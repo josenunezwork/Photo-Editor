@@ -145,7 +145,7 @@ it.each([
 it.each([
   ['Remove this', 'mark'],
   ['Remove this text', 'text'],
-] as const)('says why the area the person marked was not repaired for “%s”', (text, target) => {
+] as const)('says why the area the person marked was not repaired for “%s”', (text) => {
   const photoDocument = createBlankDocument(20, 10);
   useEditorStore.setState({ document: photoDocument });
   const mask = new Float32Array(20 * 10).fill(1, 40, 60);
