@@ -10,7 +10,7 @@ vi.mock('@/lib/library/projectPhotoPrepScheduler', () => ({ pendingProjectPhotoP
 vi.mock('@/lib/library/projectGridThumbnails', () => ({ pendingGridThumbnailCount: app.thumbnails }));
 vi.mock('@/state/automationJobsStore', () => ({ useAutomationJobsStore: { getState: () => ({ jobs: app.jobs }) } }));
 
-import type { DriverContext, DriverBuild, ModelState } from '../driverApi';
+import type { DriverContext, DriverBuild, ModelState } from '@/driver/driverApi';
 import idlePart, { createIdleApi, DEFAULT_QUIET_MS, IDLE_POLL_MS, type IdleSources } from './idle.part';
 import type { DrawCounter } from './draws';
 

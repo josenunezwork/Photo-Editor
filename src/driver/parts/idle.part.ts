@@ -14,7 +14,7 @@ import { pendingGridThumbnailCount } from '@/lib/library/projectGridThumbnails';
 import { pendingProjectPhotoPrepCount } from '@/lib/library/projectPhotoPrepScheduler';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 
-import type { DriverPart, GimpshopDriver, IdleReport, ModelId, ModelState, PendingSnapshot } from '../driverApi';
+import type { DriverPart, GimpshopDriver, IdleReport, ModelId, ModelState, PendingSnapshot } from '@/driver/driverApi';
 import { installDrawCounter, type DrawCounter } from './draws';
 import { DRIVER_MODEL_IDS, isDriverModelId, readModels } from './models';
 

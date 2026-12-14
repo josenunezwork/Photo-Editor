@@ -9,7 +9,7 @@
 import { readAskAreaSelectorDownload } from '@/ui/automation/agentRun/creative/partner/area/askAreaSelectorDownload';
 import { currentObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 
-import type { ModelState } from '../driverApi';
+import type { ModelState } from '@/driver/driverApi';
 
 /**
  * - `objectFinder`: Ask's Point object finder (the prompt segmentation model).

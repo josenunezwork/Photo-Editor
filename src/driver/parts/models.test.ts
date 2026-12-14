@@ -44,7 +44,7 @@ describe('driver models()', () => {
     expect(imports).toEqual([
       '@/ui/automation/agentRun/creative/partner/area/askAreaSelectorDownload',
       '@/lib/segmentation/objectModelDownload',
-      '../driverApi',
+      '@/driver/driverApi',
     ]);
   });
 
