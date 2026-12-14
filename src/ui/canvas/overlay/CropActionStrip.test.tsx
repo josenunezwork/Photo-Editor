@@ -184,8 +184,12 @@ describe('CropActionStrip live guidance', () => {
     expect(onAuto).toHaveBeenCalledOnce();
     expect(statusText()).toBe(cropActionStripCopy.analysing);
     expect(auto.textContent).toBe(cropActionStripCopy.auto);
+    expect(auto.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(auto);
+    expect(onAuto).toHaveBeenCalledOnce();
     await act(async () => { resolve(true); });
     expect(statusText()).toBe(cropActionStripCopy.autoProposed);
+    expect(auto.hasAttribute('aria-disabled')).toBe(false);
   });
 
   it('carries the Auto hint in the shared tooltip, not a native title', () => {

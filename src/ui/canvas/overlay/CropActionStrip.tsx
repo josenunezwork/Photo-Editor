@@ -209,8 +209,9 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           <output className="w-12 shrink-0 text-right tabular-nums">{(angle * 180 / Math.PI).toFixed(1)}°</output>
         </label>
         <Tooltip content={cropActionStripCopy.autoHint} side="top">
-          <button className="focus-ring rounded border border-border px-2 py-1 disabled:opacity-40" disabled={analysing || straightenDisabled} onClick={() => {
-            if (!onAuto) return;
+          {/* aria-disabled, not disabled: a disabled button never opens its tooltip. */}
+          <button aria-disabled={analysing || straightenDisabled || undefined} className="focus-ring rounded border border-border px-2 py-1 aria-disabled:opacity-40" onClick={() => {
+            if (!onAuto || analysing || straightenDisabled) return;
             setAnalysing(true);
             void onAuto().then(result => { if (result !== null) setAutoMessage(result ? cropActionStripCopy.autoProposed : cropActionStripCopy.autoNone); }).catch(() => setAutoMessage(cropActionStripCopy.autoFailed)).finally(() => setAnalysing(false));
           }} type="button">{cropActionStripCopy.auto}</button>
