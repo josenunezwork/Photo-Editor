@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cdf5138da944d69427cda3af18366a2fa1dea827",
-  "editorRevision": "cdf5138da944d69427cda3af18366a2fa1dea827",
+  "qualifiedBase": "a7e1da9ba52501784b71c1222f1c493e6362b2ed",
+  "editorRevision": "a7e1da9ba52501784b71c1222f1c493e6362b2ed",
   "files": [
     {
       "path": "index.html",
@@ -7811,8 +7811,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedCompile.ts",
-      "sha256": "97267dc585aaf4f23173d661067d197b7089cd47dfba6832e934154533bf98e9",
-      "bytes": 35401
+      "sha256": "34e5dca1ec4f48ef84bc1ca668b7e7e87437aeb31c16b5bc40344c96c453fe1e",
+      "bytes": 39698
     },
     {
       "path": "src/lib/automation/recorded/recordedCompileTestRecording.ts",
@@ -7831,8 +7831,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedDocumentRender.ts",
-      "sha256": "4f7467280f6eb5aabc4fa06882e59bace92b3881454d632123c7908bbd5681fa",
-      "bytes": 9853
+      "sha256": "cde66a8f736ff0e5eca30ed5b188f48877d125d62b899683c58944524a5f5da9",
+      "bytes": 11884
     },
     {
       "path": "src/lib/automation/recorded/recordedFromHistory.ts",
@@ -7841,8 +7841,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedGeneralize.ts",
-      "sha256": "225f6b0266692ea3c58b25a9abc8629ad9540e00403de9221db7cafb15057a70",
-      "bytes": 24576
+      "sha256": "da551aa81d2134793a9aa96189c278b0397575cb70ad9cc5c33d9d27e404f2c6",
+      "bytes": 25345
     },
     {
       "path": "src/lib/automation/recorded/recordedModelCompile.ts",
@@ -7881,8 +7881,8 @@
     },
     {
       "path": "src/lib/automation/recorded/useRecordedReplayDraft.ts",
-      "sha256": "d3ed8305954fe227d25cee0cab855d51073645cdffdd886d9ff70bcec6aaf1db",
-      "bytes": 13110
+      "sha256": "7a6229b6320d5abecaa4c50b513e55c8144f806c3dd545cc15a5155f0929a43e",
+      "bytes": 13951
     },
     {
       "path": "src/lib/automation/spatial/approvedMaskAuthority.ts",
@@ -17341,8 +17341,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx",
-      "sha256": "a25fc82e5b03d6137e2f71fffd7eb79d72f53f19eefe4eab06b9e150ae23e24a",
-      "bytes": 8317
+      "sha256": "9e336f186694d31a82fb4452e6641e439ce8d99523f863bd7209cb939308dd86",
+      "bytes": 8511
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedContextCapture.ts",
