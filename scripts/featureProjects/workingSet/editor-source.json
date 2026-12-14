@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ada280e284359e4f92d681614ef5f805ab51ece3",
-  "editorRevision": "ada280e284359e4f92d681614ef5f805ab51ece3",
+  "qualifiedBase": "222d70a6302f69a373d0d0059a41d8c14e72e022",
+  "editorRevision": "222d70a6302f69a373d0d0059a41d8c14e72e022",
   "files": [
     {
       "path": "index.html",
@@ -11126,8 +11126,8 @@
     },
     {
       "path": "src/model/Layer.ts",
-      "sha256": "b271753c956a74d22165b0f0482759c42b186ba064d740565ea94a3f66eda419",
-      "bytes": 50120
+      "sha256": "d542b2bd7060aae0fec355b7533a0bee2745bcd43070bd20971e967e6e3afa9a",
+      "bytes": 50855
     },
     {
       "path": "src/model/LayerClipping.ts",
@@ -15381,8 +15381,8 @@
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.tsx",
-      "sha256": "324e58ef1526f02ba9f28e24990e9406a0c589ceb2b511b83a7420b8785756e6",
-      "bytes": 9404
+      "sha256": "7fa42988b1881dd3e4e2171ac251dadba05cfe80747d68e259ca3631986ca95a",
+      "bytes": 9620
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
@@ -16116,8 +16116,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "33402d4d05001a9bfc9c7c8eafdd1145e1d75ec4b3b534084d396b39f19947bb",
-      "bytes": 250505
+      "sha256": "e4d57cf48c83eed270af82fec310104010963ab6349e46572f7fa525bf025d91",
+      "bytes": 250733
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
