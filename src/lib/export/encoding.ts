@@ -194,11 +194,12 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     pixels = resizeExportPixels(pixels, dimensions.width, dimensions.height);
     options = { ...options, resize: undefined, scale: 1 };
   }
-  if (options.squareSize !== undefined) {
-    const { squareExportPixels } = await import('./resize');
-    pixels = squareExportPixels(pixels, options.squareSize, options.matte ?? [255, 255, 255]);
-  }
   const flatten = options.format === 'jpeg' || options.format === 'bmp' || options.flattenAlpha === true;
+  if (options.squareSize !== undefined) {
+    // Formats that keep alpha get transparent bars; flattening formats get matte bars.
+    const { squareExportPixels } = await import('./resize');
+    pixels = squareExportPixels(pixels, options.squareSize, flatten ? options.matte ?? [255, 255, 255] : undefined);
+  }
   if (options.padToSquare !== undefined) {
     const { padExportPixelsToSquare } = await import('./resize');
     pixels = padExportPixelsToSquare(pixels, options.padToSquare, flatten ? options.matte ?? [255, 255, 255] : undefined);
@@ -289,6 +290,10 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     encoded = await encodeFullQualityWebp(raster, alpha);
   } else {
     encoded = await encodeBrowserRaster(raster, mimeType, quality, alpha);
+    // A canvas that cannot write the format silently hands back PNG; never ship those bytes under this name.
+    if (!(await blobMatchesExportFormat(encoded, options.format))) {
+      throw new Error(`This browser cannot save as ${options.format.toUpperCase()}. Choose ${options.format === 'jpeg' ? 'PNG' : 'PNG or JPEG'}.`);
+    }
   }
   return finalizeRasterExport(encoded, options.format, metadata, options.resolution, options.omitColorProfile);
 }
