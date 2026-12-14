@@ -1,9 +1,14 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
+
+import { ArrowLeftRight, Ellipsis, Pipette } from 'lucide-react';
 
 import { colorContrastSummary } from '@/lib/color/colorContrast';
 import type { ColorSamplerTarget } from '@/lib/color/colorSamplers';
 import { useEditorStore } from '@/state/editorStore';
-import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
+import { IconButton } from '@/ui/primitives/IconButton';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 
 import {
   CAPTURED_COLOR_COMPARISON_COPY as COPY,
@@ -19,13 +24,14 @@ import {
   type ComparisonRole,
 } from './capturedColorComparisonModel';
 
-const BUTTON_CLASS = DIALOG_CANCEL_BUTTON_CLASS + ' py-1.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+/** Copy Comparison is the one primary; until both roles hold a capture it stays focusable and reads as unavailable. */
+const PRIMARY_UNAVAILABLE_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 const EMPTY_PAIR: CapturedComparisonPair = { text: null, background: null };
 
 function CaptureDetails({ color }: { color: CapturedComparisonColor }) {
   return <div className="min-w-0 space-y-1">
     <div className="flex min-w-0 items-start gap-2">
-      <span aria-hidden="true" className="h-6 w-6 shrink-0 rounded border border-border" style={{ backgroundColor: color.hex }} />
+      <span aria-hidden="true" className="h-6 w-6 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--hairline)]" style={{ backgroundColor: color.hex }} />
       <p className="min-w-0 break-words text-[12px] text-primary">{COPY.captureLabel(color)}</p>
     </div>
     <p className="text-[11px] text-secondary">{color.origin === 'pinned' ? COPY.pinned : COPY.latest}</p>
@@ -44,6 +50,7 @@ export function CapturedColorComparison() {
   const roleButtons = useRef<Record<ComparisonRole, HTMLButtonElement | null>>({ text: null, background: null });
   const dismissChoicesRef = useRef<HTMLButtonElement>(null);
   const choosingRole = chooser?.role ?? null;
+  const needPairId = useId();
   const summary = pair.text && pair.background ? colorContrastSummary(pair.text.hex, pair.background.hex) : null;
 
   useLayoutEffect(() => {
@@ -155,64 +162,96 @@ export function CapturedColorComparison() {
     setFeedback({ text: failed ? COPY.copyFailed : COPY.copied, failed });
   };
 
-  return <div className="mt-3 space-y-4 pb-4">
-    <p className="text-[11px] leading-5 text-secondary">{COPY.frozen}</p>
-    <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-      {(['text', 'background'] as const).map((role) => {
-        const color = pair[role];
-        return <section aria-label={COPY.roles[role]} className="min-w-0 space-y-3 rounded border border-border bg-panel-raised p-3" key={role}>
-          <h3 className="text-[12px] font-medium text-primary">{COPY.roles[role]}</h3>
-          {color ? <CaptureDetails color={color} /> : <p className="text-[11px] leading-5 text-secondary">{COPY.emptySlot}</p>}
-          <div className="flex flex-wrap gap-2">
-            <button aria-label={color ? COPY.replaceLabel(role) : COPY.chooseLabel(role)} className={BUTTON_CLASS}
-              onClick={() => showChoices(role)} ref={(element) => { roleButtons.current[role] = element; }} type="button">
-              {color ? COPY.replace : COPY.choose}
-            </button>
-            <button aria-disabled={!color} aria-label={COPY.clearLabel(role)} className={BUTTON_CLASS}
-              onClick={() => { if (color) clearCapture(role); }} type="button">{COPY.clearSlot}</button>
-          </div>
-          {color ? <div className="flex flex-wrap gap-2">
-            <button aria-label={COPY.reuseLabel(role, color, 'foreground')} className={BUTTON_CLASS}
-              onClick={() => reuse(color, 'foreground')} type="button">{COPY.useForeground}</button>
-            <button aria-label={COPY.reuseLabel(role, color, 'background')} className={BUTTON_CLASS}
-              onClick={() => reuse(color, 'background')} type="button">{COPY.useBackground}</button>
-          </div> : null}
-        </section>;
-      })}
-    </div>
-    {chooser ? <section aria-label={COPY.chooserTitle(chooser.role, chooser.options.length)} className="space-y-3 rounded border border-border bg-input p-3">
-      <h3 className="text-[12px] font-medium text-primary">{COPY.chooserTitle(chooser.role, chooser.options.length)}</h3>
-      <div className="flex flex-wrap gap-2">
-        <button className={BUTTON_CLASS} onClick={dismissChoices} ref={dismissChoicesRef} type="button">{COPY.cancelChooser}</button>
-        <button className={BUTTON_CLASS} onClick={() => showChoices(chooser.role)} type="button">{COPY.refreshChoices}</button>
+  const slotMenu = (role: ComparisonRole, color: CapturedComparisonColor): DropdownItem[] => [
+    { label: COPY.useForeground, onSelect: () => reuse(color, 'foreground') },
+    { label: COPY.useBackground, onSelect: () => reuse(color, 'background') },
+    { label: '-' },
+    { label: COPY.swap, onSelect: swap },
+    { label: COPY.clearSlot, onSelect: () => clearCapture(role) },
+    { label: COPY.clear, onSelect: clear },
+  ];
+
+  const slot = (role: ComparisonRole) => {
+    const color = pair[role];
+    return <section aria-label={COPY.roles[role]} className="flex min-w-0 flex-col items-center gap-2 rounded-floating bg-control-fill p-3 text-center">
+      <div className="flex w-full items-center justify-between gap-1">
+        <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.roles[role]}</h3>
+        {color ? <Dropdown align="end" items={slotMenu(role, color)} trigger={
+          <IconButton className="-my-1" label={COPY.slotMenuLabel(role)} size="sm"><Ellipsis aria-hidden="true" className="h-4 w-4" /></IconButton>
+        } /> : <span aria-hidden="true" className="h-7 w-7" />}
       </div>
-      <p className="text-[11px] leading-5 text-secondary">{COPY.choicesNote}</p>
-      {chooser.options.length === 0 ? <p className="text-[11px] leading-5 text-secondary">{COPY.emptyChoices}</p> : <ul className="max-h-64 space-y-2 overflow-y-auto">
+      {/* The swatch is the role's button: it opens the capture choices, and focus comes back to it. */}
+      <button aria-label={color ? COPY.replaceLabel(role) : COPY.chooseLabel(role)}
+        className={'focus-ring flex h-16 w-16 shrink-0 flex-col items-center justify-center gap-0.5 rounded-floating transition-transform duration-[var(--motion-fast)] ease-pro active:scale-[.96] '
+          + (color ? 'shadow-[inset_0_0_0_1px_var(--hairline)]' : 'border-[1.5px] border-dashed border-control-track text-secondary hover:bg-control-fill-hover hover:text-primary')}
+        data-comparison-swatch={color ? 'filled' : 'empty'}
+        onClick={() => showChoices(role)} ref={(element) => { roleButtons.current[role] = element; }}
+        style={color ? { backgroundColor: color.hex } : undefined} type="button">
+        {color ? null : <><Pipette aria-hidden="true" className="h-4 w-4" /><span className="text-[11px] font-medium">{COPY.pick}</span></>}
+      </button>
+      {color ? <div className="w-full min-w-0 space-y-0.5">
+        <p className="text-[13px] font-medium tabular-nums text-primary">{color.hex.toUpperCase()}</p>
+        <p className="truncate text-[11px] text-secondary">{color.name === color.hex.toUpperCase() ? '' : `“${color.name}” · `}{color.origin === 'pinned' ? COPY.pinned : COPY.latest}</p>
+        <div className="pt-1 text-left"><DialogDetails summary={COPY.captureDetails}>
+          <p className="break-words text-[11px] leading-5 text-secondary">{comparisonCaptureContext(color)}</p>
+          <p className="break-words text-[10px] leading-4 text-muted">{comparisonCaptureIdentity(color)}</p>
+        </DialogDetails></div>
+      </div> : <p className="text-[11px] leading-4 text-muted">{COPY.emptySlot}</p>}
+    </section>;
+  };
+
+  const passes = summary ? summary.rating !== 'Low' : false;
+
+  return <div className="mt-1 space-y-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+      {slot('text')}
+      <div aria-label={COPY.contrastStat} className="flex w-24 flex-col items-center gap-1 text-center" role="group">
+        <span className="text-[11px] text-muted">{COPY.contrastStat}</span>
+        <span className="text-[20px] font-semibold leading-6 tabular-nums text-primary" data-comparison-ratio="">{summary ? summary.ratioText : '—'}</span>
+        {summary ? <span className={'rounded-full px-2 py-0.5 text-[11px] font-medium ' + (passes ? 'bg-success-surface text-success' : 'bg-warn-surface text-warn')}>{summary.rating}</span> : null}
+        <IconButton aria-disabled={(!pair.text && !pair.background) || undefined} className="mt-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-40" label={COPY.swap}
+          onClick={swap} size="sm"><ArrowLeftRight aria-hidden="true" className="h-4 w-4" /></IconButton>
+      </div>
+      {slot('background')}
+    </div>
+    {chooser ? <section aria-label={COPY.chooserTitle(chooser.role, chooser.options.length)} className="space-y-3 rounded-floating bg-control-fill p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[13px] font-medium text-primary">{COPY.chooserTitle(chooser.role, chooser.options.length)}</h3>
+        <div className="flex gap-1">
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => showChoices(chooser.role)} type="button">{COPY.refreshChoices}</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={dismissChoices} ref={dismissChoicesRef} type="button">{COPY.cancelChooser}</button>
+        </div>
+      </div>
+      <p className="text-[11px] leading-4 text-muted">{COPY.choicesNote}</p>
+      {chooser.options.length === 0 ? <p className="text-[12px] leading-5 text-secondary">{COPY.emptyChoices}</p> : <ul className="max-h-64 space-y-1.5 overflow-y-auto">
         {chooser.options.map((color, index) => <li key={index}>
-          <button className="focus-ring w-full rounded border border-border bg-panel p-3 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+          <button className="focus-ring w-full rounded bg-elevated p-2.5 text-left shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
             onClick={() => chooseCapture(color)} type="button">
             <CaptureDetails color={color} />
           </button>
         </li>)}
       </ul>}
     </section> : null}
-    <div className="flex flex-wrap gap-2">
-      <button aria-disabled={!pair.text && !pair.background} className={BUTTON_CLASS} onClick={swap} type="button">{COPY.swap}</button>
-      <button aria-disabled={!pair.text && !pair.background && !chooser} className={BUTTON_CLASS}
-        onClick={() => { if (pair.text || pair.background || chooser) clear(); }} type="button">{COPY.clear}</button>
-      <button aria-disabled={!summary || copyBusy} className={BUTTON_CLASS} onClick={() => void copy()} type="button">
-        {copyBusy ? COPY.copying : COPY.copy}
-      </button>
-    </div>
     {pair.text && pair.background && summary ? <section aria-label={COPY.previewLabel} className="space-y-2">
-      <div className="break-words rounded border border-border p-4 text-[16px]" style={{ color: pair.text.hex, backgroundColor: pair.background.hex }}>
+      <div className="break-words rounded-floating p-4 text-[16px] shadow-[inset_0_0_0_1px_var(--hairline)]" style={{ color: pair.text.hex, backgroundColor: pair.background.hex }}>
         {COPY.preview}
       </div>
-      <p className="text-[12px] leading-5 text-primary">{COPY.contrast(summary)}</p>
-    </section> : <p className="text-[11px] leading-5 text-secondary">{COPY.needPair}</p>}
-    <p className="text-[11px] leading-5 text-secondary">{COPY.limitation}</p>
+      <p className="text-[12px] leading-5 text-secondary">{COPY.contrast(summary)}</p>
+    </section> : <p className="text-[12px] leading-5 text-secondary" id={needPairId}>{COPY.needPair}</p>}
+    <DialogDetails summary={COPY.about}>
+      <div className="space-y-1 text-[12px] leading-5 text-secondary">
+        <p>{COPY.frozen}</p>
+        <p>{COPY.limitation}</p>
+      </div>
+    </DialogDetails>
     <p aria-atomic="true" aria-live="polite" className={'min-h-5 text-[12px] leading-5 text-secondary ' + (feedback?.failed ? 'border-l-2 border-warn pl-2' : '')}>
       {feedback?.text}
     </p>
+    <div className={DIALOG_FOOTER_CLASS}>
+      <button aria-describedby={summary ? undefined : needPairId} aria-disabled={!summary || copyBusy || undefined}
+        className={`${DIALOG_SUBMIT_BUTTON_CLASS} ${PRIMARY_UNAVAILABLE_CLASS}`} onClick={() => void copy()} type="button">
+        {copyBusy ? COPY.copying : COPY.copy}
+      </button>
+    </div>
   </div>;
 }
