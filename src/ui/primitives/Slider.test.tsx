@@ -102,4 +102,27 @@ describe('Slider', () => {
     expect(standInThumb?.className).toContain('h-6');
     expect(standInDot?.className).toContain('h-3.5');
   });
+
+  it('draws a centre-zero fill and tick, and keyboard steps from the origin are not snapped back', () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <Slider label="Exposure" max={8} min={-8} onChange={onChange} origin={0} step={0.05} trackSpan={[-4, 4]} value={0} />,
+    );
+    const thumb = screen.getByRole('slider', { name: 'Exposure' });
+    // The legal range stays on the thumb even though the track spans the softer ±4.
+    expect(thumb.getAttribute('aria-valuemin')).toBe('-8');
+    expect(thumb.getAttribute('aria-valuemax')).toBe('8');
+    expect(container.querySelector('[data-slider-origin]')?.getAttribute('style')).toContain('left: 50%');
+    fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenLastCalledWith(0.05);
+  });
+
+  it('steps a stored value outside the soft span by one step instead of jumping to the span end', () => {
+    const onChange = vi.fn();
+    render(<Slider label="Exposure" max={8} min={-8} onChange={onChange} origin={0} step={0.05} trackSpan={[-4, 4]} value={6} />);
+    const thumb = screen.getByRole('slider', { name: 'Exposure' });
+    expect(thumb.getAttribute('aria-valuenow')).toBe('6');
+    fireEvent.keyDown(thumb, { key: 'ArrowLeft' });
+    expect(onChange).toHaveBeenLastCalledWith(5.95);
+  });
 });
