@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { X } from 'lucide-react';
+import { Blend, RotateCcw, X } from 'lucide-react';
 
 import { BLEND_IF_BANDS, BLEND_IF_CHANNEL_LABEL, blendIfTrackGradient, type BlendIfBand } from '@/lib/shell/blendIfMeta';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { BLEND_IF_CHANNELS, type BlendIf, type BlendIfChannel, type BlendIfRange } from '@/model/Layer';
 import { BLEND_IF_RANGE_FIELDS, type BlendIfApplyResult, type BlendIfReviewOwner } from '@/ui/panels/properties/blendIfReviewOwner';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_BODY_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS,
+  dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -24,23 +26,23 @@ export interface BlendIfReviewProps {
   readonly dispatch: (owner: BlendIfReviewOwner, candidate: BlendIf) => BlendIfApplyResult;
 }
 
-const BUTTON = 'focus-ring ' + DIALOG_ACTION_HEIGHT_CLASS + ' rounded border border-border bg-input px-3 py-1.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:opacity-50';
+const FIELD = 'focus-ring block h-8 w-full rounded border-0 bg-control-fill px-2 text-right text-[13px] text-primary tabular-nums hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:h-11';
 
+/** The range as a gradient strip with a tick at each endpoint; its numbers sit in the caption, not in a second grid. */
 function RangeStrip({ range, channel, label }: { readonly range: BlendIfRange | null; readonly channel: BlendIfChannel; readonly label: string }) {
   const percent = (value: number) => (value * 100 / 255).toString() + '%';
-  return <div className="space-y-1">
-    <p className="text-[11px] text-secondary">{label} · {BLEND_IF_CHANNEL_LABEL[channel]}</p>
-    {range ? <>
-      <div aria-hidden="true" className="h-5 overflow-hidden rounded border border-border bg-input">
-        <div className="h-full" style={{ backgroundImage: blendIfTrackGradient(channel),
-          maskImage: `linear-gradient(to right, transparent ${percent(range.blackFull)}, black ${percent(range.blackFade)}, black ${percent(range.whiteFade)}, transparent ${percent(range.whiteFull)})` }} />
-      </div>
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-secondary">
-        {BLEND_IF_RANGE_FIELDS.map((field) => <div className="flex justify-between gap-2" key={field}>
-          <dt>{COPY.endpoints[field]}</dt><dd className="tabular-nums text-primary">{range[field]}</dd>
-        </div>)}
-      </dl>
-    </> : <p className="text-[11px] text-secondary">{COPY.invalidBand}</p>}
+  return <div className="min-w-0 space-y-1">
+    <p className="flex items-baseline justify-between gap-2 text-[11px] text-muted">
+      <span className="truncate">{label} · {BLEND_IF_CHANNEL_LABEL[channel]}</span>
+      {range ? <><span aria-hidden="true" className="shrink-0 tabular-nums text-secondary" data-blend-if-strip-values="true">{COPY.stripValues(range)}</span>
+        <span className="sr-only">{COPY.stripValuesLabel(range)}</span></> : null}
+    </p>
+    {range ? <div aria-hidden="true" className="relative h-5 rounded bg-inset">
+      <div className="h-full rounded" style={{ backgroundImage: blendIfTrackGradient(channel),
+        maskImage: `linear-gradient(to right, transparent ${percent(range.blackFull)}, black ${percent(range.blackFade)}, black ${percent(range.whiteFade)}, transparent ${percent(range.whiteFull)})` }} />
+      {BLEND_IF_RANGE_FIELDS.map((field) => <span className="absolute -bottom-1 h-2.5 w-2.5 -translate-x-1/2 rotate-45 rounded-[2px] bg-white [box-shadow:var(--thumb-shadow)]"
+        key={field} style={{ left: percent(range[field]) }} />)}
+    </div> : <p className="text-[11px] text-secondary">{COPY.invalidBand}</p>}
   </div>;
 }
 
@@ -115,18 +117,22 @@ export function BlendIfReview({ owner, original, available, message, onClose, on
         }} onEscapeKeyDown={(event) => {
           if (event.isComposing || event.keyCode === 229 || composing() || escapeBelongsToActiveDraft(event.target)) event.preventDefault();
         }}>
-        <div className={DIALOG_HEADER_CLASS}>
-          <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+        <div className={DIALOG_HEADER_RICH_CLASS}>
+          <div className="flex min-w-0 items-center gap-3">
+            <DialogIconTile icon={Blend} tone="tool" />
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+              <DialogPrimitive.Description className="text-[12px] leading-4 text-secondary">{COPY.description}</DialogPrimitive.Description>
+            </div>
+          </div>
           <Tooltip content={closeMeta.tooltip} side="bottom"><DialogPrimitive.Close asChild>
-            <IconButton label={closeMeta.ariaLabel} size="lg"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
+            <IconButton label={closeMeta.ariaLabel} size="sm"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
           </DialogPrimitive.Close></Tooltip>
         </div>
-        <div className={DIALOG_BODY_CLASS + ' space-y-4'}>
-          <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">{COPY.description}</DialogPrimitive.Description>
-          <p className="text-[12px] leading-5 text-secondary">{COPY.stripHelp}</p>
-          <form className="space-y-4" onSubmit={(event) => event.preventDefault()} ref={formRef}>
-            <label className="flex items-center gap-3 text-[12px] text-secondary">{COPY.channel}
-              <select className="focus-ring min-h-9 rounded border border-control bg-input px-2 text-primary [@media(pointer:coarse)]:min-h-11" defaultValue={original.channel}
+        <div className={DIALOG_BODY_CLASS + ' space-y-4 pt-1'}>
+          <form className="space-y-5" onSubmit={(event) => event.preventDefault()} ref={formRef}>
+            <label className="flex items-center justify-between gap-3 text-[13px] text-secondary">{COPY.channel}
+              <select className="focus-ring h-8 min-w-[140px] rounded border-0 bg-control-fill px-2 text-[13px] text-primary hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11" defaultValue={original.channel}
                 disabled={!enabled} name="channel" onChange={(event) => {
                   const channel = event.currentTarget.value;
                   if (!enabled || interactionRef.current.finished || !BLEND_IF_CHANNELS.some((entry) => entry === channel)) return;
@@ -135,17 +141,25 @@ export function BlendIfReview({ owner, original, available, message, onClose, on
                 {BLEND_IF_CHANNELS.map((channel) => <option key={channel} value={channel}>{BLEND_IF_CHANNEL_LABEL[channel]}</option>)}
               </select>
             </label>
-            {BLEND_IF_BANDS.map((band) => <fieldset className="space-y-3 rounded border border-border p-3" disabled={!enabled} key={band}>
-              <legend className="px-1 text-[12px] font-medium text-primary">{COPY.bands[band]}</legend>
+            {BLEND_IF_BANDS.map((band) => <fieldset className="min-w-0 space-y-3 border-0 p-0" disabled={!enabled} key={band}>
+              <legend className="sr-only">{COPY.bands[band]}</legend>
+              <div className="flex items-center justify-between gap-2">
+                <span aria-hidden="true" className={DIALOG_SECTION_LABEL_CLASS}>{COPY.bands[band]}</span>
+                <Tooltip content={COPY.resetBand} side="left">
+                  <IconButton disabled={!enabled} label={COPY.resetLabel(COPY.bands[band])} onClick={() => replaceDraft(resetBlendIfBand(draft, band), band)} size="sm">
+                    <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+                  </IconButton>
+                </Tooltip>
+              </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <RangeStrip channel={original.channel} label={COPY.original} range={original[band]} />
                 <RangeStrip channel={draft.channel} label={COPY.candidate} range={reviewedBlendIfBand(draft[band])} />
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {BLEND_IF_RANGE_FIELDS.map((field) => <label className="space-y-1 text-[11px] text-secondary" key={field}>{COPY.endpoints[field]}
+                {BLEND_IF_RANGE_FIELDS.map((field) => <label className="space-y-1 text-[11px] text-muted" key={field}>{COPY.endpoints[field]}
                   <input aria-label={COPY.fieldLabel(COPY.bands[band], COPY.endpoints[field])}
                     aria-invalid={!/^\d{1,3}$/.test(draft[band][field]) || Number(draft[band][field]) > 255 || undefined}
-                    autoComplete="off" className="focus-ring block min-h-9 w-full rounded border border-control bg-input px-2 text-[12px] text-primary tabular-nums [@media(pointer:coarse)]:min-h-11"
+                    autoComplete="off" className={FIELD}
                     defaultValue={String(original[band][field])} inputMode="numeric" maxLength={4} name={blendIfFieldName(band, field)}
                     onBlur={(event) => { event.currentTarget.removeAttribute('data-draft-active'); }}
                     onFocus={(event) => {
@@ -184,17 +198,16 @@ export function BlendIfReview({ owner, original, available, message, onClose, on
                     }} type="text" />
                 </label>)}
               </div>
-              <button aria-label={COPY.resetLabel(COPY.bands[band])} className={BUTTON} disabled={!enabled}
-                onClick={() => replaceDraft(resetBlendIfBand(draft, band), band)} type="button">{COPY.resetBand}</button>
             </fieldset>)}
-            <p className="text-[12px] leading-5 text-secondary">{COPY.orderHelp}</p>
-            <p className="text-[12px] leading-5 text-secondary">{COPY.defaultHelp}</p>
-            <button className={BUTTON} disabled={!enabled} onClick={() => replaceDraft(blendIfDraft(original))} type="button">{COPY.restore}</button>
           </form>
-          {message || feedback || !enabled ? <p className="text-[12px] text-primary" role="status">{message || feedback || COPY.unavailable}</p> : null}
-          <div className={DIALOG_FOOTER_CLASS + ' flex justify-end gap-2'}>
-            <button className={BUTTON} onClick={onClose} type="button">{COPY.close}</button>
-            <button className={'focus-ring ' + DIALOG_ACTION_HEIGHT_CLASS + ' rounded border border-action-border bg-action px-3 py-1.5 text-[12px] text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:opacity-50'}
+          <DialogDetails summary={COPY.howItWorks}>
+            <div className="space-y-2 leading-5"><p>{COPY.stripHelp}</p><p>{COPY.orderHelp}</p><p>{COPY.defaultHelp}</p></div>
+          </DialogDetails>
+          {message || feedback || !enabled ? <p className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] text-primary" role="status">{message || feedback || COPY.unavailable}</p> : null}
+          <div className={DIALOG_FOOTER_CLASS + ' items-center'}>
+            <button className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto'} disabled={!enabled} onClick={() => replaceDraft(blendIfDraft(original))} type="button">{COPY.restore}</button>
+            <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{COPY.close}</button>
+            <button className={DIALOG_SUBMIT_BUTTON_CLASS}
               disabled={!enabled} onClick={() => {
                 const nextDraft = readDraft();
                 if (!nextDraft) return;
