@@ -317,11 +317,14 @@ it('persists Not This Product from the tile menu, reaches Move to… by keyboard
 it('ignores a drop of an already-ungrouped photo on Not grouped, but still ungroups a grouped photo dropped there', async () => {
   const doorSilver = makePhoto('d1', '01-custom-door-engraving-silver.jpg');
   const doorGreen = makePhoto('d2', '28-custom-door-engraving-green.jpg');
+  const doorBlack = makePhoto('d3', '31-custom-door-engraving-black.jpg');
+  const lockerGray = makePhoto('l1', '01-61362GY-A_f1.jpg', 320, 320);
+  const lockerTan = makePhoto('l2', '02-62362TN-A_f.jpg', 320, 320);
   const looseScene = makePhoto('s1', '67-band-room-installation.jpg', 1800, 1200);
-  const photos = [doorSilver, doorGreen, looseScene];
+  const photos = [doorSilver, doorGreen, doorBlack, lockerGray, lockerTan, looseScene];
   const consistentShape = makeShape(0.75, 0.5);
-  vi.mocked(cachedProductShape).mockReturnValue(consistentShape);
-  vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map(photos.map(photo => [photo.id, consistentShape])));
+  vi.mocked(cachedProductShape).mockReturnValue(undefined);
+  vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map(photos.map(photo => [photo.id, photo.id === 's1' ? null : consistentShape])));
   setDocumentProductFamilyMock.mockClear();
 
   render(
@@ -343,6 +346,9 @@ it('ignores a drop of an already-ungrouped photo on Not grouped, but still ungro
     />,
   );
 
+  await waitFor(() => {
+    expect(document.querySelector('[data-product-family-loose="true"] [data-product-family-tile="s1"]')).not.toBeNull();
+  });
   const looseSection = document.querySelector<HTMLElement>('[data-product-family-loose="true"]')!;
   const makeTransfer = () => {
     const store = new Map<string, string>();
