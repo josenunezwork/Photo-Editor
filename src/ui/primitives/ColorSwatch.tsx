@@ -23,6 +23,8 @@ interface ColorSwatchProps {
   picker?: 'app' | 'native';
   /** App picker only: show the opacity strip; `value` and `onChange` then carry `#rrggbbaa`. */
   alpha?: boolean;
+  /** App picker only: called once when the picker closes after the colour was changed (the commit moment; `onChange` is every tick). */
+  onClose?: (value: string) => void;
 }
 
 const SWATCH_COPY = {
@@ -35,7 +37,7 @@ const SWATCH_COPY = {
  * the app's own picker popover (ColorPickerPopover.tsx); Esc or a click outside closes it and focus returns to the
  * swatch (an Esc while the hex field holds a draft only reverts it). `picker="native"` keeps the platform colour input, drawn by the control baseline in index.css.
  */
-export function ColorSwatch({ alpha = false, className, description, disabled = false, disabledReason, hideLabel = false, label, onChange, picker = 'app', value }: ColorSwatchProps) {
+export function ColorSwatch({ alpha = false, className, description, disabled = false, disabledReason, hideLabel = false, label, onChange, onClose, picker = 'app', value }: ColorSwatchProps) {
   const descriptionId = useId();
   const reasonId = useId();
   const valueId = useId();
@@ -50,7 +52,7 @@ export function ColorSwatch({ alpha = false, className, description, disabled = 
     if (next && (disabled || reason)) return;
     if (next) openedWith.current = value;
     // Only a colour the user actually picked joins the recent row.
-    else if (latest.current !== openedWith.current) rememberPickerColor(latest.current);
+    else if (latest.current !== openedWith.current) { rememberPickerColor(latest.current); onClose?.(latest.current); }
     setOpen(next);
   };
 

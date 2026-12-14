@@ -31,6 +31,26 @@ describe('ColorSwatch (app picker, the default)', () => {
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' }).value).toBe('#336699');
   });
 
+  it('calls onClose once with the final colour, and only when the colour changed', () => {
+    const onClose = vi.fn();
+    function Closing() {
+      const [value, setValue] = useState('#336699');
+      return <ColorSwatch label="Fill colour" onChange={setValue} onClose={onClose} value={value} />;
+    }
+    render(<Closing />);
+    const swatch = screen.getByRole('button', { name: 'Fill colour' });
+    fireEvent.click(swatch);
+    fireEvent.click(swatch);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(swatch);
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+    fireEvent.change(hex, { target: { value: '#445566' } });
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    fireEvent.click(swatch);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledWith('#445566');
+  });
+
   it('says the current colour to assistive tech', () => {
     render(<ColorSwatch hideLabel label="Fill colour" onChange={() => {}} value="#ABCDEF" />);
     const swatch = screen.getByRole('button', { name: 'Fill colour' });

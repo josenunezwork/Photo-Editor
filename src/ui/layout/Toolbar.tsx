@@ -55,7 +55,7 @@ import {
   toolbarSwapColorsTooltip,
   type ToolbarColorTarget,
 } from '@/lib/shell/toolbarColors';
-import { Dropdown, IconButton, Tooltip } from '@/ui/primitives';
+import { ColorSwatch, Dropdown, IconButton, Tooltip } from '@/ui/primitives';
 import { ACTIVE_MARK_CLASS_NAME } from '@/ui/primitives/IconButton';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 
@@ -692,14 +692,14 @@ export function Toolbar() {
       <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-55')} ref={footRef}>
         <div className="relative h-10 w-10">
           <ToolbarColorSwatch
-            className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
+            className="absolute bottom-0 right-0 grid h-6 w-6 place-items-center"
             color={backgroundColor}
             onChange={previewBackground}
             onCommit={publishRecentColor}
             target="background"
           />
           <ToolbarColorSwatch
-            className="focus-ring-within absolute left-0 top-0 h-7 w-7 overflow-hidden rounded border border-primary shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
+            className="absolute left-0 top-0 grid h-7 w-7 place-items-center"
             color={foregroundColor}
             onChange={previewForeground}
             onCommit={publishRecentColor}
@@ -824,34 +824,13 @@ const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
   onCommit: (color: string) => void;
   target: ToolbarColorTarget;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const commitRef = useRef(onCommit);
-  commitRef.current = onCommit;
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) return undefined;
-    const commit = () => commitRef.current(input.value);
-    input.addEventListener('change', commit);
-    return () => input.removeEventListener('change', commit);
-  }, []);
   const label = toolbarColorAriaLabel(target, color);
 
   return (
     <Tooltip content={toolbarColorTooltip(target, color)} side="right">
-      <label
-        aria-label={label}
-        className={className}
-        style={{ backgroundColor: color }}
-      >
-        <input
-          aria-label={label}
-          className="h-full w-full cursor-pointer opacity-0"
-          onChange={(event) => onChange(event.currentTarget.value)}
-          ref={inputRef}
-          type="color"
-          value={color}
-        />
-      </label>
+      <span className={className}>
+        <ColorSwatch hideLabel label={label} onChange={onChange} onClose={onCommit} value={color} />
+      </span>
     </Tooltip>
   );
 });
