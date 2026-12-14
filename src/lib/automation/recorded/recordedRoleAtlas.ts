@@ -28,6 +28,11 @@ export interface RecordedRoleSampleV1 {
   readonly data: Uint8Array | Uint8ClampedArray;
 }
 
+/** The same bytes as a Uint8Array, without a copy (a Uint8ClampedArray shares its buffer). */
+export function recordedBytesOfV1(data: Uint8Array | Uint8ClampedArray): Uint8Array {
+  return data instanceof Uint8Array ? data : new Uint8Array(data.buffer, data.byteOffset, data.length);
+}
+
 function crop(alpha: Uint8Array, width: number, roi: PixelRect): Uint8Array {
   const out = new Uint8Array(Math.max(0, roi.width) * Math.max(0, roi.height));
   for (let y = 0; y < roi.height; y += 1) {
@@ -37,9 +42,17 @@ function crop(alpha: Uint8Array, width: number, roi: PixelRect): Uint8Array {
   return out;
 }
 
-/** A read-only atlas over already-computed masks; working and native grids are the same size. */
-export function recordedRoleAtlasFromMasksV1(width: number, height: number, parts: readonly RecordedRoleMaskV1[]): PartAtlas {
-  const byId = new Map(parts.filter((part) => part.alpha.length === width * height).map((part) => [part.id, part]));
+interface LazyRoleMask { readonly id: string; readonly reliable: boolean; readonly alpha: () => Uint8Array }
+
+/** A read-only atlas over masks made on first use (and kept); working and native grids are the same size. */
+function lazyRoleAtlas(width: number, height: number, entries: readonly LazyRoleMask[]): PartAtlas {
+  const byId = new Map(entries.map((part) => [part.id, part]));
+  const made = new Map<string, Uint8Array>();
+  const alphaOf = (part: LazyRoleMask) => {
+    let alpha = made.get(part.id);
+    if (!alpha) { alpha = part.alpha(); made.set(part.id, alpha); }
+    return alpha;
+  };
   const find = (ref: PartRef) => ('part' in ref ? byId.get(ref.part) : undefined);
   const size = Object.freeze({ width, height });
   return Object.freeze({
@@ -48,12 +61,23 @@ export function recordedRoleAtlasFromMasksV1(width: number, height: number, part
     getMask(ref: PartRef, _grid: unknown, roi?: PixelRect) {
       const part = find(ref);
       if (!part) return null;
-      return roi ? crop(part.alpha, width, roi) : part.alpha;
+      return roi ? crop(alphaOf(part), width, roi) : alphaOf(part);
     },
     isReliable: (ref: PartRef) => find(ref)?.reliable ?? false,
     listPicks: () => [],
     listParts: () => [...byId.keys()],
   });
+}
+
+/** A read-only atlas over already-computed masks; working and native grids are the same size. */
+export function recordedRoleAtlasFromMasksV1(width: number, height: number, parts: readonly RecordedRoleMaskV1[]): PartAtlas {
+  return lazyRoleAtlas(width, height, parts.filter((part) => part.alpha.length === width * height)
+    .map((part) => ({ id: part.id, reliable: part.reliable, alpha: () => part.alpha })));
+}
+
+/** The whole frame alone, its mask made only when something reads it (a canvas-only automation needs no role search). */
+export function recordedWholePhotoAtlasV1(width: number, height: number): PartAtlas {
+  return lazyRoleAtlas(width, height, [{ id: 'whole-photo', reliable: true, alpha: () => new Uint8Array(width * height).fill(255) }]);
 }
 
 interface SubjectBlob { area: number; x0: number; x1: number; y0: number; y1: number }
@@ -209,14 +233,18 @@ function notBackdropMask(sample: RecordedRoleSampleV1): Uint8Array | null {
 /** Whole frame always; product and background when the photo has a light, even backdrop around the product. */
 export function recordedRoleAtlasFromPixelsV1(sample: RecordedRoleSampleV1): PartAtlas {
   const { width, height } = sample;
-  const parts: RecordedRoleMaskV1[] = [{ id: 'whole-photo', alpha: new Uint8Array(width * height).fill(255), reliable: true }];
+  const parts: LazyRoleMask[] = [{ id: 'whole-photo', reliable: true, alpha: () => new Uint8Array(width * height).fill(255) }];
   const notBackdrop = notBackdropMask(sample);
   if (notBackdrop) {
-    parts.push({ id: 'subject', alpha: recordedDominantSubjectV1(notBackdrop, width, height), reliable: true });
+    parts.push({ id: 'subject', reliable: true, alpha: () => recordedDominantSubjectV1(notBackdrop, width, height) });
     // The backdrop stays the flood's own: a caption or crumb is neither product nor backdrop to a role step.
-    parts.push({ id: 'backdrop', alpha: notBackdrop.map((value) => 255 - value), reliable: true });
+    parts.push({ id: 'backdrop', reliable: true, alpha: () => {
+      const out = new Uint8Array(notBackdrop.length);
+      for (let i = 0; i < out.length; i++) out[i] = 255 - notBackdrop[i]!;
+      return out;
+    } });
   }
-  return recordedRoleAtlasFromMasksV1(width, height, parts);
+  return lazyRoleAtlas(width, height, parts);
 }
 
 /**
@@ -286,7 +314,7 @@ export async function recordedAdmitSubjectV1(sample: RecordedRoleSampleV1, sourc
     // Loaded on use: Try on's chunk does not carry the catalogue runner until a photo is tried.
     const [{ buildCataloguePartAtlas }, { GENERAL_IMAGE_LIMITS }] = await Promise.all([
       import('@/lib/automation/generalImage/catalogueLayerRunner'), import('@/lib/automation/generalImage/types')]);
-    const raster = { width: sample.width, height: sample.height, data: Uint8Array.from(sample.data) };
+    const raster = { width: sample.width, height: sample.height, data: recordedBytesOfV1(sample.data) };
     // The catalogue's own working edge (`catalogueWorkingEdge`): photos over the pixel limit are analysed at 1024.
     const atlas = buildCataloguePartAtlas(raster, sourceSha256, { subjectMask: subject, strictSubject: true,
       ...(sample.width * sample.height > GENERAL_IMAGE_LIMITS.maxPixels ? { workingEdge: 1024 } : {}) });
