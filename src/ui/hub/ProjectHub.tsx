@@ -410,6 +410,7 @@ export function ProjectHub(props: ProjectHubProps) {
       searchInputRef.current?.blur();
       return;
     }
+    // "Keep exporting" leaves the search as it was: query, results and focus stay on the field.
     guardExportDeparture(() => {
       setHubSection('projects');
       selectHubProject(result.projectId);
@@ -422,42 +423,42 @@ export function ProjectHub(props: ProjectHubProps) {
           searchHitTimerRef.current = null;
         }, 1_600);
       }
-    });
-    setQuery('');
-    setMobileSearchOpen(false);
-    searchInputRef.current?.blur();
-    if (result.kind === 'project' && result.archived) {
-      if (result.projectId === hubProjectId) hubRootRef.current?.querySelector<HTMLElement>('[data-project-archive-search-hit]')?.focus();
-      return;
-    }
-
-    // Selecting a result for the detail that is already mounted does not change
-    // `project.id`, so ProjectDetail's mount/focus effect cannot re-run. Move
-    // focus into the destination after either kind of navigation.
-    let remainingFrames = 2;
-    const focusResultDetail = () => {
-      const escapedProjectId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-        ? CSS.escape(result.projectId)
-        : result.projectId.replace(/["\\]/g, '\\$&');
-      const back = document.querySelector<HTMLButtonElement>(
-        `[data-project-detail="${escapedProjectId}"] [data-project-detail-back]`,
-      );
-      if (back) {
-        // The grouped grid can finish its search reveal before this frame. Keep that destination's focus.
-        const focused = document.activeElement;
-        if (result.kind === 'document'
-          && focused?.getAttribute('data-project-photo-target') === result.refId
-          && focused.closest('[data-project-families-grid]')
-          && focused.closest('[data-project-detail]') === back.closest('[data-project-detail]')) return;
-        back.focus({ preventScroll: true });
+      setQuery('');
+      setMobileSearchOpen(false);
+      searchInputRef.current?.blur();
+      if (result.kind === 'project' && result.archived) {
+        if (result.projectId === hubProjectId) hubRootRef.current?.querySelector<HTMLElement>('[data-project-archive-search-hit]')?.focus();
         return;
       }
-      remainingFrames -= 1;
-      if (remainingFrames) {
-        window.requestAnimationFrame(focusResultDetail);
-      }
-    };
-    window.requestAnimationFrame(focusResultDetail);
+
+      // Selecting a result for the detail that is already mounted does not change
+      // `project.id`, so ProjectDetail's mount/focus effect cannot re-run. Move
+      // focus into the destination after either kind of navigation.
+      let remainingFrames = 2;
+      const focusResultDetail = () => {
+        const escapedProjectId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(result.projectId)
+          : result.projectId.replace(/["\\]/g, '\\$&');
+        const back = document.querySelector<HTMLButtonElement>(
+          `[data-project-detail="${escapedProjectId}"] [data-project-detail-back]`,
+        );
+        if (back) {
+          // The grouped grid can finish its search reveal before this frame. Keep that destination's focus.
+          const focused = document.activeElement;
+          if (result.kind === 'document'
+            && focused?.getAttribute('data-project-photo-target') === result.refId
+            && focused.closest('[data-project-families-grid]')
+            && focused.closest('[data-project-detail]') === back.closest('[data-project-detail]')) return;
+          back.focus({ preventScroll: true });
+          return;
+        }
+        remainingFrames -= 1;
+        if (remainingFrames) {
+          window.requestAnimationFrame(focusResultDetail);
+        }
+      };
+      window.requestAnimationFrame(focusResultDetail);
+    });
   };
 
   // Search-field keys are owned here (and sealed with stopPropagation) so they
