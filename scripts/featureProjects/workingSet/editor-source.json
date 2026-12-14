@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c3c0a2b809e28827eebed320caa0d53e2cc4bdca",
-  "editorRevision": "c3c0a2b809e28827eebed320caa0d53e2cc4bdca",
+  "qualifiedBase": "225d5d22e0025afa9485397f00bd9b2fe3d56c66",
+  "editorRevision": "225d5d22e0025afa9485397f00bd9b2fe3d56c66",
   "files": [
     {
       "path": "index.html",
@@ -10001,8 +10001,8 @@
     },
     {
       "path": "src/lib/pixelOps/stipple.ts",
-      "sha256": "d14fc7c9f95dd8e7a6ca1ded68c4855e7a6c92fe07a5896c438ee811a3f587d0",
-      "bytes": 9476
+      "sha256": "df62ff3839fa9c51ec291827f67fc757e2467cf2ac0b6ee2792fc4c32fe00201",
+      "bytes": 10297
     },
     {
       "path": "src/lib/pixelOps/totalVariation.ts",
