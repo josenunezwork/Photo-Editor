@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { Check, ChevronDown, HardDrive, LoaderCircle, Search } from 'lucide-react';
@@ -64,6 +64,10 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
   const requestIdRef = useRef(0);
   const listRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const loadButtonRef = useRef<HTMLButtonElement>(null);
+  // Where focus goes after a local-font request settles, set only when focus
+  // would otherwise be lost (on body, or on the load button that may unmount).
+  const pendingFocusRef = useRef<'retry' | 'search' | null>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [localFaces, setLocalFaces] = useState<LocalFontFaceMetadata[]>([]);
@@ -94,6 +98,17 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
     requestIdRef.current += 1;
   }, []);
 
+  useLayoutEffect(() => {
+    const target = pendingFocusRef.current;
+
+    if (target === null || discovery.status === 'loading') {
+      return;
+    }
+
+    pendingFocusRef.current = null;
+    (target === 'retry' ? loadButtonRef.current : searchInputRef.current)?.focus();
+  }, [discovery.status]);
+
   const loadLocalFonts = async () => {
     if (!canRequestLocalFonts) {
       return;
@@ -111,6 +126,14 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
     if (result.status === 'loaded') {
       setLocalFaces(result.faces);
     }
+
+    const activeElement = globalThis.document.activeElement;
+    const focusWouldBeLost = activeElement === null
+      || activeElement === globalThis.document.body
+      || activeElement === loadButtonRef.current;
+    pendingFocusRef.current = focusWouldBeLost
+      ? (result.status === 'denied' || result.status === 'error' ? 'retry' : 'search')
+      : null;
 
     setDiscovery({ status: result.status, message: result.message });
   };
@@ -218,13 +241,18 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
                 ? localFamilyCount.toString() + ' local ' + (localFamilyCount === 1 ? 'family' : 'families') + ' ready · permission stays in this browser'
                 : discovery.message}
             </p>
-            {canRequestLocalFonts ? (
+            {canRequestLocalFonts || discovery.status === 'loading' ? (
+              // Stays mounted while loading so the pressed button keeps focus.
               <button
-                className="focus-ring h-6 shrink-0 rounded border border-border bg-panel px-2 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                aria-disabled={discovery.status === 'loading' ? true : undefined}
+                className="focus-ring h-6 shrink-0 rounded border border-border bg-panel px-2 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60 aria-disabled:hover:bg-panel aria-disabled:hover:text-secondary"
                 onClick={() => void loadLocalFonts()}
+                ref={loadButtonRef}
                 type="button"
               >
-                {discovery.status === 'idle' ? 'Load local fonts' : 'Retry'}
+                {discovery.status === 'loading'
+                  ? 'Loading local fonts…'
+                  : discovery.status === 'idle' ? 'Load local fonts' : 'Retry'}
               </button>
             ) : null}
           </div>
