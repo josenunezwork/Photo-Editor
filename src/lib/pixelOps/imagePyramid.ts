@@ -308,7 +308,99 @@ export function lumaPlane(image: RgbaImage): FloatPlane {
   return { width, height, data: out };
 }
 
-function channelPlane(image: RgbaImage, channel: number): FloatPlane {
+/**
+ * `1` where the pixel has any alpha, `0` where it is fully transparent; `null` when no pixel
+ * is fully transparent (the common case, which then skips every fill below).
+ */
+function visibilityMask(image: RgbaImage): Uint8Array | null {
+  const { data } = image;
+  const pixelCount = image.width * image.height;
+  let mask = null as Uint8Array | null;
+
+  for (let p = 0, i = 3; p < pixelCount; p += 1, i += 4) {
+    if (data[i] === 0) {
+      if (mask === null) {
+        mask = new Uint8Array(pixelCount).fill(1);
+      }
+      mask[p] = 0;
+    }
+  }
+
+  return mask;
+}
+
+/**
+ * Replace every hidden (`visible[p] === 0`) sample with a smooth extrapolation of the
+ * visible ones, by push-pull: reduce `value·mask` and `mask` together, then fill each level's
+ * empty samples from the expanded coarser level. Visible samples are returned exactly and
+ * hidden input values are never read, so the result does not depend on what sits under a
+ * transparent pixel. With no visible sample at all the result is zero.
+ *
+ * Why: an aligned frame has `(0,0,0,0)` columns where alignment shifted it. Read as-is, they
+ * put a hard step into every derivative measure (sharpness, contrast) and into every pyramid
+ * band next to the hole.
+ */
+export function fillHiddenPlane(plane: FloatPlane, visible: Uint8Array): FloatPlane {
+  const { width, height } = plane;
+  const masked = new Float32Array(width * height);
+  const mask = new Float32Array(width * height);
+
+  for (let p = 0; p < masked.length; p += 1) {
+    if (visible[p] !== 0) {
+      masked[p] = plane.data[p];
+      mask[p] = 1;
+    }
+  }
+
+  const values: FloatPlane[] = [{ width, height, data: masked }];
+  const masks: FloatPlane[] = [{ width, height, data: mask }];
+
+  // Reduce until every sample at the coarsest level sees a visible pixel, or 1×1.
+  for (;;) {
+    const top = masks[masks.length - 1];
+    if ((top.width === 1 && top.height === 1) || top.data.every((m) => m > 0)) break;
+    values.push(reducePlane(values[values.length - 1]));
+    masks.push(reducePlane(top));
+  }
+
+  let filled = null as FloatPlane | null;
+
+  for (let level = values.length - 1; level >= 0; level -= 1) {
+    const v = values[level];
+    const m = masks[level].data;
+    const up = filled === null ? null : expandPlane(filled, v.width, v.height).data;
+    const data = new Float32Array(v.width * v.height);
+
+    for (let i = 0; i < data.length; i += 1) {
+      if (m[i] > 0) data[i] = v.data[i] / m[i];
+      else if (up !== null) data[i] = up[i];
+    }
+
+    filled = { width: v.width, height: v.height, data };
+  }
+
+  const out = (filled as FloatPlane).data;
+
+  // Level 0 visible samples are `v / 1`; copy them back verbatim so no float detour can move them.
+  for (let p = 0; p < out.length; p += 1) {
+    if (visible[p] !== 0) out[p] = plane.data[p];
+  }
+
+  return { width, height, data: out };
+}
+
+/**
+ * `lumaPlane` with fully transparent pixels filled from their visible neighbours
+ * (`fillHiddenPlane`), so a hole is not read as a 0→luma edge. Identical to `lumaPlane`
+ * for an image without fully transparent pixels.
+ */
+export function visibleLumaPlane(image: RgbaImage): FloatPlane {
+  const luma = lumaPlane(image);
+  const visible = visibilityMask(image);
+  return visible === null ? luma : fillHiddenPlane(luma, visible);
+}
+
+function channelPlane(image: RgbaImage, channel: number, visible: Uint8Array | null): FloatPlane {
   const { width, height, data } = image;
   const out = new Float32Array(width * height);
 
@@ -316,7 +408,8 @@ function channelPlane(image: RgbaImage, channel: number): FloatPlane {
     out[p] = data[i] / 255;
   }
 
-  return { width, height, data: out };
+  const plane = { width, height, data: out };
+  return visible === null ? plane : fillHiddenPlane(plane, visible);
 }
 
 /** Thrown by `assertMergeInputs` so callers can surface one friendly message. */
@@ -427,9 +520,11 @@ export function blendImagesByWeightMaps(
   for (let k = 0; k < images.length; k += 1) {
     const weights = rawWeights[k];
     const weightPyramid = buildGaussianPyramid({ width, height, data: weights }, depth);
+    // Hidden RGB must not reach the coarse bands, where the weight pyramid is non-zero.
+    const visible = visibilityMask(images[k]);
 
     for (let channel = 0; channel < 3; channel += 1) {
-      const laplacian = buildLaplacianPyramid(channelPlane(images[k], channel), depth);
+      const laplacian = buildLaplacianPyramid(channelPlane(images[k], channel, visible), depth);
 
       for (let level = 0; level < depth; level += 1) {
         const target = accumulators[channel][level].data;

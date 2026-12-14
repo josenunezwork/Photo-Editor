@@ -281,7 +281,9 @@ function scoreLibrary(
   // a Library document with the same name have different opening destinations.
   for (const entry of recentEntries) {
     const nameMatch = fuzzyMatch(trimmed, entry.name);
-    const kindMatch = fuzzyMatch(trimmed, entry.kind);
+    const kindMatch = entry.kind.toLowerCase().startsWith(trimmed.toLowerCase())
+      ? fuzzyMatch(trimmed, entry.kind)
+      : null;
     const match = nameMatch && kindMatch
       ? nameMatch.score >= kindMatch.score ? nameMatch : kindMatch
       : nameMatch ?? kindMatch;

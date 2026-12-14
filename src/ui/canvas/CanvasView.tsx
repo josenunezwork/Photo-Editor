@@ -593,6 +593,7 @@ interface CircleItReviewMountProps {
   readonly onCancel: () => void;
   readonly onDrawAgain?: () => void;
   readonly announce?: (sentence: string) => void;
+  readonly featherRadius: number;
 }
 
 const CircleItCandidateHostLazy = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).CircleItCandidateHost }), 'Local Selection', 'inline');
@@ -605,6 +606,7 @@ function CircleItReviewMount(props: CircleItReviewMountProps): ReactNode {
         onLoadClose={props.onCancel}
         announce={props.announce}
         captureSource={props.captureSource}
+        featherRadius={props.featherRadius}
         fromRing={region.points !== null}
         height={region.height}
         onAccept={props.onAccept}
@@ -9512,8 +9514,8 @@ export function CanvasView() {
   /**
    * The one publish. It repeats the shipped local-selection publish contract:
    * refuse if the live document is not the one the region was reviewed over,
-   * refuse while a tab transition is in flight, and otherwise set exactly one
-   * ordinary selection with a named History entry.
+   * refuse while a tab transition is in flight, and otherwise combine with the
+   * live selection under the options bar's mode as one named History entry.
    */
   const publishCircleItSelection = useCallback((selection: Selection, label: string): boolean => {
     const state = useEditorStore.getState();
@@ -9522,16 +9524,21 @@ export function CanvasView() {
       showToast('The document changed. Draw or review a fresh region.', 'info');
       return false;
     }
+    const mode = state.toolOptions.selectionMode;
     try {
       state.assertDocumentTransitionIdle();
-      state.setSelectionDirect(selection, label);
+      state.applySelection(selection, mode, label);
     } catch {
       showToast('The selection could not be applied because the editor is busy. Wait and try this reviewed selection again.', 'info');
       return false;
     }
     setCircleItRegion(null);
     setCircleItArmed(false);
-    showDocumentEditSuccess(showToast, `${label} applied as an editable selection.`, state);
+    const outcome = mode === 'add' ? 'added to the selection'
+      : mode === 'subtract' ? 'subtracted from the selection'
+        : mode === 'intersect' ? 'intersected with the selection'
+          : 'applied as an editable selection';
+    showDocumentEditSuccess(showToast, `${label} ${outcome}.`, state);
     return true;
   }, [circleItRegion, showToast]);
   /* ── end CR7 Cut 2 ─────────────────────────────────────────────────────── */
@@ -11149,7 +11156,7 @@ export function CanvasView() {
           A fixed box on its own compositor layer: a new hex relayouts only the swatch, and following
           the pointer composites instead of repainting the canvas area. */}
       <div
-        className="numeric pointer-events-none absolute left-0 top-0 z-30 flex h-6 w-[88px] items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel pl-1 pr-2 text-[11px] text-primary shadow-lg will-change-transform [contain:strict]"
+        className="numeric pointer-events-none absolute left-0 top-0 z-30 [&:not([hidden])]:flex h-6 w-[88px] items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel pl-1 pr-2 text-[11px] text-primary shadow-lg will-change-transform [contain:strict]"
         data-picker-loupe=""
         hidden
         ref={pickerLoupeRef}
@@ -11221,6 +11228,7 @@ export function CanvasView() {
         <CircleItReviewMount
           announce={setTransientDocumentPreviewAnnouncement}
           captureSource={captureLocalSegmentationSource}
+          featherRadius={toolOptions.featherRadius}
           onAccept={publishCircleItSelection}
           onCancel={disarmCircleIt}
           onDrawAgain={circleItRegion.points === null ? undefined : () => { setCircleItRegion(null); setCircleItArmed(true); }}

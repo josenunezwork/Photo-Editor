@@ -1,6 +1,7 @@
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
+import { quadCorners } from '@/lib/layer/layerQuad';
 import { layerRectToSourceRect } from '@/lib/layer/layerTransform';
 
 export type LayerAlignTarget = 'canvas' | 'selection';
@@ -155,10 +156,25 @@ export function filledLayerRect(layer: Layer, bounds: LayerAlignBounds): { offse
   return scaledCenteredRect(layer, bounds, Math.max);
 }
 
+export const CROP_LAYER_ROTATED_REFUSAL = 'Crop Layer works on unrotated layers. Reset the rotation first.';
+
+/**
+ * Why Crop Layer cannot run on this layer, or null when it can. The crop
+ * intersects the stored unrotated box with the bounds, so a rotated or
+ * perspective layer would lose the wrong pixels and jump.
+ */
+export function croppedLayerRefusal(layer: Layer): string | null {
+  return Math.abs(layer.rotation) > 1e-9 || quadCorners(layer) ? CROP_LAYER_ROTATED_REFUSAL : null;
+}
+
 export function croppedLayerRect(
   layer: Layer,
   bounds: LayerAlignBounds,
 ): { offset: Point; size: { w: number; h: number }; sourceSize: Size; sourceRect: LayerAlignBounds } | null {
+  if (croppedLayerRefusal(layer)) {
+    return null;
+  }
+
   if (layer.size.w <= 0 || layer.size.h <= 0 || bounds.w <= 0 || bounds.h <= 0) {
     return null;
   }

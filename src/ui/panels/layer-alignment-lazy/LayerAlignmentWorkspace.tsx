@@ -30,8 +30,6 @@ export interface LayerAlignmentWorkspaceProps {
   readonly onClose: () => void;
 }
 const STRIP_MAX = 6;
-/** An empty tile (checkerboard well) for a layer whose thumbnail has not been published yet. */
-const NO_THUMBNAIL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const TARGET_ICON = { canvas: Frame, selection: BoxSelect } as const;
 const CARD = 'focus-ring-within flex min-w-0 cursor-pointer flex-col items-center gap-1.5 rounded-floating border border-transparent bg-control-fill px-2 py-2.5 text-[12px] text-secondary transition-colors duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover has-[:checked]:border-accent has-[:checked]:bg-accent-surface has-[:checked]:text-primary has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
@@ -102,8 +100,13 @@ export function LayerAlignmentWorkspace({ review, documentName, phase, message, 
         <div className={DIALOG_BODY_CLASS + ' space-y-4 pt-1'}>
           <section aria-labelledby={fieldId + '-members'} className="space-y-2">
             <h3 className={DIALOG_SECTION_LABEL_CLASS + ' break-words normal-case tracking-normal'} id={fieldId + '-members'}>{COPY.strip(review.members.length, documentName)}</h3>
-            <DialogPreviewStrip images={review.members.slice(0, STRIP_MAX).map((member) => ({ src: thumbnails[member.id]?.layer ?? NO_THUMBNAIL, alt: member.path }))}
-              label={COPY.members(review.members.length)} max={STRIP_MAX} total={review.members.length} />
+            {review.members.slice(0, STRIP_MAX).every((member) => thumbnails[member.id]?.layer)
+              ? <DialogPreviewStrip images={review.members.slice(0, STRIP_MAX).map((member) => ({ src: thumbnails[member.id]?.layer ?? '', alt: member.path }))}
+                label={COPY.members(review.members.length)} max={STRIP_MAX} total={review.members.length} />
+              : <ul aria-label={COPY.members(review.members.length)} className="flex flex-wrap items-center gap-1.5" data-align-member-chips="">
+                {review.members.slice(0, STRIP_MAX).map((member) => <li className="max-w-full truncate rounded-full bg-control-fill px-2.5 py-1 text-[12px] text-secondary" key={member.id} title={member.path}>{member.path}</li>)}
+                {review.members.length > STRIP_MAX ? <li className="px-1 text-[12px] text-muted">+{review.members.length - STRIP_MAX}</li> : null}
+              </ul>}
           </section>
           <div className="space-y-2">
             {/* Choices stay unlocked so the chosen one remains checked after the visit is consumed; the fieldset disables them for keyboard and assistive tech. */}

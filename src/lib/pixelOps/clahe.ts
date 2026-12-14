@@ -173,13 +173,19 @@ export function clahe(img: RgbaImage, options: ClaheOptions = {}): RgbaImage {
       const newLuma = lerp(top, bottom, fy);
 
       const oldLuma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      if (oldLuma < 1) {
-        // Near-black: add the new luma equally to avoid divide-by-zero blow-ups.
+      if (oldLuma === 0) {
+        // Pure black has no hue to keep and no ratio to take: write the new luma as grey.
         out.data[i] = newLuma;
         out.data[i + 1] = newLuma;
         out.data[i + 2] = newLuma;
       } else {
-        const scale = newLuma / oldLuma;
+        // Ratio path for every non-black pixel, so saturated near-blacks (dark navy, deep red)
+        // keep their hue. Capping the scale at 255 / max channel stops a tiny luma from
+        // clipping one channel while the others keep growing, which would shift the hue.
+        const maxChannel = r > g ? (r > b ? r : b) : g > b ? g : b;
+        const ratio = newLuma / oldLuma;
+        const cap = 255 / maxChannel;
+        const scale = ratio < cap ? ratio : cap;
         out.data[i] = r * scale;
         out.data[i + 1] = g * scale;
         out.data[i + 2] = b * scale;

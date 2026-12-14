@@ -34,6 +34,7 @@ import {
   circleItOverlapSummary,
 } from './circleItCopy';
 import {
+  circleItFeatherPx,
   circleItPreviewSelectionV1,
   circleItRingAlpha8V1,
   rankCircleItCandidatesV1,
@@ -88,6 +89,8 @@ export interface CircleItCandidateHostProps {
   readonly ringKey: string;
   /** Sky is offered only when the person explicitly asked for it (§ 3.4). */
   readonly skyRequested?: boolean;
+  /** The options bar's Feather. Zero or absent keeps the reviewed feather. */
+  readonly featherRadius?: number;
   /** True when the ring came from a pointer path rather than a live selection. */
   readonly fromRing?: boolean;
   readonly captureSource: () => LocalSegmentationSourceCapture | null;
@@ -128,6 +131,7 @@ export function CircleItCandidateHost({
   height,
   ringKey,
   skyRequested = false,
+  featherRadius = 0,
   fromRing = true,
   captureSource,
   onAccept,
@@ -276,6 +280,7 @@ export function CircleItCandidateHost({
   }, []);
 
   const accept = useCallback(() => {
+    const featherPx = circleItFeatherPx(featherRadius);
     const acceptanceEpoch = acceptanceEpochRef.current + 1;
     acceptanceEpochRef.current = acceptanceEpoch;
     const width = binding?.width ?? 0;
@@ -285,7 +290,7 @@ export function CircleItCandidateHost({
       // model acceptance token — only a document to publish against.
       const source = captureRef.current();
       if (!source || source.width * source.height !== ringAlpha8.length) { setStatus('stale'); return; }
-      const preview = circleItPreviewSelectionV1({ ring: ringAlpha8, candidate: null, width: source.width, height: source.height });
+      const preview = circleItPreviewSelectionV1({ ring: ringAlpha8, candidate: null, width: source.width, height: source.height, featherPx });
       if (!preview) { setStatus('stale'); return; }
       acceptRef.current(preview, CIRCLE_IT_RING_LABEL);
       return;
@@ -300,14 +305,14 @@ export function CircleItCandidateHost({
         if (!accepted) { setStatus('stale'); return; }
         const alpha8 = readAcceptedLocalSegmentationSelectionAlpha8(accepted);
         if (!alpha8) { setStatus('stale'); return; }
-        const preview = circleItPreviewSelectionV1({ ring: ringAlpha8, candidate: alpha8, width, height });
+        const preview = circleItPreviewSelectionV1({ ring: ringAlpha8, candidate: alpha8, width, height, featherPx });
         if (!preview) { setStatus('stale'); return; }
         publish(preview, CIRCLE_IT_CANDIDATE_LABELS[chosenCandidate.kind]);
       })
       .catch(() => {
         if (acceptanceEpochRef.current === acceptanceEpoch && bindingStillCurrent(binding)) setStatus('stale');
       });
-  }, [binding, bindingStillCurrent, chosenCandidate, consumeAcceptanceToken, ringAlpha8]);
+  }, [binding, bindingStillCurrent, chosenCandidate, consumeAcceptanceToken, featherRadius, ringAlpha8]);
 
   const drawAgain = useCallback(() => {
     acceptanceEpochRef.current += 1;

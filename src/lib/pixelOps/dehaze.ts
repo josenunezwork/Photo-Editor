@@ -153,10 +153,17 @@ export function boxBlurSeparable(src: Float32Array, width: number, height: numbe
   return out;
 }
 
-/** Per-pixel min over RGB channels (0..255). */
+/**
+ * Per-pixel min over RGB channels (0..255). Alpha-0 pixels get 255 so their
+ * hidden RGB never lowers a patch minimum.
+ */
 function channelMin(data: Uint8ClampedArray, width: number, height: number): Float32Array {
   const out = new Float32Array(width * height);
   for (let i = 0; i < width * height; i += 1) {
+    if (data[i * 4 + 3] === 0) {
+      out[i] = 255;
+      continue;
+    }
     const r = data[i * 4];
     const g = data[i * 4 + 1];
     const b = data[i * 4 + 2];
@@ -168,6 +175,7 @@ function channelMin(data: Uint8ClampedArray, width: number, height: number): Flo
 /**
  * Estimate the atmospheric light A from the brightest ~0.1% of dark-channel
  * pixels, picking, among those, the original pixel with the greatest intensity.
+ * Alpha-0 pixels are ignored (their RGB is invisible).
  */
 export function estimateAtmosphere(
   data: Uint8ClampedArray,
@@ -176,12 +184,15 @@ export function estimateAtmosphere(
   height: number,
 ): [number, number, number] {
   const count = width * height;
-  const pick = Math.max(1, Math.floor(count * 0.001));
+  let visible = 0;
+  for (let i = 0; i < count; i += 1) if (data[i * 4 + 3] !== 0) visible += 1;
+  const pick = Math.max(1, Math.floor(visible * 0.001));
 
   // Find the dark-channel value that admits the top `pick` pixels, via a 256-bin
   // histogram (O(N), no full sort).
   const hist = new Int32Array(256);
   for (let i = 0; i < count; i += 1) {
+    if (data[i * 4 + 3] === 0) continue;
     let v = Math.round(dark[i]);
     if (v < 0) v = 0;
     else if (v > 255) v = 255;
@@ -203,7 +214,7 @@ export function estimateAtmosphere(
   let bestG = 0;
   let bestB = 0;
   for (let i = 0; i < count; i += 1) {
-    if (dark[i] < threshold) continue;
+    if (dark[i] < threshold || data[i * 4 + 3] === 0) continue;
     const r = data[i * 4];
     const g = data[i * 4 + 1];
     const b = data[i * 4 + 2];
@@ -232,6 +243,13 @@ export function dehaze(img: RgbaImage, options: DehazeOptions = {}): RgbaImage {
   const t0 = Math.min(0.9, Math.max(0.01, options.t0 ?? 0.1));
   const smoothRadius = Math.max(0, Math.floor(options.smoothRadius ?? 12));
 
+  // Alpha-0 pixels are invisible: they never feed a min, the atmosphere or the
+  // transmission blur, and their bytes are copied unchanged. Partial alpha is
+  // treated as visible.
+  let holes = 0;
+  for (let i = 0; i < width * height; i += 1) if (data[i * 4 + 3] === 0) holes += 1;
+  if (holes === width * height) return out;
+
   // Dark channel of the image, and the atmospheric light.
   const dark = minFilterSeparable(channelMin(data, width, height), width, height, radius);
   const [ar, ag, ab] = estimateAtmosphere(data, dark, width, height);
@@ -239,6 +257,10 @@ export function dehaze(img: RgbaImage, options: DehazeOptions = {}): RgbaImage {
   // Dark channel of the normalized image I/A → transmission t = 1 − ω·dc.
   const normMin = new Float32Array(width * height);
   for (let i = 0; i < width * height; i += 1) {
+    if (data[i * 4 + 3] === 0) {
+      normMin[i] = Number.POSITIVE_INFINITY;
+      continue;
+    }
     const r = data[i * 4] / ar;
     const g = data[i * 4 + 1] / ag;
     const b = data[i * 4 + 2] / ab;
@@ -249,12 +271,28 @@ export function dehaze(img: RgbaImage, options: DehazeOptions = {}): RgbaImage {
   for (let i = 0; i < width * height; i += 1) {
     t[i] = 1 - omega * normDark[i];
   }
-  if (smoothRadius > 0) {
+  if (smoothRadius > 0 && holes === 0) {
     t = boxBlurSeparable(t, width, height, smoothRadius);
+  } else if (smoothRadius > 0) {
+    // Masked box blur: average t over visible pixels only, so a hole does not
+    // spread its t into the opaque edge.
+    const tv = new Float32Array(width * height);
+    const vis = new Float32Array(width * height);
+    for (let i = 0; i < width * height; i += 1) {
+      if (data[i * 4 + 3] === 0) continue;
+      tv[i] = t[i];
+      vis[i] = 1;
+    }
+    const tvBlur = boxBlurSeparable(tv, width, height, smoothRadius);
+    const visBlur = boxBlurSeparable(vis, width, height, smoothRadius);
+    for (let i = 0; i < width * height; i += 1) {
+      t[i] = visBlur[i] > 0 ? tvBlur[i] / visBlur[i] : t0;
+    }
   }
 
   // Recover scene radiance J = (I − A)/max(t, t0) + A.
   for (let i = 0; i < width * height; i += 1) {
+    if (data[i * 4 + 3] === 0) continue;
     const tt = t[i] < t0 ? t0 : t[i];
     out.data[i * 4] = (data[i * 4] - ar) / tt + ar;
     out.data[i * 4 + 1] = (data[i * 4 + 1] - ag) / tt + ag;

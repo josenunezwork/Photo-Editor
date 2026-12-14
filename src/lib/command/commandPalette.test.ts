@@ -1165,3 +1165,14 @@ describe('unique command destinations', () => {
     expect(uniquePaletteActions([command({ id: 'a', title: 'Same', group: 'Edit' }), command({ id: 'b', title: 'Same', group: 'Tools' })])).toHaveLength(2);
   });
 });
+
+describe('rankPaletteCommands whitespace', () => {
+  const layer = [command({ id: 'a', title: 'New Layer', group: 'Layer' })];
+  it('treats repeated spaces and tabs in the query as one space', () => {
+    for (const query of ['new  layer', 'new\tlayer', '  new \t layer  ']) {
+      const top = rankPaletteCommands(layer, query)[0];
+      expect(top?.command.id).toBe('a');
+      expect(top?.exactTitle).toBe(true);
+    }
+  });
+});

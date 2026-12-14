@@ -134,4 +134,21 @@ describe('layerMergeDownSummary', () => {
       visibleSourceCount: 1,
     });
   });
+
+  it('does not claim disabled masks, effects, or styles are baked; reports them as discarded', () => {
+    const effect = { id: 'effect-off', type: 'levels', params: {}, enabled: false } satisfies AdjustmentNode;
+    const lower = makeRasterLayer({ id: 'lower', name: 'Lower' });
+    const upper = {
+      ...makeAdjustmentLayer({ id: 'upper', name: 'Upper', effects: [effect] }),
+      hasMask: true,
+      maskEnabled: false,
+    };
+    const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [lower, upper], activeLayerId: upper.id });
+    const summary = layerMergeDownSummary(doc, upper.id);
+
+    expect(summary?.maskCount).toBe(0);
+    expect(summary?.effectCount).toBe(0);
+    expect(summary?.body).not.toContain('bakes');
+    expect(summary?.body).toContain('1 disabled mask and 1 disabled live effect will be discarded');
+  });
 });

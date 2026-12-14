@@ -31,8 +31,6 @@ export interface LayerPhotographicMergeWorkspaceProps {
 const PAGER_BUTTON = 'focus-ring min-h-8 rounded px-2 text-[12px] font-medium text-secondary hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 const PAGE_SIZE = 50;
 const STRIP_MAX = 6;
-/** An empty tile (checkerboard well) for a layer whose thumbnail has not been published yet. */
-const NO_THUMBNAIL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const KIND_ICON = { 'exposure-fusion': SunMedium, 'focus-stack': Aperture } as const;
 
 /** Browsing and changing the draft never loads a kernel, reads pixels or changes selection; thumbnails are the Layers panel's published ones. */
@@ -100,8 +98,13 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
             <h3 className={DIALOG_SECTION_LABEL_CLASS + ' break-words normal-case tracking-normal'} id={fieldId + '-members'}>
               {COPY.strip(review.members.length, documentName)}
             </h3>
-            <DialogPreviewStrip images={review.members.slice(0, STRIP_MAX).map((member) => ({ src: thumbnails[member.id]?.layer ?? NO_THUMBNAIL, alt: member.path }))}
-              label={COPY.members(review.members.length)} max={STRIP_MAX} total={review.members.length} />
+            {review.members.slice(0, STRIP_MAX).every((member) => thumbnails[member.id]?.layer)
+              ? <DialogPreviewStrip images={review.members.slice(0, STRIP_MAX).map((member) => ({ src: thumbnails[member.id]?.layer ?? '', alt: member.path }))}
+                label={COPY.members(review.members.length)} max={STRIP_MAX} total={review.members.length} />
+              : <ul aria-label={COPY.members(review.members.length)} className="flex flex-wrap items-center gap-1.5" data-merge-member-chips="">
+                {review.members.slice(0, STRIP_MAX).map((member) => <li className="max-w-full truncate rounded-full bg-control-fill px-2.5 py-1 text-[12px] text-secondary" key={member.id} title={member.path}>{member.path}</li>)}
+                {review.members.length > STRIP_MAX ? <li className="px-1 text-[12px] text-muted">+{review.members.length - STRIP_MAX}</li> : null}
+              </ul>}
           </section>
           <DialogChoiceCards choices={choices} label={COPY.operation} onChange={(value) => { if (enabled && !composingRef.current) setKind(value); }} value={kind} />
           <section aria-labelledby={fieldId + '-result'} className="space-y-2">

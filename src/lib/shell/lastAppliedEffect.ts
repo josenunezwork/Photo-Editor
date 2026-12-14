@@ -250,7 +250,8 @@ export function stepAppliedEffect(offer: AppliedEffectOfferV1, direction: Applie
   }
   const after = useEditorStore.getState();
   const command = newestCommand(after);
-  if (!command || after.history.undoStack.length !== before.history.undoStack.length + 1
+  // Identity, not length: at the History depth or memory cap the push trims old entries.
+  if (!command || after.history.undoStack.at(-2) !== before.history.undoStack.at(-1)
     || before.history.undoStack.includes(command) || commandPublishedForDocument(after.document) !== command) return null;
   const next: AppliedEffectOfferV1 = { ...offer, steps: [...offer.steps, new WeakRef(command)] };
   currentOffer = appliedEffectStatus(next, after) ? next : null;

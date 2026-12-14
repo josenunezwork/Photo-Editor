@@ -22,7 +22,7 @@ import {
   blendImagesByWeightMaps,
   gaussianBlurPlane,
   laplacian3x3,
-  lumaPlane,
+  visibleLumaPlane,
 } from './imagePyramid';
 import type { RgbaImage } from './rgbaImage';
 
@@ -34,7 +34,7 @@ export const FOCUS_DECISION_SIGMA = 4;
 
 /** `|LoG(gray)|` — the per-pixel sharpness response of one frame (GIMP_ALGORITHMS.md §8.2). */
 export function focusSharpness(image: RgbaImage): Float32Array {
-  const response = laplacian3x3(gaussianBlurPlane(lumaPlane(image), FOCUS_SHARPNESS_SIGMA)).data;
+  const response = laplacian3x3(gaussianBlurPlane(visibleLumaPlane(image), FOCUS_SHARPNESS_SIGMA)).data;
 
   for (let p = 0; p < response.length; p += 1) {
     response[p] = Math.abs(response[p]);
@@ -57,10 +57,14 @@ export function focusStackWeights(images: readonly RgbaImage[]): Float32Array[] 
   const pixelCount = width * height;
   const sharpness = images.map((image) => focusSharpness(image));
   const decisions = images.map(() => new Float32Array(pixelCount));
+  // `1` where at least two frames have a pixel (a real vote), `0` where one or none does.
+  const contested = new Float32Array(pixelCount);
+  let anyForced = false;
 
   for (let p = 0; p < pixelCount; p += 1) {
     let winner = -1;
     let best = -Infinity;
+    let candidates = 0;
 
     for (let k = 0; k < images.length; k += 1) {
       // A transparent pixel has no detail to contribute and cannot win the argmax.
@@ -68,6 +72,7 @@ export function focusStackWeights(images: readonly RgbaImage[]): Float32Array[] 
         continue;
       }
 
+      candidates += 1;
       const score = sharpness[k][p];
 
       if (score > best) {
@@ -79,10 +84,35 @@ export function focusStackWeights(images: readonly RgbaImage[]): Float32Array[] 
     if (winner >= 0) {
       decisions[winner][p] = 1;
     }
+
+    if (candidates >= 2) contested[p] = 1;
+    else if (candidates === 1) anyForced = true;
   }
 
+  // Where only one frame has pixels (an alignment hole in the others) the choice is forced,
+  // not a sharpness vote. Smoothing it like a vote would spread that frame's weight several
+  // pixels into the contested area and soften the frame that is in focus there, so the
+  // decision blur is normalized over contested pixels only and forced pixels keep their
+  // hard choice. Without forced pixels this is skipped and the plain blur is unchanged.
+  const contestedCover = anyForced
+    ? gaussianBlurPlane({ width, height, data: contested }, FOCUS_DECISION_SIGMA).data
+    : null;
+
   return decisions.map((decision, k) => {
-    const smoothed = gaussianBlurPlane({ width, height, data: decision }, FOCUS_DECISION_SIGMA).data;
+    let smoothed: Float32Array;
+
+    if (contestedCover === null) {
+      smoothed = gaussianBlurPlane({ width, height, data: decision }, FOCUS_DECISION_SIGMA).data;
+    } else {
+      const votes = new Float32Array(pixelCount);
+      for (let p = 0; p < pixelCount; p += 1) votes[p] = decision[p] * contested[p];
+      smoothed = gaussianBlurPlane({ width, height, data: votes }, FOCUS_DECISION_SIGMA).data;
+
+      for (let p = 0; p < pixelCount; p += 1) {
+        smoothed[p] = contested[p] === 1 ? smoothed[p] / contestedCover[p] : decision[p];
+      }
+    }
+
     const source = images[k].data;
 
     // §8.4: alpha multiplies the weight. Re-applied after smoothing so a soft winner map

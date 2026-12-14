@@ -245,12 +245,14 @@ describe('full-quality JPEG export through the jpeg-encoder WASM module', () => 
       constructor(readonly width: number, readonly height: number) {}
       getContext() { return { putImageData: () => {} }; }
       convertToBlob({ type, quality }: { type: string; quality?: number }) {
-        return Promise.resolve(new Blob([`canvas ${type} ${String(quality)}`], { type }));
+        // The container signature the export checks, then a label naming the writer that ran.
+        const magic = type === 'image/jpeg' ? '\xff\xd8\xff' : 'RIFF\0\0\0\0WEBP';
+        return Promise.resolve(new Blob([Uint8Array.from(magic, (c) => c.charCodeAt(0)), `canvas ${type} ${String(quality)}`], { type }));
       }
     }
     vi.stubGlobal('OffscreenCanvas', FakeCanvas);
     vi.stubGlobal('ImageData', class { constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {} });
-    const text = async (blob: Blob) => new TextDecoder().decode(await bytesOf(blob));
+    const text = async (blob: Blob) => new TextDecoder('latin1').decode(await bytesOf(blob)).replace(/^(\xff\xd8\xff|RIFF\0{4}WEBP)/, '');
     expect(await text(await exportJpeg(image, 0.89))).toBe('canvas image/jpeg 0.89');
     expect(await text(await encodePixelsToBlob(image, { format: 'webp', quality: 0.8, omitColorProfile: true }))).toBe('canvas image/webp 0.8');
     const png = await bytesOf(await encodePixelsToBlob(image, { format: 'png', omitColorProfile: true }));
