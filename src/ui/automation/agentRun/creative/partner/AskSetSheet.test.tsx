@@ -119,7 +119,7 @@ function tabHarness(userTabs: readonly string[]) {
   vi.mocked(openAskSetProjectPhoto).mockImplementation(async (_project, id) => {
     const state = useDocumentTabsStore.getState();
     const existing = state.tabs.find(tab => tab.id === id);
-    if (existing) return { id, name: id, document: existing.session!.document, projectRefId: id };
+    if (existing) return { id, name: id, document: existing.session!.document!, projectRefId: id };
     const doc = createBlankDocument(8, 8);
     docs.set(id, doc);
     useDocumentTabsStore.setState({ tabs: [...state.tabs, tabOf(id, doc)] });
