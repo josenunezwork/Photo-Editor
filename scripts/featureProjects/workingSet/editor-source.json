@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "25629c445f88cf18cbf6335741d8f58811d42820",
-  "editorRevision": "25629c445f88cf18cbf6335741d8f58811d42820",
+  "qualifiedBase": "b1c6a0fd5a62adfe1c20a22f83e20a135e02b476",
+  "editorRevision": "b1c6a0fd5a62adfe1c20a22f83e20a135e02b476",
   "files": [
     {
       "path": "index.html",
@@ -14256,8 +14256,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/matchColorCopy.ts",
-      "sha256": "f78f8c350c3e1eb4f87603113753de2ff7f071f51af76aee75e622c0c0b38ba6",
-      "bytes": 647
+      "sha256": "4c470bd581a65334c688e67942f1ac7a0b34dae9478e0f1d35769b8c4785c16c",
+      "bytes": 771
     },
     {
       "path": "src/ui/canvas/hooks/matchColorReference.ts",
@@ -14526,8 +14526,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/MatchColorDialog.tsx",
-      "sha256": "c865eb83e673e24e48acd5c272465253fa36a4221ac1afcb3aea8879a2db6bb1",
-      "bytes": 6634
+      "sha256": "0be5f621d04f4393ba993556d81ae40a82aa520ea990989b78af65e1951f7a8e",
+      "bytes": 6967
     },
     {
       "path": "src/ui/canvas/overlay/NotificationCenter.tsx",
