@@ -134,3 +134,13 @@ describe('recordedProjectRunHoldsV1 (rec-batchrun2)', () => {
     expect(JSON.parse(JSON.stringify(toPerPhotoRecipes(plan, [p1])))).toEqual({ bound: [], held: [{ photoId: 'p1', stepId: 's1', reason: 'needs-the-app' }] });
   });
 });
+
+describe('recordedProjectRunHoldsV1 when the role tier failed (rec-runblocker)', () => {
+  it('holds only the role steps, not the text step the document renderer never reached', () => {
+    const p1 = photo('p1', 128, { subject: [[32, 16, 96, 64]] });
+    const plan = compileRecordedV1(automationOf([brighten, caption]));
+    expect(recordedProjectRunHoldsV1(plan, planRecordedReplayV1(plan, p1.facts), 'unrendered')).toEqual([{ stepId: 's1', reason: 'needs-the-app' }]);
+    // A role tier that rendered or was not tried keeps the document holds as before.
+    expect(recordedProjectRunHoldsV1(plan, planRecordedReplayV1(plan, p1.facts), 'rendered')).toEqual([{ stepId: 't', reason: 'needs-the-app' }]);
+  });
+});

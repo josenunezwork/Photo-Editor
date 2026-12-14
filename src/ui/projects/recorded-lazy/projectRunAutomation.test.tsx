@@ -252,3 +252,47 @@ describe('text glyph only for renderer holds', () => {
     expect(line.querySelector('[data-glyph]')?.getAttribute('data-glyph')).toBe('outline');
   }, 30_000);
 });
+
+describe('a role tier the project runner cannot draw is refused from the steps (rec-runblocker)', () => {
+  afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); delete (document as { fonts?: unknown }).fonts; });
+  const caption = { id: 't', say: 'Add text under the product', from: { historyIndex: 2, producer: 'operator-add-text' }, kind: 'document',
+    literal: { type: 'add-text-layer', text: { content: 'SALE', fontSize: 12 } },
+    binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 }, status: 'decided' } as RecordedStepV1;
+  const frame = () => ({ kind: 'frame', width: 2000, height: 2000, square: true, margin: 0.08, marginPixels: null, padding: [255, 255, 255] });
+  const square = { id: 'square', say: 'Square frame around the product', from: { historyIndex: 5, producer: 'operator-resize-canvas' },
+    kind: 'reframe', literal: frame(), binding: { kind: 'frame', frame: frame() }, status: 'decided' } as unknown as RecordedStepV1;
+  const layer = (id: string, literal: Record<string, unknown>) => ({ id, say: 'A layer', from: { historyIndex: 1, producer: 'operator-add-adjustment' }, kind: 'role-layer',
+    literal: { id, intent: 'Edit', ...literal }, binding: { kind: 'role', where: literal.where }, status: 'decided' }) as unknown as RecordedStepV1;
+  const auto = (steps: readonly RecordedStepV1[]): RecordedAutomationV1 => ({ ...roleOnly, id: 'mix', name: 'Framed caption', steps });
+
+  it('F-reframe: a frame with a text step is refused for its canvas size, and no photo is read', async () => {
+    const mixed = auto([caption, square]);
+    expect(projectRunAutomationRouteV1(mixed).route).toBe('recipe-batch');
+    expect(projectRunAutomationBlockerV1(mixed)).toBe('resizes-canvas');
+    localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([mixed]));
+    let reads = 0;
+    const project = { id: 'p1', createdAt: '2026-12-01T00:00:00.000Z',
+      documents: ['a', 'b', 'c'].map(id => ({ id, title: `${id}.png`, source: { kind: 'file' } })) } as unknown as LibraryProject;
+    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Framed caption" recipeAutomationId="mix"
+      readSource={(() => { reads += 1; return Promise.resolve(shot(64)); }) as never} onOpenInEditor={vi.fn()} />);
+    expect(await screen.findByText(new RegExp(PROJECT_RUN_AUTOMATION_COPY.refused['resizes-canvas']), {}, { timeout: 10_000 })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: PROJECT_RUN_AUTOMATION_COPY.recipeRun })).toBeNull();
+    expect(reads).toBe(0);
+  }, 30_000);
+
+  it('a layer the runner cannot preview is refused as needing the editor', () => {
+    const fill = layer('f', { kind: 'patch', where: { role: 'backdrop' }, source: { fill: [255, 255, 255] }, detail: 'none' });
+    expect(projectRunAutomationBlockerV1(auto([caption, fill]))).toBe('needs-the-editor');
+    const ring = layer('r', { kind: 'adjust', where: { ring: { role: 'subject' }, px: 4 }, node: { type: 'brightness-contrast', params: { brightness: 0.2 } } });
+    expect(projectRunAutomationBlockerV1(auto([caption, ring]))).toBe('needs-the-editor');
+  });
+
+  it('text-only and adjust-plus-text automations still run; a role-only frame still goes to the role methods', () => {
+    expect(projectRunAutomationBlockerV1(auto([caption]))).toBeNull();
+    expect(projectRunAutomationBlockerV1(auto([brighten, caption]))).toBeNull();
+    expect(projectRunAutomationBlockerV1(auto([brighten]))).toBeNull();
+    const framedOnly = auto([brighten, square]);
+    expect(projectRunAutomationRouteV1(framedOnly).route).toBe('role-method');
+    expect(projectRunAutomationBlockerV1(framedOnly)).toBeNull();
+  });
+});
