@@ -388,3 +388,41 @@ describe('one judge: review round 5 (photos above the pixel limit)', () => {
     expect(px(0.29, 0.24)).toEqual([...BACKDROP]); // just outside: untouched
   });
 });
+
+// Review round 6 (orchestrator): the role method also counts products on the judge frame for recorded automations.
+describe('one judge: review round 6 (one count frame for all three)', () => {
+  const threeWay = async (auto: RecordedAutomationV1, full: RecordedRoleSampleV1) => {
+    const program = toProjectRoleMethodProgram(compileRecordedForReplayV1(auto))!;
+    const role = await prepareProjectRoleSample(program, { photoId: 'p', source: raster(full), peopleChecked: 'clear' });
+    const judged = full.width * full.height > 4_194_304 ? shrink(full, 1024) : full;
+    const tried = await recordedReplayDraftPhotoV1(auto, { photoId: 'p', name: 'p', pixels: shrink(full, 160), working: shrink(full, 768),
+      judge: judged, photoSize: { width: full.width, height: full.height } });
+    const runner = await runOne(auto, full);
+    return [role.raster ? 'ready' : 'held', tried.steps[0]!.ok ? 'ready' : 'held', runner.row.holds.length === 0 ? 'ready' : 'held'].join(' ');
+  };
+  const cable = (W: number) => {
+    const k = W / 1000;
+    return paint(W, W, (x, y) => (((x >= 100 * k && x < 300 * k) || (x >= 700 * k && x < 900 * k)) && y >= 400 * k && y < 600 * k ? PRODUCT
+      : x >= 300 * k && x < 700 * k && y === Math.round(500 * k) ? [150, 150, 150] : BACKDROP));
+  };
+  const box = (W: number, two: boolean) => paint(W, W, (x, y) => (y >= 0.3 * W && y < 0.7 * W
+    && ((x >= 0.1 * W && x < 0.4 * W) || (two && x >= 0.6 * W && x < 0.9 * W)) ? PRODUCT : BACKDROP));
+
+  it('N8: the 2600 px cable pair under "Only photos with one product" gets one verdict on all three paths', async () => {
+    const verdict = await threeWay(automation([brighten], [ONE_PRODUCT]), cable(2600));
+    expect(new Set(verdict.split(' ')).size, verdict).toBe(1);
+  });
+
+  it('Try on, the runner and the role method agree above and below the pixel limit', async () => {
+    const auto = automation([brighten], [ONE_PRODUCT]);
+    const seen: Record<string, string> = {};
+    for (const W of [1000, 2600]) {
+      seen[`cable ${String(W)}`] = await threeWay(auto, cable(W));
+      seen[`one ${String(W)}`] = await threeWay(auto, box(W, false));
+      seen[`two ${String(W)}`] = await threeWay(auto, box(W, true));
+    }
+    for (const [name, verdict] of Object.entries(seen)) expect(new Set(verdict.split(' ')).size, `${name}: ${verdict}`).toBe(1);
+    expect(seen['one 1000']).toBe('ready ready ready');
+    expect(seen['two 2600']).toBe('held held held');
+  });
+});

@@ -11,7 +11,8 @@
 
 import { analyseLightBackground, lightBackgroundSubjectMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import type { PartAtlas, PartRef, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
-import { SUBJECT_COMPONENT_LIMITS } from '@/lib/automation/generalImage/roleProgram';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/generalImageLimits';
+import { countSubjectProducts, SUBJECT_COMPONENT_LIMITS, type SubjectProductsV1 } from '@/lib/automation/generalImage/roleProgram';
 
 export interface RecordedRoleMaskV1 {
   /** A part id `partToSymbolicRole` understands: 'subject', 'backdrop', 'whole-photo', … */
@@ -216,6 +217,57 @@ export function recordedRoleAtlasFromPixelsV1(sample: RecordedRoleSampleV1): Par
     parts.push({ id: 'backdrop', alpha: notBackdrop.map((value) => 255 - value), reliable: true });
   }
   return recordedRoleAtlasFromMasksV1(width, height, parts);
+}
+
+/**
+ * The size of the frame Try on judges on: the run's own analysis frame. The run judges the photo itself, and the
+ * catalogue analyses a photo over `maxPixels` at a 1024 px long edge, so Try on keeps the photo's own size up to
+ * `maxPixels` and goes to a 1024 px long edge above it.
+ */
+export function recordedJudgeFrameSizeV1(width: number, height: number): Readonly<{ width: number; height: number }> {
+  if (width * height <= GENERAL_IMAGE_LIMITS.maxPixels) return { width, height };
+  const scale = 1024 / Math.max(width, height);
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+/**
+ * The judge frame of a photo, for the per-photo runner: the photo itself up to `maxPixels` (returned as is, so those
+ * outputs stay byte-identical), else a box-filtered copy at `recordedJudgeFrameSizeV1`. Try on's judge frame has the
+ * same size, so both find, count and bind the product on the same frame.
+ */
+export function recordedJudgeFrameV1(photo: RecordedRoleSampleV1): RecordedRoleSampleV1 {
+  const { width: w, height: h } = recordedJudgeFrameSizeV1(photo.width, photo.height);
+  if (w === photo.width && h === photo.height) return photo;
+  const out = new Uint8Array(w * h * 4);
+  const sum = new Float64Array(4);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.floor((y * photo.height) / h), y1 = Math.max(y0 + 1, Math.floor(((y + 1) * photo.height) / h));
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.floor((x * photo.width) / w), x1 = Math.max(x0 + 1, Math.floor(((x + 1) * photo.width) / w));
+      sum.fill(0);
+      for (let yy = y0; yy < y1; yy++) {
+        for (let xx = x0; xx < x1; xx++) {
+          const i = (yy * photo.width + xx) * 4;
+          for (let c = 0; c < 4; c++) sum[c]! += photo.data[i + c]!;
+        }
+      }
+      const n = (x1 - x0) * (y1 - y0);
+      for (let c = 0; c < 4; c++) out[(y * w + x) * 4 + c] = Math.round(sum[c]! / n);
+    }
+  }
+  return { width: w, height: h, data: out };
+}
+
+/**
+ * Products on a photo's judge frame, counted as Try on and the per-photo runner count them (`countSubjectProducts` on
+ * this file's product mask of `recordedJudgeFrameV1(photo)`). The role method reads it for recorded automations with
+ * "Only photos with one product", so all three count on one frame. No light backdrop: no product, count 0.
+ */
+export function recordedJudgedProductsV1(photo: RecordedRoleSampleV1): SubjectProductsV1 {
+  const frame = recordedJudgeFrameV1(photo);
+  const notBackdrop = notBackdropMask(frame);
+  return notBackdrop ? countSubjectProducts(recordedDominantSubjectV1(notBackdrop, frame.width, frame.height), frame.width, frame.height)
+    : { count: 0, ambiguous: false };
 }
 
 /**

@@ -3,7 +3,7 @@ import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { runRoleProgramPhoto, type RunRoleProgramPhotoInput } from './catalogueLayerRunner';
 import type { Raster } from './layerProgramTypes';
-import { digestRoleProgram, parseRoleProgram, partToSymbolicRole } from './roleProgram';
+import { digestRoleProgram, parseRoleProgram, partToSymbolicRole, RECORDED_HOLD_ONE_TEMPLATE_ID } from './roleProgram';
 import type { CataloguePhotoMeasurement, RoleMatteExpr, RoleProgram } from './roleProgramTypes';
 
 const PROOF_SCHEMA = 'project-role-method-proof-v1';
@@ -238,7 +238,13 @@ async function renderProjectRolePhoto(program: RoleProgram, programDigest: strin
   if (m.outsideMatteMaxDelta > 0) reasons.push('outside-matte-delta');
   if (result.degradations.length) reasons.push('operation-not-supported');
   const hasDoubt = (layerId: string) => result.verdict.doubts.some(doubt => doubt.layerId === layerId);
-  const moreThanOneProduct = hasDoubt('more-than-one-product');
+  let moreThanOneProduct = hasDoubt('more-than-one-product');
+  // One count frame (rec-onejudge): a recorded "Only photos with one product" also counts on the judge frame Try on
+  // and the per-photo runner count on, so a thin part lost there holds on all three. Rendering is unchanged.
+  if (!moreThanOneProduct && program.templateId === RECORDED_HOLD_ONE_TEMPLATE_ID) {
+    const { recordedJudgedProductsV1 } = await import('@/lib/automation/recorded/recordedRoleAtlas');
+    moreThanOneProduct = recordedJudgedProductsV1(input.source).count > 1;
+  }
   if (moreThanOneProduct) reasons.push('more-than-one-product');
   if (hasDoubt('place-outside')) reasons.push('place-outside');
   if (hasDoubt('place-too-small')) reasons.push('place-too-small');
