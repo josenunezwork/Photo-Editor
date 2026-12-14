@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ffeaaa8f0b12b22133dff3b099e5408f77d045d2",
-  "editorRevision": "ffeaaa8f0b12b22133dff3b099e5408f77d045d2",
+  "qualifiedBase": "9c24784085728f0b2c7c316fbbce0029639e455d",
+  "editorRevision": "9c24784085728f0b2c7c316fbbce0029639e455d",
   "files": [
     {
       "path": "index.html",
@@ -17866,8 +17866,8 @@
     },
     {
       "path": "src/ui/projects/ProjectPhotoConflictNotice.tsx",
-      "sha256": "a428ec361b81b3f0540b7a716b3413c665d8d7a0bbe2dd43eb9c066163b46ffc",
-      "bytes": 8710
+      "sha256": "df13a4fea6e6f5b6b8265571054e0a6f092da5917bbce99b86a6a2d771f9191a",
+      "bytes": 10362
     },
     {
       "path": "src/ui/projects/ProjectPhotoContextMenu.tsx",
@@ -19221,8 +19221,8 @@
     },
     {
       "path": "src/ui/projects/projectLinkedCopy.ts",
-      "sha256": "416872e2342afaf1b101c4efcb0838a6630ba4ddb88b29c67c97827053aacfc4",
-      "bytes": 3851
+      "sha256": "a93752e652904711b0181c8fbfef491c8c78ed5ca8352ea9a628d64d2616d3e5",
+      "bytes": 4057
     },
     {
       "path": "src/ui/projects/projectMenuMarks.ts",
