@@ -57,6 +57,8 @@ describe('ended export status', () => {
     const b = screen.getByRole('button');
     expect(b.textContent).toBe(COPY.stopping);
     expect(b.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(b);
+    expect(stopping).not.toHaveBeenCalled();
   });
 
   it('the compact variant is unchanged', () => {
