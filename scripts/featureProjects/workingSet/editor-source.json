@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "49900ed39d7e2bcc3a15023b990b1dbce726e8a4",
-  "editorRevision": "49900ed39d7e2bcc3a15023b990b1dbce726e8a4",
+  "qualifiedBase": "ddacd074526478c405cd7143f1c9fc51313f06b1",
+  "editorRevision": "ddacd074526478c405cd7143f1c9fc51313f06b1",
   "files": [
     {
       "path": "index.html",
@@ -7796,8 +7796,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationCopy.ts",
-      "sha256": "657fbd723a05f20610e7b6c39635aa5db9d93d147772119dd442b75789f3f6c3",
-      "bytes": 12576
+      "sha256": "9c54eebf20994668a9c02852529bf63f24d621e9eb68d1e6ecbc01a6f7c8eac7",
+      "bytes": 12773
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationFixtures.ts",
@@ -7826,8 +7826,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedCompile.ts",
-      "sha256": "a9cc2aaf533a49e0e54402029951479aa669e959d8597a16c2f74b08f1868ba0",
-      "bytes": 43328
+      "sha256": "d6f64ddc2feba852c4d2793264269d2c206c25bccebfcaf327e23c0292492fe8",
+      "bytes": 44098
     },
     {
       "path": "src/lib/automation/recorded/recordedCompileTestRecording.ts",
