@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
@@ -11,6 +11,7 @@ import { DraftNumberInput, NumberInput, Tooltip, TooltipIconButton } from '@/ui/
 import type { ExportQueueAction, ExportQueueDraft, ExportQueueRow } from './exportWorkspaceModel';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { ExportOptionsDisclosure } from './ExportOptionsDisclosure';
+import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportQueueEditLabel, exportQueueIncludeLabel, exportQueueRemoveLabel, exportQueueSuffixLabel, exportUnavailableDimensionLabel } from './exportWorkspaceCopy';
 
 const FOCUS_SURFACE_SELECTOR = '[data-gimpshop-focus-layer="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -95,6 +96,8 @@ interface ExportQueuePanelProps {
 export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit, scaleInputRef, documentId, open, widthSetLauncher, simple = false, showDimensions = true }: ExportQueuePanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const removalFocusRef = useRef<RemovalFocusIntent | null>(null);
+  // Why a typed size was moved into range; the next size commit clears it.
+  const [sizeNotice, setSizeNotice] = useState<string | null>(null);
   const activeTarget = deepColor ? rows[0] : queue.items.find((item) => item.id === queue.activeId);
   const dimensions = exportTargetDimensions(source.width, source.height, activeTarget?.scale ?? 1);
   const dimensionsAvailable = dimensions.width !== null && dimensions.height !== null;
@@ -157,7 +160,9 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef} label={EXPORT_FLOW_COPY.longEdge}
               max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={Math.max(dimensions.width!, dimensions.height!)}
+              onClamp={(typed, committed) => setSizeNotice(clampNoticeText(EXPORT_FLOW_COPY.longEdge, typed, committed, 'px'))}
               onCommit={(value) => {
+                setSizeNotice(null);
                 if (!deepColor && source.width && source.height) {
                   onEdit({ type: 'scale', scale: value / Math.max(source.width, source.height), repeatLongEdge: Math.round(value) });
                 }
@@ -173,18 +178,21 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative}
               label={COPY.scale} max={800} min={1} step={0.01}
-              onCommit={(value) => { if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
+              onClamp={(typed, committed) => setSizeNotice(clampNoticeText(COPY.scale, typed, committed, '%'))}
+              onCommit={(value) => { setSizeNotice(null); if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
               value={Math.round((activeTarget?.scale ?? 1) * 10_000) / 100}
             />
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative} label={COPY.width}
               max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={dimensions.width!}
-              onCommit={(value) => { if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleFromWidth(source.width, value) }); }}
+              onClamp={(typed, committed) => setSizeNotice(clampNoticeText(COPY.width, typed, committed, 'px'))}
+              onCommit={(value) => { setSizeNotice(null); if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleFromWidth(source.width, value) }); }}
             />
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative} label={COPY.height}
               max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={dimensions.height!}
-              onCommit={(value) => { if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleFromHeight(source.height, value) }); }}
+              onClamp={(typed, committed) => setSizeNotice(clampNoticeText(COPY.height, typed, committed, 'px'))}
+              onCommit={(value) => { setSizeNotice(null); if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleFromHeight(source.height, value) }); }}
             />
           </div>
         </ExportOptionsDisclosure> : <>
@@ -192,7 +200,8 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
           <DraftNumberInput
             disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef}
             label={COPY.scale} max={800} min={1} step={0.01}
-            onCommit={(value) => { if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
+            onClamp={(typed, committed) => setSizeNotice(clampNoticeText(COPY.scale, typed, committed, '%'))}
+              onCommit={(value) => { setSizeNotice(null); if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
             value={Math.round((activeTarget?.scale ?? 1) * 10_000) / 100}
           />
           <NumberInput aria-label={exportUnavailableDimensionLabel(COPY.width, source.unavailableReason)} disabled disabledTooltip={source.unavailableReason} label={COPY.width} value={COPY.unavailable} />
@@ -200,6 +209,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
         </>}
         </div>
       </div> : null}
+      {showDimensions ? <ClampNotice text={sizeNotice} /> : null}
       {showDimensions ? <p className="text-[10px] leading-4 text-secondary">{EXPORT_FLOW_COPY.resampler}</p> : null}
       {showDimensions && !dimensionsAvailable ? <p className="text-[10px] leading-4 text-secondary" id="export-dimensions-unavailable">{source.unavailableReason}</p> : null}
       {simple ? null : <><p className="text-[10px] leading-4 text-muted">{deepColor ? COPY.deepQueue : COPY.linkedDimensions}</p>

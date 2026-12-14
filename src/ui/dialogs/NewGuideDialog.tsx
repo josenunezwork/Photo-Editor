@@ -4,6 +4,7 @@ import { DialogButtons, Dialog, DraftNumberInput, Select } from '@/ui/primitives
 import type { GuideOrientation } from '@/model/Guide';
 
 import { NEW_GUIDE_DIALOG_COPY } from './newGuideDialogCopy';
+import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 
 export function NewGuideDialog({
   documentHeight,
@@ -30,16 +31,19 @@ export function NewGuideDialog({
   const axisLabel = orientation === 'vertical' ? 'X position' : 'Y position';
   const positionInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) {
       setError(null);
+      setNotice(null);
     }
   }, [open]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       setError(null);
+      setNotice(null);
     }
     onOpenChange(nextOpen);
   };
@@ -85,14 +89,16 @@ export function NewGuideDialog({
           label={axisLabel}
           max={maximum ?? 16384}
           min={0}
+          onClamp={(typed, committed) => setNotice(clampNoticeText(axisLabel, typed, committed, 'px'))}
           onCommit={(value) => {
             setError(null);
+            setNotice(null);
             onPositionChange(value);
           }}
-          onEnterCommit={maximum === null ? undefined : submit}
           onInput={() => setError(null)}
           value={position}
         />
+        <ClampNotice text={notice} />
         <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
           <div className="text-muted">Canvas guide</div>
           <div className="numeric text-primary">
