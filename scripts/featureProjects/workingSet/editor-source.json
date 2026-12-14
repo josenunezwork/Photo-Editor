@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "18b257e9bd1dcad42569ae54e3a50b7f2dd8d5b5",
-  "editorRevision": "18b257e9bd1dcad42569ae54e3a50b7f2dd8d5b5",
+  "qualifiedBase": "809a333c1ec0f3e607af5aa7e71886459f79372f",
+  "editorRevision": "809a333c1ec0f3e607af5aa7e71886459f79372f",
   "files": [
     {
       "path": "index.html",
@@ -15901,8 +15901,8 @@
     },
     {
       "path": "src/ui/hosted/HostedAccountButton.tsx",
-      "sha256": "ea0e272d2269123e94c3ba710d8d6244b2e08a8eb76a6f02b87ad9ced6215616",
-      "bytes": 7680
+      "sha256": "dd0ed5dbebcd39630f8dba3ed38f4cdbf4f685f5a1de0e7a725d888f1abc47aa",
+      "bytes": 8588
     },
     {
       "path": "src/ui/hosted/ProjectSyncController.tsx",
