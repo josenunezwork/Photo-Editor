@@ -4,6 +4,11 @@ import { createPortal } from 'react-dom';
 import { MaskProperties } from './MaskProperties';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
+import {
+  FILE_DROP_OVERLAY_LABELS,
+  layersPanelExtraDroppedFilesMessage,
+  UNSUPPORTED_FILE_DROP_MESSAGE,
+} from '@/lib/shell/emptyCanvas';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { wholeLayerListHeight } from '@/lib/shell/panelDock';
 
@@ -216,14 +221,14 @@ function isPhotoshopDropCandidate(file: Pick<File, 'name' | 'type'>): boolean {
   return name.endsWith('.psd') || name.endsWith('.psb') || file.type.toLowerCase() === PHOTOSHOP_MIME_TYPE;
 }
 
-/** First file the editor knows how to open (image, .gimpshop, .ora, or .psd/.psb), mirroring CanvasView's drop path. */
-function firstOpenableFile(fileList: FileList | File[]): File | null {
-  return Array.from(fileList).find((file) => (
+/** Files the editor knows how to open (image, .gimpshop, .ora, or .psd/.psb), mirroring CanvasView's drop path. */
+function openableDroppedFiles(fileList: FileList | File[]): File[] {
+  return Array.from(fileList).filter((file) => (
     isGimpshopProjectFile(file)
     || isOpenRasterFile(file)
     || isPhotoshopDropCandidate(file)
     || isSupportedImageFile(file)
-  )) ?? null;
+  ));
 }
 
 function dataTransferHasFiles(dataTransfer: DataTransfer | null): boolean {
@@ -1742,15 +1747,17 @@ export function LayersPanel() {
     event.preventDefault();
     setFileDragActive(false);
 
-    const file = firstOpenableFile(event.dataTransfer.files);
+    const openableFiles = openableDroppedFiles(event.dataTransfer.files);
+    const firstFile = openableFiles[0] ?? null;
 
-    if (file) {
-      void actions?.openFileByMode(file, document ? 'place' : 'open');
+    if (firstFile) {
+      const mode = document ? 'place' : 'open';
+      void actions?.openFileByMode(firstFile, mode);
+      if (openableFiles.length > 1) {
+        actions?.showToast(layersPanelExtraDroppedFilesMessage(openableFiles.length, mode), 'info');
+      }
     } else if (event.dataTransfer.files.length > 0) {
-      actions?.showToast(
-        'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
-        'error',
-      );
+      actions?.showToast(UNSUPPORTED_FILE_DROP_MESSAGE, 'error');
     }
   };
 
@@ -2629,7 +2636,7 @@ export function LayersPanel() {
             aria-hidden="true"
             className="pointer-events-none absolute inset-1 z-10 grid place-items-center rounded border border-dashed border-accent bg-accent-veil text-center text-[11px] font-medium text-primary"
           >
-            {document ? 'Drop to place as a new layer' : 'Drop to open image'}
+            {document ? FILE_DROP_OVERLAY_LABELS.place : FILE_DROP_OVERLAY_LABELS.open}
           </div>
         ) : null}
         {/*
