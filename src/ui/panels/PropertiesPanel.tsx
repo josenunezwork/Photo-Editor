@@ -3144,13 +3144,7 @@ function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, va
   // command's undo target, so a whole drag collapses to one history entry that returns to the
   // pre-drag look rather than to the penultimate step. Copied from BlendIfWidget, the shipped
   // answer for exactly this shape.
-  // Ownership witness, like the effect draft's (state/effectDraft.ts): the exact document, History
-  // and replacement epoch this gesture last wrote. Any foreign change to them ends the gesture.
-  const gesture = useRef<{
-    key: string;
-    undoDocument: Document;
-    owned: { document: Document | null; history: object; replacementEpoch: number } | null;
-  } | null>(null);
+  const gesture = useRef<{ key: string; undoDocument: Document } | null>(null);
   // Owner changes remount this control, so its first drag must not reuse the previous mount's :1 key.
   const [gestureInstanceId] = useState(() => createId('style-gesture'));
   const gestureId = useRef(0);
@@ -3249,7 +3243,13 @@ interface LayerStyleColorControlProps {
  */
 function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, value, onSet }: LayerStyleColorControlProps) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const gesture = useRef<{ key: string; undoDocument: Document } | null>(null);
+  // Ownership witness, like the effect draft's (state/effectDraft.ts): the exact document, History
+  // and replacement epoch this gesture last wrote. Any foreign change to them ends the gesture.
+  const gesture = useRef<{
+    key: string;
+    undoDocument: Document;
+    owned: { document: Document | null; history: object; replacementEpoch: number } | null;
+  } | null>(null);
   const lastWritten = useRef<string | null>(null);
   // Owner changes remount this control, so its first pick must not reuse the previous mount's :1 key.
   const [gestureInstanceId] = useState(() => createId('style-gesture'));
