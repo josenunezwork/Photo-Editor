@@ -31,6 +31,22 @@ import type { LocalSegmentationRuntime as PeopleRuntime } from '@/ui/canvas/segm
 /** One page-thread selfie runtime shared by every project people check. */
 let peopleRuntime = null as PeopleRuntime | null;
 
+/**
+ * The project run's people check on one photo's working frame: a face, or a body outline covering a large share of
+ * the frame, is 'detected'; a few body-outline pixels on a plain product are not (projectPhotoPeopleV1). Throws when
+ * the model cannot run.
+ */
+async function checkPeople(source: { width: number; height: number; rgba: Uint8Array }): Promise<'detected' | 'clear'> {
+  const [{ detectProjectPhotoPeople, localProjectPhotoPeopleModel }, { LocalSegmentationRuntime }] = await Promise.all([
+    import('@/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer'),
+    import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime'),
+  ]);
+  const working = localMethodWorkingSource(source);
+  peopleRuntime ??= new LocalSegmentationRuntime();
+  return detectProjectPhotoPeople({ width: working.width, height: working.height,
+    rgba: new Uint8Array(working.data.buffer, working.data.byteOffset, working.data.byteLength) }, localProjectPhotoPeopleModel(peopleRuntime));
+}
+
 interface Sample {
   readonly before: string | null;
   readonly after: string | null;
@@ -53,7 +69,7 @@ function reasonGlyph(reasons: readonly string[]): readonly [string, LucideIcon] 
   return ['alert', TriangleAlert];
 }
 /** Recorded hold keys mapped onto the same three glyphs. */
-const RECORDED_PEOPLE = new Set(['has-person']);
+const RECORDED_PEOPLE = new Set(['has-person', 'people-unchecked']);
 const RECORDED_OUTLINE = new Set(['part-missing', 'part-ambiguous', 'more-than-one-product']);
 /** Text steps the renderer held (does not fit, or its font is missing and it needs the editor). */
 const RECORDED_TEXT = new Set(['text-does-not-fit', 'font-missing']);
@@ -215,25 +231,23 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     const source = await readSource(projectRef.current, photoId);
     const raster = { width: source.width, height: source.height, data: source.rgba };
     try {
-      // A face, or a body outline covering a large share of the frame, holds the photo; a few body-outline
-      // pixels on a plain product do not (projectPhotoPeopleV1).
-      const [{ detectProjectPhotoPeople, localProjectPhotoPeopleModel }, { LocalSegmentationRuntime }] = await Promise.all([
-        import('@/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer'),
-        import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime'),
-      ]);
-      const working = localMethodWorkingSource(source);
-      peopleRuntime ??= new LocalSegmentationRuntime();
-      const peopleChecked = await detectProjectPhotoPeople({ width: working.width, height: working.height,
-        rgba: new Uint8Array(working.data.buffer, working.data.byteOffset, working.data.byteLength) }, localProjectPhotoPeopleModel(peopleRuntime));
-      return { source: raster, peopleChecked };
+      return { source: raster, peopleChecked: await checkPeople(source) };
     } catch {
       return { source: raster };
     }
   };
 
-  const readRecorded: RecordedProjectPhotoReaderV1 = async photoId => {
+  // The recipe route asks for the same people check only when the automation has "Skip photos with a person"
+  // (rec-people); a check that cannot run says so, and the run holds the photo instead of passing it.
+  const readRecorded: RecordedProjectPhotoReaderV1 = async (photoId, need) => {
     const source = await readSource(projectRef.current, photoId);
-    return { width: source.width, height: source.height, data: source.rgba };
+    const pixels = { width: source.width, height: source.height, data: source.rgba };
+    if (!need.people) return pixels;
+    try {
+      return { ...pixels, peopleChecked: await checkPeople(source) === 'detected' ? 'detected' : 'none' };
+    } catch {
+      return { ...pixels, peopleChecked: 'unavailable' };
+    }
   };
 
   function chooseProgram(next: RoleProgram, previous: ProjectRoleMethod | null) {
