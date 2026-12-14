@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { summarizeRoleProgramCatalogue } from '@/lib/automation/generalImage/catalogueLayerRunner';
 import { buildCatalogueFramingRoleProgram } from '@/lib/automation/generalImage/roleProgram';
-import type { CataloguePhotoMeasurement, RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
+import { ROLE_PROGRAM_SCHEMA, type CataloguePhotoMeasurement, type RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import { prepareProjectRoleSample, synthesizeProjectRoleMethod } from '@/lib/automation/generalImage/projectMethodSynthesis';
 import { runProjectRoleBatch } from '@/lib/automation/generalImage/projectRoleBatch';
 import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
@@ -542,7 +542,7 @@ describe('automation:run', () => {
       name: 'Frame check', width: 128, height: 128, margin: 0.1, background: [255, 255, 255], removeCornerMarks: false, shadow: 'keep',
     });
     const fullFrameTemplate: RoleProgram = {
-      schema: 'role-program-v1',
+      schema: ROLE_PROGRAM_SCHEMA,
       templateId: 'recorded-automation',
       name: 'Full frame exposure',
       description: 'Recorded on this device.',
