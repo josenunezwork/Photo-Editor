@@ -116,7 +116,7 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
             return action.detail ? <Tooltip content={action.detail} key={action.key} side="left">{item}</Tooltip> : item;
           })}
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
-          <DropdownMenu.Item aria-label="Rename Project" className={ITEM} onSelect={() => { renameRequestedRef.current = true; }}>
+          <DropdownMenu.Item className={ITEM} onSelect={() => { renameRequestedRef.current = true; }}>
             <IconSlot icon={Pencil} />
             {PROJECT_CARD_COPY.renameAction}
           </DropdownMenu.Item>
@@ -137,8 +137,6 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
           />
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
           <DropdownMenu.Item
-            // The name the delete control has always had; the label adds the ellipsis for its confirmation.
-            aria-label="Delete project"
             className={DANGER_ITEM}
             data-project-detail-delete="true"
             onSelect={onDelete}
