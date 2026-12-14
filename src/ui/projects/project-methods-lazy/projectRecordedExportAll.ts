@@ -8,9 +8,15 @@ import { batchExportBaseName, reserveExportFileName } from '@/lib/library/batchE
 /** The picked folder; writes go through the shared conflict writer, which never overwrites. */
 export type ExportAllDirectory = FileSystemDirectoryHandle;
 
-export interface ExportAllDeps {
+/** A run row either route produces: recorded automations and saved role methods; `output` null means held. */
+export interface ExportAllRow {
+  readonly photoId: string;
+  readonly output: unknown;
+}
+
+export interface ExportAllDeps<Row extends ExportAllRow = RecordedProjectRunRowV1> {
   /** Re-renders one ready row; null when its source or output digest no longer matches. */
-  readonly reproduce: (row: RecordedProjectRunRowV1) => Promise<RecordedProjectRasterV1 | null>;
+  readonly reproduce: (row: Row) => Promise<RecordedProjectRasterV1 | null>;
   readonly encode: (raster: RecordedProjectRasterV1) => Uint8Array;
   readonly title: (photoId: string) => string;
   /** Present where the browser can pick a folder; otherwise one zip is downloaded. */
@@ -64,6 +70,11 @@ function fitStem(stem: string): string {
     bytes += size;
   }
   return out || 'document';
+}
+
+/** The one file name a photo's exported result gets, from Export Copy and from the bulk exports alike. */
+export function recordedExportFileName(title: string): string {
+  return automationExportFileName(fitStem(batchExportBaseName(title)), 'result', 'png');
 }
 
 const ZIP_STAGING_DIRECTORY = 'recorded-export-staging';
@@ -152,7 +163,7 @@ async function openStagedZip(storage: StorageManager | undefined): Promise<Stage
     }
   }
 
-  export function exportAllAvailable(rows: readonly RecordedProjectRunRowV1[]): boolean {
+  export function exportAllAvailable(rows: readonly ExportAllRow[]): boolean {
     return rows.some(row => row.output !== null);
   }
 
@@ -167,7 +178,8 @@ async function openStagedZip(storage: StorageManager | undefined): Promise<Stage
    * written before the next is read, so only one raster is alive. Held rows are never planned. Cancel stops before
    * the next photo; files already in the folder stay, and a cancelled zip is never offered.
    */
-  export async function exportAllRecordedReady(rows: readonly RecordedProjectRunRowV1[], deps: ExportAllDeps): Promise<ExportAllResult> {
+  export async function exportAllRecordedReady<Row extends ExportAllRow = RecordedProjectRunRowV1>(rows: readonly Row[],
+    deps: ExportAllDeps<Row>): Promise<ExportAllResult> {
     const planned = rows.filter(row => row.output !== null);
     const total = planned.length;
     const directory = deps.pickDirectory ? await deps.pickDirectory() : null;
@@ -197,7 +209,7 @@ async function openStagedZip(storage: StorageManager | undefined): Promise<Stage
         skipped.push({ photoId: row.photoId, reason: 'changed' });
       } else {
         const bytes = deps.encode(raster);
-        const stem = automationExportFileName(fitStem(batchExportBaseName(deps.title(row.photoId))), 'result', 'png').replace(/\.png$/, '');
+        const stem = recordedExportFileName(deps.title(row.photoId)).replace(/\.png$/, '');
         const name = reserveExportFileName(stem, '.png', used);
         if (directory) {
           // keep-both: a file already in the folder is never replaced; a failed write is aborted by the writer.

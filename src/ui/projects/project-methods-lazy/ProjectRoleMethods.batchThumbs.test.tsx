@@ -17,7 +17,7 @@ vi.mock('@/lib/automation/generalImage/projectRoleMethodLibrary', () => ({
   saveProjectRoleMethod: () => Promise.resolve(true),
   saveProjectRoleQueue: () => Promise.resolve(true),
 }));
-// The per-row preview renders the same pixels the batch delivered, as the real runner does for a ready row.
+// The run hands over each row's source (and a ready row's result), as the real runner does; no preview should run.
 vi.mock('@/lib/automation/generalImage/projectRoleBatch', () => ({
   previewRoleSample: (_program: unknown, photoId: string) => {
     previews.ids.push(photoId);
@@ -29,7 +29,7 @@ vi.mock('@/lib/automation/generalImage/projectRoleBatch', () => ({
     for (const photoId of ids) {
       const held = photoId === 'c';
       visit({ photoId, confidence: { reasons: held ? ['person-detected'] : [] },
-        output: held ? null : { sourceDigest: 's', outputDigest: 'o' } }, held ? null : raster(200), held ? null : raster(10));
+        output: held ? null : { sourceDigest: 's', outputDigest: 'o' } }, held ? null : raster(200), raster(10));
     }
   },
 }));
@@ -48,7 +48,7 @@ const project = {
 const url = (value: number) => rgbaPreviewDataUrl({ ...raster(value), rgba: new Uint8Array(raster(value).data) });
 
 describe('Run Automation review thumbnails from the run', () => {
-  it('previews only held rows; ready rows show the run pixels as the same thumbnails', async () => {
+  it('renders no photo again: ready and held rows show the pixels the run handed over', async () => {
     previews.ids = [];
     render(<ProjectRoleMethods project={project} selectedIds={[]} readSource={() => Promise.reject(new Error('unused'))} />);
     const select = await screen.findByRole('combobox');
@@ -68,6 +68,6 @@ describe('Run Automation review thumbnails from the run', () => {
     expect(after.tagName).toBe('SPAN');
     expect(after.textContent).toBe(COPY.noResult);
     expect(heldRow.textContent).toContain(COPY.reasons(['person-detected']));
-    expect(previews.ids).toEqual(['c']);
+    expect(previews.ids).toEqual([]);
   });
 });

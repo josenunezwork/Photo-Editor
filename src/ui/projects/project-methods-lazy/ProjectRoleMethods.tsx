@@ -59,6 +59,8 @@ const thumb = (raster: Raster | null) => raster && rgbaPreviewDataUrl({ ...raste
 const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 /** Lives here so the button needs no lazy chunk; the export module owns the rest of its copy. */
 const EXPORT_ALL_READY = 'Export all ready';
+/** The folder Export Ready Photos… makes inside the picked one; reused by later exports, whose files never replace it. */
+const EDITED_PHOTOS_FOLDER = 'Edited Photos';
 const GLYPH = { width: 14, height: 14, strokeWidth: 2, 'aria-hidden': true, className: 'inline-block shrink-0 align-[-2px]' } as const;
 const PEOPLE_REASONS = new Set(['person-detected', 'people-unchecked']);
 const OUTLINE_REASONS = new Set(['required-role-missing', 'subject-unreliable', 'outside-matte-delta']);
@@ -164,8 +166,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [recipeRows, setRecipeRows] = useState<readonly RecordedProjectRunRowV1[]>([]);
-  const [rowThumbs, setRowThumbs] = useState<ReadonlyMap<string, RowThumbs>>(new Map());
-  /** Thumbnails made during a run from the rendered pixels, keyed by that run's row object (never matches another run). */
+  /** Thumbnails made during a run from the pixels it handed over, keyed by that run's row object (never matches another run). */
   const batchThumbs = useRef(new WeakMap<ProjectRoleBatchRow, RowThumbs>());
   const activity = useRef<AbortController | null>(null);
   const queueFile = useRef<HTMLInputElement>(null);
@@ -280,33 +281,10 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     if (pick.kind === 'method') chooseMethod(pick.method); else if (pick.kind === 'program') chooseProgram(pick.program, null);
   });
 
-  // Small before/after thumbnails for each checked photo. A row the run rendered takes them from the pixels the run
-  // handed over (`batchThumbs`); any other row (held, or not from that run) is previewed one photo at a time after the
-  // check finishes. Only the bounded preview data URLs are kept; full-size pixels are dropped as soon as each
-  // thumbnail is made.
-  const rowsProgram = method?.program ?? null;
-  useEffect(() => {
-    const fromBatch = new Map<string, RowThumbs>();
-    for (const row of rows) {
-      const entry = batchThumbs.current.get(row);
-      if (entry) fromBatch.set(row.photoId, entry);
-    }
-    setRowThumbs(fromBatch);
-    if (!runtime || !rowsProgram || !rows.length) return;
-    const controller = new AbortController();
-    void (async () => {
-      for (const row of rows) {
-        if (controller.signal.aborted) return;
-        if (fromBatch.has(row.photoId)) continue;
-        const result = await runtime.batch.previewRoleSample(rowsProgram, row.photoId, read, row.setSummary).catch(() => null);
-        if (controller.signal.aborted) return;
-        const entry = { before: thumb(result?.before ?? null), after: thumb(result?.sample.raster ?? null) };
-        setRowThumbs(previous => new Map(previous).set(row.photoId, entry));
-      }
-    })();
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `read` is recreated each render; rows change per run.
-  }, [runtime, rowsProgram, rows]);
+  // Small before/after thumbnails for each checked photo, made from the pixels the run handed over (`batchThumbs`), so
+  // no photo is rendered a second time. A row the run had no pixels for (unreadable, or brightness could not be
+  // matched) shows the no-result placeholder. Only the bounded preview data URLs are kept.
+  const rowThumbs = useMemo(() => new Map(rows.map(row => [row.photoId, batchThumbs.current.get(row) ?? { before: null, after: null }])), [rows]);
 
   const training = new Set(method?.proof.samples.map(sample => sample.photoId));
   const targets = photos.filter(photo => !training.has(photo.id) && (!selectedIds.length || selectedIds.includes(photo.id)));
@@ -322,6 +300,36 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const { listProjectRoleMethods, saveProjectRoleMethod, saveProjectRoleQueue } = runtime.library;
   const { previewRoleSample, reproduceApprovedRoleOutput, runProjectRoleBatch } = runtime.batch;
   const { MAX_ROLE_METHOD_PHOTOS, synthesizeProjectRoleMethod } = runtime.synthesis;
+
+  /** Exports every ready row, one at a time: a changed photo is skipped and counted, names never collide or replace. */
+  const exportReady = <Row extends { readonly photoId: string; readonly output: unknown }>(runRows: readonly Row[],
+    reproduce: (row: Row) => Promise<Raster | null>, folderName?: string) => perform(async signal => {
+    const { EXPORT_ALL_COPY, browserDirectoryPicker, exportAllRecordedReady } = await import('./projectRecordedExportAll');
+    const picker = browserDirectoryPicker();
+    setMessage(EXPORT_ALL_COPY.progress(0, runRows.filter(row => row.output !== null).length));
+    try {
+      const result = await exportAllRecordedReady(runRows, {
+        reproduce, encode: encodeRgba8Png, title, download: downloadBlob,
+        pickDirectory: picker && (folderName ? async () => (await picker()).getDirectoryHandle(folderName, { create: true }) : picker),
+        onProgress: (done, count) => setMessage(EXPORT_ALL_COPY.progress(done, count)), signal,
+      });
+      setMessage(EXPORT_ALL_COPY.done(result));
+    } catch (error) {
+      // Closing the folder picker is not a failure.
+      if (error instanceof DOMException && error.name === 'AbortError') { setMessage(''); return; }
+      setMessage(EXPORT_ALL_COPY.failed);
+    }
+  }, COPY.exportFailed);
+
+  /** Export Copy: the same file name the bulk exports give this photo. */
+  const exportCopy = (photoId: string, reproduce: () => Promise<Raster | null>) => perform(async signal => {
+    const raster = await reproduce();
+    signal.throwIfAborted();
+    if (!raster) throw new Error();
+    const { recordedExportFileName } = await import('./projectRecordedExportAll');
+    signal.throwIfAborted();
+    downloadBlob(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png(raster))], { type: 'image/png' }), recordedExportFileName(title(photoId)));
+  }, COPY.exportFailed);
 
   const rowThumbPair = (photoId: string) => {
     const name = title(photoId);
@@ -367,32 +375,13 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       {total > RECORDED_PROJECT_RUN_MAX_PHOTOS ? <p className="text-xs text-secondary">{COPY.chooseFewer}</p> : null}
       {recipeRows.length && !busy ? <p className="text-xs font-medium">{COPY.summary(recipeReady.length, recipeHeld.length)}</p> : null}
       {recipeReady.length && !busy ? <div><button className={BUTTON} type="button"
-        onClick={() => void perform(async signal => {
-          const { EXPORT_ALL_COPY, browserDirectoryPicker, exportAllRecordedReady } = await import('./projectRecordedExportAll');
-          setMessage(EXPORT_ALL_COPY.progress(0, recipeReady.length));
-          try {
-            const result = await exportAllRecordedReady(recipeRows, {
-              reproduce: row => reproduceRecordedProjectOutputV1(automation, row, readRecorded),
-              encode: encodeRgba8Png, title, pickDirectory: browserDirectoryPicker(), download: downloadBlob,
-              onProgress: (done, count) => setMessage(EXPORT_ALL_COPY.progress(done, count)), signal,
-            });
-            setMessage(EXPORT_ALL_COPY.done(result));
-          } catch (error) {
-            // Closing the folder picker is not a failure.
-            if (error instanceof DOMException && error.name === 'AbortError') { setMessage(''); return; }
-            setMessage(EXPORT_ALL_COPY.failed);
-          }
-        }, COPY.exportFailed)}><FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{EXPORT_ALL_READY}</button></div> : null}
+        onClick={() => void exportReady(recipeRows, row => reproduceRecordedProjectOutputV1(automation, row, readRecorded))}><FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{EXPORT_ALL_READY}</button></div> : null}
       {recipeReady.length ? <details className="text-xs">
         <summary className="focus-ring cursor-pointer"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} />{COPY.ready} ({recipeReady.length})</summary>
         <ul className="grid gap-1">{recipeReady.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
           <span>{title(row.photoId)}</span>
-          <button className={BUTTON} type="button" disabled={busy} onClick={() => void perform(async signal => {
-            const raster = await reproduceRecordedProjectOutputV1(automation, row, readRecorded);
-            signal.throwIfAborted();
-            if (!raster) throw new Error();
-            downloadBlob(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png(raster))], { type: 'image/png' }), `${filename(title(row.photoId))}-result.png`);
-          }, COPY.exportFailed)}>{COPY.exportCopy}</button>
+          <button className={BUTTON} type="button" disabled={busy} onClick={() => void exportCopy(row.photoId,
+            () => reproduceRecordedProjectOutputV1(automation, row, readRecorded))}>{COPY.exportCopy}</button>
         </li>)}</ul>
       </details> : null}
       {recipeHeld.length ? <div className="grid gap-1">
@@ -503,15 +492,25 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
           onClick={() => void perform(async signal => {
             setRows([]);
             const next: ProjectRoleBatchRow[] = [];
-            await runProjectRoleBatch(method, targets.map(photo => photo.id), read, (row, raster, source) => {
-              // A ready row's thumbnails come from the run itself; held rows are previewed afterwards as before.
-              if (row.output && raster && source) batchThumbs.current.set(row, { before: thumb(source), after: thumb(raster) });
-              next.push(row);
-              setMessage(COPY.checking(next.length, targets.length));
-            }, signal);
-            setRows(next);
+            const total = targets.length;
+            setMessage(COPY.checking(0, total));
+            try {
+              await runProjectRoleBatch(method, targets.map(photo => photo.id), read, (row, raster, source) => {
+                // Thumbnails come from the run itself; the full-size pixels are dropped after this call.
+                if (source) batchThumbs.current.set(row, { before: thumb(source), after: row.output ? thumb(raster) : null });
+                next.push(row);
+                setRows([...next]);
+                setMessage(COPY.checking(next.length, total));
+              }, signal);
+            } catch {
+              // Cancel or a failed photo keeps every photo already checked.
+              setMessage(RUN_COPY.recipeStopped(next.length, total));
+              return;
+            }
             setMessage('');
           }, COPY.loadFailed)}>{COPY.run}</button>
+        {busy ? <button className={BUTTON} type="button" onClick={() => activity.current?.abort()}>
+          <X {...GLYPH} className={`${GLYPH.className} mr-1`} />{RUN_COPY.recipeCancel}</button> : null}
         <button className={BUTTON} type="button" disabled={busy} onClick={() => chooseProgram(method.program, method)}>{COPY.replace}</button>
         <button className={BUTTON} type="button" disabled={busy} onClick={() => saveTextFile(`${filename(method.program.name)}.role-method.json`, JSON.stringify(method))}>{COPY.exportMethod}</button>
       </div>
@@ -522,44 +521,13 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         <ul className="grid gap-1">{ready.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
           {rowThumbPair(row.photoId)}
           <span>{title(row.photoId)}</span>
-          <button className={BUTTON} type="button" disabled={busy} onClick={() => void perform(async signal => {
-            const raster = await reproduceApprovedRoleOutput(method, row, read);
-            signal.throwIfAborted();
-            if (!raster) throw new Error();
-            downloadBlob(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png(raster))], { type: 'image/png' }), `${filename(title(row.photoId))}-result.png`);
-          }, COPY.exportFailed)}>{COPY.exportCopy}</button>
+          <button className={BUTTON} type="button" disabled={busy} onClick={() => void exportCopy(row.photoId,
+            () => reproduceApprovedRoleOutput(method, row, read))}>{COPY.exportCopy}</button>
         </li>)}</ul>
       </details> : null}
-      {ready.length > 1 && typeof window.showDirectoryPicker === 'function' ? <button className={BUTTON} type="button" disabled={busy}
-        onClick={() => void perform(async signal => {
-          const parent = await window.showDirectoryPicker!({ mode: 'readwrite' }).catch(() => null);
-          if (!parent) return;
-          signal.throwIfAborted();
-          const directory = await parent.getDirectoryHandle(`Edited Photos ${crypto.randomUUID()}`, { create: true });
-          let count = 0;
-          try {
-            for (const row of ready) {
-              signal.throwIfAborted();
-              const raster = await reproduceApprovedRoleOutput(method, row, read);
-              signal.throwIfAborted();
-              if (!raster) throw new Error();
-              const bytes = uint8ArrayToArrayBuffer(encodeRgba8Png(raster));
-              const file = await directory.getFileHandle(`${count + 1}-${filename(title(row.photoId))}.png`, { create: true });
-              const writable = await file.createWritable?.();
-              if (!writable) throw new Error();
-              try {
-                signal.throwIfAborted();
-                await writable.write(bytes);
-                signal.throwIfAborted();
-                await writable.close();
-                count++;
-              } catch (error) { await writable.abort?.().catch(() => undefined); throw error; }
-            }
-            setMessage(COPY.exportDone(count));
-          } catch {
-            if (!signal.aborted) setMessage(COPY.exportPartial(count));
-          }
-        }, COPY.exportFailed)}>{COPY.exportReady}</button> : null}
+      {ready.length ? <div><button className={BUTTON} type="button" disabled={busy}
+        onClick={() => void exportReady(rows, row => reproduceApprovedRoleOutput(method, row, read), EDITED_PHOTOS_FOLDER)}>
+        <FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{COPY.exportReady}</button></div> : null}
       {held.length ? <div className="grid gap-2">
         <h4 className="flex items-center gap-1 text-xs font-medium"><CirclePause data-glyph="held" {...GLYPH} />{COPY.held}</h4>
         <ul className="grid max-h-48 gap-1 overflow-y-auto text-xs">{held.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
