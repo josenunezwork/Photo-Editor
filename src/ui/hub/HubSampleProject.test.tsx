@@ -19,7 +19,15 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: (
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
-describe('Try with sample photos', () => {
+describe('Try a sample project', () => {
+  it('says it makes a project, not that it opens a photo', () => {
+    render(<TooltipProvider><HubSampleProject beforeRequest={vi.fn()} /></TooltipProvider>);
+    const button = screen.getByRole('button', { name: FIRST_RUN_COPY.trySamples });
+    expect(button.getAttribute('aria-label')).toContain('Project');
+    expect(FIRST_RUN_COPY.trySamplesBusy).toContain('Project');
+    expect(FIRST_RUN_COPY.trySamples).not.toMatch(/Sample Photos/);
+  });
+
   it('makes a project from the drawn sample photos through the ordinary drop path', async () => {
     const files = [new File(['a'], 'Mug.jpg', { type: 'image/jpeg' }), new File(['b'], 'Jar.jpg', { type: 'image/jpeg' })];
     createSampleProductFiles.mockResolvedValue(files);
@@ -41,6 +49,8 @@ describe('Try with sample photos', () => {
     const button = screen.getByRole('button', { name: FIRST_RUN_COPY.trySamples });
     await userEvent.setup().click(button);
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(FIRST_RUN_COPY.trySamplesFailed, 'error'));
+    expect(FIRST_RUN_COPY.trySamplesFailed).toMatch(/because/i);
+    expect(FIRST_RUN_COPY.trySamplesFailed).toMatch(/folder of your own/);
     expect(requestDropProject).not.toHaveBeenCalled();
     await waitFor(() => expect(button.getAttribute('aria-busy')).toBeNull());
   });

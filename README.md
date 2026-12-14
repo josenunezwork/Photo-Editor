@@ -86,7 +86,7 @@ See [Documents and files](./docs/manual/documents-and-files.md).
 </a>
 
 The app opens on the Project Hub. A project is a named collection of photos stored on this device.
-No photos to hand? **Try with Sample Photos** draws a small product set on the device so you can
+No photos to hand? **Try a Sample Project** draws a small product set on the device so you can
 walk the whole flow first.
 
 - **Import** files or a whole folder into a project without opening a tab for each one.
