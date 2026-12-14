@@ -32,9 +32,9 @@ it('keeps a selected unknown stored operation visible and removable without open
   const type = 'future-operation';
   renderStoredNode({ id: 'unknown', type, params: {}, enabled: true });
   expect(globalThis.document.querySelector('[data-selected-effect-toolbar="unknown"]')?.textContent).toContain(type);
-  expect(screen.getByRole('button', { name: 'Select ' + type + ' effect' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Select ' + type + ' adjustment' })).toBeTruthy();
   expect(screen.queryByRole('slider', { name: 'Effect strength' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Delete ' + type + ' effect' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete ' + type + ' adjustment' }));
   expect(useEditorStore.getState().document!.layers[0]!.effects).toEqual([]);
 });
 

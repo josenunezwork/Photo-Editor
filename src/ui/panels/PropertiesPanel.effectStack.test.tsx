@@ -170,7 +170,7 @@ describe('PropertiesPanel effect stack', () => {
     if (!before) throw new Error('Expected a document');
     act(() => useEditorStore.getState().setDocument({ ...before, id: 'new-effect-draft-owner' }));
 
-    fireEvent.click(button('Select Vibrance effect'));
+    fireEvent.click(button('Select Vibrance adjustment'));
     const replacement = numericInputBesideSlider('Vibrance');
     expect(replacement).not.toBe(input);
     expect(replacement.value).toBe(String(effectById(fixture.vibranceId).params.vibrance));
@@ -182,18 +182,18 @@ describe('PropertiesPanel effect stack', () => {
     const fixture = renderEffectStack();
 
     expect(effectIds()).toEqual([fixture.brightnessId, fixture.vibranceId]);
-    fireEvent.click(button('Select Brightness-Contrast effect'));
+    fireEvent.click(button('Select Brightness-Contrast adjustment'));
     expect(disabled('Move Brightness-Contrast up')).toBe(true);
-    fireEvent.click(button('Select Vibrance effect'));
+    fireEvent.click(button('Select Vibrance adjustment'));
     expect(disabled('Move Vibrance down')).toBe(true);
 
     fireEvent.click(button('Move Vibrance up'));
 
     expect(effectIds()).toEqual([fixture.vibranceId, fixture.brightnessId]);
     expect(disabled('Move Vibrance up')).toBe(true);
-    fireEvent.click(button('Select Brightness-Contrast effect'));
+    fireEvent.click(button('Select Brightness-Contrast adjustment'));
     expect(disabled('Move Brightness-Contrast down')).toBe(true);
-    fireEvent.click(button('Select Vibrance effect'));
+    fireEvent.click(button('Select Vibrance adjustment'));
 
     fireEvent.click(button('Move Vibrance down'));
 
@@ -207,13 +207,13 @@ describe('PropertiesPanel effect stack', () => {
   it('toggles one node without bypassing or changing its sibling', () => {
     const fixture = renderEffectStack();
 
-    fireEvent.click(button('Disable Vibrance effect'));
+    fireEvent.click(button('Disable Vibrance adjustment'));
 
     expect(effectById(fixture.vibranceId).enabled).toBe(false);
     expect(effectById(fixture.brightnessId).enabled).toBe(true);
-    expect(button('Enable Vibrance effect').getAttribute('aria-pressed')).toBe('true');
+    expect(button('Enable Vibrance adjustment').getAttribute('aria-pressed')).toBe('true');
 
-    fireEvent.click(button('Enable Vibrance effect'));
+    fireEvent.click(button('Enable Vibrance adjustment'));
 
     expect(effectById(fixture.vibranceId).enabled).toBe(true);
     expect(useEditorStore.getState().history.undoStack.slice(-2).map((entry) => entry.label)).toEqual([
@@ -232,13 +232,13 @@ describe('PropertiesPanel effect stack', () => {
 
     expect(button('Bypass 2 effect nodes on Background')).toBeTruthy();
 
-    fireEvent.click(button('Disable Vibrance effect'));
+    fireEvent.click(button('Disable Vibrance adjustment'));
 
     // The mixed state names the DISABLED count, which a bare `.length` can never produce: with an
     // unfiltered count the helper always takes the all-enabled branch and says "Bypass" instead.
     expect(button('Enable 1 effect node on Background')).toBeTruthy();
 
-    fireEvent.click(button('Disable Brightness-Contrast effect'));
+    fireEvent.click(button('Disable Brightness-Contrast adjustment'));
 
     expect(button('Enable 2 effect nodes on Background')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Bypass / })).toBeNull();
@@ -260,13 +260,13 @@ describe('PropertiesPanel effect stack', () => {
   it('removes the selected node and recomputes both boundaries for the survivor', () => {
     const fixture = renderEffectStack();
 
-    fireEvent.click(button('Delete Vibrance effect'));
+    fireEvent.click(button('Delete Vibrance adjustment'));
 
     expect(effectIds()).toEqual([fixture.brightnessId]);
     expect(useEditorStore.getState().selectedEffectId).toBe(fixture.brightnessId);
     expect(disabled('Move Brightness-Contrast up')).toBe(true);
     expect(disabled('Move Brightness-Contrast down')).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Disable Vibrance effect' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Disable Vibrance adjustment' })).toBeNull();
     expect(lastHistoryLabel()).toBe('Delete effect');
   });
 });
@@ -282,9 +282,9 @@ describe('PropertiesPanel effect row actions', () => {
     renderEffectStack();
 
     for (const effect of ['Brightness-Contrast', 'Vibrance']) {
-      fireEvent.click(button('Select ' + effect + ' effect'));
-      expect(button('Duplicate ' + effect + ' effect')).toBeTruthy();
-      expect(button('Delete ' + effect + ' effect')).toBeTruthy();
+      fireEvent.click(button('Select ' + effect + ' adjustment'));
+      expect(button('Duplicate ' + effect + ' adjustment')).toBeTruthy();
+      expect(button('Delete ' + effect + ' adjustment')).toBeTruthy();
     }
 
     expect(screen.queryByRole('button', { name: 'Delete node' })).toBeNull();
@@ -294,8 +294,8 @@ describe('PropertiesPanel effect row actions', () => {
   it('duplicates the effect its own button names', () => {
     const fixture = renderEffectStack();
 
-    fireEvent.click(button('Select Brightness-Contrast effect'));
-    fireEvent.click(button('Duplicate Brightness-Contrast effect'));
+    fireEvent.click(button('Select Brightness-Contrast adjustment'));
+    fireEvent.click(button('Duplicate Brightness-Contrast adjustment'));
 
     const types = activeLayer().effects.map((effect) => effect.type);
     expect(types).toEqual(['brightness-contrast', 'brightness-contrast', 'vibrance']);

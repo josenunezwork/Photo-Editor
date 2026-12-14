@@ -158,3 +158,47 @@ it('keeps a 3D LUT reset behind the menu with its warning, not in the header', (
   expect(screen.getAllByRole('button', { name: effectWorkspaceActionLabel('reset', '3D LUT') })).toHaveLength(1);
   expect(screen.getByText(EFFECT_WORKSPACE_COPY.fullResetHelp)).toBeTruthy();
 });
+
+it('describes a Levels adjustment in one vocabulary, without the internal category', () => {
+  headerFixture({ id: 'levels', type: 'levels', enabled: true, params: {} } as unknown as AdjustmentNode);
+  const header = document.querySelector('[data-selected-effect-toolbar]')!;
+  expect(header.textContent).toContain('Adjustment 1 of 1');
+  expect(header.textContent).not.toContain('Tone');
+  expect(header.textContent).not.toMatch(/\beffect\b/i);
+});
+
+it('names the eye as the compare control in its tooltip', async () => {
+  headerFixture({ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } });
+  const eye = screen.getByRole('button', { name: selectedEffectToggleLabel('Exposure', true) });
+  eye.focus();
+  expect((await screen.findByRole('tooltip')).textContent).toBe('Hide Exposure to compare');
+  cleanup();
+  headerFixture({ id: 'effect', type: 'exposure', enabled: false, params: { exposure: 0 } });
+  screen.getByRole('button', { name: selectedEffectToggleLabel('Exposure', false) }).focus();
+  expect((await screen.findByRole('tooltip')).textContent).toBe('Show Exposure');
+});
+
+it('wraps a long status to two lines instead of truncating it', () => {
+  render(<TooltipProvider><SelectedEffectToolbar node={null} index={-1} total={0} filtering={false} hidden={false} known={false}
+    onAction={vi.fn()} onBack={vi.fn()} onReveal={vi.fn()} undoLabel={null} message={EFFECT_WORKSPACE_COPY.dragUnconfirmed} /></TooltipProvider>);
+  const status = screen.getByRole('status');
+  expect(status.textContent).toBe(EFFECT_WORKSPACE_COPY.dragUnconfirmed);
+  expect(status.classList.contains('truncate')).toBe(false);
+  expect(status.classList.contains('line-clamp-2')).toBe(true);
+  expect(status.hasAttribute('title')).toBe(false);
+});
+
+it('gives the actions menu a shared tooltip instead of a native title', async () => {
+  fixture();
+  const summary = screen.getByLabelText(EFFECT_WORKSPACE_COPY.actions);
+  expect(summary.hasAttribute('title')).toBe(false);
+  summary.focus();
+  expect((await screen.findByRole('tooltip')).textContent).toBe(EFFECT_WORKSPACE_COPY.actions);
+});
+
+it('uses sentence case and the word adjustment throughout the workspace copy', () => {
+  const all = Object.values(EFFECT_WORKSPACE_COPY);
+  expect(all.filter(text => /\beffects?\b/i.test(text))).toEqual([]);
+  expect(EFFECT_WORKSPACE_COPY.resetStrength).toBe('Reset strength');
+  expect(EFFECT_WORKSPACE_COPY.fullReset).toBe('Full reset');
+});

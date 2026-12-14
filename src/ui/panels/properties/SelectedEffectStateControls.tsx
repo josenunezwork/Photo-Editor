@@ -2,7 +2,7 @@ import { Eye, EyeOff } from 'lucide-react';
 
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { TooltipIconButton } from '@/ui/primitives';
-import { EFFECT_WORKSPACE_COPY, selectedEffectToggleLabel } from './effectWorkspaceCopy';
+import { EFFECT_WORKSPACE_COPY, selectedEffectCompareTooltip, selectedEffectToggleLabel } from './effectWorkspaceCopy';
 
 interface SelectedEffectStateControlsProps {
   readonly node: AdjustmentNode;
@@ -13,7 +13,8 @@ interface SelectedEffectStateControlsProps {
 }
 
 /**
- * The selected effect's on/off eye in the toolbar header: the one-click before/after check.
+ * The selected adjustment's on/off eye in the toolbar header: the one-click before/after check,
+ * so its tooltip says "Hide Levels to compare" / "Show Levels".
  * It changes stored enablement; Solo stays a separate, compositor-only preview.
  */
 export function SelectedEffectStateControls({ node, label, eligible, known, onToggle }: SelectedEffectStateControlsProps) {
@@ -31,7 +32,7 @@ export function SelectedEffectStateControls({ node, label, eligible, known, onTo
       onClick={onToggle}
       side="bottom"
       size="sm"
-      tooltip={refusal ?? name}
+      tooltip={refusal ?? selectedEffectCompareTooltip(label, node.enabled)}
     >
       <Icon aria-hidden="true" className="h-3.5 w-3.5" />
     </TooltipIconButton>
