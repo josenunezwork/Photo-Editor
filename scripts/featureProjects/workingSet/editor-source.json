@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f000d324afe9210b91c50f38892468da918c503a",
-  "editorRevision": "f000d324afe9210b91c50f38892468da918c503a",
+  "qualifiedBase": "c284c0e773012e2a496603cf183caf1d14632c83",
+  "editorRevision": "c284c0e773012e2a496603cf183caf1d14632c83",
   "files": [
     {
       "path": "index.html",
@@ -16501,8 +16501,8 @@
     },
     {
       "path": "src/ui/panels/LayerMoveDialog.tsx",
-      "sha256": "10a9efbeb4ea51d9ec352785c43bd1bab3527019d71a8e432d77d5cd708d7068",
-      "bytes": 6241
+      "sha256": "76e810af50daffa27ac830e522bf2e004395ec9c5a2ec43c71cd03330a854e65",
+      "bytes": 6509
     },
     {
       "path": "src/ui/panels/LayerOpacityControl.tsx",
@@ -16581,8 +16581,8 @@
     },
     {
       "path": "src/ui/panels/channel-mixer-review-lazy/ChannelMixerReview.tsx",
-      "sha256": "a066902f22a7fbda80f4e21c257e66527db9a19f910d568c5aaa3dfe6642de89",
-      "bytes": 15612
+      "sha256": "4359c0cba4a94b85ef4955f9116d77040d317ceb91f40383279221ee68b8dd39",
+      "bytes": 15572
     },
     {
       "path": "src/ui/panels/channel-mixer-review-lazy/channelMixerReviewApply.ts",
@@ -16726,8 +16726,8 @@
     },
     {
       "path": "src/ui/panels/effect-settings-reuse-lazy/EffectSettingsReuse.tsx",
-      "sha256": "5e99c8f5f4b1ccbc513e7469fb330fb1cb945658af93cc0e58a10988c6c185ef",
-      "bytes": 19178
+      "sha256": "d3355a98c69f7b1437ba4b63c73cdfc084be82a9d36e5227b120874634da26f8",
+      "bytes": 19046
     },
     {
       "path": "src/ui/panels/effect-settings-reuse-lazy/effectSettingsReuseApply.ts",
@@ -16841,8 +16841,8 @@
     },
     {
       "path": "src/ui/panels/layer-clipping-lazy/LayerClippingWorkspace.tsx",
-      "sha256": "2ac489fbf7b4bdeb1d422d2ba3c0fb5c94a1605c9fbc32658dc61aa6e7bd5c28",
-      "bytes": 10082
+      "sha256": "c105e68e75d7c1585e83975e970e35fd45b4e42440632502a4a83d8a7f52b1d0",
+      "bytes": 10015
     },
     {
       "path": "src/ui/panels/layer-clipping-lazy/layerClippingReviewCopy.ts",
@@ -17001,8 +17001,8 @@
     },
     {
       "path": "src/ui/panels/mask-reuse-lazy/MaskReuseWorkspace.tsx",
-      "sha256": "509651da14a12e41b488324b165e3eb00db7b6101e2430338b1ae05f8cdf8b60",
-      "bytes": 6274
+      "sha256": "4f6ac59687d762237ad62d01f4c8b5ef79bcf388db7b3e51b551f8ae2406c7ca",
+      "bytes": 6235
     },
     {
       "path": "src/ui/panels/mask-reuse-lazy/maskReuseCopy.ts",
@@ -17116,8 +17116,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "738dec60a77cd817bd4066fa6b83aa4056c83a9e263f8238942cd45b16a9caf6",
-      "bytes": 11718
+      "sha256": "fe98bd173ae954d329d0a216c25d274665bfaae45959a3f87452b2a2a8bb92b0",
+      "bytes": 11616
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
@@ -17131,8 +17131,8 @@
     },
     {
       "path": "src/ui/panels/properties/SaveLookWorkspace.tsx",
-      "sha256": "f850193257eb88f3df50946c744d494ac0fc199a0f013541eab2ba6d6f12bdaa",
-      "bytes": 6310
+      "sha256": "59654891fc1cdabd64eda56ac5a480680e7422aaea0759f929ecb89d3641614f",
+      "bytes": 6303
     },
     {
       "path": "src/ui/panels/properties/SelectedEffectStateControls.tsx",
@@ -17156,8 +17156,8 @@
     },
     {
       "path": "src/ui/panels/properties/ToneWidgets.tsx",
-      "sha256": "9437ab8bed45f0ae97af3d959273cabe12ebb91085622ab1fa970ec5fd044324",
-      "bytes": 27750
+      "sha256": "d840620f8adf62045222cf942a9ff5cc1a5c36a8c813da328e86f207e31e7a19",
+      "bytes": 27667
     },
     {
       "path": "src/ui/panels/properties/VectorSection.tsx",
@@ -17416,8 +17416,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx",
-      "sha256": "6c04b062bca93450fbd4d2b76366584e8f365957eb4375ef725dfccbd80d2c14",
-      "bytes": 19036
+      "sha256": "e7dd817b71736b4832ead8b7fd6a5b0c5264cbde9260e0292a43718e5c0b3465",
+      "bytes": 19286
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx",
@@ -17476,8 +17476,8 @@
     },
     {
       "path": "src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx",
-      "sha256": "2126f76a6d3d53acded06bd327d03189aa41612d5a34ea2fde6f7dea9937e77f",
-      "bytes": 9670
+      "sha256": "177f5b1251d3d3b65d53742005556537d9ee84d4cbeef960b3460275c108bf9d",
+      "bytes": 9681
     },
     {
       "path": "src/ui/panels/text-format-lazy/textFormatCopy.ts",
